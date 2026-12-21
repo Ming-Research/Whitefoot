@@ -507,6 +507,13 @@ theorem dropAll (w : StepWalk c env s R) (h : R a m) (acts : List ActId) :
   | nil => exact h
   | cons act rest ih => exact ih (w.drop h)
 
+/-- A last return, which ends at most its replaced activation. -/
+theorem lastReturn (w : StepWalk c env s R) (h : R a m) (y : StrandId) (act : ActId) :
+    R a (m.lastReturn y act) := by
+  rcases Machine.lastReturn_cases m y act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact h
+  · exact w.drop (w.emit (y := y) (ks := activationEnd m act) h (quietExit _ _))
+
 /-- The lifecycle writes of places in order (`writePairs`). -/
 theorem writes (w : StepWalk c env s R) (h : R a m) {y : StrandId} {hs : List ObjId}
     {ps : List (Place × Held)} (ok : writePairs m y hs ps = .ok n) : R a n := by
@@ -570,6 +577,8 @@ theorem controls (w : StepWalk c env s R) (h : R a m) (hs : a.strand? s = some x
            simp only [List.mem_cons, List.mem_nil_iff, or_false, reduceCtorEq] at mem
            cases mem
            exact .inr (same.symm.trans (by assumption)))
+      | (cases ok; exact w.set (w.lastReturn h _ _) hs hid owesNone .nil (admitted rfl) (adv rfl)
+          (.run running hp same))
       | (cases ok; exact w.set h hs hid owesNone .nil (admitted rfl) (adv rfl) (.run running hp same))
       | (rename_i _ hw; have out := w.writes (w.drop exit) hw; cases ok
          first

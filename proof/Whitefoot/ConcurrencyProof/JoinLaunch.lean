@@ -459,28 +459,8 @@ private theorem pairedPut {a b a' b' : Store} {p q : Place} {x : Option Held}
 /-- Starting at a common value, every further lookup follows the same path. -/
 private theorem below {a b : Store} {r : Root} {l : Path}
     (same : a.get? ⟨r, l⟩ = b.get? ⟨r, l⟩) (d : Path) :
-    a.get? ⟨r, l ++ d⟩ = b.get? ⟨r, l ++ d⟩ := by
-  cases l with
-  | nil =>
-    rw [Store.get?_root, Store.get?_root] at same
-    simp only [Store.get?, same]
-  | cons i l =>
-    have walk (s : Store) :
-        s.get? ⟨r, (i :: l) ++ d⟩ =
-          (s.get? ⟨r, i :: l⟩).bind (fun h => match h with
-            | .owned v => (v.at? d).map Held.owned
-            | _ => none) := by
-      cases h : s.root? r with
-      | none => simp [Store.get?, h]
-      | some x =>
-        cases x with
-        | owned v =>
-          simp only [Store.get?, h]
-          change (v.at? ((i :: l) ++ d)).map Held.owned = _
-          rw [rel_at?_append]
-          cases v.at? (i :: l) <;> rfl
-        | ref | range => simp [Store.get?, h]
-    rw [walk, walk b, same]
+    a.get? ⟨r, l ++ d⟩ = b.get? ⟨r, l ++ d⟩ :=
+  PlaceFrame.get?_below same d
 
 /-- If the parent holds an aggregate, its path's prefixes are occupied.
 The final slot need not hold a value. -/
@@ -1210,6 +1190,13 @@ private theorem returned {results : List Owned} (ok : Valid m) (id : Used m t.id
          exact ⟨id, fun _ mem => by cases mem⟩)
       | (cases step
          refine Keeps.control (Keeps.set (h.write ‹_›) _ ?_)
+         exact ⟨id, fun _ mem => by cases mem⟩)
+      | (cases step
+         have last : Keeps m (m.lastReturn t.id f.act) := by
+           rcases Machine.lastReturn_cases m t.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+           · exact h
+           · exact (h.emit _ _).dropOne f.act
+         refine Keeps.control (Keeps.set last _ ?_)
          exact ⟨id, fun _ mem => by cases mem⟩)
   | cons g gs =>
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
@@ -2333,6 +2320,34 @@ theorem launchRecord (restrict : MemberFactsRestrict) (places : MemberPlacesStab
     rw [← pos.id, ← id]
     exact solo.lookup
   exact ⟨after, _, t, move, parent, here, rfl, rfl⟩
+
+/-- A child the actual launch started runs. -/
+theorem childMode (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n)
+    {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
+    child.mode = .run := by
+  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
+    wait.launch
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
+  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
+  subst x
+  have run : Running c env b.before b.starter b.frame fs b.store events
+      (.overlap b.entries b.cells b.next) :=
+    ⟨live, lookup, active, room, empty, mode, frames, row⟩
+  have ok := (path (initial c) reached).1
+  obtain ⟨_, names, children⟩ := takenLaunch ok run choice step
+    (by rw [pos.id]; exact wait.same) wait.waiting
+  rw [names] at hz
+  obtain ⟨j, e, he, hze⟩ := columnMem hz
+  have hz' : z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] := hze
+  have found : b.start.strand? (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) =
+      some (childStrand b.starter.id b.frame.origin b.cells b.starter.reach
+        ((b.before.counts b.frame.origin).started + j) e) := children j e he
+  rw [hz'] at look
+  have same := Option.some.inj (look.symm.trans found)
+  rw [same]
+  rfl
 
 end Launch
 
