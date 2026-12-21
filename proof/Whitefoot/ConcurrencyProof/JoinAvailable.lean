@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
@@ -316,7 +317,7 @@ private theorem atTarget {r : StrandReach} {cl : Cell} {a : Access}
   · subst a
     rfl
 
-private theorem writeAt (r : StrandReach) (cl : Cell) :
+theorem writeAt (r : StrandReach) (cl : Cell) :
     ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access) ∈
       cl.reductionAccesses r := by
   cases family : cl.family <;> simp [Cell.reductionAccesses, family]
@@ -497,7 +498,27 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
     rw [store] at kept
     exact kept
 
-private theorem startsAt (wait : MemberWaiting c env m y k st b ids n)
+/-- The waiting starter is the launching record in another mode: it keeps
+whether it is a member and where its result goes. -/
+theorem waitingRecord (wait : MemberWaiting c env m y k st b ids n) :
+    st.member = b.starter.member ∧ st.resultTo = b.starter.resultTo := by
+  obtain ⟨base, _, _, _, _, data⟩ := launchStep wait.launch
+  obtain ⟨_, paused⟩ := wait.paused
+  let pair := startMembers base b.starter.id b.frame.origin
+    (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries
+  let t := { b.starter with steps := b.starter.steps + 1, mode := .joining pair.2 b.cells b.next }
+  have updated : (pair.1.setStrand t).strand? t.id = some st := by
+    have fromStart : b.start.strand? b.starter.id = some st := paused.id.symm ▸ wait.same
+    unfold Machine.strand? at fromStart
+    rw [data.2.2] at fromStart
+    exact fromStart
+  have eq := replaced updated
+  rw [eq]
+  exact ⟨rfl, rfl⟩
+
+/-- A key new at the launch of the site a waiting starter waits at is a
+direct child of that launch. -/
+theorem startsAt (wait : MemberWaiting c env m y k st b ids n)
     {z : StrandId} {l : MemberKey} (born : (z, l) ∈ b.start.members)
     (fresh : (z, l) ∉ b.before.members) : b.Starts z l := by
   obtain ⟨_, _, _, installed⟩ := installedAt wait
@@ -613,6 +634,101 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
   simp only [pairOk, ownU, ownV, left, right, noAcc, Bool.false_or, Bool.true_or,
     Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ok
   rcases locU with absent | ⟨q, x, hq, dx, xa⟩
+  · simp [absent] at ok
+  rcases locV with absent | ⟨r, t, hr, dt, td⟩
+  · simp [absent] at ok
+  have proof : sep q r = .proved := by simpa [hq, hr] using ok
+  have disjoint := facts.separation _ _ _ _ _ _ _ _ ne dx dt (reflects q r proof)
+  have bad := ov_apart_of_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp)
+  simp [Place.overlaps, ov_covers_refl] at bad
+
+/-- Two places that cover a common place overlap. -/
+theorem overlapsOfCommon {p q x : Place} (hp : p.covers x = true) (hq : q.covers x = true) :
+    p.overlaps q = true := by
+  obtain ⟨rp, pp⟩ := ov_covers_iff.mp hp
+  obtain ⟨rq, pq⟩ := ov_covers_iff.mp hq
+  rcases ov_prefix_total p.path q.path x.path pp pq with h | h
+  · exact Bool.or_eq_true_iff.mpr (.inl (ov_covers_iff.mpr ⟨rq.symm.trans rp, h⟩))
+  · exact Bool.or_eq_true_iff.mpr (.inr (ov_covers_iff.mpr ⟨rp.symm.trans rq, h⟩))
+
+/-- Two writes of different children of the launch, each covered by its
+member's view, do not overlap when the second is at a root its child owns or
+away from every cell. Each cover may be judged at its own machine, the
+actual one or an isolated one, as long as it lists the launch's members. -/
+theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
+    {n₁ n₂ : Machine P} (atOne : ∀ x ∈ b.start.members, x ∈ n₁.members)
+    (atTwo : ∀ x ∈ b.start.members, x ∈ n₂.members)
+    {z z' : StrandId} {k l : MemberKey} {a d : Access}
+    (xz : b.Starts z k) (xw : b.Starts z' l) (different : z ≠ z')
+    (ac : AccessCovered V den n₁ z k a) (dc : AccessCovered V den n₂ z' l d)
+    (aw : a.writes = true) (dw : d.writes = true)
+    (reach : OwnRoot z' d.place.root ∨ ∀ cl ∈ b.cells, cl.cell.covers d.place ≠ true) :
+    a.place.overlaps d.place = false := by
+  cases over : a.place.overlaps d.place with
+  | false => rfl
+  | true =>
+  exfalso
+  have same : d.place.root = a.place.root := by
+    apply Classical.byContradiction
+    intro ne
+    rw [ov_overlaps_of_root (fun e => ne e.symm)] at over
+    cases over
+  have oldA : ¬ OwnRoot z a.place.root :=
+    fun own => ownApart (m := n₂) atTwo xz xw different own dc same
+  have oldD : ¬ OwnRoot z' d.place.root :=
+    fun own => ownApart (m := n₁) atOne xw xz (Ne.symm different) own ac same.symm
+  have away := reach.resolve_left oldD
+  obtain ⟨x, ap, dp⟩ : ∃ x : Place, a.place.covers x = true ∧ d.place.covers x = true := by
+    rcases Bool.or_eq_true_iff.mp over with h | h
+    · exact ⟨d.place, h, ov_covers_refl _⟩
+    · exact ⟨a.place, ov_covers_refl _, h⟩
+  obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, choice, step, rest⟩ := launch
+  have through : PassesThrough c env m b.before :=
+    ⟨pre, .step _ _ _ (.strand b.starter.id) step rest⟩
+  obtain ⟨fits, numbers, cells⟩ := facts.faithful.sites.1 _ _ _ _ _ _ _ _ _
+    through (List.mem_of_find?_eq_some current) run pending stack row
+  rw [choice] at fits
+  obtain ⟨ko, ks, _, ki, kz, _⟩ := xz
+  obtain ⟨lo, ls, _, li, lw, _⟩ := xw
+  rw [ko] at ks kz
+  rw [lo] at ls lw
+  have ne : k.index ≠ l.index := by
+    intro eq
+    rw [eq] at kz
+    exact different (kz.trans lw.symm)
+  obtain ⟨_, fa, hu, ownU, wu, locU⟩ := ac.resolve_left oldA
+  obtain ⟨_, fb, hv, ownV, wv, locV⟩ := dc.resolve_left oldD
+  rw [ko, ks] at hu locU
+  rw [lo, ls] at hv locV
+  obtain ⟨sep, ok, reflects⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
+  have noAcc : accumulatingPair ((V b.frame.origin
+      (b.before.counts b.frame.origin).sites).acc J) fa.use fb.use = false := by
+    cases useV : fb.use.cell? with
+    | none => cases useU : fa.use.cell? <;> simp [accumulatingPair, useU, useV]
+    | some j =>
+      by_cases h : j < b.cells.length
+      · have entry := List.getElem?_eq_getElem h
+        obtain ⟨q, eq, cell⟩ := (cells j _ entry).2 l.index fb hv useV
+        rcases locV with absent | ⟨q', t, someQ, dt, covers⟩
+        · simp [eq] at absent
+        · have same := Option.some.inj (someQ.symm.trans eq)
+          subst q'
+          rw [cell t dt] at covers
+          exact (away _ (List.getElem_mem h) covers).elim
+      · have miss := numbers j
+        simp [h] at miss
+        cases useU : fa.use.cell? with
+        | none => simp [accumulatingPair, useU, useV]
+        | some i =>
+          by_cases hij : i = j
+          · subst hij
+            simp [accumulatingPair, useU, useV, miss]
+          · simp [accumulatingPair, useU, useV, hij]
+  have left := wu aw
+  have right := wv dw
+  simp only [pairOk, ownU, ownV, left, right, noAcc, Bool.false_or, Bool.true_or,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ok
+  rcases locU with absent | ⟨q, x', hq, dx, xa⟩
   · simp [absent] at ok
   rcases locV with absent | ⟨r, t, hr, dt, td⟩
   · simp [absent] at ok
@@ -758,7 +874,7 @@ private theorem targetKind (targets : b.Targets V den T) {cl : Cell} (hc : cl �
     simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at admit
     exact admit.2
 
-private theorem targetStorage {w u : Machine P} {t : Strand P} {cl : Cell}
+theorem targetStorage {w u : Machine P} {t : Strand P} {cl : Cell}
     (targets : b.Targets V den T) (hc : cl ∈ b.cells)
     (holds : t.reach.holding = b.starter.reach.holding) :
     MemberRetained w u t (b.starter.reached cl.cell) := by
@@ -1113,11 +1229,12 @@ private theorem launchOrigin {u : Machine P} (state : Lineage.State c env m u)
   rw [← Lineage.foundId get, ← Lineage.foundId ystill]
   exact same
 
-/-- The children's copies change only by steps of their own branch. A
-join of the child would be the starter's step. -/
-private theorem copiesKept (facts : MemberFacts c env J V den T m)
-    (ready : JoinReady c env m y k st b ids n) (z : StrandId) (hz : z ∈ ids) (i : Nat) :
-    OutsidePreserves c env b.start m z (copyPlace (z, 0) i) := by
+/-- A place of an activation of child `z`'s subtree changes only by steps
+of the child's branch. A join of the child would be the starter's step. -/
+theorem subtreeKept (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) (z : StrandId) (hz : z ∈ ids)
+    (p : Place) (act : ActId) (name : String) (root : p.root = .binding act name)
+    (below : z <+: act.1) : OutsidePreserves c env b.start m z p := by
   intro u v src path step rest outside
   have launch := ready.wait.launch
   have steps := preserves facts ready.live
@@ -1140,34 +1257,44 @@ private theorem copiesKept (facts : MemberFacts c env J V den T m)
   have used : Lineage.Reserved u z := by
     obtain ⟨_, key, _, born, _, _⟩ := ready.wait.children z hz
     exact state.records z key (membersKept (fromStart launch) path _ born)
+  have away : ∀ x ∈ ids', ¬ z <+: x := by
+    intro x hx pre
+    obtain ⟨_, j', rfl⟩ := children x hx
+    rcases Lineage.lastChild pre with sub | eq
+    · exact outside sub
+    · exact notJoined (by rw [eq]; exact hx)
   apply memberPlaceFrame _ _ c env u v src _ reach step
-  rintro (⟨e, he, a, kind, _, over⟩ | ⟨act, name, root, change⟩)
+  rintro (⟨e, he, a, kind, _, over⟩ | ⟨act', name', root', change⟩)
   · have ok := trace.events he
     rw [kind] at ok
     change Lineage.Allowed _ ids' a.place at ok
-    have apart : a.place.overlaps (Place.binding (z, 0) (copyName i)) = false := by
+    have diff : a.place.root ≠ p.root := by
+      rw [root]
+      intro eq
       rcases ok with here | ⟨x, hx, there⟩
-      · exact here.apart (Lineage.self _) outside _
-      · have away : ¬ z <+: x := by
-          intro pre
-          obtain ⟨_, j', rfl⟩ := children x hx
-          rcases Lineage.lastChild pre with sub | eq
-          · exact outside sub
-          · exact notJoined (by rw [eq]; exact hx)
-        exact there.apart (Lineage.self _) away _
-    unfold copyPlace at over
+      · exact outside (Lineage.chain below (here act name eq))
+      · exact away x hx (Lineage.chain below (there act name eq))
+    have apart : a.place.overlaps p = false := by
+      simp [Place.overlaps, Place.covers, diff, Ne.symm diff]
     rw [apart] at over
     cases over
-  · have e : act = (z, 0) := by
-      simp only [copyPlace, Place.binding, Root.binding.injEq] at root
-      exact root.1.symm
-    subst e
-    rcases changes (z, 0) with same | eq | joined | ⟨len, fresh⟩
+  · rw [root, Root.binding.injEq] at root'
+    rw [← root'.1] at change
+    rcases changes act with same | eq | joined | ⟨len, fresh⟩
     · exact change same
-    · dsimp only at eq
-      exact outside (by rw [← eq]; exact Lineage.self _)
-    · exact notJoined joined
-    · exact used.excludes fresh (Lineage.self _)
+    · exact outside (by rw [← eq]; exact below)
+    · exact away _ joined below
+    · obtain ⟨i, eq⟩ := fresh.child
+      rw [eq] at below
+      rcases Lineage.lastChild below with sub | e
+      · exact outside sub
+      · exact used.excludes fresh (by rw [eq, ← e]; exact Lineage.self _)
+
+/-- The children's copies change only by steps of their own branch. -/
+private theorem copiesKept (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) (z : StrandId) (hz : z ∈ ids) (i : Nat) :
+    OutsidePreserves c env b.start m z (copyPlace (z, 0) i) :=
+  subtreeKept facts ready z hz _ (z, 0) (copyName i) rfl (Lineage.self _)
 
 /-- Each child is new at this launch. Even an old strand whose identity
 extends that of a child would have reserved the child's number already. -/
@@ -1190,29 +1317,43 @@ private theorem initialRecord (wait : MemberWaiting c env m y k st b ids n)
       (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries).2 x prior
     exact added.resolve_left (fun h => fresh x (old ▸ h) below)
 
-/-- A pending end of life cannot queue a release of a target. A state
-target still has the handle of the enclosing atomic statement. -/
+/-- An object the statement around the site holds keeps the handle of
+that statement. -/
+private theorem heldCounted (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {u : Machine P}
+    (state : Lineage.State c env m u) (here : u.strand? y = some st)
+    (through : PassesThrough c env m u) {o : ObjId} {ob : Obj}
+    (look : u.obj? o = some ob) (live : ob.live = true)
+    (held : o ∈ b.starter.reach.holding) : ob.handles ≠ 0 := by
+  intro zero
+  rw [← (installedAt ready.wait).2.2.1] at held
+  obtain ⟨holder, mem, _, has⟩ := state.holder (Lineage.lookupSelf here) ready.running o held
+  have counted := facts.faithful.counted u through o ob look live
+  have present : holder ∈ u.strands.filter (fun t => t.holding.contains o || t.mode.begun o) :=
+    List.mem_filter.mpr ⟨mem, by simp [has]⟩
+  have positive := List.length_pos_of_mem present
+  unfold handlesHeld at counted
+  omega
+
+/-- A pending end of life cannot queue a release of a target, nor of the
+state of an object the statement around the site holds, which still has
+that statement's handle. -/
 private theorem zeroApart (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u : Machine P}
     (state : Lineage.State c env m u) (here : u.strand? y = some st)
     (through : PassesThrough c env m u) {o : ObjId} {ob : Obj}
     (look : u.obj? o = some ob) (live : ob.live = true) (zero : ob.handles = 0) :
-    JoinWrites.Apart b ⟨ob.kind.root o, []⟩ := by
+    JoinWrites.Released b ⟨ob.kind.root o, []⟩ := by
+  refine ⟨?_, ob.kind, o, rfl,
+    fun _ held => heldCounted facts ready state here through look live held zero⟩
   intro cl hc eq
   obtain ⟨ord, holds⟩ := targetKind (facts.sites b ready.wait.launch).1 hc
   have root : (b.starter.reached cl.cell).root = ob.kind.root o := eq.symm
   cases kind : ob.kind with
   | frozen | word => rw [root, kind] at ord; cases ord
   | shared =>
-    have held := holds o (by rw [root, kind]; rfl)
-    rw [← (installedAt ready.wait).2.2.1] at held
-    obtain ⟨holder, mem, _, has⟩ := state.holder (Lineage.lookupSelf here) ready.running o held
-    have counted := facts.faithful.counted u through o ob look live
-    have present : holder ∈ u.strands.filter (fun t => t.holding.contains o || t.mode.begun o) :=
-      List.mem_filter.mpr ⟨mem, by simp [has]⟩
-    have positive := List.length_pos_of_mem present
-    unfold handlesHeld at counted
-    omega
+    exact heldCounted facts ready state here through look live
+      (holds o (by rw [root, kind]; rfl)) zero
 
 private theorem branchStep (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
@@ -1341,18 +1482,17 @@ private theorem recordsAt (facts : MemberFacts c env J V den T m)
   | step a v d s step later ih =>
     exact ih (pre.tail step) post (keepGoods facts ready pre step (Lineage.append later post) goods)
 
-/-- A change within the launch has a write in the endpoint's trace.
-Its activation cannot have changed, since the target predates every
-child. A write through inherited redirects must be above the target. -/
-private theorem internal (facts : MemberFacts c env J V den T m)
-    (ready : JoinReady c env m y k st b ids n) {cl : Cell} (hc : cl ∈ b.cells)
-    (u v : Machine P) (src : StepSource) (path : Reaches c env b.start u)
+/-- The starter is still waiting. Even a step on an in-order frame
+below it therefore belongs to one of the listed branches. -/
+private theorem branchOfStep (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
+    (path : Reaches c env b.start u)
     (step : stepAt c env u src = some v) (rest : Reaches c env v m)
-    (inside : y <+: u.originOf src.concerns)
-    (diff : ¬ PlaceAgrees u.store v.store (b.starter.reached cl.cell)) :
-    Change V den m b ids (b.starter.reached cl.cell) (u.originOf src.concerns) := by
-  have launch := ready.wait.launch
-  have before := Lineage.append (fromStart launch) path
+    (inside : y <+: u.originOf src.concerns) :
+    ∃ t, u.strand? src.concerns = some t ∧ t.completed = false ∧
+      ∃ z ∈ ids, z <+: src.concerns ∧ z <+: u.originOf src.concerns ∧
+        Inherits z b.cells b.starter.reach.redirect t.reach.redirect := by
+  have before := Lineage.append (fromStart ready.wait.launch) path
   have tail := Reaches.step _ _ _ _ step rest
   have steps := preserves facts ready.live
   have state := steps.state ⟨before, tail⟩
@@ -1365,10 +1505,50 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   have last := steps.state (show PassesThrough c env m m from ⟨facts.reached, .refl _⟩)
   have member := last.member ready.wait.current ⟨ready.member, ready.taken⟩
   have reach := (installedAt ready.wait).2.2.1
-  obtain ⟨z, hz, pre, _, front, redirects, maps, own⟩ :=
+  obtain ⟨z, hz, pre, _, inherits⟩ :=
     under state here ready.wait.waiting reach member (Lineage.lookupSelf get) active yt ne
   have sub : z <+: src.concerns := by rw [← Lineage.foundId get]; exact pre
-  have branch := Lineage.chain sub (adv.origin state)
+  exact ⟨t, get, active, z, hz, sub, Lineage.chain sub (adv.origin state), inherits⟩
+
+theorem waitingFrames (wait : MemberWaiting c env m y k st b ids n) :
+    st.frames = b.starter.frames :=
+  (installedAt wait).2.1
+
+/-- Counts change only at the origin of a step, including host production. -/
+theorem waitingCounts (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) (o : StrandId) (inside : y <+: o)
+    (away : ∀ z ∈ ids, ¬ z <+: o) : m.counts o = b.start.counts o := by
+  suffices ∀ u v, Reaches c env u v → Reaches c env b.start u → Reaches c env v m →
+      v.counts o = u.counts o from
+    this _ _ ready.wait.launch.2.2.2.2.2.2.2.2 (.refl _) (.refl _)
+  intro u v run
+  induction run with
+  | refl => intros; rfl
+  | step a d e src step later ih =>
+    intro pre post
+    refine (ih (pre.tail step) post).trans ?_
+    have reached := Lineage.append (fromStart ready.wait.launch) pre
+    apply (frameRecords C P c env a d src reached step).2.2.1 o
+    intro eq
+    subst o
+    obtain ⟨_, _, _, z, hz, _, branch, _⟩ :=
+      branchOfStep facts ready pre step (Lineage.append later post) inside
+    exact away z hz branch
+
+/-- A change within the launch has a write in the endpoint's trace.
+Its activation cannot have changed, since the target predates every
+child. A write through inherited redirects must be above the target. -/
+private theorem internal (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {cl : Cell} (hc : cl ∈ b.cells)
+    (u v : Machine P) (src : StepSource) (path : Reaches c env b.start u)
+    (step : stepAt c env u src = some v) (rest : Reaches c env v m)
+    (inside : y <+: u.originOf src.concerns)
+    (diff : ¬ PlaceAgrees u.store v.store (b.starter.reached cl.cell)) :
+    Change V den m b ids (b.starter.reached cl.cell) (u.originOf src.concerns) := by
+  obtain ⟨t, get, active, z, hz, sub, branch, front, redirects, maps, own⟩ :=
+    branchOfStep facts ready path step rest inside
+  have launch := ready.wait.launch
+  have before := Lineage.append (fromStart launch) path
   have onPath := Ordinary.onPath facts (Ordinary.advances facts ready.live)
   have during := onPath.step u v src before step rest
   have footprint : InFootprint u v (b.starter.reached cl.cell) :=
@@ -1388,12 +1568,17 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   · obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
     exact ⟨z, key, a, hz, startsAt ready.wait born fresh, branch, Or.inl mine, write,
       Or.inl ⟨mine, same⟩⟩
+  have tail := Reaches.step _ _ _ _ step rest
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
   have fits : JoinWrites.Fits b z t.reach a.place := checked write
-  have named := fits.resolve_right (fun h => (h.resolve_left mine) cl hc same)
+  have named := fits.resolve_right (fun h => (h.resolve_left mine).1 cl hc same)
   obtain ⟨q, plain, hit⟩ := named
+  have steps := preserves facts ready.live
+  have state := steps.state ⟨before, tail⟩
+  have last := steps.state (show PassesThrough c env m m from ⟨facts.reached, .refl _⟩)
+  have reach := (installedAt ready.wait).2.2.1
   have inner := (shaped state (Lineage.lookupSelf get) active).1
   rw [redirects] at inner hit
   have outer := (shaped last (Lineage.lookupSelf ready.wait.current) ready.running).1
@@ -1410,6 +1595,67 @@ private theorem internal (facts : MemberFacts c env J V den T m)
     plain hit inner outer maps ?_
   intro x hx eq
   exact mine ((eq.trans same.symm) ▸ own x hx)
+
+/-- A program write of a step below the waiting starter between the launch
+and the join belongs to one child's branch, is covered by that child's view,
+and is at a root the child owns or away from every cell. A release at an
+object's whole root is no ordinary write the statement around the site
+holds. -/
+theorem actualWrite (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
+    (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
+    (rest : Reaches c env v m) (inside : y <+: u.originOf src.concerns)
+    {e : Event} (he : e ∈ stepEvents u v) {d : Access} (kind : e.kind = .access d)
+    (write : d.writes = true) (ord : OrdinaryRoot d.place.root)
+    (held : ∀ o, d.place.root = .state o → o ∈ b.starter.reach.holding) :
+    ∃ z ∈ ids, ∃ key, b.Starts z key ∧ z <+: u.originOf src.concerns ∧
+      AccessCovered V den m z key d ∧
+      (OwnRoot z d.place.root ∨ ∀ cl ∈ b.cells, cl.cell.covers d.place ≠ true) := by
+  obtain ⟨t, get, active, z, hz, sub, branch, front, redirects, maps, _⟩ :=
+    branchOfStep facts ready path step rest inside
+  have launch := ready.wait.launch
+  have before := Lineage.append (fromStart launch) path
+  have onPath := Ordinary.onPath facts (Ordinary.advances facts ready.live)
+  have during := onPath.step u v src before step rest
+  obtain ⟨origin, i, record⟩ := during.recorded e he
+  have members := membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2
+  obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
+  have starts := startsAt ready.wait born fresh
+  have reach := (installedAt ready.wait).2.2.1
+  have program : m.objectReleaseAt i = false := by
+    apply Ordinary.notCleanup record kind ord
+    intro o root
+    have hold := held o root
+    rw [← reach] at hold
+    exact (onPath.point m ⟨facts.reached, .refl _⟩).live st
+      (List.mem_of_find?_eq_some ready.wait.current) ready.running o hold
+  have cov := facts.faithful.covered i e d z key record kind program (members _ born)
+    (origin.symm ▸ branch)
+  refine ⟨z, hz, key, starts, branch, cov, ?_⟩
+  by_cases mine : OwnRoot z d.place.root
+  · exact .inl mine
+  right
+  have tail := Reaches.step _ _ _ _ step rest
+  have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
+  have checked := JoinWrites.Log.events (u := u) (v := v) log he
+  rw [kind] at checked
+  have fits : JoinWrites.Fits b z t.reach d.place := checked write
+  rcases fits with named | owned | ⟨_, obKind, o, eq, notHeld⟩
+  · obtain ⟨q, _, hit⟩ := named
+    have steps := preserves facts ready.live
+    have state := steps.state ⟨before, tail⟩
+    have inner := (shaped state (Lineage.lookupSelf get) active).1
+    rw [redirects] at inner hit
+    intro cl hc
+    obtain ⟨dest, mem⟩ := maps cl hc
+    rw [hit]
+    exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩ (cellNames facts launch cl hc)
+  · exact (mine owned).elim
+  · exfalso
+    rw [eq] at ord held
+    cases obKind with
+    | frozen | word => simp [ObjKind.root, OrdinaryRoot] at ord
+    | shared => exact notHeld rfl (held o rfl)
 
 /-- Split the isolated trace at each step. In particular, equal lookups
 of an empty slot would not alone imply that the slot still exists. -/
@@ -1447,6 +1693,74 @@ private theorem soloFrame {z : StrandId} {start u : Machine P}
   rw [trace, show start.trace.size = start.trace.toList.length by simp, List.drop_left] at clear
   exact reverse (kept clear)
 
+/-- The key of a child's position is the one its launch gives it: no
+membership of the child's strand predates the launch, which reserves the
+strand's number. -/
+theorem childKey (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) : b.Starts z key := by
+  obtain ⟨_, _, _, _, _, _, born, _⟩ := position.birth
+  refine startsAt ready.wait born fun old => ?_
+  have launch := ready.wait.launch
+  have tail : Reaches c env b.before m :=
+    .step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 launch.2.2.2.2.2.2.2.2
+  have state := (preserves facts ready.live).state
+    (show PassesThrough c env m b.before from ⟨launch.1, tail⟩)
+  have used := state.records z key old
+  obtain ⟨j, _, eq⟩ := (installedAt ready.wait).2.2.2.allocated z hz
+  change z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] at eq
+  have lt := used b.frame.origin ((b.before.counts b.frame.origin).started + j)
+    (by rw [eq]; exact Lineage.self _)
+  omega
+
+/-- The completed strand inherited the starter's holding at the actual
+launch. The comparison transports it to the child's solo return. -/
+theorem childHolding (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child t : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) (seen : u.strand? z = some t) :
+    t.reach.holding = b.starter.reach.holding := by
+  have launch := ready.wait.launch
+  obtain ⟨_, _, _, _, _, _, listed, taken⟩ := position.birth
+  have reach := fromStart launch
+  have steps := preserves facts ready.live
+  have rest := launch.2.2.2.2.2.2.2.2
+  have start := steps.state (show PassesThrough c env m b.start from ⟨reach, rest⟩)
+  obtain ⟨x, get, member⟩ := start.taken z key ⟨listed, taken⟩
+  have holds := (initialRecord ready.wait hz (List.mem_of_find?_eq_some get)
+    (by rw [Lineage.foundId get]; exact Lineage.self z)).2
+  obtain ⟨r, lookup, keep⟩ := (steps.interval reach start rest (.refl _)).2.strand _ _ get
+  rw [position.strand] at lookup
+  cases lookup
+  obtain ⟨t', found, control, _⟩ := position.control
+  rw [seen] at found
+  cases found
+  rw [← control.2.2.1, keep.inheritReach member]
+  exact holds
+
+/-- A step of a child's run alone from the launch begins or ends no
+activation outside the child's subtree. -/
+theorem soloActs (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ a d, StepsAlone c env.solo z (fun _ => True) b.start a → stepBy c env.solo a z = some d →
+      ∀ i : ActId, ¬ z <+: i.1 → (i ∈ a.store.acts ↔ i ∈ d.store.acts) := by
+  have launch := ready.wait.launch
+  have starts := childKey facts ready hz position
+  have reach := fromStart launch
+  have unbarred := MemberSite.unbarred launch facts.faithful.sites facts.permitted starts.2.2.2.1
+  have proved : J.obligations ((V key.origin key.site).member key.index) = .proved := by
+    rw [starts.2.1, starts.1]
+    cases h : J.obligations ((V b.frame.origin (b.before.counts b.frame.origin).sites).member
+        key.index) <;> first | rfl | simp [Member.barred, h] at unbarred
+  have sound := facts.obligations _ _ _ position.birth proved
+  intro a d pre step
+  exact PlaceSource.soloActivations launch starts
+    (fun w path => ObjectPlaces.originAlong reach path.reaches z)
+    (fun w path => (sound w path).2.1) pre step
+
 /-- The completed strand inherited the starter's holding at the actual
 launch. The comparison transports it to the child's solo return. -/
 private theorem solo (facts : MemberFacts c env J V den T m)
@@ -1455,38 +1769,12 @@ private theorem solo (facts : MemberFacts c env J V den T m)
     (h : Returned c env T m b z key child u) (seen : u.strand? z = some t) :
     t.reach.holding = b.starter.reach.holding ∧
       PlaceAgrees u.store b.start.store (b.starter.reached cl.cell) := by
-  have launch := ready.wait.launch
-  have born := h.position.birth
-  obtain ⟨_, _, _, _, _, _, listed, taken⟩ := born
-  have starts := startsAt ready.wait listed h.newKey
-  have reach := fromStart launch
-  constructor
-  · have steps := preserves facts ready.live
-    have rest := launch.2.2.2.2.2.2.2.2
-    have start := steps.state (show PassesThrough c env m b.start from ⟨reach, rest⟩)
-    obtain ⟨x, get, member⟩ := start.taken z key ⟨listed, taken⟩
-    have holds := (initialRecord ready.wait hz (List.mem_of_find?_eq_some get)
-      (by rw [Lineage.foundId get]; exact Lineage.self z)).2
-    obtain ⟨r, lookup, keep⟩ := (steps.interval reach start rest (.refl _)).2.strand _ _ get
-    rw [h.position.strand] at lookup
-    cases lookup
-    obtain ⟨t', found, control, _⟩ := h.position.control
-    rw [seen] at found
-    cases found
-    rw [← control.2.2.1, keep.inheritReach member]
-    exact holds
-  · have unbarred := MemberSite.unbarred launch facts.faithful.sites facts.permitted starts.2.2.2.1
-    have proved : J.obligations ((V key.origin key.site).member key.index) = .proved := by
-      rw [starts.2.1, starts.1]
-      cases h : J.obligations ((V b.frame.origin (b.before.counts b.frame.origin).sites).member
-          key.index) <;> first | rfl | simp [Member.barred, h] at unbarred
-    have sound := facts.obligations _ _ _ h.position.birth proved
-    refine soloFrame (PlaceFrame.reached reach) ?_ h.position.alone
-      (fun e he a ha => h.clear e he a ha cl hc)
-    intro a d pre step act name root
-    exact PlaceSource.soloActivations launch starts
-      (fun w path => ObjectPlaces.originAlong reach path.reaches z)
-      (fun w path => (sound w path).2.1) pre step act (older facts ready.wait hc z hz act name root)
+  refine ⟨childHolding facts ready hz h.position seen, ?_⟩
+  refine soloFrame (PlaceFrame.reached (fromStart ready.wait.launch)) ?_ h.position.alone
+    (fun e he a ha => h.clear e he a ha cl hc)
+  intro a d pre step act name root
+  exact soloActs facts ready hz h.position a d pre step act
+    (older facts ready.wait hc z hz act name root)
 
 private theorem inputs (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) : JoinAvailable c env T m y st b ids := by
@@ -1539,6 +1827,157 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     have mark := (targets.2 cl hc).1
     rw [family] at mark
     exact mark.1
+
+/-- The starter's redirects at a launch reach only copies of its own first
+activation and of its enclosing members', never a copy of one of its direct
+children's: each child's identity extends the starter's. -/
+theorem starterRedirectsApart (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none)
+    (launch : b.Occurs c env m) {z : StrandId} {key : MemberKey} (starts : b.Starts z key) :
+    ∀ x ∈ b.starter.reach.redirect, ∀ i, x.2.root ≠ (copyPlace (z, 0) i).root := by
+  obtain ⟨reach, present, _, _, ⟨fs, frames⟩, _, _, step, rest⟩ := launch
+  have state := (preserves facts openEnd).state ⟨reach, .step _ _ _ (.strand b.starter.id) step rest⟩
+  have live : b.starter.completed = false := by
+    obtain ⟨_, _, raw⟩ := stepBy_next step
+    obtain ⟨_, ⟨t', found, active⟩, _⟩ := stepStrand_next_shape raw
+    have same : t' = b.starter := Option.some.inj (found.symm.trans present)
+    rw [← same]
+    exact active
+  have roots := (shaped state present live).2
+  have under : b.starter.id <+: b.frame.origin := by
+    have owner := (state.get present).owner
+    have origin : b.starter.origin = b.frame.origin := by simp only [Strand.origin, frames]
+    rw [origin] at owner
+    exact owner.under
+  have new : ¬ z <+: b.starter.id := by
+    intro pre
+    have l1 := Lineage.lengthLe pre
+    have l2 := Lineage.lengthLe under
+    rw [starts.2.2.2.2.1, starts.1] at l1
+    simp only [List.length_append, List.length_singleton] at l1
+    omega
+  intro x hx i
+  exact notAbove roots new hx i
+
+/-! ## Places between the launch and the join
+
+What the storage comparison after the join (#1164) reads of the actual
+execution: a child's run alone from the launch, the writes of its siblings,
+and the launch itself away from the child bindings. -/
+
+/-- A child's run alone from the launch keeps every activation outside its
+subtree. -/
+theorem soloActsAlong (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ act : ActId, ¬ z <+: act.1 → (act ∈ b.start.store.acts ↔ act ∈ u.store.acts) := by
+  have each := soloActs facts ready hz position
+  suffices ∀ a d, StepsAlone c env.solo z (fun _ => True) a d →
+      StepsAlone c env.solo z (fun _ => True) b.start a →
+      ∀ act : ActId, ¬ z <+: act.1 → (act ∈ a.store.acts ↔ act ∈ d.store.acts) from
+    this _ _ position.alone (.refl _)
+  intro a d path pre
+  induction path with
+  | refl => exact fun _ _ => Iff.rfl
+  | step a d e here first _ ih =>
+    intro act out
+    exact (each a d pre first act out).trans
+      (ih (pre.trans (.step _ _ _ here first (.refl _))) act out)
+
+/-- A child's run alone from the launch keeps the observation of a place no
+write of the run covers and whose binding lies outside the child's
+subtree. -/
+theorem soloObserve (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) {x : Place}
+    (outside : ∀ act name, x.root = .binding act name → ¬ z <+: act.1)
+    (clear : ∀ e ∈ stepEvents b.start u, ∀ a, e.kind = .access a → a.writes = true →
+      a.place.covers x = false) :
+    b.start.store.observe x = u.store.observe x :=
+  PlaceFrame.alone_observe (PlaceFrame.reached (fromStart ready.wait.launch)) position.alone
+    (fun a d pre step act name root => soloActs facts ready hz position a d pre step act
+      (outside act name root)) clear
+
+/-- A place covering one that another place overlaps overlaps that place. -/
+theorem overlapsOfCover {p q x : Place} (hp : p.covers x = true) (over : q.overlaps x = true) :
+    p.overlaps q = true := by
+  unfold Place.overlaps at over
+  rcases Bool.or_eq_true_iff.mp over with h | h
+  · exact overlapsOfCommon hp h
+  · simp [Place.overlaps, ov_covers_trans hp h]
+
+/-- Once a write of child `z`, covered by its view, covers `x`, no sibling's
+write between the launch and the join overlaps `x`; so only the child's
+branch, and steps outside the starter, from which `x` is protected, change
+it. -/
+theorem outsideChild (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} {key : MemberKey}
+    (xz : b.Starts z key) {n₁ : Machine P} (atOne : ∀ x ∈ b.start.members, x ∈ n₁.members)
+    {a : Access} (ac : AccessCovered V den n₁ z key a) (aw : a.writes = true)
+    {x : Place} (cover : a.place.covers x = true) (ord : OrdinaryRoot x.root)
+    (held : ∀ o, x.root = .state o → o ∈ b.starter.reach.holding)
+    (notChild : ∀ z' ∈ ids, ∀ act name, x.root = .binding act name → ¬ z' <+: act.1)
+    (outY : OutsidePreserves c env b.start m y x) : OutsidePreserves c env b.start m z x := by
+  intro u v src path step rest notZ
+  have launch := ready.wait.launch
+  have reached := Lineage.append (fromStart launch) path
+  by_cases inside : y <+: u.originOf src.concerns
+  · apply memberPlaceFrame _ _ c env u v src _ reached step
+    rintro (⟨e, he, d, kind, dw, over⟩ | ⟨act, name, root, changed⟩)
+    · by_cases same : d.place.root = x.root
+      · obtain ⟨z', _, key', xz', under, dc, reach⟩ := actualWrite facts ready path step rest
+          inside he kind dw (same ▸ ord) (fun o r => held o (same ▸ r))
+        have different : z ≠ z' := fun eq => notZ (eq ▸ under)
+        have apart := writesApart facts launch atOne
+          (membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2) xz xz' different ac dc aw dw reach
+        rw [overlapsOfCover cover over] at apart
+        cases apart
+      · rw [ov_overlaps_of_root same] at over
+        cases over
+    · obtain ⟨_, _, _, z', hz', _, branch, _⟩ := branchOfStep facts ready path step rest inside
+      have during := (Ordinary.onPath facts (Ordinary.advances facts ready.live)).step u v src
+        reached step rest
+      exact notChild z' hz' act name root (Lineage.chain branch (during.acts act changed).1)
+  · exact outY u v src path step rest inside
+
+/-- With no write below the waiting starter at or above `x` between the launch
+and the join, the join's entry shows at `x` what the launch left. -/
+theorem keptSinceLaunch (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {x : Place}
+    (notChild : ∀ z ∈ ids, ∀ act name, x.root = .binding act name → ¬ z <+: act.1)
+    (outY : OutsidePreserves c env b.start m y x)
+    (quiet : ∀ u v src, Reaches c env b.start u → stepAt c env u src = some v →
+      Reaches c env v m → y <+: u.originOf src.concerns → ∀ e ∈ stepEvents u v, ∀ d,
+        e.kind = .access d → d.writes = true → d.place.covers x = false) :
+    b.start.store.observe x = m.store.observe x := by
+  suffices ∀ u w, Reaches c env u w → Reaches c env b.start u → Reaches c env w m →
+      u.store.observe x = w.store.observe x from
+    this _ _ ready.wait.launch.2.2.2.2.2.2.2.2 (.refl _) (.refl _)
+  intro u w run
+  induction run with
+  | refl => intros; rfl
+  | step a d e src step later ih =>
+    intro pre post
+    refine Eq.trans ?_ (ih (pre.tail step) post)
+    have rest := Lineage.append later post
+    by_cases inside : y <+: a.originOf src.concerns
+    · have reached := Lineage.append (fromStart ready.wait.launch) pre
+      refine (PlaceFrame.step (PlaceFrame.reached reached) step).observes
+        (fun ev he acc kind hw => quiet a d src pre step rest inside ev he acc kind hw) ?_
+      intro act name root
+      apply Classical.byContradiction
+      intro changed
+      obtain ⟨_, _, _, z, hz, _, branch, _⟩ := branchOfStep facts ready pre step rest inside
+      have during := (Ordinary.onPath facts (Ordinary.advances facts ready.live)).step a d src
+        reached step rest
+      exact notChild z hz act name root (Lineage.chain branch (during.acts act changed).1)
+    · exact PlaceFrame.agrees_observe (outY a d src pre step rest inside)
+
+/-- Every membership at the launch is still listed at the join. -/
+theorem membersAtJoin (ready : JoinReady c env m y k st b ids n) :
+    ∀ x ∈ b.start.members, x ∈ m.members :=
+  membersKept (fromStart ready.wait.launch) ready.wait.launch.2.2.2.2.2.2.2.2
 
 end
 end JoinProtection

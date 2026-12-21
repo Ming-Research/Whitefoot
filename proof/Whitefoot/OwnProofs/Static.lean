@@ -469,9 +469,9 @@ theorem Fits.append (hx : Fits b m xs) (hy : Fits b m ys)
   exact sep x h y k
 
 theorem Fits.bindRef (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
-    (hl : Within b m ls) (subj : List (Loc Ty × RPlace Ty) := []) :
-    Fits b m (a.bindRef r ls subj).holders := by
-  apply (h.filter (·.name != r)).append (ys := [{name := r, targets := ls}])
+    (hl : Within b m ls) (subj : RefSubjects Ty := {}) {capturedRange : Bool} :
+    Fits b m (a.bindRef r ls subj capturedRange).holders := by
+  apply (h.filter (·.name != r)).append (ys := [{name := r, targets := ls, capturedRange}])
   · exact ⟨by simp, by simpa using hr, by simpa using hl⟩
   · intro x hx y hy
     rw [List.mem_singleton.mp hy]
@@ -676,7 +676,7 @@ theorem Holds.form (ha : Holds b m a) (c : Ctx Ty) (x : String) (p : RPlace Ty)
   unfold formRef
   split
   · exact ha.mono (Nat.le_add_right _ _)
-  · exact Fits.bindRef (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp) (lengthSubjects a p)
+  · exact Fits.bindRef (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp) _
 
 theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
     (hn : ∀ x ∈ bs, x.1 ∈ vars b) (hp : p.root ∈ roots b) :
@@ -740,13 +740,14 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
   | call => exact ha.call _ _ _ _
   | ret s r =>
     cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
-  | pop =>
+  | pop p _ =>
     simp only [evStep, popStep]
     split
     · exact ha
     split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · have noted : Holds b m (a.recordWrite (resolve a p)) := ha
+      exact ((noted.invalidate _ _ _).write _ _).bind _
   | scopeExit => exact Fits.filter (ha.invalidate _ _ _) _
 
 omit [DecidableEq Ty] in
@@ -1134,7 +1135,8 @@ variable {Ty : Type} {b : Body Ty} {j n k : Nat} {old cur : List (Holder Ty)}
 def occupied (x : Holder Ty) := x.targets.length
 
 def holderScore (k : Nat) (x : Holder Ty) :=
-  total (locScore k) x.targets + (if x.invalid.isSome then 2 else 1)
+  total (locScore k) x.targets + (if x.invalid.isSome then 2 else 1) +
+    (if x.capturedRange then 0 else 1)
 
 def Stored (b : Body Ty) (j n : Nat) (x : Holder Ty) :=
   x.name ∈ vars b ∧ Slots b (j, x.name) n x.targets
@@ -1164,29 +1166,40 @@ theorem Header.lookup (h : Header b j n old) (hx : x ∈ old) :
     · have ne : y.name ≠ x.name := fun e => fresh (e.symm ▸ List.mem_map_of_mem hx)
       simp [ne, ih hx tail]
 
-/-- After the only possible change of validity, even the reason is kept.
-This is needed for equality of the lists compared by `settle`. -/
-theorem update_holder {ls : List (Loc Ty)} {why : Option String}
+/-- Invalidity keeps its reason, and the captured-range guarantee can only
+be lost. Both changes advance the summary's score. -/
+theorem update_holder {ls : List (Loc Ty)} {why : Option String} {capturedRange : Bool}
     (h : Stored b j n x)
     (p : Progress List.length (total (locScore k)) (Slots b (j, x.name)) n x.targets ls)
-    (keep : ∀ w, x.invalid = some w → why = some w) :
-    Progress occupied (holderScore k) (Stored b j) n x {x with targets := ls, invalid := why} := by
+    (keep : ∀ w, x.invalid = some w → why = some w)
+    (keepRange : capturedRange = true → x.capturedRange = true) :
+    Progress occupied (holderScore k) (Stored b j) n x {x with targets := ls, invalid := why, capturedRange} := by
   refine ⟨p.more, ?_, ⟨h.1, p.valid⟩, fun he d hd => ⟨hd.1, p.kept he d hd.2⟩⟩
   have flag : x.invalid = why ∨
       (if x.invalid.isSome then 2 else 1 : Nat) < (if why.isSome then 2 else 1 : Nat) := by
     cases hi : x.invalid with
     | some w => exact .inl (keep w hi).symm
     | none => cases why <;> simp
+  have rangeFlag : x.capturedRange = capturedRange ∨
+      (if x.capturedRange then 0 else 1 : Nat) < (if capturedRange then 0 else 1 : Nat) := by
+    cases hx : x.capturedRange <;> cases hr : capturedRange <;> simp_all
+  have flagLe : (if x.invalid.isSome then 2 else 1 : Nat) ≤ (if why.isSome then 2 else 1 : Nat) := by
+    rcases flag with eq | lt
+    · simp [eq]
+    · exact Nat.le_of_lt lt
+  have rangeLe : (if x.capturedRange then 0 else 1 : Nat) ≤ (if capturedRange then 0 else 1 : Nat) := by
+    rcases rangeFlag with eq | lt
+    · simp [eq]
+    · exact Nat.le_of_lt lt
   simp only [holderScore]
   rcases p.strict with he | lt
   · rw [← he]
-    rcases flag with eq | lt
-    · left; rw [← eq]
+    rcases flag with eq | flagLt
+    · rcases rangeFlag with eqRange | rangeLt
+      · left; rw [← eq, ← eqRange]
+      · right; omega
     · right; omega
-  · right
-    rcases flag with eq | h'
-    · rw [eq]; omega
-    · omega
+  · right; omega
 
 variable [DecidableEq Ty]
 
@@ -1208,9 +1221,11 @@ theorem add_progress (hk : n ≤ k) (h : Stored b j n x) (name : x.name = g.name
     exact contribute_progress hk hu (hy l (List.mem_filter.mp hl).1)
   · intro w hw
     simp [hw]
+  · intro kept
+    exact (Bool.and_eq_true_iff.mp kept).1
 
 def previous (old : List (Holder Ty)) (g : Holder Ty) :=
-  (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
+  (old.find? (·.name == g.name)).getD { name := g.name, targets := [], capturedRange := true }
 
 theorem summary_progress (hk : n ≤ k) (h : Header b j n old) (hn : g.name ∈ vars b)
     (hb : ∀ s ∈ backs, Holds b n s) :
@@ -1301,7 +1316,7 @@ def grow (b : Body Ty) := growth (b.nodes.flatMap (·.evs))
 def ceiling (b : Body Ty) := grow b * (slots b + 1)
 
 def limit (b : Body Ty) :=
-  2 * b.nodes.length * (vars b).length + slots b * (ceiling b + 2)
+  3 * b.nodes.length * (vars b).length + slots b * (ceiling b + 2)
 
 def depth (b : Body Ty) (ex : Joins.Summaries Ty) := grow b * total filled ex
 
@@ -1360,7 +1375,7 @@ theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
 
 theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
     total (points (ceiling b)) (rows b f) ≤ limit b := by
-  let cap := (roots b).length * (ceiling b + 2) + 2
+  let cap := (roots b).length * (ceiling b + 2) + 3
   have per : ∀ r ∈ rows b f, points (ceiling b) r ≤ (vars b).length * cap := by
     intro r hr
     have hd : Header b r.1 _ r.2 := h r hr
@@ -1371,7 +1386,7 @@ theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
       intro l _
       cases l <;> simp only [locScore] <;> omega
     unfold holderScore cap
-    split <;> omega
+    split <;> split <;> omega
   have he : b.nodes.length * ((vars b).length * cap) = limit b := by
     unfold limit slots cap
     rw [← Nat.mul_assoc, Nat.mul_add, ← Nat.mul_assoc, Nat.add_comm]

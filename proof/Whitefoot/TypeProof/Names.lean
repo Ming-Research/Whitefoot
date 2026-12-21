@@ -467,7 +467,8 @@ private theorem nominalKeys {pr : Params} {l3 : L3Params} {p : Program}
           have same := (Prod.mk.inj eq).1
           rw [List.mem_eraseDups, List.mem_filter] at hn
           simp [same] at hn
-  simp only [Modules.Program.nominals, List.map_flatMap, List.map_map, Function.comp_def, sourceKey]
+  simp only [Modules.Program.nominals, nominalsFrom, List.map_flatMap, List.map_map,
+    Function.comp_def, sourceKey]
   exact all _ p.unitModules (Nat.le_refl _) (fun {_} h => h)
 
 private abbrev Own := ModId × String × Decl
@@ -483,7 +484,7 @@ private def row (x : Own) := (DeclId.program x.1 x.2.1, x.2.2)
 private theorem rows (pr : Params) (l3 : L3Params) (p : Program) :
     (Inventory.ofProgram pr l3 p).decls = Prelude.decls ++ Host.decls ++
       (p.nominals.filterMap (own pr l3 p)).map row := by
-  simp only [Inventory.ofProgram, List.map_filterMap]
+  simp only [Inventory.ofProgram, Inventory.ofNominals, List.map_filterMap]
   congr 2
   funext x
   obtain ⟨m, f, d⟩ := x

@@ -489,10 +489,14 @@ def ownedStepTys (inv : Inventory) (t : Ty) : List Ty :=
   | .named _ ts cs => partsStepTys inv t ts cs (rowOf inv t).parts
   | _ => []
 
+/-- A form with owned elements and constant capacity zero holds no elements. -/
+def hasZeroElementCapacity (inv : Inventory) (t : Ty) : Bool :=
+  zeroCapacity t && (rowOf inv t).parts == .elementsOwned
+
 /-- The owned parts a value of the type can hold one step below it: its owned
 parts' types, but no element of a form of constant capacity zero. -/
 def holdingStepTys (inv : Inventory) (t : Ty) : List Ty :=
-  if zeroCapacity t && (rowOf inv t).parts == .elementsOwned then [] else ownedStepTys inv t
+  if hasZeroElementCapacity inv t then [] else ownedStepTys inv t
 
 /-- From a handle whose Drop cell is `as state`, its state type. -/
 def stateStepTys (inv : Inventory) (t : Ty) : List Ty :=

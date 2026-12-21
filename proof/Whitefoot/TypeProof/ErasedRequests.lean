@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.ArgumentColumns
 import Whitefoot.TypeProof.PartTypes
 
 /-! # Nominal checks at one representative of each erased key
@@ -59,37 +60,10 @@ private theorem sameScope (formed : Formed pr l3 p)
 
 /-! ## What the template reads -/
 
-private theorem constantsErase (xs : List Argument) : constants (eraseArgs true xs) = constants xs := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    unfold constants at *
-    cases a <;> simp [eraseArgs, Argument.kind, Argument.erase, ih]
-
-mutual
-private theorem typeErase (a : Argument) : typePart a.erase = typePart a := by
-  cases a with
-  | nominal id xs => simp only [Argument.erase, typePart, typesErase xs, constantsErase]
-  | _ => rfl
-
-private theorem typesErase (xs : List Argument) : typeParts (eraseArgs true xs) = typeParts xs := by
-  cases xs with
-  | nil => rfl
-  | cons a xs =>
-    rw [eraseArgs]
-    split
-    · rename_i test
-      have fn : a.kind = .fn := beq_iff_eq.mp (Bool.and_eq_true_iff.mp test).2
-      have empty : typePart a = none := by cases a <;> first | rfl | contradiction
-      rw [typeParts, empty, typesErase xs]
-      rfl
-    · rw [typeParts, typeErase a, typesErase xs, typeParts]
-end
-
 private theorem projections (h : eraseArgs true xs = eraseArgs true ys) :
     typeParts xs = typeParts ys ∧ constants xs = constants ys :=
-  ⟨(typesErase xs).symm.trans ((congrArg typeParts h).trans (typesErase ys)),
-   (constantsErase xs).symm.trans ((congrArg constants h).trans (constantsErase ys))⟩
+  ⟨(typesErase true xs).symm.trans ((congrArg typeParts h).trans (typesErase true ys)),
+   (constantsErase true xs).symm.trans ((congrArg constants h).trans (constantsErase true ys))⟩
 
 theorem faults (e : EntryCase) (formed : Formed e.pr e.l3 e.p) : SameFaults e := by
   intro i j _ _ d d' hd hd' eq
@@ -106,43 +80,6 @@ of substitution will drop it. Its value is immaterial to this key. -/
 private structure Agree (xs ys : List Argument) : Prop where
   kept : eraseArgs true xs = eraseArgs true ys
   functions : (fnArgs xs).length = (fnArgs ys).length
-
-private theorem counts (xs : List Argument) :
-    (typeParts xs).length = (xs.map Argument.kind).count .ty ∧
-    (constants xs).length = (xs.map Argument.kind).count .const ∧
-    (fnArgs xs).length = (xs.map Argument.kind).count .fn := by
-  induction xs with
-  | nil => exact ⟨rfl, rfl, rfl⟩
-  | cons x xs ih =>
-    obtain ⟨t, c, f⟩ := ih
-    unfold constants at c ⊢
-    unfold fnArgs at f ⊢
-    cases x <;> simp [typeParts, typePart, Argument.kind, t, c] <;> exact f
-
-private theorem fitsKinds {sc : NameScope} {id : DeclId}
-    (hx : fitsNominal sc id xs = true) (hy : fitsNominal sc id ys = true)
-    (cs : constants xs = constants ys) : xs.map Argument.kind = ys.map Argument.kind := by
-  have n := (counts xs).2.1.symm.trans ((congrArg List.length cs).trans (counts ys).2.1)
-  cases h : nominalHeader sc id with
-  | none => simp [fitsNominal, h] at hx
-  | some ks =>
-    simp only [fitsNominal, h, Option.any_some, Bool.or_eq_true, Bool.and_eq_true,
-      beq_iff_eq] at hx hy
-    rcases hx with x | ⟨x, _⟩ <;> rcases hy with y | ⟨y, _⟩
-    · exact x.trans y.symm
-    · rw [x.trans y.symm] at n
-      simp at n
-    · rw [y.trans x.symm] at n
-      simp at n
-    · exact List.append_cancel_right (x.trans y.symm)
-
-private theorem splitParts {α : Type} {l r u v : List α}
-    (eq : l ++ r = u ++ v) (len : l.length = u.length) : l = u ∧ r = v := by
-  have first := congrArg (List.take l.length) eq
-  simp only [List.take_left] at first
-  rw [len, List.take_left] at first
-  subst u
-  exact ⟨rfl, List.append_cancel_left eq⟩
 
 private theorem eraseCons (a : Argument) (xs : List Argument) :
     eraseArgs true (a :: xs) = eraseArgs true [a] ++ eraseArgs true xs := by
@@ -167,7 +104,10 @@ private theorem recoverArg (sc : NameScope) (a b : Argument)
   rename_i id as' id' bs
   obtain ⟨rfl, types, consts⟩ := t
   rw [fullArgument, Bool.and_eq_true] at ha hb
-  have args := recoverList sc as' bs ha.2 hb.2 (fitsKinds ha.1 hb.1 consts) types consts
+  have len : (eraseArgs true as').length = (eraseArgs true bs).length := by
+    change constants as' = constants bs at consts
+    rw [(nominal_columns as').1, (nominal_columns bs).1, types, consts]
+  have args := recoverList sc as' bs ha.2 hb.2 (nominal_kinds ha.1 hb.1 len) types consts
   simp [eraseArgs, Argument.kind, Argument.erase, args]
 
 private theorem recoverList (sc : NameScope) (xs ys : List Argument)
@@ -185,9 +125,9 @@ private theorem recoverList (sc : NameScope) (xs ys : List Argument)
       obtain ⟨k, ks'⟩ := List.cons.inj ks
       have k1 : [x].map Argument.kind = [y].map Argument.kind := by simp [k]
       have lenT : (typeParts [x]).length = (typeParts [y]).length := by
-        rw [(counts [x]).1, (counts [y]).1, k1]
+        rw [(argument_counts [x]).1, (argument_counts [y]).1, k1]
       have lenC : (constants [x]).length = (constants [y]).length := by
-        rw [(counts [x]).2.1, (counts [y]).2.1, k1]
+        rw [(argument_counts [x]).2, (argument_counts [y]).2, k1]
       have tcons (z : Argument) (zs : List Argument) :
           typeParts (z :: zs) = typeParts [z] ++ typeParts zs := by simp [typeParts]
       rw [tcons x xs, tcons y ys] at ts
@@ -200,7 +140,8 @@ end
 
 private theorem functionsEq (h : xs.map Argument.kind = ys.map Argument.kind) :
     (fnArgs xs).length = (fnArgs ys).length := by
-  rw [(counts xs).2.2, (counts ys).2.2, h]
+  simpa only [fnArgs, List.filter_map, List.length_map, Function.comp_def] using
+    congrArg (fun ks : List Kind => (ks.filter (· == Kind.fn)).length) h
 
 private theorem parents {e : EntryCase} {i j : Instance} (formed : Formed e.pr e.l3 e.p)
     (hi : e.reaches i) (hj : e.reaches j) (hd : e.requests i d) (hd' : e.requests j d')
@@ -210,7 +151,7 @@ private theorem parents {e : EntryCase} {i j : Instance} (formed : Formed e.pr e
   have b := (e.view e.r e.entry j hj).2.2.2.1 d' hd'
   rw [NominalDemand.term, fullArgument, Bool.and_eq_true, scope] at a
   rw [NominalDemand.term, fullArgument, Bool.and_eq_true] at b
-  exact ⟨scope, args, functionsEq (fitsKinds a.1 b.1 (projections args).2)⟩
+  exact ⟨scope, args, functionsEq (nominal_kinds a.1 b.1 (congrArg List.length args))⟩
 
 private theorem callers {e : EntryCase} {enc : Encoding} {i j : Instance}
     (formed : Formed e.pr e.l3 e.p) (faith : EncodingFaithful enc) (view : ViewOf enc e.pr e.l3 e.p)
@@ -224,7 +165,7 @@ private theorem callers {e : EntryCase} {enc : Encoding} {i j : Instance}
   obtain ⟨kj, fj⟩ := vj.2.1 sc (fn ▸ scope)
   have kinds := ki.trans kj.symm
   have len : (typeParts i.args).length = (typeParts j.args).length := by
-    rw [(counts i.args).1, (counts j.args).1, kinds]
+    rw [(argument_counts i.args).1, (argument_counts j.args).1, kinds]
   obtain ⟨_, _, _, _, _, _, read⟩ := faith
   have ri := read _ i formed.declarations vi.1 vi.2.2.2.2.2.1
   have rj := read _ j formed.declarations vj.1 vj.2.2.2.2.2.1
@@ -418,10 +359,10 @@ private theorem inferredUse (run : Run e ds) (hi : e.reaches i) (inputs : Inputs
     {s : Modules.Site} (inf : Inferred e.pr e.l3 e.p i s b) : Covered e ds b := by
   obtain ⟨j, fn, agree, seeds⟩ := seeded run hi
   cases inf with
-  | constant sc s src _ defined mem item =>
+  | constant sc s src a _ defined mem item sub =>
     intro d hd
     exact seeds { d with request := s }
-      (.inr (.inl ⟨b, .constant sc s src b (fn ▸ defined) mem item, atSite hd⟩))
+      (.inr (.inl ⟨b, .constant sc s src a b (fn ▸ defined) mem item sub, atSite hd⟩))
   | signature sc a b boundary item sub =>
     apply transport (agree sc (.inr boundary)) inputs sub
     intro b' sub' d hd

@@ -25,11 +25,6 @@ private abbrev named (sc : NameScope) (s : Site) (w : TyW) : List DeclRef :=
       | _ => none
     | _ => none
 
-private abbrev member (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) : Option DeclRef :=
-  match fnArgTarget sc q pt s with
-  | .ok (.member r ..) => some r
-  | _ => none
-
 private theorem named_iff {s : Site} {w : TyW} :
     y ∈ named sc s w ↔
       ∃ q b, Modules.WTok.name q 0 ∈ w ∧ groupTarget sc none s q = some (.binding y b) := by
@@ -54,21 +49,26 @@ private theorem named_iff {s : Site} {w : TyW} :
     simp only [*, ite_true]
 
 private theorem member_iff {pt : Point} {s : Site} {q : Modules.Path} :
-    member sc pt s q = some y ↔ ∃ b j, fnArgTarget sc q pt s = .ok (.member y b j) := by
+    bindingMemberDependency sc pt s q = some y ↔ ∃ b j, DeclaredMember sc pt s q y b j := by
   constructor
   · intro h
-    unfold member at h
+    unfold bindingMemberDependency at h
     split at h <;> try contradiction
+    rename_i r b group
+    obtain ⟨i, decl, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨j, idx, h⟩ := Option.bind_eq_some_iff.mp h
     cases h
-    exact ⟨_, _, by assumption⟩
-  · rintro ⟨b, j, h⟩
-    simp only [member, h]
+    exact ⟨b, j, DeclaredMember.of_interface group decl idx⟩
+  · rintro ⟨b, j, group, src, target, args, ir, i, loc, app, found, idx⟩
+    have decl : declaredBindingInterface sc y b = some i :=
+      declaredBindingInterface_iff.mpr ⟨src, target, args, ir, loc, app, found⟩
+    simp [bindingMemberDependency, group, decl, idx]
 
 private theorem raw_iff :
     y ∈ (rawTokens d).filterMap (fun (pt, s, q, _, a, _) =>
-      if a == 0 then member sc pt s q else none) ↔
+      if a == 0 then bindingMemberDependency sc pt s q else none) ↔
     ∃ pt s q k rest, (pt, s, q, k, 0, rest) ∈ rawTokens d ∧
-      ∃ b j, fnArgTarget sc q pt s = .ok (.member y b j) := by
+      ∃ b j, DeclaredMember sc pt s q y b j := by
   rw [List.mem_filterMap]
   constructor
   · rintro ⟨⟨pt, s, q, k, a, rest⟩, ht, h⟩
@@ -83,15 +83,15 @@ private theorem deps_iff :
       (∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
         (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.qualifier ++ e.targs)) ∧
         ∃ q b, Modules.WTok.name q 0 ∈ w ∧ groupTarget sc none s q = some (.binding y b)) ∨
-      (∃ e ∈ d.entries, e.qualifier = [] ∧ ∃ b j, fnArgTarget sc e.fn none e.site = .ok (.member y b j)) ∨
+      (∃ e ∈ d.entries, e.qualifier = [] ∧ ∃ b j, DeclaredMember sc none e.site e.fn y b j) ∨
       (∃ pt s q k rest, (pt, s, q, k, 0, rest) ∈ rawTokens d ∧
-        ∃ b j, fnArgTarget sc q pt s = .ok (.member y b j)) := by
+        ∃ b j, DeclaredMember sc pt s q y b j) := by
   change y ∈ ((d.bindsTo.map (·.2)).getD []).flatMap (named sc d.site) ++
     d.entries.flatMap (fun e =>
-      (if e.qualifier.isEmpty then (member sc none e.site e.fn).toList else []) ++
+      (if e.qualifier.isEmpty then (bindingMemberDependency sc none e.site e.fn).toList else []) ++
       (e.qualifier ++ e.targs).flatMap (named sc e.site)) ++
     (rawTokens d).filterMap (fun (pt, s, q, _, a, _) =>
-      if a == 0 then member sc pt s q else none) ↔ _
+      if a == 0 then bindingMemberDependency sc pt s q else none) ↔ _
   simp only [List.mem_append, List.mem_flatMap, named_iff, raw_iff]
   constructor
   · rintro ((⟨w, hw, h⟩ | ⟨e, he, h | ⟨w, hw, h⟩⟩) | raw)
@@ -114,9 +114,9 @@ private theorem deps_iff :
 
 private theorem member_along (res : LookupExtendsResolve) {pt : Point} {s : Site}
     {q : Modules.Path} {name : String} {j : Nat}
-    (get : fnArgTarget sc q pt s = .ok (.member (.decl n name) d j)) :
+    (get : DeclaredMember sc pt s q (.decl n name) d j) :
     Along sc.p sc.m n := by
-  have h : fnArgGroup sc q pt s = some (.binding (.decl n name) d) := fnArgTarget_origin get
+  have h := get.1
   unfold fnArgGroup at h
   obtain ⟨_, _, target⟩ := Option.bind_eq_some_iff.mp h
   exact WrittenCycles.binding_along res target
@@ -485,7 +485,7 @@ private abbrev report (ds : Rows) (row : NameScope × DeclView) : Option Staged 
 
 private theorem staged {bad : Staged} (h : bad ∈ bindingCycleFaults pr l3 p m) :
     bad ∈ moduleStaged pr l3 p m := by
-  simp only [moduleStaged, List.mem_append]
+  simp only [moduleStaged, ModuleChecks.staged, moduleChecks, List.mem_append]
   exact .inl (.inl (.inl (.inr h)))
 
 end L3.BindingCycles

@@ -392,6 +392,11 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
       | (cases h; done)
       | (cases h; exact hm)
       | (cases h; exact ht)
+      | (cases h
+         show ReleaseTrace (m.lastReturn st.id f.act)
+         rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+         · exact hm
+         · exact ht)
       | (cases h; apply emit_quiet; exact hm; simp [quiet])
       | (rename_i hw; have hwr := write_ok hm hw; cases h; exact hwr)
       | (rename_i _ hw; have hwr := writes_ok (by exact ht) hw; cases h; exact hwr)
@@ -538,7 +543,7 @@ the trace proof joined to the three remaining obligations. Block Z can
 supply the frame hypothesis, and `RowEventsAgree` by `rowEventsAgree_of_shared`,
 by applying `allAgree_of_reached` to the same step obligations used for
 `FramesAgree`. The trace proof and the three
-obligations read the run's one strand (`Program.sequential`), so of a
+obligations read the run's one strand (`OwnProgram.sequential`), so of a
 program that is not sequential the statement stays open. -/
 theorem releasedExactlyOnce_of_obligations
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)

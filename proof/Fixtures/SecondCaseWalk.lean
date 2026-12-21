@@ -39,6 +39,12 @@ def noCreation : RowResult Pt → Bool
   | .ok _ _ (.create ..) => false
   | _ => true
 
+/-- The second transcription neither begins nor waits at a statement. -/
+def noStatement (m : M) (st : Strand Pt) : Bool :=
+  (beginCapture secondCaseLowered m st).isNone && match st.mode with
+    | .atomic .. => false
+    | _ => true
+
 /-- Test exactly the frame shape in RunningFrame, including its pending
 list. The test also applies to nodes with no ownership question. -/
 def runningAll (m : M) (test : Strand Pt → F → Bool) : Bool :=
@@ -49,7 +55,8 @@ def runningAll (m : M) (test : Strand Pt → F → Bool) : Bool :=
 
 def node (m : M) : Bool :=
   envFree secondCaseLowered m && m.record &&
-    (m.strands.all fun s => s.frames.tail.all fun f => (captures m f).isEmpty) &&
+    (m.strands.all fun s => noStatement m s && s.frames.tail.all fun f => (captures m f).isEmpty) &&
+    statementObjectsLiveB m &&
     runningAll m fun s f =>
       frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some (valuation m f)
         ins m s f && noCreation (rowResult m s f)
