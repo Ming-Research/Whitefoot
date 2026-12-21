@@ -934,10 +934,9 @@ MemberJoinObjects L12 open
 ObjectRootSteps L12 proved objectRootSteps
 AbsentRootsEmpty L12 proved absentRootsEmpty
 JoinChildrenFresh L12 proved joinChildrenFresh
-# #1595 states the state-root half beside AbsentRootsEmpty; an owning item is open.
-AbsentStateRootsEmpty L12 open
+AbsentStateRootsEmpty L12 proved absentStateRootsEmpty
 # #1600 ConcurrencyProof/JoinObjectInputs.lean
-JoinObjectInputsHold L12 open
+JoinObjectInputsHold L12 proved joinObjectInputsHold
 # #1601 ConcurrencyProof/JoinFrozen.lean
 JoinFrozenAgree L12 proved joinFrozenAgree
 # #1602 corrected the comparison of words; #1639 proves this in
