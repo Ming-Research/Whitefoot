@@ -237,7 +237,8 @@ theorem otherExitStacksAgree_of_holding (hold : AtomicStackHolds) (states : Stat
   have hends : ∀ x ∈ es, ¬ Readable t other.holding x := by
     intro x hx hz
     obtain ⟨y, rfl⟩ := ExitHistory.endingNames reach run res x hx
-    exact hne (fid.symm.trans hz).symm
+    have hz' : f.act.1 = t := hz
+    exact hne (fid.symm.trans hz').symm
   obtain ⟨new0, htrace0, hnew0⟩ := ExitSeparate.afterRow_new m st.id store evs hrec
   have hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
@@ -266,6 +267,7 @@ theorem otherExitStacksAgree_of_holding (hold : AtomicStackHolds) (states : Stat
   -- what the other strand's frames read
   have hframes : ∀ g ∈ other.frames, ∀ n, Readable t other.holding (.binding g.act n) := by
     intro g hg n
+    show g.act.1 = t
     exact (ExitHistory.frame_ids reach hend memT g hg).trans hidt
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother0).2.2
   have stateF := states C P Ty R m t other reach hend hother0

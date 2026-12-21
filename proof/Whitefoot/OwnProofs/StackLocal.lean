@@ -1,5 +1,5 @@
 import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.OwnProofs.ExitFacts
+import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.StackOrder
 
 /-!
@@ -196,6 +196,7 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
   rw [hrt]
   exact key
 
+omit [Code C P] in
 theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Frame P}
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hg : ∀ n, Z (.binding g.act n))
@@ -208,6 +209,7 @@ theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Fr
 
 /-! ## The stack -/
 
+omit [Code C P] in
 theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     (hT : ∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
       R.FrameAgreesAt m' frames g holes rel)
