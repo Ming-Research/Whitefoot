@@ -497,9 +497,9 @@ private theorem entry_pairs {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation
     (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
   have same : y = x := by
     have h1 : ((args.take cb.params.length).map Prod.fst)[k]? = some y := by
-      simp [List.getElem?_map, hAk]
+      simp only [List.getElem?_map, hAk, Option.map_some]
     rw [List.map_take, hnames, Body.boundNames,
-      show cb.params.length = (cb.params.map Prod.fst).length by simp, List.take_left,
+      show cb.params.length = (cb.params.map (fun x => x.fst)).length by simp, List.take_left,
       List.getElem?_map, hk] at h1
     simpa using h1.symm
   subst same
@@ -516,7 +516,7 @@ theorem call_entries {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume)) :
     ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
-      ∀ k x t, cb.params[k]? = some (x, t, .ref) →
+      ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
         ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
   obtain ⟨fn, j, _, hz⟩ := realizes_at hreal hrun
   unfold Realized.result at hres

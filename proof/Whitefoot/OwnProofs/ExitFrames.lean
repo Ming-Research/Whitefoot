@@ -40,14 +40,14 @@ def Ready (R : Realized C P Ty) (u : Store) (st : Strand P) : Prop :=
     st.pending = [] ∧ Frames R u st.id (resume p st.frames)
   | .host .. => False
 
-variable [Code C P]
-
 /-- What a row leaves, read as the induction over a run reads it. -/
 private theorem lands {t : History} {h : List ObjId} {callers : List (Frame P)} {ctl : Control P}
     (land : Landing R u f ctl) :
     FrameSteps.Lands (fun u _ _ g _ => RootAligned R u g) (fun _ _ _ _ _ => True) u t h f callers ctl := by
   cases ctl <;> simp only [Landing, FrameSteps.Lands] at land ⊢
   all_goals first | exact land | exact land.1 | exact ⟨land, trivial⟩ | trivial
+
+variable [Code C P]
 
 /-- Root tracking as a fact of the induction over a run. -/
 def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
