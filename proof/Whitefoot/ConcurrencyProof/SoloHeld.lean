@@ -267,12 +267,12 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
       have hs := ReplaySteps.joining_strands hend look active room hp hm raw
       obtain rfl := settle hs look (by rw [goto_id]) look'
       exact Follows.idle (by rw [goto_within]) (by rw [goto_holding])
-        (fun _ => by rw [goto_mode]; show Mode.begun _ x.mode = false; rw [hm]; rfl)
+        (fun _ => by rw [goto_mode]; rfl)
     | host k dest writes next produced =>
       have hs := ReplaySteps.resume_strands hend look active room hp hm raw
       obtain rfl := settle hs look (by rw [goto_id]) look'
       exact Follows.idle (by rw [goto_within]) (by rw [goto_holding])
-        (fun _ => by rw [goto_mode]; show Mode.begun _ x.mode = false; rw [hm]; rfl)
+        (fun _ => by rw [goto_mode]; rfl)
     | atomic o hd seen next =>
       obtain ⟨X, hs, hid, hw, hh, hb⟩ := atomic_record hend look active room hp hm raw
       obtain rfl := settle hs look hid.symm look'
