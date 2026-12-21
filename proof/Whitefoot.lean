@@ -403,6 +403,7 @@ import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.RowShares
+import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover

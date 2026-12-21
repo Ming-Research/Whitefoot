@@ -515,9 +515,10 @@ RowBindingOccupied L4 open
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
 RowOwnersLive L4 proved rowOwnersLive
 
-# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, with RowCoversApart
-# (part 5c4) as a premise
-RowInvalidationSound L4 open
+# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, from the node
+# induction's witnesses (RowShares), the end take's entry comparison (RowPop)
+# and the walk of a selection's known path (RowEdit.rowEditKnown)
+RowInvalidationSound L4 proved RowInvalidation.rowInvalidationSound
 
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
 # 5c1) states it in OwnProofs/Interface.lean. #1236 (5c4a) supplies the
