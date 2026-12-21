@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedRelease
 
 /-!
@@ -19,7 +20,7 @@ object's root is a state, frozen or word root, a binding's a `binding` root
 result and the steps that change no store are other statements.
 
 `ConsumeKeeps.releaseOfBindingKeepsFrames` judges every frame under the
-valuation of the machine before the step. `allAgree_of_valuedAt_release`
+valuation of the machine before the step. `allAgree_of_valuedAt_kept` (#1632)
 carries it to the machine after, as the step keeps every strand's frames
 (`release_keeps_frames`, #1633).
 
@@ -67,33 +68,6 @@ theorem noRef_of_part {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {s
   rw [ho] at hv
   cases hv
   rfl
-
-/-- Agreement of every strand's frames under the valuation of the machine before
-a release step is agreement under the valuation of the machine after it: the
-frames are the same, the running one by `frameAgreesAt_of_valued` and the ones
-that wait by `suspendedAgree_after`. -/
-theorem allAgree_of_valuedAt_release {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
-    {st : Strand P} {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
-    (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail)
-    (hall : (R.valuedAt m).AllAgree m') : R.AllAgree m' := by
-  have hkept := release_keeps_frames hfrom hp
-  have hreal := hfrom.1.1
-  have hreach := hfrom.1.2.2.1
-  have hstep := hfrom.2.2.2.1
-  refine ⟨hall.1, fun hne t st' hst' => ?_⟩
-  obtain ⟨a, hma, hfa⟩ := hkept t st' hst'
-  have hag := hall.2 hne t st' hst'
-  cases hf : st'.frames with
-  | nil => simp [Realized.StackAgrees]
-  | cons f' rest =>
-    rw [hf] at hag
-    simp only [Realized.StackAgrees] at hag ⊢
-    obtain ⟨hfa', hsa⟩ := hag
-    have hafr : a.frames = f' :: rest := hfa.symm.trans hf
-    refine ⟨?_, ?_⟩
-    · obtain ⟨fn, j, b, ast, hn, hb, ha, h⟩ := hfa'
-      exact frameAgreesAt_of_valued hreal hreach hstep hma hafr hst' hf rfl hn hb ha h
-    · exact (suspendedAgree_after hreal hreach hstep hma hafr hst' hf (f' :: rest) []).mp hsa
 
 /-- The head of the queue is a release of a binding of the running frame where
 its place is under a binding root: the other releases name another root or no
@@ -153,7 +127,7 @@ theorem owedBindingStepAgrees : OwedBindingStepAgrees := by
     by_cases hpath : p.path = []
     · exact hN C P Ty R m s st f callers p walk tail hreach hend hst hp hfr hbr hpath
     · exact OwedBinding.noRef_of_part hfrom' hp hpath
-  exact OwedBinding.allAgree_of_valuedAt_release hfrom' hp
+  exact allAgree_of_valuedAt_kept hfrom' (release_keeps_frames hfrom' hp)
     (releaseOfBindingKeepsFrames hO C P Ty R m m' s st f callers p walk tail hfrom' hp hfr hbr hnr)
 
 end Kernel

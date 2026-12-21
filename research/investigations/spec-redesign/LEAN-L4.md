@@ -161,7 +161,7 @@ and takes a parallel part's statement as a premise.
 | 4d, typed positions (item 1573) | `OwnProofs/RowEntriesTyped.lean`, `OwnProofs/Cover.lean` | `rowEntriesTyped_of_tails` derives `RowEntriesTyped` from `RowTailSelections` | 4d's corrections, 4a and `RowTailSelections` |
 | 4d, separation (item 1574) | `OwnProofs/` | `RowEntriesApart` | 4d's corrections, `RowTailSelections` and `RowBoundaryWitnesses` |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
-| 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
+| 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound`, with no premise: an access after a reference's last binding keeps every selection of it (`RowAccess.Keeps`), the words that selection's own location reads included | part 5c4e's witnesses (`RowShares.walk`, `carried_of_unwritten`), 5c4d's access facts (`RowEditAccess.Case`, `RowPop.window_noProper_known`) and the walk of a known path (`RowEdit.rowEditKnown`) |
 | 5c1 (item 1140), the access bound and the statements | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowNext.lean`, `OwnProofs/RowCreate.lean`, `Fixtures/OwnershipTargets.lean` | the bound on each written step of an access ("Block D's part 5c" below); the second invariant, what each target identity of a frame stands for (`targetsShared`, `Realized.AllShare`), beside the frame invariant; `RowEventsAgreeShared`; the statements of parts 5c2 to 5c5; the induction of both invariants (`allAgree_of_reached`); and the harness's checks of them | none |
 | 5c2 (item 1238), heads and edges | `OwnProofs/TargetIdentities.lean`, `OwnProofs/Joins.lean` | `TargetIdentitiesOwn`, then `EdgeKeepsSharing` over the two valuations related by `CapturesCarried` as in `EdgeKeepsAgreement` (#1149), and `StartShares` | E's lemmas, including #1149's `locHolds_atHeader` and `Retains.atHeader` |
 | 5c3 (item 1237), suffixes from one selection | `OwnProofs/SuffixOverlap.lean`, `OwnProofs/Overlap.lean` | `SuffixJudgmentSound` | B's walk from a common selection (`ov_walkFrom`) |
@@ -176,9 +176,9 @@ and takes a parallel part's statement as a premise.
 | 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
 | 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
 | 5c4d, the accesses | `OwnProofs/` | `RowEditShares` and `RowPopShares` derive the protection conditions for `RowEditWalk`. The latter covers consumption of the last slot and the length write in `RowPop.lean`. | the comparison and access facts |
-| 5c4e, the node induction (item 1334) | `OwnProofs/RowShares.lean` | `RowBoundaryWitnesses`, `RowKeepsSharing` and `RowCoversApart` for part 5b, with the atomic begin | parts 5c4b, 5c4c5 and 5c4d |
+| 5c4e, the node induction (item 1334) | `OwnProofs/RowShares.lean` | `RowBoundaryWitnesses`, `RowKeepsSharing` and `RowCoversApart`, with the atomic begin; part 5b reads the witnesses and the carrying of a reference across an event | parts 5c4b, 5c4c5 and 5c4d |
 | 5c4e, the call projection (item 1612) | `OwnProofs/` | `RowCallApart` for 5c5, and `RowSharingInduction` assembled | the node induction and item 930's call-entry lemmas |
-| 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
+| 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares` | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
@@ -4689,6 +4689,158 @@ carries no cover of that header's identity or of a header inside its loop,
 since such a cover reaches an enclosing head only on a backedge, as a
 contribution, and is taken there as the holder's own; item 1140's statement
 rests on it.
+
+### Block D's part 5b: which facts pass between selections (#1139)
+
+On `b1f21fdac`, `OwnProofs/Interface.lean` asks for `RowAccess.Keeps` for
+**every** `RowSelected` of a surviving holder after its last binding.
+`RowCoversApart` gives the first test, `keepsTests`, at the actual access
+if any pair shares an identity. It gives no test at the containing window.
+The other two tests read the known path and the declared types of the
+storages of a cover's slots and range base (part 6c1 above).
+
+#### Where the direct argument stops
+
+In `Fixtures/OwnershipCounterexamples.lean`, `slotBeforeTake` uses the loop
+of `slotAfterTake`, binds a reference to slot zero through the rebound
+cursor, then takes slot one through it. The
+[proof run on ccd8d09fb](https://github.com/Ming-Research/Whitefoot/actions/runs/50571781781)
+checked the premises, realization, exit, row findings, common identity and
+both physical accesses. At the length write the results were
+
+| actual binding | REF-2 tests | slot words kept | valid at next node |
+|---|---|---|---|
+| cursor at the window | yes | yes | yes |
+| reference to slot zero | yes | no | no |
+
+The second row fails `Survives`. This is consistent with [OP-10] in
+`spec/next/kernel-spec.md`. The slot remains filled, but the take ends a
+reference formed into that window. The test does not refute the theorem.
+
+The [proof run on 2407a2325](https://github.com/Ming-Research/Whitefoot/actions/runs/50573294838)
+also checked two **local** combinations in that store. Pair the cursor's
+cover with the slot and with an empty range based at the window `q`.
+Neither combination claims membership in an actual holder. Comparing
+the cover with itself gives `atOrAbove` and clears `intoWindow`.
+Both captures pass `locHolds` and the length write's `keepsTests`.
+Both fail `readsBelow` with the identity mapped to `.one q`, fail
+`slotWordsKept` and fail the REF-2 write test at `q` itself. The cursor
+passes that last test and reads below the map. Thus a proof using only
+the anchor and this static answer loses information. For an actual join
+with two different candidates see `joinedTarget` below. For distinct
+parameters see “An empty range when another parameter shortens the
+window” below. Separation of element lists gives no constraint on the
+base of an empty list.
+
+#### A sufficient fact at the window
+
+The following is a proof plan. The tests above check instances. For a
+selection `y` of the surviving holder, prove `RowComparison.NoProper
+(.one q) y`. In other words, `q` is no proper prefix of any target and
+covers no range base, even by equality. This is exactly the target and
+base test for a write at `q` (`Interface/Relations.lean`). It allows
+a reference to `q` itself. There is no whole-window write in the trace.
+
+* Every strict descendant of `q` then covers neither a target nor a
+  base, by transitivity. This covers both the consumption of the last
+  slot and the length write. The result binding is a separate edit.
+* At the same store, two witnesses for one binding have equal `held`
+  by uniqueness of `root?` and equal `targets` by `Held.targets`.
+  Consequently the two inequalities transfer, including the base of an
+  empty range. No equality of locations, descriptor reads or mapped
+  suffixes follows. Across the take and result write, trace the lookup
+  backwards with `reference_after_put` from `RowPrefixBindings.lean`.
+  The take has a nonempty path and the result is an own-mode binding.
+* Rebuild the protection for the requested location in the actual
+  pre-access store. A known storage step starting at `.one q` puts
+  every target strictly below `q` and any range base at or below `q`.
+  Factor the prefix argument of `RowEdit.observe_walk` through
+  `encloses_after_step` and `protected_ancestor` with the write test
+  at `q`. A plain reference supplies a target and a range always supplies
+  a base. This excludes that step and gives the missing length case of
+  `RowEdit.classified`. With the actual binding and REF-2 protections,
+  `rowEditKnown` now gives `wordsKept`. For the cover words, obtain
+  `storageAt` at the length access from `fresh_measure` and the operand
+  check. Apply `RowEditClass.slot_words_kept` at the typed parent
+  (`storage_facts`), then restrict to its child by transitivity.
+  Keep the declared-type check, as in `joinedRecord`.
+
+#### Getting that fact once
+
+On the separate #1403 revision `9661b8aff`
+([proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/50570733946)),
+`RowEditShares` handles ordinary edits and `RowPopShares` states the two
+edits inside the window. Both concern a mapped witness at the access.
+The latter's conclusion does not expose the above two inequalities at
+the window. Merely copying its `Keeps` to a different location would
+skip the proof about that location's known path.
+
+Use the first projection of the instantiated `RowSharingInduction`
+(#1334) at the **start of the pop**. It supplies a witness for each
+valid holder under one map. The entry map alone predates possible
+bindings in the row. Obtain the window selection under that map from
+the operand after the address and descriptor reads, which leave the
+store unchanged. `RowRun.endTake` fixes the same window for both edits.
+This uses no mapped selection after either edit. Use the projection
+directly once proved, since `RowEdit.compose` projects only the other
+conclusions. Its inputs on #1403 include #1530's `RowPopShares` and do
+not include `RowInvalidationSound`.
+
+Share the window comparison with #1530. For `atOrAbove`, use
+`RowComparison.above` and `noProper_depth` on the coherent pair.
+For a disjoint answer against `filled`, inspect the separating step.
+A separation before the appended step already separates the window.
+At that step [WIN-2] overlaps every index, range and page. Rule out
+the exceptional measure and `next` or `free` cases on the holder's walk
+from formation and the static pass, including summaries. For an
+`.apart` answer use `CompareAt`'s first clause with `AtComparedCut` at
+the window before `filled`, retaining a shortened cut where the judgment
+used one. The last clause alone only separates the filled places.
+These are obligations for the Lean proof. No window lemma with this
+conclusion is assumed proved on this revision.
+
+Using the proved boundary result costs a dependency on #1334 for the
+final implication. It avoids a second induction through all earlier
+bindings and edits, or changing the meaning of `RowCoversApart`.
+Part 5b can develop the local transfer independently. Its public
+target remains `RowCoversApart → RowInvalidationSound`. The statement
+table requires a theorem of the exact unconditional type for part 5c5.
+
+#### What main gives part 5b after #1334 (main at `ee13f5a3f`)
+
+Main at `ee13f5a3f`, merged into this work as `cbf79b5fa`, proves the
+facts the two subsections above asked for. Each is a proved Lean
+declaration. Nothing in this subsection was run.
+
+* `theorems.txt` marks `RowCoversApart`, `RowBoundaryWitnesses`,
+  `RowEditShares` and `RowPopShares` proved. `RowSharingInduction` stays
+  open only for `RowCallApart` (#1612), which part 5b does not read.
+* `RowShares.walk`, with `begin_obligations` and `boundaries_of`, gives
+  the mapped witness in the store before every access of an event, for
+  a holder that `Passes` it. `carried_of_survives` derives `Carried` from
+  `SurvivesTo`, but only for an access at a cover location.
+* `RowPop.window_noProper_selected` gives `NoProper (.one q) y` for a
+  selection `y` with the targets and base of **any** `RowSelected`
+  witness, at either window edit of an end take. `known_storage_excluded`
+  then excludes a known storage step at `q`. The window fact asked for
+  above is therefore proved once, by #1530, and part 5b only reads it.
+* `RowEditAccess.Case.apart` gives the access's REF-2 facts (`Apart`:
+  no proper prefix of a target, no cover of a base, no cover of a target
+  by a plain consumption). They name only the held targets and base, so
+  they hold for every witness of the binding. `place_cases`,
+  `typed_bindings_kept` and `slot_words_kept` take a witness's `Known`
+  part or no witness at all.
+
+What remains is composition, plus three cases the induction leaves out.
+1. A holder that a path-location access does not `Carry`, because its
+   event binds references. The binding is before the access in the event,
+   so the access is a later name's whole-binding write. This happens only
+   in `selectRef`.
+2. The atomic begin's binder write.
+3. Rebuilding `wordsKept` per location with `RowEdit.rowEditKnown`.
+
+With `RowCoversApart` proved, the unconditional `RowInvalidationSound`
+follows. The ledger entry can then be marked proved.
 
 ### Block D's part 5c: what a target identity stands for (#1140)
 
@@ -9244,6 +9396,95 @@ supply is `RowEventsAgreeShared`, `SuspendedFramesAgree` and
 (`otherExitStacksAgree_of_holding` of #1586 gives it from those two and
 `RowEventsAgreeShared`).
 
+### Part 2 (#1584): holding
+
+`atomicStackHolds` in `OwnProofs/ExitHolding.lean` has the type
+`AtomicStackHolds`, whose statement in `OwnProofs/ExitStacks.lean` is
+unchanged. It is proved for every program and uses Lean's three standard
+axioms only (`StandardAxioms` builds with the model). It takes no premise
+that `theorems.txt` lists as open: it does not read `StateRootsHeld`,
+`OtherExitStacksAgree`, `ScopeExitStepAgrees`, `AllAgree`, `StepFrom`,
+`SuspendedFramesAgree`, `RowEventsAgree`, `ReachableFrames` or
+`ExitsWalkTheirType`. Nothing was found false, so there is no
+counterexample to report.
+
+**Structure.** The second and third conjuncts are small. A strand waiting
+at a guard holds nothing (`atomicModeHoldsNothing`, from the strand shape
+`StrandShape.mode`) and the objects held by two strands are disjoint
+(`holdingsDisjoint`, from `Inv1`, which `reached_inv1` proves with the strand
+shape); both are in `OwnProofs/ExitExclusive.lean`. The first conjunct
+is the invariant `HoldInv` of `OwnProofs/ExitHoldBase.lean`, proved of every
+reached machine by `reaches_invariant` (`hold_inv`). Its parts are
+
+* `sh`: each strand's frames read at the labels of their nodes hold what
+  the strand holds (`stackHolding`), the binding of each open statement
+  referencing its object;
+* `wr`, `wl`: a strand waiting for a guard has its binding already
+  referencing the object, its frame at the begin's node, closed on entry,
+  and its next node open at the statement; a strand at a join goes on at a
+  node with the label of its own;
+* `pn`: no release a strand owes is of a binding an atomic statement binds;
+* `da`: no place a frame saves for its return is the binding of an open or
+  awaited statement.
+
+The statement's own work is the persistence of the store clause: no
+step writes, consumes or ends the root of an open or awaited statement's
+binding (`Pr`), which holds a reference. The original plan expected this to be
+a lemma about rows. It needed new facts, which the invariant carries:
+
+1. *Names* (`ExitWholeNames`, `ExitBinderRows`, `ExitBinderSet`): a
+   whole-binding access of a realized row names a binding of `valueWrites`,
+   a bound reference, a parameter or a machine temporary, none a binder of
+   an open node; an access at a path has a typed root, which a binding that
+   holds a reference is not.
+2. *Rows and controls* (`ExitRootKept`, `ExitRowKept`, `ExitRowAcc`,
+   `ExitDests`, `ExitControlSame`, `ExitStoreSame`, `ExitScopeOwn`): the
+   row leaves such a root as it was, and each control either leaves the store
+   or writes places that avoid it: a call and a start bind only the new
+   activation, a return writes the places the frame saved and ends only its
+   own activation, a scope exit's releases are of bindings no statement binds,
+   a join writes own-mode bindings. `ExitActs` makes activations name one
+   frame, so a write to one strand's binding is never another strand's.
+3. *Labels* (`ExitLabels`, `ExitControls`, `ExitGuards`, `ExitPr`): in a body
+   with an atomic event every node a frame reaches has a label (the graph
+   check of part 1 and `Body.openAfter_backedge`); `ControlEdge` reads the
+   edge each control `controlMatches` admits takes, including that a call or
+   a start enters node 0 of a function, whose body `callsTyped` gives; the open node's events begin, end,
+   transfer and return nothing (`Quiet`); and `stackHolding` moves with a frame
+   pushed at a function's first node, popped, moved along an edge with its
+   label, taken to the node a statement is open at, and moved to the node
+   after its end.
+4. *Steps* (`ExitHoldPend`, `ExitHoldWait`, `ExitHoldHead`, `ExitHoldRow`,
+   `ExitHoldEnd`, `ExitHoldCall`, `ExitHolding`): one lemma for each kind of
+   step, a release or end of life the strand owes, a join, the guard's read or
+   the statement taking effect, and each control of a row: goto, scope exit,
+   creation of a shared object, share, join, begin, end, call, return, start.
+
+**Premises used.** `RealizesProgram` (the formed graph, `callsTyped`, the
+entry node and the running-frame clause, which also gives the start state its
+body), `controlMatches` through `ControlEdge`, `reached_inv1` and
+`StackOrder` (activation order, counts, and the order of saved destinations,
+which `destsBelow` gives and `Hold.destsBelowAct` in `ExitHoldRow.lean` reads
+for a binding), `ExitHistory.due_at` and `FrameStep`'s counters for fresh
+activations and strands. No file outside this work's new modules changed but
+the module list, the theorem table and this record.
+
+**Runs.** The `proof` check passed on these commits, with the time of its
+build stage against its budget in that run:
+
+| Commit | Run | Modules first built | Total | `proof-build` stage |
+| --- | --- | --- | --- | --- |
+| `c39535fc3` | [50643468989](https://github.com/Ming-Research/Whitefoot/actions/runs/50643468989) | `ExitExclusive`, `ExitLabels`, `ExitControls`, `ExitWholeNames`, `ExitRootKept`, `ExitRowKept` | 321 s | 235.61 s of 925 s |
+| `044f0354e` | [50745956892](https://github.com/Ming-Research/Whitefoot/actions/runs/50745956892) | `ExitActs`, `ExitBinderRows`, `ExitGuards` | 332 s | 237.26 s of 456 s |
+| `1386701ae` | [50753009169](https://github.com/Ming-Research/Whitefoot/actions/runs/50753009169) | `ExitBinderSet` | 170 s | 65.687 s of 163 s |
+| `4f4c0d23c` | [50793837722](https://github.com/Ming-Research/Whitefoot/actions/runs/50793837722) | `ExitControlSame`, `ExitStoreSame`, `ExitScopeOwn`, `ExitRowAcc`, `ExitPr`, `ExitDests` | 127 s | 42.02 s of 152 s |
+| `dbcdc65e7` | [50810007096](https://github.com/Ming-Research/Whitefoot/actions/runs/50810007096) | `ExitHoldBase`, `ExitHoldPend`, `ExitHoldWait`, `ExitHoldHead`, `ExitHoldRow` | 690 s | 582.507 s of 847 s |
+| `671bdb4d1` | [50815383377](https://github.com/Ming-Research/Whitefoot/actions/runs/50815383377) | `ExitHoldEnd`, `ExitHoldCall`, `ExitHolding`, `atomicStackHolds` and the theorem table | 820 s | 716.382 s of 1162 s |
+
+The stage-0 modules and the first persistence modules each passed their own
+run before the later ones were added. The earlier failed runs, in which the
+Lean errors were fixed one module at a time, are not listed.
+
 ### Part 4 (#1586): the other strands' stacks
 
 `otherExitStacksAgree_of_holding` in `OwnProofs/ExitOthers.lean` has the
@@ -9485,10 +9726,7 @@ below, and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
   step leaves every strand's frames as they were (`release_keeps_frames`, #1633), so
   the running frame is carried to the valuation of the machine after by
   `frameAgreesAt_of_valued` and the waiting frames by `suspendedAgree_after`
-  (`allAgree_of_valuedAt_release`). The same conversion for any step that keeps
-  every strand's frames is #1632's `allAgree_of_valuedAt_kept`, which was not on
-  main when this was written; #1630's assembly can replace the release-specific
-  one by it.
+  (`allAgree_of_valuedAt_kept`, #1632).
 * **`NoRef`.** The release of a part of a binding is defined only where the
   binding holds an owned value, so it holds no reference (`noRef_of_part`).
   The release of a whole binding is defined for a reference too
@@ -9503,6 +9741,39 @@ below, and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
   a `refBind` record) leaves the part to show: that no `refBind` event names a
   binding of an own-mode declaration. That is an induction over the events of a
   run and is not part of this item.
+
+### The owed step that changes no store (#1632): `OwedEndOfLifeAgrees`
+
+`OwnProofs/OwedNoStore.lean`. The statements of #1631 conclude
+`(R.valuedAt m).AllAgree m'`; `OwedStepAgrees` concludes `R.AllAgree m'`, each
+frame under its own machine's valuation. The step from one to the other is the
+same for every owed step, because a release, an end of life and a drop leave
+every strand's frame list as it was: the first frame of a strand moves by
+`frameAgreesAt_of_valued` and the frames that wait by `suspendedAgree_after`,
+both from `CapturesKept`. `allAgree_of_valuedAt_kept` states it once, with the
+step's `StepFrom` and "every strand's frames are as before" as its premises,
+so the items for the release of an object's root, the release of a binding and
+the assembly can use it without proving it again.
+
+`OwedEndOfLifeAgrees` is then `OwedStepAgrees`' statement for a queue whose
+head is the end of an object's life, under `PendingHeadOrigin` (which gives it
+no receiver and so no store change): the quantifiers and the conclusion are
+`OwedStepAgrees`', the premise is the step `StepFrom` and the head, and no
+earlier machine is assumed to agree beyond `StepFrom`'s own `AllAgree m`. It is
+proved from `endOfLifeKeepsFrames`'s proof (`ConsumeKeeps.allAgree_endOfLife`)
+and the conversion; the strand's frames are as before because the step
+replaces the strand by itself with a longer queue and one more step
+(`ConsumeKeeps.strand?_replace`).
+
+**Not covered.** A release changes the store (a place or a root is consumed).
+The discarded result's release needs `RootUnheld` for the root
+`discardedResultPlace` names, which no statement of #1631 gives. A whole
+binding's release needs `NoRef`, which `bindingRelease` does not give. The
+`drop` of an activation changes the store (`dropActivation`) and is a
+retirement, not a release; its strand has no frame, and whether the other
+strands' frames read the activation's bindings is not shown by any statement
+on main. Those belong to the items for the releases and to the assembly of
+`OwedStepAgrees`, which stays open.
 
 ### Origins (#1585): the executable reading of `StateRootsHeld`
 

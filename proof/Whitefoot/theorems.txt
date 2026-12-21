@@ -215,19 +215,22 @@ ModuleInputDetermined L3 proved moduleInputDetermined
 ModuleInputEntries L3 proved moduleInputEntries
 # moduleInputReportSources_of takes the following reader statements.
 # Expansion precedes the tables, which supply the const environment. #1556
-# proves the lookups in TypeProof/ModuleLookups.lean.
+# proves the lookups in TypeProof/ModuleLookups.lean, and #1557 the
+# expansions in TypeProof/ExpansionRuns.lean.
 ModuleLookupSources L3 proved moduleLookupSources
-ModuleExpansionSources L3 open
+ModuleExpansionSources L3 proved moduleExpansionSources
 # TypeProof/ModuleTableInputs.lean proves both from
 # moduleTableSources_of in TypeProof/ModuleTables.lean,
 # layoutSearchExact and layoutReportsExact.
 ModuleTableSources L3 proved moduleTableSources
 # The source facts of the module tables' agreement: equal rows on the
 # input's key identities closed under their fields, both inventories'
-# field parameter bound, the interfaces' const item types, and TYPE-2's
-# starts and site order.
+# field parameter bound, the const item types of the interfaces and of
+# the module's own interface, and TYPE-2's starts and site order.
 ModuleTableInputs L3 proved moduleTableInputs
-ModuleEnvironmentSources L3 open
+# TypeProof/ModuleEnvironments.lean proves the interface const
+# environments (#1557).
+ModuleEnvironmentSources L3 proved moduleEnvironmentSources
 # TypeProof/ModuleOperations.lean proves the operation reads (#1559).
 ModuleOperationSources L3 proved moduleOperationSources
 # TypeProof/InputDeclReports.lean proves moduleTypingSources_of from
@@ -523,9 +526,10 @@ RowBindingOccupied L4 open
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
 RowOwnersLive L4 proved rowOwnersLive
 
-# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, with RowCoversApart
-# (part 5c4) as a premise
-RowInvalidationSound L4 open
+# #1139 OwnProofs/RowInvalidation.lean, block D, part 5b, from the node
+# induction's witnesses (RowShares), the end take's entry comparison (RowPop)
+# and the walk of a selection's known path (RowEdit.rowEditKnown)
+RowInvalidationSound L4 proved RowInvalidation.rowInvalidationSound
 
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
 # 5c1) states it in OwnProofs/Interface.lean. #1236 (5c4a) supplies the
@@ -634,8 +638,11 @@ ScopeExitRecords L4 proved scopeExitRecords
 TransferRecords L4 proved transferRecords
 PendingHeadOrigin L4 proved pendingHeadOrigin
 
-# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
-AtomicStackHolds L4 open
+# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean; #1584 proves it in
+# OwnProofs/ExitHolding.lean from the invariant HoldInv (OwnProofs/ExitHoldBase.lean),
+# kept by each kind of step (ExitHoldPend, ExitHoldWait, ExitHoldHead, ExitHoldRow,
+# ExitHoldEnd, ExitHoldCall) and by the strands' exclusion (OwnProofs/ExitExclusive.lean).
+AtomicStackHolds L4 proved atomicStackHolds
 # #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
 # hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
 # parts (#1626, #1627, #1628, #1625) whose theorem has the type
@@ -711,6 +718,14 @@ EndOfLifeKeepsFrames L4 proved endOfLifeKeepsFrames
 WholeBindingReleaseHoldsNoRef L4 open
 OwedBindingStepAgrees L4 proved owedBindingStepAgrees
 
+# #1632 OwnProofs/OwedNoStore.lean: OwedStepAgrees for a queue whose head is the end
+# of an object's life, the one owed step that changes no store (PendingHeadOrigin
+# gives it no receiver). Its conclusion is under each machine's own valuation:
+# allAgree_of_valuedAt_kept moves EndOfLifeKeepsFrames' conclusion there, and
+# serves any owed step, which leaves every strand's frame list as it was. A
+# release of a place, the discarded result and the drop of an activation change
+# the store and are not this head; OwedStepAgrees stays open.
+OwedEndOfLifeAgrees L4 proved owedEndOfLifeAgrees
 # #1633 OwnProofs/OwedRelease.lean and OwnProofs/OwedObject.lean: the release of
 # an object's root, the first origin PendingHeadOrigin gives a queued release,
 # keeps the frames in agreement under the next machine's valuation, which is
@@ -863,8 +878,9 @@ HolderPrefixesMembers L12 open
 ReferencesStayInContext L12 open
 HeldObjectsLive L12 open
 
-# #1629
-SoloHeldObjectsLive L12 open
+# #1629 ConcurrencyProof/SoloHeld.lean, from the ordinary run's invariant at
+# the member's launch (Ordinary.AtPoint) and the member's own steps.
+SoloHeldObjectsLive L12 proved soloHeldObjectsLive
 
 # #828 ConcurrencyProof/Guards.lean
 GuardHoldsAtEffect L12 open
@@ -937,7 +953,7 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 # ReplayAccess.lean, ReplayAdvance.lean, ReplayCleanup.lean and
 # ReplayStorage.lean, over the position as #1169 corrects it (walks and older
 # roots in ReplayStorage).
-MemberReplayEntry L12 open
+MemberReplayEntry L12 proved memberReplayEntry
 MemberReplayAccess L12 open
 MemberReplayControl L12 proved memberReplayControl
 MemberReplayCleanup L12 open
@@ -953,9 +969,9 @@ MemberJoinPaths L12 proved memberJoinPaths
 # #1161 ConcurrencyProof/JoinInputs.lean composes it from the four statements
 # below (`memberJoinInputs_of`).
 MemberJoinInputs L12 open
-# #1595 ConcurrencyProof/JoinChildSources.lean proves members, targets, siblings and
-# origin; own, held, kept and cells go to the walk item.
-MemberChildSources L12 open
+# #1595 and #1644 ConcurrencyProof/JoinChildSources.lean, with the walk of
+# ConcurrencyProof/JoinChildWalk.lean
+MemberChildSources L12 proved memberChildSources
 # #1596 ConcurrencyProof/JoinChildLocal.lean
 MemberChildLocal L12 proved memberChildLocal
 # #1597 ConcurrencyProof/JoinLaunchInputs.lean
@@ -975,13 +991,13 @@ AbsentStateRootsEmpty L12 proved absentStateRootsEmpty
 JoinObjectInputsHold L12 proved joinObjectInputsHold
 # #1601 ConcurrencyProof/JoinFrozen.lean
 JoinFrozenAgree L12 proved joinFrozenAgree
-# #1602 corrected the comparison of words; #1639 proves this in
+# #1602 corrected the comparison of words; #1639 proves it in
 # ConcurrencyProof/JoinWords.lean
-JoinWordsAgree L12 open
+JoinWordsAgree L12 proved joinWordsAgree
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 proved memberJoinSegments
-# #1164 ConcurrencyProof/JoinStorage.lean, from the open MemberChildSources
-# (#1595), which the statement takes as a premise.
+# #1164 ConcurrencyProof/JoinStorage.lean, from MemberChildSources (#1595,
+# #1644), which the statement takes as a premise.
 MemberJoinStorage L12 proved memberJoinStorage
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open

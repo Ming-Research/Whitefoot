@@ -248,7 +248,7 @@ each child replays from the cut's target values as its varied copy starts,
 and each target exists at the next cut because the child's first
 activation outlives its return. `ConcurrencyProof/JoinStorage.lean` proves
 `MemberJoinStorage` (#1164), the ordinary protected places and whole
-records after the last child, from `MemberChildSources` (#1595, open), and
+records after the last child, from `MemberChildSources` (#1595, #1644), and
 the machine now ends an activation a tail transfer began at its strand's
 last return.
 `ConcurrencyProof/JoinObjects.lean` derives the object inputs and the
@@ -266,10 +266,13 @@ dead as they were at the cut. `ConcurrencyProof/ObjectRoots.lean` proves the
 three lifetime facts (#1599) from the one-step law of `MemberObjectPlaces.lean`
 and the reserved origins of `FrameStep.Inv`, and `ConcurrencyProof/JoinFrozen.lean`
 proves the frozen values after the last child (`joinFrozenAgree`, #1601) from
-them and the event facts of `ObjectEvents.lean` (#1640). The other two
-statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`),
-the two of these six that are not proved (`JoinObjectInputsHold`,
-`JoinWordsAgree`) and `MemberJoinOrder` stay open in the table.
+them and the event facts of `ObjectEvents.lean` (#1640), and
+`ConcurrencyProof/JoinWords.lean` the words after it (`joinWordsAgree`, #1639),
+from them, the one-step law's new word field and the unbarred members' private
+cells. The other two
+statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`)
+and `MemberJoinOrder` stay open in the table, though the six statements
+`memberJoinObjects_of` reads are proved.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
