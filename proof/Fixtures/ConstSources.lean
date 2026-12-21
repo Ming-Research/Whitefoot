@@ -1034,9 +1034,8 @@ private theorem bindingInput {rest : List TyW}
     (h : ConstSourceInputs (scope owner) none (constDeclarations program) rest) :
     ConstSourceInputs (scope owner) none (constDeclarations program) (tyN "B" :: rest) := by
   exact .binding (r := ref "B") (b := bound) (src := scope bound) (target := here "I")
-    (args := [[.const large]]) (before := [FullArguments.key (scope wide)])
-    (after := (constDeclarations program).drop 2)
-    rfl rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ rfl
+    (args := [[.const large]])
+    rfl rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ (List.mem_iff_getElem?.mpr ⟨1, rfl⟩)
     (.ordinary (by intro q k ts eq; cases eq) .nil) h
 
 private theorem inputs : ConstSourceInputs (scope owner) none (constDeclarations program) items := by
@@ -1164,7 +1163,7 @@ private def linkedSlots (p : Program) :=
 
 #guard
   let p := linked false
-  Kernel.declCount p == 13 &&
+  (p.records.map (·.2.decls.length)).sum == 13 &&
     linkedSlots p == [(0, lastMod, three), (1, outer, { left := .name "n" })]
 
 #guard
@@ -1230,7 +1229,7 @@ private def partialReports (m : ModId) : Bool :=
   let missing := fun site name => Kernel.condRej "CONST-1" 1 site
     [name, "const argument", "named const", "const generic"]
   let range := Kernel.condRej "CONST-1" 4 (atF 128 129) ["256", "256", "u8"]
-  Kernel.declCount p == 15 && !SourceRecord.shape d && (FullArguments.read sc none fieldSite args).isNone &&
+  (p.records.map (·.2.decls.length)).sum == 15 && !SourceRecord.shape d && (FullArguments.read sc none fieldSite args).isNone &&
     reports.contains (.semantic, Kernel.condRej "FN-3" 7 loop.site ["Loop"]) &&
     (reports.filter fun x => x.2.rule == "CONST-1") ==
       [(.resolution, missing (atF 145 149) "lost"), (.resolution, missing (atF 152 156) "gone"),
@@ -1251,35 +1250,44 @@ private def partialReports (m : ModId) : Bool :=
     | _ => false
 
 -- Check the two occurrences of B independently of the general proof.
--- The indices select keys in the remaining cover after each removal.
+-- Each index selects a key in the whole cover. A key is still in the
+-- cover after a removal because its module differs from the removed key's.
 private def bDecl := publicBinding outer.interfaceFile "B" [.name nextX 0]
 private def xDecl := publicBinding first.interfaceFile "X" [.name nextB 0]
 private def leaf := publicBinding lastMod.interfaceFile "X" [.const three]
 
+private theorem kept {ds : List FullArguments.Key} {k k' : FullArguments.Key} (mem : k ∈ ds)
+    (other : k.m ≠ k'.m) : k ∈ ds.filter (· ≠ k') :=
+  List.mem_filter.mpr ⟨mem, decide_eq_true fun same => other (congrArg FullArguments.Key.m same)⟩
+
 private theorem viaBinding {sc : Kernel.NameScope} {ds : List FullArguments.Key}
     {q : Path} {m : ModId} {b : DeclView} {arg : TyW} {rest : List TyW}
-    (i : Nat) (chosen : Kernel.groupTarget sc none default q = some (.binding (.decl m b.name) b))
+    (chosen : Kernel.groupTarget sc none default q = some (.binding (.decl m b.name) b))
     (read : Kernel.scopeOf sc (.decl m b.name) b = some (context m b))
     (written : b.bindsTo = some (here "I", [arg]))
-    (atKey : ds = ds.take i ++ FullArguments.key (context m b) :: ds.drop (i + 1))
+    (atKey : FullArguments.key (context m b) ∈ ds)
     (agree : ∃ ir iface cls,
       Kernel.groupTarget (context m b) none default (here "I") = some (.iface ir iface) ∧
       Kernel.lookup (context m b) (constNominalUse (here "I") none) = .ok (.target (.decl ir iface) cls))
-    (deeper : ConstSourceInputs (context m b) none (ds.take i ++ ds.drop (i + 1)) [arg])
+    (deeper : ConstSourceInputs (context m b) none (ds.filter (· ≠ FullArguments.key (context m b))) [arg])
     (tail : ConstSourceInputs sc none ds rest) :
     ConstSourceInputs sc none ds ([.name q 0] :: rest) :=
   .binding chosen read written agree atKey deeper tail
 
 example : ConstSourceInputs (context outer owner) none (constDeclarations program) actuals := by
-  refine viaBinding (q := here "B") (m := outer) (b := bDecl) (arg := [.name nextX 0]) 5
-    rfl rfl rfl rfl ⟨.decl outer "I", _, .interface, rfl, rfl⟩ ?_
+  refine viaBinding (q := here "B") (m := outer) (b := bDecl) (arg := [.name nextX 0])
+    rfl rfl rfl (List.mem_iff_getElem?.mpr ⟨5, rfl⟩) ⟨.decl outer "I", _, .interface, rfl, rfl⟩ ?_
     (.ordinary (by intro q k ts eq; cases eq) .nil)
-  refine viaBinding (m := first) (b := xDecl) (arg := [.name nextB 0]) 14
-    rfl rfl rfl rfl ⟨.decl first "I", _, .interface, rfl, rfl⟩ ?_ .nil
-  refine viaBinding (m := inner) (b := bDecl) (arg := [.name nextX 0]) 8
-    rfl rfl rfl rfl ⟨.decl inner "I", _, .interface, rfl, rfl⟩ ?_ .nil
-  exact viaBinding (m := lastMod) (b := leaf) (arg := [.const three]) 20
-    rfl rfl rfl rfl ⟨.decl lastMod "I", _, .interface, rfl, rfl⟩
+  refine viaBinding (m := first) (b := xDecl) (arg := [.name nextB 0])
+    rfl rfl rfl (kept (List.mem_iff_getElem?.mpr ⟨15, rfl⟩) (by decide))
+    ⟨.decl first "I", _, .interface, rfl, rfl⟩ ?_ .nil
+  refine viaBinding (m := inner) (b := bDecl) (arg := [.name nextX 0])
+    rfl rfl rfl (kept (kept (List.mem_iff_getElem?.mpr ⟨9, rfl⟩) (by decide)) (by decide))
+    ⟨.decl inner "I", _, .interface, rfl, rfl⟩ ?_ .nil
+  exact viaBinding (m := lastMod) (b := leaf) (arg := [.const three])
+    rfl rfl rfl
+    (kept (kept (kept (List.mem_iff_getElem?.mpr ⟨23, rfl⟩) (by decide)) (by decide)) (by decide))
+    ⟨.decl lastMod "I", _, .interface, rfl, rfl⟩
     (.ordinary (by intro q k ts eq; cases eq) .nil) .nil
 
 end SharedRecord
