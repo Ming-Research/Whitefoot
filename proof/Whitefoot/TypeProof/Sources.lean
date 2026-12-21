@@ -402,8 +402,12 @@ inductive ClosedConst (pr : Params) (l3 : L3Params) (p : Program) : CArg → Pro
 `sc`; the elaboration of one of its written const arguments; the
 elaboration of a written const argument of an introduced interface,
 substituted by that introduction's forwarding; a const of a declaration
-with no parameters; or an operand of one of these. The cases follow the
-two branches of `ConstContext` and the empty vector. -/
+with no parameters, alone or, read in an introduced interface, substituted
+by its forwarding; or an operand of one of these. The cases follow the
+two branches of `ConstContext` and the empty vector. A member's signature
+names a binding's consts in the interface's scope, and the forwarding folds
+an operation over two literals, so the substituted closed const is a
+source of its own (#1553, `Fixtures/ConstsTracedProbe.lean`). -/
 inductive ConstFrom (sc : NameScope) : CArg → Prop where
   | param (k : Nat) : ConstFrom sc (.param k)
   | written (slot ty c) : WrittenConst sc slot ty →
@@ -411,6 +415,9 @@ inductive ConstFrom (sc : NameScope) : CArg → Prop where
   | member (gi g r src slot ty c) : sc.d.header.generics[gi]? = some g → g.kind = "interface" →
       groupScope sc g = some (r, src) → WrittenConst src slot ty →
       elabConst slot.source slot.point slot.sites.argument slot.value = .ok c →
+      ConstFrom sc (c.subst (constants (forwards sc gi g)))
+  | memberClosed (gi g r src c) : sc.d.header.generics[gi]? = some g → g.kind = "interface" →
+      groupScope sc g = some (r, src) → ClosedConst sc.pr sc.l3 sc.p c →
       ConstFrom sc (c.subst (constants (forwards sc gi g)))
   | closed (c) : ClosedConst sc.pr sc.l3 sc.p c → ConstFrom sc c
   | left (o x y) : ConstFrom sc (.op o x y) → ConstFrom sc x
@@ -532,7 +539,8 @@ def ConstNameValues : Prop :=
 signature item of a unit declaration, at any depth, nested applications,
 binding entries and forwarded groups included, has a source `ConstFrom`
 names; every const of the type of a constant the declaration reads is a
-const of that constant's declaration (`ClosedConst`). -/
+const of that constant's declaration (`ClosedConst`).
+`TypeProof/ConstsTraced.lean` proves it from `ConstApplicationSources`. -/
 def ConstsTraced : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
