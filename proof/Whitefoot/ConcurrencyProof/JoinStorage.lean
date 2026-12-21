@@ -182,7 +182,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, indexed⟩ := ctx.launched.stack
   induction pre with
   | launch =>
-    refine ⟨validAfter, fun _ h => nomatch h, fun _ h => nomatch h, fun i cl hi => ?_⟩
+    refine ⟨validAfter, fun _ h => (nomatch h), fun _ h => (nomatch h), fun i cl hi => ?_⟩
     rw [← reach]
     exact (began.initial i cl hi).2
   | extend done rest z q child key u varied v current frames out _ position input contribution
@@ -283,7 +283,7 @@ theorem iso (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after 
       Covers b u x ∧ q.store.observe x = u.store.observe x := by
   have src := sources C P Q c env J V den T m y k st b ids n start after next t ctx
   induction pre with
-  | launch => exact .inl ⟨fun _ h => nomatch h, rfl⟩
+  | launch => exact .inl ⟨fun _ h => (nomatch h), rfl⟩
   | extend done rest z q child key u varied v current frames out _ position input contribution
       replayed _ ih =>
     have hz := input.child
