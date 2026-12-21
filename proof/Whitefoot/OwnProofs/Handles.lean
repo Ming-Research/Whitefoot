@@ -543,7 +543,7 @@ the trace proof joined to the three remaining obligations. Block Z can
 supply the frame hypothesis, and `RowEventsAgree` by `rowEventsAgree_of_shared`,
 by applying `allAgree_of_reached` to the same step obligations used for
 `FramesAgree`. The trace proof and the three
-obligations read the run's one strand (`Program.sequential`), so of a
+obligations read the run's one strand (`OwnProgram.sequential`), so of a
 program that is not sequential the statement stays open. -/
 theorem releasedExactlyOnce_of_obligations
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
