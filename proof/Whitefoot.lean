@@ -575,6 +575,7 @@ import Whitefoot.TypeProof.InputFields
 import Whitefoot.TypeProof.InputGroups
 import Whitefoot.TypeProof.InputExpand
 import Whitefoot.TypeProof.InputHeaders
+import Whitefoot.TypeProof.InputDecl
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
