@@ -36,8 +36,13 @@ impl State<'_> {
         Ok(self.convert(named, raw, Subscripts::Classes, None)?.map(|path| (*root, path)))
     }
     /// The value at a place at `point`, where it names one place; a place
-    /// through a reference that names several, or none known, has none.
+    /// through a reference that names several, or none known, has none. A
+    /// run reference's own `len`, `r^.len`, is a value of the reference
+    /// [REF-4], whichever places it names.
     pub(crate) fn place_value(&mut self, point: Point, place: IrPlaceId) -> Result<Option<ValueId>, StateFailure> {
+        if let Some(measure) = self.referent_measure_read(point, place)? {
+            return Ok(Some(measure));
+        }
         let Some((root, path)) = self.place_path(point, place, usize::MAX)? else {
             return Ok(None);
         };
@@ -166,6 +171,9 @@ impl State<'_> {
         let Some(binding) = binding else {
             return Ok(None);
         };
+        if let Some(measure) = self.held_reference_measure(point, binding, parameter, read)? {
+            return Ok(Some(measure));
+        }
         let Some(base) = self.binding_base(point, binding, parameter, read)? else {
             return Ok(None);
         };
@@ -174,6 +182,38 @@ impl State<'_> {
             _ => read.steps.as_slice(),
         };
         self.read_from(base, steps, subscripts)
+    }
+
+    /// A read `r^.len` of the run reference a reference variable holds: the
+    /// reference's own measure [REF-4], of the reference a parameter held
+    /// at entry for a postcondition's read at the exit [MSR-3] and of the
+    /// one it holds at `point` for any other read. An entry-version read
+    /// reads the parameter's storage at entry, which is that measure too.
+    fn held_reference_measure(
+        &mut self,
+        point: Point,
+        binding: BindingId,
+        parameter: bool,
+        read: &Read,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let [ReadStep::Referent, ReadStep::Measure(measure)] = read.steps.as_slice() else {
+            return Ok(None);
+        };
+        if read.version == Version::Entry {
+            return Ok(None);
+        }
+        let Some(holder) = self.root_of(IrRootKey::Holder(binding)) else {
+            return Ok(None);
+        };
+        let content = if parameter && read.version == Version::Exit {
+            self.entry_content(holder)
+        } else {
+            self.content_at(holder, point)
+        };
+        match content {
+            Some(content) => self.reference_measure(content, *measure),
+            None => Ok(None),
+        }
     }
 
     /// Where a read of `binding` begins: for a read through a reference

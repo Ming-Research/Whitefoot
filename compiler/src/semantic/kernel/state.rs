@@ -25,6 +25,7 @@ pub(crate) mod loops;
 mod point;
 #[cfg(test)]
 pub(crate) mod recording;
+mod references;
 pub(crate) mod rows;
 mod table;
 pub(crate) mod types;

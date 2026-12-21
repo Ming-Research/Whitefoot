@@ -806,6 +806,7 @@ impl<'s, 'f> Former<'s, 'f> {
             let key = self.atom_keys[self.opened];
             self.opened += 1;
             self.range(atom, key)?;
+            self.capacity(atom, key)?;
             if opening != Opening::Ranges {
                 self.define(atom, key, opening == Opening::All)?;
             }
@@ -864,6 +865,21 @@ impl<'s, 'f> Former<'s, 'f> {
         let value = Lin::atom(atom);
         self.give(Literal::at_most(&Lin::constant(low), &value), false);
         self.give(Literal::at_most(&value, &Lin::constant(high)), false);
+        Ok(())
+    }
+
+    /// [STATE-2] a read of a window's length is at most the capacity of the
+    /// same window at the same version, wherever the length is read: a
+    /// program's read, a requirement's, a call's or an exit's.
+    fn capacity(&mut self, atom: AtomId, (copy, key): Key) -> Result<(), StateFailure> {
+        let AtomKey::Value(value) = key else {
+            return Ok(());
+        };
+        let Some(capacity) = self.state.capacity_beside(value)? else {
+            return Ok(());
+        };
+        let capacity = self.lin_at(copy, AtomKey::Value(capacity))?;
+        self.give(Literal::at_most(&Lin::atom(atom), &capacity), false);
         Ok(())
     }
 
