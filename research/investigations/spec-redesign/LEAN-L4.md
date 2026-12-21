@@ -9109,6 +9109,17 @@ only while a release under its root is owed (`ownersLive`): where the release
 of a part leaves none, the value is owed no release, so `hpart` cannot be
 dropped.
 
+A third instance, at the store level (`concretizesB`, end of the same file),
+shows why `NoRef` is a premise and not a consequence of `bindingRelease`: a
+location is walked from its root, so a path `x.*` through a consumed root `x`
+that holds a reference selects the reference's target before the release and
+`x` itself after it. `bindingRelease` constrains the places a valid holder or
+reference selects, not the locations in the analysis state, so it does not
+exclude this walk. The instance is not a reachable run: whether a root with
+release work can hold a reference is the open question left to the item that
+needs whole-binding releases (`releasesMatch` checks a release walk only
+where the place holds an owned value and is silent otherwise).
+
 **Lemmas that repeat #1586's.** The proof started before `StrandLocal.lean`
 merged, and #1586's `frameAgrees_local` does not cover a consumed root: its
 premise `hact` puts every binding of the frame's activation in the readable
