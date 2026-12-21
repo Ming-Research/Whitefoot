@@ -382,4 +382,86 @@ def twoStatements : Lowered := { prog := [{
     m.store.root? (.binding ([], 0) "v") == m.store.root? (.binding ([], 0) "w") &&
     (m.store.root? (.binding ([], 0) "w")).isSome
 
+/-! ## A callee's entry states have its caller's origins
+
+The row that calls gives the callee's entry targets the states the call's
+reference arguments select. The reading takes each callee frame and the
+caller frame it sits on: every state the callee's entry records select is the
+state of the statement open at the caller's resume point, which the strand
+holds, or a state the caller's own entry records select. Without the open
+statement's origin it fails on a program that passes a state reference down a
+call. -/
+
+def chainAt (L : Lowered) (useLabel : Bool) (m : Machine Pt) : Bool :=
+  m.ended.isSome || m.strands.all fun st =>
+    (st.frames.zip (st.frames.drop 1)).all fun (g, f) =>
+      match L.prog[g.point.1]?, L.prog[f.point.1]? with
+      | some bg, some bf =>
+        let opened := match labelAt bf f.point.2 with
+          | some (some _) => useLabel
+          | _ => false
+        let callerEntry := entryStates m.trace f.act bf
+        (entryStates m.trace g.act bg).all fun o =>
+          (opened && st.holding.contains o) || callerEntry.contains o
+      | _, _ => true
+
+def chainEverywhere (L : Lowered) (useLabel : Bool := true) : Bool :=
+  walk L env (chainAt L useLabel) (fun _ _ => ()) (fun _ _ => true) 60 () (Machine.start L)
+
+#guard [false, true].all fun b => chainEverywhere (passState b)
+#guard chainEverywhere selfPass
+#guard chainEverywhere (withCallee (interference true) ordinary)
+-- Without the open statement the callee's entry state has no origin.
+#guard !chainEverywhere (passState false) (useLabel := false)
+#guard !chainEverywhere selfPass (useLabel := false)
+
+/-! ## A callee that starts a strand and waits for it
+
+The callee's strand waits at a join while its reference parameter selects the
+state of the caller's statement, and its frame stays at the join node. The
+reading of its states at that point has only the entry target to rely on. -/
+
+/-- The callee starts `echo` and joins it, with or without a result binding,
+and then reads its reference parameter. -/
+def joinCallee (one : Bool) : Body T :=
+  { params := [("p", "u64", .ref)], locals := [("c", "u64", .own)], row := [rowReads "p"],
+    nodes :=
+      if one then [
+        nd [.start 2 [lit (u 3)] (some "c")] [1],
+        nd [.joinOne "c"] [2],
+        nd [.read (via "p")] [3],
+        nd [.scopeExit [["c"]]] [4],
+        nd [retUnit] []]
+      else [
+        nd [.start 2 [lit (u 3)] none] [1],
+        nd [.join] [2],
+        nd [.read (via "p")] [3],
+        nd [retUnit] []] }
+
+def joinInCallee (one : Bool) : Lowered := { prog := [
+  { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.call 1 [.ref (via "v")] [] none false] [3],
+      nd [.atomicEnd "v"] [4],
+      nd [.scopeExit [["v"]]] [5],
+      nd [.scopeExit [["h"]]] [6],
+      nd [retStatus 0] []] },
+  joinCallee one, echo] }
+
+#guard [false, true].all fun b => statics cells (joinInCallee b) && realized cells (joinInCallee b)
+#guard [false, true].all fun b => heldEverywhere cells (joinInCallee b)
+#guard [false, true].all fun b => originsEverywhere cells (joinInCallee b) &&
+  trackedEverywhere cells (joinInCallee b) && chainEverywhere (joinInCallee b)
+-- The callee's strand waits at the join with the reference parameter valid.
+#guard [false, true].all fun b =>
+  ((untilPoint (joinInCallee b) (1, 1) 30 (Machine.start (joinInCallee b))).bind
+    fun m => stepBy (joinInCallee b) env m []).any fun m =>
+  (m.strand? []).any fun st => !st.holding.isEmpty && st.frames.length == 2 &&
+    st.frames.head?.any (·.point == (1, 1)) &&
+    (match st.mode with | .joining .. => true | _ => false)
+-- Without the entry target the waiting callee's state has no origin.
+#guard !originsEverywhere cells (joinInCallee true) (useEntry := false)
+
 end OwnFixture.StateRootsHeld
