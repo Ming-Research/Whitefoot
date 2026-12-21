@@ -1,0 +1,60 @@
+# Temporary: where the CPU of repository-invariants' tool self-tests goes
+# (item 1668). Removed before the merge.
+name: tmp-invariants-profile
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Profile the self-tests
+        run: |
+          sudo apt-get install -y strace > /dev/null
+          grep -m1 'model name' /proc/cpuinfo
+          nproc
+          cat > "$RUNNER_TEMP/profile.sh" <<'SCRIPT'
+          set -u
+          profile() {
+            label=$1; shift
+            /usr/bin/time -f "$label: %U user %S sys %e wall" -o "$RUNNER_TEMP/time.txt" "$@" > /dev/null 2>&1
+            echo "== $label: $(cat "$RUNNER_TEMP/time.txt")"
+            strace -f -qq -e trace=execve -o "$RUNNER_TEMP/exec.txt" "$@" > /dev/null 2>&1
+            echo "   processes started: $(grep -c ' = 0$' "$RUNNER_TEMP/exec.txt")"
+            grep ' = 0$' "$RUNNER_TEMP/exec.txt" | sed -E 's/^[0-9]+ +execve\("([^"]*)".*/\1/' | sed -E 's|.*/||' | sort | uniq -c | sort -rn | head -8 | sed 's/^/     /'
+          }
+          profile test-proof-check bash .github/test-proof-check.sh
+          profile test-measure-build-cache bash .github/test-measure-build-cache.sh
+          profile test-run-check sh .github/test-run-check.sh
+          profile test-measure-lock python3 .github/test-measure-lock.py
+          profile check-research-inputs python3 .github/check-research-inputs.py
+          profile test-gate-scope sh .github/test-gate-scope.sh
+          profile junit-self-test python3 .github/junit.py --self-test
+          profile recompute-self-test python3 .github/recompute-time-budgets.py --self-test
+          python3 -I - <<'PY'
+          import importlib.util, resource, sys, unittest
+          sys.argv = ["junit.py"]
+          spec = importlib.util.spec_from_file_location("junitmod", ".github/junit.py")
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          def cpu():
+              a = resource.getrusage(resource.RUSAGE_SELF)
+              b = resource.getrusage(resource.RUSAGE_CHILDREN)
+              return a.ru_utime + a.ru_stime + b.ru_utime + b.ru_stime
+          rows = []
+          for test in unittest.defaultTestLoader.loadTestsFromTestCase(module.Tests):
+              before = cpu()
+              unittest.TextTestRunner(stream=open("/dev/null", "w")).run(test)
+              rows.append((cpu() - before, test.id().split(".")[-1]))
+          rows.sort(reverse=True)
+          print("== junit.py tests by CPU: total %.2f" % sum(r[0] for r in rows))
+          for seconds, name in rows[:14]:
+              print("   %.2f %s" % (seconds, name))
+          PY
+          SCRIPT
+          perl .github/run-check.pl invariants-profile bash "$RUNNER_TEMP/profile.sh"
