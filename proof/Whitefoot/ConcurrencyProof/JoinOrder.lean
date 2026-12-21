@@ -7,7 +7,9 @@ the launch correspondence (`MemberJoinStart`, #1159), the effect of a step
 on each path (`MemberJoinPaths`, #1160), the ordinary and object inputs of
 each later child (`MemberJoinInputs`, #1161; `MemberJoinObjects`, #1162),
 the replay in entry order (`MemberJoinSegments`, #1163) and the ordinary
-storage after it (`MemberJoinStorage`, #1164). The inputs compare each cut
+storage after it (`MemberJoinStorage`, #1164), which also reads where the
+children's isolated returns lie and the origins of their events
+(`MemberChildSources`, #1595). The inputs compare each cut
 with the actual launch and the child's isolated return from it; the replay
 moves them to the varied start. The protected comparison splits on
 `OrdinaryRoot` at the one completed prefix the replay gives.
@@ -53,7 +55,7 @@ end
 /-- #1131. The six parts give the ordered replay. -/
 theorem memberJoinOrder_of (begun : MemberJoinStart) (paths : MemberJoinPaths)
     (inputs : MemberJoinInputs) (objects : MemberJoinObjects) (segments : MemberJoinSegments)
-    (storage : MemberJoinStorage) : MemberJoinOrder := by
+    (storage : MemberJoinStorage) (sources : MemberChildSources) : MemberJoinOrder := by
   intro replay C P Q _ c env J V den T m facts y k st b ids n start after next t ready paused
     launch launched available step reduced
   have ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t :=
@@ -71,8 +73,8 @@ theorem memberJoinOrder_of (begun : MemberJoinStart) (paths : MemberJoinPaths)
     s, present, control, ?_⟩
   intro targets p kept outside
   rcases Classical.em (OrdinaryRoot p.root) with ord | ord
-  · exact storage begun paths C P Q c env J V den T m y k st b ids n start after next t ctx
-      u whole s present control targets p ord kept outside
+  · exact storage begun paths sources C P Q c env J V den T m y k st b ids n start after next t
+      ctx u whole s present control targets p ord kept outside
   · exact object.2 u whole s present control targets p ord kept outside
 
 end Kernel
