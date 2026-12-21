@@ -2104,6 +2104,79 @@ theorem honestRound : UnwrittenKept cx entering h (at_ p1) (at_ p2) := by
 
 end VacatedSlot
 
+/-! ## HeaderCoversEveryIteration: a root emptied and refilled across two iterations
+
+The loop writes only `x.hi`. `UnwrittenKept` lets a written root's content
+change from or to no value at all, comparing nothing, wherever the header
+lists the root as written, whatever the place written. So the first
+iteration may consume `x` and the second may give it a pair whose `lo` is 7,
+where it was 1 on entering the loop: each step passes, while the header
+version reads `x.lo` at its entering value in every iteration [STATE-5]. The
+header covers the second arrival, whose own value holds nothing, and not the
+third: an own value that holds nothing leaves the version nothing, and an own
+pair keeps the entering `lo`. A program empties a root only by a write of
+the whole root, which the header does not list. -/
+
+namespace VacatedRoot
+
+def h : HeaderInfo := { name := "L", writes := [("x", [.field "hi"])] }
+def ty : T := T.pair
+def o0 : Owned := pairV 1 2 3
+def o2 : Owned := pairV 7 9 7
+def entering : Cx := stateAtEntry cx (sigOf [("x", ty, false)])
+def hdr : Cx := header cx never entering h
+def a0 : ArrivalAt cx := arriveCx [("x", .owned o0)]
+def a1 : ArrivalAt cx := { arriveCx [] with entry := a0.entry }
+def a2 : ArrivalAt cx := { arriveCx [("x", .owned o2)] with entry := a0.entry }
+def gone : Cx := entering.applyAll [.write "x" [] .consumed "x1"]
+def back : Cx := entering.applyAll [.lit "next" o2 ty, .write "x" [] (.value "next") "x1"]
+
+#guard h.formedIn entering [gone, back]
+#guard covers entering a0 (val a0 [("entry x", o0)])
+#guard covers gone a1 (val a1 [("entry x", o0)])
+#guard covers back a2 (val a2 [("entry x", o0)])
+-- The header covers the second arrival and not the third.
+#guard covers hdr a1 (val a1 [("entry x", o0)])
+#guard contentBad hdr a2 (val a2 [("entry x", o0)] [("L x", .owned o2)])
+#guard contentBad hdr a2 (val a2 [("entry x", o0)])
+#guard headerOverlay cx false o0 o2 ty [[.field "hi"]] != o2
+
+theorem roots_eq : entering.roots = [("x", entryVerName "x")] := by decide +kernel
+theorem formal_none : entering.formal? "x" = none :=
+  Option.isNone_iff_eq_none.mp (by decide +kernel)
+theorem ty_eqT : (entering.tyOf (entryVerName "x")).map asT = some ty := by decide +kernel
+theorem ty_eq : entering.tyOf (entryVerName "x") = some ty := by
+  have hb := ty_eqT
+  revert hb
+  cases entering.tyOf (entryVerName "x") with
+  | none => intro hb; simp at hb
+  | some y =>
+    intro hb
+    have hy : asT y = ty := Option.some.inj hb
+    exact congrArg some hy
+theorem stored0 : a0.store.get? (pl "x") = some (.owned o0) := by decide +kernel
+theorem stored1 : a1.store.get? (pl "x") = none := by decide +kernel
+theorem stored2 : a2.store.get? (pl "x") = some (.owned o2) := by decide +kernel
+theorem replaces : h.replacesBinding "x" = true := by decide +kernel
+
+/-- Each step passes the premise: neither compares a content. -/
+theorem steps : UnwrittenKept cx entering h a0 a1 ∧ UnwrittenKept cx entering h a1 a2 := by
+  constructor
+  all_goals
+    unfold UnwrittenKept
+    refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+    intro r hr p hp
+    rw [roots_eq, List.mem_singleton] at hr
+    subst hr
+    obtain rfl : p = pl "x" := Option.some.inj (hp.symm.trans rfl)
+    simp only [formal_none, stored0, stored1, stored2, ty_eq]
+    first
+      | exact Or.inr replaces
+      | exact replaces
+      | simp [replaces]
+
+end VacatedRoot
+
 /-! ## JoinKeepsCovered under the revised STATE-4: a type range of a value of a branch not taken
 
 The revised STATE-4 computes an input's supremum with the ranges of the
