@@ -563,33 +563,49 @@ def Ev.argPlaces (c : Ctx Ty) (e : Ev Ty) : List (Bool × RPlace Ty) :=
   | .update p _ args _ => (targetConsumed c p, p) :: ofArgs args
   | _ => []
 
+/-- Whether an exchange's first write leaves valid the reference its second
+operand goes through, so that its second write still selects the place its
+read selected. Chapter 7 judges both operands of an exchange in the state
+before it (`evStep`). Every other event passes. -/
+def exchangeKept (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
+  | .swap p q => (accessRejection c (writeEffect c st p) q).isNone
+  | _ => true
+
 /-- Whether every argument of an event that consumes its place is apart, by
 the one overlap judgment [OWN-7], from every other argument's place or
-target, each resolved in the state before the event. -/
+target, each resolved in the state before the event, and whether an exchange
+keeps the reference of its second operand (`exchangeKept`). -/
 def argumentsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
   let sel : List (Bool × List (Loc Ty)) := (e.argPlaces c).map fun (k, q) => (k, resolve st q)
   let pairApart := fun (i j : Nat) =>
     match sel[i]?, sel[j]? with
     | some (true, ls), some (_, ms) => ls.all fun l => ms.all fun m => !overlapsLoc c.tc c.proves l m
     | _, _ => true
-  (List.range sel.length).all fun i => (List.range sel.length).all fun j => i == j || pairApart i j
+  ((List.range sel.length).all fun i => (List.range sel.length).all fun j => i == j || pairApart i j) &&
+    exchangeKept c st e
 
 /-- Whether the arguments of every call and update of a node's events are
-apart (`argumentsApart`). -/
+apart and every exchange keeps the reference of its second operand
+(`argumentsApart`). -/
 def nodeArgsApart (c : Ctx Ty) : AState Ty → List (Ev Ty) → Bool
   | _, [] => true
   | st, e :: es => argumentsApart c st e && nodeArgsApart c (evStep c st e).1 es
 
 /-- Whether every call and update of every reached node of a program keeps
 each argument that consumes its place apart from the places and targets of
-its other arguments. It is the part of [EFF-5]'s comparison of a call's
-accesses in pairs, a consumption counting as a write [EXEC-3], that a run
-needs: an argument consuming a place another argument reads or names leaves
-that argument, or the callee through it, a place that holds no value, an
-update's target included, whose old value its first argument takes [OP-12].
-It is a premise of `RealizesProgram`, read over chapter 7's view; once #762
-reads that view and chapter 9's from one program, it is EFF-5's judgment of
-the same program (part L6's `eff5Check`). -/
+its other arguments, and every exchange's first write keeps valid the
+reference its second operand goes through. The first is the part of
+[EFF-5]'s comparison of a call's accesses in pairs, a consumption counting as
+a write [EXEC-3], that a run needs: an argument consuming a place another
+argument reads or names leaves that argument, or the callee through it, a
+place that holds no value, an update's target included, whose old value its
+first argument takes [OP-12]. The second is the part of [OP-11]'s exclusion
+of a possible ancestor exchanged with its descendant that a run needs: a
+first write that ends the second operand's reference may remove the place the
+second write goes to. It is a premise of `RealizesProgram`, read over
+chapter 7's view; once #762 reads that view and chapter 9's from one program,
+the first is EFF-5's judgment of the same program (part L6's `eff5Check`) and
+the second follows from OP-11's (part L5's `judgeOp11`). -/
 def programArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -3203,8 +3219,9 @@ whose edges are the structural graph's, whose scopes agree where its edges
 meet, whose controls write results only over places that own nothing,
 whose rows name only reference parameters and whose atomic statements have
 the construct table's form (`programFormed`), whose calls
-keep a consumed argument apart from the others
-(`programArgsApart`), whose events and place steps are typed (`callsTyped`),
+keep a consumed argument apart from the others and whose exchanges keep the
+reference of their second operand (`programArgsApart`), whose events and
+place steps are typed (`callsTyped`),
 whose calls pass a self transfer only its reference parameters' places
 (`tailArgsFromParams`), stay within their effect rows (`rowsCover`), record
 their callees' substituted `writes` entries as their written paths

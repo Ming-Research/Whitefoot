@@ -55,12 +55,23 @@ abbrev Sites := SitesOf Path'
 def sitesFaithfulAt (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
   sitesAtChoice takeAll J S c m
 
+/-- The premises of the machines an execution left but the one of members'
+first frames, at every machine an execution of `c` under `env` passes
+through. -/
+def premisesBesideFirstFrames (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  (machinesOf c env fuel).all fun m =>
+    sitesAtChoice env J S c m && rowsStayLocalAt c env m && handlesCountedAt m && cellsHoldAt c m
+
+/-- The premise of members' first frames (`firstFrameChecks`, `FirstFrameTailsIn`)
+at every machine an execution of `c` under `env` passes through. -/
+def firstFramesHold (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
+  (machinesOf c env fuel).all (firstFrameChecks S c)
+
 /-- Each premise of the machines an execution left, at every machine an
 execution of `c` under `env` passes through, and `CoveredIn` at every final,
 of which there is one at least. -/
 def premisesHold (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
-  (machinesOf c env fuel).all (fun m =>
-      sitesAtChoice env J S c m && rowsStayLocalAt c env m && handlesCountedAt m && cellsHoldAt c m) &&
+  premisesBesideFirstFrames J S c env fuel && firstFramesHold S c env fuel &&
     ((explore c env 80 (Machine.start c)).map fun ms => !ms.isEmpty && ms.all (coveredInB S)) == some true
 
 /-- The premises that read no view, where a script has no site. -/

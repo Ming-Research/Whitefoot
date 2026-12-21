@@ -10,7 +10,8 @@ read, asks no failed const question at a literal vector at which its
 definition asks none (`BoundaryConstsQuiet`). This file locates the two
 declarations (`boundaryPair`) and derives the statement from two of the
 pair, the cover of its local questions' slots and its group part
-(`boundaryConstsQuiet_of`), which #1607 proves. -/
+(`boundaryConstsQuiet_of`). `interfaceGroupsQuiet` of `BoundaryGroups.lean`
+proves the group part; the cover of the slots is open. -/
 
 namespace Kernel
 namespace L3
