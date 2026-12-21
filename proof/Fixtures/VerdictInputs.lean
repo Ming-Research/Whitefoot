@@ -620,7 +620,7 @@ def genericShape (g : Generic) : Bool :=
 
 def sourceRecords (p : Program) : Bool :=
   unfilled p && p.records.all fun (f, r) =>
-    r.decls.all fun d => paths f r d && shape d
+    r.decls.all fun d => paths f r d && shape d && kindShape d
 
 -- The alias names the parent. The binding also selects its child, whose
 -- interface view can be present even when the host lists no file for it.
