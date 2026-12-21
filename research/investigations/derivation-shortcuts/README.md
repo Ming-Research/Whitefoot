@@ -238,3 +238,13 @@ an obligation are not attributed to its outcome.
   of one function's two settings, alternated, and the build is only a
   reference: the verdict on the shortcut rests on the derivation's seconds
   and on the answers.
+
+### Added after the first run on Snowghost
+
+The criterion above was not changed. After the first run on Snowghost, a second
+reading of the closure's saving was added to the study's rows (`closure,
+placed before forming the problem: the most it could save`): the seconds of
+forming the problem, taking the part and deciding it, which a closure placed
+in front of the forming could save in the most generous case. It is reported
+beside the criterion's two conditions and is not one of them. The results are
+in [DOWNSTREAM.md](DOWNSTREAM.md).
