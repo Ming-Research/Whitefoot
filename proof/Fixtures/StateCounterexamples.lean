@@ -3336,6 +3336,49 @@ def elem : Term := .index (deref "p") (n "i")
 
 end UnchangedBits
 
+/-! ## Two versions of different kinds under `bnot`
+
+`P unchanged` compares the two versions with `Owned.same`, which is false of
+an integer and an aggregate. The rewrite reads the two versions as values of
+the state and compares them in a `paired` relation, which must be false of
+the two as well, so that `bnot` of it holds exactly where the source's does
+(`ReadMapMeans`). The setting types an integer and an aggregate with no part
+at `pair`, a type with no range and no variants; no law of `StateLaws`
+constrains `typed` at such a type, so the integer is no value of a ranged
+type. Both versions are typed values of the referent's type, as the
+observation of each selection checks. -/
+
+namespace PairedShapes
+
+def rel : RelSetting := { RelProbe.setting with field := fun _ _ => none, carries := fun _ => [] }
+def typed : Owned → T → Bool
+  | .int 64 false _, .pair => true
+  | .agg false 0 .nil, .pair => true
+  | w, ty => cxTyped w ty
+def cfg : StateSetting := { cx with toRelSetting := rel, typed := typed }
+def empty : Owned := .agg false 0 .nil
+def post : Stated := .rel (.truth1 .bnot (.unchanged (deref "p")))
+def ctx : PlaceCtx rel := { params := [("p", T.ref T.pair)], written := ["p"] }
+def source : RelFrame rel :=
+  { entry := storeOf [("x", .owned empty)], now := storeOf [("x", o 0)], history := [rootOf "p"],
+    roots := [{ name := "p", root := rootOf "p", held := .ref (pl "x"), ty := T.ref T.pair }] }
+def values : RelFrame rel :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [{ name := "now", root := rootOf "now", held := o 0, ty := T.pair },
+              { name := "old", root := rootOf "old", held := .owned empty, ty := T.pair }] }
+def m : ReadMap :=
+  { deref := fun x => if x == "p" then some "now" else none,
+    entryDeref := fun x => if x == "p" then some "old" else none }
+def body : Option Stated := post.checkedValues cfg m
+
+#guard (statedFailure rel ctx .postcondition post).isNone
+#guard typedHeld cfg (o 0) T.pair && typedHeld cfg (.owned empty) T.pair
+#guard post.readUses.all fun u => (u.mapped m).isSome
+#guard decideStated rel source post
+#guard body.any fun b => decideStated rel values b
+
+end PairedShapes
+
 /-! ## A stepped read in the second range's bound
 
 The clause binds i before evaluating xs[i]. Erasing the scope of
