@@ -544,6 +544,38 @@ private def breakInInner := ["  loop {", "    loop {", "      set m = 2_u64;", "
 #guard sameWrites (headerWritesAt ["  loop {", "    if m == 0_u64 {", "      set m = 2_u64;", leaveMain,
   "    } else {", "      set k = 1_u64;", "    }", "  }"] [3]) [(kRoot, [])]
 
+-- A `set` whose value is a call, and a `set` nested in a conditional, a
+-- `match` and an inner loop, reach the header where a path from it reaches
+-- the loop's next header and not before a `return`.
+private def lists (got? : Option (List (String × SPath))) (root : String) : Bool :=
+  got?.any fun got => got.contains (root, [])
+private def omits (got? : Option (List (String × SPath))) (root : String) : Bool :=
+  got?.any fun got => !got.contains (root, [])
+private def callSet := "    set m = total(values: &values);"
+private def effectSet := "    set r = fill(values: &values, count: 1_u64, base: 3_u64);"
+private def rRoot := binderName "r" [3]
+#guard lists (headerWritesAt ["  loop {", callSet, "  }"] [3]) mRoot
+#guard omits (headerWritesAt ["  loop {", callSet, leaveMain, "  }"] [3]) mRoot
+#guard lists (headerWritesAt ["  let r = unit;", "  loop {", effectSet, "  }"] [4]) rRoot
+#guard omits (headerWritesAt ["  let r = unit;", "  loop {", effectSet, leaveMain, "  }"] [4]) rRoot
+#guard lists (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, "    }", "  }"] [3]) mRoot
+#guard omits (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, leaveMain, "    }", "  }"] [3]) mRoot
+private def matchArms (last : String) := ["  loop {", "    match m {", "      0_u64 => {", "        set k = 1_u64;",
+  "      }", "      else => {", "        set m = 2_u64;", last, "      }", "    }", "  }"]
+#guard lists (headerWritesAt (matchArms "") [3]) kRoot && lists (headerWritesAt (matchArms "") [3]) mRoot
+#guard lists (headerWritesAt (matchArms leaveMain) [3]) kRoot && omits (headerWritesAt (matchArms leaveMain) [3]) mRoot
+-- An inner counted loop can be left, so its body's write reaches both headers;
+-- before a `return` in its body it reaches neither, and before a `continue`
+-- of the outer loop it reaches the outer header only.
+private def innerLoop (label : String) (body : List String) :=
+  ["  loop" ++ label ++ " {", "    for (j in 0_u64..2_u64) {"] ++ body ++ ["    }", "  }"]
+#guard lists (headerWritesAt (innerLoop "" ["      set m = 2_u64;"]) [3]) mRoot &&
+  lists (headerWritesAt (innerLoop "" ["      set m = 2_u64;"]) [3, 0, 0]) mRoot
+#guard omits (headerWritesAt (innerLoop "" ["      set m = 2_u64;", leaveMain]) [3]) mRoot &&
+  omits (headerWritesAt (innerLoop "" ["      set m = 2_u64;", leaveMain]) [3, 0, 0]) mRoot
+#guard lists (headerWritesAt (innerLoop " @outer" ["      set m = 2_u64;", "      continue @outer;"]) [3]) mRoot &&
+  omits (headerWritesAt (innerLoop " @outer" ["      set m = 2_u64;", "      continue @outer;"]) [3, 0, 0]) mRoot
+
 -- A binding the body declares is no root of the header, and a subscript
 -- stands for any value.
 #guard sameWrites (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    let b = 0_u64;", "    set b = 1_u64;", "  }"] [3]) []
