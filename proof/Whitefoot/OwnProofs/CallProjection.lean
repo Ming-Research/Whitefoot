@@ -294,4 +294,110 @@ theorem extendSuffix (resolved : l.suffixResolved) (steps : List RowStep) :
     · obtain ⟨a, _, he⟩ := List.mem_map.mp there
       cases a <;> cases he
 
+omit [DecidableEq Ty] in
+/-- A row suffix never starts a new dereference. It extends the path
+or the relative suffix of each location of the actual. -/
+theorem resolve_row_subst (sa : AState Ty) (p : RPlace Ty) (d : RowPath) :
+    resolve sa (d.subst p) =
+      (resolve sa p).map (·.extend (d.steps.map RowStep.toStepR)) := by
+  obtain ⟨r, xs⟩ := p
+  cases r with
+  | binding x =>
+    cases xs with
+    | nil =>
+      cases hd : d.steps with
+      | nil => simp [RowPath.subst, RPlace.extend, hd, resolve, Loc.extend]
+      | cons a rest =>
+        cases a <;> simp [RowPath.subst, RPlace.extend, hd, resolve, Loc.extend, RowStep.toStepR]
+    | cons a rest =>
+      cases a with
+      | deref =>
+        simp only [RowPath.subst, RPlace.extend, List.cons_append, resolve]
+        cases sa.holders.find? (·.name == x) with
+        | none => rfl
+        | some g =>
+          rw [List.map_map]
+          apply congrArg (fun f : Loc Ty → Loc Ty => g.targets.map f)
+          funext l
+          cases l <;> simp [Function.comp_apply, Loc.extend, RPlace.extend, List.append_assoc]
+      | _ => rfl
+  | _ => rfl
+
+omit [DecidableEq Ty] in
+theorem stepsFrom_row (tc : TypeCells Ty) (val : Valuation) (u : Store)
+    (x : Sel) (ss : List RowStep) :
+    stepsFrom tc val u x (ss.map RowStep.toStepR) = rowSels ss (some x) := by
+  have fold (o : Option Sel) :
+      (ss.map RowStep.toStepR).foldl
+        (fun acc s => acc.bind fun y => formationStep tc val u y s) o = rowSels ss o := by
+    induction ss generalizing o with
+    | nil => rfl
+    | cons a rest ih =>
+      have step : (o.bind fun y => formationStep tc val u y a.toStepR) = rowSel o a := by
+        cases o with
+        | none => rfl
+        | some y => cases y <;> cases a <;> rfl
+      simp only [List.map_cons, List.foldl_cons, step]
+      exact ih _
+  exact fold _
+
+/-- Two entries of different reference parameters, each read below the
+selection its actual made at one cut under one map: the judgment of the
+two extended locations keeps each place the write selects off the other
+entry's selection. A projection from captured elements selects no place,
+and the write still misses every strict ancestor of those elements
+[EFF-5, REF-2]. An ordinary call and a self-tail call compare their
+argument pairs by this one argument. -/
+theorem heldApart {e e' : RowPath} {v v' : Held}
+    (f : Facts c.tc c.proves val entry now act)
+    (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))
+    (ground : Ground c val entry act)
+    (hx : Selected c.tc val now act G l x) (hy : Selected c.tc val now act G r y)
+    (dx : l.suffixResolved) (dy : r.suffixResolved)
+    (sx : v.sel? = some x) (sy : v'.sel? = some y)
+    (hj : judgeLoc c.tc c.proves (l.extend (e.steps.map RowStep.toStepR))
+      (r.extend (e'.steps.map RowStep.toStepR)) = .disjoint) :
+    (heldRowPlaces e (some v)).all (fun w => rowApartFrom w (some v') e') = true := by
+  have noDeref (ss : List RowStep) : .deref ∉ (ss.map RowStep.toStepR : List (StepR Ty)) := by
+    intro mem
+    obtain ⟨a, _, ha⟩ := List.mem_map.mp mem
+    cases a <;> cases ha
+  apply List.all_eq_true.mpr
+  intro w hw
+  change w ∈ ((rowSels e.steps v.sel?).map Sel.places).getD [] at hw
+  rw [sx] at hw
+  cases hx' : rowSels e.steps (some x) with
+  | none => simp [hx'] at hw
+  | some x' =>
+    have hw' : w ∈ x'.places := by simpa [hx'] using hw
+    have lx : Selected c.tc val now act G (l.extend (e.steps.map RowStep.toStepR)) x' :=
+      hx.extend (noDeref _) ((stepsFrom_row _ _ _ _ _).trans hx')
+    have apart : (heldRowPlaces e' (some v')).all (fun z => !w.overlaps z) = true := by
+      apply List.all_eq_true.mpr
+      intro z hz
+      change z ∈ ((rowSels e'.steps v'.sel?).map Sel.places).getD [] at hz
+      rw [sy] at hz
+      cases hy' : rowSels e'.steps (some y) with
+      | none => simp [hy'] at hz
+      | some y' =>
+        have hz' : z ∈ y'.places := by simpa [hy'] using hz
+        have ry : Selected c.tc val now act G (r.extend (e'.steps.map RowStep.toStepR)) y' :=
+          hy.extend (noDeref _) ((stepsFrom_row _ _ _ _ _).trans hy')
+        have beside := (compare f lx ry).2.2 (by simp [overlapsLoc, hj])
+        simp only [beside.1 w hw' z hz', Bool.not_false]
+    cases v' with
+    | owned | ref => exact apart
+    | range base es =>
+      have eq : Sel.elems base es = y := Option.some.inj sy
+      subst y
+      have safe : es.all (fun z => !machineRel.properPrefix w z) = true := by
+        apply List.all_eq_true.mpr
+        intro z hz
+        have miss := projected f roots ground lx hy (extendSuffix dx _) dy hj w hw' z hz
+        simp only [miss, Bool.not_false]
+      unfold rowApartFrom
+      cases heq : e'.steps with
+      | nil => exact apart
+      | cons => exact safe
+
 end Kernel.RowComparison

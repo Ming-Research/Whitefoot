@@ -1,20 +1,19 @@
-# Design tree change log
+# Design tree change log (archived)
 
-Newest first. One entry per change of the tree: a dated title, `Nodes:`
-naming every node changed and `Summary:`; the owner's agent instructions own
-the form. Older entries also record refused amendments, a mechanism since
-retired, and carry an `Owner-approved:` line, a field since retired.
+The change record of the design tree up to 2026-12-20, newest first, one entry
+per change: a dated title, `Nodes:` naming every node changed and `Summary:`.
+It is frozen and nothing is added: a change to the design tree is recorded by
+its decisions in `design/decisions/` and by git history. `make design-ready`
+fails while `design/log.md` exists. Older entries also record refused
+amendments and a mechanism since retired, and carry an `Owner-approved:` line,
+a field since retired.
 
-## 2026-12-20 L4's boundary statement keeps entry targets' window membership
-
-Nodes: language/soundness-proof
-
-Summary: For #930's doubt D the plan took its option (a) under the architect's answer to call-boundary-selection: RowBoundarySelected also keeps each reached entry target outside the activation that is a filled slot where the row starts filled at every boundary. The first line of decision l4-row-statements-hold-up-to-event-boundaries now names that carry. Proving the carry in the call proof is the approach its first rejected line already records.
-## 2026-12-20 One entry for L4's effect paths over captured selections
+## 2026-12-20 L4's state origins have a checked reading and a proof in four parts
 
 Nodes: language/soundness-proof
 
-Summary: #930's call-range-row-selection answer and #1517's merged answer had each written decision l4-row-paths-select-held-storage. The two are one entry now: main's text, with #930's rejected separate storage location for each captured length added. #930's rejected whole-range-only effects was the same approach as main's rejected storage-only effect paths, for the same reason.
+Summary: For #1585 the architect chose option 1 of the question scope-of-the-state-origin-proof for the owner: this work merges an executable reading of `StateRootsHeld` over every interleaving of the hand-written graphs, with its controls, and a research record, and the proof is four further parts joined by their statements. The decision l4-state-origins-are-proved-in-four-parts records them and the rejected approach of proving the whole statement in one item, where one review would cover two to three and a half thousand lines and a rework at joins and backedges would reach every part written.
+
 ## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
 
 Nodes: language/soundness-proof
