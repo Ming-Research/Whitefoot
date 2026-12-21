@@ -28,7 +28,7 @@ open Kernel OwnFixture OwnCounter
 The read sees the state left by the preceding events, even when the same
 place is read more than once. No premise about a run is needed. -/
 
-example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+example {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
     (ha : accepted tc pr prog = true) (hn : nodeAt? tc prog pr fn j = some (c, a, node))
     (pre post : List (Ev Ty)) (p : RPlace Ty) (he : node.evs = pre ++ (.read p :: post)) :
@@ -1803,7 +1803,7 @@ end DescriptorBeside
 
 The terminal proof must fit the composition using just the frame, row,
 scope and counting obligations, with no extra assumption about the final store,
-for a sequential program (`Program.sequential`). -/
+for a sequential program (`OwnProgram.sequential`). -/
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
