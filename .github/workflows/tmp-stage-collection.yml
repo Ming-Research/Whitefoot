@@ -94,16 +94,12 @@ jobs:
           print(late.returncode, late.stdout)
           assert late.returncode == 1 and 'junit-proof' in late.stdout
           PY
-      - name: Which of two same-name artifacts of one run does gh run download keep
+      - name: Which of two same-name artifacts of one run the step selects
         run: |
           run=49792958523
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.name == "test-results") | [.id, .created_at, .expired, .digest] | @tsv'
-          gh run download "$run" --repo "$GITHUB_REPOSITORY" --pattern 'test-results' --dir "$RUNNER_TEMP/dup"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.name == "test-results") | .id' | while read -r id; do
-            mkdir -p "$RUNNER_TEMP/by-id/$id"
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$id.zip"
-            unzip -q "$RUNNER_TEMP/$id.zip" -d "$RUNNER_TEMP/by-id/$id"
-            if diff -r "$RUNNER_TEMP/dup/test-results" "$RUNNER_TEMP/by-id/$id" > /dev/null; then echo "gh run download kept artifact $id"; else echo "gh run download did not keep artifact $id"; fi
-          done
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" |
+            jq -r '.[].artifacts[] | select(.name == "test-results") | [.id, .created_at, .expired] | @tsv'
+          chosen=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" |
+            jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("test-results"))] | group_by(.name)[] | max_by(.created_at) | .id')
+          echo "selected: $chosen"
+          test "$chosen" = 16996806952

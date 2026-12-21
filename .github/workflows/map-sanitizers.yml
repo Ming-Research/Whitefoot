@@ -260,12 +260,17 @@ jobs:
           if missing:
               raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
           PY_CHECK_STAGES
+          # The run's list orders artifacts by ID, not by creation, so a rerun's
+          # artifact is found by its creation time: the latest of each name wins.
           for delay in 0 5 10 20 40; do
             sleep "$delay"
-            rm -rf "$RUNNER_TEMP/stages"
-            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'stages-*' --dir "$RUNNER_TEMP/stages" || echo "No stage files are listed yet."
             mkdir -p "$RUNNER_TEMP/junit"
-            cp -R "$RUNNER_TEMP"/stages/*/. "$RUNNER_TEMP/junit/" 2>/dev/null || true
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
+              jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("stages-"))] | group_by(.name)[] | max_by(.created_at) | .id' |
+              while read -r id; do
+                { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/stages-$id.zip" &&
+                  unzip -q -o "$RUNNER_TEMP/stages-$id.zip" -d "$RUNNER_TEMP/junit"; } || echo "Artifact $id could not be fetched yet."
+              done || true
             python3 -B "$RUNNER_TEMP/check-stages.py" && exit 0
             echo "The stage files are incomplete after a wait of $delay s."
           done

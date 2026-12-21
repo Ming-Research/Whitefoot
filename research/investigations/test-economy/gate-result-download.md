@@ -86,13 +86,22 @@ runs of `proof.yml` and `io-hosts.yml` the last `stages-*` artifact was created 
 to 7 s before the `Test results` job started, against the 0.33 s of the Gate
 failure above, and the engine's records of about 3,000 `Test results` jobs hold no
 failure at a download step (the Gate's failed three times). A lagging listing in
-these four workflows is therefore possible and not observed. The step now fetches
-the run's `stages-*` artifacts with `gh run download` and judges them with the
-same script as before, listing again after waits of 5, 10, 20 and 40 s while a
-record is missing. The `gh` on the hosted `ubuntu-24.04` image (2.106.0)
-skips expired artifacts and keeps the first-listed artifact of each name, which a
-rerun needs, and puts each artifact in its own directory. It does not check the
-artifact's digest; the action it replaced only warned of a mismatch.
+these four workflows is therefore possible and not observed. The step now lists
+the run's artifacts itself and judges the downloaded files with the same script
+as before, listing again after waits of 5, 10, 20 and 40 s while a record is
+missing.
+
+The run's list orders artifacts by ID, not by creation. For run 49792958523,
+the [hosted probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50750097287)
+listed `test-results` artifact 16997302161 (created 12:15:18) before 16996806952
+(created 12:15:49). `gh run download` keeps the first-listed artifact of a name
+(`pkg/cmd/run/download/download.go` of v2.106.0, the version on the hosted
+`ubuntu-24.04` image), so it would collect attempt 1's artifact, the earlier-attempt
+selection recorded above for the lookup by name. An engine rerun leaves same-name `stages-*` artifacts of
+both attempts in a run, so the step takes, for each name, the non-expired artifact
+with the latest `created_at`, fetches it by ID and unzips it. It checks no digest;
+the action it replaced only warned of a mismatch, and `unzip` checks each
+member's CRC.
 
 **`fast.yml`.** Its `results` job merged `junit-*` under `continue-on-error`
 and did not check which jobs the merge took, so a lagging listing could drop a

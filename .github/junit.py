@@ -601,10 +601,11 @@ WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows"
 # (Tests.stage_tools). It answers only the calls the steps make and fails on
 # any other, so a step that asked for something else shows.
 FAKE_GH = """#!/usr/bin/env python3
-import fnmatch, json, os, shutil, sys
+import io, json, os, sys, zipfile
 
 state = os.environ["FAKE_STATE"]
 args = sys.argv[1:]
+data = json.load(open(os.path.join(state, "state.json")))
 
 
 def call_number(kind):
@@ -616,25 +617,38 @@ def call_number(kind):
 
 
 def listing(number):
-    listings = json.load(open(os.path.join(state, "state.json")))["listings"]
+    listings = data["listings"]
     return listings[min(number, len(listings) - 1)] if listings else []
 
 
-if args[:2] == ["run", "download"]:
-    option = {args[i]: args[i + 1] for i in range(3, len(args) - 1, 2)}
-    assert args[2] == os.environ["GITHUB_RUN_ID"] and option["--repo"] == os.environ["GITHUB_REPOSITORY"], args
-    names = [name for name in listing(call_number("downloads")) if fnmatch.fnmatch(name, option["--pattern"])]
-    if not names:
-        print("no artifact matches any of the names or patterns provided", file=sys.stderr)
-        sys.exit(1)
-    for name in names:
-        shutil.copytree(os.path.join(state, "artifacts", name), os.path.join(option["--dir"], name))
+def entry(key):
+    return data["artifacts"].get(key, {"name": key, "id": 0, "created_at": "", "expired": False})
+
+
+if args[:3] == ["api", "--paginate", "--slurp"] and "/artifacts?" in args[3]:
+    assert args[3] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
+    # One artifact to a page, as the real listing pages, so a step must join the pages.
+    pages = [{"artifacts": [{name: value for name, value in entry(key).items() if name != "files"}]}
+             for key in listing(call_number("listings"))]
+    print(json.dumps(pages))
 elif args[:3] == ["api", "--paginate", "--slurp"]:
     assert args[3] == "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100", args
     sys.stdout.write(open(os.path.join(state, "jobs.json")).read())
+elif len(args) == 2 and args[0] == "api" and args[1].startswith("repos/test/repo/actions/artifacts/") \\
+        and args[1].endswith("/zip"):
+    wanted = int(args[1].split("/")[-2])
+    found = [spec for spec in data["artifacts"].values() if spec["id"] == wanted]
+    if not found:
+        print("gh: HTTP 404", file=sys.stderr)
+        sys.exit(1)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path, content in found[0]["files"].items():
+            archive.writestr(path, content)
+    sys.stdout.buffer.write(buffer.getvalue())
 elif args[:2] == ["api", "--paginate"] and args[3:] == ["--jq", ".artifacts[].name"]:
     assert args[2] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
-    print("\\n".join(listing(call_number("listings"))))
+    print("\\n".join(entry(key)["name"] for key in listing(call_number("listings"))))
 else:
     print("unexpected gh call", args, file=sys.stderr)
     sys.exit(2)
@@ -948,8 +962,9 @@ class Tests(unittest.TestCase):
             expected = ["- name: Name the results"]
             if name != "design-readiness.yml":
                 expected += ["- name: Check the stage files"]
-                self.assertIn("gh run download", "\n".join(steps[1]))
-                self.assertIn("--pattern 'stages-*'", "\n".join(steps[1]))
+                self.assertIn("gh api --paginate --slurp", "\n".join(steps[1]))
+                self.assertIn("max_by(.created_at)", "\n".join(steps[1]))
+                self.assertNotIn("gh run download", "\n".join(steps[1]))
             expected += ["- uses: actions/upload-artifact@v4"] * 2
             self.assertEqual(heads, expected, name)
             results_upload = "\n".join(steps[-2])
@@ -1141,28 +1156,32 @@ class Tests(unittest.TestCase):
     def stage_tools(self, directory, listings=(), artifacts=(), jobs=None):
         """Fake `gh` and `sleep` first on PATH for a step that waits for artifacts.
 
-        `gh run download` copies the listed artifacts' fixture directories
-        (`artifacts`, a mapping of artifact name to a list of (job directory,
-        command) pairs of stage files) the way the real command does, one
-        sub-directory for each; its n-th call lists `listings[n]` (the last
-        listing repeats; none at all lists nothing and fails). `gh api` lists
-        the run's artifact names the same way, or the jobs the run lists.
-        `sleep` records its argument and does not wait. Returns the
-        environment to run the step with and the files that record the calls."""
+        `artifacts` maps a key to either a list of (job directory, command)
+        pairs, an artifact of that name with the two stage files of each, or
+        to a dict that sets `name`, `id`, `created_at`, `expired` and `files`
+        (member path to text) itself. The run's list at the n-th call is
+        `listings[n]`, keys of `artifacts`, one artifact to a page (the last
+        listing repeats; none at all lists nothing); `gh api .../zip` serves an
+        artifact's files as a ZIP. A key with no artifact lists as a bare name,
+        which is all fast.yml's step reads. `sleep` records its argument and
+        does not wait. Returns the environment to run the step with and the
+        directory that records the calls."""
         tools = os.path.join(directory, "tools")
         state = os.path.join(directory, "gh-state")
         os.makedirs(tools)
         os.makedirs(state)
-        record = {"listings": [list(listing) for listing in listings]}
+        specs = {}
+        for index, (key, value) in enumerate(dict(artifacts).items()):
+            if isinstance(value, dict):
+                specs[key] = {"name": key, "id": 1000 + index, "created_at": "2026-12-16T12:00:00Z",
+                              "expired": False, **value}
+            else:
+                files = {f"{job}/{command}.{kind}.csv": f"{kind}\n" for job, command in value
+                         for kind in ("seconds", "budgets")}
+                specs[key] = {"name": key, "id": 1000 + index, "created_at": "2026-12-16T12:00:00Z",
+                              "expired": False, "files": files}
         with open(os.path.join(state, "state.json"), "w", encoding="utf-8") as handle:
-            json.dump(record, handle)
-        for name, files in dict(artifacts).items():
-            for job, command in files:
-                for kind in ("seconds", "budgets"):
-                    path = os.path.join(state, "artifacts", name, job)
-                    os.makedirs(path, exist_ok=True)
-                    with open(os.path.join(path, f"{command}.{kind}.csv"), "w", encoding="utf-8") as handle:
-                        handle.write(f"{kind}\n")
+            json.dump({"listings": [list(listing) for listing in listings], "artifacts": specs}, handle)
         if jobs is not None:
             with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
                 json.dump(jobs, handle)
@@ -1416,6 +1435,33 @@ class Tests(unittest.TestCase):
                     self.assertEqual(handle.read().split(), slept)
                 self.assertIn(message, run.stderr)
 
+    def test_the_latest_artifact_of_a_name_is_the_one_collected(self):
+        # The run's list orders artifacts by ID, which is not the order they
+        # were made in: an engine rerun leaves the earlier attempt's artifact
+        # with the higher ID. The step keeps the latest of each name by
+        # creation time and ignores an expired artifact.
+        script = self.stage_check(("io-hosts", "proof"))
+        linux = "completion-linux (ubuntu-24.04)"
+        name = "stages-io-hosts-completion-linux"
+
+        def made(content, **fields):
+            return {"name": name, "files": {f"{linux}/io-hosts.{kind}.csv": content for kind in ("seconds", "budgets")},
+                    **fields}
+
+        artifacts = {"earlier attempt": made("earlier\n", id=9000, created_at="2026-12-16T12:15:18Z"),
+                     "later attempt": made("later\n", id=100, created_at="2026-12-16T12:15:49Z"),
+                     "expired": made("expired\n", id=99999, created_at="2026-12-16T12:16:00Z", expired=True)}
+        with tempfile.TemporaryDirectory() as directory:
+            tools, _ = self.stage_tools(os.path.join(directory, "fake"), [list(artifacts)], artifacts)
+            run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+                **os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
+                "STAGE_JOBS": json.dumps({linux: "success"})})
+            self.assertEqual(run.returncode, 0, run.stderr)
+            for kind in ("seconds", "budgets"):
+                with open(os.path.join(directory, "junit", linux, f"io-hosts.{kind}.csv"), encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), "later\n")
+
     def test_the_four_results_jobs_wait_for_their_stage_files_in_the_same_way(self):
         # The jobs fetch nothing from the repository, so each carries its own
         # copy of the step; one copy must not drift from the others.
@@ -1436,7 +1482,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(runs["sanitizers"][1], stage_judge(self.stage_check(("gate",))))
         shell = runs["io-hosts"][0]
         self.assertIn("for delay in 0 5 10 20 40; do", shell)
-        self.assertIn("--pattern 'stages-*'", shell)
+        self.assertIn('select(.name | startswith("stages-"))', shell)
+        self.assertIn("unzip -q -o", shell)
 
         # Listing a run's artifacts needs the read scope: the jobs that did not
         # declare it for the workflow take it on the one job that lists.
