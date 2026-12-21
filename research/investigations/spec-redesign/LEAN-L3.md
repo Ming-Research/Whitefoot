@@ -4929,11 +4929,11 @@ statements, and `layoutReportsExact` proves #1564's.
 identities. `key` admits a foreign identity only when no implementation
 record of its module declares a struct or enum of that name
 (`Interfaces.lean`, `key`). That fact is the module's own TYPE-6 check,
-`LocalChecks.inventory` on its own input, which only its own `Lookups`
-(`.inventory`, `.own`) carry to the whole program. `ModuleTableSources`
-and `ModuleTableInputs` therefore take the lookups of every unit module,
-and `moduleInputReportSources_of` passes them. The proof (#1619) uses only
-the module's own lookups: `Checked.modules` gives every unit module's
+`LocalChecks.inventory` on its own input. #1558 read it as carried to the
+whole program only by that module's own `Lookups` (`.inventory`, `.own`),
+so `ModuleTableSources` and `ModuleTableInputs` take the lookups of every
+unit module, and `moduleInputReportSources_of` passes them. The proof
+(#1619) uses only the module's own lookups: `Checked.modules` gives every unit module's
 `LocalChecks`, so `type6Clean` already holds of each supplier, and
 `named_unique` and `iface_block` in `TypeProof/InputNominals.lean` read
 it from there.
