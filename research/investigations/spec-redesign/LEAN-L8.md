@@ -1830,8 +1830,17 @@ any machine after it (O4721).
   - an ordinary root's whole place;
   - a formal referent's captured places;
   - the referents of the reference values that the state's facts and
-    carried forms read (`valueRefPlaces`, the only places `stepDeref` reads
-    through a value);
+    carried forms read (`valueRefPlaces`, over `State.clauseNames`). A
+    reference value that no clause reads is left out: the first case's
+    setting has `refValid` true at every history, so the atomic
+    statement's reference stays readable after the object's root has left
+    scope. That a clause reads the store through a value only at the held
+    places of the names it reads is inferred, not proved: `stepDeref`
+    dereferences only a frame entry's own held cursor, a `.place` cursor
+    gives `none`, and a relation reaches a frame entry only by a name it
+    reads. Item 1649's proof of `UntouchedKeepsCovered` confirms it, or
+    reports the counterexample as "A fault in a shared statement or
+    definition" below says;
   - the validity of each value;
   - every named constant.
 - Every other step of `SymRun`, `ActTaken`, `ActsTaken`, `CallReturned`
