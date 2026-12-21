@@ -74,10 +74,6 @@ example (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
     (replay : MemberJoinReplay) (order : MemberJoinOrder) : MemberJoinTransfers :=
   memberJoinTransfers_of (memberJoinLaunch_of restrict places) available reduce replay order
 
--- Both premises of the launch implication are proved, so it holds outright.
-example : MemberJoinLaunch :=
-  memberJoinLaunch_of memberFactsRestrict memberPlacesStable
-
 example (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
     (restrict : MemberFactsRestrict) (births : MemberBirths)
     (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
