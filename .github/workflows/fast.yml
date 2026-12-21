@@ -573,6 +573,18 @@ jobs:
         if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
         run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
+      # With no Lake directory to restore, the module timings main's last
+      # passing build kept give the build from nothing its estimate
+      # (.github/proof-check.sh). Only proof.yml on main saves them.
+      - name: Restore the kept module timings
+        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 

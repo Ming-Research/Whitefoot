@@ -31,7 +31,10 @@
 # run that restored one runs as `proof-build-cached`, whose budget follows the
 # estimated time of the modules it rebuilds, or as `proof-build-unestimated`
 # when the cache has no source record or there is no estimate
-# (.github/proof-check.sh).
+# (.github/proof-check.sh). The time each module took is kept in an entry of its
+# own, `proof-times-`, saved on main the same way and restored only when no
+# Lake directory is, so that a build from nothing runs as `proof-build`, held to
+# a budget that follows the estimated time of the whole model.
 # The log names the CPU model.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
@@ -201,6 +204,20 @@ jobs:
         if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
         run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
+      # How long each module took in the last passing build of main, a few
+      # tens of kilobytes. A build from nothing estimates the whole model from
+      # it (.github/proof-check.sh); a build with a directory restored reads
+      # the stamps in the directory and needs no such entry.
+      - name: Restore the kept module timings
+        id: times-cache
+        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
       # the proofs, the draft model's theorem table, the conformance comparison,
       # the run of the draft's machine and the draft's syntax check. Each runs
@@ -221,6 +238,16 @@ jobs:
         with:
           path: proof/.lake
           key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+
+      # The module timings a passing build left, kept under the same rule as the
+      # directory: only a run on main that no engine request started saves them,
+      # and not when the entry for these sources exists.
+      - name: Keep the module timings
+        if: ${{ !cancelled() && steps.times-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call && hashFiles('proof/whitefoot-times') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.
