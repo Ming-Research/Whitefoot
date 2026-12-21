@@ -1,0 +1,27 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn filled<const n: u64>(value: u8) -> result: Slots<u8, n> pure contract {
+  ensures result.len >= n;
+  ensures result.cap <= result.len;
+} {
+  doc "Fills a window of n slots, stating its own capacity bound as the const generic itself rather than as a bound local.";
+  let built = slots_new::<u8, n>();
+  for @fill (
+    at in 0_u64..n,
+    invariant grown: built.len >= at,
+    invariant spare: built.cap - built.len + at >= n,
+    invariant room: built.cap == n
+  ) {
+    place_back(window: &built, value: value);
+  }
+  return move built;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "MSR-6: the loop invariant names the const generic directly, which is the fourth position in which a const generic is a value. The program returns the filled length, 4, as its exit status.";
+  let bytes = filled::<4>(value: 7_u8);
+  let observed = bytes.len;
+  let code = cvt::<u64, u8>(observed);
+  return exit_status(code: code);
+}

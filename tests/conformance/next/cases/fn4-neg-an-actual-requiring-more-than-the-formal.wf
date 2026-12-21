@@ -6,7 +6,7 @@ fn make(n: u64) -> result: Box<Array<u64>> pure contract {
   let made = box_array_filled::<u64>(count: n, value: 0_u64);
   for (
     i in 0_u64..n,
-    invariant forall up(j in 0_u64..i): made.inner[j] == j
+    invariant forall built(j in 0_u64..i): made.inner[j] == j
   ) {
     set made.inner[i] = i;
   }
