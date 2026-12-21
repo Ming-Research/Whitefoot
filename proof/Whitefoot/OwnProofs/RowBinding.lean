@@ -40,7 +40,7 @@ private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
 in the incoming state. The successful check also gives a valid source
 holder when the written place starts through a reference variable. -/
 private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
-    {h : Holder Ty} {p : RPlace Ty} {prog : Program Ty} {fn : Nat}
+    {h : Holder Ty} {p : RPlace Ty} {prog : OwnProgram Ty} {fn : Nat}
     (typed : evTyped c.tc prog fn c.body e = true) (formed : e.referentFormed c = true)
     (clean : (evStep c a e).2 = []) (hm : h ∈ (evStep c a e).1.holders)
     (hn : h.name ∈ e.boundRefs) (hp : e.formedPlace c h.name = some p) :
@@ -162,7 +162,7 @@ theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row P}
 
 /-- Proofs about the store across an interval can follow the actual access
 at each index. The first and last observations may be at event boundaries. -/
-private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
+theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     {start count : Nat} {s : Store} {root : Root}
     (begin : d.snapshot start = some s) (within : start + count ≤ (RowEvent.accesses d.events).length)
     (kept : ∀ x : RowAccess d.toRowRun, start ≤ (RowEvent.accesses x.prior).length →
@@ -198,7 +198,7 @@ theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
 private def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none⟩
 
 private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
-    {prog : Program Ty} {fn : Nat} (typed : evTyped c.tc prog fn c.body e = true)
+    {prog : OwnProgram Ty} {fn : Nat} (typed : evTyped c.tc prog fn c.body e = true)
     {name : String} (member : name ∈ e.boundRefs) :
     ∃ p, evAccesses c a k e = resolveAccesses c a p ++ e.boundRefs.map binderWrite ∧ e.boundRefs.Nodup := by
   cases e with
@@ -417,7 +417,7 @@ private theorem slot_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.ro
   unfold RowEdit.slotBase
   cases step.baseTy? <;> cases z <;> simp [storage_eq same]
 
-private theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (z : Sel) (want : Ty) : RowEdit.selectionTyped tc u rt want z = RowEdit.selectionTyped tc s rt want z := by
   cases z <;> simp [RowEdit.selectionTyped, address_eq same, storage_eq same]
 
@@ -455,7 +455,7 @@ private theorem step_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.ro
 
 /-- The first projection is the check for raw concretization, the second
 for a formation walk. Both use the same typed slot bases. -/
-private theorem walk_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem walk_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (steps : List (StepR Ty)) (z : Option Sel) (nd : .deref ∉ steps)
     (typed : basesTyped tc val s rt z steps = true) :
     steps.foldl (fun o a => o.bind fun x => selStep tc val u x a) z =
@@ -520,7 +520,7 @@ private theorem holds_leLen {act : ActId} {q : RPlace Ty} {z : Sel} (i : Sym)
   simp only [Query.holds, len]
   cases z.len? s <;> rfl
 
-private theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     {act : ActId} {l : Loc Ty} {places : List Place} {base : Option Place}
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
     (nd : .deref ∉ l.known.steps) (typed : l.knownTyped tc val s rt act = true)
@@ -722,7 +722,7 @@ private theorem bases_append (head tail : List (StepR Ty)) (z : Option Sel)
       have ⟨slot, rest⟩ := Bool.and_eq_true_iff.mp first
       exact Bool.and_eq_true_iff.mpr ⟨slot, ih _ rest last⟩
 
-private theorem formation_raw (steps : List (StepR Ty)) (z : Option Sel) {sel : Sel}
+theorem formation_raw (steps : List (StepR Ty)) (z : Option Sel) {sel : Sel}
     (formed : steps.foldl (fun o a => o.bind fun x => formationStep tc val s x a) z = some sel) :
     steps.foldl (fun o a => o.bind fun x => selStep tc val s x a) z = some sel := by
   induction steps generalizing z with
@@ -1287,7 +1287,7 @@ private theorem advance_newest {P : Type} {reach : StrandReach} {row next : Row 
 
 /-- The newest record of a binding in a row prefix binds the reference the
 binding holds, so a lookup in the records finds it or finds nothing. -/
-private theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row P}
+theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row P}
     {initial s : Store} {prior : List RowEvent}
     (path : RowPrefix reach start initial row s prior)
     (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →

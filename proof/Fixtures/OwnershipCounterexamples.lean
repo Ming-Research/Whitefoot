@@ -8492,7 +8492,7 @@ def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
   let next : Node T := match kind with
     | .tail => nd [.transfer 1 2] []
     | _ => nd [.scopeExit leave] [7]
-  let callee : Program T := match kind with
+  let callee : OwnProgram T := match kind with
     | .tail => []
     | _ => [{ params := [("x", "u64", .own), ("p", "Range<u64>", .ref)], result := some "u64",
               nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }]
@@ -9770,5 +9770,63 @@ private def stateSourceInputs : Option (List Bool) := do
     check c a localRead true, check noRow a localRead true, check noRow noHolders node false]
 
 #guard stateSourceInputs == some [false, false, true, false, true, false]
+
+
+/-! ## A release that consumes what a frame reads (#1631)
+
+`ConsumeKeeps.refValid_extend` keeps a reference valid across the events of
+a release only where the places it selects lie outside the root the release
+consumes, and `ConsumeKeeps.ownersLive_release` keeps the release work of a
+dead binding owed only while a release under its root is still owed. Each
+instance below drops one of those hypotheses and the conclusion fails; with
+the hypothesis the conclusion holds. -/
+
+private def consumedHolder : Root := .binding ([], 0) "r"
+private def consumedTarget : Place := ⟨.binding ([], 0) "x", []⟩
+private def consumedElsewhere : Place := ⟨.binding ([], 0) "y", []⟩
+
+/-- A reference to `consumedTarget` is bound, then `consumed` is consumed. -/
+private def bindThenConsume (consumed : Place) : History :=
+  #[{ strand := [], kind := .refBind consumedHolder [consumedTarget] none, origin := [] },
+    { strand := [], kind := .access { kind := .consume, place := consumed }, origin := [] }]
+
+#guard refValid (bindThenConsume consumedTarget) consumedHolder == false
+#guard refValid (bindThenConsume consumedElsewhere) consumedHolder == true
+
+/-- A dead binding of activation `([], 0)` that still holds a handle: a value
+whose release does work. -/
+private def deadHandle : Store :=
+  (({} : Store).beginActivation ([], 0)).setRoot (.binding ([], 0) "x")
+    (some (.owned (.handle ([], 0))))
+
+-- Another release under the binding's root is owed: the binding's release
+-- work is owed.
+#guard ownersLive deadHandle ({} : Body Nat) ([], 0) [] [⟨.binding ([], 0) "x", [1]⟩] ({} : AState Nat) == true
+-- The release of a part leaves no other owed, though the root still holds
+-- the rest: the work is owed to no one.
+#guard ownersLive deadHandle ({} : Body Nat) ([], 0) [] [] ({} : AState Nat) == false
+
+/-! ### A consumed root that holds a reference (#1631)
+
+`ConsumeKeeps.NoRef` is the hypothesis of the walk lemma: a location is
+walked from its root, and a root that holds a reference sends the walk to
+the reference's target. Where the consumed root held a reference, the walk
+that went through it ends at the root itself afterwards, so a place the
+location selected before is no longer selected. The store-level instance
+below drops `NoRef`; it does not say a reachable run holds a reference in a
+root with release work. -/
+
+private def refRoot : Root := .binding ([], 0) "x"
+private def refTarget : Place := ⟨.binding ([], 0) "y", []⟩
+
+private def holdsRef : Store :=
+  (({} : Store).beginActivation ([], 0)).setRoot refRoot (some (.ref refTarget))
+
+private def throughRoot : Loc T := .path { root := .binding "x", steps := [.deref] }
+
+#guard concretizesB OwnFixture.cells (fun _ => 0) holdsRef ([], 0) throughRoot refTarget == true
+#guard concretizesB OwnFixture.cells (fun _ => 0) (holdsRef.setRoot refRoot none) ([], 0) throughRoot
+  refTarget == false
+
 
 end OwnCounter

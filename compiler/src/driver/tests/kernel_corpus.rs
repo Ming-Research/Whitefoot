@@ -217,8 +217,14 @@ struct RefutedRecord {
 /// refuted, of a kind the fact sources answer, with the new checker's
 /// answer to it through its one path (`sources::judged`).
 fn refuted_records(case: &CaseRecords) -> Vec<RefutedRecord> {
+    refuted_records_of(case_name(case), &case.states)
+}
+
+/// [`refuted_records`] over the records of any run, `label` naming it in
+/// each line.
+fn refuted_records_of(label: &str, states: &[StateRecord]) -> Vec<RefutedRecord> {
     let mut refuted = Vec::new();
-    for record in &case.states {
+    for record in states {
         let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
             continue;
         };
@@ -231,8 +237,7 @@ fn refuted_records(case: &CaseRecords) -> Vec<RefutedRecord> {
                 kind: *record_kind,
                 proved: proved_by_the_new(slot) == Some(true),
                 line: format!(
-                    "{}\t{}\t{:?}\t{kind}",
-                    case_name(case),
+                    "{label}\t{}\t{:?}\t{kind}",
                     record.function,
                     judged.sources.keys.get(*index)
                 ),
@@ -267,6 +272,72 @@ fn proved_by_the_new(slot: &Slot) -> Option<bool> {
         ),
         Slot::Unanswered | Slot::Other => None,
     }
+}
+
+/// How the new checker's answers to the records of one run compare with the
+/// active checker's, each record paired by its place in its function.
+#[derive(Default)]
+pub(super) struct OldNew {
+    /// The records the active checker discharged and the new checker does
+    /// not prove, by kind, a line for each.
+    pub(super) only_active: std::collections::BTreeMap<String, Vec<String>>,
+    /// The records the new checker proves and the active checker did not
+    /// discharge, by kind, a line for each.
+    pub(super) only_new: std::collections::BTreeMap<String, Vec<String>>,
+    /// The records the active checker rejects as refuted, by kind.
+    pub(super) refuted: std::collections::BTreeMap<String, usize>,
+    /// The refuted records the new checker proves in a state that is not
+    /// contradictory, a line for each: each is a defect.
+    pub(super) refuted_proved: Vec<String>,
+    /// The records both checkers answered.
+    pub(super) compared: usize,
+    /// The functions the new checker gave no judgment: its state did not
+    /// form, or the walk stopped.
+    pub(super) unsupported_functions: usize,
+    /// The records of a judged function whose kind the fact sources answer
+    /// and the new checker left unanswered.
+    pub(super) unanswered_records: usize,
+}
+
+/// Compares the new checker's judgment of each function of `states` with
+/// what the active checker answered, `label` naming the run in each line.
+pub(super) fn compare_old_new(label: &str, states: &[StateRecord]) -> OldNew {
+    let mut compared = OldNew::default();
+    for record in states {
+        let (Some(judged), Some(active)) = (&record.judged, &record.active) else {
+            continue;
+        };
+        let Ok(judged) = judged else {
+            compared.unsupported_functions += 1;
+            continue;
+        };
+        for (index, discharged) in active.discharged.iter().enumerate() {
+            let (Some(slot), Some(kind)) = (judged.sources.answers.get(index), judged.kinds.get(index)) else {
+                continue;
+            };
+            let Some(new) = proved_by_the_new(slot) else {
+                compared.unanswered_records += usize::from(*kind != RecordKind::Other);
+                continue;
+            };
+            let Some(discharged) = discharged else {
+                continue;
+            };
+            compared.compared += 1;
+            let line = || format!("{label}\t{}\t{:?}", record.function, judged.sources.keys.get(index));
+            match (discharged, new) {
+                (true, false) => compared.only_active.entry(kind_name(*kind)).or_default().push(line()),
+                (false, true) => compared.only_new.entry(kind_name(*kind)).or_default().push(line()),
+                _ => {}
+            }
+        }
+    }
+    for record in refuted_records_of(label, states) {
+        *compared.refuted.entry(kind_name(record.kind)).or_default() += 1;
+        if record.proved {
+            compared.refuted_proved.push(record.line);
+        }
+    }
+    compared
 }
 
 /// A kind's name, its conjunct apart.
@@ -308,34 +379,18 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
                     }
                 }
             }
-            let (Some(Ok(judged)), Some(active)) = (&record.judged, &record.active) else {
-                continue;
-            };
-            for (index, discharged) in active.discharged.iter().enumerate() {
-                let (Some(discharged), Some(slot), Some(kind)) =
-                    (discharged, judged.sources.answers.get(index), judged.kinds.get(index))
-                else {
-                    continue;
-                };
-                let Some(new) = proved_by_the_new(slot) else {
-                    continue;
-                };
-                let line = || format!("{}\t{}\t{:?}", case_name(case), record.function, judged.sources.keys.get(index));
-                match (discharged, new) {
-                    (true, false) => only_active.entry(kind_name(*kind)).or_default().push(line()),
-                    (false, true) => only_new.entry(kind_name(*kind)).or_default().push(line()),
-                    _ => {}
-                }
-            }
         }
-    }
-    for case in corpus() {
-        for record in refuted_records(case) {
-            *refuted.entry(kind_name(record.kind)).or_default() += 1;
-            if record.proved {
-                proved.push(record.line);
-            }
+        let compared = compare_old_new(case_name(case), &case.states);
+        for (kind, lines) in compared.only_active {
+            only_active.entry(kind).or_default().extend(lines);
         }
+        for (kind, lines) in compared.only_new {
+            only_new.entry(kind).or_default().extend(lines);
+        }
+        for (kind, count) in compared.refuted {
+            *refuted.entry(kind).or_default() += count;
+        }
+        proved.extend(compared.refuted_proved);
     }
     for (direction, differences) in [
         ("discharged by the active checker and not proved by the new", &only_active),

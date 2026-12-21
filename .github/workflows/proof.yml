@@ -31,7 +31,10 @@
 # run that restored one runs as `proof-build-cached`, whose budget follows the
 # estimated time of the modules it rebuilds, or as `proof-build-unestimated`
 # when the cache has no source record or there is no estimate
-# (.github/proof-check.sh).
+# (.github/proof-check.sh). The time each module took is kept in an entry of its
+# own, `proof-times-`, saved on main the same way and restored only when no
+# Lake directory is, so that a build from nothing runs as `proof-build`, held to
+# a budget that follows the estimated time of the whole model.
 # The log names the CPU model.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
@@ -201,6 +204,20 @@ jobs:
         if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
         run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
+      # How long each module took in the last passing build of main, a few
+      # tens of kilobytes. A build from nothing estimates the whole model from
+      # it (.github/proof-check.sh); a build with a directory restored reads
+      # the stamps in the directory and needs no such entry.
+      - name: Restore the kept module timings
+        id: times-cache
+        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
       # the proofs, the draft model's theorem table, the conformance comparison,
       # the run of the draft's machine and the draft's syntax check. Each runs
@@ -221,6 +238,16 @@ jobs:
         with:
           path: proof/.lake
           key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+
+      # The module timings a passing build left, kept under the same rule as the
+      # directory: only a run on main that no engine request started saves them,
+      # and not when the entry for these sources exists.
+      - name: Keep the module timings
+        if: ${{ !cancelled() && steps.times-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call && hashFiles('proof/whitefoot-times') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.
@@ -261,6 +288,10 @@ jobs:
     if: ${{ !cancelled() && inputs.call }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Listing the run's artifacts needs the read scope; the workflow's other
+    # jobs keep the permissions they have.
+    permissions:
+      actions: read
     steps:
       - name: Name the results
         env:
@@ -291,20 +322,15 @@ jobs:
               with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
                   json.dump(receipt, handle)
           PY
-      - uses: actions/download-artifact@v4
-        if: ${{ needs.proof.result != 'skipped' }}
-        with:
-          pattern: stages-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/junit
       # Check the pairs for successful jobs, even when another job failed.
       - name: Check the stage files
         env:
           STAGE_COMMAND: proof
           STAGE_JOBS: >-
             {"Lean model and proofs": "${{ needs.proof.result }}"}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -B - <<'PY_CHECK_STAGES'
+          cat > "$RUNNER_TEMP/check-stages.py" <<'PY_CHECK_STAGES'
           import json
           import os
           from pathlib import Path
@@ -318,6 +344,21 @@ jobs:
           if missing:
               raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
           PY_CHECK_STAGES
+          # The run's list orders artifacts by ID, not by creation, so a rerun's
+          # artifact is found by its creation time: the latest of each name wins.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            mkdir -p "$RUNNER_TEMP/junit"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
+              jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("stages-"))] | group_by(.name)[] | max_by(.created_at) | .id' |
+              while read -r id; do
+                { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/stages-$id.zip" &&
+                  unzip -q -o "$RUNNER_TEMP/stages-$id.zip" -d "$RUNNER_TEMP/junit"; } || echo "Artifact $id could not be fetched yet."
+              done || true
+            python3 -B "$RUNNER_TEMP/check-stages.py" && exit 0
+            echo "The stage files are incomplete after a wait of $delay s."
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

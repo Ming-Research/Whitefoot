@@ -159,7 +159,7 @@ open Chapter6Testing
 -- Inspect supporting files too. An absent record has no declarations.
 private def sourceRecords (p : Program) : Bool :=
   p.records.all fun (f, r) => r.decls.all fun d =>
-    SourceRecord.paths f r d && SourceRecord.shape d
+    SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
 
 -- FN-3. A type binder in an interface application supplies the parameter
 -- of its member result. Replacing it with a const binder is a kind error.
@@ -222,7 +222,8 @@ example (checked : sourceRecords (program "U") = true) : SourceFormat (program "
   apply SourceRecord.program_format recorded
   intro f r hr
   have decls := List.all_eq_true.mp checked (f, r) hr
-  refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)⟩
+  have each (d) (hd : d ∈ r.decls) := Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)
+  refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (each d hd).1, fun d hd => (each d hd).2⟩
   rcases List.mem_cons.mp hr with eq | tail
   · cases eq
     rfl
@@ -752,22 +753,16 @@ private def helperScope : NameScope :=
 -- A missing prelude signature cannot establish an empty function header.
 #guard !fullArgument helperScope [] (.function (.prel "place_back") [])
 
--- The direct-call obligation must retain OP-10 and the call site even
--- though the same type argument is required at a raw function use. The
--- callee's declared generic list is not empty (FN-2 cond 4 covers that case).
+-- The direct exchange reads the written list even if it cannot expand,
+-- independently of the generic list in the supplied prelude signature.
 example {sc : NameScope} (reports : ApplicationReports sc) (i : Nat) (c : Modules.CallW)
-    (n : String) (a : Argument) (exchange : sc.l3.exchange n = true)
+    (n : String) (exchange : sc.l3.exchange n = true)
     (mem : (i, c) ∈ sc.d.writtenCalls)
-    (generic : (match (Id.run ((_root_.Kernel.resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
-        (some i) c).run {})).1 with
-      | some (.source _ _ d) => some d.header.generics
-      | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
-      | _ => none) ≠ some [])
-    (target : TargetOf sc i c (.function (.prel n) [a])) :
+    (resolved : (Id.run ((_root_.Kernel.resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+        (some i) c).run {})).1 = some (.prelude n))
+    (written : c.targs ≠ []) :
     ∃ bad, (Stage.semantic, bad) ∈ argumentFaults sc ∧ bad.rule = "OP-10" ∧ bad.site = c.site := by
-  have hdr : directHeader sc (.prel n) = some [] := by simp [directHeader, exchange]
-  obtain ⟨-, direct⟩ := reports.direct i c mem
-  simpa only [exchange, ite_true] using direct (.prel n) [a] [] target hdr (by simp) generic
+  exact ⟨_, (reports.direct i c mem).1 n resolved exchange written, rfl, rfl⟩
 
 #guard ["Array", "Slots", "Ring"].all fun name =>
   let id := DeclId.prelude name
@@ -1302,6 +1297,26 @@ private def missingConsts : List Staged :=
 #guard missingConsts == ([("absent", cat 19 25), ("missing", cat 28 35), ("unknown", cat 67 74)].filterMap
   fun (name, site) => (missRejection (constNameUse name none site) (.absent [])).map fun r => (.resolution, r))
 
+-- Only a resolution report for the same const payload is superseded.
+-- Change the stage, rule or payload independently at the coarse span.
+#guard
+  let xs : Param := { name := "xs", ty := tyN "Array" [tyP "u8", [.const { left := .name "absent" }]] }
+  let d := { fnView "apply" { params := [xs] } [] (cat 2 40) with
+    argumentSites := [((0, 2), { argument := cat 19 25 })] }
+  let p := constructed [.decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let inv := Inventory.ofProgram sc.pr sc.l3 p
+  match missRejection (constNameUse "absent" none d.site) (.absent []) with
+  | none => false
+  | some coarse =>
+    let precise : Staged := (.resolution, { coarse with site := cat 19 25 })
+    let keep : List Staged := [(.semantic, coarse), (.resolution, { coarse with rule := "TYPE-5" }),
+      (.resolution, { coarse with payload := ["different"] })]
+    let filtered := argumentReports sc inv ((.resolution, coarse) :: keep)
+    constResolution sc == [precise] && filtered == keep ++ argumentReports sc inv [] &&
+      !filtered.contains (.resolution, coarse) && (argumentFaults sc).contains precise &&
+      (moduleStaged sc.pr sc.l3 p sc.m).contains precise
+
 -- Two identical constructor arguments in one initializer have two sites.
 #guard
   let tag : DeclView := { kind := .struct, name := "Tag", site := cat 2 9, header := narrowHeader }
@@ -1350,23 +1365,44 @@ namespace ArgumentOrigins
 
 -- Only an introduced empty group supplies zero arguments. Without
 -- the introduction the call reports FN-3 before a list can be read.
-#guard [true, false].all fun introduced =>
+#guard [true, false].all fun introduced => [false, true].all fun located =>
   let i := ifaceView "I" [] (cat 2 9)
   let take := unitFnAt "take" 10 [{ name := "T" }]
   let g : Generic := { name := "I", kind := "interface", group := some (here "I") }
   let args := [tyN "I", tyP "u8"]
-  let d := fnView "caller" { generics := if introduced then [g] else [] }
+  let caller := fnView "caller" { generics := if introduced then [g] else [] }
     [unitCallAt "take" args 30] (cat 20 28)
+  let d := { caller with argumentSites := if located then [((0, 1), { argument := cat 31 32 })] else [] }
   let p := constructed [.decl i, .decl take, .decl d]
   let src := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
   let read := FullArguments.read src (some 0) (cat 30 35) args
-  let bad := (Stage.semantic, condRej "FN-3" 3 (cat 30 35)
+  let bad := fun site => (Stage.semantic, condRej "FN-3" 3 site
     ["I", "the application names no introduction in scope"])
+  let site := (d.sitesAt 0 1 (cat 30 35)).argument
+  let expected := if located then cat 31 32 else cat 30 35
+  site == expected &&
   if introduced then
     (applicationFaults src d).isEmpty && match read with
       | some [.int 8 false] => true
       | _ => false
-  else read.isNone && applicationFaults src d == [bad] && (argumentFaults src).contains bad
+  else
+    let reports := moduleStaged fixtureParams l3Fixture p bundleModule
+    read.isNone && applicationFaults src d == [bad expected] &&
+      (argumentFaults src).contains (bad expected) && reports.contains (bad expected) &&
+      reports.contains (bad (cat 30 35)) == !located
+
+-- Two uses have identical payloads. Each must retain its own site.
+#guard
+  let i := ifaceView "I" [] (cat 2 9)
+  let take := unitFnAt "take" 10 [{ name := "T" }]
+  let caller := fnView "caller" {} [unitCallAt "take" [tyN "I", tyN "I"] 30] (cat 20 28)
+  let d := { caller with argumentSites :=
+    [((0, 1), { argument := cat 31 32 }), ((0, 2), { argument := cat 33 34 })] }
+  let p := constructed [.decl i, .decl take, .decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let faults := [cat 31 32, cat 33 34].map fun s =>
+    (Stage.semantic, condRej "FN-3" 3 s ["I", "the application names no introduction in scope"])
+  applicationFaults sc d == faults && faults.all (argumentFaults sc).contains
 
 example {sc : NameScope} (checks : ApplicationChecks sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
     (s : Site) (a : Argument) (used : L3.Use sc s a) (id : DeclId) (xs : List Argument)
@@ -1388,6 +1424,262 @@ private def program := constructed [.decl tag, .decl iface, .decl introFn]
 private def sc (d : DeclView) :=
   NameScope.of fixtureParams l3Fixture program bundleModule constructedFile d
 private def tagId := DeclId.program bundleModule "Tag"
+
+namespace RunPositions
+
+private def children (first : Bool) (w : TyW) :=
+  if first then [tyN "A", w] else [w, tyN "A"]
+
+private def context (first : Bool) (w : TyW) : NameScope :=
+  let i := ifaceView "I" [] (cat 10 13)
+  let a := bindingView "A" "I" [] [] (cat 14 19)
+  let xs : Param := { name := "xs", kind := "&", ty := tyN "Run" (children first w) }
+  let d := { fnView "f" { params := [xs] } [] (cat 20 50) with
+    argumentSites := [((0, 0), { argument := cat 26 45 }), ((0, 1), { argument := cat 30 33 }),
+      ((0, 2), { argument := cat 35 38 })] }
+  let p := constructed [.decl tag, .decl i, .decl a, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def headerCount : Staged :=
+  (.semantic, condRej "FN-2" 1 (cat 20 50)
+    [tagId.text, "1 type and 0 const parameters", "0 type and 0 const arguments"])
+
+-- The header's projected counts cannot witness the token's ordered kinds.
+example (o : ArgumentPosition) : ¬ NominalReport [headerCount] o tagId [.ty] [] := by
+  intro h
+  have same := congrArg (fun r : Staged => r.2.payload) (List.mem_singleton.mp h.reported)
+  change (nominalRejection (cat 30 33) tagId [.ty] []).2.payload = headerCount.2.payload at same
+  exact (by decide : (nominalRejection (cat 30 33) tagId [.ty] []).2.payload ≠ headerCount.2.payload) same
+
+-- A consumes one token and contributes no expanded position. The other
+-- child is output zero in both orders, at token two or one respectively.
+private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
+  let sc := context first w
+  let ws := children first w
+  let site := if first then cat 35 38 else cat 30 33
+  let faults := if nominal then [nominalRejection site tagId [.ty] []] else []
+  let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
+  -- The elaborated type still has a count judgment. Only the ordered
+  -- check at the written token contributes an FN-2 to the module.
+  let counts := match elabTy sc none sc.d.site (tyN "Run" ws) with
+    | .ok t => (instantiationFaults inv [] sc.d.site t).map (Stage.semantic, ·) ==
+        (if nominal then [headerCount] else [])
+    | .error _ => false
+  let output := match FullArguments.read sc none sc.d.site ws with
+    | some [.int 8 false] => !nominal
+    | some [.nominal id []] => nominal && id == tagId
+    | _ => false
+  output && counts && sc.p.unitModules.contains bundleModule &&
+    (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    sc.d.constRoots[0]? == some (none, tyN "Run" ws, sc.d.site) &&
+    (sc.d.sitesAt 0 (if first then 2 else 1) sc.d.site).argument == site &&
+    applicationFaults sc sc.d == faults &&
+    ((typeDecl sc inv).1.filter (fun x => x.2.rule == "FN-2")).isEmpty &&
+    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == faults &&
+    (moduleStaged sc.pr sc.l3 sc.p sc.m).filter (fun x => x.2.rule == "FN-2") == faults
+
+#guard [true, false].all fun first => check first (tyP "u8") false
+#guard check true (tyN "Tag") true
+#guard check false (tyN "Tag") true
+
+-- Skipping A moves the token cursor by one and the expanded index by
+-- zero. Recover the occurrence even when there is no nominal subterm.
+set_option maxRecDepth 4096 in
+example (first : Bool) :
+    let sc := context first (tyP "u8")
+    let ws := children first (tyP "u8")
+    Picks sc none sc.d.site 1 ws 0 (if first then 2 else 1) (tyP "u8") 0 ∧
+    ¬ Picks sc none sc.d.site 1 ws 0 (if first then 1 else 2) (tyN "A") 0 := by
+  intro sc ws
+  have atom : Expands sc none sc.d.site [tyP "u8"] [.int 8 false] :=
+    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
+  have picked : Picks sc none sc.d.site 1 ws 0 (if first then 2 else 1) (tyP "u8") 0 := by
+    cases first with
+    | false => exact .first _ _ _ _ _ atom (by decide)
+    | true =>
+      have skip : Expands (context true (tyP "u8")) none (cat 20 50) [tyN "A"] [] :=
+        FullArguments.reads.1 _ _ _ _ _ rfl
+      exact .later 1 _ _ [] 0 _ _ _ skip (.first _ _ _ _ _ atom (by decide))
+  refine ⟨picked, fun other => ?_⟩
+  cases (picked.unique other).2.1
+
+-- A primitive has no nominal subterm to select.
+example {src : NameScope} {s id args sel} :
+    ¬ SelectedUse src s (.int 8 false) id args sel := by
+  intro h
+  have sub := h.use.2
+  cases sub
+
+private def chosen (first : Bool) : Selection :=
+  ⟨⟨context first (tyN "Tag"), none, cat 20 50, 0, 1⟩,
+    children first (tyN "Tag"), 0, [], .nominal tagId [], none⟩
+
+-- Moving the empty binding changes the source token, leaving the
+-- expanded ordinal, child path and mismatch payload unchanged.
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 800000 in
+private theorem tagOrigin (first : Bool) :
+    let sel := chosen first
+    let o := sel.start
+    let tok := if first then 2 else 1
+    let other := if first then cat 30 33 else cat 35 38
+    Expands o.sc o.pt o.parent sel.items [.nominal tagId []] ∧
+    sel.report tagId [.ty] [] ∧
+    (∀ out, SuppliesNominal out o o.parent sel.items 0 [] → out = o.atToken tok) ∧
+    ¬ NominalReport [nominalRejection other tagId [.ty] []] (o.atToken tok) tagId [.ty] [] := by
+  intro sel o tok other
+  have read (s : Site) : Expands o.sc none s [tyN "Tag"] [.nominal tagId []] := by
+    cases first <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  have skip : Expands o.sc none o.parent [tyN "A"] [] := by
+    cases first <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
+  have pick : Picks o.sc o.pt o.parent o.tok sel.items 0 tok (tyN "Tag") 0 := by
+    cases first with
+    | false => exact .first _ _ _ _ _ (read _) (by decide)
+    | true => exact .later 1 _ _ [] 0 _ _ _ skip (.first _ _ _ _ _ (read _) (by decide))
+  have plain : groupTarget o.sc o.pt o.parent (here "Tag") = none := by cases first <;> rfl
+  have token : NominalToken (o.atToken tok) (here "Tag") [] tagId [] := by
+    let pre := [WTok.name (here "Run") 2] ++ (if first then tyN "A" else [])
+    let tail := if first then [] else tyN "A"
+    refine ⟨pre, tail, tail, ?_, ?_, .inl ?_, plain, rfl, read _⟩
+    · cases first <;> rfl
+    · cases first <;> rfl
+    · cases first <;> decide
+  have report : NominalReport (argumentFaults o.sc) (o.atToken tok) tagId [.ty] [] := by
+    refine NominalReport.of_fault (by cases first <;> rfl) token ?_
+    cases first <;> simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+  refine ⟨?_, ⟨o.atToken tok, [], .self _, rfl, .written _ _ _ _ _ (here "Tag") 0 [] pick plain rfl,
+    report⟩, fun _ h => h.written_eq pick plain, ?_⟩
+  · cases first with
+    | false => exact .append _ _ _ _ _ _ _ (read _) skip
+    | true => exact .append _ _ _ _ _ _ _ skip (read _)
+  · intro misplaced
+    have same := congrArg (fun r : Staged => r.2.site) (List.mem_singleton.mp misplaced.reported)
+    change (o.atToken tok).site = (if first then cat 30 33 else cat 35 38) at same
+    have precise : (o.atToken tok).site = (if first then cat 35 38 else cat 30 33) := by
+      cases first <;> rfl
+    rw [precise] at same
+    cases first <;> exact absurd same (by decide)
+
+-- Both written children stay in the referent list. In either order the
+-- bare Tag is expanded position zero of root 0, at its own token.
+#guard [true, false].all fun first => [tyP "u8", tyN "Tag"].all fun w =>
+  referentItems (context first w) none (cat 20 50) (tyN "Run" (children first w)) == children first w
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 800000 in
+private theorem tagSelected (first : Bool) :
+    SelectedUse (context first (tyN "Tag")) (cat 20 50) (.nominal tagId []) tagId [] (chosen first) := by
+  have read (b : Bool) :
+      Expands (context b (tyN "Tag")) none (cat 20 50) [tyN "Tag"] [.nominal tagId []] := by
+    cases b <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  have skip (b : Bool) : Expands (context b (tyN "Tag")) none (cat 20 50) [tyN "A"] [] := by
+    cases b <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
+  have whole : Expands (context first (tyN "Tag")) none (cat 20 50) (children first (tyN "Tag"))
+      [.nominal tagId []] := by
+    cases first with
+    | false => exact .append _ _ _ _ _ _ _ (read false) (skip false)
+    | true => exact .append _ _ _ _ _ _ _ (skip true) (read true)
+  have items : referentItems (context first (tyN "Tag")) none (cat 20 50)
+      (tyN "Run" (children first (tyN "Tag"))) = children first (tyN "Tag") := by
+    cases first <;> rfl
+  have written : (none, tyN "Run" (children first (tyN "Tag")), cat 20 50) ∈
+      expansionItems (context first (tyN "Tag")).d := by
+    cases first <;> first | exact List.mem_cons_self .. | decide
+  have slice : (context first (tyN "Tag")).d.constRoots[0]? =
+      some (none, [] ++ tyN "Run" (children first (tyN "Tag")) ++ [], cat 20 50) := by
+    cases first <;> rfl
+  have root : 0 < (context first (tyN "Tag")).d.constHeader.length := by
+    cases first <;> decide
+  have sel := SelectedUse.written (sc := context first (tyN "Tag")) (s := cat 20 50)
+    (a := .nominal tagId []) (id := tagId) (xs := [])
+    ⟨context first (tyN "Tag"), none, cat 20 50, 0, 0⟩ (tyN "Run" (children first (tyN "Tag")))
+    [.nominal tagId []] 0 [] rfl rfl (.inl written) ⟨[], [], rfl, slice⟩
+    (.inr (.inl ⟨Modules.DeclView.isTypeRoot_of_header root, .inr rfl⟩))
+    (by rw [items]; exact whole) rfl (.self _)
+  have same : (⟨bodyStart ⟨context first (tyN "Tag"), none, cat 20 50, 0, 0⟩
+        (tyN "Run" (children first (tyN "Tag"))),
+      referentItems (context first (tyN "Tag")) none (cat 20 50) (tyN "Run" (children first (tyN "Tag"))),
+      0, [], .nominal tagId [], none⟩ : Selection) = chosen first := by
+    cases first <;> rfl
+  rw [← same]
+  exact sel
+
+-- The selection reaches the report at Tag's own token. The other
+-- token's report and the header count were excluded above.
+example (first : Bool) :
+    SelectedUse (context first (tyN "Tag")) (cat 20 50) (.nominal tagId []) tagId [] (chosen first) ∧
+    (chosen first).report tagId [.ty] [] :=
+  ⟨tagSelected first, (tagOrigin first).2.1⟩
+
+end RunPositions
+
+-- The interface declares run, but B has not supplied its entry.
+private def pendingMember (nested : Bool) (name : String) (qualifier : List TyW) :
+    NameScope × DeclView × BindEntry :=
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 12 15 }] (cat 10 17)
+  let b := bindingView "B" "I" [] [] (cat 18 24)
+  let relay := unitFnAt "relay" 25 [{ name := "g", kind := "fn", fnSig := some unitSigW }]
+  let q : Path := ⟨.here, ["B", name]⟩
+  let e : BindEntry := if nested then
+      { member := "run", fn := here "relay", site := cat 42 70,
+        targs := [.fnArg q 0 qualifier.length :: qualifier.flatten] }
+    else
+      { member := "run", fn := q, site := cat 42 70, qualifier,
+        qualifierSite := if qualifier.isEmpty then none else some (cat 50 56) }
+  let d := { bindingView "C" "I" [] [e] (cat 32 76) with
+    rawArgSites := if nested then [(0, cat 50 61)] else []
+    rawQualifierSites := if nested && !qualifier.isEmpty then [(0, cat 50 56)] else []
+    argumentSites := if qualifier.isEmpty then [] else
+      [((1, if nested then 2 else 1), { argument := cat 52 55 })] }
+  let p := constructed [.decl tag, .decl i, .decl b, .decl relay, .decl d]
+  (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d, b, e)
+
+-- The invalid qualifier B<Tag> and the independent error inside Tag
+-- have different spans. Test the child even when the parent is missing.
+private def qualifierChild (nested : Bool) : Bool :=
+  let (src, b, e) := pendingMember nested "run" [tyN "Tag"]
+  let bad := nominalRejection (cat 52 55) tagId [.ty] []
+  (bindingInterface src (.decl bundleModule "B") b).isNone &&
+    (FullArguments.read src none e.site [entryItem e]).isNone &&
+    applicationFaults src src.d == [bad] && (argumentFaults src).contains bad &&
+    (moduleStaged src.pr src.l3 src.p src.m).contains bad
+
+#guard qualifierChild false
+#guard qualifierChild true
+
+private def memberReports (nested : Bool) (name : String) (qualifier : List TyW)
+    (deps : List DeclRef) (expected : List Staged) : Bool :=
+  let (src, b, e) := pendingMember nested name qualifier
+  let reports := moduleStaged src.pr src.l3 src.p src.m
+  let site := if nested then cat 50 61 else e.site
+  (bindingInterface src (.decl bundleModule "B") b).isNone &&
+    (FullArguments.read src none e.site [entryItem e]).isNone &&
+    ((resolveFns src none e.site [entryItem e]).run' []).isNone &&
+    bindingDeps src src.d == deps &&
+    (argumentFaults src).filter (fun x => x.2.rule == "FN-3") == expected &&
+    reports.filter (fun x => x.2.rule == "FN-3" && [site, cat 50 56].contains x.2.site) == expected
+
+-- Only a declared member selected without arguments on B gives an edge.
+-- It cannot yet supply a function, and gives no missing-member report.
+private def awaitingTable (nested : Bool) : Bool :=
+  memberReports nested "run" [] [.decl bundleModule "B"] []
+
+private def absentMember (nested : Bool) : Bool :=
+  memberReports nested "missing" [] [] [(.semantic, condRej "FN-3" 6
+    (if nested then cat 50 61 else cat 42 70) ["B::missing", "no such member"])]
+
+private def illegalQualifier (nested : Bool) (w : TyW) (text : String) : Bool :=
+  memberReports nested "run" [w] [] [(.semantic, condRej "FN-3" 3 (cat 50 56)
+    [text, "a binding name takes no arguments"])]
+
+#guard awaitingTable false
+#guard awaitingTable true
+#guard absentMember false
+#guard absentMember true
+#guard illegalQualifier false (tyP "u8") "B<u8>"
+#guard illegalQualifier true (tyP "u8") "B<u8>"
+#guard illegalQualifier false (tyN "Tag") "B<Tag>"
+#guard illegalQualifier true (tyN "Tag") "B<Tag>"
 
 set_option maxRecDepth 4096 in
 example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by
@@ -1493,7 +1785,140 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
         rfl, rfl, tagRead finish.site⟩ ?_
     simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
 
+-- C forwards B's run. The selected helper's argument is written at
+-- B's entry, even though C's entry has no child tokens of its own.
+private def relay : BindEntry :=
+  { member := "run", fn := ⟨.here, ["B", "run"]⟩, site := cat 98 105 }
+private def outer := bindingView "C" "I" [tyP "u8"] [relay] (cat 90 108)
+-- The relay uses only local declarations. Keep its unit independent of
+-- the standard process aliases that `constructed` adds for main.
+private def relayProgram := bundleProgram constructedFile { items :=
+  [.decl tag, .decl target, .decl bound, .decl (unitFnAt "helper" 82 [{ name := "A" }]), .decl outer] }
+private def chain (d : DeclView) :=
+  NameScope.of fixtureParams l3Fixture relayProgram bundleModule constructedFile d
+private def forwarded : ArgumentPosition := ⟨chain outer, none, relay.site, 1, 0⟩
+private def choice : Selection := ⟨forwarded, [entryItem relay], 0, [0], fn, none⟩
+
+#guard (chain outer).p.unitModules.contains bundleModule
+#guard (type6Inventory fixtureParams l3Fixture (chain outer).p bundleModule).isEmpty
+#guard nominalHeader (chain outer) tagId == some [.ty] && !fitsNominal (chain outer) tagId []
+#guard (argumentFaults (chain bound)).contains (nominalRejection (cat 71 74) tagId [.ty] [])
+
+private def supplied : ArgumentPosition := ⟨chain bound, none, entry.site, 1, 1⟩
+
+set_option maxRecDepth 4096 in
+private theorem relayInUnit : bundleModule ∈ relayProgram.unitModules := List.mem_cons_self ..
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 800000 in
+example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
+    choice.report tagId [.ty] [] ∧
+    (∀ out, SuppliesNominal out forwarded relay.site [entryItem relay] 0 [0] → out = supplied) ∧
+    BindingStep fixtureParams l3Fixture (chain outer).p
+      (.decl bundleModule "C") (.decl bundleModule "B") := by
+  have tagRead (s : Site) : Expands (chain bound) none s [tyN "Tag"] [memberTag] :=
+    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  have fnRead (s : Site) : Expands (chain bound) none s [entryItem entry] [fn] :=
+    .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] _ (.decl bundleModule "helper")
+      [memberTag] rfl rfl rfl rfl (tagRead s)
+  have groupRead : Expands (chain outer) none relay.site [tyN "B"] [.int 8 false, fn] := by
+    refine .binding _ _ _ (here "B") (.decl bundleModule "B") bound (chain bound)
+      (here "I") [tyP "u8"] (chain target) [.int 8 false] [fn] rfl rfl rfl
+      ⟨.decl bundleModule "I", target, rfl, rfl⟩ ?_ rfl rfl (fnRead bound.site)
+    exact .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl
+      (by intro _ _ _ h; cases h) rfl
+  have read : Expands (chain outer) none relay.site [entryItem relay] [fn] :=
+    .boundMember _ _ _ relay.fn (.decl bundleModule "B") bound 0 (chain bound)
+      [.int 8 false, fn] fn rfl rfl groupRead rfl rfl
+  have hop : MemberHop forwarded relay.fn (.decl bundleModule "B") bound 0 (chain bound) entry := by
+    refine ⟨rfl, rfl, rfl, ⟨[.int 8 false, fn], fn, groupRead, rfl, rfl, fnRead entry.site⟩, ?_⟩
+    intro _ _
+    exact ⟨bundleModule, relayInUnit, constructedFile, outer,
+      List.mem_iff_getElem?.mpr ⟨4, rfl⟩, rfl, rfl,
+      .inr (.inl ⟨relay, List.mem_cons_self .., rfl, bound, 0, DeclaredMember.of_target rfl⟩)⟩
+  have child : ChildPath fn [0] memberTag :=
+    .function _ [memberTag] 0 memberTag [] _ rfl (.self _)
+  refine ⟨.written forwarded (entryItem relay) [fn] 0 [0] rfl rfl
+    (.inr ⟨rfl, relay, List.mem_cons_self .., rfl, rfl⟩) ⟨[], [], rfl, rfl⟩
+    (.inr (.inr ⟨0, relay, rfl, rfl, rfl⟩)) read rfl child,
+    ⟨supplied, [], child, rfl, ?_, ?_⟩, ?_, hop.step rfl (.inr ⟨rfl, 0, relay, rfl, rfl⟩)⟩
+  · refine SuppliesNominal.member forwarded relay.site [entryItem relay] 0 0 relay.fn
+      (.decl bundleModule "B") bound 0 (chain bound) entry [0]
+      (.first _ _ _ _ _ read (by decide)) hop ?_
+    exact .child _ _ _ _ 0 (.fnArg (here "helper") 1) (tyN "Tag") [tyN "Tag"] 0 []
+      (.first _ _ _ _ _ (fnRead entry.site) (by decide)) rfl (.inr ⟨here "helper", 1, 0, rfl, rfl⟩)
+      (.written _ _ _ _ 1 (here "Tag") 0 [] (.first _ _ _ _ _ (tagRead entry.site) (by decide)) rfl rfl)
+  · refine NominalReport.of_fault (o := supplied) (q := here "Tag") (items := []) rfl
+      ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl, .inl (by decide),
+        rfl, rfl, tagRead supplied.site⟩ ?_
+    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+  · intro out h
+    have pick : Picks (chain outer) none relay.site 0 [entryItem relay] 0 0 [.fnArg relay.fn 0] 0 :=
+      .first _ _ _ _ _ read (by decide)
+    have sourcePick : Picks (chain bound) none entry.site 0 [entryItem entry] 0 0
+        (.fnArg (here "helper") 1 :: tyN "Tag") 0 :=
+      .first _ _ _ _ _ (fnRead entry.site) (by decide)
+    have selectedEntry := h.in_member pick hop
+    have inside := selectedEntry.in_function (items := [tyN "Tag"]) sourcePick (by decide) rfl
+    exact inside.written_eq (q := here "Tag")
+      (.first _ _ _ _ _ (tagRead entry.site) (by decide)) rfl
+
+-- Repeated results occupy separate entry positions. Selecting the
+-- second member skips the application prefix and the first member.
+#guard
+  let second := { entry with member := "again", site := cat 77 93 }
+  let both := { bound with
+    entries := [entry, second]
+    argumentSites := [((1, 1), { argument := cat 71 74 }), ((2, 1), { argument := cat 87 90 })] }
+  let i := { target with members := target.members ++
+    [{ name := "again", sig := unitSigW, site := cat 46 47 }] }
+  let p := constructed [.decl tag, .decl i, .decl both, .decl (unitFnAt "helper" 94 [{ name := "A" }])]
+  let src := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile both
+  let path : Path := ⟨.here, ["B", "again"]⟩
+  let reports := applicationFaults src both
+  (match fnArgTarget src path none second.site with
+   | .ok (.member _ _ 1) => true
+   | _ => false) &&
+    (match FullArguments.read src none both.site [tyN "B"] with
+     | some [.int 8 false, .function r [.nominal t []], .function r' [.nominal t' []]] =>
+       r == .decl bundleModule "helper" && r == r' && t == tagId && t == t'
+     | _ => false) &&
+    entryRoot both 0 == 1 && entryRoot both 1 == 2 &&
+    reports == [nominalRejection (cat 71 74) tagId [.ty] [], nominalRejection (cat 87 90) tagId [.ty] []] &&
+    reports.all (argumentFaults src).contains
+
 end EntryOrigin
+
+-- The construction has no arguments for Tag<T>. Only opacity varies.
+private def constructTag (hidden : Bool) : NameScope :=
+  let d := fnView "f" {} [unitCallAt "Tag" [] 30] (cat 20 28)
+  let p := constructed [.decl { tag with isOpaque := hidden }, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def candidate (sc : NameScope) (rule : String) (k : Nat) : Bool :=
+  (argumentFaults sc).any fun (stage, r) =>
+    stage == .semantic && r.rule == rule && r.site == cat 30 35 &&
+      r.payload.head? == some s!"condition {k}"
+
+#guard [true, false].all fun hidden =>
+  let sc := constructTag hidden
+  sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    nominalHeader sc tagId == some [.ty] && !fitsNominal sc tagId [] &&
+    candidate sc "TYPE-2" 1 == hidden && candidate sc "TYPE-5" 6
+
+-- A direct exchange's written arguments are refused by OP-10 even
+-- when the supplied prelude signature has no written parameters.
+private def exchangeCall (exchange : Bool) : NameScope :=
+  let d := fnView "f" {} [unitCallAt "swap" [tyP "u8"] 30] (cat 20 28)
+  let l3 := { l3Fixture with exchange := fun _ => exchange, prelSig := fun _ => some {} }
+  NameScope.of fixtureParams l3 (constructed [.decl d]) bundleModule constructedFile d
+
+#guard [true, false].all fun exchange =>
+  let sc := exchangeCall exchange
+  sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    candidate sc "FN-2" 4 == !exchange &&
+    ((argumentFaults sc).any fun (stage, r) =>
+      stage == .semantic && r.rule == "OP-10" && r.site == cat 30 35) == exchange
 
 -- Both parameters fall back to the member span. The error may differ
 -- in actual kinds, in target alone, or in neither.
