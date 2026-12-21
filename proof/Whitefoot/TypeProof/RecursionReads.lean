@@ -203,7 +203,7 @@ theorem expands_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Sup
     have cw := nx.cov (cov _ List.mem_cons_self)
     have gc := group_tok (cw _ List.mem_cons_self) pt site
     have sub := (take_sub _ _ _ ht).2
-    refine .nominal _ _ _ _ _ _ _ _ _ _ _ ?_ ht ?_ (ih y ⟨o, ko, nx, ny⟩ ?_)
+    refine .nominal _ _ _ _ _ _ _ d ts cs _ ?_ ht ?_ (ih y ⟨o, ko, nx, ny⟩ ?_)
     · rw [near_group look ko ny gc, ← near_group look ko nx gc]
       exact hg
     · rw [near_ty look fmt ko ny cw, ← near_ty look fmt ko nx cw]
@@ -426,7 +426,7 @@ theorem raw_headerRest {x : Point × TyW × Site}
 suffixes, whole raw streams. -/
 theorem raw_late {x : Point × TyW × Site}
     (h : x ∈ ((d.header.generics.filter (·.kind == "const")).map fun g => ((none : Point), g.ty, d.site)) ++
-      (indexed d.stmts).flatMap fun (i, s) =>
+      (Modules.indexed d.stmts).flatMap fun (i, s) =>
         (s.exprs.flatMap Modules.ExprW.atoms).filterMap fun
           | .lit _ sfx site => if sfx.isEmpty then none else some (some i, sfx, site)
           | _ => none) :
@@ -674,6 +674,7 @@ private theorem positions_eq {α β : Type} {xs : List α} {f g : Nat → α →
 
 include look fmt sp ko
 
+omit fmt sp in
 theorem referent_onto (pt : Point) (s : Site) :
     ∀ {w : TyW}, (∀ t ∈ w, TokCov o.f (p.view o.f) t) →
       referentItems (onto (read p m).program o) pt s w = referentItems o pt s w
@@ -723,7 +724,7 @@ theorem written_items_onto {pt : Point} {s : Site} {w : TyW} (cov : ∀ t ∈ w,
     Discovery.items FullArguments.read (onto (read p m).program o) pt s w =
       Discovery.items FullArguments.read o pt s w := by
   unfold Discovery.items
-  rw [referent_onto look fmt sp ko pt s cov,
+  rw [referent_onto look ko pt s cov,
     read_onto look fmt sp ko (fun v hv t ht => cov t (referent_sub o pt s w v hv t ht))]
 
 theorem targets_onto {i : Nat} {c : CallW} (hc : (i, c) ∈ o.d.writtenCalls) :
