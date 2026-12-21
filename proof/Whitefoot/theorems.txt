@@ -607,6 +607,13 @@ AtomicStackHolds L4 open
 # AtomicStackHolds as a premise inside the statement.
 HoldingChangePoints L4 proved holdingChangePoints
 HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
+# Part #1627 is done: OwnProofs/ExitRoots.lean, ExitLanding.lean and
+# ExitFrames.lean prove, for every kind of root a valid holder's reference
+# selects, that the analysis keeps a target compatible with it
+# (ExitHistory.rootTracked_row and rootAligned_ready, rootAligned_pending for
+# the waiting frames). The local-root history above is their instance
+# (tracked_row, aligned_pending). They have declaration parameters, so they
+# are not rows of this table.
 StateRootsHeld L4 open
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
