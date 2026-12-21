@@ -4293,12 +4293,15 @@ theorem selection_bad (u : ReadUse) (hr : u.root = "arg") (hs : u.selection = so
   rw [hf] at he
   cases he
   have hty' : stSetting.referent (T.ref (T.arr u64)) = some (T.arr u64) := rfl
+  change stSetting.referent (T.ref (T.arr u64)) = some ty at hty
   rw [hty'] at hty
   cases hty
   rw [p_selected] at hfilt
   cases hfilt
   have hbad : targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (slot 1))
       (T.arr u64) = false := rfl
+  change targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (slot 1))
+      (T.arr u64) = true at hat
   rw [hbad] at hat
   cases hat
 
