@@ -160,7 +160,9 @@ def rows : List TRow := [
   { name := "PairEB", fields := ["EB", "EB"] },
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
   { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" }]
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "WinNode", fields := ["Slots<WinNode>"] },
+  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }

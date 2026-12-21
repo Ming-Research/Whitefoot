@@ -1981,6 +1981,55 @@ private def wrappedTakeAccesses : Bool :=
 #eval expectEq "take inside a row: the wrapped take realizes its node"
   (runVerdict wrappedTake) ([], [], none, some 0)
 
+/-! ## A take whose window lies under its destination [OP-10]
+
+`x = take_back(x.w)` hands over the last node of `x`'s window and writes the
+window's length, and the result then replaces `x`. The length belongs to the
+window the take shortened, so it is written before the result replaces `x`
+[SET-1]: the new `x`, the node that was handed over, keeps the window it had,
+two slots and length 2. The second program takes through a reference to the
+same window. -/
+
+private def winLeaf : Owned := strct [storage 0 0 0 []]
+private def winInner : Owned := strct [storage 2 2 0 [some winLeaf, some winLeaf]]
+private def winOuter : Owned := strct [storage 1 1 0 [some winInner]]
+
+private def takeUnderDestination : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit winOuter))] [1],
+        nd [.pop (at_ "x" [.field 0]) "x"] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }] }
+
+private def takeUnderDestinationViaRef : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own), ("r", "Slots<WinNode>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit winOuter))] [1],
+        nd [.formRef "r" (at_ "x" [.field 0])] [2],
+        nd [.pop (via "r") "x"] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- The length of the window the take leaves in `x` and whether its two
+slots are held. -/
+private def windowAfterTake (L : Lowered) (pt : Pt) : Option (Option Nat × Bool × Bool) := do
+  let (_, f, .ok after _ _) ← stepAt L pt | none
+  let w := (Place.binding f.act "x").below [0]
+  return (wordAt after w Layout.len, after.holds (w.below [Layout.slots, 0]),
+    after.holds (w.below [Layout.slots, 1]))
+
+#eval expectEq "take under its destination: formed, accepted and realized"
+  ([takeUnderDestination, takeUnderDestinationViaRef].map
+    fun L => (programFormed cells L.pr L.prog, runVerdict L))
+  [(true, ([], [], none, some 0)), (true, ([], [], none, some 0))]
+#eval expectEq "take under its destination: the handed-over node keeps its window"
+  (windowAfterTake takeUnderDestination (0, 1)) (some (some 2, true, true))
+#eval expectEq "take under its destination through a reference: the node keeps its window"
+  (windowAfterTake takeUnderDestinationViaRef (0, 2)) (some (some 2, true, true))
+
 /-! ## The second write of an exchange [OP-11]
 
 The patched code intentionally gives an exchange a whole ring and a slot of
