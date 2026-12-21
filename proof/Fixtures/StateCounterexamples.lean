@@ -1869,8 +1869,16 @@ both slots and writes only their `hi`, passes it for every earlier content. -/
 theorem roots_eq : entering.roots = [("xs", entryVerName "xs")] := by decide +kernel
 theorem formal_none : entering.formal? "xs" = none :=
   Option.isNone_iff_eq_none.mp (by decide +kernel)
-theorem ty_eqT : @Eq (Option T) (entering.tyOf (entryVerName "xs")) (some ty) := by decide +kernel
-theorem ty_eq : entering.tyOf (entryVerName "xs") = some ty := ty_eqT
+theorem ty_eqT : (entering.tyOf (entryVerName "xs")).map asT = some ty := by decide +kernel
+theorem ty_eq : entering.tyOf (entryVerName "xs") = some ty := by
+  have hb := ty_eqT
+  revert hb
+  cases entering.tyOf (entryVerName "xs") with
+  | none => intro hb; simp at hb
+  | some y =>
+    intro hb
+    have hy : asT y = ty := Option.some.inj hb
+    exact congrArg some hy
 theorem projection_none : (entering.projectionOf "xs").isSome = false := by decide +kernel
 theorem pats_eq : (h.writes.filter (·.1 == "xs")).map (·.2) = pats := by decide +kernel
 
@@ -1985,8 +1993,17 @@ theorem setAt_single (o p : Owned) (i : Nat) (m m' : Owned)
 /-- The overlay of `hi`, the written field of a slot. -/
 def hiOver (a b : Owned) : Owned := overlayAt cx false a b T.pair [.field "hi"]
 
-theorem field_hiT : @Eq (Option (Nat × T)) (cx.field T.pair "hi") (some (1, u64)) := by decide +kernel
-theorem field_hi : cx.field T.pair "hi" = some (1, u64) := field_hiT
+theorem field_hiT : (cx.field T.pair "hi").map (fun p => (p.1, asT p.2)) = some (1, u64) := by
+  decide +kernel
+theorem field_hi : cx.field T.pair "hi" = some (1, u64) := by
+  have hb := field_hiT
+  revert hb
+  cases cx.field T.pair "hi" with
+  | none => intro hb; simp at hb
+  | some p =>
+    intro hb
+    have hy : (p.1, asT p.2) = (1, u64) := Option.some.inj hb
+    exact congrArg some hy
 
 theorem hiOver_eq (a : Owned) (l hv s : Int) :
     hiOver a (pairV l hv s) = (a.setAt [1] (some (u hv))).getD a := by
@@ -2040,8 +2057,7 @@ theorem slots_keep (o0 : Owned) (qs1 qs2 : Parts)
   have hel : cx.element ty = some T.pair := rfl
   change overlayAt cx false o0 (.arrayParts 2 qs1) ty [.index "i", .field "hi"] = _ at h0
   change overlayAt cx false o0 (.arrayParts 2 qs2) ty [.index "i", .field "hi"] = _
-  rw [overlayAt] at h0 ⊢
-  simp only [Bool.false_eq_true, ↓reduceIte, hsl, hel] at h0 ⊢
+  simp only [overlayAt, Bool.false_eq_true, ↓reduceIte, hsl, hel] at h0 ⊢
   rw [show (Owned.arrayParts 2 qs1).at? [Layout.slots] = some (.agg false 0 qs1) from rfl] at h0
   rw [show (Owned.arrayParts 2 qs2).at? [Layout.slots] = some (.agg false 0 qs2) from rfl]
   cases ha : o0.at? [Layout.slots] with
