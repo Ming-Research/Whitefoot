@@ -936,7 +936,11 @@ MemberJoinTransfers L12 open
 MemberFactsRestrict L12 proved memberFactsRestrict
 MemberBirths L12 proved memberBirths
 MemberOtherSteps L12 proved memberOtherSteps
-# #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
+# #1132 proves the family in ConcurrencyProof/MemberPrefixInduction.lean from
+# the open MemberStepTransfers and MemberJoinTransfers, which the statement
+# takes as premises. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
+MemberPrefixInduction L12 proved memberPrefixInduction
+# These two follow once MemberStepTransfers and MemberJoinTransfers are proved.
 MemberPrefixPositions L12 open
 MemberPrefixesMatch L12 open
 # #917 ConcurrencyProof/MemberDefined.lean composes the four statements.
