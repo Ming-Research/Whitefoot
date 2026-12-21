@@ -172,6 +172,7 @@ theorem Checked.entry (h : Checked u sc) (reports : ApplicationReportChecks)
   have call := CallableAt.entry (sc := sc) e mem
   have sel := h.selected reports pass records members call
   obtain ⟨a, one, fn, _⟩ := sel.expand members call (List.all_eq_true.mp ok) read
+  rw [Prefix.entry_item h.shape mem]
   exact ⟨a, one, fn⟩
 
 end Kernel.L3.ArgumentExpansion
