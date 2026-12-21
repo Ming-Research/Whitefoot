@@ -218,6 +218,12 @@ private def u8Field (variant : Option String) : FieldView := { name := "x", ty :
 #guard !SourceRecord.kindShape { ifaceView "I" [] at0 with name := "i" }
 #guard !SourceRecord.kindShape { kind := .constDecl, name := "K", site := at0 }
 
+-- An alias's `upper` flag agrees with its spelling.
+#guard SourceRecord.aliasClass { name := "Pos", upper := true, path := here "Pos", site := at0 }
+#guard SourceRecord.aliasClass { name := "pos", upper := false, path := here "pos", site := at0 }
+#guard !SourceRecord.aliasClass { name := "pos", upper := true, path := here "Pos", site := at0 }
+#guard !SourceRecord.aliasClass { name := "Pos", upper := false, path := here "pos", site := at0 }
+
 set_option maxRecDepth 4096 in
 example : ¬ SourceFormat p := fun fmt => by
   have decls : (p.view rootIface).decls = [declaration [member]] := by decide +kernel
