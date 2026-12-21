@@ -1,0 +1,236 @@
+import Whitefoot.TypeProof.InputInventory
+
+/-! # The inventory reads of TYPE-9's questions on a module's input (#1662)
+
+`type9Questions` reads an inventory through `placeStepTys`, `placeSumAt`,
+`bindingTemplates`, `supplyingArgument` and `resultSite`. Two inventories
+that `Agree` on the identities a type names give the same answer for each
+type that names only them (`Known`), so the question lists of the restricted
+and the original typing differ in no read of the inventory. The placement
+verdict of the restricted inventory carries to the original one on the types
+its questions place. -/
+
+namespace Kernel.L3.InputInventory
+
+open ModuleTables (Known known_named known_option)
+open Modules (Site)
+
+variable {key : DeclId → Prop} {ia ib : Inventory} (A : Agree key ia ib)
+include A
+
+/-! ## The steps below a place -/
+
+theorem placeStepTys_eq {t : Ty} (h : Known key t) : placeStepTys ia t = placeStepTys ib t := by
+  cases t with
+  | named d ts cs => simp only [placeStepTys, declFieldTys, A.row _ h, A.declOf _ h]
+  | _ => rfl
+
+theorem placeStep_known {t u : Ty} {s : ValuePlace} (h : Known key t)
+    (hu : (u, s) ∈ placeStepTys ib t) : Known key u := by
+  cases t with
+  | named d ts cs =>
+    have args := (known_named.mp h).2
+    simp only [placeStepTys] at hu
+    generalize (rowOf ib (.named d ts cs)).parts = parts at hu
+    cases parts with
+    | fieldsOwned =>
+      have hu' : (u, s) ∈ (declFieldTys ib (.named d ts cs) ts cs).map (·, ValuePlace.field) := hu
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
+      have e1 : v = u := congrArg Prod.fst e
+      subst e1
+      exact declField_known A h hv
+    | payloadFieldsOwned =>
+      have hu' : (u, s) ∈
+          (declFieldTys ib (.named d ts cs) ts cs).map (·, ValuePlace.payloadField) := hu
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
+      have e1 : v = u := congrArg Prod.fst e
+      subst e1
+      exact declField_known A h hv
+    | elementsOwned =>
+      have hu' : (u, s) ∈ (ts.take 1).map (·, ValuePlace.element) := hu
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
+      have e1 : v = u := congrArg Prod.fst e
+      subst e1
+      exact args v (List.mem_of_mem_take hv)
+    | contentOwned =>
+      have hu' : (u, s) ∈ (ts.take 1).map (·, ValuePlace.cellContent) := hu
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
+      have e1 : v = u := congrArg Prod.fst e
+      subst e1
+      exact args v (List.mem_of_mem_take hv)
+    | entriesOwned =>
+      have hu' : (u, s) ∈ (ts.take 1).map fun v => (Ty.option v, ValuePlace.entry) := hu
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
+      have e1 : Ty.option v = u := congrArg Prod.fst e
+      subst e1
+      exact known_option (A.prelude "Option") (args v (List.mem_of_mem_take hv))
+    | entriesReached =>
+      have hu' : (u, s) ∈ (ts.take 1).map fun v => (Ty.option v, ValuePlace.entry) := hu
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
+      have e1 : Ty.option v = u := congrArg Prod.fst e
+      subst e1
+      exact known_option (A.prelude "Option") (args v (List.mem_of_mem_take hv))
+    | stateReached =>
+      have hu' : (u, s) ∈ (ts.take 1).map (·, ValuePlace.sharedState) := hu
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
+      have e1 : v = u := congrArg Prod.fst e
+      subst e1
+      exact args v (List.mem_of_mem_take hv)
+    | valueReached =>
+      have hu' : (u, s) ∈ (ts.take 1).map (·, ValuePlace.frozenValue) := hu
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hu'
+      have e1 : v = u := congrArg Prod.fst e
+      subst e1
+      exact args v (List.mem_of_mem_take hv)
+    | noStep => cases hu
+    | elementsReached => cases hu
+    | byArgument => cases hu
+  | _ => cases hu
+
+theorem partQuestions_eq {t : Ty} (h : Known key t)
+    (locate : Nat → Ty → ValuePlace → Type9At × Site) :
+    partQuestions ia t locate = partQuestions ib t locate := by
+  simp only [partQuestions, placeStepTys_eq A h]
+
+/-! ## The argument that supplies a refused part -/
+
+omit A in
+theorem findSome?_congr' {α β : Type} {l : List α} {f g : α → Option β}
+    (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.findSome?_cons, h x List.mem_cons_self,
+      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+theorem needsSearch_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
+    (needs : List Nat) (fault : Ty × ValuePlace) :
+    needs.findSome? (fun n => do
+      let (actual, atSite) ← args[n / siteCount]?
+      let dest ← ValuePlace.all[n % siteCount]?
+      guard ((placeSumAt ia actual dest).refused == some fault)
+      return atSite) =
+    needs.findSome? (fun n => do
+      let (actual, atSite) ← args[n / siteCount]?
+      let dest ← ValuePlace.all[n % siteCount]?
+      guard ((placeSumAt ib actual dest).refused == some fault)
+      return atSite) := by
+  apply findSome?_congr'
+  intro n _
+  cases hn : args[n / siteCount]? with
+  | none => rfl
+  | some x =>
+    obtain ⟨actual, atSite⟩ := x
+    have ka : Known key actual := hargs _ (List.mem_of_getElem? hn)
+    simp only [Option.bind_some, placeSumAt_eq A ka]
+
+theorem supplyingArgument_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
+    {part u : Ty} (hp : Known key part) (hu : Known key u) (s : ValuePlace) :
+    supplyingArgument ia args part u s = supplyingArgument ib args part u s := by
+  cases part with
+  | param k => rfl
+  | _ =>
+    unfold supplyingArgument
+    simp only [placeSumAt_eq A hp, placeSumAt_eq A hu, needsSearch_eq A hargs]
+
+theorem partSupply_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
+    {t u : Ty} (kt : Known key t) (hu : Known key u) (j : Nat) (s : ValuePlace) :
+    (do
+      let (part, _) ← (placeStepTys ia t)[j]?
+      supplyingArgument ia args part u s) =
+    (do
+      let (part, _) ← (placeStepTys ib t)[j]?
+      supplyingArgument ib args part u s) := by
+  rw [placeStepTys_eq A kt]
+  cases hj : (placeStepTys ib t)[j]? with
+  | none => rfl
+  | some x =>
+    obtain ⟨part, s'⟩ := x
+    have kp : Known key part := placeStep_known A kt (List.mem_of_getElem? hj)
+    simp only [Option.bind_some, supplyingArgument_eq A hargs kp hu s]
+
+theorem resultSite_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
+    (site : Site) {template : Option Ty} (ht : ∀ t, template = some t → Known key t)
+    (j : Nat) {u : Ty} (hu : Known key u) (s : ValuePlace) :
+    resultSite ia site args template j u s = resultSite ib site args template j u s := by
+  cases template with
+  | none => rfl
+  | some t =>
+    have kt := ht t rfl
+    cases t with
+    | param k => rfl
+    | _ =>
+      unfold resultSite
+      simp only [partSupply_eq A hargs kt hu j s]
+
+/-! ## The templates of a binding -/
+
+theorem bindingTemplates_eq (kind : Modules.StmtKind) {results : List Ty}
+    (hr : ∀ t ∈ results, Known key t) (count : Nat) :
+    bindingTemplates ia kind results count = bindingTemplates ib kind results count := by
+  cases kind with
+  | matchS e arms =>
+    rcases results with _ | ⟨r, _ | ⟨r2, rs⟩⟩
+    · rfl
+    · cases r with
+      | named d ts cs =>
+        have hk : Known key (.named d ts cs) := hr _ List.mem_cons_self
+        have hd := A.find d (known_named.mp hk).1
+        simp only [bindingTemplates, hd, fieldOf_eq A hk]
+      | _ => rfl
+    · rfl
+  | _ => rfl
+
+/-! ## Placement -/
+
+omit A in
+theorem toRejection_none_iff (v : Verdict) (site : Site) : v.toRejection site = none ↔ v = .accept := by
+  cases v <;> simp [Verdict.toRejection]
+
+omit A in
+theorem placementReports_nil_iff {inv : Inventory} {qs : List LocatedQuestion} :
+    placementReports inv qs = [] ↔ ∀ x ∈ qs, judgeType9 inv [x.1] = .accept := by
+  unfold placementReports
+  cases e : qs.findSome? (fun (q, site) => (judgeType9 inv [q]).toRejection site) with
+  | none =>
+    have all := List.findSome?_eq_none_iff.mp e
+    refine ⟨fun _ x hx => ?_, fun _ => rfl⟩
+    obtain ⟨q, site⟩ := x
+    exact (toRejection_none_iff _ _).mp (all (q, site) hx)
+  | some r =>
+    refine ⟨fun h => by simp at h, fun h => ?_⟩
+    have n : qs.findSome? (fun (q, site) => (judgeType9 inv [q]).toRejection site) = none :=
+      List.findSome?_eq_none_iff.mpr fun x hx => by
+        obtain ⟨q, site⟩ := x
+        exact (toRejection_none_iff _ _).mpr (h (q, site) hx)
+    rw [n] at e
+    cases e
+
+omit A in
+theorem judgeType9_accept_iff (inv : Inventory) (q : PlaceQuestion) :
+    judgeType9 inv [q] = .accept ↔
+      ∀ t, q.placed = .value t → (placeSumAt inv t q.site).refused = none := by
+  unfold judgeType9
+  cases hp : q.placed with
+  | reference r => simp [firstReject, hp]
+  | value t =>
+    cases e : (placeSumAt inv t q.site).refused with
+    | none => simp [firstReject, hp, e]
+    | some w =>
+      obtain ⟨x, site⟩ := w
+      simp [firstReject, hp, e]
+
+/-- The restricted inventory's placement verdict carries to the original
+one on the questions whose placed types name only the identities both
+inventories agree on. -/
+theorem placementReports_carry {qs : List LocatedQuestion}
+    (hk : ∀ x ∈ qs, ∀ u, x.1.placed = .value u → Known key u)
+    (h : placementReports ia qs = []) : placementReports ib qs = [] := by
+  rw [placementReports_nil_iff] at h ⊢
+  intro x hx
+  have hj := (judgeType9_accept_iff ia x.1).mp (h x hx)
+  refine (judgeType9_accept_iff ib x.1).mpr fun t eq => ?_
+  rw [← placeSumAt_eq A (hk x hx t eq)]
+  exact hj t eq
+
+end Kernel.L3.InputInventory
