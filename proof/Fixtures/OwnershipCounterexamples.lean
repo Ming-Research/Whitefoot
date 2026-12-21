@@ -9787,11 +9787,23 @@ private def consumedElsewhere : Place := ⟨.binding ([], 0) "y", []⟩
 
 /-- A reference to `consumedTarget` is bound, then `consumed` is consumed. -/
 private def bindThenConsume (consumed : Place) : History :=
-  #[{ strand := [], kind := .refBind consumedHolder [consumedTarget] none, origin := [] },
+  #[{ strand := [], kind := .refBind consumedHolder [consumedTarget] ⟨none, []⟩, origin := [] },
     { strand := [], kind := .access { kind := .consume, place := consumed }, origin := [] }]
 
 #guard refValid (bindThenConsume consumedTarget) consumedHolder == false
 #guard refValid (bindThenConsume consumedElsewhere) consumedHolder == true
+
+private def consumedKeys : Place := ⟨.binding ([], 0) "ks", []⟩
+
+/-- The same reference, selected through the key set `consumedKeys`: the
+release of the set ends it, so `refValid_extend` also asks the key sets a
+reference depends on to lie outside the consumed root [PRE-1]. -/
+private def bindSelectedThenConsume (consumed : Place) : History :=
+  #[{ strand := [], kind := .refBind consumedHolder [consumedTarget] ⟨none, [consumedKeys]⟩, origin := [] },
+    { strand := [], kind := .access { kind := .consume, place := consumed }, origin := [] }]
+
+#guard refValid (bindSelectedThenConsume consumedKeys) consumedHolder == false
+#guard refValid (bindSelectedThenConsume consumedElsewhere) consumedHolder == true
 
 /-- A dead binding of activation `([], 0)` that still holds a handle: a value
 whose release does work. -/

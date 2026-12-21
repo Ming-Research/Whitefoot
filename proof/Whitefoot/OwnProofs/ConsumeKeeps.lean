@@ -26,7 +26,8 @@ root is consumed (`frameAgrees_release`):
   `d`, and walks outside `d` read the same in both stores;
 * the events a release appends to the trace (a consumption at `d`, the free
   of the allocations, the end of each handle and of a life) end no reference
-  that selects nothing under `d` (`refValid_extend`).
+  that selects nothing under `d` and depends on no key set under `d`
+  (`refValid_extend`).
 
 The machine-level statements follow in the sections below.
 -/
@@ -47,10 +48,10 @@ theorem NoRef.cases {d : Root} {s : Store} (h : NoRef d s) :
     right
     cases v with
     | owned o => exact ⟨o, rfl⟩
-    | ref p =>
+    | ref p _ =>
       have := h _ hv
       simp [Held.targets] at this
-    | range b es =>
+    | range b es _ =>
       have := h _ hv
       simp [Held.targets] at this
 
@@ -214,16 +215,17 @@ theorem rangeHeldOk_of_targets_none {x : Root × Held} (ht : x.2.targets = none)
   obtain ⟨q, v⟩ := x
   cases v with
   | owned o => rfl
-  | ref p => simp [Held.targets] at ht
-  | range b es => simp [Held.targets] at ht
+  | ref p _ => simp [Held.targets] at ht
+  | range b es _ => simp [Held.targets] at ht
 
 theorem passedOutside_of_targets_none {act : ActId} {x : Root × Held} (ht : x.2.targets = none) :
     passedOutside act x = true := by
   obtain ⟨q, v⟩ := x
   cases v with
-  | owned o => cases q <;> simp [passedOutside, Held.targets, Held.base]
-  | ref p => simp [Held.targets] at ht
-  | range b es => simp [Held.targets] at ht
+  | owned o => cases q <;> simp [passedOutside, Held.targets, Held.base, Held.support, RefSupport.places,
+      Held.selectors]
+  | ref p _ => simp [Held.targets] at ht
+  | range b es _ => simp [Held.targets] at ht
 
 /-- The well-formedness of the references a store holds is kept by a release:
 the entries are the old ones or an owned value. -/
@@ -241,11 +243,12 @@ theorem heldWellFormed_release {d : Root} {s s' : Store} (h : Released d s s') {
 
 /-! ## What a selection and a reference avoid -/
 
-/-- A held value selects nothing under `d`. -/
+/-- A held value selects nothing under `d`, and depends on no key set under
+`d`. -/
 def HeldAvoids (d : Root) : Held → Prop
   | .owned _ => True
-  | .ref p => p.root ≠ d
-  | .range b es => b.root ≠ d ∧ ∀ q ∈ es, q.root ≠ d
+  | .ref p ks => p.root ≠ d ∧ ∀ q ∈ ks, q.root ≠ d
+  | .range b es ks => (b.root ≠ d ∧ ∀ q ∈ es, q.root ≠ d) ∧ ∀ q ∈ ks, q.root ≠ d
 
 /-- A selection holds nothing under `d`. -/
 def SelAvoids (d : Root) : Option Sel → Prop
@@ -253,9 +256,10 @@ def SelAvoids (d : Root) : Option Sel → Prop
   | some (.elems _ es) => ∀ q ∈ es, q.root ≠ d
   | none => True
 
-/-- The places and the base a reference selects lie outside `d`. -/
-def RootsAvoid (d : Root) (ts : List Place) (base : Option Place) : Prop :=
-  (∀ q ∈ ts, q.root ≠ d) ∧ ∀ q, base = some q → q.root ≠ d
+/-- The places a reference selects, its base and the key sets it depends on
+lie outside `d`. -/
+def RootsAvoid (d : Root) (ts : List Place) (base : RefSupport) : Prop :=
+  (∀ q ∈ ts, q.root ≠ d) ∧ ∀ q ∈ base.places, q.root ≠ d
 
 /-- Whatever binding `x` of activation `act` holds in `s` selects nothing under `d`. -/
 def NamedAvoids (d : Root) (s : Store) (act : ActId) (x : String) : Prop :=
@@ -264,22 +268,36 @@ def NamedAvoids (d : Root) (s : Store) (act : ActId) (x : String) : Prop :=
 theorem selAvoids_sel? {d : Root} {held : Held} (h : HeldAvoids d held) : SelAvoids d held.sel? := by
   cases held with
   | owned v => exact trivial
-  | ref p => exact h
-  | range b es => exact h.2
+  | ref p => exact h.1
+  | range b es => exact h.1.2
+
+theorem heldAvoids_selectors {d : Root} {held : Held} (h : HeldAvoids d held) :
+    ∀ q ∈ held.selectors, q.root ≠ d := by
+  cases held with
+  | owned v => intro q hq; simp [Held.selectors] at hq
+  | ref p ks => exact h.2
+  | range b es ks => exact h.2
 
 theorem heldAvoids_roots {d : Root} {held : Held} {ts : List Place} (h : HeldAvoids d held)
-    (ht : held.targets = some ts) : RootsAvoid d ts held.base := by
+    (ht : held.targets = some ts) : RootsAvoid d ts held.support := by
   cases held with
   | owned v => cases ht
-  | ref p =>
+  | ref p ks =>
     cases ht
     refine ⟨fun q hq => ?_, fun q hq => ?_⟩
     · rw [List.mem_singleton.mp hq]
-      exact h
-    · cases hq
-  | range b es =>
+      exact h.1
+    · simp only [Held.support, RefSupport.places, Held.base, Held.selectors, Option.toList,
+        List.nil_append] at hq
+      exact h.2 q hq
+  | range b es ks =>
     cases ht
-    exact ⟨h.2, fun q hq => by cases hq; exact h.1⟩
+    refine ⟨h.1.2, fun q hq => ?_⟩
+    simp only [Held.support, RefSupport.places, Held.base, Held.selectors, Option.toList,
+      List.singleton_append, List.mem_cons] at hq
+    rcases hq with rfl | hq
+    · exact h.1.1
+    · exact h.2 q hq
 
 /-! ## Values of the right shape -/
 
@@ -310,6 +328,13 @@ theorem selFitsExcept_release (h : Released d s s') {tc : TypeCells Ty} {t : Ty}
         apply own_all_congr
         intro q hq
         exact holdsFitExcept_release h (ho q hq)
+
+theorem selectorRootsLive_release (h : Released d s s') {held : Held}
+    (hk : ∀ q ∈ held.selectors, q.root ≠ d) : selectorRootsLive s' held = selectorRootsLive s held := by
+  unfold selectorRootsLive
+  apply StrandLocal.all_congr_of_mem (fun _ => Iff.rfl)
+  intro q hq
+  rw [h.get? (hk q hq)]
 
 theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
     rootSel st act (.refParam x) = (st.root? (.binding act (entryName x))).bind Held.sel? := by
@@ -440,7 +465,7 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
               simp only [hp] at hfq ⊢
               simpa [holdsFitExcept_release h (q := Place.binding act n) hqr] using hfq
             | ref => simpa [hp] using hfq
-        | ref q' =>
+        | ref q' _ =>
           cases hp : b.params[i]? with
           | none => simpa [hp] using hfq
           | some pp =>
@@ -452,8 +477,9 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
               rw [e] at hh
               have hq := hh _ hrt
               simp only [hp] at hfq ⊢
-              simpa [selFitsExcept_release h (selAvoids_sel? hq)] using hfq
-        | range b' es =>
+              simpa [selFitsExcept_release h (selAvoids_sel? hq),
+                selectorRootsLive_release h (heldAvoids_selectors hq)] using hfq
+        | range b' es _ =>
           cases hp : b.params[i]? with
           | none => simpa [hp] using hfq
           | some pp =>
@@ -465,7 +491,8 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
               rw [e] at hh
               have hq := hh _ hrt
               simp only [hp] at hfq ⊢
-              simpa [selFitsExcept_release h (selAvoids_sel? hq)] using hfq
+              simpa [selFitsExcept_release h (selAvoids_sel? hq),
+                selectorRootsLive_release h (heldAvoids_selectors hq)] using hfq
 
 theorem fitsIn_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty} {b : Body Ty}
     {act : ActId} {holes : List Place} {a : AState Ty}
@@ -498,11 +525,11 @@ open StrandLocal (selRoot SelWF selWalk concretize_selWalk selWalk_cons selWalk_
 
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
 
-theorem range_wf (hrw : rangesWellFormed s = true) {q : Root} {b : Place} {es : List Place}
-    (h : s.root? q = some (.range b es)) : ∀ e ∈ es, e.root = b.root := by
+theorem range_wf (hrw : rangesWellFormed s = true) {q : Root} {b : Place} {es ks : List Place}
+    (h : s.root? q = some (.range b es ks)) : ∀ e ∈ es, e.root = b.root := by
   have hm := mem_of_root? h
   have hrw' : s.roots.all rangeHeldOk = true := hrw
-  have hok : rangeHeldOk (q, .range b es) = true := List.all_eq_true.mp hrw' _ hm
+  have hok : rangeHeldOk (q, .range b es ks) = true := List.all_eq_true.mp hrw' _ hm
   obtain ⟨hslots, _⟩ := ov_range_ok hok
   intro e he
   obtain ⟨k, rfl⟩ := hslots e he
@@ -559,24 +586,24 @@ theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
           simp only [selStep, hg, Option.some.injEq] at hs
           subst hs
           exact ⟨hwf, fun e => e⟩
-        | ref p =>
+        | ref p ks =>
           simp only [selStep, hg, Option.some.injEq] at hs
           subst hs
           have hp := hpath [p] rfl
           subst hp
           refine ⟨trivial, fun e => ?_⟩
           exfalso
-          have h1 : s.root? r0 = some (.ref p) := hg
+          have h1 : s.root? r0 = some (.ref p ks) := hg
           have e' : r0 = d := e
           subst e'
           have := hnr _ h1
           simp [Held.targets] at this
-        | range b es =>
+        | range b es ks =>
           simp only [selStep, hg, Option.some.injEq] at hs
           subst hs
           have hp := hpath es rfl
           subst hp
-          have h1 : s.root? r0 = some (.range b es) := hg
+          have h1 : s.root? r0 = some (.range b es ks) := hg
           refine ⟨range_wf hrw h1, fun e => ?_⟩
           exfalso
           have e' : r0 = d := e
@@ -829,6 +856,8 @@ theorem boundedIn_same (h : Released d s s') {tc : TypeCells Ty} {val : Valuatio
       simp only [Query.holds, h1, h2, Option.any, pageBound_same h hz]
     | part _ _ => rfl
     | measure _ => rfl
+    | key _ => rfl
+    | keys _ => rfl
 
 omit [DecidableEq Ty] in
 theorem shapedAlong_same (h : Released d s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId}
@@ -890,6 +919,10 @@ theorem matchesCapture_avoid {walk : Sel} {steps : List (StepR Ty)} {ts : List P
   | elems b es =>
     simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hm
     exact hb b hm.2
+
+theorem base_avoid {support : RefSupport} (h : ∀ q ∈ support.places, q.root ≠ d) :
+    ∀ q, support.base = some q → q.root ≠ d := fun q hq =>
+  h q (List.mem_append_left _ (by simp [hq]))
 
 theorem held_ne {held : Held} {ts : List Place} (ht : held.targets = some ts) :
     ts ≠ [] ∨ held.base ≠ none := by
@@ -1041,14 +1074,14 @@ theorem bindingTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeC
       have hh := hn held hr
       cases held with
       | owned v => rfl
-      | ref q => exact typedAt_release h hh
+      | ref q => exact typedAt_release h hh.1
       | range b es =>
         cases tc.elem t with
         | none => rfl
         | some e =>
           apply own_all_congr
           intro q hq
-          exact typedAt_release h (hh.2 q hq)
+          exact typedAt_release h (hh.1.2 q hq)
   · generalize s'.root? (.binding act x) = o1 at p1 ⊢
     generalize s.root? (.binding act x) = o2 at p2 ⊢
     rcases o1 with _ | ⟨_ | _ | _⟩ <;> rcases o2 with _ | ⟨_ | _ | _⟩ <;>
@@ -1112,7 +1145,10 @@ theorem heldFits_release (h : Released d s s') {tc : TypeCells Ty} {holes : List
     obtain ⟨t, m⟩ := dd
     cases m with
     | own => rfl
-    | ref => exact selFitsExcept_release h (selAvoids_sel? hh)
+    | ref =>
+      show (selFitsExcept tc s' holes t held.sel? && selectorRootsLive s' held) =
+        (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
+      rw [selFitsExcept_release h (selAvoids_sel? hh), selectorRootsLive_release h (heldAvoids_selectors hh)]
 
 theorem mem_roots_name {b : Body Ty} {x n : String}
     (hn : n ∈ entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList) :
@@ -1221,11 +1257,11 @@ theorem inert_step {R : Root} {t : History} {e : Event} (he : InertKind e.kind) 
   | endOfLife o' b' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | _ => exact absurd he (by simp [InertKind])
 
-theorem consume_step {d R : Root} {ts : List Place} {base : Option Place} {t : History} {e : Event}
-    (he : ConsumeKind d e.kind) (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d) :
+theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : History} {e : Event}
+    (he : ConsumeKind d e.kind) (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q ∈ base.places, q.root ≠ d) :
     lastBind (t.push e) R = lastBind t R ∧
       ∀ ev, invEvOf (fun _ => none) e = some ev →
-        ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false ∧
+        ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
           (match ev with | .scopeEnd rs => rs.contains R | _ => false) = false := by
   obtain ⟨s0, k, o, bh⟩ := e
   cases k with
@@ -1237,11 +1273,10 @@ theorem consume_step {d R : Root} {ts : List Place} {base : Option Place} {t : H
     refine ⟨List.any_eq_false.mpr (fun q hq => ?_), ?_, rfl⟩
     · have := covers_false (p := a.place) (q := q) (by rw [hr]; exact hts q hq)
       simp [invalidates, machineRel, this]
-    · cases base with
-      | none => rfl
-      | some q =>
-        have := covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q rfl)
-        simp [rangePathEnds, invalidates, rangePathRel, this]
+    · show base.places.any (rangePathEnds (.consume a.place)) = false
+      refine List.any_eq_false.mpr (fun q hq => ?_)
+      have := covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q hq)
+      simp [rangePathEnds, invalidates, rangePathRel, this]
   | _ => exact absurd he (by simp [ConsumeKind])
 
 theorem append_cons_toArray (t : History) (e : Event) (es : List Event) :
@@ -1254,8 +1289,8 @@ theorem append_toArray_append (t : History) (xs ys : List Event) :
   apply Array.ext'
   simp
 
-theorem refValid_extend {d R : Root} {ts : List Place} {base : Option Place}
-    (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d) :
+theorem refValid_extend {d R : Root} {ts : List Place} {base : RefSupport}
+    (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q ∈ base.places, q.root ≠ d) :
     ∀ (evs : List Event), (∀ e ∈ evs, Harmless d e) → ∀ (t : History) (i : Nat),
       lastBind t R = some (i, ts, base) → refValid t R = true →
       refValid (t ++ evs.toArray) R = true := by
@@ -1270,7 +1305,7 @@ theorem refValid_extend {d R : Root} {ts : List Place} {base : Option Place}
     have he := hh e List.mem_cons_self
     have step : lastBind (t.push e) R = lastBind t R ∧
         ∀ ev, invEvOf (fun _ => none) e = some ev →
-          ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false ∧
+          ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
             (match ev with | .scopeEnd rs => rs.contains R | _ => false) = false := by
       rcases he with hi | hc
       · obtain ⟨same, none'⟩ := inert_step (R := R) (t := t) hi
@@ -1284,7 +1319,7 @@ theorem refValid_extend {d R : Root} {ts : List Place} {base : Option Place}
 /-- Events that end no reference at all leave every reference valid. -/
 theorem refValid_extend_inert {R : Root} :
     ∀ (evs : List Event), (∀ e ∈ evs, InertKind e.kind) → ∀ (t : History) (i : Nat)
-      (ts : List Place) (base : Option Place),
+      (ts : List Place) (base : RefSupport),
       lastBind t R = some (i, ts, base) → refValid t R = true →
       refValid (t ++ evs.toArray) R = true := by
   intro evs
@@ -1391,7 +1426,7 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
             refine ⟨⟨⟨?_, fun q hq => ?_⟩, ?_⟩, ?_⟩
             · obtain ⟨l0, hl0, hl0'⟩ := List.any_eq_true.mp hl
               exact List.any_eq_true.mpr
-                ⟨l0, hl0, locHolds_release hnr hrw h l0 hra.1 hra.2 (held_ne ht) hl0'⟩
+                ⟨l0, hl0, locHolds_release hnr hrw h l0 hra.1 (base_avoid hra.2) (held_ne ht) hl0'⟩
             · exact (h.placeExists (hra.1 q hq)).trans (hp q hq)
             · obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
               have hra0 := hrec g hg hv held ts hr ht i ts0 base0 hlb
@@ -2197,11 +2232,16 @@ section Origins
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem heldAvoids_of_rootsOf {d : Root} {held : Held} {Q : Root → Prop} (hQ : ∀ r, Q r → r ≠ d)
-    (h : ∀ ts, held.targets = some ts → ExitFacts.rootsOf ts held.base Q) : HeldAvoids d held := by
+    (h : ∀ ts, held.targets = some ts → ExitFacts.rootsOf ts held.support Q) : HeldAvoids d held := by
   cases held with
   | owned v => exact trivial
-  | ref q => exact hQ _ ((h [q] rfl).1 q (List.mem_singleton_self q))
-  | range b es => exact ⟨hQ _ ((h es rfl).2 b rfl), fun q hq => hQ _ ((h es rfl).1 q hq)⟩
+  | ref p ks =>
+    exact ⟨hQ _ ((h [p] rfl).1 p (List.mem_singleton_self p)), fun q hq => hQ _ ((h [p] rfl).2 q
+      (by simpa [Held.support, RefSupport.places, Held.base, Held.selectors] using hq))⟩
+  | range b es ks =>
+    exact ⟨⟨hQ _ ((h es rfl).2 b (by simp [Held.support, RefSupport.places, Held.base])),
+      fun q hq => hQ _ ((h es rfl).1 q hq)⟩,
+      fun q hq => hQ _ ((h es rfl).2 q (by simp [Held.support, RefSupport.places, Held.base, Held.selectors, hq]))⟩
 
 /-- A frame's reference parameters' entry copies and argument temporaries
 select nothing under `d`. -/
@@ -2287,7 +2327,7 @@ theorem frameUnread_running_binding {R : Realized C P Ty} {m : Machine P} {f : F
     (hne1 : ∀ y, x ≠ entryName y) (hne2 : ∀ i, x ≠ tempName "arg" i)
     (hat : ExitFacts.atFrame R f fun _ a => x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none →
       h.name ≠ x ∧ ∀ held ts, m.store.root? (.binding f.act h.name) = some held → held.targets = some ts →
-        ExitFacts.rootsOf ts held.base (· ≠ Root.binding f.act x))
+        ExitFacts.rootsOf ts held.support (· ≠ Root.binding f.act x))
     (horig : ExitFacts.atFrame R f fun b a =>
       ExitFacts.parameterRoots m.store f.act b ∧
         ExitFacts.records m.store m.trace f.act a (ExitFacts.accessible f.act)) :
