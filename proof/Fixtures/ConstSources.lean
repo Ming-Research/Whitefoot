@@ -262,6 +262,85 @@ example (bad : readsHelper (splitScope false) memberUseItems false = true) :
 
 end EntryBoundary
 
+namespace MemberEntry
+
+-- B declares a type parameter, which no record the parser forms can do,
+-- and its entry passes T to helper. C's entry forwards B::run. The
+-- member's arguments reach C through B's expansion, though no name
+-- token of C's entry selects B for `ClosedBindings` (O5168).
+private def inner : BindEntry :=
+  { member := "run", fn := here "helper", targs := [tyN "T"], site := cat 30 35 }
+private def relay : BindEntry :=
+  { member := "run", fn := ⟨.here, ["B", "run"]⟩, site := cat 50 55 }
+private def iface := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 4 8 }] (cat 2 9)
+private def bound : DeclView :=
+  { bindingView "B" "I" [] [inner] (cat 20 38) with header := { generics := [{ name := "T" }] } }
+private def outer := bindingView "C" "I" [] [relay] (cat 40 58)
+private def prog := constructed
+  [.decl iface, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl bound, .decl outer]
+private def scope (d : DeclView) : NameScope :=
+  NameScope.of fixtureParams l3Fixture prog bundleModule constructedFile d
+private def helperRef : DeclRef := .decl bundleModule "helper"
+private def escaped : Argument := .function helperRef [.typeParam 0]
+private def items : List TyW := referentItems (scope outer) none relay.site (entryItem relay)
+
+#eval argumentsPass fixtureParams l3Fixture prog
+#eval (argumentFaults (scope bound)).map (·.2.rule)
+#eval (argumentFaults (scope outer)).map (·.2.rule)
+#eval FullArguments.read (scope outer) none relay.site items
+#eval FullArguments.read (scope bound) none inner.site [entryItem inner]
+#eval (expansionItems outer).map (·.2.2)
+
+private def escapes : Bool :=
+  decide (bundleModule ∈ prog.unitModules) && argumentsPass fixtureParams l3Fixture prog &&
+    decide (EntryIntact relay) && items == [[.fnArg ⟨.here, ["B", "run"]⟩ 0]] &&
+    (match FullArguments.read (scope outer) none relay.site items with
+     | some [.function r [.typeParam 0]] => r == helperRef
+     | _ => false) &&
+    functionHeader (scope outer) helperRef == some [.ty] && header (scope outer) == [] &&
+    !fullArgument (scope outer) (header (scope outer)) escaped
+
+#guard escapes
+
+private theorem relayItem : entryItem relay = [.fnArg ⟨.here, ["B", "run"]⟩ 0] := by
+  simp only [entryItem]
+  rw [if_pos (by decide)]
+  rfl
+
+-- The only token of C's entry is a function argument, so no binding
+-- is selected and the premise holds of the member's list.
+example : ClosedBindings (scope outer) none relay.site [entryItem relay] := by
+  have none_selected : ∀ r b src,
+      ¬ SelectsBinding (scope outer) none relay.site [entryItem relay] r b src := by
+    rintro r b src ⟨w, hw, q, hq, -⟩
+    rw [relayItem, List.mem_singleton] at hw
+    subst hw
+    simp at hq
+  intro b h
+  cases h with
+  | here _ _ _ _ r _ src sel => exact (none_selected r b src sel).elim
+  | args _ _ _ _ r b' src _ _ _ sel => exact (none_selected r b' src sel).elim
+  | entry _ _ _ _ r b' src _ _ sel => exact (none_selected r b' src sel).elim
+
+-- The checks pass, the member's list is written at C's entry, and its
+-- argument names a parameter C does not have.
+example (ok : escapes = true) :
+    ArgumentsPass (scope outer).pr (scope outer).l3 (scope outer).p ∧
+      ArgumentUse (scope outer) relay.site escaped ∧
+      fullArgument (scope outer) (header (scope outer)) escaped = false := by
+  simp only [escapes, Bool.and_eq_true] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨_, pass⟩, _⟩, _⟩, read⟩, _⟩, _⟩, full⟩ := ok
+  refine ⟨argumentsPass_sound _ _ _ pass, ?_, by simpa using full⟩
+  refine .inr (.inl ⟨none, entryItem relay,
+    .inr ⟨rfl, relay, List.mem_cons_self .., rfl, rfl⟩, ?_⟩)
+  split at read <;> try contradiction
+  rename_i r eq
+  have same : r = helperRef := beq_iff_eq.mp read
+  subst same
+  exact ⟨[escaped], FullArguments.reads.1 _ _ _ _ _ eq, List.mem_singleton_self _⟩
+
+end MemberEntry
+
 -- groupScope can find I even when the record declares a type parameter
 -- X. Only an interface introduction binds T in the receiving header.
 namespace Forwarding
