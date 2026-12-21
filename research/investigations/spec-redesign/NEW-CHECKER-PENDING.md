@@ -60,7 +60,15 @@ sixth time on commit 4888b992d, which is 8f6bf8f55 with the 80 lines back,
 after the merges of main at c7c0c1d50 and 9659a5b33 changed the active
 checker's walk and the IR's analysis phase the new checker reads: each of the 79 missed again at the rule and
 with the target its row gives (fast run 50503258307), and
-`share-pos-map-callee-key-and-set` passed, as before.
+`share-pos-map-callee-key-and-set` passed, as before. They were judged a
+seventh time on commit df705b06d, which is 531bf8e95 with the 80 lines back
+(fast run 50793939597): 74 missed with the rule their row gives, and the five
+lines of "A received value's type invariant" reached their targets, by work
+merged since the sixth judgment. Item 891's
+[record](../new-checker-fact-sources/README.md) gives the cause of each group
+as a witness or the code shows it; there, the group "A container's length
+after a call through a reference into it" is MSR-1's `len <= cap` not entering
+at a relation's read of the length, not a length left untied to its container.
 
 ## What the new checker does not derive
 
