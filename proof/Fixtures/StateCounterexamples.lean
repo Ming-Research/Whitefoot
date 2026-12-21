@@ -3423,6 +3423,41 @@ def arrSource : RelFrame rel :=
 
 end RangeLength
 
+/-! ## A range's element place holding a reference
+
+The rewrite reads a range's elements from the private vector of its
+capture, which holds no content where an element place holds no owned
+value. The read through the range itself is defined wherever the store
+holds anything at the element's place, a reference too. Here the element
+place holds a reference: the source's conclusion reads a defined element
+with no value and fails, while the rewrite's element is undefined and its
+conclusion holds vacuously. -/
+
+namespace RangeHeldElement
+
+def held (h : Held) : Store := storeOf [("a", h)]
+def clause : Stated :=
+  .range { name := "elems", binders := [{ var := "k", lo := lit 0, hi := lit 1 }], guards := [],
+           concl := [.cmp .eq (.index (deref "p") (n "k")) (lit 0)] }
+def source (h : Held) : RelFrame cx.toRelSetting :=
+  { entry := held h, now := held h, history := [rootOf "p"],
+    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"], ty := T.ref (T.arr u64) }] }
+def values (h : Held) : RelFrame cx.toRelSetting :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [{ name := "cur", root := rootOf "cur", held := .owned (projectRange (held h) [pl "a"]),
+                ty := cx.projectionTy (T.arr u64) }] }
+def m : ReadMap :=
+  { deref := fun x => if x == "p" then some "cur" else none,
+    length := fun x => if x == "p" then some "n" else none }
+def body : Option Stated := clause.checkedValues cx m
+def agree (h : Held) : Bool :=
+  decideStated cx.toRelSetting (source h) clause == body.any fun b => decideStated cx.toRelSetting (values h) b
+
+#guard clause.readUses.all fun u => (u.mapped m).isSome
+#guard agree (.ref (pl "z"))
+
+end RangeHeldElement
+
 /-! ## A stepped read in the second range's bound
 
 The clause binds i before evaluating xs[i]. Erasing the scope of
