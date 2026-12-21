@@ -226,8 +226,9 @@ the frame's entry targets selects (`FrameStateOrigins` of
 Its induction keeps more: the holder has a target rooted at the open
 statement's binding, and a valid statement binding stands only where its
 statement is open (`trackedB` reads as `ExitFacts.trackedAt`). Both readings
-are checked here on every interleaving. Neither program here has a join or a
-start, so a strand waiting at a join is not read. -/
+are checked here on every interleaving, with a reading of the states a callee's
+entry records select against its caller's (`chainEverywhere`) and a callee that
+starts a strand and waits at a join (`joinInCallee`). -/
 
 /-- The objects whose state a selection uses, its range base included. -/
 def statesOf (ts : List Place) (base : Option Place) : List ObjId :=

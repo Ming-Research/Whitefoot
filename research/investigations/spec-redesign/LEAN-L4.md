@@ -9252,12 +9252,27 @@ step uses a state only where the selection it steps from does),
 three standard axioms. `FrameStateOrigins` and `StateOriginsLanding` stay
 open in the table of statements. The fixture's two readings, with their four
 controls and the `byStore` control, pass `proof` (run 50753345675 at
-`8a01551d1`).
+`8a01551d1`; the added readings, run 50791857437 at `33a7acf73`).
 
-**What the executable check does not cover.** Neither program has a start or a
-join, so the strands that wait at one, which the landing statement reads at
-the frame's own point and at its resumption, are not read by it. The proof
-of the landing statement adds such a program.
+**Two readings added for the landing statement.** The fixture had no start or
+join and no check of a call's arguments, which the landing statement reads.
+`chainEverywhere` reads, for each callee frame and the caller frame it sits
+on, that every state the callee's entry records select is the state of the
+statement open at the caller's resume point, which the strand holds, or a
+state the caller's own entry records select. It holds on `passState` (with and
+without the holder), `selfPass`, the caller of `interference` and the new
+programs below, and it fails on `passState false` and on `selfPass` without
+the open statement's origin. `joinInCallee` is a callee with a reference
+parameter that starts `echo` and joins it, with a result binding
+(`.joinOne`) or without (`.join`), called inside the caller's statement. It
+is accepted (`statics` and `realized`), the strand waits at the join with two
+frames, the holding non-empty and the parameter valid, and `originsEverywhere`,
+`trackedEverywhere`, `chainEverywhere` and `StateRootsHeld`'s own reading
+hold on every interleaving; `originsEverywhere` without the entry origin fails
+on it. A start passes only owned values, so no start argument selects a state
+and the landing statement's argument conjunct has nothing to read there.
+`trackedEverywhere` skips a joining strand, as the induction reads it at its
+resumption.
 
 ### Roots of every kind (#1627)
 
