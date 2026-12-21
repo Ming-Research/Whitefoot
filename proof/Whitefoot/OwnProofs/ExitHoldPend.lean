@@ -112,90 +112,18 @@ theorem objRoot_ne {k : ObjKind} {o : ObjId} {a : ActId} {x : String} :
   intro h
   cases k <;> simp [ObjKind.root] at h
 
-theorem prS_of_same {st st' : Strand P} (hf : st'.frames = st.frames) (hm : st'.mode = st.mode)
-    {a : ActId} {x : String} : PrS R st' a x → PrS R st a x := by
-  intro h
-  obtain ⟨g, hg, hact, hp⟩ := h
-  refine ⟨g, by rw [← hf]; exact hg, hact, ?_⟩
-  rcases hp with ho | ⟨⟨o, hd, seen, next, hm'⟩, rest, hfr, hb⟩
-  · exact .inl ho
-  · exact .inr ⟨⟨o, hd, seen, next, hm.symm.trans hm'⟩, rest, hf.symm.trans hfr, hb⟩
-
-theorem mem_strands_set {m' : Machine P} {st' : Strand P} {extra : List (Strand P)}
-    (hs : m'.strands = setL (m.strands ++ extra) st') :
-    ∀ y ∈ m'.strands, y = st' ∨ y ∈ m.strands ∨ y ∈ extra := by
-  intro y hy
-  rw [hs] at hy
-  rcases mem_setL hy with ⟨hyx, _⟩ | ⟨hy', _⟩
-  · exact .inl hyx
-  · rcases List.mem_append.mp hy' with h | h
-    · exact .inr (.inl h)
-    · exact .inr (.inr h)
-
-theorem strand_eq_of_id (reach : R.Reached m) {y z : Strand P} (hy : y ∈ m.strands)
-    (hz : z ∈ m.strands) (e : y.id = z.id) : y = z := by
-  have ids := (reached_inv1 reach.1 reach.2.2.1).1.1
-  have h1 := strand?_of_nodup ids hy
-  have h2 := strand?_of_nodup ids hz
-  rw [e] at h1
-  exact Option.some.inj (h1.symm.trans h2)
-
 /-- A step that replaces a strand by one of the same frames, holding and mode, queuing work
 that is no release of a binding of a statement, and keeps the roots of open and awaited
 bindings, keeps the invariant. -/
-theorem pend_inv (reach : R.Reached m) (hinv : HoldInv R m) {st st' : Strand P} {m₃ : Machine P}
+theorem pend_inv (hinv : HoldInv R m) {st st' : Strand P} {m₃ : Machine P}
     (hmem : st ∈ m.strands) (hm₃ : m₃.strands = m.strands) (hid : st'.id = st.id)
     (hf : st'.frames = st.frames) (hh : st'.holding = st.holding) (hm : st'.mode = st.mode)
     (hpend : ∀ it ∈ st'.pending, it ∈ st.pending ∨
       ∀ q w, it = Pending.release q w → ∀ a x, q.root ≠ .binding a x)
     (same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₃.store) :
-    HoldInv R (m₃.setStrand st') := by
-  have hs : (m₃.setStrand st').strands = setL m.strands st' := by
-    rw [setStrand_strands, hm₃]
-  have hs' : (m₃.setStrand st').strands = setL (m.strands ++ []) st' := by
-    rw [List.append_nil]; exact hs
-  have same' : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store (m₃.setStrand st').store :=
-    fun a x h => same a x h
-  have hprS : ∀ a x, PrS R st' a x → Pr R m a x := fun a x h => ⟨st, hmem, prS_of_same hf hm h⟩
-  have hpr : ∀ a x, Pr R (m₃.setStrand st') a x → Pr R m a x := by
-    intro a x h
-    obtain ⟨y, hy, hp⟩ := h
-    rcases mem_strands_set hs' y hy with rfl | hy' | hy'
-    · exact hprS a x hp
-    · exact ⟨y, hy', hp⟩
-    · cases hy'
-  have sh' : stackHolding R (m₃.setStrand st').store st'.frames st'.holding := by
-    rw [hf, hh]
-    refine sh_congr (store := m.store) st.frames st.holding ?_ (hinv.sh st hmem)
-    intro g hg x ho
-    exact same' g.act x ⟨st, hmem, g, hg, rfl, Or.inl ho⟩
-  have wr' : WRs R (m₃.setStrand st').store st' := by
-    intro o hd seen next g rest hmode hfr x hb
-    have hm' : st.mode = .atomic o hd seen next := hm.symm.trans hmode
-    have hfr' : st.frames = g :: rest := hf.symm.trans hfr
-    have pr : Pr R m g.act x :=
-      ⟨st, hmem, g, by rw [hfr']; exact List.mem_cons_self, rfl,
-        Or.inr ⟨⟨o, hd, seen, next, hm'⟩, rest, hfr', hb⟩⟩
-    exact Eq.trans (same' g.act x pr :
-        (m₃.setStrand st').store.root? (.binding g.act x) = m.store.root? (.binding g.act x))
-      (hinv.wr st hmem o hd seen next g rest hm' hfr' x hb)
-  have wl' : WLs R st' := by
-    obtain ⟨w1, w2⟩ := hinv.wl st hmem
-    exact ⟨fun ids next g rest hmode hfr => w1 ids next g rest (hm.symm.trans hmode) (hf.symm.trans hfr),
-      fun o hd seen next g rest hmode hfr => w2 o hd seen next g rest (hm.symm.trans hmode) (hf.symm.trans hfr)⟩
-  have pn' : PNs R st' := by
-    intro g rest hfr p w hit x hroot fn j b hn hb
-    rcases hpend _ hit with hold | hnew
-    · exact hinv.pn st hmem g rest (hf.symm.trans hfr) p w hold x hroot fn j b hn hb
-    · exact absurd hroot (hnew p w rfl g.act x)
-  obtain ⟨hsh, hwr, hwl, hpn⟩ := inv_set (st := st) (extra := []) hinv hs' hid hmem same' sh' wr' wl' pn'
-    (fun y hy => by cases hy) (fun y hy => by cases hy) (fun y hy => by cases hy) (fun y hy => by cases hy)
-  refine ⟨hsh, hwr, hwl, hpn, ?_⟩
-  intro y hy f hf' d hd hpath a x hpx
-  rcases mem_strands_set hs' y hy with rfl | hy' | hy'
-  · exact hinv.da st hmem f (by rw [← hf]; exact hf') d hd hpath a x (hpr a x hpx)
-  · exact hinv.da y hy' f hf' d hd hpath a x (hpr a x hpx)
-  · cases hy'
+    HoldInv R (m₃.setStrand st') :=
+  keep_inv hinv hmem (by rw [setStrand_strands, hm₃]) hid hf hh
+    (fun o hd seen next h => ⟨seen, hm.symm.trans h⟩) (fun ids next h => hm.symm.trans h) hpend same
 
 /-! ## What the head of the queue can be -/
 
@@ -250,7 +178,7 @@ theorem pending_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
       obtain ⟨m₃, pend⟩ := res
       simp only [pendingStep, hr] at hss
       cases hss
-      refine pend_inv reach hinv hmem (release_strands hr) rfl rfl rfl rfl ?_ ?_
+      refine pend_inv hinv hmem (release_strands hr) rfl rfl rfl rfl ?_ ?_
       · intro it hit
         have hit' : it ∈ pend ++ rest := hit
         rcases List.mem_append.mp hit' with h | h
@@ -275,7 +203,7 @@ theorem pending_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
       obtain ⟨m₃, pend⟩ := res
       simp only [pendingStep, hr] at hss
       cases hss
-      refine pend_inv reach hinv hmem (endOfLife_strands hr) rfl rfl rfl rfl ?_ ?_
+      refine pend_inv hinv hmem (endOfLife_strands hr) rfl rfl rfl rfl ?_ ?_
       · intro it hit
         have hit' : it ∈ pend ++ rest := hit
         rcases List.mem_append.mp hit' with h | h
@@ -297,7 +225,7 @@ theorem pending_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
     split at hss
     · cases hss
     · cases hss
-      refine pend_inv reach hinv hmem
+      refine pend_inv hinv hmem
         (by rw [Machine.dropActivation_strands, Machine.emit_strands]) rfl rfl rfl rfl ?_ ?_
       · intro it hit
         left

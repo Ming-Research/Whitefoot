@@ -236,5 +236,139 @@ theorem inv_set {m' : Machine P} {st st' : Strand P} {extra : List (Strand P)}
     · exact hinv.pn y hy'
     · exact xpn y hy'
 
+/-! ## Replacing one strand, keeping the roots of statements -/
+
+theorem mem_strands_set {m' : Machine P} {st' : Strand P} {extra : List (Strand P)}
+    (hs : m'.strands = setL (m.strands ++ extra) st') :
+    ∀ y ∈ m'.strands, y = st' ∨ y ∈ m.strands ∨ y ∈ extra := by
+  intro y hy
+  rw [hs] at hy
+  rcases mem_setL hy with ⟨hyx, _⟩ | ⟨hy', _⟩
+  · exact .inl hyx
+  · rcases List.mem_append.mp hy' with h | h
+    · exact .inr (.inl h)
+    · exact .inr (.inr h)
+
+theorem strand_eq_of_id (reach : R.Reached m) {y z : Strand P} (hy : y ∈ m.strands)
+    (hz : z ∈ m.strands) (e : y.id = z.id) : y = z := by
+  have ids := (reached_inv1 reach.1 reach.2.2.1).1.1
+  have h1 := strand?_of_nodup ids hy
+  have h2 := strand?_of_nodup ids hz
+  rw [e] at h1
+  exact Option.some.inj (h1.symm.trans h2)
+
+/-- A strand of the same frames whose mode, if it waits at a statement, did so before. -/
+theorem prS_of_same {st st' : Strand P} (hf : st'.frames = st.frames)
+    (hmA : ∀ o hd seen next, st'.mode = .atomic o hd seen next →
+      ∃ seen₀, st.mode = .atomic o hd seen₀ next)
+    {a : ActId} {x : String} : PrS R st' a x → PrS R st a x := by
+  intro h
+  obtain ⟨g, hg, hact, hp⟩ := h
+  refine ⟨g, by rw [← hf]; exact hg, hact, ?_⟩
+  rcases hp with ho | ⟨⟨o, hd, seen, next, hm'⟩, rest, hfr, hb⟩
+  · exact .inl ho
+  · obtain ⟨seen₀, hm₀⟩ := hmA o hd seen next hm'
+    exact .inr ⟨⟨o, hd, seen₀, next, hm₀⟩, rest, hf.symm.trans hfr, hb⟩
+
+/-- Replacing a strand by one that adds no open or awaited binding and saves no new
+destination, where the roots of open and awaited bindings keep what they hold, with the
+stack, begin-root, label and release facts of the new strand, keeps the invariant. -/
+theorem set_inv {m₂ : Machine P} {st st' : Strand P} (hinv : HoldInv R m) (hmem : st ∈ m.strands)
+    (hs : m₂.strands = setL m.strands st') (hid : st'.id = st.id)
+    (same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store)
+    (hprS : ∀ a x, PrS R st' a x → Pr R m a x)
+    (hda : ∀ f ∈ st'.frames, ∀ d ∈ f.dests, ∃ f0 ∈ st.frames, d ∈ f0.dests)
+    (sh' : stackHolding R m₂.store st'.frames st'.holding) (wr' : WRs R m₂.store st')
+    (wl' : WLs R st') (pn' : PNs R st') : HoldInv R m₂ := by
+  have hs' : m₂.strands = setL (m.strands ++ []) st' := by
+    rw [List.append_nil]
+    exact hs
+  have hpr : ∀ a x, Pr R m₂ a x → Pr R m a x := by
+    intro a x h
+    obtain ⟨y, hy, hp⟩ := h
+    rcases mem_strands_set hs' y hy with hy1 | hy' | hy'
+    · rw [hy1] at hp
+      exact hprS a x hp
+    · exact ⟨y, hy', hp⟩
+    · cases hy'
+  obtain ⟨hsh, hwr, hwl, hpn⟩ := inv_set (st := st) (extra := []) hinv hs' hid hmem same sh' wr' wl' pn'
+    (fun y hy => by cases hy) (fun y hy => by cases hy) (fun y hy => by cases hy) (fun y hy => by cases hy)
+  refine ⟨hsh, hwr, hwl, hpn, ?_⟩
+  intro y hy f hf' d hd hpath a x hpx
+  rcases mem_strands_set hs' y hy with hy1 | hy' | hy'
+  · rw [hy1] at hf'
+    obtain ⟨f0, hf0, hd0⟩ := hda f hf' d hd
+    exact hinv.da st hmem f0 hf0 d hd0 hpath a x (hpr a x hpx)
+  · exact hinv.da y hy' f hf' d hd hpath a x (hpr a x hpx)
+  · cases hy'
+
+/-- A strand that keeps its frames and what it holds, whose mode is only a statement's
+guard read again, and whose queue adds no release of a statement's binding, keeps the
+invariant where the roots of open and awaited bindings keep what they hold. -/
+theorem keep_inv {m₂ : Machine P} {st st' : Strand P} (hinv : HoldInv R m) (hmem : st ∈ m.strands)
+    (hs : m₂.strands = setL m.strands st') (hid : st'.id = st.id) (hf : st'.frames = st.frames)
+    (hh : st'.holding = st.holding)
+    (hmA : ∀ o hd seen next, st'.mode = .atomic o hd seen next →
+      ∃ seen₀, st.mode = .atomic o hd seen₀ next)
+    (hmJ : ∀ ids next, st'.mode = .joining ids [] next → st.mode = .joining ids [] next)
+    (hpend : ∀ it ∈ st'.pending, it ∈ st.pending ∨
+      ∀ q w, it = Pending.release q w → ∀ a x, q.root ≠ .binding a x)
+    (same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store) :
+    HoldInv R m₂ := by
+  have hprS : ∀ a x, PrS R st' a x → Pr R m a x := fun a x h => ⟨st, hmem, prS_of_same hf hmA h⟩
+  have hda : ∀ f ∈ st'.frames, ∀ d ∈ f.dests, ∃ f0 ∈ st.frames, d ∈ f0.dests :=
+    fun f hf' d hd => ⟨f, by rw [← hf]; exact hf', hd⟩
+  have sh' : stackHolding R m₂.store st'.frames st'.holding := by
+    rw [hf, hh]
+    refine sh_congr (store := m.store) st.frames st.holding ?_ (hinv.sh st hmem)
+    intro g hg x ho
+    exact same g.act x ⟨st, hmem, g, hg, rfl, Or.inl ho⟩
+  have wr' : WRs R m₂.store st' := by
+    intro o hd seen next g rest hmode hfr x hb
+    obtain ⟨seen₀, hm'⟩ := hmA o hd seen next hmode
+    have hfr' : st.frames = g :: rest := hf.symm.trans hfr
+    have pr : Pr R m g.act x :=
+      ⟨st, hmem, g, by rw [hfr']; exact List.mem_cons_self, rfl,
+        Or.inr ⟨⟨o, hd, seen₀, next, hm'⟩, rest, hfr', hb⟩⟩
+    exact Eq.trans (same g.act x pr :
+        m₂.store.root? (.binding g.act x) = m.store.root? (.binding g.act x))
+      (hinv.wr st hmem o hd seen₀ next g rest hm' hfr' x hb)
+  have wl' : WLs R st' := by
+    obtain ⟨w1, w2⟩ := hinv.wl st hmem
+    refine ⟨fun ids next g rest hmode hfr => w1 ids next g rest (hmJ ids next hmode) (hf.symm.trans hfr), ?_⟩
+    intro o hd seen next g rest hmode hfr
+    obtain ⟨seen₀, hm'⟩ := hmA o hd seen next hmode
+    exact w2 o hd seen₀ next g rest hm' (hf.symm.trans hfr)
+  have pn' : PNs R st' := by
+    intro g rest hfr p w hit x hroot fn j b hn hb
+    rcases hpend _ hit with hold | hnew
+    · exact hinv.pn st hmem g rest (hf.symm.trans hfr) p w hold x hroot fn j b hn hb
+    · exact absurd hroot (hnew p w rfl g.act x)
+  exact set_inv hinv hmem hs hid same hprS hda sh' wr' wl' pn'
+
+/-- A frame moved to another point of the same activation saves the destinations it saved. -/
+theorem da_repoint {g : Frame P} {pt : P} {rest : List (Frame P)} {st st' : Strand P}
+    (hfr : st.frames = g :: rest) (hfr' : st'.frames = { g with point := pt } :: rest) :
+    ∀ f ∈ st'.frames, ∀ d ∈ f.dests, ∃ f0 ∈ st.frames, d ∈ f0.dests := by
+  intro f hf d hd
+  rw [hfr'] at hf
+  rcases List.mem_cons.mp hf with hf1 | hr
+  · rw [hf1] at hd
+    exact ⟨g, by rw [hfr]; exact List.mem_cons_self, hd⟩
+  · exact ⟨f, by rw [hfr]; exact List.mem_cons_of_mem _ hr, hd⟩
+
+/-- A node whose last event begins a statement is in a body with atomic events. -/
+theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String} {h : RPlace Ty}
+    {gd : List (RPlace Ty)} (hn : b.nodes[j]? = some node)
+    (hl : node.evs.getLast? = some (Ev.atomicBegin x h gd)) : b.hasAtomic = true := by
+  unfold Body.hasAtomic
+  exact List.any_eq_true.mpr ⟨node, List.mem_of_getElem? hn,
+    List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? hl, rfl⟩⟩
+
+/-- A strand that redirects nothing reaches no redirection. -/
+theorem reach_redirect_nil (st : Strand P) (h : st.redirect = []) : st.reach.redirect = [] := by
+  unfold Strand.reach
+  split <;> exact h
+
 end Hold
 end Kernel

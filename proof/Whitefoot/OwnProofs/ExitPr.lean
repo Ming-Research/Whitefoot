@@ -203,7 +203,8 @@ place in the stack. -/
 theorem sh_repoint {store : Store} {f f' : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     {fn j k : Nat} {b : Body Ty} (h1 : R.nodeOf f.point = some (fn, j))
     (h1' : R.nodeOf f'.point = some (fn, k)) (h2 : R.prog[fn]? = some b)
-    (hlab : (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id) (hact : f'.act = f.act)
+    (hlab : b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id)
+    (hact : f'.act = f.act)
     (h : stackHolding R store (f :: rest) objs) : stackHolding R store (f' :: rest) objs := by
   cases ha : b.hasAtomic with
   | false =>
@@ -214,7 +215,7 @@ theorem sh_repoint {store : Store} {f f' : Frame P} {rest : List (Frame P)} {obj
     cases hl : (b.opensOnEntry[j]?).bind id with
     | none => exact absurd h (sh_cons_unlabelled h1 h2 ha hl)
     | some l =>
-      have hl' : (b.opensOnEntry[k]?).bind id = some l := hlab.trans hl
+      have hl' : (b.opensOnEntry[k]?).bind id = some l := (hlab ha).trans hl
       cases l with
       | none =>
         rw [sh_cons_closed h1 h2 ha hl] at h
