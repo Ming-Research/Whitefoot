@@ -2349,6 +2349,49 @@ theorem childStart (wait : MemberWaiting c env m y key st b ids n)
   rw [same]
   exact ⟨rfl, rfl⟩
 
+/-- The record of a child the actual launch started: it runs, owes nothing,
+belongs to a member, holds no statement of its own and reaches what the
+starter's statement holds; its redirects send each cell of the site to one
+of its copies, ahead of the starter's redirects. -/
+theorem childRecord (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n)
+    {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
+    child.mode = .run ∧ child.pending = [] ∧ child.member = true ∧ child.completed = false ∧
+      child.holding = [] ∧ child.within = b.starter.reach.holding ∧
+      ∃ A : List (Place × Place), child.redirect = A ++ b.starter.reach.redirect ∧
+        (∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i) ∧
+        ∀ cl ∈ b.cells, ∃ i, (cl.cell, copyPlace (z, 0) i) ∈ A := by
+  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
+    wait.launch
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
+  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
+  subst x
+  have run : Running c env b.before b.starter b.frame fs b.store events
+      (.overlap b.entries b.cells b.next) :=
+    ⟨live, lookup, active, room, empty, mode, frames, row⟩
+  have ok := (path (initial c) reached).1
+  obtain ⟨_, names, children⟩ := takenLaunch ok run choice step
+    (by rw [pos.id]; exact wait.same) wait.waiting
+  rw [names] at hz
+  obtain ⟨j, e, he, hze⟩ := columnMem hz
+  have hz' : z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] := hze
+  have found : b.start.strand? (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) =
+      some (childStrand b.starter.id b.frame.origin b.cells b.starter.reach
+        ((b.before.counts b.frame.origin).started + j) e) := children j e he
+  subst hz'
+  have same := Option.some.inj (look.symm.trans found)
+  subst same
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, _, rfl, ?_, ?_⟩
+  · intro x hx
+    obtain ⟨⟨i, cl⟩, _, rfl⟩ := List.mem_map.mp hx
+    exact ⟨i, rfl⟩
+  · intro cl hcl
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hcl
+    refine ⟨i, List.mem_map.mpr ⟨(i, b.cells[i]), ?_, rfl⟩⟩
+    apply List.mem_iff_getElem.mpr
+    exact ⟨i, by simp [hi], by simp⟩
+
 end Launch
 
 /-- The outer member's obligations give the isolated step. Protection at
