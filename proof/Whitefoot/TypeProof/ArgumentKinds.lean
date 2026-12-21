@@ -137,7 +137,7 @@ theorem argOk_of (nominals : UseNominals sc) (functions : UseFunctions sc)
 theorem call_shape {s a} (call : Call sc s a) :
     (∃ r xs, a = .function r xs) ∨ ∃ k, a = .fnParam k := by
   obtain ⟨i, c, _, _, target⟩ := call
-  unfold TargetOf at target
+  simp only [TargetOf] at target
   split at target
   · obtain ⟨k, _, rfl⟩ := target
     exact .inr ⟨k, rfl⟩
