@@ -440,7 +440,7 @@ structure Rel (s : StrandId) (a m : Machine P) : Prop where
   grow : ∀ y, (a.counts y).acts ≤ (m.counts y).acts ∧ (a.counts y).started ≤ (m.counts y).started
   members : ∀ y ∈ a.members, y ∈ m.members
   store : ∀ q, m.store.get? q ≠ a.store.get? q → InFootprint a m q
-  begun : ∀ act ∈ m.store.acts, act ∈ a.store.acts ∨ ¬ Allocated a act
+  numbered : ∀ act ∈ m.store.acts, act ∈ a.store.acts ∨ ¬ Allocated a act
 
 variable {s y : StrandId} {a m n : Machine P} {x st : Strand P}
 
@@ -483,7 +483,7 @@ theorem Rel.refl (h : Inv a) : Rel s a a where
   grow := fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩
   members := fun _ hy => hy
   store := fun _ ne => absurd rfl ne
-  begun := fun _ h => .inl h
+  numbered := fun _ h => .inl h
 
 theorem stepEvents_extend {a m n : Machine P} (pre : a.trace.toList <+: m.trace.toList) {new : List Event}
     (ext : n.trace.toList = m.trace.toList ++ new) : stepEvents a n = stepEvents a m ++ new := by
@@ -546,7 +546,7 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
       · exact .inr ⟨act, name, hr, fun iff => na (iff.mpr nn)⟩
   · intro act ha
     by_cases hm : act ∈ m.store.acts
-    · exact h.begun act hm
+    · exact h.numbered act hm
     · exact .inr (fresh act ha hm)
 
 /-- A machine that differs from `m` in nothing the relation reads. -/
@@ -624,7 +624,7 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
 theorem Rel.drop (h : Rel s a m) (act : ActId) :
     Rel s a (m.dropActivation act) := by
   refine ⟨h.old, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_,
-    fun x hx => h.begun x (mem_drop.mp hx).1⟩
+    fun x hx => h.numbered x (mem_drop.mp hx).1⟩
   · refine ⟨h.now.record, ?_, ?_, h.now.ids, h.now.frames, h.now.first⟩
     · intro act' name hs
       change ((m.store.dropActivation act).root? (.binding act' name)).isSome = true at hs
@@ -661,7 +661,7 @@ theorem Rel.set (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
   have reach : ∀ z, Reserved a z → Reserved m z := fun z r => reservedGrow r (fun y => (h.grow y).2)
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
   have xid : x.id = s := StepWalk.found_id hs
-  refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.begun⟩
+  refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered⟩
   · refine ⟨h.now.record, h.now.bound, h.now.acts, ?_, ?_, h.now.first⟩
     · intro y hy
       rcases setStrand_mem hy with rfl | hy
@@ -1440,7 +1440,7 @@ theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
   have ev := stepEvents_mark h.trace
   obtain ⟨es, eq⟩ := h.trace
   refine ⟨h.old, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
-    fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.begun⟩
+    fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.numbered⟩
   · intro t ht hne
     obtain ⟨none, e, he, hk⟩ := h.strands t ht hne
     exact ⟨none, { e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, hk⟩

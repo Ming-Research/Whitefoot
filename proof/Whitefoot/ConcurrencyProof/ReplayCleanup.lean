@@ -652,7 +652,7 @@ theorem dropFacts {m n : Machine P} {st : Strand P} {a : ActId} {e : List Effect
 
 /-- An activation a run has ended is not begun again where the run's counts
 have numbered it: no step begins an activation its source machine has
-numbered (`FrameStep.Rel.begun`). Here the first activation of a strand whose
+numbered (`FrameStep.Rel.numbered`). Here the first activation of a strand whose
 identity the run has reserved. -/
 theorem firstGone [Code C P] {c : C} {env : Env} {s z : StrandId} {inside : Machine P → Prop} :
     ∀ {x w : Machine P}, StepsAlone c env s inside x w → FrameStep.Inv x → Lineage.Reserved x z →
@@ -664,7 +664,7 @@ theorem firstGone [Code C P] {c : C} {env : Env} {s z : StrandId} {inside : Mach
     intro inv res gone
     have rel := FrameStep.stepAt_rel (c := c) (src := .strand s) inv move
     refine ih rel.now (FrameStep.reservedGrow res fun y => (rel.grow y).2) fun mem => ?_
-    rcases rel.begun _ mem with old | fresh
+    rcases rel.numbered _ mem with old | fresh
     · exact gone old
     · exact fresh ⟨inv.first z, res⟩
 
