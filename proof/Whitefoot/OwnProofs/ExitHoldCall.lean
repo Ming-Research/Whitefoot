@@ -62,8 +62,9 @@ theorem call_inv {entry resume : P} {args : List (String × Held)} {dests : List
   obtain ⟨fn', cb, hentry, hcb⟩ := S.rf.call entry args dests resume rfl
   obtain ⟨st', hs, hid, hfr', hmode', hh', hp'⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
       st'.id = st.id ∧
-      st'.frames = ({ point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := dests,
-        origin := f.origin } : Frame P) :: { f with point := resume } :: callers ∧
+      st'.frames = ({ point := entry, act := (f.origin, (M1.counts f.origin).acts),
+                      dests := dests, origin := f.origin } : Frame P) ::
+        { f with point := resume } :: callers ∧
       st'.mode = .run ∧ st'.holding = st.holding ∧ st'.pending = st.pending :=
     ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
   have hr : ∀ a x, Pr R m a x →

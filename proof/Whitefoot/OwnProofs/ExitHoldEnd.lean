@@ -34,8 +34,9 @@ life of the objects it held before what it owed. -/
 theorem atomicEnd_out {n : P}
     (h : applyControl env M1 st f callers (.atomicEnd n) accs eff = .next m₂ e) :
     ∃ pend, (∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r) ∧
-      m₂.strands = setL M1.strands { st with holding := [], readOnly := false,
-        frames := { f with point := n } :: callers, pending := pend ++ st.pending } := by
+      m₂.strands = setL M1.strands
+        { st with holding := [], readOnly := false, frames := { f with point := n } :: callers,
+                  pending := pend ++ st.pending } := by
   simp only [applyControl] at h
   split at h
   · rename_i m' pend hc
