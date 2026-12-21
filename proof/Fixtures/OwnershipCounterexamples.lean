@@ -143,6 +143,25 @@ private def leavesAt (L : Lowered) (pt : Pt) : Option Bool := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
   return stepLeaves c L.prog Sym.own m.store f.act (stepStoreBefore L m) a node store es ctl
 
+/-- At the first step at `pt`: whether each initialization, assignment and
+creation writes the value its source gives (`writesMatchSources`), and the
+value of each of realization's fit clauses, by name. -/
+def writesAndFits (L : Lowered) (pt : Pt) : Option (Bool × List (String × Bool)) := do
+  let (m, f, .ok store es ctl) ← stepAt L pt | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
+  return (writesMatchSources c (stepStoreBefore L m) (RowEvent.accesses es) a node.evs ctl,
+    [("fitsAfter", fitsAfter c store f.act a node.evs ctl.pendingDest),
+     ("pendingFit", pendingFit c store a node.evs ctl.pendingDest),
+     ("retFits", retFits c ctl), ("openStateFit", openStateFit c m.store store f.act node ctl)])
+
+/-- Whether, at the first step at `pt`, every write is its source's value and
+the fit clause `name` fails: a step only that clause refuses, beside the
+values the writes are checked to be. -/
+def fitAloneRefuses (L : Lowered) (pt : Pt) (name : String) : Bool :=
+  match writesAndFits L pt with
+  | some (true, fits) => fits.lookup name == some false
+  | _ => false
+
 /-- The reached nodes, as points, whose events `nodeFormed` refuses in the
 state the analysis gives on entry to them. -/
 def unformedNodes (L : Lowered) : List Pt :=
@@ -441,7 +460,7 @@ def unitStruct : Lowered :=
 
 #guard premisesHold unitStruct
 #guard ((checkRun unitStruct).of "FrameAgrees").head? == some "function 0 node 1"
-#guard firstUnrealized unitStruct == some "function 0 node 0: what it leaves"
+#guard firstUnrealized unitStruct == some "function 0 node 0: what it writes"
 #guard !((checkRun unitStruct).of "ValidReferenceExists").isEmpty
 
 /-- `o: Outer` initialized, then `i = move o.0`, which releases `o.1` and
@@ -467,7 +486,7 @@ def releasesEmptyPlace (L : Lowered) (pt : Pt) : Bool :=
   | _ => false
 
 #guard premisesHold missingField
-#guard firstUnrealized missingField == some "function 0 node 0: what it leaves"
+#guard firstUnrealized missingField == some "function 0 node 0: what it writes"
 #guard releasesEmptyPlace missingField (0, 1)
 
 /-- `s` initialized, then `x = s[i]` with `i < s.len` stated. -/
@@ -768,7 +787,7 @@ def misfitThroughParam : Lowered :=
 #guard premisesHold wrongArg
 #guard firstUnrealized wrongArg == some "function 0 node 1: what it leaves"
 #guard premisesHold misfitThroughParam
-#guard firstUnrealized misfitThroughParam == some "function 1 node 0: what it leaves"
+#guard firstUnrealized misfitThroughParam == some "function 1 node 0: what it writes"
 
 /-! ## A return with no value where its node returns one
 
@@ -814,6 +833,31 @@ def retMisfit : Lowered :=
 #guard premisesHold retMisfit
 #eval expectEq "retMisfit's first unrealized step" (firstUnrealized retMisfit)
   (some "function 1 node 0: what it leaves")
+#guard fitAloneRefuses retMisfit (1, 0) "retFits"
+
+/-- `x` and `y` exchanged, then `x = seven()` over the live word `x`, the
+exchange's row writing `x` a record of no parts: no initialization or
+assignment writes it, so only the clause on a pending destination's shape
+(`pendingFit`) refuses the step, `fitsAfter` exempting the destination. -/
+def pendingMisfit : Lowered :=
+  { prog := [{
+      locals := [("x", "u64", .own), ("y", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
+        nd [.swap (B "x") (B "y"), .call 1 [] [] (some "x") false] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] },
+    { result := some "u64", nodes := [nd [.ret (some (.leaf (lit (u 7)))) none] []] }],
+    patch := [((0, 1), patchRow (fun p v =>
+      match p with
+      | ⟨.binding _ "x", []⟩ => .owned (strct [])
+      | _ => v) id)] }
+
+#guard premisesHold pendingMisfit
+#eval expectEq "pendingMisfit's first unrealized step" (firstUnrealized pendingMisfit)
+  (some "function 0 node 1: what it leaves")
+#guard fitAloneRefuses pendingMisfit (0, 1) "pendingFit"
+#guard realizedThroughout (checkRun { pendingMisfit with patch := [] })
 
 /-! ## An owned argument of another shape than its parameter's type
 
@@ -871,6 +915,7 @@ def misfitTailArg : Lowered :=
 #guard premisesHold misfitTailArg
 #eval expectEq "misfitTailArg's first unrealized step" (firstUnrealized misfitTailArg)
   (some "function 1 node 4: what it leaves")
+#guard fitAloneRefuses misfitTailArg (1, 4) "fitsAfter"
 #eval expectEq "misfitTailArg's first frames that do not agree" (((checkRun misfitTailArg).of "FrameAgrees").take 2)
   ["function 1 node 5", "function 1 node 0"]
 
@@ -2266,6 +2311,7 @@ private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
 -- (`openStateFit`).
 #eval expectEq "earlyEnd's unrealized step" ((checkRun earlyEnd).of "realizes")
   ["function 0 node 4: open state"]
+#guard fitAloneRefuses earlyEnd (0, 4) "openStateFit"
 #guard ((checkRun earlyEnd).of "RowsKeepHandles").isEmpty
 #eval expectEq "earlyEnd's walk mismatch" ((checkRun earlyEnd).of "ExitsWalkTheirType")
   ["function 0 node 3"]

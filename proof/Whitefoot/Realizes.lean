@@ -859,10 +859,13 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
 the place it is stored at [TYPE-5, SET-1]: an operand of type `t`
 (`leafTyped`); an aggregate of a storage type, as a window's constructor
 gives one (`storagePartsTyped`); or an aggregate of a struct, or of the
-variant of an enum its tag names, each operand of its field's type. The heap
-flag an aggregate carries is not read: no shape reads it (`fitsF`). -/
+variant of an enum its tag names, each operand of its field's type; or an
+operation of result type `t`, whose value realization checks is of `t`'s
+shape (`writesMatchSources`). The heap flag an aggregate carries is not read:
+no shape reads it (`fitsF`). -/
 def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
   | .leaf l => leafTyped tc b t l
+  | .op u _ => u == t
   | .agg _ tag parts =>
     match tc.elem t with
     | some e => storagePartsTyped tc b t e parts
@@ -2632,6 +2635,75 @@ def openStateFit {P : Type} (c : Ctx Ty) (entry after : Store) (act : ActId)
       holdsFitExcept c.tc after t q holes
     | _, _ => false
 
+/-- The values a source's operands give, in order: a literal's own value,
+and a use's value as the step's access to its place found it, in the store
+just before that access, the operand's last [EXEC-5]. `n` counts the
+accesses the row made before the first operand's, each operand's judged in
+the event's state `st`, as `evAccesses` judges them. -/
+def leafValues (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) :
+    Nat → List (Leaf Ty) → List (Option Held)
+  | _, [] => []
+  | n, l :: ls =>
+    let k := (leafAccesses c st l).length
+    let v : Option Held := match l with
+      | .lit v => some (.owned v)
+      | .use .. => do
+        let a ← accs[n + k - 1]?
+        let s ← before (n + k - 1)
+        s.get? a.place
+    v :: leafValues c st before accs (n + k) ls
+
+/-- Whether `w` is the value source `s` gives from its operands' values
+`vs` [SET-1, EXEC-1]: an operand's own value; an aggregate of the operands'
+values, with the source's tag and heap flag; or, for an operation chapter 7
+does not model, whose value the code supplies, a value of its result type's
+shape (`fitsTy`). -/
+def srcGives (tc : TypeCells Ty) (s : Src Ty) (vs : List (Option Held)) (w : Held) : Bool :=
+  match s with
+  | .leaf _ => vs == [some w]
+  | .agg heap tag _ =>
+    let owned : Option Held → Option Owned := fun
+      | some (.owned v) => some v
+      | _ => none
+    match vs.mapM owned with
+    | some os => w == .owned (.agg heap tag (Parts.ofList (os.map some)))
+    | none => false
+  | .op t _ =>
+    match w with
+    | .owned v => fitsTy tc t v
+    | _ => false
+
+/-- Whether each initialization, assignment and creation of a node writes
+the value its source gives (`srcGives`) [SET-1, EXEC-2]: the value at the
+place of the event's last access, its write, in the store just after it, or
+the value the step's control creates its object with. Each event's accesses
+are those `evAccesses` gives in the state its predecessors leave, counted
+from the event at index `k` and the access `n`. -/
+def writesMatchSourcesFrom {P : Type} (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access)
+    (ctl : Control P) : Nat → Nat → AState Ty → List (Ev Ty) → Bool
+  | _, _, _, [] => true
+  | k, n, st, e :: es =>
+    let len := (evAccesses c st k e).length
+    let gives := fun (s : Src Ty) (w : Held) => srcGives c.tc s (leafValues c st before accs n s.leaves) w
+    let written : Option Held := do
+      let a ← accs[n + len - 1]?
+      let s ← before (n + len)
+      s.get? a.place
+    let ok := match e with
+      | .init _ s | .assign _ s => written.any (gives s)
+      | .share _ s _ =>
+        match ctl with
+        | .create _ _ v _ _ => gives s (.owned v)
+        | _ => false
+      | _ => true
+    ok && writesMatchSourcesFrom c before accs ctl (k + 1) (n + len) (evStep c st e).1 es
+
+/-- `writesMatchSourcesFrom` over a node's events from the first, in the
+state on entry to the node. -/
+def writesMatchSources {P : Type} (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access)
+    (st0 : AState Ty) (evs : List (Ev Ty)) (ctl : Control P) : Bool :=
+  writesMatchSourcesFrom c before accs ctl 0 0 st0 evs
+
 /-- Whether what a step leaves is what its node gives: each take uses one
 window, each exchange keeps its destinations, and each preparation keeps
 its arguments (`eventSelectionsMatch`),
@@ -2643,7 +2715,8 @@ temporary held and each reference parameter's entry target with it
 are of their types' shapes (`openStateFit`, `callArgsMatch`, `fitsAfter`, `pendingFit`, `retFits`), judged
 against the state after the node's events, and a self-tail call's argument
 temporaries hold what its reference arguments' places name
-(`tailArgsHeld`). A step whose node makes no self-tail call leaves no
+(`tailArgsHeld`), and each initialization, assignment and creation writes the
+value its source gives (`writesMatchSources`). A step whose node makes no self-tail call leaves no
 reference prepared for one (`noPreparedRefs`): a self-tail call's node goes
 on at its transfer alone [FN-10], which hands the temporaries to the
 parameters, so no other step, a suspending call's included, runs while one
@@ -2664,7 +2737,8 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     retFits c ctl &&
     tailArgsHeld c val store act st0 node.evs &&
     (node.evs.any Ev.isTailCall || noPreparedRefs store act) &&
-    pendingFit c store st0 node.evs ctl.pendingDest
+    pendingFit c store st0 node.evs ctl.pendingDest &&
+    writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl
 
 /-- At the boundary where a source is evaluated, check its actual route
 and final selection. All the binders of a selection share these inputs. -/

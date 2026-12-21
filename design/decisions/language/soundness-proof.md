@@ -618,8 +618,10 @@ Part L4's program form checks the type of an old value displaced after the right
 - rejected: an agent proposed checking only temporary writes that actually carry release work during execution; the architect rejected it for the owner, because this would track each write and could leave the graph without the type needed to derive its release.
 
 ### decision l4-event-typing-types-written-values
-Part L4's event typing types the value an initialization, assignment or share writes against its destination's declared type.
+L4's event typing types what an initialization, assignment or share writes; realization checks the code writes its source's value, an operation's of its result type.
 - rejected: an agent proposed that realization check live bindings' and reached entry targets' fit at each event boundary, as at the row's end; the architect rejected it for the owner, because the fact would await the derivation from translation, and merged instances would face a new check.
+- rejected: an agent proposed dropping the event typing and having realization check that each such write fits its destination's declared type; the architect rejected it for the owner, because the fact would await the derivation from translation and merged instances would face a new check.
+- rejected: an agent proposed dropping the event typing and taking as a premise that the code writes values of the declared types, for translation to prove; the architect rejected it for the owner, because every ownership theorem would carry one more trusted assumption until then.
 
 ### decision l4-checks-primitive-destinations-before-overwrite
 Where the graph relies on a primitive type to allow overwriting a pending destination, L4 checks that any value still present there at the end of the row fits that type.

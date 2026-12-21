@@ -397,10 +397,16 @@ def ownedOf : Held → Owned
   | .owned v => v
   | _ => .unit
 
-/-- The value a computed source gives from its operands' values. -/
+/-- The value a computed source gives from its operands' values. The
+lowering cannot compute an operation chapter 7 does not model, so it writes
+the aggregate of its operands' values in its place, which a fixture's patch
+replaces with the operation's value (`Lowered.patch`); unpatched, it is not
+of the operation's result type, and realization refuses the write
+(`writesMatchSources`). -/
 def srcValue : Src T → List Held → Held
   | .leaf _, h :: _ => h
   | .agg heap tag _, hs => .owned (.agg heap tag (Parts.ofList (hs.map fun h => some (ownedOf h))))
+  | .op _ _, hs => .owned (.agg false 0 (Parts.ofList (hs.map fun h => some (ownedOf h))))
   | _, _ => .owned .unit
 
 /-- A call's arguments: an owned operand's value, or the reference a place
@@ -1123,7 +1129,7 @@ def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
       ((pass.ins ++ pass.outs).filterMap id).flatMap (stateRootFaults fn b)
 
 /-- The checks at a frame about to take a step: that it realizes its node
-(report the first failing clause among its actions, what it leaves and
+(report the first failing clause among its actions, what it writes, what it leaves and
 the sources of its formations and state accesses), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
@@ -1163,6 +1169,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         let before := rowStoreBefore L m st f
         let reason :=
           if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
+          else if !writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl then s!"{here}: what it writes"
           else if !openStateFit c m.store store f.act node ctl then s!"{here}: open state"
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
           else if !rowSources c L.prog val m.store (stackRootTy L.prog some st.frames) f.act before

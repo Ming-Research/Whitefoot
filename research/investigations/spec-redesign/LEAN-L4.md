@@ -159,7 +159,7 @@ and takes a parallel part's statement as a premise.
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
 | 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding` conditionally, from `RowSharingInduction` and `RowFormedPlacesPresent` ("Block D's last binding of a valid holder (#1579)" below); item 1611 drops its `FramesDistinct` premise, which main proves. Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
-| 4c, written values and the boundary statements (item 1611) | `Realizes.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipHeldFit.lean` | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`); `EntryInnerFilled` speaks of reached parameters; the open statements below and `RowFormed.rowFormedPlacesPresent_of_boundaries`; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
+| 4c, written values and the boundary statements (item 1611) | `Ownership.lean`, `Realizes.lean`, `SecondCaseBodies.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, the fixtures | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`), and realization checks that the code writes the source's value (`writesMatchSources`), an operation chapter 7 does not model (`Src.op`) a value of its result type; `EntryInnerFilled` speaks of reached parameters; the open statements below and `RowFormed.rowFormedPlacesPresent_of_boundaries`; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
 | 4c, entry occupancy (item 1636) | `OwnProofs/` | `EntryOccupancyKept`, and from it and the entry's fits the narrowed `EntryInnerFilled` | item 1611's statements, `rowsApartHeld` on entry |
 | 4c, the shape at each boundary (item 1637) | `OwnProofs/` | `RowShapeStart` and `RowShapeStep` (`BoundaryShaped`: live own-mode bindings, reached entry targets and the open state) | item 1611's statements, `BoundarySelected` at the boundary as a premise |
 | 4c, existence at a formation (item 1638) | `OwnProofs/` | `RowFormedStep` | item 1611's statements, `BoundaryShaped` and `BoundarySelected` at the event's start as premises |
@@ -3567,6 +3567,69 @@ and `07df8d619`
    `RowBoundarySelected` on #930's branch, both say that a filled slot at or
    under a reached entry target stays filled through the row. One per-access
    lemma serves both.
+
+### Written values and the boundary statements: what the implementation found (#1611)
+
+**Typing the source is not enough.** With `srcTyped` in `evTyped`,
+`fieldRewrittenByCode` (`Fixtures/OwnershipHeldFit.lean`) is
+`fieldRewritten`'s typed twin, which writes `Outer(Inner(0), 0)`, with a
+patch that makes the code write a record of no parts at that assignment. In
+the proof check of `3d61274d2`
+([run 50753452531](https://github.com/Ming-Research/Whitefoot/actions/runs/50753452531))
+it met every premise, every step realized its node and the run exited 0,
+while `rowFindings` reported `BoundaryShaped` at the two boundaries after the
+write and `RowFormedPlacesPresent` at `y`. Realization compared a step with
+its node by access places, reference records and the shapes a row leaves at
+its end, and never by the value an initialization, an assignment or a
+creation writes. The same run showed that the second case's transcription
+wrote each operation chapter 7 does not model (`+`, `+wrap`, `<`, `==`, the
+loop's advance) as an aggregate of its operands whose value the code
+supplied, which `srcTyped` refuses.
+
+**The correction** (item 1611's question `write-typing`, version 5, option
+1). Realization checks that each initialization, assignment and creation
+writes the value its source gives (`writesMatchSources`, the last conjunct
+of `stepLeaves`): a literal its own value, a use the value its access read,
+in the store just before that access, an aggregate the aggregate of its
+operands' values with its tag and heap flag, and an operation (`Src.op`, of
+a result type and its operands) a value of its result type's shape. The
+written value is read at the event's last access, its write, in the store
+just after it, and a creation's from the step's control. The second case
+writes its operations as `Src.op` of result type `u64` or `bool`, whose values
+its patches supply. The fixtures' lowering writes an operation's operands as
+an aggregate in its place (`srcValue`), so an unpatched operation is refused.
+`firstUnrealized` names a step the check refuses `…: what it writes`, before
+the open state's fit, so `fitsAfter`'s old instances `unitStruct`,
+`missingField` and `misfitThroughParam`, whose patches write a value of
+another shape at an initialization or an assignment, are now refused by it.
+
+**Each fit clause keeps an instance only it refuses** (`fitAloneRefuses` in
+`Fixtures/OwnershipCounterexamples.lean`: the writes match their sources at
+the step and the clause is false): `fitsAfter` at `misfitTailArg`'s self-tail
+call, which writes an argument temporary; `retFits` at `retMisfit`'s return;
+`openStateFit` at `earlyEnd`'s step after the state release; and
+`pendingFit` at the new `pendingMisfit`, whose exchange writes a record of no
+parts to a word that a call's result then overwrites.
+
+**Typing controls.** Fixtures that write an ill-shaped value from the source
+are refused by `callsTyped` alone, at that write (`untypedEventsIn`), each
+beside a typed twin: `fieldRewritten`, `stateRewrittenUnderBinding`, the
+ring past its capacity, `missingSibling`, `storeState (strct [])`,
+`stateAtBinding` and `stateExchange` with an empty aggregate, `stateBegin`
+and `stateReopen` moving a `Shared` handle into another handle type, and the
+shortened intermediate ring.
+
+**Entry occupancy.** `EntryOccupancyKept` speaks of the places at a reached
+entry target, not under one: in `popBesideUnreached`, whose row writes `p`,
+the slot `v[1]` under `p`'s target `v` is filled on entry and vacant after
+the take (`entrySlotAround`).
+
+**Probes.** (i) A row `writes(p), reads(r)` called as `g(&v, &v[1])` misses
+exactly `refArgsApart`: `r`'s argument lies under `p`'s written entry. (ii)
+A row `writes(p.len), reads(r)` whose body takes `p`'s last element: part
+L4's judgment has no effect-row rejection and accepts it, and `rowsCover` is
+the one premise it misses. (iii) A move out of `v^.0` inside an atomic
+statement is rejected by OWN-1 at the move.
 
 ### Covered field types and reference-arm variants (#1523)
 

@@ -36,12 +36,14 @@ inductive Leaf (Ty : Type) where
   | lit (v : Owned)
   | use (p : RPlace Ty) (sp : Spell)
 
-/-- What a node computes and binds or stores: an operand, or an aggregate
+/-- What a node computes and binds or stores: an operand, an aggregate
 built from operands, with its tag and whether it is an allocation of the
-heap. -/
+heap, or an operation chapter 7 does not model, with its result type and
+the operands it reads, whose value the code supplies. -/
 inductive Src (Ty : Type) where
   | leaf (l : Leaf Ty)
   | agg (heap : Bool) (tag : Nat) (parts : List (Leaf Ty))
+  | op (t : Ty) (operands : List (Leaf Ty))
 
 /-- A call's argument: an owned operand, or a reference: a bare reference
 variable, written with its referent step, passes that reference, and any

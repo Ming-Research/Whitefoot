@@ -878,9 +878,13 @@ private def firstRingSelection (L : Lowered) : Option (Nat × Nat × Bool) := do
 #eval expectEq "first selection after installing the ring: length, capacity and formation of y"
   ([2, 1].map fun cap => firstRingSelection (middleRing cap))
   [some (2, 2, true), some (2, 1, false)]
+-- The shortened ring's literal holds two elements in one slot, no value of
+-- its type, which the event typing refuses at that write alone
+-- (`srcTyped`); the run's own check refuses what the row leaves.
 #eval expectEq "intermediate ring, ordinary and shortened capacity: program and row checks"
   ([2, 1].map fun cap => runVerdict (middleRing cap))
-  [([], [], none, some 0), ([], [], some "function 0 node 6: what it leaves", some 0)]
+  [([], [], none, some 0), ([], ["callsTyped"], some "function 0 node 6: what it leaves", some 0)]
+#guard untypedEventsIn cells (middleRing 1) == [(0, 6, 0)] && untypedEventsIn cells (middleRing 2) == []
 #eval expectEq "before reading through y: shape, analysis validity and trace validity"
   ([2, 1].map fun cap => beforeRead (middleRing cap))
   [some (true, true, true), some (false, true, false)]
