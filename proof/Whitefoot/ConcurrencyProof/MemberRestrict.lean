@@ -726,6 +726,7 @@ private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c e
     fun n hp => h.sites.2.2 n (through path.2 hp)⟩
   stayLocal := localRows path.2 h.stayLocal
   counted := fun n hp => h.counted n (through path.2 hp)
+  firstFrame := fun n x f fs t evs ctl y k hp => h.firstFrame n x f fs t evs ctl y k (through path.2 hp)
 
 end MemberRestriction
 

@@ -2614,7 +2614,9 @@ it from the storage relation at the return (`ReplayStorage.copies`, a
 `PlaceProjects`), so `MemberReplayStorage` is unchanged. The copy exists
 because the child's first activation does. A self-tail transfer from the
 first frame would drop it, but `Contributions` excludes that for a
-completed child at a site that lists a cell (`firstKept`). Started instead
+completed child at a site that lists a cell (`firstKept`), and
+`StepsFaithful.firstFrame` keeps such a transfer out of every member PAR-1
+lets overlap (#1613, below). Started instead
 from a value at every copy, an operation's identity or a mark's constant,
 the child leaves a value at each copy (`Family.Leaves`). A binding holds a
 value only while its activation exists (`FrameStep.Inv.bound`, carried
@@ -2648,8 +2650,8 @@ failed without the correction (run
 on commit 4df63f043). The merged proofs that read a last return were
 repaired. The first activation's two departures from EXEC-2, its end at a
 transfer from the first frame and a last return whose result release has
-work and no destination (O5352, O5353), are #1613's; nothing the proof adds
-depends on whether `(z, 0)` has ended.
+work and no destination (O5352, O5353), were left to #1613; nothing the proof
+adds depends on whether `(z, 0)` has ended. #1613 settles both (below).
 
 The replay statements gained two facts, both open statements of #1165 to
 #1170. The completed branch of `ReplayAt.child` and `JoinReplayed.isolated`
@@ -3030,7 +3032,8 @@ before #1164's correction, which ends a replacement activation at its
 strand's last return and adds the same check on `tailMembers`. On the
 corrected machine the child's return drops `(z, n)` as the starter's does.
 The loss of the copies that the drop of `(z, 0)` owed by such a transfer
-causes is a pending step, outside this statement (O5352, #1613).
+causes is a pending step, outside this statement (O5352); #1613 excludes the
+transfer from the members the statements speak of (below).
 
 PAR-1 bars a member one of whose rows leaves it other than by its normal
 continuation, and a self-tail transfer is a return statement [FN-10]. The
@@ -3040,8 +3043,63 @@ model records that bar as `Member.leaves` in `Permission.lean`, and
 excludes on a run alone, `leaves` is tied to no step of the machine. A
 premise stating on the machine that a taken member's first activation makes
 no tail transfer would hold of a source program only if the construct
-table never makes a member's first frame a function body; it is a third
-way for #1613 beside its two, not checked here.
+table never makes a member's first frame a function body; #1613 took it
+(below).
+
+**A member's first frame makes no tail transfer (#1613).** The machine ends
+the activation a self-tail transfer leaves in the step that follows the
+transfer (`Pending.drop`), and a member's first activation `(z, 0)` holds the
+member's copies of the cells it accumulates, which the join reads. A transfer
+from the member's first frame therefore loses the copies. `tailMark`
+(`Fixtures/MemberSteps.lean`) is the witness: its first member writes the mark
+`M[0]` and transfers, and the entry exits with 1 run in order and with 0 where
+the site is taken, the join having found no mark (its guards held on the
+machine of commit 316143a16, `proof` run 50627439207). A
+member that only transfers, touching no cell (`tailNoTouch`, O5360), loses its
+copy of an operation cell as well, and the taken site's join is stuck. So
+`MemberSite.Contributions` is false at such a site, whatever the member does
+with the cell.
+
+Three ways were open. Keep each child's first activation until the join (the
+rejected line of the decision `nested-joins-require-the-returned-copies`)
+changes the transfer's cleanup and the replay's queue clauses. Hang the copies
+on the member's strand instead of a binding of its first activation adds
+machine behaviour for a state the source cannot reach. The third adds a
+premise: `StepsFaithful.firstFrame` (`FirstFrameTailsIn`, `Concurrency.lean`)
+says that a transfer from a member's first frame, the frame of `(y, 0)` for a
+member `y` of the machine, taken or in order, happens only where the member's
+view has `leaves = true`, that is, a row that leaves it [PAR-1]. A
+self-tail transfer is the sole expression of a `return` statement [FN-10],
+whose control only reaches the function's return sink [GRAM-13], so a
+member whose view says it leaves has no permission (`Member.barred`) and
+`MemberSite.unbarred` gives `leaves = false` for each taken one. The
+premise is decided by `firstFrameChecks`, a conjunct of `premisesAt`, and
+follows from a walk like the other forms (`PremisesWalked.stepsFaithful`). It
+is used: `Turn.firstFrameKept` (`ConcurrencyProof/MemberLineage/Rows.lean`)
+shows that a taken member's transfer is never from its first frame, so the
+drop it queues is never of `(y, 0)`, by the same reading of the launch's view
+that excludes a waiting step from a member.
+
+The source-derived code has no member whose first frame is a function body: a
+member's entry is its call statement's row (`memberCallRow`, which gives a
+call), so a callee's transfer is from the callee's frame, ending that frame's
+activation and not the member's. The source rows give no transfer at all yet
+(`Rows.lean`: a `musttail` call waits for the machine's transfer), so the
+hand-written `tailMarkNested` is the positive control: the member calls a
+function that transfers, the premise holds, and the two choices end alike.
+`tailMark`, `tailNoTouch` and `tailMembers` fail it (`firstFramesHold`) while
+every other premise holds (`proof` run
+[50797057241](https://github.com/Ming-Research/Whitefoot/actions/runs/50797057241)
+on commit ebe63eab1). With the check made vacuous in the fixtures, which is
+the premises before the change, the eight guards that say it fails went red
+(run
+[50797059581](https://github.com/Ming-Research/Whitefoot/actions/runs/50797059581)
+on commit eee1de69a). A context's first activation is not a member's:
+a started context has no copies, and its first activation ends at its own
+last return or transfer, before the join of EXEC-2 (O5353, `tailStarted`,
+`SpawnResultRelease.lean`). Nothing reads it between the two points, since no
+frame or reference reaches it, so the execution differs from the sentence
+in nothing observable; the machine is left as it is.
 
 **The child's run from varied copies (#1167, #1614).** The child's facts
 `ObligationsSound` and `MemberFacts.soloHandles` give hold on its run alone
