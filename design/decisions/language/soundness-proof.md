@@ -305,6 +305,12 @@ L4's origin of a frame's state selections has three parts: its statements, check
 - replaced: the origin of a state selection as one item was on main; the architect changed it for the owner, because the assembly of `StateRootsHeld` would have no statement to prove against until the end, and one review would cover 1,500 to 2,000 lines.
 - rejected: an agent proposed two items, the statements first and the whole proof after root tracking over state merges; the architect rejected it for the owner, because the proof would wait as one long item, stalling whole where any part stalls.
 
+### decision l4-state-origin-statements-are-kept-by-one-row
+L4's tracked state origins ask a valid statement binding's holder for a target rooted at its state, and entry records read any entry name's last record.
+- rejected: an agent proposed a separate static lemma over the whole analysis pass for the binding's target; the architect rejected it for the owner, because the one-row invariant gives the fact where the proof needs it from the analysis's own transfer facts.
+- rejected: an agent proposed a program-form premise that a parameter-rooted place names a reference parameter; the architect rejected it for the owner, because it adds an obligation no part of the proof needs, as an entry target's record is an origin whatever the parameter's mode.
+- rejected: an agent proposed a run invariant that only reference parameters have entry bindings; the architect rejected it for the owner, because it is proved only privately for sequential programs and no part of the proof needs it.
+
 ### decision l4-atomic-backedges-reach-labelled-heads
 In an L4 body with an atomic begin or end, every backedge from a node labelled by the forward pass reaches a labelled head whose input equals the source's output.
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
