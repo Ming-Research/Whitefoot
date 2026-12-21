@@ -49,11 +49,12 @@
 # test: the tests share process state as libtest runs them.
 #
 # Each job writes its results as JUnit XML with .github/junit.py, and the last
-# job puts them together in the artifact `test-results`, which the engine
-# reads: each test with its name, its outcome and what a failed one printed;
-# a test binary that was built and did not run to its result as a testsuite
-# with no testcase and an error; and a step of a job's own that failed beside
-# its tests as a testsuite of the job's name with an error naming the step.
+# job puts them together, the latest by creation time of each job's, in the
+# artifact `test-results`, which the engine reads: each test with its name,
+# its outcome and what a failed one printed; a test binary that was built and
+# did not run to its result as a testsuite with no testcase and an error; and
+# a step of a job's own that failed beside its tests as a testsuite of the
+# job's name with an error naming the step.
 # The proof job puts its stage seconds, budgets and runner report beside its JUnit XML.
 # libtest times each test but cannot stop just one test.
 #
@@ -688,9 +689,9 @@ jobs:
     permissions:
       actions: read
     steps:
-      # The merge takes the artifacts that the run lists when it starts, and
-      # a name cannot be written twice, so a job's results that the list does
-      # not show yet must be waited for first. A job that succeeded has run its
+      # The collection takes the artifacts that the run lists when it starts,
+      # so a job's results that the list does not show yet must be waited for
+      # first. A job that succeeded has run its
       # report and its upload, so its `junit-<job>` is there; the report of a
       # failed job may not have run (setup failed, or the job was stopped for
       # time), and its upload ignores an empty directory, so a failed job is
@@ -717,9 +718,37 @@ jobs:
           done
           echo "::error::The results of these successful jobs are not listed:$missing"
           exit 1
-      - uses: actions/upload-artifact/merge@v4
+      - name: Collect the latest results of each job
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The run's list orders artifacts by ID, not by creation, so a rerun's
+          # artifact is found by its creation time: the latest of each name wins.
+          # The listing is kept apart from jq, so that a failed listing is not
+          # read as an empty one.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            rm -rf "$RUNNER_TEMP/collected"
+            mkdir -p "$RUNNER_TEMP/collected"
+            listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100") ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            ids=$(printf '%s' "$listing" |
+              jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("junit-"))] | group_by(.name)[] | max_by(.created_at) | .id') || continue
+            failed=
+            for id in $ids; do
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/junit-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/junit-$id.zip" -d "$RUNNER_TEMP/collected"; } ||
+                { echo "Artifact $id could not be fetched yet."; failed=1; }
+            done
+            [ -z "$failed" ] && exit 0
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         continue-on-error: true
         with:
           name: test-results
-          pattern: junit-*
+          path: ${{ runner.temp }}/collected
+          if-no-files-found: ignore

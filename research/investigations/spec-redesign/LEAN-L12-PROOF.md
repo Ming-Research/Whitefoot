@@ -2772,6 +2772,44 @@ statements are unchanged.
 - `tracePrefix` (`Change.extension`): the trace of a machine is a prefix of
   the trace of every machine reached from it, under either inputs.
 
+**What #1601 proved.** `joinFrozenAgree` proves `JoinFrozenAgree` in
+`JoinFrozen.lean` from the premises as they stand and the lemmas of #1599
+and #1640. For a frozen value `o` that neither run has recorded dead, the
+actual machine after the join reduction (`next`) and the replayed machine
+(`u`) agree at a place `p` under `o`'s root. The proof walks one chain of
+`PlaceAgrees` at `p`, from `next` to the machine at the join (`m`), through
+the isolated machines, to `u`. `PlaceAgrees` is symmetric and transitive; a
+frozen root decides it at every place under the root (`agreesRoot`). The
+reduction's cells are not at a frozen root, since the reduction writes them
+and a frozen root admits only reads, so `JoinReduced.unchanged` gives the
+first link. The creating origin `o.1` sorts `o` into three cases:
+
+- A child `z` of the join with `z <+: o.1` (`childBorn`). The child's own
+  position carries `m` to the child's return `uz` at `p`
+  (`MemberPosition.control`), and the root of `uz` is the root of the replay's
+  machine `v` after the child (`JoinContribution`). Then the replay's relation
+  carries `v` to the machine `out` after it. If a window event of the child
+  writes the root, `frozenEvents` makes it the creation write of the whole
+  root, which is a write and not a release, so `JoinReplayed.written` gives
+  the agreement. If none does, the root is the empty root of the cut
+  (`JoinChildrenFresh` and `AbsentRootsEmpty`, with the root kept along the
+  child's window by `frozenStable`) and `JoinReplayed.untouched` gives the
+  agreement. Later children take no step under `o.1`, so the root stays (an
+  earlier child's object is kept by `FrozenRootKept`, a later one is absent).
+- An origin under the starter `y` and under no child (`middleCase`). The
+  creation counts of the launch (`launchKeeps`, `JoinLaunch.counts`,
+  `JoinStarted.outside`) and `noBirth` say whether `o` has a record at the
+  launch. If it has none, it has none at `m`, in `n` and on the replay, and
+  every root is empty (`AbsentRootsEmpty`). If it has one, both runs keep its
+  root (`FrozenRootKept`) and the pause's control compares the two launches.
+- An origin outside the starter (`outsideCase`). Steps outside the starter
+  preserve the place by the statement's `OutsidePreserves`, and a step inside
+  it cannot change the root of an object it did not create (`keepStep`, from
+  `ObjectRootSteps`), on the actual run and on the replay alike.
+
+No shared statement changes, and neither `ObjectEvents.lean` nor
+`MemberObjectPlaces.lean` does.
+
 A member's isolated word read or claim needs a word private to that
 member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
 the child's origin to be a prefix of the word's). So in part 3 every word a
@@ -3101,6 +3139,53 @@ on commit 985cb15c0). What they prove:
 The definitions they read, `Launch.Valid`, `Launch.Running`,
 `Launch.soloStep` and the `OtherStep` relation and invariant among them,
 are public now; making them public changed no statement.
+
+**The replay's control (#1168).** `memberReplayControl`
+(`ConcurrencyProof/ReplayAdvance.lean`, with `ReplayControl.lean`,
+`ReplaySteps.lean`, `ReplayEffects.lean` and `ReplayPlaces.lean`) proves
+`MemberReplayControl`; Lean checks it with the three standard axioms. What
+the proof needed besides the statements of #1130:
+
+- *The queues compared through the copy's target.* `ReplayRunning.stack`
+  required the two filtered queues to be equal. A member that releases its
+  accumulated cell through the reference it was passed and writes the
+  value back is admitted by the premises, and then the child queues the
+  release of its copy where the starter queues the release of the cell, so
+  no starter position matches. `Fixtures/ReplayQueues.lean` builds that
+  member at a nested site and shows on the machine that the views are
+  permitted, that `obligationsSoundB`, `takenMembersDefined` and the
+  premise checks hold, and that the two queues differ. The clause now maps
+  each of the child's release places through `MemberSite.onStack`, copy to
+  the target it stands for with the suffix kept (`Pending.onStack`), and
+  `MemberReplayCleanup` pairs the heads of the queues through the same
+  map. No other clause changed.
+- *No waiting control in the replay.* Every starter machine lies on the
+  starter's run alone from its own launch, where `ObligationsSound` makes
+  every row's control one that does not wait and is no end of an atomic
+  statement, and #1167's step gives the child the starter's control. So
+  the child neither launches nor joins, begins no atomic statement and
+  makes no waiting host call; the third case of `ReplayRunning.frames`,
+  for a context a member launched, is never reached (O5354).
+- *Objects the statement around the site holds.* A child's tail transfer
+  or scope exit may release the whole state of an object the starter's
+  atomic statement holds, and the two filtered queues keep that release
+  only where the object is live on both sides. No premise relates an
+  older object's life across the two executions. The proof takes the
+  open statement `SoloHeldObjectsLive` (a member run alone from its actual
+  launch keeps live each object its statement holds), used for the
+  starter directly and for the child through the actual-copy run that
+  `Contributions` pairs with the varied one; #1629 proves it from #827's
+  `HeldObjectsLive` and `HolderPrefixesMembers`.
+- *The child's launch.* The child's clause of `JoinLaunch.stack` now also
+  says that the child owes nothing at its launch, which the child's record
+  along its run starts from; it only strengthens a conclusion.
+- *Storage passes through.* Every `ReplayStorage` of the conclusion is
+  taken whole from #1167's step or from the cleanup statement, so #1169's
+  walks and older roots, and #1164's observed places, pass on unread.
+- *The last return.* The child's last return ends a replacement
+  activation (`Machine.lastReturn`), and the child's frames and queued
+  drops name only its subtree's activations, so at the completed position
+  the subtree keeps only its first activation, the clause #1164 added.
 
 **A launch selected by a read (#1127).** The question is whether the
 two invocations of `execRow` reach the same `overlap`.
