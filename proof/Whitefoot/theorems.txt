@@ -840,7 +840,7 @@ MemberChildLocal L12 open
 # #1597 ConcurrencyProof/JoinLaunchInputs.lean
 MemberJoinLaunchInputs L12 open
 # #1598 ConcurrencyProof/JoinSiblingsApart.lean
-MemberJoinSiblingsApart L12 open
+MemberJoinSiblingsApart L12 proved memberJoinSiblingsApart
 # #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
 # below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1602
 # have proved them.
