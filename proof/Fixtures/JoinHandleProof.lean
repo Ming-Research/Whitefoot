@@ -440,6 +440,17 @@ theorem rows_noStart (pt : Pt) (act : ActId) : NoStart (Code.rowAt prog pt act) 
        rcases h with ⟨_ | _ | _ | _ | _⟩ | _ | _
        all_goals first | exact rfl | trivial)
 
+theorem rows_noTail (pt : Pt) (act : ActId) : Row.NoTail (Code.rowAt prog pt act) := by
+  obtain ⟨i, j⟩ := pt
+  show Row.NoTail (Script.rowOf JoinHandle.script (i, j) act)
+  rcases i with _ | _ | _ | _ | i <;> rcases j with _ | _ | _ | _ | j
+  all_goals first
+    | exact rfl
+    | trivial
+    | (intro h
+       rcases h with ⟨_ | _ | _ | _ | _⟩ | _ | _
+       all_goals first | exact rfl | trivial)
+
 theorem startValues : StartArgsAreValues prog := by
   intro pt act r s s' accs entry args dest next walk h
   have := execRow_noStart (r := r) (Code.rowAt prog pt act) (rows_noStart pt act) h
@@ -635,7 +646,8 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   reached := ready_reached
   faithful :=
     ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel), sitesHold, stayLocal,
-      fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1⟩
+      fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1,
+      FirstFrameTailsIn.of_noTail rows_noTail⟩
   lawful := by
     intro m₀ st f callers s' accs members cells next cl pass hst hmode hpend hf hrow hcl
     rw [cells_nil_of_noCellsAt (node_parts (passes pass)).2.2.2.1 hst hmode hpend hf hrow] at hcl
