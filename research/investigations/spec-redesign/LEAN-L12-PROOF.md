@@ -2751,6 +2751,60 @@ step that begins the launch takes place under an origin the child's id does not
 extend. Each later replay takes steps only under its own child's origin, and
 two children of one launch have origins of one length that differ.
 
+**What #1600 found and proved.** Part 3 as #1162 stated it, `JoinObjectInput`,
+asks the cut to agree with the actual launch at every frozen value the
+child's isolated return reads. For a value older than the child's subtree the
+agreement follows from `FrozenRootKept`, which needs the object to live at the
+cut. The statement's premises do not give that. The child may move a handle
+from its arguments into a binding of its own and read through the binding, and
+no premise names the source of that handle at the cut. Proving it at the cut
+would trace the origin of every handle along the child's whole run, a second
+handle-counting proof of about 1,500 to 2,500 lines that may also need a
+premise on the initial value of accumulated cells. No counterexample was
+found, and the statement is believed true. The owner chose to require the
+agreement only where the replay lives to read the object
+(`LivesInReplay`: the starter's run alone from the cut, under the child's
+origin, reaches a machine where the object lives), so that the replay's own
+handle check supplies the liveness at the step that reads it.
+
+The correction is one added hypothesis on `JoinObjectInput` (which now takes
+`c`, `env` and `z`) and on `JoinReplayInput.places`: for a frozen root of an
+object that exists at the launch, `LivesInReplay`. A frozen value born in the
+child's subtree and every word keep their unconditional agreement.
+`JoinSegments.lean` and `Fixtures/JoinHandlePositions.lean` pass the
+hypothesis through.
+
+`joinObjectInputsHold` proves the statement. The accesses of the child's run
+alone from its actual launch, other than the consumption by which an object's
+release takes its root (`Machine.objectReleaseAt`), are of an object born in
+its subtree or a read of a frozen value that lives at the machine of the run
+that reads it (`ChildEvents.childObjectEvents`, `ChildObjectEvents.lean`). A
+step of the run is a step the child owes or a row of its own whose control does
+not wait, and a row's accesses are admitted at their roots. The facts that
+carry the classification along the run are public lemmas for the later replay
+proofs: the shape of the child's queue (`Shape`, `ChildQueue.lean`: a release
+of an object's root stands at the head of the queue right after the end of
+life that queued it, and a row queues no other), and what a control and the
+steps a strand owes append (`ChildEventsFine.lean`, `ChildEventsControl.lean`).
+The composition then splits on the object's origin:
+
+- Born under the child: absent at the launch and at the cut
+  (`JoinChildrenFresh`), so both roots are empty (`AbsentRootsEmpty`).
+- Older, read where it lives: it exists at the launch, since a read at a
+  machine of the child's run where it lives of an object absent at the launch
+  would make the child's origin a prefix of it. `LivesInReplay` then gives
+  that it lives at the cut, because an object born along the replay's steps
+  has an origin under the child's. If it existed when the starter was born,
+  `FrozenRootKept` keeps its root from there to the launch and to the cut.
+  Otherwise the starter's own run made it, which gives the starter's origin as
+  a prefix, the creation counts at the pause agree, and the pause's control
+  compares the actual and the isolated roots; `FrozenRootKept` carries the
+  actual root from the pause to the launch and the isolated root from the pause
+  to the cut.
+
+`ObjectRootSteps`, `AbsentRootsEmpty` and `JoinChildrenFresh` are read as the
+premises the statement lists; #1599 has proved them on main.
+
 **What #1640 proved.** #1601 reads event facts the one-step law did not
 state. They are public lemmas in `ObjectEvents.lean`, for machines an
 execution reaches and for paths from them under any inputs, and the shared
@@ -2817,7 +2871,10 @@ A member's isolated word read or claim needs a word private to that
 member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
 the child's origin to be a prefix of the word's). So in part 3 every word a
 child reads or claims was born in its subtree. That object is absent at the
-launch and at the cut, and its root is empty on both sides.
+launch and at the cut, and its root is empty on both sides. A frozen value
+the child reads is either born in its subtree, with the same two empty
+roots, or older than the child's subtree; the second needs the object to
+live at the cut (**What #1600 proved**, below).
 
 **What #1643 proved.** `AbsentStateRootsEmpty`, the state-root half #1595
 stated beside `AbsentRootsEmpty`, is `absentStateRootsEmpty` in
@@ -3157,7 +3214,12 @@ older than the replay that the child reads is live at `u₀` by
 `HandleSources`, so `FrozenRootKept` from `b.start` keeps its root at `u₀`,
 which is `u`'s; on the starter's side the root at `q` is the varied one by
 `JoinReplayInput.places`, and `FrozenRootKept` keeps it from `q` to `w`,
-the object being live at `w` by the starter's own `HandleSources`.
+the object being live at `w` by the starter's own `HandleSources`. To use
+`places` at an older frozen read the access proof passes the hypothesis
+`LivesInReplay c env b z q o` that `places` now takes (#1600): the starter's
+run alone from `q` to `w`, every step of it under the child's origin, which
+is the path `FrozenRootKept` already needs, and the liveness of `o` at `w`
+that the starter's own `HandleSources` gives at the step that reads it.
 
 **What a row step keeps (#1167).** `SoloRow` at the starter leaves the
 controls goto, call, return, tail transfer, an overlap site in order,
