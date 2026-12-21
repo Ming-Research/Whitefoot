@@ -119,6 +119,7 @@ import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
+import Whitefoot.StateProof.Described
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -402,6 +403,7 @@ import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
+import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.Waiting
@@ -597,8 +599,11 @@ import Whitefoot.TypeProof.InputRecords
 import Whitefoot.TypeProof.InputTyping
 import Whitefoot.TypeProof.InputReads
 import Whitefoot.TypeProof.InputFound
+import Whitefoot.TypeProof.ElabProducts
 import Whitefoot.TypeProof.InputElab
 import Whitefoot.TypeProof.InputScopes
+import Whitefoot.TypeProof.InputParams
+import Whitefoot.TypeProof.InputNominals
 import Whitefoot.TypeProof.InputFields
 import Whitefoot.TypeProof.InputGroups
 import Whitefoot.TypeProof.InputExpand
@@ -642,6 +647,8 @@ import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Cycles
 import Whitefoot.TypeProof.CycleReports
 import Whitefoot.TypeProof.ModuleTables
+import Whitefoot.TypeProof.InputOrder
+import Whitefoot.TypeProof.ModuleTableInputs
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
 import Whitefoot.TypeProof.CycleSearch
