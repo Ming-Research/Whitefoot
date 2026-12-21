@@ -3454,7 +3454,13 @@ def agree (h : Held) : Bool :=
   decideStated cx.toRelSetting (source h) clause == body.any fun b => decideStated cx.toRelSetting (values h) b
 
 #guard clause.readUses.all fun u => (u.mapped m).isSome
-#guard agree (.ref (pl "z"))
+-- The element place holds a reference, which the agreement now excludes, and
+-- the source and its rewrite disagree.
+#guard (held (.ref (pl "z"))).get? (pl "a") |>.isSome
+#guard (ownedAt (held (.ref (pl "z"))) (pl "a")).isNone
+#guard !agree (.ref (pl "z"))
+-- An element place holding an owned value or nothing: they agree.
+#guard agree (o 0) && agree (o 5)
 
 end RangeHeldElement
 

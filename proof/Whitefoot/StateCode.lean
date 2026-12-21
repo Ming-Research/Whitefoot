@@ -757,7 +757,8 @@ def underBinders (σ : RelSetting) (P : RelFrame σ → Prop) :
 
 /-- L3 and L4 evidence for a read, before any rewriting. The
 reference binding has a valid history, the appropriate store contains
-its plain target or ordered selection, and each present terminal
+its plain target or ordered selection, each element place of a range holds
+an owned value or nothing, and each present terminal
 selected under the source binders has the required type. -/
 def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
   match u.selection with
@@ -768,7 +769,8 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
       σ.referent e.ty = some ty ∧ captureContents s e.held = some w ∧
       (match e.held with
        | .ref _ => typedHeld σ (.owned w) ty = true
-       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ (σ.element ty).isSome = true ∧
+       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+          (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧ (σ.element ty).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False) ∧
       underBinders σ.toRelSetting (fun env =>

@@ -399,7 +399,8 @@ def ReadUse.sameObservation (σ : StateSetting) (u : ReadUse) (ty : σ.Ty)
       parts = observePath σ (fun _ => none) path [] ty (some target) projected) f u.scope
 
 /-- A range has its captured length and a private vector for indexed
-selections. The projection type has the logical slot map of
+selections, and each of its element places holds an owned value or nothing,
+as the vector reads them. The projection type has the logical slot map of
 `StateLaws.projection_slots`. A plain selection reads its own type.
 Only the selected store is used, even in the presence of both maps. -/
 def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
@@ -412,7 +413,8 @@ def ReadUse.selectionAgrees (σ : StateSetting) (m : ReadMap) (u : ReadUse)
     ∃ w w', s.get? p = some (.owned w) ∧ target.held = .owned w' ∧
       u.sameObservation σ ty f w w' false
   | .range _ es =>
-    es.Nodup ∧ (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
+    es.Nodup ∧ (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
+    (σ.element ty).isSome = true ∧ (m.length u.root).isSome = true ∧
     match u.term with
     | .measure (.deref _) "len" =>
       target.ty = σ.int 64 false ∧ target.held = .owned (.int 64 false (Int.ofNat es.length))
