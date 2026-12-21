@@ -107,12 +107,13 @@ check/static                    120        120        105        115         120
 # #852, all in jobs that passed: epyc-7763 12 (median 33.0 s, maximum 42.3 s),
 # xeon-6975p 10 (22.8, 25.0), xeon-8573c 7 (30.6, 31.7), epyc-9v74 4 (30.0,
 # 31.1), epyc-9v45 3 (26.1, 31.3). None has the 20 runs the rule asks for, so
-# the cells above stay and are recomputed when a class has 20 (the owner's
-# answer to question invariants-budget-window). The rule over the whole window
-# would give about 60 s (epyc-7763, epyc-9v74), 45 s (xeon-8573c) and 30 s
-# (xeon-6975p), with the growth counted in the margin; epyc-9v45 has 16 runs
-# there (research/investigations/test-economy/time-budgets.md, "Budget
-# overruns of 2026-12-21").
+# the cells above stay and are recomputed when a class has 20 (the architect
+# answered question invariants-budget-window so for the owner). The rule over
+# the whole window would give about 60 s (epyc-7763, epyc-9v74), 45 s
+# (xeon-8573c) and 30 s (xeon-6975p), with the growth counted in the margin;
+# epyc-9v45 has 16 runs there
+# (research/investigations/test-economy/time-budgets.md, "Budget overruns of
+# 2026-12-21").
 repository-invariants         35         35         30         35          35          30     -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its

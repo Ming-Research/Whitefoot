@@ -3797,10 +3797,11 @@ checked after #852), every one in a job that passed:
 None has 20 runs. The rule applied to the whole window of recorded runs would
 give about 60 s for the 7763 (38 runs) and the 9V74 (27), 45 s for the 8573C
 (22) and 30 s for the 6975P (42), with the growth counted in the margin above
-the median; the 9V45 has 16 runs and would keep its cell. The owner chose to
-keep the cells until a class has 20 runs after the growth and to recompute
-then (question `invariants-budget-window`; the earlier answer to
-`invariants-budget-cells` points the same way). Until then the 7763 and the
+the median; the 9V45 has 16 runs and would keep its cell. The cells stay until
+a class has 20 runs after the growth and are recomputed then, as the rule has
+it for a class with fewer than 20 runs (the architect answered the question
+`invariants-budget-window`, and the earlier `invariants-budget-cells`, so for
+the owner). Until then the 7763 and the
 9V45 cells will report overruns that are the growth, not a runner fault.
 
 **`compiler/test-build-sanitized-corpus` did not slow down.** The step is
