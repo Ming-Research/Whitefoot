@@ -3464,6 +3464,39 @@ def agree (h : Held) : Bool :=
 
 end RangeHeldElement
 
+/-! ## A referent selection of a bound variable
+
+Formation types a range clause's bound variable as an integer and judges a
+referent selection of it by that type's referent. A setting that gives the
+integer type a referent forms `i^`, whose selection the map reads as a value
+of the state while the source reads the bound variable, which has no
+referent: the source's conclusion holds vacuously and its rewrite fails. -/
+
+namespace BoundReferent
+
+def rel : RelSetting :=
+  { RelProbe.setting with
+    referent := fun t => match t with | .int 64 true => some u64 | t => tReferent t }
+def cfg : StateSetting := { cx with toRelSetting := rel }
+def clause : Stated :=
+  .range { name := "bound", binders := [{ var := "i", lo := lit 0, hi := lit 1 }], guards := [],
+           concl := [.cmp .eq (deref "i") (lit 3)] }
+def ctx : PlaceCtx rel := { params := [("i", T.ref u64)] }
+def source : RelFrame rel :=
+  { entry := storeOf [("x", o 4)], now := storeOf [("x", o 4)], history := [rootOf "i"],
+    roots := [{ name := "i", root := rootOf "i", held := .ref (pl "x"), ty := T.ref u64 }] }
+def values : RelFrame rel :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [{ name := "y", root := rootOf "y", held := o 4, ty := u64 }] }
+def m : ReadMap := { deref := fun x => if x == "i" then some "y" else none }
+def body : Option Stated := clause.checkedValues cfg m
+
+#guard (statedFailure rel ctx .requirement clause).isNone
+#guard clause.readUses.all fun u => (u.mapped m).isSome
+#guard decideStated rel source clause == body.any fun b => decideStated rel values b
+
+end BoundReferent
+
 /-! ## A stepped read in the second range's bound
 
 The clause binds i before evaluating xs[i]. Erasing the scope of
