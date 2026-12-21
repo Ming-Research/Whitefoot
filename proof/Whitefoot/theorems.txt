@@ -799,7 +799,7 @@ MemberJoinInputs L12 open
 # #1595 ConcurrencyProof/JoinChildSources.lean
 MemberChildSources L12 open
 # #1596 ConcurrencyProof/JoinChildLocal.lean
-MemberChildLocal L12 open
+MemberChildLocal L12 proved memberChildLocal
 # #1597 ConcurrencyProof/JoinLaunchInputs.lean
 MemberJoinLaunchInputs L12 open
 # #1598 ConcurrencyProof/JoinSiblingsApart.lean

@@ -1678,6 +1678,28 @@ private theorem pause (facts : MemberFacts c env J V den T m)
   have sound := facts.obligations y key start pos.birth proved n pos.alone
   exact ⟨valid, unended, (path born.valid suffix).2 _ mem, taken, sound.1, sound.2.1⟩
 
+/-- The obligations of a member at a position of its isolated run are proved,
+and the run has not ended the execution. The member is no root context. -/
+theorem soloProved (facts : MemberFacts c env J V den T m)
+    (pos : MemberPosition c env m y key t start n) (live : m.ended = none) :
+    J.obligations ((V key.origin key.site).member key.index) = .proved ∧ n.ended = none ∧
+      y ≠ [] := by
+  obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := pos.birth
+  have born := progress (path (initial c) reached).1 step
+  obtain ⟨ne, b, launch, origin, site, index⟩ :=
+    born.birth y key mem absent taken m reached suffix
+  have free := MemberSite.unbarred launch facts.faithful.sites facts.permitted index
+  simp [Member.barred] at free
+  have proved : J.obligations ((V key.origin key.site).member key.index) = .proved := by
+    rw [origin, site]; exact free.2
+  have began : start.ended = none := by
+    cases suffix with
+    | refl => exact live
+    | step _ _ _ _ first _ => exact stepAt_live first
+  obtain ⟨_, unended⟩ :=
+    alone facts pos.birth ne proved born.valid began (.refl _) pos.alone
+  exact ⟨proved, unended, ne⟩
+
 
 /-! ## The next isolated step, before comparing controls -/
 
@@ -2172,6 +2194,34 @@ theorem launchRecord (restrict : MemberFactsRestrict) (places : MemberPlacesStab
     rw [← pos.id, ← id]
     exact solo.lookup
   exact ⟨after, _, t, move, parent, here, rfl, rfl⟩
+
+/-- A child the actual launch started runs. -/
+theorem childMode (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n)
+    {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
+    child.mode = .run := by
+  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
+    wait.launch
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
+  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
+  subst x
+  have run : Running c env b.before b.starter b.frame fs b.store events
+      (.overlap b.entries b.cells b.next) :=
+    ⟨live, lookup, active, room, empty, mode, frames, row⟩
+  have ok := (path (initial c) reached).1
+  obtain ⟨_, names, children⟩ := takenLaunch ok run choice step
+    (by rw [pos.id]; exact wait.same) wait.waiting
+  rw [names] at hz
+  obtain ⟨j, e, he, hze⟩ := columnMem hz
+  have hz' : z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] := hze
+  have found : b.start.strand? (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) =
+      some (childStrand b.starter.id b.frame.origin b.cells b.starter.reach
+        ((b.before.counts b.frame.origin).started + j) e) := children j e he
+  rw [hz'] at look
+  have same := Option.some.inj (look.symm.trans found)
+  rw [same]
+  rfl
 
 end Launch
 
