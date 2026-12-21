@@ -4197,8 +4197,15 @@ specification at each, and the specification is unchanged.
    row's `pure` (guards true in run 50637821764 at `d9b259167`). MOD-15
    now compares a function parameter's signature by its parts:
    `NGeneric.sig`, an `NFnSig` of parameters, results, row, `waits` and
-   clause tokens (`b5b864ca2`). `RowSplit` and `ResultRow` are regression
-   guards at `generic 2`.
+   clauses (`b5b864ca2`). `RowSplit` and `ResultRow` are regression
+   guards at `generic 2`. The clauses were still one token stream, as on
+   main, with each clause's kind and each definition's name dropped, so
+   `requires x > 0` corresponded to `ensures x > 0` (`ClauseKind`, red in
+   run 50745329362), and two compound definitions whose names traded
+   places corresponded with their uses kept. A function
+   parameter's contract is now normalized as the signature's own, by
+   `contractNames` and `nclause`: clause by clause, its one-atom
+   definitions erased and its contract-local binders renamed by first use.
 
 The conformance and runs stages of the `proof` check show no verdict
 moving (runs 50634732843 and 50637821764). The spec's wording at FN-3's

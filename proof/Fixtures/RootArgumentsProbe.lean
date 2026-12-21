@@ -727,7 +727,16 @@ pure contract { requires x > 0; }>() -> result: u8 pure`; a definition that
 writes the same expression as an `ensures` clause, or as a compound contract
 definition, does not repeat the declaration's contract, and MOD-15 refuses
 it at its first different generic. A definition that repeats the clause
-corresponds. -/
+corresponds.
+
+The function parameter's contract is compared as a signature's own: a
+definition whose expression is one atom is erased sharing, and its
+contract-local binders are renamed consistently [MOD-15]. `define m = x;
+requires m > 0;` corresponds to `requires x > 0;`, and `define m = x + 1;
+requires m > 0;` to `define k = x + 1; requires k > 0;`. Two compound
+definitions whose names trade places correspond only where their uses trade
+with them, so `define m = x + 1; define k = x + 2; requires m > k;` and
+`define k = x + 1; define m = x + 2; requires m > k;` do not. -/
 
 namespace ClauseKind
 
@@ -743,22 +752,27 @@ private def formal (clauses : List Clause) : Generic :=
 
 private def sig (clauses : List Clause) : Sig := { u8Sig with generics := [formal clauses] }
 
-private def declaration : DeclView :=
+private def declaration (clauses : List Clause) : DeclView :=
   { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
-    header := sig [.requires positive], site := ⟨rootIface, 0, 30⟩ }
+    header := sig clauses, site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation (clauses : List Clause) : DeclView :=
   { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig clauses) with
     generic := true }
 
-private def p (clauses : List Clause) : Program :=
+private def p (declared defined : List Clause) : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [row [] []] })], main := .graph [],
-    records := [(rootIface, { items := [.decl declaration] }),
-                (rootMain, { items := [.decl (implementation clauses)] })] }
+    records := [(rootIface, { items := [.decl (declaration declared)] }),
+                (rootMain, { items := [.decl (implementation defined)] })] }
+
+/-- MOD-15's reports when the declaration's function parameter has the
+contract `declared` and the definition's has `defined`. -/
+private def between (declared defined : List Clause) : List (String × Site × List String) :=
+  (mod15 fixtureParams (p declared defined) rootMod).map fun r => (r.rule, r.site, r.payload)
 
 private def verdict (clauses : List Clause) : List (String × Site × List String) :=
-  (mod15 fixtureParams (p clauses) rootMod).map fun r => (r.rule, r.site, r.payload)
+  between [.requires positive] clauses
 
 #guard SourceRecord.genericParam (formal [.requires positive]) &&
   SourceRecord.genericParam (formal [.ensures positive]) &&
@@ -770,6 +784,23 @@ private def verdict (clauses : List Clause) : List (String × Site × List Strin
 -- `requires x > 0` against `define d = x > 0`.
 #guard verdict [.define "d" positive] ==
   [("MOD-15", (implementation [.define "d" positive]).site, ["generic 1"])]
+
+private def xPlus (k : String) : List STok := [.binder "x", .lit "+", .lit k]
+private def greater (a b : String) : List STok := [.binder a, .lit ">", .binder b]
+private def atomShared : List Clause := [.define "m" [.binder "x"], .requires [.binder "m", .lit ">", .lit "0"]]
+private def oneCompound (m : String) : List Clause := [.define m (xPlus "1"), .requires [.binder m, .lit ">", .lit "0"]]
+private def twoCompounds (first second : String) : List Clause :=
+  [.define first (xPlus "1"), .define second (xPlus "2"), .requires (greater "m" "k")]
+
+#guard [atomShared, oneCompound "m", twoCompounds "m" "k"].all fun cs => SourceRecord.genericParam (formal cs)
+-- `define m = x; requires m > 0;` against `requires x > 0;`.
+#guard between atomShared [.requires positive] == []
+-- `define m = x + 1; requires m > 0;` against `define k = x + 1; requires k > 0;`.
+#guard between (oneCompound "m") (oneCompound "k") == []
+-- `define m = x + 1; define k = x + 2; requires m > k;` against the same
+-- definitions with `m` and `k` traded and `requires m > k;` kept.
+#guard between (twoCompounds "m" "k") (twoCompounds "k" "m") ==
+  [("MOD-15", (implementation (twoCompounds "k" "m")).site, ["generic 1"])]
 
 end ClauseKind
 
