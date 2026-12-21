@@ -644,6 +644,9 @@ import Whitefoot.TypeProof.InputExpand
 import Whitefoot.TypeProof.InputHeaders
 import Whitefoot.TypeProof.InputDecl
 import Whitefoot.TypeProof.InputCalls
+import Whitefoot.TypeProof.RecursionGraph
+import Whitefoot.TypeProof.RecursionReads
+import Whitefoot.TypeProof.RecursionSources
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InitializerValues
