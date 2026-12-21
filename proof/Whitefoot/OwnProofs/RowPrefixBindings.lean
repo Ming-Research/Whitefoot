@@ -1814,7 +1814,9 @@ theorem RowRun.cut_claims (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
   simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
   exact all.1
 
-private theorem RowRun.cut_entry_reference (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
+/-- An entry target's reference at an event boundary of a node that binds a
+reference is the one the row started with. -/
+theorem RowRun.cut_entry_reference (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (boundary : d.boundary pre s prior)
     {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs)
     {name : String} {held : Held} {ts : List Place}
