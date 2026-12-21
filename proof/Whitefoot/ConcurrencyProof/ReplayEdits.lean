@@ -67,6 +67,17 @@ theorem projects_right {s t t' : Store} {p p' : Place} (h : t'.root? p'.root = t
   ⟨a.1.trans (placeExists_of_root h e).symm, fun path =>
     (a.2 path).trans (get?_of_root (p := ⟨p'.root, p'.path ++ path⟩) h).symm⟩
 
+theorem observe_of_root {s t : Store} {p : Place} (h : s.root? p.root = t.root? p.root)
+    (e : s.rootExists p.root = t.rootExists p.root) : s.observe p = t.observe p := by
+  simp only [Store.observe, placeExists_of_root h e, get?_of_root h]
+
+/-- An event of a trace stays at its index in a longer one. -/
+theorem trace_old {u u' : Machine P} {es : List Event} (trace : u'.trace.toList = u.trace.toList ++ es)
+    {i : Nat} {e : Event} (h : u.trace[i]? = some e) : u'.trace[i]? = some e := by
+  rw [← Array.getElem?_toList] at h ⊢
+  rw [trace, List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]
+  exact h
+
 theorem rootExists_acts {s t : Store} (h : s.acts = t.acts) (r : Root) :
     s.rootExists r = t.rootExists r := by
   cases r <;> simp [Store.rootExists, h]
@@ -105,8 +116,12 @@ theorem footprint_grows {m u u' : Machine P} {es : List Event} {p : Place}
   rcases h with ⟨e, he, a, kind, writes, over⟩ | ⟨act, name, root, differ⟩
   · refine .inl ⟨e, ?_, a, kind, writes, over⟩
     unfold stepEvents at he ⊢
-    rw [trace, List.drop_append_eq_append_drop]
-    exact List.mem_append_left _ he
+    have le : m.trace.size ≤ u.trace.toList.length ∨ u.trace.toList.length < m.trace.size := by omega
+    rcases le with le | gt
+    · rw [trace, List.drop_append_of_le_length le]
+      exact List.mem_append_left _ he
+    · rw [List.drop_eq_nil_of_le (Nat.le_of_lt gt)] at he
+      cases he
   · exact .inr ⟨act, name, root, by rw [acts]; exact differ⟩
 
 theorem stepEvent {u u' : Machine P} {es : List Event} (trace : u'.trace.toList = u.trace.toList ++ es)
@@ -151,6 +166,19 @@ theorem kept {z : StrandId} {holding : List ObjId} {m m' : Machine P} (roots : O
   rw [dead] at alive
   cases alive
 
+/-- Such a root is no ordinary root the comparison covers. -/
+theorem keptOrdinary {z : StrandId} {holding : List ObjId} {m m' : Machine P}
+    (roots : OlderRoots z holding m m') {A : ObjId → Prop} {r : Root} (ord : OrdinaryRoot r)
+    (cmp : ReplayCompared z holding A r) : m'.store.root? r = m.store.root? r := by
+  refine Classical.byContradiction fun ne => ?_
+  obtain ⟨_, o, older, out, _, root⟩ := roots r ne
+  rcases root with rfl | rfl | rfl
+  · rcases (show z <+: o.1 ∨ o ∈ holding from cmp) with h | h
+    · exact older h
+    · exact out h
+  · exact ord
+  · exact ord
+
 variable {b : MemberSite P} {z : StrandId} {v q : Machine P} {current : Strand P}
 
 /-- The starter's cleanup of an older object, which the child does not owe. -/
@@ -159,7 +187,7 @@ theorem starterOlder {u w w' : Machine P} (S : ReplayStorage b z v q current u w
     (roots : OlderRoots z current.reach.holding w w') (side : OneSide z w w') :
     ReplayStorage b z v q current u w' := by
   have exists' : ∀ r, w'.store.rootExists r = w.store.rootExists r := rootExists_acts side.acts
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro i cl hi
     have mem : cl ∈ b.cells := List.mem_of_getElem? hi
     have keep : w'.store.root? (b.starter.reached cl.cell).root =
@@ -196,6 +224,9 @@ theorem starterOlder {u w w' : Machine P} (S : ReplayStorage b z v q current u w
     · exact S.older.2 o x r h older out root (same.symm.trans stored) pre
     · rw [(roots r same).1] at stored
       cases stored
+  · intro p ord names apart cmp writes acts
+    have keep := keptOrdinary roots ord cmp
+    exact (S.observed p ord names apart cmp writes acts).trans (observe_of_root keep (exists' _)).symm
 
 /-- The child's cleanup of an older object, which the starter does not owe:
 the step appends events whose writes reach only the roots it changes, and
@@ -212,7 +243,7 @@ theorem childOlder {u u' w : Machine P} {es : List Event} (S : ReplayStorage b z
     have h := congrArg List.length trace
     simp only [Array.length_toList, List.length_append] at h
     omega
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro i cl hi
     have keep : u'.store.root? (copyPlace (z, 0) i).root = u.store.root? (copyPlace (z, 0) i).root := by
       refine Classical.byContradiction fun ne => ?_
@@ -251,6 +282,11 @@ theorem childOlder {u u' w : Machine P} {es : List Event} (S : ReplayStorage b z
     · exact S.older.1 o x r h older out root (same.symm.trans stored) pre
     · rw [(roots r same).1] at stored
       cases stored
+  · intro p ord names apart cmp writes acts
+    refine S.observed p ord names apart cmp (fun i e a le found kind w => ?_) (fun act name root => ?_)
+    · exact writes i e a le (trace_old trace found) kind w
+    · rw [← side.acts]
+      exact acts act name root
 
 end ReplayEdits
 end Kernel

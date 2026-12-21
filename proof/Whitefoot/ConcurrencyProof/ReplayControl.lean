@@ -376,8 +376,10 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
                | rfl
                | exact StepWalk.goto_id _ _
            · first
-               | (refine ChildRecord.keep ok ?_ ?_ ?_ ?_ <;> rfl)
-               | (refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;> rfl))
+               | (refine ChildRecord.keep ok ?_ ?_ ?_ ?_ <;>
+                   first | rfl | exact active.symm | exact hp.symm)
+               | (refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;>
+                   first | rfl | exact active.symm | exact hp.symm))
 
 /-- The child keeps its record along its run. -/
 theorem childAlong [Code C P] {c : C} {env : Env} {z : StrandId} :
