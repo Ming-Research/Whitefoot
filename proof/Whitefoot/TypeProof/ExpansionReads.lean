@@ -268,6 +268,9 @@ private theorem filterMap_eq {α β : Type} {f g : α → Option β} :
     rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
       filterMap_eq fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
+private theorem append_eq {α : Type} {a b c d : List α} (h1 : a = c) (h2 : b = d) : a ++ b = c ++ d := by
+  rw [h1, h2]
+
 private theorem flatMap_eq {α β : Type} {f g : α → List β} :
     ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.flatMap f = l.flatMap g
   | [], _ => rfl
@@ -662,8 +665,7 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
   have entries := hp.1.1.1.1.1.1.2
   have items := kept_items fmt h
   unfold bindingDeps
-  refine congrArg₂ (fun x y : List DeclRef => x ++ y)
-    (congrArg₂ (fun x y : List DeclRef => x ++ y) ?_ ?_) ?_
+  refine append_eq (append_eq ?_ ?_) ?_
   · apply flatMap_eq
     intro w hw
     have wc : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := by
@@ -687,7 +689,7 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
     intro e he
     have ecov := List.all_eq_true.mp entries e he
     dsimp only
-    refine congrArg₂ (fun x y : List DeclRef => x ++ y) ?_ ?_
+    refine append_eq ?_ ?_
     · rw [memberDep_onto look fmt h ecov none e.site]
     · apply flatMap_eq
       intro w hw
@@ -734,19 +736,29 @@ private theorem cycles_triples (L : List (NameScope × DeclView)) :
   simp only [List.filterMap_map, List.find?_map, Option.map_map, List.length_map]
   rfl
 
+/-- Binding cycles of a program's module, by its rows' triples. -/
+private theorem faults_triples (q : Modules.Program) :
+    bindingCycleFaults pr l3 q m =
+      cyclesOf ((moduleDecls q m).map fun x => triple (NameScope.of pr l3 q m x.1 x.2, x.2)) := by
+  unfold bindingCycleFaults
+  rw [cycles_triples, List.map_map]
+  try rfl
+
+/-- The module's rows read the same triples in both programs. -/
+private theorem triples_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) :
+    ((moduleDecls (read p m).program m).map fun x =>
+        triple (NameScope.of pr l3 (read p m).program m x.1 x.2, x.2)) =
+      (moduleDecls p m).map fun x => triple (NameScope.of pr l3 p m x.1 x.2, x.2) := by
+  refine Eq.trans (congrArg (List.map fun x : FileId × DeclView =>
+      triple (NameScope.of pr l3 (read p m).program m x.1 x.2, x.2)) look.own)
+    (List.map_congr_left fun x hx => ?_)
+  have kb : Kept pr l3 p m (NameScope.of pr l3 p m x.1 x.2) := ⟨m, x.1, x.2, .inl ⟨rfl, hx⟩, rfl⟩
+  exact congrArg (fun ds => (m, x.2, ds)) (deps_onto look fmt kb)
+
 /-- FN-3 condition 7's reports of the module itself, the `cycles` field
 of `Expansions`. -/
 theorem cycles_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) :
-    bindingCycleFaults pr l3 (read p m).program m = bindingCycleFaults pr l3 p m := by
-  unfold bindingCycleFaults
-  rw [look.own, cycles_triples, cycles_triples, List.map_map, List.map_map]
-  refine congrArg cyclesOf (List.map_congr_left ?_)
-  rintro ⟨f, d⟩ hd
-  have kb : Kept pr l3 p m (NameScope.of pr l3 p m f d) := ⟨m, f, d, .inl ⟨rfl, hd⟩, rfl⟩
-  have e : bindingDeps (NameScope.of pr l3 (read p m).program m f d) d =
-      bindingDeps (NameScope.of pr l3 p m f d) d := deps_onto look fmt kb
-  show (m, d, bindingDeps (NameScope.of pr l3 (read p m).program m f d) d) =
-    (m, d, bindingDeps (NameScope.of pr l3 p m f d) d)
-  rw [e]
+    bindingCycleFaults pr l3 (read p m).program m = bindingCycleFaults pr l3 p m :=
+  (faults_triples _).trans ((congrArg cyclesOf (triples_onto look fmt)).trans (faults_triples _).symm)
 
 end Kernel.L3.ModuleInput
