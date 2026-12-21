@@ -1478,9 +1478,6 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
       · simp [wordRead] at hk
       · simp [wordRead] at hk
       · simp at hk
-      · obtain rfl := List.mem_singleton.mp hl
-        obtain rfl := binding_root hy
-        exact .inl hx
       · obtain ⟨l0, hl0, rfl⟩ := List.mem_map.mp hl
         have hy0 : l0.root = .binding y := (LiveTargets.root_extend l0 _).symm.trans hy
         have hready := FirstEvent.access hbok
@@ -1509,6 +1506,9 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
             | false => rfl
             | true => exact absurd (ref_whole (base := true) hpf hnd' hr).1 (by decide)
           exact .inl (h1 y (hready.2 y (path_owner hy' hnd' hpt hnr)))
+      · obtain rfl := List.mem_singleton.mp hl
+        obtain rfl := binding_root hy
+        exact .inl hx
   | formRef r p =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)
