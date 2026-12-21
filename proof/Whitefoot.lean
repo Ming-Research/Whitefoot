@@ -371,6 +371,9 @@ import Whitefoot.OwnProofs.ExitRowKept
 import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.ExitBinderRows
 import Whitefoot.OwnProofs.ExitBinderSet
+import Whitefoot.OwnProofs.ExitStoreSame
+import Whitefoot.OwnProofs.ExitControlSame
+import Whitefoot.OwnProofs.ExitScopeOwn
 import Whitefoot.OwnProofs.ExitActs
 import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.ExitRoots
