@@ -69,6 +69,28 @@ theorem Turn.contextOfWait (d : Turn c env last m n st) (facts : MemberFacts c e
     rw [site, origin] at barred
     simp [Member.barred, barred] at ok
 
+-- spec PAR-1 5b667647bb999256
+/-- A taken member's self-tail transfer is not from its first frame: the
+transfer's owed drop is of the activation it leaves, so the member's first
+activation `(y, 0)`, whose bindings hold the copies of the cells it
+accumulates [WAIT-2], is never queued to be dropped before the join. The
+member's view has no row that leaves it, since it permitted the launch, and
+`StepsFaithful.firstFrame` makes a first-frame transfer one. -/
+theorem Turn.firstFrameKept (d : Turn c env last m n st) (facts : MemberFacts c env J V den T last)
+    (mode : st.mode = .run) (pending : st.pending = []) (frames : st.frames = f :: fs)
+    {store : Store} {evs : List RowEvent}
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
+    (tail : ctl.isTail = true) (member : st.member = true) : f.act ≠ (st.id, 0) := by
+  intro hfirst
+  obtain ⟨key, tk⟩ := d.state.marked _ d.get member
+  obtain ⟨b, occurs, starts, _⟩ := d.state.launch _ d.get d.live _ tk
+  have leaves := facts.faithful.firstFrame m st f fs store evs ctl st.id key d.path
+    (List.mem_of_find?_eq_some d.get) mode pending frames row tail tk.1 hfirst
+  obtain ⟨origin, site, _, index, _⟩ := starts
+  have ok := MemberSite.unbarred occurs facts.faithful.sites facts.permitted index
+  rw [site, origin] at leaves
+  simp [Member.barred, leaves] at ok
+
 /-- Each case of applyControl sees the same pre-row strand and the
 accesses emitted by the successful row. -/
 def Controls (c : C) (env : Env) (last : Machine P) : Prop :=

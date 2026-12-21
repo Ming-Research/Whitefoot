@@ -51,6 +51,11 @@ pub(crate) use entry::{EntryRejection, EntryRequest};
 /// that take it to the run phase.
 pub(crate) use analysis_form::ProgramAnalysis;
 
+/// What the analysis phase's build reads beside its function, which a
+/// compiler test that visits each built function receives.
+#[cfg(test)]
+pub(crate) use analysis_form::AnalysisInputs;
+
 /// The permission table the overlap lowering reads. It is the same table the
 /// ledger renders; nothing derives a second judgment from it.
 pub(crate) use permission::FunctionPermissions;

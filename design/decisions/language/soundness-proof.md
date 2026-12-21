@@ -63,11 +63,13 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
-### decision l8-has-eleven-parallel-proofs-and-a-separate-composition
-After one item supplies L8's shared corrections, lemmas and interfaces, eleven proof items run in parallel and a separate item composes their proofs once all eleven have merged.
+### decision l8-has-parallel-proof-pieces-and-a-separate-composition
+After one item supplies L8's shared corrections, lemmas and interfaces, twelve proof items run in parallel and a separate item composes their proofs once all twelve have merged.
 - rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
 - rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
+- rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the item that states it; the architect rejected it for the owner, because the eleven pieces would then wait for that proof as well as for the statement.
+- rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the composition; the architect rejected it for the owner, because that proof would start only once every piece had merged, last on the path, and a wrong comparison would show last.
 
 ### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
 Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
@@ -214,12 +216,16 @@ L3's candidate module checks share an input that limits record reads to the modu
 - rejected: an agent proposed passing the whole program to each check and proving its independence from other modules' bodies separately; the architect rejected it for the owner, because every new or changed read would need that proof even for malformed inputs.
 
 ### decision l3-piece-15-has-ten-parts
-L3 piece 15 has ten parts: shared input and statements, six parallel proofs, open statements for table source facts and for typing's declaration reports and CONST-2, and a composition and switch.
+L3 piece 15 has ten parts: shared input and statements, six parallel proofs, separate statements for table source facts and for typing's declaration reports and CONST-2, and a composition and switch.
 - replaced: the typing part as one item proving every declaration report and CONST-2 was on main; the architect changed it for the owner, because the walk and its reads (4,800 lines) were done and the remaining reports and CONST-2 were estimated at 3,000 to 5,000 more.
 - rejected: an agent proposed merging all corrections and proofs together; the architect rejected it for the owner, because every correction would wait for the longest proof while other work relied on judgments with known counterexamples.
 - replaced: the module tables as one part proving their agreement from the shared statements was on main; the architect changed it for the owner, because their source facts (field parameter bound, elaboration provenance, bundle record order) are neither in the shared statements nor proved on main.
 - rejected: an agent proposed proving those source facts within the table part; the architect rejected it for the owner, because it adds several thousand lines of induction over elaboration with nothing on main to build on, and the checked agreement would wait for it.
 - rejected: an agent proposed stating the field parameter bound and elaboration provenance as new clauses of the expansion statement; the architect rejected it for the owner, because it adds those obligations to the expansion part's proof while that part is in progress.
+
+### decision l3-declaration-reports-are-proved-in-four-parts
+L3's declaration reports and CONST-2 on the restricted input have four parts: three statements, their composition and a shared known-types lemma, then the three proofs in parallel.
+- rejected: an agent proposed proving them in one item once the expansion proof merges; the architect rejected it for the owner, because the proofs would be written one after another, taking two to three times as long, and one review would carry them all.
 
 ### decision l3-lookups-place-the-found-module
 L3's lookup proof shows that a covered lookup in a retained scope finds a declaration only of the target module or a request, and the typing proof reads it from `Lookups`.
@@ -267,6 +273,8 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 
 ### decision l4-block-d-is-proved-in-thirty-five-parts
 Part L4's block D has thirty-five parts using merged lemmas directly and parallel results only as premises; in 4c, 4d and 6c2, shared checks reach main before independent proofs.
+- replaced: part 5c4e, the node induction with its call projection, as one item was on main; the architect changed it for the owner, because the boundary witnesses and `RowCoversApart` the validity proof waits for would reach main only with the call projection, which waits for call-entry lemmas.
+- rejected: an agent proposed also splitting off the atomic begin; the architect rejected it for the owner, because that part is a few hundred lines and does not repay one more item's planning and review.
 - replaced: part 6c2, the shape at the row's end, as one item was on main; the architect changed it for the owner, because the state correction can reach other proofs first and the two occupancy proofs and their composition can proceed independently at the cost of two shared statements.
 - rejected: an agent proposed proving selection and occupancy in one item after the shared corrections and instances; the architect rejected it for the owner, because each proof would wait for the other at delivery, though parallel proofs cost an interface and a check of their composition.
 - replaced: part 4d as one item was on main; the architect changed it for the owner, because the shared corrections would wait for all three proofs while other proofs used conditions with counterexamples.
@@ -412,7 +420,8 @@ The Lean model's loop-header summary of part L4 holds only what the header's bac
 - rejected: an agent proposed settling a loop anew from its seed when an earlier or enclosing loop's summary changes; the architect rejected it for the owner, because round counts multiply and grow exponentially with nesting depth, against decision checking-work-never-grows-exponentially.
 
 ### decision l12-proofs-are-blocks-joined-by-their-statements
-Part L12's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/ConcurrencyProof/`, and a block reads another's statement only as a premise of an implication.
+Part L12's proofs are split into blocks, one file each under `proof/Whitefoot/ConcurrencyProof/`; a block takes another's unproved statement as a premise and may use a proved one as a theorem.
+- replaced: a block reading another's statement only as a premise of an implication, a proved one included, was on main; the architect changed it for the owner, because a proved statement left as a premise has to be passed on by every user and by the final composition.
 - rejected: an agent proposed seven larger blocks, the three frame blocks as one, the guards with holding, separation with race freedom, and the exchange with the simulation; the owner rejected it, because at most five could be written at once and the simulation block would likely be split again.
 - rejected: an agent proposed that the launch correspondence prove the protection of member places and the restriction to earlier machines itself; the architect rejected it for the owner, because it would repeat proofs of execution history, outside writes and object liveness that other items write.
 
@@ -490,6 +499,10 @@ The objects at a nested join have five parts: the handed-on relation, statements
 - rejected: an agent proposed doing the correction and all four proofs in one item, in order; the architect rejected it for the owner, because the correction would reach main only with every proof, and a stalled proof of the words would hold up the rest.
 - replaced: one item for the words, their correction and their proof together, was on main; the architect changed it for the owner, because the correction would wait for a proof of one to two thousand lines while replay proofs in progress were written against the old interface.
 
+### decision older-frozen-inputs-at-a-cut-need-a-live-replay-machine
+A later child's input at an older frozen value is compared at a cut only where the starter, running the child's frames from the cut, reaches a machine where that object lives.
+- rejected: an agent proposed keeping the statements and proving liveness at the cut apart by tracing each handle through the child's run; the architect rejected it for the owner, because that adds 1500 to 2500 lines, may need a premise on initial cell values and delays the object comparison.
+
 ### decision members-compare-words-by-lifetime
 A taken member's comparison checks a word wherever neither execution has recorded its object dead, as for a frozen value, and one child's replay hands on each word not born in the child.
 - replaced: comparing a word only while private to the member and live alone was on main; the architect changed it for the owner, because it cannot be carried from a join back to the pause without the starter's history (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
@@ -498,6 +511,10 @@ A taken member's comparison checks a word wherever neither execution has recorde
 ### decision frozen-values-at-a-nested-join-have-two-parts
 The frozen values at a nested join are proved in two parts: the frozen root's event facts as public lemmas beside the one-step law, then the join statement from them.
 - rejected: an agent proposed proving the event facts and the join statement in one item; the architect rejected it for the owner, because 800 to 1,300 lines would be written in one piece and one review would cover both.
+
+### decision words-at-a-nested-join-are-proved-in-one-part
+The words at a nested join are proved in one item: the word root's event fact beside the one-step law and the join statement from it.
+- rejected: an agent proposed two items, the event fact first and then the join proof; the architect rejected it for the owner, because the fact is 150 to 250 lines that nothing else reads, a second item adds a round, and a parallel split would add a premise to the shared statement.
 
 ### decision member-transfers-keep-the-launch
 The ordinary and join statements keep the member's launch through steps and nested joins, and the prefix family assigns each child the launch its starter saved.
@@ -680,6 +697,11 @@ L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, 
 - rejected: an agent proposed checking the slot bound in the fit of each stored value; the architect rejected it for the owner, because that traverses the logical offsets of every window again and changes every proof of fit.
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
 - rejected: an agent proposed requiring distinct parameter bindings and disjoint primitive and handle types only for release and counting; the architect rejected it for the owner, because the shared premises let all proofs use both facts and the declaration and type tables establish each once.
+
+### decision l4-exchange-keeps-its-second-operand-by-a-premise
+L4's argument premise requires that an exchange's first write leave valid the reference its second operand goes through, which OP-11's exclusion of possible ancestry implies.
+- rejected: an agent proposed proving the exchange in an item of its own, its selection an open statement until then; the architect rejected it for the owner, because the case is a few hundred lines and the validity proof would get only an implication.
+- rejected: an agent proposed refusing such an exchange in the checker's own exchange step; the architect rejected it for the owner, because the checker would judge a rule of another part and every proof by cases on its exchange step would change.
 
 ### decision l4-statement-objects-live-is-a-realization-premise
 Part L4's realization requires that every machine an execution reaches keeps live each object a strand's atomic statement holds or has begun on, as SHARE-2 states.

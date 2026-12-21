@@ -2878,7 +2878,10 @@ Three conclusions have different domains.
 | #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
 | #1559 | `ModuleOperationSources` | Proved by `moduleOperationSources` with no premise (below). Both typing reads withhold a supplied result that names a program nominal absent from the type arguments and operand types, and keep every result of an actual scalar row. `externalAt` still checks the raw supplier. |
 | #1560 | `ModuleTypingSources` | `moduleTypingSources_of` composes it from `ModuleDeclarationReports` (below). Proves the signatures of retained functions and each declaration's typing state, locals and bounds from the preceding results. |
-| next item | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. The two programs' reads it needs are `retained_reads`, and the typing states `typeDeclEq`. |
+| #1063 | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. `moduleDeclarationReports_of` composes it from the three statements below; #1063 proves it and `ModuleTypingSources` once they are proved. |
+| #1660 | `ModuleArgumentReports` | The same premises. Each declaration's `argumentReports` agree for every typed list. |
+| #1661 | `ModuleConstantReports` | The same premises. Each declaration's const slot reports agree, and CONST-2 passing carries to the original program. |
+| #1662 | `ModulePlacementReports` | The same premises. Each declaration's `type9Questions` at its final context agree, and placement passing carries to the original program. |
 | #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve the complete ordered FN-6 reports, including argument origins and receiver positions. |
 
 The full specialization still takes the original inventory. FN-6 reads
@@ -3008,7 +3011,8 @@ declaration the input retains, from `Checked` with its `SourceFormat`,
 each declaration of the module, its final typing state, locals and
 bounds. The rest of `declarationReads`, the `perDecl` transfer and
 CONST-2 are the open statement `ModuleDeclarationReports`
-(`TypeProof/InputDeclReports.lean`), whose proof is the next item;
+(`TypeProof/InputDeclReports.lean`), which `moduleDeclarationReports_of`
+composes from three statements (table above);
 `moduleTypingSources_of` derives `ModuleTypingSources` from it, the
 `perDecl` transfer by `Lookups.own` and the per-declaration
 implications.
@@ -3040,6 +3044,46 @@ The audit of what typing reads, against the premises of
 | A named constant of another module | `constantScope` reads `Modules.inventory`, which differs between the programs for a supplier. The supplier's TYPE-6 uniqueness selects its interface declaration. |
 | Operation results | Only `Operations.origin`; `L3Params.readResult` is never unfolded. |
 | Argument, slot and TYPE-9 reports | They rerun atoms, expressions and calls at the final context, whose locals the walk proves known. `ModuleDeclarationReports` states them. |
+
+#### What the declaration reports read beyond the premises (#1645 research)
+
+An audit of `argumentReports`, the const slot reports, `type9Questions`,
+`placementReports` and CONST-2 against the premises of
+`ModuleDeclarationReports`, on main at `2b6e6c664`, by reading the
+definitions. It found reads that neither `Lookups` nor `Expansions` gives
+equal; each closes as below, and none gives a counterexample to the
+statement. No fixture was built: the first two rows are proofs on #1557's
+branch, and the others follow from the source format.
+
+| Read | How it closes |
+| --- | --- |
+| Expansion of a list other than a written call's or an initializer's (nested items under `constRoots` heads, entry and binding arguments, raw tokens, `initializerHead` at the declaration's site), and the per-item runs with a shared memo in `refineArguments`, `callTypeSites` and `rawExchanges` | #1557's branch at `6458c57b2`, whose `proof` check passed ([run 50794935812](https://github.com/Ming-Research/Whitefoot/actions/runs/50794935812)), proves `args_agree` (`TypeProof/ExpansionRuns.lean`) for every list whose tokens the record covers, each program at its own bound, and `runs` for the memo-level reads; `ty_onto` and `args_onto` give `elabTy` and `elabArgs`. A bound difference never shows: the bindings entered on a path are distinct keys of each program (`ExpansionMemo.Path`), so neither run reaches depth zero. |
+| The lexical lookup of a member path `T::f` whose `T` is a type but no group | `member_onto` on the same branch: a member path's prefix ends in a TYPEID, which no registered module path holds (MOD-1's form, a new `SourceFormat` clause there), so the lookup reads only its record. |
+| `rawArgRefinement`'s lexical lookup of a type-named qualified callee | The record covers the callee as a group use (`SourceRecord.paths`), so `Supply.paths` puts the prefix's module among the requests. `PathReads` names the module, not the domain, so `RecordReads.lookupEq` gives the lookup in every role. |
+| A lowercase initializer callee | None exists: `initializerCalls` come from the `cvalue`'s constructions, which `SourceRecord.shape` holds to `typePath`. |
+| `bindingReads` at `declCount` | No reader uses that fuel. Commit `7cbdd22ae` moved only the third clause to `FullArguments.bound`; #1557's branch moves the other two and removes `declCount`. |
+| Known types of nested items and raw exchange operands | `expanded_known` and `written_known` use membership in `rawItems` only for token coverage (`raw_covered`); `items_known` takes any covered stream, so both extend to covered token lists. |
+
+The shared known-types lemmas are in `TypeProof/InputScopes.lean` and
+`TypeProof/InputExpand.lean`, for a retained declaration's original scope
+and token lists whose `.name` tokens its record covers (`Covered`, which
+#1557's `TokCov` gives by unfolding `tokensCovered`):
+`covered_items_known` (item elaboration from any known memo, also the
+`elabArgs` reads), `covered_written_known` (`elabTy`),
+`covered_item_keeps` and `covered_args_keeps` (`expandItemAt` and
+`expandArgsAt` at every depth from every known memo, as `Keeps`) and
+`covered_expanded_known` (`expandArgs`). `written_known`,
+`expanded_known` and `raw_covered` are derived from them unchanged. The
+reads that continue from an earlier memo (`callTypeSites`,
+`refineArguments`, `resolveFns` and `resolveFnsAt`) chain
+`covered_args_keeps` with `keeps_bind` and `keeps_mapM`, and take
+resolution's known types from `expand_ok`'s `RFOK`.
+
+Estimated size of the proof with #1557's lemmas merged: argument reports
+1,200 to 1,800 lines, const slots 300 to 600, TYPE-9 questions with the
+placement implication 500 to 1,100, CONST-2 350 to 600, and the shared
+known-types lemma 100 to 200 (estimates, from the audit's count of the
+cases each reader has).
 
 ### Binding scopes and initializer resolution (#1328)
 
@@ -4854,8 +4898,9 @@ that it agrees with the bound unit on the eligible fields, as
   ordinals may differ between the inputs.
 * #1064 composes these two clauses independently of field retention.
   #1558 composes them with the table agreement over the input
-  equalities, which the open statement `ModuleTableInputs` supplies
-  (see "Module tables on the restricted input (#1558)" below).
+  equalities, which the statement `ModuleTableInputs` supplies and
+  `moduleTableInputs` proves (see "Module tables on the restricted
+  input (#1558)" below).
   Requiring `Declarations` from the report transfer here would assume a
   downstream result. `layoutSearchAgreement` in
   `TypeProof/CycleSearch.lean` proves the search clause and
@@ -4975,8 +5020,11 @@ reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
 `TypeProof/ModuleTables.lean` proves `moduleTableSources_of :
 LayoutSearchExact → LayoutReportsExact → ModuleTableInputs →
 ModuleTableSources`. It uses only `.agreement` of #1563's and #1564's
-statements, and `layoutReportsExact` proves #1564's. `ModuleTableSources`
-and `ModuleTableInputs` are `L3 open` in `theorems.txt`.
+statements, and `layoutReportsExact` proves #1564's.
+`TypeProof/ModuleTableInputs.lean` (#1619) proves `moduleTableInputs` and
+`moduleTableSources`, the latter from `layoutSearchExact`,
+`layoutReportsExact` and `moduleTableInputs`, so both are `L3 proved` in
+`theorems.txt`.
 
 #### Route
 
@@ -5010,10 +5058,14 @@ and `ModuleTableInputs` are `L3 open` in `theorems.txt`.
 identities. `key` admits a foreign identity only when no implementation
 record of its module declares a struct or enum of that name
 (`Interfaces.lean`, `key`). That fact is the module's own TYPE-6 check,
-`LocalChecks.inventory` on its own input, which only its own `Lookups`
-(`.inventory`, `.own`) carry to the whole program. `ModuleTableSources`
-and `ModuleTableInputs` therefore take the lookups of every unit module,
-and `moduleInputReportSources_of` passes them.
+`LocalChecks.inventory` on its own input. #1558 read it as carried to the
+whole program only by that module's own `Lookups` (`.inventory`, `.own`),
+so `ModuleTableSources` and `ModuleTableInputs` take the lookups of every
+unit module, and `moduleInputReportSources_of` passes them. The proof
+(#1619) uses only the module's own lookups: `Checked.modules` gives every unit module's
+`LocalChecks`, so `type6Clean` already holds of each supplier, and
+`named_unique` and `iface_block` in `TypeProof/InputNominals.lean` read
+it from there.
 
 The control in `Fixtures/ModuleLocality.lean` redeclares x's interface
 struct `W` in x's implementation record with one more const parameter.
@@ -5038,40 +5090,48 @@ failed at that guard
 and its revert passed
 ([run 50634879225](https://github.com/Ming-Research/Whitefoot/actions/runs/50634879225)).
 
-#### What `ModuleTableInputs` still needs
+#### How `ModuleTableInputs` is proved (#1619)
 
-Neither `Lookups` nor `Expansions` states these facts, and main has no
-proof of them to reuse:
+`moduleTableInputs` builds `Sources` from `Checked`, the module's own
+`Lookups` and its `Expansions`, reusing #1560's lemmas (`found_key`,
+`bind_good`, `raw_covered`, `params_eq`, `bang_written`, `own_retained`,
+`stdRoot_read`, `view_read`, `type6Clean`):
 
-* **Field parameter bound.** On the whole program,
-  `ModuleFields.source_field` proves it from `DeclarationReports`,
-  `ApplicationChecks` (from `ExpandedArguments`, open), `ArgumentsPass`
-  and `EncodingFaithful`, because a written type's arguments pass
-  through `expandItemAt`. `Checked` gives only each module's input
-  checks, and the original's reports follow from `Tables` in
-  `moduleInputReportSources_of`. Either an induction over `elabTy`,
-  `elabArgs`, `expandItemAt` and `bindingItems` from the source alone,
-  or a shared clause, has to supply it. The input's bound follows from
-  the whole program's through `agree` once every input identity is a
-  `key` identity.
-* **Elaboration provenance and `boundsOf`.** Every nominal a retained
-  declaration's elaboration names over the input must resolve to a
-  record of the input. `boundsOf` must read the same interface through
-  `groupScope` and `scopeOf`. `Lookups.names` gives lookup equality on
-  role-covered uses, and `Domains.paths` covers group paths.
-  `TypeProof/CycleFields.lean` (#1562) shows each nominal node of an
-  elaborated program field to be the type part of a written use, under
-  `ExpandedArguments`. Still missing are a lemma that such a use's
-  lookup over the input resolves to an input record, and `declSource`
-  agreement at the interface a group finds.
-* **Nominal triples, starts and items.** At each `key` identity the
-  input's nominals equal the whole program's in order; the module's own
-  part gives equal starts; the interfaces' const item types name only
-  `key` identities.
-* **Site order.** For a bundle, the selected library modules' records
-  are an order-preserving sublist of the full library order that
-  `ModuleInput.order` indexes, and the eligible files lie in the
-  bundle's records or in a selected interface.
+* **One induction over item elaboration.** `TypeProof/ElabProducts.lean`
+  proves once, by induction on `elabItems` fuel and `bindingItems`
+  depth, that every type elaboration produces satisfies a predicate
+  whose leaves (`Leaves`: named, primitive, `run` and interface
+  introduction) hold. `items_known`, `step_known` and `binding_known`
+  keep their statements as its `Known (key p m)` instance; the field
+  parameter bound is the second instance.
+* **Field parameter bound** (`TypeProof/InputParams.lean`). It needs only
+  the source shape: a field's parameters come from its own declaration's
+  generics, and a binding has no generics, so what a binding expands to
+  names no parameter. `fieldParams_ofNominals` gives `FieldParams` of any
+  inventory built from a program's nominals whose declarations pass
+  `shape`, so `whole_params` and `input_params` share one proof. The
+  input's bound does not follow from the whole program's through `agree`:
+  the input also has rows outside `key`, such as an interface struct its
+  own implementation redeclares.
+* **Rows, fields, starts and items** (`TypeProof/InputNominals.lean`). At
+  a `key` identity the input's nominal triples are the whole program's
+  (`triples_agree`), each is retained, and it elaborates alike
+  (`elaborate_eq`, from `Expansions.scopes` and `params_eq`), so the rows
+  agree. Fields and the interfaces' const item types name only `key`
+  identities by `bang_written`; the fixed rows name no program identity
+  (`rfl` tables). The module's own triples give equal starts.
+* **Site order** (`TypeProof/InputOrder.lean`). A cycle found from a
+  start passes only `key` identities: the search's replay
+  (`layoutSearchExact`) gives a trace, every owner is reachable from the
+  start, and `Agree.reachKnown` keeps it in `key`. Their candidate sites
+  are read alike, resolved names by `Lookups.names`. Every candidate's
+  record belongs to a unit module. A module program's input forms the
+  program's bound unit. For a bundle, the selected library modules are a
+  sublist of the library's registered rows, which are distinct once the
+  library graph forms, and library modules cannot share a record key:
+  they all lie under the library root, so distinct paths give distinct
+  directories. So the input's order, over every library module, compares
+  any two candidates' records as the bound unit does.
 
 ### Field retention (#1562)
 
