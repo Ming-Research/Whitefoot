@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.JoinAvailable
+import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberPlaceSources
@@ -28,12 +29,6 @@ namespace JoinSiblingsApart
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
   {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
-
-/-- A strand owns the bindings of its own activations. -/
-theorem ownBinding (x : StrandId) (j : Nat) (name : String) :
-    OwnRoot x (.binding (x, j) name) := by
-  show x.isPrefixOf x = true
-  exact List.isPrefixOf_iff_prefix.mpr ⟨[], List.append_nil x⟩
 
 /-- Two different children of one origin are not prefixes of one another. -/
 theorem not_prefix {z z' o : StrandId} {a a' : Nat} (hz : z = o ++ [a]) (hz' : z' = o ++ [a'])
@@ -261,7 +256,7 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
       have rel : u'.objectReleaseAt i' = false :=
         Ordinary.notCleanup hi' hk ordD (fun o h => by rw [same'] at h; cases h)
       have owns := srcZ'.siblings d ⟨i', e', hge', hi', hk, rel⟩ ordD z hz ne
-      exact owns (by rw [same']; exact ownBinding z 0 name)
+      exact owns (by rw [same']; exact JoinInputs.ownBinding z 0 name)
     · have h2 : Root.binding (z, 0) name = Root.binding act name' := hroot
       have actEq : (z, 0) = act := (Root.binding.inj h2).1
       rw [← actEq] at hchg
@@ -289,7 +284,12 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
       | true =>
         rcases release_root hi' hk hrel with ⟨o, hso⟩ | notOrd
         · have hsa : a.place.root = Root.state o := by rw [← same]; exact hso
-          exact srcZ'.kept i' e' d hge' hi' hk hrel o hso (srcZ.held a accA o hsa)
+          obtain ⟨notHeld, born'⟩ := srcZ'.kept i' e' d hge' hi' hk hrel o hso
+          rcases srcZ.held a accA o hsa with held | ⟨mine, atLaunch⟩
+          · exact notHeld held
+          · have lenEq : z.length = z'.length := by rw [eqz, eqz']; simp
+            exact ne (Lineage.equal (Lineage.shorter mine (born' atLaunch) (by omega))
+              (by omega))
         · exact notOrd (by rw [same]; exact ord)
     · obtain ⟨o, j⟩ := act
       have hpre : z' <+: o := Classical.byContradiction fun hn => hchg (acts' (o, j) hn)
