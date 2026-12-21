@@ -125,7 +125,9 @@ theorem fixedField (program : ProgramInventory inv) {id : DeclId} {d : Decl} {f 
 
 /-! ## The Result cells of the scalar rows -/
 
-private structure Fixed (P : Ty → Prop) : Prop where
+/-- What a property must give the fixed Result templates of the scalar rows:
+every other Result type is a type argument or an operand type. -/
+structure Fixed (P : Ty → Prop) : Prop where
   bool : P Ty.bool
   u32 : P Ty.u32
   overflow : ∀ t, P t → P (Ty.result t Ty.overflow)
@@ -255,18 +257,24 @@ private theorem scalar (h : Fixed P) : ∀ row ∈ scalarRows, Preserves P row.a
     conv (fun s d => s.isInt && d.isInt), conv (fun _ d => !d.isInt),
     fun _ mem => False.elim (List.not_mem_nil mem)⟩
 
+/-- A row's Result type has each property that the fixed Result templates
+keep and that its type arguments and operand types have. -/
+theorem rowType (h : Fixed P) {ctx : List Bound} {name : String} {ts us : List Ty} {t : Ty}
+    (get : opRowType inv ctx name ts us = some t)
+    (tys : ∀ u ∈ ts, P u) (vals : ∀ u ∈ us, P u) : P t := by
+  unfold opRowType at get
+  split at get
+  · obtain ⟨⟨row, u⟩, found, rfl⟩ := Option.map_eq_some_iff.mp get
+    obtain ⟨mem, _, admitted⟩ := Op.select?_some found
+    exact scalar h row mem _ _ _ _ _ _ admitted tys vals
+  · cases get
+
 /-- A row agreement is used only after typing obtained this result on
 these complete operands. -/
 theorem operation (build : Builders inv P C) (program : ProgramInventory inv)
     {ctx : List Bound} {name : String} {ts us : List Ty} {t : Ty}
     (ok : (some t == opRowType inv ctx name ts us) = true)
-    (tys : ∀ u ∈ ts, P u) (vals : ∀ u ∈ us, P u) : P t := by
-  have get := agrees ok
-  unfold opRowType at get
-  split at get
-  · obtain ⟨⟨row, u⟩, found, rfl⟩ := Option.map_eq_some_iff.mp get
-    obtain ⟨mem, _, admitted⟩ := Op.select?_some found
-    exact scalar (fixed build program) row mem _ _ _ _ _ _ admitted tys vals
-  · cases get
+    (tys : ∀ u ∈ ts, P u) (vals : ∀ u ∈ us, P u) : P t :=
+  rowType (fixed build program) (agrees ok) tys vals
 
 end Kernel.L3.RootRows
