@@ -272,9 +272,11 @@ The isolated step supplies the accesses to protect before comparing
 the rows. This covers entries and arguments selected by reads, even
 after earlier writes in the row. Each entry's index identifies both
 its strand and its in-order frame. With no entries the continuation
-is on top immediately. `Fixtures/MemberSteps.lean` uses
-`memberFactsRestrict` and `memberPlacesStable` to derive `MemberJoinLaunch`.
-Its row is open for block Z (#822).
+is on top immediately. `memberJoinLaunch` in `JoinStart.lean` applies it
+to the proved `memberFactsRestrict` and `memberPlacesStable`, so
+`MemberJoinLaunch` is proved without premises and its row is proved.
+`Fixtures/MemberSteps.lean` only passes the implication's result to
+`memberJoinTransfers_of`.
 The solo execution (`Env.solo`) no longer stops at the host's
 termination, whose count includes host effects of absent strands.
 Otherwise a defined isolated host call could be untaken, and

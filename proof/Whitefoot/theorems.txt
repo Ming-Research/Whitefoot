@@ -599,8 +599,22 @@ AtomicStackHolds L4 open
 # #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
 # hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
 # parts (#1626, #1627, #1628, #1625) whose theorem has the type
-# AtomicStackHolds -> StateRootsHeld, so the row stays open.
+# AtomicStackHolds -> StateRootsHeld, so the row stays open. The first part is
+# #1626, OwnProofs/HoldingChanges.lean: HoldingChangePoints says that a step
+# changes a strand's holding only where a guard takes effect and where a
+# statement ends, of the machine's step alone; HoldingChangesAreLabelled
+# ties those two points to the labels and bindings of the stacks, with
+# AtomicStackHolds as a premise inside the statement.
+HoldingChangePoints L4 proved holdingChangePoints
+HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 StateRootsHeld L4 open
+# #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
+# from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
+# program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
+# other lemmas it reads are proved. The row stays open until those three
+# statements are proved (#814). Its general part, that a strand's stack keeps
+# the frame invariant across a step that changes no root the strand reads,
+# is OwnProofs/StrandLocal.lean and OwnProofs/StackLocal.lean.
 OtherExitStacksAgree L4 open
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
 # from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
@@ -810,8 +824,8 @@ MemberRowTransfers L12 open
 MemberPendingTransfers L12 open
 # #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
-# #1127 ConcurrencyProof/JoinLaunch.lean
-MemberJoinLaunch L12 open
+# #1127 ConcurrencyProof/JoinStart.lean
+MemberJoinLaunch L12 proved memberJoinLaunch
 # #1128 ConcurrencyProof/JoinAvailable.lean
 MemberJoinAvailable L12 proved memberJoinAvailable
 # #1129 ConcurrencyProof/JoinReduce.lean
@@ -845,7 +859,7 @@ MemberJoinInputs L12 open
 # #1595 ConcurrencyProof/JoinChildSources.lean
 MemberChildSources L12 open
 # #1596 ConcurrencyProof/JoinChildLocal.lean
-MemberChildLocal L12 open
+MemberChildLocal L12 proved memberChildLocal
 # #1597 ConcurrencyProof/JoinLaunchInputs.lean
 MemberJoinLaunchInputs L12 proved memberJoinLaunchInputs
 # #1598 ConcurrencyProof/JoinSiblingsApart.lean

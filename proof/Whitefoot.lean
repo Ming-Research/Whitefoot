@@ -362,6 +362,7 @@ import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
+import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
@@ -369,6 +370,10 @@ import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.ExitLanding
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.OwnProofs.StackLocal
+import Whitefoot.OwnProofs.ExitSeparate
+import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.RowOwners
