@@ -220,7 +220,7 @@ private theorem recorded (n : ModId) : SourceRecord.interfaceRecorded (program "
 
 -- The guard covers the consumer's file and the process interface.
 example (checked : sourceRecords (program "U") = true) : SourceFormat (program "U") := by
-  apply SourceRecord.program_format recorded
+  apply SourceRecord.program_format recorded (SourceRecord.module_paths (by decide))
   intro f r hr
   have decls := List.all_eq_true.mp checked (f, r) hr
   have each (d) (hd : d ∈ r.decls) := Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)

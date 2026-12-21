@@ -74,11 +74,11 @@ private theorem Picks.mono {us : List TyW} (h : ws ⊆ us) (pick : Picks sc pt w
   obtain ⟨q, r, b, t, mem, rest⟩ := pick
   exact ⟨q, r, b, t, h mem, rest⟩
 
-private theorem descend {before after : List Key} {args : List TyW} {target : Modules.Path}
+private theorem descend {ds : List Key} {args : List TyW} {target : Modules.Path}
     (same : (key src).scope sc = src) (written : src.d.bindsTo = some (target, args))
     (acc : Acc (Child sc) (key src))
-    (haveKeys : ∀ x, Chain (Child sc) x (key src) → x ∈ before ++ key src :: after) :
-    Available src none args (before ++ after) := by
+    (haveKeys : ∀ x, Chain (Child sc) x (key src) → x ∈ ds) :
+    Available src none args (ds.filter (· ≠ key src)) := by
   intro y pick x path
   have edge : Child sc y (key src) := ⟨target, args, written, by rwa [same]⟩
   have rel : Child src = Child sc := by
@@ -86,12 +86,10 @@ private theorem descend {before after : List Key} {args : List TyW} {target : Mo
     rfl
   rw [rel] at path
   have mem := haveKeys x (.step path edge)
-  rcases List.mem_append.mp mem with left | right
-  · exact List.mem_append.mpr (.inl left)
-  · rcases List.mem_cons.mp right with eq | tail
-    · subst x
-      exact (no_return acc y edge path).elim
-    · exact List.mem_append.mpr (.inr tail)
+  refine List.mem_filter.mpr ⟨mem, decide_eq_true ?_⟩
+  intro eq
+  subst x
+  exact (no_return acc y edge path).elim
 
 /-! ## Agreement in a binding's own scope -/
 
@@ -223,10 +221,8 @@ private theorem binding {q target : Modules.Path} {r : DeclRef} {b : DeclView}
     obtain ⟨ir, iface, named, _⟩ := selected
     rw [group_site] at named
     have keep := avail (key src) ⟨q, r, b, src, List.mem_cons_self, group, scope, rfl⟩
-    obtain ⟨before, after, eq⟩ := List.append_of_mem (keep _ .refl)
     refine .binding group scope written
-      ⟨ir, iface, .interface, named, interface_lookup localScope closed named⟩ eq ?_ .nil
-    rw [eq] at keep
+      ⟨ir, iface, .interface, named, interface_lookup localScope closed named⟩ (keep _ .refl) ?_ .nil
     exact nested.2 (by rw [(binding_source group scope).1]; exact records) noForward _
       (descend same body acc keep)
 

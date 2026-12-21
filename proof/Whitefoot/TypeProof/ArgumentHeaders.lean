@@ -144,11 +144,12 @@ theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
       have hid : id = DeclId.ofRef sc.p.stdRoot r := PartTypes.namedTy_target named
       have kind := nominal_kind dd.kind cls inTarget ad
       obtain ⟨n, hr, loc⟩ := Resolution.resolved_located (pr := sc.pr) (l3 := sc.l3) (d := sc.d) (q := q)
-        filed (by exact res)
+        (by exact res)
       subst hr
       have file : ∃ f ∈ sc.p.recordsOf n, dd ∈ (sc.p.view f).decls := by
-        rcases loc with h | ⟨reg, _, _, mem⟩
-        · exact h
+        rcases loc with ⟨same, vis⟩ | ⟨reg, _, _, mem⟩
+        · rw [same]
+          exact Resolution.visible_record filed vis
         · refine ⟨_, ?_, mem⟩
           have listed := interfaces n
           have nonempty : (sc.p.view n.interfaceFile).decls.isEmpty = false := by
