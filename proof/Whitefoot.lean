@@ -585,8 +585,10 @@ import Whitefoot.TypeProof.InputRecords
 import Whitefoot.TypeProof.InputTyping
 import Whitefoot.TypeProof.InputReads
 import Whitefoot.TypeProof.InputFound
+import Whitefoot.TypeProof.ElabProducts
 import Whitefoot.TypeProof.InputElab
 import Whitefoot.TypeProof.InputScopes
+import Whitefoot.TypeProof.InputParams
 import Whitefoot.TypeProof.InputFields
 import Whitefoot.TypeProof.InputGroups
 import Whitefoot.TypeProof.InputExpand
