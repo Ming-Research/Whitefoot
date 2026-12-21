@@ -32,10 +32,10 @@ theorem snoc_get {α : Type} (l : List α) (a : α) (i : Nat) :
     (l ++ [a])[i]? = if i < l.length then l[i]? else if i = l.length then some a else none := by
   rw [List.getElem?_append, List.getElem?_singleton]
   by_cases h1 : i < l.length
-  · rw [if_pos h1, if_pos h1]
+  · rw [ite_eq_left h1, ite_eq_left h1]
   · by_cases h2 : i = l.length
-    · rw [if_neg h1, if_neg h1, if_pos (show i - l.length = 0 by omega), if_pos h2]
-    · rw [if_neg h1, if_neg h1, if_neg (show ¬ i - l.length = 0 by omega), if_neg h2]
+    · rw [ite_eq_right h1, ite_eq_right h1, ite_eq_left (show i - l.length = 0 by omega), ite_eq_left h2]
+    · rw [ite_eq_right h1, ite_eq_right h1, ite_eq_right (show ¬ i - l.length = 0 by omega), ite_eq_right h2]
 
 theorem prev_some {α : Type} {l : List α} {i : Nat} {x : α} (h : l[i + 1]? = some x) :
     ∃ y, l[i]? = some y := by
@@ -53,7 +53,7 @@ theorem fromStart_cons (m' m : Machine P) (rest : List (Machine P)) :
 theorem fromStart_last (m : Machine P) (rest : List (Machine P)) :
     (fromStart (m :: rest))[rest.length]? = some m := by
   have e : fromStart (m :: rest) = rest.reverse ++ [m] := by simp [fromStart]
-  rw [e, snoc_get, List.length_reverse, if_neg (Nat.lt_irrefl _), if_pos rfl]
+  rw [e, snoc_get, List.length_reverse, ite_eq_right (Nat.lt_irrefl _), ite_eq_left rfl]
 
 /-- An execution read from its start begins at the start machine, and each
 machine after it is a step of some strand from the one before it. -/
@@ -74,23 +74,23 @@ theorem execution_steps [Code C P] {c : C} {env : Env} :
     have len : (fromStart (m :: rest)).length = rest.length + 1 := by simp [fromStart]
     rw [fromStart_cons]
     refine ⟨?_, fun j x y hx hy => ?_⟩
-    · rw [snoc_get, len, if_pos (show 0 < rest.length + 1 by omega)]
+    · rw [snoc_get, len, ite_eq_left (show 0 < rest.length + 1 by omega)]
       exact first
     · rw [snoc_get, len] at hx hy
       by_cases hj : j + 1 < rest.length + 1
-      · rw [if_pos (show j < rest.length + 1 by omega)] at hx
-        rw [if_pos hj] at hy
+      · rw [ite_eq_left (show j < rest.length + 1 by omega)] at hx
+        rw [ite_eq_left hj] at hy
         exact later j x y hx hy
       · by_cases hj' : j + 1 = rest.length + 1
         · have jr : j = rest.length := by omega
-          rw [if_pos (show j < rest.length + 1 by omega)] at hx
-          rw [if_neg hj, if_pos hj'] at hy
+          rw [ite_eq_left (show j < rest.length + 1 by omega)] at hx
+          rw [ite_eq_right hj, ite_eq_left hj'] at hy
           subst jr
           rw [fromStart_last] at hx
           cases hx
           cases hy
           exact h'.1
-        · rw [if_neg hj, if_neg hj'] at hy
+        · rw [ite_eq_right hj, ite_eq_right hj'] at hy
           cases hy
 
 /-- Every machine of an execution is reached from the start. -/
@@ -173,7 +173,7 @@ theorem mem_stepArrivals {m m' : Machine P} {a : StepArrival P} (h : a ∈ stepA
   | some v => simp [hend] at h
   | none =>
     have live : ¬ (m'.ended.isSome = true) := by simp [hend]
-    rw [if_neg live] at h
+    rw [ite_eq_right live] at h
     obtain ⟨st', hst, e⟩ := List.mem_filterMap.mp h
     refine ⟨rfl, st', hst, ?_⟩
     repeat' split at e
@@ -192,7 +192,7 @@ theorem stepArrivals_of {m m' : Machine P} {st' : Strand P} {f : Frame P} {rest 
     ∃ a ∈ stepArrivals m m', a.strand = st'.id ∧ a.frame = f := by
   have live : ¬ (m'.ended.isSome = true) := by simp [hend]
   unfold stepArrivals
-  rw [if_neg live]
+  rw [ite_eq_right live]
   rcases moved with hn | ⟨x, hx, hsteps, hfr⟩
   · exact ⟨{ strand := st'.id, frame := f, how := .enter, stepped := none },
       List.mem_filterMap.mpr ⟨st', hst, by simp [hc, hp, hmode, hf, hn]⟩, rfl, rfl⟩
@@ -290,7 +290,7 @@ theorem readyOf_iff {m : Machine P} (nd : (m.strands.map (·.id)).Nodup) {s : St
     | some v => simp [hend] at h
     | none =>
       have live : ¬ (m.ended.isSome = true) := by simp [hend]
-      rw [if_neg live] at h
+      rw [ite_eq_right live] at h
       obtain ⟨st, hst, e⟩ := List.mem_filterMap.mp h
       refine ⟨hend, st, ?_⟩
       repeat' split at e
@@ -303,7 +303,7 @@ theorem readyOf_iff {m : Machine P} (nd : (m.strands.map (·.id)).Nodup) {s : St
     have hid : st.id = s := StepWalk.found_id hs
     have live : ¬ (m.ended.isSome = true) := by simp [hend]
     unfold readyOf
-    rw [if_neg live]
+    rw [ite_eq_right live]
     refine List.mem_filterMap.mpr ⟨st, List.mem_of_find?_eq_some hs, ?_⟩
     simp [hc, hp, hmode, hf, hid]
 

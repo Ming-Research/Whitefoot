@@ -49,11 +49,12 @@
 # test: the tests share process state as libtest runs them.
 #
 # Each job writes its results as JUnit XML with .github/junit.py, and the last
-# job puts them together in the artifact `test-results`, which the engine
-# reads: each test with its name, its outcome and what a failed one printed;
-# a test binary that was built and did not run to its result as a testsuite
-# with no testcase and an error; and a step of a job's own that failed beside
-# its tests as a testsuite of the job's name with an error naming the step.
+# job puts them together, the latest by creation time of each job's, in the
+# artifact `test-results`, which the engine reads: each test with its name,
+# its outcome and what a failed one printed; a test binary that was built and
+# did not run to its result as a testsuite with no testcase and an error; and
+# a step of a job's own that failed beside its tests as a testsuite of the
+# job's name with an error naming the step.
 # The proof job puts its stage seconds, budgets and runner report beside its JUnit XML.
 # libtest times each test but cannot stop just one test.
 #
@@ -510,18 +511,27 @@ jobs:
         if: ${{ inputs.batch_manifest != '' }}
         run: python3 -B .github/lot_manifest.py dispatch-base
 
-      # Scripts come from the checked commit when available. The fallback
-      # driver and its cache helpers come from this workflow's commit.
-      - name: Take the check's scripts
-        id: scripts
+      - name: Name the Lake cache keys
+        id: lake-keys
         env:
           WORK: ${{ inputs.work }}
           CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          SOURCE: ${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
         run: |
+          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
+          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
+          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
           if [[ -n $WORK ]]; then
             [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
-            echo "work_key=fast-proof-v1-$RUNNER_OS-${CONFIG:?}-w$WORK-" >> "$GITHUB_OUTPUT"
+            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
+            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
+            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
           fi
+
+      # Scripts come from the checked commit when available. The fallback
+      # driver and its cache helpers come from this workflow's commit.
+      - name: Take the check's scripts
+        run: |
           mkdir "$RUNNER_TEMP/proof-check"
           for script in proof-check.sh; do
             if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
@@ -547,21 +557,34 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      # Prefer an exact main build, then this work's build, then the
-      # newest compatible main build. Only fast checks read a work key.
+      # The engine dispatches on main, where both sets of keys are visible.
+      # Try exact main, exact work, newest compatible work, then compatible main.
       - name: Restore the kept Lake build directory
         id: lake-cache
         uses: actions/cache/restore@v4
         with:
           path: proof/.lake
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          key: ${{ steps.lake-keys.outputs.main_key }}
           restore-keys: |
-            ${{ steps.scripts.outputs.work_key }}
-            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+            ${{ steps.lake-keys.outputs.work_key }}
+            ${{ steps.lake-keys.outputs.work_prefix }}
+            ${{ steps.lake-keys.outputs.main_prefix }}
 
       - name: Name the kept build directory
         if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
         run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
+      # With no Lake directory to restore, the module timings main's last
+      # passing build kept give the build from nothing its estimate
+      # (.github/proof-check.sh). Only proof.yml on main saves them.
+      - name: Restore the kept module timings
+        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
 
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
@@ -576,20 +599,30 @@ jobs:
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
-          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+          # The driver says in build-class whether the build was cold, wide or
+          # narrow. A commit with an older driver has no such file and is told
+          # by its build stage's label.
+          logs=$RUNNER_TEMP/proof-logs
+          if [ -f "$logs/build-class" ]; then
+            if [ "$(cat "$logs/build-class")" != narrow ] && grep -Eq '^proof-build(-cached|-unestimated)? 0$' "$logs/stages"; then
+              echo 'wide=true' >> "$GITHUB_OUTPUT"
+            fi
+          elif grep -Eq '^proof-build(-cached-wide|-unestimated)? 0$' "$logs/stages"; then
             echo 'wide=true' >> "$GITHUB_OUTPUT"
           fi
 
-      # Keep at most one broad build per work and Lean configuration.
+      # Keep successful cold or broad builds by source, one per exact key.
       - name: Save this work's Lake build
         if: >-
+          steps.stage.outcome == 'success' &&
           steps.stage.outputs.wide == 'true' &&
-          steps.scripts.outputs.work_key != '' &&
-          steps.lake-cache.outputs.cache-matched-key != steps.scripts.outputs.work_key
+          steps.lake-keys.outputs.work_key != '' &&
+          steps.lake-cache.outputs.cache-hit != 'true' &&
+          steps.lake-cache.outputs.cache-matched-key != steps.lake-keys.outputs.work_key
         uses: actions/cache/save@v4
         with:
           path: proof/.lake
-          key: ${{ steps.scripts.outputs.work_key }}
+          key: ${{ steps.lake-keys.outputs.work_key }}
 
       - name: Write the stage seconds
         id: timing
@@ -652,9 +685,70 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Listing the run's artifacts needs the read scope.
+    permissions:
+      actions: read
     steps:
-      - uses: actions/upload-artifact/merge@v4
+      # The collection takes the artifacts that the run lists when it starts,
+      # so a job's results that the list does not show yet must be waited for
+      # first. A job that succeeded has run its
+      # report and its upload, so its `junit-<job>` is there; the report of a
+      # failed job may not have run (setup failed, or the job was stopped for
+      # time), and its upload ignores an empty directory, so a failed job is
+      # not waited for.
+      - name: Wait for the results of every job that succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          expected=$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "success") | "junit-" + .key')
+          [ -n "$expected" ] || exit 0
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            listed=$({ gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name' || true; } | tr '\n' ' ')
+            missing=
+            for name in $expected; do
+              case " $listed " in
+                *" $name "*) ;;
+                *) missing="$missing $name" ;;
+              esac
+            done
+            [ -z "$missing" ] && exit 0
+            echo "Not listed yet after a wait of $delay s:$missing"
+          done
+          echo "::error::The results of these successful jobs are not listed:$missing"
+          exit 1
+      - name: Collect the latest results of each job
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The run's list orders artifacts by ID, not by creation, so a rerun's
+          # artifact is found by its creation time: the latest of each name wins.
+          # The listing is kept apart from jq, so that a failed listing is not
+          # read as an empty one.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            rm -rf "$RUNNER_TEMP/collected"
+            mkdir -p "$RUNNER_TEMP/collected"
+            listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100") ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            ids=$(printf '%s' "$listing" |
+              jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("junit-"))] | group_by(.name)[] | max_by(.created_at) | .id') || continue
+            failed=
+            for id in $ids; do
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/junit-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/junit-$id.zip" -d "$RUNNER_TEMP/collected"; } ||
+                { echo "Artifact $id could not be fetched yet."; failed=1; }
+            done
+            [ -z "$failed" ] && exit 0
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         continue-on-error: true
         with:
           name: test-results
-          pattern: junit-*
+          path: ${{ runner.temp }}/collected
+          if-no-files-found: ignore

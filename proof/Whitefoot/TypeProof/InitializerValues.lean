@@ -99,11 +99,12 @@ private theorem item_value {cp : ConstProgram} {c : ConstItem}
     split at accept <;> first | contradiction | assumption
   exact bad (missing_value clean member absent)
 
-private theorem const_accept (checks : ModuleReports pr l3 p m) :
+/-- An accepted module's CONST-2 judgment accepts its const program. -/
+theorem const_accept (checks : ModuleReports pr l3 p m) :
     let inv := Inventory.ofProgram pr l3 p
     ∃ writes, judgeConst2 inv (constProgramOf pr l3 p inv m writes) = .accept := by
   have h := checks.staged
-  simp only [moduleStaged, List.append_eq_nil_iff] at h
+  simp only [moduleStaged, ModuleChecks.staged, moduleChecks, List.append_eq_nil_iff] at h
   have clean := h.1.2
   split at clean <;> try contradiction
   rename_i no
@@ -176,7 +177,8 @@ private theorem foreign_keys (name : String) (ok : constName name = true)
       | _ => none) := by
   have foreign (n : ModId) (k : String) : (DeclRef.decl n k).text ≠ name := by
     have colon : ':' ∈ (DeclRef.decl n k).text.toList := by
-      simp [Modules.DeclRef.text, String.toList_append, show ':' ∈ (toString ":").toList by decide]
+      simp [Modules.DeclRef.text, Modules.declarationKey, String.toList_append,
+        show (":").toList = [':'] by rfl]
     have noColon : ':' ∉ name.toList := by simpa [constName] using ok
     intro same
     exact noColon (same ▸ colon)
@@ -405,6 +407,18 @@ private theorem read_value (sc : NameScope) (inv : Inventory) (c : CallW) (fuel 
               split at shape <;> first | contradiction | exact shape
           · rintro _ _ ⟨fs,mem⟩
             exact .inl ⟨fs,(List.mem_cons.mp mem).resolve_left (by intro e; contradiction)⟩
+
+/-- A stream of one complete `cvalue` reads as one value, with no token
+left after it. -/
+theorem cvalue_read {ts : List CVTok} (vals : values 1 ts = true) :
+    ∃ v, cvalueOf sc ts (ts.length + 1) = some (v, []) := by
+  obtain ⟨v,rest,read,tail,_,_⟩ := read_value sc ⟨[]⟩ default (ts.length + 1) 0 ts vals (Nat.le_succ _)
+  have empty : rest = [] := by
+    first
+      | (simpa [values] using tail)
+      | (rw [values] at tail; exact List.isEmpty_iff.mp tail)
+  subst empty
+  exact ⟨v,read⟩
 
 theorem initializer_value {c : CallW} (checks : ModuleReports pr l3 p m)
     (once : Modules.InventoryOnce p m) (mem : (f,d) ∈ moduleDecls p m)

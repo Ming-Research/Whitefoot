@@ -8,8 +8,8 @@
 # work's branch. The engine finds the tree's entries in the files under
 # `principles/` and `decisions/` of this directory, in the form its own rules
 # give (`agents/tree.toml` of the engine's flow). Whitefoot's tree holds its
-# decisions under `decisions/` and no principles yet. `log.md` beside them is
-# the record of the older tree's changes and is not part of the tree.
+# decisions under `decisions/` and no principles yet. The older tree's
+# change log is frozen in `archive/design-log.md`, outside the tree.
 tree = "design/"
 
 # The guide for the project's agents, which every agent's session begins with.
@@ -67,6 +67,12 @@ paths = [
 # integrity").
 expected = ["tests/conformance/manifest.jsonl"]
 
+# The batch manifest input for the workflows in [ci.fast] and [ci.full].
+# The engine checks a lot's last commit before merging its works together.
+# `lot_most` in [pull_request] sets the maximum size.
+[ci]
+lot_input = "batch_manifest"
+
 # The workflows the engine runs by hand on main's file, giving the commit to
 # run on and a value only its request knows. Each reports what became of every
 # test, and of every job that runs no test, as JUnit XML in the artifact
@@ -96,10 +102,12 @@ too_long = "25m"
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
 # "Checks"): the gate, the I/O hosts and the sanitizers, which the full check
-# by hand runs; the I/O hosts, the sanitizers, the Lean model and the
-# concurrent map's sanitizers, each of which checks only where the change
-# touches its paths; and the change log of the specification. The engine starts
-# them together on the commit to merge and can repeat a run when needed.
+# by hand runs on the exact candidate. The gate selects its groups from the
+# change's paths; the I/O hosts, the sanitizers, the Lean model and the
+# concurrent map's sanitizers each check only where the change touches their
+# paths; and design readiness checks the change log of the specification. The
+# engine starts them together on the commit to merge and can repeat a run when
+# needed.
 workflows = [
   "gate.yml",
   "io-hosts.yml",
@@ -118,12 +126,19 @@ test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
 # longest job, on Windows or under a sanitizer, may take 30 minutes.
 too_long = "1h"
+# After a lot's check passes, the engine publishes a check run named
+# `wf-agents check` on the lot's last commit. On a push to main, Gate, I/O hosts
+# and sanitizers reuse the results when `.github/lot-check.py` verifies the
+# record. The proof workflow still runs on main pushes that match its path
+# filter. Set this to false to recognize engine merges by shape (see `lot_most`).
+publish_runs = true
 
-# The workflow the engine starts once a week: the I/O hosts and the sanitizers
-# on main's head (`.github/workflows/weekly.yml`), which checks what the push to
-# main of an engine merge no longer does, because the engine checked that
-# commit by hand before it merged it: the I/O hosts and the sanitizers where
-# the merged change touched no path they read. It judges no stage's time
+# The workflow the engine starts once a week: the gate, the I/O hosts and the
+# sanitizers on main's head (`.github/workflows/weekly.yml`), which checks what
+# the push to main of an engine merge no longer does, because the engine
+# checked that commit by hand before it merged it: the gate's groups and the
+# I/O hosts and the sanitizers where the merged change touched no path they
+# read. The gate runs every group on Linux there. It judges no stage's time
 # budget: the engine does, before a merge, from the files of seconds and
 # budgets that each job uploads. The engine starts it when its latest run on
 # main began a week ago (`start_every`), and reads its runs on main, so no
@@ -353,6 +368,13 @@ metrics = { wall = "s", build = "s", tests = "s", cpu = "s" }
 [pull_request]
 merge_method = "merge"
 delete_branch = false
+# The most works one lot holds. Set it to 1 or delete this line to check and
+# merge one work at a time in future lots. Repair any incorrect merge already
+# pushed to main separately. If the records themselves are wrong, also set
+# `publish_runs` of [ci.full] to false. If the engine cannot write the record
+# (for example, the GitHub App lacks Checks write permission), no lot merges.
+# Fix publication or have the owner merge the rollback outside the engine.
+lot_most = 2
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the

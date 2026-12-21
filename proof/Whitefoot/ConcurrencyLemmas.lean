@@ -387,6 +387,18 @@ def HeldObjectsLive : Prop :=
     ∀ st ∈ m.strands, ∀ (o : ObjId), (o ∈ st.holding ∨ st.mode.begun o = true) →
       ∃ ob, m.obj? o = some ob ∧ ob.live = true
 
+/-- #1629. Run alone from its actual launch, a member that has not completed
+reaches only live objects through a statement: the object its own atomic
+statement holds, or the one its starter's statement holds, which counts as
+one of the object's handles until it completes [SHARE-2, SHARE-3, EXEC-2]. -/
+def SoloHeldObjectsLive : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m → m.ended = none →
+    ∀ y k start, MemberStart c env m y k start →
+    ∀ n, StepsAlone c env.solo y (fun _ => True) start n →
+    ∀ st, n.strand? y = some st → st.completed = false →
+    ∀ o ∈ st.reach.holding, ∃ ob, n.obj? o = some ob ∧ ob.live = true
+
 /-! ## The exchange of two steps -/
 
 /-- Two machines hold the same state apart from how their lists are ordered
@@ -828,16 +840,19 @@ def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   | .word o => n.privateWord t.id p.root = true ∧ n.liveRoot o p.root = true
   | _ => True
 
-/-- Neither execution has recorded the end of this object's life.
-A fresh creation can have no record yet on either side. -/
-def FrozenRetained (m n : Machine P) (o : ObjId) : Prop :=
+/-- Neither execution has recorded the end of this object's life, a frozen
+value's or a word's. A fresh creation can have no record yet on either side. -/
+def ObjectRetained (m n : Machine P) (o : ObjId) : Prop :=
   (m.obj? o).all Obj.live = true ∧ (n.obj? o).all Obj.live = true
 
-/-- Keep protected frozen values across changes of frame. An unused
-reference can still select an isolated handle after actual cleanup. -/
+/-- Keep protected frozen values and words across changes of frame, by
+lifetime and not by the isolated machine's selection or confinement at one
+moment: the isolated machine at a pause and the one after the last child
+need not both hold a word private to the starter. An unused reference can
+still select an isolated handle after actual cleanup. -/
 def MemberRetained (m n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
-  | .frozen o => FrozenRetained m n o
+  | .frozen o | .word o => ObjectRetained m n o
   | _ => MemberStorage n t p
 
 /-- A position of an ordinary or completed child. Agreement on storage is
@@ -1068,6 +1083,12 @@ def OrdinaryRoot : Root → Prop
   | .binding .. | .constant _ | .state _ => True
   | .frozen _ | .word _ => False
 
+/-- A root that is not ordinary, a frozen value or a word, is no binding. -/
+theorem OrdinaryRoot.not_binding {r : Root} (h : ¬ OrdinaryRoot r) (act : ActId) (name : String) :
+    r ≠ .binding act name := by
+  rintro rfl
+  exact h trivial
+
 /-- Agreement available before following handles through frozen objects. -/
 def OrdinaryNeedsAgree (c : C) (env : Env) (m n : Machine P) (y : StrandId) : Prop :=
   ∀ p, MemberNeeds c env n y p → OrdinaryRoot p.root → PlaceAgrees m.store n.store p
@@ -1101,8 +1122,8 @@ def MemberOrdinaryPlaces : Prop :=
       (∀ b ids n, MemberWaiting c env m y k st b ids n → Reaches c env start b.before →
         b.Targets V den T → ∀ cl ∈ b.cells, OutsideFootprint c env b.start m y (b.starter.reached cl.cell))
 
-/-- #1122. Follow handle reads from ordinary places. For frozen needs
-also pass the lifetime fact that makes the position's agreement apply. -/
+/-- #1122. Follow handle reads from ordinary places. For frozen and word
+needs also pass the lifetime fact that makes the position's agreement apply. -/
 def MemberObjectPlaces : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
@@ -1111,7 +1132,7 @@ def MemberObjectPlaces : Prop :=
       OrdinaryNeedsAgree c env m n y →
       ∀ p, MemberNeeds c env n y p → (∃ o, p.root = .frozen o ∨ p.root = .word o) →
         OutsidePreserves c env start m y p ∧
-        ∀ o, p.root = .frozen o → FrozenRetained m n o
+        ∀ o, (p.root = .frozen o ∨ p.root = .word o) → ObjectRetained m n o
 
 /-- #1032. Protect the next isolated step, and every pending target against
 steps outside the site. `MemberJoinAvailable` accounts for steps inside it. -/
@@ -1184,7 +1205,7 @@ structure JoinLaunch (b : MemberSite P) (ids : List StrandId) (n after : Machine
       (z, 0) ∉ b.before.store.acts ∧ (z, 0) ∉ n.store.acts ∧
       (z, 0) ∈ b.start.store.acts ∧ (z, 0) ∈ after.store.acts ∧
       (∃ child, b.start.strand? z = some child ∧ child.id = z ∧ child.frames = [frame] ∧
-        child.starter = b.starter.id ∧ child.member = true ∧
+        child.starter = b.starter.id ∧ child.member = true ∧ child.pending = [] ∧
         child.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
           (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect) ∧
       ∀ name : String, name.startsWith copyPrefix = false →
@@ -1309,18 +1330,74 @@ structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned �
     (∀ j, j < b.cells.length → a.place.root ≠ (copyPlace (z, 0) j).root) →
     PlaceAgrees q.store varied a.place
 
+/-- What one path holds apart from the parts below it: an owned value that
+is no aggregate, or a reference, in full; an aggregate by its heap bit, its
+tag and its number of parts. -/
+inductive HeldShape where
+  | whole (h : Held)
+  | agg (heap : Bool) (tag : Nat) (width : Nat)
+
+/-- The shape of a held value (`HeldShape`). -/
+def Held.shape : Held → HeldShape
+  | .owned (.agg heap tag ps) => .agg heap tag ps.length
+  | h => .whole h
+
+/-- What a store shows at one path: whether the place exists, and the
+shape it holds. A vacant slot exists and holds nothing. -/
+def Store.observe (s : Store) (p : Place) : Bool × Option HeldShape :=
+  (s.placeExists p, (s.get? p).map Held.shape)
+
+/-- The roots a comparison of the two executions covers: every root that
+names no object; an object's root where the object was born in the child's
+subtree `z`; the state of an object the statement around the site holds; and
+a one-word cell's word where `alive` holds of it. An older frozen value is
+left to `FrozenRootKept`, an older object's cleanup can come at different
+steps in the two executions, and the child reaches no other object's state. -/
+def ReplayCompared (z : StrandId) (holding : List ObjId) (alive : ObjId → Prop) : Root → Prop
+  | .frozen o => z <+: o.1
+  | .state o => z <+: o.1 ∨ o ∈ holding
+  | .word o => z <+: o.1 ∨ alive o
+  | _ => True
+
 /-- Return from the child's first activation to the next frame. Its
 private copies on the isolated side survive until the actual join.
-On the stack side their values are already at the starter's targets. -/
+On the stack side their values are already at the starter's targets, and
+each target exists where the child's copy does, so the next child's input
+can name it. `other` compares what the starter's frames select. The frozen
+values and words the replay compares (`ReplayCompared`) keep its last
+storage relation whether the starter selects them or not: an object born in
+the child's subtree has the same record at the return as in the child's
+execution, a root off the child's footprint is as at `q`, and one under a
+program write of the child is as the child left it (#1162). The child's
+isolated return `v` keeps no activation of its subtree but possibly its
+first, which the actual join drops (`isolated`); at the cut `q` the child's
+first activation was the only one of its subtree (`entry`). A compared ordinary place
+no target covers, an enclosing record included, that no write of the child
+covers and whose activation the child neither begins nor ends shows at the
+return what it showed at `q` (`observed`): the child may have written below
+it. A word not born in the child's subtree that the replay has not recorded
+dead is as at `q` (`words`): the child claims only words born in its own
+subtree (#1602). -/
 structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId)
     (v q : Machine P) (current : Strand P) (rest : List (Frame P)) (out : Machine P) : Prop where
   path : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q out
   stack : ∃ steps, out.strand? b.starter.id = some { current with frames := rest, steps }
   acts : ∀ a, a ∈ out.store.acts ↔ a ∈ q.store.acts ∧ a ≠ (z, 0)
   dropped : ∀ name, out.store.root? (.binding (z, 0) name) = none
+  isolated : ∀ a : ActId, z <+: a.1 → a ∈ v.store.acts → a = (z, 0)
+  entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)
+  observed : ∀ p : Place, OrdinaryRoot p.root → (∀ name, p.root ≠ .binding (z, 0) name) →
+    (∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers p = false) →
+    ReplayCompared z current.reach.holding (fun _ => True) p.root →
+    (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
+      e.kind = .access a → a.writes = true → a.place.covers p = false) →
+    (∀ act name, p.root = .binding act name → (act ∈ b.start.store.acts ↔ act ∈ v.store.acts)) →
+    q.store.observe p = out.store.observe p
   counts : ∀ o, out.counts o = if z.isPrefixOf o then v.counts o else q.counts o
   targets : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)
+  present : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+    out.store.placeExists (b.starter.reached cl.cell) = v.store.placeExists (copyPlace (z, 0) i)
   other : ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
     (∀ name, p.root ≠ .binding (z, 0) name) →
     (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
@@ -1328,6 +1405,20 @@ structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : St
     (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
       e.kind = .access a → v.objectReleaseAt i = false → a.writes = true →
       a.place.covers p = true → PlaceAgrees v.store out.store p)
+  born : ∀ o : ObjId, z <+: o.1 → out.obj? o = v.obj? o
+  untouched : ∀ p : Place, ¬ OrdinaryRoot p.root →
+    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    ReplayCompared z current.reach.holding (fun o => (out.obj? o).all Obj.live = true) p.root →
+    ¬ InFootprint b.start v p → PlaceAgrees q.store out.store p
+  written : ∀ p : Place, ¬ OrdinaryRoot p.root →
+    (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
+    ReplayCompared z current.reach.holding
+      (fun o => (v.obj? o).all Obj.live = true ∧ (out.obj? o).all Obj.live = true) p.root →
+    ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
+      e.kind = .access a → v.objectReleaseAt i = false → a.writes = true →
+      a.place.covers p = true → PlaceAgrees v.store out.store p
+  words : ∀ o : ObjId, ¬ z <+: o.1 → (out.obj? o).all Obj.live = true →
+    out.store.root? (.word o) = q.store.root? (.word o)
 
 /-- #1165. Replay one completed child with its legal sequential entry values. -/
 def MemberJoinReplay : Prop :=
@@ -1401,23 +1492,21 @@ structure ReplayGiven {Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (
   launch : JoinLaunch b ids n after
   input : JoinReplayInput c env T b ids after z varied v q current rest
 
-/-- The roots a comparison of the two executions covers: every root that
-names no object; an object's root where the object was born in the child's
-subtree `z`; the state of an object the statement around the site holds; and
-a one-word cell's word where `alive` holds of it. An older frozen value is
-left to `FrozenRootKept`, an older object's cleanup can come at different
-steps in the two executions, and the child reaches no other object's state. -/
-def ReplayCompared (z : StrandId) (holding : List ObjId) (alive : ObjId → Prop) : Root → Prop
-  | .frozen o => z <+: o.1
-  | .state o => z <+: o.1 ∨ o ∈ holding
-  | .word o => z <+: o.1 ∨ alive o
-  | _ => True
-
 /-- Place `p` of store `s` and place `p'` of store `t` have the same shape
 and contents down their subtrees. -/
 def PlaceProjects (s : Store) (p : Place) (t : Store) (p' : Place) : Prop :=
   s.placeExists p = t.placeExists p' ∧
     ∀ path, s.get? ⟨p.root, p.path ++ path⟩ = t.get? ⟨p'.root, p'.path ++ path⟩
+
+/-- No root of an object older than the replay of child `z` holds a handle
+of an object born in `z`'s subtree, but the state of an object in
+`holding`, which the statement around the site holds through the replay.
+An older object's cleanup on one side alone then ends no handle of the
+child's objects. -/
+def OlderRootsApart (z : StrandId) (holding : List ObjId) (s : Store) : Prop :=
+  ∀ (o x : ObjId) (r : Root) (h : Held), ¬ z <+: o.1 → o ∉ holding →
+    (r = .state o ∨ r = .frozen o ∨ r = .word o) → s.root? r = some h →
+    z <+: x.1 → x ∉ h.handleList
 
 /-- The storage of a position, `u` the child's machine and `w` the
 starter's. Each target holds the child's copy. Each later program access of
@@ -1425,7 +1514,14 @@ the child's execution `v` names a place the two stores agree on, so a field
 the child writes keeps a sibling it did not write. A compared place the child
 has not changed is on the starter as on entry, one under a program write of
 the child agrees in both, and an object of the child's subtree has the same
-record in both, from its birth through its cleanup. -/
+record and walk in both, from its birth through its cleanup. No root of an
+older object but the held state holds a handle of one in either store. A
+compared ordinary place no target covers, an enclosing record included, that
+no write of the child covers and whose activation the child neither begins
+nor ends shows on the starter what it showed on entry, though the child may
+have written below it: the starter's writes mirror the child's, and its
+writes at the targets lie below such a place. A word not born in the child's
+subtree that the starter has not recorded dead is as at `q`. -/
 structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
     (u w : Machine P) : Prop where
   copies : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
@@ -1447,7 +1543,18 @@ structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (cur
     ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
       e.kind = .access a → u.objectReleaseAt i = false → a.writes = true →
       a.place.covers p = true → PlaceAgrees u.store w.store p
-  fresh : ∀ o : ObjId, z <+: o.1 → w.obj? o = u.obj? o
+  fresh : ∀ o : ObjId, z <+: o.1 → w.obj? o = u.obj? o ∧ w.walk? o = u.walk? o
+  older : OlderRootsApart z current.reach.holding u.store ∧
+    OlderRootsApart z current.reach.holding w.store
+  words : ∀ o : ObjId, ¬ z <+: o.1 → (w.obj? o).all Obj.live = true →
+    w.store.root? (.word o) = q.store.root? (.word o)
+  observed : ∀ p : Place, OrdinaryRoot p.root → (∀ name, p.root ≠ .binding (z, 0) name) →
+    (∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers p = false) →
+    ReplayCompared z current.reach.holding (fun _ => True) p.root →
+    (∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
+      e.kind = .access a → a.writes = true → a.place.covers p = false) →
+    (∀ act name, p.root = .binding act name → (act ∈ b.start.store.acts ↔ act ∈ u.store.acts)) →
+    q.store.observe p = w.store.observe p
 
 /-- A step a strand owes other than the cleanup of an object older than the
 replay of child `z`: a program release, a drop, or the end of life or the
@@ -1457,11 +1564,27 @@ def Pending.replayed (z : StrandId) (m : Machine P) : Pending → Bool
   | .release p _ => ((m.cleanupObject? p).map fun o => z.isPrefixOf o.1).getD true
   | .drop _ => true
 
+/-- The place on the starter's stack that a place child `z` reaches stands
+for: a place under the child's copy of cell `i` is the same suffix under the
+cell, as the starter reaches it; any other place is itself. -/
+def MemberSite.onStack (b : MemberSite P) (z : StrandId) (p : Place) : Place :=
+  match ((List.range b.cells.length).zip b.cells).find? (fun (i, _) => p.root == (copyPlace (z, 0) i).root) with
+  | some (_, cl) => (Place.mk cl.cell.root (cl.cell.path ++ p.path)).redirectBy b.starter.reach.redirect
+  | none => p
+
+/-- A step child `z` owes as the starter owes it beside the child: the
+release of a place on the child's copy is the release of the place it stands
+for on the starter's stack (`MemberSite.onStack`). -/
+def Pending.onStack (b : MemberSite P) (z : StrandId) : Pending → Pending
+  | .release p walk => .release (b.onStack z p) walk
+  | x => x
+
 /-- The child still runs, as strand `t` at `u`. Its frames sit above the
 suffix on the starter, which keeps every other part of its record but the
 mode, the queue, the object its own statement holds and the steps. The two
 reach the same object and the same places but the child's copies, and their
-queues agree but for the cleanup of objects older than the replay. The
+queues agree but for the cleanup of objects older than the replay, each step
+the child owes standing for one the starter owes (`Pending.onStack`). The
 child's activations are the starter's above the suffix, every other
 activation is as on entry, and each activation of the child's subtree
 belongs to a frame, a queued drop or a context a frame started. -/
@@ -1472,7 +1595,8 @@ structure ReplayRunning (b : MemberSite P) (z : StrandId) (q : Machine P) (curre
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
       readOnly := s.readOnly, steps := s.steps } ∧
     s.reach.holding = t.reach.holding ∧ s.reach.readOnly = t.reach.readOnly ∧
-    s.pending.filter (Pending.replayed z w) = t.pending.filter (Pending.replayed z u)
+    s.pending.filter (Pending.replayed z w) =
+      (t.pending.filter (Pending.replayed z u)).map (Pending.onStack b z)
   member : t.member = true
   redirect : t.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
     (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect
@@ -1494,16 +1618,19 @@ structure ReplayReturned (b : MemberSite P) (z : StrandId) (q : Machine P) (curr
 /-- A position of the replay of child `z` on the starter's stack: `u` is on
 the child's execution from its varied copies, which goes on to `v`, and `w`
 is the starter's machine. While the child runs its frames sit above the
-suffix on the starter; once it has returned, the starter has too. The counts
-of the child's subtree are the child's and the others as on entry, and on
-entry the child's only activation is its first. The starter's path from `q`
-is kept apart, since each step extends it. -/
+suffix on the starter; once it has returned, the starter has too, and the
+child's execution keeps no activation of its subtree but possibly its first,
+which its last return leaves to the join. The counts of the child's subtree
+are the child's and the others as on entry, and on entry the child's only
+activation is its first. The starter's path from `q` is kept apart, since
+each step extends it. -/
 structure ReplayAt [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId) (varied : Store)
     (v q : Machine P) (current : Strand P) (rest : List (Frame P)) (u w : Machine P) : Prop where
   begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u
   remaining : StepsAlone c env.solo z (fun _ => True) u v
   child : ∃ t, u.strand? z = some t ∧ (t.completed = false → ReplayRunning b z q current rest u w t) ∧
-    (t.completed = true → ReplayReturned b z q current rest w)
+    (t.completed = true → ReplayReturned b z q current rest w ∧
+      ∀ a : ActId, z <+: a.1 → a ∈ u.store.acts → a = (z, 0))
   counts : ∀ o, w.counts o = if z.isPrefixOf o then u.counts o else q.counts o
   entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)
   storage : ReplayStorage b z v q current u w
@@ -1539,12 +1666,13 @@ def MemberReplayAccess : Prop :=
           ∃ store' evs', execRow s.reach (Code.rowAt c f.point f.act) w.store [] = .ok store' evs' ctl) ∧
         ReplayStorage b z v q current u' w'
 
-/-- #1169. The steps a running child owes. The starter's cleanup of objects
+/-- #1614. The steps a running child owes. The starter's cleanup of objects
 older than the replay ends after finitely many steps; the child's cleanup of
 such an object needs no step of the starter; and every other step the child
-owes has the same step of the starter beside it, which leaves the two queues
-agreeing. Each keeps the storage relation, whose records of the child's
-objects cover their creation and their cleanup. -/
+owes has the step it stands for on the starter's stack beside it
+(`Pending.onStack`), which leaves the two queues agreeing. Each keeps the
+storage relation, whose records of the child's objects cover their creation
+and their cleanup. -/
 def MemberReplayCleanup : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
@@ -1560,18 +1688,22 @@ def MemberReplayCleanup : Prop :=
           ReplayStorage b z v q current u' w ∧
           ∃ t', u'.strand? z = some t' ∧
             t'.pending.filter (Pending.replayed z u') = xs.filter (Pending.replayed z u)) ∧
-        (Pending.replayed z u x = true → ∀ s ys, w.strand? b.starter.id = some s → s.pending = x :: ys →
+        (Pending.replayed z u x = true → ∀ s ys, w.strand? b.starter.id = some s →
+          s.pending = Pending.onStack b z x :: ys →
           ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage b z v q current u' w' ∧
             ∃ t' s', u'.strand? z = some t' ∧ w'.strand? b.starter.id = some s' ∧
-              t'.pending.filter (Pending.replayed z u') = s'.pending.filter (Pending.replayed z w'))
+              s'.pending.filter (Pending.replayed z w') =
+                (t'.pending.filter (Pending.replayed z u')).map (Pending.onStack b z))
 
 /-- #1168. One step of the child extends the position by a finite segment of
 the starter's, empty for cleanup only the child owes: a row, through a call,
 a nested launch in order, a return within the child or the child's return
 to the suffix, and each step the child owes, with the starter's frames,
-activations and counts following the child's. -/
+activations and counts following the child's. A release of the whole state
+of an object the statement around the site holds is no cleanup on either
+side, since that object lives in both runs (`SoloHeldObjectsLive`). -/
 def MemberReplayControl : Prop :=
-  FrozenRootKept → MemberReplayAccess → MemberReplayCleanup →
+  FrozenRootKept → SoloHeldObjectsLive → MemberReplayAccess → MemberReplayCleanup →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
@@ -1728,6 +1860,30 @@ def JoinObjectInput (b : MemberSite P) (q u : Machine P) : Prop :=
     e.kind = .access a → u.objectReleaseAt i = false → ¬ OrdinaryRoot a.place.root →
     PlaceAgrees q.store b.start.store a.place
 
+/-- No object of a child's subtree exists at the actual launch, nor at a
+cut of the replay before the child's turn. -/
+def JoinChildrenFresh : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ o : ObjId, z <+: o.1 →
+      b.start.obj? o = none ∧
+      ∀ done rest q, JoinPrefix c env T m st b ids after done rest q → z ∈ rest → q.obj? o = none
+
+/-- The matching fact for a shared object's state (`AbsentRootsEmpty` has the
+frozen values and the words): where no object record exists, no state root
+does, at every machine an execution passes through and on a member's run alone
+from an actual birth [EXEC-2]. A child that creates a shared object writes
+its state root, so a comparison at that root rests on it. -/
+def AbsentStateRootsEmpty : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ o : ObjId,
+      (∀ u, PassesThrough c env m u → u.obj? o = none → u.store.root? (.state o) = none) ∧
+      ∀ y k start, MemberStart c env m y k start →
+        ∀ u, StepsAlone c env.solo y (fun _ => True) start u → u.obj? o = none →
+          u.store.root? (.state o) = none
+
 /-- What the two launches give before any child is replayed: the targets
 at the isolated launch, the starter's frames, the children's fresh origins
 and the counts beneath the starter outside the children's subtrees. -/
@@ -1747,23 +1903,6 @@ def MemberJoinStart : Prop :=
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     JoinStarted m y st b ids after
-
-/-- What one path holds apart from the parts below it: an owned value that
-is no aggregate, or a reference, in full; an aggregate by its heap bit, its
-tag and its number of parts. -/
-inductive HeldShape where
-  | whole (h : Held)
-  | agg (heap : Bool) (tag : Nat) (width : Nat)
-
-/-- The shape of a held value (`HeldShape`). -/
-def Held.shape : Held → HeldShape
-  | .owned (.agg heap tag ps) => .agg heap tag ps.length
-  | h => .whole h
-
-/-- What a store shows at one path: whether the place exists, and the
-shape it holds. A vacant slot exists and holds nothing. -/
-def Store.observe (s : Store) (p : Place) : Bool × Option HeldShape :=
-  (s.placeExists p, (s.get? p).map Held.shape)
 
 /-- A machine of an execution, or of one strand's run alone from one. -/
 def SoloReached [Code C P] (c : C) (env : Env) (u : Machine P) : Prop :=
@@ -1785,7 +1924,9 @@ def MemberJoinPaths : Prop :=
     u.store.observe p = v.store.observe p
 
 /-- #1161. At every cut, the next child's ordinary inputs from the actual
-launch, against its isolated return from that launch. -/
+launch, against its isolated return from that launch.
+`memberJoinInputs_of` (`ConcurrencyProof/JoinInputs.lean`) gives it from
+the four statements below. -/
 def MemberJoinInputs : Prop :=
   MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
@@ -1795,14 +1936,130 @@ def MemberJoinInputs : Prop :=
     ∀ child key u, MemberPosition c env m z key child b.start u →
       JoinOrdinaryInput b q z u
 
+/-! #### The four parts of a later child's ordinary inputs
+
+`MemberJoinInputs` follows by induction over the cuts of `JoinPrefix`. At
+the launch, `JoinLaunch` gives the child's activation and arguments and
+`MemberJoinLaunchInputs` its other accesses. Across each earlier sibling,
+`JoinReplayed.other` keeps every place outside the sibling's footprint, and
+`MemberJoinSiblingsApart` puts there the child's arguments and accesses. The
+footprint is that of the sibling's return from the actual launch, since
+`JoinContribution` gives the varied return the same trace and activations.
+`MemberChildSources` gives the side conditions of `JoinReplayed.other`. -/
+
+/-- An access event of a child's isolated return `u` after the launch that
+is not an object's cleanup. -/
+def ChildAccess (b : MemberSite P) (u : Machine P) (a : Access) : Prop :=
+  ∃ i e, b.start.trace.size ≤ i ∧ u.trace[i]? = some e ∧ e.kind = .access a ∧
+    u.objectReleaseAt i = false
+
+/-- Such an access of child `z` at an ordinary root outside its copies: one
+that `JoinOrdinaryInput` compares. -/
+def ChildOrdinaryAccess (b : MemberSite P) (z : StrandId) (u : Machine P) (a : Access) : Prop :=
+  ChildAccess b u a ∧ OrdinaryRoot a.place.root ∧
+    ∀ j, j < b.cells.length → a.place.root ≠ (copyPlace (z, 0) j).root
+
+/-- Where the accesses of child `z`'s isolated return `u` from the actual
+launch lie, over the whole run. -/
+structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
+    (u : Machine P) : Prop where
+  /-- The run keeps the members the launch lists. -/
+  members : ∀ x ∈ b.start.members, x ∈ u.members
+  /-- An ordinary access is to storage the child owns or to a place the
+  starter's redirects reach. -/
+  own : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+    OwnRoot z a.place.root ∨ ∃ p, a.place = b.starter.reached p
+  /-- The object state it accesses is held by the starter's statement or
+  belongs to an object the child's subtree created, which the actual launch
+  does not have. -/
+  held : ∀ a, ChildAccess b u a → ∀ o, a.place.root = .state o →
+    o ∈ b.starter.reach.holding ∨ (z <+: o.1 ∧ b.start.obj? o = none)
+  /-- No object cleanup of the run releases the state the starter holds, and
+  one it releases of an object the actual launch does not have belongs to the
+  child's subtree. -/
+  kept : ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
+    e.kind = .access a → u.objectReleaseAt i = true → ∀ o, a.place.root = .state o →
+      o ∉ b.starter.reach.holding ∧ (b.start.obj? o = none → z <+: o.1)
+  /-- No access overlaps a target of the site. -/
+  targets : ∀ a, ChildAccess b u a → ∀ cl ∈ b.cells,
+    a.place.overlaps (b.starter.reached cl.cell) = false
+  /-- No ordinary access is to storage a sibling owns. -/
+  siblings : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+    ∀ z' ∈ ids, z' ≠ z → ¬ OwnRoot z' a.place.root
+  /-- Every event of the run after the launch is made inside the child: the
+  cover `ObligationsSound` gives holds of the events of its origins only. -/
+  origin : ∀ (i : Nat) (e : Event), b.start.trace.size ≤ i → u.trace[i]? = some e →
+    z <+: e.origin
+  /-- No ordinary access lies under one of the site's original cells: the
+  child's redirects send each place under a cell to its copy, whose root is
+  not the cell's. -/
+  cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+    ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true
+
+/-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
+accesses lie over its whole isolated run from the actual launch. -/
+def MemberChildSources : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
+      ChildSources b ids z u
+
+/-- #1596 (`ConcurrencyProof/JoinChildLocal.lean`). A binding that a child's
+isolated run accesses outside the child's own storage lies on the starter's
+side of every context. A start passes only values [WAIT-3], so the
+references the run holds stay within the starter's context. -/
+def MemberChildLocal : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
+      ∀ a, ChildOrdinaryAccess b z u a → ¬ OwnRoot z a.place.root →
+        ∀ act name, a.place.root = .binding act name →
+          ∀ x, IsContext m x → (x <+: b.starter.id ↔ x <+: act.1)
+
+/-- #1597 (`ConcurrencyProof/JoinLaunchInputs.lean`). Before any child is
+replayed, the isolated launch agrees with the actual one at every ordinary
+access of a child's return outside its copies. -/
+def MemberJoinLaunchInputs : Prop :=
+  MemberChildSources → MemberChildLocal → AbsentStateRootsEmpty → JoinChildrenFresh →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
+      ∀ a, ChildOrdinaryAccess b z u a → PlaceAgrees after.store b.start.store a.place
+
+/-- Neither child `z`'s arguments nor its ordinary accesses outside its
+copies in `u` are under the footprint of a sibling's isolated run to `u'`
+from the actual launch. -/
+def SiblingApart (b : MemberSite P) (z : StrandId) (u u' : Machine P) : Prop :=
+  (∀ name : String, name.startsWith copyPrefix = false →
+    ¬ InFootprint b.start u' (Place.binding (z, 0) name)) ∧
+  ∀ a, ChildOrdinaryAccess b z u a → ¬ InFootprint b.start u' a.place
+
+/-- #1598 (`ConcurrencyProof/JoinSiblingsApart.lean`). Each sibling's
+isolated run from the actual launch leaves a child's inputs alone
+(`SiblingApart`). -/
+def MemberJoinSiblingsApart : Prop :=
+  MemberChildSources →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ z' ∈ ids, z ≠ z' → ∀ child key u child' key' u',
+      MemberPosition c env m z key child b.start u →
+      MemberPosition c env m z' key' child' b.start u' → SiblingApart b z u u'
+
 /-- #1162. At every cut, the next child's frozen and word inputs, given its
 ordinary ones; and after every child, the starter's protected frozen values
-and private words, which the two executions may clean up in different
-steps. The comparison is by lifetime (`MemberRetained`), not by selection:
-it covers every frozen value neither execution has recorded dead, those
-that existed before a segment and those a child created and left alive at
-its return, selected or not. `JoinReplayed.other` gives only the selected
-ones. -/
+and words, which the two executions may clean up in different steps. The
+comparison is by lifetime (`MemberRetained`), not by selection and not by a
+word's confinement at one machine: it covers every frozen value and every
+word neither execution has recorded dead, those that existed before a
+segment and those a child created and left alive at its return, selected or
+not. `JoinReplayed.other` gives only the selected ones; `JoinReplayed.born`,
+`untouched`, `written` and `words` give the replay's comparison of the
+others. `memberJoinObjects_of` gives it from the six statements after
+`MemberJoinStorage`. -/
 def MemberJoinObjects : Prop :=
   MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
@@ -1835,9 +2092,11 @@ def MemberJoinSegments : Prop :=
 
 /-- #1164. After every child, the ordinary places the starter protects
 agree once the reductions agree, enclosing records and the dropped child
-activations included. -/
+activations included. Where the children's isolated returns lie and the
+origins of their events (#1595) separate a child's isolated write from a
+sibling's actual one. -/
 def MemberJoinStorage : Prop :=
-  MemberJoinStart → MemberJoinPaths →
+  MemberJoinStart → MemberJoinPaths → MemberChildSources →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
@@ -1846,6 +2105,92 @@ def MemberJoinStorage : Prop :=
       (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
         next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
       ∀ p : Place, OrdinaryRoot p.root → MemberRetained next u s p →
+        OutsidePreserves c env start next y p → PlaceAgrees next.store u.store p
+
+/-! ### The four parts of the object comparison (#1162)
+
+`MemberJoinObjects` follows from six statements. Three are lifetime facts
+of objects: how one step can change an object's record and roots, that an
+object with no record has empty roots, and that no object of a child's
+subtree exists before its turn. Three read them as premises: the frozen and
+word inputs at a cut, the frozen values after the last child, and the
+starter's private words after the last child. -/
+
+/-- One step from a machine an execution reaches, possibly after steps under
+other inputs, as in a run alone. An object that exists keeps existing and a
+dead one stays dead. A new object is born only by a step of its origin,
+which records its creation. The frozen root changes only where the step
+creates the object or the object is dead after it, its end of life and the
+later release of its root both. The word root changes in those cases too,
+and where an access of the step writes the word, a claim [EXEC-2, SHARE-1,
+SHARE-3]. -/
+def ObjectRootSteps : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env env' : Env) (a m m' : Machine P) (src : StepSource)
+    (o : ObjId),
+    Reaches c env (Machine.start c) a → Reaches c env' a m → stepAt c env' m src = some m' →
+    (m.obj? o ≠ none → m'.obj? o ≠ none) ∧
+    ((m.obj? o).all Obj.live = false → (m'.obj? o).all Obj.live = false) ∧
+    (m.obj? o = none → m'.obj? o ≠ none →
+      o.1 = m.originOf src.concerns ∧ ∃ e ∈ stepEvents m m', e.kind = .create o) ∧
+    (m.store.root? (.frozen o) ≠ m'.store.root? (.frozen o) →
+      (m.obj? o = none ∧ m'.obj? o ≠ none) ∨ (m'.obj? o).all Obj.live = false) ∧
+    (m.store.root? (.word o) ≠ m'.store.root? (.word o) →
+      (m.obj? o = none ∧ m'.obj? o ≠ none) ∨ (m'.obj? o).all Obj.live = false ∨
+      ∃ e ∈ stepEvents m m', ∃ a, e.kind = .access a ∧ a.writes = true ∧
+        a.place.root = .word o)
+
+/-- An object with no record has an empty frozen root and an empty word, at
+every machine an execution passes through and on a member's run alone from
+an actual birth [EXEC-2]. -/
+def AbsentRootsEmpty : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ o : ObjId,
+      (∀ u, PassesThrough c env m u → u.obj? o = none →
+        u.store.root? (.frozen o) = none ∧ u.store.root? (.word o) = none) ∧
+      ∀ y k start, MemberStart c env m y k start →
+        ∀ u, StepsAlone c env.solo y (fun _ => True) start u → u.obj? o = none →
+          u.store.root? (.frozen o) = none ∧ u.store.root? (.word o) = none
+
+/-- The first half of `MemberJoinObjects`: at every cut, the next child's
+frozen and word inputs, given its ordinary ones. -/
+def JoinObjectInputsHold : Prop :=
+  ObjectRootSteps → AbsentRootsEmpty → JoinChildrenFresh → MemberJoinStart → MemberJoinPaths →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
+      ∀ child key u, MemberPosition c env m z key child b.start u →
+        JoinOrdinaryInput b q z u → JoinObjectInput b q u
+
+/-- The second half of `MemberJoinObjects` at a frozen value: after every
+child, a frozen value neither execution has recorded dead agrees, one older
+than the launch or one a child created, selected or not. -/
+def JoinFrozenAgree : Prop :=
+  ObjectRootSteps → AbsentRootsEmpty → JoinChildrenFresh → MemberJoinStart → MemberJoinPaths →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
+      MemberControl next u t s →
+      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+        next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
+      ∀ (o : ObjId) (p : Place), p.root = .frozen o → MemberRetained next u s p →
+        OutsidePreserves c env start next y p → PlaceAgrees next.store u.store p
+
+/-- The second half of `MemberJoinObjects` at a word: after every child, a
+word neither execution has recorded dead agrees, one older than the launch or
+one a child created, selected or not. #1639 proves it. -/
+def JoinWordsAgree : Prop :=
+  ObjectRootSteps → AbsentRootsEmpty → JoinChildrenFresh → MemberJoinStart → MemberJoinPaths →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
+      MemberControl next u t s →
+      (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+        next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
+      ∀ (o : ObjId) (p : Place), p.root = .word o → MemberRetained next u s p →
         OutsidePreserves c env start next y p → PlaceAgrees next.store u.store p
 
 /-- #1034. The completed children and protection from outsiders suffice

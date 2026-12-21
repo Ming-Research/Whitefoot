@@ -13,10 +13,15 @@ Releasing a map's reserve is the generic host function `std::process::release_ma
 - replaced: The prelude function `shared_map_release_reserve` writing the map's handle was on main; the owner changed it, because it forced callers to claim a write of an unchanged handle, while writing the meter orders the release with heap readings.
 
 ### decision heap-in-use-counts-requests
-`heap_in_use` counts allocation requests and their releases, emitted storage by requested bytes and the runtime pool's storage by granted bytes.
+`heap_in_use` counts emitted allocations by requested bytes and live runtime-pool blocks by granted bytes, and deducts their releases.
 - rejected: an agent proposed querying the allocator's usable size on each release; the owner rejected it, because its meaning and availability depend on the platform allocator, and every release would pay that lookup.
 - rejected: an agent proposed allocator-wide queries on each reading; the owner rejected it, because walking arenas and locking the allocator cost too much for a reading per command, and platforms expose different quantities.
 - rejected: an agent proposed the resident set as the heap count; the owner rejected it, because pages can stay resident after their allocations are freed, so eviction would not observe its own progress.
+
+### decision an-empty-frame-spare-leaves-the-heap-count
+A waiting context can keep one empty frame block as a spare, deducting its granted size from `heap_in_use` while spare and adding it back on reuse.
+- replaced: Counting the empty spare's grant while the context held it was on main; the owner changed it, because a server's heap limit would otherwise count idle frame space that evicting keys cannot release.
+- rejected: an agent proposed returning every empty secondary frame block to the pool; the owner rejected it, because repeatedly crossing a chunk boundary would take the shared pool lock for every call and return.
 
 ### decision allocation-counters-per-driver-modulo
 Allocation counters are 64-bit, taken modulo 2^64, local to each driver or compute worker and published by single-writer atomic stores; a reading adds them and clamps a negative total to zero.

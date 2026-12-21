@@ -200,7 +200,8 @@ The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
 `ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable
 state preserves the existence and subtree contents of every place outside
-its write footprint. `ConcurrencyProof/MemberLineage.lean`
+its write footprint, from the observation at each path that no write
+covers. `ConcurrencyProof/MemberLineage.lean`
 proves `MemberLineage` directly from the actual execution and
 `MemberFacts` (#1119). `ConcurrencyProof/MemberPlaceSources.lean` proves
 `MemberPlaceSources` from the member facts, history, position and
@@ -213,8 +214,9 @@ starter, including cells with no contribution (#1121). The proof of
 frozen objects and rules out outside claims on a private word; the same
 file proves `FrozenRootKept`, that a frozen root keeps its value along any
 path from a machine at which its object exists while the object lives, and
-`FrozenNeverChanges` as its instance (#1130). All five premises are proved,
-and `MemberPlacesStable` remains open in the table.
+`FrozenNeverChanges` as its instance (#1130). `memberPlacesStable` applies
+`memberPlacesStable_of` to the five proved premises and fills the
+`MemberPlacesStable` row (#1525).
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
 `MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinAvailable.lean`
@@ -238,7 +240,36 @@ the join itself open in the table.
 (`memberJoinOrder_of`, #1131): the launch correspondence, the effect of a
 step on a place's observations, the ordinary and the object inputs of
 each child, the completed prefix of segments, and the ordinary protected
-places. The six and `MemberJoinOrder` stay open in the table.
+places. `ConcurrencyProof/JoinStart.lean` proves `MemberJoinStart` (#1159),
+including the initial targets and the counts through readiness, and
+`ConcurrencyProof/JoinPaths.lean` proves `MemberJoinPaths` (#1160).
+`ConcurrencyProof/JoinSegments.lean` proves `MemberJoinSegments` (#1163):
+each child replays from the cut's target values as its varied copy starts,
+and each target exists at the next cut because the child's first
+activation outlives its return. `ConcurrencyProof/JoinStorage.lean` proves
+`MemberJoinStorage` (#1164), the ordinary protected places and whole
+records after the last child, from `MemberChildSources` (#1595, open), and
+the machine now ends an activation a tail transfer began at its strand's
+last return.
+`ConcurrencyProof/JoinObjects.lean` derives the object inputs and the
+objects after the last child, `MemberJoinObjects`, from six statements
+(`memberJoinObjects_of`, #1162): the lifetime facts of objects
+`ObjectRootSteps`, `AbsentRootsEmpty` and `JoinChildrenFresh` (#1599), the
+inputs at a cut `JoinObjectInputsHold` (#1600), the frozen values
+`JoinFrozenAgree` (#1601) and the words after the last child
+`JoinWordsAgree` (#1602 corrects the comparison, #1639 proves it); a word is
+compared by lifetime as a frozen value is. For that comparison
+`JoinReplayed` now hands on the replay's own relation for the frozen values
+and words the replay compares, not only for those the starter selects, and
+the words the child's subtree did not create that the replay has not recorded
+dead as they were at the cut. `ConcurrencyProof/ObjectRoots.lean` proves the
+three lifetime facts (#1599) from the one-step law of `MemberObjectPlaces.lean`
+and the reserved origins of `FrameStep.Inv`, and `ConcurrencyProof/JoinFrozen.lean`
+proves the frozen values after the last child (`joinFrozenAgree`, #1601) from
+them and the event facts of `ObjectEvents.lean` (#1640). The other two
+statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`),
+the two of these six that are not proved (`JoinObjectInputsHold`,
+`JoinWordsAgree`) and `MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
@@ -249,9 +280,11 @@ The isolated step supplies the accesses to protect before comparing
 the rows. This covers entries and arguments selected by reads, even
 after earlier writes in the row. Each entry's index identifies both
 its strand and its in-order frame. With no entries the continuation
-is on top immediately. With `memberFactsRestrict` and
-`memberPlacesStable_of` over the five proved place statements the
-implication gives `MemberJoinLaunch` outright. Block Z (#822) fills both rows.
+is on top immediately. `memberJoinLaunch` in `JoinStart.lean` applies it
+to the proved `memberFactsRestrict` and `memberPlacesStable`, so
+`MemberJoinLaunch` is proved without premises and its row is proved.
+`Fixtures/MemberSteps.lean` only passes the implication's result to
+`memberJoinTransfers_of`.
 The solo execution (`Env.solo`) no longer stops at the host's
 termination, whose count includes host effects of absent strands.
 Otherwise a defined isolated host call could be untaken, and
