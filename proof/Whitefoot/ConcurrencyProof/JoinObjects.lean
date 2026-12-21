@@ -8,8 +8,8 @@ facts of objects (`ObjectRootSteps`, `AbsentRootsEmpty`,
 `JoinChildrenFresh`, #1599, in `ObjectRoots.lean`), the frozen and word
 inputs at a cut (`JoinObjectInputsHold`, #1600, `JoinObjectInputs.lean`), the
 frozen values after the last child (`JoinFrozenAgree`, #1601,
-`JoinFrozen.lean`) and the starter's private words after it
-(`JoinWordsAgree`, #1602, `JoinWords.lean`); #1604 applies it to their
+`JoinFrozen.lean`) and the words after it (`JoinWordsAgree`, #1639,
+`JoinWords.lean`); #1604 applies it to their
 proofs. The second half splits on the root: a place that is not ordinary is
 under a frozen value or a word.
 -/

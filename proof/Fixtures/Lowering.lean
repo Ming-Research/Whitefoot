@@ -266,7 +266,7 @@ gives each named constant, whose release does no work and whose names are
 distinct (`Code.consts`), and the tests of atomic statements' guards, which
 the program's events name only by the places they read. -/
 structure Lowered where
-  prog : Program T
+  prog : OwnProgram T
   facts : List (Nat × Query T) := []
   nodeFacts : List (Pt × Query T) := []
   patch : List (Pt × (Row Pt → Row Pt)) := []
@@ -1422,7 +1422,7 @@ def firstFn (fs : List (Frame Pt)) : Option Nat := fs.getLast?.map (·.point.1)
 /-- `Strands.ResultFits` for the lowering's points: while strand `y` has not
 completed, the activation it began with runs a function whose result type is
 `t`, and a result it holds is an owned value of `t`'s shape. -/
-def resultFitsB (cells : TypeCells T) (prog : Program T) (y : Strand Pt) (t : T) : Bool :=
+def resultFitsB (cells : TypeCells T) (prog : OwnProgram T) (y : Strand Pt) (t : T) : Bool :=
   (y.completed || (match firstFn y.frames with
     | some fn => ((prog[fn]?).bind (·.result)) == some t
     | none => false)) &&
@@ -1434,7 +1434,7 @@ def resultFitsB (cells : TypeCells T) (prog : Program T) (y : Strand Pt) (t : T)
 /-- `Strands.ChildOf` for the lowering's points: strand `i` is among `xs`, and
 where its result goes to a binding of frame `g`'s activation, `g`'s function
 declares that binding own-mode with a type the strand's result fits. -/
-def childOfB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)) (g : Frame Pt)
+def childOfB (cells : TypeCells T) (prog : OwnProgram T) (xs : List (Strand Pt)) (g : Frame Pt)
     (i : StrandId) : Bool :=
   match xs.find? (·.id == i) with
   | none => false
@@ -1452,7 +1452,7 @@ node for the strands `ids`, then goes on at `next`, a successor of the node in
 its function; after a join of every strand, none of `ids` has its result go
 to a binding; after the join of one binding, `ids` is the one strand whose
 result goes to that binding of `g`'s activation; each is `g`'s child. -/
-def joiningB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)) (g : Frame Pt)
+def joiningB (cells : TypeCells T) (prog : OwnProgram T) (xs : List (Strand Pt)) (g : Frame Pt)
     (ids : List StrandId) (next : Pt) : Bool :=
   match (prog[g.point.1]?).bind (·.nodes[g.point.2]?) with
   | none => false
@@ -1473,7 +1473,7 @@ def joiningB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)) (g
 /-- `Strands.AtomicWait` for the lowering's points: frame `g` is at a node
 whose last event begins an atomic statement, and `next` is a successor of the
 node in its function. -/
-def atomicWaitB (prog : Program T) (g : Frame Pt) (next : Pt) : Bool :=
+def atomicWaitB (prog : OwnProgram T) (g : Frame Pt) (next : Pt) : Bool :=
   match (prog[g.point.1]?).bind (·.nodes[g.point.2]?) with
   | none => false
   | some node =>
@@ -1484,7 +1484,7 @@ def atomicWaitB (prog : Program T) (g : Frame Pt) (next : Pt) : Bool :=
 
 /-- `Strands.StrandShape` for the lowering's points, where every point is at
 a node. -/
-def strandShapeB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)) (x : Strand Pt) : Bool :=
+def strandShapeB (cells : TypeCells T) (prog : OwnProgram T) (xs : List (Strand Pt)) (x : Strand Pt) : Bool :=
   x.redirect.isEmpty && x.within.isEmpty && decide (x.holding.length ≤ 1) && (!x.completed || x.frames.isEmpty) &&
     (match x.mode, x.frames with
      | .run, _ => true
@@ -1497,7 +1497,7 @@ def strandShapeB (cells : TypeCells T) (prog : Program T) (xs : List (Strand Pt)
 finding where the strands' identities repeat or a sequential program
 has more than one, and one for each strand out of its shape, saying whether it
 waits at a join. -/
-def shapeFindings (cells : TypeCells T) (prog : Program T) (m : Machine Pt) : List Finding :=
+def shapeFindings (cells : TypeCells T) (prog : OwnProgram T) (m : Machine Pt) : List Finding :=
   (if decide ((m.strands.map Strand.id).Nodup) && (!prog.sequential || m.strands.length == 1) then []
    else [("StrandsShape", s!"{m.strands.length} strands")]) ++
   (m.strands.filter fun x => !strandShapeB cells prog m.strands x).map fun x =>

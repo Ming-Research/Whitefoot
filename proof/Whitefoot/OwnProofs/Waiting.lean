@@ -109,7 +109,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 /-- The argument and row comparisons at the last event both see the
 state after all preceding events. -/
 private theorem checkedLast {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : Program Ty} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
+    {prog : OwnProgram Ty} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool}
     (args : programArgsApart tc pr prog = true)
     (all : programEvsAll tc pr prog ok = true) (lookup : nodeAt? tc prog pr fn j = some (c, a, node))

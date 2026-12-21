@@ -212,7 +212,7 @@ theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Fr
 omit [Code C P] in
 /-- A place typed against a stack's roots lies under a binding of one of the
 stack's activations, a constant or a state. -/
-theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : Program Ty}
+theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {t : Ty} {d : Place}
     (h : typedAt tc s (stackRootTy prog nodeOf frames s) t d = true) :
     (∃ g ∈ frames, ∃ n, d.root = .binding g.act n) ∨ (∃ c, d.root = .constant c) ∨
@@ -222,7 +222,8 @@ theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : Program Ty}
     cases hf : frames.find? (·.act == a) with
     | none => simp [typedAt, hr, stackRootTy, hf] at h
     | some g =>
-      exact .inl ⟨g, List.mem_of_find?_eq_some hf, n, by rw [beq_iff_eq.mp (List.find?_some hf)]⟩
+      have he : g.act = a := by simpa using List.find?_some hf
+      exact .inl ⟨g, List.mem_of_find?_eq_some hf, n, by rw [he]⟩
   | constant c => exact .inr (.inl ⟨c, rfl⟩)
   | state o => exact .inr (.inr ⟨o, rfl⟩)
   | frozen o => simp [typedAt, hr, stackRootTy] at h

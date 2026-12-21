@@ -24,7 +24,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 /-- A declared name of an accepted program is no machine name. -/
-private theorem declared_user {prog : Program Ty} {b : Body Ty} (hn : namesFormed prog = true)
+private theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
   unfold Body.decl? at hd
   cases h : (b.params ++ b.locals).find? (·.1 == x) with
@@ -255,7 +255,7 @@ theorem RowAccess.end_store {d : RowRun C P Ty} (x : RowAccess d)
 
 /-- The control of an atomic begin names the state it waits for and the binder holds a
 reference to it. -/
-theorem atomic_control {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem atomic_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 node.evs store act ctl = true) {x : String}

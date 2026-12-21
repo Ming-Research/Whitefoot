@@ -384,7 +384,7 @@ theorem declared_of_placeTy {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {t
     cases m <;> simp [Body.isOwn, Body.isRef, hd]
 
 /-- The event checks available when the program's places are typed. -/
-structure EvFormed (c : Ctx Ty) (prog : Program Ty) (fn : Nat) (e : Ev Ty) : Prop where
+structure EvFormed (c : Ctx Ty) (prog : OwnProgram Ty) (fn : Nat) (e : Ev Ty) : Prop where
   referent : e.referentFormed c = true
   projections : e.projectionsFormed c.body = true
   typed : evTyped c.tc prog fn c.body e = true
@@ -400,7 +400,7 @@ theorem formedFor_own {c : Ctx Ty} {e : Ev Ty} (hd : e.referentFormed c = true) 
   refine ⟨hd, ?_⟩
   cases e <;> first | exact True.intro | exact fun _ _ h => .inl h
 
-theorem EvFormed.forAll {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {e : Ev Ty}
+theorem EvFormed.forAll {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     (hf : EvFormed c prog fn e) : FormedFor (fun _ => True) c e := by
   refine ⟨hf.referent, ?_⟩
   have decl (p : RPlace Ty) {t : Ty} (ht : c.body.placeTy c.tc p = some t) :
@@ -513,11 +513,11 @@ theorem TargetsLive.leaves {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (ls
     TargetsLive (useLeaves c a ls).1 :=
   (ha.tracked.leaves c ls).all
 
-theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : Program Ty} {fn : Nat}
+theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : OwnProgram Ty} {fn : Nat}
     (e : Ev Ty) (hf : EvFormed c prog fn e) : TargetsLive (evStep c a e).1 :=
   (ha.tracked.event c e hf.forAll).all
 
-theorem TargetsLive.events {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : Program Ty} {fn : Nat}
+theorem TargetsLive.events {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : OwnProgram Ty} {fn : Nat}
     (es : List (Ev Ty)) (hf : ∀ e ∈ es, EvFormed c prog fn e) :
     TargetsLive (es.foldl (fun s e => (evStep c s e).1) a) :=
   (ha.tracked.events c es (fun e he => (hf e he).forAll)).all
@@ -640,7 +640,7 @@ theorem entry_targets : ∀ h ∈ (entryState b).holders, ∀ l ∈ h.targets, �
         simp [Loc.root]
 
 /-- The node facts the pass's preservation reads, for every node of the body. -/
-def NodesFormed (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog : Program Ty) (fn : Nat)
+def NodesFormed (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog : OwnProgram Ty) (fn : Nat)
     (b : Body Ty) : Prop :=
   ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs, EvFormed (ctxAt tc pr b j) prog fn e
 
@@ -684,7 +684,7 @@ theorem input_live (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder 
 
 /-- The settled pass keeps the tracked roots live on entry to and after
 each node. Only the event steps need the formation checks. -/
-theorem pass_live_for {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
+theorem pass_live_for {prog : OwnProgram Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
     (hp : FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass extra)
     (hform : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     (hn : ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs,
@@ -727,7 +727,7 @@ theorem pass_live_for {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Quer
     exact hi.events _ _ (hn j hj)
 
 /-- With typed formations every binding root of a valid holder is live. -/
-theorem pass_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
+theorem pass_live {prog : OwnProgram Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
     (hp : FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass extra)
     (hform : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     (hn : NodesFormed tc (ask fn) prog fn b) (j : Nat) (hj : j < b.nodes.length) :

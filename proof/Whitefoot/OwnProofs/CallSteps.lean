@@ -62,7 +62,7 @@ theorem Realized.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : Realized C P
 /-! ## The names and values bound on entry -/
 
 /-- The call binds each parameter and each saved entry copy once. -/
-theorem boundNames_nodup [DecidableEq Ty] {prog : Program Ty} {b : Body Ty}
+theorem boundNames_nodup [DecidableEq Ty] {prog : OwnProgram Ty} {b : Body Ty}
     (h : namesFormed prog = true) (hb : b ∈ prog) : b.boundNames.Nodup := by
   unfold namesFormed at h
   have hbody := List.all_eq_true.mp h b hb
@@ -377,7 +377,7 @@ private theorem bound_name_cases {b : Body Ty} {x : String} (hx : x ∈ b.boundN
 
 /-- Neither an ordinary parameter nor a saved entry copy can be
 mistaken for an argument temporary of a self transfer. -/
-private theorem bound_not_arg [DecidableEq Ty] {prog : Program Ty} {b : Body Ty}
+private theorem bound_not_arg [DecidableEq Ty] {prog : OwnProgram Ty} {b : Body Ty}
     (hf : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ x ∈ b.boundNames, x.startsWith "$arg" = false := by
   have h := List.all_eq_true.mp hf b hb
@@ -3934,7 +3934,7 @@ private theorem localArgumentLive {e : Ev Ty} {fn : Nat} {ws : List (RPlace Ty)}
 
 /-- Both controls bind the same signature, including its entry copies.
 Only an update has a leading argument outside the event's argument list. -/
-private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev Ty)}
+private theorem checked_call {prog : OwnProgram Ty} {fn fa : Nat} {evs : List (Ev Ty)}
     {rows : List RowEvent}
     {e : Ev Ty} {ws : List (RPlace Ty)} {a : AState Ty} {entry resume : P} {dests : List Place}
     (he : evs.getLast? = some e) (hc : e.callee = some (fa, ws)) (hb : prog[fa]? = some b)
@@ -4132,7 +4132,7 @@ end
 
 /-- Every effect entry has a reference parameter. Its saved entry
 target is read even when the parameter has since been rebound. -/
-private theorem rowParameter {prog : Program Ty} {b : Body Ty} {e : RowEntry}
+private theorem rowParameter {prog : OwnProgram Ty} {b : Body Ty} {e : RowEntry}
     (params : rowsOnRefParams prog = true) (hb : b ∈ prog) (he : e ∈ b.row) :
     ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params := by
   have hr := List.all_eq_true.mp params b hb
@@ -4176,7 +4176,7 @@ private theorem mem_last_event {ev : Ev Ty} {es : List (Ev Ty)} (h : es.getLast?
       rw [List.getLast?_cons_cons] at h
       exact List.mem_cons_of_mem _ (ih h)
 
-private theorem typed_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+private theorem typed_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {ev : Ev Ty}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (he : node.evs.getLast? = some ev) :
@@ -4650,7 +4650,7 @@ private theorem nodeChecked [Code C P] {R : Realized C P Ty}
 
 private theorem RefsBelow.row {cuts : List Nat} (h : RefsBelow n st) (ha : act.2 < n)
     (older : ∀ k ∈ cuts, k ≤ act.2)
-    {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {sa : AState Ty} {node : Node Ty} {store : Store} {rows : List RowEvent} {ctl : Control P}
     {frames : List (Frame P)} {before : Nat → Option Store}
     (checked : Creation.Checked c node.evs) (good : Joins.Good Creation.OffState sa)
@@ -4745,7 +4745,7 @@ private theorem copies_below {b : Body Ty} {args : List (String × Held)}
     · cases hv
 
 private theorem RefsBelow.call (h : RefsBelow n st) (ha : act.2 < n)
-    {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {sa : AState Ty} {es : List (Ev Ty)} {rows : List RowEvent}
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hc : controlMatches c fn prog nodeOf val sa es st act (.call entry args dests resume) = true)
@@ -5554,7 +5554,7 @@ private theorem prepared (hp : noPreparedRefs u act = true) : noPreparedRefs v a
 include ha in
 private theorem waits {above : ActId}
     (hab : ∀ b : Body Ty, writeEntryPlaces v b above = writeEntryPlaces u b above)
-    {tc : TypeCells Ty} {prog : Program Ty}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j fa : Nat} {dests : List Place}
     (hw : waitsHeld tc prog pr u fn j act fa above dests = true) :
     waitsHeld tc prog pr v fn j act fa above dests = true := by
@@ -5734,7 +5734,7 @@ private def ContinuesIn (nodeOf : P → Option (Nat × Nat)) (fn : Nat) : Contro
   | .ret _ => True
   | _ => False
 
-private theorem continuesIn [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+private theorem continuesIn [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {nodeOf : P → Option (Nat × Nat)} {fn j : Nat}
     {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {val : Valuation} {store : Store}
     {act : ActId} {ctl : Control P}
@@ -6799,14 +6799,14 @@ end
 
 /-! ## The caller's resume edge -/
 
-private theorem accepted_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+private theorem accepted_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {c : Ctx Ty} {a : AState Ty}
     {node : Node Ty} {e : Ev Ty} (ha : accepted tc pr prog = true)
     (hn : nodeAt? tc prog pr fn j = some (c, a, node)) (he : node.evs.getLast? = some e) :
     (evStep c (stateBeforeLast c a node.evs) e).2 = [] :=
   event_not_rejected ha hn node.evs.dropLast e [] (split_last he)
 
-private theorem typed_callee [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+private theorem typed_callee [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {fn fa : Nat} {b : Body Ty} {e : Ev Ty} {ws : List (RPlace Ty)}
     (ht : evTyped tc prog fn b e = true) (hc : e.callee = some (fa, ws)) :
     ∃ cb, prog[fa]? = some cb := by
@@ -6894,7 +6894,7 @@ private theorem call_no_tail [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     | scopeExit _ => simp [Ev.callee] at hcall
     | _ => rfl
 
-private theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty}
+private theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn j k : Nat} {b : Body Ty} {node : Node Ty}
     (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (hedge : k ∈ node.succ ∨ node.back = some k) :
@@ -8002,7 +8002,7 @@ private theorem RowContext.constantTarget {q : Place} {u : Ty}
   have rt : d.R.rootTy d.st.frames before (.constant name) = some a := by
     rw [← hr]
     exact ha
-  have find (prog : Program Ty)
+  have find (prog : OwnProgram Ty)
       (found : (prog.findSome? fun b => (b.consts.find? (·.1 == name)).map Prod.snd) = some a) :
       ∃ b ∈ prog, (name, a) ∈ b.consts := by
     induction prog with
