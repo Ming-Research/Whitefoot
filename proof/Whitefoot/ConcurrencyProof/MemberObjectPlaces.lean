@@ -231,9 +231,9 @@ private theorem Creates.of {k : EvKind} (n : NoWrite L r k) : Creates L r k := b
   intro a ha hr
   obtain ⟨no, cons⟩ := n a ha hr
   cases hk : a.kind with
-  | read => exact .inl hk
+  | read => exact .inl rfl
   | write => exact (no hk).elim
-  | consume => exact .inr (.inr ⟨hk, cons hk⟩)
+  | consume => exact .inr (.inr ⟨rfl, cons hk⟩)
 
 private theorem lifeDead (eq : life n o = life m o) : life m o = some false → life n o = some false :=
   fun h => eq.trans h
@@ -507,7 +507,7 @@ private theorem closed {handle dest : Place} {hs : List ObjId} {ps : List Pendin
   have destNe : r ≠ dest.root := target.other adm (by simp) rfl
   obtain ⟨keep, owed⟩ := endOne (o := o) (r := r) (by simpa using destNe) h
   exact ⟨(Quiet.store store (putOther put handleNe)).trans
-    ((Quiet.emit s (by simp [NoWrite])).trans keep), owed⟩
+    ((Quiet.emit s (by simp [NoWrite, Ne.symm handleNe])).trans keep), owed⟩
 
 private theorem Quiet.reduce {reach : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell} (target : Target o r)
@@ -948,6 +948,7 @@ private theorem cleanup (ok : Valid o r m) {i : ObjId} {dest : Option Place} {ps
       · exact .inl ((putOther put ne).trans (Store.root?_setRoot_other _ _ root))
     refine ⟨(first.store store allowed).post (Quiet.emit s ?_), by simp [Queue]⟩
     simp [NoWrite, Ne.symm ne]
+    exact fun h => death h.symm
 
 private theorem released (ok : Valid o r m) {p : Place} {walk : Owned → List ObjId}
     {ps : List Pending} (owed : r = p.root → life m o = some false)
@@ -1475,7 +1476,7 @@ private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) 
       cases hk : b.kind with
       | read => exact (notRead hk).elim
       | write => exact (no hk).elim
-      | consume => exact .inr ⟨hk, cons hk⟩
+      | consume => exact .inr ⟨rfl, cons hk⟩
 
 /-! ## The row's trace and the single-step law -/
 
@@ -1500,7 +1501,7 @@ private theorem accessEvent {a : Access} {evs : List RowEvent} :
 private theorem rowState (ok : Valid o r m) (s : StrandId) (store : Store) (evs : List RowEvent) :
     let u := m.afterRow s store evs
     Valid o r u ∧ life u o = life m o ∧ u.store.root? r = store.root? r ∧
-      u.counts (m.originOf s) = m.counts (m.originOf s) ∧ u.originOf s = m.originOf s ∧
+      (∀ x, u.counts x = m.counts x) ∧ u.originOf s = m.originOf s ∧
       (∀ z ∈ m.members, z ∈ u.members) ∧
       u.trace.toList = m.trace.toList ++ events s (m.originOf s) evs := by
   let b := ({m with store} : Machine P).emit s (evs.map RowEvent.toEvKind)
@@ -1519,7 +1520,8 @@ private theorem rowState (ok : Valid o r m) (s : StrandId) (store : Store) (evs 
   refine ⟨q.valid valid, q.live.trans ?_, q.root.trans ?_, ?_, ?_, ?_, ?_⟩
   · rw [shape] <;> rfl
   · rw [shape]
-  · change (b.noteClaims (RowEvent.accesses evs)).counts _ = _
+  · intro x
+    change (b.noteClaims (RowEvent.accesses evs)).counts x = m.counts x
     unfold Machine.counts
     rw [counts, shape]
   · change (b.noteClaims (RowEvent.accesses evs)).originOf s = _
@@ -1618,7 +1620,7 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
         cases hk : b.kind with
         | read => exact (notRead hk).elim
         | write => exact (no hk).elim
-        | consume => exact .inr ⟨hk, cons hk⟩
+        | consume => exact .inr ⟨rfl, cons hk⟩
 
 private theorem runRow [Code C P] {c : C} {env : Env} {t : Strand P} {e : List Effect}
     (ok : Valid o r m) (lookup : m.strand? s = some t) (run : t.mode = .run)
@@ -1650,7 +1652,7 @@ private theorem launchLife [Code C P] {c : C} {env : Env} {t : Strand P} {f : Fr
     (move : applyControl env (m.afterRow t.id store evs) {t with steps := t.steps + 1}
       f fs (.overlap entries cells next) accs eff = .next n e) :
     life n o = life m o ∧ (n.counts o.1).creations = (m.counts o.1).creations := by
-  obtain ⟨valid, live, _, _, _, _, _⟩ := rowState ok t.id store evs
+  obtain ⟨valid, live, _, count, _, _, _⟩ := rowState ok t.id store evs
   have good := ok.threads t (List.mem_of_find?_eq_some lookup)
   have thread : Thread r (life (m.afterRow t.id store evs) o) {t with steps := t.steps + 1} := by
     rw [live]
@@ -1660,7 +1662,7 @@ private theorem launchLife [Code C P] {c : C} {env : Env} {t : Strand P} {f : Fr
     good.1 g (by rw [frames]; exact List.mem_cons_of_mem _ hg)
   have q := launches (t := {t with steps := t.steps + 1}) ok.target thread head rest move
   refine ⟨q.live.trans live, ?_⟩
-  rw [q.count, Machine.afterRow_counts]
+  rw [q.count, count]
 
 /-- The step that reaches an overlap site, the row of whose strand gives an overlap
 control, keeps every object's life and every origin's creation count. -/
@@ -1685,7 +1687,8 @@ theorem launchStep [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame P}
   rw [reach] at move
   simp only [frames, row] at move
   rw [← frames] at move
-  exact launchLife ok lookup frames move
+  have h := launchLife (store := store) (evs := evs) ok lookup frames move
+  exact h
 
 private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
     (ok : Valid o r m) (move : stepStrand c env m s = .next n e) : Change c o r m n s := by

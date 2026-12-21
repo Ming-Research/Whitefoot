@@ -131,7 +131,7 @@ theorem stepFrozen (law : StepLaw c) {src : StepSource} (ok : Valid o (.frozen o
     cases hk : b.kind with
     | read => exact (notRead hk).elim
     | write => exact (no hk).elim
-    | consume => exact .inr ⟨hk, q.live.trans (cons hk)⟩
+    | consume => exact .inr ⟨rfl, q.live.trans (cons hk)⟩
 
 /-- The frozen root's events along a path from a machine that holds the
 object's invariant, to a machine at which the object is not dead. -/
