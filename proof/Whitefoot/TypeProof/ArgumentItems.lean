@@ -107,7 +107,7 @@ private theorem nullary {found : Found} {site : Site}
   · have lookupOk : lookup sc (typeNameUse q pt site) = .ok found := hit
     have empty : (expandArgs sc pt site []).1 = some [] :=
       Scope.fromNil (sc := sc) (pt := pt) (s := site) []
-    simp [typeApplicationFault, lookupOk, empty, eq, kindsAgree] at ok
+    simp [typeApplicationFault, lookupOk, empty, eq] at ok
   · exact ⟨[a], .noCallbacks (.atom _ _ _ _ _ _
       (by intro p n more h; cases h; exact plain) read atom part) (by simp)⟩
 

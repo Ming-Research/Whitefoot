@@ -62,6 +62,7 @@ theorem SuppliesNominal.written_eq {out o s ws j tok q}
     rename_i hop p _
     cases (pick.unique p).2.1
     cases plain.symm.trans hop.target
+  | member => cases (pick.unique ‹Picks ..›).2.1
 
 /-- An ordinal inside the application list cannot be supplied by an
 entry or a different binding with the same expansion. -/
@@ -102,6 +103,63 @@ theorem SuppliesNominal.in_args {out o s ws j path tok q k r b src target args x
     cases head.symm.trans hd
     rw [expands_functional read ex] at lt
     omega
+  | member => cases (pick.unique ‹Picks ..›).2.1
+
+private theorem noChild {out o s items i path}
+    (splitItems : takeItems 1 (List.length items) [] = some (items, []))
+    (inner : SuppliesNominal out o s items i path) : False := by
+  cases items with
+  | nil => cases inner <;> cases ‹Picks ..›
+  | cons => cases splitItems
+
+/-- An unapplied member has no written children at the forwarding
+site. Its entire child path belongs to the selected entry. -/
+theorem SuppliesNominal.in_member {out o s ws j path tok q r b i src e}
+    (h : SuppliesNominal out o s ws j path)
+    (pick : Picks o.sc o.pt s o.tok ws j tok [.fnArg q 0] 0)
+    (hop : MemberHop (o.atToken tok) q r b i src e) :
+    SuppliesNominal out ⟨src, none, e.site, entryRoot b i, 0⟩ e.site [entryItem e] 0 path := by
+  cases h with
+  | written | binding | entry =>
+    cases (pick.unique ‹Picks ..›).2.1
+  | child =>
+    rename_i splitItems _ inner p
+    cases (pick.unique p).2.1
+    exact False.elim (noChild splitItems inner)
+  | member =>
+    rename_i _ _ inner
+    have other := ‹MemberHop ..›
+    obtain ⟨rfl, eq, _⟩ := pick.unique ‹Picks ..›
+    cases eq
+    cases hop.target.symm.trans other.target
+    cases hop.scope.symm.trans other.scope
+    cases hop.entry.symm.trans other.entry
+    exact inner
+
+/-- A function with its own arguments must enter those arguments
+at the selected token, even if another entry supplies the same value. -/
+theorem SuppliesNominal.in_function {out o s ws j tok q n rest items i path}
+    (h : SuppliesNominal out o s ws j (i :: path))
+    (pick : Picks o.sc o.pt s o.tok ws j tok (.fnArg q n :: rest) 0)
+    (pos : n ≠ 0)
+    (read : takeItems (rest.length + 1) n rest = some (items, [])) :
+    SuppliesNominal out (o.atToken (tok + 1)) s items i path := by
+  cases h with
+  | binding | entry => cases (pick.unique ‹Picks ..›).2.1
+  | member =>
+    have eq := (pick.unique ‹Picks ..›).2.1
+    cases eq
+    contradiction
+  | child =>
+    rename_i splitItems role p inner
+    obtain ⟨rfl, eq, _⟩ := pick.unique p
+    cases eq
+    rcases role with ⟨_, eq, _⟩ | ⟨_, _, _, len, eq⟩
+    · cases eq
+    · cases eq
+      rw [len, Nat.zero_add] at splitItems
+      cases splitItems.symm.trans read
+      exact inner
 
 theorem applicationChecks_of {sc : NameScope}
     (reports : ApplicationReports sc)
