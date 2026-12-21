@@ -219,11 +219,11 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
       have c := reports.binding q items' head dst xs read wrong
       rw [clean] at c
       exact not_cites c
-    · intro headers interfaces records heads
+    · intro interfaces records heads
       apply fullList_of
       intro x hx b hb
       exact nodeOk_of (items interfaces records q items' head dst xs read x hx)
-        (fun r ys sub => heads x hx r ys sub) (expand headers _ _ _ _ read.2 x hx) b hb
+        (fun r ys sub => heads x hx r ys sub) (expand records.bindingHeaders _ _ _ _ read.2 x hx) b hb
   initializer c mem id xs read := by
     have used : ArgumentUse sc c.site (.nominal id xs) :=
       .inr (.inr ⟨id, xs, ⟨none, c, .inr ⟨rfl, mem⟩, rfl, read.1, read.2⟩, rfl⟩)
@@ -241,7 +241,7 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
       · have bad := (reports.initializer c mem).2 id xs expected read hk same
         rw [clean] at bad
         exact (not_cites bad).elim
-    · intro headers interfaces records heads
+    · intro interfaces records heads
       apply fullList_of
       intro x hx b hb
       have sub : Subterm (.nominal id xs) b := .nominal _ _ _ _ hx hb
@@ -252,7 +252,7 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
         (fun b' sub' => by
           cases sub' with
           | self => simp [paramIn]
-          | nominal _ _ y _ hy inner => exact expand headers _ _ _ _ read.2 y hy _ inner)
+          | nominal _ _ y _ hy inner => exact expand records.bindingHeaders _ _ _ _ read.2 y hy _ inner)
       exact ok b sub
   uses := uses_of nominals functions calls params direct types
 

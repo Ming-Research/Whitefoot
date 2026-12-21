@@ -251,13 +251,11 @@ structure NominalReports (sc : NameScope) : Prop where
   origins : ∀ s a id xs sel ks, SelectedUse sc s a id xs sel →
     nominalHeader sc id = some ks → fitsNominal sc id xs = false → sel.report id ks xs
 
-/-- The program's bindings declare no parameters, its modules'
-interface records are listed and its records have the source shape,
-which splits each function argument as the raw FN-3 check reads it, and
-a forwarded member's receiver introduces the group whose binders it
-forwards. -/
+/-- The program's modules' interface records are listed and its records
+have the source shape, which splits each function argument as the raw
+FN-3 check reads it and gives its bindings no parameters, and a forwarded
+member's receiver introduces the group whose binders it forwards. -/
 structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
-  headers : BindingHeadersEmpty sc.p
   interfaces : InterfacesRecorded sc.p
   records : CompleteRecords sc.p
   member : s = sc.d.site → ∀ (gi : Nat) g r (src : NameScope), sc.d.header.generics[gi]? = some g →
@@ -268,8 +266,13 @@ structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
 theorem SourceFormat.useBindings {sc : NameScope} (source : SourceFormat sc.p)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) (s : Site)
     (a : Argument) : UseBindings sc s a :=
-  ⟨source.bindingHeaders, source.interfacesRecorded, source.shape, fun _ gi g _ _ hg group _ _ _ _ _ _ _ =>
+  ⟨source.interfacesRecorded, source.shape, fun _ gi g _ _ hg group _ _ _ _ _ _ _ =>
     introduction_kind (valid g (List.mem_of_getElem? hg)) group⟩
+
+/-- No binding a use can enter declares a parameter. -/
+theorem UseBindings.headers {sc : NameScope} {s : Site} {a : Argument} (u : UseBindings sc s a) :
+    BindingHeadersEmpty sc.p :=
+  u.records.bindingHeaders
 
 /-- Projection to a field needs the scope of every parameter and the
 kind list of every nominal. Function nodes contribute their children. -/
@@ -376,7 +379,7 @@ structure ExpansionWitnesses (sc : NameScope) : Prop where
     (∃ ys, Expands sc (some i) c.site c.bare ys)
 
 def ListScope (sc : NameScope) (xs : List Argument) : Prop :=
-  BindingHeadersEmpty sc.p → InterfacesRecorded sc.p → CompleteRecords sc.p → ListHeaders sc xs →
+  InterfacesRecorded sc.p → CompleteRecords sc.p → ListHeaders sc xs →
     fullList sc (header sc) xs = true
 
 /-- Existing applications are compared before asking about the scope

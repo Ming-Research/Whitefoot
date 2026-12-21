@@ -94,10 +94,6 @@ theorem CompleteRecords.bindingHeaders {p : Program} (source : CompleteRecords p
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
   simpa only [SourceRecord.genericHeader, kind, List.isEmpty_iff] using shape.1
 
-theorem SourceFormat.bindingHeaders {p : Program} (source : SourceFormat p) :
-    BindingHeadersEmpty p :=
-  CompleteRecords.bindingHeaders source.shape
-
 /-- Every registered module whose interface record declares something
 lists that record among its own [MOD-2]. A type another module's
 interface declares is then a declaration of that module's inventory,
