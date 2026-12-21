@@ -267,6 +267,26 @@ impl State<'_> {
         Ok(Some(at))
     }
 
+    /// The length at `point` of the key set the subscript `keys` of a map
+    /// selects by, as a read of `ks^.len` there gives it: the storage the
+    /// subscript names, where it names one place, and otherwise the length
+    /// below the subscript's value.
+    pub(crate) fn key_set_length(&mut self, point: Point, keys: IrValueId) -> Result<Option<ValueId>, StateFailure> {
+        let length = Step::Measure(CheckedMeasure::Length);
+        if let Some(targets) = self.path_targets(keys, &mut Vec::new())?
+            && let [(root, raw)] = targets.as_slice()
+        {
+            let root = *root;
+            let start = self.root_named(root)?;
+            if let Some(mut path) = self.convert(start, raw, super::table::Subscripts::Classes, None)? {
+                path.push(length);
+                return self.value_at(point, root, &path);
+            }
+        }
+        let value = self.class(keys)?;
+        self.sub(value, vec![length]).map(Some)
+    }
+
     /// The capacity beside a window's length, read at the same version and
     /// path: `len <= cap` holds of every window in every state [MSR-1]. `None`
     /// where `length` is no window's length read at a path.

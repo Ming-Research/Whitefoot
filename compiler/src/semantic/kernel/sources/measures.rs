@@ -14,7 +14,7 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
-use crate::semantic::kernel::state::values::{Step, ValueId};
+use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure};
 use crate::semantic::model::{CheckedConstant, CheckedMeasure, CheckedType, CheckedValue};
 
@@ -160,8 +160,9 @@ pub(crate) fn borrow(
             let Some(length) = state.reference_measure(result, CheckedMeasure::Length)? else {
                 return Ok(());
             };
-            let keys = state.class(*offset)?;
-            let keys = state.sub(keys, vec![Step::Measure(CheckedMeasure::Length)])?;
+            let Some(keys) = state.key_set_length(point, *offset)? else {
+                return Ok(());
+            };
             holds(&[(length, 1)], Written::Equal, &[(keys, 1)], 0)
                 .into_iter()
                 .collect()
