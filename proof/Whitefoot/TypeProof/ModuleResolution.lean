@@ -723,10 +723,6 @@ private theorem prelude_classes {name : String} {c : DeclClass}
     subst c
     simp [DeclClass.domain] at dom
 
-def bindUse (q : Modules.Path) (s : Site) : NameUse :=
-  { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-    rule := "FN-3", cond := 1, point := none, site := s }
-
 private theorem binding_lookup (h : bindingFaults sc sc.d = []) {xs : List TyW}
     (b : sc.d.bindsTo = some (q,xs)) (site : s = (sc.d.sitesAt 0 0 sc.d.site).argument)
     (ok : lookup sc (bindUse q s) ≠ .error .qualified) :
@@ -735,7 +731,6 @@ private theorem binding_lookup (h : bindingFaults sc sc.d = []) {xs : List TyW}
   | ok x => exact ⟨x,rfl⟩
   | error miss =>
     subst s
-    unfold bindUse at e
     simp only [bindingFaults, b, e] at h
     cases miss <;> first | contradiction | exact (ok e).elim
 
@@ -795,6 +790,28 @@ theorem interface_lookups {r : DeclRef} {a : DeclView}
   refine ⟨?_, look.2⟩
   simp only [groupTarget, look.1, kind]
   rfl
+
+/-- Once a group lookup selects an interface, restricting the role to
+interfaces keeps that very declaration. -/
+theorem binding_interface {r : DeclRef} {a : DeclView}
+    (locals : sc.locals = localsOf sc.d)
+    (group : groupTarget sc none s q = some (.iface r a)) :
+    lookup sc (bindUse q s) = .ok (.target (.decl r a) .interface) := by
+  unfold groupTarget at group
+  split at group
+  next ref decl cls found =>
+    split at group
+    · cases group
+    split at group
+    next kind =>
+      have eq : decl.kind = .interface := by
+        cases k : decl.kind <;> first | rfl | (rw [k] at kind; contradiction)
+      have selected := (interface_lookups (s := s) (q := q)
+        (PartTypes.target_source rfl found).1 eq locals).2
+      cases group
+      exact selected
+    · contradiction
+  · contradiction
 
 theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (mem : (f,d) ∈ moduleDecls p m) :
