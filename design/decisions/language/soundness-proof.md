@@ -447,6 +447,10 @@ The ordered replay at a nested join has seven parts: the counterexample to the o
 A later child's ordinary inputs at a cut are proved in five parts: the statements and composition, then the child run's sources, its reference locality, agreement at launch and siblings apart.
 - rejected: an agent proposed proving all five parts in one item; the architect rejected it for the owner, because several thousand lines would be written in sequence, a stalled part would hold up the rest, and one review would carry them all.
 
+### decision child-run-sources-proof-has-two-parts
+The child run's sources are proved in two parts: the corrections with the fields that need no walk of the isolated run, then that walk with the four fields that do.
+- replaced: proving the child run's sources in one item was on main; the architect changed it for the owner, because the proved fields and the held/kept correction would wait for several thousand lines of new walk proof, and other work that depends on the correction would wait too.
+
 ### decision child-run-facts-are-stated-in-child-sources
 ChildSources states each fact of a child's isolated run that the launch, sibling and storage proofs read, such as where an access lies and that each event is the child's; they track no events.
 - rejected: an agent proposed proving in the launch part that every event of the child's isolated run has its origin under the child; the architect rejected it for the owner, because it redoes the step analysis with event origins, hundreds of lines, and repeats the sources part's event tracking.
