@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinLaunch
+import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 import Whitefoot.ConcurrencyProof.JoinStart
 import Whitefoot.ConcurrencyProof.MemberLineage
 import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
@@ -25,7 +26,9 @@ each place it covers, and at each first binding no copy of the site names. A
 child's access is at such a place unless it is at one of its own first
 bindings, and the pause agrees there because no step outside the starter's
 subtree writes it (`Ordinary.protect`, or `Ordinary.privateBinding` for a
-binding the child's own activations hold).
+binding the child's own activations hold). The cover `Ordinary.protect` needs
+is `ObligationsSound`'s, which holds of the events made inside the child, and
+`ChildSources.origin` says all of them are (`childCovered`).
 -/
 
 namespace Kernel
@@ -54,6 +57,25 @@ theorem ownBinding_prefix {z : StrandId} {act : ActId} {name : String}
 theorem cover_of_child {u : Machine P} {x z : StrandId} {a : Access}
     (h : EnclosingCover V den u z a) (xz : x <+: z) : EnclosingCover V den u x a :=
   fun w key mem taken pre => h w key mem taken (ov_prefix_trans pre xz)
+
+/-- Every access of a child's isolated return after the launch is covered by
+the views of the child's site and of the sites enclosing it: `ObligationsSound`
+states it of each event made inside the child, and every such event is
+(`ChildSources.origin`). -/
+theorem childCovered {next : Machine P} {t : Strand P} {z : StrandId} {child : Strand P}
+    {key : MemberKey} {u : Machine P}
+    (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    (hz : z ∈ ids) (pos : MemberPosition c env m z key child b.start u)
+    (sources : ChildSources b ids z u) {a : Access} (acc : ChildAccess b u a) :
+    EnclosingCover V den u z a := by
+  obtain ⟨i, e, hge, hi, hka, hra⟩ := acc
+  obtain ⟨_, key0, _, _, _, fresh0, pos0, _⟩ := ctx.available.children z hz
+  have born0 : (z, key0) ∈ b.start.members := by
+    obtain ⟨_, _, _, _, _, _, born, _⟩ := pos0.birth
+    exact born
+  have starts0 : b.Starts z key0 := JoinProtection.startsAt ctx.ready.wait born0 fresh0
+  exact JoinSiblingsApart.childCover ctx.facts ctx.ready.wait.launch starts0 pos0.birth
+    pos.alone hi (sources.origin i e hge hi) hka hra
 
 /-- What no step outside the starter's subtree writes at a place, it writes at
 no place the place covers. -/
@@ -121,11 +143,11 @@ theorem footprint (facts : MemberFacts c env J V den T m)
     (avail : JoinAvailable c env T m y st b ids) (launched : JoinLaunch b ids n after)
     (pre : b.starter.id <+: b.frame.origin) {z : StrandId} (hz : z ∈ ids)
     {u : Machine P}
-    (sources : ChildSources V den b ids z u)
+    (sources : ChildSources b ids z u)
     (locality : ∀ a, ChildOrdinaryAccess b z u a → ¬ OwnRoot z a.place.root →
       ∀ act name, a.place.root = .binding act name →
         ∀ x, IsContext m x → (x <+: b.starter.id ↔ x <+: act.1))
-    {a : Access} (acc : ChildOrdinaryAccess b z u a) :
+    {a : Access} (acc : ChildOrdinaryAccess b z u a) (covered : EnclosingCover V den u z a) :
     OutsideFootprint c env start m y a.place := by
   obtain rfl : b.starter.id = y := pos.id
   obtain ⟨hist, reachStart, through, toStart, rest, tail⟩ := history facts ready pos
@@ -144,7 +166,7 @@ theorem footprint (facts : MemberFacts c env J V den T m)
       rw [avail.reach]
     have sel : Ordinary.Selected V den start m u b.starter.id st a :=
       ⟨fun x hx => sources.members x (path.members start b.start reachStart toStart rest x hx),
-        cover_of_child (sources.covered a acc.1) yz,
+        cover_of_child covered yz,
         by
           rcases sources.own a acc.1 acc.2.1 with ownz | ⟨p, hp⟩
           · exact .inr (ownRoot_of_prefix ownz yz)
@@ -191,7 +213,7 @@ theorem memberJoinLaunchInputs : MemberJoinLaunchInputs := by
       fun z' hz' name h => first ⟨z', hz', name, h⟩
     refine starts a.place away ?_
     have fp := JoinLaunchInputs.footprint ctx.facts ctx.ready ctx.paused ctx.available
-      ctx.launched pre hz src loc acc
+      ctx.launched pre hz src loc acc (JoinLaunchInputs.childCovered ctx hz pos src acc.1)
     intro q hq
     have rq : q.root = a.place.root := (ov_covers_iff.mp hq).1
     exact JoinLaunchInputs.pauseAgrees ctx.ready ctx.paused

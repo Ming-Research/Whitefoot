@@ -16,7 +16,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
 
 /-- A run compares different positions. Both loops compare the iteration
 with itself, under the certified relations exactly in the third case. -/
-private theorem permittedPairs (v : SiteView Q) {n i j : Nat}
+theorem permittedPairs (v : SiteView Q) {n i j : Nat}
     (fits : v.fitsLaunch true n = true) (ok : v.permits J = true)
     (hi : i < n) (hj : j < n) (ne : i ≠ j) :
     ∃ sep, (sep = J.separate ∨ ∃ l b rels, v = .certified l ∧
@@ -43,7 +43,7 @@ private theorem permittedPairs (v : SiteView Q) {n i j : Nat}
     exact ⟨J.separateWith rels, .inr ⟨l, b, rels, rfl, steps, rfl⟩,
       fun a ha d hd => pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd⟩
 
-private theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
+theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     (left : b.Starts z k) (right : b.Starts w l) (ne : k.index ≠ l.index) :
     ∀ r, OwnRoot z r → ¬ OwnRoot w r := by
   have apart : ∀ o, z <+: o → w <+: o → False := by
@@ -154,13 +154,13 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
   exact List.mem_append_right _ member
 
 
-private theorem sameView {b : MemberSite P} {z w : StrandId} {k l : MemberKey}
+theorem sameView {b : MemberSite P} {z w : StrandId} {k l : MemberKey}
     (left : b.Starts z k) (right : b.Starts w l) :
     l.origin = k.origin ∧ l.site = k.site := by
   exact ⟨right.1.trans left.1.symm, by rw [right.2.1, left.2.1, right.1, left.1]⟩
 
 /-- An activation change can be excluded even when it emitted no access. -/
-private theorem notOtherRoot {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
+theorem notOtherRoot {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     {n : Machine P} {a : Access} (left : b.Starts z k) (right : b.Starts w l)
     (ne : k.index ≠ l.index) (cov : AccessCovered V den n z k a)
     (member : (w, l) ∈ n.members) : ¬ OwnRoot w a.place.root := by
