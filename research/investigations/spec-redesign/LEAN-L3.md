@@ -4119,7 +4119,8 @@ correspondence) and the proof of `RootArgumentsLiteral` from them.
 closed applications reach `ConstSourceInputs` only through #1318's
 generalized `ConstApplicationFacts`. #1554 was to prove
 `BoundaryConstsQuiet` after #1319 merged; it corrected the model and
-reduced the statement to two others, which #1607 proves (below). #1552, which carries #1320's proof of the value
+reduced the statement to two others; #1607 proved the group one and the slot cover is open (see
+the #1607 section below). #1552, which carries #1320's proof of the value
 types, may use the latter for the consts of a result type written at an
 interface.
 
@@ -4196,7 +4197,7 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 source format `ModulesPass` carries. An example in the same file composes
 it with `rootArgumentsLiteral_of`, so `RootArgumentsLiteral` now rests on
 `ConstApplicationSources`, whose expansions (#1383) and receivers (#1385)
-are open, `BoundaryConstsQuiet` (#1607) and `ModuleVerdictSources`. The example is
+are open, `BoundaryConstsQuiet` (open on the slot cover, see the #1607 section) and `ModuleVerdictSources`. The example is
 not in `TypeProof/RootArguments.lean`, which `ConstsTraced.lean` imports.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
@@ -4323,9 +4324,9 @@ asking a question at a literal vector has a definition slot asking one,
 and `L3.InterfaceGroupsQuiet`, the group part of `constQuestions`.
 `pointwise_of_flatMap` is the core of the token decoding below.
 
-**What #1607 inherits.** #1607 proves the two statements, then
-`BoundaryConstsQuiet` and `BoundaryConstTypes`. The sizes are guesses from
-reading the definitions.
+**What #1607 inherits.** This is #1554's handoff as written then; the result
+is in the #1607 section below: only the group part was proved. The sizes are
+guesses from reading the definitions.
 - (b) Roots, 200 to 300 lines. The bodiless declaration's const roots are
   its header types, its function parameters' signature types and its const
   generics' types (MOD-7 and `kindShape` leave no others). The header
@@ -4359,8 +4360,8 @@ reading the definitions.
 - (g) The group part, 200 to 400 lines: one `groupScope`, from the group
   path's identity, and the same forwarded indices.
 
-Two cases found by reading have no counterexample yet and are #1607's
-first questions:
+Two cases found by reading had no counterexample then; their status after
+#1607 is in its section:
 - `shape` and `kindShape` give no declaration's name a token class, so the
   model admits a binding named with an IDENT, which GRAM-2 excludes. A
   type name in one header and a const term in the other could then share
@@ -5407,7 +5408,7 @@ the declaration lookup selects, and `lookupBoundary` in
 `TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
 function with a separate interface declaration has its definition in a
 different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
-for #1607, states that under MOD-15 the two headers expand to the same
+(it waits for the slot cover, see the #1607 section), states that under MOD-15 the two headers expand to the same
 const parameter types.
 
 **A shared counterexample.** `BoundaryConstTypes` fails in the current
@@ -5431,7 +5432,7 @@ modules premise of either statement.
 **Remaining premises for #1043.** These remain open:
 - `ConstsTraced`, which #1553's `constsTraced_of` derives from
   `ConstApplicationSources` below;
-- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both for #1607;
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both open on the slot cover (the #1607 section);
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
   joins from `ConstApplicationExpansions` (#1383),
   `ConstApplicationPositions` (proved by #1384) and
