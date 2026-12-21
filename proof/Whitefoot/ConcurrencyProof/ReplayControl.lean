@@ -7,7 +7,7 @@ import Whitefoot.ConcurrencyProof.ReplaySteps
 /-! # One step of the child as a segment of the starter's (#1168)
 
 The shared statement is `MemberReplayControl` in `ConcurrencyLemmas.lean`,
-whose proof reads these facts, as `ReplayCleanup.lean` does. A strand run alone with all orders open is not stopped by an order, by
+which `ReplayAdvance.lean` proves from these facts. A strand run alone with all orders open is not stopped by an order, by
 exhaustion or by the host's termination, so each of its steps is the strand
 step itself. The starter runs alone from its own launch, so the member
 obligations give each of its rows there.

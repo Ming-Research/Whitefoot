@@ -1702,9 +1702,11 @@ def MemberReplayCleanup : Prop :=
 the starter's, empty for cleanup only the child owes: a row, through a call,
 a nested launch in order, a return within the child or the child's return
 to the suffix, and each step the child owes, with the starter's frames,
-activations and counts following the child's. -/
+activations and counts following the child's. A release of the whole state
+of an object the statement around the site holds is no cleanup on either
+side, since that object lives in both runs (`SoloHeldObjectsLive`). -/
 def MemberReplayControl : Prop :=
-  FrozenRootKept → MemberReplayAccess → MemberReplayCleanup →
+  FrozenRootKept → SoloHeldObjectsLive → MemberReplayAccess → MemberReplayCleanup →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
