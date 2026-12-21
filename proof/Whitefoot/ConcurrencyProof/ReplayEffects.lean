@@ -570,14 +570,31 @@ theorem ret_cons {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f g : Frame 
          rw [ReplaySteps.setStrandActs, (writePairs_moves hw).1, ReplaySteps.dropActs, Machine.emit_store,
            ReplaySteps.memDrop])
 
-/-- The last return of a member that is no root context completes it, and
-no count changes. -/
+/-- A last return keeps every count. -/
+theorem lastReturn_counts (m : Machine P) (s : StrandId) (act : ActId) (o : StrandId) :
+    (m.lastReturn s act).counts o = m.counts o := by
+  rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  exact (ReplaySteps.dropCounts _ _ o).trans (StepWalk.counts_emit _ _ _ o)
+
+/-- A last return keeps every activation but the one it ends, which is not
+the strand's first. -/
+theorem lastReturn_acts (m : Machine P) (s : StrandId) (act a : ActId)
+    (h : a ∈ (m.lastReturn s act).store.acts) : a ∈ m.store.acts ∧ (a = act → act = (s, 0)) := by
+  rcases Machine.lastReturn_cases m s act with ⟨first, eq⟩ | ⟨_, eq⟩ <;> rw [eq] at h
+  · exact ⟨h, fun _ => first⟩
+  · rw [ReplaySteps.dropActs, Machine.emit_store, ReplaySteps.memDrop] at h
+    exact ⟨h.1, fun e => absurd e h.2⟩
+
+/-- The last return of a member that is no root context completes it, keeps
+every count, and ends no activation but the running one where a self-tail
+transfer began it. -/
 theorem ret_last {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
     {r : List Owned} {accs : List Access} {eff e : List Kernel.Effect}
     (h : applyControl env m1 st f [] (.ret r) accs eff = .next m₂ e)
     (member : st.member = true) (named : st.id.isEmpty = false) :
     (∃ res, m₂.strands = setL m1.strands { st with completed := true, frames := [], result := res }) ∧
-      ∀ o, m₂.counts o = m1.counts o := by
+      (∀ o, m₂.counts o = m1.counts o) ∧
+      ∀ a, a ∈ m₂.store.acts → a ∈ m1.store.acts ∧ (a = f.act → f.act = (st.id, 0)) := by
   have joins : (st.member = true) = True := eq_true member
   simp only [applyControl, named, joins, List.isEmpty_nil, Bool.and_true, Bool.false_eq_true,
     ↓reduceIte] at h
@@ -585,7 +602,9 @@ theorem ret_last {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
   all_goals first
     | (cases h; done)
     | (cases h
-       exact ⟨⟨_, Strands.setStrand_strands _ _⟩, fun _ => rfl⟩)
+       exact ⟨⟨_, (Strands.setStrand_strands _ _).trans
+           (congrArg (fun l => setL l _) (Machine.lastReturn_strands _ _ _))⟩,
+         fun o => lastReturn_counts m1 st.id f.act o, fun a mem => lastReturn_acts m1 st.id f.act a mem⟩)
 
 end ReplayEffects
 end Kernel

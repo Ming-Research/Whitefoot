@@ -253,6 +253,7 @@ import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
 import Whitefoot.ConcurrencyProof.ObjectRoots
+import Whitefoot.ConcurrencyProof.ObjectEvents
 import Whitefoot.ConcurrencyProof.JoinObjectInputs
 import Whitefoot.ConcurrencyProof.JoinFrozen
 import Whitefoot.ConcurrencyProof.JoinWords
@@ -585,6 +586,7 @@ import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
 import Whitefoot.TypeProof.ModuleLookups
+import Whitefoot.TypeProof.ModuleOperations
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst

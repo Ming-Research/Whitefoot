@@ -93,7 +93,8 @@ theorem advanceAt
     (step : stepBy c env.solo u z = some u')
     (child : ∃ t, u'.strand? z = some t ∧
       (t.completed = false → ReplayRunning b z q current rest u' w' t) ∧
-      (t.completed = true → ReplayReturned b z q current rest w'))
+      (t.completed = true → ReplayReturned b z q current rest w' ∧
+        ∀ a : ActId, z <+: a.1 → a ∈ u'.store.acts → a = (z, 0)))
     (counts : ∀ o, w'.counts o = if z.isPrefixOf o then u'.counts o else q.counts o)
     (storage : ReplayStorage b z v q current u' w') :
     ReplayAt c env b z varied v q current rest u' w' :=
@@ -484,7 +485,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         show t.id.isEmpty = false
         rw [ReplaySteps.foundId look, starts.2.2.2.2.1]
         simp
-      obtain ⟨⟨res, strandsU⟩, countsU⟩ := ReplayEffects.ret_last ctlStep crec.member named
+      obtain ⟨⟨res, strandsU⟩, countsU, actsU⟩ := ReplayEffects.ret_last ctlStep crec.member named
       obtain ⟨childless, strandsW, countsW, actsW⟩ :=
         ReplayEffects.ret_cons (g := g) (gs := gs) ctlStepS ((List.nil_append rest).trans hrest)
       have lookX := foundRow e strandsU look rfl
@@ -528,8 +529,23 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
           | some h =>
             have mem := inv.bound (z, 0) name (by simp [hr])
             exact (((actsRet (z, 0)).mp mem).2 rfl).elim
-      refine advanceAt given pos step ⟨_, lookX, fun d => (notRunning rfl d).elim, fun _ => returned⟩
-        ?_ storage'
+      -- The child's execution keeps no activation of its subtree but its first.
+      have firstOnly : ∀ a : ActId, z <+: a.1 → a ∈ (commit m₂ e).store.acts → a = (z, 0) := by
+        intro a inside mem
+        obtain ⟨memR, toFirst⟩ := actsU a mem
+        rw [rowActs (s := t.id) (evs := evs) row] at memR
+        rcases run₁.frames a inside memR with inF | inP | ⟨f₀, hf₀, x, hx, _⟩
+        · obtain ⟨f₀, hf₀, eqa⟩ := List.mem_map.mp inF
+          rw [hfr, List.mem_singleton] at hf₀
+          have eqf : a = f.act := eqa.symm.trans (congrArg Frame.act hf₀)
+          exact eqf.trans ((toFirst eqf).trans (congrArg (fun i => (i, 0)) (ReplaySteps.foundId look)))
+        · rw [hp] at inP
+          cases inP
+        · rw [hfr, List.mem_singleton] at hf₀
+          rw [hf₀, childless] at hx
+          cases hx
+      refine advanceAt given pos step
+        ⟨_, lookX, fun d => (notRunning rfl d).elim, fun _ => ⟨returned, firstOnly⟩⟩ ?_ storage'
       intro o
       show m₂'.counts o = if z.isPrefixOf o then m₂.counts o else q.counts o
       rw [countsW o, countsU o, ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
