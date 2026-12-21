@@ -281,6 +281,12 @@ theorem launchFresh {y o : StrandId} {site : Nat} {cells : List Cell} {r : Stran
         cases h
       · exact silent_fresh (silent_bind _ _ k hk)
 
+theorem freshLast (h : Adds (Fresh z) m n) (s : StrandId) (act : ActId) :
+    Adds (Fresh z) m (n.lastReturn s act) := by
+  rcases Machine.lastReturn_cases n s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact h
+  · exact (h.emit (fresh_all (silent_end _ _))).dropOne _
+
 theorem silentEnd {dest : Option Place} (h : Adds Silent m n)
     (ok : endHandle n s x dest = .ok (u, ps)) : Adds Silent m u := by
   simp only [endHandle] at ok
@@ -466,6 +472,7 @@ theorem returnFresh {results : List Owned} (empty : st.pending = [])
     all_goals first
       | (cases step; done)
       | (cases step; exact ⟨h.set _, fun t found => settled_set found kept⟩)
+      | (cases step; exact ⟨(freshLast h _ _).set _, fun t found => settled_set found kept⟩)
       | (cases step
          exact ⟨(freshWrite h ‹_›).set _, fun t found => settled_set found (settled_pair rfl)⟩)
   | cons g gs =>
@@ -911,7 +918,7 @@ theorem keepStep {env env' : Env} {x x' : Machine P} {base : Nat} (rows : SoloRo
           rw [strand?_of (Machine.afterRow_strands _ _ _ _), found] at found'
           cases found'
           exact settled_nil hp
-        obtain ⟨control, settled⟩ := controlFresh calm notEnd fOrigin hp idle raw
+        obtain ⟨control, settled⟩ := controlFresh (st := { t with steps := t.steps + 1 }) calm notEnd fOrigin hp idle raw
         obtain ⟨es, tr, each⟩ := first.trans control
         have tr' : (commit u eff).trace.toList = x.trace.toList ++ es := tr
         refine ⟨extendEvents keeps.events tr' life (freshEvents tr' each), ?_⟩
