@@ -9773,6 +9773,39 @@ form of both would take `Z` as every root but `d` and the walk facts for `d`
 as a premise; it is not made. `ExitHistory.frame_ids` of #1586 is used here,
 in place of a lemma of the same statement this work wrote first.
 
+### The owed step that changes no store (#1632): `OwedEndOfLifeAgrees`
+
+`OwnProofs/OwedNoStore.lean`. The statements of #1631 conclude
+`(R.valuedAt m).AllAgree m'`; `OwedStepAgrees` concludes `R.AllAgree m'`, each
+frame under its own machine's valuation. The step from one to the other is the
+same for every owed step, because a release, an end of life and a drop leave
+every strand's frame list as it was: the first frame of a strand moves by
+`frameAgreesAt_of_valued` and the frames that wait by `suspendedAgree_after`,
+both from `CapturesKept`. `allAgree_of_valuedAt_kept` states it once, with the
+step's `StepFrom` and "every strand's frames are as before" as its premises,
+so the items for the release of an object's root, the release of a binding and
+the assembly can use it without proving it again.
+
+`OwedEndOfLifeAgrees` is then `OwedStepAgrees`' statement for a queue whose
+head is the end of an object's life, under `PendingHeadOrigin` (which gives it
+no receiver and so no store change): the quantifiers and the conclusion are
+`OwedStepAgrees`', the premise is the step `StepFrom` and the head, and no
+earlier machine is assumed to agree beyond `StepFrom`'s own `AllAgree m`. It is
+proved from `endOfLifeKeepsFrames`'s proof (`ConsumeKeeps.allAgree_endOfLife`)
+and the conversion; the strand's frames are as before because the step
+replaces the strand by itself with a longer queue and one more step
+(`ConsumeKeeps.strand?_replace`).
+
+**Not covered.** A release changes the store (a place or a root is consumed).
+The discarded result's release needs `RootUnheld` for the root
+`discardedResultPlace` names, which no statement of #1631 gives. A whole
+binding's release needs `NoRef`, which `bindingRelease` does not give. The
+`drop` of an activation changes the store (`dropActivation`) and is a
+retirement, not a release; its strand has no frame, and whether the other
+strands' frames read the activation's bindings is not shown by any statement
+on main. Those belong to the items for the releases and to the assembly of
+`OwedStepAgrees`, which stays open.
+
 ### Origins (#1585): the executable reading of `StateRootsHeld`
 
 **Question.** Is `StateRootsHeld` true of every machine of every

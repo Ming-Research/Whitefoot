@@ -722,6 +722,14 @@ ConsumeKeepsFrames L4 proved consumeKeepsFrames
 ReleaseOfBindingKeepsFrames L4 proved releaseOfBindingKeepsFrames
 ReleaseOfObjectKeepsFrames L4 proved releaseOfObjectKeepsFrames
 EndOfLifeKeepsFrames L4 proved endOfLifeKeepsFrames
+# #1632 OwnProofs/OwedNoStore.lean: OwedStepAgrees for a queue whose head is the end
+# of an object's life, the one owed step that changes no store (PendingHeadOrigin
+# gives it no receiver). Its conclusion is under each machine's own valuation:
+# allAgree_of_valuedAt_kept moves EndOfLifeKeepsFrames' conclusion there, and
+# serves any owed step, which leaves every strand's frame list as it was. A
+# release of a place, the discarded result and the drop of an activation change
+# the store and are not this head; OwedStepAgrees stays open.
+OwedEndOfLifeAgrees L4 proved owedEndOfLifeAgrees
 # #1633 OwnProofs/OwedRelease.lean and OwnProofs/OwedObject.lean: the release of
 # an object's root, the first origin PendingHeadOrigin gives a queued release,
 # keeps the frames in agreement under the next machine's valuation, which is
