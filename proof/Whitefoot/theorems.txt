@@ -247,8 +247,9 @@ ModuleTypingSources L3 open
 ModuleDeclarationReports L3 open
 # #1660 the argument reports of each declaration, for every typed list.
 ModuleArgumentReports L3 open
-# #1661 the const slot reports and CONST-2.
-ModuleConstantReports L3 open
+# #1661 the const slot reports and CONST-2 (TypeProof/InputConstants.lean and
+# TypeProof/InputConstSlots.lean).
+ModuleConstantReports L3 proved moduleConstantReports
 # #1662 the TYPE-9 questions and their placement verdict.
 ModulePlacementReports L3 open
 ModuleRecursionSources L3 open
