@@ -3139,7 +3139,8 @@ along the route of the other findings above, but for one case.
 
 **What #1614 proves (`ConcurrencyProof/ReplayCleanup.lean`).**
 `memberReplayCleanup_of` proves `MemberReplayCleanup` from the open
-`MemberReplayRelease`, which states the one case left: the child's release
+`MemberReplayRelease` (first checked complete at commit dc045f9c1, proof
+run 50834950067), which states the one case left: the child's release
 of a place that is no older object's cleanup, beside the starter's release
 of the place it stands for (`Pending.onStack`).
 * The starter's leading cleanup of older objects ends (`leading`). Weigh
