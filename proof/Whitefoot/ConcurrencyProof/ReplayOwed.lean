@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.ReplayEdits
 import Whitefoot.OwnProofs.Handles
+import Whitefoot.OwnProofs.HandleCount
 
 /-! # What a step a strand owes does to one machine (#1614)
 
@@ -186,7 +187,9 @@ theorem released {walk : Owned → List ObjId} {m n : Machine P} {s : StrandId} 
     ∃ held store mid, m.store.get? p = some held ∧ m.store.put p none = some store ∧
       mid.store = store ∧ mid.walks = m.walks ∧ mid.strands = m.strands ∧ mid.objects = m.objects ∧
       ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := p }) m mid ∧
-      Ended mid n (walked walk held) pend := by
+      Ended mid n (walked walk held) pend ∧
+      (∀ x, n.outstanding x + (walked walk held).count x = mid.outstanding x) ∧
+      n.ended = m.ended ∧ n.endedByHost = m.endedByHost := by
   unfold release at h
   split at h
   · rename_i held store hg hs
@@ -199,26 +202,28 @@ theorem released {walk : Owned → List ObjId} {m n : Machine P} {s : StrandId} 
       rfl
     have keep : ∀ x : Machine P, x = ({ m with store } : Machine P).emit s
         [.access { kind := .consume, place := p }] →
-        x.store = store ∧ x.walks = m.walks ∧ x.strands = m.strands ∧ x.objects = m.objects := by
+        x.store = store ∧ x.walks = m.walks ∧ x.strands = m.strands ∧ x.objects = m.objects ∧
+          x.ended = m.ended ∧ x.endedByHost = m.endedByHost := by
       intro x hx
       subst hx
-      exact ⟨Machine.emit_store _ _ _, emit_walks _ _ _, Machine.emit_strands _ _ _,
-        emit_objects _ _ _⟩
+      refine ⟨Machine.emit_store _ _ _, emit_walks _ _ _, Machine.emit_strands _ _ _,
+        emit_objects _ _ _, ?_, ?_⟩ <;> (unfold Machine.emit; split <;> rfl)
     cases held with
     | ref r =>
       dsimp only at h
       cases h
-      obtain ⟨a, b, c, d⟩ := keep _ rfl
-      exact ⟨_, store, _, hg, hs, a, b, c, d, first, Ended.nil _⟩
+      obtain ⟨a, b, c, d, e, f⟩ := keep _ rfl
+      exact ⟨_, store, _, hg, hs, a, b, c, d, first, Ended.nil _, fun _ => by simp [walked], e, f⟩
     | range r q =>
       dsimp only at h
       cases h
-      obtain ⟨a, b, c, d⟩ := keep _ rfl
-      exact ⟨_, store, _, hg, hs, a, b, c, d, first, Ended.nil _⟩
+      obtain ⟨a, b, c, d, e, f⟩ := keep _ rfl
+      exact ⟨_, store, _, hg, hs, a, b, c, d, first, Ended.nil _, fun _ => by simp [walked], e, f⟩
     | owned v =>
       dsimp only at h
-      obtain ⟨a, b, c, d⟩ := keep _ rfl
-      refine ⟨.owned v, store, _, hg, hs, ?_, ?_, ?_, ?_, ?_, ends h⟩
+      obtain ⟨a, b, c, d, e, f⟩ := keep _ rfl
+      have whole := HandleCount.many_ends h
+      refine ⟨.owned v, store, _, hg, hs, ?_, ?_, ?_, ?_, ?_, ends h, whole.balance, ?_, ?_⟩
       · split
         · exact a
         · rw [Machine.emit_store]
@@ -241,7 +246,175 @@ theorem released {walk : Owned → List ObjId} {m n : Machine P} {s : StrandId} 
           intro k hk a e
           rw [List.mem_singleton.mp hk] at e
           cases e
+      · have eE : ∀ y : Machine P, (y.emit s [.free v.allocations]).ended = y.ended :=
+          fun y => by unfold Machine.emit; split <;> rfl
+        rw [whole.ended]
+        split
+        · exact e
+        · rw [eE]
+          exact e
+      · have eH : ∀ y : Machine P, (y.emit s [.free v.allocations]).endedByHost = y.endedByHost :=
+          fun y => by unfold Machine.emit; split <;> rfl
+        rw [whole.source]
+        split
+        · exact f
+        · rw [eH]
+          exact f
   · cases h
+
+/-! ## Counting the handles a release ends -/
+
+theorem anyMap {f : Strand P → Strand P} {q : Strand P → Bool} :
+    ∀ {L : List (Strand P)}, (∀ t ∈ L, q (f t) = q t) → (L.map f).any q = L.any q
+  | [], _ => rfl
+  | t :: L, h => by
+    simp only [List.map_cons, List.any_cons, h t List.mem_cons_self,
+      anyMap (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+
+theorem filterLength {f : Strand P → Strand P} {p : Strand P → Bool} :
+    ∀ {L : List (Strand P)}, (∀ t ∈ L, p (f t) = p t) →
+      ((L.map f).filter p).length = (L.filter p).length
+  | [], _ => rfl
+  | t :: L, h => by
+    have rest := filterLength (L := L) (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    simp only [List.map_cons, List.filter_cons, h t List.mem_cons_self]
+    split <;> simp [rest]
+
+theorem filterFlat {f : Strand P → Strand P} {p : Strand P → Bool} {g : Strand P → List ObjId} :
+    ∀ {L : List (Strand P)}, (∀ t ∈ L, p (f t) = p t ∧ g (f t) = g t) →
+      ((L.map f).filter p).flatMap g = (L.filter p).flatMap g
+  | [], _ => rfl
+  | t :: L, h => by
+    have rest := filterFlat (L := L) (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    obtain ⟨hp, hg⟩ := h t List.mem_cons_self
+    simp only [List.map_cons, List.filter_cons, hp]
+    split <;> simp [hg, rest]
+
+/-- The handles a machine holds of an object read its store, the strands'
+identities, modes, frames, results and statements, and its end. -/
+theorem handlesHeld_map {x y : Machine P} {f : Strand P → Strand P} (o : ObjId)
+    (store : (y.store.roots.flatMap fun r => r.2.handleList).count o =
+      (x.store.roots.flatMap fun r => r.2.handleList).count o)
+    (strands : y.strands = x.strands.map f)
+    (same : ∀ t ∈ x.strands, (f t).id = t.id ∧ (f t).mode = t.mode ∧ (f t).frames = t.frames ∧
+      (f t).result = t.result ∧ (f t).holding = t.holding)
+    (ended : y.ended = x.ended) (host : y.endedByHost = x.endedByHost) :
+    handlesHeld y o = handlesHeld x o := by
+  have joins : ∀ s, y.joinsLater s = x.joinsLater s := by
+    intro s
+    unfold Machine.joinsLater
+    rw [strands]
+    refine anyMap fun t ht => ?_
+    obtain ⟨_, hm, hf, _, _⟩ := same t ht
+    rw [hm, hf]
+  have pred : (fun st : Strand P => y.joinsLater st.id) = (fun st => x.joinsLater st.id) :=
+    funext fun st => joins st.id
+  have results : ((y.strands.filter fun st => y.joinsLater st.id).flatMap fun st =>
+      st.result.toList.flatMap Held.handleList) =
+      ((x.strands.filter fun st => x.joinsLater st.id).flatMap fun st =>
+        st.result.toList.flatMap Held.handleList) := by
+    rw [pred, strands]
+    refine filterFlat fun t ht => ?_
+    obtain ⟨hi, _, _, hr, _⟩ := same t ht
+    rw [hi, hr]
+    exact ⟨rfl, rfl⟩
+  have holders : (y.strands.filter fun st => st.holding.contains o || st.mode.begun o).length =
+      (x.strands.filter fun st => st.holding.contains o || st.mode.begun o).length := by
+    rw [strands]
+    refine filterLength fun t ht => ?_
+    obtain ⟨_, hm, _, _, hh⟩ := same t ht
+    rw [hm, hh]
+  unfold handlesHeld
+  rw [store, results, holders, ended, host]
+
+theorem sameId {L : List (Strand P)} (nd : (L.map (·.id)).Nodup) {a b : Strand P} (ha : a ∈ L)
+    (hb : b ∈ L) (e : a.id = b.id) : a = b := by
+  induction L with
+  | nil => cases ha
+  | cons c L ih =>
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp ha with rfl | ha <;> rcases List.mem_cons.mp hb with rfl | hb
+    · rfl
+    · exact absurd (List.mem_map.mpr ⟨b, hb, e.symm⟩) nd.1
+    · exact absurd (List.mem_map.mpr ⟨a, ha, e⟩) nd.1
+    · exact ih nd.2 ha hb
+
+/-- The release of a whole root by a strand ends no handle of an object the
+root's value does not hold, where the machine counts every live object's
+handles before and after the step: the store loses only that value's
+handles, no strand's holdings change, and an end of a live object's handle
+would leave it one handle short of those held. -/
+theorem walkApart {x n : Machine P} {s : StrandId} {st : Strand P} {r : Root}
+    {walk : Owned → List ObjId} {rest : List Pending} {e : List Effect} {held : Held}
+    (look : x.strand? s = some st)
+    (step : pendingStep x { st with steps := st.steps + 1, pending := rest } (.release ⟨r, []⟩ walk) =
+      .next n e)
+    (ids : (x.strands.map (·.id)).Nodup) (unique : HandleCount.Unique x.store)
+    (countedX : HandlesCountedIn x) (countedN : HandlesCountedIn (commit n e))
+    (dead : OtherStep.DeadZero x) (value : x.store.root? r = some held) {o : ObjId}
+    (apart : o ∉ held.handleList) : o ∉ walked walk held := by
+  unfold pendingStep at step
+  split at step
+  · rename_i m pend rel
+    cases step
+    obtain ⟨held', store, mid, hg, hs, mstore, _, mstrands, mobjects, _, E, count, ended, host⟩ :=
+      released rel
+    rw [Store.get?_root, value] at hg
+    obtain rfl := Option.some.inj hg
+    rw [Store.put_root] at hs
+    obtain rfl := Option.some.inj hs
+    intro mem
+    have pos : 0 < (walked walk held).count o := List.count_pos_iff.mpr mem
+    have cnt := count o
+    have midObj : mid.obj? o = x.obj? o := by unfold Machine.obj?; rw [mobjects]
+    have outMid : mid.outstanding o = x.outstanding o := by unfold Machine.outstanding; rw [midObj]
+    cases hx : x.obj? o with
+    | none =>
+      rw [outMid] at cnt
+      simp only [Machine.outstanding, hx, Option.map_none, Option.getD_none] at cnt
+      omega
+    | some ob =>
+      cases hl : ob.live with
+      | false =>
+        rw [outMid] at cnt
+        simp only [Machine.outstanding, hx, Option.map_some, Option.getD_some, dead o ob hx hl] at cnt
+        omega
+      | true =>
+        have liveN := E.live o
+        rw [midObj, hx] at liveN
+        cases hm : m.obj? o with
+        | none => rw [hm] at liveN; cases liveN
+        | some ob' =>
+          rw [hm] at liveN
+          have hl' : ob'.live = true := by simpa [hl] using liveN
+          have atN : (commit (m.setStrand { st with steps := st.steps + 1, pending := pend ++ rest }) e).obj? o =
+              some ob' := hm
+          have keepX := countedX o ob hx hl
+          have same : handlesHeld (commit (m.setStrand { st with steps := st.steps + 1, pending := pend ++ rest }) e) o =
+              handlesHeld x o := by
+            refine handlesHeld_map (f := fun t => if t.id == st.id then
+              { st with steps := st.steps + 1, pending := pend ++ rest } else t) o ?_ ?_ ?_ ended host
+            · show (m.store.roots.flatMap fun r => r.2.handleList).count o = _
+              rw [E.store, mstore]
+              have h := HandleCount.set_count unique r none o
+              unfold storeHandles at h
+              rw [value] at h
+              simp only [HandleCount.heldCount, List.count_eq_zero_of_not_mem apart] at h
+              omega
+            · show (m.setStrand _).strands = _
+              rw [Strands.setStrand_strands, E.strands, mstrands]
+              rfl
+            · intro t ht
+              by_cases eq : t.id = st.id
+              · have tst : t = st := sameId ids ht (List.mem_of_find?_eq_some look) eq
+                subst tst
+                simp
+              · simp [eq]
+          have keepN := (countedN o ob' atN hl').trans same
+          rw [outMid] at cnt
+          simp only [Machine.outstanding, hx, hm, Option.map_some, Option.getD_some] at cnt
+          omega
+  · cases step
 
 end ReplayOwed
 end Kernel
