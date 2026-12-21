@@ -166,6 +166,9 @@ impl State<'_> {
                 }
             }
             IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. } => {
+                if let Some(measure) = self.referent_measure_read(point, *place)? {
+                    return Ok(measure);
+                }
                 match self.place_value(point, *place)? {
                     Some(class) => Ok(class),
                     None => Ok(self.values.intern(Node::Opaque(value))),
@@ -1231,8 +1234,16 @@ impl State<'_> {
         }
     }
 
-    /// The value at `path` below `value`.
+    /// The value at `path` below `value`: at a measure its type's cell
+    /// fixes, that constant, as [`Self::leaf`] gives it below a root
+    /// [MSR-1, TYPE-12].
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+        if let (Some(start), Some((Step::Measure(measure), prefix))) = (self.values.named(value), path.split_last())
+            && let Named::Value(ty) = self.types.walk(start, prefix, |key| self.values.ty(key))?
+            && let Some(fixed) = fixed_measure(ty, *measure)
+        {
+            return Ok(self.values.intern(Node::Constant(i128::from(fixed))));
+        }
         let named = match (self.values.named(value), path.last()) {
             (Some(start), _) => Some(self.types.walk(start, &path, |key| self.values.ty(key))?),
             (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),

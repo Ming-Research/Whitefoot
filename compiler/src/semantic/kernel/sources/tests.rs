@@ -871,13 +871,16 @@ fn a_constant_operand_is_one_valued_interval() {
     });
 }
 
-/// [MSR-1] a constant array's `len` is its length, a window's at most its
-/// capacity.
+/// [MSR-1] a constant array's `len` is its length where it is read. A
+/// window's length at most its capacity is no fact of the read: the
+/// derivation gives it at every read of a length, a contract's included
+/// (`a_length_has_a_capacity_beside_it_only_in_a_window`), so the source
+/// states it once.
 #[test]
 fn measure_reads_state_their_cells() {
     let items = "fn sized(a: Array<u64, 4>) -> r: u64 pure {\n  let n = a.len;\n  return n;\n}\n\nfn filled(row: &Slots<u64, 4>) -> r: u64 reads(row) {\n  let n = row^.len;\n  return n;\n}\n";
     let forms = forms_of(items, &["sized", "filled"]);
-    for (name, expect) in [("sized", 4), ("filled", -1)] {
+    for (name, expect) in [("sized", Some(4)), ("filled", None)] {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
         form.sources(&mut state, &mut proved()).expect("the sources form");
@@ -897,20 +900,15 @@ fn measure_reads_state_their_cells() {
             .expect("a measure read");
         let n = state.class(result).expect("a class");
         let facts = state.facts(next(at)).expect("facts");
-        if expect >= 0 {
-            assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], expect)), "{name}: {facts:?}");
-        } else {
-            // `n <= cap`, the capacity being the window's own measure value.
-            let bounded = facts.iter().any(|fact| match fact {
-                Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                    compare.op() == crate::semantic::kernel::relation::CompareOp::Le
-                        && compare.terms().len() == 2
-                        && compare.terms().contains(&(n, 1))
-                        && compare.constant() == 0
-                }
-                _ => false,
-            });
-            assert!(bounded, "{name}: len <= cap: {facts:?}");
+        let mentions = facts.iter().any(|fact| match fact {
+            Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
+                compare.terms().contains(&(n, 1))
+            }
+            _ => false,
+        });
+        match expect {
+            Some(length) => assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], length)), "{name}: {facts:?}"),
+            None => assert!(!mentions, "{name}: no fact of the read names its length: {facts:?}"),
         }
     }
 }

@@ -69,6 +69,53 @@ fn the_new_checker_decides_the_ready_cases_under_the_draft_rules() {
     }
 }
 
+/// [REF-4, MSR-1, STATE-2] the new checker decides and accepts the cases of
+/// run lengths and window capacities: a range parameter's length across a
+/// call that writes its elements, a loop cursor's length across a write of
+/// an element's field, and `place_back`'s requirement after `take_back`
+/// with no program read of the length. A loop cursor's function was kept
+/// at the active verdict before its length was a value of the reference.
+#[test]
+fn the_new_checker_decides_run_lengths_and_window_capacities() {
+    let cases = [
+        (
+            "ref4-pos-run-length-kept-across-an-element-write-call",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/ref4-pos-run-length-kept-across-an-element-write-call.wf"
+            ),
+            "probe",
+        ),
+        (
+            "ref4-pos-loop-cursor-length-kept-across-a-field-write",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf"
+            ),
+            "probe",
+        ),
+        (
+            "state2-pos-length-below-capacity-at-a-requirement-read",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/state2-pos-length-below-capacity-at-a-requirement-read.wf"
+            ),
+            "again",
+        ),
+    ];
+    for (name, source, owner) in cases {
+        let (verdict, decisions) = decided(source);
+        for (function, decision) in &decisions {
+            println!("{name}: {function}: {decision:?}");
+        }
+        if let Err(failure) = verdict {
+            panic!("{name}: expected acceptance under the draft's rules, got {failure}");
+        }
+        assert_eq!(
+            of(&decisions, owner),
+            [&Decision::Decided { accepted: true }],
+            "{name}: the new checker decides `{owner}`"
+        );
+    }
+}
+
 const AT_MOST: &str = "
 fn at_most(value: i64, limit: i64) -> result: unit pure contract {
   requires value <= limit;
