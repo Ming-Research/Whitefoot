@@ -523,6 +523,8 @@ import Whitefoot.TypeProof.ArgumentKinds
 import Whitefoot.TypeProof.ArgumentHeaders
 import Whitefoot.TypeProof.ArgumentParamScopes
 import Whitefoot.TypeProof.ArgumentFunctionKinds
+import Whitefoot.TypeProof.ArgumentTypes
+import Whitefoot.TypeProof.ArgumentComposition
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames

@@ -530,6 +530,7 @@ theorem useParams_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass sc
     apply subst_param (ks' := header (NameScope.of sc.pr sc.l3 sc.p m f d))
       (forwards_param gen kind) _ b a own hs y sub
     rw [Scope.nconst, count, forwards_constants]
+    exact Nat.le_refl _
   · exact expansion_params ex ls bound.headers a hx y sub
   · obtain ⟨_, _, _, _, _, ex⟩ := hc
     cases sub with

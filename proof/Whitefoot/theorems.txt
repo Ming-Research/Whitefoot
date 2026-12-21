@@ -243,6 +243,8 @@ ApplicationReportChecks L3 proved applicationReportChecks
 # from BindingCycleChecks and ApplicationReportChecks. The four witnesses
 # include both ordered lists at each written call.
 ArgumentExpansionExists L3 open
+# #1415 TypeProof/ArgumentComposition.lean gives argumentKindsAndScope_of
+# from ConstructionHeaders.
 ArgumentKindsAndScope L3 open
 # #1415 the draft states no rejection of a construction whose callee has no
 # inventory row: `let s = Run::v();` passes the argument checks with no
@@ -253,6 +255,8 @@ ParameterOrigins L3 proved parameterOrigins
 ArgumentSubstitution L3 proved argumentSubstitution
 InstantiationArity L3 proved instantiationArity
 ArgumentEncoding L3 proved argumentEncoding
+# #1415 TypeProof/ArgumentComposition.lean gives expandedArguments_of_graph
+# from Modules.AcceptedGraphAcyclic and ConstructionHeaders.
 ExpandedArguments L3 open
 HeapProjection L3 proved heapProjection
 SummaryFixedPoint L3 proved summaryFixedPoint
