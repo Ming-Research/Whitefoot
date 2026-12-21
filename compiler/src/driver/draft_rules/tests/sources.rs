@@ -364,4 +364,3 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     assert!(cited.starts_with("[at]"), "{failure}");
     assert_accepted(&program(bound, bound), RuleSet::Draft);
 }
-

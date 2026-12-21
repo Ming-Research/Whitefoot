@@ -1703,4 +1703,3 @@ fn a_length_has_a_capacity_beside_it_only_in_a_window() {
         assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
     });
 }
-
