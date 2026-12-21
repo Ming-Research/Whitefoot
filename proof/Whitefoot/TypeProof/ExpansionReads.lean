@@ -98,7 +98,7 @@ theorem member_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h
     {u : NameUse} {g : Modules.Path} (hg : u.path.memberQualifier? = some g) :
     Kernel.lookup (onto (read p m).program sc) u = Kernel.lookup sc u := by
   obtain ⟨n, f, d, ret, rfl⟩ := h
-  exact EntryChange.RecordReads.lookupEq (NameScope.of pr l3 p n f d) (retained_reads fmt sp ret)
+  exact EntryChange.RecordReads.lookupEq (NameScope.of pr l3 p n f d) (retained_path_reads fmt sp ret)
     (member_path_reads fmt hg _)
 
 /-! ## Runs that agree -/
