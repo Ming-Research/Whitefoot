@@ -158,7 +158,9 @@ theorem starterRedirect
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
       readOnly := s.readOnly, steps := s.steps }) :
     s.redirect = b.starter.reach.redirect := by
-  have same : s.redirect = current.redirect := congrArg Strand.redirect hs
+  have same : s.redirect = current.redirect := by
+    have h := congrArg Strand.redirect hs
+    exact h
   rw [same, ← ReplayPlaces.redirectOf current, given.input.running.2.2.2.2]
 
 /-! ## A step the child owes -/
@@ -187,8 +189,12 @@ theorem advanceSkip (cleanup : MemberReplayCleanup)
   have lookX := foundAt e₁ strandsU look rfl
   have sameT : t' = _ := Option.some.inj (look'.symm.trans lookX)
   rw [sameT] at queue'
-  have acts : (commit n₁ e₁).store.acts = u.store.acts := ReplaySteps.pendingKeepsActs pstep notDrop
-  have counts : ∀ o, (commit n₁ e₁).counts o = u.counts o := ReplaySteps.pendingCounts pstep
+  have acts : (commit n₁ e₁).store.acts = u.store.acts := by
+    have h := ReplaySteps.pendingKeepsActs pstep notDrop
+    exact h
+  have counts : ∀ o, (commit n₁ e₁).counts o = u.counts o := by
+    have h := ReplaySteps.pendingCounts pstep
+    exact h
   obtain ⟨s, lookS, hs, holdS, roS, queueS⟩ := run.stack
   refine ⟨w, .refl _, advanceAt given pos step ⟨_, lookX, fun _ =>
     ⟨⟨s, lookS, hs, holdS, roS, ?_⟩, run.member, run.redirect, ?_, run.others, ?_⟩,
@@ -221,7 +227,7 @@ theorem advanceOwed (cleanup : MemberReplayCleanup)
     (keep : Pending.replayed z u x = true) :
     ∃ w', StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) w w' ∧
       ReplayAt c env b z varied v q current rest u' w' := by
-  have rec := recordAt given pos look
+  have crec := recordAt given pos look
   obtain ⟨⟨w₁, path₁, pos₁, s₁, look₁, head₁⟩, _⟩ :=
     cleanup C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w t
       path pos look active
@@ -232,10 +238,12 @@ theorem advanceOwed (cleanup : MemberReplayCleanup)
   rw [sameS] at hs₀ holdS₀ roS₀ queue₀
   obtain ⟨f, fs, hfr⟩ : ∃ f fs, t.frames = f :: fs := by
     cases h : t.frames with
-    | nil => exact absurd h (rec.frames active)
+    | nil => exact absurd h (crec.frames active)
     | cons f fs => exact ⟨f, fs, rfl⟩
-  have top := rec.origins f (by rw [hfr]; exact List.mem_cons_self)
-  have framesEq : s₁.frames = t.frames ++ rest := congrArg Strand.frames hs₀
+  have top := crec.origins f (by rw [hfr]; exact List.mem_cons_self)
+  have framesEq : s₁.frames = t.frames ++ rest := by
+    have h := congrArg Strand.frames hs₀
+    exact h
   have inside₁ := ReplayPlaces.insideAt look₁ framesEq hfr top.1
   have queueX : s₁.pending.filter (Pending.replayed z w₁) =
       Pending.onStack b z x :: (xs.filter (Pending.replayed z u)).map (Pending.onStack b z) := by
@@ -273,10 +281,14 @@ theorem advanceOwed (cleanup : MemberReplayCleanup)
     have sameS' : s' = _ := Option.some.inj (lookS'.symm.trans lookY)
     rw [sameT, sameS'] at queue'
     have actsU : (commit n₁ e₁).store.acts = u.store.acts.filter (· != a) :=
-      ReplaySteps.dropStepActs pstep
+      by
+        have h := ReplaySteps.dropStepActs pstep
+        exact h
     have actsW : (commit n₂ e₂).store.acts = w₁.store.acts.filter (· != a) :=
-      ReplaySteps.dropStepActs (act := a) pstepS
-    have dropPre : z <+: a.1 := rec.drops a (by rw [hp]; exact List.mem_cons_self)
+      by
+        have h := ReplaySteps.dropStepActs (act := a) pstepS
+        exact h
+    have dropPre : z <+: a.1 := crec.drops a (by rw [hp]; exact List.mem_cons_self)
     refine advanceAt given pos step ⟨_, lookX, fun _ =>
       ⟨⟨_, lookY, ?_, holdS₀, roS₀, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
       fun d => (notDone active d).elim⟩ ?_ storage'
@@ -309,9 +321,13 @@ theorem advanceOwed (cleanup : MemberReplayCleanup)
     have sameT : t' = _ := Option.some.inj (look'.symm.trans lookX)
     have sameS' : s' = _ := Option.some.inj (lookS'.symm.trans lookY)
     rw [sameT, sameS'] at queue'
-    have actsU : (commit n₁ e₁).store.acts = u.store.acts := ReplaySteps.pendingKeepsActs pstep notDrop
+    have actsU : (commit n₁ e₁).store.acts = u.store.acts := by
+      have h := ReplaySteps.pendingKeepsActs pstep notDrop
+      exact h
     have actsW : (commit n₂ e₂).store.acts = w₁.store.acts :=
-      ReplaySteps.pendingKeepsActs pstepS notDropS
+      by
+        have h := ReplaySteps.pendingKeepsActs pstepS notDropS
+        exact h
     refine advanceAt given pos step ⟨_, lookX, fun _ =>
       ⟨⟨_, lookY, ?_, holdS₀, roS₀, queue'⟩, run₁.member, run₁.redirect, ?_, ?_, ?_⟩,
       fun d => (notDone active d).elim⟩ ?_ storage'
@@ -350,7 +366,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
     (hp : t.pending = []) :
     ∃ w', StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) w w' ∧
       ReplayAt c env b z varied v q current rest u' w' := by
-  have rec := recordAt given pos look
+  have crec := recordAt given pos look
   obtain ⟨⟨w₁, path₁, pos₁, s₁, look₁, head₁⟩, _⟩ :=
     cleanup C P Q c env J V den T m y k st b ids n start after z varied v q current rest given u w t
       path pos look active
@@ -362,7 +378,9 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
   obtain ⟨s₂, lookS₂, modeS, holdC, roC⟩ := ReplayControl.keepsAt given pathQ₁
   have sameS₂ : s₂ = s₁ := Option.some.inj (lookS₂.symm.trans look₁)
   rw [sameS₂] at modeS holdC roC
-  have modeT : t.mode = .run := (congrArg Strand.mode hs₀).symm.trans modeS
+  have modeT : t.mode = .run := by
+    have h := congrArg Strand.mode hs₀
+    exact h.symm.trans modeS
   -- The starter owes nothing once its cleanup has run.
   have idle : s₁.pending = [] := by
     cases e : s₁.pending with
@@ -374,13 +392,15 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
       exact absurd queue₀ (List.cons_ne_nil _ _)
   obtain ⟨f, fs, hfr⟩ : ∃ f fs, t.frames = f :: fs := by
     cases h : t.frames with
-    | nil => exact absurd h (rec.frames active)
+    | nil => exact absurd h (crec.frames active)
     | cons f fs => exact ⟨f, fs, rfl⟩
-  have top := rec.origins f (by rw [hfr]; exact List.mem_cons_self)
+  have top := crec.origins f (by rw [hfr]; exact List.mem_cons_self)
   have ownAct : z <+: f.act.1 := by
     rw [top.2]
     exact top.1
-  have framesEq : s₁.frames = t.frames ++ rest := congrArg Strand.frames hs₀
+  have framesEq : s₁.frames = t.frames ++ rest := by
+    have h := congrArg Strand.frames hs₀
+    exact h
   have framesS : s₁.frames = f :: (fs ++ rest) := by
     rw [framesEq, hfr, List.cons_append]
   have inside₁ := ReplayPlaces.insideAt look₁ framesEq hfr top.1
@@ -464,7 +484,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         show t.id.isEmpty = false
         rw [ReplaySteps.foundId look, starts.2.2.2.2.1]
         simp
-      obtain ⟨⟨res, strandsU⟩, countsU⟩ := ReplayEffects.ret_last ctlStep rec.member named
+      obtain ⟨⟨res, strandsU⟩, countsU⟩ := ReplayEffects.ret_last ctlStep crec.member named
       obtain ⟨childless, strandsW, countsW, actsW⟩ :=
         ReplayEffects.ret_cons (g := g) (gs := gs) ctlStepS ((List.nil_append rest).trans hrest)
       have lookX := foundRow e strandsU look rfl
@@ -533,7 +553,9 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
     have lookX := foundRow e strandsU look rfl
     have lookS' := foundRow e' strandsW look₁ rfl
     have activeS : s₁.completed = false :=
-      (congrArg Strand.completed hs₀).trans given.input.running.2.2.2.1
+      by
+        have h := congrArg Strand.completed hs₀
+        exact h.trans given.input.running.2.2.2.1
     have liveU := childHeld held given (ReplayControl.snoc pos.begun trivial step) lookX active
     have liveW := starterHeld held given pathQ' lookS' activeS
     obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
