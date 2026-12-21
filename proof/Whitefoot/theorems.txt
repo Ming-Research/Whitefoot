@@ -921,7 +921,7 @@ AbsentStateRootsEmpty L12 open
 # #1600 ConcurrencyProof/JoinObjectInputs.lean
 JoinObjectInputsHold L12 open
 # #1601 ConcurrencyProof/JoinFrozen.lean
-JoinFrozenAgree L12 open
+JoinFrozenAgree L12 proved joinFrozenAgree
 # #1602 corrected the comparison of words; #1639 proves this in
 # ConcurrencyProof/JoinWords.lean
 JoinWordsAgree L12 open

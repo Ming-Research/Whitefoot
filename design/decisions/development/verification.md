@@ -281,10 +281,11 @@ An ordinary Gate accepts its own green matrix and otherwise reads the revision's
 - rejected: an agent proposed dropping the listing and judging only by the run's own groups, deleting the summary script, its self-test and the Makefile line; the owner rejected it, because the listing still decides where a later success of another run settles a run whose groups did not succeed.
 
 ### decision result-artifacts-are-awaited-before-they-are-collected
-Four results jobs fetch the latest stage artifact of each name by ID and wait up to 75 s for them; fast.yml waits for each successful job's results and fails its wait step if one never shows.
+Results jobs, Gate and fast.yml too, fetch the latest-created artifact of each name by ID and wait up to 75 s; fast.yml fails its wait if a successful job's results never show.
 - replaced: Downloading the run's `stages-*` artifacts with `actions/download-artifact` and a pattern, which lists once and never retries, was on main; the architect changed it for the owner, because a listing can lag the upload (data: `research/investigations/test-economy/gate-result-download.md`).
 - replaced: Merging `junit-*` in fast.yml with no check of which jobs were merged was on main; the architect changed it for the owner, because a lagging listing drops a job's results with no failed step, and a merge cannot be redone.
 - rejected: an agent proposed only a warning in fast.yml when a successful job's results are never listed; the architect rejected it for the owner, because a result missing only from a warning stays unseen unless someone reads the log.
+- replaced: Merging `junit-*` in gate.yml and fast.yml by `upload-artifact/merge`, the highest ID of a name, was on main; the architect changed it for the owner, because IDs do not follow creation in 2 of 4 readable reruns (data: `research/investigations/test-economy/gate-result-download.md`).
 
 ### decision ready-event-reuses-a-manual-run
 Marking a pull request ready skips the I/O host checks when its head has a successful manual run, and the gate only when that run reviewed this head and base and ran every job of a full gate.
