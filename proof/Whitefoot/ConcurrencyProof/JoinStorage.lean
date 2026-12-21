@@ -119,7 +119,7 @@ theorem releaseFree {b : MemberSite P} {ids : List StrandId}
   | true =>
     exfalso
     cases r : a.place.root with
-    | state o => exact sourced.kept i e a hi he kind rel o r (held o r)
+    | state o => exact (sourced.kept i e a hi he kind rel o r).1 (held o r)
     | binding _ _ =>
       have free := Ordinary.notCleanup he kind ord (fun o r' => by rw [r] at r'; cases r')
       rw [rel] at free
