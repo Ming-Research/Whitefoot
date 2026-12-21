@@ -81,7 +81,7 @@ private theorem along {m : Machine P} (adv : Ordinary.Advances c env m) (r : Mac
 
 /-- The invariants against `r`, at a machine of the actual path, when every
 context of `r` is a context of the endpoint. -/
-theorem stateAt {m : Machine P} (facts : MemberFacts c env J V den T m) (live : m.ended = none)
+theorem launchState {m : Machine P} (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (r : Machine P) (hr : ∀ x, IsContext r x → IsContext m x) {u : Machine P}
     (pre : Reaches c env (Machine.start c) u) (post : Reaches c env u m) :
     Ordinary.State r u ∧ Ordinary.Compatible r u := by
@@ -794,7 +794,7 @@ theorem soloStep (values : StartArgsAreValues c) {r : Machine P} {z : StrandId} 
   refine Inv.commit ?_ eff
   cases pending : a.pending with
   | cons p rest =>
-    refine pendingCase inv cur found pending mode ?_
+    refine pendingCase (eff := eff) inv cur found pending mode ?_
     simpa only [stepStrand, running, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
       pending] using raw
   | nil =>
@@ -851,7 +851,7 @@ theorem memberChildLocal : MemberChildLocal := by
   obtain ⟨before, s, reached, step, suffix, _, _, _⟩ := pos.birth
   have pre : Reaches c env (Machine.start c) b.start :=
     reached.tail (show stepAt c env before (.strand s) = some b.start from step)
-  obtain ⟨st0, c0⟩ := stateAt ctx.facts live (below z m) hr pre suffix
+  obtain ⟨st0, c0⟩ := launchState ctx.facts live (below z m) hr pre suffix
   -- the child the launch started
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hz
   have jlt : j < b.entries.length := by
