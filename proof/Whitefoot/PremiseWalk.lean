@@ -158,7 +158,7 @@ theorem not_live (h : TerminatedFrom x m) : m.ended ≠ none := by
 /-- Where the trace is kept, the host's termination is in it. -/
 theorem hostTerminated (h : TerminatedFrom x m) (hrec : x.record = true) : HostTerminated m := by
   obtain ⟨v, htr⟩ := h.trace
-  rw [hrec, if_pos rfl] at htr
+  rw [hrec, ite_eq_left rfl] at htr
   exact ⟨{ strand := [], kind := .hostTermination v, origin := [], byHost := true },
     by rw [htr, Array.toList_push]; exact List.mem_append_right _ (List.mem_singleton_self _), v, rfl⟩
 
@@ -331,8 +331,9 @@ theorem solo (hw : PremisesWalked c J S e₀ k₀ env) {y : StrandId} (hy : y �
     apply ih
     obtain ⟨hcheck, hroot, _⟩ := premisesAt_parts (hw.passes u hr)
     obtain ⟨hin, _⟩ := checkedAt_parts u hcheck
-    have hs' : stepBy c env.inOrder.unordered u y = some u' := hs
-    have hs'' := stepBy_choice (env := env.inOrder) hw.free (readsInputs_of_inputFree hin y)
+    let e : Env := { env.inOrder with inputs := { env.inputs with termination := none } }
+    have hs' : stepBy c e.unordered u y = some u' := hs
+    have hs'' := stepBy_choice (env := e) hw.free (readsInputs_of_inputFree hin y)
       (fun st hst k' hk' => absurd ((id_of_strand? hst).symm.trans
         (rootChoosesAt_key hroot (mem_of_strand? hst) hk')) hy) hs'
     exact hr.tail (s := .strand y) hs''

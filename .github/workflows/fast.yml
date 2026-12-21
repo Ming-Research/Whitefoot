@@ -510,18 +510,27 @@ jobs:
         if: ${{ inputs.batch_manifest != '' }}
         run: python3 -B .github/lot_manifest.py dispatch-base
 
-      # Scripts come from the checked commit when available. The fallback
-      # driver and its cache helpers come from this workflow's commit.
-      - name: Take the check's scripts
-        id: scripts
+      - name: Name the Lake cache keys
+        id: lake-keys
         env:
           WORK: ${{ inputs.work }}
           CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          SOURCE: ${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
         run: |
+          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
+          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
+          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
           if [[ -n $WORK ]]; then
             [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
-            echo "work_key=fast-proof-v1-$RUNNER_OS-${CONFIG:?}-w$WORK-" >> "$GITHUB_OUTPUT"
+            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
+            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
+            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
           fi
+
+      # Scripts come from the checked commit when available. The fallback
+      # driver and its cache helpers come from this workflow's commit.
+      - name: Take the check's scripts
+        run: |
           mkdir "$RUNNER_TEMP/proof-check"
           for script in proof-check.sh; do
             if git cat-file -e "HEAD:.github/$script" 2>/dev/null; then
@@ -547,17 +556,18 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      # Prefer an exact main build, then this work's build, then the
-      # newest compatible main build. Only fast checks read a work key.
+      # The engine dispatches on main, where both sets of keys are visible.
+      # Try exact main, exact work, newest compatible work, then compatible main.
       - name: Restore the kept Lake build directory
         id: lake-cache
         uses: actions/cache/restore@v4
         with:
           path: proof/.lake
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          key: ${{ steps.lake-keys.outputs.main_key }}
           restore-keys: |
-            ${{ steps.scripts.outputs.work_key }}
-            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+            ${{ steps.lake-keys.outputs.work_key }}
+            ${{ steps.lake-keys.outputs.work_prefix }}
+            ${{ steps.lake-keys.outputs.main_prefix }}
 
       - name: Name the kept build directory
         if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
@@ -576,20 +586,30 @@ jobs:
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
-          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+          # The driver says in build-class whether the build was cold, wide or
+          # narrow. A commit with an older driver has no such file and is told
+          # by its build stage's label.
+          logs=$RUNNER_TEMP/proof-logs
+          if [ -f "$logs/build-class" ]; then
+            if [ "$(cat "$logs/build-class")" != narrow ] && grep -Eq '^proof-build(-cached|-unestimated)? 0$' "$logs/stages"; then
+              echo 'wide=true' >> "$GITHUB_OUTPUT"
+            fi
+          elif grep -Eq '^proof-build(-cached-wide|-unestimated)? 0$' "$logs/stages"; then
             echo 'wide=true' >> "$GITHUB_OUTPUT"
           fi
 
-      # Keep at most one broad build per work and Lean configuration.
+      # Keep successful cold or broad builds by source, one per exact key.
       - name: Save this work's Lake build
         if: >-
+          steps.stage.outcome == 'success' &&
           steps.stage.outputs.wide == 'true' &&
-          steps.scripts.outputs.work_key != '' &&
-          steps.lake-cache.outputs.cache-matched-key != steps.scripts.outputs.work_key
+          steps.lake-keys.outputs.work_key != '' &&
+          steps.lake-cache.outputs.cache-hit != 'true' &&
+          steps.lake-cache.outputs.cache-matched-key != steps.lake-keys.outputs.work_key
         uses: actions/cache/save@v4
         with:
           path: proof/.lake
-          key: ${{ steps.scripts.outputs.work_key }}
+          key: ${{ steps.lake-keys.outputs.work_key }}
 
       - name: Write the stage seconds
         id: timing

@@ -94,7 +94,7 @@ private theorem nominal_source {xs zs : List Argument} {a : Argument} {d : DeclI
     contradiction
   all_goals cases h
 
-private theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argument}
+theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argument}
     (h : Subterm (.constant c) (.function f zs)) : False := by
   induction c with
   | op _ _ _ ih₁ ih₂ =>
@@ -105,7 +105,7 @@ private theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argumen
 
 /-- A function at any depth either comes from the written term, with
 its own arguments substituted, or occurs intact in a caller argument. -/
-private theorem function_origin {xs zs : List Argument} {a b : Argument} {f : DeclRef}
+theorem function_origin {xs zs : List Argument} {a b : Argument} {f : DeclRef}
     (h : substitute xs a = some b) (hs : Subterm b (.function f zs)) :
     (∃ ys, Subterm a (.function f ys) ∧ substituteList xs ys = some zs) ∨
     ∃ x ∈ xs, Subterm x (.function f zs) := by
@@ -200,30 +200,6 @@ private theorem scope_selected {r : DeclRef} {sc : NameScope} (h : ScopeOf pr l3
   obtain ⟨_, hm, _, _, _, _, _, rfl⟩ := h
   exact hm
 
-private theorem ok_bind {α β : Type} {x : Modules.Formed α} {g : α → Modules.Formed β} {b : β}
-    (h : (x >>= g) = .ok b) : ∃ a, x = .ok a ∧ g a = .ok b := by
-  cases x with
-  | ok a => exact ⟨a, rfl, h⟩
-  | reject | input => cases h
-
-/-- A successful traversal read the records of every input module. -/
-private theorem ok_mapM {α β : Type} {g : α → Modules.Formed β} {xs : List α} {ys : List β}
-    (h : xs.mapM g = .ok ys) : ∀ x ∈ xs, ∃ y, g x = .ok y := by
-  letI : LawfulMonad Modules.Formed := LawfulMonad.mk' _
-    (id_map := by intro α x; cases x <;> rfl)
-    (pure_bind := by intros; rfl)
-    (bind_assoc := by intro α β γ x f k; cases x <;> rfl)
-  induction xs generalizing ys with
-  | nil => simp
-  | cons a xs ih =>
-    rw [List.mapM_cons] at h
-    obtain ⟨b, hb, h⟩ := ok_bind h
-    obtain ⟨_, hbs, _⟩ := ok_bind h
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact ⟨b, hb⟩
-    · exact ih hbs x hx
-
 private theorem walk_preserves {d : DirId} {out : Modules.Walk} (fuel : Nat) :
     ∀ stack w, Modules.walkLoop p fuel stack w = .ok out → d ∈ w.order → d ∈ out.order := by
   induction fuel with
@@ -277,10 +253,10 @@ private theorem graph_entry {d : DirId} {w : Modules.Walk} {e : Modules.EntryDec
     (formed : Modules.graphFormation p d = .ok w) (he : e ∈ (p.graphAt d).entries) :
     d ∈ w.order ∧ e.path.comps.dropLast ∈ Modules.registeredIn (p.graphAt d) := by
   unfold Modules.graphFormation at formed
-  obtain ⟨walk, hw, ok⟩ := ok_bind formed
+  obtain ⟨walk, hw, ok⟩ := Modules.Selection.bind_ok formed
   have hd : d ∈ walk.order := by
     unfold Modules.walk at hw
-    obtain ⟨_, _, loop⟩ := ok_bind hw
+    obtain ⟨_, _, loop⟩ := Modules.Selection.bind_ok hw
     exact walk_preserves _ _ _ loop List.mem_cons_self
   dsimp only at ok
   split at ok
@@ -292,28 +268,14 @@ private theorem graph_entry {d : DirId} {w : Modules.Walk} {e : Modules.EntryDec
     · contradiction
     · exact ⟨hd, entry_registered checks e he⟩
 
-private theorem interface_present {m : ModId} {rs : List FileId}
-    (hb : p.isBundleModule m = false) (h : Modules.moduleRecords p m = .ok rs) :
-    m.interfaceFile ∈ p.recordsOf m := by
-  have present : ((p.host.files.filter (·.1 == m.dir)).map (·.2)).contains "module.wfm" = true := by
-    simp only [Modules.moduleRecords, hb, Bool.false_eq_true, ↓reduceIte] at h
-    split at h <;> try contradiction
-    split at h <;> try contradiction
-    split at h
-    · contradiction
-    · rename_i ok
-      simpa using ok
-  simp only [Modules.Program.recordsOf, hb, Bool.false_eq_true, ↓reduceIte, present]
-  exact List.mem_append_left _ List.mem_cons_self
-
 private theorem bundle_module {u : BoundUnit} {files : List FileId}
     (hu : Modules.boundUnit p = .ok u) (hb : p.main = .bundle files) :
     (⟨p.ownRoot, []⟩ : ModId) ∈ p.unitModules := by
   rw [Modules.Program.unitModules, hu]
   rw [Modules.boundUnit, hb] at hu
-  obtain ⟨_, _, hu⟩ := ok_bind hu
-  obtain ⟨_, _, hu⟩ := ok_bind hu
-  obtain ⟨_, _, hu⟩ := ok_bind hu
+  obtain ⟨_, _, hu⟩ := Modules.Selection.bind_ok hu
+  obtain ⟨_, _, hu⟩ := Modules.Selection.bind_ok hu
+  obtain ⟨_, _, hu⟩ := Modules.Selection.bind_ok hu
   cases hu
   exact List.mem_cons_self
 
@@ -325,18 +287,18 @@ theorem graphEntryModule {u : BoundUnit} {d : DirId} {e : Modules.EntryDecl}
     m ∈ p.unitModules ∧ m.interfaceFile ∈ p.recordsOf m := by
   rw [Modules.Program.unitModules, hu]
   rw [Modules.boundUnit, hg] at hu
-  obtain ⟨w, hw, hu⟩ := ok_bind hu
+  obtain ⟨w, hw, hu⟩ := Modules.Selection.bind_ok hu
   obtain ⟨hd, registered⟩ := graph_entry hw he
-  obtain ⟨_, _, hu⟩ := ok_bind hu
-  obtain ⟨_, recs, hu⟩ := ok_bind hu
+  obtain ⟨_, _, hu⟩ := Modules.Selection.bind_ok hu
+  obtain ⟨_, recs, hu⟩ := Modules.Selection.bind_ok hu
   cases hu
   constructor
   · exact List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨d, hd, List.mem_map.mpr ⟨_, registered, rfl⟩⟩)
-  · obtain ⟨_, ok⟩ := ok_mapM recs (⟨d, e.path.comps.dropLast⟩ : ModId)
+  · obtain ⟨_, ok⟩ := Modules.Selection.ok_mapM recs (⟨d, e.path.comps.dropLast⟩ : ModId)
       (List.mem_append_left _ (List.mem_flatMap.mpr ⟨d, hd, List.mem_map.mpr ⟨_, registered, rfl⟩⟩))
-    obtain ⟨_, records, _⟩ := ok_bind ok
-    exact interface_present (by simp [Modules.Program.isBundleModule, hg]) records
+    obtain ⟨_, records, _⟩ := Modules.Selection.bind_ok ok
+    exact Modules.Selection.interface_present (by simp [Modules.Program.isBundleModule, hg]) records
 
 theorem entry_scope {u : BoundUnit} {r : DeclRef}
     (hu : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r) :
@@ -428,7 +390,8 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
   · intro k f args hk
     obtain ⟨y, hy, he⟩ := subst_actual eq hk
     rcases function_source he with ⟨bs, rfl, _⟩ | ⟨j, rfl, hj⟩
-    · exact ⟨sc, s, bs, .binds i.fn sc s g ys k f bs scope (scope_selected scope) written hy⟩
+    · obtain ⟨origin, atUse⟩ := written_iff_located.mp written
+      exact ⟨sc, origin, bs, .binds i.fn sc origin g ys k f bs scope (scope_selected scope) ⟨s, atUse⟩ hy⟩
     · obtain ⟨owner, origin, bs, supply⟩ := caller.supplied j f args hj
       exact ⟨owner, origin, bs, .forward i.fn sc s g ys k j owner origin _
         scope (scope_selected scope) written hy supply⟩
@@ -480,7 +443,7 @@ private theorem request_edge {i j : Instance} {s : Site} {sc : NameScope}
   rcases function_source eq with ⟨ys, rfl, _⟩ | ⟨k, rfl, hk⟩
   · exact ⟨⟨i.fn, j.fn, s, s, ys, caller, sc⟩,
       ⟨caller, fromScope, toScope, scope_selected fromScope, scope_selected toScope,
-        .inl ⟨rfl, rfl, _, .inl call, .inl (.self _)⟩⟩, rfl, rfl, rfl⟩
+        .inl ⟨rfl, Call.writtenAt call⟩⟩, rfl, rfl, rfl⟩
   · obtain ⟨owner, origin, ys, supply⟩ := src.head.supplied k j.fn j.args hk
     exact ⟨⟨i.fn, j.fn, s, origin, ys, owner, sc⟩,
       ⟨caller, fromScope, toScope, scope_selected fromScope, scope_selected toScope,

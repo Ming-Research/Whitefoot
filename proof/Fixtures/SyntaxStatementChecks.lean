@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.SyntaxStatements
 
 /-!
 # Checks of part L2's statements and joints

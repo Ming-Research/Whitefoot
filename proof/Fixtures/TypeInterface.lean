@@ -1,11 +1,409 @@
-import Whitefoot
-import Fixtures.Chapter6
+import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ArgumentWitnesses
+import Whitefoot.TypeProof.BindingCycles
+import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.Constants
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.InstanceFiniteness
+import Whitefoot.TypeProof.Layout
+import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.Placement
+import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.SourceFormat
+import Fixtures.Chapter6Testing
 
 /-! Construction examples for the shared chapter 6 statements. -/
 
 namespace Kernel.Modules.Fixtures
 
 open Kernel.L3
+
+namespace FixtureRows
+
+variable {inv : Inventory}
+
+private theorem single {ctx : List Bound} {nc : Nat} {s : String} {t : Ty} {cs : List CArg}
+    (shape : (inv.find? (.prelude s)).map (fun d => (d.tparams.length, d.cparams)) =
+      some (1, cs.length)) (ht : ArgumentType inv ctx nc t) (hc : ∀ a ∈ cs, ConstScoped nc a) :
+    ArgumentType inv ctx nc (.named (.prelude s) [t] cs) := by
+  obtain ⟨d, hd, e⟩ := Option.map_eq_some_iff.mp shape
+  obtain ⟨one, n⟩ := Prod.mk.inj e
+  exact ArgumentType.named ⟨d, hd, one.symm, .inl n.symm⟩ (by simpa using ht) hc
+
+private theorem runtimeSlots {ctx : List Bound} {nc : Nat} {t : Ty}
+    (program : ProgramInventory inv) (ht : ArgumentType inv ctx nc t) :
+    ArgumentType inv ctx nc (.named (.prelude "Slots") [t] []) := by
+  have shape : (inv.find? (.prelude "Slots")).map (fun d => d.tparams.length) = some 1 := by
+    obtain ⟨_, eq⟩ := program
+    unfold Inventory.find?
+    rw [eq]
+    rfl
+  obtain ⟨d, hd, one⟩ := Option.map_eq_some_iff.mp shape
+  exact ArgumentType.named ⟨d, hd, one.symm, .inr ⟨rfl, Rows.slotsRuntime, Rows.slotsConst,
+    rfl, rfl, rfl, List.mem_cons_self⟩⟩ (by simpa using ht) (by simp)
+
+private theorem lookupSig {n : String} {sig : Sig} {xs : List (String × Sig)}
+    (h : xs.lookup n = some sig) : (n, sig) ∈ xs := by
+  induction xs with
+  | nil => simp [List.lookup] at h
+  | cons x xs ih =>
+    obtain ⟨k, v⟩ := x
+    by_cases he : n = k
+    · subst k
+      simp [List.lookup] at h
+      cases h
+      exact List.mem_cons_self
+    · have ne : (n == k) = false := by simp [he]
+      rw [List.lookup_cons, ne] at h
+      exact List.mem_cons_of_mem _ (ih h)
+
+private theorem signatureU64 (sc : NameScope) (ref : Bool) :
+    SignatureType inv sc ref [.prim "u64"] :=
+  ⟨Ty.u64, rfl, rfl, True.intro, ArgumentType.u64⟩
+
+-- The table is finite. Reduce the written types in the actual signature's
+-- scope, leaving the inventory of the calling program arbitrary.
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1200000 in
+private theorem signatures (program : ProgramInventory inv) (n : String) (sig : Sig)
+    (get : l3Fixture.prelSig n = some sig) : SignatureTypes inv fixtureParams l3Fixture n sig := by
+  have mem := lookupSig (xs := prelSigs) (n := n) get
+  have box {ctx nc} {t : Ty} (ht : ArgumentType inv ctx nc t) :
+      ArgumentType inv ctx nc (.named (.prelude "Box") [t] []) := by
+    refine single ?_ ht (by simp)
+    obtain ⟨_, eq⟩ := program
+    unfold Inventory.find?
+    rw [eq]
+    rfl
+  simp only [prelSigs, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with e | e | e | e | e | e <;> cases e
+  all_goals
+    refine ⟨?_, by simp <;> exact signatureU64 _ _⟩
+    intro x hx
+    simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hx
+  · rcases hx with rfl | rfl
+    · exact ⟨.param 0, rfl, rfl, True.intro, ArgumentType.param (Nat.zero_lt_succ 0)⟩
+    · exact ⟨.named (.prelude "Box") [.param 0] [], rfl, rfl, True.intro,
+        box (ArgumentType.param (Nat.zero_lt_succ 0))⟩
+  · subst x
+    refine ⟨.named (.prelude "Slots") [.param 0] [.param 0], rfl, rfl, True.intro,
+      single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) ?_⟩
+    · obtain ⟨_, eq⟩ := program
+      unfold Inventory.find?
+      rw [eq]
+      rfl
+    · intro a ha
+      obtain rfl := List.mem_singleton.mp ha
+      exact Nat.zero_lt_succ 0
+  · rcases hx with rfl | rfl
+    · exact ⟨.param 0, rfl, rfl, True.intro, ArgumentType.param (Nat.zero_lt_succ 0)⟩
+    · refine ⟨.named (.prelude "Frozen") [.param 0] [], rfl, rfl, True.intro,
+        single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp)⟩
+      obtain ⟨_, eq⟩ := program
+      unfold Inventory.find?
+      rw [eq]
+      rfl
+  · rcases hx with rfl | rfl
+    · exact signatureU64 _ _
+    · exact ⟨.named (.prelude "Box") [.named (.prelude "Slots") [.param 0] []] [], rfl, rfl, True.intro,
+        box (runtimeSlots program (ArgumentType.param (Nat.zero_lt_succ 0)))⟩
+  · rcases hx with rfl | rfl
+    · exact signatureU64 _ _
+    · refine ⟨.named (.prelude "Box") [.named (.prelude "Paged") [.param 0] []] [], rfl, rfl, True.intro,
+        box (single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp))⟩
+      obtain ⟨_, eq⟩ := program
+      unfold Inventory.find?
+      rw [eq]
+      rfl
+  · subst x
+    refine ⟨.named (.prelude "Ring") [.param 0] [.param 0], rfl, rfl, True.intro,
+      single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) ?_⟩
+    · obtain ⟨_, eq⟩ := program
+      unfold Inventory.find?
+      rw [eq]
+      rfl
+    · intro a ha
+      obtain rfl := List.mem_singleton.mp ha
+      exact Nat.zero_lt_succ 0
+
+end FixtureRows
+
+example : ConstEvalTyped := Kernel.constEvalTyped
+
+example : ExpandedArguments → LookupUnique → LookupByRoleOnly → ModuleVerdictSources →
+    InterfaceConstantsTyped := Kernel.interfaceConstantsTyped_of
+
+example : SummaryFixedPoint → CopyDecides := Kernel.copyDecides_of
+example : SummaryFixedPoint → DropDecides := Kernel.dropDecides_of
+example : SummaryFixedPoint → EqTypeDecides := Kernel.eqTypeDecides_of
+example : SummaryFixedPoint → ConstAdmittedDecides := Kernel.constAdmittedDecides_of
+example : SummaryFixedPoint → BoundGrantsCapability := Kernel.boundGrantsCapability_of
+example : InstantiationPreservesWellFormed := Kernel.instantiationPreservesWellFormed
+
+example : SummaryFixedPoint → PlacementDecides := placementDecides_of
+
+example : LayoutDecides := Kernel.layoutDecides
+example : PartTypesFinite → LayoutAcyclicWellFormed := Kernel.layoutAcyclicWellFormed_of
+example : CeilingWellFormed := Kernel.ceilingWellFormed
+example : AllocSizeTotal := Kernel.allocSizeTotal
+
+example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
+    PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
+    ModuleVerdictSources → ScopeTypeSources := scopeTypeSources_of
+
+namespace MemberScope
+
+open Chapter6Testing
+
+-- Inspect supporting files too. An absent record has no declarations.
+private def sourceRecords (p : Program) : Bool :=
+  p.records.all fun (f, r) => r.decls.all fun d =>
+    SourceRecord.paths f r d && SourceRecord.shape d
+
+-- FN-3. A type binder in an interface application supplies the parameter
+-- of its member result. Replacing it with a const binder is a kind error.
+private def iface := ifaceView "I"
+  [{ name := "get", site := cat 12 19,
+     sig := { results := [{ name := "r", ty := tyN "T" }], row := [.lit "pure"] } }]
+  (cat 5 9) [{ name := "T" }]
+
+private def getMember := callW (here "I") (cat 110 115) (member := some "get")
+
+private def groupParam (binder : String) : Generic :=
+  { name := "I", kind := "interface", group := some (here "I"), binders := [binder] }
+
+private def consumer (binder : String) : DeclView :=
+  unitDecl "take" [groupParam binder] 100 [stmt (.letE "x" (.call getMember)) (cat 102 116)]
+
+private def program (binder : String) := withMain [.decl iface, .decl (consumer binder)]
+
+private def reports (p : Program) : Option (List Staged) :=
+  let t := p.typed fixtureParams l3Fixture
+  match boundUnit t with
+  | .ok u => some (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++
+      chapter6Judgments fixtureParams l3Fixture) t))
+  | _ => none
+
+private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (program "U") bundleModule constructedFile d
+
+example : (program "U").untyped.records = (program "U").records := rfl
+#guard sourceRecords (program "U")
+
+-- The only interface in these two records belongs to std::process.
+private theorem recorded (n : ModId) : SourceRecord.interfaceRecorded (program "U") n = true := by
+  by_cases file : n.interfaceFile = processFile
+  · have dir : n.dir = processFile.1 := congrArg Prod.fst file
+    have separate : (program "U").isBundleModule n = false := by
+      change (n == rootMod) = false
+      have ne : n ≠ rootMod := fun eq =>
+        (by decide : rootMod.interfaceFile ≠ processFile) (eq ▸ file)
+      simp [ne]
+    have present : ((program "U").recordsOf n).contains n.interfaceFile = true := by
+      simp only [Program.recordsOf, separate, Bool.false_eq_true, ↓reduceIte, dir, file]
+      rfl
+    rw [SourceRecord.interfaceRecorded, Bool.or_eq_true]
+    exact Or.inr present
+  · have other : n.interfaceFile ≠ constructedFile := fun eq =>
+      (by decide : "module.wfm" ≠ "constructed.wf") (congrArg Prod.snd eq)
+    have records : ∃ r, (program "U").records =
+        [(constructedFile, r), (processFile, processInterface)] := ⟨_, rfl⟩
+    obtain ⟨r, h⟩ := records
+    have missing : (program "U").view n.interfaceFile = {} := by
+      simp [Program.view, h, List.lookup_cons, beq_eq_false_iff_ne.mpr other,
+        beq_eq_false_iff_ne.mpr file]
+    have empty : ((program "U").view n.interfaceFile).decls.isEmpty = true := by
+      rw [missing]
+      rfl
+    simp [SourceRecord.interfaceRecorded, empty]
+
+-- The guard covers the consumer's file and the process interface.
+example (checked : sourceRecords (program "U") = true) : SourceFormat (program "U") := by
+  apply SourceRecord.program_format recorded
+  intro f r hr
+  have decls := List.all_eq_true.mp checked (f, r) hr
+  refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)⟩
+  rcases List.mem_cons.mp hr with eq | tail
+  · cases eq
+    rfl
+  · cases List.mem_singleton.mp tail
+    rfl
+
+#guard !SourceRecord.shape { iface with header := { generics := [{ name := "T", kind := "type" }] } }
+
+#guard
+  let p := program "U"
+  let d := consumer "U"
+  let sc := scope d
+  let cx := (typeDecl sc (Inventory.ofProgram fixtureParams l3Fixture p)).2
+  reports p == some [] && decide (bundleModule ∈ p.unitModules) && (boundsOf sc d).length == 1 &&
+    match (Kernel.resolveCallee cx (some 0) getMember |>.run {}).1 with
+    | some (.member (.decl m "I") _ "get") =>
+      m == bundleModule && (cx.locals.lookup ("x", some 0, .block [])).bind (·.mt.ownedTy?) == some (.param 0)
+    | _ => false
+
+-- FN-3 line 1145 locates the wrong binder kind at the interface application.
+#guard reports (program "n") ==
+  some [(.semantic, condRej "FN-3" 3 (cat 100 101) ["I", "[n]", "1 header parameters"])]
+
+example : (constructedFile, consumer "U") ∈ moduleDecls (program "U") bundleModule :=
+  List.mem_iff_getElem?.mpr ⟨1, rfl⟩
+
+-- The consumer's membership alone suffices to locate the interface.
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1000000 in
+example {u : BoundUnit} (v : L3.Selection.InUnit u (scope (consumer "U"))) :
+    L3.Selection.InUnit u (scope iface) :=
+  v.member (g := groupParam "U") (r := .decl bundleModule "I") List.mem_cons_self rfl
+
+end MemberScope
+
+theorem fixture_rows : RowsInDomain fixtureParams l3Fixture := by
+  intro inv program
+  refine ⟨?_, FixtureRows.signatures program⟩
+  intro ctx nc op ts us t result args
+  simp only [l3Fixture] at result
+  split at result
+  · cases result
+    exact ArgumentType.bool program
+  · split at result
+    · obtain ⟨xs, rfl⟩ := List.getLast?_eq_some_iff.mp result
+      exact args t (by simp)
+    · cases us with
+      | nil => cases result
+      | cons x xs =>
+        cases result
+        exact args _ (List.mem_append_right _ List.mem_cons_self)
+
+namespace FixtureRows
+
+private def constSig (ty : TyW) : Sig :=
+  { generics := [{ name := "n", kind := "const", ty }],
+    results := [{ name := "r", ty := tyP "u64" }] }
+
+private def runSig (args : List TyW) : Sig :=
+  { params := [{ name := "xs", kind := "&", ty := tyN "Run" args }] }
+
+private abbrev validSig (sig : Sig) :=
+  SignatureTypes (Inventory.of []) fixtureParams l3Fixture "place_back" sig
+
+-- Keep the result fixed. Only the const receiver's written type changes.
+#guard constParamTy (preludeScope fixtureParams l3Fixture "place_back" (constSig (tyP "u64"))) "n" ==
+  some Ty.u64
+
+example : validSig (constSig (tyP "u64")) := by
+  constructor
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact signatureU64 _ _
+  · intro g hg _
+    obtain rfl := List.mem_singleton.mp hg
+    exact signatureU64 _ _
+
+set_option maxRecDepth 4096 in
+example : ¬ validSig (constSig (tyN "Unknown")) := by
+  intro h
+  obtain ⟨t, ok, _⟩ := h.2 { name := "n", kind := "const", ty := tyN "Unknown" } List.mem_cons_self rfl
+  have impossible := congrArg Except.toOption ok
+  change (none : Option Ty) = some t at impossible
+  cases impossible
+
+private theorem missingOption : ¬ Applied (Inventory.of []) (.named (.prelude "Option") [] []) := by
+  intro ht
+  obtain ⟨d, hd, arity, _⟩ := (applied_named.mp ht).1
+  have wrong := congrArg (Option.map fun d : Decl => d.tparams.length) hd
+  change some 1 = some d.tparams.length at wrong
+  rw [← arity] at wrong
+  cases wrong
+
+set_option maxRecDepth 4096 in
+example : ¬ validSig (constSig (tyN "Option")) := by
+  intro h
+  obtain ⟨t, ok, _, _, ht⟩ := h.2 { name := "n", kind := "const", ty := tyN "Option" } List.mem_cons_self rfl
+  change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  exact missingOption ht.1
+
+-- All four malformed spellings project to the same Ty as Run<unit>.
+private abbrev runScope (args : List TyW) :=
+  preludeScope fixtureParams l3Fixture "place_back" (runSig args)
+
+private theorem invalidRun (args : List TyW)
+    (read : elabTy (runScope args) none default (tyN "Run" args) = .ok (.run true .unit))
+    (missing : elabTy (runScope args) none default
+      (referentBody (runScope args) none default (tyN "Run" args)) ≠ .ok .unit) :
+    ¬ validSig (runSig args) := by
+  intro h
+  obtain ⟨t, ok, _, form, _⟩ := h.1 { name := "xs", kind := "&", ty := tyN "Run" args } List.mem_cons_self
+  have eq := Except.ok.inj (read.symm.trans ok)
+  subst t
+  exact missing form.2
+
+example : ¬ validSig (runSig []) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [[.const { left := .num 1 }]]) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [[.fnArg (here "f") 0]]) := invalidRun _ rfl (by intro h; cases h)
+example : ¬ validSig (runSig [tyP "unit", tyP "u64"]) := invalidRun _ rfl (by intro h; cases h)
+
+example : validSig (runSig [tyP "unit"]) := by
+  constructor
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨.run true .unit, rfl, rfl, ⟨rfl, rfl⟩, ArgumentType.run.mpr ArgumentType.unit⟩
+  · simp [runSig]
+
+-- A run cannot itself be the ordinary element of another run.
+set_option maxRecDepth 4096 in
+example : ¬ validSig (runSig [tyN "Run" [tyP "unit"]]) := by
+  intro h
+  obtain ⟨t, ok, ordinary, _⟩ := h.1
+    { name := "xs", kind := "&", ty := tyN "Run" [tyN "Run" [tyP "unit"]] } List.mem_cons_self
+  change (Except.ok (.run true (.run true .unit)) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  cases ordinary
+
+-- A failing lookup must rule out the interface even when paramMT would
+-- recover with unit. Exercise the same obligation for reference results.
+private def withResult (kind : String) (ty : TyW) : L3Params :=
+  { l3Fixture with prelSig := fun _ => some { results := [{ name := "r", kind, ty }] } }
+
+private theorem resultInDomain {kind : String} {ty : TyW}
+    (h : RowsInDomain fixtureParams (withResult kind ty)) :
+    let sig : Sig := { results := [{ name := "r", kind, ty }] }
+    let sc := preludeScope fixtureParams (withResult kind ty) "place_back" sig
+    ∃ t, elabTy sc none default ty = .ok t ∧ Applied (Inventory.of []) t := by
+  let x : Param := { name := "r", kind, ty }
+  obtain ⟨t, ok, _, _, ht⟩ := ((h (Inventory.of []) ⟨[], rfl⟩).2 "place_back"
+    { results := [x] } rfl).1 x List.mem_cons_self
+  exact ⟨t, ok, ht.1⟩
+
+set_option maxRecDepth 4096 in
+private theorem unknownResult (kind : String) :
+    ¬ RowsInDomain fixtureParams (withResult kind (tyN "Unknown")) := by
+  intro h
+  obtain ⟨t, ok, _⟩ := resultInDomain h
+  have impossible := congrArg Except.toOption ok
+  change (none : Option Ty) = some t at impossible
+  cases impossible
+
+example : ¬ RowsInDomain fixtureParams (withResult "" (tyN "Unknown")) := unknownResult ""
+example : ¬ RowsInDomain fixtureParams (withResult "&" (tyN "Unknown")) := unknownResult "&"
+
+-- A successful lookup alone still admits Option with its argument missing.
+set_option maxRecDepth 4096 in
+example : ¬ RowsInDomain fixtureParams (withResult "" (tyN "Option")) := by
+  intro h
+  obtain ⟨t, ok, ht⟩ := resultInDomain h
+  change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
+  cases ok
+  exact missingOption ht
+
+example : ¬ RowsInDomain fixtureParams { l3Fixture with opResult := fun _ _ _ => some (.param 5) } := by
+  intro h
+  have ht := (h (Inventory.of []) ⟨[], rfl⟩).1 [] 0 "+" [] [Ty.u64, Ty.u64] (.param 5) rfl
+    (by simpa using (ArgumentType.u64 (inv := Inventory.of []) (ctx := []) (nc := 0)))
+  exact Nat.not_lt_zero 5 (ht.2.1 5 List.mem_cons_self)
+
+end FixtureRows
 
 -- FN-3 expands Key<K> to the type and the hash function, before the
 -- following const and type. Each index counts only earlier peers.
@@ -47,13 +445,36 @@ example : LookupExtendsResolve → AcceptedGraphAcyclic → WrittenEdges →
 example : ExpandedArguments → LookupByRoleOnly → ModuleFieldSources :=
   Kernel.moduleFieldSources_of
 
-example (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
-    (lists : ArgumentExpansionExists) (kinds : ArgumentKindsAndScope)
-    (num : ArgumentNumbering) (params : ParameterOrigins) (sub : ArgumentSubstitution)
-    (arity : InstantiationArity) (enc : ArgumentEncoding) (roles : LookupByRoleOnly)
+-- Both cycle proofs use the graph rows of the formed unit.
+example (acyclic : AcceptedGraphAcyclic) (p : Program) (u : BoundUnit)
+    (ok : boundUnit p = .ok u) (m : ModId) (mem : m ∈ u.modules)
+    (row : p.isBundleModule m = false) : ¬ Reaches (DependsOn p) m m :=
+  acyclic p u ok m mem row
+
+-- Both list results use only the cycle and report premises.
+example : BindingCycleChecks → ApplicationReportChecks → ArgumentExpansionExists :=
+  argumentExpansionExists_of
+
+example : BindingCycleChecks → ApplicationReportChecks → ParameterHeadExpansions :=
+  parameterHeadExpansions_of
+
+example : ExpandedArguments → ModuleVerdictSources → RawExchangeSources := rawExchangeSources_of
+
+#print axioms Kernel.bindingCycleChecks_of
+#print axioms Kernel.argumentExpansionExists_of
+#print axioms Kernel.parameterHeadExpansions_of
+#print axioms Kernel.rawExchangeSources_of
+#print axioms Kernel.scopeTypeSources_of
+
+example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
+    (kinds : ArgumentKindsAndScope)
+    (roles : LookupByRoleOnly)
     (resolve : LookupExtendsResolve) (acyclic : AcceptedGraphAcyclic) (edges : WrittenEdges) :
     ModuleFieldSources ∧ PartTypesFinite := by
-  have ea := expandedArguments_of cycles reports lists kinds num params sub arity enc
+  have cycles : BindingCycleChecks := bindingCycleChecks_of resolve once acyclic
+  have lists : ArgumentExpansionExists := argumentExpansionExists_of cycles reports
+  have ea := expandedArguments_of cycles reports lists kinds argumentNumbering parameterOrigins
+    argumentSubstitution instantiationArity argumentEncoding
   exact ⟨moduleFieldSources_of ea roles, partTypesFinite_of resolve acyclic edges ea roles⟩
 
 example (src : NameScope) (checks : ApplicationChecks src)
@@ -103,7 +524,7 @@ private def projectedFlags (t : Ty) : Bool × Bool :=
 #guard projectedFlags (Ty.prelude "Shared" [Ty.u64]) == (false, true)
 #guard projectedFlags Ty.bool == (false, false)
 
--- The release walk descends through map entries and array elements.
+-- The owned-part projection includes map entries and array element types.
 -- A readonly measure and a borrowed entries view add no owned child.
 private def cells := actualCells (Inventory.of []) (fun _ => none)
 
@@ -112,6 +533,75 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 #guard ownedPartTypes cells (Ty.prelude "Box" [Ty.u8]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Entries" [Ty.u8]) == []
 #guard !(cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+
+namespace ReleaseProjection
+
+local instance : DecidableEq Ty := fun a b =>
+  if h : a.beq b = true then isTrue (Capabilities.eq_ty a b h)
+  else isFalse (by rintro rfl; exact h (RootCycles.ty_beq_self a))
+
+private def boxedByte : Ty := Ty.prelude "Box" [Ty.u8]
+
+private def boxedOption : Ty := Ty.option boxedByte
+
+private def sized (shape : String) (elem : Ty) (n : Nat) : Ty :=
+  Ty.prelude shape [elem] [.lit n]
+
+private def readFile : Ty := .named (.host "std::fs::ReadFile") [] []
+
+private def buffer (n : Nat) : Ty :=
+  .named (.program bundleModule "ReleaseBuffer") [] [.lit n]
+
+private def bufferWithLivePart : Ty :=
+  .named (.program bundleModule "ReleasePair") [] []
+
+private def inventory : Inventory :=
+  Inventory.of [
+    ("ReleaseBuffer", { cparams := 1, fields := [
+      { name := "items", ty := Ty.prelude "Array" [boxedOption] [.op "-" (.param 0) (.lit 1)] }
+    ] }),
+    ("ReleasePair", { fields := [
+      { name := "buffer", ty := buffer 1 }, { name := "live", ty := boxedOption }
+    ] })]
+
+private def projected := actualCells inventory (fun _ => none)
+
+private def runtimeArray : Ty := Ty.prelude "Array" [boxedByte]
+
+private def releaseTypes : List Ty :=
+  [Ty.u8, boxedByte, boxedOption, readFile, buffer 1, buffer 2, bufferWithLivePart, runtimeArray,
+    sized "Array" boxedOption 0, sized "Array" boxedOption 1,
+    Ty.prelude "Box" [sized "Array" boxedByte 0],
+    sized "Array" Ty.u8 1, sized "Array" readFile 0] ++
+  ["Array", "Slots", "Ring"].flatMap fun shape =>
+    [sized shape boxedByte 0, sized shape boxedByte 1]
+
+private def doesWork (t : Ty) : Bool := releaseDoesWork projected releaseTypes t
+
+-- STOR-3's finite type walk has every root and its owned-part types.
+#guard releaseTypes.all (fun t => (ownedPartTypes projected t).all releaseTypes.contains)
+#guard projected.fields (buffer 1) == [sized "Array" boxedOption 0]
+#guard projected.fields (buffer 2) == [sized "Array" boxedOption 1]
+
+-- TYPE-12 counts only element releases possible at the type's capacity.
+#guard !doesWork (sized "Array" boxedByte 0)
+#guard !doesWork (sized "Slots" boxedByte 0)
+#guard !doesWork (sized "Ring" boxedByte 0)
+#guard ["Array", "Slots", "Ring"].all (fun s => doesWork (sized s boxedByte 1))
+#guard !doesWork (buffer 1)
+#guard doesWork (buffer 2)
+#guard doesWork bufferWithLivePart
+#guard doesWork runtimeArray
+#guard doesWork (Ty.prelude "Box" [sized "Array" boxedByte 0])
+#guard !doesWork (sized "Array" Ty.u8 1)
+
+-- Drop still reads the element type even when no release can reach it.
+#guard ownedPartTypes projected (sized "Array" readFile 0) == [readFile]
+#guard !projected.drop (sized "Array" readFile 0)
+#guard projected.drop (sized "Array" boxedByte 0)
+#guard !doesWork (sized "Array" readFile 0)
+
+end ReleaseProjection
 
 -- A shared handle's state type is its type argument; a frozen handle, a box
 -- and a primitive have none.
@@ -162,7 +652,7 @@ private def scope := NameScope.of fixtureParams l3Fixture
   (bundleProgram constructedFile { items := [.decl wrapper, .decl caller] }) bundleModule constructedFile caller
 
 private def written (name : String) := tyN "Wrap" [[.fnArg (here name) 0]]
-private def wrapId := DeclId.ofRef (.decl bundleModule "Wrap")
+private def wrapId := DeclId.ofRef scope.p.stdRoot (.decl bundleModule "Wrap")
 
 -- Both applications project to the same type. The written argument
 -- still selects the second function parameter inside the nominal.
@@ -226,7 +716,7 @@ private def signatureWords : List TyW :=
     results := [{ name := "r", ty := tyN "Box" [tyP "u8"] }] }
   let d := fnView "apply" { generics := [{ name := "pick", kind := "fn", fnSig := some sig }] } [] (cat 2 9)
   let sc := NameScope.of fixtureParams l3Fixture (constructed [.decl d]) bundleModule constructedFile d
-  (formalTypes d).map (referentBody sc none d.site)
+  (formalTypes d).flatMap (referentItems sc none d.site)
 
 #guard signatureWords == [tyN "Option" [tyP "u8"], tyN "Box" [tyP "u8"]]
 
@@ -935,12 +1425,12 @@ example :
     .written _ _ _ _ _ (here "Tag") 0 [] pick rfl rfl
   have report : NominalReport (argumentFaults (sc iface)) memberPos tagId [.ty] [] := by
     refine NominalReport.of_fault (o := memberPos) (q := here "Tag") (items := []) rfl
-      ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩, rfl, rfl, read⟩ ?_
+      ⟨[], [], [], rfl, rfl, .inr ⟨DeclView.isTypeRoot_of_header (by decide), .inr rfl⟩, rfl, rfl, read⟩ ?_
     simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
   refine ⟨?_, ?_, ⟨memberPos, [], .self _, rfl, supply, report⟩,
     ⟨memberPos, [], .self _, rfl, supply, report⟩, fun _ h => h.written_eq pick rfl⟩
   · exact .written memberPos (tyN "Tag") [memberTag] 0 [] rfl rfl (.inl (List.mem_cons_self ..))
-      ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨by decide, .inr rfl⟩)) read rfl (.self _)
+      ⟨[], [], rfl, rfl⟩ (.inr (.inl ⟨DeclView.isTypeRoot_of_header (by decide), .inr rfl⟩)) read rfl (.self _)
   · exact .member 0 group (.decl bundleModule "Pick") (sc iface) 0 0 member (tyN "Tag")
       [memberTag] 0 memberTag [] rfl rfl rfl rfl rfl read rfl rfl (.self _)
 
@@ -1135,6 +1625,22 @@ private def sameName (first : Bool) : Program :=
     deps b == [.decl bundleModule "A"] && deps c == deps b &&
     (bindingCycleFaults fixtureParams l3Fixture p bundleModule).isEmpty
 
+-- Both arms reach D in the same round. The first arm supplies the
+-- route for A and D, while report order follows declaration order.
+#guard ["B", "C"].all fun first =>
+  let second := if first == "B" then "C" else "B"
+  let i := ifaceView "I" [] (cat 2 9)
+  let a := bindingView "A" "I" [tyN first, tyN second] [] (cat 10 19)
+  let b := bindingView "B" "I" [tyN "D"] [] (cat 20 29)
+  let c := bindingView "C" "I" [tyN "D"] [] (cat 30 39)
+  let d := bindingView "D" "I" [tyN "A"] [] (cat 40 49)
+  let p := constructed [.decl i, .decl a, .decl b, .decl c, .decl d]
+  bindingCycleFaults fixtureParams l3Fixture p bundleModule ==
+    [(.semantic, condRej "FN-3" 7 (cat 10 19) [first, "D", "A"]),
+     (.semantic, condRej "FN-3" 7 (cat 20 29) ["D", "A", "B"]),
+     (.semantic, condRej "FN-3" 7 (cat 30 39) ["D", "A", "C"]),
+     (.semantic, condRej "FN-3" 7 (cat 40 49) ["A", first, "D"])]
+
 -- A const parameter's declared type and each argument in it have
 -- separate TYPE-8 positions. Even when the inner Run cannot expand,
 -- both occurrences are present in the written declaration.
@@ -1148,7 +1654,7 @@ private def runScope := constantHeader runTy
 
 #guard SourceRecord.shape runScope.d && runScope.p.unitModules == [bundleModule] &&
   (FullArguments.read runScope none runScope.d.site
-    [referentBody runScope none runScope.d.site runTy]).isNone
+    (referentItems runScope none runScope.d.site runTy)).isNone
 #guard
   let bad := (Stage.semantic, plainRej "TYPE-8" runScope.d.site ["Run<u8>", "type argument"])
   (argumentFaults runScope).contains bad &&
@@ -1389,6 +1895,185 @@ private def memberExpansion (names : List String) : Option (List Argument) :=
     x == .decl bundleModule "b" && y == .decl bundleModule "a"
   | _ => false
 #guard [["two", "one"], ["one"], ["one", "one"]].all fun ns => (memberExpansion ns).isNone
+
+-- Resolving B as a group does not resolve B::missing as a callable.
+-- Exercise the member both as an entry and inside a function's arguments.
+namespace ForwardedEntry
+
+private def selected (name : String) (nested : Bool) : BindEntry :=
+  let q : Path := ⟨.here, ["B", name]⟩
+  if nested then { member := "run", fn := here "relay", targs := [[.fnArg q 0]], site := cat 50 62 }
+  else { member := "run", fn := q, site := cat 50 62 }
+
+private def receiver (e : BindEntry) : NameScope :=
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 5 8 }] (cat 2 10)
+  let b := bindingView "B" "I" [] [{ member := "run", fn := here "leaf", site := cat 33 40 }] (cat 30 42)
+  let c := bindingView "C" "I" [] [e] (cat 44 65)
+  let relay := unitFnAt "relay" 20 [{ name := "g", kind := "fn", fnSig := some unitSigW }]
+  let p := bundleProgram constructedFile
+    { items := [.decl i, .decl (unitFnAt "leaf" 12), .decl relay, .decl b, .decl c] }
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile c
+
+private def ready (sc : NameScope) : Bool :=
+  let p := sc.p
+  p.unitModules == [bundleModule] &&
+    p.records.all (fun row => row.2.decls.all SourceRecord.shape) &&
+    (type6Inventory sc.pr sc.l3 p sc.m).isEmpty &&
+    (bindingCycleFaults sc.pr sc.l3 p sc.m).isEmpty &&
+    (moduleDecls p sc.m).all fun (f, d) =>
+      let src := NameScope.of sc.pr sc.l3 p sc.m f d
+      d.initializerCalls.isEmpty &&
+        d.bindsTo.all (fun (q, _) => match groupTarget src none d.site q with
+          | some (.iface r i) => (scopeOf src r i).isSome
+          | _ => false) &&
+        d.entries.all (fun e => (lookup src (fnArgNameUse e.fn none e.site)).toOption.isSome) &&
+        (rawTokens d).all (fun (pt, s, q, _, _, _) =>
+          (lookup src (fnArgNameUse q pt s)).toOption.isSome) &&
+        (d.name == "C" || (argumentFaults src).isEmpty)
+
+#guard [false, true].all fun nested =>
+  let e := selected "run" nested
+  let sc := receiver e
+  ready sc && (argumentFaults sc).isEmpty &&
+    match FullArguments.read sc none e.site [entryItem e] with
+    | some [.function r [.function x []]] =>
+      nested && r == .decl bundleModule "relay" && x == .decl bundleModule "leaf"
+    | some [.function r []] => !nested && r == .decl bundleModule "leaf"
+    | _ => false
+
+#guard [false, true].all fun nested =>
+  let e := selected "missing" nested
+  let sc := receiver e
+  ready sc && (FullArguments.read sc none e.site [entryItem e]).isNone &&
+    (argumentFaults sc).all fun (_, r) => r.rule == "FN-3" && r.site == e.site
+
+private def reported (nested : Bool) : Bool :=
+  let e := selected "missing" nested
+  let sc := receiver e
+  argumentFaults sc == [(.semantic, condRej "FN-3" 6 e.site ["B::missing", "no such member"])]
+
+#guard reported false
+#guard reported true
+
+-- A nested selection has its own occurrence, distinct from the entry.
+#guard
+  let sc := receiver (selected "missing" true)
+  let s := cat 54 61
+  let d := { sc.d with rawArgSites := [(0, s)] }
+  rawArgsOf { sc with d } d == [(.semantic, condRej "FN-3" 6 s ["B::missing", "no such member"])]
+
+-- A binding cannot take a qualifier list. An interface needs a unique
+-- introduction, even when the writer leaves the qualifier list empty.
+#guard
+  let s := cat 51 55
+  let e := { selected "run" false with qualifier := [tyP "u8"], qualifierSite := some s }
+  entryArgumentFaults (receiver e) e ==
+    [(.semantic, condRej "FN-3" 3 s ["B<u8>", "a binding name takes no arguments"])]
+#guard
+  let e := { selected "run" false with fn := ⟨.here, ["I", "run"]⟩ }
+  entryArgumentFaults (receiver e) e ==
+    [(.semantic, condRej "FN-3" 3 e.site ["I", "the application names no introduction in scope"])]
+
+-- A bare IDENT cannot carry a member qualifier in a source record.
+private def ordinary (nested qualified : Bool) : BindEntry :=
+  let qs := if qualified then [tyP "u8"] else []
+  if nested then
+    { member := "run", fn := here "relay", site := cat 50 62,
+      targs := [.fnArg (here "leaf") 0 qs.length :: qs.flatten] }
+  else { member := "run", fn := here "leaf", qualifier := qs, site := cat 50 62 }
+
+#guard [false, true].all fun nested =>
+  let e := ordinary nested false
+  let sc := receiver e
+  ready sc && (argumentFaults sc).isEmpty && (FullArguments.read sc none e.site [entryItem e]).isSome
+
+#guard !SourceRecord.shape (receiver (ordinary false true)).d
+#guard !SourceRecord.shape (receiver (ordinary true true)).d
+private def importedLeaf : BindEntry :=
+  { ordinary false false with fn := ⟨.ident "data", ["leaf"]⟩, targs := [tyP "u8"] }
+
+#guard SourceRecord.shape (receiver importedLeaf).d
+#guard !SourceRecord.shape (receiver { importedLeaf with qualifier := importedLeaf.targs }).d
+
+-- Root zero is the reference parameter. Distinguish its two child sites.
+private def runReference (args : List TyW) : NameScope :=
+  let i := ifaceView "I" [] (cat 2 9) []
+  let a := bindingView "A" "I" [] [] (cat 10 19)
+  let f := fnView "f" { params := [{ name := "xs", kind := "&", ty := tyN "Run" args }] } [] (cat 20 49)
+  let d := { f with argumentSites := [((0, 1), { argument := cat 34 36 }), ((0, 2), { argument := cat 38 40 })] }
+  let p := bundleProgram constructedFile { items := [.decl i, .decl a, .decl d] }
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def runChecked (args : List TyW) : Bool :=
+  let sc := runReference args
+  let s := sc.d.site
+  ready sc && (typeApplicationFault sc none s (here "Run") args).isNone &&
+    (elabTy sc none s (tyN "Run" args)).toOption == some (.run true Ty.u8) &&
+    match FullArguments.read sc none s args with
+    | some [.int 8 false] => true
+    | _ => false
+
+private def readsElement (args : List TyW) : Bool :=
+  let sc := runReference args
+  let s := sc.d.site
+  match FullArguments.read sc none s (referentItems sc none s (tyN "Run" args)) with
+  | some [.int 8 false] => true
+  | _ => false
+
+#guard runChecked [tyP "u8"] && readsElement [tyP "u8"]
+#guard runChecked [tyN "A", tyP "u8"]
+#guard runChecked [tyP "u8", tyN "A"]
+#guard readsElement [tyN "A", tyP "u8"]
+#guard readsElement [tyP "u8", tyN "A"]
+
+-- The output index is zero in both orders. Only the written token
+-- advances past an empty binding.
+private def elementAt (args : List TyW) (tok : Nat) (site : Site) : Prop :=
+  let sc := runReference args
+  let w := tyN "Run" args
+  let o := bodyStart ⟨sc, none, sc.d.site, 0, 0⟩ w
+  Picks sc none sc.d.site o.tok (referentItems sc none sc.d.site w) 0 tok (tyP "u8") 0 ∧
+    (o.atToken tok).site = site
+
+set_option maxRecDepth 4096 in
+example : elementAt [tyN "A", tyP "u8"] 2 (cat 38 40) := by
+  refine ⟨?_, rfl⟩
+  let sc := runReference [tyN "A", tyP "u8"]
+  let src := NameScope.of fixtureParams l3Fixture sc.p bundleModule constructedFile
+    (bindingView "A" "I" [] [] (cat 10 19))
+  let dst := NameScope.of fixtureParams l3Fixture sc.p bundleModule constructedFile
+    (ifaceView "I" [] (cat 2 9))
+  have empty : Expands sc none sc.d.site [tyN "A"] [] :=
+    .binding sc none sc.d.site (here "A") (.decl bundleModule "A") src.d src (here "I") [] dst [] []
+      rfl rfl rfl ⟨.decl bundleModule "I", dst.d, rfl, rfl⟩ (.nil ..) rfl rfl (.nil ..)
+  exact Picks.later 1 (tyN "A") [tyP "u8"] [] 0 2 (tyP "u8") 0
+    empty
+    (.first 2 (tyP "u8") [] [.int 8 false] 0
+      (FullArguments.reads.1 sc none sc.d.site [tyP "u8"] _ rfl) (by decide))
+
+set_option maxRecDepth 4096 in
+example : elementAt [tyP "u8", tyN "A"] 1 (cat 34 36) := by
+  refine ⟨?_, rfl⟩
+  let sc := runReference [tyP "u8", tyN "A"]
+  exact Picks.first 1 (tyP "u8") [tyN "A"] [.int 8 false] 0
+    (FullArguments.reads.1 sc none sc.d.site [tyP "u8"] _ rfl) (by decide)
+
+#guard
+  let sc := runReference []
+  let short : TyW := [.name (here "Run") 2, .prim "u8"]
+  let extra : TyW := [.name (here "Run") 1, .prim "u8", .prim "u64"]
+  let read := fun w => FullArguments.read sc none sc.d.site (referentItems sc none sc.d.site w)
+  (read short).isNone && (read extra).isNone &&
+    referentItems sc none sc.d.site [.run, .prim "u8"] == [tyP "u8"] &&
+    referentItems sc none sc.d.site (tyN "Option" [tyP "u8"]) == [tyN "Option" [tyP "u8"]]
+#guard
+  let args := [tyP "u8", tyP "u64"]
+  let sc := runReference args
+  let bad := (Stage.semantic, condRej "FN-2" 1 sc.d.site ["Run", "[type]", "[type, type]"])
+  typeApplicationFault sc none sc.d.site (here "Run") args == some bad &&
+    argumentFaults sc == [bad]
+
+end ForwardedEntry
 
 #guard
   let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]

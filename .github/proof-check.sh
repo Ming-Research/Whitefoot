@@ -52,15 +52,22 @@
 # time than the other stages.
 #
 # The build stage's label, and the row of the budget table it is held to,
-# follow what the build starts from and how much of the model it rebuilds
+# follow what the build starts from; how much of the model a restored build
+# rebuilds sets its budget and a class, `narrow` or `wide`, that LOGDIR/build-class
+# keeps for the fast workflow's decision to save the directory
 # (research/investigations/test-economy/proof-build-cache.md, "The build's
-# time by how much a change rebuilds"):
+# time by how much a change rebuilds", and lean-stage-budgets.md, "Budgets that
+# scale with the estimate"):
 #
-#   nothing restored                          proof-build, its own row
-#   restored, at most a third by both          proof-build-cached, its own row
-#   module count and estimated rebuild time
-#   restored, over a third by either measure   proof-build-cached-wide, held to
-#   or no record of the restored sources       the row of proof-build
+#   nothing restored                        proof-build, its own row; class cold
+#   restore with an estimate of the rebuild proof-build-cached, whose cells are
+#                                           seconds for an estimate of 70 s, so
+#                                           that its budget is the cell scaled to
+#                                           this build's estimate (run-check.pl,
+#                                           WHITEFOOT_BUDGET_ESTIMATE); class
+#                                           narrow or wide
+#   restore without a source record or      proof-build-unestimated, its own row;
+#   without an estimate                     class wide
 #
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
@@ -81,10 +88,13 @@
 # last build's interval between Lake's setup and trace files for each module,
 # and the median of the known intervals for modules without one. The estimate
 # is the larger of the total divided by available processors and the longest
-# import chain. Without usable timing data, processor count or an acyclic
-# import graph, classification uses the module count. A wide build is held
-# to the cold row and keeps its own label so that the cold row is recomputed
-# from builds from nothing only.
+# import chain. The class is wide when more than a third of the modules, or more
+# than a third of the whole model's estimate, rebuild or the estimate passes
+# 125 s, and narrow otherwise. Without usable timing data, processor count or an
+# acyclic import graph there is no estimate, and the build runs as
+# proof-build-unestimated and is wide. Each label has a row of its own in the
+# budget table, so that each row is recomputed from the builds that belong to
+# it; a build from nothing is rare.
 #
 # The fast workflow copies this driver from the checked commit or takes main's
 # for a commit older than the script. The cache
@@ -134,8 +144,9 @@ else
 fi
 
 # Both modes run from the root of the checkout: `record` writes the source
-# hashes and `classify` prints `K C N CLASS` followed by the budget diagnostic,
-# or `unknown` without a valid source record.
+# hashes and `classify` prints `K C N CLASS ESTIMATE` (the estimate of the
+# rebuild in seconds, `-` where there is none) followed by the diagnostic, or
+# `unknown` without a valid source record.
 read -r -d '' sources_tool <<'PERL' || true
 use strict;
 use warnings;
@@ -309,13 +320,16 @@ my $rebuild_count = keys %rebuilt;
 my $wide_by_count = 3 * $rebuild_count > $module_count;
 my ($unavailable, $rebuild_score, $full_score, $processors, $known_count) = estimate();
 my $wide_by_time = !defined $unavailable && 3 * $rebuild_score > $full_score;
-printf "%d %d %d %s\n", $rebuild_count, scalar(@changed), $module_count,
-    $wide_by_count || $wide_by_time ? 'wide' : 'narrow';
+my $wide_by_limit = !defined $unavailable && $rebuild_score > 125_000 * $processors;
+printf "%d %d %d %s %s\n", $rebuild_count, scalar(@changed), $module_count,
+    $wide_by_count || $wide_by_time || $wide_by_limit ? 'wide' : 'narrow',
+    defined $unavailable ? '-' : sprintf('%.3f', $rebuild_score / ($processors * 1000));
 if (defined $unavailable) {
     print "using module count only; $unavailable\n";
 } else {
     my $reason = $wide_by_count ? 'wide by module count'
-        : $wide_by_time ? 'wide by estimated time' : 'narrow by count and estimated time';
+        : $wide_by_time ? 'wide by estimated time'
+        : $wide_by_limit ? 'wide by estimated time over 125 s' : 'narrow by count and estimated time';
     printf "estimated rebuild %.3f s of %.3f s (%d processors, %d of %d previous module timings); %s\n",
         $rebuild_score / ($processors * 1000), $full_score / ($processors * 1000),
         $processors, $known_count, $module_count, $reason;
@@ -323,7 +337,8 @@ if (defined $unavailable) {
 PERL
 
 build_label=proof-build
-build_row=
+build_class=cold
+build_estimate=
 if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     pruner=$here/proof-cache.pl
     [ -f "$pruner" ] || pruner=$PWD/.github/proof-cache.pl
@@ -331,23 +346,26 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     echo "proof-check: deleted $removed built files of modules with no source"
     classified=$(perl -e "$sources_tool" classify) || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then
-        build_label=proof-build-cached-wide
-        build_row=proof-build
-        echo "proof-check: the kept directory has no record of its sources; the build runs as $build_label, held to $build_row"
+        build_label=proof-build-unestimated
+        build_class=wide
+        echo "proof-check: the kept directory has no record of its sources; the build runs as $build_label, held to $build_label"
     else
-        read -r rebuilt changed modules rebuild_class <<< "${classified%%$'\n'*}"
-        build_label=proof-build-cached
-        # A wide build keeps its own label and the row of a build from nothing.
-        if [ "$rebuild_class" = wide ]; then
-            build_label=proof-build-cached-wide
-            build_row=proof-build
+        read -r rebuilt changed modules rebuild_class rebuild_estimate <<< "${classified%%$'\n'*}"
+        if [ "$rebuild_estimate" = - ]; then
+            build_label=proof-build-unestimated
+            build_class=wide
+        else
+            build_label=proof-build-cached
+            build_class=$rebuild_class
+            build_estimate=$rebuild_estimate
         fi
-        echo "proof-check: $rebuilt of $modules modules to rebuild ($changed changed since the kept directory was built); the build runs as $build_label, held to ${build_row:-$build_label}"
+        echo "proof-check: $rebuilt of $modules modules to rebuild ($changed changed since the kept directory was built); the build runs as $build_label, held to $build_label"
         echo "proof-check: ${classified#*$'\n'}"
     fi
 else
     echo "proof-check: nothing restored; the build runs as proof-build"
 fi
+echo "$build_class" > "$logs/build-class"
 stages=(
     "proof-coverage lake exe coverage"
     "$build_label lake build"
@@ -360,11 +378,13 @@ failed=0
 for stage in "${stages[@]}"; do
     read -r -a words <<< "$stage"
     label=${words[0]}
-    row_option=()
-    [ "$label" = "$build_label" ] && [ -n "$build_row" ] && row_option=(--row "$build_row")
     limit_option=()
     [ "$label" = "$build_label" ] && [ -n "${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}" ] \
         && limit_option=(env "WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
+    # The build's estimate scales the budget of a scaled row (run-check.pl).
+    estimate_option=()
+    [ "$label" = "$build_label" ] && [ -n "$build_estimate" ] \
+        && estimate_option=(env "WHITEFOOT_BUDGET_ESTIMATE=$build_estimate")
     status=0
     cg=
     enter=()
@@ -382,7 +402,7 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} perl ../.github/run-check.pl ${row_option[@]+"${row_option[@]}"} "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
     fi
     if [ -n "$cg" ]; then
         limit_mib=$(( memory_limit / 1048576 ))

@@ -102,15 +102,36 @@ def Ty.textList : List Ty → List String
   | t :: ts => Ty.text t :: Ty.textList ts
 end
 
+/-- The declaration a nominal type's identity names, as part L13 names it: a
+host module's declaration in its standard library module. -/
+def DeclId.toRef (stdRoot : Modules.DirId) : DeclId → DeclRef
+  | .program m n => .decl m n
+  | .prelude n => .prel n
+  | .host path =>
+    let cs := (path.splitOn "::").drop 1
+    .decl ⟨stdRoot, cs.dropLast⟩ (cs.getLast?.getD "")
+
 /-- The identity a lookup's target names: a prelude declaration, a host
 module's declaration by its path, or a program's own declaration by its
 module and name. -/
-def DeclId.ofRef (r : DeclRef) : DeclId :=
+def DeclId.ofRef (stdRoot : Modules.DirId) (r : DeclRef) : DeclId :=
   match r with
   | .prel n => .prelude n
   | .decl m n =>
     let path := "std::" ++ "::".intercalate (m.path ++ [n])
-    if (Host.decls.map (·.1)).contains (.host path) then .host path else .program m n
+    if (Host.decls.map (·.1)).contains (.host path) &&
+        decide ((DeclId.host path).toRef stdRoot = .decl m n) then .host path else .program m n
+
+theorem DeclId.toRef_ofRef (root : Modules.DirId) (r : DeclRef) :
+    (DeclId.ofRef root r).toRef root = r := by
+  cases r with
+  | prel => rfl
+  | decl m n =>
+    simp only [DeclId.ofRef]
+    split
+    · rename_i h
+      exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).2
+    · rfl
 
 /-! ## Elaboration of written types -/
 
@@ -197,10 +218,20 @@ def scopeOf (sc : NameScope) (r : DeclRef) (d : DeclView) : Option NameScope :=
 
 /-- Resolve in the declaration's domain. A published function contributes
 its interface even when that module has no definition for it yet. -/
-def L3.inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
+def L3.inventoryScope (pr : Modules.Params) (l3 : L3Params) (p : Program)
+    (m : ModId) (n : String) (accept : Modules.DeclKind → Bool) : Option NameScope := do
   let (file, d) ← (Modules.inventory p m).find? fun (_, d) => d.name == n && accept d.kind
   return NameScope.of pr l3 p m file d
+
+/-- An alias names the constant, while the type written on the constant
+sees the aliases and declarations of its own record [MOD-3, MOD-4]. -/
+def constantScope (sc : NameScope) (m : ModId) (n : String) : Option NameScope :=
+  L3.inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)
+
+/-- A prelude signature sees the prelude and its own binders. It has no
+source record whose declarations or aliases participate in lookup. -/
+def preludeScope (pr : Modules.Params) (l3 : L3Params) (n : String) (sig : Modules.Sig) : NameScope :=
+  NameScope.of pr l3 default bundleModule default { kind := .func, name := n, header := sig, site := default }
 
 /-- The interface a group introduction names, with the scope it is read in. -/
 def groupScope (sc : NameScope) (g : Generic) : Option (DeclRef × NameScope) :=
@@ -271,10 +302,15 @@ def writtenIntTy : TyW → Option Ty
   | [.prim kw] => (primTy kw).bind fun t => if t matches .int _ _ then some t else none
   | _ => none
 
-/-- The number of declarations a program's records write: no chain of
-distinct consts is longer. -/
+/-- The number of declarations a program's records write. -/
 def declCount (p : Program) : Nat :=
   p.records.foldl (fun n (_, v) => n + v.decls.length) 0
+
+/-- A file can supply declarations to the bundle and to any module whose
+package and module paths concatenate to its directory. Count every split
+so that the bound also covers scopes before graph validation. -/
+def L3.FullArguments.bound (p : Program) : Nat :=
+  (p.records.map fun (f, v) => (f.1.length + 2) * v.decls.length).sum
 
 -- spec CONST-1 c478af8d18eadde7
 -- spec CONST-2 212e570bb7972bef
@@ -285,7 +321,8 @@ const its lookup in `d`'s declaring record finds, and CONST-2's own step
 have P's integer type [CONST-1], whose Parts cell is `none`, so these are
 the only `cvalue`s that define their values, and evaluating them reads no
 inventory: the value is known before any type is elaborated. A chain longer
-than `fuel` repeats a const, a cycle that CONST-2 refuses, and gives none. -/
+than `fuel` repeats a const in a module, a cycle that CONST-2 refuses, and
+gives none. -/
 def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option Owned
   | 0, _, _ => none
   | fuel + 1, r, d =>
@@ -302,9 +339,12 @@ def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option O
       | _ => none
     | _, _, _ => none
 
-/-- The integer value CONST-2 gives the named const a lookup found. -/
+/-- The integer value CONST-2 gives the named const a lookup found. A record
+read by several modules gives each of them its consts, so a chain of
+distinct consts can pass one declaration once in each module; it is no
+longer than the module splits of the records' declarations count. -/
 def namedConstInt (sc : NameScope) (r : DeclRef) (d : DeclView) : Option Int :=
-  match namedConstValue sc (declCount sc.p + 1) r d with
+  match namedConstValue sc (L3.FullArguments.bound sc.p + 1) r d with
   | some (.int _ _ n) => some n
   | _ => none
 
@@ -367,12 +407,20 @@ def namedTy (f : Found) (args : List TArg) (sc : NameScope) : Ty :=
   let cs := args.filterMap fun | .c a => some a | _ => none
   match f with
   | .local l => .param (typeParamIndex sc.d l.name)
-  | .target (.decl r _) _ => .named (DeclId.ofRef r) ts cs
+  | .target (.decl r _) _ => .named (DeclId.ofRef sc.p.stdRoot r) ts cs
   | .target (.prelude "Run" _) _ => .run true (ts.headD .unit)
   | .target (.prelude n _) _ => .named (.prelude n) ts cs
   | .target _ _ => .unit
 
-abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
+/-- Within a program, these are the two inputs that determine a binding's
+declaring scope. Before inventory checks, one reference can name different
+declarations in different records. -/
+structure BindingKey where
+  ref : DeclRef
+  decl : DeclView
+  deriving DecidableEq
+
+abbrev ItemElab := StateT (List (BindingKey × List TArg)) (Except (Option Rejection))
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
@@ -461,36 +509,40 @@ def interfacePositions (i : DeclView) : List (Option L3.Kind) :=
   i.header.generics.map fun g =>
     if g.kind == "" then some .ty else if g.kind == "const" then some .const else none
 
+/-- Read one binding in its own scope. Each child is read in that scope
+and only a list matching the declared interface can be published. -/
+def bindingStep (read : NameScope → DeclRef → DeclView → ItemElab (List TArg))
+    (sc : NameScope) (r : DeclRef) (b : DeclView) : ItemElab (List TArg) := do
+  let some src := scopeOf sc r b | throw none
+  let some (q, args) := b.bindsTo | throw none
+  let some (.iface ir iface) := groupTarget src none b.site q | throw none
+  if (scopeOf src ir iface).isNone || b.entries.map (·.member) != iface.members.map (·.name) ||
+      args.any (suppliesFunction src) then
+    throw none
+  let ts := args.flatten
+  let (xs, tail) ← tryCatch
+    (elabItems (read src) src none b.site true (ts.length + 1) args.length ts)
+    (fun _ => throw none)
+  if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
+  return xs
+
 /-- Each step enters a different declaration on an acyclic FN-3 path.
-Only publish a list matching the declared interface. Thus each reference
-contributes at most its written header width, even on a rejected chain.
-Failure supplies no arguments; the binding's own checks report faults
-at their written sites. -/
+Each binding contributes at most its written header width, even on a
+rejected chain. Failure supplies no arguments. The binding's own checks
+report faults at their written sites. -/
 def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
-    if let some xs := (← get).lookup r then return xs
-    let some src := scopeOf sc r b | throw none
-    let some (q, args) := b.bindsTo | throw none
-    let some (.iface ir iface) := groupTarget src none b.site q | throw none
-    if (scopeOf src ir iface).isNone || b.entries.map (·.member) != iface.members.map (·.name) ||
-        args.any (suppliesFunction src) then
-      throw none
-    let ts := args.flatten
-    let (xs, tail) ←
-      try
-        elabItems (fun r' d => bindingItems depth src r' d)
-          src none b.site true (ts.length + 1) args.length ts
-      catch _ => throw none
-    if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
-    modify fun memo => (r, xs) :: memo
+    if let some xs := (← get).lookup ⟨r, b⟩ then return xs
+    let xs ← bindingStep (fun src r' d => bindingItems depth src r' d) sc r b
+    modify fun memo => (⟨r, b⟩, xs) :: memo
     return xs
 
 /-- Local descent consumes a token per step. Only following a binding
 consumes a declaration step. FN-3 condition 7 checks cycles separately. -/
 def elabArgs (sc : NameScope) (pt : Point) (site : Site) (inArgs : Bool)
     (n : Nat) (ts : TyW) : Except (Option Rejection) (List TArg × TyW) :=
-  let read := fun r b => bindingItems (declCount sc.p) sc r b
+  let read := fun r b => bindingItems (L3.FullArguments.bound sc.p) sc r b
   ((elabItems read sc pt site inArgs (ts.length + 1) n ts).run []).map Prod.fst
 
 /-- A written type's elaboration at a point of its declaration. -/
@@ -515,7 +567,7 @@ theorem elabTy_name {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Pat
   · cases he
   · rename_i found hl
     rw [StateT.run_bind] at he
-    let read := fun r b => bindingItems (declCount sc.p) sc r b
+    let read := fun r b => bindingItems (L3.FullArguments.bound sc.p) sc r b
     cases ha : (elabItems read sc pt site true (rest.length + 1) k rest).run [] with
     | error => rw [ha] at he; cases he
     | ok result =>
@@ -635,6 +687,10 @@ def constParamTy (sc : NameScope) (name : String) : Option Ty :=
     | .c n t => if n == name then some t else none
     | _ => none
 
+/-- The declared type of a named constant in a place or a const term. -/
+def namedConstTy (sc : NameScope) (m : ModId) (n : String) : Option Ty :=
+  (constantScope sc m n).map fun source => elabTy! source none source.d.constTy
+
 /-- A declaration's function parameters after FN-3's expansion, in order, by
 their identities: a function parameter of an introduction is its function
 parameter at that position of `Inst.fns` (part L13). -/
@@ -692,13 +748,19 @@ inductive FnArgTarget where
   | formal (position : Nat)
   | member (r : DeclRef) (binding : DeclView) (ordinal : Nat)
 
-/-- The interface of a binding with a complete application and member table,
-read where the binding declares it. -/
-def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option DeclView := do
+/-- FN-3 can identify a dependency on a declared member before checking
+the supplying application. Look up the interface in the binding's file. -/
+def declaredBindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option DeclView := do
   let src ← scopeOf sc r b
   let (q, _) ← b.bindsTo
   let some (.iface _ i) := groupTarget src none (b.sitesAt 0 0 b.site).argument q | none
-  let .ok _ := (bindingItems (declCount sc.p + 1) sc r b).run [] | none
+  return i
+
+/-- Selecting the actual function still requires the complete application
+and ordered member table. -/
+def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option DeclView := do
+  let i ← declaredBindingInterface sc r b
+  let .ok _ := (bindingItems (L3.FullArguments.bound sc.p) sc r b).run [] | none
   return i
 
 def ordinaryFnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) :
@@ -805,16 +867,20 @@ theorem fnArgTarget_origin {sc : NameScope} {q : Modules.Path} {pt : Point} {sit
     · cases h
     · cases h
 
-theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
-    {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
+theorem fnArgGroup_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {r : DeclRef} {b : DeclView} (hg : fnArgGroup sc q pt site = some (.binding r b)) :
     ¬ q.comps.length < 2 ∧ groupTarget sc pt site { q with comps := q.comps.dropLast } = some (.binding r b) := by
-  have hg : fnArgGroup sc q pt site = some (.binding r b) := fnArgTarget_origin h
   by_cases short : q.comps.length < 2
   · simp [fnArgGroup, Modules.Path.memberQualifier?, short] at hg
   · refine ⟨short, ?_⟩
     by_cases kind : q.comps.dropLast.getLast?.any Modules.isTypeId = true
     · simpa [fnArgGroup, Modules.Path.memberQualifier?, short, kind] using hg
     · simp [fnArgGroup, Modules.Path.memberQualifier?, short, kind] at hg
+
+theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
+    ¬ q.comps.length < 2 ∧ groupTarget sc pt site { q with comps := q.comps.dropLast } = some (.binding r b) := by
+  exact fnArgGroup_member_prefix (r := r) (b := b) (fnArgTarget_origin h)
 
 theorem fnArgTarget_ordinary_ref {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {target : FnArgTarget} {r : DeclRef} (h : fnArgTarget sc q pt site = .ok target)
@@ -846,9 +912,9 @@ def tokensOf (items : List TyW) : Nat := items.foldl (fun n t => n + t.length) 0
 The first record marks a visit in progress (a back edge fails), and the
 second publishes the complete result, including failure. Lookup takes the
 newest record. FN-3 condition 7 diagnoses cycles separately. -/
-abbrev BindingMemo := List (DeclRef × Option (List XArg))
+abbrev BindingMemo := List (BindingKey × Option (List XArg))
 
-def readBinding (r : DeclRef) (read : Unit → StateM BindingMemo (Option (List XArg))) :
+def readBinding (r : BindingKey) (read : Unit → StateM BindingMemo (Option (List XArg))) :
     StateM BindingMemo (Option (List XArg)) := do
   if let some result := (← get).lookup r then return result
   modify fun memo => (r, none) :: memo
@@ -877,11 +943,11 @@ followed, as `bindingItems`' does: each step enters a binding on an acyclic
 FN-3 path, which FN-3 condition 7 checks. -/
 def bindingArgsAt : Nat → NameScope → DeclRef → DeclView → StateM BindingMemo (Option (List XArg))
   | 0, _, _, _ => pure none
-  | d + 1, sc, r, b => readBinding r fun _ =>
+  | d + 1, sc, r, b => readBinding ⟨r, b⟩ fun _ =>
     match scopeOf sc r b with
     | none => pure none
     | some bsc => do
-      let some (app, _) := ((bindingItems (declCount sc.p) sc r b).run []).toOption | return none
+      let some (app, _) := ((bindingItems (L3.FullArguments.bound sc.p) sc r b).run []).toOption | return none
       let items := b.entries.map entryItem
       let (some xs, _) ← expandArgsAt d bsc none b.site items | return none
       let some entries ← resolveFnsAt d bsc none b.site (tokensOf items + 1) xs | return none
@@ -964,13 +1030,13 @@ end
 /-- A written argument list after FN-3's expansion (`expandArgsAt`). -/
 def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     Option (List XArg) × List Rejection :=
-  (expandArgsAt (declCount sc.p + 1) sc pt site items).run' []
+  (expandArgsAt (L3.FullArguments.bound sc.p + 1) sc pt site items).run' []
 
 /-- Expand a call and resolve nested raw arguments in the same memo so a
 binding can be reused across different levels of the written list. -/
 def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     StateM BindingMemo (Option (List XArg)) := do
-  let depth := declCount sc.p + 1
+  let depth := L3.FullArguments.bound sc.p + 1
   let (some xs, _) ← expandArgsAt depth sc pt site items | return none
   resolveFnsAt depth sc pt site (tokensOf items + 1) xs
 
@@ -1014,20 +1080,29 @@ def Modules.Program.unitModules (p : Program) : List ModId :=
   | .ok u => u.modules
   | _ => []
 
-/-- Every struct and enum a program's modules write, each with the module and
-record that declare it. -/
+/-- Collect each module once, keeping its declarations in record order.
+Distinct module identities can share a physical file key. -/
+def nominalsFrom (ms : List ModId) (decls : ModId → List (FileId × DeclView)) :
+    List (ModId × FileId × DeclView) :=
+  ms.eraseDups.flatMap fun m =>
+    ((decls m).filter fun x => x.2.kind == .struct || x.2.kind == .enum).map (m, ·)
+
+/-- Every struct and enum in bound-unit and record order. -/
 def Modules.Program.nominals (p : Program) : List (ModId × FileId × DeclView) :=
-  p.unitModules.flatMap fun m => (p.recordsOf m).flatMap fun f =>
-    ((p.view f).decls.filter fun d => d.kind == .struct || d.kind == .enum).map fun d => (m, f, d)
+  nominalsFrom p.unitModules (moduleDecls p)
 
 /-- A program's inventory: the prelude's and the host modules' declarations,
 and each struct and enum its modules write that is not a host module's,
 by its module and its name. -/
-def Inventory.ofProgram (pr : Modules.Params) (l3 : L3Params) (p : Program) : Inventory :=
-  ⟨Prelude.decls ++ Host.decls ++ (p.nominals.filterMap fun (m, f, d) =>
-    match DeclId.ofRef (.decl m d.name) with
+def Inventory.ofNominals (pr : Modules.Params) (l3 : L3Params) (p : Program)
+    (ds : List (ModId × FileId × DeclView)) : Inventory :=
+  ⟨Prelude.decls ++ Host.decls ++ (ds.filterMap fun (m, f, d) =>
+    match DeclId.ofRef p.stdRoot (.decl m d.name) with
     | .program m' n => some (DeclId.program m' n, elaborate (NameScope.of pr l3 p m f d) d)
     | _ => none)⟩
+
+def Inventory.ofProgram (pr : Modules.Params) (l3 : L3Params) (p : Program) : Inventory :=
+  Inventory.ofNominals pr l3 p p.nominals
 
 /-! ## TYPE-2 condition 4: a layout cycle -/
 
@@ -1066,12 +1141,6 @@ the walk starts at the instance and substitutes its arguments, so
 and `x`. -/
 def LayoutCycle (inv : Inventory) (t : Ty) : Prop :=
   ∃ n, layoutCycles inv t n [] t ≠ []
-
-/-- A layout cycle found within the walk's bound: the number of distinct
-nominal keys of the inventory, each at most once on a path, times the
-greatest nesting depth. -/
-def decideLayoutCycle (inv : Inventory) (t : Ty) : Option (List (Ty × Option String)) :=
-  (layoutCycles inv t (((keys inv).length + 1) * (max t.depth (max inv.fieldDepth 2) + 2)) [] t).head?
 
 /-! ## TYPE-4 and TYPE-8 -/
 

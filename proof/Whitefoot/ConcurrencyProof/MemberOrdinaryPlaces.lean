@@ -16,7 +16,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
 
 /-- A run compares different positions. Both loops compare the iteration
 with itself, under the certified relations exactly in the third case. -/
-private theorem permittedPairs (v : SiteView Q) {n i j : Nat}
+theorem permittedPairs (v : SiteView Q) {n i j : Nat}
     (fits : v.fitsLaunch true n = true) (ok : v.permits J = true)
     (hi : i < n) (hj : j < n) (ne : i ≠ j) :
     ∃ sep, (sep = J.separate ∨ ∃ l b rels, v = .certified l ∧
@@ -43,7 +43,7 @@ private theorem permittedPairs (v : SiteView Q) {n i j : Nat}
     exact ⟨J.separateWith rels, .inr ⟨l, b, rels, rfl, steps, rfl⟩,
       fun a ha d hd => pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd⟩
 
-private theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
+theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     (left : b.Starts z k) (right : b.Starts w l) (ne : k.index ≠ l.index) :
     ∀ r, OwnRoot z r → ¬ OwnRoot w r := by
   have apart : ∀ o, z <+: o → w <+: o → False := by
@@ -154,13 +154,13 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
   exact List.mem_append_right _ member
 
 
-private theorem sameView {b : MemberSite P} {z w : StrandId} {k l : MemberKey}
+theorem sameView {b : MemberSite P} {z w : StrandId} {k l : MemberKey}
     (left : b.Starts z k) (right : b.Starts w l) :
     l.origin = k.origin ∧ l.site = k.site := by
   exact ⟨right.1.trans left.1.symm, by rw [right.2.1, left.2.1, right.1, left.1]⟩
 
 /-- An activation change can be excluded even when it emitted no access. -/
-private theorem notOtherRoot {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
+theorem notOtherRoot {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     {n : Machine P} {a : Access} (left : b.Starts z k) (right : b.Starts w l)
     (ne : k.index ≠ l.index) (cov : AccessCovered V den n z k a)
     (member : (w, l) ∈ n.members) : ¬ OwnRoot w a.place.root := by
@@ -231,7 +231,7 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
   have h := ov_apart_of_covers apart ca cd
   simpa only [Place.overlaps, Bool.or_comm] using h
 
-private theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
+theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
     (record : m.trace[i]? = some e) (kind : e.kind = .access a)
     (ord : OrdinaryRoot a.place.root)
     (live : ∀ o, a.place.root = .state o → ∃ ob, m.obj? o = some ob ∧ ob.live = true) :
@@ -419,12 +419,12 @@ private theorem reductionWrite (cl : Cell) (st : Strand P) :
 
 /-- Even if no child contributes, the launch specifies the target of
 the possible write. This also protects the old value an operation reads. -/
-private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+theorem pendingFromBirth {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (facts : MemberFacts c env J V den T m) (path : OnPath c env m)
     (hist : MemberHistory c env start m y k st) (b : MemberSite P) (ids : List StrandId)
     (wait : MemberWaiting c env m y k st b ids n) (through : Reaches c env start b.before)
     (targets : b.Targets V den T) (cl : Cell) (mem : cl ∈ b.cells) :
-    OutsideFootprint c env b.start m y (b.starter.reached cl.cell) := by
+    OutsideFootprint c env start m y (b.starter.reached cl.cell) := by
   obtain ⟨_, paused⟩ := wait.paused
   obtain ⟨before, present, _, _, ⟨fs, frames⟩, _, _, step, after⟩ := wait.launch
   have tail := Reaches.step _ _ _ (.strand _) step after
@@ -455,9 +455,7 @@ private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {
       fun z key hz taken pre => covered z key hz taken (ov_prefix_trans pre above),
       .inl ⟨cl.cell, by change b.starter.reached _ = _; unfold Strand.reached; rw [same]⟩,
       localAt, ord, held⟩
-  intro u v src pre move post outside
-  exact protect facts path hist sel u v src (appendPath (through.tail (s := .strand _) step) pre)
-    move post outside
+  exact protect facts path hist sel
 
 end Kernel.Ordinary
 
@@ -467,8 +465,10 @@ open Ordinary in
 theorem memberOrdinaryPlaces : MemberOrdinaryPlaces := by
   intro C P Q _ c env J V den T m facts y k st start hist
   have path := onPath facts (advances facts hist.running)
-  exact ⟨fun _ pos src => ordinary facts path hist pos src,
-    fun b ids _ wait => pending facts path hist b ids wait⟩
+  refine ⟨fun _ pos src => ordinary facts path hist pos src, ?_⟩
+  intro b ids n wait through targets cl mem u v src pre move post outside
+  have step := wait.launch.2.2.2.2.2.2.2.1
+  exact pendingFromBirth facts path hist b ids wait through targets cl mem
+    u v src (appendPath (through.tail (s := .strand _) step) pre) move post outside
 
 end Kernel
-

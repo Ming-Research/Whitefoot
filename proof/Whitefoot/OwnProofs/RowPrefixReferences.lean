@@ -130,7 +130,7 @@ private theorem held_selection_shape {s : Store} {r : Root} {sel : Sel}
 section
 variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty}
 
-private theorem formation_checks (clean : formationRejection c a p = none) :
+theorem formation_checks (clean : formationRejection c a p = none) :
     namesPart p = false ∧ rangeRejection c a p = none ∧ selectorRejection c p = none := by
   unfold formationRejection at clean
   cases hn : refToRefRejection c p <;> simp only [hn] at clean
@@ -145,7 +145,8 @@ private theorem formation_checks (clean : formationRejection c a p = none) :
   case some => contradiction
   cases hr : rangeRejection c a p <;> simp only [hr] at clean
   case some => contradiction
-  exact ⟨parts, rfl, clean⟩
+  cases hs : selectorRejection c p <;> simp [hs] at clean
+  exact ⟨parts, rfl, rfl⟩
 
 private theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p = false)
     (ranges : rangeRejection c a p = none) (selectors : selectorRejection c p = none) :
@@ -509,7 +510,7 @@ private theorem captures_shape (pre : List (Ev Ty)) (isPrefix : pre <+: d.node.e
       exact source_formation_shape events.symm ranges formed (lookup_shape old)
     · exact old b oldCapture s sel reads formed
 
-private theorem name_not_special {name : String} (written : machineName name = false) :
+theorem name_not_special {name : String} (written : machineName name = false) :
     isEntryName name = false ∧ isArgName name = false := by
   have noDollar : name.startsWith "$" = false := (Bool.or_eq_false_iff.mp written).1
   have absent (cs : List Char) (h : name.toList = '$' :: cs) : False := by
@@ -554,7 +555,8 @@ private theorem source_record {x : RowAccess d.toRowRun} {pre post : List (Ev Ty
   rw [← snap] at formation
   exact source_formation_shape events ranges formation (lookup_shape old)
 
-private theorem tail_args_typed {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String}
+private theorem tail_args_typed {d : RowRun C P Ty} {fn : Nat} {args : List (Arg Ty)}
+    {writes : List (RPlace Ty)} {dest : Option String}
     (mem : Ev.call fn args writes dest true ∈ d.node.evs) : argsTyped d.R.tc d.b d.b args 0 = true := by
   obtain ⟨_, _, _, typed, _⟩ := d.reached.1
   have check := (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) mem).1
@@ -569,7 +571,7 @@ private theorem tail_args_typed {fn : Nat} {args : List (Arg Ty)} {writes : List
     exact call.1
   · contradiction
 
-private theorem ref_param_of_arg {args : List (Arg Ty)} {i : Nat} {p : RPlace Ty}
+private theorem ref_param_of_arg {d : RowRun C P Ty} {args : List (Arg Ty)} {i : Nat} {p : RPlace Ty}
     (typed : argsTyped d.R.tc d.b d.b args 0 = true) (arg : args[i]? = some (.ref p)) :
     ∃ name t, d.b.params[i]? = some (name, t, .ref) := by
   have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp typed).2 i
@@ -593,7 +595,7 @@ private theorem ref_arg_of_param {args : List (Arg Ty)} {i : Nat} {name : String
     · simp [ha, param] at h
     · exact ⟨_, rfl⟩
 
-private theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : List (Arg Ty)}
+theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : List (Arg Ty)}
     (first : tailCallArgs c a es = some (st, args)) :
     ∃ pre fn writes dest post, es = pre ++ .call fn args writes dest true :: post ∧
       st = pre.foldl (fun state e => (evStep c state e).1) a := by
@@ -613,11 +615,16 @@ private theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {
         cases eq
         exact ⟨[], fn, writes, dest, es, rfl, rfl⟩
 
-private theorem tail_record {r : Root} {ts : List Place} {base : Option Place}
+/-- A preparation reads through an entry copy. The only fact it needs about
+the store at the start of the row is the exclusion of this activation. -/
+theorem tail_record (d : RowRun C P Ty) (outside : passedRefsOutside d.m.store d.f.act = true)
+    {r : Root} {ts : List Place} {base : Option Place}
     (record : transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
       d.node.evs (RowEvent.accesses d.events) r ts base = true) :
     ∃ i name t, r = .binding d.f.act (tempName "arg" i) ∧ d.b.params[i]? = some (name, t, .ref) ∧
-      ts.all (outsideAct d.f.act) = true ∧ base.all (outsideAct d.f.act) = true := by
+      ts.all (outsideAct d.f.act) = true ∧ base.all (outsideAct d.f.act) = true ∧
+      ∃ l : Loc Ty, argLocHolds d.context.tc (d.R.val d.m d.f)
+        (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l ts base = true := by
   have notTransfer : ((d.node.evs.getLast?.map Ev.isTransfer).getD false) = false := by
     cases last : d.node.evs.getLast? with
     | none => rfl
@@ -644,10 +651,11 @@ private theorem tail_record {r : Root} {ts : List Place} {base : Option Place}
         simp only [arg] at locWitness
         obtain ⟨pre, fn, writes, dest, post, events, state⟩ := first_tail first
         have mem : Ev.call fn args writes dest true ∈ d.node.evs := by simp [events]
-        obtain ⟨name, t, param⟩ := ref_param_of_arg (tail_args_typed mem) arg
+        obtain ⟨name, t, param⟩ := ref_param_of_arg (d := d) (tail_args_typed (d := d) mem) arg
         have tail := ReleaseOwners.check_at (R := d.R) _ d.reached.1.2.2.2.2.1 d.body d.atNode d.state events
         have app := List.all_eq_true.mp tail (.ref p) (List.mem_of_getElem? arg)
         obtain ⟨l, member, checks⟩ := List.any_eq_true.mp locWitness
+        have held := checks
         rw [state] at member
         have fromEntry := List.all_eq_true.mp app l member
         simp only [argLocHolds, Bool.and_eq_true] at checks
@@ -665,9 +673,8 @@ private theorem tail_record {r : Root} {ts : List Place} {base : Option Place}
         rw [ov_conc_fold] at enclosed
         have outer := Joins.enclose_prefix _ _ nd enclosed
         simp only [root, formationStore, rootSel, Store.root?_setRoot_self] at outer
-        have outside := (Bool.and_eq_true_iff.mp (entry_facts d).2).1
         obtain ⟨targets, baseOutside⟩ := entry_outside outside outer
-        exact ⟨i, name, t, rfl, param, targets, baseOutside⟩
+        exact ⟨i, name, t, rfl, param, targets, baseOutside, l, held⟩
 
 private def useArgument (c : Ctx Ty) (s : AState Ty × List OwnRejection) (arg : Arg Ty) :
     AState Ty × List OwnRejection :=
@@ -816,7 +823,7 @@ private theorem prepared_shape {x : RowAccess d.toRowRun} {i : Nat} {name : Stri
     rw [offset, index]
     exact (Nat.add_assoc _ _ _).symm
   have eventMem : Ev.call fn args writes dest true ∈ d.node.evs := by simp [events]
-  obtain ⟨p, arg⟩ := ref_arg_of_param (tail_args_typed eventMem) lt param
+  obtain ⟨p, arg⟩ := ref_arg_of_param (tail_args_typed (d := d.toRowRun) eventMem) lt param
   obtain ⟨finish, source, prepared, before, after, holds⟩ := d.preparation_positions pre fn args writes dest post events
   have same := tail_same_temp events count lt (finish ▸ after)
   rw [installed] at same
@@ -885,7 +892,8 @@ private theorem new_reference {x : RowAccess d.toRowRun} {h : Held} {ts : List P
     (source : d.sourceRecords) (earlier : Earlier d (RowEvent.accesses x.prior).length) :
     passedOutside d.f.act (x.access.place.root, h) = true ∧ rangeHeldOk (x.access.place.root, h) = true := by
   rcases source.2 x _ ts h.base record with transfer | atomic | ⟨pre, e, post, i, name, events, binder, root, form⟩
-  · obtain ⟨i, name, t, root, param, outside, baseOutside⟩ := tail_record transfer
+  · obtain ⟨i, name, t, root, param, outside, baseOutside, _⟩ :=
+      tail_record d.toRowRun (Bool.and_eq_true_iff.mp (entry_facts d).2).1 transfer
     have atRoot : x.after.root? (.binding d.f.act (tempName "arg" i)) = some h := root ▸ installed
     obtain ⟨sel, eq, siblings, distinct⟩ := prepared_shape root write param atRoot earlier
     refine ⟨?_, shape_of_held (selects_eq eq) siblings distinct⟩
