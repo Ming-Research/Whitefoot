@@ -21,9 +21,9 @@
 # class (33 to 50 of them, listed below at the row). The rows of the other
 # workflows (io-hosts, proof, map-sanitizers) and the other rows of
 # sanitizers.yml were not recomputed: the newest runs collected of them on
-# 2026-11-26 give no class 20 samples of a stage, and the logs of all but sanitizers name no CPU model, so a run cannot be
-# given a class. Each of those holds the value it had under
-# the former rule, a fixed 10% over the maximum, or the provisional value noted
+# 2026-11-26 give no class 20 samples of a stage, and the logs of all but
+# sanitizers name no CPU model, so a run cannot be given a class. Each of those
+# holds the value it had under the former rule, a fixed 10% over the maximum, or the provisional value noted
 # at it, raised by a tenth, rounded up to 5 s, in the owner's raise of
 # 2026-11-25 (cells at the 10 s floor were not raised). A cell with fewer than
 # 20 eligible runs of its class keeps its value, except in a column the owner
@@ -105,8 +105,8 @@ check/static                    120        120        105        115         120
 # recipe is as it was. The recorded window mixes runs before and after the
 # growth, so the rule is not applied to it. Runs since commit c23d9e7cd, the
 # first checked after #852, all in jobs that passed: epyc-7763 12 (median
-# 33.0 s, maximum 42.3 s), xeon-6975p 10 (22.8, 25.0), xeon-8573c 7 (30.6, 31.7), epyc-9v74 4 (30.0,
-# 31.1), epyc-9v45 3 (26.1, 31.3). None has the 20 runs the rule asks for, so
+# 33.0 s, maximum 42.3 s), xeon-6975p 10 (22.8, 25.0), xeon-8573c 7 (30.6,
+# 31.7), epyc-9v74 4 (30.0, 31.1), epyc-9v45 3 (26.1, 31.3). None has the 20 runs the rule asks for, so
 # the cells above stay and are recomputed when a class has 20 (the architect
 # answered question invariants-budget-window so for the owner). The rule over
 # the whole window would give about 60 s (epyc-7763, epyc-9v74), 45 s
