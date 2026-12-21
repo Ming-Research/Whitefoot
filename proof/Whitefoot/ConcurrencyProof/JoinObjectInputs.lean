@@ -53,7 +53,7 @@ theorem liveBack (roots : ObjectRootSteps) {env env' : Env} {a m n : Machine P} 
     (reach : Reaches c env (Machine.start c) a) (past : Reaches c env' a m)
     (path : Reaches c env' m n) (later : (n.obj? o).all Obj.live = true) :
     (m.obj? o).all Obj.live = true := by
-  by_contra h
+  refine Classical.byContradiction fun h => ?_
   have dead : (m.obj? o).all Obj.live = false := by simpa using h
   have := deadFwd roots reach past path dead
   rw [this] at later
@@ -79,15 +79,15 @@ theorem bornAlong (roots : ObjectRootSteps) {env env' : Env} {a : Machine P}
     (path : StepsAlone c env' s inside m n) (absent : m.obj? o = none)
     (present : n.obj? o ≠ none) :
     ∃ w, Reaches c env' m w ∧ inside w ∧ o.1 = w.originOf s := by
-  revert past absent
+  revert past absent present
   induction path with
-  | refl => exact fun _ absent => absurd absent present
+  | refl => exact fun _ absent present => absurd absent present
   | step u v w here move rest ih =>
-    intro past absent
+    intro past absent present
     have step : stepAt c env' u (.strand s) = some v := move
     have past' := ObjectPlaces.appendPath past (.step _ _ _ (.strand s) step (.refl _))
     by_cases hv : v.obj? o = none
-    · obtain ⟨x, hx, hin, ho⟩ := ih past' hv
+    · obtain ⟨x, hx, hin, ho⟩ := ih past' hv present
       exact ⟨x, .step _ _ _ (.strand s) step hx, hin, ho⟩
     · have born := (roots C P c env env' a u v (.strand s) o reach past step).2.2.1 absent hv
       exact ⟨u, .refl _, here, born.1⟩
@@ -203,7 +203,7 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
     · exact absurd h hzo
     · -- a frozen value older than the child's subtree, read where it lives
       have presStart : b.start.obj? o ≠ none := by
-        by_contra hn
+        refine Classical.byContradiction fun hn => ?_
         have hn' : b.start.obj? o = none := by simpa using hn
         have pres : xi.obj? o ≠ none := by rw [hob]; simp
         obtain ⟨w, hw, _, ho⟩ := bornAlong roots reachStart (.refl _) pxi hn' pres
@@ -212,7 +212,7 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
         exact ObjectPlaces.originAlong reachStart hw z
       obtain ⟨w, pw, ob2, hob2, hlive2⟩ := lives o hfrozen presStart
       have presQ : q.obj? o ≠ none := by
-        by_contra hn
+        refine Classical.byContradiction fun hn => ?_
         have hn' : q.obj? o = none := by simpa using hn
         have pres : w.obj? o ≠ none := by rw [hob2]; simp
         obtain ⟨w', _, hin, ho⟩ := bornAlong roots toStart toCut.reaches pw hn' pres
@@ -244,7 +244,7 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
           have outside : OutsidePreserves c env start b.before y ⟨.frozen o, []⟩ := by
             intro u' v' src hu step' hv out
             refine agreesRoot (o := o) (Or.inl rfl) ?_
-            by_contra ne
+            refine Classical.byContradiction fun ne => ?_
             have law := roots C P c env env start u' v' src o toStart hu step'
             rcases law.2.2.2.1 ne with ⟨hab, hpr⟩ | dead
             · have bornAt := law.2.2.1 hab hpr
