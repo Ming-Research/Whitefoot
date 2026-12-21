@@ -112,6 +112,12 @@ private theorem Target.identity {k : ObjKind} {x : ObjId} (h : Target o r)
   subst r
   cases k <;> simp [Target, ObjKind.root] at h <;> exact h.symm
 
+private theorem Target.ofObject {i : ObjId} (h : Target o r)
+    (eq : r = .frozen i ∨ r = .word i) : o = i := by
+  rcases eq with eq | eq
+  · exact h.identity (k := .frozen) eq
+  · exact h.identity (k := .word) eq
+
 private theorem Target.other {a : Access} {hs : List ObjId} (h : Target o r)
     (ok : a.admitted hs = true) (write : a.kind ≠ .read) (plain : a.claim = false) :
     r ≠ a.place.root := by
@@ -1772,13 +1778,13 @@ private theorem fresh (law : StepLaw c) (facts : MemberFacts c env J V den T m)
     (good : Valid o p.root n)
     (own : y <+: o.1) (index : o.2 = (n.counts o.1).creations) :
     OutsidePreserves c env start m y p ∧
-      ∀ i, p.root = .frozen i → FrozenRetained m n i := by
+      ∀ i, (p.root = .frozen i ∨ p.root = .word i) → ObjectRetained m n i := by
   have actual := (along law (initial c target) facts.reached).1
   have absent := actual.absent (by rw [pos.counts _ own]; exact index)
   refine ⟨protect law facts hist target (.inr own) (by simp [life, absent]) (fun _ => own), ?_⟩
   intro i root
-  rw [← target.identity (k := .frozen) (x := i) root]
-  simp [FrozenRetained, absent, good.absent index]
+  rw [← target.ofObject root]
+  simp [ObjectRetained, absent, good.absent index]
 
 private theorem coverReads (law : StepLaw c) (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st)
@@ -1833,7 +1839,7 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
     (sel : SelectsHandle n.store t f (ReadIn prior) o)
     (live : n.liveRoot o p.root = true) :
     OutsidePreserves c env start m y p ∧
-      ∀ i, p.root = .frozen i → FrozenRetained m n i := by
+      ∀ i, (p.root = .frozen i ∨ p.root = .word i) → ObjectRetained m n i := by
   obtain ⟨t', ht', ctrl, _⟩ := pos.control
   have same := Option.some.inj (ht'.symm.trans lookup)
   subst t'
@@ -1848,9 +1854,9 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
       ((solo law (launchValid law hist target) pos.alone).2 (present live))
       (by simp [life, found, alive]) (wordOrigin pos need)
   · intro i root
-    have eq := target.identity (k := .frozen) (x := i) root
+    have eq := target.ofObject root
     subst i
-    exact FrozenRetained.of_handle handle (by rw [root] at live; exact live)
+    exact ObjectRetained.of_handle handle live
 
 /-- The earlier scope exit checks every queued program release, even if
 the current solo step has not run on the actual strand. -/
@@ -1891,7 +1897,7 @@ private theorem objectPlaces (law : StepLaw c) (facts : MemberFacts c env J V de
     (src : MemberSources c env V den start m n y) (base : OrdinaryNeedsAgree c env m n y)
     (p : Place) (need : MemberNeeds c env n y p) (target : Target o p.root) :
     OutsidePreserves c env start m y p ∧
-      ∀ i, p.root = .frozen i → FrozenRetained m n i := by
+      ∀ i, (p.root = .frozen i ∨ p.root = .word i) → ObjectRetained m n i := by
   obtain ⟨t, lookup, loc⟩ := src p need
   rcases loc with ⟨_, _, _, _, rfl⟩ | ⟨next, move, event⟩
   · rcases target with h | h <;> cases h
@@ -1991,7 +1997,7 @@ theorem frozenNeverChanges : FrozenNeverChanges := by
     (by simp [found', alive])
 
 /-- Outside steps preserve each needed frozen place and private word.
-Neither execution has retired the identity of a needed frozen place. -/
+Neither execution has retired the identity of a needed frozen place or word. -/
 theorem memberObjectPlaces : MemberObjectPlaces := by
   intro C P Q code c env J V den T m facts y k st start n hist pos src base p need
   rintro ⟨o, root⟩

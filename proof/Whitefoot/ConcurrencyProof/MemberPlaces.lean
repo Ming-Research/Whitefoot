@@ -58,7 +58,7 @@ isolated strand, even if the need has no access event. -/
 private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (pos : MemberPosition c env m y k st start n) {p : Place} (need : MemberNeeds c env n y p)
     (kept : OutsidePreserves c env start m y p ∧
-      ∀ o, p.root = .frozen o → FrozenRetained m n o) : PlaceAgrees m.store n.store p := by
+      ∀ o, (p.root = .frozen o ∨ p.root = .word o) → ObjectRetained m n o) : PlaceAgrees m.store n.store p := by
   obtain ⟨t, ht, _, agree⟩ := pos.control
   obtain ⟨r, hr, storage, _⟩ := need
   have eq : r = t := Option.some.inj (hr.symm.trans ht)
@@ -66,7 +66,8 @@ private theorem agrees {start m n : Machine P} {y : StrandId} {k : MemberKey} {s
   refine agree p ?_ kept.1
   unfold MemberRetained
   cases root : p.root with
-  | frozen o => exact kept.2 o root
+  | frozen o => exact kept.2 o (.inl root)
+  | word o => exact kept.2 o (.inr root)
   | _ => exact storage
 
 /-- A mark can write and an operation also reads, even with no
