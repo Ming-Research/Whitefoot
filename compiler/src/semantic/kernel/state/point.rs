@@ -136,6 +136,17 @@ impl State<'_> {
         let (binding, parameter) = match &read.root {
             Root::Parameter(position) => (self.parameter_binding(*position), true),
             Root::Local(binding) => (Some(*binding), false),
+            // A certificate's `i` and `j` are the names of the two
+            // iterations of the loop it is written on [PAR-3].
+            Root::Iteration(position) => {
+                let Some(name) = self
+                    .iteration_names
+                    .and_then(|names| names.get(usize::from(*position)).copied())
+                else {
+                    return Ok(None);
+                };
+                return self.read_from(ReadBase::Value(name), &read.steps, subscripts);
+            }
             Root::Apply(application) => {
                 let mut operands = Vec::with_capacity(application.operands.len());
                 for operand in &application.operands {

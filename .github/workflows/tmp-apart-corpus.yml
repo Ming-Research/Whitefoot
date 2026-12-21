@@ -1,0 +1,33 @@
+# Temporary: the corpus comparisons of the new permission over every case,
+# which the fast check refuses to run whole. Removed before the full check.
+name: tmp-apart-corpus
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up the toolchain
+        run: |
+          rustup show active-toolchain
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+      - name: Corpus comparisons of the permission
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: '3000'
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl fast/tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus::apart_certificates_keep_their_verdict -- --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/apart.log" | grep -v "^warning" | tail -150

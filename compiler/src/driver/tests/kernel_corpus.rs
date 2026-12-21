@@ -920,7 +920,9 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
                                 Apart::Holds => "holds",
                                 Apart::Rejects { .. } => "rejects",
                                 Apart::NotPosed => "not posed",
-                                Apart::NotYetJudgeable => "not yet judgeable",
+                                Apart::Rejected(_) => "rejected, with steps",
+                                Apart::Unproved(_) => "not proved, with steps",
+                                Apart::Gap(_) => "not judged, with steps",
                             })
                             .or_default() += 1;
                     }
@@ -1057,12 +1059,29 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
     assert!(!counts.is_empty(), "the corpus compares permissions");
 }
 
+/// Whether a certificate's rejection is the new checker's verdict: a rejection
+/// that is not a step or the target left unproved or over a ceiling [PRF-1].
+fn decided(rejection: &crate::semantic::kernel::certificate::rejection::Rejection) -> bool {
+    use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Left, Rejection};
+    match rejection {
+        Rejection::Prf2(_) => true,
+        Rejection::Prf1(prf1) => !(matches!(prf1.condition, Condition::Derivation)
+            && matches!(
+                prf1.derivation.as_ref().map(|derivation| derivation.disposition),
+                Some(Left::Unproved | Left::OverCeiling(_))
+            )),
+    }
+}
+
 /// [PAR-3] a posed separation certificate keeps its verdict: none holds under
 /// the new checker where the active one rejects it, and none is refuted
-/// where the active one holds it, unless the ledger pairs its KEY. One the
-/// active checker holds and the new one does not prove is counted as not
-/// yet judgeable, as are certificates with steps and those not posed; at
-/// least one certificate is posed.
+/// where the active one holds it, unless the ledger pairs its KEY. A
+/// certificate with steps is rejected where a step or the certificate fails
+/// [PRF-1, PRF-2], which counts as refuted. One the active checker holds and
+/// the new one does not prove is counted as not yet judgeable, as are
+/// certificates not posed, certificates whose facts are not all formed and
+/// certificates with a gap or a step left unproved; at least one certificate
+/// is posed.
 #[test]
 fn apart_certificates_keep_their_verdict() {
     let ledger = ledger_pairs();
@@ -1092,19 +1111,27 @@ fn apart_certificates_keep_their_verdict() {
                             *counts.entry("not posed").or_default() += 1;
                             continue;
                         }
-                        Apart::NotYetJudgeable => {
-                            *counts.entry("with steps, not yet judgeable").or_default() += 1;
+                        Apart::Unproved(_) => {
+                            *counts.entry("with steps, a fact is not formed: not proved").or_default() += 1;
+                            continue;
+                        }
+                        Apart::Gap(_) => {
+                            *counts.entry("with steps, a gap: not judged").or_default() += 1;
+                            continue;
+                        }
+                        Apart::Rejected(rejection) if !decided(rejection) => {
+                            *counts.entry("with steps, a step is not proved or over a ceiling").or_default() += 1;
                             continue;
                         }
                         Apart::Holds => true,
-                        Apart::Rejects { .. } => false,
+                        Apart::Rejects { .. } | Apart::Rejected(_) => false,
                     };
                     posed.push(format!("{}\t{}\t{apart:?}", case_name(case), function.function));
                     let Some(old_holds) = old.get(&key) else {
                         *counts.entry("posed, no old verdict").or_default() += 1;
                         continue;
                     };
-                    let refuted = matches!(apart, Apart::Rejects { refuted: true, .. });
+                    let refuted = matches!(apart, Apart::Rejects { refuted: true, .. } | Apart::Rejected(_));
                     let differs = (holds && !old_holds) || (*old_holds && refuted);
                     if differs && !ledger.contains(&key) {
                         differing.push(format!("{}\t{key:?}\told holds {old_holds}\t{apart:?}", case_name(case)));

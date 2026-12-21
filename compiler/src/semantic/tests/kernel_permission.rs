@@ -10,12 +10,17 @@
 
 use crate::SemanticOutcome;
 use crate::ir::IrRegionKind;
+use crate::NodePath;
+use crate::semantic::kernel::certificate::rejection::{Condition, Prf1, Rejection};
+use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive;
-use crate::semantic::kernel::permission::apart::rejection;
+use crate::semantic::kernel::permission::apart::{rejection, settled};
+use crate::semantic::kernel::sources::derivation::Judged;
+use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
 use crate::semantic::kernel::permission::report::lines;
 use crate::semantic::kernel::permission::{
-    Accumulation, Apart, Disposition, LoopPermission, Overlapping, Permissions, Verdict,
+    AccessSite, Accumulation, Apart, Disposition, LoopPermission, Overlapping, Permissions, Verdict,
 };
 use crate::semantic::kernel::state::loops::Iterations;
 use crate::semantic::kernel::state::recording::Recording as States;
@@ -342,23 +347,149 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
 
 const STEPPED_APART: &str ="fn scatter_twin(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
 
-/// [PAR-3, PRF-1] a certificate with steps is not judged: the permission does
-/// not hand a separation certificate's steps to the certificates' check
-/// (`certificate::judge`), so it gives no verdict and the report says why.
-/// A step names a range requirement, so the function also has a fact
-/// source the permission's state does not read; the steps decide first. The
-/// fixture is `range4-pos-written-instances`, whose steps the active checker
-/// needs. A certificate without steps is judged by the one derivation alone
-/// (`a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds`).
+/// [PAR-3, PRF-1] a certificate with steps is judged in a state the fact
+/// sources have been run over, which holds the requirements its steps name:
+/// the steps are derived, each in the problem of the two iterations, and
+/// added to the problem of each pair of accesses. The fixture is
+/// `range4-pos-written-instances`, whose steps the active checker needs;
+/// both instances of `inv` are needed to prove the iterations' writes apart.
 #[test]
-fn a_certificate_with_steps_is_not_yet_judged() {
+fn a_certificate_with_steps_holds_where_its_steps_prove_the_pairs_apart() {
     let functions = concrete(STEPPED_APART);
     let counted = only_loop(&functions, "scatter_twin");
-    assert_eq!(counted.apart, Some(Apart::NotYetJudgeable), "{}", report(&functions, "scatter_twin"));
+    assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&functions, "scatter_twin"));
     assert!(
-        report(&functions, "scatter_twin").contains("not judged: the certificate has proof steps"),
+        report(&functions, "scatter_twin").contains("the certificate holds"),
         "{}",
         report(&functions, "scatter_twin")
+    );
+}
+
+/// A certificate with the first instance of `inv` only: nothing states where
+/// the second iteration's element lies, so the pair stays overlapping. The
+/// two other steps of the fixture are kept.
+fn without_second_instance() -> String {
+    STEPPED_APART.replace("      use inv(j);\n", "")
+}
+
+/// [PAR-3, PRF-1] a step the certificate lacks leaves the pair of accesses
+/// overlapping: the certificate rejects at its node with that pair, as the
+/// same certificate without steps would.
+#[test]
+fn a_certificate_without_a_needed_step_rejects_with_the_pair_left_overlapping() {
+    let (outcome, groups) = judged(&format!("{}{MAIN}", without_second_instance()));
+    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let counted = only_loop(&functions, "scatter_twin");
+    assert!(
+        matches!(counted.apart, Some(Apart::Rejects { .. })),
+        "the active checker's outcome is {outcome}:\n{}",
+        report(&functions, "scatter_twin")
+    );
+}
+
+/// [PRF-1] the same instance written twice is a repeated step.
+#[test]
+fn a_repeated_step_rejects_the_certificate() {
+    let (outcome, groups) = judged(&format!("{}{MAIN}", STEPPED_APART.replace("      use inv(i);\n", "      use inv(i);\n      use inv(i);\n")));
+    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let counted = only_loop(&functions, "scatter_twin");
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &counted.apart else {
+        panic!("the certificate is rejected, the active checker's outcome being {outcome}:\n{}", report(&functions, "scatter_twin"));
+    };
+    assert!(matches!(payload.condition, Condition::Repeated { .. }), "{payload:?}");
+}
+
+const REDUNDANT_APART: &str = "fn fill(out: &[u64]) -> result: unit writes(out) contract {\n  requires forall same(q in 0_u64..out^.len): out^[q] == out^[q];\n} {\n  let count = out^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use same(i);\n    }\n  ) {\n    set out^[k] = k;\n  }\n  return unit;\n}\n";
+
+/// [PRF-1, DER-3] a certificate whose target the basis decides with no step
+/// is redundant, and rejects: every iteration writes the slot its own binder
+/// names, which two different binders do not share.
+#[test]
+fn a_step_the_target_does_not_need_makes_the_certificate_redundant() {
+    let functions = concrete(REDUNDANT_APART);
+    let counted = only_loop(&functions, "fill");
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &counted.apart else {
+        panic!("the certificate is rejected: {}", report(&functions, "fill"));
+    };
+    assert!(matches!(payload.condition, Condition::Redundant), "{payload:?}");
+}
+
+fn site(at: u32, kind: AccessKind) -> AccessSite {
+    AccessSite {
+        node: NodePath { components: vec![at] },
+        kind,
+    }
+}
+
+fn overlapping(disposition: Disposition) -> Overlapping {
+    Overlapping {
+        first: site(1, AccessKind::Write),
+        second: site(2, AccessKind::Read),
+        disposition,
+    }
+}
+
+fn redundant() -> Rejection {
+    Rejection::Prf1(Prf1 {
+        node: NodePath { components: vec![0] },
+        step: None,
+        condition: Condition::Redundant,
+        derivation: None,
+        repair: Vec::new(),
+    })
+}
+
+fn too_many() -> Rejection {
+    Rejection::Prf1(Prf1 {
+        node: NodePath { components: vec![0] },
+        step: Some("use same(i);".to_owned()),
+        condition: Condition::Count { steps: 4097 },
+        derivation: None,
+        repair: Vec::new(),
+    })
+}
+
+/// [PRF-1, PAR-3] where a source could not form a fact the state holds fewer
+/// facts than the function's: a rejection that reads no fact stands, a
+/// compiler gap is a gap, and what a further fact could change, whether the
+/// certificate holds, is redundant or leaves a pair overlapping, is unproved.
+/// With every fact formed the checker's outcomes are the verdicts.
+#[test]
+fn a_fact_not_formed_leaves_what_a_fact_could_change_unproved() {
+    let node = NodePath { components: vec![9] };
+    let pair = overlapping(Disposition::Open);
+    let not_derived = || {
+        certificate::Outcome::TargetNotDerived(Judged {
+            outcome: derive::Outcome::Open { undecided: Vec::new() },
+            residual: Vec::new(),
+            endpoint: None,
+        })
+    };
+    let settle = |outcome, unformed: Option<&str>| {
+        settled(outcome, unformed.map(str::to_owned), (&node, Some(pair.clone()), false))
+    };
+    assert_eq!(settle(certificate::Outcome::Holds, None), Apart::Holds);
+    assert_eq!(settle(certificate::Outcome::Rejected(redundant()), None), Apart::Rejected(redundant()));
+    assert_eq!(
+        settle(not_derived(), None),
+        Apart::Rejects { at: node.clone(), overlapping: pair.clone(), refuted: false }
+    );
+    let missing = Some("a requirement's relation does not form");
+    for outcome in [certificate::Outcome::Holds, certificate::Outcome::Rejected(redundant()), not_derived()] {
+        assert_eq!(
+            settle(outcome.clone(), missing),
+            Apart::Unproved("a requirement's relation does not form".to_owned()),
+            "{outcome:?}"
+        );
+    }
+    assert_eq!(settle(certificate::Outcome::Rejected(too_many()), missing), Apart::Rejected(too_many()));
+    assert_eq!(
+        settle(certificate::Outcome::Unsupported("a gap".to_owned()), missing),
+        Apart::Gap("a gap".to_owned())
+    );
+    assert_eq!(
+        settle(certificate::Outcome::Unsupported("a gap".to_owned()), None),
+        Apart::Gap("a gap".to_owned())
     );
 }
 
@@ -407,6 +538,29 @@ fn the_drafts_permission_cases_get_their_stated_permissions() {
             "{name}: {certificates:?}"
         );
     }
+}
+
+/// [PRF-1, PRF-2, PAR-3] the one-object share2 case (`tests/conformance/next/
+/// cases`) writes a step on its generic function's requirement; its ledger
+/// target accepts the program, and the draft's PRF-1 judges the certificate
+/// as written. The case's certificate verdict is read here from the new
+/// permission, which no other comparison reaches.
+#[test]
+fn the_drafts_share2_certificate_is_judged_as_written() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-inactive-apart-use-one-object.wf");
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
+    let (_, groups) = judged(&source);
+    let records = concrete_of(groups);
+    let counted = only_loop(&records, "probe");
+    assert!(
+        matches!(counted.apart, Some(Apart::Rejected(_))),
+        "{:?}\n{}",
+        counted.apart,
+        report(&records, "probe")
+    );
 }
 
 /// [PAR-1, PAR-4] a read is part of a pair of accumulating accesses of one

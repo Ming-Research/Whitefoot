@@ -1306,6 +1306,7 @@ impl State<'_> {
             | Node::Operation { .. }
             | Node::Offset { .. }
             | Node::Constant(_)
+            | Node::Iteration(_)
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),

@@ -283,7 +283,21 @@ impl<'s, 'f> Former<'s, 'f> {
         self.atom_at(self.copy, key)
     }
 
+    /// The binder and the iteration a value names where it is one of the two
+    /// names of a separation certificate's iterations [PAR-3].
+    fn named_iteration(&self, key: AtomKey) -> Option<(u8, AtomKey)> {
+        let iterations = self.iterations.as_ref()?;
+        let AtomKey::Value(value) = key else {
+            return None;
+        };
+        let position = iterations.names.iter().position(|name| *name == value)?;
+        Some((u8::try_from(position + 1).ok()?, AtomKey::Value(iterations.counter)))
+    }
+
     fn atom_at(&mut self, copy: u8, key: AtomKey) -> Result<AtomId, StateFailure> {
+        if let Some((named, binder)) = self.named_iteration(key) {
+            return self.atom_at(named, binder);
+        }
         let keyed = (self.copy_of(copy, key), key);
         if let Some(atom) = self.keys.get(&keyed) {
             return Ok(*atom);
