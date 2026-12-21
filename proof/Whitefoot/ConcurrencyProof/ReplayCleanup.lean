@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplayOwed
+import Whitefoot.Reachability
 
 /-! # Cleanup owed by either execution of one child (#1614)
 
@@ -131,6 +132,27 @@ theorem owedExists [Code C P] {c : C} {env : Env} {x : Machine P} {s : StrandId}
       first
         | (cases hstep; done)
         | (cases hstep; exact defined _ raw)
+
+/-! ## Distinct strands and roots along a run alone -/
+
+/-- A member's actual launch is reached by an execution, so its strands and
+its store's roots are distinct there. -/
+theorem birthSafe [Code C P] {c : C} {env : Env} {m start : Machine P} {y : StrandId} {k : MemberKey}
+    (birth : MemberStart c env m y k start) : Reachability.Safe start ∧ FrameStep.Inv start := by
+  obtain ⟨_, s, reached, step, _, _, _, _⟩ := birth
+  have toStart : Reaches c env (Machine.start c) start :=
+    Lineage.append reached (.step _ _ _ (.strand s) step (.refl _))
+  exact ⟨Reachability.reached toStart, FrameStep.inv_reaches toStart (FrameStep.inv_start c)⟩
+
+/-- Every step keeps strands and roots distinct, under any inputs. -/
+theorem safeAlong [Code C P] {c : C} {env : Env} {s : StrandId} {a x : Machine P}
+    (path : StepsAlone c env.solo s (fun _ => True) a x) (safe : Reachability.Safe a)
+    (inv : FrameStep.Inv a) : Reachability.Safe x ∧ FrameStep.Inv x := by
+  induction path with
+  | refl => exact ⟨safe, inv⟩
+  | step a b _ _ move _ ih =>
+    exact ih ((Reachability.walk c env.solo s).step ⟨FrameStep.Rel.refl inv, safe⟩ move).2
+      (FrameStep.stepAt_rel (src := .strand s) inv move).now
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
