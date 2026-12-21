@@ -754,11 +754,13 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
       let s := s0.stmt
       match s.prod, s.kids.find? (·.prod == "expr") with
       | "if_stmt", some cnd => (tested f s cnd).bind ofBool
+      | "match_stmt", some scrutinee => (tested f s scrutinee).bind (ofArm s)
       | _, _ => none
     | some s0, 1 =>
       let s := s0.stmt
       let result := store.get? (Place.binding act "%result")
       if s.prod == "if_stmt" then result.bind ofBool
+      else if s.prod == "match_stmt" then result.bind (ofArm s)
       else none
     | _, _ => none
   | none => none
