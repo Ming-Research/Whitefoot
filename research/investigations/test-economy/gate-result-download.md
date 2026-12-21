@@ -201,7 +201,8 @@ be forced. `.github/junit.py` covers it with the jobs of run 49792958523's shape
 (a kept job and a job that started again), where the step before this change
 took the stale artifact of the job that started again at once and let fast.yml's
 wait pass on its name (the static check of the commit that added only the
-tests failed 13 cases for that reason).
+tests failed 13 test cases, among them the behavioural ones that find the stale
+artifact collected or the stale name satisfying the wait).
 
 **Other workflows.** `io-hosts.yml`, `proof.yml`, `sanitizers.yml` and
 `map-sanitizers.yml` still take the latest `stages-*` artifact of each name,
