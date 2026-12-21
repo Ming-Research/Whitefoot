@@ -1202,7 +1202,10 @@ definitions. Item 1576 proves them.
 
 **Result.** `OwnProofs/RowOuterEntry.lean` proves
 `rowOuterEntryOccupied : RowOuterEntryOccupied` with no premise, and
-`theorems.txt` lists the statement as proved. It changes no definition; it
+`theorems.txt` lists the statement as proved. On `0f4a7e903`,
+[proof run 50754619646](https://github.com/Ming-Research/Whitefoot/actions/runs/50754619646)
+passed, with `StandardAxioms` in its build and the theorem stage checking
+the table. It changes no definition; it
 makes `RowEdit.storageAt_put`, `RowOccupied.declared_user` and
 `RowOccupied.atomic_shape` public. The proof follows the two halves above
 with these differences:
