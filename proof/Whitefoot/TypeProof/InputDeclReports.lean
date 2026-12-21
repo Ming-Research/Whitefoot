@@ -160,10 +160,14 @@ theorem moduleDeclarationReports_of (args : ModuleArgumentReports) (consts : Mod
   have K := consts pr l3 p u C m hm L E T V O
   have P := places pr l3 p u C m hm L E T V O
   refine ⟨fun f d hd => ?_, K.constants⟩
-  have s1 := (L3.ModuleInput.state_eq C L E T O hm hd).1
-  obtain ⟨q1, q2⟩ := P f d hd
-  exact ⟨(congrArg (fun st => argumentReports (NameScope.of pr l3 (L3.ModuleInput.read p m).program m f d)
-      ((L3.ModuleInput.read p m).inventory pr l3) st.staged) s1).trans (A f d hd _), K.slots f d hd, q1, q2⟩
+  unfold L3.ModuleInput.declarationChecks
+  dsimp only
+  obtain ⟨s1, -, -⟩ := L3.ModuleInput.state_eq C L E T O hm hd
+  have q := P f d hd
+  dsimp only at q
+  refine ⟨?_, K.slots f d hd, q.1, q.2⟩
+  rw [s1]
+  exact A f d hd _
 
 theorem moduleTypingSources_of (reports : ModuleDeclarationReports) : ModuleTypingSources := by
   intro pr l3 p u C m hm L E T V O
