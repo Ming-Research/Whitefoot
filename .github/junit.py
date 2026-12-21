@@ -638,11 +638,20 @@ if args[:3] == ["api", "--paginate", "--slurp"] and "/artifacts?" in args[3]:
     print(json.dumps(pages))
 elif args[:3] == ["api", "--paginate", "--slurp"]:
     assert args[3] == "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100", args
-    sys.stdout.write(open(os.path.join(state, "jobs.json")).read())
+    if os.path.exists(os.path.join(state, "job-listings.json")):
+        # The run's jobs at the n-th call (the last repeats; null is a call that fails with HTTP 502).
+        job_listings = json.load(open(os.path.join(state, "job-listings.json")))
+        jobs = job_listings[min(call_number("job-listings"), len(job_listings) - 1)]
+        if jobs is None:
+            print("gh: HTTP 502", file=sys.stderr)
+            sys.exit(1)
+        print(json.dumps([{"total_count": len(jobs), "jobs": jobs}]))
+    else:
+        sys.stdout.write(open(os.path.join(state, "jobs.json")).read())
 elif len(args) == 2 and args[0] == "api" and args[1].startswith("repos/test/repo/actions/artifacts/") \\
         and args[1].endswith("/zip"):
     wanted = int(args[1].split("/")[-2])
-    found = [spec for spec in data["artifacts"].values() if spec["id"] == wanted]
+    found = [spec for spec in data["artifacts"].values() if spec["id"] == wanted and not spec.get("gone")]
     if not found:
         print("gh: HTTP 404", file=sys.stderr)
         sys.exit(1)
@@ -1161,7 +1170,7 @@ class Tests(unittest.TestCase):
             subprocess.run(command, check=True)
             self.assertEqual(sorted(os.listdir(os.path.join(out, "windows"))), ["io-hosts.budgets.csv", "io-hosts.seconds.csv"])
 
-    def stage_tools(self, directory, listings=(), artifacts=(), jobs=None):
+    def stage_tools(self, directory, listings=(), artifacts=(), jobs=None, job_listings=None):
         """Fake `gh` and `sleep` first on PATH for a step that waits for artifacts.
 
         `artifacts` maps a key to either a list of (job directory, command)
@@ -1174,7 +1183,9 @@ class Tests(unittest.TestCase):
         `gh api .../zip` serves an artifact's files as a ZIP. A key with no artifact lists as a bare name,
         which is all fast.yml's step reads. `sleep` records its argument and
         does not wait. Returns the environment to run the step with and the
-        directory that records the calls."""
+        directory that records the calls. `job_listings` is the run's jobs at the
+        n-th call of the jobs listing, a list of job dicts (the last repeats; a
+        `None` is a call that fails with HTTP 502); `jobs` is the raw reply."""
         tools = os.path.join(directory, "tools")
         state = os.path.join(directory, "gh-state")
         os.makedirs(tools)
@@ -1195,6 +1206,9 @@ class Tests(unittest.TestCase):
         if jobs is not None:
             with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
                 json.dump(jobs, handle)
+        if job_listings is not None:
+            with open(os.path.join(state, "job-listings.json"), "w", encoding="utf-8") as handle:
+                json.dump(job_listings, handle)
         gh = os.path.join(tools, "gh")
         with open(gh, "w", encoding="utf-8") as handle:
             handle.write(FAKE_GH)
@@ -1500,7 +1514,12 @@ class Tests(unittest.TestCase):
         self.assertIn('startswith("junit-")', script)
         self.assertIn("max_by(.created_at)", script)
         self.assertIn("select(.expired | not)", script)
-        self.assertNotIn("| jq", script.split("ids=")[0], "a failed listing must not be piped into jq")
+        # An artifact counts only if it was made since the start of its own job
+        # in the run's latest attempt, which the run's job list gives.
+        self.assertIn("/jobs?filter=latest&per_page=100", script)
+        self.assertIn(".created_at >= $started[.name]", script)
+        self.assertIn('.started_at // "9999"', script)
+        self.assertNotIn("| jq", script, "a failed listing must not be piped into jq")
         # The Gate keeps the step id its download step reads, fails on an empty
         # artifact and tolerates a failed collection only while a group failed;
         # fast.yml tolerates every failure and an empty artifact.
@@ -1516,14 +1535,50 @@ class Tests(unittest.TestCase):
         # The Gate's download step renames its extraction to `junit`, which must not exist yet.
         self.assertNotIn("/junit", script.replace("junit-", ""))
 
-    def run_collection(self, listings, artifacts):
+    def test_the_collection_maps_a_job_to_its_artifact_as_the_gate_names_them(self):
+        # The collection finds a job's artifact by its name: the job name
+        # without the commit suffix, and its platform joined by a hyphen. The
+        # Gate's two templates and the suffix of its stage check must keep that
+        # relation.
+        with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        self.assertIn("    name: ${{ matrix.name }} (${{ matrix.os }})"
+                      "${{ inputs.call && format(' of {0}', inputs.commit) || '' }}\n", workflow)
+        self.assertIn("          name: junit-${{ matrix.name }}-${{ matrix.os }}\n", workflow)
+        suffix = '" of ${{ inputs.commit }}"'
+        gate_collect, _ = self.collect_steps("gate")
+        self.assertIn("          STAGE_JOB_SUFFIX: " + suffix + "\n", workflow)
+        self.assertIn("          JOB_SUFFIX: " + suffix, gate_collect)
+        self.assertIn("          REQUIRED_JOBS: ${{ needs.gate.result == 'success' && needs.groups.outputs.jobs || '[]' }}",
+                      gate_collect)
+        fast_collect, _ = self.collect_steps("fast")
+        self.assertIn('          JOB_SUFFIX: ""', fast_collect)
+        self.assertNotIn("REQUIRED_JOBS:", "\n".join(fast_collect))
+
+    SHA = "6244e8d8ee4f31a"
+
+    def made_job(self, name, started, **fields):
+        return {"name": name, "created_at": "2026-12-16T12:15:34Z", "started_at": started,
+                "completed_at": "2026-12-16T12:20:00Z", "conclusion": "success", **fields}
+
+    def run_collection(self, listings, artifacts, jobs=None, required=(), suffix=""):
+        """Run the collection step of both workflows over the run's listings.
+
+        `jobs` is the run's job list at each call (a list of job dicts, or
+        `None` for a call that fails); by default every `junit-X` artifact has
+        a job `X` that started before any artifact was made."""
         script = step_run(self.collect_steps("gate")[0])
         self.assertEqual(script, step_run(self.collect_steps("fast")[0]))
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory, True)
-        tools, state = self.stage_tools(os.path.join(directory, "fake"), listings, artifacts)
+        if jobs is None:
+            names = {value.get("name", key) for key, value in artifacts.items()}
+            jobs = [[self.made_job(name[len("junit-"):], "2026-12-16T11:00:00Z")
+                     for name in sorted(names) if name.startswith("junit-")]]
+        tools, state = self.stage_tools(os.path.join(directory, "fake"), listings, artifacts, job_listings=jobs)
         run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
-            **os.environ, **tools, "RUNNER_TEMP": directory, "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo"})
+            **os.environ, **tools, "RUNNER_TEMP": directory, "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
+            "JOB_SUFFIX": suffix, "REQUIRED_JOBS": json.dumps(list(required))})
         with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
             slept = handle.read().split()
         collected = {}
@@ -1532,6 +1587,11 @@ class Tests(unittest.TestCase):
                 path = os.path.join(root, name)
                 with open(path, encoding="utf-8") as handle:
                     collected[os.path.relpath(path, os.path.join(directory, "collected"))] = handle.read()
+        missing = os.path.join(directory, "results-missing")
+        run.missing = None
+        if os.path.exists(missing):
+            with open(missing, encoding="utf-8") as handle:
+                run.missing = handle.read().splitlines()
         return run, slept, collected
 
     def test_the_collection_takes_the_latest_artifact_of_each_junit_name(self):
@@ -1558,24 +1618,118 @@ class Tests(unittest.TestCase):
                 self.assertEqual(collected, {"junit-static.xml": "later\n", "static/gate.seconds.csv": "seconds\n",
                                              "junit-runtime.xml": "runtime\n"})
 
+    def test_a_rerun_of_failed_jobs_takes_only_artifacts_made_since_the_start_of_their_job(self):
+        # Run 49792958523's second attempt, and its jobs, as `filter=latest`
+        # lists them: a job kept from the first attempt keeps that attempt's
+        # start, before the attempt's creation, and a job run again starts after.
+        suffix = f" of {self.SHA}"
+        static, unit = "static (ubuntu-24.04)", "unit 1 of 4 (ubuntu-24.04)"
+        jobs = [self.made_job("Select correctness groups", "2026-12-16T12:09:05Z"),
+                self.made_job(static + suffix, "2026-12-16T12:09:53Z"),
+                self.made_job(unit + suffix, "2026-12-16T12:15:37Z"),
+                self.made_job("Gate on both platforms", "2026-12-16T12:15:37Z", conclusion=None)]
+        unit_name, static_name = "junit-unit 1 of 4-ubuntu-24.04", "junit-static-ubuntu-24.04"
+
+        def made(name, content, **fields):
+            return {"name": name, "files": {f"{name}.xml": content}, **fields}
+
+        artifacts = {"kept": made(static_name, "kept\n", id=1, created_at="2026-12-16T12:11:40Z"),
+                     "stale": made(unit_name, "stale\n", id=9000, created_at="2026-12-16T12:14:41Z"),
+                     "fresh": made(unit_name, "fresh\n", id=100, created_at="2026-12-16T12:16:30Z")}
+        both = {static_name + ".xml": "kept\n", unit_name + ".xml": "fresh\n"}
+        for order in (lambda keys: keys, lambda keys: keys[::-1]):
+            with self.subTest(order=order([1, 2]) == [2, 1] and "reversed" or "as listed"):
+                # The run again lists the stale artifact alone until the new one shows.
+                run, slept, collected = self.run_collection(
+                    [order(["kept", "stale"]), order(["kept", "stale", "fresh"])], artifacts, [jobs],
+                    [static, unit], suffix)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertEqual(collected, both)
+                self.assertEqual(slept, ["0", "5"])
+                self.assertIsNone(run.missing)
+                # Where the new artifact is listed at once, the stale one is not taken either.
+                run, slept, collected = self.run_collection(
+                    [order(["kept", "stale", "fresh"])], artifacts, [jobs], [static, unit], suffix)
+                self.assertEqual((run.returncode, slept, collected), (0, ["0"], both), run.stdout + run.stderr)
+
+    def test_a_required_job_with_only_a_stale_artifact_fails_the_collection_after_the_last_wait(self):
+        suffix = f" of {self.SHA}"
+        static, unit = "static (ubuntu-24.04)", "unit 1 of 4 (ubuntu-24.04)"
+        jobs = [self.made_job(static + suffix, "2026-12-16T12:09:53Z"),
+                self.made_job(unit + suffix, "2026-12-16T12:15:37Z")]
+        artifacts = {
+            "kept": {"name": "junit-static-ubuntu-24.04", "files": {"kept.xml": "kept\n"}, "id": 1,
+                     "created_at": "2026-12-16T12:11:40Z"},
+            "stale": {"name": "junit-unit 1 of 4-ubuntu-24.04", "files": {"stale.xml": "stale\n"}, "id": 2,
+                      "created_at": "2026-12-16T12:14:41Z"}}
+        waits = ["0", "5", "10", "20", "40"]
+        run, slept, collected = self.run_collection([["kept", "stale"]], artifacts, [jobs], [static, unit], suffix)
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual(slept, waits)
+        # The stale artifact is not taken as a substitute, and the rest is kept.
+        self.assertEqual(collected, {"kept.xml": "kept\n"})
+        self.assertEqual(run.missing, [unit])
+        self.assertIn("::error::", run.stdout)
+        self.assertIn(unit, run.stdout)
+        self.assertNotIn(static, run.stdout)
+        # A job whose result is not required, because it did not succeed, does
+        # not hold the step: its stale artifact is left out and nothing is waited for.
+        run, slept, collected = self.run_collection([["kept", "stale"]], artifacts, [jobs], [static], suffix)
+        self.assertEqual((run.returncode, slept, collected, run.missing),
+                         (0, ["0"], {"kept.xml": "kept\n"}, None), run.stdout + run.stderr)
+        # A job that has not started has no artifact of this attempt yet.
+        queued = [jobs[0], self.made_job(unit + suffix, None, conclusion=None)]
+        run, slept, collected = self.run_collection([["kept", "stale"]], artifacts, [queued], [static], suffix)
+        self.assertEqual((run.returncode, slept, collected), (0, ["0"], {"kept.xml": "kept\n"}))
+
+    def test_an_artifact_that_matches_no_job_is_waited_for_and_then_named(self):
+        suffix = f" of {self.SHA}"
+        static = "static (ubuntu-24.04)"
+        late = {"name": "junit-late-ubuntu-24.04", "files": {"late.xml": "late\n"}, "id": 2,
+                "created_at": "2026-12-16T12:30:00Z"}
+        artifacts = {"kept": {"name": "junit-static-ubuntu-24.04", "files": {"kept.xml": "kept\n"}, "id": 1,
+                              "created_at": "2026-12-16T12:11:40Z"}, "late": late}
+        without = [self.made_job(static + suffix, "2026-12-16T12:09:53Z")]
+        with_late = without + [self.made_job("late (ubuntu-24.04)" + suffix, "2026-12-16T12:09:53Z")]
+        # The job list can lag behind the artifact list, as it lags behind a finished job.
+        run, slept, collected = self.run_collection([["kept", "late"]], artifacts, [without, with_late], [], suffix)
+        self.assertEqual((run.returncode, slept, collected), (0, ["0", "5"], {"kept.xml": "kept\n", "late.xml": "late\n"}),
+                         run.stdout + run.stderr)
+        run, slept, collected = self.run_collection([["kept", "late"]], artifacts, [without], [], suffix)
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual(slept, ["0", "5", "10", "20", "40"])
+        self.assertEqual(collected, {"kept.xml": "kept\n"})
+        self.assertIn("::error::", run.stdout)
+        self.assertIn("junit-late-ubuntu-24.04", run.stdout)
+        self.assertEqual(run.missing, [])
+
     def test_the_collection_tells_a_failed_listing_from_an_empty_one(self):
         both = {"junit-a": {"files": {"a.xml": "a\n"}}, "junit-b": {"files": {"b.xml": "b\n"}}}
         names = list(both)
         waits = ["0", "5", "10", "20", "40"]
+        found = {"a.xml": "a\n", "b.xml": "b\n"}
+        jobs = [self.made_job(name, "2026-12-16T11:00:00Z") for name in ("a", "b")]
+        # The files of an artifact that is listed but no longer exists.
+        gone = {**both, "junit-ghost": {"files": {}, "gone": True, "created_at": "2026-12-16T12:00:00Z"}}
         cases = (
-            ("listing fails once", [None, names], 0, waits[:2], {"a.xml": "a\n", "b.xml": "b\n"}, ""),
-            ("listing always fails", [None], 1, waits, {}, "could not be listed"),
-            ("an artifact never downloads", [names + ["junit-ghost"]], 1, waits, None, "could not be fetched"),
-            ("nothing listed", [[]], 0, waits[:1], {}, ""),
+            ("listing fails once", [None, names], [jobs], 0, waits[:2], found, ""),
+            ("job listing fails once", [names], [None, jobs], 0, waits[:2], found, ""),
+            ("listing always fails", [None], [jobs], 1, waits, {}, "could not be listed"),
+            ("job listing always fails", [names], [None], 1, waits, {}, "jobs could not be listed"),
+            ("nothing listed", [[]], [jobs], 0, waits[:1], {}, ""),
         )
-        for name, listings, status, slept, expected, message in cases:
+        for name, listings, job_listings, status, slept, expected, message in cases:
             with self.subTest(name=name):
-                run, waited, collected = self.run_collection(listings, both)
+                run, waited, collected = self.run_collection(listings, both, job_listings)
                 self.assertEqual(run.returncode, status, run.stderr)
                 self.assertEqual(waited, slept)
-                if expected is not None:
-                    self.assertEqual(collected, expected)
+                self.assertEqual(collected, expected)
                 self.assertIn(message, run.stdout)
+        with self.subTest(name="an artifact never downloads"):
+            run, waited, _ = self.run_collection(
+                [names + ["junit-ghost"]], gone, [jobs + [self.made_job("ghost", "2026-12-16T11:00:00Z")]])
+            self.assertEqual((run.returncode, waited), (1, waits), run.stderr)
+            self.assertIn("could not be fetched", run.stdout)
 
     def test_the_four_results_jobs_wait_for_their_stage_files_in_the_same_way(self):
         # The jobs fetch nothing from the repository, so each carries its own
@@ -1611,51 +1765,104 @@ class Tests(unittest.TestCase):
             with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
                 self.assertIn("\npermissions:\n  actions: read\n", handle.read(), workflow)
 
-    def test_fast_results_wait_for_the_results_of_every_job_that_succeeded(self):
+    def fast_results_steps(self):
         with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
             workflow = handle.read()
         [steps] = results_job_steps(workflow, "results")
+        return workflow, steps
+
+    def test_fast_results_name_the_jobs_whose_results_are_required_and_fail_when_one_is_missing(self):
+        workflow, steps = self.fast_results_steps()
         heads = [step[0].strip() for step in steps]
-        self.assertEqual(heads, ["- name: Wait for the results of every job that succeeded",
+        self.assertEqual(heads, ["- name: Name the jobs whose results are required",
                                  "- name: Collect the latest results of each job",
-                                 "- uses: actions/upload-artifact@v4"])
-        # The wait fails the job when a result never shows, and the collection still publishes the rest.
-        for step in steps[1:]:
+                                 "- uses: actions/upload-artifact@v4",
+                                 "- name: Fail when the results of a successful job are missing"])
+        naming, collect, upload, failing = steps
+        # The collection and its upload still publish the rest when a result is
+        # missing, and only the last step, which a collection fault does not
+        # reach, fails the job for a successful job's missing results.
+        for step in steps:
             self.assertIn("        if: ${{ !cancelled() }}", step)
-            self.assertIn("        continue-on-error: true", step)
+        self.assertIn("        continue-on-error: true", collect)
+        self.assertIn("        continue-on-error: true", upload)
+        self.assertNotIn("continue-on-error", "\n".join(failing))
         self.assertIn("    permissions:\n      actions: read\n", workflow[workflow.index("  results:\n"):])
-        script = step_run(steps[0])
-        everything = ["success"] * 4
         jobs = ["tests", "static", "runtime", "proof"]
-        listed = ["junit-" + job for job in jobs]
-        waits = ["0", "5", "10", "20", "40"]
         cases = (
-            ("listed at once", everything, [listed], 0, waits[:1], ""),
-            ("one listed late", everything, [listed[:1] + listed[2:], listed], 0, waits[:2], ""),
-            ("a successful job never listed", everything, [listed[:3]], 1, waits, "junit-proof"),
-            ("a skipped job is not waited for", ["success", "success", "skipped", "success"],
-             [listed[:2] + listed[3:]], 0, waits[:1], ""),
-            ("a failed job is not waited for", ["success", "success", "success", "failure"],
-             [listed[:3]], 0, waits[:1], ""),
-            ("a cancelled job is not waited for", ["cancelled", "success", "success", "success"],
-             [listed[1:]], 0, waits[:1], ""),
-            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped"], [[]], 0, None, ""),
+            ("everything", ["success"] * 4, jobs),
+            ("a skipped job", ["success", "success", "skipped", "success"], ["tests", "static", "proof"]),
+            ("a failed job", ["success", "success", "success", "failure"], jobs[:3]),
+            ("a cancelled job", ["cancelled", "success", "success", "success"], jobs[1:]),
+            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped"], []),
         )
-        for name, results, listings, status, slept, message in cases:
+        for name, results, required in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
-                tools, state = self.stage_tools(directory, listings)
-                run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
-                    **os.environ, **tools, "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
+                env_file = os.path.join(directory, "env")
+                run = subprocess.run(["sh", "-ec", step_run(naming)], capture_output=True, text=True, env={
+                    **os.environ, "GITHUB_ENV": env_file, "RUNNER_TEMP": directory,
                     "NEEDS": json.dumps({job: {"result": result} for job, result in zip(jobs, results)})})
+                self.assertEqual(run.returncode, 0, run.stderr)
+                with open(env_file, encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), "REQUIRED_JOBS=" + json.dumps(required, separators=(",", ":")) + "\n")
+        for missing, status in ((None, 0), ("", 0), ("proof\n", 1)):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
+                if missing is not None:
+                    with open(os.path.join(directory, "results-missing"), "w", encoding="utf-8") as handle:
+                        handle.write(missing)
+                run = subprocess.run(["sh", "-ec", step_run(failing)], capture_output=True, text=True,
+                                     env={**os.environ, "RUNNER_TEMP": directory})
                 self.assertEqual(run.returncode, status, run.stderr)
-                if slept is None:
-                    self.assertFalse(os.path.exists(os.path.join(state, "sleeps")))
-                else:
-                    with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
-                        self.assertEqual(handle.read().split(), slept)
-                if message:
+                if status:
                     self.assertIn("::error::", run.stdout)
-                    self.assertIn(message, run.stdout)
+                    self.assertIn("proof", run.stdout)
+
+    def test_fast_results_wait_for_a_result_made_since_the_start_of_every_job_that_succeeded(self):
+        jobs = ["tests", "static", "runtime", "proof"]
+        names = ["junit-" + job for job in jobs]
+        artifacts = {name: {"name": name, "files": {f"{name}.xml": name + "\n"}, "created_at": "2026-12-16T12:00:00Z"}
+                     for name in names}
+        started = [self.made_job(job, "2026-12-16T11:00:00Z") for job in jobs]
+        waits = ["0", "5", "10", "20", "40"]
+        everything = ["success"] * 4
+        cases = (
+            ("listed at once", everything, [names], 0, waits[:1], names),
+            ("one listed late", everything, [names[:1] + names[2:], names], 0, waits[:2], names),
+            ("a successful job never listed", everything, [names[:3]], 1, waits, names[:3]),
+            ("a skipped job is not waited for", ["success", "success", "skipped", "success"],
+             [names[:2] + names[3:]], 0, waits[:1], names[:2] + names[3:]),
+            ("a failed job is not waited for", ["success", "success", "success", "failure"],
+             [names[:3]], 0, waits[:1], names[:3]),
+            ("a cancelled job is not waited for", ["cancelled", "success", "success", "success"],
+             [names[1:]], 0, waits[:1], names[1:]),
+            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped"], [[]], 0, waits[:1], []),
+        )
+        for name, results, listings, status, slept, taken in cases:
+            with self.subTest(name=name):
+                required = [job for job, result in zip(jobs, results) if result == "success"]
+                run, waited, collected = self.run_collection(listings, artifacts, [started], required)
+                self.assertEqual(run.returncode, status, run.stderr)
+                self.assertEqual(sorted(collected), sorted(f"{taken_name}.xml" for taken_name in taken))
+                self.assertEqual(waited, slept)
+                if status:
+                    self.assertIn("::error::", run.stdout)
+                    self.assertIn("proof", run.stdout)
+                    self.assertEqual(run.missing, ["proof"])
+        # Results of an earlier attempt, which an engine rerun leaves under the
+        # same names, do not stand for those of a job that started again.
+        again = [*started[:3], self.made_job("proof", "2026-12-16T12:30:00Z")]
+        replacement = {**artifacts, "proof again": {**artifacts["junit-proof"], "id": 4242,
+                                                    "files": {"junit-proof.xml": "again\n"},
+                                                    "created_at": "2026-12-16T12:31:00Z"}}
+        for name, listings, status, slept, proof in (
+                ("only the earlier attempt's result is listed", [names], 1, waits, None),
+                ("the new result shows late", [names, names + ["proof again"]], 0, waits[:2], "again\n")):
+            with self.subTest(name=name):
+                run, waited, collected = self.run_collection(listings, replacement, [again], jobs)
+                self.assertEqual(collected.get("junit-proof.xml"), proof)
+                self.assertEqual((run.returncode, waited), (status, slept), run.stdout + run.stderr)
+                self.assertEqual(sorted(file for file in collected if file != "junit-proof.xml"),
+                                 sorted(f"{name}.xml" for name in names[:3]))
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET
