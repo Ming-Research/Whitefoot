@@ -269,10 +269,14 @@ fn agree(
     again: Result<Permissions, StateFailure>,
 ) -> Result<Permissions, StateFailure> {
     match (first, again) {
-        (Ok(first), Ok(again)) if first != again => Err(StateFailure(format!(
+        (Ok(first), Ok(again)) if first == again => Ok(first),
+        (Ok(first), Ok(again)) => Err(StateFailure(format!(
             "the permission judged again differs: {first:?} then {again:?}"
         ))),
-        (first, _) => first,
+        (Ok(_), Err(StateFailure(failure))) => Err(StateFailure(format!(
+            "the permission judged again fails: {failure}"
+        ))),
+        (Err(failure), _) => Err(failure),
     }
 }
 

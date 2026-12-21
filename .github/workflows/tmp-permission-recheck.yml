@@ -1,0 +1,29 @@
+# Temporary trial for #1540: the existing corpus test of the new checker's
+# permission, run whole with the recheck of its two judgments reading every
+# combination of their results. Never merged.
+name: tmp-permission-recheck
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Judge the permission twice over every function of the corpus
+        run: |
+          set +e
+          perl .github/run-check.pl permission-recheck cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib \
+            driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus -- --exact --nocapture > "$RUNNER_TEMP/corpus.log" 2>&1
+          status=$?
+          echo "test exit: $status"
+          grep -E "permission over the corpus|test result|functions fail|^error" "$RUNNER_TEMP/corpus.log" | head -60
+          grep -E "the permission judged again" "$RUNNER_TEMP/corpus.log" | head -40
+          exit $status
