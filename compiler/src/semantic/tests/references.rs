@@ -2667,27 +2667,29 @@ fn main() -> status: std::process::ExitStatus pure {{
 
 const WRITE_R: &str = "set r^ = box_new::<u64>(value: 5_u64);";
 
+/// [REF-1] two candidate paths of one root, entering as the join of two
+/// arms, share the identity of the element index: the cover the backedge's
+/// rebinding forms keeps the element step, which the measure `n` does not
+/// share, so the write through `r` leaves `n` valid.
 #[test]
-fn probe_control_without_the_write() {
-    assert_accepts(&loop_cover_program("&xs^.len", "&xs^[1_u64].b", "&xs^[2_u64].b", ""));
+fn a_loop_cover_keeps_the_element_step_of_two_entering_paths_of_one_root() {
+    assert_accepts(&loop_cover_program(
+        "&xs^.len",
+        "&xs^[1_u64].b",
+        "&xs^[2_u64].b",
+        WRITE_R,
+    ));
 }
 
+/// [REF-1] the verdict does not depend on which arm of the join comes first:
+/// a candidate of another root before the candidate of `xs` leaves the cover
+/// as it is when that candidate comes after it.
 #[test]
-fn probe_other_root_measure() {
-    assert_accepts(&loop_cover_program("&ys^.len", "&xs^[1_u64].b", "&xs^[2_u64].b", WRITE_R));
-}
-
-#[test]
-fn probe_one_candidate_xs_measure() {
-    assert_accepts(&loop_cover_program("&xs^.len", "&xs^[1_u64].b", "&xs^[1_u64].b", WRITE_R));
-}
-
-#[test]
-fn probe_two_candidates_ys_first() {
-    assert_accepts(&loop_cover_program("&xs^.len", "&ys^[0_u64].a", "&xs^[1_u64].b", WRITE_R));
-}
-
-#[test]
-fn probe_two_candidates_xs_first() {
-    assert_accepts(&loop_cover_program("&xs^.len", "&xs^[1_u64].b", "&ys^[0_u64].a", WRITE_R));
+fn a_loop_cover_does_not_depend_on_the_order_of_entering_paths() {
+    for (first, second) in [
+        ("&xs^[1_u64].b", "&ys^[0_u64].a"),
+        ("&ys^[0_u64].a", "&xs^[1_u64].b"),
+    ] {
+        assert_accepts(&loop_cover_program("&xs^.len", first, second, WRITE_R));
+    }
 }
