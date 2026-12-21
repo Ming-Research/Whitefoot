@@ -256,10 +256,13 @@ objects after the last child, `MemberJoinObjects`, from six statements
 (`memberJoinObjects_of`, #1162): the lifetime facts of objects
 `ObjectRootSteps`, `AbsentRootsEmpty` and `JoinChildrenFresh` (#1599), the
 inputs at a cut `JoinObjectInputsHold` (#1600), the frozen values
-`JoinFrozenAgree` (#1601) and the starter's private words `JoinWordsAgree`
-(#1602). For that comparison `JoinReplayed` now hands on the replay's own
-relation for the frozen values and words the replay compares, not only for
-those the starter selects. `ConcurrencyProof/ObjectRoots.lean` proves the
+`JoinFrozenAgree` (#1601) and the words after the last child
+`JoinWordsAgree` (#1602 corrects the comparison, #1639 proves it); a word is
+compared by lifetime as a frozen value is. For that comparison
+`JoinReplayed` now hands on the replay's own relation for the frozen values
+and words the replay compares, not only for those the starter selects, and
+the words the child's subtree did not create that the replay has not recorded
+dead as they were at the cut. `ConcurrencyProof/ObjectRoots.lean` proves the
 three lifetime facts (#1599) from the one-step law of `MemberObjectPlaces.lean`
 and the reserved origins of `FrameStep.Inv`. The other two statements of the
 ordered replay (`MemberJoinInputs`, `MemberJoinObjects`), the three of these

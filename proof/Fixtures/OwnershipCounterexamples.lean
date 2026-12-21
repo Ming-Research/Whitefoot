@@ -8492,7 +8492,7 @@ def sliceArgument (kind : SliceCall) (hi : Nat) : Lowered :=
   let next : Node T := match kind with
     | .tail => nd [.transfer 1 2] []
     | _ => nd [.scopeExit leave] [7]
-  let callee : Program T := match kind with
+  let callee : OwnProgram T := match kind with
     | .tail => []
     | _ => [{ params := [("x", "u64", .own), ("p", "Range<u64>", .ref)], result := some "u64",
               nodes := [nd [.ret (some (.leaf (bare (B "x")))) none] []] }]
