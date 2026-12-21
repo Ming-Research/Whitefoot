@@ -743,6 +743,21 @@ ConsumeKeepsFrames L4 proved consumeKeepsFrames
 ReleaseOfBindingKeepsFrames L4 proved releaseOfBindingKeepsFrames
 ReleaseOfObjectKeepsFrames L4 proved releaseOfObjectKeepsFrames
 EndOfLifeKeepsFrames L4 proved endOfLifeKeepsFrames
+# #1634 OwnProofs/OwedBinding.lean: the step that releases a place under a binding
+# root, the case of OwedStepAgrees that PendingHeadOrigin's second alternative
+# names (the object's root and the discarded result are told apart by the root's
+# form). Proved from ReleaseOfBindingKeepsFrames, with the conclusion carried to
+# the machine after the step. The release of a part of a binding finds an owned
+# value there (put succeeds only on one), so it holds no reference; the release
+# of a whole binding is defined for a reference too, and no statement on main
+# says the binding a scope exit queued holds none (ExitFacts.bindingRelease
+# constrains the valid holders and the places references select, not the
+# binding's value), so that is the open statement below, a premise of
+# OwedBindingStepAgrees until a statement about the history of own-mode bindings
+# proves it.
+WholeBindingReleaseHoldsNoRef L4 open
+OwedBindingStepAgrees L4 proved owedBindingStepAgrees
+
 # #1632 OwnProofs/OwedNoStore.lean: OwedStepAgrees for a queue whose head is the end
 # of an object's life, the one owed step that changes no store (PendingHeadOrigin
 # gives it no receiver). Its conclusion is under each machine's own valuation:

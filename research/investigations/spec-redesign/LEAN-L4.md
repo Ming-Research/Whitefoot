@@ -9979,6 +9979,42 @@ form of both would take `Z` as every root but `d` and the walk facts for `d`
 as a premise; it is not made. `ExitHistory.frame_ids` of #1586 is used here,
 in place of a lemma of the same statement this work wrote first.
 
+### The step that releases a binding (#1634)
+
+`OwnProofs/OwedBinding.lean` proves the case of `OwedStepAgrees` whose
+pending head is a release at a place under a binding root
+(`OwedBindingStepAgrees`, theorem `owedBindingStepAgrees`). It reads
+`ExitStackOrigins` and the open statement `WholeBindingReleaseHoldsNoRef`
+below, and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
+
+* **Which case.** `PendingHeadOrigin` lists four heads of a nonempty queue.
+  The release of an object's root and the release of a binding of the running
+  frame differ in the root's form, a state, frozen or word root against a
+  `binding` root, so a head whose place is under a binding root with a frame
+  left is the second alternative (`release_head_is_binding`); the discarded
+  result's release has no frame and an activation's retirement is no release.
+  The release of an object's root is `ReleaseOfObjectKeepsFrames`.
+* **The proof.** `ReleaseOfBindingKeepsFrames` (#1631) gives agreement of every
+  strand's frames under the valuation of the machine before the step. A release
+  step leaves every strand's frames as they were (`release_keeps_frames`, #1633), so
+  the running frame is carried to the valuation of the machine after by
+  `frameAgreesAt_of_valued` and the waiting frames by `suspendedAgree_after`
+  (`allAgree_of_valuedAt_kept`, #1632).
+* **`NoRef`.** The release of a part of a binding is defined only where the
+  binding holds an owned value, so it holds no reference (`noRef_of_part`).
+  The release of a whole binding is defined for a reference too
+  (`release` in `Objects.lean`), and no statement on main says that the binding a
+  scope exit queued holds none: `ExitFacts.bindingRelease` constrains the valid
+  holders and the places references select, not the binding's value, and
+  `ownersLive` constrains only the values whose release does work. The store
+  level instance in `Fixtures/OwnershipCounterexamples.lean` is not a reachable
+  run. `WholeBindingReleaseHoldsNoRef`, the premise for a whole binding, is open.
+  A proof would show that a binding declared `own` holds no reference on any
+  reached machine, for which `ExitTrace.recordedAt` (every stored reference has
+  a `refBind` record) leaves the part to show: that no `refBind` event names a
+  binding of an own-mode declaration. That is an induction over the events of a
+  run and is not part of this item.
+
 ### The owed step that changes no store (#1632): `OwedEndOfLifeAgrees`
 
 `OwnProofs/OwedNoStore.lean`. The statements of #1631 conclude
