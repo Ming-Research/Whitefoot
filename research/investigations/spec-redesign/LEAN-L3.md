@@ -4522,10 +4522,10 @@ reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
   step's ordinal indexes the written field, which keeps apart two
   variants' fields of one spelling. `type_site` with `lookupByRoleOnly`
   moves the elaboration to the field's own site.
-  `PartTypes.named_head_target` states `named_head` together with the
-  head's identity (`TargetNames`, through `namedTy_target`), so the
-  written first name resolves to that owner (`NamesNominal`). Hence `CycleField` holds, and by the membership
-  equivalence the eligible list is nonempty.
+  `PartTypes.named_head` now also gives the head's identity
+  (`TargetNames`, through `namedTy_target`), so the written first name
+  resolves to that owner (`NamesNominal`). Hence `CycleField` holds,
+  and by the membership equivalence the eligible list is nonempty.
 * **The first minimum.** `first` folds with `pick`. For any strict weak
   order (`earlier_trans`, `earlier_cotrans`), `fold_least` and
   `fold_keep` give `first = some c ↔ FirstAt`. `first_least` turns
@@ -4542,11 +4542,11 @@ reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
 * **Join.** `layoutCyclesBelow_of_fields` applies #1563's
   `layoutCyclesBelow_of_parts` to `layoutReportsExact`, so
   `LayoutCyclesBelow` takes only `LayoutFieldsRetained` (#1562).
-* **Shared lemmas.** `dedup_nodup` and `flatMap_agree`, which were
-  private to `ClosureWalk.lean`, are now generic in
-  `TypeProof/Instances.lean`, beside `filterMap_agree`.
-  `ModuleLookups.lean` uses that `dedup_nodup` instead of its own
-  private copy.
+* **Shared lemmas.** `dedup_nodup`, which `ClosureWalk.lean` and
+  `ModuleLookups.lean` each proved privately, is now one generic
+  theorem in `TypeProof/Instances.lean`. `ClosureWalk.lean` and the
+  reporting proof use `EntryChange.flatMap_agree` of
+  `TypeProof/ReadCongruence.lean` instead of a private copy.
 
 ### Module tables on the restricted input (#1558)
 

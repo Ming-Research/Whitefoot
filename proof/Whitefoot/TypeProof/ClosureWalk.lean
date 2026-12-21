@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.ReadCongruence
 
 /-! # The breadth-first walk of concrete calls (L3, piece 14.2)
 
@@ -65,7 +66,7 @@ private theorem replay_append (next : Inst → List Inst) (r : DeclRef) (xs : Li
     unfold Modules.indexed
     rw [List.length_append, List.length_singleton, List.range_succ, List.zip_append len] <;> rfl
   have same : (Modules.indexed xs).flatMap (batch next r (xs ++ [v])) = replay next r xs := by
-    apply flatMap_agree
+    apply EntryChange.flatMap_agree
     rintro ⟨k, w⟩ hk
     unfold Modules.indexed at hk
     have lt : k < xs.length := List.mem_range.mp (List.of_mem_zip hk).1
@@ -367,7 +368,7 @@ private theorem grow_eq (agree : ∀ i ∈ xs, f i = g i) (ns : List Nat) (s : L
     have same : grow f xs s n = grow g xs s n := by
       have edges : (s.flatMap fun i => (f i).filter xs.contains) =
           (s.flatMap fun i => (g i).filter xs.contains) := by
-        apply flatMap_agree
+        apply EntryChange.flatMap_agree
         intro i hi
         rw [agree i (sub hi)]
       rw [grow, grow, edges]

@@ -290,11 +290,19 @@ theorem first_least {src : Source} {steps : List LayoutStep} {c : Candidate}
 
 /-! ## Agreement -/
 
+theorem filterMap_agree {α β : Type} {xs : List α} {f g : α → Option β}
+    (agree : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.filterMap_cons, List.filterMap_cons, agree x List.mem_cons_self,
+      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
+
 theorem eligible_congr {a b : Source} {steps : List LayoutStep}
     (h : ∀ key ∈ keys steps, a.records key = b.records key) :
     eligible a steps = eligible b steps := by
   simp only [eligible]
-  rw [flatMap_agree h]
+  rw [EntryChange.flatMap_agree h]
 
 theorem first_congr {a b : Source} {steps : List LayoutStep} (h : Correspond a b steps) :
     first a steps = first b steps := by
@@ -743,7 +751,7 @@ theorem cycle_field {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
     rw [read] at eq
     cases h : elabTy (NameScope.of pr l3 p m file dv) none fv.site fv.ty <;> rw [h] at eq <;> cases eq
     rfl
-  obtain ⟨q, k, rest, dst, cls, hw, get, -, hid⟩ := PartTypes.named_head_target read'
+  obtain ⟨q, k, rest, dst, cls, hw, get, -, hid⟩ := PartTypes.named_head read'
   have owner : s'.owner = .named x (us.map (Ty.subst ts cs)) (ds.map (CArg.subst cs)) := by
     rw [e, hc]
     simp only [Ty.subst, substList_eq_map]

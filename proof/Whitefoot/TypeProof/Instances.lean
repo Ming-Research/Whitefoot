@@ -13,7 +13,8 @@ five parts 13a to 13e that prove them in `Chapter6Statements.lean`; part
   from `ViewOf`.
 - The `LawfulBEq` instances and `mem_dedup` read the composition's
   successors, which `succsOf` deduplicates by `==`; an `Inst`'s is its
-  `DecidableEq`'s, lawful by core's instance.
+  `DecidableEq`'s, lawful by core's instance. `dedup_nodup` shows that
+  `dedup` keeps one copy of each element, for any lawful equality.
 -/
 
 namespace Kernel
@@ -139,22 +140,6 @@ theorem dedup_nodup {α : Type} [BEq α] [LawfulBEq α] (xs : List α) : (Module
       intro a ha b hb eq
       have : a = x := eq.trans (List.mem_singleton.mp hb)
       exact absent (List.contains_iff_mem.mpr (this ▸ ha))
-
-theorem flatMap_agree {α β : Type} {xs : List α} {f g : α → List β}
-    (agree : ∀ a ∈ xs, f a = g a) : xs.flatMap f = xs.flatMap g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.flatMap_cons, List.flatMap_cons, agree x List.mem_cons_self,
-      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
-
-theorem filterMap_agree {α β : Type} {xs : List α} {f g : α → Option β}
-    (agree : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.filterMap_cons, List.filterMap_cons, agree x List.mem_cons_self,
-      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
 
 theorem mem_succsOf {pr : Params} {p : Modules.Program} {i j : Inst} :
     j ∈ Modules.succsOf pr p i ↔ ∃ site, Modules.CallStep.inst j site ∈ Modules.callsOf pr p i := by
