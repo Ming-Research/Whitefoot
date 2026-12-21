@@ -247,7 +247,7 @@ L3's argument scope conclusions take the program-wide premise that no binding de
 ### decision l3-argument-kinds-take-construction-headers-as-a-statement
 L3's kinds and scope proof takes as an open statement that every construction a passing declaration makes names an identity with a header, which the draft does not yet give.
 - rejected: an agent proposed rejecting such a callee in the model's argument checks with a rule and condition of its own; the architect rejected it for the owner, because the model would decide language behavior without the specification, and the construction report proof would grow.
-- rejected: an agent proposed a local premise on the kind conclusion that the constructed type has a header, supplied by four merged consumers; the architect rejected it for the owner, because four merged proofs would change and the scope type proof still could not supply it before the draft gives the rule.
+- rejected: an agent proposed a local premise that the constructed type has a header, supplied by four merged consumers; the architect rejected it for the owner, because four merged proofs would change and the scope type proof could not supply it before the draft gives the rule.
 
 ### decision lean-instance-key-is-taken-up-to-nominal-function-arguments
 Part L3's instance key and nominal checks identify two instances that differ only in function arguments their nominal arguments write, as the model's types hold none.
