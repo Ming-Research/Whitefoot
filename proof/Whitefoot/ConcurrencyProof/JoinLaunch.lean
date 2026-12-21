@@ -459,28 +459,8 @@ private theorem pairedPut {a b a' b' : Store} {p q : Place} {x : Option Held}
 /-- Starting at a common value, every further lookup follows the same path. -/
 private theorem below {a b : Store} {r : Root} {l : Path}
     (same : a.get? ⟨r, l⟩ = b.get? ⟨r, l⟩) (d : Path) :
-    a.get? ⟨r, l ++ d⟩ = b.get? ⟨r, l ++ d⟩ := by
-  cases l with
-  | nil =>
-    rw [Store.get?_root, Store.get?_root] at same
-    simp only [Store.get?, same]
-  | cons i l =>
-    have walk (s : Store) :
-        s.get? ⟨r, (i :: l) ++ d⟩ =
-          (s.get? ⟨r, i :: l⟩).bind (fun h => match h with
-            | .owned v => (v.at? d).map Held.owned
-            | _ => none) := by
-      cases h : s.root? r with
-      | none => simp [Store.get?, h]
-      | some x =>
-        cases x with
-        | owned v =>
-          simp only [Store.get?, h]
-          change (v.at? ((i :: l) ++ d)).map Held.owned = _
-          rw [rel_at?_append]
-          cases v.at? (i :: l) <;> rfl
-        | ref | range => simp [Store.get?, h]
-    rw [walk, walk b, same]
+    a.get? ⟨r, l ++ d⟩ = b.get? ⟨r, l ++ d⟩ :=
+  PlaceFrame.get?_below same d
 
 /-- If the parent holds an aggregate, its path's prefixes are occupied.
 The final slot need not hold a value. -/
@@ -1210,6 +1190,13 @@ private theorem returned {results : List Owned} (ok : Valid m) (id : Used m t.id
          exact ⟨id, fun _ mem => by cases mem⟩)
       | (cases step
          refine Keeps.control (Keeps.set (h.write ‹_›) _ ?_)
+         exact ⟨id, fun _ mem => by cases mem⟩)
+      | (cases step
+         have last : Keeps m (m.lastReturn t.id f.act) := by
+           rcases Machine.lastReturn_cases m t.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+           · exact h
+           · exact (h.emit _ _).dropOne f.act
+         refine Keeps.control (Keeps.set last _ ?_)
          exact ⟨id, fun _ mem => by cases mem⟩)
   | cons g gs =>
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
