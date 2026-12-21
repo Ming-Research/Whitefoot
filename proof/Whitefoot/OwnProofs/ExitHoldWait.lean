@@ -42,7 +42,7 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
   split at h
   · split at h
     · cases h
-      exact Strands.pick (Machine.emit_strands _ _ _) ⟨rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+      exact Strands.pick (Machine.emit_strands _ _ _) ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl⟩⟩
     · cases h
   · split at h
     · cases h
@@ -50,10 +50,10 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
       · cases h
       · cases h
         refine Strands.pick (Machine.emit_strands _ _ _) ⟨?_, ?_, .inr ⟨?_, ?_, ?_⟩⟩ <;>
-          simp [Strand.goto, hfr]
+          simp [Strand.goto, hfr, hp]
       · split at h
         · cases h
-          exact Strands.pick rfl ⟨rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+          exact Strands.pick rfl ⟨rfl, hp.symm, .inl ⟨rfl, rfl, _, rfl⟩⟩
         · cases h
 
 /-- The statement a strand waits for takes effect: the frame moves to the node where the

@@ -468,11 +468,11 @@ theorem scopeExit_inv {es : List Root} {rs : List (Place × (Owned → List ObjI
       (.scopeExit es rs n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := scopeExit_out hss
   rw [S.hM1s] at h2
-  obtain ⟨st', hs, hid, hfr', hh', hpe⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
+  obtain ⟨st', hs, hid, hfr', hh', hpe, hmode'⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
       st'.id = st.id ∧ st'.frames = { f with point := n } :: callers ∧ st'.holding = st.holding ∧
-      st'.pending = st.pending ++ (rs.map fun (p, w) => ((st.reached p), w)).map
-        fun (p, w) => Pending.release p w :=
-    ⟨_, h2, rfl, rfl, rfl, rfl⟩
+      st'.pending = st.pending ++ ((rs.map fun (p, w) => ((st.reached p), w)).map
+        fun (p, w) => Pending.release p w) ∧ st'.mode = .run :=
+    ⟨_, h2, rfl, rfl, rfl, rfl, S.hmode⟩
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := fun a x hp =>
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((scopeExit_store hss).trans S.hM1))
   obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
@@ -482,7 +482,7 @@ theorem scopeExit_inv {es : List Root} {rs : List (Place × (Owned → List ObjI
   rw [← efn] at hb'
   have eb : b = b' := Option.some.inj (S.rf.body.symm.trans hb')
   refine run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) S.hmode ?_ same
+    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' ?_ same
   intro it hit
   rw [hpe] at hit
   rcases List.mem_append.mp hit with hold | hnew
