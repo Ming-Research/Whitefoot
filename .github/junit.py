@@ -55,7 +55,7 @@ JUnit; this script reads what libtest and cargo print and writes it.
     the binaries the stop ended or kept from running are then not said to
     be not built.
 
-  junit.py stages --command NAME --job JOB --unit UNIT --out-dir DIR --record FILE... [--require-records]
+  junit.py stages --command NAME --job JOB --unit UNIT --out-dir DIR --record FILE... [--require-records] [--when-supported]
 
     The seconds each stage of one job took and the budget it was held to, as the
     two files the engine reads from the artifact: `<JOB>/<NAME>.seconds.csv`
@@ -73,6 +73,14 @@ JUnit; this script reads what libtest and cargo print and writes it.
     every FILE. After a failed job, the available stage data is still written.
     A record with no stage file gives no row, and no budget row means no
     budgets file.
+
+    --when-supported is for a job that checks a commit older than this script:
+    when no FILE has a stage file or a pending write, and the `.github/run-check.pl`
+    of the working directory does not record stages, nothing is written and
+    the command succeeds; otherwise it appends `recorded=true` to the file
+    named by GITHUB_OUTPUT before it reads the records, so that a job's later
+    step holds its stages to their budgets exactly when the stages were
+    recorded.
 
     A GitHub-hosted job with stage rows also writes `<JOB>/machine.csv` with
     `cpu,architecture,vcpus,image,version` and one row for its runner. A
@@ -442,6 +450,18 @@ def stage_rows(records, require_records):
     return rows
 
 
+def records_supported(records, wrapper=os.path.join(".github", "run-check.pl")):
+    """Whether the stages can be read from the records: a stage file or a pending
+    write exists, or the wrapper of the checked-out commit records stages."""
+    if any(os.path.exists(record + suffix) for record in records for suffix in (".stages", ".pending")):
+        return True
+    try:
+        with open(wrapper, encoding="utf-8") as handle:
+            return ".stages" in handle.read()
+    except FileNotFoundError:
+        return False
+
+
 def write_stages(command, job, unit, out_dir, records, require_records=False):
     """Write the timing files and return their directory if there are stage rows."""
     rows = stage_rows(records, require_records)
@@ -533,6 +553,7 @@ def main(argv):
     stages.add_argument("--out-dir", required=True)
     stages.add_argument("--record", action="append", default=[], required=True)
     stages.add_argument("--require-records", action="store_true")
+    stages.add_argument("--when-supported", action="store_true")
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -547,6 +568,13 @@ def main(argv):
     job.add_argument("--budget-out", type=int)
     args = parser.parse_args(argv)
     if args.command == "stages":
+        if args.when_supported:
+            if not records_supported(args.record):
+                return 0
+            output = os.environ.get("GITHUB_OUTPUT")
+            if output:
+                with open(output, "a", encoding="utf-8") as handle:
+                    handle.write("recorded=true\n")
         try:
             directory = write_stages(args.stage_command, args.job, args.unit, args.out_dir, args.record,
                                      args.require_records)
@@ -955,10 +983,118 @@ class Tests(unittest.TestCase):
             with open(record, "w", encoding="utf-8") as handle:
                 handle.write("  ENFORCED: proof-build-cached exceeded its budget\n")
             legacy = os.path.join(directory, "legacy")
-            skipped = run(publishers[0], checkout=legacy_checkout, RUNNER_TEMP=legacy, GITHUB_SHA="")
+            # The step reads the script of the workflow revision from the repository, whichever
+            # directory the checked commit is in.
+            git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], capture_output=True, text=True,
+                                     check=True, cwd=os.path.dirname(os.path.dirname(WORKFLOWS))).stdout.strip()
+            skipped = run(publishers[0], checkout=legacy_checkout, RUNNER_TEMP=legacy, GIT_DIR=git_dir)
             self.assertEqual(skipped.returncode, 0, skipped.stderr)
             self.assertFalse(os.path.exists(legacy))
             self.assertIsNone(report("success", "success", "skipped"))
+
+    def test_fast_static_and_runtime_upload_their_stage_times_with_junit(self):
+        # The engine reads the seconds of a fast check's stages from the CSV files its job
+        # uploads; static and runtime wrote none, so `timed_steps` had no row for them.
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        root = os.path.dirname(os.path.dirname(WORKFLOWS))
+        git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], capture_output=True, text=True,
+                                 check=True, cwd=root).stdout.strip()
+        for job in ("static", "runtime", "proof"):
+            with self.subTest(job=job):
+                [steps] = results_job_steps(workflow, job)
+                heads = [step[0].strip() for step in steps]
+                [publisher] = [step for step in steps if step[0].strip() == "- name: Write the stage seconds"]
+                [budget_step] = [step for step in steps
+                                 if step[0].strip() == f"- name: Hold the {job} stages to their budgets"]
+                [report_step] = [step for step in steps if step[0].strip() == "- name: Name the results"]
+                self.assertLess(steps.index(publisher), steps.index(budget_step))
+                self.assertLess(steps.index(budget_step), steps.index(report_step))
+                self.assertIn("          TIMING: ${{ steps.timing.outcome }}", report_step)
+                self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report_step)
+                self.assertIn("steps.timing.outputs.recorded == 'true'", "\n".join(budget_step))
+                # The record is named before the stage runs, or run-check.pl writes no stage line.
+                [recorder] = [step for step in steps if step[0].strip() == "- name: Name the time-budget record"]
+                self.assertLess(steps.index(recorder),
+                                steps.index(next(step for step in steps if "        id: stage" in step)))
+                # The reading of the records, and the choice to skip a commit that cannot record,
+                # are written once, in junit.py: the step only names the stage.
+                script = step_run(publisher)
+                self.assertIn(f"stages --when-supported --command {job} --job {job} --unit {job}", script)
+                self.assertNotIn(".stages", script)
+                self.assertTrue([step for step in steps if f"          name: junit-{job}" in step], heads)
+
+                with tempfile.TemporaryDirectory() as directory:
+                    record = os.path.join(directory, "time-budget-overruns.txt")
+                    tools = os.path.join(directory, "tools")
+                    os.mkdir(tools)
+                    with open(record + ".stages", "w", encoding="utf-8") as handle:
+                        handle.write("repository-invariants\t31.250\t35\ncompiler/lint\t40.000\t80\n")
+
+                    def run(checkout=root, **env):
+                        return subprocess.run(
+                            ["bash", "-ec", script],
+                            capture_output=True, text=True, cwd=checkout,
+                            env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": directory, "GITHUB_SHA": "HEAD",
+                                 "GIT_DIR": git_dir, "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
+                                 "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
+
+                    done = run()
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    with open(os.path.join(directory, "junit", job, f"{job}.seconds.csv"), encoding="utf-8") as handle:
+                        self.assertEqual(list(csv.reader(handle)), [
+                            ["command", "step", "unit", "seconds"],
+                            [job, "repository-invariants", job, "31.250"],
+                            [job, "compiler/lint", job, "40.000"]])
+                    with open(os.path.join(directory, "junit", job, f"{job}.budgets.csv"), encoding="utf-8") as handle:
+                        self.assertEqual([row[1:] for row in csv.reader(handle)][1:],
+                                         [["repository-invariants", job, "35"], ["compiler/lint", job, "80"]])
+                    with open(os.path.join(directory, "outputs"), encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), "recorded=true\n")
+
+                    # A commit whose run-check.pl records no stages is skipped, not failed.
+                    legacy_checkout = os.path.join(directory, "legacy-checkout")
+                    os.makedirs(os.path.join(legacy_checkout, ".github"))
+                    with open(os.path.join(legacy_checkout, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                        handle.write("# Reports budget overruns only.\n")
+                    os.unlink(record + ".stages")
+                    legacy = os.path.join(directory, "legacy")
+                    skipped = run(checkout=legacy_checkout, RUNNER_TEMP=legacy, GITHUB_OUTPUT=os.path.join(legacy, "outputs"))
+                    self.assertEqual(skipped.returncode, 0, skipped.stderr)
+                    self.assertFalse(os.path.exists(legacy))
+
+                    # A commit that records stages and has none after a passing stage fails the step.
+                    with open(os.path.join(legacy_checkout, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                        handle.write("# Writes $record.stages\n")
+                    missing = run(checkout=legacy_checkout)
+                    self.assertEqual(missing.returncode, 1, missing.stdout)
+                    self.assertIn(record + ".stages", missing.stderr)
+
+    def test_stages_when_supported_reads_no_record_of_a_commit_that_writes_none(self):
+        # The same decision, on `main` itself, for the three records a job can name.
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"GITHUB_OUTPUT": os.path.join(directory, "out")}):
+            record = os.path.join(directory, "record")
+            out = os.path.join(directory, "junit")
+            command = ["stages", "--when-supported", "--command", "c", "--job", "j", "--unit", "u",
+                       "--out-dir", out, "--record", record, "--require-records"]
+            here = os.getcwd()
+            try:
+                os.chdir(directory)
+                self.assertFalse(records_supported([record]))
+                self.assertEqual(main(command), 0)
+                self.assertFalse(os.path.exists(out) or os.path.exists(os.path.join(directory, "out")))
+                os.makedirs(".github")
+                with open(os.path.join(".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                    handle.write("print $stages; # appends .stages\n")
+                self.assertTrue(records_supported([record]))
+                with redirect_stderr(io.StringIO()) as shown:
+                    self.assertEqual(main(command), 1)
+                self.assertIn("stage timing collection failed", shown.getvalue())
+                os.unlink(os.path.join(".github", "run-check.pl"))
+                os.mkdir(record + ".pending")
+                self.assertTrue(records_supported([record]))
+            finally:
+                os.chdir(here)
 
     def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
         # The job `Test results` of a workflow says how each other job ended.
