@@ -13,4 +13,4 @@ A read differing from a written path only in integer element subscripts holds th
 
 ### decision run-reference-length-is-a-reference-value
 A run reference's length is a value of the reference, by its type, which no write of storage renews; a window's and a direct page read's lengths stay storage paths.
-- replaced: reading a run reference's length at the storage path it names, kept across writes only where the path ended in a range step, was on main; the owner changed it, because a page reference shares its path with the direct page read a write must renew, and a loop cursor names no path.
+- replaced: reading a run reference's length at the storage path it names, kept across writes only where the path ended in a range step, was on main; the architect changed it for the owner, because REF-4 and MSR-1 make the length the reference's own, no place a write changes.
