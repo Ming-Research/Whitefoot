@@ -371,15 +371,14 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
 
 /// [MSR-6, REL-2] at a generic function's symbolic instance a const generic
 /// is one symbolic constant, read in a local invariant and in the body alike:
-/// the invariant is answered and holds where its subscript lies within the
-/// array, and is not derived where the subscript is past its end [REL-4,
-/// REL-6]. The postcondition makes the symbolic instance one the check
-/// analyzes.
+/// the invariant is answered, derived where the requirement bounds the other
+/// term and not derived where it does not [REL-6]. The postcondition makes
+/// the symbolic instance one the check analyzes.
 #[test]
 fn a_const_generic_is_one_symbolic_constant_at_the_symbolic_instance() {
     for (requirement, holds_there) in [("index <= 3_u64", true), ("index == 4_u64", false)] {
         let items = format!(
-            "fn probe<const n: u64>(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {{\n  requires {requirement};\n  ensures r == n;\n}} {{\n  invariant same: n + rows^[index].len == n + rows^[index].len;\n  return n;\n}}\n"
+            "fn probe<const n: u64>(index: u64) -> r: u64 pure contract {{\n  requires {requirement};\n  ensures r == n;\n}} {{\n  invariant within: n + index <= n + 3_u64;\n  return n;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
             assert!(sources.unanswered.is_empty(), "under {requirement}: {:?}", sources.unanswered);

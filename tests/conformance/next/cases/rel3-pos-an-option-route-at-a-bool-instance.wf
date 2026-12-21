@@ -1,7 +1,7 @@
 fn keep<T: copy>(value: T) -> result: Option<T> pure contract {
   ensures when Some(value: payload): payload == payload;
 } {
-  return Option<T>::Some(value: value);
+  return Some<T>(value: value);
 }
 
 fn main() -> status: std::process::ExitStatus pure {
