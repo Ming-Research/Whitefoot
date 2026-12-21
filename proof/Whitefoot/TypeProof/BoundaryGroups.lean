@@ -279,12 +279,12 @@ theorem group_checked {sc : NameScope} (clean : groupFaults sc sc.d = []) {g : G
 /-! ## The const binders of a header are distinct -/
 
 /-- A name a generic declares in its header, as `localDecls` writes it. -/
-def headerLocal (site : Site) (name : String) (domain : Modules.Domain) (sort : Modules.LocalSort) :
+def headerLocal (site : Modules.Site) (name : String) (domain : Modules.Domain) (sort : Modules.LocalSort) :
     Modules.LocalName :=
   { name, domain := some domain, sort, pos := .header, site }
 
 /-- The local names one generic declares. -/
-def headerLocals (site : Site) (g : Generic) : List Modules.LocalName :=
+def headerLocals (site : Modules.Site) (g : Generic) : List Modules.LocalName :=
   if g.kind == "interface" then
     g.binders.map fun b => headerLocal site b (Modules.groupBinder b).2 (Modules.groupBinder b).1
   else if g.kind == "const" then [headerLocal site g.name .value .constParam]
@@ -304,15 +304,16 @@ def isConstHeader (l : LocalDecl) : Bool := l.cls == .constGeneric && l.scope ==
 theorem decl_header {l : Modules.LocalName} (h : l.pos = .header) :
     (Modules.LocalName.decl l).scope = .header ∧ (Modules.LocalName.decl l).cls = localClass l.sort ∧
       (Modules.LocalName.decl l).name = l.name := by
-  unfold Modules.LocalName.decl
-  simp only [h]
-  exact ⟨rfl, rfl, rfl⟩
+  simp [Modules.LocalName.decl, h]
 
-theorem headerLocal_name (site : Site) (n : String) (dom : Modules.Domain) (s : Modules.LocalSort) :
+theorem sort_beq (a b : Modules.LocalSort) : (a == b) = decide (a = b) := by
+  cases a <;> cases b <;> rfl
+
+theorem headerLocal_name (site : Modules.Site) (n : String) (dom : Modules.Domain) (s : Modules.LocalSort) :
     (Modules.LocalName.decl (headerLocal site n dom s)).name = n :=
   (decl_header (l := headerLocal site n dom s) rfl).2.2
 
-theorem headerLocal_const (site : Site) (n : String) (dom : Modules.Domain) (s : Modules.LocalSort) :
+theorem headerLocal_const (site : Modules.Site) (n : String) (dom : Modules.Domain) (s : Modules.LocalSort) :
     isConstHeader (Modules.LocalName.decl (headerLocal site n dom s)) = (s == .constParam) := by
   obtain ⟨sc, cl, _⟩ := decl_header (l := headerLocal site n dom s) rfl
   unfold isConstHeader
@@ -321,10 +322,10 @@ theorem headerLocal_const (site : Site) (n : String) (dom : Modules.Domain) (s :
   generalize s = x
   cases x <;> decide
 
-theorem binder_const (site : Site) (b : String) :
+theorem binder_const (site : Modules.Site) (b : String) :
     isConstHeader (Modules.LocalName.decl
       (headerLocal site b (Modules.groupBinder b).2 (Modules.groupBinder b).1)) = !Modules.isTypeId b := by
-  rw [headerLocal_const]
+  rw [headerLocal_const, sort_beq]
   by_cases h : Modules.isTypeId b = true <;> simp [Modules.groupBinder, h]
 
 /-- The const names one generic declares. -/
@@ -338,26 +339,32 @@ theorem constBinders_append (as bs : List Generic) :
     constBinders (as ++ bs) = constBinders as ++ constBinders bs := by
   simp [constBinders, List.flatMap_append]
 
-theorem const_names_one (site : Site) (g : Generic) :
+theorem binder_names (site : Modules.Site) : ∀ bs : List String,
+    ((bs.map fun b => Modules.LocalName.decl
+        (headerLocal site b (Modules.groupBinder b).2 (Modules.groupBinder b).1)).filter isConstHeader).map
+      (·.name) = bs.filter (!Modules.isTypeId ·)
+  | [] => rfl
+  | b :: bs => by
+    have ih := binder_names site bs
+    simp only [List.map_cons, List.filter_cons, binder_const]
+    by_cases ht : Modules.isTypeId b = true
+    · simp [ht, ih]
+    · simp [ht, ih, headerLocal_name]
+
+theorem const_names_one (site : Modules.Site) (g : Generic) :
     (((headerLocals site g).map Modules.LocalName.decl).filter isConstHeader).map (·.name) = constOf g := by
   unfold headerLocals constOf
   by_cases hi : (g.kind == "interface") = true
   · simp only [hi, ↓reduceIte]
-    generalize g.binders = bs
-    induction bs with
-    | nil => rfl
-    | cons b bs ih =>
-      simp only [List.map_cons, List.filter_cons, binder_const, headerLocal_name]
-      by_cases ht : Modules.isTypeId b = true
-      · simp [ht, ih]
-      · simp [ht, ih, headerLocal_name]
+    rw [List.map_map]
+    exact binder_names site g.binders
   · by_cases hc : (g.kind == "const") = true
-    · simp [hi, hc, headerLocal_const, headerLocal_name]
+    · simp [hi, hc, headerLocal_const, headerLocal_name, sort_beq]
     · by_cases hf : (g.kind == "fn") = true
-      · simp [hi, hc, hf, headerLocal_const, headerLocal_name]
-      · simp [hi, hc, hf, headerLocal_const, headerLocal_name]
+      · simp [hi, hc, hf, headerLocal_const, headerLocal_name, sort_beq]
+      · simp [hi, hc, hf, headerLocal_const, headerLocal_name, sort_beq]
 
-theorem const_names (site : Site) : ∀ gs : List Generic,
+theorem const_names (site : Modules.Site) : ∀ gs : List Generic,
     (((gs.flatMap (headerLocals site)).map Modules.LocalName.decl).filter isConstHeader).map (·.name) =
       constBinders gs
   | [] => rfl
@@ -472,7 +479,7 @@ theorem constParamIndex_at {d : DeclView} (nd : (constBinders d.header.generics)
   exact hb
 
 theorem take_count {gsB gsD : List Generic} (len : gsB.length = gsD.length)
-    (agree : ∀ k gb gd, gsB[k]? = some gb → gsD[k]? = some gd →
+    (agree : ∀ (k : Nat) (gb gd : Generic), gsB[k]? = some gb → gsD[k]? = some gd →
       (constBinders [gb]).length = (constBinders [gd]).length) :
     ∀ i, (constBinders (gsB.take i)).length = (constBinders (gsD.take i)).length
   | 0 => rfl
@@ -602,12 +609,12 @@ theorem position_aligned {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
         groupScope_of (sc := NameScope.of pr l3 p m fd dd) hqd resd ikb]
       rfl
   · refine ⟨gd, hd, kind, ?_, fun h => absurd h hk⟩
-    simp [constBinders, ← kind, hk]
+    by_cases hc : gb.kind = "const" <;> simp [constBinders, ← kind, hk, hc]
 
 /-! ## The group part -/
 
 /-- One generic's contribution to `groupQuestions`. -/
-def groupOne (sc : NameScope) (ρ : List CArg) (g : Generic) : List Rejection :=
+def groupOne (sc : NameScope) (ρ : List CArg) (g : Generic) : List Modules.Rejection :=
   if g.kind != "interface" then [] else
   match groupScope sc g with
   | none => []
@@ -677,7 +684,7 @@ theorem interfaceGroupsQuiet : InterfaceGroupsQuiet := by
         groupScope (NameScope.of pr l3 p m m.interfaceFile dI) gb = groupScope (NameScope.of pr l3 p m f d) gd) :=
     fun hb => position_aligned once recB recD cleanB cleanD pair.declaredFunc pair.func shB shD pair.headers hb
   have lens : dI.header.generics.length = d.header.generics.length := generics_length pair.headers
-  have agree : ∀ k gb gd, dI.header.generics[k]? = some gb → d.header.generics[k]? = some gd →
+  have agree : ∀ (k : Nat) (gb gd : Generic), dI.header.generics[k]? = some gb → d.header.generics[k]? = some gd →
       (constBinders [gb]).length = (constBinders [gd]).length := by
     intro k gb gd hb hd
     obtain ⟨gd', hd', _, cnt, _⟩ := aligned hb
