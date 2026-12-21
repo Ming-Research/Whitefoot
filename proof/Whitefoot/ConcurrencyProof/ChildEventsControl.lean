@@ -28,6 +28,13 @@ theorem fineNon (k : EvKind) (h : NonAcc k) : Fine z k := Fine.of_nonAcc h
 theorem fineEnd (x : Machine P) (act : ActId) : ∀ k ∈ activationEnd x act, Fine z k :=
   fun k hk => Fine.of_nonAcc (activationEnd_nonAcc x act k hk)
 
+/-- A last return adds at most the scope end of the activation it ends. -/
+theorem fineLast (h : Adds (Fine z) m n) (s : StrandId) (act : ActId) :
+    Adds (Fine z) m (n.lastReturn s act) := by
+  rcases Machine.lastReturn_cases n s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact h
+  · exact (h.emit (fineEnd _ _)).dropOne _
+
 /-- A return appends no access at an object's root. -/
 theorem returnFine {results : List Owned}
     (step : applyControl env' m t f fs (.ret results) accs eff = .next u e) : Adds (Fine z) m u := by
@@ -48,6 +55,7 @@ theorem returnFine {results : List Owned}
     all_goals first
       | (cases step; done)
       | (cases step; exact h.set _)
+      | (cases step; exact (fineLast h _ _).set _)
       | (cases step; exact (fineWrite h ‹_›).set _)
   | cons g gs =>
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
