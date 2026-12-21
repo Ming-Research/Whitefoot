@@ -154,7 +154,9 @@ theorem ret_member {r : List Owned} (member : st.member = true)
       | contradiction
       | (cases h; done)
       | (cases h; left; simp only [Machine.emit_strands]; done)
-      | (cases h; exact .inr (.inl ⟨rfl, _, Strands.setStrand_strands _ _⟩))
+      | (cases h
+         exact .inr (.inl ⟨rfl, _, (Strands.setStrand_strands _ _).trans
+           (congrArg (fun l => setL l _) (Machine.lastReturn_strands _ _ _))⟩))
   | cons g rest =>
     simp only [applyControl] at h
     repeat' split at h

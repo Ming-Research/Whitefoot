@@ -39,6 +39,78 @@ theorem starterReach {s t current : Strand P} {rest : List (Frame P)}
   rw [hs, holding, readOnly]
   rfl
 
+/-! ## Which steps a queue owes as cleanup -/
+
+theorem cleanup_clean {m : Machine P} {o : ObjId} {ob : Obj} (hob : m.obj? o = some ob)
+    (dead : ob.live = false) (zero : ob.handles = 0) :
+    m.cleanupObject? ⟨ob.kind.root o, []⟩ = some o := by
+  cases hk : ob.kind <;>
+    simp [Machine.cleanupObject?, ObjKind.root, hob, dead, zero, hk]
+
+theorem cleanup_live {m : Machine P} {p : Place} {o : ObjId}
+    (root : p.root = .state o ∨ p.root = .frozen o ∨ p.root = .word o)
+    (live : ∃ ob, m.obj? o = some ob ∧ ob.live = true) : m.cleanupObject? p = none := by
+  obtain ⟨ob, hob, hl⟩ := live
+  unfold Machine.cleanupObject?
+  rcases root with h | h | h <;> simp [h, hob, hl]
+
+theorem cleanup_binding {m : Machine P} {p : Place} {a : ActId} {name : String}
+    (root : p.root = .binding a name) : m.cleanupObject? p = none := by
+  unfold Machine.cleanupObject?
+  simp [root]
+
+/-- An object whose life has ended with no handle stays so across a step. -/
+theorem clean_kept {m n : Machine P} (life : OtherStep.Life m n) {o : ObjId} {ob : Obj}
+    (hob : m.obj? o = some ob) (dead : ob.live = false) (zero : ob.handles = 0) :
+    ∃ ob', n.obj? o = some ob' ∧ ob'.live = false ∧ ob'.handles = 0 ∧ ob'.kind = ob.kind := by
+  have g := life o
+  rw [hob] at g
+  cases hn : n.obj? o with
+  | none =>
+    rw [hn] at g
+    exact False.elim g
+  | some ob' =>
+    rw [hn] at g
+    exact ⟨ob', rfl, g.2.2.1 dead, g.2.1 zero, g.1⟩
+
+/-- Across a step that keeps every object's progress, each step a strand
+owes keeps whether it is cleanup of an older object, where the objects its
+write holdings name live before and after: an owed release is the root of an
+object whose life has ended with no handle, which stays so, or a place the
+strand may consume, of a binding or of a held state, which is no cleanup. -/
+theorem replayedKept {m n : Machine P} {t : Strand P} {z : StrandId}
+    (owes : OtherStep.Owes m t) (life : OtherStep.Life m n)
+    (liveM : ∀ o ∈ t.reach.holding, ∃ ob, m.obj? o = some ob ∧ ob.live = true)
+    (liveN : ∀ o ∈ t.reach.holding, ∃ ob, n.obj? o = some ob ∧ ob.live = true) :
+    ∀ x ∈ t.pending, Pending.replayed z n x = Pending.replayed z m x := by
+  intro x hx
+  cases x with
+  | endOfLife o r => rfl
+  | drop a => rfl
+  | release p w =>
+    rcases (show OtherStep.Clean m p ∨ (t.completed = false ∧
+        ({ kind := .consume, place := p } : Access).admitted t.writes = true) from owes _ hx) with
+      ⟨o, ob, hob, dead, zero, rfl⟩ | ⟨_, adm⟩
+    · obtain ⟨ob', hob', dead', zero', kind⟩ := clean_kept life hob dead zero
+      have eqp : (⟨ob.kind.root o, []⟩ : Place) = ⟨ob'.kind.root o, []⟩ := by rw [kind]
+      simp only [Pending.replayed]
+      rw [cleanup_clean hob dead zero, eqp, cleanup_clean hob' dead' zero']
+    · have none : ∀ x : Machine P, (∀ o ∈ t.reach.holding, ∃ ob, x.obj? o = some ob ∧ ob.live = true) →
+          x.cleanupObject? p = none := by
+        intro x live
+        unfold Access.admitted at adm
+        dsimp only at adm
+        cases hr : p.root with
+        | binding a name => exact cleanup_binding hr
+        | state o =>
+          simp only [hr] at adm
+          exact cleanup_live (.inl hr) (live o (ReplayPlaces.writesHeld (List.contains_iff_mem.mp adm)))
+        | constant x' => simp [hr] at adm
+        | frozen o => simp [hr] at adm
+        | word o => simp [hr] at adm
+      simp only [Pending.replayed]
+      rw [none n liveN, none m liveM]
+
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
