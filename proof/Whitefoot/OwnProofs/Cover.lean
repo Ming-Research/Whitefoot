@@ -62,7 +62,7 @@ private theorem allowsFrom (c : Ctx Ty) (ok : AState Ty → Ev Ty → Bool)
     refine ⟨hs, ?_⟩
     rw [nodeAccessesFrom, List.all_append, allowsAtIndex, allows st e hok, hrest, Bool.and_true]
 
-private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node))
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool} (hp : programEvsAll tc pr prog ok = true)
@@ -79,7 +79,7 @@ private theorem allowsAtNode {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
   exact (allowsFrom (ctxAt tc (pr fn) b j) (ok fn b (ctxAt tc (pr fn) b j)) allows node.evs st true 0 he).2
 
 /-- Keep the order of the node's accesses when using row coverage. -/
-theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
     (hn : nodeAt? tc prog pr fn j = some (c, st, node)) (hr : rowsCover tc pr prog = true) :
     (nodeAccesses c st node.evs).all (fun a =>
@@ -118,7 +118,7 @@ private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {entry : Store} {bef
 /-- The same static access witnesses both the kind of a recorded write
 and the row check on the location selecting its place, in the store before
 the write, a reference parameter's root read from the entry store. -/
-theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem matchedNodeWrite {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st : AState Ty} {node : Node Ty}
     {val : Valuation} {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
     {as : List Access}

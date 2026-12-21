@@ -579,7 +579,7 @@ section
 variable [DecidableEq Ty]
 
 /-- A claim cannot write a reference [SHARE-3]. -/
-theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {val : Valuation} {st : Store}
     {act : ActId} {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
     {evs : List RowEvent} {ctl : Control P}
@@ -899,7 +899,7 @@ private def Push (a : ActId) : Control P → Prop
 
 /-- An update may write through a reference, so its destination is read in
 the store after the row. -/
-private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
     {act : ActId} {ctl : Control P} (post : Closed act store)
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
