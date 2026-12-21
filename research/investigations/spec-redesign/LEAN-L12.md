@@ -248,7 +248,7 @@ each child replays from the cut's target values as its varied copy starts,
 and each target exists at the next cut because the child's first
 activation outlives its return. `ConcurrencyProof/JoinStorage.lean` proves
 `MemberJoinStorage` (#1164), the ordinary protected places and whole
-records after the last child, from `MemberChildSources` (#1595, open), and
+records after the last child, from `MemberChildSources` (#1595, #1644), and
 the machine now ends an activation a tail transfer began at its strand's
 last return.
 `ConcurrencyProof/JoinObjects.lean` derives the object inputs and the
