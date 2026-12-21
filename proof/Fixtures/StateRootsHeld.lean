@@ -73,6 +73,66 @@ def heldEverywhere (tc : TypeCells T) (L : Lowered) (validOnly : Bool := true) :
   let ins := entries tc L
   walk L env (heldAt L ins validOnly) (fun _ _ => ()) (fun _ _ => true) 60 () (Machine.start L)
 
+/-! ## Which targets the analysis keeps for a state selection (#1627)
+
+`OwnProofs/ExitRoots.lean` proves that, whatever root a valid holder's
+actual selection reaches, the analysis keeps a target compatible with it. For
+a shared state those are the state itself and a reference parameter, which a
+caller may have passed a state reference to. The reading below asks it of
+every frame at every machine. A strand that waits at a join or an atomic
+header is read at the point where it resumes, as the proof reads it: its row
+has already run. -/
+
+/-- The actual selection of the binding, range base included, names a state. -/
+def selectsStateB (store : Store) (act : ActId) (x : String) : Bool :=
+  let isState : Root → Bool := fun r => match r with | .state _ => true | _ => false
+  match store.root? (.binding act x) with
+  | some held =>
+    (match held.targets with
+     | some ts => ts.any (fun q => isState q.root)
+     | none => false) ||
+      (match held.base with
+       | some q => isState q.root
+       | none => false)
+  | none => false
+
+/-- A target that can stand for a selection of state: the state, if
+`allowState`, or a reference parameter, if `allowParam`. -/
+def standsForStateB (allowState allowParam : Bool) : SRoot → Bool
+  | .state _ => allowState
+  | .refParam _ => allowParam
+  | _ => false
+
+/-- Every valid holder of the analysis state whose selection names a state has
+a target that stands for one. -/
+def frameTrackedB (a : AState T) (allowState allowParam : Bool) (store : Store)
+    (f : Frame Pt) : Bool :=
+  a.holders.all fun h =>
+    h.invalid.isSome || !selectsStateB store f.act h.name ||
+      h.targets.any fun l => standsForStateB allowState allowParam l.root
+
+/-- The frames of a strand, the top one at the point a waiting strand goes on at. -/
+def resumed (st : Strand Pt) : List (Frame Pt) :=
+  match st.mode, st.frames with
+  | .joining _ _ p, f :: rest => { f with point := p } :: rest
+  | .atomic _ _ _ p, f :: rest => { f with point := p } :: rest
+  | _, fs => fs
+
+def trackedAt (L : Lowered) (ins : List (List (Option (AState T)))) (allowState allowParam : Bool)
+    (m : Machine Pt) : Bool :=
+  m.ended.isSome || m.strands.all fun st =>
+    (resumed st).all fun f =>
+      match L.prog[f.point.1]?, (ins.getD f.point.1 []).getD f.point.2 none with
+      | some _, some a => frameTrackedB a allowState allowParam m.store f
+      | _, _ => true
+
+/-- Whether every machine of every interleaving, to the walk's depth, passes. -/
+def trackedEverywhere (tc : TypeCells T) (L : Lowered) (allowState : Bool := true)
+    (allowParam : Bool := true) : Bool :=
+  let ins := entries tc L
+  walk L env (trackedAt L ins allowState allowParam) (fun _ _ => ()) (fun _ _ => true) 60 ()
+    (Machine.start L)
+
 /-! ## The programs of #1071 -/
 
 #guard heldEverywhere cells firstAtomic
@@ -81,6 +141,16 @@ def heldEverywhere (tc : TypeCells T) (L : Lowered) (validOnly : Bool := true) :
 #guard heldEverywhere statusCells (outsideBlock true ordinary)
 #guard heldEverywhere statusCells (outsideBlock false ordinary)
 #guard heldEverywhere statusCells (withCallee (interference true) ordinary)
+
+#guard trackedEverywhere cells firstAtomic
+#guard trackedEverywhere cells statementInLoop
+#guard trackedEverywhere cells branchAndLoopInBlock
+#guard trackedEverywhere statusCells (outsideBlock true ordinary)
+#guard trackedEverywhere statusCells (outsideBlock false ordinary)
+#guard trackedEverywhere statusCells (withCallee (interference true) ordinary)
+-- The atomic statement's own holder keeps a state target and no reference
+-- parameter's.
+#guard !trackedEverywhere cells firstAtomic (allowState := false)
 
 /-! ## A stale selection is not read
 
@@ -116,6 +186,10 @@ def passState (viaHolder : Bool) : Lowered := { prog := [
 
 #guard [false, true].all fun b => statics cells (passState b) && realized cells (passState b)
 #guard [false, true].all fun b => heldEverywhere cells (passState b)
+#guard [false, true].all fun b => trackedEverywhere cells (passState b)
+-- The callee's reference parameter names the caller's state, and the analysis
+-- keeps only its own entry target for it: no state alternative.
+#guard !trackedEverywhere cells (passState false) (allowParam := false)
 
 /-- The callee's frame sits above the caller's in the waiting frame check:
 changing the strand's holding or the object a selection names is refused. -/
@@ -157,6 +231,7 @@ def selfPass : Lowered := { prog := [
 
 #guard statics cells selfPass && realized cells selfPass
 #guard heldEverywhere cells selfPass
+#guard trackedEverywhere cells selfPass
 
 /-! ## The base of an empty range -/
 
@@ -177,6 +252,7 @@ def emptyRange : Lowered :=
 
 #guard statics cells emptyRange && realized cells emptyRange
 #guard heldEverywhere cells emptyRange
+#guard trackedEverywhere cells emptyRange
 #guard (untilPoint emptyRange (0, 3) 30 (Machine.start emptyRange)).any fun m =>
   (m.store.root? (.binding ([], 0) "view")).any fun held =>
     held.targets == some [] && held.base.isSome
@@ -205,6 +281,7 @@ def extraTarget : Lowered := { prog := [{
 
 #guard statics cells extraTarget && realized cells extraTarget
 #guard heldEverywhere cells extraTarget
+#guard trackedEverywhere cells extraTarget
 -- The analysis keeps `r` valid at node 5 with the state alternative.
 #guard (show Option Bool from do
   let b ← extraTarget.prog[0]?
