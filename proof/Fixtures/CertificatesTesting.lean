@@ -1,3 +1,4 @@
+import Whitefoot.CertProofs
 import Fixtures.Certificates
 
 /-!

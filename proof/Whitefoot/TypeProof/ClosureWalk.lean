@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.Instances
+import Whitefoot.TypeProof.ReadCongruence
 
 /-! # The breadth-first walk of concrete calls (L3, piece 14.2)
 
@@ -17,32 +18,6 @@ namespace ClosureWalk
 
 private abbrev Row := Inst × Option Nat
 private abbrev entryKey (r : DeclRef) : Inst := ⟨r, [], []⟩
-
-private theorem dedup_nodup (xs : List Inst) : (Modules.dedup xs).Nodup := by
-  suffices ∀ acc : List Inst, acc.Nodup →
-      (xs.foldl (fun a x => if a.contains x then a else a ++ [x]) acc).Nodup from
-    this [] (by simp)
-  induction xs with
-  | nil => exact fun _ h => h
-  | cons x xs ih =>
-    intro acc h
-    rw [List.foldl_cons]
-    apply ih
-    split
-    · exact h
-    · rename_i absent
-      refine List.nodup_append.mpr ⟨h, by simp, ?_⟩
-      intro a ha b hb eq
-      have : a = x := eq.trans (List.mem_singleton.mp hb)
-      exact absent (List.contains_iff_mem.mpr (this ▸ ha))
-
-private theorem flatMap_agree {α β : Type} {xs : List α} {f g : α → List β}
-    (agree : ∀ a ∈ xs, f a = g a) : xs.flatMap f = xs.flatMap g := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.flatMap_cons, List.flatMap_cons, agree x List.mem_cons_self,
-      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
 
 private theorem snoc {α : Type} {edge : α → α → Prop} {a b c : α}
     (w : Walk edge a b) (last : edge b c) : Walk edge a c := by
@@ -91,7 +66,7 @@ private theorem replay_append (next : Inst → List Inst) (r : DeclRef) (xs : Li
     unfold Modules.indexed
     rw [List.length_append, List.length_singleton, List.range_succ, List.zip_append len] <;> rfl
   have same : (Modules.indexed xs).flatMap (batch next r (xs ++ [v])) = replay next r xs := by
-    apply flatMap_agree
+    apply EntryChange.flatMap_agree
     rintro ⟨k, w⟩ hk
     unfold Modules.indexed at hk
     have lt : k < xs.length := List.mem_range.mp (List.of_mem_zip hk).1
@@ -393,7 +368,7 @@ private theorem grow_eq (agree : ∀ i ∈ xs, f i = g i) (ns : List Nat) (s : L
     have same : grow f xs s n = grow g xs s n := by
       have edges : (s.flatMap fun i => (f i).filter xs.contains) =
           (s.flatMap fun i => (g i).filter xs.contains) := by
-        apply flatMap_agree
+        apply EntryChange.flatMap_agree
         intro i hi
         rw [agree i (sub hi)]
       rw [grow, grow, edges]

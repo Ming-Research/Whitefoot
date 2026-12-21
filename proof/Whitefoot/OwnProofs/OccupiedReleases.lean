@@ -552,7 +552,7 @@ private theorem use_one (c : Ctx Ty) (a : AState Ty) (h : a.live.Nodup) (l : Lea
         have he : ((Kernel.resolve a p).foldl (fun s l =>
             s.invalidate c (.consume l) "a consumption of a prefix of its path") a).live = a.live :=
           fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-        simp [Used, he, h, hc, hx]
+        simp [Used, AState.recordWrite, he, h, hc, hx]
 
 private theorem used_fold {α : Type} (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
     (args : List α) (leaf : α → Option (Leaf Ty))
@@ -799,6 +799,19 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | scopeExit scopes =>
     refine ⟨List.Pairwise.sublist List.filter_sublist ha, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
     exact fun _ h => .inr ⟨(List.mem_filter.mp h).1, by simp [Ev.operands]⟩
+
+/-- A live owner after an accepted event was written whole by that event
+or was already live and was not one of its moved operands. -/
+theorem live_after_event (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty)
+    (clean : (evStep c a e).2 = []) :
+    (evStep c a e).1.live.Nodup ∧
+    ∀ x ∈ (evStep c a e).1.live, x ∈ e.valueWrites ∨ (x ∈ a.live ∧
+      ∀ p, Leaf.use p .move ∈ e.operands → ownRoot c p ≠ some x) := by
+  have h := event_live c a ha e
+  refine ⟨h.1, fun x hx => ((h.2 clean).2 x hx).imp_left ?_⟩
+  cases e <;> try exact id
+  case call _ _ _ dest _ => cases dest <;> exact id
+  all_goals simp [binds]
 
 /-! ## The consuming accesses of one event -/
 
@@ -1426,7 +1439,7 @@ private theorem ordinary_of_release {a : AState Ty} {es : List (Ev Ty)}
   cases e <;> first | exact ⟨_, rfl⟩ | simp only [ends, hn] at last; contradiction
 
 omit [DecidableEq Ty] in
-private theorem own_names {prog : Program Ty} {b : Body Ty}
+private theorem own_names {prog : OwnProgram Ty} {b : Body Ty}
     (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ x, b.isOwn x = true → machineName x = false := by
   intro x h

@@ -24,7 +24,7 @@ structure Realized (C P Ty : Type) where
   env : Env
   tc : TypeCells Ty
   pr : Nat → Nat → Query Ty → Bool
-  prog : Program Ty
+  prog : OwnProgram Ty
   nodeOf : P → Option (Nat × Nat)
   val : Machine P → Frame P → Valuation
 
@@ -267,7 +267,7 @@ def releaseEventsFormed : List (Ev Ty) → Bool
       | _ => true) &&
     releaseEventsFormed es
 
-def releaseInputsFormed (prog : Program Ty) : Bool :=
+def releaseInputsFormed (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.nodes.all fun node => releaseEventsFormed node.evs
 
 /-- Match the concrete indices to the written field steps down the
@@ -437,7 +437,7 @@ transfer, which consumes the argument temporaries the call writes: in its node
 only scope exits come after it (`tailCallEnds`, which the node's form also
 asks), the node has no backedge, and every node its step goes on at is the
 transfer alone. -/
-def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
+def tailCallsTransfer {Ty : Type} (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     b.nodes.all fun node =>
       tailCallEnds node.evs &&
@@ -456,7 +456,7 @@ def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
 /-- Whether every binding a scope exit of a program's bodies lists is one its
 body declares, so that no scope exit ends a temporary, which a release, a
 transfer or no step consumes. -/
-def scopesNameDeclared {Ty : Type} (prog : Program Ty) : Bool :=
+def scopesNameDeclared {Ty : Type} (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     b.nodes.all fun node =>
       node.evs.all fun e =>
@@ -475,7 +475,7 @@ return; and a scope exit lists only declared bindings
 nothing is the program's form (`resultsLandDead`), which the frame invariant
 reads too. -/
 def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
-    (prog : Program Ty) : Bool :=
+    (prog : OwnProgram Ty) : Bool :=
   (programEvsAll tc pr prog fun _ b c st e =>
     match e with
     | .ret .. =>
@@ -564,7 +564,7 @@ release has drop or is the remaining node of an owner consumed by a written
 field move [WIN-3], listed last by `siblingReleases`. Its original type
 may lack drop through the part the program took. -/
 def NodropNeverReleased : Prop :=
-  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty),
+  ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty),
     accepted tc pr prog = true → ∀ fn b, prog[fn]? = some b →
     ∀ j (node : Node Ty) (a : AState Ty), b.nodes[j]? = some node →
       ((analyzeBody tc (pr fn) b).pass.ins[j]?).bind id = some a →
@@ -713,8 +713,9 @@ def CallAliasing : Prop :=
         ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w, q.covers a.place = true
 
 /-- The effect-cover lemma: in a realized run, every write a step makes to
-storage outside its own activation is under a place a `writes` entry of its
-function's effect row names there. The `rowsCover` premise of
+a binding of another activation (`OutsideActivation`) is under a place a
+`writes` entry of its function's effect row names there. A write rooted at
+an object's state is not among these. The `rowsCover` premise of
 `RealizesProgram` checks resolution [REF-1] and coverage [EFF-1, EFF-2].
 Deriving it from the resolved accesses that part L6 judges requires #762
 to read chapter 7's and chapter 9's views from one program. The same
