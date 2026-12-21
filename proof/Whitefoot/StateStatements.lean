@@ -1,4 +1,5 @@
 import Whitefoot.StateCode
+import Whitefoot.ReadyArrivals
 
 /-!
 # The statements of part L8
@@ -24,8 +25,9 @@ statement over a state takes that the state is well formed
 (`Act.formedIn`, `joinFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`),
 and each takes `StateLaws` where it needs what the setting's parts give. The
 interface statements at the end (`TransfersExtend`, `ReadMapMeans`,
-`ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`) are what the
-proof pieces of part L8 take of one another as premises
+`ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`,
+`UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
+another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). `theorems.txt` lists each with its part and whether it is proved;
 `lake exe theorems` checks the list against this library.
@@ -90,15 +92,16 @@ def SourceFactsHold : Prop :=
 
 /-- STATE-2's local invariant row: a local invariant's relation, once
 derived by a sound derivation, holds at its point, where what it reads holds
-values there. -/
+values there. Use the same input constraint for the read sources and
+the witness that the preceding acts delivered to this point. -/
 def LocalInvariantHolds : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)
-    (site : String) (a : ArrivalAt σ),
+    (site : String) (a : ArrivalAt σ) (out : SValuation → Prop),
     StateLaws σ → DerivesSound σ derives → st.WellFormed = true →
     st.bindingsApart (Stated.rel inv.rel).names = true →
-    ReadsAvailable σ st a [.rel inv.rel] →
+    ReadsAvailable σ st a [.rel inv.rel] out →
     ReadsHeld σ st a (st.readsFor [.rel inv.rel]) →
-    ∀ v, CoversUnder σ st a v →
+    ∀ v, out v → CoversUnder σ st a v →
       ∃ w, CoversUnder σ (st.localInvariant derives inv site) a w ∧ KeepsInputs st v w
 
 /-- The forms a state carries hold under a valuation, in the frame of the
@@ -151,31 +154,34 @@ next-header input whose state covers it, which differs from the previous
 header arrival only at the places the header lists as written and keeps the
 input each join before the loop took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
-endpoint; at each, every summary names the path its root holds, and the
-reads of the endpoints and of the invariants, in the state each batch is
-derived in, hold values. -/
+endpoint. The incoming state supplies a path for each live holder.
+An expired binding keeps its contents without a usable path. The reads
+of the endpoints and of the invariants hold values where each batch is
+derived. -/
 inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) :
-    ArrivalAt σ → SValuation → Prop
+    State σ → ArrivalAt σ → SValuation → Prop
   | base (a : ArrivalAt σ) (v : SValuation) :
       CoversUnder σ entering a v → CarriedHold σ entering v a.entry a.store a.history →
-      BinderHolds σ h entering a false → SummaryHolds σ entering h (h.withSummaries a v) a →
+      BinderHolds σ h entering a false → SummaryInputs σ entering entering h v a →
       ReadsHeld σ entering a (entering.valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState entering h) a ((baseBatchState entering h).readsFor h.stated) →
-      HeaderArrival σ entering h nexts a v
-  | next (prev a : ArrivalAt σ) (st : State σ) (u v : SValuation) :
-      HeaderArrival σ entering h nexts prev u → st ∈ nexts →
+      HeaderArrival σ entering h nexts entering a v
+  | next (previous : State σ) (prev a : ArrivalAt σ) (st : State σ) (u v : SValuation) :
+      HeaderArrival σ entering h nexts previous prev u → st ∈ nexts →
       CoversUnder σ st a v → KeepsInputs entering u v →
       UnwrittenKept σ entering h prev a → BinderHolds σ h entering a true →
       NextBinder entering h prev a → TookKept entering prev a →
-      SummaryHolds σ entering h (h.withSummaries a v) a →
+      SummaryInputs σ entering st h v a →
       ReadsHeld σ (nextBatchState st h) a
         ((nextBatchState st h).readsFor h.stated ++ (nextBatchState st h).valueReads h.endpoints) →
-      HeaderArrival σ entering h nexts a v
+      HeaderArrival σ entering h nexts st a v
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
 arbitrary iteration of a loop. Where its invariants' formation, base batch
 and every next-header batch are derived by a sound derivation, the header's
-state covers the arrival at the header in every iteration. -/
+state covers the arrival at the header in every iteration. The invariant
+reads use the output constraint of this edge, including the choices
+already made at enclosing headers. -/
 def HeaderCoversEveryIteration : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
     (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
@@ -183,10 +189,11 @@ def HeaderCoversEveryIteration : Prop :=
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
     headerRejection derives h formed entering nexts = none →
-    ReadsAvailable σ (headerValues σ derives entering h) a h.stated →
-    ∀ v, HeaderArrival σ entering h nexts a v →
+    ∀ input v (out : SValuation → Prop), out v → HeaderArrival σ entering h nexts input a v →
+      ReadsAvailable σ (headerValues σ derives entering h) a h.stated
+        (FromHeader entering input h a out) →
       ∃ w, CoversUnder σ (header σ derives entering h) a w ∧ KeepsInputs entering v w ∧
-        SummaryHolds σ entering h w a ∧
+        SummaryFrom σ entering input h v w a ∧
         CarriedHold σ (header σ derives entering h) w a.entry a.store a.history
 
 /-- CALL-6, the skeleton's second instance of a step staying covered: the
@@ -286,8 +293,8 @@ every arrival a symbolic run reaches is covered by the state its point
 holds, for a sound derivation whose header obligations are derived, over a
 formed symbolic code (`CodeFormed`). Its two instances are
 `HeaderCoversEveryIteration` and `CallContinuationCovered`; with
-`Describes`, every arrival of every execution is covered, part L8's share of
-SAFE-2. -/
+`Describes`, every ready strand of every execution is covered, part L8's
+share of SAFE-2 (`DescribedRunsCovered`). -/
 def StepStaysCovered : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
@@ -295,6 +302,19 @@ def StepStaysCovered : Prop :=
     CodeFormed σ c derives → SymRun σ c derives p a inputs →
     ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
       CarriedHold σ st v a.entry a.store a.history
+
+/-- A symbolic code that describes a program's code (`Describes`) covers
+every ready strand of every execution of it (`CoveredRuns`), where a step
+stays covered (`StepStaysCovered`) and the code meets that statement's
+premises. Proved in `StateProof/Described.lean`. -/
+def DescribedRunsCovered : Prop :=
+  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (referent : String → Option String) (pointOf : P' → P),
+    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
+    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
+    CoveredRuns σ sym code env derives hist joinOf preds referent pointOf
 
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose
@@ -516,5 +536,18 @@ def EdgeActsCovered : Prop :=
       (∃ s arms k site, act = .arm s arms k site) ∨ (∃ x u inside site, act = .binder x u inside site) ∨
       (∃ root ver ty site, act = .atomic root ver ty site) ∨ (∃ root, act = .leave root) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
+
+/-- A step of another source keeps a covered arrival covered: where it leaves
+the activation's entry, its roots' places and the edges its joins took as
+they were, and leaves untouched what the state reads (`Untouched`), the
+valuation that covered the arrival before it covers it after it, and the
+forms the state carries still hold. This is `SymRun.others`'s case of
+`StepStaysCovered`. Proved by the twelfth piece (`StateProof/Untouched.lean`). -/
+def UntouchedKeepsCovered : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation),
+    StateLaws σ → st.WellFormed = true → CoversUnder σ st a v →
+    CarriedHold σ st v a.entry a.store a.history →
+    a'.entry = a.entry → a'.place = a.place → a'.took = a.took → Untouched σ st v a a' →
+    CoversUnder σ st a' v ∧ CarriedHold σ st v a'.entry a'.store a'.history
 
 end Kernel

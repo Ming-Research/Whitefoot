@@ -15,7 +15,7 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-private theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
+theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {l : Loc Ty} {x outer : Sel} {r : RPlace Ty}
     (resolved : l.known.hasDeref = false)
     (holds : locHolds tc val (formationStore entry now act l.known.root) act l x.places x.base? = true)
@@ -180,14 +180,22 @@ private theorem apart_of_beside {tc : TypeCells Ty} {val : Valuation} {entry : S
     | none => rfl
     | some b => exact beside.2.2 p hp b h
 
-private theorem covering_comparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : ActId)
-    (ground : ∀ p q, c.proves (.apart p q) = true →
-      apartGround c.tc c.proves c.body.row val entry act p q = true) :
-    RowComparisons c val entry now act := by
-  intro p q x y answer px qy
-  have checked := ground p q answer
+/-- A comparison can use a shorter right cut if every covering entry that
+actually selects in the entry store already covers the cut. This lets a
+caller omit the unselected suffix on a captured range. -/
+theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
+    {p q : RPlace Ty} {x y : Sel} {extra : List (StepR Ty)}
+    (checked : apartGround c.tc c.proves c.body.row val entry act p (q.extend extra) = true)
+    (short : ∀ name write e v, entryCovers c.tc c.proves name write (q.extend extra) e = true →
+      concretize c.tc val entry act e.path.place = some v →
+      entryCovers c.tc c.proves name write q e = true)
+    (px : AtComparedCut c.tc val entry now act p x) (qy : AtComparedCut c.tc val entry now act q y) :
+    p.root ≠ q.root ∧ ∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
+      CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
+      (Query.apart r s).holds c.tc val entry act = true := by
+  have root : (q.extend extra).root = q.root := rfl
   cases hp : p.root <;> cases hq : q.root <;>
-    simp only [apartGround, hp, hq, Bool.and_eq_true, Bool.and_false] at checked
+    simp only [apartGround, root, hp, hq, Bool.and_eq_true, Bool.and_false] at checked
   all_goals try contradiction
   · obtain ⟨different, rows⟩ := checked.2
     obtain ⟨e, he, eOk⟩ := List.any_eq_true.mp rows
@@ -201,7 +209,8 @@ private theorem covering_comparisons (c : Ctx Ty) (val : Valuation) (entry now :
     · intro eq
       simp [SRoot.refParam.inj eq] at different
     · exact param_selection hp he (by cases hc : e.cat <;> simpa [entryCovers, hc] using coverP) px hu
-    · exact param_selection hq hf (by cases hc : f.cat <;> simpa [entryCovers, hc] using coverQ) qy hv
+    · have cover := short _ _ _ _ coverQ hv
+      exact param_selection hq hf (by cases hc : f.cat <;> simpa [entryCovers, hc] using cover) qy hv
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
@@ -211,7 +220,7 @@ private theorem covering_comparisons (c : Ctx Ty) (val : Valuation) (entry now :
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
     refine ⟨by simp, _, e.path.place, false, true, v, u,
-      constant_selection hp px hv, param_selection hq he cover qy hu, .inr rfl, ?_⟩
+      constant_selection hp px hv, param_selection hq he (short _ _ _ _ cover hu) qy hu, .inr rfl, ?_⟩
     exact apart_of_beside hv hu (RowComparison.swap (RowComparison.query_beside apart hu hv))
 
 end
@@ -219,7 +228,20 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem access_at_static (d : RowContext C P Ty) {i : Nat} {sa : SAccess Ty}
+theorem RowAccess.traceAccess {d : RowRun C P Ty} (x : RowAccess d) :
+    (RowEvent.accesses d.events)[(RowEvent.accesses x.prior).length]? = some x.access := by
+  obtain ⟨tail, records⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+  have accessList : RowEvent.accesses d.events =
+      RowEvent.accesses x.prior ++ x.access :: RowEvent.accesses tail := by
+    rw [records]
+    have one := x.advance.one_access
+    unfold RowEvent.accesses at one ⊢
+    rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc]
+    rfl
+  rw [accessList, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+  rfl
+
+theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
     (static : (nodeAccesses d.context d.input d.node.evs)[i]? = some sa) :
     ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧
       (RowEvent.accesses d.events)[i]? = some x.access ∧ x.positionFacts sa := by
@@ -231,17 +253,7 @@ private theorem access_at_static (d : RowContext C P Ty) {i : Nat} {sa : SAccess
   rw [count, static] at same
   have atStatic := facts pre e other atEvent
   rw [← Option.some.inj same] at atStatic
-  obtain ⟨tail, records⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  have accessList : RowEvent.accesses d.events =
-      RowEvent.accesses x.prior ++ x.access :: RowEvent.accesses tail := by
-    rw [records]
-    have one := x.advance.one_access
-    unfold RowEvent.accesses at one ⊢
-    rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc]
-    rfl
-  refine ⟨x, count, ?_, atStatic⟩
-  rw [accessList, ← count, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-  rfl
+  exact ⟨x, count, by simpa only [count] using x.traceAccess, atStatic⟩
 
 omit [DecidableEq Ty] in
 private theorem access_marks {tc : TypeCells Ty} {val : Valuation} {entry now : Store}
@@ -261,7 +273,7 @@ private theorem read_keeps {r : StrandReach} {row next : Row P} {before after : 
   | claim h => rw [h] at kind; cases kind
 
 /-- Each cut in the read block has the incoming store and reference lookup. -/
-private theorem read_prefix (d : RowContext C P Ty) {row : Row P} {s : Store}
+theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
     {origin : List RowEvent} (start : RowPrefix d.st.reach
       (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s origin)
     (n : Nat) (reads : ∀ i < n, ∃ sa,
@@ -351,7 +363,7 @@ private theorem measure_at {tc : TypeCells Ty} {val : Valuation} {entry s : Stor
   exact eq
 
 /-- The comparison uses the place component of the checked operand. -/
-private theorem operand_selected {d : RowContext C P Ty} {x : RowAccess d} {sa : SAccess Ty}
+private theorem operand_selected {d : RowRun C P Ty} {x : RowAccess d} {sa : SAccess Ty}
     {p : RPlace Ty} (checked : x.operandAt sa) (place : sa.place = some p) :
     ∃ sel, resolvePlaceWith (formationStep d.R.tc (d.R.val d.m d.f) x.before) d.b
       (formationStore d.m.store x.before d.f.act p.root) d.f.act (boundSoFar d.f.act x.prior) p = some sel ∧
@@ -374,10 +386,48 @@ private theorem take_from_get {α : Type} (xs ys : List α)
       congr 1
       exact ih xs (fun i lt => same (i + 1) (by simpa using lt))
 
-private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+/-- The end take's access positions and its store before the first length
+read and the slot consumption. The result write separates the two edits
+of the window. -/
+structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+    (dest : String) (s : Store) (prior : List RowEvent) where
+  start : Nat
+  len : RowAccess d
+  take : RowAccess d
+  put : RowAccess d
+  shorten : RowAccess d
+  lenIndex : (RowEvent.accesses len.prior).length = start
+  takeIndex : (RowEvent.accesses take.prior).length = start + 3
+  putIndex : (RowEvent.accesses put.prior).length = start + 4
+  shortenIndex : (RowEvent.accesses shorten.prior).length = start + 5
+  lenEvent : len.atEvent pre (.pop p dest) (wordRead (resolve (d.captures pre).input p) p Layout.len)
+  lenStore : len.before = s
+  lenRefs : boundSoFar d.f.act len.prior = boundSoFar d.f.act prior
+  takeStore : take.before = s
+  accesses : ∀ (x : RowAccess d) (sa : SAccess Ty), x.atEvent pre (.pop p dest) sa →
+    sa.kind ≠ .read → sa.place ≠ none →
+    (RowEvent.accesses x.prior).length = start + 3 ∨ (RowEvent.accesses x.prior).length = start + 5
+  agrees : d.endTake pre p dest s prior
+  windowTy : Ty
+  takeOperand : take.operandAt ⟨.consume, (resolve (d.captures pre).input p).map
+      (·.extend [.part windowTy .last]), false, some (p.extend [.part windowTy .last])⟩
+  shortenOperand : shorten.operandAt { wordRead (resolve (d.captures pre).input p) p Layout.len with kind := .write }
+  window : Place
+  type : d.b.placeTy d.R.tc p = some windowTy
+  resolves : resolvePlaceWith (formationStep d.R.tc (d.R.val d.m d.f) s) d.b
+    (formationStore d.m.store s d.f.act p.root) d.f.act (boundSoFar d.f.act prior) p = some (.one window)
+  slot : ∃ last, formationStep d.R.tc (d.R.val d.m d.f) s (.one window) (.part windowTy .last) = some last ∧
+    take.access.place ∈ last.places
+  takeKind : take.access.kind = .consume
+  takeMark : take.access.updateTarget = false
+  putPlace : put.access.place = Place.binding d.f.act dest
+  shortenKind : shorten.access.kind = .write
+  shortenPlace : shorten.access.place = window.below [Layout.len]
+
+theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
     (s : Store) (prior : List RowEvent) (boundary : d.boundary pre s prior) :
-    d.endTake pre p dest s prior := by
+    Nonempty (d.TakeAccesses pre p dest s prior) := by
   obtain ⟨_, count, row, path, _⟩ := boundary
   let a := d.captures pre
   let addr := resolveAccesses d.context a.input p
@@ -402,16 +452,16 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
   let shorten : SAccess Ty := { lenRead with kind := .write }
   let words := [lenRead, headRead, capRead, consume, put, shorten]
   let rest := nodeAccessesFrom d.context (a.index + 1) ((evStep d.context a.input (.pop p dest)).1) post
+  have eventAccesses (i : Nat) : evAccesses d.context a.input i (.pop p dest) = addr ++ words := by
+    have contextType : d.context.body.placeTy d.context.tc p = some t := type
+    simp only [evAccesses, contextType]
+    rfl
   have sequence : nodeAccesses d.context d.input d.node.evs =
       nodeAccesses d.context d.input pre ++ (addr ++ words) ++ rest := by
     have splitAt := (d.capturePositions pre).2.2.2 (.pop p dest :: post)
     rw [events, splitAt, nodeAccessesFrom]
-    have eq : evAccesses d.context a.input a.index (.pop p dest) = addr ++ words := by
-      have contextType : d.context.body.placeTy d.context.tc p = some t := type
-      simp only [evAccesses, contextType]
-      rfl
     change _ ++ (evAccesses d.context a.input a.index (.pop p dest) ++ rest) = _
-    simp only [eq, List.append_assoc]
+    simp only [eventAccesses, List.append_assoc]
   have prefixCount : a.accesses = (RowEvent.accesses prior).length :=
     (d.capturePositions pre).2.1.trans count.symm
   have sequence_at (i : Nat) (hi : i < words.length) :
@@ -457,8 +507,8 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
   obtain ⟨h, hIndex, hAt, hFacts⟩ := access_at_static d ((sequence_at 1 (by omega)).trans rfl)
   obtain ⟨c, cIndex, cAt, cFacts⟩ := access_at_static d ((sequence_at 2 (by omega)).trans rfl)
   obtain ⟨k, kIndex, kAt, kFacts⟩ := access_at_static d ((sequence_at 3 (by omega)).trans rfl)
-  obtain ⟨u, _, uAt, uFacts⟩ := access_at_static d ((sequence_at 4 (by omega)).trans rfl)
-  obtain ⟨w, _, wAt, wFacts⟩ := access_at_static d ((sequence_at 5 (by omega)).trans rfl)
+  obtain ⟨u, uIndex, uAt, uFacts⟩ := access_at_static d ((sequence_at 4 (by omega)).trans rfl)
+  obtain ⟨w, wIndex, wAt, wFacts⟩ := access_at_static d ((sequence_at 5 (by omega)).trans rfl)
   obtain ⟨lStore, lRefs⟩ := incoming l addr.length (by omega) (by simpa [n] using lIndex)
   obtain ⟨hStore, hRefs⟩ := incoming h (addr.length + 1) (by omega) (by simpa [n, Nat.add_assoc] using hIndex)
   obtain ⟨cStore, cRefs⟩ := incoming c (addr.length + 2) (by omega) (by simpa [n, Nat.add_assoc] using cIndex)
@@ -500,28 +550,80 @@ private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RP
     · exact kAt
     · exact uAt
     · exact wAt
+  have atLength : l.atEvent pre (.pop p dest) lenRead := by
+    exact ⟨post, addr, [headRead, capRead, consume, put, shorten], events,
+      eventAccesses _, by simpa only [Nat.add_zero] using lIndex⟩
+  have edits (x : RowAccess d) (sa : SAccess Ty) (hx : x.atEvent pre (.pop p dest) sa)
+      (kind : sa.kind ≠ .read) (place : sa.place ≠ none) :
+      (RowEvent.accesses x.prior).length = n + 3 ∨ (RowEvent.accesses x.prior).length = n + 5 := by
+    obtain ⟨_, left, right, _, splitAt, atIndex⟩ := hx
+    have onList : (addr ++ words)[left.length]? = some sa := by
+      rw [← eventAccesses pre.length, splitAt, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+      rfl
+    by_cases inAddress : left.length < addr.length
+    · rw [List.getElem?_append_left inAddress] at onList
+      exact False.elim (kind (resolve_reads d.context a.input p sa (List.mem_of_getElem? onList)))
+    rw [List.getElem?_append_right (by omega)] at onList
+    have within := (List.getElem?_eq_some_iff.mp onList).1
+    let i := left.length - addr.length
+    change i < words.length at within
+    rw [six] at within
+    have pos : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
+    change words[i]? = some sa at onList
+    have index : (RowEvent.accesses x.prior).length = n + i := by
+      change (RowEvent.accesses x.prior).length = a.accesses + addr.length + (left.length - addr.length)
+      rw [Nat.add_assoc, Nat.add_sub_of_le (Nat.le_of_not_gt inAddress)]
+      exact atIndex
+    rcases pos with hi | hi | hi | hi | hi | hi <;> rw [hi] at onList index
+    · exact False.elim (kind (congrArg SAccess.kind (Option.some.inj onList).symm))
+    · exact False.elim (kind (congrArg SAccess.kind (Option.some.inj onList).symm))
+    · exact False.elim (kind (congrArg SAccess.kind (Option.some.inj onList).symm))
+    · exact .inl index
+    · exact False.elim (place (congrArg SAccess.place (Option.some.inj onList).symm))
+    · exact .inr index
+  have takeKind := (access_marks kFacts.2.1).1
+  have takeMark := (access_marks kFacts.2.1).2
+  have shortenKind := (access_marks wFacts.2.1).1
+  have shortenPlace := samePlace.symm.trans lPlace
+  refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
+    kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
+    resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
   exact ⟨t, q, last, l.access, h.access, c.access, k.access, u.access, w.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,
-    (access_marks kFacts.2.1).1, (access_marks kFacts.2.1).2, lastPlace, updated,
-    (access_marks wFacts.2.1).1, samePlace.symm.trans lPlace⟩
+    takeKind, takeMark, lastPlace, updated, shortenKind, shortenPlace⟩
 
-theorem rowPrefixWindows : RowPrefixWindows := by
-  intro C P Ty _ _ d
+private theorem take_agrees (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+    (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
+    (s : Store) (prior : List RowEvent) (boundary : d.boundary pre s prior) :
+    d.endTake pre p dest s prior := by
+  obtain ⟨take⟩ := d.take_accesses pre p dest post events s prior boundary
+  exact take.agrees
+
+theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
+    (answer : d.context.proves (.apart p q) = true) :
+    apartGround d.context.tc d.context.proves d.context.body.row (d.R.val d.m d.f)
+      d.m.store d.f.act p q = true := by
   have allSteps := d.reached.1
   unfold RealizesProgram at allSteps
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
   obtain ⟨fn, j, point, _, _, ground⟩ := step d.m d.strand d.st d.f d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  obtain ⟨body, lookup, answer'⟩ := ground p q answer
+  rw [d.body] at lookup
+  cases lookup
+  exact answer'
+
+theorem rowPrefixWindows : RowPrefixWindows := by
+  intro C P Ty _ _ d
   have current (store : Store) :
       RowComparisons d.context (d.R.val d.m d.f) d.m.store store d.f.act := by
-    apply covering_comparisons
-    intro p q answer
-    obtain ⟨body, lookup, answer'⟩ := ground p q answer
-    rw [d.body] at lookup
-    cases lookup
-    exact answer'
-  exact ⟨fun pre s prior boundary p dest post events => take_agrees d pre p dest post events s prior boundary,
+    intro p q x y answer px qy
+    refine groundedComparison (extra := []) ?_ ?_ px qy
+    · simpa [RPlace.extend] using d.grounded p q answer
+    · intro name write e v cover _
+      simpa [RPlace.extend] using cover
+  exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
     fun x => current x.before, current d.store⟩
 
 end

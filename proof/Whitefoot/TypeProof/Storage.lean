@@ -85,15 +85,24 @@ def stateType (inv : Inventory) (t : Ty) : Option Ty :=
   | .handle, .stateReached, .named _ (s :: _) _ => some s
   | _, _, _ => none
 
+/-- A type's Drop cell with its declaration test: drop as TYPE-12 decides it,
+or else `declaredNodrop` where the type's own declaration carries `nodrop`,
+whatever its parts, and `unavailable` where only a part lacks drop. -/
+def dropStatusOf (inv : Inventory) (t : Ty) : DropStatus :=
+  if decideDrop inv [] t then .allowed
+  else if inv.modifierOf t == .nodrop then .declaredNodrop
+  else .unavailable
+
 /-- A complete projection, including the cells unused by LawfulCells.
 The release action belongs to this value alone. Its parts get their own
 actions on the release walk. -/
 def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : TypeCells Ty :=
   { copy := decideCopy inv []
-    drop := decideDrop inv []
+    dropStatus := dropStatusOf inv
     fields := fieldTypes inv
     variants := payloadTypes inv
     elem := slotType inv
+    canHoldElements := fun t => !hasZeroElementCapacity inv t
     window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
     handle := rowHandle inv
     state := stateType inv

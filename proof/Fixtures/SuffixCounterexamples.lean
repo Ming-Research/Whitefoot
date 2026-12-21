@@ -19,7 +19,7 @@ open Kernel
 def suffixCells (seg : Bool) (ext : Owned → Nat → Option (Nat × Nat)) (slot : Nat → Nat → Nat → Nat) :
     TypeCells Nat where
   copy _ := false
-  drop _ := false
+  dropStatus _ := .unavailable
   fields _ := []
   variants _ := []
   elem _ := none

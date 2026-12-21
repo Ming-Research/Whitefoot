@@ -1298,6 +1298,11 @@ def type2Whole : Rejection :=
   let f := caseFile "type2-neg-box-constructor-call"
   { rule := "TYPE-2", site := ⟨f, 526, 550⟩, payload := ["condition 1", "Box"] }
 
+-- TYPE-2 condition 2 points at the statement, including the binding.
+def type2DestructuringWhole : Rejection :=
+  let f := caseFile "type2-neg-box-destructuring-let"
+  { rule := "TYPE-2", site := ⟨f, 634, 661⟩, payload := ["condition 2", "Box"] }
+
 -- tests/conformance/cases/type5-neg-constructor-call-boundary-1.wf
 def type5Whole : Rejection :=
   let f := caseFile "type5-neg-constructor-call-boundary-1"
@@ -1368,11 +1373,14 @@ def fn5Whole : Rejection :=
 -- tests/conformance/cases/fn6-neg-growing-function-argument.wf
 def fn6Whole : Rejection :=
   let f := caseFile "fn6-neg-growing-function-argument"
-  let nested := (DeclRef.decl Kernel.bundleModule "nested").text
-  { rule := "FN-6", site := ⟨f, 169, 201⟩, payload := [nested, nested, "fn nested"] }
+  let nested := DeclRef.decl Kernel.bundleModule "nested"
+  { rule := "FN-6", site := ⟨f, 169, 201⟩
+    payload := [nested.text, nested.text, L3.ArgumentTable.render (.function nested [.fnParam 0])]
+    repair := some "At this use, replace expanded argument 1 with a closed argument of the required kind satisfying the callee's bounds." }
 
 def wholeRejections : List (Probe × Rejection) :=
-  [(boxConstructorCall, type2Whole), (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
+  [(boxConstructorCall, type2Whole), (boxDestructuring, type2DestructuringWhole),
+   (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
    (derefNonReference, type7Whole), (pagedRunField, type8Whole), (windowPartWrite, type10Whole),
    (countedBinderWrite, set1Whole), (constEvalOverflow, const1Whole), (trailingTypeArgument, fn2Whole),
    (missingBinding, fn3Whole), (formalInHeader, fn3HeaderFormalWhole), (signatureMismatch, fn4Whole),
@@ -1507,10 +1515,13 @@ def growing : Program :=
 
 -- FN-6's table: at position 0, the caller's parameter 0 forwarded unchanged
 -- and a closed term are admitted; another parameter, or a term over one, is not.
-#guard [Kernel.EdgeArg.ty (.param 0), .ty Kernel.Ty.u64, .ty (Kernel.Ty.option Kernel.Ty.u64), .c (.lit 3),
-    .c (.param 0)].all (·.admitted 0)
-#guard ![Kernel.EdgeArg.ty (.param 1), .ty (Kernel.Ty.option (.param 0)), .c (.param 1),
-    .c (.op "*" (.param 0) (.lit 2))].any (·.admitted 0)
+private def slotZero (a : L3.Argument) : Bool :=
+  L3.admitted [a.kind, a.kind] [a.kind] 0 a
+
+#guard [L3.Argument.typeParam 0, .int 64 false, .nominal (.prelude "Option") [.int 64 false],
+    .constant (.lit 3), .constant (.param 0)].all slotZero
+#guard ![L3.Argument.typeParam 1, .nominal (.prelude "Option") [.typeParam 0], .constant (.param 1),
+    .constant (.op "*" (.param 0) (.lit 2))].any slotZero
 
 -- CONST-1: a symbolic argument is identified by its operation and ordered
 -- terms, so `n * 2` and `2 * n` are two arguments and two instances.
@@ -1951,6 +1962,23 @@ def fnArgCycle (arg : TyW) : Program :=
   | .reject r => r.rule == "FN-6" && r.site == cat 21 29
   | _ => false
 #guard runProbe (fnArgCycle (tyN "T")) == .accept
+
+-- MOD-8 on raw records. Only the body in data/sign.wf varies. Even a
+-- stale call span naming main.wf cannot move the rejection to that module.
+private def foreignBody (bad : Bool) : Program :=
+  let s : Site := ⟨rootMain, 20, 40⟩
+  let arg := if bad then tyN "Option" [tyN "T"] else tyN "T"
+  let d := fnView "grow" { generics := [{ name := "T" }] }
+    [stmt (.call (callW (here "grow") s [] [arg])) ⟨dataSign, 16, 45⟩] ⟨dataSign, 10, 50⟩
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [])
+    [(rootMain, {}), (rootIface, {}), (dataIface, {}), (dataSign, { items := [.decl d] })]
+
+private def foreignFault (m : ModId) (bad : Bool) : Bool :=
+  (Kernel.moduleStaged fixtureParams l3Fixture (foreignBody bad) m).any (·.2.rule == "FN-6")
+
+#guard ScopeView.of closureScope (foreignBody false) rootMod == ScopeView.of closureScope (foreignBody true) rootMod
+#guard !foreignFault rootMod false && !foreignFault rootMod true
+#guard !foreignFault dataMod false && foreignFault dataMod true
 
 /-- `give<T: drop>(x: &T)`, which returns `x^` of type `T` when `ret` holds
 and `unit` otherwise, and `main`, which calls it at a runtime-capacity

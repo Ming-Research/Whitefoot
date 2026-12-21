@@ -18,7 +18,7 @@ import Whitefoot.SecondCase
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
-`spec/next/` (the library `Whitefoot`) on the conformance cases of the older
+`spec/next/` (the modules under `Whitefoot`) on the conformance cases of the older
 model's fragment (`fragment-cases.txt`). Each case's source passes the
 syntactic stages of part L2 (`judgeRecord`), its derivation tree is read as
 a source (`readSource`), and the machine executes the construct table's rows
@@ -52,7 +52,7 @@ fragment reaches.
 
 Every accept and run case runs with a second monitor, whatever relations it
 writes. At every arrival of its run at a point, it decides STATE-1 for part
-L8's state there, computed by the library's rules over the symbolic code of
+L8's state there, computed by the model's rules over the symbolic code of
 `Fixtures/SourceStates.lean`, whose edges are those of the rows, under the
 witness valuation the run gives: each parameter's version its value at the
 activation's entry, each call's result the value its callee returned, each
@@ -88,7 +88,12 @@ runs the monitor over both schedules of that case:
 every arrival decided and met, the failure positions equal to those of the
 independent walk of `Fixtures/FirstCaseStates.lean` on each of the fixture's
 wrong codes, roots not placed by their reference refused, and the witness and
-the relations' reads placed as they should be.
+the relations' reads placed as they should be. At every step it also decides
+`SymRun.others`'s condition for every other activation it holds a witness
+of, ready or waiting: the step leaves what the state at that activation's
+last point reads untouched (`untouchedB`) and its roots' places as they were
+(`checkUntouched`). The code that keeps the root context's state root after
+its atomic statement must fail that condition.
 
 It then checks that each case part L3 lists as not probed
 (`Fixtures/Types.lean`) is in the manifest.
@@ -563,7 +568,7 @@ structure Case (σ : StateSetting) where
   premises : Unit → List String × Nat
 
 /-- A case from the symbolic code of its source: each point's state by the
-library's rules under `derives`, numbered, and each edge with the point it
+model's rules under `derives`, numbered, and each edge with the point it
 arrives at. -/
 def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
     (derives : State σ → Obligation → Bool) (referent : String → Option String) (history : σ.History)
@@ -592,22 +597,47 @@ def Case.of (tree : Tree) : Case Fixture.sourceStateSetting :=
   Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns) Fixture.srcDerives referentBinding ()
     fns (fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name))) owed.length
 
-/-- A case's code as the monitor runs it: the construct table's rows, each
-point a row goes to carrying what the walk to it passed (`sourceRowWith`), so
-that every step tells the monitor which loop headers and invariant
-statements it passed. The points and steps are those of `SourceCode`. -/
-structure Watched where
-  code : SourceCode
-
 /-- A point of a watched program, with what the walk to it passed. -/
 abbrev WPt := SourcePt × List Passed
+
+private def directRow (code : SourceCode) (pt : SourcePt) (act : ActId) : Row WPt :=
+  sourceRowWith Prod.mk code.params code.source code.memo.info pt act
+
+/-- Each stored row belongs to the full source point and the initial
+activation of this code. Execution still reads the current store. -/
+private abbrev PreparedRows (code : SourceCode) :=
+  Std.DHashMap SourcePt (fun pt => { r : Row WPt // r = directRow code pt ([], 0) })
+
+/-- A case's code as the monitor runs it: every destination carries what
+the walk to it passed, including loop headers and invariant statements. -/
+structure Watched where
+  code : SourceCode
+  rows : PreparedRows code
+
+private def Watched.selectRow (c : Watched) (pt : SourcePt) (act : ActId) :
+    { r : Row WPt // r = directRow c.code pt act } :=
+  if h : act = ([], 0) then
+    match c.rows.get? pt with
+    | some row => ⟨row.val, by simpa only [h] using row.property⟩
+    | none => ⟨directRow c.code pt act, rfl⟩
+  else ⟨directRow c.code pt act, rfl⟩
 
 instance : Code Watched WPt where
   entry c :=
     match c.code.source.fn? "main" with
     | some f => entryWith f
     | none => ({ fn := "main", pos := [] }, [])
-  rowAt c pt act := sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act
+  rowAt c pt act := (c.selectRow pt.1 act).val
+
+theorem Watched.rowAt_eq_direct (c : Watched) (pt : WPt) (act : ActId) :
+    Code.rowAt c pt act = sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act :=
+  (c.selectRow pt.1 act).property
+
+private def preparedRows {σ : StateSetting} (c : Case σ) : PreparedRows c.code :=
+  c.hops.toList.foldl (init := ({} : PreparedRows c.code)) fun rows edge =>
+    let pt := edge.1.1
+    if rows.contains pt then rows
+    else rows.insert pt ⟨directRow c.code pt ([], 0), rfl⟩
 
 /-- One activation's witness valuation of STATE-1, as its run gives it: the
 point it last arrived at, the content of each version with no cases that an
@@ -635,6 +665,12 @@ structure Cover where
   contents : List (String × Nat) := []
   facts : List (FactSource × Nat) := []
   failures : Array String := #[]
+  /-- How many times another source's step was decided to leave an
+  activation's state untouched (`checkUntouched`), how many of those while
+  the activation's strand waited at a join, and each that it did not. -/
+  untouched : Nat := 0
+  untouchedJoining : Nat := 0
+  touched : Array String := #[]
 
 /-- A count raised by one. -/
 def bump {α : Type} [BEq α] (xs : List (α × Nat)) (k : α) : List (α × Nat) :=
@@ -972,8 +1008,7 @@ def returned {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Ker
   let fn := f.point.1.fn
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
-  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info f.point.1 f.act)
-      store [] with
+  match execRow st.reach (directRow c.code f.point.1 f.act) store [] with
   | .ok atExit _ (.ret [h]) =>
     let result : List (RootEntry Fixture.fragmentSetting) :=
       match (c.fns.find? (·.fn.name == fn)).map (·.results) with
@@ -984,8 +1019,7 @@ def returned {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Ker
 
 /-- The value a returning frame's row returns, where it returns one. -/
 def returnValue {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
-  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info f.point.1 f.act)
-      store [] with
+  match execRow st.reach (directRow c.code f.point.1 f.act) store [] with
   | .ok _ _ (.ret [h]) => some (.owned h)
   | _ => none
 
@@ -1021,6 +1055,57 @@ def steppedStrand (m m' : Machine WPt) : Option (Kernel.Strand WPt × Kernel.Str
     m'.strands.findSome? fun st' =>
       (m.strand? st'.id).bind fun st => if st.steps == st'.steps then none else some (st, st')
 
+/-- The activations on the frames of the strands a step from `m` to `m'`
+concerns: the strand that stepped (`steppedStrand`), and a strand whose
+outcome the host produced in it. -/
+def concernedActs (m m' : Machine WPt) : List ActId :=
+  let stepped := match steppedStrand m m' with
+    | some (st, st') => (st.frames ++ st'.frames).map (·.act)
+    | none => []
+  let produced := m'.strands.flatMap fun st' =>
+    match st'.mode, (m.strand? st'.id).map (·.mode) with
+    | .host _ _ _ _ (some _), some (.host _ _ _ _ none) => st'.frames.map (·.act)
+    | _, _ => []
+  stepped ++ produced
+
+/-- Decide, for every activation the monitor holds a witness of that is on
+no frame of the strands the step from `m` to `m'` concerns, that the step
+leaves what the state at its last point reads untouched (`untouchedB`) and
+its roots' places as they were, the condition of `SymRun.others`: the
+activation's arrival there in `m` and the one in `m'`, under its witness. A
+step of the only strand of both machines concerns every activation. -/
+def checkUntouched {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) : Watch :=
+  if m.strands.length ≤ 1 && m'.strands.length ≤ 1 then w
+  else
+    let mine := concernedActs m m'
+    let who := match steppedStrand m m' with
+      | some (st, _) => s!"the step of strand {st.id}"
+      | none => "a step of the host"
+    w.cover.acts.foldl (init := w) fun w (act, wit) =>
+      if mine.contains act then w
+      else
+        match c.targets[SPt.of wit.last]?, List.lookup act w.entries with
+        | some t, some entry =>
+          let (a, v) := wit.atPoint c act wit.last m.store entry
+          let (a', _) := wit.atPoint c act wit.last m'.store entry
+          let joining := (m.strands.find? fun st => st.frames.any (·.act == act)).any fun st =>
+            match st.mode with
+            | .joining _ _ _ => true
+            | _ => false
+          let cv := { w.cover with untouched := w.cover.untouched + 1,
+                                   untouchedJoining := w.cover.untouchedJoining + (if joining then 1 else 0) }
+          let placed := t.state.roots.all fun (r, _) => a.place r == a'.place r
+          if untouchedB σ t.state v a a' && placed then { w with cover := cv }
+          else
+            let changed := (coverPlaces σ t.state a ++ valueRefPlaces σ t.state v a).find? fun q =>
+              !sameHeld (a.store.get? q) (a'.store.get? q)
+            let what := match changed with
+              | some q => s!"changes {reprStr q}"
+              | none => "changes a root's place or a value's validity"
+            let why := s!"{who} {what}, which activation {act} reads at {wit.last.fn} at {wit.last.pos}, phase {wit.last.phase}"
+            { w with cover := { cv with touched := if cv.touched.size ≥ 20 then cv.touched else cv.touched.push why } }
+        | _, _ => w
+
 /-- Observe one step from `m` to `m'` and evaluate what it owes. The fragment
 runs one strand, and its rows make only transfers, calls and returns; the
 first case runs several, and an arrival may follow a step that was not a
@@ -1038,6 +1123,7 @@ requirements, and at each arrival the state monitor decides STATE-1
 point; a call's, at the callee's entry; and a return's, at the caller's
 continuation, the call's result being the value returned. -/
 def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) : Watch :=
+  let w := checkUntouched c m m' w
   let arrivals := stepArrivals m m'
   let w := { w with seen := w.seen + arrivals.length }
   let (result, w) : Option Held × Watch :=
@@ -1071,17 +1157,6 @@ def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) :
       w.arrive c g.act src g.point.1 truth none m'.store
     | .enter => enterAt c g m'.store w
 
-/-- Run with the monitor for at most `fuel` steps, as `runFrom` runs. -/
-def watchFrom {σ : StateSetting} (c : Case σ) : Nat → Machine WPt → Watch → Outcome WPt × Watch
-  | 0, m, w => (.outOfFuel m, w)
-  | n + 1, m, w =>
-    match m.ended with
-    | some v => (.ended v m, w)
-    | none =>
-      match pick (Watched.mk c.code) {} m with
-      | some m' => watchFrom c n m' (observe c m m' w)
-      | none => (.stopped (stopsOf (Watched.mk c.code) {} m) m, w)
-
 /-- The monitor's record before a run: no relation evaluated. -/
 def Watch.initial {σ : StateSetting} (c : Case σ) : Watch :=
   { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
@@ -1089,8 +1164,18 @@ def Watch.initial {σ : StateSetting} (c : Case σ) : Watch :=
 /-- Run a case with the monitor: the entry's requirements and what the walk
 to its first point passes are owed at the start. -/
 def watchRun {σ : StateSetting} (c : Case σ) : Outcome WPt × Watch :=
-  let m := Machine.start (Watched.mk c.code) false
-  watchFrom c budget m (startWatch c m (Watch.initial c))
+  let code : Watched := ⟨c.code, preparedRows c⟩
+  let rec watchFrom : Nat → Machine WPt → Watch → Outcome WPt × Watch
+    | 0, m, w => (.outOfFuel m, w)
+    | n + 1, m, w =>
+      match m.ended with
+      | some v => (.ended v m, w)
+      | none =>
+        match pick code {} m with
+        | some m' => watchFrom n m' (observe c m m' w)
+        | none => (.stopped (stopsOf code {} m) m, w)
+  let m := Machine.start code false
+  watchFrom budget m (startWatch c m (Watch.initial c))
 
 /-- The monitor over the machines of an execution listed from its start, each
 step observed from the machine before it. -/
@@ -1171,6 +1256,33 @@ def referentRootProbeProblems : List String :=
       else ["the referent probe: an arrival whose referent changed is taken for one decided before"])
   | _ => ["the referent probe: part L2's syntactic stages reject its source"]
 
+/-- The writes each header of `main` lists, for the loops at the positions
+given, in the fragment's symbolic code of the program `text`. -/
+def mainHeaderWrites (text : String) (loops : List SPos) : Option (List (List (String × SPath))) :=
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let c := Fixture.srcCode src (Fixture.fnInfos tree src)
+    loops.mapM fun q =>
+      match SymCode.into c { fn := "main", pos := q, tag := "header" } with
+      | .header _ _ h => some h.writes
+      | _ => none
+  | _ => none
+
+/-- A loop header lists a direct assignment only where a path from it
+reaches a next-header input [STATE-5]. In the conformance case
+`ent5-pos-break-free-inner-return-kill`, whose assignment is followed by a
+`return`, neither loop's header lists `x`; where the `return` is a `break`,
+the outer header lists it and the inner one still does not. -/
+def headerWritesProbeProblems (text : String) : List String :=
+  let x := binderName "x" [0]
+  let returned := "return std::process::exit_status(code: 0_u8);"
+  let broken := text.replace returned "break;"
+  (if mainHeaderWrites text [[1], [1, 0, 1]] == some [[], []] then []
+    else ["the header probe: a write followed by a return is listed at a loop header"]) ++
+  (if broken != text && mainHeaderWrites broken [[1], [1, 0, 1]] == some [[(x, [])], []] then []
+    else ["the header probe: a write followed by a break out of the inner loop is not listed at the outer header only"])
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1209,7 +1321,7 @@ def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List 
 
 /-- The first case's code as the monitor runs it: the construct table's rows,
 each point carrying what the walk to it passed. -/
-def firstWatched : Watched := ⟨{ source := firstCaseSource, params := firstCaseParams }⟩
+def firstWatched : Watched := ⟨{ source := firstCaseSource, params := firstCaseParams }, {}⟩
 
 /-- The monitor's case over a symbolic code of the first case, its roots that
 stand for what a reference refers to placed by `referent`. The first case
@@ -1281,21 +1393,30 @@ monitor and the independent walk of the fixtures agree on every wrong code
 of the states, a root that stands for what a reference refers to must be
 placed there, and the witness and the relations' roots read what they
 should. -/
-def firstCaseProblems : List String × Nat := Id.run do
+def firstCaseProblems : List String × Nat × List String := Id.run do
   let clean := firstCaseOf firstCaseSym referentBinding
   let (premises, points) := clean.premises ()
   let mut ps := premises.map fun f => s!"the first case: a premise of StepStaysCovered does not hold: {f}"
   let schedules : List (String × List (Machine WPt) × List (Machine SourcePt)) :=
     [("the first schedule", firstWatchedMachines, FirstCaseProbe.firstMachines),
      ("the second schedule", secondWatchedMachines, FirstCaseStates.secondMachines)]
+  let mut notes : List String := []
   for (name, ms, sms) in schedules do
     let w := watchMachines clean ms
     let failures := w.cover.failures.toList
     unless failures.isEmpty do
       ps := ps ++ [s!"the first case, {name}: STATE-1 does not hold at an arrival: {failures}"]
+    unless w.cover.touched.isEmpty do
+      ps := ps ++ [s!"the first case, {name}: another source's step touches what a state reads: {w.cover.touched.toList}"]
+    unless w.cover.untouched > 0 && w.cover.untouchedJoining > 0 do
+      ps := ps ++ [s!"the first case, {name}: the untouched check was decided {w.cover.untouched} times, " ++
+        s!"{w.cover.untouchedJoining} of them while the activation's strand waited at a join"]
+    notes := notes ++ [s!"states: the first concurrent case, {name}: another source's step decided to leave " ++
+      s!"an activation's state untouched {w.cover.untouched} times, {w.cover.untouchedJoining} of them " ++
+      s!"while its strand waited at a join, {w.cover.touched.size} not"]
     unless w.cover.arrivals == w.seen && w.seen == (arrivalSteps sms).length do
       ps := ps ++ [s!"the first case, {name}: the monitor decided {w.cover.arrivals} arrivals, the machine " ++
-        s!"reports {w.seen}, the library reads {(arrivalSteps sms).length}"]
+        s!"reports {w.seen}, the model reads {(arrivalSteps sms).length}"]
     if let some why := disagreement failures (FirstCaseStates.walkCovers firstCaseSym sms) then
       ps := ps ++ [s!"the first case, {name}: {why}"]
   for (name, sym, second, expect) in firstCaseControls do
@@ -1308,6 +1429,14 @@ def firstCaseProblems : List String × Nat := Id.run do
         ps := ps ++ [s!"the first case with {name}: the monitor reports no failure at {at_} with {what}: {failures}"]
     if let some why := disagreement failures (FirstCaseStates.walkCovers sym sms) then
       ps := ps ++ [s!"the first case with {name}: {why}"]
+  -- The root context's state keeps the object's state root after its atomic
+  -- statement: the started context's write in its own statement changes a
+  -- place that state reads, which `SymRun.others` does not allow.
+  let kept := (watchMachines (firstCaseOf FirstCaseStates.noLeave referentBinding) firstWatchedMachines).cover.touched.toList
+  unless kept.any (fun t => (t.splitOn "which activation ([], 0) reads at main").length > 1) do
+    ps := ps ++ [s!"the first case with no scope end: the untouched check reports no step of the started context " ++
+      s!"that changes what the root context's state reads: {kept}"]
+  notes := notes ++ [s!"states: the first case with no scope end: the untouched check reports {kept.length} steps, the first {kept.head?}"]
   -- Roots placed by their binding alone: the object's state is not where the
   -- binding `value@..^` is, which holds nothing.
   let unplaced := (watchMachines (firstCaseOf firstCaseSym fun _ => none) firstWatchedMachines).cover.failures.toList
@@ -1345,7 +1474,7 @@ def firstCaseProblems : List String × Nat := Id.run do
     ps := ps ++ ["a relation's read of `p^` is not the value where `p` points"]
   unless (readRoots (fun _ => none) (fun _ => store) ([], 0) reads).isEmpty do
     ps := ps ++ ["a relation's read of `p^` is placed without a referent function"]
-  return (ps, points)
+  return (ps, points, notes)
 
 /-- What the state monitor decided over the fragment's run and accept cases
 (`fragment-cases.txt`), as the monitor gives it: the cases it ran, the
@@ -1356,7 +1485,7 @@ records the monitor's own output, so it changes only where the fragment's
 cases, the model's rules or the step limit `budget` do; the problem the check
 reports then gives the new totals. -/
 def fragmentMonitorTotals : List Nat :=
-  [91, 10000493, 9999992, 247, 498, 62, 0, 3, 232, 136, 3507, 0, 44, 326, 0, 0, 147, 0, 0, 0, 149, 93, 0]
+  [91, 10000493, 9999993, 247, 519, 62, 0, 3, 210, 136, 4874, 0, 44, 326, 0, 0, 147, 0, 0, 0, 148, 93, 0]
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
@@ -1364,6 +1493,8 @@ def main : IO UInt32 := do
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
+  let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
+  problems := problems ++ (headerWritesProbeProblems breakFree).toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
@@ -1589,9 +1720,11 @@ def main : IO UInt32 := do
       IO.println s!"runs: {secondFile}, the second whole program, ends with status 0"
     else problems := problems.push s!"{secondFile}: secondCaseCode ends with another status"
   | _ => problems := problems.push s!"{secondFile}: secondCaseCode does not end with a status"
-  let (firstProblems, firstPoints) := firstCaseProblems
+  let (firstProblems, firstPoints, firstNotes) := firstCaseProblems
   IO.println (s!"states: the premises of StepStaysCovered decided at {firstPoints} points of the " ++
     "first concurrent case's symbolic code, which both schedules run")
+  for note in firstNotes do
+    IO.println note
   IO.println (s!"states: the state monitor over both schedules of the first concurrent case: " ++
     s!"{firstProblems.length} problems")
   problems := problems ++ firstProblems.toArray

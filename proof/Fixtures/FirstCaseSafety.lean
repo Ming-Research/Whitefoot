@@ -98,17 +98,22 @@ theorem earlyJoin_stalls :
   ⟨earlyJoinStop, reaches_firstSteps earlyJoinCode firstCaseEnv.unordered 60 _,
     allWait_of_check earlyJoinStop_check⟩
 
+/-- The child waits with a false guard on an unheld object. -/
+theorem earlyJoin_false_guard_check :
+    (match stepStrand earlyJoinCode firstCaseEnv.unordered earlyJoinStop [0] with
+    | .stop (.waits (.atomic o)) =>
+        guardValue earlyJoinStop [0] == some false &&
+          !(earlyJoinStop.strands.any fun st => st.holding.contains o)
+    | _ => false) = true := by
+  decide +kernel
+
 #standard_axioms_only FirstCaseSafetyProbe.waits_of_waitsNotHost
   FirstCaseSafetyProbe.allWait_of_check FirstCaseSafetyProbe.earlyJoinStop_check
-  FirstCaseSafetyProbe.earlyJoin_stalls
+  FirstCaseSafetyProbe.earlyJoin_stalls FirstCaseSafetyProbe.earlyJoin_false_guard_check
 
--- The root context waits at the join and the started context at its atomic
--- statement there.
+-- The root context waits for the started context at the join.
 #guard match stepStrand earlyJoinCode firstCaseEnv.unordered earlyJoinStop [] with
   | .stop (.waits (.join s)) => s == [0]
-  | _ => false
-#guard match stepStrand earlyJoinCode firstCaseEnv.unordered earlyJoinStop [0] with
-  | .stop (.waits (.atomic _)) => true
   | _ => false
 
 /-! ## The order of the end of life -/

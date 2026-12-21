@@ -312,7 +312,7 @@ private theorem Safe.emit (h : Safe m fs ps extra) (ks : List EvKind) :
     rcases he with he | ⟨k, _, rfl⟩
     · exact h.solo e he
     · rfl
-  · exact h
+  · exact ⟨h.running, h.one, h.solo, h.origins, h.jobs, h.table, h.older, h.roots, h.below⟩
 
 private theorem Safe.replace {o : ObjId} {ob : Obj} (h : Safe m fs ps extra)
     (_ho : m.obj? o = some ob) (v : Obj) (hv : SoundObj v) (hs : Unreceived more)
@@ -708,7 +708,7 @@ private theorem Safe.install {st : Strand P} (h : Safe m st.frames st.pending) (
     h.table, h.older, h.roots, h.below⟩
 
 private theorem Safe.pendingDrop {a : ActId} (h : Safe m fs (.drop a :: ps)) :
-    Safe {m with store := m.store.dropActivation a} fs ps := by
+    Safe (m.dropActivation a) fs ps := by
   have roots : Roots (Retained m ps) fs m.store :=
     h.roots.mono (fun _ hq => by simpa [Retained, Owed] using hq) (fun _ ha => ha)
   refine ⟨h.running, h.one, h.solo, h.origins, fun i r hr => h.jobs i r (List.mem_cons_of_mem _ hr),
@@ -731,7 +731,7 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
     split at he
     · cases he
     · cases he
-      exact Safe.install (h.emit (activationEnd m.store act)).pendingDrop
+      exact Safe.install (h.emit (activationEnd m act)).pendingDrop
         ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
   | release q w =>
     cases hr : release w m st.id q with
@@ -808,7 +808,7 @@ private theorem Safe.call (h : Safe m fs []) (g : Frame P) (hg : g.origin = [])
   · exact h.origins _ hf
 
 private theorem Safe.drop {f : Frame P} (h : Safe m (f :: fs) []) :
-    Safe {m with store := m.store.dropActivation f.act} fs [] := by
+    Safe (m.dropActivation f.act) fs [] := by
   have tail (a : ActId) (hm : a ∈ (f :: fs).map Frame.act) (hne : a ≠ f.act) :
       a ∈ fs.map Frame.act := (List.mem_cons.mp hm).resolve_left hne
   refine ⟨h.running, h.one, h.solo, fun g hg => h.origins g (List.mem_cons_of_mem _ hg),
@@ -908,7 +908,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       · cases he
         exact h.finish (clear _ rfl) _
     | cons g rest =>
-      have hd := (h.emit (activationEnd m.store f.act)).drop
+      have hd := (h.emit (activationEnd m f.act)).drop
       have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
                     else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by
         cases f.dests <;> rfl

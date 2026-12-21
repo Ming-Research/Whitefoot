@@ -79,13 +79,17 @@ describe evidence, not a workflow step.
 
 Whitefoot's extra merge preconditions:
 
-1. The gate is the root `make check`: the compiler build, Rust type/lint
+1. The gate draws its groups from the root `make check` inventory: the compiler build, Rust type/lint
    checks, maintained compiler/runtime/program tests, specification and
    guidance checks, conformance structure and coverage, and the full native
    conformance adapter. Formatting and Rust API documentation are authoring
    commands, performance comparison is the measurements of `measure.yml`, and
    research is never a gate dependency. `make check-groups` lists the groups and
-   [Checks](#checks) says where each runs.
+   [Checks](#checks) says where each runs. The pre-merge gate runs static and
+   the groups selected by changed paths for engine and automatic PR
+   checks. It judges the exact candidate and its recorded merge base.
+   The weekly run on main runs the whole inventory, which covers the groups
+   an engine merge left out.
 2. Each specification change is recorded in `spec/log.md`.
 3. When the merge changes the concurrent map's runtime or its test,
    `map-sanitizers.yml` passes on the exact revision being merged.
@@ -261,22 +265,27 @@ program execution.
   READMEs under the
   [guide's convention](docs/guide/README.md#writing-examples). `make check-groups`
   lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main` that
-  is not the merge of a work of the wf-agents engine (a commit with two
-  parents whose tree is its second parent's, from a `work-*` branch of this
-  repository: the engine checked that commit by hand before merging it), a
+  is not the merge of a work of the wf-agents engine (a push whose last commit
+  carries a successful `wf-agents check` check run that the engine's GitHub App
+  completed before the push and `.github/lot-check.py` verifies against the
+  engine's runs of the full workflows, as `publish_runs` of `ci.full` in
+  `wf-agents.toml` enables: the engine checked that commit by hand before
+  merging it), a
   push to a branch with an open ready pull request, the opening or reopening
   of a ready pull request, the event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
-  the event of marking a pull request ready skips them when its head already
-  has a successful manual run of the same workflow. `gate.yml` runs the groups
+  marking a pull request ready reuses a successful manual run of the same
+  workflow for its head. The gate also requires the same merge base with
+  main. `gate.yml` runs the selected groups
   on Linux only while macOS is off (wf-gate-no-macos), and on macOS as well in
   a manual run started with `-f macos=true`, which a compiler release requires
-  of its commit; its job `Gate on both platforms` passes only when every group
-  is green on each platform the run was asked for, for the revision,
-  and its job `No temporary workflow` fails while a `tmp-` workflow file
+  of its commit. Author dispatches, checked main pushes, the weekly run and releases
+  run all groups. Its job `Gate on both platforms` requires every selected job
+  to pass. The job `No temporary workflow` fails while a `tmp-` workflow file
   exists in the checked head, and while it fails the correctness groups and
-  `Gate on both platforms` do not run. The success of `Gate on both platforms`
-  on the exact revision to be merged, a head current with `main`, is that
+  `Gate on both platforms` do not run. The result applies to merging the
+  recorded revision at its recorded base. Rerun the gate if that base moves.
+  On a full run, the success of `Gate on both platforms` is that
   revision's `make check`. It needs `python3`, `jq` and LLD on Linux
   (`ld.lld`).
 - A push to a draft pull request skips the full check. While writing, use the
@@ -286,7 +295,7 @@ program execution.
   following commands.
   `gh workflow run gate.yml --ref <branch>`, `gh workflow run io-hosts.yml
   --ref <branch>` and `gh workflow run sanitizers.yml --ref <branch>`. Green
-  on that head is reused when marking the pull request ready. If a full check
+  on that head and review base is reused when marking the pull request ready. If a full check
   fails, verify the fix with a focused check as needed, have it reviewed, and
   run the full check on the new head. Each new head needs its own full check.
 - When a task calls for a performance measurement, use the affected build
@@ -301,10 +310,11 @@ program execution.
   UndefinedBehaviorSanitizer and under ThreadSanitizer; any report fails it),
   each on the same revisions as the gate where the change touches a path its
   jobs read (`.github/change-scope.sh`), and whole on each push to `main`
-  that is not an engine merge and in `weekly.yml`, which calls `io-hosts.yml`
-  and `sanitizers.yml` on `main`'s head and which the engine starts once a
-  week (`start_every` of `ci.nightly` in `wf-agents.toml`); the engine reads
-  its runs and says `main` is red while the latest fails,
+  that is not an engine merge and in `weekly.yml`, which calls `gate.yml`
+  (all groups, on Linux), `io-hosts.yml` and `sanitizers.yml` on `main`'s head
+  and which the engine starts once a week (`start_every` of `ci.nightly` in
+  `wf-agents.toml`); the engine reads its runs and says `main` is red while
+  the latest fails,
   `map-sanitizers.yml` on every push to a PR that changes the concurrent map's
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
@@ -339,8 +349,10 @@ program execution.
   line and column) when named; a request names the commit to check, so an
   earlier commit of a branch is checked by a request of its own. GitHub restores
   separate test and lint builds that `fast-state.yml` saves on each push to `main`.
-  A fast Lean check can also reuse the first successful cold or broad build
-  of its work for the same Lean configuration. Formal checks use only main's cache.
+  Fast Lean checks keep successful cold or broad builds per work, Lean
+  configuration and source tree. They prefer an exact main build, then an
+  exact work build, then the newest compatible work build and finally a
+  compatible main build. Formal checks use only main's cache.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
@@ -411,6 +423,16 @@ overruns against the work before merge. Those reports do not block a merge.
 On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
+On a measurement host, hold the measurement guard's transition `flock` for
+both the inspection and the manual removal of its host lock. The file is
+`${lock}.measure/transition`, where `lock` is the check lock directory. If
+`${lock}.measure` does not exist, create it with mode `0700` as the runner
+user before taking the lock. Keep the transition file in place so that
+guards and operators always lock the same inode. A measurement reservation
+can outlive its recorded PID. Before removing it manually, confirm that its
+writers have exited and that the directory still belongs to that reservation.
+The measurement lock is a symbolic link to `${lock}.measure/active`; remove
+the confirmed link itself. The guard checks and cleans up the detached record.
 
 The architect is authorized to handle slow checks, timeouts and budget
 changes under these rules. Examine what the change adds to the stage, the

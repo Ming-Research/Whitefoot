@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyLemmas
+import Whitefoot.OpStatements
 import Fixtures.Concurrency
 
 /-!
@@ -1047,6 +1049,31 @@ theorem obligations (m : M) : ObligationsSound code pathJudges view den env m :=
   obtain ⟨safe, rows, names, cover⟩ := all_solo member path
   exact ⟨safe, rows, names, soloCover cover⟩
 
+theorem stored_of {m : M} (checked : storedLive m = true) : StoredHandlesLive m := by
+  intro h mem o present
+  have found := List.all_eq_true.mp (List.all_eq_true.mp checked h mem) o present
+  cases e : m.obj? o with
+  | none => rw [e] at found; contradiction
+  | some ob =>
+    rw [e] at found
+    exact ⟨ob, rfl, found⟩
+
+/-- Each isolated machine, through X's release of A and Y's release of
+H, keeps the remaining handle in the store and counts it. -/
+theorem solo_handles {s : StrandId} {k : MemberKey} {n : M} (member : (s, k) ∈ members)
+    (path : Alone s launched n) : StoredHandlesLive n ∧ HandlesCountedIn n := by
+  simp only [members, List.mem_cons, List.not_mem_nil, or_false] at member
+  have states : n ∈ [launched, queuedA, releasedA, outcome releasedA X, returned releasedA X] ∨
+      n ∈ [launched, queuedH, releasedH, outcome releasedH Y, returned releasedH Y] := by
+    rcases member with pair | pair <;> cases pair
+    · exact .inl (soloX path)
+    · exact .inr (soloY path)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at states
+  rcases states with (rfl | rfl | rfl | rfl | rfl) | (rfl | rfl | rfl | rfl | rfl)
+  all_goals first
+    | exact ⟨stored_of rfl, counted_one (record := ⟨.frozen, 2, 0, true, 0⟩) rfl rfl⟩
+    | exact ⟨stored_of rfl, counted_one (record := ⟨.frozen, 1, 1, true, 0⟩) rfl rfl⟩
+
 /-! ## The single taken site and the two endpoints -/
 
 theorem site_shape {m : M} {b : MemberSite Point} (launch : b.Occurs code env m) :
@@ -1086,6 +1113,13 @@ theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m)
     exact ⟨facts.2.2.1, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
       by simp [cells], by simp [cells]⟩
 
+/-- No row of the code ends with a self-tail transfer. -/
+theorem rows_noTail (pt : Point) (act : ActId) : (Code.rowAt code pt act).NoTail := by
+  cases pt <;> first
+    | exact rfl
+    | trivial
+    | (intro h; first | exact rfl | trivial | (dsimp only; split <;> first | exact rfl | trivial))
+
 theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn view den m) :
     MemberFacts code env pathJudges view den types m := by
   refine {
@@ -1096,11 +1130,14 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     inexhaustible := fun _ _ => rfl
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
-    faithful := ⟨cover, sitesFaithful m, locality m, ?_⟩
+    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail⟩
     lawful := cellsLawful m
     names := ?_
     sites := site_facts
     resources := ?_
+    soloHandles := fun _ _ _ launch n path => by
+      obtain ⟨rfl, member⟩ := only_launch launch
+      exact solo_handles member path
   }
   · intro _ _ _ _ _ _ _ _ _ empty
     cases empty
@@ -1157,7 +1194,7 @@ theorem protectedLive {P C : Type} [Code C P] {c : C} {e : Env}
   obtain ⟨t, _, _, agree⟩ := position.control
   apply different
   refine agree _ ?_ outside
-  simp only [MemberRetained, FrozenRetained, left, right]
+  simp only [MemberRetained, ObjectRetained, left, right]
   exact ⟨ha, hb⟩
 
 #print axioms protectedLive

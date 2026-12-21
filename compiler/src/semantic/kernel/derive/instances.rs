@@ -99,10 +99,13 @@ pub(crate) struct Conclusion {
 
 /// One range fact of the problem: `forall` bound variables in their ranges,
 /// each `lower <= v < upper`, the conclusions where the guards hold.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Clause {
     pub(crate) ranges: Vec<(Template, Template)>,
     pub(crate) guards: Vec<TemplateLiteral>,
+    /// Reads lost to cancellation still select tuples and count as reads
+    /// when an instance is formed [DER-1, DER-2].
+    pub(crate) cancelled: Vec<Template>,
     pub(crate) conclusions: Vec<Conclusion>,
 }
 
@@ -120,6 +123,9 @@ impl Clause {
         for (lower, upper) in &self.ranges {
             lower.reads(&mut reads);
             upper.reads(&mut reads);
+        }
+        for read in &self.cancelled {
+            read.reads(&mut reads);
         }
         for literal in self.literals() {
             literal.lin.reads(&mut reads);
@@ -233,33 +239,9 @@ impl Problem {
                 if over && self.atoms.len() > ATOMS {
                     return Err(Ceiling::Instances);
                 }
-                let clause = &clauses[index];
-                let mut premises = Vec::new();
-                for (bound, (lower, upper)) in clause.ranges.iter().enumerate() {
-                    let value = tuple[bound].clone();
-                    let lower = self.instance_lin(lower, &tuple);
-                    let upper = self.instance_lin(upper, &tuple);
-                    premises.push(Literal::at_most(&lower, &value));
-                    premises.push(Literal::below(&value, &upper));
-                }
-                for guard in &clause.guards {
-                    let guard = self.instance_literal(guard, &tuple);
-                    premises.push(guard);
-                }
-                for conclusion in &clause.conclusions {
-                    let mut guards = premises.clone();
-                    for defined in &conclusion.defined {
-                        let defined = self.instance_literal(defined, &tuple);
-                        guards.push(defined);
-                    }
-                    let literal = self.instance_literal(&conclusion.literal, &tuple);
-                    if !over {
-                        self.rules.push(Rule {
-                            guards,
-                            conclusions: vec![literal],
-                            reaches: true,
-                        });
-                    }
+                let rules = self.instance(&clauses[index], &tuple);
+                if !over {
+                    self.rules.extend(rules);
                 }
             }
         }
@@ -267,6 +249,75 @@ impl Problem {
             return Err(Ceiling::Instances);
         }
         Ok(most)
+    }
+
+    /// The instance of `clause` at `tuple`, one value for each bound
+    /// variable: one rule per conclusion, asserting it where the ranges and
+    /// the guards hold at the tuple and the reads it depends on are defined.
+    /// Its reads are the problem's atoms from now on.
+    pub(crate) fn instance(&mut self, clause: &Clause, tuple: &[Lin]) -> Vec<Rule> {
+        for read in &clause.cancelled {
+            self.instance_lin(read, tuple);
+        }
+        let mut premises = Vec::new();
+        for (bound, (lower, upper)) in clause.ranges.iter().enumerate() {
+            let value = tuple.get(bound).cloned().unwrap_or_default();
+            let lower = self.instance_lin(lower, tuple);
+            let upper = self.instance_lin(upper, tuple);
+            premises.push(Literal::at_most(&lower, &value));
+            premises.push(Literal::below(&value, &upper));
+        }
+        for guard in &clause.guards {
+            let guard = self.instance_literal(guard, tuple);
+            premises.push(guard);
+        }
+        let mut rules = Vec::with_capacity(clause.conclusions.len());
+        for conclusion in &clause.conclusions {
+            let mut guards = premises.clone();
+            for defined in &conclusion.defined {
+                let defined = self.instance_literal(defined, tuple);
+                guards.push(defined);
+            }
+            let literal = self.instance_literal(&conclusion.literal, tuple);
+            rules.push(Rule {
+                guards,
+                conclusions: vec![literal],
+                reaches: true,
+            });
+        }
+        rules
+    }
+
+    /// The alternatives where the instance of `clause` at `tuple` fails: some
+    /// conclusion's premises hold and the conclusion does not.
+    pub(crate) fn instance_fails(&mut self, clause: &Clause, tuple: &[Lin]) -> Vec<Vec<Literal>> {
+        let mut alternatives = Vec::new();
+        for rule in self.instance(clause, tuple) {
+            for conclusion in &rule.conclusions {
+                for negated in conclusion.negation() {
+                    let mut alternative = rule.guards.clone();
+                    alternative.push(negated);
+                    alternatives.push(alternative);
+                }
+            }
+        }
+        alternatives
+    }
+
+    /// The instance holds if, for each conclusion, some premise fails
+    /// or the conclusion holds. Keep one choice per conclusion so forming
+    /// the problem never multiplies independent alternatives.
+    pub(crate) fn hold_instance(&mut self, clause: &Clause, tuple: &[Lin]) {
+        for rule in self.instance(clause, tuple) {
+            let mut cases = rule
+                .guards
+                .iter()
+                .flat_map(Literal::negation)
+                .map(|negated| vec![negated])
+                .collect::<Vec<_>>();
+            cases.push(rule.conclusions);
+            super::problem::hold(self, cases, true);
+        }
     }
 
     /// Step 1 over the clauses, then the ceiling the problem exceeds, if
