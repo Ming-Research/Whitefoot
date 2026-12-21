@@ -162,7 +162,7 @@ theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row P}
 
 /-- Proofs about the store across an interval can follow the actual access
 at each index. The first and last observations may be at event boundaries. -/
-private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
+theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     {start count : Nat} {s : Store} {root : Root}
     (begin : d.snapshot start = some s) (within : start + count ≤ (RowEvent.accesses d.events).length)
     (kept : ∀ x : RowAccess d.toRowRun, start ≤ (RowEvent.accesses x.prior).length →

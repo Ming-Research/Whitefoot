@@ -525,12 +525,14 @@ RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 proved RowEditAccess.rowEditShares
 RowPopShares L4 proved RowPop.rowPopShares
-# Part 5c4e, OwnProofs/RowShares.lean
+# Part 5c4e, OwnProofs/RowShares.lean: the node induction proves the first
+# three conclusions of RowSharingInduction. #1612 proves RowCallApart, the call
+# projection, and assembles RowSharingInduction.
 RowSharingInduction L4 open
 # RowEdit.boundaries projects the first conclusion of the same induction.
-RowBoundaryWitnesses L4 open
-RowKeepsSharing L4 open
-RowCoversApart L4 open
+RowBoundaryWitnesses L4 proved RowShares.rowBoundaryWitnesses
+RowKeepsSharing L4 proved RowShares.rowKeepsSharing
+RowCoversApart L4 proved RowShares.rowCoversApart
 RowCallApart L4 open
 # Part 5c5, OwnProofs/StepShares.lean
 OwedStepShares L4 open

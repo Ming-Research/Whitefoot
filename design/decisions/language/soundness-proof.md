@@ -258,6 +258,8 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 
 ### decision l4-block-d-is-proved-in-thirty-five-parts
 Part L4's block D has thirty-five parts using merged lemmas directly and parallel results only as premises; in 4c, 4d and 6c2, shared checks reach main before independent proofs.
+- replaced: part 5c4e, the node induction with its call projection, as one item was on main; the architect changed it for the owner, because the boundary witnesses and `RowCoversApart` the validity proof waits for would reach main only with the call projection, which waits for call-entry lemmas.
+- rejected: an agent proposed also splitting off the atomic begin; the architect rejected it for the owner, because that part is a few hundred lines and does not repay one more item's planning and review.
 - replaced: part 6c2, the shape at the row's end, as one item was on main; the architect changed it for the owner, because the state correction can reach other proofs first and the two occupancy proofs and their composition can proceed independently at the cost of two shared statements.
 - rejected: an agent proposed proving selection and occupancy in one item after the shared corrections and instances; the architect rejected it for the owner, because each proof would wait for the other at delivery, though parallel proofs cost an interface and a check of their composition.
 - replaced: part 4d as one item was on main; the architect changed it for the owner, because the shared corrections would wait for all three proofs while other proofs used conditions with counterexamples.
@@ -619,6 +621,11 @@ L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, 
 - rejected: an agent proposed checking the slot bound in the fit of each stored value; the architect rejected it for the owner, because that traverses the logical offsets of every window again and changes every proof of fit.
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
 - rejected: an agent proposed requiring distinct parameter bindings and disjoint primitive and handle types only for release and counting; the architect rejected it for the owner, because the shared premises let all proofs use both facts and the declaration and type tables establish each once.
+
+### decision l4-exchange-keeps-its-second-operand-by-a-premise
+L4's argument premise requires that an exchange's first write leave valid the reference its second operand goes through, which OP-11's exclusion of possible ancestry implies.
+- rejected: an agent proposed proving the exchange in an item of its own, its selection an open statement until then; the architect rejected it for the owner, because the case is a few hundred lines and the validity proof would get only an implication.
+- rejected: an agent proposed refusing such an exchange in the checker's own exchange step; the architect rejected it for the owner, because the checker would judge a rule of another part and every proof by cases on its exchange step would change.
 
 ### decision l4-statement-objects-live-is-a-realization-premise
 Part L4's realization requires that every machine an execution reaches keeps live each object a strand's atomic statement holds or has begun on, as SHARE-2 states.
