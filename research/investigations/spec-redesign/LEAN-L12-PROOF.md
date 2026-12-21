@@ -2333,7 +2333,7 @@ the others only as premises:
 
 | Item | File | Statement |
 | --- | --- | --- |
-| #1595 | `JoinChildSources.lean` | `MemberChildSources`: over the whole isolated run of a child from the actual launch, the run keeps the launch's members, an ordinary access is to the child's own storage or to a place the starter's redirects reach, accessed state is held by the starter or born under the child, no cleanup releases held state, no access overlaps a target and no ordinary access is to a sibling's own storage (`ChildSources`). |
+| #1595 | `JoinChildSources.lean` | `MemberChildSources`: over the whole isolated run of a child from the actual launch, the run keeps the launch's members, an ordinary access is to the child's own storage or to a place the starter's redirects reach, accessed state is held by the starter or born under the child, no cleanup releases held state, no access overlaps a target, no ordinary access is to a sibling's own storage and none outside the child's own storage is under a cell (`ChildSources`); #1644 proves the last four fields with the walk of `JoinChildWalk.lean`. |
 | #1596 | `JoinChildLocal.lean` | `MemberChildLocal`: a binding the run accesses outside the child's own storage lies on the starter's side of every context. |
 | #1597 | `JoinLaunchInputs.lean` | `MemberJoinLaunchInputs`: the isolated launch `after` agrees with the actual launch at every ordinary access of the child's return outside its copies. |
 | #1598 | `JoinSiblingsApart.lean` | `MemberJoinSiblingsApart`: neither the child's argument bindings nor those accesses are under the footprint of a sibling's run from the actual launch (`SiblingApart`). |
@@ -2531,57 +2531,45 @@ has a root for `o`: `JoinChildrenFresh` (#1599, now proved, still a premise of
 launch and `after`, and `AbsentStateRootsEmpty` gives no state root where there
 is no object. `JoinInputs.cuts` uses the same lemma at a later cut.
 
-**What the walk item has to prove.** `MemberChildSources` is open in `own`,
-`held`, `kept` and `cells`. Each needs facts about every machine of
-`StepsAlone c env.solo z _ b.start _`: the strand's reach (the holding stays the
-starter's, the redirects are nested layers over the child's copies and the
-starter's) and the references the run holds. #1596 (`JoinChildLocal.lean`,
-`MemberChildLocal`, proved) has since built the walk this needs a base for:
-`ChildLocal.walk` carries `ChildLocal.Inv r z b0 w` along the whole run, where
-`r` is the actual endpoint without the child's strands (`ChildLocal.below`),
-`Inv.state : Ordinary.State r w` is the #1119/#1120 invariant of the actual
-execution at every machine of the run (`ChildLocal.launchState` gives it at the
-launch, `soloStep` keeps it with `SoloRow` and `HandlesCountedIn`), and
-`Inv.trace` says each new event's place is local to the child. The walk item
-extends that invariant (or adds a second one beside it over the same `soloStep`
-case analysis: `rowCase`, `pendingCase`, `ctlQuiet`) with the reach and the
-object facts below, instead of building a walk from nothing; the estimate of
-1500 to 3000 lines predates it and should be taken again from that base.
-Particulars:
-- `held`: a row operand is checked by `Access.defined` and `admitted` needs
-  `holding.contains o`, so the holding along the run gives the first case; the
-  other `.state o` access is the creation write (`createdOutput`), `o =
-  (f.origin, creations)`, `z <+: f.origin`, `Inv.absent` at the creating
-  machine, and an object that exists at the launch exists later, so the
-  second case.
-- `kept`: a cleanup needs the object to exist in the run, so a public wrapper of
-  `ObjectPlaces.solo` (`life n o ≠ none → life start o ≠ none ∨ y <+: o.1`,
-  private in `MemberObjectPlaces.lean`) gives the second conclusion. For
-  `o ∉ b.starter.reach.holding` the holder is not the starter:
-  `Strand.reach` gives `within` when `holding` is empty, and `handlesHeld`
-  counts only `st.holding`. `State.support` and `State.positive`
-  (`MemberOrdinaryPath.lean`) find a holder strand `r'` with `o ∈ r'.holding`
-  and a nonzero count from `Ordinary.State`, which `ChildLocal.Inv.state` has
-  at every machine `w` of the run, so the argument is made at the machine of
-  the cleanup rather than by tracking `r'` through the run: apply `State.support`
-  at `w` to the starter's strand (inferred: it is in `w.strands` with the
-  launch's reach, since a solo step changes only the child's strand), then
-  `State.positive` with `soloHandles` (`HandlesCountedIn w`), so `o` has a
-  handle at `w` and no end of life of `o` ran. No new public lemma in
-  `MemberOrdinaryPath.lean` is needed.
-- `own`: a binding `(x, j)` an access names has `x <+: o` for the frame origin
-  `o` with `z <+: o`, so `z <+: x` or `x` lies strictly above `z`; the second
-  case is `b.starter.reached p` by `Sound.safe`, `Local.redirect`,
-  `Local.under`. `ChildLocal.Inv.trace` (`Local r z a.place` of each event)
-  and `MemberChildLocal` already give the starter's side of every context;
-  check first how much of `own`'s second case they imply before proving it
-  again.
-- `cells`: the least checked claim: an ordinary access is at `p.redirectBy
-  r.redirect` (`Operands`) or under a place a held reference selects
-  (`LocalTo`), and the child's redirect holds `(cl.cell, copy)`, so neither is
-  covered by the original cell; check it against `Local.redirect` and
-  `Cell.copyAccess` first.
-Nothing marks `MemberChildSources` proved.
+**What #1644 proved.** `JoinChildWalk.lean` (`ChildWalk`, about 1,000
+lines) walks the child's run alone from the actual launch with the child's
+reach fixed, and `JoinChildSources.lean` proves `own`, `held`, `kept` and
+`cells` from it and composes `memberChildSources`; the theorem table marks
+`MemberChildSources` proved. The walk is its own case split over a step, in
+the form of `ReplayChildWrites.lean`'s `keepStep` (#1170), whose lifecycle and
+trace lemmas it reuses; `ChildLocal.walk` (#1596) is not extended but read at
+every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
+- each event after the launch is no access, an access at a place the child's
+  redirects give whose object state the child's reach holds (`Good`), the
+  creation write of the root of an object of the child's subtree that the
+  launch does not have, or the release of an object's root right after the
+  child ended the object's life (`Released`, which `released_at` shows is the
+  machine's cleanup, `objectReleaseAt`);
+- the child's record keeps its reach and member flag, and owes releases `Good`
+  admits as consumptions, ends of life that receive nothing and drops, but a
+  cleanup release at the head (`Queue`);
+- each object the reach holds is alive (`liveAt` at the launch; `liveStep`:
+  `State.support` finds the statement that holds it, `State.positive` gives
+  it a handle, and `OtherStep.Life` keeps a live object with a handle alive).
+
+The child's record at the launch comes from `Launch.childRecord`
+(`JoinLaunch.lean`, beside `Launch.childMode`): it runs, owes nothing, is a
+member, holds no statement, reaches the starter's holding through `within`,
+and its redirects are the site's cells to its copies ahead of the starter's
+redirects. A control that does not wait and ends no atomic statement keeps the
+reach (`controlSourced`); a return that would discard results needing release
+stops a member; a creation's identity `(f.origin, creations)` names no object
+of the launch (`absentAt`, from `ObjectPlaces.Valid.bound`). Then `own` splits
+the redirects at the copies (`redirect_split`, `ownOf`), `held` reads `Good` or
+the creation, `kept` is `Ordinary.notCleanup` with the reach's objects alive at
+the end and `ObjectPlaces.solo` (now public) for an object the launch does not
+have, and `cells` is `Ordinary.redirectedAway` (now public, with
+`originalCell`) at the cell's own redirect.
+
+`ChildSources.cells` now requires the access to be outside the child's own
+storage, as its one reader, `JoinSiblingsApart.pairApart`, uses it only there.
+The walk does not exclude a creation write of `⟨.state o, []⟩` lying under a
+cell that names the state of an object the launch does not have.
 
 **Replay in entry order (#1163).** `JoinSegments.lean` proves
 `MemberJoinSegments` by induction over the remaining entries. At each cut

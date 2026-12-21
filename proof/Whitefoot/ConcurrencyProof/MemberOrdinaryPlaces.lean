@@ -88,7 +88,7 @@ private theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
     · exact ih run
     · cases run
 
-private theorem originalCell {b : MemberSite P} {m : Machine P}
+theorem originalCell {b : MemberSite P} {m : Machine P}
     (facts : MemberFacts c env J V den T m) (site : b.Occurs c env m)
     (cl : Cell) (mem : cl ∈ b.cells) : cl.cell.outsideCopies = true := by
   obtain ⟨path, present, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, _, step, rest⟩ := site
@@ -99,7 +99,7 @@ private theorem originalCell {b : MemberSite P} {m : Machine P}
   apply List.all_eq_true.mp names.1
   exact List.mem_append_left _ (List.mem_map.mpr ⟨cl, mem, rfl⟩)
 
-private theorem redirectedAway {r : StrandReach} {p cl copy : Place}
+theorem redirectedAway {r : StrandReach} {p cl copy : Place}
     (mem : (cl, copy) ∈ r.redirect) (orig : cl.outsideCopies = true)
     (copies : CopyNames r) : cl.covers (p.redirectBy r.redirect) ≠ true := by
   intro cover

@@ -1973,7 +1973,9 @@ theorem originAlong {env' : Env} (reach : Reaches c env (Machine.start c) u)
   have first := initial (P := P) c (o := (s, 0)) (r := .frozen (s, 0)) (Or.inl rfl)
   exact (along law (along law first reach).1 path).1.origin s
 
-private theorem solo (law : StepLaw c) (ok : Valid o r start)
+/-- Along a member's run alone, an object present at its end was present at
+its start or was created by the member's subtree. -/
+theorem solo (law : StepLaw c) (ok : Valid o r start)
     (path : StepsAlone c env.solo y (fun _ => True) start n) :
     Valid o r n ∧ (life n o ≠ none → life start o ≠ none ∨ y <+: o.1) := by
   induction path with
