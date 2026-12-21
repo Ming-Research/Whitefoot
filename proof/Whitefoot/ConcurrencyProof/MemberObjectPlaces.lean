@@ -112,6 +112,14 @@ structure Change [Code C P] (c : C) (o : ObjId) (r : Root)
     (b.kind = .write ∧ b.place.path = [] ∧
       o = (m.originOf s, (m.counts (m.originOf s)).creations)) ∨
     (b.kind = .consume ∧ life n o = some false)
+  /-- At a word root that holds nothing, an access that is not a read is the
+  write of the whole root that creates the object, or a consumption that is
+  made only after the object is dead. No row reads, claims or consumes a root
+  that holds nothing, so a claim of a part of the word comes only after the
+  whole word was written. -/
+  word : r = .word o → m.store.root? r = none → ∀ b, Seen m n b → b.place.root = r →
+    b.kind ≠ .read → (b.kind = .write ∧ b.place.path = []) ∨
+    (b.kind = .consume ∧ life n o = some false)
 
 def StepLaw [Code C P] (c : C) :=
   ∀ {env : Env} {m n : Machine P} {s : StrandId} {o : ObjId} {r : Root},
@@ -787,6 +795,149 @@ private theorem rowReads (fr : r = .frozen o) (reach : StrandReach) (row : Row P
       rename_i store put
       exact ih _ run (rowAcc prior rfl (fun hr => (no hr).elim))
 
+/-- The accesses a row records so far name no place under the root `r`, nor does the
+next record `new`, whose single access names none if it is `a`. -/
+private theorem rowAccNone {acc new : List RowEvent} {a : Access}
+    (prior : ∀ x ∈ RowEvent.accesses acc, x.place.root ≠ r)
+    (news : RowEvent.accesses new = [a]) (here : a.place.root ≠ r) :
+    ∀ x ∈ RowEvent.accesses (acc ++ new), x.place.root ≠ r := by
+  intro x hx
+  rw [accesses_append, news] at hx
+  rcases List.mem_append.mp hx with old | fresh
+  · exact prior x old
+  · have same : x = a := List.mem_singleton.mp fresh
+    subst same
+    exact here
+
+/-- A row whose store holds nothing at an object's root makes no access at it: a read, a
+consumption and a claim need a value there, and a plain write is not admitted. -/
+private theorem rowNone (target : Target o r) (reach : StrandReach) (row : Row P)
+    {a b : Store} {acc evs : List RowEvent} {ctl : Control P}
+    (run : execRow reach row a acc = .ok b evs ctl) (empty : a.root? r = none)
+    (prior : ∀ x ∈ RowEvent.accesses acc, x.place.root ≠ r) :
+    ∀ x ∈ RowEvent.accesses evs, x.place.root ≠ r := by
+  induction row generalizing a acc with
+  | outside => simp [execRow] at run
+  | finish =>
+    simp only [execRow, RowResult.ok.injEq] at run
+    rw [← run.2.1]
+    exact prior
+  | read p k ih =>
+    rw [execRow] at run
+    split at run <;> try contradiction
+    rename_i h ok get
+    have no : (p.redirectBy reach.redirect).root ≠ r := by
+      intro same
+      have held : a.get? (p.redirectBy reach.redirect) = some h := get
+      have hn : a.get? (p.redirectBy reach.redirect) = none :=
+        getNone (by rw [same]; exact empty)
+      rw [hn] at held
+      cases held
+    exact ih _ run empty (rowAccNone prior rfl no)
+  | consume p k mark ih =>
+    rw [execRow] at run
+    split at run <;> try contradiction
+    rename_i h store ok _ put
+    have ne := target.other (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl
+    exact ih _ run ((putOther put ne).trans empty) (rowAccNone prior rfl (fun hr => ne hr.symm))
+  | write p w next ih =>
+    rw [execRow] at run
+    split at run <;> try contradiction
+    rename_i store ok put
+    have ne := target.other (Bool.and_eq_true_iff.mp ok).2 (by simp) rfl
+    exact ih run ((putOther put ne).trans empty)
+      (rowAccNone prior (accesses_ofWrite _ _ _) (fun hr => ne hr.symm))
+  | claim p update k ih =>
+    rw [execRow] at run
+    split at run <;> try contradiction
+    rename_i old ok get
+    have atRoot : r ≠ (p.redirectBy reach.redirect).root := by
+      intro same
+      have held : a.get? (p.redirectBy reach.redirect) = some old := get
+      have hn : a.get? (p.redirectBy reach.redirect) = none :=
+        getNone (by rw [← same]; exact empty)
+      rw [hn] at held
+      cases held
+    have no : (p.redirectBy reach.redirect).root ≠ r := fun hr => atRoot hr.symm
+    split at run
+    · exact ih _ run empty (rowAccNone prior rfl no)
+    · split at run <;> try contradiction
+      rename_i store put
+      exact ih _ run ((putOther put atRoot).trans empty) (rowAccNone prior rfl no)
+
+/-- The accesses a row records so far, at a word, are shared effects, as is the next
+record `new`'s single access `a` where it names the word. -/
+private theorem rowAccShared {acc new : List RowEvent} {a : Access}
+    (prior : ∀ x ∈ RowEvent.accesses acc, x.place.root = .word o → x.shared = true)
+    (news : RowEvent.accesses new = [a]) (here : a.place.root = .word o → a.shared = true) :
+    ∀ x ∈ RowEvent.accesses (acc ++ new), x.place.root = .word o → x.shared = true := by
+  intro x hx
+  rw [accesses_append, news] at hx
+  rcases List.mem_append.mp hx with old | fresh
+  · exact prior x old
+  · have same : x = a := List.mem_singleton.mp fresh
+    subst same
+    exact here
+
+/-- A row's access at a word is a read or a claim, a shared effect: a plain write or a
+consumption is not admitted at a word. -/
+private theorem rowShared (reach : StrandReach) (row : Row P)
+    {a b : Store} {acc evs : List RowEvent} {ctl : Control P}
+    (run : execRow reach row a acc = .ok b evs ctl)
+    (prior : ∀ x ∈ RowEvent.accesses acc, x.place.root = .word o → x.shared = true) :
+    ∀ x ∈ RowEvent.accesses evs, x.place.root = .word o → x.shared = true := by
+  induction row generalizing a acc with
+  | outside => simp [execRow] at run
+  | finish =>
+    simp only [execRow, RowResult.ok.injEq] at run
+    rw [← run.2.1]
+    exact prior
+  | read p k ih =>
+    rw [execRow] at run
+    split at run <;> try contradiction
+    refine ih _ run (rowAccShared prior rfl (fun hr => ?_))
+    have h : (p.redirectBy reach.redirect).root = .word o := hr
+    simp [Access.shared, h]
+  | consume p k mark ih =>
+    rw [execRow] at run
+    split at run <;> try contradiction
+    rename_i h store ok _ put
+    refine ih _ run (rowAccShared prior rfl (fun hr => ?_))
+    have h' : (p.redirectBy reach.redirect).root = .word o := hr
+    have adm := (Bool.and_eq_true_iff.mp ok).2
+    simp [Access.admitted, h'] at adm
+  | write p w next ih =>
+    rw [execRow] at run
+    split at run <;> try contradiction
+    rename_i store ok put
+    refine ih run (rowAccShared prior (accesses_ofWrite _ _ _) (fun hr => ?_))
+    have h' : (p.redirectBy reach.redirect).root = .word o := hr
+    have adm := (Bool.and_eq_true_iff.mp ok).2
+    simp [Access.admitted, h'] at adm
+  | claim p update k ih =>
+    rw [execRow] at run
+    split at run <;> try contradiction
+    rename_i old ok get
+    have shared : (p.redirectBy reach.redirect).root = .word o →
+        ({ kind := .write, place := p.redirectBy reach.redirect, claim := true } : Access).shared =
+          true := by
+      intro h
+      simp [Access.shared, h]
+    split at run
+    · exact ih _ run (rowAccShared prior rfl shared)
+    · split at run <;> try contradiction
+      rename_i store put
+      exact ih _ run (rowAccShared prior rfl shared)
+
+/-- A row that uses a word made an access at it that is a read or a claim, a shared effect of
+the step. -/
+theorem RowUse.shared [Code C P] {c : C} {s : StrandId} {o : ObjId}
+    (h : RowUse c m n s (.word o)) :
+    ∃ a, Seen m n a ∧ a.place.root = .word o ∧ a.shared = true := by
+  obtain ⟨t, f, fs, store, evs, ctl, a, lookup, run, pending, frames, row, access, root, seen⟩ := h
+  exact ⟨a, seen a access, root,
+    rowShared _ _ row (by intro x hx; simp [RowEvent.accesses] at hx) a access root⟩
+
 private theorem noted (accs : List Access) :
     Quiet o r m (m.noteClaims accs) ∧ (m.noteClaims accs).trace = m.trace ∧
     (m.noteClaims accs).strands = m.strands ∧ (m.noteClaims accs).origins = m.origins := by
@@ -1460,7 +1611,7 @@ theorem newEvents {es : List Event} (trace : n.trace.toList = m.trace.toList ++ 
 
 private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) m n) :
     Change c o r m n s := by
-  refine ⟨a.valid, a.members, a.stays, a.dead, a.born, fun diff => ?_, ?_, a.empty, ?_, ?_, ?_, ?_⟩
+  refine ⟨a.valid, a.members, a.stays, a.dead, a.born, fun diff => ?_, ?_, a.empty, ?_, ?_, ?_, ?_, ?_⟩
   · exact (a.changed diff).imp_right Or.inl
   · rintro t lookup mode b ⟨ev, mem, kind⟩ root write
     obtain ⟨es, trace, ⟨born, _⟩ | safe⟩ := a.tail
@@ -1483,6 +1634,19 @@ private theorem Action.change [Code C P] {c : C} (a : Action o r (m.originOf s) 
     · rcases cr ev mem b kind root with rd | ⟨wr, path⟩ | ⟨cs, dead⟩
       · exact (notRead rd).elim
       · exact .inl ⟨wr, path, born⟩
+      · exact .inr ⟨cs, dead⟩
+    · obtain ⟨no, cons⟩ := quiet ev mem b kind root
+      cases hk : b.kind with
+      | read => exact (notRead hk).elim
+      | write => exact (no hk).elim
+      | consume => exact .inr ⟨rfl, cons hk⟩
+  · rintro _ _ b ⟨ev, mem, kind⟩ root notRead
+    obtain ⟨es, trace, tail⟩ := a.tail
+    rw [newEvents trace] at mem
+    rcases tail with ⟨born, cr⟩ | quiet
+    · rcases cr ev mem b kind root with rd | ⟨wr, path⟩ | ⟨cs, dead⟩
+      · exact (notRead rd).elim
+      · exact .inl ⟨wr, path⟩
       · exact .inr ⟨cs, dead⟩
     · obtain ⟨no, cons⟩ := quiet ev mem b kind root
       cases hk : b.kind with
@@ -1577,7 +1741,7 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
     obtain ⟨event, he, kind⟩ := (accessEvent (s := t.id) (x := m.originOf t.id)).mp hd
     exact ⟨event, by rw [added]; exact List.mem_append_left _ he, kind⟩
   refine ⟨a.valid, fun z hz => a.members z (members z hz), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ⟨_, extension⟩, ?_⟩
+    ⟨_, extension⟩, ?_, ?_⟩
   · rw [← live]; exact a.stays
   · rw [← live]; exact a.dead
   · rw [← live]; exact a.born
@@ -1627,6 +1791,22 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
           unfold nextId at born
           rw [count] at born
           exact ⟨wr, path, born⟩
+        · exact .inr ⟨cs, dead⟩
+      · obtain ⟨no, cons⟩ := quiet ev later b kind atRoot
+        cases hk : b.kind with
+        | read => exact (notRead hk).elim
+        | write => exact (no hk).elim
+        | consume => exact .inr ⟨rfl, cons hk⟩
+  · rintro wd hempty b ⟨ev, mem, kind⟩ atRoot notRead
+    rw [added] at mem
+    rcases List.mem_append.mp mem with fromRow | later
+    · exact (rowNone ok.target _ _ row hempty
+        (by intro x hx; simp [RowEvent.accesses] at hx) b
+        (accessEvent.mpr ⟨ev, fromRow, kind⟩) atRoot).elim
+    · rcases safe with ⟨born, cr⟩ | quiet
+      · rcases cr ev later b kind atRoot with rd | ⟨wr, path⟩ | ⟨cs, dead⟩
+        · exact (notRead rd).elim
+        · exact .inl ⟨wr, path⟩
         · exact .inr ⟨cs, dead⟩
       · obtain ⟨no, cons⟩ := quiet ev later b kind atRoot
         cases hk : b.kind with
@@ -1752,7 +1932,7 @@ theorem stepLaw [Code C P] (c : C) : StepLaw (P := P) c := by
   exact ⟨⟨h.valid.target, h.valid.records, h.valid.bound, h.valid.creation, h.valid.threads,
       h.valid.unborn⟩,
     h.members, h.stays, h.dead, h.born, h.changed, h.write, h.empty, h.made, h.wrote,
-    h.extension, h.frozen⟩
+    h.extension, h.frozen, h.word⟩
 
 /-! ## Handle selection and confinement -/
 
