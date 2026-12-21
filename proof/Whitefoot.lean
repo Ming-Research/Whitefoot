@@ -700,6 +700,7 @@ import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
 import Whitefoot.TypeProof.CycleSearch
 import Whitefoot.TypeProof.BoundaryConsts
+import Whitefoot.TypeProof.BoundaryDecode
 import Whitefoot.TypeProof.BoundaryGroups
 import Whitefoot.TypeProof.ConstNames
 

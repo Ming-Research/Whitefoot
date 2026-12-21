@@ -394,7 +394,10 @@ BoundaryConstsQuiet L3 open
 # The slots of the local questions and the groups of a defined function's
 # interface declaration and its definition (#1554). #1607 proves the groups
 # (TypeProof/BoundaryGroups.lean); #1659 proves the cover of the slots and
-# #1658 BoundaryConstsQuiet and BoundaryConstTypes, which need it.
+# #1658 BoundaryConstsQuiet and BoundaryConstTypes, which need it. #1659
+# proved the decoding of equal normal forms (TypeProof/BoundaryDecode.lean)
+# and added the name classes to the source format; the roots, the agreement
+# of the two scopes and the walk over the slots remain.
 L3.InterfaceSlotsCovered L3 open
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The const parameter types of that interface declaration and of the
