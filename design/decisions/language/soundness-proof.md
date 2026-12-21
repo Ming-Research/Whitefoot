@@ -221,6 +221,10 @@ L3 piece 15 has ten parts: shared input and statements, six parallel proofs, ope
 - rejected: an agent proposed proving those source facts within the table part; the architect rejected it for the owner, because it adds several thousand lines of induction over elaboration with nothing on main to build on, and the checked agreement would wait for it.
 - rejected: an agent proposed stating the field parameter bound and elaboration provenance as new clauses of the expansion statement; the architect rejected it for the owner, because it adds those obligations to the expansion part's proof while that part is in progress.
 
+### decision l3-declaration-reports-are-proved-in-four-parts
+L3's declaration reports and CONST-2 on the restricted input have four parts: three statements, their composition and a shared known-types lemma, then the three proofs in parallel.
+- rejected: an agent proposed proving them in one item once the expansion proof merges; the architect rejected it for the owner, because the proofs would be written one after another, taking two to three times as long, and one review would carry them all.
+
 ### decision l3-lookups-place-the-found-module
 L3's lookup proof shows that a covered lookup in a retained scope finds a declaration only of the target module or a request, and the typing proof reads it from `Lookups`.
 - rejected: an agent proposed proving in the typing work that the requests cover the dependency closure and the bundle's selection; the architect rejected it for the owner, because it would repeat the lookup proof's reasoning, an estimated 600 to 1,000 lines.
