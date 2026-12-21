@@ -9427,9 +9427,77 @@ selection reaches (a range's base included) that the holder keeps a
 compatible target. `tracked_row` and `aligned_pending` are their local-root
 consequences, with the types they had. The tracking does not change
 `StateRootsHeld`'s row, which stays open. The step-by-step induction of
-`ExitFrames.lean` (the `control`, `row` and `strand` cases of `Ready`) is the
-skeleton that #1642 generalizes to the step-by-step induction of the state
-origins.
+`ExitFrames.lean` is now the root instance of the induction over a run in
+`FrameSteps.lean` (#1642, below); the theorems above keep their types.
+
+### The run induction of state origins (#1642)
+
+**Question.** Does `FrameStateOrigins` follow from `StateOriginsLanding`
+(#1628's two statements) by one step-by-step induction over the run, with
+#1627's case split written once and not copied, and without assuming
+`AllAgree` of earlier machines?
+
+**The skeleton.** `FrameSteps.lean` holds the case split of `ExitFrames.lean`
+(the controls, the queued steps, the row, a strand's step, a join's
+completion, an atomic guard and the induction from the start machine) over a
+structure `Tracking R` of a fact and its obligations:
+
+- `At u t h g rest`, the fact of frame `g` at its point with the store `u`,
+  the trace `t`, the strand's holding `h` and the frames `rest` below it;
+  `Wait`, the fact of a waiting frame at its own point; `Closed g`, a frame
+  that reads no holding;
+- `keep`: a step that keeps, for every frame of `g :: rest`, the roots its
+  references select (`RootPoints`) and the last bindings of its activation
+  (`Quiet`) keeps `At` and `Wait`;
+- `children`, `reheld` (a closed frame is read with any holding), `closed`
+  (at a reached machine, the frames of a strand that holds nothing or is in
+  atomic mode are closed), `initial`, `landing` (a row leaves `Lands`, the
+  per-control facts at the next point, plus `Wait` at a join or a begin),
+  and `call` and `start`, the fact at the frame a call or a start begins.
+
+The stack fact `Stack` reads each frame with the frames below it, so #1625's
+chain from a callee's entry records to its caller's origins can be another
+instance; neither instance here reads `rest`. The trace enters the fact
+because the entry records are last bindings: every step but a row, a call and
+a start emits no binding event (`Silent`, one lemma per machine operation),
+a row's binding events bind only its frame's activation (`row_binds`, from
+`refBindsMatch` as `other_row` reads it), and a call's and a start's only the
+new one (`bind_quiet`). The holding enters only at the atomic begin and end
+controls, where the frames below the top are closed: `AtomicStackHolds` at
+the machine after the step gives `stackHolding` with no holding, so no label
+below the top is open (`closed_stack`, with `label_closed` for a body
+without atomic events, whose forward labels are all closed). A guard taking
+effect needs no such argument: the waiting strand was already read with the
+holding `[o]` it takes.
+
+**The root instance.** `ExitFrames.rootTracking` reads `RootAligned` and
+nothing else; `rootAligned_ready`, `rootAligned_pending`, `rootTracked_row`,
+`tracked_row`, `aligned_pending` and `frame_ids` are derived from the
+skeleton's `ready` with their types unchanged. `StackOrder.Passed` now says of
+a start that its arguments hold no reference (what `Push` already proved),
+from which the root instance derives the old `ArgumentsOutside`.
+
+**The state instance.** `StateRuns.stateTracking` reads `trackedFrame` at a
+frame's point and `originsAt` at a waiting frame's own point. Its call
+obligation: a valid holder at node 0 is a reference parameter
+(`Joins.entry_transfer`, `SelfTransfer.entry_holder`); the call binds the
+parameter and its entry copy to the same reference (`call_entries` in
+`CallCover.lean`, from `entryArgsMatch`), and `recordedAt` at the machine
+after the call gives the copy's last binding, so `entryRecords` holds; no
+argument temporary of the new activation is bound
+(`ReleaseOwners.no_argument`, and the activation has no binding before the
+call by `PlaceFrame.reached`'s `RootsExist` and `Bounds`); and no atomic
+binder is a parameter (`atomicsFormed`). A start binds values only, so no
+valid holder selects a state. `frameStateOrigins_of_landing :
+StateOriginsLanding → FrameStateOrigins` reads the running frames through
+`originsAt_of_trackedAt`, a waiting strand's top frame through `Wait`, and in
+atomic mode the frames below the top, read with `[o]`, with the strand's
+holding `[]` through `reheld`.
+
+**Result.** The proof uses only Lean's three standard axioms and no
+`AllAgree`, `AllShare` or `StepFrom`. `FrameStateOrigins` and
+`StateOriginsLanding` stay open in `theorems.txt` until #1641 proves the
+second. Proof runs: PROOF_RUNS.
 
 ## Instances found before block F's proofs
 

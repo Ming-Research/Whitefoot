@@ -645,7 +645,11 @@ StateRootsHeld L4 open
 # selections as two statements under the premise AtomicStackHolds, which its
 # two further items prove: FrameStateOrigins, which the third part gives of
 # every reached machine, and StateOriginsLanding, the one row's step that
-# keeps it.
+# keeps it. #1642 OwnProofs/StateRuns.lean proves
+# frameStateOrigins_of_landing : StateOriginsLanding -> FrameStateOrigins, by
+# the induction over a run of OwnProofs/FrameSteps.lean, which reads a frame
+# with the frames below it so that #1625's chain is an instance too; both rows
+# stay open until StateOriginsLanding is proved.
 FrameStateOrigins L4 open
 StateOriginsLanding L4 open
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
