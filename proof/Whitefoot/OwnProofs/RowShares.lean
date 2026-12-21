@@ -135,6 +135,7 @@ private theorem find_eq {α : Type} {f g : α → Bool} (xs : List α)
     simp only [List.find?_cons, same x (List.mem_cons.mpr (.inl rfl)),
       ih (fun y hm => same y (List.mem_cons_of_mem _ hm))]
 
+omit [DecidableEq Ty] in
 /-- A put keeps the declared types of the stack's roots unless it writes a
 whole binding of an atomic statement of a frame. -/
 theorem stackRootTy_put {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)}
@@ -381,6 +382,7 @@ private theorem fresh_no_deref {tc : TypeCells Ty} {val : Valuation} {s : Store}
       cases ok
     · exact ih _ ok mem
 
+omit [DecidableEq Ty] in
 /-- A place that goes through no reference resolves by its own steps. -/
 private theorem unheld_resolution {c : Ctx Ty} {p : RPlace Ty} (hh : holderOf c p = none) (st : Store)
     (act : ActId) (step : Sel → StepR Ty → Option Sel) (refs : List (String × Option Sel)) :
@@ -399,6 +401,7 @@ private theorem unheld_resolution {c : Ctx Ty} {p : RPlace Ty} (hh : holderOf c 
       | _ => rfl
   | _ => rfl
 
+omit [DecidableEq Ty] in
 private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉ p.steps) :
     resolve a p = [.path p] := by
   rcases p with ⟨root, steps⟩
@@ -409,6 +412,7 @@ private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉
     | cons first rest => cases first <;> first | rfl | exact (nd List.mem_cons_self).elim
   | _ => rfl
 
+omit [DecidableEq Ty] in
 private theorem suffix_extend {l : Loc Ty} {steps : List (StepR Ty)} (hl : l.suffixResolved)
     (nd : .deref ∉ steps) : (l.extend steps).suffixResolved := by
   cases l with
@@ -556,8 +560,10 @@ def MovedFrom (ls : List (Leaf Ty)) (sa : SAccess Ty) : Prop :=
 /-- Every access of a list has a property. -/
 def AllOf (f : SAccess Ty → Prop) (xs : List (SAccess Ty)) : Prop := ∀ sa ∈ xs, f sa
 
+omit [DecidableEq Ty] in
 theorem AllOf.nil {f : SAccess Ty → Prop} : AllOf f [] := fun _ mem => by cases mem
 
+omit [DecidableEq Ty] in
 theorem AllOf.cons {f : SAccess Ty → Prop} {x : SAccess Ty} {xs : List (SAccess Ty)}
     (hx : f x) (hs : AllOf f xs) : AllOf f (x :: xs) := by
   intro sa mem
@@ -565,6 +571,7 @@ theorem AllOf.cons {f : SAccess Ty → Prop} {x : SAccess Ty} {xs : List (SAcces
   · exact hx
   · exact hs sa mem
 
+omit [DecidableEq Ty] in
 theorem AllOf.append {f : SAccess Ty → Prop} {xs ys : List (SAccess Ty)} (hx : AllOf f xs)
     (hy : AllOf f ys) : AllOf f (xs ++ ys) := by
   intro sa mem
@@ -572,34 +579,42 @@ theorem AllOf.append {f : SAccess Ty → Prop} {xs ys : List (SAccess Ty)} (hx :
   · exact hx sa mem
   · exact hy sa mem
 
+omit [DecidableEq Ty] in
 theorem AllOf.flatMap {f : SAccess Ty → Prop} {α : Type} {xs : List α}
     {g : α → List (SAccess Ty)} (h : ∀ a ∈ xs, AllOf f (g a)) : AllOf f (xs.flatMap g) := by
   intro sa mem
   obtain ⟨a, ha, mem⟩ := List.mem_flatMap.mp mem
   exact h a ha sa mem
 
+omit [DecidableEq Ty] in
 theorem AllOf.map {f : SAccess Ty → Prop} {α : Type} {xs : List α} {g : α → SAccess Ty}
     (h : ∀ a ∈ xs, f (g a)) : AllOf f (xs.map g) := by
   intro sa mem
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
   exact h a ha
 
+omit [DecidableEq Ty] in
 theorem AllOf.reads {f : SAccess Ty → Prop} (hf : ∀ sa : SAccess Ty, sa.kind = .read → f sa)
     {xs : List (SAccess Ty)} (h : RowEditEvents.AllRead xs) : AllOf f xs :=
   fun sa mem => hf sa (h sa mem)
 
+omit [DecidableEq Ty] in
 theorem placed_read {a : AState Ty} {sa : SAccess Ty} (h : sa.kind = .read) : Placed a sa :=
   fun nr => (nr h).elim
 
+omit [DecidableEq Ty] in
 theorem placed_none {a : AState Ty} {k : AccessKind} {ls : List (Loc Ty)} {u : Bool} :
     Placed a ⟨k, ls, u, none⟩ := fun _ _ h => by cases h
 
+omit [DecidableEq Ty] in
 theorem placed_at {a : AState Ty} {k : AccessKind} {u : Bool} {p : RPlace Ty} :
     Placed a ⟨k, resolve a p, u, some p⟩ := fun _ _ h => by cases h; rfl
 
+omit [DecidableEq Ty] in
 theorem moved_read {ls : List (Leaf Ty)} {sa : SAccess Ty} (h : sa.kind = .read) : MovedFrom ls sa :=
   fun nr => (nr h).elim
 
+omit [DecidableEq Ty] in
 theorem moved_none {ls : List (Leaf Ty)} {k : AccessKind} {locs : List (Loc Ty)} {u : Bool} :
     MovedFrom ls ⟨k, locs, u, none⟩ := fun _ _ h => by cases h
 
@@ -837,6 +852,7 @@ theorem answers_read {c : Ctx Ty} {h : Holder Ty} {sa : SAccess Ty} (read : sa.k
   fun _ _ => RowEditAccess.Answers.of_passed (evs := []) (by simp)
     (RowEditEvents.AnswersIn.of_read (e := .join) read)
 
+omit [DecidableEq Ty] in
 /-- A read passes every REF-2 test. -/
 theorem tests_of_read {a : Access} (read : a.kind = .read) (strand origin : StrandId)
     (w : RowSelection Ty) : keepsTests strand origin a w = true := by
@@ -1052,6 +1068,7 @@ theorem selStep_rooted {tc : TypeCells Ty} {val : Valuation} {st : Store} {r : R
     · exact hes x hx
     · exact ⟨hb, fun e he => hes e (sub.subset he)⟩
 
+omit [DecidableEq Ty] in
 theorem stuck_fold {tc : TypeCells Ty} {val : Valuation} {st : Store} :
     ∀ ss : List (StepR Ty), ss.foldl (ovStep tc val st) none = none
   | [] => rfl
@@ -1097,6 +1114,7 @@ theorem start_rooted {s : Store} {act : ActId} {root : SRoot} {z : Sel} (wf : ra
           obtain ⟨rfl, rfl⟩ := hz
           exact rooted_slots rfl (ov_range_ok (List.all_eq_true.mp wf _ (ov_root?_mem get))).1
 
+omit [DecidableEq Ty] in
 /-- A target or base a walk's result captures lies under the walk's root. -/
 theorem capture_root {r : Root} {walk : Sel} (hw : Rooted r walk) {steps : List (StepR Ty)}
     {ts : List Place} {base : Option Place} (cap : walk.matchesCapture steps ts base = true)
@@ -1151,6 +1169,7 @@ theorem not_enclosed {ts : List Place} {base : Option Place} {q : Place} (hq : q
 
 variable {tc : TypeCells Ty} {val : Valuation} {s u : Store} {rt rt' : Root → Option Ty}
 
+omit [DecidableEq Ty] in
 theorem address_rt {q : Place} (agree : rt' q.root = rt q.root) :
     RowEdit.addressTy tc s rt' q = RowEdit.addressTy tc s rt q := by
   simp only [RowEdit.addressTy, agree]
@@ -1984,8 +2003,7 @@ after the access (`RowRun.source_records`). -/
 theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (atEvent : x.atEvent pre e sa) (nonread : sa.kind ≠ .read)
     {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} (cover : Loc.cover a t suf ∈ sa.locs)
-    {h : Holder Ty} (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) :
-    Carried d pre e h := by
+    {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
   have noWrites : refWrites e = [] := refWrites_of_cover d.context _ _ e inside nonread cover
   obtain ⟨pre', s', prior', ⟨⟨rest', whole'⟩, counted', row', cut', exec'⟩, member', valid, tail, htail,
@@ -2071,7 +2089,6 @@ theorem coversApart_of (ob : Obligations d G)
     (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
       d.input = true)
     (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty) (survives : x.SurvivesTo h)
-    (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (selected : RowSelected d.toRowRun h x.before x.prior w) (cover : x.SharesCover h) :
     keepsTests d.strand (d.m.originOf d.strand) x.access w = true := by
   by_cases read : x.access.kind = .read
@@ -2084,7 +2101,7 @@ theorem coversApart_of (ob : Obligations d G)
     simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at hm
     rw [← hm.1.1.1]
     exact read
-  have hc := carried_of_survives atEvent nonread hcover survives free
+  have hc := carried_of_survives atEvent nonread hcover survives
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
   obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 pre ⟨e :: post, events.symm⟩
   have atBoundary := boundaries_of ob entry pre s prior boundary
@@ -2173,6 +2190,7 @@ theorem binder_untyped {d : RowRun C P Ty} {n : String} (hn : n ∈ d.b.atomicBi
   | none => rfl
   | some t => exact (typed_binder d (frame_mem d) (frame_body d) hn ht).elim
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The stack's root types read the store at state roots only. -/
 theorem rootTy_off_state (R : Realized C P Ty) (frames : List (Frame P)) (s u : Store) {r : Root}
     (hr : ∀ o, r ≠ .state o) : R.rootTy frames u r = R.rootTy frames s r := by
@@ -2365,10 +2383,10 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
       exact stored
     · rw [targets]
       simp
-    · simp [locHolds, locSelects, concretize, rootSel, stored, Sel.matchesCapture, Loc.boundedAt, boundedIn,
-        shapedAlong, Loc.known]
+    · simp [locHolds, locSelects, concretize, rootSel, stored, Sel.matchesCapture, Held.base, Loc.boundedAt,
+        boundedIn, shapedAlong, Loc.known]
     · rw [named]
-      simp [Held.qualified, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, route]
+      simp [Held.qualified, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
     · simp [Loc.knownTyped, basesTyped, Loc.known]
     · simp [Loc.typedBelow, Loc.readsBelow]
 
@@ -2402,8 +2420,8 @@ theorem rowKeepsSharing : RowKeepsSharing := by
 /-- Part 5c4e: an access at a cover passes REF-2's tests for any selection of
 a holder that survives it and that no record after it rebinds. -/
 theorem rowCoversApart : RowCoversApart := by
-  intro C P Ty _ _ d x h w _ survives free selected cover
+  intro C P Ty _ _ d x h w _ survives _ selected cover
   obtain ⟨G, entry⟩ := d.shares
-  exact coversApart_of (begin_obligations d G) entry x h w survives free selected cover
+  exact coversApart_of (begin_obligations d G) entry x h w survives selected cover
 
 end Kernel.RowShares
