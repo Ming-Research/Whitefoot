@@ -257,6 +257,7 @@ theorem liveFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act
     | own => exact holdsFitExcept_congr h (hlive x hx)
     | ref => rfl
 
+omit [DecidableEq Ty] in
 theorem entryTargetsFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
     {holes : List Place} (hact : ∀ n, Z (.binding act n))
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x)) :
@@ -275,6 +276,7 @@ theorem entryTargetsFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body 
     · have hf : b.inRow x = false := by simpa using hin
       simp [hf]
 
+omit [DecidableEq Ty] in
 theorem temporariesFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
     {holes : List Place} (hact : ∀ n, Z (.binding act n))
     (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i)) :
@@ -647,6 +649,7 @@ theorem heldIn_base {held : Held} (hh : HeldIn Z held) : ∀ q, held.base = some
     cases hq
     exact hh.1
 
+omit [DecidableEq Ty] in
 theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
     {x : String} {held : Held} (hh : HeldIn Z held) :
     heldFits tc s' holes b x held = heldFits tc s holes b x held := by

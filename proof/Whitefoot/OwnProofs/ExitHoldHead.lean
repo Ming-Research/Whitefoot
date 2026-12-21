@@ -20,6 +20,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-! ## The labels a node's events give its successors -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A head frame of a stack that holds what the invariant says is at a labelled node. -/
 theorem label_of_sh {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     {fn j : Nat} {b : Body Ty} (h : stackHolding R store (f :: rest) objs)

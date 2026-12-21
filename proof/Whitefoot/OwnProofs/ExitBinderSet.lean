@@ -46,6 +46,7 @@ theorem rootTy_none (reach : R.Reached m) {r : Root} (hr : BR R m r) {st : Stran
 
 /-! ## The binders of a body and its labels -/
 
+omit [DecidableEq Ty] in
 theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String),
     es.foldlM (fun o e => Ev.openAfter o e) o = some (some x) →
     o = some x ∨ ∃ e ∈ es, ∃ h g, e = Ev.atomicBegin x h g

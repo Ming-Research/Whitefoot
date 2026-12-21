@@ -71,6 +71,7 @@ structure HoldInv (R : Realized C P Ty) (m : Machine P) : Prop where
 
 /-! ## The stack of a strand -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The roots of the statements open in a stack's frames reference the held object. -/
 theorem sh_open_root {store : Store} :
     ∀ (fs : List (Frame P)) (objs : List ObjId), stackHolding R store fs objs →

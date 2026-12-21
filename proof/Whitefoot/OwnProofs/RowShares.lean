@@ -628,12 +628,14 @@ theorem moved_resolve (c : Ctx Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : R
     AllOf (MovedFrom ls) (resolveAccesses c st p) :=
   AllOf.reads (fun _ h => moved_read h) (RowEditEvents.allRead_resolveAccesses c st p)
 
+omit [DecidableEq Ty] in
 theorem placed_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) : AllOf (Placed a) (leafAccesses c a l) := by
   cases l with
   | lit => exact .nil
   | use p mode =>
     cases mode <;> simp only [leafAccesses] <;> exact .append (placed_resolve c a a p) (.cons placed_at .nil)
 
+omit [DecidableEq Ty] in
 theorem moved_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf Ty} (mem : l ∈ ls) :
     AllOf (MovedFrom ls) (leafAccesses c a l) := by
   cases l with

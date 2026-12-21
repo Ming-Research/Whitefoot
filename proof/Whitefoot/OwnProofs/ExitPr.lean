@@ -45,6 +45,7 @@ is awaited by one. -/
 def Pr (R : Realized C P Ty) (m : Machine P) (a : ActId) (x : String) : Prop :=
   ∃ y ∈ m.strands, ∃ g ∈ y.frames, g.act = a ∧ (OpenAt R g x ∨ Wt R y g x)
 
+omit [DecidableEq Ty] in
 theorem label_lt {b : Body Ty} {j : Nat} {l : Option String}
     (h : (b.opensOnEntry[j]?).bind id = some l) : j < b.nodes.length := by
   by_cases hj : j < b.nodes.length
@@ -78,6 +79,7 @@ theorem BeginAt.binder {g : Frame P} {x : String} (h : BeginAt R g x) :
   exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? h3,
     List.mem_filterMap.mpr ⟨Ev.atomicBegin x hh gd, Ev.mem_of_getLast? hl, rfl⟩⟩
 
+omit [Code C P] in
 /-- A protected binding's root is the root of an atomic statement's binding. -/
 theorem Pr.br {m : Machine P} {a : ActId} {x : String} (h : Pr R m a x) :
     BR R m (Root.binding a x) := by
@@ -175,6 +177,7 @@ theorem sh_cons_unlabelled {store : Store} {f : Frame P} {rest : List (Frame P)}
   rw [ite_eq_left ha, hl] at h3
   exact h3
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The root a statement's binding holds does not matter to the frames below. -/
 theorem sh_congr {store store' : Store} :
     ∀ (fs : List (Frame P)) (objs : List ObjId),
@@ -206,6 +209,7 @@ theorem sh_congr {store store' : Store} :
           rw [hs f List.mem_cons_self x ⟨fn, j, b, h1, h2, ha, hl⟩]
           exact hroot
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame moved along an edge to a node with the same label keeps its
 place in the stack. -/
 theorem sh_repoint {store : Store} {f f' : Frame P} {rest : List (Frame P)} {objs : List ObjId}
@@ -234,6 +238,7 @@ theorem sh_repoint {store : Store} {f f' : Frame P} {rest : List (Frame P)} {obj
         rw [sh_cons_open h1' h2 ha hl', hact]
         exact h
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame that is open at no statement passes what is held down. -/
 theorem sh_pop {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     (h : stackHolding R store (f :: rest) objs) (hno : ∀ x, ¬ OpenAt R f x) :
@@ -249,6 +254,7 @@ theorem sh_pop {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : Lis
       | none => exact (sh_cons_closed h1 h2 ha hl).mp h
       | some x => exact absurd ⟨fn, j, b, h1, h2, ha, hl⟩ (hno x)
 
+omit [Code C P] in
 /-- A frame pushed at the first node of a function closes no statement and holds none. -/
 theorem sh_push {store : Store} {c f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     {fn : Nat} {b : Body Ty} (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b)
@@ -260,6 +266,7 @@ theorem sh_push {store : Store} {c f : Frame P} {rest : List (Frame P)} {objs : 
   | true =>
     exact (sh_cons_closed hc hb ha (Body.label_zero b (hasAtomic_pos ha))).mpr h
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The end of a statement leaves the strand holding nothing and the frame at
 a node that is open at none. -/
 theorem sh_end {store : Store} {f f' : Frame P} {rest : List (Frame P)} {o : ObjId} {x : String}
@@ -271,6 +278,7 @@ theorem sh_end {store : Store} {f f' : Frame P} {rest : List (Frame P)} {o : Obj
   obtain ⟨o', _, _, hrest⟩ := (sh_cons_open h1 h2 ha hlab).mp h
   exact (sh_cons_closed h1' h2 ha hlab').mpr hrest
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The statement takes effect: the frame moves to a node open at the statement and the
 strand holds its object. -/
 theorem sh_take {store : Store} {f f' : Frame P} {rest : List (Frame P)} {o : ObjId} {x : String}

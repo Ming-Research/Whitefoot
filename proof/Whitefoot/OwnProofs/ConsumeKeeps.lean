@@ -273,6 +273,7 @@ theorem rootSel_same (h : Released d s s') (hnr : NoRef d s) (act : ActId) (x : 
     · simp only [rootSel, e]
     · rw [rootSel_state_plain p1, rootSel_state_plain p2]
 
+omit [DecidableEq Ty] in
 theorem entryTargetsFit_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
     {b : Body Ty} {act : ActId} {holes : List Place}
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d s act (entryName x)) :
@@ -289,6 +290,7 @@ theorem entryTargetsFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Ty
     · have hf : b.inRow x = false := by simpa using hin
       simp [hf]
 
+omit [DecidableEq Ty] in
 theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
     {b : Body Ty} {act : ActId} {holes : List Place}
     (htmp : ∀ i, Root.binding act (tempName "arg" i) ≠ d)
@@ -850,6 +852,7 @@ theorem refsTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCell
   | some _ => simp
   | none => simp [holderTyped_release h hnr (hholder g hg hv)]
 
+omit [DecidableEq Ty] in
 theorem heldFits_release (h : Released d s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
     {x : String} {held : Held} (hh : HeldAvoids d held) :
     heldFits tc s' holes b x held = heldFits tc s holes b x held := by
@@ -1587,6 +1590,7 @@ theorem suspendedAgree_release {R : Realized C P Ty} {m m' : Machine P} {d : Roo
     · exact ih (holes ++ above.dests) g (fun x hx => hmem x (List.mem_cons_of_mem _ hx))
         (fun x hx => hoff x (List.mem_cons_of_mem _ hx)) hholes' hg hrest
 
+omit [Code C P] in
 /-- A strand's frames still agree after a release of a root they do not read:
 the running frame, but at the places the strand still owes. -/
 theorem stackAgrees_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
@@ -1901,6 +1905,7 @@ theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.s
     rw [hs]
     exact hw
 
+omit [Code C P] in
 theorem stackAgrees_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
     {frames : List (Frame P)} {releasing releasing' : List Place} (hsub : ∀ q ∈ releasing, q ∈ releasing')
@@ -2046,7 +2051,7 @@ theorem frameUnread_of_inaccessible {R : Realized C P Ty} {m : Machine P} {d : R
         (fun ts hts => (((horig fn j b a hn hb ha).2 h hh hv).2 held ts hheld hts).2))
     (fun fn j b a hn hb ha => (horig fn j b a hn hb ha).2)
 
-omit [Code C P] ``` These log lines could not be assigned to a step: What it said: in
+omit [Code C P] in
 /-- The running frame reads nothing of the binding a release of one of its
 own bindings consumes (`ExitFacts.bindingRelease`). -/
 theorem frameUnread_running_binding {R : Realized C P Ty} {m : Machine P} {f : Frame P} {x : String}

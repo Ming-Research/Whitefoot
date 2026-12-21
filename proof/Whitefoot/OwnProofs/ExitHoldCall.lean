@@ -16,6 +16,7 @@ open ExitFacts BinderSet Pr Strands ControlSame
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame open at a statement whose head frame was moved along an edge with the label
 it had was open before the move. -/
 theorem openAt_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty} {x : String}
@@ -26,6 +27,7 @@ theorem openAt_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty} {x : String}
   obtain ⟨ha, hl⟩ := openAt_node h1' hb ho
   exact ⟨fn, j, b, h1, hb, ha, (hlab ha).symm.trans hl⟩
 
+omit [Code C P] in
 /-- A frame at the first node of a function is open at no statement. -/
 theorem not_open_zero {c : Frame P} {fn : Nat} {b : Body Ty} {x : String}
     (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b) : ¬ OpenAt R c x := by

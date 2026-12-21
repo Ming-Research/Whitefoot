@@ -1610,7 +1610,7 @@ private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : 
       | some (.direct k c) => some (src, k, c)
       | some (.binding _ next k) => bindingConstFrom n (FullArguments.key src :: seen) next k
       | _ => none := by
-    rw [bindingConstFrom, if_neg fresh, written]
+    rw [bindingConstFrom, ite_eq_right fresh, written]
     rfl
   generalize (constSteps src none 1 args)[j]? = next at step ⊢
   constructor
@@ -1738,10 +1738,10 @@ private theorem filter_shorter {ds : List FullArguments.Key} {k : FullArguments.
   | cons x xs ih =>
     by_cases h : x = k
     · subst h
-      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp [List.filter_cons]
+      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp
       rw [drop, List.length_cons]
       exact Nat.lt_succ_of_le (List.length_filter_le _ _)
-    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [List.filter_cons, h]
+    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [h]
       rcases List.mem_cons.mp mem with e | t
       · exact (h e.symm).elim
       · rw [keep, List.length_cons, List.length_cons]

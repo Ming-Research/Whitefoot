@@ -371,6 +371,7 @@ theorem lastFn_head {g g' : Frame P} {rest : List (Frame P)}
   | nil => exact h
   | cons b rest => rw [lastFn_cons_cons, lastFn_cons_cons]
 
+omit [DecidableEq Ty] in
 /-- A strand replaced by one of its identity, with the same result, that has
 not completed and whose last frame runs the same function, keeps the shape,
 holding no object or one; its own mode and frames are judged among the strands
@@ -421,6 +422,7 @@ theorem ShapeL.step {xs : List (Strand P)} {st st' : Strand P}
   hsh.stepHold hst hmem hid hres hred hwit (by rw [hhold]; exact (hsh.2.2 st hmem).holding) hcomp' hcomp hr'
     hlast frames mode children
 
+omit [DecidableEq Ty] in
 /-- A strand replaced by its last return or the last step of its cleanup. -/
 theorem ShapeL.finish {xs : List (Strand P)} {st st' : Strand P}
     (hsh : ShapeL tc prog nodeOf xs) (hst : strandAt xs st.id = some st) (hmem : st ∈ xs)

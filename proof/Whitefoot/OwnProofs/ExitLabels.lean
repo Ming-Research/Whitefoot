@@ -53,6 +53,7 @@ theorem Body.labelsUpTo_length (b : Body Ty) (n : Nat) :
     rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
     simp only [Body.labelStep, List.length_append, ih, List.length_singleton]
 
+omit [DecidableEq Ty] in
 theorem Body.labelsUpTo_getElem? (b : Body Ty) (n : Nat) :
     ∀ i, i < n → ((List.range n).foldl b.labelStep [])[i]? =
       some (b.labelInto ((List.range i).foldl b.labelStep []) i) := by
@@ -182,6 +183,7 @@ theorem Ev.openAfter_plain {e : Ev Ty} {o o' : Option String}
        · cases o <;> simp_all
        · cases h)
 
+omit [DecidableEq Ty] in
 theorem foldlM_openAfter_plain : ∀ (es : List (Ev Ty)) (o out : Option String),
     (∀ e ∈ es, (∀ x h g, e ≠ Ev.atomicBegin x h g) ∧ ∀ x, e ≠ Ev.atomicEnd x) →
     es.foldlM (fun o e => Ev.openAfter o e) o = some out → out = o

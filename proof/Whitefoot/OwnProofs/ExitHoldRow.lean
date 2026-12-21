@@ -149,6 +149,7 @@ theorem openAt_node {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
   rw [← (Prod.mk.inj e3).2, ← eb] at hl'
   exact ⟨ha', hl'⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame at a node whose label is closed is open at no statement. -/
 theorem not_open_of_closed {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
     (hg : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
@@ -195,6 +196,7 @@ theorem prS_head {st' : Strand P} {f' : Frame P} {callers : List (Frame P)}
       have hh := List.cons.inj (hfr'.symm.trans hfr2)
       rw [← hact, ← hh.1]
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing the head of a strand's frames keeps the open and awaited bindings but those
 of the head's activation. -/
 theorem pr_set_head {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {callers : List (Frame P)}
@@ -371,6 +373,7 @@ theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : S
   rw [hl]
   exact label_edge rf.closed rf.edges ha rf.hn hl pl.1 pl.2 edge
 
+omit [Code C P] in
 /-- A frame at the first node of a function with a body holds nothing and closes nothing. -/
 theorem sh_single {store : Store} {c : Frame P} {fn : Nat} {b : Body Ty}
     (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :

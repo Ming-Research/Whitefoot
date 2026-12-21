@@ -47,6 +47,7 @@ theorem not_own_of_ref {b : Body Ty} {x : String} {t : Ty} (hd : b.decl? x = som
     b.isOwn x = false := by
   simp [Body.isOwn, hd]
 
+omit [DecidableEq Ty] in
 /-- A binder is no machine name. -/
 theorem binder_not_machine {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {x : String}
     (hn : namesFormed prog = true) (hb : prog[fn]? = some b) (hx : x ∈ b.atomicBinders) :
@@ -160,6 +161,7 @@ theorem dropLast_snoc {α : Type} (pre : List α) (a : α) : (pre ++ [a]).dropLa
     | nil => rfl
     | cons y ys => exact congrArg (List.cons x) ih
 
+omit [DecidableEq Ty] in
 theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option String),
     (∀ e ∈ pre, (∀ x (hh : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin x hh g) ∧
       ∀ x, e ≠ Ev.atomicEnd x) →

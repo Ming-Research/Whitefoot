@@ -156,6 +156,7 @@ theorem allReads_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
       | refine AllReads.cons ?_ ?_
       | split
 
+omit [DecidableEq Ty] in
 theorem allWhole_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     AllWhole ns (leafAccesses c st l) := by
   cases l with

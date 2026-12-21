@@ -114,12 +114,14 @@ theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
   | .unitLit, t, _ => by cases t <;> simp [evalCV]
   | .unresolved _ _, t, _ => by cases t <;> simp [evalCV]
 
+omit h in
 theorem evalList_agree : ∀ (vs : List CValue) (e : Ty), known p m e →
     evalList ((read p m).inventory pr l3) env vs e = evalList (Inventory.ofProgram pr l3 p) env vs e
   | [], _, _ => by simp only [evalList]
   | c :: cs, e, ke => by
     simp only [evalList, evalCV_agree c e ke, evalList_agree cs e ke]
 
+omit h in
 theorem evalFields_agree : ∀ (vs : List CValue) (ts : List Ty) (fault : CFault), (∀ t ∈ ts, known p m t) →
     evalFields ((read p m).inventory pr l3) env vs ts fault =
       evalFields (Inventory.ofProgram pr l3 p) env vs ts fault
