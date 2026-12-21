@@ -249,6 +249,7 @@ import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
 import Whitefoot.ConcurrencyProof.ObjectRoots
+import Whitefoot.ConcurrencyProof.ObjectEvents
 import Whitefoot.ConcurrencyProof.JoinObjectInputs
 import Whitefoot.ConcurrencyProof.JoinFrozen
 import Whitefoot.ConcurrencyProof.JoinWords
