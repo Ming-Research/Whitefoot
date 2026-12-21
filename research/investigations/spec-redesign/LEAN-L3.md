@@ -4197,7 +4197,7 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 source format `ModulesPass` carries. An example in the same file composes
 it with `rootArgumentsLiteral_of`, so `RootArgumentsLiteral` now rests on
 `ConstApplicationSources`, whose expansions (#1383) and receivers (#1385)
-are open, `BoundaryConstsQuiet` (open on the slot cover, see the #1607 section) and `ModuleVerdictSources`. The example is
+are open, `BoundaryConstsQuiet` (#1658, after the slot cover of #1659; see the #1607 section) and `ModuleVerdictSources`. The example is
 not in `TypeProof/RootArguments.lean`, which `ConstsTraced.lean` imports.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
@@ -5432,7 +5432,7 @@ modules premise of either statement.
 **Remaining premises for #1043.** These remain open:
 - `ConstsTraced`, which #1553's `constsTraced_of` derives from
   `ConstApplicationSources` below;
-- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both open on the slot cover (the #1607 section);
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both #1658, after the slot cover of #1659 (the #1607 section);
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
   joins from `ConstApplicationExpansions` (#1383),
   `ConstApplicationPositions` (proved by #1384) and
