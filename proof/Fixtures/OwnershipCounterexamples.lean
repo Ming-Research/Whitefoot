@@ -405,7 +405,7 @@ def escapeThroughParam : Lowered :=
       if p == Place.binding ([], 0) "x" then .ref (Place.binding ([], 1) "r") else v) id)] }
 
 #guard premisesHold escapeThroughParam
-#guard firstUnrealized escapeThroughParam == some "function 1 node 0: what it leaves"
+#guard firstUnrealized escapeThroughParam == some "function 1 node 0: what it writes"
 #guard writesOtherRoot escapeThroughParam (1, 0)
 #guard (checkRun escapeThroughParam).stuck escapeThroughParam
 #guard ((rootFrame (checkRun escapeThroughParam).machine).map (·.2.point)) == some (0, 3)
@@ -511,11 +511,11 @@ def holeBelowLen : Owned := storage 2 2 0 [some (u 1), none]
 def lenPastCap : Owned := storage 5 2 0 [some (u 1), some (u 2)]
 
 #guard premisesHold (windowRead holeBelowLen 1)
-#guard firstUnrealized (windowRead holeBelowLen 1) == some "function 0 node 0: what it leaves"
+#guard firstUnrealized (windowRead holeBelowLen 1) == some "function 0 node 0: what it writes"
 #guard !((checkRun (windowRead holeBelowLen 1)).of "NoHoleObserved").isEmpty
 #guard !windowShaped cells "Slots<u64>" lenPastCap
 #guard premisesHold (windowRead lenPastCap 3)
-#guard firstUnrealized (windowRead lenPastCap 3) == some "function 0 node 0: what it leaves"
+#guard firstUnrealized (windowRead lenPastCap 3) == some "function 0 node 0: what it writes"
 #guard !((checkRun (windowRead lenPastCap 3)).of "NoHoleObserved").isEmpty
 
 /-! ## Two subscripts of a ring proved apart that select one slot
@@ -2020,7 +2020,9 @@ owns an allocation. The statement now takes premises part L2's construct
 table owes: its rows keep the handles the store holds (`RowsKeepHandles`),
 which `droppedHandle`'s ring initialization does not, and its graphs leave no
 owner to a return (`programReleasesOwners`), which `returnLiveBox` and
-`returnLiveHandle` do not. That a control's result lands on a place that owns
+`returnLiveHandle` do not. Realization now also checks that an
+initialization writes its source's value (`writesMatchSources`), which
+refuses `droppedHandle`'s step as well. That a control's result lands on a place that owns
 nothing is now part of the program's form (`resultsLandDead` in
 `programFormed`), which the frame invariant reads too and which
 `overwrittenHandle` and `overwrittenByCall` do not have. -/
@@ -2075,17 +2077,24 @@ def overwrittenByCall : Lowered :=
         nd [.share "y" (.leaf (lit (u 0))) "u64"] [1],
         nd [.ret (some (.leaf (mv (B "y")))) none] []] }] }
 
-/-- Whether a run ends with status 0, a status holding no handle, with every
-step realizing its node, and the handle of object `o` given once and never
-ended: `ReleasedExactlyOnce`'s count at the end fails. -/
-def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
+/-- Whether a run ends with status 0, a status holding no handle, and the
+handle of object `o` given once and never ended: `ReleasedExactlyOnce`'s
+count at the end fails. -/
+def handleLost (L : Lowered) (o : ObjId) : Bool :=
   let r := checkRun L
-  realizedThroughout r && r.exit == some 0 &&
-    (r.machine.ended.map fun h => h.handleList.isEmpty) == some true &&
+  r.exit == some 0 && (r.machine.ended.map fun h => h.handleList.isEmpty) == some true &&
     handlesGiven r.machine.trace o == 1 && handlesEnded r.machine.trace o == 0
 
+/-- `handleLost`, with every step realizing its node. -/
+def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
+  realizedThroughout (checkRun L) && handleLost L o
+
+-- The ring's initialization writes another value than its source's, which
+-- realization now refuses at that step (`writesMatchSources`); the run still
+-- loses the handle.
 #guard premisesHold droppedHandle
-#guard handleNeverEnded droppedHandle ([], 0)
+#guard firstUnrealized droppedHandle == some "function 0 node 3: what it writes"
+#guard handleLost droppedHandle ([], 0)
 #guard ((checkRun droppedHandle).of "ReleasedExactlyOnce").isEmpty
 #guard premisesHold returnLiveBox
 #guard realizedThroughout (checkRun returnLiveBox) && (checkRun returnLiveBox).exit == some 0
@@ -2340,8 +2349,10 @@ private def twice : Lowered := { two with
 #guard premisesHold two && stepPremisesHold two
 #guard (checkRun two).exit == some 0 && (checkRun two).findings.isEmpty
 #guard premisesHold twice
-#eval expectEq "twice's unrealized step" ((checkRun twice).of "realizes")
-  ["function 0 node 5: open state"]
+-- The move writes `u` another handle than the one it reads, which
+-- realization refuses at that step (`writesMatchSources`).
+#eval expectEq "twice's unrealized steps" ((checkRun twice).of "realizes")
+  ["function 0 node 3: what it writes", "function 0 node 5: open state"]
 #guard ((checkRun twice).of "ExitsWalkTheirType").isEmpty
 #eval expectEq "only the move writes the wrong handle" ((checkRun twice).of "RowsKeepHandles")
   ["function 0 node 3"]
@@ -2421,7 +2432,8 @@ private def stuckRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
 #eval expectEq "three's run" ((checkRun three).exit, (checkRun three).findings.map fun (k, w) => k ++ ": " ++ w)
   (some 0, ([] : List String))
 #eval expectEq "thrice's premises and stop" [premisesHold thrice, (checkRun thrice).stuck thrice] [true, true]
-#eval expectEq "thrice's unrealized steps" ((checkRun thrice).of "realizes") []
+#eval expectEq "thrice's unrealized steps: the moves that write another handle"
+  ((checkRun thrice).of "realizes") ["function 0 node 4: what it writes", "function 0 node 5: what it writes"]
 #eval expectEq "the moves write the wrong handle" ((checkRun thrice).of "RowsKeepHandles")
   ["function 0 node 4", "function 0 node 5"]
 #eval expectEq "agreement, sharing, then validity, agreement and a stuck owed step after release"
@@ -2588,7 +2600,9 @@ In `tempInScopeExit` a self-tail call's node lists its argument temporary
 exit ends, and the exit, which releases only declared bindings, does not
 release it. Every step realizes its node and every premise holds; the first
 run ends with the first handle never ended, and the second ends an owner its
-scope exit does not release. The statement now takes walks that end exactly
+scope exit does not release. Realization now also checks that an
+initialization writes its source's value (`writesMatchSources`), which
+refuses `misfitAtExit`'s ring initialization as well. The statement now takes walks that end exactly
 the handles of the values they meet (`ExitsWalkTheirType`), which the release
 of `r` does not, and scope exits that list only declared bindings
 (`scopesNameDeclared` in `programReleasesOwners`), which the second graph
@@ -2646,8 +2660,12 @@ def returnsAndTransfers (L : Lowered) : Bool :=
     | _ => true) && tailCallsTransfer L.prog
 
 #guard premisesHold misfitAtExit && programReleasesOwners cells misfitAtExit.pr misfitAtExit.prog
-#guard realizedThroughout (checkRun misfitAtExit) && ((checkRun misfitAtExit).of "RowsKeepHandles").isEmpty
-#guard handleNeverEnded misfitAtExit ([], 0)
+-- The ring's initialization writes another ring than its source's, which
+-- realization now refuses at that step (`writesMatchSources`); the run still
+-- loses the handle.
+#guard firstUnrealized misfitAtExit == some "function 0 node 3: what it writes" &&
+  ((checkRun misfitAtExit).of "RowsKeepHandles").isEmpty
+#guard handleLost misfitAtExit ([], 0)
 #eval expectEq "misfitAtExit's exits whose walks miss a handle" ((checkRun misfitAtExit).of "ExitsWalkTheirType")
   ["function 0 node 3"]
 #guard missesOnly tempInScopeExit ["namesFormed"] && returnsAndTransfers tempInScopeExit
@@ -6353,8 +6371,11 @@ private def displacedUndeclared : Lowered :=
     unformedNodes L, stuckAtAssignment && r.stuck L, realizedThroughout r))
   (true, [(0, 0)], true, true)
 
+-- The initialization writes a box where its source is the word 1, which
+-- realization refuses at that step (`writesMatchSources`); `pendingMisfit`
+-- is the instance only the pending destination's fit refuses.
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
-  (some "function 0 node 0: what it leaves")
+  (some "function 0 node 0: what it writes")
 
 /-- In a copying update the argument fits but the pending target still
 has to hold a scalar if it holds anything [OP-12]. Keep the argument
@@ -6380,7 +6401,7 @@ def boxBeforeUpdate : Lowered :=
 #guard premisesHold boxBeforeUpdate && agreesIn boxBeforeUpdate (0, 0) (fun _ s => s)
 #guard rowOwnership boxBeforeUpdate (0, 0) == some false
 #eval expectEq "a box awaiting overwrite by a copying update" (firstUnrealized boxBeforeUpdate)
-  (some "function 0 node 0: what it leaves")
+  (some "function 0 node 0: what it writes")
 
 /-! ### Projecting a field from the reference binding itself [REF-1, OWN-17]
 
@@ -7055,7 +7076,9 @@ def unresolvedWrite : Lowered :=
    missesOnly { L with prog := L.prog.set 1 declared } ["rowsCover"])
 
 #guard entryTakesNothing unresolvedWrite.prog
-#guard firstUnrealized unresolvedWrite == some "function 1 node 0: what it leaves"
+-- `z`'s initialization writes a reference where its source is the word 0
+-- (`writesMatchSources`).
+#guard firstUnrealized unresolvedWrite == some "function 1 node 0: what it writes"
 #guard (checkRun unresolvedWrite).exit == some 0
 #guard agreesIn unresolvedWrite (1, 1) fun _ s => s
 #guard (match stepAt unresolvedWrite (1, 1), unresolvedWrite.prog[1]? with
