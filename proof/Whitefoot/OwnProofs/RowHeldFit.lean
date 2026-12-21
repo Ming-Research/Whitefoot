@@ -514,7 +514,7 @@ theorem sparse_point {F G : Owned → List Path → Bool} {ps ps' : List Path} :
     · cases qs with
       | nil =>
         have hc : (pathsUnder ps (start + gap)).contains [] = true := by simpa using h.1
-        simp [vac gap find_cell hc]
+        rw [vac gap find_cell hc, Bool.true_or]
       | full a b => exact ful gap _ find_cell (by simp) h.1
       | vacant b => exact ful gap _ find_cell (by simp) h.1
     · have e : start + gap + 1 + j = start + (gap + 1 + j) := by omega
@@ -690,7 +690,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
                     unfold slotFilled at h
                     simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
                       List.nil_append, List.cons_append, List.singleton_append, List.reverse_reverse] at h
-                    simpa [hs, hd] using h
+                    simpa [hs, hd, hkey'] using h
                   have mem := List.contains_iff_mem.mp filled
                   obtain ⟨k, hk, hkj⟩ := List.mem_map.mp mem
                   have kb := (mem_offsets.mp hk).2
@@ -1071,7 +1071,7 @@ theorem restore_core (law : LawfulCells tc)
                   unfold slotFilled at hfill
                   simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
                     List.nil_append, List.cons_append, List.singleton_append, List.reverse_reverse] at hfill
-                  simpa [hst, hd] using hfill
+                  simpa [hst, hd, hkey'] using hfill
                 obtain ⟨w', hxw⟩ := slot_of_holds (j := j) hg (by simp [Store.holds, hgw])
                 simp only [hxw]
                 exact filled
