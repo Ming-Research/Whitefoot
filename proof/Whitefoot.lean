@@ -650,6 +650,7 @@ import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputArgumentReports
 import Whitefoot.TypeProof.InputArgumentBindings
 import Whitefoot.TypeProof.InputArgumentRoots
+import Whitefoot.TypeProof.InputArgumentApplications
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
