@@ -98,7 +98,7 @@ theorem MemberOccurrence.path {d : DeclView} (use : MemberOccurrence d pt s q)
   have inPath : { q with comps := q.comps.dropLast } ∈ q.callablePaths := by
     simp [Modules.Path.callablePaths, long]
   rcases use with ⟨_, e, mem, _, _, rfl⟩ | ⟨k, rest, token⟩
-  · exact Selection.written_entry mem _ List.mem_cons_self _ inPath
+  · exact Selection.written_stream mem _ List.mem_cons_self _ inPath
   · obtain ⟨_, _, _, hw, hm⟩ := Resolution.raw_origin token
     exact Selection.written_raw hw _ hm _ inPath
 
@@ -257,7 +257,6 @@ theorem Checked.table (h : Checked u sc) {dst : NameScope} (other : Checked u ds
   have resolved := interface_resolved group
   have hit := (Resolution.interface_lookups (s := (sc.d.sitesAt 0 0 sc.d.site).argument)
     resolved.1 resolved.2 h.locals).2
-  unfold Resolution.bindUse at hit
   have ok := (clean h.ok).binding
   simp only [bindingFaults, binds, hit, success] at ok
   split at ok <;> try contradiction
@@ -300,7 +299,7 @@ theorem Checked.publish (h : Checked u sc) (reports : ApplicationReportChecks)
   have resolved := interface_resolved group
   have path : q ∈ sc.d.paths := by simp [Modules.DeclView.paths, binds]
   have hit := (Resolution.interface_lookups (s := sc.d.site) resolved.1 resolved.2 h.locals).2
-  have home := h.source.declaration (use := Resolution.bindUse q sc.d.site) (.inr path) hit
+  have home := h.source.declaration (use := bindUse q sc.d.site) (.inr path) hit
   have other := h.enter reports pass records home loc
   have decl : dst.d = iface := by
     obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
