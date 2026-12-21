@@ -4016,8 +4016,9 @@ owns the correction, its regression guards, the two statements
 correspondence) and the proof of `RootArgumentsLiteral` from them.
 #1553 proves `ConstsTraced` after #1319 and #1318 merge, since the
 closed applications reach `ConstSourceInputs` only through #1318's
-generalized `ConstApplicationFacts`. #1554 proves `BoundaryConstsQuiet`
-after #1319 merges. #1552, which carries #1320's proof of the value
+generalized `ConstApplicationFacts`. #1554 was to prove
+`BoundaryConstsQuiet` after #1319 merged; it corrected the model and
+reduced the statement to two others, which #1607 proves (below). #1552, which carries #1320's proof of the value
 types, may use the latter for the consts of a result type written at an
 interface.
 
@@ -4094,7 +4095,7 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 source format `ModulesPass` carries. An example in the same file composes
 it with `rootArgumentsLiteral_of`, so `RootArgumentsLiteral` now rests on
 `ConstApplicationSources`, whose expansions (#1383) and receivers (#1385)
-are open, `BoundaryConstsQuiet` (#1554) and `ModuleVerdictSources`. The example is
+are open, `BoundaryConstsQuiet` (#1607) and `ModuleVerdictSources`. The example is
 not in `TypeProof/RootArguments.lean`, which `ConstsTraced.lean` imports.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
@@ -4154,6 +4155,123 @@ the record is outside the source format, which `ModulesPass` requires.
 **Size.** `ConstsTraced.lean` has 1,436 lines and the probe 246; the
 other files of the model gain 49 lines. The estimate was 1,500 to
 3,000 lines for the proof.
+
+### The interface declaration and its definition (#1554)
+
+#1554 set out to prove `BoundaryConstsQuiet`. Five of the model's premises
+turned out wider than the specification, each shown by a counterexample in
+`proof/Fixtures/RootArgumentsProbe.lean` whose guards evaluate every
+executable premise of the statement. The model now follows the
+specification at each, and the specification is unchanged.
+
+1. **Record parts by kind** (`Boundary`). A bodiless interface function
+   with an interface member passed `SourceFormat`, and its member's const
+   root asked a question the definition did not. `SourceRecord.kindShape`
+   (`TypeProof/Domains.lean`) gives each GRAM-2 declaration form its own
+   parts, and `SourceFormat` carries it as `kinds`. The probe proves
+   `¬ SourceFormat p` (before: run 50613551296 at `978aec0bb`).
+2. **FN-3 for an introduction naming a binding** (`BindingGroup`).
+   `groupFaults` checked an introduction's binders only when its path named
+   an interface, and `expandParams` classed a binding introduction's
+   binders by spelling. FN-3's condition 3 now refuses an introduction
+   whose path names no interface (`df5ba8c61`; red before on `6b6470237`,
+   run 50620361223).
+3. **A function parameter's row** (`RowSplit`). MOD-15 compared a
+   function parameter's signature as one flat stream, so `- 1` could move
+   from a result type into the row. `effectRow` requires a row to start
+   with `pure`, `reads` or `writes` (GRAM-2's `effects`, EFF-1), in
+   `genericParam`'s `"fn"` alternative and in `kindShape`.
+4. **MOD-15's binders in written types** (`FnParamConst`,
+   `FnParamBinder`). `normalize` read a const argument's name as a generic
+   binder whenever a generic of that spelling existed, function
+   parameters included, and applied one-atom contract definitions to
+   header types. Written types are now read through `typeGens`, the
+   binder list with each function parameter's name masked, and take no
+   atom (`63d2c8789`). Rows and clauses, a function parameter's own
+   included, still rename every generic binder: `NestedClause` keeps a
+   definition that swaps two function parameters a clause calls rejected
+   (red before on `8bb513060`, run 50630946944).
+5. **A function parameter's results and its row** (`ResultRow`). With
+   result names unread, an interface declaration could name a second
+   result `pure`, and its definition write that result's tokens after its
+   row's `pure` (guards true in run 50637821764 at `d9b259167`). MOD-15
+   now compares a function parameter's signature by its parts:
+   `NGeneric.sig`, an `NFnSig` of parameters, results, row, `waits` and
+   clauses (`b5b864ca2`). `RowSplit` and `ResultRow` are regression
+   guards at `generic 2`. The clauses were still one token stream, as on
+   main, with each clause's kind and each definition's name dropped, so
+   `requires x > 0` corresponded to `ensures x > 0` (`ClauseKind`, red in
+   run 50745329362), and two compound definitions whose names traded
+   places corresponded with their uses kept. A function
+   parameter's contract is now normalized as the signature's own, by
+   `contractNames` and `nclause`: clause by clause, its one-atom
+   definitions erased and its contract-local binders renamed by first use.
+
+The conformance and runs stages of the `proof` check show no verdict
+moving (runs 50634732843 and 50637821764). The spec's wording at FN-3's
+condition 3 and MOD-15's "a use of it" is left to the owner.
+
+**What #1554 proves.** `TypeProof/BoundaryConsts.lean` locates the pair,
+`boundaryPair`: a caller's scope and the definition's are one declaration,
+or the interface record's bodiless declaration and the definition MOD-15
+compares with it. `constNameFound` reads a const name's successful lookup
+off an accepted module's empty `moduleStaged`. `boundaryConstsQuiet_of`
+derives `BoundaryConstsQuiet` from two open statements of an
+`InterfacePair`: `L3.InterfaceSlotsCovered`, that each boundary slot
+asking a question at a literal vector has a definition slot asking one,
+and `L3.InterfaceGroupsQuiet`, the group part of `constQuestions`.
+`pointwise_of_flatMap` is the core of the token decoding below.
+
+**What #1607 inherits.** #1607 proves the two statements, then
+`BoundaryConstsQuiet` and `BoundaryConstTypes`. The sizes are guesses from
+reading the definitions.
+- (b) Roots, 200 to 300 lines. The bodiless declaration's const roots are
+  its header types, its function parameters' signature types and its const
+  generics' types (MOD-7 and `kindShape` leave no others). The header
+  types share indices with the definition's; the const generics' types sit
+  `applicationRoots.length` further on at the definition. The cover works
+  by membership, since `localConstQuestions` is a `filterMap`.
+- (c) Resolution, 500 to 800 lines. Equal `identity` texts and successful
+  lookups give one target and `DeclView`, or locals at one binder
+  position. `resolveName` takes an alias first, then `visibleDecls`,
+  whose interface record sees only its own declarations; MOD-4 refuses an
+  alias a declaration would shadow; `InventoryConditionsGiveOnce` gives
+  one entry per name and domain; prelude texts carry the spelling.
+- (d) Decoding, 300 to 400 lines. Each type's normalized list is the
+  `flatMap` of one image per token. Continuation literals (`<k>`,
+  `qualifier<a>` and the `infix_op` atoms) never start an image, which
+  starts with a primitive keyword, a numeral, `fn`, `[]` or a name; with
+  the arity counts of `SourceRecord.arguments`, an image followed by a
+  token or by the end of the list cuts at one place. The cross pair of a
+  type name and a const term of one identity needs the next item's answer.
+- (f) The slot walk, 1,000 to 1,500 lines, over `slotsIn`, `slotsAt`,
+  `takeItems`, `constSteps`, `constItemSteps` and `stepSlot`. Observations
+  that shorten it: a lookup reads no site, so firing is independent of
+  sites; a binding declaration has no const locals, so a binding step's
+  slot never fires; both scopes' `Clean` reports (`ArgumentHeads.lean`)
+  give each interface application an introduction; with
+  `moduleStaged = []`, `WrittenReports` makes a slot's receiver the type
+  of the const names it holds, which MOD-15 makes equal on both sides, and
+  a slot with no receiver fires only on a value fault, which fires at any
+  receiver; `constParamIndex` agrees through `typeGens` given FN-3's kinds
+  check of each group binder against one interface.
+- (g) The group part, 200 to 400 lines: one `groupScope`, from the group
+  path's identity, and the same forwarded indices.
+
+Two cases found by reading have no counterexample yet and are #1607's
+first questions:
+- `shape` and `kindShape` give no declaration's name a token class, so the
+  model admits a binding named with an IDENT, which GRAM-2 excludes. A
+  type name in one header and a const term in the other could then share
+  one `.ident` identity at one position, and a binding expands to several
+  positions. GRAM-2's name classes in `kindShape`, with the const term's
+  lookup, exclude the pair; without them the proof needs an FN-2 argument
+  through group expansion.
+- `groupUse` drops a generic type binder, whose class it does not admit,
+  so a module-level interface or binding of the binder's spelling could
+  give the two headers different `groupTarget`s. TYPE-6's `competes`
+  makes the two compete, so the proof extracts that from
+  `type6Inventory = []`.
 
 ### Layout cycles (#1064)
 
@@ -5104,7 +5222,7 @@ the declaration lookup selects, and `lookupBoundary` in
 `TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
 function with a separate interface declaration has its definition in a
 different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
-for #1554, states that under MOD-15 the two headers expand to the same
+for #1607, states that under MOD-15 the two headers expand to the same
 const parameter types.
 
 **A shared counterexample.** `BoundaryConstTypes` fails in the current
@@ -5121,14 +5239,14 @@ interface
 at `a872bbb50`). The witness passes `ModulesPass` by #1554's `passed`
 lemma on its branch. The statement stays as written. Narrowing it to the
 positions the proof uses would not help, because position 0 is a const
-position the body reads. Both statements rest on #1554's planned FN-3
-correction, which refuses an introduction that names a binding, so the
-witness no longer passes their modules premise.
+position the body reads. #1554's FN-3 correction refuses an
+introduction that names a binding, so the witness no longer passes the
+modules premise of either statement.
 
 **Remaining premises for #1043.** These remain open:
 - `ConstsTraced`, which #1553's `constsTraced_of` derives from
   `ConstApplicationSources` below;
-- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both for #1554 after that correction;
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both for #1607;
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
   joins from `ConstApplicationExpansions` (#1383),
   `ConstApplicationPositions` (proved by #1384) and
