@@ -6447,6 +6447,48 @@ def branchWith (w : Owned) : Owned := .agg false 1 (Parts.ofList [some (u 1), so
 
 end PairParts
 
+/-! ## ValueActsCovered: a read that names an older value with no content
+
+A read of a version along a path that an older value of the state already
+reads names that value again (`readVer`) and publishes its type's facts
+over it, which ask that it has a content. A read that names an older value
+makes no node, so `NewNodesTaken` asks nothing of it, and `ActTaken` asked
+of a read besides only that its root is valid and that it is a version
+read. The state below is well formed and holds the read `r1` of `a`'s
+version at `i` with no fact over it. At the arrival `i` is 5 and `a` holds
+two elements, so `r1` has no content and the arrival is covered. The read
+of `a` at `i` names `r1` again, and the state after it does not cover the
+arrival. `r1` is an old node, so every valuation that keeps the old
+contents (`ActOutput`) gives it none. `ActTaken` now asks that the value a
+read names has a content: the read was made, so its value exists. -/
+
+namespace ReusedReadNoContent
+
+def st0 : Cx := (stateAtEntry cx (sigOf [("a", .arr u64, false)])).perform (.own "i" u64)
+def st : Cx := { st0 with nodes := ⟨"r1", .val (.read "entry a" [.index "i"]), u64⟩ :: st0.nodes }
+def a : ArrivalAt cx := arriveCx [("a", .owned (arrV [1, 2]))]
+def v : SValuation := val a [("entry a", arrV [1, 2])] [("i", o 5)]
+def act : Act cx := .read "x" "a" [.index "i"]
+
+#guard st.WellFormed
+#guard covers st a v
+#guard act.formedIn st
+-- What `ActTaken` asked first: no node is new, the root is no formal, and
+-- the read is a version read.
+#guard (st.perform act).nodes.length == st.nodes.length
+#guard formalValid st a "a" && st.versionRead "a" [.index "i"]
+#guard (st.perform act).canon "x" == "r1"
+#guard (probs (st.perform act) a v).any (·.endsWith "names a value with no content")
+-- What `ActTaken` asks now fails here.
+#guard (contentIn (evalAll cx v (st.perform act)) ((st.perform act).canon "x")).isNone
+-- With `i` at 1 the value has a content and the state after the read covers the arrival.
+def v1 : SValuation := val a [("entry a", arrV [1, 2])] [("i", o 1)]
+#guard covers st a v1
+#guard (contentIn (evalAll cx v1 (st.perform act)) ((st.perform act).canon "x")).isSome
+#guard covers (st.perform act) a v1
+
+end ReusedReadNoContent
+
 /-! ## UntouchedKeepsCovered: what another strand's step may write
 
 Between two arrivals of one activation, other strands step. `SymRun.others`
