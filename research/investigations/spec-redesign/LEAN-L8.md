@@ -1560,6 +1560,30 @@ state it is applied to well formed. The owner's question
 `transfers-extend-header-states` on item 901 chose this over proving the two
 states well formed in piece 8 itself.
 
+### Agreement across iterations (item 901)
+
+`UnwrittenKept` compared each next-header arrival only with the one before,
+by `headerOverlay`, which takes a part's presence from the later content
+wherever either side's part holds no value. The comparison does not compose:
+`VacatedSlot` in `Fixtures/StateCounterexamples.lean` is a loop that writes
+only `xs[i].hi`, whose first iteration leaves slot 1 vacant and whose second
+refills it with a pair whose `lo` differs from the entering one. Each step
+passes, and the header, whose version reads every unwritten place at its
+entering content, covers the second arrival and not the third. A program
+can vacate a slot only by writing the slot, which the header does not list,
+so the premise was too weak rather than the header wrong.
+[Run 50836123847](https://github.com/Ming-Research/Whitefoot/actions/runs/50836123847/job/156895776716)
+on `ac44f8143` checked the instance's guards. The premise now also asks
+that every content the earlier arrival's content agrees with by the overlay
+agree so with the later one's, for an ordinary root and for a formal's
+observation alike. The fixture proves that the corrected premise refuses the
+third arrival and that an iteration that keeps both slots and writes only
+their `hi` passes it for every earlier content. The owner's question
+`unwritten-kept-across-iterations` on item 901 chose this over comparing each
+arrival with the arrival on entering the loop and over a condition that the
+loop keep the shape above each written place. The composition (#893) proves
+the new conjunct of each real iteration's writes.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
