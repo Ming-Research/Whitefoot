@@ -208,13 +208,29 @@ theorem pr_set_head {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {cal
     · exact Or.inl ⟨st, hmem, g, by rw [hfr]; exact List.mem_cons_of_mem _ hg, hact, Or.inl ho⟩
   · exact Or.inl ⟨y, hy', hpy⟩
 
+/-- A binding a frame's saved destination names is an earlier activation of the frame's
+own origin. -/
+theorem destsBelowAct (h : R.Reached m) {st : Strand P} (mem : st ∈ m.strands)
+    {f : Frame P} (hf : f ∈ st.frames) {d : Place} (hd : d ∈ f.dests) {a : ActId} {x : String}
+    (hr : d.root = .binding a x) : a.1 = f.act.1 ∧ a.2 < f.act.2 := by
+  obtain ⟨hbef, hne⟩ := StackOrder.destsBelow h mem f hf d hd
+  rw [hr] at hbef hne
+  obtain ⟨e1, e2⟩ := hbef
+  refine ⟨e1, ?_⟩
+  rcases Nat.lt_or_eq_of_le e2 with lt | eq
+  · exact lt
+  · exfalso
+    have : a = f.act := Prod.ext e1 eq
+    subst this
+    exact hne x rfl
+
 /-- No place that any strand's frame saves as a destination is the root of a binding of
 the running frame's activation: a frame saves only bindings of strictly older activations. -/
 theorem new_root_fresh (reach : R.Reached m) {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers) {y : Strand P} (hy : y ∈ m.strands)
     {f2 : Frame P} (hf2 : f2 ∈ y.frames) {d : Place} (hd : d ∈ f2.dests) {x : String}
     (hroot : d.root = .binding f.act x) : False := by
-  obtain ⟨h1, h2⟩ := StackOrder.destsBelowAct reach hy hf2 hd hroot
+  obtain ⟨h1, h2⟩ := destsBelowAct reach hy hf2 hd hroot
   have own := reached_inv1 reach.1 reach.2.2.1
   have o1 := own.2.2 y hy f2 hf2
   have o2 := own.2.2 st hmem f (by rw [hfr]; exact List.mem_cons_self)

@@ -9190,9 +9190,10 @@ a lemma about rows. It needed new facts, which the invariant carries:
 entry node and the running-frame clause, which also gives the start state its
 body), `controlMatches` through `ControlEdge`, `reached_inv1` and
 `StackOrder` (activation order, counts, and the order of saved destinations,
-which `StackOrder.destsBelowAct` states for a binding), `ExitHistory.due_at`
-and `FrameStep`'s counters for fresh activations and strands. The one change to
-a file outside this work is that theorem in `OwnProofs/StackOrder.lean`.
+which `destsBelow` gives and `Hold.destsBelowAct` in `ExitHoldRow.lean` reads
+for a binding), `ExitHistory.due_at` and `FrameStep`'s counters for fresh
+activations and strands. No file outside this work's new modules changed but
+the module list, the theorem table and this record.
 
 **Runs.** The `proof` check passed on these commits, with the time of its
 build stage against its budget in that run:
