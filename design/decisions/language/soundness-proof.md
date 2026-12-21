@@ -438,7 +438,7 @@ A later child's ordinary inputs at a cut are proved in five parts: the statement
 
 ### decision child-run-sources-proof-has-two-parts
 The child run's sources are proved in two parts: the corrections with the fields that need no walk of the isolated run, then that walk with the four fields that do.
-- replaced: proving the child run's sources in one item was on main; the architect changed it for the owner, because the proved fields and the held/kept correction would wait for several thousand lines of new walk proof, and the proof of the child's reference locality and other work that depends on the correction would wait too.
+- replaced: proving the child run's sources in one item was on main; the architect changed it for the owner, because the proved fields and the held/kept correction would wait for several thousand lines of new walk proof, and other work that depends on the correction would wait too.
 
 ### decision child-run-facts-are-stated-in-child-sources
 ChildSources states each fact of a child's whole isolated run that the launch and sibling proofs read, such as where an access lies and that each event is made inside it; they do not track events.
