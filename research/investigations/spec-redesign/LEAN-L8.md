@@ -1540,6 +1540,40 @@ still checks that both facts reuse `B` directly.
 passed both implications and their controls. Neither clause of
 `TransfersExtend` takes an arrival as a premise.
 
+### The return read sources (item 902)
+
+`CallReadSources` asked of each referent read of a selected return clause
+`∃ r e ty, info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧
+σ.referent e.ty = some ty ∧ st.readsTarget r = true → SelectedSource …`.
+Lean reads the implication inside the existential, so an `e` whose type
+has no referent satisfies it for every call, and `CallContinuationCovered`
+was given nothing of where a returned referent read takes its value.
+Item 902 replaced it by `ReturnSelectionSource`, the form `ReadSources`
+has at a point: for the reference the call passes for the read's
+parameter, where the state reads that reference's target, the frame's
+binding holds what the selected path gives in the store the read selects.
+The section `OverlappingActuals`, "the return read sources say nothing of
+a selection", of `Fixtures/StateCounterexamples.lean` proves the old
+conjunct for every call (`oldSelection_holds`), shows a frame whose `arg`
+holds the second slot while the one selected target of `&p` resolves to
+the whole array, where the old conjunct holds and the corrected one fails
+(`selection_bad`), and proves the corrected one on the frame the call
+returns (`selection_returned`).
+
+The correction strengthens a premise of `CallContinuationCovered` and of
+`SymRun`'s continuation case. `Describes` now has one more obligation at
+every real call: SAFE-2's assembly (L14 by the skeleton) proves it, with the
+resolution and validity of the selections that L4 supplies (see the
+hand-offs above), and the composition of part L8 (#893) does not.
+`selection_returned` is the evidence that a real call can give it.
+
+O3876 asked whether a routed range postcondition whose upper bound reads
+a payload field, at a result of another variant, left the continuation's
+fact undefined while `ExitHolds` held vacuously. Item 510 had already
+corrected it by guarding the whole clause by the route (`Fact.route`,
+`Fact.Selected`), and `RoutedBound` is that instance: its range `0 <= i < bt`
+reads `bt` from the `Branch` payload and the continuation covers a `Jump`.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted

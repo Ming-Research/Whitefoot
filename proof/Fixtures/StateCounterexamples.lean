@@ -4233,9 +4233,10 @@ has no referent satisfies it, whatever the call (`oldSelection_holds`).
 The state of `after false` has one target for `&p`, which `readOnly` passes
 as `arg` and whose postcondition reads `arg^`. A return frame whose `arg`
 holds a reference to the second slot is not the place that target selects:
-the old conjunct holds there and the corrected one, `ReturnSelectionSource`,
-does not (`selection_bad`). On the frame the call actually returns, the
-corrected one holds (`selection_returned`). -/
+the old conjunct holds there and the corrected one, which `CallReadSources`
+now asks as `ReturnSelectionSource`, does not (`selection_bad`). On the
+frame the call actually returns, the corrected one holds
+(`selection_returned`), so a real call can give it. -/
 
 def readOnly : CallInfo stSetting :=
   { forwarded with contract := { forwarded.contract with
@@ -4251,14 +4252,6 @@ def oldSelection (st : St) (info : CallInfo stSetting) (v : SValuation)
   ∀ atEntry, u.selection = some atEntry → ∃ r e ty,
     info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧ stSetting.referent e.ty = some ty ∧
     st.readsTarget r = true →
-      SelectedSource stSetting st v (if atEntry then f.entry else f.now) r e.held ty
-
-/-- The corrected conjunct: each reference the argument passes whose
-target the state reads gives the frame's value from the selected path. -/
-def newSelection (st : St) (info : CallInfo stSetting) (v : SValuation)
-    (f : RelFrame stSetting.toRelSetting) (u : ReadUse) : Prop :=
-  ∀ atEntry, u.selection = some atEntry → ∀ r, info.refs.lookup u.root = some r →
-    st.readsTarget r = true → ∃ e ty, f.lookup u.root = some e ∧ stSetting.referent e.ty = some ty ∧
       SelectedSource stSetting st v (if atEntry then f.entry else f.now) r e.held ty
 
 theorem oldSelection_holds (st : St) (info : CallInfo stSetting) (v : SValuation)
@@ -4290,7 +4283,7 @@ private theorem readOnly_arg : readOnly.refs.lookup "arg" = some "&p" := rfl
 
 theorem selection_bad (u : ReadUse) (hr : u.root = "arg") (hs : u.selection = some false) :
     oldSelection (after false) readOnly (v false) (returnAt (.ref (slot 1))) u ∧
-      ¬ newSelection (after false) readOnly (v false) (returnAt (.ref (slot 1))) u := by
+      ¬ ReturnSelectionSource stSetting (after false) readOnly (v false) (returnAt (.ref (slot 1))) u := by
   refine ⟨oldSelection_holds _ _ _ _ _, fun h => ?_⟩
   obtain ⟨e, ty, he, hty, t, hfilt, hat⟩ :=
     h false hs "&p" (by rw [hr]; exact readOnly_arg) rfl
@@ -4310,7 +4303,7 @@ theorem selection_bad (u : ReadUse) (hr : u.root = "arg") (hs : u.selection = so
   cases hat
 
 theorem selection_returned (u : ReadUse) (hr : u.root = "arg") (hs : u.selection = some false) :
-    newSelection (after false) readOnly (v false) (returnAt (capture false)) u := by
+    ReturnSelectionSource stSetting (after false) readOnly (v false) (returnAt (capture false)) u := by
   intro atEntry hsel r hlook _
   rw [hs] at hsel
   cases hsel
