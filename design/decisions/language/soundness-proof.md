@@ -63,11 +63,13 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
-### decision l8-has-eleven-parallel-proofs-and-a-separate-composition
-After one item supplies L8's shared corrections, lemmas and interfaces, eleven proof items run in parallel and a separate item composes their proofs once all eleven have merged.
+### decision l8-has-parallel-proof-pieces-and-a-separate-composition
+After one item supplies L8's shared corrections, lemmas and interfaces, twelve proof items run in parallel and a separate item composes their proofs once all twelve have merged.
 - rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
 - rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
+- rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the item that states it; the architect rejected it for the owner, because the eleven pieces would then wait for that proof as well as for the statement.
+- rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the composition; the architect rejected it for the owner, because that proof would start only once every piece had merged, last on the path, and a wrong comparison would show last.
 
 ### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
 Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
@@ -95,7 +97,7 @@ L3 has one interface, 21 pieces in `proof/Whitefoot/TypeProof/` using concurrent
 - replaced: the plan to prove the module verdicts in one item was on main; the architect changed it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
 
 ### decision lean-source-typing-requires-source-records
-L3's `ModulesPass` requires raw verdicts, recorded interfaces, unfilled typing, own-file qualified uses, complete token streams, record parts and name classes by kind, const names unlike foreign keys.
+`ModulesPass` needs raw verdicts, recorded interfaces, unfilled typing, own-file qualified uses, full token streams, parts and name classes by kind, const names not foreign keys, IDENT module paths.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
 - rejected: an agent proposed computing const slots by declaration kind instead; the architect rejected it for the owner, because it changes chapter 6's own definitions, every merged proof that reads const slots would need rechecking, and the grammar fact would be hidden in a computation.
 - rejected: an agent proposed the record parts premise for functions only; the architect rejected it for the owner, because the same gap would stay in structs, interfaces and the other forms, whose fields and members the value type and const source proofs read.
@@ -229,6 +231,10 @@ L3's declaration reports and CONST-2 on the restricted input have four parts: th
 ### decision l3-lookups-place-the-found-module
 L3's lookup proof shows that a covered lookup in a retained scope finds a declaration only of the target module or a request, and the typing proof reads it from `Lookups`.
 - rejected: an agent proposed proving in the typing work that the requests cover the dependency closure and the bundle's selection; the architect rejected it for the owner, because it would repeat the lookup proof's reasoning, an estimated 600 to 1,000 lines.
+
+### decision l3-restricted-lookups-state-their-targets
+L3's restricted-input lookup statement also states that retained lookups reach retained declarations and that group paths resolve alike, which the lookup proof proves.
+- rejected: an agent proposed proving them in the expansion proof; the architect rejected it for the owner, because the facts are then derived once and the expansion proof need not wait for the lookup proof.
 
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2 covers the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`, in four parts.
@@ -510,6 +516,10 @@ A taken member's comparison checks a word wherever neither execution has recorde
 ### decision frozen-values-at-a-nested-join-have-two-parts
 The frozen values at a nested join are proved in two parts: the frozen root's event facts as public lemmas beside the one-step law, then the join statement from them.
 - rejected: an agent proposed proving the event facts and the join statement in one item; the architect rejected it for the owner, because 800 to 1,300 lines would be written in one piece and one review would cover both.
+
+### decision words-at-a-nested-join-are-proved-in-one-part
+The words at a nested join are proved in one item: the word root's event fact beside the one-step law and the join statement from it.
+- rejected: an agent proposed two items, the event fact first and then the join proof; the architect rejected it for the owner, because the fact is 150 to 250 lines that nothing else reads, a second item adds a round, and a parallel split would add a premise to the shared statement.
 
 ### decision member-transfers-keep-the-launch
 The ordinary and join statements keep the member's launch through steps and nested joins, and the prefix family assigns each child the launch its starter saved.
