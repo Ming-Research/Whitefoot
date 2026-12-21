@@ -3423,11 +3423,14 @@ the proof needed besides the statements of #1130:
   atomic statement holds, and the two filtered queues keep that release
   only where the object is live on both sides. No premise relates an
   older object's life across the two executions. The proof takes the
-  open statement `SoloHeldObjectsLive` (a member run alone from its actual
+  statement `SoloHeldObjectsLive` (a member run alone from its actual
   launch keeps live each object its statement holds), used for the
   starter directly and for the child through the actual-copy run that
-  `Contributions` pairs with the varied one; #1629 proves it from #827's
-  `HeldObjectsLive` and `HolderPrefixesMembers`.
+  `Contributions` pairs with the varied one. #1168 left it open; #1629
+  proves it without premises in `ConcurrencyProof/SoloHeld.lean`, from
+  the ordinary run's invariant at the member's launch and the member's
+  own steps, borrowing neither of #827's open `HeldObjectsLive` and
+  `HolderPrefixesMembers`.
 - *The child's launch.* The child's clause of `JoinLaunch.stack` now also
   says that the child owes nothing at its launch, which the child's record
   along its run starts from; it only strengthens a conclusion.
