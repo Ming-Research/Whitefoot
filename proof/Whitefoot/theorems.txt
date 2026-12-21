@@ -360,12 +360,17 @@ RootCycleTransfer L3 open
 # are open.
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
-# #1554 proves it after #1319 merges.
+# TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
+# two statements below (#1554).
 BoundaryConstsQuiet L3 open
+# The slots of the local questions and the groups of a defined function's
+# interface declaration and its definition (#1554). #1607 proves them.
+L3.InterfaceSlotsCovered L3 open
+L3.InterfaceGroupsQuiet L3 open
 # The const parameter types of that interface declaration and of the
 # definition, position by position, under MOD-15 (#1552). Like
-# BoundaryConstsQuiet it fails on an introduction naming a binding until
-# #1554's FN-3 correction refuses one; #1554 then proves both.
+# BoundaryConstsQuiet it failed on an introduction naming a binding, which
+# #1554's FN-3 correction refuses; #1607 proves both.
 BoundaryConstTypes L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
@@ -852,9 +857,9 @@ MemberJoinSiblingsApart L12 proved memberJoinSiblingsApart
 # have proved them.
 MemberJoinObjects L12 open
 # #1599 ConcurrencyProof/ObjectRoots.lean
-ObjectRootSteps L12 open
-AbsentRootsEmpty L12 open
-JoinChildrenFresh L12 open
+ObjectRootSteps L12 proved objectRootSteps
+AbsentRootsEmpty L12 proved absentRootsEmpty
+JoinChildrenFresh L12 proved joinChildrenFresh
 # #1600 ConcurrencyProof/JoinObjectInputs.lean
 JoinObjectInputsHold L12 open
 # #1601 ConcurrencyProof/JoinFrozen.lean
