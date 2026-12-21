@@ -1410,23 +1410,6 @@ private theorem occupied_fit {e : Ty} {ps : Parts} {k i : Nat} {v : Owned}
     | full w r => exact ih (ps := r) (k := k + 1) (Bool.and_eq_true_iff.mp hf).2 hg
 
 omit [DecidableEq Ty] in
-private theorem mem_pathsUnder {ex : List Path} {i : Nat} {p : Path} :
-    p ∈ pathsUnder ex i ↔ i :: p ∈ ex := by
-  constructor
-  · intro mem
-    obtain ⟨x, hx, eq⟩ := List.mem_filterMap.mp mem
-    cases x with
-    | nil => simp at eq
-    | cons k rest =>
-      by_cases same : k = i
-      · subst same
-        simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at eq
-        subst eq
-        exact hx
-      · simp [same] at eq
-  · exact RowKept.down
-
-omit [DecidableEq Ty] in
 /-- A part that no exemption names holds a value that fits its type but
 at the exemptions under it. -/
 private theorem field_at_except {ex : List Path} {ts : List Ty} {ps : Parts} {k i : Nat} {u : Ty}
@@ -1709,8 +1692,8 @@ private theorem TargetAt.slot {len head cap k : Nat} (h : TargetAt tc store rt t
   obtain ⟨w, hget⟩ := window_slot hl (by simp [he]) hw hg hd hk
   have steps : (tc.primitive t || tc.handle t) = false := by
     obtain ⟨v0, hg0, hf0⟩ := h.value
-    rw [hg0] at hg
-    cases Held.owned.inj (Option.some.inj hg)
+    have same : v0 = v := Held.owned.inj (Option.some.inj (hg0.symm.trans hg))
+    subst same
     cases v0 with
     | agg heap tag ps => exact fitsTy_agg_steps hf0
     | _ => simp [Owned.at?] at hget

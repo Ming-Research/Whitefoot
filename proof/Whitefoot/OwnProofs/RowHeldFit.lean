@@ -1373,7 +1373,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).1
     have lroot := local_root outside resolved hs.selection hq hroot
     have live := validRootsLive C P Ty d.R d.fn d.j d.b d.output d.reached.1.1 d.reached.1.2.1 d.body
-      (.inr d.out) h hm hv w.loc hloc x lroot hown
+      (.inr (.inl d.out)) h hm hv w.loc hloc x lroot hown
     have lf := rowLiveFit C P Ty d
     unfold liveFit at lf
     have bf := List.all_eq_true.mp lf x live
