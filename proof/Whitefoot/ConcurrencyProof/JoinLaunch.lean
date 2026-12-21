@@ -1701,28 +1701,6 @@ theorem pause (facts : MemberFacts c env J V den T m)
   have sound := facts.obligations y key start pos.birth proved n pos.alone
   exact ⟨valid, unended, (path born.valid suffix).2 _ mem, taken, sound.1, sound.2.1⟩
 
-/-- The obligations of a member at a position of its isolated run are proved,
-and the run has not ended the execution. The member is no root context. -/
-theorem soloProved (facts : MemberFacts c env J V den T m)
-    (pos : MemberPosition c env m y key t start n) (live : m.ended = none) :
-    J.obligations ((V key.origin key.site).member key.index) = .proved ∧ n.ended = none ∧
-      y ≠ [] := by
-  obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := pos.birth
-  have born := progress (path (initial c) reached).1 step
-  obtain ⟨ne, b, launch, origin, site, index⟩ :=
-    born.birth y key mem absent taken m reached suffix
-  have free := MemberSite.unbarred launch facts.faithful.sites facts.permitted index
-  simp [Member.barred] at free
-  have proved : J.obligations ((V key.origin key.site).member key.index) = .proved := by
-    rw [origin, site]; exact free.2
-  have began : start.ended = none := by
-    cases suffix with
-    | refl => exact live
-    | step _ _ _ _ first _ => exact stepAt_live first
-  obtain ⟨_, unended⟩ :=
-    alone facts pos.birth ne proved born.valid began (.refl _) pos.alone
-  exact ⟨proved, unended, ne⟩
-
 
 /-! ## The next isolated step, before comparing controls -/
 

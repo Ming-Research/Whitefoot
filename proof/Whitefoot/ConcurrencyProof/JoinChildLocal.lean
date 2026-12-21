@@ -42,12 +42,12 @@ theorem find_below (z : StrandId) (l : List (Strand P)) (x : StrandId) :
     by_cases hx : t.id = x
     · subst hx
       by_cases hz : z.isPrefixOf t.id = true
-      · simp [List.filter_cons, hz, ih]
-      · simp [List.filter_cons, hz, List.find?_cons]
+      · simp [hz, ih]
+      · simp [hz]
     · have hne : (t.id == x) = false := by simpa using hx
       by_cases hp : z.isPrefixOf t.id = true
-      · simp [List.filter_cons, hp, ih, hne, List.find?_cons]
-      · simp [List.filter_cons, hp, ih, hne, List.find?_cons]
+      · simp [hp, ih, hne]
+      · simp [hp, ih, hne]
 
 theorem strand_below (z : StrandId) (m : Machine P) (x : StrandId) :
     (below z m).strand? x = if z.isPrefixOf x = true then none else m.strand? x :=
@@ -63,24 +63,13 @@ theorem isContext_below {z x : StrandId} {m : Machine P} :
   · have p : ¬ z <+: x := fun p => h (List.isPrefixOf_iff_prefix.mpr p)
     simp [h, p]
 
-/-- Every context at or above the child's own storage is on the child's
-side of the contexts that remain. -/
-theorem same_below {z w : StrandId} {m : Machine P} (h : z <+: w) : Same (below z m) z w := by
-  intro x hx
-  obtain ⟨_, nz⟩ := isContext_below.mp hx
-  constructor
-  · exact fun p => ov_prefix_trans p h
-  · intro p
-    rcases ov_prefix_total _ _ _ p h with q | q
-    · exact q
-    · exact (nz q).elim
-
 /-! ## The invariants at the launch, on the actual path -/
 
-private theorem along {m : Machine P} (adv : Advances c env m) (r : Machine P)
-    (compat : ∀ t, PassesThrough c env m t → Compatible r t)
+private theorem along {m : Machine P} (adv : Ordinary.Advances c env m) (r : Machine P)
+    (compat : ∀ t, PassesThrough c env m t → Ordinary.Compatible r t)
     {u v : Machine P} (pre : Reaches c env (Machine.start c) u) (path : Reaches c env u v)
-    (post : Reaches c env v m) (start : State r u) : State r v ∧ Ordinary.Keeps u v := by
+    (post : Reaches c env v m) (start : Ordinary.State r u) :
+    Ordinary.State r v ∧ Ordinary.Keeps u v := by
   induction path with
   | refl => exact ⟨start, .refl⟩
   | step a b d src step tail ih =>
@@ -95,22 +84,22 @@ context of `r` is a context of the endpoint. -/
 theorem stateAt {m : Machine P} (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (r : Machine P) (hr : ∀ x, IsContext r x → IsContext m x) {u : Machine P}
     (pre : Reaches c env (Machine.start c) u) (post : Reaches c env u m) :
-    State r u ∧ Compatible r u := by
-  have adv := advances facts live
-  have empty : ∀ t, PassesThrough c env m t → Compatible ({} : Machine P) t := by
+    Ordinary.State r u ∧ Ordinary.Compatible r u := by
+  have adv := Ordinary.advances facts live
+  have empty : ∀ t, PassesThrough c env m t → Ordinary.Compatible ({} : Machine P) t := by
     rintro t _ x k _ ⟨a, lookup, _⟩
     cases lookup
   have index : ∀ u : Machine P, Reaches c env (Machine.start c) u → Reaches c env u m →
-      State ({} : Machine P) u :=
+      Ordinary.State ({} : Machine P) u :=
     fun u p q => (along adv {} empty (.refl _) p q (.initial _ _)).1
   have keep : ∀ a b : Machine P, Reaches c env (Machine.start c) a → Reaches c env a b →
       Reaches c env b m → Ordinary.Keeps a b :=
     fun a b p q r' => (along adv {} empty p q r' (index a p (appendPath q r'))).2
-  have compat : ∀ t, PassesThrough c env m t → Compatible m t := by
+  have compat : ∀ t, PassesThrough c env m t → Ordinary.Compatible m t := by
     rintro t ⟨pre, post⟩ x k listed
     exact (index m facts.reached (.refl _)).index.apart x k
       ((keep t m pre post (.refl _)).members _ listed)
-  have compatR : ∀ t, PassesThrough c env m t → Compatible r t :=
+  have compatR : ∀ t, PassesThrough c env m t → Ordinary.Compatible r t :=
     fun t h x k listed ctx => compat t h x k listed (hr x ctx)
   exact ⟨(along adv r compatR (.refl _) pre post (.initial _ _)).1, compatR u ⟨pre, post⟩⟩
 
@@ -174,15 +163,6 @@ theorem emit_members (m : Machine P) (s : StrandId) (ks : List EvKind) :
   unfold Machine.emit
   split <;> rfl
 
-theorem noteClaims_members : ∀ (as : List Access) (m : Machine P),
-    (m.noteClaims as).members = m.members
-  | [], _ => rfl
-  | a :: as, m => by
-    have ih := noteClaims_members as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
-
 /-- Intermediate operations that neither read nor register members nor
 change the strands. -/
 structure Quiet (m n : Machine P) : Prop where
@@ -203,18 +183,16 @@ theorem of_fields (t : n.trace = m.trace) (s : n.strands = m.strands)
 theorem trans (a : Quiet m n) (b : Quiet n u) : Quiet m u :=
   ⟨a.trace.trans b.trace, b.strands.trans a.strands, b.members.trans a.members⟩
 
-theorem emit (h : Quiet m n) (s : StrandId) (ks : List EvKind) (ok : ∀ k ∈ ks, NoRead k) :
+theorem emit (h : Quiet m n) {s : StrandId} {ks : List EvKind} (ok : ∀ k ∈ ks, NoRead k) :
     Quiet m (n.emit s ks) :=
   ⟨h.trace.trans (Grown.emit n s ks ok), (Machine.emit_strands n s ks).trans h.strands,
     (emit_members n s ks).trans h.members⟩
 
-theorem count (h : Quiet m n) (o : StrandId) (k : Counts) : Quiet m (n.setCounts o k) :=
+theorem count (h : Quiet m n) {o : StrandId} {k : Counts} : Quiet m (n.setCounts o k) :=
   ⟨h.trace, h.strands, h.members⟩
 
-theorem drops (h : Quiet m n) (as : List ActId) : Quiet m (n.dropActivations as) :=
+theorem drop (h : Quiet m n) {a : ActId} : Quiet m (n.dropActivation a) :=
   ⟨h.trace, h.strands, h.members⟩
-
-theorem drop (h : Quiet m n) (a : ActId) : Quiet m (n.dropActivation a) := h.drops [a]
 
 end Quiet
 
@@ -224,8 +202,8 @@ theorem write_quiet {m n : Machine P} {s : StrandId} {hs : List ObjId} {p : Plac
   unfold lifecycleWrite at h
   dsimp only at h
   split at h <;> cases h
-  exact (Quiet.of_fields rfl rfl rfl).emit _ _
-    (ofWrite_noRead { kind := .write, place := p } p v rfl)
+  refine Quiet.emit ?_ (ofWrite_noRead { kind := .write, place := p } p v rfl)
+  exact Quiet.of_fields rfl rfl rfl
 
 theorem pairs_quiet {s : StrandId} {hs : List ObjId} {ws : List (Place × Held)} {m n : Machine P}
     (h : writePairs m s hs ws = .ok n) : Quiet m n := by
@@ -247,12 +225,13 @@ theorem create_quiet {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : Obj
   unfold create at h
   dsimp only at h
   refine Quiet.trans ?_ (write_quiet h)
-  refine (Quiet.of_fields rfl rfl rfl).emit _ _ ?_
-  intro k hk
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-  rcases hk with rfl | rfl
-  · trivial
-  · exact noRead_write _
+  refine Quiet.emit ?_ ?_
+  · exact Quiet.of_fields rfl rfl rfl
+  · intro k hk
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+    rcases hk with rfl | rfl
+    · trivial
+    · exact noRead_write _
 
 theorem share_quiet {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjId} {dest : Place}
     (h : share m s hs o dest = .ok n) : Quiet m n := by
@@ -260,7 +239,9 @@ theorem share_quiet {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjI
   split at h
   · split at h
     · refine Quiet.trans ?_ (write_quiet h)
-      exact (Quiet.of_fields rfl rfl rfl).emit _ _ (noRead_of_quiet (by simp))
+      refine Quiet.emit ?_ (noRead_of_quiet ?_)
+      · exact Quiet.of_fields rfl rfl rfl
+      · simp
     · contradiction
   · contradiction
 
@@ -275,10 +256,14 @@ theorem endHandle_quiet {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option
       split at h
       · simp only [Except.ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact (Quiet.of_fields rfl rfl rfl).emit _ _ (noRead_of_quiet (by simp))
+        refine Quiet.emit ?_ (noRead_of_quiet ?_)
+        · exact Quiet.of_fields rfl rfl rfl
+        · simp
       · simp only [Except.ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact (Quiet.of_fields rfl rfl rfl).emit _ _ (noRead_of_quiet (by simp))
+        refine Quiet.emit ?_ (noRead_of_quiet ?_)
+        · exact Quiet.of_fields rfl rfl rfl
+        · simp
 
 theorem endHandles_quiet {s : StrandId} {os : List ObjId} {m n : Machine P} {qs : List Pending}
     (h : endHandles m s os = .ok (n, qs)) : Quiet m n := by
@@ -305,11 +290,12 @@ theorem release_quiet {w : Owned → List ObjId} {m n : Machine P} {s : StrandId
   · next value store _ _ =>
     have first : Quiet m (({ m with store } : Machine P).emit s
         [.access { kind := .consume, place := p }]) := by
-      refine (Quiet.of_fields rfl rfl rfl).emit _ _ ?_
-      intro k hk
-      simp only [List.mem_singleton] at hk
-      subst hk
-      exact noRead_consume _
+      refine Quiet.emit ?_ ?_
+      · exact Quiet.of_fields rfl rfl rfl
+      · intro k hk
+        simp only [List.mem_singleton] at hk
+        subst hk
+        exact noRead_consume _
     cases value with
     | ref =>
       cases h
@@ -321,7 +307,8 @@ theorem release_quiet {w : Owned → List ObjId} {m n : Machine P} {s : StrandId
       refine first.trans (Quiet.trans ?_ (endHandles_quiet h))
       split
       · exact Quiet.refl
-      · exact (Quiet.of_fields rfl rfl rfl).emit _ _ (noRead_of_quiet (by simp))
+      · refine Quiet.emit Quiet.refl (noRead_of_quiet ?_)
+        simp
   · contradiction
 
 theorem life_quiet {m n : Machine P} {s : StrandId} {x : ObjId} {dest : Option Place}
@@ -330,8 +317,10 @@ theorem life_quiet {m n : Machine P} {s : StrandId} {x : ObjId} {dest : Option P
   split at ok <;> try contradiction
   rename_i ob _
   split at ok <;> try contradiction
-  have event : Quiet m ((m.setObj x { ob with live := false }).emit s [.endOfLife x dest.isSome]) :=
-    (Quiet.of_fields rfl rfl rfl).emit _ _ (noRead_of_quiet (by simp))
+  have event : Quiet m ((m.setObj x { ob with live := false }).emit s [.endOfLife x dest.isSome]) := by
+    refine Quiet.emit ?_ (noRead_of_quiet ?_)
+    · exact Quiet.of_fields rfl rfl rfl
+    · simp
   cases dest <;> simp only at ok
   · split at ok <;> try contradiction
     cases ok
@@ -340,12 +329,13 @@ theorem life_quiet {m n : Machine P} {s : StrandId} {x : ObjId} {dest : Option P
     split at ok <;> try contradiction
     split at ok <;> try contradiction
     cases ok
-    refine event.trans ((Quiet.of_fields rfl rfl rfl).emit _ _ ?_)
-    intro k hk
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl
-    · exact noRead_consume _
-    · exact noRead_write _
+    refine event.trans (Quiet.emit ?_ ?_)
+    · exact Quiet.of_fields rfl rfl rfl
+    · intro k hk
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+      rcases hk with rfl | rfl
+      · exact noRead_consume _
+      · exact noRead_write _
 
 /-- In-order members register members under the running origin. -/
 theorem inOrder_members (o : StrandId) (site : Nat) :
@@ -434,8 +424,10 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
   case call entry args dests resume =>
     simp only [applyControl] at step
     cases step
-    exact Plain.ofQuiet (((Quiet.of_fields rfl rfl rfl).emit _ _
-      (noRead_of_quiet (JoinWrites.bindQuiet _ _))).count _ _) rfl rfl
+    refine Plain.ofQuiet ?_ rfl rfl
+    refine Quiet.count (Quiet.emit ?_ (noRead_of_quiet ?_))
+    · exact Quiet.of_fields rfl rfl rfl
+    · exact JoinWrites.bindQuiet _ _
   case ret results =>
     simp only [applyControl] at step
     cases fs with
@@ -444,8 +436,9 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
       all_goals first
         | (cases step; done)
         | (cases step
-           exact Plain.ofQuiet' ((Quiet.of_fields rfl rfl rfl).emit _ _
-             (noRead_of_quiet (by simp))))
+           refine Plain.ofQuiet' (Quiet.emit ?_ (noRead_of_quiet ?_))
+           · exact Quiet.of_fields rfl rfl rfl
+           · simp)
         | (rename_i hw
            cases step
            exact Plain.ofQuiet (write_quiet hw) rfl rfl)
@@ -465,8 +458,9 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
           repeat' split at step
           all_goals first | (cases step; done) | (cases step; rfl)
         subst eq
-        exact Plain.ofQuiet ((((Quiet.of_fields rfl rfl rfl).emit _ _
-          (noRead_of_quiet (JoinWrites.endQuiet _ _))).drop _).trans (pairs_quiet hw)) rfl rfl
+        refine Plain.ofQuiet (Quiet.trans (Quiet.drop (Quiet.emit Quiet.refl ?_)) (pairs_quiet hw))
+          rfl rfl
+        exact noRead_of_quiet (JoinWrites.endQuiet _ _)
   case tail entry args rel =>
     simp only [applyControl] at step
     split at step
@@ -474,8 +468,10 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
     split at step
     · contradiction
     cases step
-    exact Plain.ofQuiet (((Quiet.of_fields rfl rfl rfl).emit _ _
-      (noRead_of_quiet (JoinWrites.bindQuiet _ _))).count _ _) rfl rfl
+    refine Plain.ofQuiet ?_ rfl rfl
+    refine Quiet.count (Quiet.emit ?_ (noRead_of_quiet ?_))
+    · exact Quiet.of_fields rfl rfl rfl
+    · exact JoinWrites.bindQuiet _ _
   case start => exact absurd nw (by simp [Control.waits])
   case join => exact absurd nw (by simp [Control.waits])
   case joinOne => exact absurd nw (by simp [Control.waits])
@@ -488,7 +484,7 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
     split at step
     · next hc => simp [nov] at hc
     · cases step
-      exact inOrder_plain (Quiet.count Quiet.refl _ _) _ _ 0 ms _
+      exact inOrder_plain (Quiet.count Quiet.refl) _ _ 0 ms _
         (noRead_of_quiet (JoinWrites.flatQuiet fun x => by
           obtain ⟨g, _, args⟩ := x
           exact JoinWrites.bindQuiet _ _)) rfl rfl
@@ -497,7 +493,7 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
     split at step
     · next v2 e =>
       cases step
-      exact Plain.ofQuiet ((create_quiet e).count _ _) rfl rfl
+      exact Plain.ofQuiet (Quiet.count (create_quiet e)) rfl rfl
     · cases step
   case share obj dest next =>
     simp only [applyControl] at step
@@ -513,7 +509,8 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
       refine Plain.ofQuiet ?_ rfl rfl
       split
       · exact Quiet.refl
-      · exact (Quiet.of_fields rfl rfl rfl).emit _ _ (noRead_of_quiet (by simp))
+      · refine Quiet.emit Quiet.refl (noRead_of_quiet ?_)
+        simp
     · cases step
   case host fn args waits dest writes next =>
     have nw' : waits = false := nw
@@ -526,15 +523,17 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
         split at step
         · next v3 e' =>
           cases step
-          exact Plain.ofQuiet ((((Quiet.count Quiet.refl _ _).emit _ _
-            (noRead_of_quiet (by simp))).trans (pairs_quiet e)).trans (write_quiet e')) rfl rfl
+          refine Plain.ofQuiet (Quiet.trans (Quiet.trans
+            (Quiet.emit (Quiet.count Quiet.refl) (noRead_of_quiet ?_)) (pairs_quiet e))
+            (write_quiet e')) rfl rfl
+          simp
         · cases step
   case input dest next =>
     simp only [applyControl] at step
     split at step
     · next v2 e =>
       cases step
-      exact Plain.ofQuiet ((write_quiet e).count _ _) rfl rfl
+      exact Plain.ofQuiet (Quiet.count (write_quiet e)) rfl rfl
     · cases step
 
 /-- A step the strand owes. -/
@@ -560,8 +559,8 @@ theorem pendingQuiet {u v : Machine P} {t : Strand P} {p : Pending} {e : List Ef
     split at step
     · cases step
     · cases step
-      exact Plain.ofQuiet (((Quiet.of_fields rfl rfl rfl).emit _ _
-        (noRead_of_quiet (JoinWrites.endQuiet _ _))).drop _) rfl rfl
+      refine Plain.ofQuiet (Quiet.drop (Quiet.emit Quiet.refl ?_)) rfl rfl
+      exact noRead_of_quiet (JoinWrites.endQuiet _ _)
 
 /-! ## The row of a step -/
 
@@ -639,9 +638,11 @@ theorem traceLocal {r u v : Machine P} {s z : StrandId} (mv : Move r u v s) (hs 
 
 /-! ## The walk of the isolated run -/
 
-/-- What the isolated run keeps, against `r`, from the launch `b0`. -/
+/-- What the isolated run keeps, against `r`, from the launch `b0`: the
+invariants of the actual execution, the members it registered, the child
+running, and a trace that grows by accesses at places local to the child. -/
 structure Inv (r : Machine P) (z : StrandId) (b0 w : Machine P) : Prop where
-  state : State r w
+  state : Ordinary.State r w
   members : ∀ x ∈ w.members, x ∈ b0.members ∨ z <+: x.1
   mode : ∀ x ∈ w.strands, x.id = z → x.mode = .run
   trace : ∃ tail, w.trace.toList = b0.trace.toList ++ tail ∧
@@ -650,28 +651,21 @@ structure Inv (r : Machine P) (z : StrandId) (b0 w : Machine P) : Prop where
 /-- The facts about `r` the walk needs. -/
 structure Setup (r : Machine P) (z : StrandId) (b0 : Machine P) : Prop where
   ctx : ∀ x, IsContext r x → ¬ z <+: x
-  compat : Compatible r b0
+  compat : Ordinary.Compatible r b0
 
 theorem Inv.commit {r : Machine P} {z : StrandId} {b0 v : Machine P} (h : Inv r z b0 v)
     (eff : List Effect) : Inv r z b0 (Kernel.commit v eff) := by
   have state := h.state
   exact ⟨⟨state.index.data rfl rfl (fun _ => Nat.le_refl _) state.index.objects,
     state.refs, state.strands,
-    fun d hd p hp => (state.pending d hd p hp).move (fun _ z => z) rfl rfl rfl,
+    fun d hd p hp => (state.pending d hd p hp).move (fun _ w => w) rfl rfl rfl,
     state.parent, state.within, state.live, state.exclusive⟩,
     h.members, h.mode, h.trace⟩
-
-theorem Inv.compat {r : Machine P} {z : StrandId} {b0 w : Machine P} (su : Setup r z b0)
-    (inv : Inv r z b0 w) : Compatible r w := by
-  intro x k hx ctx
-  rcases inv.members (x, k) hx with old | below
-  · exact su.compat x k old ctx
-  · exact su.ctx x ctx below
 
 /-- A row step. -/
 theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand P}
     {eff : List Effect} (values : StartArgsAreValues c) (su : Setup r z b0) (inv : Inv r z b0 u)
-    (rows : SoloRow c env u z) (cur : Current r u a) (found : u.strand? z = some a)
+    (rows : SoloRow c env u z) (cur : Ordinary.Current r u a) (found : u.strand? z = some a)
     (pending : a.pending = []) (mode : a.mode = .run)
     (step : rowStep c env.solo u { a with steps := a.steps + 1 } = .next v eff)
     (running : v.ended = none) : Inv r z b0 v := by
@@ -683,57 +677,62 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
   split at step
   · cases step
   rename_i store events ctl run
-  have rr : RowStart r u a g gs := ⟨cur, frames, mode, pending⟩
+  have rr : Ordinary.RowStart r u a g gs := ⟨cur, frames, mode, pending⟩
   have exec : execRow a.reach (Code.rowAt c g.point g.act) u.store [] = .ok store events ctl := run
   obtain ⟨nw, src, _, ne⟩ := rows a g gs store events ctl found mode pending frames exec
   have src' := RowSources.solo src
-  have loc := RowLocal.ofSources src' cur.state.refs (by rw [rr.frame.act]; exact rr.frame.same)
-    cur.ok.copies
+  have loc := RowLocal.ofSources src' cur.state.refs
+    (by rw [rr.frame.act]; exact rr.frame.same) cur.ok.copies
   have data := Built.row cur.state.refs loc exec
-  have plain := ctlQuiet (fun _ _ => rfl) nw ne step
+  have plain := ctlQuiet (env := env.solo) (fun _ _ => rfl) nw ne step
   have above : z <+: g.origin := by
     have h := rr.frame.above
     rw [id] at h
     exact h
-  have compat : Compatible r v := by
+  have compat : Ordinary.Compatible r v := by
     intro x k hx ctx
     rcases plain.members (x, k) hx with old | ⟨i, hi⟩
-    · rw [data.members] at old
-      rcases inv.members _ old with o0 | zx
+    · have old' : (x, k) ∈ (u.afterRow a.id store events).members := old
+      rw [data.members] at old'
+      rcases inv.members _ old' with o0 | zx
       · exact su.compat x k o0 ctx
       · exact su.ctx x ctx zx
     · have hi' : x = g.origin ++ [i] := hi
       exact su.ctx x ctx (by rw [hi']; exact ov_prefix_trans above ⟨[i], rfl⟩)
-  have mv : Move r u v a.id := by
+  have mv : Ordinary.Move r u v a.id := by
     refine rr.control data loc src' ?_ step compat running
     intro e args d k walk eq
-    subst ctl
+    subst eq
     exact values g.point g.act a.reach _ _ _ e args d k walk exec
   obtain ⟨rowMore, req, rkinds⟩ := rowGrow u a.id store events
   obtain ⟨ctlMore, ceq, cno⟩ := plain.trace
   have total : v.trace.toList = u.trace.toList ++ (rowMore ++ ctlMore) := by
-    rw [ceq, req, List.append_assoc]
+    have h1 : v.trace.toList = (u.afterRow a.id store events).trace.toList ++ ctlMore := ceq
+    have h2 : (u.afterRow a.id store events).trace.toList = u.trace.toList ++ rowMore := req
+    rw [h1, h2, List.append_assoc]
   obtain ⟨tot, teq, tloc⟩ := traceLocal mv id total cno (by
     intro e he x hk
     have mem := rkinds e he
     rw [hk] at mem
     have place := rowPlace mem
-    have := loc.places x.place place
-    rw [id] at this
-    exact this)
+    have here := loc.places x.place place
+    rw [id] at here
+    exact here)
   obtain ⟨tail0, h0, hloc⟩ := inv.trace
   refine ⟨mv.state, ?_, ?_, ⟨tail0 ++ tot, ?_, ?_⟩⟩
   · intro x hx
     rcases plain.members x hx with old | ⟨i, hi⟩
-    · rw [data.members] at old
-      exact inv.members x old
+    · have old' : x ∈ (u.afterRow a.id store events).members := old
+      rw [data.members] at old'
+      exact inv.members x old'
     · right
       rw [hi]
       exact ov_prefix_trans above ⟨[i], rfl⟩
   · intro y hy hid
     rcases plain.strands y hy with old | ⟨_, hm⟩
-    · rw [data.strands] at old
-      exact inv.mode y old hid
+    · have old' : y ∈ (u.afterRow a.id store events).strands := old
+      rw [data.strands] at old'
+      exact inv.mode y old' hid
     · exact hm.trans mode
   · rw [teq, h0, List.append_assoc]
   · intro e he x hk
@@ -744,7 +743,7 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
 /-- A step that carries out one owed cleanup. -/
 theorem pendingCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand P}
     {p : Pending} {rest : List Pending} {eff : List Effect} (inv : Inv r z b0 u)
-    (cur : Current r u a) (found : u.strand? z = some a) (pending : a.pending = p :: rest)
+    (cur : Ordinary.Current r u a) (found : u.strand? z = some a) (pending : a.pending = p :: rest)
     (mode : a.mode = .run)
     (step : pendingStep u { a with steps := a.steps + 1, pending := rest } p = .next v eff) :
     Inv r z b0 v := by
@@ -762,7 +761,7 @@ theorem pendingCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Str
     · exact inv.members x old
     · right
       rw [hi]
-      exact ov_prefix_trans (prefixSelf z) ⟨[i], rfl⟩
+      exact ⟨[i], rfl⟩
   · intro y hy hid
     rcases plain.strands y hy with old | ⟨_, hm⟩
     · exact inv.mode y old hid
@@ -779,17 +778,19 @@ theorem soloStep (values : StartArgsAreValues c) {r : Machine P} {z : StrandId} 
     (counted : HandlesCountedIn w) (step : stepBy c env.solo w z = some v)
     (live : v.ended = none) : Inv r z b0 v := by
   obtain ⟨v', eff, raw⟩ := stepBy_next step
-  have eq : v = commit v' eff := by
-    simp only [stepBy, raw] at step
+  have eq : v = Kernel.commit v' eff := by
+    unfold stepBy at step
+    simp only [raw] at step
     split at step
     · exact (Option.some.inj step).symm
-    · contradiction
+    · cases step
   subst eq
   obtain ⟨running, ⟨a, found, active⟩, fuel⟩ := stepStrand_next_shape raw
   have id : a.id = z := idOf found
   have mode : a.mode = .run := inv.mode a (List.mem_of_find?_eq_some found) id
+  have found' : w.strand? a.id = some a := by rw [id]; exact found
   have raw' : stepStrand c env.solo w a.id = .next v' eff := by rw [id]; exact raw
-  have cur : Current r w a := currentOfStep inv.state counted raw' found active
+  have cur : Ordinary.Current r w a := Ordinary.currentOfStep inv.state counted raw' found' active
   refine Inv.commit ?_ eff
   cases pending : a.pending with
   | cons p rest =>
@@ -805,8 +806,8 @@ theorem ended_none {z : StrandId} {inside : Machine P → Prop} {w n : Machine P
     (rest : StepsAlone c env z inside w n) (live : n.ended = none) : w.ended = none := by
   induction rest with
   | refl => exact live
-  | step a b d _ step tail ih =>
-    obtain ⟨u', e, raw⟩ := stepBy_next step
+  | step _ _ _ _ step _ _ =>
+    obtain ⟨_, _, raw⟩ := stepBy_next step
     exact (stepStrand_next_shape raw).1
 
 theorem snoc {y : StrandId} {start u n : Machine P}
@@ -826,7 +827,7 @@ theorem walk {m : Machine P} (facts : MemberFacts c env J V den T m) {z : Strand
     (live : n.ended = none) (inv : Inv r z b0 w) : Inv r z b0 n := by
   induction rest with
   | refl => exact inv
-  | step a b d _ step tail ih =>
+  | step a b _ _ step tail ih =>
     have after := snoc prior step
     have lv : b.ended = none := ended_none tail live
     have sound := facts.obligations z key b0 birth proved a prior
@@ -844,10 +845,10 @@ theorem memberChildLocal : MemberChildLocal := by
   intro C P Q _ c env J V den T m y k st b ids n start after next t ctx z hz child key u pos a hacc
     hown act name root x hx
   have live : m.ended = none := ctx.ready.live
-  obtain ⟨proved, unended, zne⟩ := Launch.soloProved ctx.facts pos live
+  obtain ⟨_, proved, _, unended⟩ := Launch.fromBirth ctx.facts pos.birth live pos.alone
   have hr : ∀ x, IsContext (below z m) x → IsContext m x := fun x h => (isContext_below.mp h).1
   have nz : ∀ x, IsContext (below z m) x → ¬ z <+: x := fun x h => (isContext_below.mp h).2
-  obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := pos.birth
+  obtain ⟨before, s, reached, step, suffix, _, _, _⟩ := pos.birth
   have pre : Reaches c env (Machine.start c) b.start :=
     reached.tail (show stepAt c env before (.strand s) = some b.start from step)
   obtain ⟨st0, c0⟩ := stateAt ctx.facts live (below z m) hr pre suffix
@@ -857,8 +858,9 @@ theorem memberChildLocal : MemberChildLocal := by
     rw [← ctx.launched.size]
     exact (List.getElem?_eq_some_iff.mp hj).1
   have he : b.entries[j]? = some b.entries[j] := List.getElem?_eq_getElem jlt
-  obtain ⟨tt, frames, callers, _, _, _, _, _, _, _, _, info⟩ := ctx.launched.stack
-  obtain ⟨hzo, _, _, _, _, _, _, _, ⟨ch, hch, _⟩, _⟩ := info j z b.entries[j].1 b.entries[j].2 hj he
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, info⟩ := ctx.launched.stack
+  obtain ⟨hzo, _, _, _, _, _, _, _, ⟨ch, hch, _⟩, _⟩ :=
+    info j z b.entries[j].1 b.entries[j].2 hj he
   have chMode : ch.mode = .run := Launch.childMode ctx.ready.wait ctx.paused hz hch
   have inv0 : Inv (below z m) z b.start b.start := by
     refine ⟨st0, fun x hx => Or.inl hx, ?_, ⟨[], by simp, by simp⟩⟩
@@ -867,7 +869,8 @@ theorem memberChildLocal : MemberChildLocal := by
       (hid.trans (idOf hch).symm)
     rw [same]
     exact chMode
-  have inv := ChildLocal.walk ctx.facts pos.birth proved ⟨nz, c0⟩ (StepsAlone.refl _) pos.alone unended inv0
+  have inv := ChildLocal.walk ctx.facts pos.birth proved ⟨nz, c0⟩ (StepsAlone.refl _) pos.alone
+    unended inv0
   -- the access
   obtain ⟨⟨i, e, hi, hget, hkind, _⟩, _, _⟩ := hacc
   obtain ⟨tail, teq, tloc⟩ := inv.trace
@@ -878,7 +881,7 @@ theorem memberChildLocal : MemberChildLocal := by
     rw [teq] at h1
     have hlen : b.start.trace.toList.length ≤ i := by simpa using hi
     rw [List.getElem?_append_right hlen] at h1
-    exact List.mem_iff_getElem?.mpr ⟨_, h1⟩
+    exact List.mem_of_getElem? h1
   have hloc : Local (below z m) z a.place := tloc e hmem a hkind
   have sameA : Same (below z m) z act.1 := hloc act name root
   -- the starter's frame
@@ -889,12 +892,14 @@ theorem memberChildLocal : MemberChildLocal := by
       rw [hfr]
       exact List.mem_cons_self)
   have sid : b.starter.id = st.id := ctx.paused.id.trans ctx.available.id.symm
-  have hctx : ¬ IsContext (below z m) (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) := by
+  have hctx : ¬ IsContext (below z m)
+      (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) := by
     rw [← hzo]
     exact fun h => nz z h (prefixSelf z)
   have sameOZ : Same (below z m) b.frame.origin z := by
-    rw [hzo]
-    exact Same.child hctx
+    have h := Same.child hctx
+    rw [← hzo] at h
+    exact h
   have hownA : ¬ z <+: act.1 := by
     intro hp
     apply hown
