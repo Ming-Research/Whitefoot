@@ -61,7 +61,7 @@ theorem strand?_setStrand {m : Machine P} {st t' : Strand P} {s : StrandId} (hid
   have h' : (m.strands.map fun y => if y.id == st.id then st else y).find?
       (fun y => y.id == s) = some t' := h
   have mem := List.mem_of_find?_eq_some h'
-  have pred : (t'.id == s) = true := List.find?_some h'
+  have pred : (t'.id == s) = true := by simpa using List.find?_some h'
   obtain ⟨y, _, e⟩ := List.mem_map.mp mem
   by_cases hid' : (y.id == st.id) = true
   · rw [if_pos hid'] at e
