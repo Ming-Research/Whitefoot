@@ -2667,12 +2667,18 @@ private theorem EarlierSources.invalidate {a : AState Ty} (h : EarlierSources sa
     change ((a.holders.map mark).find? (·.name == x)).map Holder.targets = _
     simp [Function.comp_def, name, same]
 
+omit [DecidableEq Ty] in
+private theorem EarlierSources.recordWrite {a : AState Ty} (h : EarlierSources sa a)
+    (ws : List (Loc Ty)) : EarlierSources sa (a.recordWrite ws) :=
+  ⟨h.live, h.valid, h.targets⟩
+
 private theorem EarlierSources.consume {a : AState Ty} (h : EarlierSources sa a)
     (c : Ctx Ty) (p : RPlace Ty) : EarlierSources sa (consumeEffect c a p) := by
   unfold consumeEffect
   split
-  · exact (h.invalidate _ _ _).kill _
-  · exact Joins.fold_inv (EarlierSources sa) h (fun _ ha _ _ => ha.invalidate _ _ _)
+  · exact ((h.invalidate _ _ _).kill _).recordWrite _
+  · dsimp only
+    exact (Joins.fold_inv (EarlierSources sa) h (fun _ ha _ _ => ha.invalidate _ _ _)).recordWrite _
 
 private theorem EarlierSources.leaf {a : AState Ty} (h : EarlierSources sa a)
     (c : Ctx Ty) (l : Leaf Ty) : EarlierSources sa (useLeaf c a l).1 := by
@@ -2701,9 +2707,10 @@ private theorem earlier_sources (c : Ctx Ty) (sa : AState Ty) (xs : List (Arg Ty
 private theorem EarlierSources.write {a : AState Ty} (h : EarlierSources sa a)
     (c : Ctx Ty) (p : RPlace Ty) : EarlierSources sa (writeEffect c a p) := by
   unfold writeEffect
+  dsimp only
   split
-  · exact h
-  · exact Joins.fold_inv (EarlierSources sa) h (fun _ ha _ _ => ha.invalidate _ _ _)
+  · exact h.recordWrite _
+  · exact (Joins.fold_inv (EarlierSources sa) h (fun _ ha _ _ => ha.invalidate _ _ _)).recordWrite _
 
 private theorem earlier_writes (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace Ty)) :
     EarlierSources a (ws.foldl (writeEffect c) a) :=
@@ -2751,7 +2758,7 @@ private theorem earlier_windows (c : Ctx Ty) (a : AState Ty) (ws : List (RPlace 
   refine Joins.fold_inv (EarlierSources a) (.refl a) ?_
   rintro s h ⟨x, w, k⟩ _
   simp only [callWindow, endWindowRefs]
-  exact Joins.fold_inv (EarlierSources a) h (fun _ ha _ _ => ha.invalidate _ _ _)
+  exact (Joins.fold_inv (EarlierSources a) h (fun _ ha _ _ => ha.invalidate _ _ _)).recordWrite _
 
 private theorem survivesCall {g : Holder Ty} {ws : List (RPlace Ty)} {dest : Option String}
     (hg : g ∈ (callStep c sa written ws dest).1.holders) (hv : g.invalid = none) :
@@ -2941,7 +2948,11 @@ private theorem CheckedCall.formation (h : CheckedCall c val st store act sa b a
       · split at hf
         · cases hf
         · rename_i hr
-          refine ⟨?_, ha, hr, hf⟩
+          have hs : selectorRejection c p = none := by
+            cases hs : selectorRejection c p with
+            | none => rfl
+            | some r => rw [hs] at hf; simp [Option.orElse] at hf
+          refine ⟨?_, ha, hr, hs⟩
           cases hn : namesPart p with
           | false => rfl
           | true => simp [accessRejection, hn] at ha

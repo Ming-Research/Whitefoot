@@ -8003,14 +8003,17 @@ def popThenSelect (steps : List (StepR T)) : Lowered :=
       nodes := [nd [.read (via "p")] [1], nd [retUnit] []] }] }
 
 /-- Both indices are in bounds on entry to node 1. After the removal
-only index 1 still selects an element when the call takes its argument. -/
+only index 1 still selects an element when the call takes its argument.
+The judgment refuses both [OP-4]: the removal writes `w`'s length earlier
+in the row, so the entry's bound no longer proves the index at the call's
+formation (`indexAtFormationRejection`). The run still separates them. -/
 def popThenPass (i : Sym) : Lowered := popThenSelect [.index "Slots<u64>" i]
 
-#guard premisesHold (popThenPass 1) && argSlotAt (popThenPass 1) 1 true
+#guard premisesBesideAcceptance (popThenPass 1) && argSlotAt (popThenPass 1) 1 true
 #guard realizedThroughout (checkRun (popThenPass 1))
 #guard ((checkRun (popThenPass 1)).of "FrameAgrees").isEmpty
 #guard (checkRun (popThenPass 1)).exit == some 0
-#guard premisesHold (popThenPass 2) && argSlotAt (popThenPass 2) 2 false
+#guard premisesBesideAcceptance (popThenPass 2) && argSlotAt (popThenPass 2) 2 false
 #guard (checkRun (popThenPass 2)).stuck (popThenPass 2)
 #eval expectEq "popThenPass 2's first frame disagreement"
   (((checkRun (popThenPass 2)).of "FrameAgrees").take 1) ["function 1 node 0"]
@@ -8027,22 +8030,30 @@ private def popArgChecks (i : Sym) : Option (Bool × Bool) := do
   return (callArgsMatch c L.prog Sym.own store f.act a node.evs es ctl,
     boundedIn (fun q => q.holds c.tc Sym.own store f.act) (at_ "w" [.index "Slots<u64>" i]))
 
+#eval expectEq "the judgment's refusals of the removals before a formation"
+  ([popThenPass 1, popThenPass 2].map rejectionsOf)
+  [["OP-4 at node 1"], ["OP-4 at node 1"]]
 #eval expectEq "popThenPass 1's argument check and bound at the call" (popArgChecks 1) (some (true, true))
 #eval expectEq "popThenPass 2's argument check and bound at the call" (popArgChecks 2) (some (false, false))
 
 /-- Both arguments end at slot 1. Only the shorter intermediate range
-ends within the length at the call [REF-4]. -/
+ends within the length at the call [REF-4]. As for `popThenPass`, the
+judgment refuses both: the range's upper bound is asked of the state after
+the row's earlier removal (`boundAtFormation`). -/
 def popThenSlice (hi : Sym) : Lowered :=
   { popThenSelect [.range "Slots<u64>" 1 hi, .index "Slots<u64>" 0] with
     facts := [(0, .le 1 hi), (0, .leLen hi (B "w"))] }
 
-#guard premisesHold (popThenSlice 2) && argSlotAt (popThenSlice 2) 1 true
+#guard premisesBesideAcceptance (popThenSlice 2) && argSlotAt (popThenSlice 2) 1 true
 #guard realizedThroughout (checkRun (popThenSlice 2))
 #guard ((checkRun (popThenSlice 2)).of "FrameAgrees").isEmpty
 #guard (checkRun (popThenSlice 2)).exit == some 0
-#guard premisesHold (popThenSlice 3) && argSlotAt (popThenSlice 3) 1 true
+#guard premisesBesideAcceptance (popThenSlice 3) && argSlotAt (popThenSlice 3) 1 true
 #eval expectEq "popThenSlice 3's first unrealized step" (firstUnrealized (popThenSlice 3))
   (some "function 0 node 1: what it leaves")
+#eval expectEq "the judgment's refusals of the ranges after a removal"
+  ([popThenSlice 2, popThenSlice 3].map rejectionsOf)
+  [["REF-4 at node 1"], ["REF-4 at node 1"]]
 
 /-! ### Named constants the code gives (#1116)
 

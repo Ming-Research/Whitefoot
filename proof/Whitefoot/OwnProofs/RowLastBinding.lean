@@ -658,7 +658,9 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
         omega
       | cons a rest =>
         cases rest with
-        | nil => simpa using ht'
+        | nil =>
+          simp at ht'
+          rw [ht'.1]
         | cons b rest' => simp at ht'
     subst hpre
     obtain ⟨G, shares⟩ := d.shares

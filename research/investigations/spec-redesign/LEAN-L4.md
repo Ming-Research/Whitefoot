@@ -8213,6 +8213,20 @@ the store the row leaves (`boundedIn` in `argsMatch`) hold for index 1 and
 fail for index 2. The `proof` check on `1ac018b2b` gave both
 ([run 50512788320](https://github.com/Ming-Research/Whitefoot/actions/runs/50512788320)).
 
+Main's `8892791c9` (PR1044) asks each index and range bound at a formation
+of the state after the row's earlier writes (`indexAtFormationRejection`,
+`boundAtFormation` in `References.lean`). The removal in node 1 writes
+`w`'s length before the call forms its argument, so the judgment now refuses
+all four programs: `popThenPass 1` and `popThenPass 2` with OP-4 at node 1,
+`popThenSlice 2` and `popThenSlice 3` with REF-4 at node 1. The `proof`
+check on `8e6c64896`
+([run 50645115537](https://github.com/Ming-Research/Whitefoot/actions/runs/50645115537))
+showed the four `premisesHold` guards false. The guards now read
+`premisesBesideAcceptance`, every premise but the judgment's acceptance, and
+two expectations state the refusals. The run checks are unchanged: they
+still separate the in-bounds calls, which agree and exit with 0, from the
+out-of-bounds ones, which the caller's step refuses.
+
 #### Composing the entry
 
 Two premises of the waiting link at a call are now proved:
