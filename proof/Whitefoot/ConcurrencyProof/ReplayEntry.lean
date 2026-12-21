@@ -26,6 +26,8 @@ only under the origin of the step that creates it (#1599's
 `ObjectPlaces.Change.born`), so by the same paths the subtree has no object,
 and the stored handles of both machines name live objects
 (`MemberFacts.soloHandles`), so no root holds a handle of one (`older_of`).
+The starter's machine is still `q`, so every place it observes is as at `q`
+(`observed`).
 -/
 
 namespace Kernel
@@ -361,6 +363,7 @@ theorem memberReplayEntry : MemberReplayEntry := by
           exact absurd (beyond.symm.trans he) (by simp)
         fresh := fun x zx =>
           ⟨(objs x zx).2.trans (objs x zx).1.symm, (walkQ x zx).trans (walkStart x zx).symm⟩
-        older := ⟨olderVaried, olderQ⟩ }
+        older := ⟨olderVaried, olderQ⟩
+        observed := fun _ _ _ _ _ _ _ => rfl }
 
 end Kernel
