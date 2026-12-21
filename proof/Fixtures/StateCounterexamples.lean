@@ -2547,10 +2547,10 @@ def owed : List Obligation := owedAtExit fSig.contract { mayHold := none } false
 #guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) (T.arr u64)) (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
 
 /-- What `ExitReturnFrame` says of the entries' types, decided: each
-parameter's entry has the parameter's type, and the result's the type the
-returned value has in the state and a content of it. -/
+parameter's entry has the parameter's type and a content of it, and the
+result's the type the returned value has in the state and a content of it. -/
 def entriesTyped (sTy rTy : T) : Bool :=
-  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) &&
+  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) && typedHeld stSetting held sTy &&
     (atExit.tyOf (atExit.canon "ret")).any (stSetting.sameTy rTy) && typedHeld stSetting held rTy
 
 #guard !entriesTyped T.pair (T.arr u64) && !entriesTyped (T.arr u64) T.pair

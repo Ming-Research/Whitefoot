@@ -261,7 +261,9 @@ postconditions are judged in it: at the function's declaration
 where a routed postcondition is owed in the state where the result holds
 its variant [REL-6] (`exitState`). The binders' roots are those of the frame
 the postcondition is read in, which no program point holds: this is a state
-obligations are derived in, not one a point's arrivals are covered by. -/
+obligations are derived in, not one a point's arrivals are covered by. Each
+binder's root is named apart from the roots the state's nodes read, so no
+node's content reads the place of a root that has none. -/
 def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (binds : List FieldBind)
     (site : String) : State σ :=
   let x := st.canon r
@@ -275,7 +277,7 @@ def State.onRoute {σ : StateSetting} (st : State σ) (r variant : String) (bind
     binds.foldl (fun (st : State σ) b =>
       let v := st.unused s!"{site} {b.bound}"
       let st := st.readVer v whole [.payload variant b.field]
-      let root := st.unused s!"{site} root {b.bound}"
+      let root := st.unused s!"{site} root {b.bound}" st.nodeRoots
       st.declare b.bound root v (st.unused s!"{site} version {b.bound}" [root])) st
 
 -- spec CALL-6 0ab100b868d21ffc
@@ -286,12 +288,14 @@ parameter the version its root had at the function's entry, a parameter's
 value there and a reference parameter's reference, through which a
 postcondition reads the referent at the exit or at entry, whatever the body
 later set the parameter's own root to. Its roots `exit x` are those of the
-frame a postcondition is read in, as `State.onRoute`'s are. -/
+frame a postcondition is read in, as `State.onRoute`'s are, and are named
+apart from the roots the state's nodes read, so that no node's content reads
+the place of a root that has none. -/
 def exitView {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : String) : State σ :=
   let st := sig.params.foldl (fun (s : State σ) (x, _, _) =>
-    let root := s.unused ("exit parameter " ++ x)
+    let root := s.unused ("exit parameter " ++ x) s.nodeRoots
     { s.setRoot root (entryVerName x) with names := (x, root) :: s.names }) { st with names := [] }
-  let root := st.unused "exit result"
+  let root := st.unused "exit result" st.nodeRoots
   st.declare sig.contract.result root r (st.unused "exit result version" [root])
 
 /-- Only roots introduced by the view have no machine placement. -/
