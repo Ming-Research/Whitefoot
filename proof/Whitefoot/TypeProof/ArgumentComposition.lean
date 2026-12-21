@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentTypes
+import Whitefoot.TypeProof.ArgumentHeaders
 import Whitefoot.TypeProof.BindingCycles
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.Names
