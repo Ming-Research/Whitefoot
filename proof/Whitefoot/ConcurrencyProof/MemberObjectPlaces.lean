@@ -1687,7 +1687,7 @@ theorem launchStep [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame P}
   rw [reach] at move
   simp only [frames, row] at move
   rw [← frames] at move
-  have h := launchLife (store := store) (evs := evs) ok lookup frames move
+  have h := launchLife (c := c) (store := store) (evs := evs) ok lookup frames move
   exact h
 
 private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
