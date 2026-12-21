@@ -1036,7 +1036,8 @@ theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.
   have hamp : ∀ x ty, (x, ty, true) ∈ sig.params → ∀ rty, σ.referent ty = some rty →
       (entryRoots σ sig).node? ("&" ++ x) = some ⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ := by
     intro x ty hp rty hrty
-    exact node?_of_mem hnr (entryRoots_node_of hf hp (by simp [paramNodes, hrty]))
+    exact node?_of_mem hnr (n := ⟨"&" ++ x, .val (paramRef σ sig x), ty⟩)
+      (entryRoots_node_of hf hp (by simp [paramNodes, hrty]))
   have hrefOf : ∀ x ty, (x, ty, true) ∈ sig.params → ∃ rty, σ.referent ty = some rty := by
     intro x ty hp
     exact Option.isSome_iff_exists.1 (((params_apart hf).2.2 _ hp).2)

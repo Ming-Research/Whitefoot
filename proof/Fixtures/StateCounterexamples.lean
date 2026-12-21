@@ -6642,7 +6642,8 @@ def refTy : T := T.ref (T.arr u64)
 
 /-- `forall i in 0..n: i < (*q).len => (*p)[(*q)[i]] == 0`. -/
 def clause : Stated :=
-  .range { name := "r", binders := [{ var := "i", lo := lit 0, hi := n "n" }],
+  .range {
+    name := "r", binders := [{ var := "i", lo := lit 0, hi := n "n" }],
     guards := [.cmp .lt (n "i") (len (.deref (n "q")))],
     concl := [.cmp .eq (.index (.deref (n "p")) (.index (.deref (n "q")) (n "i"))) (lit 0)] }
 
