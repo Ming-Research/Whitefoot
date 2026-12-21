@@ -33,7 +33,7 @@ theorem ResultEv.valueWrites {e : Ev Ty} {y : String} (he : ResultEv e y) : y �
 /-- The event a pending destination comes from: the binding a call's, a creation's, a
 further handle's or a join's result goes to, or the one place the target of an update
 selects. -/
-theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place}
@@ -172,7 +172,7 @@ theorem accessesMatch_partner {tc : TypeCells Ty} {val : Valuation} {entry : Sto
         exact ⟨a', List.mem_cons_of_mem _ ha', now, hm⟩
 
 /-- A copied target of an update has a primitive type. -/
-theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     (hg : resultsLandDead tc pr prog = true) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))

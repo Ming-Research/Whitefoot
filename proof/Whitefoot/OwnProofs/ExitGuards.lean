@@ -31,7 +31,7 @@ theorem mem_atomicBinders {b : Body Ty} {x : String} (hx : x ∈ b.atomicBinders
   | _ => simp at hxe
 
 /-- A binder is a reference variable of its body. -/
-theorem binder_ref {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat} {b : Body Ty} {x : String}
+theorem binder_ref {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {x : String}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) (hx : x ∈ b.atomicBinders) :
     ∃ t, b.decl? x = some (t, BindMode.ref) := by
   obtain ⟨node, hn, h, g, he⟩ := mem_atomicBinders hx
@@ -46,7 +46,7 @@ theorem not_own_of_ref {b : Body Ty} {x : String} {t : Ty} (hd : b.decl? x = som
   simp [Body.isOwn, hd]
 
 /-- A binder is no machine name. -/
-theorem binder_not_machine {prog : Program Ty} {fn : Nat} {b : Body Ty} {x : String}
+theorem binder_not_machine {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} {x : String}
     (hn : namesFormed prog = true) (hb : prog[fn]? = some b) (hx : x ∈ b.atomicBinders) :
     machineName x = false := by
   obtain ⟨node, hnd, h, g, he⟩ := mem_atomicBinders hx
@@ -58,7 +58,7 @@ theorem binder_not_machine {prog : Program Ty} {fn : Nat} {b : Body Ty} {x : Str
     (List.mem_append_right _ (List.mem_flatMap.mpr ⟨node, hnd, List.mem_flatMap.mpr ⟨_, he, by simp [Ev.names]⟩⟩))
   simpa using this
 
-theorem atomicsFormed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem atomicsFormed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
     b.atomicsFormed = true := by
   simp only [programFormed, Bool.and_eq_true] at hf
@@ -101,7 +101,7 @@ theorem own_of_formed {c : Ctx Ty} {st : AState Ty} {evs : List (Ev Ty)}
 
 /-- A name an event writes whole is not a binder, unless the event is the
 statement's begin. -/
-theorem wholeName_binder {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat} {b : Body Ty}
+theorem wholeName_binder {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty}
     {node : Node Ty} {e : Ev Ty} {x : String}
     (fm : b.atomicsFormed = true) (hnames : namesFormed prog = true) (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (own : ∀ z ∈ e.valueWrites, b.isOwn z = true)

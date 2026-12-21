@@ -119,14 +119,14 @@ theorem pr_frame (reach : R.Reached m) {a : ActId} {x : String} (h : Pr R m a x)
 
 /-! ## Labels along an edge -/
 
-theorem closed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem closed_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
     b.atomicsClosed = true := by
   have fm := Guards.atomicsFormed_of_form hf hb
   simp only [Body.atomicsFormed, Bool.and_eq_true] at fm
   exact fm.1.2
 
-theorem edges_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem edges_of_form {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b) :
     b.edgesFormed = true := by
   simp only [programFormed, Bool.and_eq_true] at hf

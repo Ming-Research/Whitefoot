@@ -74,7 +74,7 @@ theorem edgeTo_of_next {nodeOf : P → Option (Nat × Nat)} {fn : Nat} {node : N
   subst h1
   exact ⟨k, hn, h2⟩
 
-theorem controlMatches_edge {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hnd : cx.body.nodes[cx.node]? = some node)
@@ -140,7 +140,7 @@ theorem controlMatches_edge {prog : Program Ty} {nodeOf : P → Option (Nat × N
         · simp only [hl, Bool.and_eq_true, beq_iff_eq] at h2
           obtain ⟨⟨⟨he, _⟩, _⟩, h3⟩ := h2
           refine ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'),
-            ⟨f, _, hl, rfl, he⟩, ?_⟩
+            ⟨f, _, rfl, rfl, he⟩, ?_⟩
           rcases hn : nodeOf resume with _ | ⟨f', k⟩
           · simp [hn] at h3
           · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
@@ -150,7 +150,7 @@ theorem controlMatches_edge {prog : Program Ty} {nodeOf : P → Option (Nat × N
         simp only [hl, Bool.and_eq_true, beq_iff_eq] at h2
         obtain ⟨⟨⟨he, _⟩, h3⟩, _⟩ := h2
         refine ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'),
-          ⟨f, _, hl, rfl, he⟩, ?_⟩
+          ⟨f, _, rfl, rfl, he⟩, ?_⟩
         rcases hn : nodeOf resume with _ | ⟨f', k⟩
         · simp [hn] at h3
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
@@ -165,7 +165,7 @@ theorem controlMatches_edge {prog : Program Ty} {nodeOf : P → Option (Nat × N
     | some e =>
       cases e
       case ret s r' =>
-        exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), s, r', hl⟩
+        exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), s, r', rfl⟩
       all_goals simp [hl] at h2
   case create kind w v dest n =>
     cases kind
@@ -200,7 +200,7 @@ theorem controlMatches_edge {prog : Program Ty} {nodeOf : P → Option (Nat × N
         simp only [hl, Bool.and_eq_true, beq_iff_eq] at h2
         obtain ⟨⟨⟨he, _⟩, _⟩, h3⟩ := h2
         refine ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'),
-          ⟨f, _, hl, rfl, he⟩, ?_⟩
+          ⟨f, _, rfl, rfl, he⟩, ?_⟩
         rcases hn : nodeOf n with _ | ⟨f', k⟩
         · simp [hn] at h3
         · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
