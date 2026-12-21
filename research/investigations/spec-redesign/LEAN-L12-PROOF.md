@@ -3147,6 +3147,53 @@ The definitions they read, `Launch.Valid`, `Launch.Running`,
 `Launch.soloStep` and the `OtherStep` relation and invariant among them,
 are public now; making them public changed no statement.
 
+**The replay's control (#1168).** `memberReplayControl`
+(`ConcurrencyProof/ReplayAdvance.lean`, with `ReplayControl.lean`,
+`ReplaySteps.lean`, `ReplayEffects.lean` and `ReplayPlaces.lean`) proves
+`MemberReplayControl`; Lean checks it with the three standard axioms. What
+the proof needed besides the statements of #1130:
+
+- *The queues compared through the copy's target.* `ReplayRunning.stack`
+  required the two filtered queues to be equal. A member that releases its
+  accumulated cell through the reference it was passed and writes the
+  value back is admitted by the premises, and then the child queues the
+  release of its copy where the starter queues the release of the cell, so
+  no starter position matches. `Fixtures/ReplayQueues.lean` builds that
+  member at a nested site and shows on the machine that the views are
+  permitted, that `obligationsSoundB`, `takenMembersDefined` and the
+  premise checks hold, and that the two queues differ. The clause now maps
+  each of the child's release places through `MemberSite.onStack`, copy to
+  the target it stands for with the suffix kept (`Pending.onStack`), and
+  `MemberReplayCleanup` pairs the heads of the queues through the same
+  map. No other clause changed.
+- *No waiting control in the replay.* Every starter machine lies on the
+  starter's run alone from its own launch, where `ObligationsSound` makes
+  every row's control one that does not wait and is no end of an atomic
+  statement, and #1167's step gives the child the starter's control. So
+  the child neither launches nor joins, begins no atomic statement and
+  makes no waiting host call; the third case of `ReplayRunning.frames`,
+  for a context a member launched, is never reached (O5354).
+- *Objects the statement around the site holds.* A child's tail transfer
+  or scope exit may release the whole state of an object the starter's
+  atomic statement holds, and the two filtered queues keep that release
+  only where the object is live on both sides. No premise relates an
+  older object's life across the two executions. The proof takes the
+  open statement `SoloHeldObjectsLive` (a member run alone from its actual
+  launch keeps live each object its statement holds), used for the
+  starter directly and for the child through the actual-copy run that
+  `Contributions` pairs with the varied one; #1629 proves it from #827's
+  `HeldObjectsLive` and `HolderPrefixesMembers`.
+- *The child's launch.* The child's clause of `JoinLaunch.stack` now also
+  says that the child owes nothing at its launch, which the child's record
+  along its run starts from; it only strengthens a conclusion.
+- *Storage passes through.* Every `ReplayStorage` of the conclusion is
+  taken whole from #1167's step or from the cleanup statement, so #1169's
+  walks and older roots, and #1164's observed places, pass on unread.
+- *The last return.* The child's last return ends a replacement
+  activation (`Machine.lastReturn`), and the child's frames and queued
+  drops name only its subtree's activations, so at the completed position
+  the subtree keeps only its first activation, the clause #1164 added.
+
 **A launch selected by a read (#1127).** The question is whether the
 two invocations of `execRow` reach the same `overlap`.
 `MemberSite.Occurs` gives only the actual invocation. In

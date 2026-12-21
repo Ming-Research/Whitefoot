@@ -562,8 +562,8 @@ def ConstsTraced : Prop :=
 /-- #1554. Under MOD-15 a defined function's interface declaration, which
 callers and `Inferred.signature` read, has no failed const question at a
 literal vector at which its definition has none. `boundaryConstsQuiet_of`
-derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`,
-which #1607 proves. -/
+derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`;
+`L3.interfaceGroupsQuiet` proves the second and the first is open. -/
 def BoundaryConstsQuiet : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
@@ -576,7 +576,7 @@ parameter of the same type at each position as its definition does.
 Like `BoundaryConstsQuiet` it failed on an interface group introduction
 naming a binding, whose binders `expandParams` classes by spelling
 (`BindingGroup` in `Fixtures/RootValuesProbe.lean`), which FN-3's condition
-3 now refuses (#1554); #1607 proves both. -/
+3 now refuses (#1554); both statements are open on the slot cover. -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
