@@ -793,7 +793,9 @@ fact about the source that neither `Lookups` nor `Expansions` states;
 - `input`, `whole`: every field names only its declaration's type
   parameters. This needs only the source shape of the declarations, so
   both inventories take the one proof.
-- `items`: the interfaces' const items name only `key` identities.
+- `items`: the const items of the requested interfaces and of the
+  module's own interface name only `key` identities. An interface's const
+  chain can reach the module itself, which only an acyclic graph rules out.
 - `starts`: TYPE-2 starts from the same types.
 - `sites`: TYPE-2 orders each cycle's eligible sites alike; for a bundle,
   the selected library records keep their place in the library's row
@@ -803,7 +805,7 @@ structure Sources (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
   agree : Agree ((read p m).inventory pr l3) (Inventory.ofProgram pr l3 p) (key p m)
   input : FieldParams ((read p m).inventory pr l3)
   whole : FieldParams (Inventory.ofProgram pr l3 p)
-  items : ∀ n ∈ (read p m).interfaces, ∀ other,
+  items : ∀ n, (n = m ∨ n ∈ (read p m).interfaces) → ∀ other,
     ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, known p m c.ty
   starts : LayoutReports.starts ((read p m).inventory pr l3) (read p m).nominals m =
     LayoutReports.starts (Inventory.ofProgram pr l3 p) p.nominals m

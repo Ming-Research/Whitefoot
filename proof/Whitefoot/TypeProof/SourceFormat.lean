@@ -111,12 +111,42 @@ private theorem lookup_format (f : FileId) (rs : List (FileId × RecordView))
       rw [ne]
       exact ih fun k s h => good k s (List.mem_cons_of_mem _ h)
 
+private theorem graph_mem {l : List (Modules.DirId × Modules.GraphRecord)} {d : Modules.DirId}
+    {g : Modules.GraphRecord} (h : l.lookup d = some g) : (d, g) ∈ l := by
+  induction l with
+  | nil => simp [List.lookup] at h
+  | cons e l ih =>
+    obtain ⟨k, c⟩ := e
+    cases hk : d == k
+    · simp only [List.lookup, hk] at h
+      exact List.mem_cons_of_mem _ (ih h)
+    · simp only [List.lookup, hk, Option.some.injEq] at h
+      subst h
+      rw [beq_iff_eq.mp hk]
+      exact List.mem_cons_self
+
+/-- The graph records' module paths, checked record by record. -/
+theorem module_paths {p : Modules.Program}
+    (h : (p.graphs.all fun g => (Modules.registeredIn g.2).all fun path => path.all fun s => !Modules.isTypeId s) = true) :
+    ∀ d, ∀ path ∈ Modules.registeredIn (p.graphAt d), ∀ s ∈ path, Modules.isTypeId s = false := by
+  intro d path hp s hs
+  unfold Modules.Program.graphAt at hp
+  cases hl : p.graphs.lookup d with
+  | none =>
+    rw [hl] at hp
+    simp [Modules.registeredIn] at hp
+  | some g =>
+    rw [hl] at hp
+    have each := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp h _ (graph_mem hl)) path hp) s hs
+    simpa using each
+
 theorem program_format {p : Modules.Program}
     (files : ∀ n, interfaceRecorded p n = true)
+    (paths : ∀ d, ∀ path ∈ Modules.registeredIn (p.graphAt d), ∀ s ∈ path, Modules.isTypeId s = false)
     (good : ∀ f r, (f, r) ∈ p.records → RecordFormat f r) : SourceFormat p := by
   refine ⟨?_, fun f d hd => ((lookup_format f _ good).decls d hd).1,
     fun f d hd => ((lookup_format f _ good).decls d hd).2,
-    fun f d hd => (lookup_format f _ good).kinds d hd, files⟩
+    fun f d hd => (lookup_format f _ good).kinds d hd, files, paths⟩
   change (p.records.map fun a => (a.1, a.2.untyped)) = p.records
   refine (List.map_congr_left (g := id) ?_).trans (List.map_id _)
   rintro ⟨f, r⟩ mem
@@ -134,8 +164,9 @@ theorem format_of_derived
     (reader : ∀ f n, ItemSyntax n → ItemFormat f (read f n))
     (derived : ∀ f t, (f, t) ∈ files → ∃ bs toks, judgeRecord .source bs = .derived t toks)
     (interfaces : ∀ n, interfaceRecorded p n = true)
+    (paths : ∀ d, ∀ path ∈ Modules.registeredIn (p.graphAt d), ∀ s ∈ path, Modules.isTypeId s = false)
     (records : p.records = projectRecords read files) : SourceFormat p := by
-  apply program_format interfaces
+  apply program_format interfaces paths
   intro f r mem
   rw [records] at mem
   obtain ⟨⟨g, t⟩, ht, eq⟩ := List.mem_map.mp mem
@@ -153,8 +184,9 @@ theorem modulesPass_of_derived {pr : Modules.Params} {l3 : L3Params}
     (reader : ∀ f n, ItemSyntax n → ItemFormat f (read f n))
     (derived : ∀ f t, (f, t) ∈ files → ∃ bs toks, judgeRecord .source bs = .derived t toks)
     (interfaces : ∀ n, interfaceRecorded p n = true)
+    (paths : ∀ d, ∀ path ∈ Modules.registeredIn (p.graphAt d), ∀ s ∈ path, Modules.isTypeId s = false)
     (records : p.records = projectRecords read files)
     (raw : RawModulesPass pr l3 sel p u) : ModulesPass pr l3 sel p u :=
-  ⟨raw, format_of_derived reader derived interfaces records⟩
+  ⟨raw, format_of_derived reader derived interfaces paths records⟩
 
 end Kernel.L3.SourceRecord
