@@ -684,8 +684,41 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # Listing the run's artifacts needs the read scope.
+    permissions:
+      actions: read
     steps:
+      # The merge takes the artifacts that the run lists when it starts, and
+      # a name cannot be written twice, so a job's results that the list does
+      # not show yet must be waited for first. A job that succeeded has run its
+      # report and its upload, so its `junit-<job>` is there; the report of a
+      # failed job may not have run (setup failed, or the job was stopped for
+      # time), and its upload ignores an empty directory, so a failed job is
+      # not waited for.
+      - name: Wait for the results of every job that succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          expected=$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "success") | "junit-" + .key')
+          [ -n "$expected" ] || exit 0
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            listed=$({ gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[].name' || true; } | tr '\n' ' ')
+            missing=
+            for name in $expected; do
+              case " $listed " in
+                *" $name "*) ;;
+                *) missing="$missing $name" ;;
+              esac
+            done
+            [ -z "$missing" ] && exit 0
+            echo "Not listed yet after a wait of $delay s:$missing"
+          done
+          echo "::error::The results of these successful jobs are not listed:$missing"
+          exit 1
       - uses: actions/upload-artifact/merge@v4
+        if: ${{ !cancelled() }}
         continue-on-error: true
         with:
           name: test-results
