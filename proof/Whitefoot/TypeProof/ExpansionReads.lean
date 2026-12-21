@@ -662,17 +662,39 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
   have entries := hp.1.1.1.1.1.1.2
   have items := kept_items fmt h
   unfold bindingDeps
-  congr 1
-  · congr 1
+  refine congrArg₂ (fun x y : List DeclRef => x ++ y)
+    (congrArg₂ (fun x y : List DeclRef => x ++ y) ?_ ?_) ?_
+  · apply flatMap_eq
+    intro w hw
+    have wc : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := by
+      cases hb : sc.d.bindsTo with
+      | none => rw [hb] at hw; simp at hw
+      | some x =>
+        obtain ⟨target, args⟩ := x
+        rw [hb] at hw
+        exact tokCov_of ((kept_args fmt h hb).1 w hw)
+    apply filterMap_eq
+    intro t ht
+    cases t with
+    | name q k =>
+      cases k with
+      | zero =>
+        dsimp only
+        rw [lookup_onto look h (group_tok (wc _ ht) none sc.d.site)]
+      | succ => rfl
+    | _ => rfl
+  · apply flatMap_eq
+    intro e he
+    have ecov := List.all_eq_true.mp entries e he
+    dsimp only
+    refine congrArg₂ (fun x y : List DeclRef => x ++ y) ?_ ?_
+    · rw [memberDep_onto look fmt h ecov none e.site]
     · apply flatMap_eq
       intro w hw
-      have wc : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := by
-        cases hb : sc.d.bindsTo with
-        | none => rw [hb] at hw; simp at hw
-        | some x =>
-          obtain ⟨target, args⟩ := x
-          rw [hb] at hw
-          exact tokCov_of ((kept_args fmt h hb).1 w hw)
+      have mem : ((none : Point), w, e.site) ∈ rawItems sc.d :=
+        List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+          (List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨w, hw, rfl⟩⟩)))
+      have wc := items _ _ _ mem
       apply filterMap_eq
       intro t ht
       cases t with
@@ -680,31 +702,9 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
         cases k with
         | zero =>
           dsimp only
-          rw [lookup_onto look h (group_tok (wc _ ht) none sc.d.site)]
+          rw [lookup_onto look h (group_tok (wc _ ht) none e.site)]
         | succ => rfl
       | _ => rfl
-    · apply flatMap_eq
-      intro e he
-      have ecov := List.all_eq_true.mp entries e he
-      dsimp only
-      congr 1
-      · rw [memberDep_onto look fmt h ecov none e.site]
-      · apply flatMap_eq
-        intro w hw
-        have mem : ((none : Point), w, e.site) ∈ rawItems sc.d :=
-          List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-            (List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨w, hw, rfl⟩⟩)))
-        have wc := items _ _ _ mem
-        apply filterMap_eq
-        intro t ht
-        cases t with
-        | name q k =>
-          cases k with
-          | zero =>
-            dsimp only
-            rw [lookup_onto look h (group_tok (wc _ ht) none e.site)]
-          | succ => rfl
-        | _ => rfl
   · apply filterMap_eq
     rintro ⟨pt, s, q, k, a, rest⟩ hx
     dsimp only
@@ -740,16 +740,13 @@ theorem cycles_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) :
     bindingCycleFaults pr l3 (read p m).program m = bindingCycleFaults pr l3 p m := by
   unfold bindingCycleFaults
   rw [look.own, cycles_triples, cycles_triples, List.map_map, List.map_map]
-  congr 1
-  apply List.map_congr_left
+  refine congrArg cyclesOf (List.map_congr_left ?_)
   rintro ⟨f, d⟩ hd
   have kb : Kept pr l3 p m (NameScope.of pr l3 p m f d) := ⟨m, f, d, .inl ⟨rfl, hd⟩, rfl⟩
   have e : bindingDeps (NameScope.of pr l3 (read p m).program m f d) d =
       bindingDeps (NameScope.of pr l3 p m f d) d := deps_onto look fmt kb
-  show ((NameScope.of pr l3 (read p m).program m f d).m, d,
-      bindingDeps (NameScope.of pr l3 (read p m).program m f d) d) =
-    ((NameScope.of pr l3 p m f d).m, d, bindingDeps (NameScope.of pr l3 p m f d) d)
+  show (m, d, bindingDeps (NameScope.of pr l3 (read p m).program m f d) d) =
+    (m, d, bindingDeps (NameScope.of pr l3 p m f d) d)
   rw [e]
-  rfl
 
 end Kernel.L3.ModuleInput

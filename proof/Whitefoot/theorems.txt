@@ -206,9 +206,10 @@ ModuleInputDetermined L3 proved moduleInputDetermined
 ModuleInputEntries L3 proved moduleInputEntries
 # moduleInputReportSources_of takes the following reader statements.
 # Expansion precedes the tables, which supply the const environment. #1556
-# proves the lookups in TypeProof/ModuleLookups.lean.
+# proves the lookups in TypeProof/ModuleLookups.lean, and #1557 the
+# expansions in TypeProof/ExpansionRuns.lean.
 ModuleLookupSources L3 proved moduleLookupSources
-ModuleExpansionSources L3 open
+ModuleExpansionSources L3 proved moduleExpansionSources
 # TypeProof/ModuleTables.lean proves moduleTableSources_of from
 # LayoutSearchExact, LayoutReportsExact and ModuleTableInputs;
 # layoutSearchExact proves the first.

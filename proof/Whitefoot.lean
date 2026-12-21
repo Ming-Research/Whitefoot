@@ -574,6 +574,7 @@ import Whitefoot.TypeProof.Interfaces
 import Whitefoot.TypeProof.ExpansionFuel
 import Whitefoot.TypeProof.ExpansionSteps
 import Whitefoot.TypeProof.ExpansionReads
+import Whitefoot.TypeProof.ExpansionRuns
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
