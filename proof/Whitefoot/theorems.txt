@@ -227,11 +227,13 @@ ModuleInputReportSources L3 open
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
 # four checks and the five laws below, which TypeProof/Arguments.lean
-# proves. The conclusion remains conditional on the four checks.
+# proves. The conclusion remains conditional on the three open checks.
 # #1416 TypeProof/BindingCycles.lean gives bindingCycleChecks_of from
 # LookupExtendsResolve, InventoryConditionsGiveOnce and Modules.AcceptedGraphAcyclic.
 BindingCycleChecks L3 open
-ApplicationReportChecks L3 open
+# #1417 TypeProof/ApplicationChecks.lean gives applicationReportChecks_of
+# from ArgumentSubstitution and ArgumentEncoding, both proved below.
+ApplicationReportChecks L3 proved applicationReportChecks
 # #1418 TypeProof/ArgumentWitnesses.lean gives argumentExpansionExists_of
 # from BindingCycleChecks and ApplicationReportChecks. The four witnesses
 # include both ordered lists at each written call.
@@ -600,6 +602,11 @@ HoldingChangePoints L4 proved holdingChangePoints
 HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 StateRootsHeld L4 open
 OtherExitStacksAgree L4 open
+# #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
+# from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
+# every program: edgeKeepsAgreement, exitStackOrigins and scopeExitRecords are
+# used as proved. It stays open until #814 discharges those three statements,
+# the last through AtomicStackHolds and StateRootsHeld.
 ScopeExitStepAgrees L4 open
 
 # #1072 OwnProofs/Owed.lean; ExitHistory.pendingObjectsEnded (#1605,
@@ -842,7 +849,7 @@ MemberChildLocal L12 open
 # #1597 ConcurrencyProof/JoinLaunchInputs.lean
 MemberJoinLaunchInputs L12 open
 # #1598 ConcurrencyProof/JoinSiblingsApart.lean
-MemberJoinSiblingsApart L12 open
+MemberJoinSiblingsApart L12 proved memberJoinSiblingsApart
 # #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
 # below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1602
 # have proved them.
