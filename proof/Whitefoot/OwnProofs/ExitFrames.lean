@@ -433,35 +433,33 @@ theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
   have ready := reached reach live st mem
   exact fun g hg => ((ready.running (ready.pending due)) g hg).2.2
 
-
-private theorem resume_act (p : P) {fs : List (Frame P)} {g : Frame P} (h : g ∈ fs) :
-    ∃ g' ∈ resume p fs, g'.act = g.act := by
-  cases fs with
-  | nil => cases h
-  | cons x xs =>
-    rcases List.mem_cons.mp h with h1 | h1
-    · exact ⟨{ x with point := p }, List.mem_cons_self, by rw [h1]⟩
-    · exact ⟨g, List.mem_cons_of_mem _ h1, rfl⟩
-
-/-- Every frame of a strand is an activation of the strand's own origin:
-the first component of its activation is the strand's identity. -/
-theorem frames_act_id (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+/-- Every frame of a strand of a machine a realized run reaches is an
+activation of that strand. -/
+theorem frame_ids (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.act.1 = st.id := by
-  have ready := reached reach live st mem
   intro g hg
+  have ready := reached reach live st mem
+  unfold Ready at ready
+  have viaResume : ∀ p : P, Frames R m.store st.id (resume p st.frames) → g.act.1 = st.id := by
+    intro p fr
+    cases hf : st.frames with
+    | nil => rw [hf] at hg; cases hg
+    | cons h rest =>
+      rw [hf] at hg fr
+      rcases List.mem_cons.mp hg with rfl | hr
+      · exact (fr { g with point := p } (List.mem_cons_self ..)).1
+      · exact (fr g (List.mem_cons_of_mem _ hr)).1
   cases hm : st.mode with
   | run =>
-    simp only [Ready, hm] at ready
+    simp only [hm] at ready
     exact (ready g hg).1
-  | joining ids cells next =>
-    simp only [Ready, hm] at ready
-    obtain ⟨g', hg', e⟩ := resume_act next hg
-    exact e ▸ (ready.2 g' hg').1
-  | atomic o h seen next =>
-    simp only [Ready, hm] at ready
-    obtain ⟨g', hg', e⟩ := resume_act next hg
-    exact e ▸ (ready.2 g' hg').1
-  | host k dest writes next produced =>
-    simp only [Ready, hm] at ready
+  | joining ids cells p =>
+    simp only [hm] at ready
+    exact viaResume p ready.2
+  | atomic o h seen p =>
+    simp only [hm] at ready
+    exact viaResume p ready.2
+  | host k d w p r =>
+    simp only [hm] at ready
 
 end Kernel.ExitHistory

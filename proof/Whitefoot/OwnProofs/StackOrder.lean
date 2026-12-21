@@ -1707,6 +1707,12 @@ theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
 
+/-- Only bindings hold references. -/
+theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+    (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
+  obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  exact ⟨b, x, e⟩
+
 /-- Even a location referring to an entry copy by name, without the
 parameter's position, reads a selection outside this activation. -/
 theorem passedOutsideAt {m : Machine P} (h : R.Reached m) (act : ActId) :

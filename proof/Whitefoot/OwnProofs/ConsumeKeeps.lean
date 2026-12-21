@@ -2350,7 +2350,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
   rw [hfr] at horder
   have hcallers : ∀ g ∈ callers, g.act.1 = f.act.1 ∧ g.act.2 < f.act.2 := (List.pairwise_cons.mp horder).1
   have hfid : f.act.1 = s :=
-    (ExitHistory.frames_act_id hreach hend hmem f (by rw [hfr]; exact List.mem_cons_self)).trans hids
+    (ExitHistory.frame_ids hreach hend hmem f (by rw [hfr]; exact List.mem_cons_self)).trans hids
   have hsame : ∀ t st', m.strand? t = some st' → t = s → st' = st := by
     intro t st' hst' hts
     rw [hts] at hst'
@@ -2374,7 +2374,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
     · rw [if_neg hts] at hg
       have hmem' : st' ∈ m.strands := List.mem_of_find?_eq_some hst'
       have hid' : st'.id = t := strand?_id hst'
-      have hgid := ExitHistory.frames_act_id hreach hend hmem' g hg
+      have hgid := ExitHistory.frame_ids hreach hend hmem' g hg
       refine ⟨?_, ?_⟩
       · intro hacc
         obtain ⟨h1, _⟩ := hacc
