@@ -219,6 +219,13 @@ theorem pairs_quiet {s : StrandId} {hs : List ObjId} {ws : List (Place × Held)}
     · next u e => exact (write_quiet e).trans (ih h)
     · contradiction
 
+/-- A last return adds at most the scope end of the activation it ends. -/
+theorem lastReturn_quiet (m : Machine P) (s : StrandId) (act : ActId) :
+    Quiet m (m.lastReturn s act) := by
+  rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact Quiet.refl
+  · exact Quiet.drop (Quiet.emit Quiet.refl (noRead_of_quiet (JoinWrites.endQuiet _ _)))
+
 theorem create_quiet {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjId} {kind : ObjKind}
     {walk : Owned → List ObjId} {value : Owned} {dest : Place}
     (h : create m s hs o kind walk value dest = .ok n) : Quiet m n := by
@@ -444,6 +451,8 @@ theorem ctlQuiet {M v : Machine P} {st : Strand P} {f : Frame P} {fs : List (Fra
            exact Plain.ofQuiet (write_quiet hw) rfl rfl)
         | (cases step
            exact Plain.ofQuiet Quiet.refl rfl rfl)
+        | (cases step
+           exact Plain.ofQuiet (lastReturn_quiet _ _ _) rfl rfl)
     | cons g rest =>
       simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
       generalize hw : writePairs _ _ _ _ = wr at step

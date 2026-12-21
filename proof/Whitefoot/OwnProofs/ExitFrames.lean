@@ -147,6 +147,8 @@ private theorem returned {env : Env} {r : List Owned} {accs : List Access} {eff 
       | (cases hc; done)
       | (cases hc; rw [emit_end] at live; cases live)
       | (cases hc; rw [setStrand_strands]; exact rest.set rfl (Ready.run mode tail))
+      | (cases hc; rw [setStrand_strands, Machine.lastReturn_strands]
+         exact rest.set rfl (Ready.run mode tail))
       | (rename_i hw; have same := lifecycleWrite_strands hw
          cases hc
          rw [setStrand_strands, same]
