@@ -598,8 +598,14 @@ AtomicStackHolds L4 open
 # #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
 # hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
 # parts (#1626, #1627, #1628, #1625) whose theorem has the type
-# AtomicStackHolds -> StateRootsHeld, so the row stays open.
+# AtomicStackHolds -> StateRootsHeld, so the row stays open. #1628 states the
+# origin of a frame's state selections in OwnProofs/StateOrigins.lean, as two
+# statements under the premise AtomicStackHolds that its two further items
+# prove: FrameStateOrigins, which the third part gives of every reached
+# machine, and StateOriginsLanding, the one row's step it is kept by.
 StateRootsHeld L4 open
+FrameStateOrigins L4 open
+StateOriginsLanding L4 open
 OtherExitStacksAgree L4 open
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
 # from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
