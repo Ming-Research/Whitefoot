@@ -2643,7 +2643,7 @@ fn loop_cover_program(first: &str, second: &str) -> Vec<u8> {
   b: Box<u64>;
 }}
 
-fn probe(xs: &Array<Pair, 4>, ys: &Array<Pair, 4>, pick: u64) -> result: u64 writes(xs, ys) {{
+fn probe(xs: &Array<Pair, 4>, ys: &Array<Pair, 4>, pick: u64) -> result: u64 writes(xs), writes(ys) {{
   let n = &xs^.len;
   let r = if pick == 1_u64 {{
     give {first};
