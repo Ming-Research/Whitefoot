@@ -3008,7 +3008,8 @@ member's copies of the cells it accumulates, which the join reads. A transfer
 from the member's first frame therefore loses the copies. `tailMark`
 (`Fixtures/MemberSteps.lean`) is the witness: its first member writes the mark
 `M[0]` and transfers, and the entry exits with 1 run in order and with 0 where
-the site is taken, the join having found no mark (`proof` run, below). A
+the site is taken, the join having found no mark (its guards held on the
+machine of commit 316143a16, `proof` run 50627439207). A
 member that only transfers, touching no cell (`tailNoTouch`, O5360), loses its
 copy of an operation cell as well, and the taken site's join is stuck. So
 `MemberSite.Contributions` is false at such a site, whatever the member does
@@ -3042,7 +3043,13 @@ activation and not the member's. The source rows give no transfer at all yet
 hand-written `tailMarkNested` is the positive control: the member calls a
 function that transfers, the premise holds, and the two choices end alike.
 `tailMark`, `tailNoTouch` and `tailMembers` fail it (`firstFramesHold`) while
-every other premise holds. A context's first activation is not a member's:
+every other premise holds (`proof` run
+[50797057241](https://github.com/Ming-Research/Whitefoot/actions/runs/50797057241)
+on commit ebe63eab1). With the check made vacuous in the fixtures, which is
+the premises before the change, the eight guards that say it fails went red
+(run
+[50797059581](https://github.com/Ming-Research/Whitefoot/actions/runs/50797059581)
+on commit eee1de69a). A context's first activation is not a member's:
 a started context has no copies, and its first activation ends at its own
 last return or transfer, before the join of EXEC-2 (O5353, `tailStarted`,
 `SpawnResultRelease.lean`). Nothing reads it between the two points, since no
