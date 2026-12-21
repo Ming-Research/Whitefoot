@@ -102,8 +102,10 @@ while other strands step. The kernel checks the
 machines with their arrival records and witnesses. `factsClosure_covers`
 then gives `firstCaseFacts_hold`. `FirstCaseArrivalsCovered` follows by
 `covered_arrivals`, including repeated arrivals at the same point.
-This leaves to L8 the general question of how `Describes` accounts for
-writes by another strand between two arrivals.
+How `Describes` accounts for writes by another strand between two
+arrivals is part L8's
+[Several strands and the host's steps](../spec-redesign/LEAN-L8.md#several-strands-and-the-hosts-steps-item-1211).
+`FirstCaseFactsOfDescribed` gives `FirstCaseFacts` from it.
 
 Both statements fix the symbolic code. Part L8's `srcCode` reads the same
 `firstCaseSource` as the machine to give `firstCaseSym`

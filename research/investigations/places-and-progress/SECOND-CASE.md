@@ -439,9 +439,11 @@ and referents at the targets of their references. `RunningCovered`,
 `LocalDerivationSound` and `QueryAgrees` use that same arrival. Coverage
 is owed even where the node asks no question. For every `RunningFrame`,
 `RunningCovered` requires an execution prefix reaching its machine.
-`Execution` in `StateCode.lean` uses `stepBy`, whereas `Reaches` in
-`Interpreter.lean` uses `stepAt`, which also admits host steps. For W the
-walk establishes that every reachable running frame has such a prefix.
+`Execution` in `StateCode.lean` used `stepBy`, whereas `Reaches` in
+`Interpreter.lean` used `stepAt`, which also admits host steps, and W's
+walk established that every reachable running frame had such a prefix.
+Since item 1211 `Execution` chains `stepAt` too, so every machine `Reaches`
+reaches is the newest of an execution (`execution_of_reaches`).
 
 `ProvesHolds` in `Realizes.lean` quantifies over **every** yes answer.
 The eight visits only test a finite set. `secondCasePrIn` limits the
