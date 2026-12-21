@@ -11,37 +11,6 @@ instruction may also add a binding record. A cut keeps both records.
 
 namespace Kernel
 
-/-! ## The static fold -/
-
-section
-variable {Ty : Type} [DecidableEq Ty]
-
-/-- Split the static accesses at the state and ordinal reached by the
-capture fold, starting at any event and any initial access count. -/
-theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (s : CaptureState Ty) (pre : List (Ev Ty)) :
-    let a := pre.foldl (captureEvent c val act before) s
-    a.index = s.index + pre.length ∧
-    a.accesses = s.accesses + (nodeAccessesFrom c s.index s.input pre).length ∧
-    a.input = pre.foldl (fun st e => (evStep c st e).1) s.input ∧
-    ∀ tail, nodeAccessesFrom c s.index s.input (pre ++ tail) =
-      nodeAccessesFrom c s.index s.input pre ++ nodeAccessesFrom c a.index a.input tail := by
-  induction pre generalizing s with
-  | nil => simp [nodeAccessesFrom]
-  | cons e pre ih =>
-    obtain ⟨hi, hn, hs, ha⟩ := ih (captureEvent c val act before s e)
-    simp only [List.foldl_cons, List.length_cons, List.cons_append, nodeAccessesFrom,
-      List.length_append]
-    refine ⟨hi.trans ?_, hn.trans ?_, hs, ?_⟩
-    · change s.index + 1 + pre.length = s.index + (pre.length + 1)
-      omega
-    · exact Nat.add_assoc _ _ _
-    · intro tail
-      rw [List.append_assoc]
-      exact congrArg (fun xs => evAccesses c s.input s.index e ++ xs) (ha tail)
-
-end
-
 /-! ## Machine cuts -/
 
 /-- Equal access counts determine both the store and all records, even
@@ -57,18 +26,6 @@ theorem RowPrefix.same_cut {P : Type} {r : StrandReach} {start row row' : Row P}
   simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at eq
   exact ⟨eq.1, eq.2.1⟩
 
-private theorem matched_length {Ty : Type} {tc : TypeCells Ty} {val : Valuation}
-    {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
-    {xs : List Access} {ys : List (SAccess Ty)}
-    (h : accessesMatch tc val entry before act dest xs ys = true) : xs.length = ys.length := by
-  induction xs generalizing before ys with
-  | nil => cases ys <;> simp [accessesMatch] at h ⊢
-  | cons x xs ih =>
-    cases ys with
-    | nil => cases h
-    | cons y ys =>
-      exact congrArg Nat.succ (ih (Bool.and_eq_true_iff.mp h).2)
-
 private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
     {s t : Store} {a : Access} {added : List RowEvent} (prior : List RowEvent)
     (step : RowAdvance r row s a added next t) :
@@ -77,26 +34,17 @@ private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
   unfold RowEvent.accesses at one ⊢
   rw [List.filterMap_append, one, List.length_append, List.length_singleton]
 
+theorem RowAccess.snapshot_after {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty}
+    (x : RowAccess d) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
+  have after := (RowPrefix.step x.path x.advance).storeBefore
+  rw [advance_count x.prior x.advance] at after
+  exact after
+
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
-
-theorem RowContext.capturePositions (d : RowContext C P Ty) (pre : List (Ev Ty)) :
-    let a := d.captures pre
-    a.index = pre.length ∧ a.accesses = (nodeAccesses d.context d.input pre).length ∧
-    a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
-    ∀ tail, nodeAccesses d.context d.input (pre ++ tail) =
-      nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail := by
-  simpa only [Nat.zero_add, RowContext.captures, capturesThrough, nodeAccesses] using
-    captureFold_positions d.context (d.R.val d.m d.f) d.f.act d.snapshot ⟨d.input, 0, 0, []⟩ pre
-
-theorem RowContext.access_count (d : RowContext C P Ty) :
-    (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input d.node.evs).length := by
-  have acts := d.stepChecks.1
-  simp only [stepActs, Bool.and_eq_true] at acts
-  exact matched_length acts.1.2
 
 /-- Retain every preceding witness. The new instruction supplies the
 witness at the old count, including the rest of this same execution. -/
-theorem RowContext.access_at (d : RowContext C P Ty) :
+theorem RowRun.access_at (d : RowRun C P Ty) :
     ∀ i, i < (RowEvent.accesses d.events).length →
       ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i := by
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
@@ -112,7 +60,7 @@ theorem RowContext.access_at (d : RowContext C P Ty) :
 
 /-- Cut just after the preceding instruction, including its possible
 binding. This also works at the very end, where no next access exists. -/
-theorem RowContext.cut (d : RowContext C P Ty) (n : Nat)
+theorem RowRun.cut (d : RowRun C P Ty) (n : Nat)
     (le : n ≤ (RowEvent.accesses d.events).length) :
     ∃ s prior row, (RowEvent.accesses prior).length = n ∧
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior ∧
@@ -124,7 +72,7 @@ theorem RowContext.cut (d : RowContext C P Ty) (n : Nat)
     refine ⟨x.after, x.prior ++ x.added, x.next, ?_, .step x.path x.advance, x.rest⟩
     rw [advance_count _ x.advance, hi]
 
-theorem RowContext.boundary_exists (d : RowContext C P Ty) (pre : List (Ev Ty))
+theorem RowRun.boundary_exists (d : RowRun C P Ty) (pre : List (Ev Ty))
     (hp : pre <+: d.node.evs) : ∃ s prior, d.boundary pre s prior := by
   obtain ⟨tail, ht⟩ := hp
   have le : (nodeAccesses d.context d.input pre).length ≤ (RowEvent.accesses d.events).length := by
@@ -133,7 +81,7 @@ theorem RowContext.boundary_exists (d : RowContext C P Ty) (pre : List (Ev Ty))
   obtain ⟨s, prior, row, hn, path, rest⟩ := d.cut _ le
   exact ⟨s, prior, ⟨tail, ht⟩, hn, row, path, rest⟩
 
-theorem RowContext.position_of_boundary (d : RowContext C P Ty) (pre : List (Ev Ty))
+theorem RowRun.position_of_boundary (d : RowRun C P Ty) (pre : List (Ev Ty))
     (s : Store) (prior : List RowEvent) (h : d.boundary pre s prior) : d.prefixPosition pre s prior := by
   obtain ⟨_, count, row, path, _⟩ := h
   obtain ⟨hi, hn, hs, ha⟩ := d.capturePositions pre
@@ -148,7 +96,7 @@ theorem RowContext.position_of_boundary (d : RowContext C P Ty) (pre : List (Ev 
 
 /-! ## Every decomposition identifies the same static access -/
 
-theorem RowAccess.static_at {d : RowContext C P Ty} {x : RowAccess d}
+theorem RowAccess.static_at {d : RowRun C P Ty} {x : RowAccess d}
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (h : x.atEvent pre e sa) :
     (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses x.prior).length]? = some sa := by
   obtain ⟨post, left, right, events, inside, count⟩ := h
@@ -159,7 +107,7 @@ theorem RowAccess.static_at {d : RowContext C P Ty} {x : RowAccess d}
     Nat.sub_self]
   rfl
 
-theorem RowAccess.positions {d : RowContext C P Ty} (x : RowAccess d) :
+theorem RowAccess.positions {d : RowRun C P Ty} (x : RowAccess d) :
     (∃ pre e sa, x.atEvent pre e sa) ∧ ∀ pre e sa, x.atEvent pre e sa → x.positionFacts sa := by
   obtain ⟨pre, e, post, left, sa, right, events, inside, count, matched, held⟩ := x.matched
   obtain ⟨_, hn, hs, _⟩ := d.capturePositions pre
@@ -208,23 +156,28 @@ private theorem selections_suffix (c : Ctx Ty) (val : Valuation) (act : ActId)
     rw [ne, Bool.false_or] at rest
     exact ih (captureEvent c val act before s first) rest
 
-private theorem selections_at (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
+private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ e :: post)
-    (kind : (∃ p dest, e = .pop p dest) ∨ (∃ fn args writes dest, e = .call fn args writes dest true)) :
+    (kind : e.checksSavedSelections = true) :
     let a := d.captures pre
     eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
       a.input a.index a.accesses (e :: post) = true := by
-  have leaves := d.stepChecks.2
-  simp only [stepLeaves, Bool.and_eq_true] at leaves
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨check, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := leaves
+  have check := (stepLeaves_parts d.stepChecks.2).eventSelections
   refine selections_suffix d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
     ⟨d.input, 0, 0, []⟩ pre e post ?_
   rw [← events]
   have mem : e ∈ d.node.evs := by rw [events]; simp
-  refine enabled_check check mem ?_
-  rcases kind with ⟨_, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ <;> rfl
+  exact enabled_check check mem kind
 
-theorem RowContext.preparation_positions (d : RowContext C P Ty) (pre : List (Ev Ty))
+private theorem same_access_places {accs : List Access} {i j : Nat}
+    (ok : sameAccessPlace accs i j = true) :
+    ∃ read write, accs[i]? = some read ∧ accs[j]? = some write ∧ read.place = write.place := by
+  unfold sameAccessPlace at ok
+  split at ok <;> try contradiction
+  rename_i read write hr hw
+  exact ⟨read, write, hr, hw, beq_iff_eq.mp ok⟩
+
+theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
     (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
     d.preparedAt pre fn args writes dest := by
@@ -236,7 +189,7 @@ theorem RowContext.preparation_positions (d : RowContext C P Ty) (pre : List (Ev
   let start := a.accesses + operands.length
   let stop := a.accesses + (evAccesses d.context a.input a.index e).length
   have finish : (d.captures (pre ++ [e])).accesses = stop := by
-    unfold RowContext.captures capturesThrough
+    unfold RowRun.captures capturesThrough
     rw [List.foldl_append]
     rfl
   have count : stop = start + args.length := by
@@ -245,7 +198,7 @@ theorem RowContext.preparation_positions (d : RowContext C P Ty) (pre : List (Ev
       rfl
     unfold stop start
     rw [suffix, List.length_append, List.length_map, List.length_range, Nat.add_assoc]
-  have check := selections_at d pre e post events (.inr ⟨fn, args, writes, dest, rfl⟩)
+  have check := selections_at d pre e post events rfl
   dsimp only at check
   rw [eventSelectionsMatch] at check
   have ok := (Bool.and_eq_true_iff.mp check).1
@@ -258,24 +211,34 @@ theorem RowContext.preparation_positions (d : RowContext C P Ty) (pre : List (Ev
   rename_i source prepared hs hp
   exact ⟨source, prepared, hs, (congrArg d.snapshot finish).trans hp, ok⟩
 
-theorem RowContext.take_positions (d : RowContext C P Ty) (pre : List (Ev Ty))
+theorem RowRun.take_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
     (p : RPlace Ty) (dest : String) (post : List (Ev Ty))
     (events : d.node.evs = pre ++ .pop p dest :: post) : d.takeAddresses pre p dest := by
-  have check := selections_at d pre (.pop p dest) post events (.inl ⟨p, dest, rfl⟩)
+  have check := selections_at d pre (.pop p dest) post events rfl
   dsimp only at check
   rw [eventSelectionsMatch] at check
   have ok := (Bool.and_eq_true_iff.mp check).1
   let a := d.captures pre
   let first := a.accesses + (resolveAccesses d.context a.input p).length
   let accs := RowEvent.accesses d.events
-  change (match accs[first]?, accs[first + 5]? with
-    | some read, some write => read.place == write.place
-    | _, _ => false) = true at ok
-  simp only [RowContext.takeAddresses, evAccesses, List.drop_append_length]
-  refine ⟨rfl, rfl, ?_⟩
-  split at ok <;> try contradiction
-  rename_i read write hr hw
-  exact ⟨read, write, hr, hw, beq_iff_eq.mp ok⟩
+  change sameAccessPlace accs first (first + 5) = true at ok
+  simp only [RowRun.takeAddresses, evAccesses, List.drop_append_length]
+  exact ⟨rfl, rfl, same_access_places ok⟩
+
+/-- Each write uses the address read before either operand was written. -/
+theorem RowRun.swap_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
+    (p q : RPlace Ty) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .swap p q :: post) :
+    let a := d.captures pre
+    let first := a.accesses + (resolveAccesses d.context a.input p).length +
+      (resolveAccesses d.context a.input q).length
+    let accs := RowEvent.accesses d.events
+    (∃ read write, accs[first]? = some read ∧ accs[first + 2]? = some write ∧ read.place = write.place) ∧
+    (∃ read write, accs[first + 1]? = some read ∧ accs[first + 3]? = some write ∧ read.place = write.place) := by
+  have check := selections_at d pre (.swap p q) post events rfl
+  dsimp only at check
+  rw [eventSelectionsMatch] at check
+  obtain ⟨left, right⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp check).1
+  exact ⟨same_access_places left, same_access_places right⟩
 
 theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d

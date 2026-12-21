@@ -10,44 +10,6 @@ discovery order. Only its membership test forgets nominal callbacks.
 namespace Kernel
 namespace L3
 
-namespace Argument
-
-mutual
-private def same : Argument → Argument → Bool
-  | .typeParam i, .typeParam j | .fnParam i, .fnParam j | .float i, .float j => decide (i = j)
-  | .constant a, .constant b => decide (a = b)
-  | .int n s, .int m t => decide (n = m ∧ s = t)
-  | .unit, .unit => true
-  | .nominal d xs, .nominal e ys => decide (d = e) && sameList xs ys
-  | .function d xs, .function e ys => decide (d = e) && sameList xs ys
-  | _, _ => false
-
-private def sameList : List Argument → List Argument → Bool
-  | [], [] => true
-  | x :: xs, y :: ys => same x y && sameList xs ys
-  | _, _ => false
-end
-
-mutual
-private theorem same_iff (a b : Argument) : same a b = true ↔ a = b := by
-  cases a <;> cases b <;> simp [same]
-  all_goals
-    rename_i d xs e ys
-    exact fun _ => sameList_iff xs ys
-
-private theorem sameList_iff (xs ys : List Argument) : sameList xs ys = true ↔ xs = ys := by
-  cases xs with
-  | nil => cases ys <;> simp [sameList]
-  | cons x xs =>
-    cases ys with
-    | nil => simp [sameList]
-    | cons y ys => simp [sameList, same_iff x y, sameList_iff xs ys]
-end
-
-instance : DecidableEq Argument := fun a b => decidable_of_iff (same a b = true) (same_iff a b)
-
-end Argument
-
 namespace EntryVisits
 
 abbrev Visit := Nat × NominalDemand

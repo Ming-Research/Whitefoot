@@ -42,23 +42,11 @@ private theorem put_root {s t : Store} {p : Place} {v : Option Held} (h : s.put 
 section
 variable {r : StrandReach} {s t : Store} {a : Access} {row next : Row P} {added : List RowEvent}
 
-private theorem effect (h : RowAdvance r row s a added next t) :
-    (t = s ∧ (a.kind = .write → ∃ v, s.get? a.place = some v)) ∨
-    ∃ v, s.put a.place v = some t ∧ (v = none → a.kind = .consume) := by
-  cases h with
-  | read ha _ _ => exact .inl ⟨rfl, by simp [ha]⟩
-  | consume ha _ _ hp => exact .inr ⟨none, hp, by simp [ha]⟩
-  | write _ _ hp => exact .inr ⟨_, hp, by simp⟩
-  | claim _ _ hg _ hp =>
-    split at hp
-    · exact .inl ⟨(Option.some.inj hp).symm, fun _ => ⟨_, hg⟩⟩
-    · exact .inr ⟨_, hp, by simp⟩
-
 private theorem advance_present (act : ActId) (h : RowAdvance r row s a added next t)
     {live : String → Prop} (hl : ∀ x, live x → present act s x) :
     ∀ x, advance act live a x → present act t x := by
   intro x hx
-  rcases effect h with ⟨rfl, hg⟩ | ⟨v, hp, hv⟩
+  rcases h.storeEffect with ⟨rfl, hg⟩ | ⟨v, hp, _, hv⟩
   · rcases hx with ⟨hw, he⟩ | ⟨hold, _⟩
     · obtain ⟨w, hw'⟩ := hg hw
       rw [he] at hw'
@@ -90,7 +78,7 @@ private theorem unchanged (h : RowAdvance r row s a added next t) {root : Root}
   by_cases hn : root = a.place.root
   · have hr : a.kind = .read := by simpa [Access.writes, hn] using hq
     cases h <;> subst a <;> first | rfl | contradiction
-  · rcases effect h with ⟨rfl, _⟩ | ⟨_, hp, _⟩
+  · rcases h.storeEffect with ⟨rfl, _⟩ | ⟨_, hp, _, _⟩
     · rfl
     obtain ⟨w, rfl, _⟩ := put_root hp
     exact Store.root?_setRoot_other _ _ hn
@@ -222,6 +210,12 @@ private theorem combine {xs ys : List (Loc Ty × Ty)}
   intro l t hm
   exact (List.mem_append.mp hm).elim (h l t) (g l t)
 
+private theorem Full.insertAt {xs ys : List (Loc Ty × Ty)} {i : Nat}
+    (h : Full c val store act (xs ++ ys)) :
+    Full c val store act (xs.take i ++ ys ++ xs.drop i) := by
+  intro l t hm
+  exact h l t (List.mem_append.mpr (mem_sibling_walk.mp hm))
+
 private theorem binding_eq {x : String} {q : Place} {tc : TypeCells Ty}
     (h : concretizesB tc val store act (bindingLoc x) q = true) :
     q = Place.binding act x := by
@@ -254,7 +248,8 @@ private theorem fields_at {t u : Ty} {heap tag ps} {n i : Nat} {s : StepR Ty}
       s = step i ∧
       (∀ (q : Place) j, selStep c.tc val store (.one q) (step j) = some (.one (q.below [j]))) ∧
       ∀ x pre ss, siblingReleases.go c x t pre (s :: ss) =
-        othersAt x pre fields step i ++ siblingReleases.go c x u (pre ++ [s]) ss := by
+        (othersAt x pre fields step i).take i ++ siblingReleases.go c x u (pre ++ [s]) ss ++
+          (othersAt x pre fields step i).drop i := by
   have he : c.tc.elem t = none := Option.isNone_iff_eq_none.mp
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ht).1).1
   simp only [fitsF, he, show ([] : List Path).contains [] = false from rfl,
@@ -321,6 +316,7 @@ private theorem siblings_below [DecidableEq Ty] {x : String} {pre ss : List (Ste
             concretize c.tc val store act ⟨.binding x, pre ++ [step j]⟩ = some (.one (q.below [j])) := by
           rw [ov_conc_snoc, hpre, ov_step_some, hsel]
         rw [hgo]
+        apply Full.insertAt
         apply combine
         · intro l ty hl p hp
           obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hl
@@ -556,7 +552,7 @@ private theorem use_one (c : Ctx Ty) (a : AState Ty) (h : a.live.Nodup) (l : Lea
         have he : ((Kernel.resolve a p).foldl (fun s l =>
             s.invalidate c (.consume l) "a consumption of a prefix of its path") a).live = a.live :=
           fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-        simp [Used, he, h, hc, hx]
+        simp [Used, AState.recordWrite, he, h, hc, hx]
 
 private theorem used_fold {α : Type} (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
     (args : List α) (leaf : α → Option (Leaf Ty))
@@ -803,6 +799,19 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | scopeExit scopes =>
     refine ⟨List.Pairwise.sublist List.filter_sublist ha, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
     exact fun _ h => .inr ⟨(List.mem_filter.mp h).1, by simp [Ev.operands]⟩
+
+/-- A live owner after an accepted event was written whole by that event
+or was already live and was not one of its moved operands. -/
+theorem live_after_event (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty)
+    (clean : (evStep c a e).2 = []) :
+    (evStep c a e).1.live.Nodup ∧
+    ∀ x ∈ (evStep c a e).1.live, x ∈ e.valueWrites ∨ (x ∈ a.live ∧
+      ∀ p, Leaf.use p .move ∈ e.operands → ownRoot c p ≠ some x) := by
+  have h := event_live c a ha e
+  refine ⟨h.1, fun x hx => ((h.2 clean).2 x hx).imp_left ?_⟩
+  cases e <;> try exact id
+  case call _ _ _ dest _ => cases dest <;> exact id
+  all_goals simp [binds]
 
 /-! ## The consuming accesses of one event -/
 

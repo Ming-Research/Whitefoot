@@ -18,7 +18,7 @@ import Whitefoot.SecondCase
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
-`spec/next/` (the library `Whitefoot`) on the conformance cases of the older
+`spec/next/` (the modules under `Whitefoot`) on the conformance cases of the older
 model's fragment (`fragment-cases.txt`). Each case's source passes the
 syntactic stages of part L2 (`judgeRecord`), its derivation tree is read as
 a source (`readSource`), and the machine executes the construct table's rows
@@ -52,7 +52,7 @@ fragment reaches.
 
 Every accept and run case runs with a second monitor, whatever relations it
 writes. At every arrival of its run at a point, it decides STATE-1 for part
-L8's state there, computed by the library's rules over the symbolic code of
+L8's state there, computed by the model's rules over the symbolic code of
 `Fixtures/SourceStates.lean`, whose edges are those of the rows, under the
 witness valuation the run gives: each parameter's version its value at the
 activation's entry, each call's result the value its callee returned, each
@@ -563,7 +563,7 @@ structure Case (σ : StateSetting) where
   premises : Unit → List String × Nat
 
 /-- A case from the symbolic code of its source: each point's state by the
-library's rules under `derives`, numbered, and each edge with the point it
+model's rules under `derives`, numbered, and each edge with the point it
 arrives at. -/
 def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
     (derives : State σ → Obligation → Bool) (referent : String → Option String) (history : σ.History)
@@ -592,22 +592,47 @@ def Case.of (tree : Tree) : Case Fixture.sourceStateSetting :=
   Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns) Fixture.srcDerives referentBinding ()
     fns (fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name))) owed.length
 
-/-- A case's code as the monitor runs it: the construct table's rows, each
-point a row goes to carrying what the walk to it passed (`sourceRowWith`), so
-that every step tells the monitor which loop headers and invariant
-statements it passed. The points and steps are those of `SourceCode`. -/
-structure Watched where
-  code : SourceCode
-
 /-- A point of a watched program, with what the walk to it passed. -/
 abbrev WPt := SourcePt × List Passed
+
+private def directRow (code : SourceCode) (pt : SourcePt) (act : ActId) : Row WPt :=
+  sourceRowWith Prod.mk code.params code.source code.memo.info pt act
+
+/-- Each stored row belongs to the full source point and the initial
+activation of this code. Execution still reads the current store. -/
+private abbrev PreparedRows (code : SourceCode) :=
+  Std.DHashMap SourcePt (fun pt => { r : Row WPt // r = directRow code pt ([], 0) })
+
+/-- A case's code as the monitor runs it: every destination carries what
+the walk to it passed, including loop headers and invariant statements. -/
+structure Watched where
+  code : SourceCode
+  rows : PreparedRows code
+
+private def Watched.selectRow (c : Watched) (pt : SourcePt) (act : ActId) :
+    { r : Row WPt // r = directRow c.code pt act } :=
+  if h : act = ([], 0) then
+    match c.rows.get? pt with
+    | some row => ⟨row.val, by simpa only [h] using row.property⟩
+    | none => ⟨directRow c.code pt act, rfl⟩
+  else ⟨directRow c.code pt act, rfl⟩
 
 instance : Code Watched WPt where
   entry c :=
     match c.code.source.fn? "main" with
     | some f => entryWith f
     | none => ({ fn := "main", pos := [] }, [])
-  rowAt c pt act := sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act
+  rowAt c pt act := (c.selectRow pt.1 act).val
+
+theorem Watched.rowAt_eq_direct (c : Watched) (pt : WPt) (act : ActId) :
+    Code.rowAt c pt act = sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info pt.1 act :=
+  (c.selectRow pt.1 act).property
+
+private def preparedRows {σ : StateSetting} (c : Case σ) : PreparedRows c.code :=
+  c.hops.toList.foldl (init := ({} : PreparedRows c.code)) fun rows edge =>
+    let pt := edge.1.1
+    if rows.contains pt then rows
+    else rows.insert pt ⟨directRow c.code pt ([], 0), rfl⟩
 
 /-- One activation's witness valuation of STATE-1, as its run gives it: the
 point it last arrived at, the content of each version with no cases that an
@@ -972,8 +997,7 @@ def returned {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Ker
   let fn := f.point.1.fn
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
-  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info f.point.1 f.act)
-      store [] with
+  match execRow st.reach (directRow c.code f.point.1 f.act) store [] with
   | .ok atExit _ (.ret [h]) =>
     let result : List (RootEntry Fixture.fragmentSetting) :=
       match (c.fns.find? (·.fn.name == fn)).map (·.results) with
@@ -984,8 +1008,7 @@ def returned {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Ker
 
 /-- The value a returning frame's row returns, where it returns one. -/
 def returnValue {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
-  match execRow st.reach (sourceRowWith Prod.mk c.code.params c.code.source c.code.memo.info f.point.1 f.act)
-      store [] with
+  match execRow st.reach (directRow c.code f.point.1 f.act) store [] with
   | .ok _ _ (.ret [h]) => some (.owned h)
   | _ => none
 
@@ -1071,17 +1094,6 @@ def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) :
       w.arrive c g.act src g.point.1 truth none m'.store
     | .enter => enterAt c g m'.store w
 
-/-- Run with the monitor for at most `fuel` steps, as `runFrom` runs. -/
-def watchFrom {σ : StateSetting} (c : Case σ) : Nat → Machine WPt → Watch → Outcome WPt × Watch
-  | 0, m, w => (.outOfFuel m, w)
-  | n + 1, m, w =>
-    match m.ended with
-    | some v => (.ended v m, w)
-    | none =>
-      match pick (Watched.mk c.code) {} m with
-      | some m' => watchFrom c n m' (observe c m m' w)
-      | none => (.stopped (stopsOf (Watched.mk c.code) {} m) m, w)
-
 /-- The monitor's record before a run: no relation evaluated. -/
 def Watch.initial {σ : StateSetting} (c : Case σ) : Watch :=
   { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
@@ -1089,8 +1101,18 @@ def Watch.initial {σ : StateSetting} (c : Case σ) : Watch :=
 /-- Run a case with the monitor: the entry's requirements and what the walk
 to its first point passes are owed at the start. -/
 def watchRun {σ : StateSetting} (c : Case σ) : Outcome WPt × Watch :=
-  let m := Machine.start (Watched.mk c.code) false
-  watchFrom c budget m (startWatch c m (Watch.initial c))
+  let code : Watched := ⟨c.code, preparedRows c⟩
+  let rec watchFrom : Nat → Machine WPt → Watch → Outcome WPt × Watch
+    | 0, m, w => (.outOfFuel m, w)
+    | n + 1, m, w =>
+      match m.ended with
+      | some v => (.ended v m, w)
+      | none =>
+        match pick code {} m with
+        | some m' => watchFrom n m' (observe c m m' w)
+        | none => (.stopped (stopsOf code {} m) m, w)
+  let m := Machine.start code false
+  watchFrom budget m (startWatch c m (Watch.initial c))
 
 /-- The monitor over the machines of an execution listed from its start, each
 step observed from the machine before it. -/
@@ -1209,7 +1231,7 @@ def checkOwnershipCases (manifest : List (String × Lean.Json)) (overlay : List 
 
 /-- The first case's code as the monitor runs it: the construct table's rows,
 each point carrying what the walk to it passed. -/
-def firstWatched : Watched := ⟨{ source := firstCaseSource, params := firstCaseParams }⟩
+def firstWatched : Watched := ⟨{ source := firstCaseSource, params := firstCaseParams }, {}⟩
 
 /-- The monitor's case over a symbolic code of the first case, its roots that
 stand for what a reference refers to placed by `referent`. The first case
@@ -1295,7 +1317,7 @@ def firstCaseProblems : List String × Nat := Id.run do
       ps := ps ++ [s!"the first case, {name}: STATE-1 does not hold at an arrival: {failures}"]
     unless w.cover.arrivals == w.seen && w.seen == (arrivalSteps sms).length do
       ps := ps ++ [s!"the first case, {name}: the monitor decided {w.cover.arrivals} arrivals, the machine " ++
-        s!"reports {w.seen}, the library reads {(arrivalSteps sms).length}"]
+        s!"reports {w.seen}, the model reads {(arrivalSteps sms).length}"]
     if let some why := disagreement failures (FirstCaseStates.walkCovers firstCaseSym sms) then
       ps := ps ++ [s!"the first case, {name}: {why}"]
   for (name, sym, second, expect) in firstCaseControls do
@@ -1356,7 +1378,7 @@ records the monitor's own output, so it changes only where the fragment's
 cases, the model's rules or the step limit `budget` do; the problem the check
 reports then gives the new totals. -/
 def fragmentMonitorTotals : List Nat :=
-  [91, 10000493, 9999992, 247, 498, 62, 0, 3, 232, 136, 3507, 0, 44, 326, 0, 0, 147, 0, 0, 0, 149, 93, 0]
+  [91, 10000493, 9999992, 247, 498, 62, 0, 3, 232, 136, 4872, 0, 44, 326, 0, 0, 147, 0, 0, 0, 149, 93, 0]
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"

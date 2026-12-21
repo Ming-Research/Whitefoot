@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.Sources
 import Whitefoot.TypeProof.PartTypes
 
@@ -13,22 +14,6 @@ namespace L3
 
 open Modules (Program Params ModId FileId DeclView Site TyW WTok indexed)
 
-private theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
-    (i, x) ∈ indexed xs ↔ xs[i]? = some x := by
-  unfold indexed
-  constructor
-  · intro h
-    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp h
-    obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp hj
-    have bound : j < xs.length := by simpa using lt
-    rw [List.getElem_zip, List.getElem_range] at eq
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact List.getElem?_eq_getElem bound
-  · intro h
-    obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp h
-    have bound : i < ((List.range xs.length).zip xs).length := by simpa using lt
-    simpa [List.getElem_zip] using List.getElem_mem bound
-
 /-! ## Module reports -/
 
 -- Both lists survive the filtering of coarser diagnostics in argumentReports.
@@ -39,7 +24,7 @@ private theorem module_report {pr : Params} {l3 : L3Params} {p : Program} {m : M
     bad ∈ moduleStaged pr l3 p m := by
   let sc := NameScope.of pr l3 p m f d
   let inv := Inventory.ofProgram pr l3 p
-  unfold moduleStaged
+  unfold moduleStaged ModuleChecks.staged moduleChecks
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(sc, d, typeDeclState sc inv), ?_, ?_⟩))))
   · exact List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩
@@ -71,25 +56,32 @@ private theorem name_failure {sc : NameScope} {n : String} {pt : Point} {site : 
       · exact (other _ _ _ failed).elim
   | _ => exact ⟨_, rfl⟩
 
-private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
-    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
-    ConstLookups (NameScope.of pr l3 p m f d) (moduleStaged pr l3 p m) := by
+theorem const_lookups (sc : NameScope) : ConstLookups sc (constResolution sc) := by
   simp only [ConstLookups]
   intro root tok pt w s c hw hc
   intro n site operand miss failed
   obtain ⟨r, hr⟩ := name_failure failed
-  refine ⟨r, hr, module_report hd (.inl ?_)⟩
+  refine ⟨r, hr, ?_⟩
   refine List.mem_flatMap.mpr ⟨(root, pt, w, s), indexed_iff.mpr hw, ?_⟩
   refine List.mem_flatMap.mpr ⟨(tok, .const c), indexed_iff.mpr hc, ?_⟩
   refine List.mem_flatMap.mpr ⟨constNameUse n pt site, ?_, ?_⟩
-  · change constNameUse n pt site ∈ constUses c pt (d.sitesAt root tok s)
+  · change constNameUse n pt site ∈ constUses c pt (sc.d.sitesAt root tok s)
     unfold constUses
     rcases operand with ⟨left, rfl⟩ | ⟨op, mode, right, rfl⟩
     · apply List.mem_append_left
-      simp [left, NameScope.of]
+      simp [left]
     · apply List.mem_append_right
-      simp [right, NameScope.of]
+      simp [right]
   · simp [lookupFault, failed, hr]
+
+private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
+    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
+    ConstLookups (NameScope.of pr l3 p m f d) (moduleStaged pr l3 p m) := by
+  simp only [ConstLookups]
+  intro root tok pt w s c hw hc n site operand miss failed
+  obtain ⟨r, hr, report⟩ := const_lookups (NameScope.of pr l3 p m f d)
+    root tok pt w s c hw hc n site operand miss failed
+  exact ⟨r, hr, module_report hd (.inl report)⟩
 
 private theorem slot_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
     {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
@@ -111,63 +103,139 @@ private def Rooted (d : DeclView) (x : ConstRoot) : Prop :=
 private theorem whole {d : DeclView} {x : ConstRoot} (h : x ∈ d.constRoots) : Rooted d x :=
   fun _ hc => ⟨x.2.1, x.2.2, h, hc⟩
 
-private theorem header_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.constHeader) : Rooted d x :=
-  whole (by simp only [Modules.DeclView.constRoots, List.mem_append, h, true_or])
+/-- The exact slice of an expansion item. A slice beginning at the
+root must be a type, beyond any binding's own interface head. -/
+def ItemSlice (d : DeclView) (x : ConstRoot) : Prop :=
+  ∃ root, ∃ pre tail : TyW,
+    d.constRoots[root]? = some (x.1, pre ++ x.2.1 ++ tail, x.2.2) ∧
+    (pre.length ≠ 0 ∨ (d.isTypeRoot root = true ∧ (root ≠ 0 ∨ d.bindsTo = none)))
+
+private theorem ItemSlice.const {d : DeclView} {x : ConstRoot} (h : ItemSlice d x) : Rooted d x := by
+  obtain ⟨_, pre, tail, get, _⟩ := h
+  intro c hc
+  exact ⟨_, _, List.mem_of_getElem? get, List.mem_append_left _ (List.mem_append_right _ hc)⟩
+
+theorem header_at {d : DeclView} {i : Nat} {x : ConstRoot}
+    (h : d.constHeader[i]? = some x) : d.constRoots[i]? = some x := by
+  have lt := (List.getElem?_eq_some_iff.mp h).1
+  simp only [Modules.DeclView.constRoots, List.append_assoc, List.getElem?_append_left lt, h]
+
+private theorem beyond_binding {d : DeclView} {i : Nat} (h : d.bindsTo.toList.length ≤ i) :
+    i ≠ 0 ∨ d.bindsTo = none := by
+  cases e : d.bindsTo with
+  | none => exact .inr rfl
+  | some => left; simp [e] at h; omega
+
+private theorem header_root {d : DeclView} {x : ConstRoot}
+    (h : x ∈ ({ d with bindsTo := none } : DeclView).constHeader) : ItemSlice d x := by
+  have tail : x ∈ d.constHeader.drop d.bindsTo.toList.length := by
+    simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, List.append_assoc] at h ⊢
+    cases d.bindsTo <;> exact h
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp tail
+  rw [List.getElem?_drop] at get
+  refine ⟨_, [], [], ?_, .inr ⟨Modules.DeclView.isTypeRoot_of_header
+    (List.getElem?_eq_some_iff.mp get).1, beyond_binding (by omega)⟩⟩
+  simpa using header_at get
+
+private theorem after_root {d : DeclView} {x : ConstRoot}
+    (h : x ∈ d.constRoots.drop (d.constHeader ++ d.applicationRoots).length) : ItemSlice d x := by
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp h
+  rw [List.getElem?_drop] at get
+  have le : d.bindsTo.toList.length ≤ d.constHeader.length := by
+    simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix,
+      List.length_append, List.length_map]
+    omega
+  refine ⟨(d.constHeader ++ d.applicationRoots).length + i, [], [], ?_, .inr ⟨?_, beyond_binding ?_⟩⟩
+  · simpa using get
+  · simp only [Modules.DeclView.isTypeRoot, List.length_append, Bool.or_eq_true, decide_eq_true_eq]
+    right; omega
+  · rw [List.length_append]; omega
 
 private theorem argument_root {d : DeclView} {pt : Point} {s : Site} {xs : List TyW}
     (head : Nat → WTok) {w : TyW} (hw : w ∈ xs) (h : appRoot pt s head xs ∈ d.constRoots) :
-    Rooted d (pt, w, s) := by
-  intro c hc
-  refine ⟨head xs.length :: xs.flatten, s, h, List.mem_cons_of_mem _ ?_⟩
-  exact List.mem_flatten.mpr ⟨w, hw, hc⟩
+    ItemSlice d (pt, w, s) := by
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp h
+  obtain ⟨before, after, eq⟩ := List.append_of_mem hw
+  refine ⟨i, head xs.length :: before.flatten, after.flatten, ?_, .inl (by simp)⟩
+  rw [get]
+  simp [appRoot, eq, List.flatten_append, List.append_assoc]
+
+theorem application_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.applicationRoots) :
+    x ∈ d.constRoots := by
+  simp only [Modules.DeclView.constRoots, List.mem_append, h, or_true, true_or]
+
+/-- Read the raw stream at the entry's own ordinal, also when another
+entry has exactly the same stream or the conversion fails. -/
+theorem entry_at {d : DeclView} {i : Nat} {e : Modules.BindEntry} (h : d.entries[i]? = some e) :
+    d.constRoots[entryRoot d i]? = some (none, entryStream e, e.site) := by
+  have lt := (List.getElem?_eq_some_iff.mp h).1
+  have le : d.entries.length ≤ d.applicationRoots.length := by
+    unfold Modules.DeclView.applicationRoots
+    rw [List.length_append, List.length_map]
+    omega
+  rw [Modules.DeclView.constRoots, entryRoot, List.getElem?_append_left
+      (by simp only [List.length_append]; omega),
+    List.getElem?_append_left (by rw [List.length_append]; omega),
+    List.getElem?_append_right (by omega), Nat.add_assoc, Nat.add_sub_cancel_left]
+  unfold Modules.DeclView.applicationRoots
+  rw [List.length_append, List.length_map, Nat.add_sub_cancel,
+    List.getElem?_append_right (by omega)]
+  simp only [Nat.add_sub_cancel_left, List.getElem?_map, h, Option.map_some]
+  <;> rfl
 
 private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
-    appRoot none e.site (WTok.fnArg e.fn) e.targs ∈ d.constRoots := by
-  simp only [Modules.DeclView.constRoots, List.mem_append]
-  exact .inl (.inl (.inr (List.mem_map.mpr ⟨e, he, rfl⟩)))
+    appRoot none e.site (fun _ => WTok.fnArg e.fn e.targs.length e.qualifier.length)
+      (e.qualifier ++ e.targs) ∈ d.constRoots := by
+  apply application_root
+  simp only [Modules.DeclView.applicationRoots, List.mem_append]
+  exact .inr (List.mem_map.mpr ⟨e, he, rfl⟩)
 
 private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, c) ∈ d.writtenCalls)
-    {w : TyW} (hw : w ∈ c.bare ++ c.targs) : Rooted d (some i, w, c.site) := by
+    {w : TyW} (hw : w ∈ c.bare ++ c.targs) : ItemSlice d (some i, w, c.site) := by
   have nonempty {xs : List TyW} (mem : w ∈ xs) : xs.isEmpty = false := by
     cases xs with
     | nil => contradiction
     | cons => rfl
   rcases List.mem_append.mp hw with bare | targs
   · apply argument_root (WTok.name c.callee) bare
-    simp only [Modules.DeclView.constRoots, List.mem_append]
-    refine .inl (.inl (.inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))))
+    apply application_root
+    simp only [Modules.DeclView.applicationRoots, List.mem_append]
+    refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))
     apply List.mem_append_right
     simp [nonempty bare]
-  · apply argument_root (WTok.fnArg c.callee) targs
-    simp only [Modules.DeclView.constRoots, List.mem_append]
-    refine .inl (.inl (.inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))))
+  · apply argument_root (fun n => WTok.fnArg c.callee n) targs
+    apply application_root
+    simp only [Modules.DeclView.applicationRoots, List.mem_append]
+    refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))
     apply List.mem_append_left
     simp [nonempty targs]
 
-private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.writtenTypes) : Rooted d x := by
+private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.writtenTypes) : ItemSlice d x := by
   simp only [Modules.DeclView.writtenTypes, List.mem_append] at h
   rcases h with ((((param | gen) | field) | constTy) | stmt) | call
   · apply header_root
     simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix,
       List.mem_append, param, true_or, or_true]
-  · apply whole
-    simp only [Modules.DeclView.constRoots, List.mem_append, gen, true_or, or_true]
+  · apply after_root
+    rw [Modules.DeclView.constRoots, List.append_assoc (d.constHeader ++ d.applicationRoots), List.drop_left]
+    exact List.mem_append_left _ gen
   · apply header_root
     simp only [Modules.DeclView.constHeader, List.mem_append, field, true_or, or_true]
   · apply header_root
     simp only [Modules.DeclView.constHeader, List.mem_append, constTy, or_true]
   · obtain ⟨⟨i, t⟩, ht, mem⟩ := List.mem_flatMap.mp stmt
     rcases List.mem_append.mp mem with lit | destr
-    · apply whole
-      simp only [Modules.DeclView.constRoots, List.mem_append]
-      exact .inr (List.mem_flatMap.mpr ⟨(i, t), ht, lit⟩)
+    · apply after_root
+      rw [Modules.DeclView.constRoots, List.append_assoc (d.constHeader ++ d.applicationRoots), List.drop_left]
+      exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨(i, t), ht, lit⟩)
     · dsimp only at destr
       split at destr
       · rename_i q args _ _ _ _ kind
         obtain ⟨w, hw, rfl⟩ := List.mem_map.mp destr
         apply argument_root (WTok.name q) hw
-        simp only [Modules.DeclView.constRoots, List.mem_append]
-        refine .inl (.inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, t), ht, ?_⟩))))
+        apply application_root
+        simp only [Modules.DeclView.applicationRoots, List.mem_append]
+        refine .inl (.inr (List.mem_flatMap.mpr ⟨(i, t), ht, ?_⟩))
         simp [kind]
       · contradiction
   · obtain ⟨⟨i, c⟩, hc, mem⟩ := List.mem_flatMap.mp call
@@ -181,19 +249,20 @@ private theorem signature_root {d : DeclView} {s : Site} {sig : Modules.FnSigW} 
     (hw : w ∈ signatureTypes sig)
     (includeSig : ∀ x ∈ (sig.params.map fun p => (s, p, false)) ++
       (sig.results.map fun p => (s, p, true)), x ∈ d.signatureTypeRoots) :
-    Rooted d (none, w, s) := by
+    ItemSlice d (none, w, s) := by
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
   apply header_root
   simp only [Modules.DeclView.constHeader, List.mem_append]
   refine .inl (.inl (.inr ?_))
+  change (none, p.ty, s) ∈ d.signatureTypeRoots.map (fun (site, param, _) => ((none : Point), param.ty, site))
   rcases List.mem_append.mp hp with param | result
   · exact List.mem_map.mpr ⟨(s, p, false), includeSig _ (List.mem_append_left _
       (List.mem_map.mpr ⟨p, param, rfl⟩)), rfl⟩
   · exact List.mem_map.mpr ⟨(s, p, true), includeSig _ (List.mem_append_right _
       (List.mem_map.mpr ⟨p, result, rfl⟩)), rfl⟩
 
-private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) : Rooted d x := by
-  simp only [rawItems, List.mem_append] at h
+theorem expansion_item {d : DeclView} {x : ConstRoot} (h : x ∈ expansionItems d) : ItemSlice d x := by
+  simp only [expansionItems, nonInitializerItems, List.mem_append] at h
   rcases h with ((((types | formal) | member) | entry) | binding) | init
   · exact written_type types
   · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp formal
@@ -221,16 +290,36 @@ private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) :
       have hdr : appRoot none d.site (WTok.name q) args ∈ d.constHeader := by
         simp [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, hb]
       simp only [Modules.DeclView.constRoots, List.mem_append, hdr, true_or]
-  · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp init
-    apply whole
-    simp only [Modules.DeclView.constRoots, List.mem_append]
-    exact .inl (.inl (.inl (.inl (.inl (.inr (List.mem_map.mpr ⟨c, hc, rfl⟩))))))
+  · obtain ⟨c, hc, mem⟩ := List.mem_flatMap.mp init
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
+    apply argument_root (WTok.name c.callee) hw
+    apply application_root
+    simp only [Modules.DeclView.applicationRoots, List.mem_append]
+    exact .inl (.inl (.inl (List.mem_map.mpr ⟨c, hc, rfl⟩)))
 
-private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
+/-- Splitting initializer actuals leaves every original const token
+covered, even in a stream with no successful expansion. -/
+theorem raw_const_root {d : DeclView} {pt : Point} {w : TyW} {s : Site}
+    (h : (pt, w, s) ∈ rawItems d) : Rooted d (pt, w, s) := by
+  rcases List.mem_append.mp h with other | init
+  · exact (expansion_item (List.mem_append.mpr (.inl other))).const
+  obtain ⟨c, hc, eq⟩ := List.mem_map.mp init
+  cases eq
+  intro k hk
+  obtain ⟨a, ha, hka⟩ := List.mem_flatten.mp ((List.mem_cons.mp hk).resolve_left (by intro e; cases e))
+  have item : (none, a, c.site) ∈ expansionItems d :=
+    List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨a, ha, rfl⟩⟩))
+  exact (expansion_item item).const k hka
+
+theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     (hw : WrittenItem sc pt s w) : Rooted sc.d (pt, w, s) := by
   rcases hw with raw | ⟨rfl, e, he, rfl, rfl⟩
-  · exact raw_item raw
-  · exact whole (entry_root he)
+  · exact (expansion_item raw).const
+  · unfold entryItem
+    split
+    · exact whole (entry_root he)
+    · intro c hc
+      exact False.elim (List.not_mem_nil hc)
 
 /-! ## Semantic diagnostics at an existing slot -/
 
@@ -239,7 +328,7 @@ private theorem lookup_site (sc : NameScope) (u : NameUse) (s : Site) :
     lookup sc { u with site := s } = lookup sc u := by
   rfl
 
-private theorem group_site (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) :
+theorem group_site (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) :
     groupTarget sc pt s q = groupTarget sc pt default q := by
   unfold groupTarget
   rw [show lookup sc (groupUse q pt s) = lookup sc (groupUse q pt default) from
@@ -300,6 +389,10 @@ private theorem const_facts {sc : NameScope} {pt : Point} {s : Site} {c : Module
         intro closed
         simp only [CArg.closed, Bool.and_eq_true] at closed
         simp [fixedL closed.1, fixedR closed.2]
+
+theorem elabConst_at_site {sc : NameScope} {pt : Point} {s : Site} {c : Modules.ConstW} {a : CArg}
+    (h : elabConst sc pt s c = .ok a) (t : Site) : elabConst sc pt t c = .ok a :=
+  (const_facts h).1 t
 
 -- Condition 3 reports just the first mismatch, in operand order.
 private theorem first_mapped {α β γ : Type} {xs : List α} {f : α → Option β}
@@ -485,7 +578,7 @@ section Applications
 variable {sc : NameScope} {pt : Point} {s : Site} {root head : Nat}
   {dom : Modules.Domain} {q : Modules.Path} {items : List TyW}
 
-private theorem taken_count {fuel n : Nat} {ts tail : TyW}
+theorem taken_count {fuel n : Nat} {ts tail : TyW}
     (h : takeItems fuel n ts = some (items, tail)) : items.length = n := by
   induction n generalizing fuel ts items tail with
   | zero =>
@@ -531,14 +624,17 @@ theorem constApplication_of_mem {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
   obtain ⟨hr, hh⟩ := (head_block sc pt s root pre.length t rest).2 a here
   rw [hr, hh]
   cases t with
-  | fnArg q k =>
-    cases take : takeItems (rest.length + 1) k rest with
-    | none => simp [slotsAt, take] at here
-    | some pair =>
-      obtain ⟨items, tail⟩ := pair
-      obtain rfl := taken_count take
-      exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
-        rfl, take, .inl ⟨rfl, rfl⟩⟩
+  | fnArg q k a =>
+    cases a with
+    | succ => simp [slotsAt] at here
+    | zero =>
+      cases take : takeItems (rest.length + 1) k rest with
+      | none => simp [slotsAt, take] at here
+      | some pair =>
+        obtain ⟨items, tail⟩ := pair
+        obtain rfl := taken_count take
+        exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
+          rfl, take, .inl ⟨rfl, rfl⟩⟩
   | name q k =>
     cases take : takeItems (rest.length + 1) k rest with
     | none => simp [slotsAt, take] at here
@@ -703,6 +799,24 @@ private theorem written_tokens (app : ConstApplication sc root head pt s dom q i
     simp only [constItemSteps, group, take, introOf]
     exact List.mem_append_left _ (List.mem_map.mpr ⟨(j, [.const c]), indexed_iff.mpr arg, rfl⟩)
 
+private theorem placed_writer (app : ConstApplication sc root head pt s dom q items)
+    {tok : Nat} {c : Modules.ConstW}
+    (step : ConstStep.direct tok c ∈ constSteps sc pt (head + 1) items) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.value = c ∧ a.source = sc ∧
+      a.point = pt := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp step
+  let a : ConstSlot := ⟨root, head, j, tok, sc.d.sitesAt root tok s, sc, (root, tok), pt, c,
+    slotReceiver (paramsAt sc pt s dom q) j⟩
+  exact ⟨a, (application_mem app rfl rfl).mpr (app_mem.mpr ⟨_, hj, rfl⟩), rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A direct const item of an application has a slot that the
+application's own scope writes at the application's point (#1553). -/
+theorem ConstApplication.direct_slot (app : ConstApplication sc root head pt s dom q items)
+    {i : Nat} {c : Modules.ConstW} (hi : items[i]? = some [.const c]) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.value = c ∧ a.source = sc ∧
+      a.point = pt :=
+  placed_writer app (step_of_item hi (head + 1) List.mem_cons_self)
+
 /-! ## Independent checks of the receiving header -/
 
 private theorem receiver_iff (ps : List XParam) (j : Nat) (ty : Ty) :
@@ -785,6 +899,15 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
       cases sig : sc.l3.prelSig n <;> simp [sig, receiver_iff]
     | module _ | variant _ _ _ => simp [slotReceiver]
 
+/-- Read the collector's actual receiving header, even if the
+independent description of the receiving declaration is not needed. -/
+theorem ConstApplication.callReceiver
+    (app : ConstApplication sc root head pt s .callable q items)
+    {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc) (hr : a.root = root) (hh : a.head = head) :
+    a.receiver = slotReceiver (functionParams sc (fnArgUse q pt s)) a.position := by
+  obtain ⟨_, _, hs⟩ := app_mem.mp ((application_mem app hr hh).mp mem)
+  exact (step_fields hs).2.2.2.2
+
 private theorem slot_receiver (app : ConstApplication sc root head pt s dom q items)
     (agree : ConstHeadAgrees sc pt s dom q) {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
     (hr : a.root = root) (hh : a.head = head) (ty : Ty) :
@@ -805,33 +928,32 @@ variable {sc : NameScope} {pt : Point} {s : Site} {items : List TyW}
 -- A binding's expansion uses its argument span. SuppliesConst.binding
 -- follows the same list at the declaration span, including earlier
 -- siblings read by SuppliesConst.later.
-private theorem read_at {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
+theorem elabTy_at_site {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
     elabTy sc pt t it = .ok ty := by
-  have byRole : LookupByRoleOnly := by
-    intro scope u v path dom admits point
-    simp only [lookup, qualifiedMiss, NameScope.candidates, path, dom, admits, point]
-  have same := PartTypes.type_site byRole sc pt s t it
+  have same := PartTypes.type_site lookupByRoleOnly sc pt s t it
   rw [ok] at same
   cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
   rfl
 
-private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
+theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
     Expands sc pt t items xs := by
   induction e with
   | nil => exact .nil _ _ _
   | append _ _ _ _ _ _ _ _ _ ih more => exact .append _ _ _ _ _ _ _ ih more
-  | const _ _ _ _ _ ok => exact .const _ _ _ _ _ ((const_facts ok).1 t)
+  | const _ _ _ _ _ ok => exact .const _ _ _ _ _ (elabConst_at_site ok t)
   | atom sc pt s w ty a plain read ne part =>
-    refine .atom _ _ _ _ _ _ ?_ (read_at read t) ne part
+    refine .atom _ _ _ _ _ _ ?_ (elabTy_at_site read t) ne part
     intro q k ts head
     rw [group_site, ← group_site sc pt s]
     exact plain q k ts head
   | nominal sc pt s q n rest _ _ _ _ _ plain take read _ ih =>
     rw [group_site] at plain
-    exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (read_at read t) ih
-  | formal _ _ _ _ _ found => exact .formal _ _ _ _ _ found
-  | function _ _ _ _ _ _ _ _ _ missing found take _ ih =>
-    exact .function _ _ _ _ _ _ _ _ _ missing found take ih
+    exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (elabTy_at_site read t) ih
+  | formal _ _ _ _ _ _ _ _ take found => exact .formal _ _ _ _ _ _ _ _ take found
+  | function _ _ _ _ _ _ _ _ _ _ found ref valid take _ ih =>
+    exact .function _ _ _ _ _ _ _ _ _ _ found ref valid take ih
+  | boundMember _ _ _ _ _ _ _ _ _ _ found src _ selected kind ih =>
+    exact .boundMember _ _ _ _ _ _ _ _ _ _ found src ih selected kind
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds members entries _ _ =>
     rw [group_site] at group
     exact .binding _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
@@ -915,6 +1037,11 @@ private theorem single_of (e : Expands sc pt s items xs) :
     rintro _ ⟨⟩
     exact .other (by intro _ _ _ h; cases h)
       (by intro _ h; cases h) (by intro _ h; cases h)
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ kind _ =>
+    rintro _ ⟨⟩
+    refine .other (by intro _ _ _ h; cases h) (by intro _ h; cases h) ?_
+    rintro c rfl
+    cases kind
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds _ entries _ _ =>
     rintro _ ⟨⟩
     rw [group_site] at group
@@ -924,19 +1051,35 @@ private theorem single_of (e : Expands sc pt s items xs) :
     rw [group_site] at group
     exact .group group take found
 
-private theorem entry_positions {es : List Modules.BindEntry}
+/-- The suffix contributed by a binding is in entry order. Recover the
+selected entry at its own site, even if two entries expand identically. -/
+theorem entryCorrespondence {es : List Modules.BindEntry}
     (e : Expands sc pt s (es.map entryItem) xs) :
-    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs := by
+    xs.length = es.length ∧ (∀ c, Argument.constant c ∉ xs) ∧
+    ∀ (i : Nat) a, xs[i]? = some a →
+      ∃ entry, es[i]? = some entry ∧ EntryIntact entry ∧
+        Expands sc pt entry.site [entryItem entry] [a] := by
   induction es generalizing xs with
   | nil => cases e; simp
   | cons entry es ih =>
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
-    obtain ⟨width, tail⟩ := ih more
-    unfold entryItem at first
-    cases single_of first _ rfl with
+    obtain ⟨width, tail, indexed⟩ := ih more
+    have ok := first.entryIntact
+    have raw := first
+    rw [entryItem, ite_eq_left ok, entryStream] at raw
+    cases single_of raw _ rfl with
     | other _ _ ne =>
-      refine ⟨congrArg Nat.succ width, fun c h => ?_⟩
-      exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+      refine ⟨congrArg Nat.succ width, fun c h => ?_, ?_⟩
+      · exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+      · rintro (_ | i) a ha
+        · cases ha
+          exact ⟨entry, rfl, ok, expansion_at first entry.site⟩
+        · exact indexed i a ha
+
+private theorem entry_positions {es : List Modules.BindEntry}
+    (e : Expands sc pt s (es.map entryItem) xs) :
+    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs :=
+  ⟨(entryCorrespondence e).1, (entryCorrespondence e).2.1⟩
 
 /-! ## Widths of interface applications and binding entries -/
 
@@ -944,21 +1087,6 @@ private theorem scope_decl {r : Modules.DeclRef} {d : DeclView} {src : NameScope
     (read : scopeOf sc r d = some src) : src.d = d := by
   obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp read
   rfl
-
-private theorem declaration_count (p : Program) :
-    declCount p = (constDeclarations p).length := by
-  suffices ∀ (rs : List (FileId × Modules.RecordView)) (n : Nat),
-      rs.foldl (fun acc (_, v) => acc + v.decls.length) n =
-        n + (rs.flatMap fun (f, v) => v.decls.map (f, ·)).length by
-    exact (this p.records 0).trans (Nat.zero_add _)
-  intro rs
-  induction rs with
-  | nil => intro n; rfl
-  | cons x rs ih =>
-    obtain ⟨f, v⟩ := x
-    intro n
-    simp only [List.foldl_cons, List.flatMap_cons, ih, List.length_append, List.length_map,
-      Nat.add_assoc]
 
 private theorem flat_width {α β : Type} {f : α → List β} {ys : List α}
     (one : ∀ y ∈ ys, (f y).length = 1) : (ys.flatMap f).length = ys.length := by
@@ -1049,7 +1177,7 @@ private def BindingHeaders (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
     groupTarget sc pt default q = some (.binding r b) →
     scopeOf sc r b = some src → b.bindsTo = some (target, args) → InterfaceAgrees src target
 
-private theorem head_headers {ds : List (FileId × DeclView)}
+private theorem head_headers {ds : List FullArguments.Key}
     (inputs : ConstSourceInputs sc pt ds (it :: items)) : BindingHeaders sc pt it := by
   cases inputs with
   | ordinary plain _ =>
@@ -1156,6 +1284,8 @@ private structure Positions (sc : NameScope) (pt : Point) (s : Site) (root tok f
   source : ∀ a j u, SuppliesConst a sc pt s root tok items j u ↔
     Trace sc pt root fuel (writer a) steps[j]? u
   cover : Covered sc pt root fuel xs steps
+  inverse : ∀ (w : Writer) (j u : Nat), Trace sc pt root fuel w steps[j]? u →
+    ∃ c, xs[j]? = some (.constant c)
 
 -- A source in the first item is independent of the remaining items.
 -- Only later positions need a derivation of the earlier expansion.
@@ -1205,7 +1335,7 @@ private theorem positions_cons {ys : List Argument}
       (constSteps sc pt (tok + it.length) items)) :
     Positions sc pt s root tok fuel (it :: items) (xs ++ ys) (constSteps sc pt tok (it :: items)) := by
   rw [steps_cons]
-  refine ⟨by rw [List.length_append, List.length_append, one.width, rest.width], ?_, ?_⟩
+  refine ⟨by rw [List.length_append, List.length_append, one.width, rest.width], ?_, ?_, ?_⟩
   · intro a j u
     rw [supplies_cons headers first, one.source]
     by_cases lt : j < xs.length
@@ -1229,6 +1359,14 @@ private theorem positions_cons {ys : List Argument}
     · rw [List.getElem?_append_right (Nat.le_of_not_lt lt)] at got
       rw [List.getElem?_append_right (by rw [one.width]; omega), one.width]
       exact rest.cover _ _ got
+  · intro w j u trace
+    by_cases lt : j < xs.length
+    · rw [List.getElem?_append_left (by rwa [one.width])] at trace
+      rw [List.getElem?_append_left lt]
+      exact one.inverse _ _ _ trace
+    · rw [List.getElem?_append_right (by rw [one.width]; omega), one.width] at trace
+      rw [List.getElem?_append_right (Nat.le_of_not_lt lt)]
+      exact rest.inverse _ _ _ trace
 
 private theorem before_members {n : Nat}
     (h : Trace sc pt root fuel w (steps ++ List.replicate n .other)[j]? useTok) :
@@ -1299,7 +1437,7 @@ private theorem ordinary_positions (plain : Ordinary sc pt it)
     cases group
   cases single_of e _ rfl with
   | @direct c arg read =>
-    refine ⟨rfl, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_⟩
+    refine ⟨rfl, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_, ?_⟩
     · intro h
       cases j with
       | zero =>
@@ -1319,14 +1457,22 @@ private theorem ordinary_positions (plain : Ordinary sc pt it)
       | zero =>
         cases got
         exact ⟨⟨sc, pt, (root, tok), c⟩, tok, .direct rfl rfl rfl rfl, (const_facts read).1⟩
+    · intro w j u trace
+      have lt : j < 1 := trace_bound trace
+      obtain rfl : j = 0 := by omega
+      exact ⟨arg, rfl⟩
   | @other item arg _ ne other =>
-    refine ⟨by rw [ordinary_steps plain ne]; rfl, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_⟩
+    refine ⟨by rw [ordinary_steps plain ne]; rfl, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_, ?_⟩
     · intro h
       rw [ordinary_steps plain ne] at h
       cases j <;> simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil] at h <;> cases h
     · intro j c got
       have mem : Argument.constant c ∈ [arg] := List.mem_iff_getElem?.mpr ⟨j, got⟩
       exact (other c (List.mem_singleton.mp mem).symm).elim
+    · intro w j u trace
+      rw [ordinary_steps plain ne] at trace
+      cases j <;> simp only [List.getElem?_cons_zero, List.getElem?_cons_succ,
+        List.getElem?_nil] at trace <;> cases trace
   | group group _ _ | binding group _ _ _ _ _ _ =>
     rw [plain _ _ _ rfl] at group
     cases group
@@ -1400,7 +1546,7 @@ private theorem forward_positions {q : Modules.Path} {r : Modules.DeclRef} {d : 
   have headers : BindingHeaders sc pt (.name q args.length :: args.flatten) := by
     intro q' r' b' _ _ _ eq chosen
     exact (noBinding q' r' b' eq chosen).elim
-  refine ⟨item_width headers e tok, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_⟩
+  refine ⟨item_width headers e tok, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_, ?_⟩
   · intro h
     have lt : j < args.length := by
       simp only [constItemSteps, group, intro_tokens found, found] at h
@@ -1428,6 +1574,22 @@ private theorem forward_positions {q : Modules.Path} {r : Modules.DeclRef} {d : 
     refine (const_facts (s := default) ?_).1
     simp only [elabConst, elabCTerm, localName]
     rfl
+
+  · intro w j u trace
+    have lt : j < args.length := by
+      simp only [constItemSteps, group, intro_tokens found, found] at trace
+      simpa [indexed] using before_members trace
+    have bound : j < g.binders.length := by simpa [written] using lt
+    rw [forwarded_list group found e, forwards, List.getElem?_append_left (by simpa using bound),
+      List.getElem?_map, List.getElem?_eq_getElem bound, Option.map_some]
+    have arg : args[j]? = some (binderItem g.binders[j]) := by
+      rw [written, List.getElem?_map, List.getElem?_eq_getElem bound, Option.map_some]
+    rw [forward_at group found arg] at trace
+    cases kind : Modules.isTypeId g.binders[j] with
+    | false => exact ⟨.param (constParamIndex sc.d g.binders[j]), rfl⟩
+    | true =>
+      simp only [binderItem, kind, ↓reduceIte] at trace
+      cases trace
 
 /-! ## Binding paths -/
 
@@ -1530,7 +1692,7 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
     rw [body.width, ← width] at lt
     rw [binding_at group scope written lt]
     exact (binding_trace written').mpr ⟨rfl, inner, h⟩
-  refine ⟨?_, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_⟩
+  refine ⟨?_, fun a j u => ⟨fun h => trace_single h rfl follow, ?_⟩, ?_, ?_⟩
   · simp only [constItemSteps, group, scope, written, List.length_append, List.length_map,
       List.length_range, List.length_replicate, width, len]
   · intro h
@@ -1551,24 +1713,36 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
       exact ⟨w, tok, (binding_trace written').mpr ⟨rfl, u, trace⟩, ok⟩
     · rw [List.getElem?_append_right (Nat.le_of_not_lt lt)] at got
       exact (members c (List.mem_iff_getElem?.mpr ⟨_, got⟩)).elim
+  · intro w j u trace
+    have lt : j < (nominalParams src target none).length := by
+      simp only [constItemSteps, group, scope, written] at trace
+      simpa using before_members trace
+    rw [binding_at group scope written lt] at trace
+    obtain ⟨_, inner, nestedTrace⟩ := (binding_trace written').mp trace
+    rw [List.getElem?_append_left (by rwa [← width])]
+    exact body.inverse w j inner nestedTrace
 
 -- Induction on the written paths permits reuse in a sibling list.
 -- Only the path through a binding consumes a declaration and a unit
 -- of bindingConst's fuel.
-private theorem position_sources {ds : List (FileId × DeclView)} (inputs : ConstSourceInputs sc pt ds items) :
+private theorem position_sources {ds : List FullArguments.Key} (inputs : ConstSourceInputs sc pt ds items) :
     ∀ {s xs root tok fuel}, ds.length ≤ fuel → Expands sc pt s items xs →
       Positions sc pt s root tok fuel items xs (constSteps sc pt tok items) := by
   induction inputs with
   | nil =>
     intro s xs root tok fuel _ e
     cases e
-    refine ⟨rfl, ?_, ?_⟩
+    refine ⟨rfl, ?_, ?_, ?_⟩
     · intro a j u
       change SuppliesConst _ _ _ _ _ _ [] _ _ ↔ Trace _ _ _ _ _ ([] : List ConstStep)[j]? _
       rw [List.getElem?_nil]
       constructor <;> intro h <;> cases h
     · intro j c got
       simp at got
+    · intro w j u trace
+      change Trace _ _ _ _ _ ([] : List ConstStep)[j]? _ at trace
+      rw [List.getElem?_nil] at trace
+      cases trace
   | ordinary plain tail ih =>
     intro s xs root tok fuel le e
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
@@ -1592,12 +1766,21 @@ private theorem position_sources {ds : List (FileId × DeclView)} (inputs : Cons
       intro args expansion
       exact deep (by rw [List.length_append]; omega) expansion
 
+/-- The ordinal counts every expanded argument. No receiving type or
+successful evaluation of the supplied expression is needed. -/
+theorem SuppliesConst.position {a : ConstSlot} {ds : List FullArguments.Key}
+    (h : SuppliesConst a sc pt s root tok items j useTok)
+    (inputs : ConstSourceInputs sc pt ds items) (e : Expands sc pt s items xs) :
+    ∃ c, xs[j]? = some (.constant c) := by
+  have pos := position_sources inputs (root := root) (tok := tok) (Nat.le_refl ds.length) e
+  exact pos.inverse _ _ _ ((pos.source _ _ _).mp h)
+
 /-! ## From positions to application slots -/
 
 variable {head : Nat} {ps : List XParam} {dom : Modules.Domain} {q : Modules.Path}
 
 private theorem step_of_trace {step : Option ConstStep}
-    (h : Trace sc pt root (declCount sc.p) w step useTok)
+    (h : Trace sc pt root (FullArguments.bound sc.p) w step useTok)
     (s : Site) (head j : Nat) (ps : List XParam) :
     ∃ st, step = some st ∧ stepSlot sc pt s root head ps j st =
       some ⟨root, head, j, useTok, sc.d.sitesAt root useTok s,
@@ -1612,7 +1795,7 @@ private theorem step_of_trace {step : Option ConstStep}
 
 private theorem trace_of_step {step : ConstStep} {a : ConstSlot}
     (h : stepSlot sc pt s root head ps j step = some a) :
-    Trace sc pt root (declCount sc.p) (writer a) (some step) a.token := by
+    Trace sc pt root (FullArguments.bound sc.p) (writer a) (some step) a.token := by
   cases step with
   | direct => cases h; exact .direct rfl rfl rfl rfl
   | binding =>
@@ -1622,7 +1805,7 @@ private theorem trace_of_step {step : ConstStep} {a : ConstSlot}
   | other => cases h
 
 private theorem sources_at (app : ConstApplication sc root head pt s dom q items)
-    (pos : Positions sc pt s root (head + 1) (declCount sc.p) items xs
+    (pos : Positions sc pt s root (head + 1) (FullArguments.bound sc.p) items xs
       (constSteps sc pt (head + 1) items))
     (a : ConstSlot) (hr : a.root = root) (hh : a.head = head) :
     (SuppliesConst a sc pt s root (head + 1) items a.position a.token ∧
@@ -1645,14 +1828,30 @@ private theorem sources_at (app : ConstApplication sc root head pt s dom q items
     exact ⟨trace_of_step (a := {a with receiver}) slot,
       (step_fields (a := {a with receiver}) slot).2.2.2.1⟩
 
+/-- Both descriptions of a slot locate a constant, including a closed
+one. Only the collected description needs the executable trace. -/
+theorem ConstApplication.position {a : ConstSlot}
+    (app : ConstApplication sc a.root a.head pt s dom q items)
+    (origin : a ∈ sc.d.constSlots sc ∨ ∃ ty, WrittenConst sc a ty)
+    (inputs : ConstSourceInputs sc pt (constDeclarations sc.p) items)
+    (e : Expands sc pt s items xs) :
+    ∃ c, xs[a.position]? = some (.constant c) := by
+  rcases origin with mem | ⟨_, _, pt', s', dom', q', items', other, supply, _⟩
+  · have pos := position_sources inputs (root := a.root) (tok := a.head + 1)
+      (Nat.le_of_eq (FullArguments.key_count sc.p)) e
+    have supply := ((sources_at app pos a rfl rfl).mpr ⟨a.receiver, mem⟩).1
+    exact pos.inverse _ _ _ ((pos.source _ _ _).mp supply)
+  · obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := application_unique app other
+    exact supply.position inputs e
+
 private theorem complete_application {errors : List Staged}
     (reports : ∀ a ∈ sc.d.constSlots sc, ∀ ty, a.receiver = some ty → WrittenReports a ty errors)
     (app : ConstApplication sc root head pt s dom q items)
     (inputs : ConstSourceInputs sc pt (constDeclarations sc.p) items)
     (e : Expands sc pt s items xs) :
     ConstExpansion sc errors root head pt s dom q items xs := by
-  have pos := position_sources inputs (root := root) (tok := head + 1) (fuel := declCount sc.p)
-    (Nat.le_of_eq (declaration_count sc.p).symm) e
+  have pos := position_sources inputs (root := root) (tok := head + 1) (fuel := FullArguments.bound sc.p)
+    (Nat.le_of_eq (FullArguments.key_count sc.p)) e
   have sources := sources_at app pos
   refine ⟨sources, ?_, ?_⟩
   · intro j c got

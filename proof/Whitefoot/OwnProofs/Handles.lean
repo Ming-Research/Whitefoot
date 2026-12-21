@@ -354,8 +354,11 @@ private theorem pending_ok (hm : ReleaseTrace m) {st : Strand P} {p : Pending} {
     split at h
     · cases h
     · cases h
-      exact emit_quiet hm st.id (activationEnd m.store act)
-        (by unfold activationEnd; split <;> simp [quiet])
+      exact emit_quiet hm st.id (activationEnd m act)
+        (by
+          intro k hk
+          obtain ⟨_, rfl⟩ := activationEnd_scope hk
+          simp [quiet])
 
 private theorem bind_quiet (act : ActId) (args : List (String × Held)) :
     ∀ k ∈ bindEvents act args, quiet k := by
@@ -378,14 +381,22 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     let act : ActId := (f.origin, (m.counts f.origin).acts)
     exact emit_quiet (m := {m with store := bindArgs m.store act args}) hm st.id _ (bind_quiet act args)
   case ret r =>
-    have ht := emit_quiet hm st.id (activationEnd m.store f.act)
-      (by unfold activationEnd; split <;> simp [quiet])
+    have ht := emit_quiet hm st.id (activationEnd m f.act)
+      (by
+        intro k hk
+        obtain ⟨_, rfl⟩ := activationEnd_scope hk
+        simp [quiet])
     cases callers <;> simp only [applyControl] at h
     all_goals repeat' split at h
     all_goals first
       | (cases h; done)
       | (cases h; exact hm)
       | (cases h; exact ht)
+      | (cases h
+         show ReleaseTrace (m.lastReturn st.id f.act)
+         rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+         · exact hm
+         · exact ht)
       | (cases h; apply emit_quiet; exact hm; simp [quiet])
       | (rename_i hw; have hwr := write_ok hm hw; cases h; exact hwr)
       | (rename_i _ hw; have hwr := writes_ok (by exact ht) hw; cases h; exact hwr)

@@ -1,12 +1,12 @@
 //! The new checker's certificates [PRF-1, PRF-2] on small programs, beside
 //! the active checker, which stays the acceptance path: a recording keeps
-//! the function's analysis-phase form, the relations the new formation
-//! formed and the certificates as written; the stand-in gives the facts
-//! #471's fact sources will, and the test judges a local invariant's
-//! certificate at its point.
+//! the function's analysis-phase form, the unit's contract table with the
+//! certificates as written, and the relations the new formation formed; the
+//! fact sources' walk judges each local invariant's certificate at its
+//! point, and a test judges one again there with its steps edited.
 
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
+    IrAnalysisInstruction, IrBlockId, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
 };
 use crate::semantic::kernel::certificate::recording::{
     NotPosed, Records, Recording as Certificates, Retired, TypeInvariantName, WrittenPremise,
@@ -17,23 +17,25 @@ use crate::semantic::kernel::certificate::rejection::{
 use crate::semantic::kernel::certificate::{
     self, Multiplicity, Named, Outcome, Premise, STEPS, Step, Target, over_values,
 };
-use crate::semantic::kernel::derive::domain::{Domain, row_domain};
-use crate::semantic::kernel::derive::search::Work;
-use crate::semantic::kernel::derive::{Judgment, Outcome as Derived, Shortcuts, contradictory};
+use crate::semantic::kernel::derive::{Outcome as Derived, Shortcuts, contradictory};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
 use crate::semantic::kernel::relation::{
-    Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, WrittenComparison, compare,
+    Arguments, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, WrittenComparison, compare,
 };
-use crate::semantic::kernel::stand_in::{self, Mode, Sources, walk_with};
+use crate::semantic::kernel::sources::derivation::{Derivation, Judged, One};
+use crate::semantic::kernel::sources::obligations::{self, RecordKind};
+use crate::semantic::kernel::sources::operations::integer_domain;
+use crate::semantic::kernel::sources::{Goal, Slot, Sources};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
-use crate::semantic::model::{CheckedType, IntegerType};
+use crate::semantic::model::{CheckedType, IntegerType, NominalId};
 use crate::{DeclarationId, NodePath};
 
 use super::with_semantics;
 
 mod adversarial;
+mod named;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -79,41 +81,56 @@ fn fixture(items: &str, name: &str) -> Fixture {
 }
 
 impl Fixture {
-    fn sources(&self) -> Sources<'_> {
-        Sources {
-            relations: &self.relations,
-            certificates: &self.certificates,
-        }
+    /// The state after the fact sources' walk, judged by the one
+    /// derivation, which judges every invariant, and the sources it gave.
+    fn sources(&self) -> (State<'_>, Sources) {
+        let mut state = self.kept.state().expect("the state forms");
+        let (sources, _) = self.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+        (state, sources)
     }
 
-    /// The state after the stand-in's walk, which judges every invariant.
+    /// The state after the walk, and each certificate's verdict as the walk
+    /// judged it, in the order it judged them.
     fn walked(&self) -> (State<'_>, Vec<certificate::Outcome>) {
-        let mut state = self.kept.state().expect("the state forms");
-        let walked = walk_with(
-            &self.kept.form,
-            &self.kept.function,
-            self.sources(),
-            &mut state,
-            Mode::Strict,
-            Shortcuts::On,
-        );
-        let outcomes = walked
-            .certified
+        let (state, sources) = self.sources();
+        let outcomes = sources
+            .certificates
             .into_iter()
             .map(|row| row.verdict.expect("the certificate is posed"))
             .collect();
         (state, outcomes)
     }
 
-    /// The certificate of `invariant`, its steps edited by `edit`, judged on
-    /// the stand-in's facts at the invariant's point, with its target.
+    /// The outcome the walk answered the local invariant named `name` with.
+    fn invariant_outcome(&self, name: &str) -> Derived {
+        let (_, node) = invariant_point(&self.kept, name);
+        let (_, sources) = self.sources();
+        let record = local_record(&self.kept, &node);
+        let Slot::One(answer) = &sources.answers[record] else {
+            panic!("{name} is answered: {:?}", sources.answers[record]);
+        };
+        answer.outcome.clone()
+    }
+
+    /// The steps of the certificate of the local invariant at `node`, as the
+    /// walk reads them from the unit's contract table.
+    fn steps(&self, node: &NodePath) -> Result<Vec<Step>, NotPosed> {
+        let function = self.kept.function.id;
+        let written = self.kept.contracts.certificate(function, node).expect("the table keeps the certificate");
+        self.kept.contracts.steps(function, written)
+    }
+
+    /// The certificate of `invariant`, its steps edited by `edit`, judged by
+    /// the one derivation on the walk's facts at the invariant's point, with
+    /// its target.
     fn judge(&self, invariant: &str, edit: impl FnOnce(&mut Vec<Step>)) -> (Outcome, Target) {
         let (mut state, _) = self.walked();
-        let (point, node) = invariant_point(&self.kept.form, invariant);
+        let (point, node) = invariant_point(&self.kept, invariant);
         let target = self.target(&mut state, point, &node);
-        let mut steps = self.certificates.steps(&node, &self.relations).expect("the steps are posed");
+        let mut steps = self.steps(&node).expect("the steps are posed");
         edit(&mut steps);
-        let outcome = certificate::judge(&mut state, point, &target, &steps).expect("judged");
+        let outcome =
+            certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps).expect("judged");
         (outcome, target)
     }
 
@@ -130,22 +147,62 @@ impl Fixture {
         let goal = over_values(relation, &mut |read| state.value_of(point, read))
             .expect("a read")
             .expect("the state names every read");
-        stand_in::target(&self.relations, node, goal)
+        // Each part of a conjunction described in words between marks: the
+        // walk spells each with the one renderer of relations.
+        let parts = match &goal {
+            Relation::And(parts) => (1..=parts.len())
+                .map(|ordinal| format!("\u{ab}part {ordinal} of `{}`\u{bb}", record.spelling))
+                .collect(),
+            _ => vec![record.spelling.clone()],
+        };
+        Target {
+            node: node.clone(),
+            spelling: record.spelling.clone(),
+            parts,
+            goal,
+        }
     }
 }
 
-fn invariant_point(form: &IrFunction, name: &str) -> (Point, NodePath) {
-    for (block, body) in form.blocks.iter().enumerate() {
+/// Where the walk judges the local invariant named `name` of `kept`, its
+/// record's point, and its statement.
+fn invariant_point(kept: &KeptForm, name: &str) -> (Point, NodePath) {
+    let node = kept
+        .form
+        .blocks
+        .iter()
+        .flat_map(|body| &body.instructions)
+        .find_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) if proof.name == name => {
+                Some(proof.node_path.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{name} is a local invariant of the form"));
+    let record = local_record(kept, &node);
+    for (block, body) in kept.form.blocks.iter().enumerate() {
         for (index, instruction) in body.instructions.iter().enumerate() {
-            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction
-                && proof.name == name
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record: placed })) =
+                instruction
+                && *placed as usize == record
             {
                 let block = IrBlockId(u32::try_from(block).expect("a block id"));
-                return (Point { block, index }, proof.node_path.clone());
+                return (Point { block, index }, node);
             }
         }
     }
-    panic!("{name} is a local invariant of the form");
+    panic!("{name}'s record has a proof instruction");
+}
+
+/// The index of the local invariant record of the statement at `node`.
+fn local_record(kept: &KeptForm, node: &NodePath) -> usize {
+    kept.function
+        .obligations
+        .iter()
+        .position(|record| {
+            record.site == *node && obligations::kind(&kept.function, record) == RecordKind::LocalInvariant
+        })
+        .unwrap_or_else(|| panic!("the invariant at {node:?} has a record"))
 }
 
 fn prf1(outcome: &Outcome) -> &certificate::rejection::Prf1 {
@@ -155,12 +212,214 @@ fn prf1(outcome: &Outcome) -> &certificate::rejection::Prf1 {
     }
 }
 
-/// The certificate of `fits` in `items`, as written, judged by the walk.
+/// Record even a rejected source that stops before building its analysis form.
+fn step_formation(source: &str, name: &str, count: usize) -> Option<Outcome> {
+    let relations = Relations::start();
+    let certificates = Certificates::start();
+    with_semantics(source.as_bytes(), |_| ());
+    let certificates = certificates.finish();
+    let relations = relations.finish();
+    let cert = certificates.certificates.iter().find(|cert| cert.name == name).expect("recorded invariant");
+    let steps = certificates.steps(&cert.invariant, &relations).expect("the written steps");
+    assert_eq!(steps.len(), count);
+    certificate::form(&steps)
+}
+
+/// [PRF-1, PRF-2] The type of the first value selects the invariant
+/// even when that value or a later range argument has yet to arrive.
+/// The active resolver needs a local name to reach certificate recording.
+/// These plain invariants are outside PRF-2's lexical range lookup.
+fn pending_named_step(callee: &str, premise: &str) {
+    let source = |gap: &str, premise: &str| format!(
+        "struct Pair {{
+  left: u64;
+  right: u64;
+  invariant ordered(pair): pair.left <= pair.right;
+}}
+
+struct Strip {{
+  cells: Array<u64, 4>;
+  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;
+}}
+
+fn pair() -> out: Pair pure waits {{
+  return Pair(left: 1_u64, right: 2_u64);
+}}
+
+fn index() -> out: u64 pure waits {{
+  return 0_u64;
+}}
+
+fn inner(strip: Strip) -> out: unit pure waits {{
+  invariant ordered: 0_u64 <= 1_u64;
+  invariant low: 0_u64 <= 1_u64;
+  invariant absent: 0_u64 <= 1_u64;
+  let pending = spawn {callee}();
+  invariant ready: 0_u64 <= 1_u64 {{
+    use {premise};
+  }}
+  {gap}let seen = pending;
+  return unit;
+}}
+{MAIN}"
+    );
+    let gap = "let other = 0_u64;\n  ";
+    assert_eq!(step_formation(&source("", premise), "ready", 1), None);
+    let unknown = step_formation(&source(gap, "absent(pending)"), "ready", 1);
+    assert!(matches!(unknown, Some(Outcome::Rejected(Rejection::Prf2(ref p))) if p.found_by.is_empty()),
+        "a genuine lookup failure: {unknown:?}");
+    let early = source(gap, premise);
+    let outcome = step_formation(&early, "ready", 1).expect("pending argument");
+    let payload = prf1(&outcome);
+    let Condition::Pending(read) = &payload.condition else { panic!("{payload:?}") };
+    assert_eq!(&payload.node, read.read.path());
+    assert_eq!(read.read.coordinate().start().value(), early.find("pending);").unwrap() as u64);
+    assert_eq!(read.binding, "pending");
+    assert_eq!(read.declaration_text, format!("let pending = spawn {callee}();"));
+    assert_eq!(read.join_text, "let seen = pending;");
+    assert_eq!(payload.step.as_deref(), Some(format!("use {premise};").as_str()));
+}
+
+#[test]
+fn a_pending_first_value_still_selects_its_type_invariant() {
+    pending_named_step("pair", "ordered(pending)");
+}
+
+#[test]
+fn a_pending_range_argument_keeps_the_first_values_type() {
+    pending_named_step("index", "low(strip, pending)");
+}
+
+/// [REL-3, PRF-1] The target and the comparison only read a parameter.
+/// The executable read delivers the multiplicity when it follows the proof
+/// immediately. Check formation alone, before redundancy or product folding.
+#[test]
+fn a_pending_multiplicity_fails_step_formation() {
+    let formation = |between: &str| {
+        let source = format!(
+            "fn worker() -> out: u64 pure waits {{
+  return 3_u64;
+}}
+
+fn start(a: u64) -> r: u64 pure waits {{
+  let pending = spawn worker();
+  invariant ready: a >= 0_u64 {{
+    use pending times (a >= 0_u64);
+  }}
+  {between}let seen = pending;
+  return seen;
+}}
+{MAIN}"
+        );
+        step_formation(&source, "ready", 1)
+    };
+    assert_eq!(formation(""), None, "the multiplier is delivered");
+    let outcome = formation("let other = a;\n  ").expect("the multiplier is pending");
+    let Outcome::Rejected(rejection @ Rejection::Prf1(_)) = outcome else {
+        panic!("expected a step formation rejection, got {outcome:?}");
+    };
+    let text = rejection.render();
+    assert!(text.contains("binding: pending"), "{text}");
+    assert!(text.contains("let seen = pending;"), "{text}");
+}
+
+/// [DIAG-5, PRF-1] Move only the proof to the existing executable join.
+/// Its first step reads pending without needing a product before delivery.
+/// The other two steps prove the same nonredundant target as in scaled.
+#[test]
+fn moving_the_proof_to_the_multiplier_join_holds() {
+    const PROOF: &str = "  invariant fits: base + j < span {
+    use pending times (0_u64 <= 1_u64);
+    use n times (p < k);
+    use (j < n);
+  }
+";
+    let items = |before: &str, after: &str| {
+        format!(
+            "fn worker() -> out: u64 pure waits {{
+  return 3_u64;
+}}
+
+fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure waits contract {{
+  requires n <= 1000_u64;
+  requires k <= 1000_u64;
+  requires p < k;
+  requires j < n;
+}} {{
+  let span = n * k;
+  let base = n * p;
+  let pending = spawn worker();
+{before}  let at = base + j;
+{after}  let seen = pending;
+  return at;
+}}
+"
+        )
+    };
+    let applied = fixture(&items("", PROOF), "inner");
+    let (mut state, outcomes) = applied.walked();
+    assert_eq!(outcomes, vec![Outcome::Holds]);
+    let (point, _) = invariant_point(&applied.kept, "fits");
+    assert!(!contradictory(&mut state, point).expect("decided").0);
+
+    let rejected = format!("{}{MAIN}", items(PROOF, ""));
+    let outcome = step_formation(&rejected, "fits", 3).expect("the first multiplier is pending");
+    let Outcome::Rejected(rejection @ Rejection::Prf1(_)) = outcome else {
+        panic!("expected a repair for the pending multiplier, got {outcome:?}");
+    };
+    let text = rejection.render();
+    assert!(text.contains("binding: pending"), "{text}");
+    assert!(text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("let pending = spawn worker();"), "{text}");
+    assert_eq!(rejection.repair().iter().map(Alternative::kind).collect::<Vec<_>>(), vec!["move-to-join"]);
+    assert!(text.contains("repair: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there"), "{text}");
+}
+
+/// The only certificate of `inner`, as written.
 fn verdict(items: &str) -> Outcome {
-    let fixture = fixture(items, "inner");
-    let (_, mut outcomes) = fixture.walked();
-    assert_eq!(outcomes.len(), 1, "one certificate is judged");
-    outcomes.remove(0)
+    verdict_and_record(&fixture(items, "inner")).0
+}
+
+/// The walk's certificate verdict and the corresponding local invariant
+/// record. A judged record is proved exactly when the certificate holds.
+fn verdict_and_record(fixture: &Fixture) -> (Outcome, Slot) {
+    let (_, mut sources) = fixture.sources();
+    let [row] = sources.certificates.as_slice() else {
+        panic!("one certificate is judged: {:?}", sources.certificates);
+    };
+    let outcome = row.verdict.clone().expect("the certificate is posed");
+    let slot = sources.answers.swap_remove(local_record(&fixture.kept, &row.node));
+    if !matches!(outcome, Outcome::Unsupported(_)) {
+        let Slot::One(answer) = &slot else {
+            panic!("the walk answers the record: {slot:?}, {:?}", sources.unanswered);
+        };
+        assert_eq!(answer.outcome == Derived::Proved, outcome == Outcome::Holds, "{outcome:?}, {answer:?}");
+    }
+    (outcome, slot)
+}
+
+/// [PRF-1] probing the join rules out 3 where x < 3. The basis still
+/// allows 2, so the certificate must establish its step even though
+/// probing proves the target without it.
+#[test]
+fn a_target_proved_by_probing_still_requires_each_step() {
+    let items = "fn inner(n: u64) -> r: u64 pure {
+  let x = if n < 10_u64 {
+    give 1_u64;
+  } else {
+    give 3_u64;
+  }
+  if x < 3_u64 {
+    invariant tiny: x <= 1_u64 {
+      use (n < 1_u64);
+    }
+  }
+  return x;
+}
+";
+    let plain = items.replace(" {\n      use (n < 1_u64);\n    }", ";");
+    assert_eq!(fixture(&plain, "inner").invariant_outcome("tiny"), Derived::Proved);
+    assert_eq!(prf1(&verdict(items)).condition, Condition::Derivation);
 }
 
 /// [PRF-1] a multiplied comparison step makes a target derivable that is
@@ -204,17 +463,9 @@ fn a_redundant_certificate_rejects_before_a_repeated_step() {
         "fn inner(j: u64, n: u64) -> r: u64 pure contract {\n  requires j < n;\n} {\n  invariant fits: j < n;\n  return j;\n}\n",
         "inner",
     );
-    let mut state = applied.kept.state().expect("the state forms");
-    let walked = walk_with(
-        &applied.kept.form,
-        &applied.kept.function,
-        applied.sources(),
-        &mut state,
-        Mode::Strict,
-        Shortcuts::On,
-    );
-    assert_eq!(walked.invariants, vec![("fits".to_owned(), Derived::Proved)]);
-    let (point, _) = invariant_point(&applied.kept.form, "fits");
+    assert_eq!(applied.invariant_outcome("fits"), Derived::Proved);
+    let (mut state, _) = applied.sources();
+    let (point, _) = invariant_point(&applied.kept, "fits");
     assert!(!contradictory(&mut state, point).expect("decided").0);
 }
 
@@ -243,12 +494,12 @@ fn named_step(found: &Formed<Read>, lexical: bool, by_type: bool, count: usize) 
         spelling: "use fact(j);".to_owned(),
         premise: Premise::Named(Named {
             name: "fact".to_owned(),
-            values: Ok(vec![
-                Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64));
-                count
-            ]),
-            lexical: lexical.then(|| Ok(found.clone())),
-            by_type: by_type.then(|| Ok(found.clone())),
+            arguments: Ok(Arguments {
+                values: vec![Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64)); count],
+                checks: Vec::new(),
+            }),
+            lexical: lexical.then(|| Ok((NodePath { components: vec![8] }, found.clone()))),
+            by_type: by_type.then(|| Ok(certificate::TypeInvariant { formed: Box::new(found.clone()), bound: None })),
         }),
     }
 }
@@ -306,8 +557,8 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
             multiplicity: None,
         },
     };
-    let (_, node) = invariant_point(&fixture.kept.form, "fits");
-    let mut steps = fixture.certificates.steps(&node, &fixture.relations).expect("the steps are posed");
+    let (_, node) = invariant_point(&fixture.kept, "fits");
+    let mut steps = fixture.steps(&node).expect("the steps are posed");
     assert_eq!(certificate::form(&steps), None, "the written steps form");
     steps.push(unformed.clone());
     let stateless = certificate::form(&steps).expect("a formation failure needs no state");
@@ -327,7 +578,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
         spelling: "use m times (j < n);".to_owned(),
         premise: Premise::Unread("its multiplicity does not resolve".to_owned()),
     };
-    let mut steps = fixture.certificates.steps(&node, &fixture.relations).expect("the steps are posed");
+    let mut steps = fixture.steps(&node).expect("the steps are posed");
     steps.push(unread.clone());
     let stateless = certificate::form(&steps);
     assert!(matches!(stateless, Some(Outcome::Unsupported(_))), "{stateless:?}");
@@ -337,8 +588,9 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
 
 /// [PRF-1, PRF-2] a named step whose name one lookup finds at the count its
 /// instance takes forms; its certificate is judged for redundancy and its
-/// count of steps, and then stops as unsupported, since its instance needs
-/// a fact the new state does not hold yet.
+/// count of steps, and then stops as unsupported where the lexical lookup
+/// found a plain fact, of which no instance is formed: the lexical lookup
+/// finds only range facts, so this is the compiler's gap.
 #[test]
 fn a_named_step_whose_lookups_pass_stops_after_the_count() {
     let redundant = fixture(REDUNDANT, "inner");
@@ -362,17 +614,25 @@ fn a_named_step_whose_lookups_pass_stops_after_the_count() {
 fn the_type_lookup_reads_the_first_value_s_type() {
     let items = "struct Part {\n  value: u64;\n  invariant part_ok(part): part.value <= 10_u64;\n}\n\nstruct Whole {\n  part: Part;\n  count: u64;\n  invariant whole_ok(whole): whole.count <= 5_u64;\n}\n\nfn inner(whole: Whole) -> r: u64 pure {\n  return whole.count;\n}\n\nfn other(part: Part) -> r: u64 pure {\n  return part.value;\n}\n";
     let fixture = fixture(items, "inner");
-    let declaration = |name: &str| {
+    let declaration = |name: &str, ty: &str| {
+        let nominal = fixture.kept.nominals.iter().find(|item| item.name == ty).expect("the struct type");
         fixture
             .certificates
             .type_invariants
             .iter()
             .find(|declared| declared.name == name)
-            .map(|declared| declared.declaration)
+            .map(|declared| (declared.declaration, nominal.id))
             .unwrap_or_else(|| panic!("{name} is recorded"))
     };
-    let lookup = |name: &str, first: Option<DeclarationId>| fixture.certificates.type_lookup(name, first, &fixture.relations);
-    let (part, whole) = (declaration("part_ok"), declaration("whole_ok"));
+    // The lookup the walk reads, the unit's contract table's, and the one
+    // over a test's recording agree.
+    let lookup = |name: &str, first: Option<(DeclarationId, NominalId)>| {
+        let table = first.and_then(|(decl, ty)| fixture.kept.contracts.type_invariant(name, decl, ty));
+        let recorded = fixture.certificates.type_lookup(name, first.map(|(decl, _)| decl), &fixture.relations);
+        assert_eq!(table, recorded, "{name}");
+        table
+    };
+    let (part, whole) = (declaration("part_ok", "Part"), declaration("whole_ok", "Whole"));
     assert!(matches!(lookup("part_ok", Some(part)), Some(Ok(_))), "{:?}", lookup("part_ok", Some(part)));
     assert!(matches!(lookup("whole_ok", Some(whole)), Some(Ok(_))), "{:?}", lookup("whole_ok", Some(whole)));
     assert_eq!(lookup("part_ok", Some(whole)), None, "a part's invariant on the whole");
@@ -399,10 +659,11 @@ fn the_type_lookup_reads_the_first_value_s_type() {
             other => panic!("a named step: {other:?}"),
         })
         .collect::<Vec<_>>();
-    let [Some(pair), other] = first_types.as_slice() else {
+    let [Some((pair, first)), Some((second_pair, second))] = first_types.as_slice() else {
         panic!("two named steps at a struct's instance: {first_types:?}");
     };
-    assert_eq!(Some(*pair), *other, "`Pair<u64>` and `Pair<u32>` instantiate one struct");
+    assert_eq!(pair, second_pair, "`Pair<u64>` and `Pair<u32>` instantiate one struct");
+    assert_ne!(first, second, "the substitutions select distinct types");
     certificates.type_invariants.push(TypeInvariantName {
         declaration: *pair,
         name: "valid".to_owned(),
@@ -433,7 +694,7 @@ fn a_repeated_step_rejects_at_the_later() {
     );
     assert_eq!(payload.step.as_deref(), Some("use (n > j);"));
     let fixture = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n    use (n > j);\n"), "inner");
-    let (_, node) = invariant_point(&fixture.kept.form, "fits");
+    let (_, node) = invariant_point(&fixture.kept, "fits");
     let written = fixture.certificates.certificate(&node).expect("recorded");
     assert_eq!(payload.node, written.steps[2].node, "at the later step's node");
     assert_eq!(
@@ -495,7 +756,7 @@ fn an_unproved_step_is_established_first() {
     let applied = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
     let (mut state, outcomes) = applied.walked();
     assert_eq!(outcomes, vec![Outcome::Holds]);
-    let (point, _) = invariant_point(&applied.kept.form, "fits");
+    let (point, _) = invariant_point(&applied.kept, "fits");
     assert!(!contradictory(&mut state, point).expect("decided").0);
 }
 
@@ -635,11 +896,17 @@ fn a_certificate_holds_at_most_4096_steps() {
 #[test]
 fn a_retired_spelling_is_not_posed() {
     let fixture = fixture(&scaled("    use 2 times (p < k);\n    use (j < n);\n"), "inner");
-    let (_, node) = invariant_point(&fixture.kept.form, "fits");
+    let (_, node) = invariant_point(&fixture.kept, "fits");
     assert_eq!(
-        fixture.certificates.steps(&node, &fixture.relations).map(|steps| steps.len()),
+        fixture.steps(&node).map(|steps| steps.len()),
         Err(NotPosed::Retired(Retired::DecimalMultiplicity))
     );
+    // The walk keeps the certificate as not posed, and stops its record.
+    let (_, sources) = fixture.sources();
+    let [certified] = sources.certificates.as_slice() else {
+        panic!("one certificate: {:?}", sources.certificates);
+    };
+    assert_eq!(certified.verdict, Err(NotPosed::Retired(Retired::DecimalMultiplicity)));
 }
 
 /// [PRF-1, REL-5] a step's comparison forms as a local invariant's relation
@@ -649,8 +916,8 @@ fn a_step_s_comparison_forms_as_an_invariant() {
     let items = scaled("    use n times (p < k);\n    use (j < n);\n")
         .replace("  invariant fits:", "  invariant less: j < n;\n  invariant fits:");
     let fixture = fixture(&items, "inner");
-    let (_, fits) = invariant_point(&fixture.kept.form, "fits");
-    let (_, less) = invariant_point(&fixture.kept.form, "less");
+    let (_, fits) = invariant_point(&fixture.kept, "fits");
+    let (_, less) = invariant_point(&fixture.kept, "less");
     let written = fixture.certificates.certificate(&fits).expect("recorded");
     let WrittenPremise::Comparison { formed: Ok(step), .. } = &written.steps[1].premise else {
         panic!("a comparison step: {:?}", written.steps[1].premise);
@@ -664,29 +931,23 @@ fn a_step_s_comparison_forms_as_an_invariant() {
     assert_eq!(*step, invariant);
 }
 
-/// [OP-17, OP-18] the exact `*` row's domain: a constant operand is judged
-/// as the linear relation; otherwise the four corner products of the
-/// operands' intervals lie in the type's range, a negative corner among
-/// them, and an operand unbounded on a side derives none.
+/// [OP-17, OP-18] the exact `*` row's domain, as a multiplied step's fold
+/// asks the walk's derivation for it: a constant operand is judged as the
+/// linear relation; otherwise the four corner products of the operands'
+/// intervals lie in the type's range, a negative corner among them, and an
+/// operand unbounded on a side derives none.
 #[test]
 fn the_exact_multiplication_s_domain_is_its_four_corners() {
     let items = "fn inner(a: i64, b: i64, c: i64, u: u64) -> r: i64 pure contract {\n  requires a >= -10_i64;\n  requires a <= 10_i64;\n  requires b >= -1000_i64;\n  requires b <= 1000_i64;\n  requires c >= -1000000000000000000_i64;\n  requires c <= 1000000000000000000_i64;\n  requires u <= 1000_u64;\n} {\n  let small = a * b;\n  let large = a * c;\n  let rb = r0(x: b);\n  let free = a * rb;\n  let scaled = 3_u64 * u;\n  return small;\n}\n\nfn r0(x: i64) -> r: i64 pure {\n  return x;\n}\n";
     let fixture = fixture(items, "inner");
-    let mut state = fixture.kept.state().expect("the state forms");
-    walk_with(
-        &fixture.kept.form,
-        &fixture.kept.function,
-        fixture.sources(),
-        &mut state,
-        Mode::Strict,
-        Shortcuts::On,
-    );
+    let (mut state, _) = fixture.sources();
+    let mut one = One::new(Shortcuts::On);
     let mut domains = Vec::new();
     for (block, body) in fixture.kept.form.blocks.iter().enumerate() {
         for (index, instruction) in body.instructions.iter().enumerate() {
             if let IrInstruction::Define {
                 operation:
-                    operation @ IrOperation::Integer {
+                    IrOperation::Integer {
                         operation: IrIntegerOperation::MultiplyExact,
                         arguments,
                         ..
@@ -702,13 +963,17 @@ fn the_exact_multiplication_s_domain_is_its_four_corners() {
                     block: IrBlockId(u32::try_from(block).expect("a block id")),
                     index,
                 };
-                domains.push(row_domain(&mut state, point, operation, &operands).expect("judged"));
+                let ty = state.type_of(operands[0]).expect("an integer operand");
+                let domain =
+                    integer_domain(IrIntegerOperation::MultiplyExact, ty, &operands).expect("the exact row's domain");
+                let judged = one.judge(&mut state, point, &Goal::relation(domain)).expect("judged").expect("posed");
+                domains.push(judged.outcome == Derived::Proved);
             }
         }
     }
     assert_eq!(
         domains,
-        vec![Domain::Derived, Domain::NotDerived, Domain::NotDerived, Domain::Derived],
+        vec![true, false, false, true],
         "a * b fits, a * c leaves i64, a * r0(b) spans i64, 3 * u is linear"
     );
 }
@@ -729,10 +994,10 @@ fn the_first_atom_not_derived_is_the_residual_s_first_part() {
         parts: vec!["a == b".to_owned(), "c == d".to_owned(), "e == f".to_owned()],
         goal: Relation::And(parts.clone()),
     };
-    let open = |residual: Vec<Relation<ValueId>>| Judgment {
+    let open = |residual: Vec<Relation<ValueId>>| Judged {
         outcome: Derived::Open { undecided: Vec::new() },
         residual,
-        work: Work::default(),
+        endpoint: None,
     };
     let first = |target: &Target, residual: Vec<Relation<ValueId>>| Rel6::of(target, "same", &open(residual)).first_atom;
     assert_eq!(first(&target, vec![parts[1].clone()]), "c == d");
@@ -803,7 +1068,7 @@ fn every_certificate_rejection_carries_a_repair() {
         let applied = fixture(&applied, "inner");
         let (mut state, outcomes) = applied.walked();
         assert_eq!(outcomes, vec![Outcome::Holds], "the {kind} repair carried out holds");
-        let (point, _) = invariant_point(&applied.kept.form, "fits");
+        let (point, _) = invariant_point(&applied.kept, "fits");
         assert!(!contradictory(&mut state, point).expect("decided").0, "{kind}");
     }
 }

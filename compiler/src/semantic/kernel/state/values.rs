@@ -1,9 +1,10 @@
 //! State values: each interned once, so two values the rules make one are
-//! one [`ValueId`], with the checked type each was read at.
+//! one [`ValueId`], with the value type or run each was read at.
 
 use std::collections::HashMap;
 
 use super::StateFailure;
+use super::types::Named;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::semantic::model::{CheckedMeasure, CheckedType, NominalId};
@@ -157,7 +158,7 @@ pub(crate) enum Node {
 pub(super) struct Values {
     nodes: Vec<Node>,
     ids: HashMap<Node, ValueId>,
-    types: Vec<Option<CheckedType>>,
+    types: Vec<Option<Named>>,
     /// The function's shared operation rows, each with its operands cleared:
     /// `IrOperation` has no hash.
     rows: Vec<IrOperation>,
@@ -179,18 +180,27 @@ impl Values {
         &self.nodes[id.index()]
     }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's validation, which only tests run, walks every node"))]
     pub(super) fn nodes(&self) -> &[Node] {
         &self.nodes
     }
 
-    pub(super) fn ty(&self, id: ValueId) -> Option<CheckedType> {
+    pub(super) fn named(&self, id: ValueId) -> Option<Named> {
         self.types.get(id.index()).copied().flatten()
+    }
+
+    pub(super) fn ty(&self, id: ValueId) -> Option<CheckedType> {
+        self.named(id).and_then(Named::ty)
     }
 
     /// Records the checked type `id` has as an IR value or as the value of a
     /// place [validator rule 2]: a value of two types is a defect of the
     /// table.
     pub(super) fn note_type(&mut self, id: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
+        self.note_named(id, Named::Value(ty))
+    }
+
+    pub(super) fn note_named(&mut self, id: ValueId, ty: Named) -> Result<(), StateFailure> {
         let slot = &mut self.types[id.index()];
         match *slot {
             None => {

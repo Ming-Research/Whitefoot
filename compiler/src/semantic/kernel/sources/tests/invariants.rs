@@ -15,11 +15,12 @@ use crate::ir::{
     IrOperation, IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::certificate::{self, rejection::{Condition, Rejection}};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::invariant::{Subject, carried, lift};
 use crate::semantic::kernel::relation::{
-    DomainSide, Formed, Linear, Read, Root, Step as ReadStep, Version, Written,
+    DomainSide, Formed, Linear, Read, Relation, Root, Step as ReadStep, Version, Written,
 };
 use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
@@ -506,6 +507,27 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     assert!(facts.contains(&at_most(field, 9)), "the result's invariant after the call: {facts:?}");
 }
 
+/// [INV-2, WAIT-3] The result's carried invariant belongs to its delivery.
+#[test]
+fn a_spawn_delivers_the_carried_set_at_its_await() {
+    let items = format!("{LEAVES}{}", FRESH
+        .replace("pure contract", "pure waits contract")
+        .replace("let got = fresh(seed: seed);", "let got = spawn fresh(seed: seed);\n  let other = seed;"));
+    let forms = forms_of(&items, &["user"]);
+    let form = kept(&forms, "user");
+    let mut state = form.state().unwrap();
+    form.sources(&mut state, &mut super::spawn::Relations).unwrap();
+    let (at, result) = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { result, .. }) => Some((point, *result)),
+        _ => None,
+    }).expect("delivery");
+    let result = state.class(result).unwrap();
+    let field = state.sub(result, vec![Step::Field(0)]).unwrap();
+    let fact = at_most(field, 9);
+    assert!(!state.facts(at).unwrap().contains(&fact));
+    assert!(state.facts(next(at)).unwrap().contains(&fact));
+}
+
 /// [REL-3, CALL-6] a callee whose definition the build supplies owes its
 /// parameters' carried invariants, the window's elements' as a clause, and
 /// gives no carried postcondition: neither the written window's elements'
@@ -672,26 +694,42 @@ fn a_local_invariant_is_a_fact_only_once_derived() {
     }
 }
 
-/// [PRF-1] a local invariant with a written certificate that is not
-/// derived without it is listed, the walk's derivation reaching the
-/// certificate block's check only once item #796 answers it by the one
-/// derivation; derived without it, it is answered and a fact.
+/// [PRF-1] a local invariant with a written certificate is judged by it at
+/// its point: answered as proved and a fact from the next point where every
+/// step and the target are derived, and answered as not proved, its
+/// certificate rejected at the step not derived and no fact, where a step
+/// is not.
 #[test]
-fn a_certificate_not_needed_is_answered_and_one_needed_is_listed() {
-    for (outcome, derived) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
-        with_sources_of(PROBE, "probe", &mut Scripted::all(outcome), |kept, _, sources| {
+fn a_certificate_is_judged_by_its_steps() {
+    for (outcome, holds) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
+        with_sources_of(PROBE, "probe", &mut Scripted::all(outcome), |kept, state, sources| {
             let records = records_of(kept, RecordKind::LocalInvariant);
             let [record] = records.as_slice() else {
                 panic!("one local invariant: {records:?}");
             };
-            let listed = sources.unanswered.contains(&(*record, Unsupported::Certificate));
-            assert_eq!(listed, !derived, "{:?}", sources.unanswered);
-            assert_eq!(
-                matches!(sources.answers[*record as usize], Slot::One(_)),
-                derived,
-                "{:?}",
-                sources.answers[*record as usize]
-            );
+            let [certified] = sources.certificates.as_slice() else {
+                panic!("one certificate judged: {:?}", sources.certificates);
+            };
+            assert_eq!(certified.name, "bounded");
+            match &certified.verdict {
+                Ok(certificate::Outcome::Holds) => assert!(holds, "{certified:?}"),
+                Ok(certificate::Outcome::Rejected(Rejection::Prf1(payload))) => {
+                    assert!(!holds, "{certified:?}");
+                    assert_eq!(payload.condition, Condition::Derivation, "{payload:?}");
+                    assert_eq!(payload.step.as_deref(), Some("use valid(i);"), "{payload:?}");
+                }
+                other => panic!("a verdict of the steps: {other:?}"),
+            }
+            let Slot::One(answer) = &sources.answers[*record as usize] else {
+                panic!("answered: {:?}", sources.answers[*record as usize]);
+            };
+            assert_eq!(answer.outcome == Outcome::Proved, holds, "{answer:?}");
+            let Claim::Relation(relation) = &answer.goal.claim else {
+                panic!("a relation: {answer:?}");
+            };
+            let at = record_point(kept, RecordKind::LocalInvariant);
+            let fact = Fact::Relation(relation.clone());
+            assert_eq!(state.facts(next(at)).expect("facts").contains(&fact), holds, "from the next point");
         });
     }
 }
@@ -708,7 +746,7 @@ impl Derivation for Watching {
         Ok(type_interval(state, value))
     }
 
-    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Judged, StateFailure> {
+    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         let facts = state.facts(point)?;
         self.seen.push((point, goal.clone(), facts));
         let outcome = if self.open_at == Some(point) {
@@ -716,10 +754,18 @@ impl Derivation for Watching {
         } else {
             Outcome::Proved
         };
-        Ok(Judged::whole(outcome, goal))
+        Ok(Some(Judged::whole(outcome, goal)))
+    }
+
+    fn contradictory_with_no_split(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
     }
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
+    }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, StateFailure> {
         Ok(false)
     }
 }
@@ -774,7 +820,14 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
     let ([arm], [back]) = (arms.as_slice(), backs.as_slice()) else {
         panic!("one input of each kind: {arms:?} {backs:?}");
     };
-    let (base_at, next_at) = (state.end(arm.from), state.end(back.from));
+    // Both fixtures have a single body whose assignment precedes the
+    // shared counter update. Check the input at that assignment's block.
+    let body = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. })
+            if point.block != back.from => Some(point.block),
+        _ => None,
+    }).expect("a body assignment");
+    let (base_at, next_at) = (state.end(arm.from), state.end(body));
     drop(state);
     let at_header = Point { block: header, index: 0 };
     for base_open in [false, true] {
@@ -785,7 +838,8 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
         };
         let sources = form.sources(&mut state, &mut watching).expect("the sources form");
         let (binder, place) = binder_of(form, &mut state, header);
-        let stepped = state.place_value(next_at, place).expect("a value").expect("the binder holds a value");
+        assert_eq!(state.place_value(next_at, place).unwrap(), Some(binder), "the update has not run");
+        let stepped = state.affine(&[(binder, 1)], 1).unwrap().expect("b + 1");
         assert_ne!(stepped, binder, "the binder is stepped on the next-header input");
         let [lo, a, b] = ["lo", "a", "b"].map(|name| entry_of(form, &mut state, name));
         let [x, y] = [0, 1].map(|statement| {
@@ -880,7 +934,13 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
                 }
                 Outcome::OverCeiling(ceiling) => {
                     assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
-                    assert_eq!(payload.repairs, Vec::<String>::new(), "no unproved route over a ceiling");
+                    // Every unproved route adds a fact, which keeps the
+                    // problem over the ceiling; the one route moves the
+                    // computation out.
+                    assert_eq!(
+                        payload.repairs,
+                        vec![words::move_computation_out(&payload.construct, &payload.obligation)]
+                    );
                 }
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
@@ -999,7 +1059,14 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
     let ([arm], [back]) = (arms.as_slice(), backs.as_slice()) else {
         panic!("one input of each kind: {arms:?} {backs:?}");
     };
-    let (base_at, next_at) = (state.end(arm.from), state.end(back.from));
+    // Both fixtures have a single body whose assignment precedes the
+    // shared counter update. Check the input at that assignment's block.
+    let body = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. })
+            if point.block != back.from => Some(point.block),
+        _ => None,
+    }).expect("a body assignment");
+    let (base_at, next_at) = (state.end(arm.from), state.end(body));
     drop(state);
     let at_header = Point { block: header, index: 0 };
     for base_open in [false, true] {
@@ -1035,10 +1102,16 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
                 panic!("`capped` is judged after the range member at {at:?}: {:?}", watching.seen);
             };
             assert_eq!(*point, at, "`capped` is judged at the same input");
-            let (Claim::Clause { clause, at: posed, .. }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
+            let (Claim::Clause { clause, at: posed, roots }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
                 panic!("the range member, then `capped`, in written order: {range:?} {affine:?}");
             };
             assert_eq!(*posed, at, "the range member is read at its input");
+            if at == next_at {
+                let (binder, _) = binder_of(form, &mut state, header);
+                let successor = state.affine(&[(binder, 1)], 1).unwrap().expect("b + 1");
+                assert!(roots.iter().any(|(root, _, value)| matches!(root, Root::Local(_)) && *value == successor),
+                    "the next range endpoint is b + 1: {roots:?}");
+            }
             built.get_or_insert_with(|| clause.clone());
             let is_range_instance = |fact: &Fact| matches!(fact, Fact::Clause { at: held, .. } if *held == at);
             assert!(
@@ -1062,7 +1135,7 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
         assert_eq!(
             facts.iter().any(|fact| matches!(
                 fact,
-                Fact::Clause { clause, at, roots } if *clause == built && *at == at_header && roots.is_empty()
+                Fact::Clause { clause, at, roots, lexical: Some(_) } if *clause == built && *at == at_header && roots.is_empty()
             )),
             !base_open,
             "the range member is a clause of the header's values once the base batch is derived: {facts:?}"

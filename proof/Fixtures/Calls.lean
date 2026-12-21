@@ -1,3 +1,4 @@
+import Whitefoot.Realize
 import Fixtures.Examples
 import Fixtures.Relations
 
@@ -139,7 +140,7 @@ reads: no type is a window or names an object, and every storage's
 subscript is injective. -/
 def callCells : TypeCells FTy where
   copy _ := true
-  drop _ := true
+  dropStatus _ := .allowed
   fields _ := []
   variants _ := []
   elem _ := none
