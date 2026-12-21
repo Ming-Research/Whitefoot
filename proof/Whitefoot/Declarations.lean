@@ -302,10 +302,6 @@ def writtenIntTy : TyW → Option Ty
   | [.prim kw] => (primTy kw).bind fun t => if t matches .int _ _ then some t else none
   | _ => none
 
-/-- The number of declarations a program's records write. -/
-def declCount (p : Program) : Nat :=
-  p.records.foldl (fun n (_, v) => n + v.decls.length) 0
-
 /-- A file can supply declarations to the bundle and to any module whose
 package and module paths concatenate to its directory. Count every split
 so that the bound also covers scopes before graph validation. -/
@@ -320,9 +316,9 @@ const its lookup in `d`'s declaring record finds, and CONST-2's own step
 (`evalCV`) evaluates it along that chain of consts. A const argument's names
 have P's integer type [CONST-1], whose Parts cell is `none`, so these are
 the only `cvalue`s that define their values, and evaluating them reads no
-inventory: the value is known before any type is elaborated. A chain longer
-than `fuel` repeats a const in a module, a cycle that CONST-2 refuses, and
-gives none. -/
+inventory: the value is known before any type is elaborated. Each step is
+fixed by its reference and declaration, so a chain that repeats one is a
+cycle, which CONST-2 refuses, and gives none at every fuel. -/
 def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option Owned
   | 0, _, _ => none
   | fuel + 1, r, d =>
@@ -339,10 +335,10 @@ def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option O
       | _ => none
     | _, _, _ => none
 
-/-- The integer value CONST-2 gives the named const a lookup found. A record
-read by several modules gives each of them its consts, so a chain of
-distinct consts can pass one declaration once in each module; it is no
-longer than the module splits of the records' declarations count. -/
+/-- The integer value CONST-2 gives the named const a lookup found. A
+file can belong to several modules, each giving its declarations a scope
+of its own, so a chain of distinct steps can be longer than the program's
+declarations; `FullArguments.bound` counts every such scope. -/
 def namedConstInt (sc : NameScope) (r : DeclRef) (d : DeclView) : Option Int :=
   match namedConstValue sc (L3.FullArguments.bound sc.p + 1) r d with
   | some (.int _ _ n) => some n
