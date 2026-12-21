@@ -370,6 +370,7 @@ theorem stepSplit {env' : Env} {x x' : Machine P} {s : StrandId}
     exact .inl ⟨p, rest, rfl, raw⟩
   | nil =>
     rw [stepStrand_row live found active room hp (mode t found)] at raw
+    rw [hp] at raw
     exact .inr ⟨rfl, raw⟩
 
 /-- A row step runs its frame's row to a control. -/
