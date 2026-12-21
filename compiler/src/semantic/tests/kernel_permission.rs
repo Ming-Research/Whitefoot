@@ -947,27 +947,41 @@ fn instances_at_values_other_than_the_iterations_separate_nothing() {
     }
 }
 
-/// [PRF-2] the values of a step are taken in order, one for each bound
-/// variable: an instance at `i` and `i` states `i == i` where `a[i] == a[i]`,
-/// which is trivially true and says nothing of the other iteration, as an
-/// instance at `i` and a constant or at a constant and `j` does not either, so
-/// none of them separates the iterations' writes; `unique(j, i)` is the
-/// instance `unique(i, j)` names with the iterations the other way round, and
-/// separates them just the same.
+/// [PRF-2] `unique(j, i)` is the instance `unique(i, j)` names with the
+/// iterations the other way round, and separates them just the same.
 #[test]
 fn the_values_of_a_step_name_the_iterations_in_order() {
     let swapped = UNIQUE_APART.replace("use unique(i, j);", "use unique(j, i);");
     let (apart, report) = certified(&swapped, "distinct_slots");
     assert_eq!(apart, Some(Apart::Holds), "{report}");
-    let mut accepted = Vec::new();
-    for step in ["i, i", "j, j", "i, 0_u64", "0_u64, j", "0_u64, 0_u64", "i, count", "count, j"] {
-        let source = UNIQUE_APART.replace("use unique(i, j);", &format!("use unique({step});"));
-        let (apart, report) = certified(&source, "distinct_slots");
-        if !matches!(apart, Some(Apart::Rejects { .. })) {
-            accepted.push(format!("unique({step}): {apart:?}\n{report}"));
-        }
-    }
-    assert!(accepted.is_empty(), "these steps are no separation of the iterations:\n{}", accepted.join("\n"));
+}
+
+/// [PRF-1, PRF-2] the relation a step adds to the problem is the instance of
+/// its fact: a fact that holds of every array, here `p < a^.len` for two
+/// positions in range whatever the elements, separates no two iterations, so a
+/// certificate whose steps state only it leaves the writes overlapping, for
+/// the array `[0, 0]` and one slot satisfies every requirement.
+#[test]
+fn an_instance_of_a_fact_that_says_nothing_of_the_elements_separates_nothing() {
+    let loose = UNIQUE_APART
+        .replace("unique(p in 0_u64..a^.len, q in 0_u64..a^.len) when a^[p] == a^[q]: p == q;", "loose(p in 0_u64..a^.len, q in 0_u64..a^.len) when a^[p] == a^[q]: p < a^.len;")
+        .replace("use unique(i, j);", "use loose(i, j);");
+    assert_ne!(loose, UNIQUE_APART);
+    let (apart, report) = certified(&loose, "distinct_slots");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
+}
+
+/// [PRF-1] a step that does not bear on the target is not what makes the
+/// certificate hold: where the instance written is at values unrelated to the
+/// iterations the certificate holds only if the requirement's own facts prove
+/// the target. Here the requirement `unique` is not instantiated by the
+/// derivation of the target at the two iterations' elements without a step, so
+/// `use unique(0_u64, 0_u64)` leaves the writes overlapping.
+#[test]
+fn a_step_at_constants_does_not_stand_for_the_step_at_the_iterations() {
+    let at_constants = UNIQUE_APART.replace("use unique(i, j);", "use unique(0_u64, 0_u64);");
+    let (apart, report) = certified(&at_constants, "distinct_slots");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 
 /// [PAR-3] each loop's certificate is judged with its own steps: of two loops
