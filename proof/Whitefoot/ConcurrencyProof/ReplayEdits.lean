@@ -179,6 +179,16 @@ theorem keptOrdinary {z : StrandId} {holding : List ObjId} {m m' : Machine P}
   · exact ord
   · exact ord
 
+/-- Nor is it the word of an object still live after the edit. -/
+theorem keptWord {z : StrandId} {holding : List ObjId} {m m' : Machine P}
+    (roots : OlderRoots z holding m m') {o : ObjId} (live : (m'.obj? o).all Obj.live = true) :
+    m'.store.root? (.word o) = m.store.root? (.word o) := by
+  refine Classical.byContradiction fun ne => ?_
+  obtain ⟨_, o', _, _, dead, root⟩ := roots _ ne
+  rcases root with h | h | h <;> cases h
+  rw [dead] at live
+  cases live
+
 variable {b : MemberSite P} {z : StrandId} {v q : Machine P} {current : Strand P}
 
 /-- The starter's cleanup of an older object, which the child does not owe. -/
@@ -187,7 +197,7 @@ theorem starterOlder {u w w' : Machine P} (S : ReplayStorage b z v q current u w
     (roots : OlderRoots z current.reach.holding w w') (side : OneSide z w w') :
     ReplayStorage b z v q current u w' := by
   have exists' : ∀ r, w'.store.rootExists r = w.store.rootExists r := rootExists_acts side.acts
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro i cl hi
     have mem : cl ∈ b.cells := List.mem_of_getElem? hi
     have keep : w'.store.root? (b.starter.reached cl.cell).root =
@@ -224,6 +234,8 @@ theorem starterOlder {u w w' : Machine P} (S : ReplayStorage b z v q current u w
     · exact S.older.2 o x r h older out root (same.symm.trans stored) pre
     · rw [(roots r same).1] at stored
       cases stored
+  · intro o older live
+    exact (keptWord roots live).trans (S.words o older (side.alive o live))
   · intro p ord names apart cmp writes acts
     have keep := keptOrdinary roots ord cmp
     exact (S.observed p ord names apart cmp writes acts).trans (observe_of_root keep (exists' _)).symm
@@ -243,7 +255,7 @@ theorem childOlder {u u' w : Machine P} {es : List Event} (S : ReplayStorage b z
     have h := congrArg List.length trace
     simp only [Array.length_toList, List.length_append] at h
     omega
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro i cl hi
     have keep : u'.store.root? (copyPlace (z, 0) i).root = u.store.root? (copyPlace (z, 0) i).root := by
       refine Classical.byContradiction fun ne => ?_
@@ -282,6 +294,7 @@ theorem childOlder {u u' w : Machine P} {es : List Event} (S : ReplayStorage b z
     · exact S.older.1 o x r h older out root (same.symm.trans stored) pre
     · rw [(roots r same).1] at stored
       cases stored
+  · exact S.words
   · intro p ord names apart cmp writes acts
     refine S.observed p ord names apart cmp (fun i e a le found kind w => ?_) (fun act name root => ?_)
     · exact writes i e a le (trace_old trace found) kind w
