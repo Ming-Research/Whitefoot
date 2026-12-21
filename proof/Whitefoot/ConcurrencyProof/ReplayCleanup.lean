@@ -599,7 +599,7 @@ theorem leadStep (held : SoloHeldObjectsLive)
       obtain ⟨ob, walk, hob, alive, strands₁, store₁, walks₁, others₁, objO₁⟩ := lifeStep hstep
       obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero w o := owesW _ memX
       obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
-      have lookS₁ := ReplaySteps.found (n := commit nn e) lookS (ReplaySteps.foundId lookS) strands₁
+      have lookS₁ := ReplaySteps.found (n := commit nn e) lookS (by exact ReplaySteps.foundId lookS) strands₁
       have kept := keptOf _ lookS₁ rfl sActive
       have objO : (commit nn e).obj? o = some { ob with live := false } := objO₁
       have objK : ∀ k, k ≠ o → (commit nn e).obj? k = w.obj? k := others₁
@@ -644,12 +644,12 @@ theorem leadStep (held : SoloHeldObjectsLive)
               rw [ne, objO]
               simp [ReplayOwed.weight]
             · show ReplayOwed.weight ((commit nn e).obj? k) ≤ ReplayOwed.weight (w.obj? k)
-              rw [objK k ne])
+              simp [objK k ne])
           (by
             show ReplayOwed.weight ((commit nn e).obj? o) + 2 ≤ ReplayOwed.weight (w.obj? o)
             rw [objO, hob]
             simp [ReplayOwed.weight, alive, zero])
-        simp only [owes, List.length_cons, List.length_append, List.length_singleton]
+        simp only [owes, List.length_cons, List.length_append, List.length_nil]
         omega
   | release p walk =>
     have clean : OtherStep.Clean w p := by
@@ -683,7 +683,7 @@ theorem leadStep (held : SoloHeldObjectsLive)
     have apart : ∀ x, z <+: x.1 → x ∉ ReplayOwed.walked walk held' := fun x hx =>
       ReplayOwed.walkApart lookS hstep safe.ids safe.1.1 F.counted F₁.counted F.inv.dead hg
         (pos.storage.older.2 o x _ held' older notHeld rootKind hg hx)
-    have lookS₁ := ReplaySteps.found (n := commit nn e) lookS (ReplaySteps.foundId lookS) strands₁
+    have lookS₁ := ReplaySteps.found (n := commit nn e) lookS (by exact ReplaySteps.foundId lookS) strands₁
     have kept := keptOf _ lookS₁ rfl sActive
     have midObj : ∀ k, mid.obj? k = w.obj? k := fun k => by unfold Machine.obj?; rw [mobjects]
     have objN : ∀ k, (commit nn e).obj? k = m'.obj? k := obj₁
