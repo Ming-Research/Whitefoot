@@ -538,7 +538,11 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
         · obtain ⟨f₀, hf₀, eqa⟩ := List.mem_map.mp inF
           rw [hfr, List.mem_singleton] at hf₀
           have eqf : a = f.act := eqa.symm.trans (congrArg Frame.act hf₀)
-          exact eqf.trans ((toFirst eqf).trans (congrArg (fun i => (i, 0)) (ReplaySteps.foundId look)))
+          have first := toFirst eqf
+          have idZ : t.id = z := ReplaySteps.foundId look
+          rw [eqf, first]
+          show (t.id, 0) = (z, 0)
+          rw [idZ]
         · rw [hp] at inP
           cases inP
         · rw [hfr, List.mem_singleton] at hf₀
@@ -587,7 +591,7 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
     have sameP : ∀ x ∈ E.rel, b.onStack z (({ t with steps := t.steps + 1 } : Strand P).reached x.1) =
         ({ s₁ with steps := s₁.steps + 1 } : Strand P).reached x.1 :=
       fun x hx => ReplayPlaces.onStack_reached b z (plainRel x hx) run₁.redirect
-        (starterRedirect given hs₀) (ReplayPlaces.layerCells b z) apart
+        (by have h := starterRedirect given hs₀; exact h) (ReplayPlaces.layerCells b z) apart
     have actsU' : ∀ a, a ∈ (commit m₂ e).store.acts ↔ a ∈ u.store.acts ∨ a ∈ E.begun := by
       intro a
       rw [← rowActs (s := t.id) (evs := evs) row]
