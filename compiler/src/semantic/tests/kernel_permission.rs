@@ -948,20 +948,26 @@ fn instances_at_values_other_than_the_iterations_separate_nothing() {
 }
 
 /// [PRF-2] the values of a step are taken in order, one for each bound
-/// variable: `unique(i, i)` states the instance at i and i, which is trivially
-/// true and says nothing of the other iteration, and `unique(j, i)` the same
-/// instance as `unique(i, j)` with the iterations named the other way round,
-/// which separates them just the same.
+/// variable: an instance at `i` and `i` states `i == i` where `a[i] == a[i]`,
+/// which is trivially true and says nothing of the other iteration, as an
+/// instance at `i` and a constant or at a constant and `j` does not either, so
+/// none of them separates the iterations' writes; `unique(j, i)` is the
+/// instance `unique(i, j)` names with the iterations the other way round, and
+/// separates them just the same.
 #[test]
 fn the_values_of_a_step_name_the_iterations_in_order() {
-    let same = UNIQUE_APART.replace("use unique(i, j);", "use unique(i, i);");
-    let (apart, report) = certified(&same, "distinct_slots");
-    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
-    let (apart, report) = certified(&UNIQUE_APART.replace("use unique(i, j);", "use unique(j, j);"), "distinct_slots");
-    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
     let swapped = UNIQUE_APART.replace("use unique(i, j);", "use unique(j, i);");
     let (apart, report) = certified(&swapped, "distinct_slots");
     assert_eq!(apart, Some(Apart::Holds), "{report}");
+    let mut accepted = Vec::new();
+    for step in ["i, i", "j, j", "i, 0_u64", "0_u64, j", "0_u64, 0_u64", "i, count", "count, j"] {
+        let source = UNIQUE_APART.replace("use unique(i, j);", &format!("use unique({step});"));
+        let (apart, report) = certified(&source, "distinct_slots");
+        if !matches!(apart, Some(Apart::Rejects { .. })) {
+            accepted.push(format!("unique({step}): {apart:?}\n{report}"));
+        }
+    }
+    assert!(accepted.is_empty(), "these steps are no separation of the iterations:\n{}", accepted.join("\n"));
 }
 
 /// [PAR-3] each loop's certificate is judged with its own steps: of two loops
@@ -1049,9 +1055,13 @@ fn a_certificate_with_steps_on_a_loop_whose_body_never_completes_is_judged_as_an
 #[test]
 fn a_certificate_with_steps_on_a_loop_inside_a_loop_is_judged_on_its_own() {
     let nested = |source: &str| {
-        source
-            .replace("  for (\n    k in", "  for (r in 0_u64..2_u64) {\n  for (\n    k in")
-            .replace("      set out^[e] = k;\n    }\n  }\n", "      set out^[e] = k;\n    }\n  }\n  }\n")
+        let (header, rest) = source.split_once("  for (\n").expect("the fixture has a loop");
+        let (inner, footer) = rest.split_once("  return unit;\n").expect("the fixture returns");
+        let inner = format!("  for (\n{inner}")
+            .lines()
+            .map(|line| format!("  {line}\n"))
+            .collect::<String>();
+        format!("{header}  for (r in 0_u64..2_u64) {{\n{inner}  }}\n  return unit;\n{footer}")
     };
     let held = nested(BOUNDED_APART);
     assert_ne!(held, BOUNDED_APART);
