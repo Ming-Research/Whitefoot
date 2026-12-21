@@ -393,6 +393,8 @@ import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
 import Whitefoot.OwnProofs.ConsumeKeeps
+import Whitefoot.OwnProofs.OwedRelease
+import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallProjection
@@ -425,6 +427,7 @@ import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.OwnProofs.StateOrigins
+import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
