@@ -387,6 +387,18 @@ def HeldObjectsLive : Prop :=
     ∀ st ∈ m.strands, ∀ (o : ObjId), (o ∈ st.holding ∨ st.mode.begun o = true) →
       ∃ ob, m.obj? o = some ob ∧ ob.live = true
 
+/-- #1629. Run alone from its actual launch, a member that has not completed
+reaches only live objects through a statement: the object its own atomic
+statement holds, or the one its starter's statement holds, which counts as
+one of the object's handles until it completes [SHARE-2, SHARE-3, EXEC-2]. -/
+def SoloHeldObjectsLive : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m → m.ended = none →
+    ∀ y k start, MemberStart c env m y k start →
+    ∀ n, StepsAlone c env.solo y (fun _ => True) start n →
+    ∀ st, n.strand? y = some st → st.completed = false →
+    ∀ o ∈ st.reach.holding, ∃ ob, n.obj? o = some ob ∧ ob.live = true
+
 /-! ## The exchange of two steps -/
 
 /-- Two machines hold the same state apart from how their lists are ordered
@@ -1190,7 +1202,7 @@ structure JoinLaunch (b : MemberSite P) (ids : List StrandId) (n after : Machine
       (z, 0) ∉ b.before.store.acts ∧ (z, 0) ∉ n.store.acts ∧
       (z, 0) ∈ b.start.store.acts ∧ (z, 0) ∈ after.store.acts ∧
       (∃ child, b.start.strand? z = some child ∧ child.id = z ∧ child.frames = [frame] ∧
-        child.starter = b.starter.id ∧ child.member = true ∧
+        child.starter = b.starter.id ∧ child.member = true ∧ child.pending = [] ∧
         child.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
           (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect) ∧
       ∀ name : String, name.startsWith copyPrefix = false →
@@ -1542,11 +1554,27 @@ def Pending.replayed (z : StrandId) (m : Machine P) : Pending → Bool
   | .release p _ => ((m.cleanupObject? p).map fun o => z.isPrefixOf o.1).getD true
   | .drop _ => true
 
+/-- The place on the starter's stack that a place child `z` reaches stands
+for: a place under the child's copy of cell `i` is the same suffix under the
+cell, as the starter reaches it; any other place is itself. -/
+def MemberSite.onStack (b : MemberSite P) (z : StrandId) (p : Place) : Place :=
+  match ((List.range b.cells.length).zip b.cells).find? (fun (i, _) => p.root == (copyPlace (z, 0) i).root) with
+  | some (_, cl) => (Place.mk cl.cell.root (cl.cell.path ++ p.path)).redirectBy b.starter.reach.redirect
+  | none => p
+
+/-- A step child `z` owes as the starter owes it beside the child: the
+release of a place on the child's copy is the release of the place it stands
+for on the starter's stack (`MemberSite.onStack`). -/
+def Pending.onStack (b : MemberSite P) (z : StrandId) : Pending → Pending
+  | .release p walk => .release (b.onStack z p) walk
+  | x => x
+
 /-- The child still runs, as strand `t` at `u`. Its frames sit above the
 suffix on the starter, which keeps every other part of its record but the
 mode, the queue, the object its own statement holds and the steps. The two
 reach the same object and the same places but the child's copies, and their
-queues agree but for the cleanup of objects older than the replay. The
+queues agree but for the cleanup of objects older than the replay, each step
+the child owes standing for one the starter owes (`Pending.onStack`). The
 child's activations are the starter's above the suffix, every other
 activation is as on entry, and each activation of the child's subtree
 belongs to a frame, a queued drop or a context a frame started. -/
@@ -1557,7 +1585,8 @@ structure ReplayRunning (b : MemberSite P) (z : StrandId) (q : Machine P) (curre
       frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
       readOnly := s.readOnly, steps := s.steps } ∧
     s.reach.holding = t.reach.holding ∧ s.reach.readOnly = t.reach.readOnly ∧
-    s.pending.filter (Pending.replayed z w) = t.pending.filter (Pending.replayed z u)
+    s.pending.filter (Pending.replayed z w) =
+      (t.pending.filter (Pending.replayed z u)).map (Pending.onStack b z)
   member : t.member = true
   redirect : t.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
     (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect
@@ -1630,9 +1659,10 @@ def MemberReplayAccess : Prop :=
 /-- #1614. The steps a running child owes. The starter's cleanup of objects
 older than the replay ends after finitely many steps; the child's cleanup of
 such an object needs no step of the starter; and every other step the child
-owes has the same step of the starter beside it, which leaves the two queues
-agreeing. Each keeps the storage relation, whose records of the child's
-objects cover their creation and their cleanup. -/
+owes has the step it stands for on the starter's stack beside it
+(`Pending.onStack`), which leaves the two queues agreeing. Each keeps the
+storage relation, whose records of the child's objects cover their creation
+and their cleanup. -/
 def MemberReplayCleanup : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
@@ -1648,18 +1678,22 @@ def MemberReplayCleanup : Prop :=
           ReplayStorage b z v q current u' w ∧
           ∃ t', u'.strand? z = some t' ∧
             t'.pending.filter (Pending.replayed z u') = xs.filter (Pending.replayed z u)) ∧
-        (Pending.replayed z u x = true → ∀ s ys, w.strand? b.starter.id = some s → s.pending = x :: ys →
+        (Pending.replayed z u x = true → ∀ s ys, w.strand? b.starter.id = some s →
+          s.pending = Pending.onStack b z x :: ys →
           ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage b z v q current u' w' ∧
             ∃ t' s', u'.strand? z = some t' ∧ w'.strand? b.starter.id = some s' ∧
-              t'.pending.filter (Pending.replayed z u') = s'.pending.filter (Pending.replayed z w'))
+              s'.pending.filter (Pending.replayed z w') =
+                (t'.pending.filter (Pending.replayed z u')).map (Pending.onStack b z))
 
 /-- #1168. One step of the child extends the position by a finite segment of
 the starter's, empty for cleanup only the child owes: a row, through a call,
 a nested launch in order, a return within the child or the child's return
 to the suffix, and each step the child owes, with the starter's frames,
-activations and counts following the child's. -/
+activations and counts following the child's. A release of the whole state
+of an object the statement around the site holds is no cleanup on either
+side, since that object lives in both runs (`SoloHeldObjectsLive`). -/
 def MemberReplayControl : Prop :=
-  FrozenRootKept → MemberReplayAccess → MemberReplayCleanup →
+  FrozenRootKept → SoloHeldObjectsLive → MemberReplayAccess → MemberReplayCleanup →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after z varied v q current rest,
     ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
