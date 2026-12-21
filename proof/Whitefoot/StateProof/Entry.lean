@@ -88,8 +88,8 @@ theorem any_ref_eq {σ' : StateSetting} (ps : List (String × σ'.Ty × Bool)) (
     rw [List.map_cons, List.nodup_cons] at hn
     rw [List.any_cons, hf]
     rcases List.mem_cons.1 h with h | h
-    · have hyx : y = x := (Prod.mk.inj h).1
-      have hr : r' = r := (Prod.mk.inj (Prod.mk.inj h).2).2
+    · have hyx : y = x := (Prod.mk.inj h).1.symm
+      have hr : r' = r := (Prod.mk.inj (Prod.mk.inj h).2).2.symm
       have hrest : ps.any f = false := by
         rw [List.any_eq_false]
         intro p hp hx
@@ -113,9 +113,10 @@ theorem any_ref_eq {σ' : StateSetting} (ps : List (String × σ'.Ty × Bool)) (
 /-- A rewritten clause comes from a scoped one. -/
 theorem scoped_of_checked {m : ReadMap} {s body : Stated} {avoid : List String}
     (h : s.checkedValues σ m avoid = some body) : s.scoped = true := by
-  unfold Stated.checkedValues at h
   cases hs : s.scoped
-  · simp [hs, guard] at h
+  · unfold Stated.checkedValues at h
+    rw [hs] at h
+    cases h
   · rfl
 
 /-- Adding a fact that holds in the frame of a state's values keeps the state
@@ -223,34 +224,32 @@ theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArri
   obtain ⟨⟨⟨⟨⟨⟨⟨hA, hB⟩, -⟩, hD⟩, -⟩, -⟩, -⟩, -⟩ := hf
   intro s hs
   rcases List.mem_append.1 hs with hs | hs
-  · refine ⟨⟨_, Or.inl ?_⟩, hreq s hs⟩
-    exact Option.isNone_iff_eq_none.1 (hA s hs)
+  · exact ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) },
+      Or.inl (Option.isNone_iff_eq_none.1 (hA s hs))⟩, hreq s hs⟩
   · unfold entryInvariants at hs
     dsimp only at hs
     obtain ⟨⟨x, c, k⟩, hm, he⟩ := List.mem_filterMap.1 hs
     obtain ⟨hm, hk⟩ := List.mem_filter.1 hm
     have hk' : k = .requirement := beq_iff_eq.1 hk
     subst hk'
-    dsimp only at he
-    split at he
-    · rename_i hform
-      cases he
-      refine ⟨⟨_, Or.inl (Option.isNone_iff_eq_none.1 hform)⟩, ?_⟩
-      have hc := hB (x, c, .requirement) hm
-      simp only [bne_self_eq_false, Bool.false_or, List.any_eq_true] at hc
-      obtain ⟨⟨y, ty, r⟩, hy, hyx⟩ := hc
-      simp only [Bool.and_eq_true, beq_iff_eq] at hyx
-      obtain ⟨hyx, -⟩ := hyx
-      rw [hyx] at hy
-      have hnd : (sig.params.map (·.1)).Nodup := by
-        have h' := hD
-        try simp only [decide_eq_true_eq] at h'
-        exact (List.nodup_append.1 h').1
-      rw [any_ref_eq sig.params x ty r hnd hy]
-      · exact hinv x c hm ty r hy
-      · intro _ _ _
-        rfl
-    · cases he
+    simp only [Option.ite_none_right_eq_some] at he
+    obtain ⟨hform, rfl⟩ := he
+    refine ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) },
+      Or.inl (Option.isNone_iff_eq_none.1 hform)⟩, ?_⟩
+    have hc := hB (x, c, .requirement) hm
+    simp only [bne_self_eq_false, Bool.false_or, List.any_eq_true] at hc
+    obtain ⟨⟨y, ty, r⟩, hy, hyx⟩ := hc
+    simp only [Bool.and_eq_true, beq_iff_eq] at hyx
+    obtain ⟨hyx, -⟩ := hyx
+    rw [hyx] at hy
+    have hnd : (sig.params.map (·.1)).Nodup := by
+      have h' := hD
+      try simp only [decide_eq_true_eq] at h'
+      exact (List.nodup_append.1 h').1
+    rw [any_ref_eq sig.params x ty r hnd hy]
+    · exact hinv x c hm ty r hy
+    · intro _ _ _
+      rfl
 
 /-! ## The entry state covers the arrival -/
 
@@ -312,19 +311,515 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
     (entryInvariants σ sig).zipIdx _
     (fun x hx => List.mem_append_right _ (fst_mem_of_zipIdx _ _ x hx)) hF hc2).2⟩
 
-/-! ## The entry's roots -/
+/-! ## Names of the entry's nodes -/
 
-theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) :
-    (entryRoots σ sig).WellFormed = true := by
-  sorry
+theorem entryVerName_inj {a b : String} (h : entryVerName a = entryVerName b) : a = b := by
+  apply String.toList_injective
+  have h' := congrArg String.toList h
+  simp only [entryVerName, String.toList_append] at h'
+  exact List.append_cancel_left h'
+
+theorem amp_inj {a b : String} (h : "&" ++ a = "&" ++ b) : a = b := by
+  apply String.toList_injective
+  have h' := congrArg String.toList h
+  simp only [String.toList_append] at h'
+  exact List.append_cancel_left h'
+
+theorem referentName_inj {a b : String} (h : referentName a = referentName b) : a = b := by
+  apply String.toList_injective
+  have h' := congrArg String.toList h
+  simp only [referentName, String.toList_append] at h'
+  exact List.append_cancel_right h'
+
+theorem amp_ne_entry (a b : String) : "&" ++ a ≠ entryVerName b := by
+  intro h
+  have h' := congrArg String.toList h
+  simp only [entryVerName, String.toList_append, show "&".toList = ['&'] by decide,
+    show "entry ".toList = ['e', 'n', 't', 'r', 'y', ' '] by decide, List.cons_append,
+    List.nil_append, List.cons.injEq] at h'
+  exact absurd h'.1 (by decide)
+
+theorem ne_referentName (a : String) : a ≠ referentName a := by
+  intro h
+  have h' := congrArg String.length h
+  simp [referentName, String.length_append] at h'
+
+/-! ## The entry's roots, one parameter at a time -/
+
+/-- One parameter's step of `entryRoots`. -/
+def entryStep (σ : StateSetting) (sig : EntrySig σ) (st : State σ) : String × σ.Ty × Bool → State σ
+  | (x, ty, isRef) =>
+    if isRef then
+      match σ.referent ty with
+      | some rty =>
+        let r := referentName x
+        let st := (st.addNode (entryVerName r) (.ver .base) rty).setRoot r (entryVerName r)
+        let d := formalReads σ sig x
+        let capture := (d.mode.map Capture.formal).getD .plain
+        let st := st.addValue d.capture (.ref [{ cond := [], root := r, ver := entryVerName r, path := [], capture }]) ty
+        let st := (st.addNode (entryVerName x) (.ver (.value ("&" ++ x))) ty).setRoot x (entryVerName x)
+        { st with names := (x, x) :: st.names, known := (r, d) :: st.known }
+      | none => st
+    else
+      let st := (st.addNode (entryVerName x) (.ver .base) ty).setRoot x (entryVerName x)
+      { st with names := (x, x) :: st.names }
+
+theorem entryRoots_eq (sig : EntrySig σ) : entryRoots σ sig = sig.params.foldl (entryStep σ sig) {} := rfl
+
+/-- The value a reference parameter's reference is. -/
+def paramRef (σ : StateSetting) (sig : EntrySig σ) (x : String) : SVal :=
+  .ref [{ cond := [], root := referentName x, ver := entryVerName (referentName x), path := [],
+    capture := ((formalReads σ sig x).mode.map Capture.formal).getD .plain }]
+
+/-- The nodes a parameter's step adds, newest first. -/
+def paramNodes (σ : StateSetting) (sig : EntrySig σ) : String × σ.Ty × Bool → List (SNode σ)
+  | (x, ty, false) => [⟨entryVerName x, .ver .base, ty⟩]
+  | (x, ty, true) =>
+    match σ.referent ty with
+    | some rty => [⟨entryVerName x, .ver (.value ("&" ++ x)), ty⟩, ⟨"&" ++ x, .val (paramRef σ sig x), ty⟩,
+        ⟨entryVerName (referentName x), .ver .base, rty⟩]
+    | none => []
+
+/-- The roots a parameter's step sets, newest first. -/
+def paramRoots {σ : StateSetting} : String × σ.Ty × Bool → List (String × String)
+  | (x, _, false) => [(x, entryVerName x)]
+  | (x, _, true) => [(x, entryVerName x), (referentName x, entryVerName (referentName x))]
+
+/-- The type facts of a value. -/
+def TypeFactOf (σ : StateSetting) (value : String) (ty : σ.Ty) (f : Fact) : Prop :=
+  f.source = .type ∧ f.cond = [] ∧ f.route = none ∧ f.stated ∈ typeFacts σ value ty
+
+theorem addNode_fresh (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) (h : st.has name = false) :
+    st.addNode name k ty = { st with nodes := ⟨name, k, ty⟩ :: st.nodes } := by
+  simp [State.addNode, h]
+
+theorem has_cons_node (st rest : State σ) (n : SNode σ) (y : String) (hn : rest.nodes = n :: st.nodes) :
+    rest.has y = (n.name == y || st.has y) := by
+  simp only [State.has, State.node?, hn, List.find?_cons]
+  cases (n.name == y) <;> rfl
+
+/-- Adding a fact changes only the facts. -/
+theorem addFact_shape (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) :
+    ∃ F, st.addFact id c s src route = { st with facts := F } ∧
+      ∀ f ∈ F, f ∈ st.facts ∨ f = { id, cond := c, stated := s, source := src, route } := by
+  unfold State.addFact
+  split
+  · exact ⟨st.facts, rfl, fun f hf => Or.inl hf⟩
+  · refine ⟨_, rfl, fun f hf => ?_⟩
+    rcases List.mem_append.1 hf with h | h
+    · exact Or.inl h
+    · exact Or.inr (List.mem_singleton.1 h)
+
+theorem addTypeFacts_shape (st : State σ) (site value : String) (ty : σ.Ty) :
+    ∃ F, st.addTypeFacts site value ty = { st with facts := F } ∧
+      ∀ f ∈ F, f ∈ st.facts ∨ TypeFactOf σ value ty f := by
+  have key : ∀ (l : List (Stated × Nat)), (∀ p ∈ l, p.1 ∈ typeFacts σ value ty) → ∀ (t : State σ),
+      ∃ F, l.foldl (fun (st : State σ) ((s, i) : Stated × Nat) =>
+        st.addFact s!"{site}:type{i}" [] s .type) t = { t with facts := F } ∧
+        ∀ f ∈ F, f ∈ t.facts ∨ TypeFactOf σ value ty f := by
+    intro l
+    induction l with
+    | nil => intro _ t; exact ⟨t.facts, rfl, fun f hf => Or.inl hf⟩
+    | cons p l ih =>
+      intro hl t
+      obtain ⟨s, i⟩ := p
+      obtain ⟨F1, h1, hF1⟩ := addFact_shape t s!"{site}:type{i}" [] s .type none
+      obtain ⟨F2, h2, hF2⟩ := ih (fun q hq => hl q (List.mem_cons_of_mem _ hq)) { t with facts := F1 }
+      refine ⟨F2, ?_, fun f hf => ?_⟩
+      · rw [List.foldl_cons]
+        show l.foldl _ (t.addFact s!"{site}:type{i}" [] s .type) = _
+        rw [h1, h2]
+      · rcases hF2 f hf with h | h
+        · rcases hF1 f h with h | h
+          · exact Or.inl h
+          · subst h
+            exact Or.inr ⟨rfl, rfl, rfl, hl _ List.mem_cons_self⟩
+        · exact Or.inr h
+  exact key _ (fun p hp => fst_mem_of_zipIdx _ _ p hp) st
+
+theorem addValue_shape (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) (h : st.has name = false) :
+    ∃ F, st.addValue name v ty = { st with nodes := ⟨name, .val v, ty⟩ :: st.nodes, facts := F } ∧
+      ∀ f ∈ F, f ∈ st.facts ∨ TypeFactOf σ name ty f := by
+  unfold State.addValue
+  rw [if_neg (by rw [h]; decide), addNode_fresh st name _ ty h]
+  exact addTypeFacts_shape _ name name ty
+
+theorem entryStep_val (sig : EntrySig σ) (st : State σ) (x : String) (ty : σ.Ty)
+    (h : st.has (entryVerName x) = false) :
+    entryStep σ sig st (x, ty, false) = { st with
+      nodes := ⟨entryVerName x, .ver .base, ty⟩ :: st.nodes,
+      roots := (x, entryVerName x) :: st.roots.filter (·.1 != x),
+      names := (x, x) :: st.names } := by
+  show { (st.addNode (entryVerName x) (.ver .base) ty).setRoot x (entryVerName x) with
+    names := (x, x) :: ((st.addNode (entryVerName x) (.ver .base) ty).setRoot x (entryVerName x)).names } = _
+  rw [addNode_fresh st _ _ _ h]
+  rfl
+
+/-- The tail of a reference parameter's step, after its referent's value. -/
+def refTail (st : State σ) (x : String) (ty : σ.Ty) (d : FormalReads) : State σ :=
+  let st := (st.addNode (entryVerName x) (.ver (.value ("&" ++ x))) ty).setRoot x (entryVerName x)
+  { st with names := (x, x) :: st.names, known := (referentName x, d) :: st.known }
+
+theorem entryStep_ref (sig : EntrySig σ) (st : State σ) (x : String) (ty rty : σ.Ty)
+    (hr : σ.referent ty = some rty)
+    (h1 : st.has (entryVerName (referentName x)) = false) (h2 : st.has ("&" ++ x) = false)
+    (h3 : st.has (entryVerName x) = false) :
+    ∃ F, entryStep σ sig st (x, ty, true) = { st with
+      nodes := ⟨entryVerName x, .ver (.value ("&" ++ x)), ty⟩ :: ⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ ::
+        ⟨entryVerName (referentName x), .ver .base, rty⟩ :: st.nodes,
+      roots := (x, entryVerName x) :: ((referentName x, entryVerName (referentName x)) ::
+        st.roots.filter (·.1 != referentName x)).filter (·.1 != x),
+      names := (x, x) :: st.names,
+      known := (referentName x, formalReads σ sig x) :: st.known,
+      facts := F } ∧ ∀ f ∈ F, f ∈ st.facts ∨ TypeFactOf σ ("&" ++ x) ty f := by
+  have e : entryStep σ sig st (x, ty, true) =
+      refTail (((st.addNode (entryVerName (referentName x)) (.ver .base) rty).setRoot (referentName x)
+        (entryVerName (referentName x))).addValue ("&" ++ x) (paramRef σ sig x) ty) x ty (formalReads σ sig x) := by
+    unfold entryStep
+    rw [hr]
+    rfl
+  let S1 : State σ := { st with nodes := ⟨entryVerName (referentName x), .ver .base, rty⟩ :: st.nodes,
+    roots := (referentName x, entryVerName (referentName x)) :: st.roots.filter (·.1 != referentName x) }
+  have hS1 : (({ st with nodes := ⟨entryVerName (referentName x), .ver .base, rty⟩ :: st.nodes } : State σ).setRoot
+      (referentName x) (entryVerName (referentName x))) = S1 := rfl
+  have hne1 : (entryVerName (referentName x) == "&" ++ x) = false :=
+    beq_eq_false_iff_ne.2 (fun h => amp_ne_entry x _ h.symm)
+  have h2' : S1.has ("&" ++ x) = false := by
+    rw [has_cons_node st S1 _ _ rfl, hne1, h2]
+    rfl
+  obtain ⟨F, hv, hF⟩ := addValue_shape S1 ("&" ++ x) (paramRef σ sig x) ty h2'
+  have hne2 : ("&" ++ x == entryVerName x) = false := beq_eq_false_iff_ne.2 (amp_ne_entry x x)
+  have hne3 : (entryVerName (referentName x) == entryVerName x) = false :=
+    beq_eq_false_iff_ne.2 (fun h => ne_referentName x (entryVerName_inj h).symm)
+  have h3' : ({ S1 with nodes := ⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ :: S1.nodes, facts := F } : State σ).has
+      (entryVerName x) = false := by
+    rw [has_cons_node S1 _ _ _ rfl, has_cons_node st S1 _ _ rfl, hne2, hne3, h3]
+    rfl
+  refine ⟨F, ?_, hF⟩
+  rw [e, addNode_fresh st _ _ _ h1, hS1, hv]
+  unfold refTail
+  rw [addNode_fresh _ _ _ _ h3']
+  rfl
+
+/-! ## The shape of the entry's roots -/
+
+/-- What `EntrySig.formed` says of the parameters. -/
+theorem params_apart {sig : EntrySig σ} (hf : sig.formed = true) :
+    sig.params.Pairwise (fun p q => p.1 ≠ q.1) ∧
+    (∀ p ∈ sig.params, ∀ q ∈ sig.params, q.2.2 = true → p.1 ≠ referentName q.1) ∧
+    (∀ p ∈ sig.params, (σ.constant p.1).isNone = true ∧ (σ.referent p.2.1).isSome = p.2.2) := by
+  unfold EntrySig.formed at hf
+  simp only [Bool.and_eq_true, List.all_eq_true] at hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hD⟩, -⟩, hF⟩, -⟩, -⟩ := hf
+  have hn := hD
+  try simp only [decide_eq_true_eq] at hn
+  obtain ⟨h1, -, h3⟩ := List.nodup_append.1 hn
+  refine ⟨List.pairwise_map.1 h1, fun p hp q hq hr => ?_, fun p hp => ?_⟩
+  · exact h3 _ (List.mem_map_of_mem hp) _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hq, hr⟩))
+  · have h := hF p hp
+    obtain ⟨x, ty, r⟩ := p
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact h
+
+theorem name_of_paramNodes {sig : EntrySig σ} {q : String × σ.Ty × Bool} {n : SNode σ}
+    (h : n ∈ paramNodes σ sig q) :
+    n.name = entryVerName q.1 ∨ (q.2.2 = true ∧ (n.name = "&" ++ q.1 ∨ n.name = entryVerName (referentName q.1))) := by
+  obtain ⟨x, ty, r⟩ := q
+  cases r with
+  | false =>
+    simp only [paramNodes, List.mem_singleton] at h
+    subst h
+    exact Or.inl rfl
+  | true =>
+    simp only [paramNodes] at h
+    split at h
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      rcases h with h | h | h <;> subst h
+      · exact Or.inl rfl
+      · exact Or.inr ⟨rfl, Or.inl rfl⟩
+      · exact Or.inr ⟨rfl, Or.inr rfl⟩
+    · simp at h
+
+theorem has_false_of {st : State σ} {y : String} (h : ∀ n ∈ st.nodes, n.name ≠ y) : st.has y = false := by
+  unfold State.has State.node?
+  rw [Option.isSome_eq_false_iff, Option.isNone_iff_eq_none, List.find?_eq_none]
+  intro n hn
+  simpa using h n hn
+
+/-- The entry's roots after some of the parameters. -/
+structure EntryShape (σ : StateSetting) (sig : EntrySig σ) (ps : List (String × σ.Ty × Bool)) (st : State σ) : Prop where
+  nodes : st.nodes = ps.reverse.flatMap (paramNodes σ sig)
+  roots : st.roots = ps.reverse.flatMap paramRoots
+  names : st.names = ps.reverse.map fun p => (p.1, p.1)
+  known : st.known = (ps.reverse.filter (·.2.2)).map fun p => (referentName p.1, formalReads σ sig p.1)
+  aliases : st.aliases = []
+  joins : st.joins = []
+  carried : st.carried = []
+  facts : ∀ f ∈ st.facts, ∃ p ∈ ps, p.2.2 = true ∧ TypeFactOf σ ("&" ++ p.1) p.2.1 f
+
+theorem entryShape (sig : EntrySig σ) : ∀ (ps : List (String × σ.Ty × Bool)),
+    ps.Pairwise (fun p q => p.1 ≠ q.1) →
+    (∀ p ∈ ps, ∀ q ∈ ps, q.2.2 = true → p.1 ≠ referentName q.1) →
+    (∀ p ∈ ps, (σ.referent p.2.1).isSome = p.2.2) →
+    EntryShape σ sig ps (ps.foldl (entryStep σ sig) {}) := by
+  intro ps
+  induction ps using List.reverseRecOn with
+  | nil =>
+    intro _ _ _
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun f hf => by simp at hf⟩
+  | append_singleton qs p ih =>
+    intro hpw hx hrf
+    have hpw' := List.pairwise_append.1 hpw
+    have sh := ih hpw'.1 (fun a ha b hb => hx a (List.mem_append_left _ ha) b (List.mem_append_left _ hb))
+      (fun a ha => hrf a (List.mem_append_left _ ha))
+    have hpq : ∀ q ∈ qs, q.1 ≠ p.1 := fun q hq => hpw'.2.2 q hq p (List.mem_singleton_self _)
+    have hpin : p ∈ qs ++ [p] := List.mem_append_right _ (List.mem_singleton_self _)
+    have hqin : ∀ q ∈ qs, q ∈ qs ++ [p] := fun q hq => List.mem_append_left _ hq
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+    generalize qs.foldl (entryStep σ sig) {} = st at sh
+    have hrev : (qs ++ [p]).reverse = p :: qs.reverse := by simp
+    -- every node of `st` comes from a parameter of `qs`
+    have hnode : ∀ n ∈ st.nodes, ∃ q ∈ qs, n ∈ paramNodes σ sig q := by
+      intro n hn
+      rw [sh.nodes] at hn
+      obtain ⟨q, hq, hnq⟩ := List.mem_flatMap.1 hn
+      exact ⟨q, List.mem_reverse.1 hq, hnq⟩
+    have hrootkey : ∀ e ∈ st.roots, ∃ q ∈ qs, e.1 = q.1 ∨ (q.2.2 = true ∧ e.1 = referentName q.1) := by
+      intro e he
+      rw [sh.roots] at he
+      obtain ⟨q, hq, heq⟩ := List.mem_flatMap.1 he
+      obtain ⟨x, ty, r⟩ := q
+      cases r <;> simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false] at heq
+      · subst heq
+        exact ⟨_, List.mem_reverse.1 hq, Or.inl rfl⟩
+      · rcases heq with heq | heq <;> subst heq
+        · exact ⟨_, List.mem_reverse.1 hq, Or.inl rfl⟩
+        · exact ⟨_, List.mem_reverse.1 hq, Or.inr ⟨rfl, rfl⟩⟩
+    -- the parameter's own entry version is fresh
+    have hfresh_x : st.has (entryVerName p.1) = false := by
+      apply has_false_of
+      intro n hn heq
+      obtain ⟨q, hq, hnq⟩ := hnode n hn
+      rcases name_of_paramNodes hnq with h | ⟨hr, h | h⟩ <;> rw [h] at heq
+      · exact hpq q hq (entryVerName_inj heq)
+      · exact amp_ne_entry _ _ heq
+      · exact hx p hpin q (hqin q hq) hr (entryVerName_inj heq).symm
+    have hkey_x : ∀ e ∈ st.roots, (e.1 != p.1) = true := by
+      intro e he
+      obtain ⟨q, hq, h | ⟨hr, h⟩⟩ := hrootkey e he <;> rw [h, bne_iff_ne]
+      · exact hpq q hq
+      · exact fun h' => hx p hpin q (hqin q hq) hr h'.symm
+    obtain ⟨x, ty, r⟩ := p
+    dsimp only at hfresh_x hkey_x
+    cases r with
+    | false =>
+      rw [entryStep_val sig st x ty hfresh_x]
+      refine ⟨?_, ?_, ?_, ?_, sh.aliases, sh.joins, sh.carried, ?_⟩
+      · show _ :: st.nodes = _
+        rw [hrev, List.flatMap_cons, sh.nodes]
+        try rfl
+      · show (x, entryVerName x) :: st.roots.filter (·.1 != x) = _
+        rw [List.filter_eq_self.2 hkey_x, hrev, List.flatMap_cons, sh.roots]
+        try rfl
+      · show (x, x) :: st.names = _
+        rw [hrev, List.map_cons, sh.names]
+      · show st.known = _
+        simp [hrev, sh.known]
+      · intro f hf
+        obtain ⟨q, hq, hrq, hfq⟩ := sh.facts f hf
+        exact ⟨q, hqin q hq, hrq, hfq⟩
+    | true =>
+      obtain ⟨rty, hrty⟩ := Option.isSome_iff_exists.1 (hrf _ hpin)
+      have hrty' : σ.referent ty = some rty := hrty
+      have hfresh_r : st.has (entryVerName (referentName x)) = false := by
+        apply has_false_of
+        intro n hn heq
+        obtain ⟨q, hq, hnq⟩ := hnode n hn
+        rcases name_of_paramNodes hnq with h | ⟨hr, h | h⟩ <;> rw [h] at heq
+        · exact hx q (hqin q hq) _ hpin rfl (entryVerName_inj heq)
+        · exact amp_ne_entry _ _ heq
+        · exact hpq q hq (referentName_inj (entryVerName_inj heq))
+      have hfresh_a : st.has ("&" ++ x) = false := by
+        apply has_false_of
+        intro n hn heq
+        obtain ⟨q, hq, hnq⟩ := hnode n hn
+        rcases name_of_paramNodes hnq with h | ⟨hr, h | h⟩ <;> rw [h] at heq
+        · exact amp_ne_entry _ _ heq.symm
+        · exact hpq q hq (amp_inj heq)
+        · exact amp_ne_entry _ _ heq.symm
+      obtain ⟨F, he, hF⟩ := entryStep_ref sig st x ty rty hrty' hfresh_r hfresh_a hfresh_x
+      have hkey_r : ∀ e ∈ st.roots, (e.1 != referentName x) = true := by
+        intro e he
+        obtain ⟨q, hq, h | ⟨hr, h⟩⟩ := hrootkey e he <;> rw [h, bne_iff_ne]
+        · exact hx q (hqin q hq) _ hpin rfl
+        · exact fun h' => hpq q hq (referentName_inj h')
+      have hkey_x' : ∀ e ∈ (referentName x, entryVerName (referentName x)) :: st.roots,
+          (e.1 != x) = true := by
+        intro e he
+        rcases List.mem_cons.1 he with he | he
+        · rw [he, bne_iff_ne]
+          exact (ne_referentName x).symm
+        · exact hkey_x e he
+      rw [he]
+      refine ⟨?_, ?_, ?_, ?_, sh.aliases, sh.joins, sh.carried, ?_⟩
+      · show _ :: _ :: _ :: st.nodes = _
+        rw [hrev, List.flatMap_cons, sh.nodes]
+        simp only [paramNodes, hrty']
+        try rfl
+      · show (x, entryVerName x) :: ((referentName x, entryVerName (referentName x)) ::
+          st.roots.filter (·.1 != referentName x)).filter (·.1 != x) = _
+        rw [List.filter_eq_self.2 hkey_r, List.filter_eq_self.2 hkey_x', hrev, List.flatMap_cons, sh.roots]
+        try rfl
+      · show (x, x) :: st.names = _
+        rw [hrev, List.map_cons, sh.names]
+      · show (referentName x, formalReads σ sig x) :: st.known = _
+        simp [hrev, sh.known]
+      · intro f hf
+        rcases hF f hf with h | h
+        · obtain ⟨q, hq, hrq, hfq⟩ := sh.facts f h
+          exact ⟨q, hqin q hq, hrq, hfq⟩
+        · exact ⟨_, hpin, rfl, h⟩
+
+theorem entryRoots_shape {sig : EntrySig σ} (hf : sig.formed = true) :
+    EntryShape σ sig sig.params (entryRoots σ sig) := by
+  obtain ⟨h1, h2, h3⟩ := params_apart hf
+  rw [entryRoots_eq]
+  exact entryShape sig sig.params h1 h2 (fun p hp => (h3 p hp).2)
+
+/-! ## What the entry's roots give -/
+
+theorem lookup_of_unique {β : Type} {k : String} {b : β} :
+    ∀ (l : List (String × β)), (k, b) ∈ l → (∀ e ∈ l, e.1 = k → e.2 = b) → l.lookup k = some b
+  | [], h, _ => by simp at h
+  | (k', b') :: l, h, hu => by
+    rw [List.lookup_cons]
+    cases hk : k == k' with
+    | true =>
+      have hb : b' = b := hu (k', b') List.mem_cons_self (beq_iff_eq.1 hk).symm
+      rw [hb]
+    | false =>
+      rcases List.mem_cons.1 h with h | h
+      · rw [(Prod.mk.inj h).1] at hk
+        simp at hk
+      · exact lookup_of_unique l h (fun e he => hu e (List.mem_cons_of_mem _ he))
+
+theorem find_name_of_unique {α : Type} (name : α → String) {y : String} {a : α} :
+    ∀ (l : List α), a ∈ l → (∀ b ∈ l, name b = y → b = a) → name a = y →
+      l.find? (fun b => name b == y) = some a
+  | [], h, _, _ => by simp at h
+  | b :: l, h, hu, ha => by
+    rw [List.find?_cons]
+    cases hb : (name b == y) with
+    | true => rw [hu b List.mem_cons_self (beq_iff_eq.1 hb)]
+    | false =>
+      rcases List.mem_cons.1 h with h | h
+      · subst h
+        rw [ha] at hb
+        simp at hb
+      · exact find_name_of_unique name l h (fun c hc => hu c (List.mem_cons_of_mem _ hc)) ha
+
+theorem find_name_none {α : Type} (name : α → String) {y : String} (l : List α)
+    (h : ∀ b ∈ l, name b ≠ y) : l.find? (fun b => name b == y) = none := by
+  rw [List.find?_eq_none]
+  intro b hb
+  simpa using h b hb
 
 theorem entryRoots_rootVer {sig : EntrySig σ} (hf : sig.formed = true) :
     ∀ r ver, (entryRoots σ sig).rootVer r = some ver →
       ver = entryVerName r ∧ (entryRoots σ sig).isVer ver = true := by
-  sorry
+  intro r ver h
+  have sh := entryRoots_shape hf
+  have hm := mem_of_lookup _ h
+  rw [sh.roots] at hm
+  obtain ⟨q, hq, hrq⟩ := List.mem_flatMap.1 hm
+  have hver : ver = entryVerName r := by
+    obtain ⟨x, ty, b⟩ := q
+    cases b <;> simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hrq
+    · rw [hrq.1, hrq.2]
+    · rcases hrq with h | h <;> rw [h.1, h.2]
+  refine ⟨hver, ?_⟩
+  -- every node named by an entry version is a version
+  unfold State.isVer State.node?
+  have hnode : ∃ n ∈ (entryRoots σ sig).nodes, n.name = ver := by
+    rw [sh.nodes]
+    obtain ⟨x, ty, b⟩ := q
+    have hq' := List.mem_reverse.1 hq
+    cases b with
+    | false =>
+      simp only [paramRoots, List.mem_singleton, Prod.mk.injEq] at hrq
+      exact ⟨⟨entryVerName x, .ver .base, ty⟩, List.mem_flatMap.2 ⟨_, hq, List.mem_singleton_self _⟩,
+        by rw [hrq.2]⟩
+    | true =>
+      obtain ⟨rty, hrty⟩ := Option.isSome_iff_exists.1 (((params_apart hf).2.2 _ hq').2)
+      simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hrq
+      rcases hrq with h | h
+      · refine ⟨⟨entryVerName x, .ver (.value ("&" ++ x)), ty⟩, List.mem_flatMap.2 ⟨_, hq, ?_⟩, by rw [h.2]⟩
+        simp [paramNodes, hrty]
+      · refine ⟨⟨entryVerName (referentName x), .ver .base, rty⟩, List.mem_flatMap.2 ⟨_, hq, ?_⟩, by rw [h.2]⟩
+        simp [paramNodes, hrty]
+  obtain ⟨n, hn, hname⟩ := hnode
+  cases hfind : (entryRoots σ sig).nodes.find? (·.name == ver) with
+  | none =>
+    have := List.find?_eq_none.1 hfind n hn
+    simp [hname] at this
+  | some m =>
+    have hm := List.mem_of_find?_eq_some hfind
+    have hmn : m.name = ver := by simpa using List.find?_some hfind
+    rw [sh.nodes] at hm
+    obtain ⟨q', _, hmq⟩ := List.mem_flatMap.1 hm
+    obtain ⟨x', ty', b'⟩ := q'
+    cases b' with
+    | false =>
+      simp only [paramNodes, List.mem_singleton] at hmq
+      subst hmq
+      rfl
+    | true =>
+      simp only [paramNodes] at hmq
+      split at hmq
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmq
+        rcases hmq with hmq | hmq | hmq <;> subst hmq
+        · rfl
+        · exfalso
+          rw [hver] at hmn
+          exact amp_ne_entry _ _ hmn
+        · rfl
+      · simp at hmq
 
 theorem entryRoots_apart {sig : EntrySig σ} (hf : sig.formed = true) (xs : List String) :
     (entryRoots σ sig).bindingsApart xs = true := by
+  have sh := entryRoots_shape hf
+  unfold State.bindingsApart
+  rw [List.all_eq_true]
+  intro t ht
+  unfold State.valueReads at ht
+  obtain ⟨x, -, hx⟩ := List.mem_flatMap.1 ht
+  cases hl : (entryRoots σ sig).names.lookup x with
+  | none =>
+    rw [hl] at hx
+    simp at hx
+  | some r =>
+    have hm := mem_of_lookup _ hl
+    rw [sh.names] at hm
+    obtain ⟨p, hp, hpx⟩ := List.mem_map.1 hm
+    have hxp : p.1 = x := (Prod.mk.inj hpx).1
+    have hc := ((params_apart hf).2.2 p (List.mem_reverse.1 hp)).1
+    rw [hxp] at hc
+    rw [hl] at hx
+    simp only at hx
+    split at hx
+    · split at hx
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+        rcases hx with hx | hx <;> subst hx
+        · exact hc
+        · rfl
+      · simp only [List.mem_singleton] at hx
+        subst hx
+        exact hc
+    · simp at hx
+
+theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) :
+    (entryRoots σ sig).WellFormed = true := by
   sorry
 
 theorem entryRoots_heldAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
