@@ -300,6 +300,11 @@ L4's eight exit parts cover definitions, history, pending work, the scope exit i
 L4's StateRootsHeld has a checked executable reading and its proof is four parts: holding's change points, root tracking over state, the origin of a state selection, and preservation with assembly.
 - rejected: an agent proposed proving the whole of `StateRootsHeld` in one item; the architect rejected it for the owner, because one review would cover two to three and a half thousand lines, a rework at joins and backedges would reach every part written, and no part could proceed in parallel.
 
+### decision l4-state-selection-origin-is-proved-in-three-parts
+L4's origin of a frame's state selections has three parts: its statements, checks and resolution lemma; the proof of one row; and the run induction with its assembly.
+- replaced: the origin of a state selection as one item was on main; the architect changed it for the owner, because the assembly of `StateRootsHeld` would have no statement to prove against until the end, and one review would cover 1,500 to 2,000 lines.
+- rejected: an agent proposed two items, the statements first and the whole proof after root tracking over state merges; the architect rejected it for the owner, because the proof would wait as one long item, stalling whole where any part stalls.
+
 ### decision l4-atomic-backedges-reach-labelled-heads
 In an L4 body with an atomic begin or end, every backedge from a node labelled by the forward pass reaches a labelled head whose input equals the source's output.
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.

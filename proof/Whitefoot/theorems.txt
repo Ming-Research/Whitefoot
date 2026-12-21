@@ -618,6 +618,13 @@ HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 # (tracked_row, aligned_pending). They have declaration parameters, so they
 # are not rows of this table.
 StateRootsHeld L4 open
+# #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
+# selections as two statements under the premise AtomicStackHolds, which its
+# two further items prove: FrameStateOrigins, which the third part gives of
+# every reached machine, and StateOriginsLanding, the one row's step that
+# keeps it.
+FrameStateOrigins L4 open
+StateOriginsLanding L4 open
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
 # program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
