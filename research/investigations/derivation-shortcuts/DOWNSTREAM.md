@@ -223,3 +223,47 @@ are under 1%.
 - The `compare` rows count records both checkers answer; the 1708, 901 and
   1668 the new checker leaves unanswered are obligations its derivation does
   not pose yet, and are not judged here.
+
+## The log lines of run B
+
+The answers above are read from these lines, copied as the jobs of run B print
+them (the `check` jobs print the `functions=` line of their shard, the `compare`
+jobs the rest), so that they are kept where the logs are not.
+
+```
+SHORTCUT STUDY firn functions=795 obligations=2983 differences=0
+SHORTCUT STUDY firn functions=798 obligations=2874 differences=0
+SHORTCUT STUDY firn functions=771 obligations=3065 differences=0
+SHORTCUT STUDY firn records both checkers answered = 6612
+SHORTCUT STUDY firn functions the new checker gave no judgment = 0
+SHORTCUT STUDY firn records the new checker left unanswered = 1708
+SHORTCUT STUDY firn refuted by the active checker and proved by the new = 0
+SHORTCUT STUDY firn only the active checker discharges Bounds = 6
+SHORTCUT STUDY firn only the active checker discharges CallRequirement = 3
+SHORTCUT STUDY firn only the active checker discharges HeaderInvariant = 3
+SHORTCUT STUDY firn only the active checker discharges IntegerDomain = 1
+SHORTCUT STUDY firn only the active checker discharges Postcondition = 17
+SHORTCUT STUDY halo functions=365 obligations=1964 differences=0
+SHORTCUT STUDY halo functions=348 obligations=1822 differences=0
+SHORTCUT STUDY halo records both checkers answered = 4159
+SHORTCUT STUDY halo functions the new checker gave no judgment = 0
+SHORTCUT STUDY halo records the new checker left unanswered = 901
+SHORTCUT STUDY halo refuted by the active checker and proved by the new = 0
+SHORTCUT STUDY halo only the active checker discharges Bounds = 1
+SHORTCUT STUDY halo only the active checker discharges CallRequirement = 1
+SHORTCUT STUDY halo only the active checker discharges HeaderInvariant = 1
+SHORTCUT STUDY halo only the active checker discharges IntegerDomain = 1
+SHORTCUT STUDY halo only the active checker discharges Postcondition = 1
+SHORTCUT STUDY halo functions=368 obligations=1867 differences=0
+SHORTCUT STUDY snowghost functions=3843 obligations=14621 differences=0
+SHORTCUT STUDY snowghost records both checkers answered = 12310
+SHORTCUT STUDY snowghost functions the new checker gave no judgment = 0
+SHORTCUT STUDY snowghost records the new checker left unanswered = 1668
+SHORTCUT STUDY snowghost refuted by the active checker and proved by the new = 0
+SHORTCUT STUDY snowghost only the active checker discharges Bounds = 2
+SHORTCUT STUDY snowghost only the active checker discharges CallRequirement = 73
+SHORTCUT STUDY snowghost only the active checker discharges HeaderInvariant = 2
+SHORTCUT STUDY snowghost only the active checker discharges IntegerDomain = 4
+SHORTCUT STUDY snowghost only the active checker discharges LocalInvariant = 3
+SHORTCUT STUDY snowghost only the active checker discharges RangeFormation = 2
+```
