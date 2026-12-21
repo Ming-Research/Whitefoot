@@ -375,6 +375,7 @@ import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
+import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallProjection
