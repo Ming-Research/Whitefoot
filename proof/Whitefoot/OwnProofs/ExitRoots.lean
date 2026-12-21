@@ -94,6 +94,7 @@ theorem RootTracks.tracks (h : RootTracks u act a) : Tracks u act a := by
   case binding y =>
     have eq : Root.binding act x = .binding act y := ok
     rw [(Root.binding.inj eq).2]
+    exact hr
   case refParam => exact (ok x rfl).elim
   case constant => simp [RootOK] at ok
   case state => simp [RootOK] at ok
@@ -114,7 +115,7 @@ theorem RootAligned.state [DecidableEq Ty] {R : Realized C P Ty} {f : Frame P}
     (h : RootAligned R u f) :
     atFrame R f fun _ a => ∀ g ∈ a.holders, g.invalid = none → ∀ o : ObjId,
       RootPoints u f.act g.name (.state o) → Joins.Has (fun l => StateTarget l.root) g.targets :=
-  fun fn j b a pt hb ha g hg valid o p => (h fn j b a pt hb ha).state hg valid p
+  fun fn j b a pt hb ha _ hg valid _ p => (h fn j b a pt hb ha).state hg valid p
 
 theorem RootTracks.keep (h : RootTracks u act a)
     (preserved : ∀ name r, RootPoints v act name r → RootPoints u act name r) :

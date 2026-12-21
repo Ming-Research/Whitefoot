@@ -592,7 +592,15 @@ AtomicStackHolds L4 open
 # #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
 # hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
 # parts (#1626, #1627, #1628, #1625) whose theorem has the type
-# AtomicStackHolds -> StateRootsHeld, so the row stays open.
+# AtomicStackHolds -> StateRootsHeld, so the row stays open. Part #1627 is
+# done: OwnProofs/ExitRoots.lean, ExitLanding.lean and ExitFrames.lean prove,
+# for every kind of root a valid holder's reference selects, that the analysis
+# keeps a target compatible with it (ExitHistory.rootTracked_row and
+# rootAligned_ready, rootAligned_pending for the waiting frames), and that a
+# state selection has a state or reference-parameter target
+# (ExitHistory.state_tracked_row, RootAligned.state). The local-root history
+# above is their instance (tracked_row, aligned_pending). They have declaration
+# parameters, so they are not rows of this table.
 StateRootsHeld L4 open
 OtherExitStacksAgree L4 open
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this

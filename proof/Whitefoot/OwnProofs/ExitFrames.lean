@@ -159,8 +159,8 @@ private theorem returned {env : Env} {r : List Owned} {accs : List Access} {eff 
 
 private theorem origin_ne_child (o : StrandId) (k : Nat) : o ≠ o ++ [k] := by
   intro eq
-  have len := congrArg List.length eq
-  simp only [List.length_append, List.length_singleton] at len
+  have len : o.length = (o ++ [k]).length := congrArg List.length eq
+  rw [List.length_append, List.length_singleton] at len
   omega
 
 variable [Code C P] {before : Machine P}
