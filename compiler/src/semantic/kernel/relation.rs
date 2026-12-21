@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 use crate::{DeclarationId, NodePath};
 
-use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
+use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType, IntegerType};
 
 pub(crate) use exact::Exact;
 pub(crate) use form::{
@@ -549,8 +549,9 @@ pub(crate) enum Root {
     Local(BindingId),
     /// A range clause's bound variable, by position.
     Bound(u32),
-    /// A const generic whose value this instance does not fix.
-    ConstGeneric(DeclarationId),
+    /// A const generic whose value this instance does not fix, with its
+    /// declared integer type.
+    ConstGeneric(DeclarationId, IntegerType),
     /// A named const of a non-integer type, such as an array.
     Const(DeclarationId),
     /// The result of a pure, total row over its operands; read at the point

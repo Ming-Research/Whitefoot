@@ -1651,7 +1651,7 @@ impl Sum<Read> {
     fn names_only_const_generics(&self) -> bool {
         self.terms
             .keys()
-            .all(|read| matches!(read.root, Root::ConstGeneric(_)) && read.steps.is_empty())
+            .all(|read| matches!(read.root, Root::ConstGeneric(..)) && read.steps.is_empty())
     }
 }
 

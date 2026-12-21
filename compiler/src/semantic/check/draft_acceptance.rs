@@ -1,9 +1,10 @@
 //! Under [`crate::RuleSet::Draft`], [`decides`] selects the records whose
 //! answers may decide a function. These cover subscript bounds [OP-4],
 //! operation and conversion domains [OP-17], range formation [REF-4],
-//! written call requirements and postconditions [REL-6]. The walk also
-//! judges invariants, local certificates and range clauses. A function
-//! with any of these keeps the active verdict even when the walk answers
+//! written call requirements and postconditions, and loop header and local
+//! invariants, a local invariant's certificate included [REL-6, PRF-1,
+//! PRF-2]. A function with a type invariant's requirement, a carried record
+//! or a range clause keeps the active verdict even when the walk answers
 //! every record (decision `draft-shared-state-rules-run-beside-the-active-ones`).
 //!
 //! The front end uses the selected answers only when the walk formed its
@@ -19,6 +20,8 @@
 //! new checker decides the function. Otherwise the active rejection stands.
 
 use super::{CheckStop, TypeContext};
+use crate::semantic::kernel::certificate::Outcome as Certificate;
+use crate::semantic::kernel::certificate::rejection::Rejection;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::sources::obligations::{self, RecordKind};
@@ -36,6 +39,10 @@ struct Failure<'s> {
     answer: &'s Answer,
     record: &'s ObligationRecord,
     kind: RecordKind,
+    /// The rejection of the local invariant's certificate, where the walk
+    /// rejected it and so answered the record with no payload of its own
+    /// [PRF-1, PRF-2].
+    certificate: Option<&'s Rejection>,
 }
 
 /// Why a function keeps the active verdict under the draft's rules.
@@ -58,8 +65,8 @@ pub(crate) enum Kept {
     /// A record the range walk left inconclusive, a range clause, or a
     /// certified loop.
     Range,
-    /// A record outside the draft verdict's selection, including an
-    /// invariant record even when the walk answered it.
+    /// A record outside the draft verdict's selection: a carried record,
+    /// even when the walk answered it.
     NotJudged(usize),
     /// A record the active checker left unanswered or did not discharge.
     Active(usize),
@@ -223,6 +230,9 @@ impl TypeContext<'_> {
     /// The rejection of one goal the new checker does not prove, at the
     /// construct that owes it, with its payload and repair.
     fn draft_issue(&self, function: &CheckedFunction, failure: &Failure<'_>) -> Result<SemanticIssue, CheckStop> {
+        if let Some(rejection) = failure.certificate {
+            return self.certificate_issue(rejection);
+        }
         let payload = failure
             .answer
             .payload
@@ -235,14 +245,15 @@ impl TypeContext<'_> {
             RecordKind::Bounds => SemanticRule::Op4,
             RecordKind::IntegerDomain | RecordKind::ConversionDomain => SemanticRule::Op17,
             RecordKind::RangeFormation(_) => SemanticRule::Ref4,
-            RecordKind::CallRequirement | RecordKind::Postcondition => {
+            RecordKind::CallRequirement
+            | RecordKind::Postcondition
+            | RecordKind::HeaderInvariant
+            | RecordKind::LocalInvariant => {
                 return self.undischarged_relation(function, failure, payload, location, disposition, mechanical_fix);
             }
             RecordKind::CarriedRequirement
             | RecordKind::CarriedPostcondition
             | RecordKind::Construction
-            | RecordKind::HeaderInvariant
-            | RecordKind::LocalInvariant
             | RecordKind::Other => return Err(SemanticCompilerFailure::ObligationContract.into()),
         };
         Ok(SemanticIssue {
@@ -257,8 +268,36 @@ impl TypeContext<'_> {
         })
     }
 
-    /// [REL-6] a contract's instance not derived: at a call, a requirement
-    /// of the callee; at an exit, a postcondition of the function.
+    /// The rejection of a local invariant's certificate, at the smallest
+    /// node of its failure, with its payload and repair [PRF-1, PRF-2]. The
+    /// draft's PRF-2 is the active RANGE-4 renumbered, so it is cited by
+    /// that id until the switch.
+    fn certificate_issue(&self, rejection: &Rejection) -> Result<SemanticIssue, CheckStop> {
+        let (rule, node) = match rejection {
+            Rejection::Prf1(payload) => (SemanticRule::Prf1, &payload.node),
+            Rejection::Prf2(payload) => (SemanticRule::Range4, &payload.node),
+        };
+        Ok(SemanticIssue {
+            rule,
+            location: self.declarations.node_location(node)?,
+            kind: SemanticIssueKind::UnprovedObligation {
+                obligation: rejection.render(),
+                disposition: DerivedDisposition::Unproved,
+                mechanical_fix: rejection
+                    .repair()
+                    .iter()
+                    .map(|alternative| alternative.words())
+                    .collect::<Vec<_>>()
+                    .join("; or "),
+            },
+            request: None,
+        })
+    }
+
+    /// [REL-6] a relation's instance not derived: at a call, a requirement
+    /// of the callee; at an exit, a postcondition of the function; at a loop
+    /// header's input or at its point, an invariant, its clause being the
+    /// invariant itself.
     fn undischarged_relation(
         &self,
         function: &CheckedFunction,
@@ -282,6 +321,8 @@ impl TypeContext<'_> {
                     .block
                     .clone(),
             ),
+            ObligationSubject::LoopInvariant { .. } => (RelationPlace::LoopHeaderInvariant, failure.record.site.clone()),
+            ObligationSubject::SourceProof => (RelationPlace::LocalInvariant, failure.record.site.clone()),
             _ => return Err(SemanticCompilerFailure::ObligationContract.into()),
         };
         Ok(SemanticIssue {
@@ -305,9 +346,10 @@ impl TypeContext<'_> {
 
 /// Whether the new checker's answer to a record of `kind` decides it under
 /// the draft's rules: an operation's domain, a subscript's bounds, a range
-/// formation, a call's written requirement and a written postcondition. A
-/// record of an invariant [INV-1, INV-2, STATE-5], which the walk answers
-/// too, keeps its function's whole active verdict.
+/// formation, a call's written requirement, a written postcondition, a loop
+/// header's invariant [STATE-5] and a local invariant with its certificate
+/// [PRF-1]. A carried record of a type invariant [INV-2], which the walk
+/// answers too, keeps its function's whole active verdict.
 const fn decides(kind: RecordKind) -> bool {
     match kind {
         RecordKind::Bounds
@@ -315,12 +357,12 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::ConversionDomain
         | RecordKind::RangeFormation(_)
         | RecordKind::CallRequirement
-        | RecordKind::Postcondition => true,
+        | RecordKind::Postcondition
+        | RecordKind::HeaderInvariant
+        | RecordKind::LocalInvariant => true,
         RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
-        | RecordKind::HeaderInvariant
-        | RecordKind::LocalInvariant
         | RecordKind::Other => false,
     }
 }
@@ -336,11 +378,12 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
 }
 
 /// The failure reported of `function`'s goals the new checker does not prove
-/// [DIAG-4]: the first in the order the walk judged the body's goals in, and
-/// else the first postcondition in source order, as the active checker
-/// reports a body's obligation before its postconditions; `Some(None)` where
-/// every goal is proved, and `None` where a record of these kinds has no
-/// answer.
+/// [DIAG-4]: the first in the order the walk judged the body's goals in, a
+/// loop header invariant's inputs and a local invariant's certificate
+/// included, and else the first postcondition in source order, as the
+/// active checker reports a body's obligation before its postconditions;
+/// `Some(None)` where every goal is proved, and `None` where a record of
+/// these kinds has no answer.
 fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Option<Option<Failure<'s>>> {
     let mut body = Vec::new();
     let mut exits = Vec::new();
@@ -355,12 +398,26 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
                 ExitAnswer::Judged { answer, .. } if answer.outcome != Outcome::Proved => Some(answer.as_ref()),
                 ExitAnswer::Judged { .. } | ExitAnswer::NotSelected { .. } => None,
             }),
-            Slot::Inputs(_) | Slot::Unanswered | Slot::Other => return None,
+            Slot::Inputs(inputs) => inputs
+                .iter()
+                .map(|(_, answer)| answer)
+                .filter(|answer| answer.outcome != Outcome::Proved)
+                .min_by_key(|answer| answer.order),
+            Slot::Unanswered | Slot::Other => return None,
         };
         let Some(answer) = failed else {
             continue;
         };
-        let failure = Failure { answer, record, kind };
+        let certificate = match kind {
+            RecordKind::LocalInvariant if answer.payload.is_none() => Some(rejected_certificate(sources, record)?),
+            _ => None,
+        };
+        let failure = Failure {
+            answer,
+            record,
+            kind,
+            certificate,
+        };
         if kind == RecordKind::Postcondition {
             exits.push(failure);
         } else {
@@ -369,6 +426,21 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
     }
     body.sort_by_key(|failure| failure.answer.order);
     Some(body.into_iter().next().or_else(|| exits.into_iter().next()))
+}
+
+/// The rejection of the certificate of the local invariant `record` owes,
+/// the last the walk judged at its node; `None` where the walk rejected none
+/// there, so the record's answer has no payload to report.
+fn rejected_certificate<'s>(sources: &'s Sources, record: &ObligationRecord) -> Option<&'s Rejection> {
+    sources
+        .certificates
+        .iter()
+        .rev()
+        .find(|certified| certified.node == record.site)
+        .and_then(|certified| match &certified.verdict {
+            Ok(Certificate::Rejected(rejection)) => Some(rejection),
+            _ => None,
+        })
 }
 
 /// What the draft's acceptance did with each function it judged, on this

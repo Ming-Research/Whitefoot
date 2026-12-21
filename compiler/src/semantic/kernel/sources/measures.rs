@@ -2,8 +2,8 @@
 //! [CONST-2]: a measure read is the constant its cell fixes and a window's
 //! length is at most its capacity; a formed range's length is its upper
 //! endpoint less its lower, once both its formation records are proved; a
-//! read of a named integer constant lies between the least and greatest
-//! integer the constant holds at the read's path.
+//! read of a named constant lies between the least and greatest integer the
+//! constant holds at the read's path.
 
 use super::Walk;
 use super::super::derive::Outcome;
@@ -55,7 +55,8 @@ pub(crate) fn read(
 
 /// [CONST-2] a read of a named constant at `steps` lies between the least
 /// and greatest integer the constant holds there: each subscript selects
-/// any element.
+/// any element, and each field step the field it names, a field named as a
+/// measure word included [TYPE-5].
 fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) -> Vec<Fact> {
     let mut held = vec![&constant.value];
     for step in steps {
@@ -65,6 +66,13 @@ fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) 
                 .flat_map(|value| match value {
                     CheckedValue::Array { elements, .. } => elements.iter().collect(),
                     _ => Vec::new(),
+                })
+                .collect(),
+            IrStep::Field(ordinal) => held
+                .into_iter()
+                .filter_map(|value| match value {
+                    CheckedValue::Struct { fields, .. } => fields.get(*ordinal as usize),
+                    _ => None,
                 })
                 .collect(),
             _ => return Vec::new(),

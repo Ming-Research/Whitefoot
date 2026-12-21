@@ -44,6 +44,7 @@ use values::{Node, Path, ValueId};
 
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
+use crate::DeclarationId;
 use crate::ir::{
     IrBlockId, IrCheckedType, IrConstant, IrFunction, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
 };
@@ -377,6 +378,14 @@ impl<'f> State<'f> {
         let constant = self.apply_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
+    }
+
+    /// The symbolic constant the const generic `declaration`, of type `ty`, is
+    /// at the symbolic instance: one value wherever it is read [MSR-6].
+    pub(crate) fn const_generic(&mut self, declaration: DeclarationId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let value = self.values.intern(Node::ConstGeneric(declaration));
+        self.values.note_type(value, CheckedType::Integer(ty))?;
+        Ok(value)
     }
 
     /// The number of the variant named `name` of the enum `ty`.

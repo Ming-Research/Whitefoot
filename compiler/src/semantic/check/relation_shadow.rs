@@ -848,7 +848,12 @@ impl Environment<'_, '_> {
     fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Unanswered> {
         Ok(match value {
             CheckedConst::Value(value) => Sum::constant(Exact::from(integer_value(ty, value))),
-            CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(declaration)),
+            CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(
+                declaration,
+                self.types
+                    .const_generic_type(declaration)
+                    .map_err(|_| Unanswered::Malformed)?,
+            )),
             CheckedConst::Derived(id) => {
                 let derived = self
                     .types
@@ -944,7 +949,7 @@ impl Env for Environment<'_, '_> {
 
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match (self.site.site, root) {
-            (_, Root::Bound(_) | Root::ConstGeneric(_) | Root::Const(_)) => {
+            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::Const(_)) => {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),

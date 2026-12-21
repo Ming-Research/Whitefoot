@@ -231,7 +231,7 @@ fn entry_held(state: &State<'_>, value: ValueId, depth: usize) -> bool {
         return false;
     }
     match state.node(value) {
-        Node::Entry { .. } | Node::Constant(_) => true,
+        Node::Entry { .. } | Node::Constant(_) | Node::ConstGeneric(_) => true,
         Node::Operation { operands, .. } => operands.iter().all(|operand| entry_held(state, *operand, depth + 1)),
         _ => false,
     }
@@ -408,6 +408,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
     }
     match state.node(value) {
         Node::Constant(constant) => format!("the integer {constant}"),
+        Node::ConstGeneric(_) => "a const generic of the function".to_owned(),
         Node::Entry { .. } => "a value a parameter held at entry".to_owned(),
         Node::Opaque(_) => match call_result_callee(walk, state, value) {
             Some(callee) => format!("the result of a call to {callee}"),

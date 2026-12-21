@@ -27,7 +27,7 @@ use crate::ir::{
     IrRootKey, IrStep, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::model::{CheckedMeasure, CheckedType, CheckedValue, IntegerType};
 use crate::semantic::places::WindowPart;
 
 /// One step of a path before its subscripts are values of the state.
@@ -171,6 +171,12 @@ impl State<'_> {
                     None => Ok(self.values.intern(Node::Opaque(value))),
                 }
             }
+            // [MSR-6] every read of a const generic is the one symbolic
+            // constant it is at the symbolic instance.
+            IrAnalysisInstruction::Literal {
+                value: CheckedValue::ConstGeneric { declaration, ty },
+                ..
+            } => self.const_generic(*declaration, *ty),
             IrAnalysisInstruction::Literal { .. } | IrAnalysisInstruction::Borrow { .. } => {
                 Ok(self.values.intern(Node::Opaque(value)))
             }
@@ -1306,6 +1312,7 @@ impl State<'_> {
             | Node::Operation { .. }
             | Node::Offset { .. }
             | Node::Constant(_)
+            | Node::ConstGeneric(_)
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
