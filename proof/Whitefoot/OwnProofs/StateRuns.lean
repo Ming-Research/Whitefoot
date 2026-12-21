@@ -42,7 +42,7 @@ theorem stateOrigin_keep (q : Quiet act t t') : stateOrigin held t act b j o →
   | .inl l => .inl l
   | .inr e => .inr (entryRecords_keep q e)
 
-theorem tracked_keep (k : Holds u t v t' act) (h : trackedAt u t held act b j a) :
+theorem tracked_keep (k : FrameSteps.Holds u t v t' act) (h : trackedAt u t held act b j a) :
     trackedAt v t' held act b j a := by
   obtain ⟨holders, temps, binders⟩ := h
   refine ⟨fun g hg valid o sel => ?_, fun i x ty par o sel =>
@@ -51,7 +51,7 @@ theorem tracked_keep (k : Holds u t v t' act) (h : trackedAt u t held act b j a)
   · exact .inl (entryRecords_keep k.2 e)
   · exact .inr right
 
-theorem origins_keep (k : Holds u t v t' act) (h : originsAt u t held act b j a) :
+theorem origins_keep (k : FrameSteps.Holds u t v t' act) (h : originsAt u t held act b j a) :
     originsAt v t' held act b j a := by
   intro o sel
   refine stateOrigin_keep k.2 (h o ?_)
@@ -140,7 +140,6 @@ theorem label_closed (h : b.hasAtomic = false) (j : Nat) (x : String) : labelAt 
     · exact hacc w old y hy
     rw [List.mem_singleton] at new
     subst new
-    dsimp only at hy
     split at hy
     · cases hy
     · obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp (head_mem hy)
