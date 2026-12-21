@@ -727,6 +727,24 @@ private theorem written_tokens (app : ConstApplication sc root head pt s dom q i
     simp only [constItemSteps, group, take, introOf]
     exact List.mem_append_left _ (List.mem_map.mpr ⟨(j, [.const c]), indexed_iff.mpr arg, rfl⟩)
 
+private theorem placed_writer (app : ConstApplication sc root head pt s dom q items)
+    {tok : Nat} {c : Modules.ConstW}
+    (step : ConstStep.direct tok c ∈ constSteps sc pt (head + 1) items) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.value = c ∧ a.source = sc ∧
+      a.point = pt := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp step
+  let a : ConstSlot := ⟨root, head, j, tok, sc.d.sitesAt root tok s, sc, (root, tok), pt, c,
+    slotReceiver (paramsAt sc pt s dom q) j⟩
+  exact ⟨a, (application_mem app rfl rfl).mpr (app_mem.mpr ⟨_, hj, rfl⟩), rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A direct const item of an application has a slot that the
+application's own scope writes at the application's point (#1553). -/
+theorem ConstApplication.direct_slot (app : ConstApplication sc root head pt s dom q items)
+    {i : Nat} {c : Modules.ConstW} (hi : items[i]? = some [.const c]) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.value = c ∧ a.source = sc ∧
+      a.point = pt :=
+  placed_writer app (step_of_item hi (head + 1) List.mem_cons_self)
+
 /-! ## Independent checks of the receiving header -/
 
 private theorem receiver_iff (ps : List XParam) (j : Nat) (ty : Ty) :
@@ -808,6 +826,15 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
     | prelude n _ =>
       cases sig : sc.l3.prelSig n <;> simp [sig, receiver_iff]
     | module _ | variant _ _ _ => simp [slotReceiver]
+
+/-- Read the collector's actual receiving header, even if the
+independent description of the receiving declaration is not needed. -/
+theorem ConstApplication.callReceiver
+    (app : ConstApplication sc root head pt s .callable q items)
+    {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc) (hr : a.root = root) (hh : a.head = head) :
+    a.receiver = slotReceiver (functionParams sc (fnArgUse q pt s)) a.position := by
+  obtain ⟨_, _, hs⟩ := app_mem.mp ((application_mem app hr hh).mp mem)
+  exact (step_fields hs).2.2.2.2
 
 private theorem slot_receiver (app : ConstApplication sc root head pt s dom q items)
     (agree : ConstHeadAgrees sc pt s dom q) {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)

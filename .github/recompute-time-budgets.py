@@ -47,6 +47,14 @@ Cells and columns:
     runs. `replay` judges such a cell the same way.
   * Rows named by --keep, the macos and windows columns, and rows with no
     recorded run are not touched.
+  * A row the table declares `scale ROW OFFSET REFERENCE` holds its cells as the
+    seconds of a stage whose estimate plus OFFSET is REFERENCE seconds. The
+    estimate is read from the log (the line proof-check.sh prints), the stage's
+    seconds and logged budget are multiplied by REFERENCE / (OFFSET + estimate)
+    before any of the commands above use them, and a stage of such a row with no
+    estimate is left out and counted on stderr. A stage of the label
+    `proof-build-cached-wide`, which the table no longer has, counts for the
+    row `proof-build-cached`.
 
 RULES holds the budget rule the table follows (DEFAULT_RULE) and the fixed
 margins it replaced or was compared with (research/investigations/
@@ -82,8 +90,23 @@ MODEL = re.compile(r"^\S+ [Mm]odel name[ \t]*:[ \t]*(.*?)[ \t]*$", re.M)
 END = re.compile(r"^(\S+) == END (\S+): (\d+)\.(\d\d) s, exit (\d+) ==$", re.M)
 BUDGET = re.compile(r"== BUDGET (\S+): [\d.]+ s of (\d+) s(?: \([^,\n)]+, held to row ([^\s)]+)\))?")
 OVER = re.compile(r"== OVER BUDGET: [\w-]+: (\S+) took [\d.]+ s, over its (\d+) s(?: \S+ budget, held to row (\S+))?")
-# Samples collected before parse_log retained the row have only the label.
+# Samples collected before parse_log retained the row have only the label, and
+# a table from before 2026-12-20, with no row for the wide label, held a wide
+# build to the row of a build from nothing. The logs of runs before that day
+# also carry `held to row ROW` in the BUDGET and OVER BUDGET lines, which
+# run-check.pl no longer prints; they are read as they were written.
 LEGACY_BUDGET_ROWS = {"proof-build-cached-wide": "proof-build"}
+# The build stage's rebuild estimate, which proof-check.sh prints before the
+# build, and the labels of the stages it belongs to. A row the table declares
+# `scale ROW OFFSET REFERENCE` holds its cells as the seconds of a stage whose
+# estimate plus OFFSET is REFERENCE seconds (run-check.pl); the samples of such a
+# row are normalized to that, so that the rule and every judgment work on times
+# that do not depend on the size of the rebuild. The label of the restored
+# build's earlier class, `proof-build-cached-wide`, is the scaled row's samples
+# where the table has no row of that name.
+ESTIMATE = re.compile(r"proof-check: estimated rebuild (\d+\.\d+) s of ")
+ESTIMATED_LABELS = ("proof-build-cached", "proof-build-cached-wide")
+FOLDED_LABELS = {"proof-build-cached-wide": "proof-build-cached"}
 
 
 def margin_rule(percent):
@@ -125,12 +148,15 @@ def parse_log(text):
     text = ANSI.sub("", text)
     model = MODEL.search(text)
     logged = {m[1]: (int(m[2]), m[3]) for pattern in (BUDGET, OVER) for m in pattern.finditer(text)}
+    estimate = ESTIMATE.search(text)
     rows = []
     for m in END.finditer(text):
         ts, label, whole, frac, code = m.groups()
         budget, budget_row = logged.get(label, (None, None))
         rows.append({"label": label, "cs": int(whole) * 100 + int(frac), "exit": int(code),
                      "ts": ts, "budget": budget, "budget_row": budget_row})
+        if estimate and label in ESTIMATED_LABELS:
+            rows[-1]["estimate"] = float(estimate[1])
     return (model.group(1) if model else None), rows
 
 
@@ -160,6 +186,7 @@ class Table:
     def __init__(self, text):
         self.lines = text.split("\n")
         self.classes = {}
+        self.scales = {}
         self.columns = None
         self.rows = {}
         for index, line in enumerate(self.lines):
@@ -169,6 +196,11 @@ class Table:
             if self.columns is None:
                 if tokens[0] == "cpu":
                     self.classes[tokens[1]] = line.split(None, 2)[2].strip()
+                    continue
+                if tokens[0] == "scale":
+                    if len(tokens) != 4 or not all(t.isdigit() and int(t) > 0 for t in tokens[2:]):
+                        raise SystemExit(f"a scale line is `scale ROW OFFSET REFERENCE`: {line.strip()}")
+                    self.scales[tokens[1]] = (int(tokens[2]), int(tokens[3]))
                     continue
                 if tokens[0] != "label":
                     raise SystemExit("the table header must start with label")
@@ -195,6 +227,37 @@ class Table:
 
     def text(self):
         return "\n".join(self.lines)
+
+
+def scaled_rows(rows, table, skipped=None):
+    """The samples of the table's scaled rows normalized to their reference estimate.
+
+    A sample of a scaled row (its folded label's, too: `proof-build-cached-wide`
+    is the scaled row's where the table has no row of that name) is given its
+    row's label, and its time and its logged budget are multiplied by
+    REFERENCE / (OFFSET + estimate), so that the rule and the judgments see the
+    seconds of a stage whose estimate plus OFFSET is REFERENCE. A sample with
+    no estimate cannot be normalized and is left out; `skipped`, a list, names
+    them. Rows of any other label are returned as they are.
+    """
+    out = []
+    for r in rows:
+        label = FOLDED_LABELS.get(r["label"]) if r["label"] not in table.rows else None
+        label = label if label in table.scales else r["label"]
+        if label not in table.scales:
+            out.append(r)
+            continue
+        if "estimate" not in r:
+            if skipped is not None:
+                skipped.append(r)
+            continue
+        offset, reference = table.scales[label]
+        factor = reference / (offset + r["estimate"])
+        row = dict(r, label=label, cs=round(r["cs"] * factor))
+        if r["budget"] is not None:
+            row["budget"] = round(r["budget"] * factor)
+        out.append(row)
+    return out
 
 
 def window_of(rows, label, model, size):
@@ -1022,10 +1085,12 @@ def self_test():
     # (.github/proof-check.sh): proof-build from nothing, proof-build-cached
     # when at most a third of the model rebuilds by count and estimated time
     # and the estimate is at most 125 s, and proof-build-cached-wide. The
-    # shipped table uses the cold row for wide. Its log gives both identities.
-    # The rows are recomputed from their own labels' runs, so the wide runs,
-    # which are slower than a build from nothing's share of them, change
-    # neither row and get none.
+    # shipped table gives each label a row of its own; a table from before
+    # 2026-12-20 held a wide build to the row of proof-build, and the log of
+    # such a build gives both identities. The rows are recomputed from their own
+    # labels' runs, so in a table with no wide row the wide runs, which are
+    # slower than a build from nothing's share of them, change neither row and
+    # get none, and in a table with one they recompute that row alone.
     # The two kinds of line are read apart: a stage's budget is taken from its
     # label's last line of either kind, so a log with both for one label would
     # not show a kind that failed to parse.
@@ -1076,20 +1141,24 @@ def self_test():
             json.dump(historical_samples, handle)
         with open(table_path, "w") as handle:
             handle.write(historical_table)
-        shipped_build = "proof-build-cached-wide" if "proof-build-cached-wide" in shipped.rows else "proof-build"
-        for path, limits in ((table_path, (205, 45)),
-                             (BUDGETS, (table_budget(shipped, shipped_build, cpu),
-                                        table_budget(shipped, "proof-runs", cpu)))):
+        # The shipped table has a scaled row for the restored build and none for
+        # the wide label, so the log of a wide build from before 2026-12-20,
+        # which has no estimate in its sample, cannot be judged against the
+        # shipped row and is left out; the stage after it is judged as before.
+        assert "proof-build-cached-wide" not in shipped.rows and "proof-build-cached" in shipped.scales, \
+            "the shipped table does not hold the restored build to one scaled row"
+        for path, limits, judged in ((table_path, (205, 45), ("proof-build-cached-wide", "proof-runs")),
+                                     (BUDGETS, (table_budget(shipped, "proof-runs", cpu),), ("proof-runs",))):
             output = subprocess.check_output([sys.executable, "-B", __file__, "against",
                                               "--samples", samples_path, "--from", "2026-12-19",
                                               "--budgets", path], text=True)
             details = [line.strip() for line in output.splitlines()
-                       if line.strip().startswith(("proof-build-cached-wide:", "proof-runs:"))]
-            expected = [f"{name}: {cs / 100:.1f} s over its logged {logged} s, "
-                        f"{cs / limit:.0f}% of the table's {limit} s"
-                        + (" (over it)" if cs > 100 * limit else "")
-                        for (name, cs, logged), limit in zip((("proof-build-cached-wide", 52669, 205),
-                                                              ("proof-runs", 4762, 45)), limits)]
+                       if line.strip().startswith(tuple(name + ":" for name in judged))]
+            logged_stages = {"proof-build-cached-wide": (52669, 205), "proof-runs": (4762, 45)}
+            expected = [f"{name}: {logged_stages[name][0] / 100:.1f} s over its logged {logged_stages[name][1]} s, "
+                        f"{logged_stages[name][0] / limit:.0f}% of the table's {limit} s"
+                        + (" (over it)" if logged_stages[name][0] > 100 * limit else "")
+                        for name, limit in zip(judged, limits)]
             comparisons.append((path, details, expected))
 
         # Replay a wide event against strictly earlier cold or wide runs,
@@ -1175,7 +1244,143 @@ def self_test():
         (proof_table.cells("proof-build"), proof_table.cells("proof-build-cached"))
     assert "proof-build-cached-wide" not in proof_table.rows
     assert not any(entry[0] == "proof-build-cached-wide" for entry in proof_report), proof_report
+    # With a row of its own the wide build is recomputed from its own runs
+    # alone: 25 wide runs of 200 to 224 s (median 212 s) give 260 s, and the
+    # five builds from nothing, too few for their row, leave its cell as it is.
+    # In the other direction 25 builds from nothing change their row and five
+    # wide runs, too few, leave the wide cell. Neither label's runs feed the
+    # other's row.
+    own_text = "\n".join([
+        "cpu big-1  Big CPU", "", "label                    big-1  macos  windows",
+        "proof-build               60     200    -",
+        "proof-build-cached        30     200    -",
+        "proof-build-cached-wide   70     200    -", ""])
+    own_table = Table(own_text)
+    recompute(own_table, flatten(sample(
+        [("proof-build", "Big CPU", 5000, 1 + i // 3, 0) for i in range(5)]
+        + [("proof-build-cached-wide", "Big CPU", 20000 + 100 * i, 1 + i // 3, 0) for i in range(25)])),
+        DEFAULT_WINDOW)
+    assert [own_table.cells(row)["big-1"] for row in ("proof-build", "proof-build-cached", "proof-build-cached-wide")] \
+        == ["60", "30", "260"], own_table.text()
+    own_table = Table(own_text)
+    recompute(own_table, flatten(sample(
+        [("proof-build", "Big CPU", 5000, 1 + i // 3, 0) for i in range(25)]
+        + [("proof-build-cached-wide", "Big CPU", 30000, 1 + i // 3, 0) for i in range(5)])),
+        DEFAULT_WINDOW)
+    assert [own_table.cells(row)["big-1"] for row in ("proof-build", "proof-build-cached", "proof-build-cached-wide")] \
+        == ["55", "30", "70"], own_table.text()
+    scaled_self_test()
     print("recompute-time-budgets self-test passed")
+
+
+def scaled_self_test():
+    """The rows a table declares `scale ROW OFFSET REFERENCE` hold seconds of a reference stage.
+
+    A log's estimate is read from the line proof-check.sh prints, the samples
+    of such a row are normalized to the reference estimate, a sample with no
+    estimate is left out, the folded label of the wide build is the row's,
+    and the rule, `recompute` and the judgments work on the normalized times.
+    """
+    stamp = "2026-12-20T10:%02d:00.0000000Z"
+    log = "\n".join([
+        stamp % 0 + " model name\t: Big CPU",
+        stamp % 1 + " proof-check: estimated rebuild 70.000 s of 400.000 s (4 processors, 9 of 9 previous module timings); wide by module count",
+        stamp % 2 + " == END proof-build-cached: 300.00 s, exit 0 ==",
+        stamp % 2 + " == BUDGET proof-build-cached: 300.0 s of 400 s (linux) ==",
+        stamp % 3 + " == END proof-runs: 20.00 s, exit 0 ==",
+    ])
+    cpu, stages = parse_log(log)
+    assert [(r["label"], r.get("estimate")) for r in stages] == [("proof-build-cached", 70.0), ("proof-runs", None)], stages
+    text = "\n".join([
+        "cpu big-1  Big CPU", "scale proof-build-cached 30 100", "",
+        "label               big-1  macos  windows",
+        "proof-build-cached  60     200    -",
+        "proof-runs          30     200    -", ""])
+    table = Table(text)
+    assert table.scales == {"proof-build-cached": (30, 100)}, table.scales
+    for bad in ("scale proof-build-cached 0 100", "scale proof-build-cached 30", "scale a b c"):
+        try:
+            Table(text.replace("scale proof-build-cached 30 100", bad))
+        except SystemExit as stop:
+            assert "scale ROW OFFSET REFERENCE" in str(stop), stop
+        else:
+            raise AssertionError(f"a table with `{bad}` was read")
+
+    # 300 s for an estimate of 70 s, whose 30 s offset makes 100 s, is 300 s of
+    # the reference, and 90 s for an estimate of 10 s, which makes 40 s, is 225 s of it.
+    skipped = []
+    rows = scaled_rows(flatten({"jobs": {"1": {"run": 1, "branch": "main", "cpu": cpu, "rows": stages}}}),
+                       table, skipped)
+    build = [r for r in rows if r["label"] == "proof-build-cached"][0]
+    assert (build["cs"], build["budget"]) == (30000, 400), build
+    # A sample with no estimate cannot be scaled; one of the label the table
+    # folds into the row, as before 2026-12-20, is scaled as the row's.
+    plain = {"label": "proof-build-cached", "cs": 9000, "exit": 0, "ts": stamp % 5, "budget": None, "budget_row": None}
+    wide = {"label": "proof-build-cached-wide", "cs": 9000, "exit": 0, "ts": stamp % 6, "budget": 600,
+            "budget_row": "proof-build", "estimate": 10.0}
+    other = {"label": "proof-runs", "cs": 2000, "exit": 0, "ts": stamp % 7, "budget": 45, "budget_row": None}
+    flat = flatten({"jobs": {"2": {"run": 2, "branch": "main", "cpu": cpu, "rows": [plain, wide, other]}}})
+    skipped = []
+    rows = scaled_rows(flat, table, skipped)
+    assert [r["label"] for r in skipped] == ["proof-build-cached"], skipped
+    assert [(r["label"], r["cs"], r["budget"]) for r in rows] == [
+        ("proof-build-cached", 22500, 1500), ("proof-runs", 2000, 45)], rows
+    # A table with a row of the wide label of its own keeps that row's samples.
+    own = Table(text.replace("proof-runs ", "proof-build-cached-wide  70  200  -\nproof-runs "))
+    assert [r["label"] for r in scaled_rows(flat, own)] == ["proof-build-cached-wide", "proof-runs"], \
+        scaled_rows(flat, own)
+
+    # The rule is applied to the normalized times: twenty builds of 140 s with
+    # an estimate of 40 s (200 s of the reference) set the cell to 220 s, however
+    # long the other builds of the window took for their own estimates.
+    def build_sample(seconds, estimate, number):
+        return {"label": "proof-build-cached", "cs": round(seconds * 100), "exit": 0, "ts": stamp % number,
+                "budget": None, "budget_row": None, "estimate": estimate}
+    samples_of_class = {"jobs": {str(i): {"run": i, "branch": "main", "cpu": cpu, "rows": [
+        build_sample(140 if i % 2 else 280, 40.0 if i % 2 else 110.0, i)]} for i in range(20)}}
+    table = Table(text)
+    report = recompute(table, scaled_rows(flatten(samples_of_class), table), DEFAULT_WINDOW)
+    assert [(label, count) for label, _, count, *_ in report] == [("proof-build-cached", 20)], report
+    assert table.cells("proof-build-cached")["big-1"] == "220", table.cells("proof-build-cached")
+    assert table.cells("proof-runs")["big-1"] == "30"
+    # Without the normalization the same times (140 s and 280 s, median 210 s)
+    # set the cell by their own spread: 1.1 * 280 + 70 = 378 s, up to 380 s.
+    unscaled = Table(text.replace("scale proof-build-cached 30 100\n", ""))
+    recompute(unscaled, flatten(samples_of_class), DEFAULT_WINDOW)
+    assert unscaled.cells("proof-build-cached")["big-1"] == "380", unscaled.cells("proof-build-cached")
+
+    # A build with no estimate has a row of seconds of its own and is neither
+    # skipped nor normalized: twenty of them set that row alone, and the row of
+    # builds from nothing, which shares no sample with it, keeps its cell.
+    rows_text = "\n".join([
+        "cpu big-1  Big CPU", "scale proof-build-cached 30 100", "",
+        "label                    big-1  macos  windows",
+        "proof-build              60     200    -",
+        "proof-build-cached       30     200    -",
+        "proof-build-unestimated  70     200    -", ""])
+    unestimated = [{"label": "proof-build-unestimated", "cs": 20000, "exit": 0, "ts": stamp % number,
+                    "budget": None, "budget_row": None} for number in range(20)]
+    cold = [{"label": "proof-build", "cs": 90000, "exit": 0, "ts": stamp % (30 + number),
+             "budget": None, "budget_row": None} for number in range(3)]
+    estimate_table = Table(rows_text)
+    skipped = []
+    rows = scaled_rows(flatten({"jobs": {str(i): {"run": i, "branch": "main", "cpu": cpu, "rows": [row]}
+                                         for i, row in enumerate(unestimated + cold)}}), estimate_table, skipped)
+    assert not skipped, skipped
+    assert sorted({(r["label"], r["cs"]) for r in rows}) == [
+        ("proof-build", 90000), ("proof-build-unestimated", 20000)], rows
+    recompute(estimate_table, rows, DEFAULT_WINDOW)
+    assert [estimate_table.cells(row)["big-1"] for row in ("proof-build", "proof-build-cached", "proof-build-unestimated")] \
+        == ["60", "30", "220"], estimate_table.text()
+
+    # `against` judges normalized samples against the table's cell, which is in
+    # normalized seconds: a build of 450 s for an estimate of 70 s is 450 s of
+    # the reference, over the cell of 220 s that the rule set above.
+    judged = against_table(scaled_rows(flatten({"jobs": {"1": {
+        "run": 1, "branch": "main", "cpu": cpu, "rows": [dict(build_sample(450, 70.0, 1), budget=400)]}}}), table),
+        table, "2026-10-01")
+    assert [status for _, status, *_ in judged] == ["over"], judged
+    assert "% of the table's 220 s" in judged[0][-1][0], judged
 
 
 def main():
@@ -1233,6 +1438,10 @@ def main():
     rows = flatten(load(args.samples))
     with open(args.budgets) as handle:
         table = Table(handle.read())
+    skipped = []
+    rows = scaled_rows(rows, table, skipped)
+    if skipped:
+        print(f"{len(skipped)} samples of a scaled row have no estimate and are left out", file=sys.stderr)
     if args.command == "against":
         print_red_jobs(against_table(rows, table, args.since, args.branch, args.attempt),
                        ("within", "over", "not judgeable"))
