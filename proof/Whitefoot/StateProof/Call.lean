@@ -115,18 +115,97 @@ theorem coversUnder_addMapped {st : State σ} {a : ArrivalAt σ} {v : SValuation
   | some body => exact coversUnder_addRead hc (hnew body hb)
 
 /-- A fold that keeps a state's nodes and keeps a covered arrival covered,
-at each step from a state with the first state's nodes, keeps it covered. -/
+at each step of its list from a state with the first state's nodes, keeps
+it covered. -/
 theorem coversUnder_foldl {α : Type} {a : ArrivalAt σ} {v : SValuation} (st0 : State σ)
-    (g : State σ → α → State σ)
-    (hg : ∀ s x, s.nodes = st0.nodes → CoversUnder σ s a v →
-      (g s x).nodes = s.nodes ∧ CoversUnder σ (g s x) a v) :
-    ∀ (l : List α) (s : State σ), s.nodes = st0.nodes → CoversUnder σ s a v →
+    (g : State σ → α → State σ) :
+    ∀ (l : List α), (∀ s x, x ∈ l → s.nodes = st0.nodes ∧ CoversUnder σ s a v →
+      (g s x).nodes = st0.nodes ∧ CoversUnder σ (g s x) a v) →
+    ∀ (s : State σ), s.nodes = st0.nodes ∧ CoversUnder σ s a v →
       (l.foldl g s).nodes = st0.nodes ∧ CoversUnder σ (l.foldl g s) a v
-  | [], _, hn, hc => ⟨hn, hc⟩
-  | x :: l, s, hn, hc => by
+  | [], _, _, h => h
+  | x :: l, hg, s, h => by
     rw [List.foldl_cons]
-    obtain ⟨hn', hc'⟩ := hg s x hn hc
-    exact coversUnder_foldl st0 g hg l (g s x) (hn'.trans hn) hc'
+    exact coversUnder_foldl st0 g l (fun s y hy => hg s y (List.mem_cons_of_mem _ hy)) (g s x)
+      (hg s x List.mem_cons_self h)
+
+theorem mem_of_mem_zipIdx {α : Type} {x : α} {k : Nat} :
+    ∀ {l : List α} {n : Nat}, (x, k) ∈ l.zipIdx n → x ∈ l
+  | [], _, h => by simp at h
+  | y :: l, n, h => by
+    rw [List.zipIdx_cons, List.mem_cons] at h
+    rcases h with h | h
+    · cases h
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_of_mem_zipIdx h)
+
+/-- What a route selects of a frame, as `Fact.Selected` reads a fact's
+route: everything where there is none, and where there is one the frames
+whose result holds the route's variant. -/
+def RouteSelected (route : Option (String × String)) (f : RelFrame σ.toRelSetting) : Prop :=
+  Fact.Selected ({ id := "", cond := [], stated := .rel (.unchanged (.name "")), source := .call, route } : Fact) f
+
+/-- A fact a call adds to a state with the nodes of `s0` holds where its
+clause holds in the frame of `s0`'s values whenever its route does. -/
+theorem newFactHolds_call {s s0 : State σ} {a : ArrivalAt σ} {w : SValuation} (hn : s.nodes = s0.nodes)
+    {id : String} {c : Cond} {body : Stated} {route : Option (String × String)}
+    (h : RouteSelected route (frameOf σ s0 (evalAll σ w s0) a.entry a.store a.history) →
+      Holds σ.toRelSetting (frameOf σ s0 (evalAll σ w s0) a.entry a.store a.history) body) :
+    NewFactHolds σ s a w id c body .call route := by
+  intro _
+  rw [frameOf_of_nodes w hn a.entry a.store a.history]
+  exact ⟨h, fun hsrc => by cases hsrc⟩
+
+/-- The continuation covers an arrival the state of its reads covers,
+where each postcondition it adds, read over that state's values, holds in
+the frame of those values whenever its route does, and so does each type
+invariant REL-3 gives as a postcondition, over the value its binder reads. -/
+theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : ArrivalAt σ}
+    {w : SValuation} (hc : CoversUnder σ (callReadMap σ st info).1 a w)
+    (hpost : ∀ e ∈ info.contract.ensures, ∀ body,
+      (e.atResult info.contract.result).1.checkedValues σ (callReadMap σ st info).2
+          (((e.atResult info.contract.result).2.map fun v => (info.result, v)).toList.map Prod.fst) =
+        some body →
+      RouteSelected ((e.atResult info.contract.result).2.map fun v => (info.result, v))
+          (frameOf σ (callReadMap σ st info).1 (evalAll σ w (callReadMap σ st info).1)
+            a.entry a.store a.history) →
+        Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w (callReadMap σ st info).1)
+          a.entry a.store a.history) body)
+    (hinv : ∀ x binder s, (x, binder, s) ∈ info.carriedPosts → ∀ y,
+      (if x == info.contract.result then some info.result else (callReadMap σ st info).2.deref x) =
+        some y → ∀ body,
+      s.checkedValues σ { name := fun z => if z == binder then some y else none } ([] : List String) =
+        some body →
+      Holds σ.toRelSetting (frameOf σ (callReadMap σ st info).1 (evalAll σ w (callReadMap σ st info).1)
+        a.entry a.store a.history) body) :
+    CoversUnder σ (callContinuation σ st info) a w := by
+  unfold callContinuation
+  cases hrm : callReadMap σ st info with
+  | mk s0 m =>
+    rw [hrm] at hc hpost hinv
+    dsimp only at hc hpost hinv ⊢
+    refine (coversUnder_foldl s0 _ _ ?_ _ (coversUnder_foldl s0 _ _ ?_ s0 ⟨rfl, hc⟩)).2
+    · intro s x hx h
+      obtain ⟨hn, hcs⟩ := h
+      obtain ⟨⟨x, binder, s'⟩, k⟩ := x
+      have hmem : (x, binder, s') ∈ info.carriedPosts := mem_of_mem_zipIdx hx
+      dsimp only
+      cases hv : (if x == info.contract.result then some info.result else m.deref x) with
+      | none => exact ⟨hn, hcs⟩
+      | some y =>
+        exact ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn,
+          coversUnder_addMapped hcs fun b hb => newFactHolds_call hn fun _ => hinv x binder s' hmem y hv b hb⟩
+    · intro s x hx h
+      obtain ⟨hn, hcs⟩ := h
+      obtain ⟨e, k⟩ := x
+      have hp := hpost e (mem_of_mem_zipIdx hx)
+      dsimp only
+      cases hat : e.atResult info.contract.result with
+      | mk body tag =>
+        rw [hat] at hp
+        dsimp only at hp
+        exact ⟨(addMapped_nodes_eq _ _ _ _ _ _).trans hn,
+          coversUnder_addMapped hcs fun b hb => newFactHolds_call hn (hp b hb)⟩
 
 end StateProof
 end Kernel
