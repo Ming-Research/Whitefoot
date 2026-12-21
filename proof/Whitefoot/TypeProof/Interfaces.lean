@@ -34,7 +34,7 @@ theorem fullInventory (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
 
 theorem fullStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     moduleStaged pr l3 p m =
-      let c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.unitModules
+      let c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
       c.perDecl ++ bindingCycleFaults pr l3 p m ++ c.layout ++ c.constants ++ c.recursion := rfl
 
 theorem sameReports (pr : Modules.Params) (l3 : L3Params)
@@ -165,7 +165,7 @@ theorem Passed.checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   let i := read p m
-  have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) [m]) res sem
+  have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) i.nominals i.order) res sem
   exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged⟩
 
 /-! ## The readers of one module
@@ -174,7 +174,7 @@ All equalities below run from the restricted program to the original.
 Neither program is reconstructed by erasing the other one's diagnostics. -/
 
 def original (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :=
-  moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.unitModules
+  moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
 
 def retained (p : Modules.Program) (m n : ModId) (f : FileId) (d : DeclView) : Prop :=
   (n = m ∧ (f, d) ∈ moduleDecls p m) ∨
@@ -199,6 +199,12 @@ structure Lookups (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
       (inventoryScope pr l3 p n d.name (· == .func)).map (fun s => (s.m, s.f, s.d))) ∧
     ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
       lookup (NameScope.of pr l3 q n f d) u = lookup (NameScope.of pr l3 p n f d) u
+  /-- A covered lookup finds only declarations of the modules whose
+  nominals the restricted inventory holds. Two packages' modules can share
+  an interface record, so this follows from the requests, not the records. -/
+  reached : ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+    ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
+    k = m ∨ k ∈ (read p m).interfaces
 
 def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List Modules.TyW) : Prop :=
   expandArgs a pt s xs = expandArgs b pt s xs ∧
@@ -277,12 +283,13 @@ theorem InventoryAgreement.fieldReads {pr : Modules.Params} {l3 : L3Params}
   have child := h.fields id ts cs root d full f field
   exact ⟨child, h.rows _ child⟩
 
+/-- Release work has no summary table: `releaseSearch` reads the types themselves. -/
 structure Tables (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
   inventory : InventoryAgreement pr l3 p m
   properties : ∀ id, key p m id → ∀ cap,
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
-    (∀ follow ∈ [copyFollow, dropFollow, eqFollow, releaseFollow, constFollow],
+    (∀ follow ∈ [copyFollow, dropFollow, eqFollow, constFollow],
       Table.get (summaries follow a) (id, cap) = Table.get (summaries follow b) (id, cap)) ∧
     PlaceTable.get (placeSummaries a) (id, cap) = PlaceTable.get (placeSummaries b) (id, cap)
   layout : ((read p m).checks pr l3).layout = (original pr l3 p m).layout
@@ -354,10 +361,13 @@ def ModuleExpansionSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m
 
-/-- #1558 takes only the first of #1557's results. -/
+/-- #1558 takes only the first of #1557's results, and the lookups of
+every unit module: a referenced module's own TYPE-6 check, carried to the
+whole program by its lookups, keeps its implementation records from
+redeclaring an interface struct or enum. -/
 def ModuleTableSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
-    Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m
+    (∀ n ∈ p.unitModules, Lookups pr l3 p n) → Expansions pr l3 p m → Tables pr l3 p m
 
 /-- #1557, after the lookup part of #1558. -/
 def ModuleEnvironmentSources : Prop :=
@@ -394,7 +404,8 @@ theorem moduleInputReportSources_of (lookupSources : ModuleLookupSources)
   obtain ⟨member, localChecks⟩ := checked.modules m hm
   have look := lookupSources pr l3 p u checked m hm
   have expand := expansionSources pr l3 p u checked m hm look
-  have tables := tableSources pr l3 p u checked m hm look expand
+  have tables := tableSources pr l3 p u checked m hm
+    (fun n hn => lookupSources pr l3 p u checked n hn) expand
   have env := environmentSources pr l3 p u checked m hm look expand tables.inventory
   have typing := typingSources pr l3 p u checked m hm look expand tables env (operationSources l3)
   have recs := recursionSources pr l3 p u checked m hm look expand

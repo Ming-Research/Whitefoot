@@ -20,8 +20,9 @@ of none, cannot hold anywhere in the box those intervals make. Its least
 bound of a form is the least `c` for which `F >= c + 1` is so contradictory,
 which `TheorySup` asks of it, found by halving between the form's least and
 greatest value over the box. Its derivation derives an obligation when the
-state's facts with no condition and its literal values' equalities with
-their constants, with the obligation's premises, are contradictory with the
+state's facts with no condition, bounds common to the versions a read can
+select, and its literal values' equalities with their constants,
+with the obligation's premises, are contradictory with the
 obligation's negation, or contradictory alone; it
 derives no `defined` obligation but that of a measure of a name whose type
 has that measure. It finds less than DER-1's derivation. For the limits
@@ -62,16 +63,19 @@ def narrow (box : List Interval) (t : Term) (lo hi : Option Int) : List Interval
     box.map fun i => if i.atom.beq t then { i with lo := maxLo i.lo lo, hi := minHi i.hi hi } else i
   else box ++ [{ atom := t, lo, hi }]
 
-/-- The box the bounds of one atom give: `c * t + k <= 0` bounds `t` above
-when `c` is positive and below when it is negative. -/
+/-- `c * t + k <= 0` bounds `t` above when `c` is positive and below
+when it is negative. -/
+private def narrowByBound (box : List Interval) (l : Lin) : List Interval :=
+  match l.terms with
+  | [(t, c)] =>
+    if c > 0 then narrow box t none (some ((-l.k) / c))
+    else if c < 0 then narrow box t (some (ceilDiv l.k (-c))) none
+    else box
+  | _ => box
+
+/-- The box given by the bounds on individual atoms. -/
 def boxOf (ls : List Lin) : List Interval :=
-  ls.foldl (fun box l =>
-    match l.terms with
-    | [(t, c)] =>
-      if c > 0 then narrow box t none (some ((-l.k) / c))
-      else if c < 0 then narrow box t (some (ceilDiv l.k (-c))) none
-      else box
-    | _ => box) []
+  ls.foldl narrowByBound []
 
 /-- The least value of a form over a box, where every atom it needs is
 bounded on that side. -/
@@ -156,6 +160,75 @@ def litRels {σ : StateSetting} (st : State σ) : List Rel :=
     | .val (.lit (.int b s z)) => some (.cmp .eq (.name n.name) (.lit b s z))
     | _ => none
 
+/-- Find the value written at the read's path, following version inputs
+fixed by the selection. At an unresolved version, use an existing read. -/
+def readTerm {σ : StateSetting} (st : State σ) (path : SPath) (cond : Cond)
+    (selector : Option TargetChoice) (namedRead : String → Option Term) : Nat → String → Option Term
+  | 0, _ => none
+  | fuel + 1, version =>
+    let follow := readTerm st path cond selector namedRead fuel
+    let resolved := match st.node? version with
+      | some ⟨_, .ver (.value x), _⟩ => if path.isEmpty then some (st.termOf x) else none
+      | some ⟨_, .ver (.write _ written (.value x)), _⟩ =>
+        if written == path then some (st.termOf x) else none
+      | some ⟨_, .ver (.joined j ins), _⟩ => do
+        let choice ← cond.find? (·.join == j)
+        (ins[choice.input]?).bind follow
+      | some ⟨_, .ver (.cond c choice updated old), _⟩ =>
+        if c.all cond.contains && (choice.isNone || choice == selector) then follow updated
+        else if c.any fun w => cond.any fun r => w.join == r.join && w.input != r.input then follow old
+        else none
+      | _ => none
+    resolved <|> namedRead version
+
+def namedRead {σ : StateSetting} (st : State σ) (path : SPath) (version : String) : Option Term :=
+  st.nodes.findSome? fun n =>
+    match n.kind with
+    | .val (.read ver p) => if ver == version && p == path then some (.name n.name) else none
+    | _ => none
+
+def termBounds (σ : StateSetting) (box : List Interval) (term : Term) : Option (Int × Int) := do
+  let affine ← Term.lin σ.toRelSetting term
+  return ((← minOver box affine), (← maxOver box affine))
+
+def alternativeBounds (σ : StateSetting) (st : State σ) (box : List Interval)
+    (r : RefRead) : Option (Int × Int) := do
+  let term ← readTerm st r.path r.target.cond r.target.choice (namedRead st r.path) st.nodes.length r.version
+  let selected := st.facts.filterMap fun f =>
+    if f.cond.isEmpty || f.route.isSome || !(f.cond.all r.target.cond.contains) then none
+    else match f.stated with
+      | .rel rel => some rel
+      | _ => none
+  let box := (selected.flatMap (Rel.asBounds σ.toRelSetting)).foldl narrowByBound box
+  termBounds σ box term
+
+/-- A read present on all paths is bounded by the interval containing
+each alternative's interval. Visit older reads first so a write that
+copies a read can use its bound. Keep these bounds local to the query. -/
+def readRels (σ : StateSetting) (st : State σ) (facts : List Rel) : List Rel :=
+  let initial := boxOf (facts.flatMap (Rel.asBounds σ.toRelSetting))
+  let (_, rels) := st.nodes.reverse.foldl (fun acc n =>
+    let (box, rels) := acc
+    let interval := match n.kind with
+      | .val (.read ver path) => do
+        guard (st.readPlain n.name)
+        let olderRead := fun input => if input == ver then none else namedRead st path input
+        let term ← readTerm st path [] none olderRead st.nodes.length ver
+        termBounds σ box term
+      | .val (.refRead reads _) => do
+        guard (st.readPlain n.name)
+        let (first :: rest) ← reads.mapM (alternativeBounds σ st box) | none
+        return rest.foldl (fun (a, b) (x, y) => (min a x, max b y)) first
+      | _ => none
+    match interval with
+    | some (lo, hi) =>
+      let value := Term.name n.name
+      let lower := Rel.cmp .le (.lit 128 true lo) value
+      let upper := Rel.cmp .le value (.lit 128 true hi)
+      (narrow box value (some lo) (some hi), upper :: lower :: rels)
+    | none => acc) (initial, [])
+  rels.reverse
+
 /-- Whether the stand-in derives a goal with premises in a state. -/
 def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   let names := (g.names ++ ps.flatMap Stated.names).eraseDups
@@ -166,6 +239,7 @@ def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : B
     -- unconditional fact about the whole referent is published.
     let ranges := rangeRels σ st' (m.inputs.map (·.name))
     let facts := litRels st' ++ st'.plainRels ++ ranges ++ premises
+    let facts := facts ++ readRels σ st' facts
     match negation r with
     | some n => σ.theoryContra facts || σ.theoryContra (n :: facts)
     | none => false

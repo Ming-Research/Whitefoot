@@ -98,9 +98,17 @@ private theorem copyNames (cells : List Cell) (arg : String × Held) (h : arg �
   rw [String.startsWith_string_iff, String.toList_append]
   exact ⟨_, rfl⟩
 
-private theorem bound (t : Store) (a : ActId) (args extra : Args)
-    (reserved : ∀ arg ∈ extra, arg.1.startsWith copyPrefix = true)
-    (name : String) (plain : name.startsWith copyPrefix = false)
+private theorem copyIndex (cells : List Cell) (arg : String × Held) (h : arg ∈ copies cells) :
+    ∃ i, i < cells.length ∧ arg.1 = copyName i := by
+  obtain ⟨⟨i, cl⟩, mem, e⟩ := List.mem_filterMap.mp h
+  change cl.family.initialCopy.map (fun v => (copyName i, v)) = some arg at e
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp e
+  exact ⟨i, List.mem_range.mp (List.of_mem_zip mem).1, rfl⟩
+
+/-- Binding `args ++ extra` leaves a name that `extra` does not bind where
+binding `args` into the empty store leaves it. -/
+private theorem boundNe (t : Store) (a : ActId) (args extra : Args) (name : String)
+    (ne : ∀ arg ∈ extra, arg.1 ≠ name)
     (empty : t.root? (.binding a name) = none) :
     (bindArgs t a (args ++ extra)).root? (.binding a name) =
       (bindArgs {} a args).root? (.binding a name) := by
@@ -108,9 +116,14 @@ private theorem bound (t : Store) (a : ActId) (args extra : Args)
   rw [List.foldl_append, foldOther]
   · exact foldSame (t.beginActivation a) (({} : Store).beginActivation a) a name args empty
   · intro arg h eq
-    have same : name = arg.1 := (Root.binding.inj eq).2
-    rw [same, reserved arg h] at plain
-    contradiction
+    exact ne arg h ((Root.binding.inj eq).2).symm
+
+/-- A name no earlier root holds binds the same in any starting store. -/
+private theorem bindSame (t : Store) (a : ActId) (name : String) (args : Args)
+    (empty : t.root? (.binding a name) = none) :
+    (bindArgs t a args).root? (.binding a name) =
+      (bindArgs {} a args).root? (.binding a name) :=
+  foldSame (t.beginActivation a) (({} : Store).beginActivation a) a name args empty
 
 /-! ## What either launch adds at each index -/
 
@@ -140,7 +153,7 @@ private theorem recordSize (o : StrandId) (site : Nat) (taken : Bool) (d k len :
 private def bump (c : Counts) (len : Nat) : Counts := { c with started := c.started + len }
 
 private structure Batch (m n : Machine P) (o : StrandId) (site k : Nat)
-    (taken : Bool) (es : Entries P) : Prop where
+    (taken : Bool) (es : Entries P) (extra : Args) : Prop where
   count : n.counts o = bump (m.counts o) es.length
   other : ∀ x, x ≠ o → n.counts x = m.counts x
   members : n.members = m.members ++ records o site taken (m.counts o).started k es.length
@@ -149,28 +162,27 @@ private structure Batch (m n : Machine P) (o : StrandId) (site k : Nat)
   roots : RootsExist m.store → RootsExist n.store
   keep : ∀ r, (∀ j, j < es.length → ∀ name, r ≠ .binding (o ++ [(m.counts o).started + j], 0) name) →
     n.store.root? r = m.store.root? r
-  args : ∀ j e, es[j]? = some e → ∀ name : String, name.startsWith copyPrefix = false →
+  args : ∀ j e, es[j]? = some e → ∀ name : String,
     let a : ActId := (o ++ [(m.counts o).started + j], 0)
     m.store.root? (.binding a name) = none →
-      n.store.root? (.binding a name) = (bindArgs {} a e.2).root? (.binding a name)
+      n.store.root? (.binding a name) = (bindArgs {} a (e.2 ++ extra)).root? (.binding a name)
   record : n.record = m.record
   ended : n.ended = m.ended
 
-variable {site k : Nat} {taken : Bool} {es : Entries P}
+variable {site k : Nat} {taken : Bool} {es : Entries P} {extra : Args}
 
 private theorem Batch.nil (m : Machine P) (o : StrandId) (site k : Nat) (taken : Bool) :
-    Batch m m o site k taken [] := by
+    Batch m m o site k taken [] extra := by
   constructor <;> simp [records, bump]
 
-private theorem Batch.cons {e : P × Args} {extra : Args}
-    (reserved : ∀ arg ∈ extra, arg.1.startsWith copyPrefix = true)
+private theorem Batch.cons {e : P × Args}
     (count : u.counts o = bump (m.counts o) 1)
     (other : ∀ x, x ≠ o → u.counts x = m.counts x)
     (members : u.members = m.members ++ [(o ++ [(m.counts o).started], ⟨o, site, k, taken⟩)])
     (store : u.store = bindArgs m.store (o ++ [(m.counts o).started], 0) (e.2 ++ extra))
     (record : u.record = m.record) (ended : u.ended = m.ended)
-    (tail : Batch u n o site (k + 1) taken es) :
-    Batch m n o site k taken (e :: es) := by
+    (tail : Batch u n o site (k + 1) taken es extra) :
+    Batch m n o site k taken (e :: es) extra := by
   have offset (j : Nat) : (u.counts o).started + j = (m.counts o).started + (j + 1) := by
     rw [count]; simp only [bump]; omega
   have apart (j : Nat) : ((o ++ [(m.counts o).started], 0) : ActId) ≠
@@ -204,7 +216,7 @@ private theorem Batch.cons {e : P × Args} {extra : Args}
     intro j hj
     rw [offset]
     exact away _ (Nat.succ_lt_succ hj)
-  · intro j x hx name plain
+  · intro j x hx name
     dsimp only
     cases j with
     | zero =>
@@ -214,10 +226,10 @@ private theorem Batch.cons {e : P × Args} {extra : Args}
       change n.store.root? (.binding (o ++ [(m.counts o).started], 0) name) = _
       rw [tail.keep (.binding (o ++ [(m.counts o).started], 0) name)
         (fun j _ _ h => apart j (Root.binding.inj h).1), store]
-      exact bound _ _ _ _ reserved name plain empty
+      exact bindSame _ _ name _ empty
     | succ j =>
       intro empty
-      have h := tail.args j x hx name plain
+      have h := tail.args j x hx name
       dsimp only at h
       rw [offset] at h
       apply h
@@ -274,7 +286,7 @@ private def childStrand (s o : StrandId) (cells : List Cell) (r : StrandReach)
 private theorem started (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) (k : Nat) (es : Entries P) :
     let out := startMembers m s o site cells r k es
-    Batch m out.1 o site k true es ∧
+    Batch m out.1 o site k true es (copies cells) ∧
     out.1.strands = m.strands ++ column (childStrand s o cells r) (m.counts o).started es ∧
     out.2 = column (childId o) (m.counts o).started es := by
   induction es generalizing m k with
@@ -291,14 +303,14 @@ private theorem started (m : Machine P) (s o : StrandId) (site : Nat) (cells : L
     let u := (v.setCounts o (bump c 1)).emit s (.start z :: bindEvents a args)
     have count : u.counts o = bump (m.counts o) 1 := by
       unfold u
-      rw [emitCounts, countsSet, if_pos rfl]
+      rw [emitCounts, countsSet, ite_eq_left rfl]
     have other (x : StrandId) (ne : x ≠ o) : u.counts x = m.counts x := by
       unfold u
-      rw [emitCounts, countsSet, if_neg ne]
+      rw [emitCounts, countsSet, ite_eq_right ne]
       rfl
     obtain ⟨tail, strands, ids⟩ := ih u (k + 1)
     simp only [startMembers]
-    refine ⟨Batch.cons (copyNames cells) count other ?_ ?_ ?_ ?_ tail, ?_, ?_⟩
+    refine ⟨Batch.cons count other ?_ ?_ ?_ ?_ tail, ?_, ?_⟩
     · exact emitMembers _ _ _
     · exact Machine.emit_store _ _ _
     · exact Machine.emit_record _ _ _
@@ -311,7 +323,7 @@ private theorem started (m : Machine P) (s o : StrandId) (site : Nat) (cells : L
 
 private theorem ordered (m : Machine P) (o : StrandId) (site k : Nat) (es : Entries P) :
     let out := inOrderMembers m o site k es
-    Batch m out.1 o site k false es ∧ out.1.strands = m.strands ∧
+    Batch m out.1 o site k false es [] ∧ out.1.strands = m.strands ∧
     out.2 = column (childFrame o) (m.counts o).started es := by
   induction es generalizing m k with
   | nil => exact ⟨Batch.nil _ _ _ _ _, rfl, rfl⟩
@@ -325,14 +337,14 @@ private theorem ordered (m : Machine P) (o : StrandId) (site k : Nat) (es : Entr
     let u := v.setCounts o (bump c 1)
     have count : u.counts o = bump (m.counts o) 1 := by
       unfold u
-      rw [countsSet, if_pos rfl]
+      rw [countsSet, ite_eq_left rfl]
     have other (x : StrandId) (ne : x ≠ o) : u.counts x = m.counts x := by
       unfold u
-      rw [countsSet, if_neg ne]
+      rw [countsSet, ite_eq_right ne]
       rfl
     obtain ⟨tail, strands, frames⟩ := ih u (k + 1)
     simp only [inOrderMembers]
-    refine ⟨Batch.cons (extra := []) (by simp) count other rfl ?_ rfl rfl tail, strands, ?_⟩
+    refine ⟨Batch.cons count other rfl ?_ rfl rfl tail, strands, ?_⟩
     · simp only [List.append_nil]; rfl
     · rw [count] at frames
       exact congrArg (List.cons (childFrame o c.started (entry, args))) frames
@@ -522,15 +534,26 @@ private theorem pairedExists {a b a' b' : Store} {p q : Place} {x : Option Held}
   rename_i _ _ _ value
   exact slotExists root value (of_decide_eq_true last)
 
+/-- Two stores agree at a place: the same lookup, and the place exists in
+one exactly where it exists in the other. -/
 private def Compared (a b : Store) (q : Place) : Prop :=
-  a.get? q = b.get? q ∧ (a.placeExists q = true → b.placeExists q = true)
+  a.get? q = b.get? q ∧ (a.placeExists q = true ↔ b.placeExists q = true)
 
-private theorem Compared.put {a b a' b' : Store} {acc : Access} {hs : List ObjId}
+private theorem Compared.put {a b a' b' : Store} {acc : Access} {hs hs' : List ObjId}
     {x : Option Held} {q : Place} (same : Compared a b q)
     (left : a.put acc.place x = some a') (right : b.put acc.place x = some b')
-    (valid : acc.defined b hs = true) : Compared a' b' q :=
+    (validL : acc.defined a hs' = true) (validR : acc.defined b hs = true) :
+    Compared a' b' q :=
   ⟨pairedPut left right same.1,
-    pairedExists left right (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1 same.2⟩
+    pairedExists left right (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp validR).1).1
+      same.2.mp,
+    pairedExists right left (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp validL).1).1
+      same.2.mpr⟩
+
+private theorem Compared.observe {a b : Store} {q : Place} (h : Compared a b q) :
+    a.observe q = b.observe q := by
+  unfold Store.observe
+  rw [h.1, Bool.eq_iff_iff.mpr h.2]
 
 private def SameOperands (events : List RowEvent) (a b : Store) : Prop :=
   ∀ access ∈ RowEvent.accesses events, a.get? access.place = b.get? access.place
@@ -576,24 +599,24 @@ private theorem rowControl {r : StrandReach} {row : Row P} {a b a' b' : Store}
   | consume p k mark ih =>
     rw [execRow] at left right
     split at left <;> try contradiction
-    rename_i v t _ hv put
+    rename_i v t validL hv put
     split at right <;> try contradiction
     rename_i w u valid hw put'
     cases same.read hv hw right
     obtain ⟨eq, keep⟩ := ih _ left right (same.put put put')
-    exact ⟨eq, fun q h => keep q (h.put put put' valid)⟩
+    exact ⟨eq, fun q h => keep q (h.put put put' validL valid)⟩
   | write p v next ih =>
     rw [execRow] at left right
     split at left <;> try contradiction
-    rename_i t _ put
+    rename_i t validL put
     split at right <;> try contradiction
     rename_i u valid put'
     obtain ⟨eq, keep⟩ := ih left right (same.put put put')
-    exact ⟨eq, fun q h => keep q (h.put put put' valid)⟩
+    exact ⟨eq, fun q h => keep q (h.put put put' validL valid)⟩
   | claim p update k ih =>
     rw [execRow] at left right
     split at left <;> try contradiction
-    rename_i v _ hv
+    rename_i v validL hv
     split at right <;> try contradiction
     rename_i w valid hw
     split at right
@@ -609,7 +632,7 @@ private theorem rowControl {r : StrandReach} {row : Row P} {a b a' b' : Store}
       split at left <;> try contradiction
       rename_i t put
       obtain ⟨eq, keep⟩ := ih _ left right (same.put put put')
-      exact ⟨eq, fun q h => keep q (h.put put put' valid)⟩
+      exact ⟨eq, fun q h => keep q (h.put put put' validL valid)⟩
 
 private theorem putActs {a b : Store} {p : Place} {x : Option Held}
     (h : a.put p x = some b) : b.acts = a.acts := by
@@ -693,7 +716,7 @@ private theorem rowStorage {t : Strand P} {f : Frame P} {env : Env} {evs : List 
 
 /-- The last component of an origin has already been issued by its parent.
 Activation zero alone is no evidence of that fact. -/
-private def Used (m : Machine P) (z : StrandId) : Prop :=
+def Used (m : Machine P) (z : StrandId) : Prop :=
   z = [] ∨ ∃ x i, z = x ++ [i] ∧ i < (m.counts x).started
 
 private theorem Used.fresh {i : Nat} (le : (m.counts o).started ≤ i) :
@@ -712,13 +735,18 @@ private theorem wider (h : ∀ x, (m.counts x).started ≤ (n.counts x).started)
   · exact .inl rfl
   · exact .inr ⟨x, i, eq, Nat.lt_of_lt_of_le lt (h x)⟩
 
-private def Frames (m : Machine P) (s : StrandId) (fs : List (Frame P)) : Prop :=
+/-- Each frame runs in an origin already issued, at or below strand `s`. -/
+def Frames (m : Machine P) (s : StrandId) (fs : List (Frame P)) : Prop :=
   ∀ f ∈ fs, Used m f.origin ∧ s <+: f.origin
 
-private def Thread (m : Machine P) (t : Strand P) : Prop :=
+/-- A strand's id and the origins of its frames are issued. -/
+def Thread (m : Machine P) (t : Strand P) : Prop :=
   Used m t.id ∧ Frames m t.id t.frames
 
-private structure Valid (m : Machine P) : Prop where
+/-- What every machine an execution or a member's run alone reaches keeps:
+it records its trace, its roots exist, and every activation and strand
+belongs to an issued origin. -/
+structure Valid (m : Machine P) : Prop where
   record : m.record = true
   roots : RootsExist m.store
   acts : ∀ a ∈ m.store.acts, Used m a.1
@@ -1010,7 +1038,7 @@ private theorem results (h : Keeps m n) {r : StrandReach} {ids : List StrandId}
 
 end Keeps
 
-private theorem Batch.up (batch : Batch m n o site k taken es) : Wider m n := by
+private theorem Batch.up (batch : Batch m n o site k taken es extra) : Wider m n := by
   apply wider
   intro x
   by_cases eq : x = o
@@ -1018,11 +1046,11 @@ private theorem Batch.up (batch : Batch m n o site k taken es) : Wider m n := by
     exact Nat.le_add_right _ _
   · rw [batch.other x eq]; exact Nat.le_refl _
 
-private theorem Batch.issued (batch : Batch m n o site k taken es) {j : Nat}
+private theorem Batch.issued (batch : Batch m n o site k taken es extra) {j : Nat}
     (lt : j < es.length) : Used n (o ++ [(m.counts o).started + j]) :=
   .inr ⟨o, _, rfl, by rw [batch.count]; exact Nat.add_lt_add_left lt _⟩
 
-private theorem Batch.valid (batch : Batch m n o site k taken es) (ok : Valid m)
+private theorem Batch.valid (batch : Batch m n o site k taken es extra) (ok : Valid m)
     (threads : ∀ t ∈ n.strands, Thread n t) : Valid n := by
   refine ⟨batch.record.trans ok.record, batch.roots ok.roots, ?_, threads⟩
   intro a ha
@@ -1031,7 +1059,7 @@ private theorem Batch.valid (batch : Batch m n o site k taken es) (ok : Valid m)
   · exact batch.issued lt
 
 private theorem Batch.childThreads {cells : List Cell} {r : StrandReach}
-    (batch : Batch m n o site k true es) (ok : Valid m)
+    (batch : Batch m n o site k true es extra) (ok : Valid m)
     (strands : n.strands = m.strands ++ column (childStrand s o cells r) (m.counts o).started es) :
     Valid n := by
   apply batch.valid ok
@@ -1046,7 +1074,7 @@ private theorem Batch.childThreads {cells : List Cell} {r : StrandReach}
   cases List.mem_singleton.mp hf
   exact ⟨used, ⟨[], List.append_nil _⟩⟩
 
-private theorem Batch.frames (batch : Batch m n o site k false es) (pre : s <+: o) :
+private theorem Batch.frames (batch : Batch m n o site k false es extra) (pre : s <+: o) :
     Frames n s (column (childFrame o) (m.counts o).started es) := by
   intro f h
   obtain ⟨j, e, he, rfl⟩ := columnMem h
@@ -1092,7 +1120,7 @@ private theorem spawn (h : Valid m) (o : StrandId) (entry : P) (args : Args) (de
     · subst x; exact Nat.le_succ _
     · exact Nat.le_refl _
   have issued : Used after z :=
-    .inr ⟨o, _, rfl, by unfold after; rw [countsSet, if_pos rfl]; exact Nat.lt_succ_self _⟩
+    .inr ⟨o, _, rfl, by unfold after; rw [countsSet, ite_eq_left rfl]; exact Nat.lt_succ_self _⟩
   refine ⟨⟨h.record, h.roots.bind _ _, ?_, ?_⟩, up, rfl, rfl, ⟨[], List.append_nil _⟩⟩
   · intro a ha
     change a ∈ (bindArgs m.store (z, 0) args).acts at ha
@@ -1197,7 +1225,7 @@ private def incrementSite (m : Machine P) (o : StrandId) :=
 
 private theorem incCount (m : Machine P) (o : StrandId) :
     (incrementSite m o).counts o = {m.counts o with sites := (m.counts o).sites + 1} := by
-  rw [incrementSite, countsSet, if_pos rfl]
+  rw [incrementSite, countsSet, ite_eq_left rfl]
 
 private theorem overlap {entries : Entries P} {cells : List Cell} {next : P}
     (ok : Valid m) (ht : Thread m t) (head : Used m f.origin ∧ t.id <+: f.origin)
@@ -1644,7 +1672,10 @@ private theorem snoc (prior : StepsAlone c env y (fun _ => True) start u)
   | refl => exact .step _ _ _ trivial step (.refl _)
   | step _ _ _ inside first _ ih => exact .step _ _ _ inside first (ih step)
 
-private theorem alone (facts : MemberFacts c env J V den T m)
+/-- Along a member's run alone from its actual launch, the machine stays
+valid and the execution unended: every step is a row of the member's that
+`SoloRow` says ends nothing. -/
+theorem alone (facts : MemberFacts c env J V den T m)
     (birth : MemberStart c env m y key start) (nonroot : y ≠ [])
     (proved : J.obligations ((V key.origin key.site).member key.index) = .proved)
     (ok : Valid u) (live : u.ended = none)
@@ -1657,11 +1688,15 @@ private theorem alone (facts : MemberFacts c env J V den T m)
     have rows := (facts.obligations y key start birth proved a prior).2.1
     exact ih now.valid ((now.live nonroot env rows).trans live) (snoc prior step)
 
-private theorem pause (facts : MemberFacts c env J V den T m)
-    (pos : MemberPosition c env m y key t start n) (live : m.ended = none) :
-    Valid n ∧ n.ended = none ∧ (y, key) ∈ m.members ∧ key.taken = true ∧
-    (∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) ∧ SoloRow c env n y := by
-  obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := pos.birth
+/-- From a member's actual launch: the member is no root, the derivation
+proved its obligations (the site's step started it under a view that is not
+barred), and its run alone keeps the machine valid and unended. -/
+theorem fromBirth (facts : MemberFacts c env J V den T m)
+    (birth : MemberStart c env m y key start) (live : m.ended = none)
+    (solo : StepsAlone c env.solo y (fun _ => True) start n) :
+    y ≠ [] ∧ J.obligations ((V key.origin key.site).member key.index) = .proved ∧
+      Valid n ∧ n.ended = none := by
+  obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := id birth
   have born := progress (path (initial c) reached).1 step
   obtain ⟨ne, b, launch, origin, site, index⟩ :=
     born.birth y key mem absent taken m reached suffix
@@ -1673,8 +1708,19 @@ private theorem pause (facts : MemberFacts c env J V den T m)
     cases suffix with
     | refl => exact live
     | step _ _ _ _ first _ => exact stepAt_live first
-  obtain ⟨valid, unended⟩ :=
-    alone facts pos.birth ne proved born.valid began (.refl _) pos.alone
+  obtain ⟨valid, unended⟩ := alone facts birth ne proved born.valid began (.refl _) solo
+  exact ⟨ne, proved, valid, unended⟩
+
+/-- At a position of a member's run alone, the machine is valid and
+unended, the member is listed as taken, and its next step is not stuck and
+has `SoloRow`. -/
+theorem pause (facts : MemberFacts c env J V den T m)
+    (pos : MemberPosition c env m y key t start n) (live : m.ended = none) :
+    Valid n ∧ n.ended = none ∧ (y, key) ∈ m.members ∧ key.taken = true ∧
+    (∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) ∧ SoloRow c env n y := by
+  obtain ⟨_, proved, valid, unended⟩ := fromBirth facts pos.birth live pos.alone
+  obtain ⟨_, _, reached, step, suffix, _, mem, taken⟩ := pos.birth
+  have born := progress (path (initial c) reached).1 step
   have sound := facts.obligations y key start pos.birth proved n pos.alone
   exact ⟨valid, unended, (path born.valid suffix).2 _ mem, taken, sound.1, sound.2.1⟩
 
@@ -1737,7 +1783,9 @@ private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
     | access x _ => cases Option.some.inj eq; rfl
   exact ⟨_, List.mem_append_left _ (List.mem_map_of_mem present), rfl⟩
 
-private structure Running (c : C) (env : Env) (m : Machine P) (t : Strand P)
+/-- Strand `t` runs the row of its frame `f` at `m`, which finishes with
+`store`, the records `evs` and the control `ctl`. -/
+structure Running (c : C) (env : Env) (m : Machine P) (t : Strand P)
     (f : Frame P) (fs : List (Frame P)) (store : Store) (evs : List RowEvent) (ctl : Control P) : Prop where
   live : m.ended = none
   lookup : m.strand? t.id = some t
@@ -1748,7 +1796,9 @@ private structure Running (c : C) (env : Env) (m : Machine P) (t : Strand P)
   frames : t.frames = f :: fs
   row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl
 
-private theorem soloStep (ok : Valid n) (live : n.ended = none)
+/-- Where a member's step alone is not stuck and has `SoloRow`, the step
+is its row's, defined, and every access of the row is a place it needs. -/
+theorem soloStep (ok : Valid n) (live : n.ended = none)
     (lookup : n.strand? y = some t) (active : t.completed = false)
     (empty : t.pending = []) (mode : t.mode = .run) (frames : t.frames = f :: fs)
     (safe : ∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) (rows : SoloRow c env n y) :
@@ -1868,7 +1918,7 @@ private theorem childLookup {cells : List Cell} {r : StrandReach} {j : Nat} {a :
   by_cases same : v.id = t.id
   · simp [same] at id
     exact (ne id.symm).elim
-  simp only [beq_iff_eq, if_neg same] at id ⊢
+  simp only [beq_iff_eq, ite_eq_right same] at id ⊢
   rw [strands] at hv
   rcases List.mem_append.mp hv with old | born
   · exact (fresh (id ▸ (ok.strands v old).1)).elim
@@ -1889,8 +1939,11 @@ private def finishedCount (c : Counts) (len : Nat) : Counts :=
   {c with sites := c.sites + 1, started := c.started + len}
 
 /-- The visible part common to the two choices. Binding agreement is
-relative to a fresh activation, even when the names in an entry repeat. -/
-private structure Installed (m n : Machine P) (o : StrandId) (taken : Bool) (es : Entries P) : Prop where
+relative to a fresh activation, even when the names in an entry repeat.
+`extra` are the bindings a launch adds after an entry's own, and `store` is
+the row's store before the activations are bound. -/
+private structure Installed (m n : Machine P) (o : StrandId) (taken : Bool) (es : Entries P)
+    (extra : Args) (store : Store) : Prop where
   counts : ∀ x, n.counts x = if x = o then finishedCount (m.counts x) es.length else m.counts x
   entry : ∀ j a, es[j]? = some a →
     let z := o ++ [(m.counts o).started + j]
@@ -1899,16 +1952,38 @@ private structure Installed (m n : Machine P) (o : StrandId) (taken : Bool) (es 
     ∀ name : String, name.startsWith copyPrefix = false →
       let p := Place.binding (z, 0) name
       n.store.get? p = (bindArgs {} (z, 0) a.2).get? p
+  /-- A name `extra` does not bind holds what the entry's arguments bind. -/
+  argsAll : ∀ j a, es[j]? = some a → ∀ name : String, (∀ arg ∈ extra, arg.1 ≠ name) →
+    let z := o ++ [(m.counts o).started + j]
+    n.store.root? (.binding (z, 0) name) = (bindArgs {} (z, 0) a.2).root? (.binding (z, 0) name)
+  /-- Outside the new activations' first bindings the row's store is kept. -/
+  agrees : ∀ p : Place, (∀ j, j < es.length → ∀ name : String,
+      p.root ≠ .binding (o ++ [(m.counts o).started + j], 0) name) →
+    PlaceAgrees store n.store p
 
 private theorem finish {store : Store} {evs : List RowEvent} {row : Row P} {r : StrandReach}
     {site : Nat} (ok : Valid m) (run : execRow r row m.store [] = .ok store evs ctl)
-    (batch : Batch (prepare m s o store evs) u o site 0 taken es) (siteEq : site = (m.counts o).sites)
+    (batch : Batch (prepare m s o store evs) u o site 0 taken es extra)
+    (reserved : ∀ arg ∈ extra, arg.1.startsWith copyPrefix = true)
+    (siteEq : site = (m.counts o).sites)
     (counts : n.counts = u.counts) (members : n.members = u.members) (bindings : n.store = u.store) :
-    Installed m n o taken es := by
+    Installed m n o taken es extra store := by
   subst siteEq
   have d : ((prepare m s o store evs).counts o).started = (m.counts o).started := by
     rw [preparedCount]
-  constructor
+  have fresh : ∀ j : Nat, ((o ++ [(m.counts o).started + j]), 0) ∉ m.store.acts := fun j h =>
+    Used.fresh (m := m) (o := o) (Nat.le_add_right _ j) (ok.acts _ h)
+  have empty : ∀ (z : StrandId), (z, 0) ∉ m.store.acts → ∀ name : String,
+      (m.afterRow s store evs).store.root? (.binding (z, 0) name) = none := by
+    intro z notYet name
+    rw [Machine.afterRow_store]
+    cases h : store.root? (.binding (z, 0) name) with
+    | none => rfl
+    | some v =>
+      have live := ok.roots.row run _ _ (ov_root?_mem h)
+      simp only [Store.rootExists, (rowFacts run).1, List.contains_iff_mem] at live
+      exact (notYet live).elim
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro x
     rw [counts]
     split
@@ -1916,12 +1991,10 @@ private theorem finish {store : Store} {evs : List RowEvent} {row : Row P} {r : 
       rw [batch.count, preparedCount]
       rfl
     · rename_i ne
-      rw [batch.other x ne, prepare, incrementSite, countsSet, if_neg ne, Machine.afterRow_counts]
+      rw [batch.other x ne, prepare, incrementSite, countsSet, ite_eq_right ne, Machine.afterRow_counts]
   · intro j a ha z
     have lt := (List.getElem?_eq_some_iff.mp ha).1
-    have fresh : (z, 0) ∉ m.store.acts := fun h =>
-      Used.fresh (m := m) (o := o) (Nat.le_add_right _ j) (ok.acts _ h)
-    refine ⟨?_, fresh, ?_, ?_⟩
+    refine ⟨?_, fresh j, ?_, ?_⟩
     · rw [members, batch.members, d]
       apply List.mem_append_right
       exact List.mem_iff_getElem?.mpr ⟨j, by rw [recordAt _ _ _ _ _ _ j lt, Nat.zero_add]⟩
@@ -1929,18 +2002,41 @@ private theorem finish {store : Store} {evs : List RowEvent} {row : Row P} {r : 
       exact .inr ⟨j, lt, rfl⟩
     · intro name plain p
       rw [bindings]
-      have eq := batch.args j a ha name plain
+      change u.store.root? (.binding (z, 0) name) = (bindArgs {} (z, 0) a.2).root? (.binding (z, 0) name)
+      have eq := batch.args j a ha name
       dsimp only at eq
       rw [d] at eq
-      apply eq
-      change (m.afterRow s store evs).store.root? (.binding (z, 0) name) = none
-      rw [Machine.afterRow_store]
-      cases h : store.root? (.binding (z, 0) name) with
-      | none => rfl
-      | some v =>
-        have live := ok.roots.row run _ _ (ov_root?_mem h)
-        simp only [Store.rootExists, (rowFacts run).1, List.contains_iff_mem] at live
-        exact (fresh live).elim
+      refine (eq (empty _ (fresh j) name)).trans (boundNe {} _ a.2 extra name ?_ rfl)
+      intro arg h same
+      have mark := reserved arg h
+      rw [same, plain] at mark
+      exact absurd mark (by simp)
+  · intro j a ha name ne z
+    rw [bindings]
+    have eq := batch.args j a ha name
+    dsimp only at eq
+    rw [d] at eq
+    exact (eq (empty _ (fresh j) name)).trans (boundNe {} _ a.2 extra name ne rfl)
+  · intro p away
+    rw [bindings]
+    have prior : (prepare m s o store evs).store = store := Machine.afterRow_store m s store evs
+    rw [← d] at away
+    apply PlaceFrame.by_root
+    · cases hr : p.root with
+      | binding a name =>
+        have acts := batch.acts a
+        rw [prior] at acts
+        apply Bool.eq_iff_iff.mpr
+        simp only [Store.rootExists, List.contains_iff_mem]
+        rw [acts]
+        refine ⟨Or.inl, ?_⟩
+        rintro (ha | ⟨j, hj, eq⟩)
+        · exact ha
+        · exact (away j hj name (by rw [hr, eq])).elim
+      | _ => rfl
+    · have root := batch.keep p.root away
+      rw [prior] at root
+      exact root.symm
 
 
 variable {store : Store} {evs : List RowEvent} {cells : List Cell} {next : P}
@@ -1982,7 +2078,7 @@ private theorem takenLaunch (ok : Valid m)
     (choice : env.overlap f.origin (m.counts f.origin).sites = true)
     (step : stepBy c env m t.id = some n)
     (same : n.strand? t.id = some st) (waiting : st.mode = .joining ids cells next) :
-    Installed m n f.origin true es ∧
+    Installed m n f.origin true es (copies cells) store ∧
     ids = column (childId f.origin) (m.counts f.origin).started es ∧
     ∀ j a, es[j]? = some a →
       let d := (m.counts f.origin).started + j
@@ -2015,7 +2111,7 @@ private theorem takenLaunch (ok : Valid m)
   have eqParent : st = parent := Option.some.inj (same.symm.trans lookup)
   rw [eqParent] at waiting
   have eqIds : out.2 = ids := (Mode.joining.inj waiting).1
-  refine ⟨finish ok run.row batch siteEq rfl rfl rfl, eqIds.symm.trans names, ?_⟩
+  refine ⟨finish ok run.row batch (copyNames cells) siteEq rfl rfl rfl, eqIds.symm.trans names, ?_⟩
   intro j a ha d
   rw [commitStrand]
   exact childLookup (t := parent) ok (ok.strands _ present).1 strands ha
@@ -2023,13 +2119,10 @@ private theorem takenLaunch (ok : Valid m)
 private theorem orderedLaunch (ok : Valid m)
     (run : Running c env.solo m t f fs store evs (.overlap es cells next))
     (step : stepBy c env.solo m t.id = some n) :
-    Installed m n f.origin false es ∧
+    Installed m n f.origin false es [] store ∧
     n.strand? t.id = some { tick t with
       frames := (column (childFrame f.origin) (m.counts f.origin).started es ++
-        { f with point := next } :: fs) } ∧
-    ∀ p : Place, (∀ j, j < es.length → ∀ name,
-      p.root ≠ .binding (f.origin ++ [(m.counts f.origin).started + j], 0) name) →
-      PlaceAgrees store n.store p := by
+        { f with point := next } :: fs) } := by
   let v := prepare m t.id f.origin store evs
   let site := ((m.afterRow t.id store evs).counts f.origin).sites
   let out := inOrderMembers v f.origin site 0 es
@@ -2054,44 +2147,26 @@ private theorem orderedLaunch (ok : Valid m)
       (Machine.emit_strands out.1 t.id ks).trans (strands.trans (Machine.afterRow_strands m t.id store evs))
     rw [same]
     exact List.mem_of_find?_eq_some run.lookup
-  refine ⟨finish ok run.row batch siteEq (emitCounts out.1 t.id ks) (emitMembers out.1 t.id ks)
-    (Machine.emit_store out.1 t.id ks), ?_, ?_⟩
-  · rw [commitStrand, ← frames]
-    exact install (m := noted) (t := parent) present rfl
-  intro p away
-  change PlaceAgrees store (out.1.emit t.id ks).store p
-  rw [Machine.emit_store]
-  have prior : v.store = store := Machine.afterRow_store m t.id store evs
-  rw [← d] at away
-  apply PlaceFrame.by_root
-  · cases hr : p.root with
-    | binding a name =>
-      have acts := batch.acts a
-      change a ∈ out.1.store.acts ↔ _ at acts
-      rw [prior] at acts
-      apply Bool.eq_iff_iff.mpr
-      simp only [Store.rootExists, List.contains_iff_mem]
-      rw [acts]
-      refine ⟨Or.inl, ?_⟩
-      rintro (ha | ⟨j, hj, eq⟩)
-      · exact ha
-      · exact (away j hj name (by rw [hr, eq])).elim
-    | _ => rfl
-  · have root := batch.keep p.root away
-    rw [prior] at root
-    exact root.symm
+  refine ⟨finish ok run.row batch (by simp) siteEq (emitCounts out.1 t.id ks)
+    (emitMembers out.1 t.id ks) (Machine.emit_store out.1 t.id ks), ?_⟩
+  rw [commitStrand, ← frames]
+  exact install (m := noted) (t := parent) present rfl
 
-/-- Keep the post-row comparison as well as the indexed launch. Only
-the child bindings are installed between the row and the isolated stack. -/
-theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+private theorem launchAll (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
     (facts : MemberFacts c env J V den T m)
     (wait : MemberWaiting c env m y key st b ids n)
     (pos : MemberPosition c env b.before y key b.starter start n) :
     ∃ after, stepBy c env.solo n y = some after ∧ JoinLaunch b ids n after ∧
       b.starter.id <+: b.frame.origin ∧
-      ∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
+      (∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
         PlaceAgrees b.before.store n.store p → b.store.placeExists p = true →
-        b.store.get? p = after.store.get? p ∧ after.store.placeExists p = true := by
+        b.store.get? p = after.store.get? p ∧ after.store.placeExists p = true) ∧
+      (∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
+        (∀ q, p.covers q = true → PlaceAgrees b.before.store n.store q) →
+        PlaceAgrees after.store b.start.store p) ∧
+      (∀ z ∈ ids, ∀ name : String, (∀ i, i < b.cells.length → name ≠ copyName i) →
+        after.store.root? (.binding (z, 0) name) = b.start.store.root? (.binding (z, 0) name) ∧
+        (z, 0) ∈ after.store.acts ∧ (z, 0) ∈ b.start.store.acts) := by
   obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ := wait.launch
   have before := restrict C P Q c env J V den T m facts b.before
     ⟨reached, .step _ _ _ (.strand _) step suffix⟩
@@ -2106,7 +2181,7 @@ theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
   have ok := (path (initial c) reached).1
   obtain ⟨left, names, children⟩ := takenLaunch ok run choice step
     (by rw [pos.id]; exact wait.same) wait.waiting
-  obtain ⟨right, parent, kept⟩ := orderedLaunch (n := after) valid solo (by rw [id, pos.id]; exact move)
+  obtain ⟨right, parent⟩ := orderedLaunch (n := after) valid solo (by rw [id, pos.id]; exact move)
   have thread := ok.strands _ (List.mem_of_find?_eq_some lookup)
   have pre := (thread.2 b.frame (by rw [frames]; simp)).2
   have counts (o : StrandId) (p : b.starter.id <+: o) : b.before.counts o = n.counts o :=
@@ -2115,19 +2190,69 @@ theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
   rw [id, ← same] at parent
   let d := (b.before.counts b.frame.origin).started
   let additions := column (childFrame b.frame.origin) d b.entries
-  refine ⟨after, move, ?_, pre, ?targets⟩
+  refine ⟨after, move, ?_, pre, ?targets, ?starts, ?firsts⟩
   case targets =>
     intro p away prior live
     have agree : PlaceAgrees v after.store p := by
-      apply kept
+      apply right.agrees
       intro j hj name
       rw [← same]
       refine away _ ?_ name
       have ha : b.entries[j]? = some b.entries[j] := List.getElem?_eq_some_iff.mpr ⟨hj, rfl⟩
       rw [names]
       exact List.mem_iff_getElem?.mpr ⟨j, columnAt (childId b.frame.origin) d ha⟩
-    have atRow := compare p ⟨prior.2 p (ov_covers_refl _), fun h => prior.1.symm.trans h⟩
-    exact ⟨atRow.1.trans (agree.2 p (ov_covers_refl _)), agree.1.symm.trans (atRow.2 live)⟩
+    have atRow := compare p ⟨prior.2 p (ov_covers_refl _),
+      ⟨fun h => prior.1.symm.trans h, fun h => prior.1.trans h⟩⟩
+    exact ⟨atRow.1.trans (agree.2 p (ov_covers_refl _)), agree.1.symm.trans (atRow.2.mp live)⟩
+  case starts =>
+    intro p away prot
+    apply PlaceFrame.observe_agrees
+    intro q hq
+    have rq : q.root = p.root := (ov_covers_iff.mp hq).1
+    have awayQ : ∀ z ∈ ids, ∀ name, q.root ≠ .binding (z, 0) name := by
+      intro z hz name
+      rw [rq]
+      exact away z hz name
+    have member : ∀ j, j < b.entries.length →
+        b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] ∈ ids := by
+      intro j hj
+      have ha : b.entries[j]? = some b.entries[j] := List.getElem?_eq_some_iff.mpr ⟨hj, rfl⟩
+      rw [names]
+      exact List.mem_iff_getElem?.mpr ⟨j, columnAt (childId b.frame.origin) d ha⟩
+    have isoAway : ∀ j, j < b.entries.length → ∀ name : String,
+        q.root ≠ .binding (b.frame.origin ++ [(n.counts b.frame.origin).started + j], 0) name := by
+      intro j hj name
+      rw [← same]
+      exact awayQ _ (member j hj) name
+    have tookAway : ∀ j, j < b.entries.length → ∀ name : String,
+        q.root ≠ .binding
+          (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j], 0) name := by
+      intro j hj name
+      exact awayQ _ (member j hj) name
+    have atQ := prot q hq
+    have e1 := PlaceFrame.agrees_observe (right.agrees q isoAway)
+    have e2 := PlaceFrame.agrees_observe (left.agrees q tookAway)
+    have e3 : b.store.observe q = v.observe q :=
+      Compared.observe (compare q ⟨atQ.2 q (ov_covers_refl q),
+        ⟨fun h => atQ.1.symm.trans h, fun h => atQ.1.trans h⟩⟩)
+    exact e1.symm.trans (e3.symm.trans e2)
+  case firsts =>
+    intro z hz name nc
+    rw [names] at hz
+    obtain ⟨j, e, he, rfl⟩ := columnMem hz
+    have rootR := right.argsAll j e he name (by simp)
+    dsimp only at rootR
+    rw [← same] at rootR
+    have noCopy : ∀ arg ∈ copies b.cells, arg.1 ≠ name := by
+      intro arg h eq
+      obtain ⟨i, hi, e'⟩ := copyIndex b.cells arg h
+      exact nc i hi (eq.symm.trans e')
+    have rootL := left.argsAll j e he name noCopy
+    dsimp only at rootL
+    obtain ⟨_, _, la, _⟩ := left.entry j e he
+    obtain ⟨_, _, ra, _⟩ := right.entry j e he
+    rw [← same] at ra
+    exact ⟨rootR.trans rootL.symm, ra, la⟩
   refine ⟨by rw [names, columnSize], by rw [names]; exact distinct .., ?_, ?_⟩
   · refine ⟨_, additions, fs, frames, parent, rfl, reach, solo.mode, solo.empty, solo.active,
       ?_, ?_⟩
@@ -2147,6 +2272,67 @@ theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
   · intro o p
     rw [left.counts, right.counts, counts o p]
 
+/-- Keep the post-row comparison as well as the indexed launch. Only
+the child bindings are installed between the row and the isolated stack. -/
+theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (facts : MemberFacts c env J V den T m)
+    (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n) :
+    ∃ after, stepBy c env.solo n y = some after ∧ JoinLaunch b ids n after ∧
+      b.starter.id <+: b.frame.origin ∧
+      ∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
+        PlaceAgrees b.before.store n.store p → b.store.placeExists p = true →
+        b.store.get? p = after.store.get? p ∧ after.store.placeExists p = true := by
+  obtain ⟨after, step, launched, pre, keep, _⟩ := launchAll restrict places facts wait pos
+  exact ⟨after, step, launched, pre, keep⟩
+
+/-- The isolated launch `after` against the actual launch `b.start`. Away
+from the children's first bindings, a place whose every covered place the
+isolated pause and the actual launch row agree on is the same in the two
+launches; and a first binding no copy of the site names is bound to the
+same value in both. -/
+theorem launchStart (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (facts : MemberFacts c env J V den T m)
+    (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n)
+    {after : Machine P} (step : stepBy c env.solo n y = some after) :
+    (∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
+      (∀ q, p.covers q = true → PlaceAgrees b.before.store n.store q) →
+      PlaceAgrees after.store b.start.store p) ∧
+    (∀ z ∈ ids, ∀ name : String, (∀ i, i < b.cells.length → name ≠ copyName i) →
+      after.store.root? (.binding (z, 0) name) = b.start.store.root? (.binding (z, 0) name) ∧
+      (z, 0) ∈ after.store.acts ∧ (z, 0) ∈ b.start.store.acts) ∧
+    b.starter.id <+: b.frame.origin := by
+  obtain ⟨after', step', _, pre, _, starts, firsts⟩ := launchAll restrict places facts wait pos
+  have eq : after' = after := Option.some.inj (step'.symm.trans step)
+  subst eq
+  exact ⟨starts, firsts, pre⟩
+
+/-- The isolated launch keeps the starter's member flag and the binding its
+result goes to. -/
+theorem launchRecord (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (facts : MemberFacts c env J V den T m)
+    (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n) :
+    ∃ after t x, stepBy c env.solo n y = some after ∧ after.strand? b.starter.id = some t ∧
+      n.strand? y = some x ∧ t.member = x.member ∧ t.resultTo = x.resultTo := by
+  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, _, step, suffix⟩ := wait.launch
+  have before := restrict C P Q c env J V den T m facts b.before
+    ⟨reached, .step _ _ _ (.strand _) step suffix⟩
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
+  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
+  subst x
+  have run : Running c env b.before b.starter b.frame fs b.store events
+      (.overlap b.entries b.cells b.next) :=
+    ⟨live, lookup, active, room, empty, mode, frames, row⟩
+  obtain ⟨t, _, _, after, valid, id, _, solo, move, _⟩ := common places before pos run
+  obtain ⟨_, parent⟩ := orderedLaunch (n := after) valid solo (by rw [id, pos.id]; exact move)
+  rw [id] at parent
+  have here : n.strand? y = some t := by
+    rw [← pos.id, ← id]
+    exact solo.lookup
+  exact ⟨after, _, t, move, parent, here, rfl, rfl⟩
 
 end Launch
 

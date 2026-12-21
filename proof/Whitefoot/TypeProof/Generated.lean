@@ -40,27 +40,6 @@ theorem finite_of_cover {P : α → Prop} (l : List α) (cover : ∀ a, P a → 
       rw [mem]
       exact ⟨And.left, fun hx => ⟨hx, fun e => ha (e ▸ hx)⟩⟩
 
-def listsUpTo (l : List α) : Nat → List (List α)
-  | 0 => [[]]
-  | n + 1 => [] :: l.flatMap fun a => (listsUpTo l n).map (a :: ·)
-
-theorem mem_listsUpTo {l xs : List α} {n : Nat} (hlen : xs.length ≤ n)
-    (hmem : ∀ x ∈ xs, x ∈ l) : xs ∈ listsUpTo l n := by
-  induction n generalizing xs with
-  | zero =>
-    cases xs with
-    | nil => simp [listsUpTo]
-    | cons a xs => simp at hlen
-  | succ n ih =>
-    cases xs with
-    | nil => simp [listsUpTo]
-    | cons a xs =>
-      have ht := ih (xs := xs) (Nat.le_of_succ_le_succ hlen)
-        (fun x hx => hmem x (List.mem_cons_of_mem _ hx))
-      rw [listsUpTo]
-      exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr
-        ⟨a, hmem a (by simp), List.mem_map.mpr ⟨xs, ht, rfl⟩⟩)
-
 end Lists
 
 /-! ## Subterms -/
@@ -182,15 +161,6 @@ theorem forwarded {j : Nat} (hf : a.forwarded = some j) (h : substitute xs a = s
     | _ => cases hf
   | _ => cases hf
 
-theorem const_closed (ρ : List CArg) (c : CArg) (hc : c.closed = true) :
-    c.subst ρ = c.subst [] := by
-  induction c with
-  | lit | named => rfl
-  | param => cases hc
-  | op o a b iha ihb =>
-    rw [CArg.closed, Bool.and_eq_true] at hc
-    rw [CArg.subst, CArg.subst, iha hc.1, ihb hc.2]
-
 mutual
 theorem subst_closed (xs : List Argument) (a : Argument) (h : a.closed = true) :
     substitute xs a = substitute [] a := by
@@ -288,88 +258,6 @@ theorem origin {t : Argument} (hp : Subterm b t) {d : Head} {ys : List Argument}
     subst t
     exact False.elim (no_const_app hp)
 
-/-! ## Rank in the written graph -/
-
-section Rank
-
-variable {α : Type} {edge : α → α → Prop} {x y z : α}
-
-theorem joinWalk (h : Walk edge x y) (g : Walk edge y z) : Walk edge x z := by
-  induction h with
-  | refl => exact g
-  | next x y _ h _ ih => exact .next x y z h (ih g)
-
-def Before (edge : α → α → Prop) (z x : α) : Prop :=
-  Walk edge z x ∧ ¬ Walk edge x z
-
-theorem before_mono (h : Walk edge x y) (hz : Before edge z x) : Before edge z y :=
-  ⟨joinWalk hz.1 h, fun g => hz.2 (joinWalk h g)⟩
-
-open Classical in
-noncomputable def earlier (edge : α → α → Prop) (x z : α) : Bool :=
-  decide (Before edge z x)
-
-theorem earlier_iff : earlier edge x z = true ↔ Before edge z x := by
-  simp [earlier]
-
-noncomputable def rank (edge : α → α → Prop) (l : List α) (x : α) : Nat :=
-  l.countP (earlier edge x)
-
-theorem rank_le (edge : α → α → Prop) (l : List α) (x : α) : rank edge l x ≤ l.length :=
-  List.countP_le_length
-
-theorem rank_eq (l : List α) (h : Walk edge x y) (g : Walk edge y x) :
-    rank edge l x = rank edge l y := by
-  have he : earlier edge x = earlier edge y := by
-    funext z
-    by_cases hz : Before edge z x
-    · exact (earlier_iff.mpr hz).trans (earlier_iff.mpr (before_mono h hz)).symm
-    · have hx : earlier edge x z = false := Bool.eq_false_iff.mpr (fun e => hz (earlier_iff.mp e))
-      have hy : earlier edge y z = false :=
-        Bool.eq_false_iff.mpr (fun e => hz (before_mono g (earlier_iff.mp e)))
-      exact hx.trans hy.symm
-  unfold rank
-  rw [he]
-
-theorem count_mono {f g : α → Bool} (h : ∀ z, f z = true → g z = true) (l : List α) :
-    l.countP f ≤ l.countP g := by
-  induction l with
-  | nil => simp
-  | cons z l ih =>
-    rw [List.countP_cons, List.countP_cons]
-    by_cases hf : f z = true
-    · simp only [ite_eq_left hf, ite_eq_left (h z hf)]
-      omega
-    · simp only [ite_eq_right hf]
-      split <;> omega
-
-theorem count_strict {f g : α → Bool} (h : ∀ z, f z = true → g z = true)
-    {l : List α} (hx : x ∈ l) (hf : f x ≠ true) (hg : g x = true) :
-    l.countP f < l.countP g := by
-  induction l with
-  | nil => cases hx
-  | cons z l ih =>
-    rw [List.countP_cons, List.countP_cons]
-    rcases List.mem_cons.mp hx with rfl | hm
-    · have hle := count_mono h l
-      simp only [ite_eq_right hf, ite_eq_left hg]
-      omega
-    · have hlt := ih hm
-      by_cases hz : f z = true
-      · simp only [ite_eq_left hz, ite_eq_left (h z hz)]
-        omega
-      · simp only [ite_eq_right hz]
-        split <;> omega
-
-theorem rank_lt {l : List α} (hx : x ∈ l) (h : Walk edge x y) (g : ¬ Walk edge y x) :
-    rank edge l x < rank edge l y := by
-  unfold rank
-  refine count_strict ?_ hx ?_ (earlier_iff.mpr ⟨h, g⟩)
-  · exact fun _ he => earlier_iff.mpr (before_mono h (earlier_iff.mp he))
-  · exact fun he => (earlier_iff.mp he).2 (.refl x)
-
-end Rank
-
 /-! ## Reading the module judgment on an arc of a cycle -/
 
 variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {r x y : DeclRef}
@@ -421,8 +309,9 @@ theorem cycle_admitted (hcyc : WrittenCyclesStayInModule) (hf : Formed pr l3 p)
     | true => rfl
     | false =>
       apply False.elim
-      apply valid ⟨x, y, s, s, ys, sc, dst⟩ k
-      refine ⟨⟨sc, hx, hy, by simp, ?_, Or.inl ⟨rfl, rfl, hw⟩⟩, ?_, a, ha, had⟩
+      obtain ⟨origin, located⟩ := written_iff_located.mp hw
+      apply valid ⟨x, y, s, origin, ys, sc, dst⟩ k
+      refine ⟨⟨sc, hx, hy, by simp, ?_, Or.inl ⟨rfl, located⟩⟩, ?_, a, ha, had⟩
       · exact List.mem_singleton.mpr (hym.trans hxm.symm)
       · rw [← hxm] at path
         exact path

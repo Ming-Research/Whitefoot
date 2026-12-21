@@ -16,7 +16,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
 
 /-- A run compares different positions. Both loops compare the iteration
 with itself, under the certified relations exactly in the third case. -/
-private theorem permittedPairs (v : SiteView Q) {n i j : Nat}
+theorem permittedPairs (v : SiteView Q) {n i j : Nat}
     (fits : v.fitsLaunch true n = true) (ok : v.permits J = true)
     (hi : i < n) (hj : j < n) (ne : i ≠ j) :
     ∃ sep, (sep = J.separate ∨ ∃ l b rels, v = .certified l ∧
@@ -43,7 +43,7 @@ private theorem permittedPairs (v : SiteView Q) {n i j : Nat}
     exact ⟨J.separateWith rels, .inr ⟨l, b, rels, rfl, steps, rfl⟩,
       fun a ha d hd => pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd⟩
 
-private theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
+theorem differentRoots {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     (left : b.Starts z k) (right : b.Starts w l) (ne : k.index ≠ l.index) :
     ∀ r, OwnRoot z r → ¬ OwnRoot w r := by
   have apart : ∀ o, z <+: o → w <+: o → False := by
@@ -154,13 +154,13 @@ private theorem awayFromCell {start m : Machine P} {y z : StrandId} {key k : Mem
   exact List.mem_append_right _ member
 
 
-private theorem sameView {b : MemberSite P} {z w : StrandId} {k l : MemberKey}
+theorem sameView {b : MemberSite P} {z w : StrandId} {k l : MemberKey}
     (left : b.Starts z k) (right : b.Starts w l) :
     l.origin = k.origin ∧ l.site = k.site := by
   exact ⟨right.1.trans left.1.symm, by rw [right.2.1, left.2.1, right.1, left.1]⟩
 
 /-- An activation change can be excluded even when it emitted no access. -/
-private theorem notOtherRoot {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
+theorem notOtherRoot {z w : StrandId} {k l : MemberKey} {b : MemberSite P}
     {n : Machine P} {a : Access} (left : b.Starts z k) (right : b.Starts w l)
     (ne : k.index ≠ l.index) (cov : AccessCovered V den n z k a)
     (member : (w, l) ∈ n.members) : ¬ OwnRoot w a.place.root := by
@@ -253,7 +253,7 @@ theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
     cases ak <;> cases claim <;> cases mark <;> cases byHost <;>
       simp [Machine.objectReleaseAt, record, noCleanup]
 
-private theorem privateBinding {start m : Machine P} {y : StrandId}
+theorem privateBinding {start m : Machine P} {y : StrandId}
     {key : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y key st)
     {act : ActId} (own : y <+: act.1) (name : String) :
     OutsideFootprint c env start m y (Place.binding act name) := by
@@ -268,7 +268,7 @@ private theorem privateBinding {start m : Machine P} {y : StrandId}
 
 /-- A selected access in either comparison. Only the enclosing covers
 and the two sibling records are needed from the other machine. -/
-private structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine P)
+structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine P)
     (y : StrandId) (st : Strand P) (a : Access) : Prop where
   listed : ∀ x ∈ start.members, x ∈ n.members
   cover : EnclosingCover V den n y a
@@ -277,7 +277,7 @@ private structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine 
   ordinary : OrdinaryRoot a.place.root
   held : ∀ o, a.place.root = .state o → o ∈ st.reach.holding
 
-private theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
+theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
     {st : Strand P} {a : Access} (facts : MemberFacts c env J V den T m)
     (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
     (sel : Selected V den start m n y st a) :
