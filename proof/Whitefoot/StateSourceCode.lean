@@ -176,47 +176,61 @@ private def reachableVia (e0 : SourcePt) (edges : List (SourcePt × SourcePt)) :
 def reachable {σ : StateSetting} (e0 : SourcePt) (edges : List (SymEdge σ)) : List SourcePt :=
   reachableVia e0 (edges.map fun e => (e.src, e.dst))
 
+/-- The edges of the loop's body and its counted update, and the points from
+which they reach the loop's next header: the points that follow the edges
+backwards from the header's first point. Staying inside this loop excludes
+paths that leave it and can only enter it again on a later iteration of an
+outer loop [STATE-5]. -/
+private def headerReach {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) :
+    List (SymEdge σ) × List SourcePt :=
+  let body := edges.filter fun e =>
+    inBlock (q ++ [0]) e.src.pos || (e.src.pos == q && e.src.phase == 3)
+  (body, reachableVia head (body.map fun e => (e.dst, e.src)))
+
+/-- The place a `set` at `pos` writes directly, with a subscript standing for
+any value [STATE-5]. A write through a reference is resolved on its edge. -/
+private def directWriteAt (f : SourceFn) (pos : SPos) : Option (String × SPath) :=
+  match stmtAt f.body pos with
+  | some s0 =>
+    let s := s0.stmt
+    if s.prod != "set_stmt" then none
+    else
+      match (s.kids.find? (·.prod == "place")).map Tree.kids with
+      | some (.node "pbase" [.leaf x] :: steps) =>
+        (List.lookup x.text (scopeAt f pos)).bind fun r =>
+          match steps with
+          | st :: _ => if isReferentStep st then none else some (r, steps.map fun _ => SStep.index "*")
+          | [] => some (r, [])
+      | _ => none
+  | none => none
+
 -- spec STATE-5 76fa11ce9f035fe6
-/-- Direct assignments in the block, with a subscript standing for any
-value [STATE-5]. Writes through holders are resolved on their edges. -/
-def setsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
+/-- Direct assignments in the block that are on a path to the loop's next
+header. A step that returns or leaves the loop, and reaches no next-header
+input, writes nothing for the header [STATE-5]. Writes through holders are
+resolved on their edges. -/
+private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
+    (edges : List (SymEdge σ)) : List (String × SPath) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
-  match blockAt f.body b with
+  let (body, back) := headerReach q head edges
+  match blockAt f.body (q ++ [0]) with
   | none => []
   | some ss =>
-    (positionsIn depth ss b).filterMap fun pos =>
-      match stmtAt f.body pos with
-      | some s0 =>
-        let s := s0.stmt
-        if s.prod != "set_stmt" then none
-        else
-          match (s.kids.find? (·.prod == "place")).map Tree.kids with
-          | some (.node "pbase" [.leaf x] :: steps) =>
-            (List.lookup x.text (scopeAt f pos)).bind fun r =>
-              match steps with
-              | st :: _ => if isReferentStep st then none else some (r, steps.map fun _ => SStep.index "*")
-              | [] => some (r, [])
-          | _ => none
-      | none => none
+    (positionsIn depth ss (q ++ [0])).filter (fun pos =>
+      body.any fun e => e.src.pos == pos && back.contains e.dst) |>.filterMap (directWriteAt f)
 
 /-- The places written through references on paths reaching the next header
 [STATE-5, CALL-6]. Follow the reachable body's edges backwards from
-the header, including the counted update. Staying inside this loop
-excludes paths that leave it and can only enter it again on a later
-iteration of an outer loop. -/
+the header, including the counted update. -/
 private def continuingReferenceWrites {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
     (edges : List (SymEdge σ)) : List (String × SPath) :=
-  let body := edges.filter fun e =>
-    inBlock (q ++ [0]) e.src.pos || (e.src.pos == q && e.src.phase == 3)
+  let (body, back) := headerReach q head edges
   let writes := body.flatMap fun e =>
     (e.referenceWrites f).map fun place => (e.dst, place)
-  if writes.isEmpty then []
-  else
-    let back := reachableVia head (body.map fun e => (e.dst, e.src))
-    (writes.filterMap fun (dst, root, path) =>
-      if back.contains dst then
-        some (root, path.map fun | .index _ => SStep.index "*" | step => step)
-      else none).eraseDups
+  (writes.filterMap fun (dst, root, path) =>
+    if back.contains dst then
+      some (root, path.map fun | .index _ => SStep.index "*" | step => step)
+    else none).eraseDups
 
 /-- A header lists direct assignments and writes through references
 that can reach a next-header input, restricted to roots in
@@ -228,7 +242,7 @@ def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q :
   | some s0 =>
     let s := s0.stmt
     let inScope := fun (r : String) => (scopeAt f q).any (·.2 == r) || (staticRefs f q).any (·.2 == r)
-    let writes := setsIn f (q ++ [0]) ++ continuingReferenceWrites f q head edges
+    let writes := setsIn f q head edges ++ continuingReferenceWrites f q head edges
     let base : HeaderInfo :=
       { name := s!"L{q}", writes := writes.filter (inScope ·.1),
         invariants := sp.headerInvariants f q }
