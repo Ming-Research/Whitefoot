@@ -270,6 +270,14 @@ theorem waitsHeldAt_store {R : Realized C P Ty} {x y : Machine P} {g above : Fra
   unfold Realized.WaitsHeldAt
   rw [hs] <;> exact Iff.rfl
 
+omit [Code C P] in
+/-- The pending places of a waiting frame read only the store. -/
+theorem pendingHeld_store {R : Realized C P Ty} {x y : Machine P} {g above : Frame P}
+    {rest : List (Frame P)} {holes : List Place} (hs : y.store = x.store) :
+    R.PendingHeld y g rest holes above ↔ R.PendingHeld x g rest holes above := by
+  unfold Realized.PendingHeld
+  rw [hs] <;> exact Iff.rfl
+
 /-- The frames that wait agree after an event that ends bindings none of
 their valid references names, at a machine with the same store and the
 valuation of the first. -/
@@ -289,7 +297,8 @@ theorem suspendedAgree_extend {R : Realized C P Ty} {x y : Machine P} {frames : 
     intro hrec holes above h
     simp only [Realized.SuspendedAgree] at h ⊢
     refine ⟨?_, (waitsHeldAt_store (hs.trans hxs.symm)).mpr h.2.1,
-      ih (fun g' hg' => hrec g' (List.mem_cons_of_mem _ hg')) _ g h.2.2⟩
+      (pendingHeld_store (hs.trans hxs.symm)).mpr h.2.2.1,
+      ih (fun g' hg' => hrec g' (List.mem_cons_of_mem _ hg')) _ g h.2.2.2⟩
     obtain ⟨fn, j, b, a, hn, hb, ha, hag⟩ := h.1
     refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
     rw [hv g, hs]

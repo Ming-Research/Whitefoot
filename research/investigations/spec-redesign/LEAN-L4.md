@@ -8753,12 +8753,21 @@ The walk checks the clause at each boundary. `popBeforeWrite`
 writes both parameters, so the caller's call misses exactly `refArgsApart`.
 `each` takes `w`'s last element, which consumes the slot `p`'s entry target
 names, then assigns `p^`; the walk reports the clause once for that target
-and nothing else. An update of `p^` there would read the vacant slot and stop
-the row, which the walk needs to finish, so the control assigns. The accepted
+and nothing else. The machine cannot write the vacant slot, and the walk
+reads only a row that runs to its end, so the take ends its own row and the
+assignment is in the next. As first written, with the take and the
+assignment in one row, the whole row stuck at the assignment and the walk
+reported nothing
+([run 50744388686](https://github.com/Ming-Research/Whitefoot/actions/runs/50744388686)
+printed the row stuck at its eleventh access, with the target's slot outside
+its window at the boundary after the take). The accepted
 `entryUpdateSlot` is `each(&w[0..1])` updating `xs^[0]` in place: its run
 exits 0 with no finding, and the caller's agreement at the entry of the
 update's node holds in the machine's store and fails once the caller's
-window length is set to 0 while slot zero still holds its box.
+window length is set to 0 while slot zero still holds its box. Its callee's
+parameter type `Range<Box<u64>>` was missing from the fixtures' type table
+(`Lowering.lean`), so the same run found the program refused by
+`callsTyped`; the table now has that range row.
 
 **The walk over every boundary.** `rowFindings` (`Lowering.lean`) reads
 each reference variable valid at an event boundary of the row. At an
@@ -8810,6 +8819,12 @@ case of "closed binding at a later begin, with or without a type change" in
 the same file gained the finding for `v` at function 0 node 6 on 13635e743
 ([run 50638321388](https://github.com/Ming-Research/Whitefoot/actions/runs/50638321388)),
 beside its `RowLastBinding` finding, as `stateReopen true` did above.
+The first case of "state over field, selection and fit" also gained the
+entry-window clause's finding for the parameter's entry target, the field at
+slot zero's offsets of the record at the row's start, which the begin's
+window view of length zero leaves outside its window
+([run 50703634133](https://github.com/Ming-Research/Whitefoot/actions/runs/50703634133)).
+The same realization check excludes that begin.
 
 **The open state at a row's start.** The architect asked (O5351) whether a
 reference valid on entry, selecting a slot under the open atomic

@@ -117,6 +117,7 @@ def rows : List TRow := [
   { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
   { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
   { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous },
+  { name := "Range<Box<u64>>", elem := some "Box<u64>", rangeKind := some .contiguous },
   { name := "Paged<u64>", elem := some "u64", window := true, rangeKind := some .run, pageSize := 4 },
   { name := "PagedPair", fields := ["Paged<u64>", "Paged<u64>"] },
   { name := "Run<u64>", elem := some "u64", rangeKind := some .run },
