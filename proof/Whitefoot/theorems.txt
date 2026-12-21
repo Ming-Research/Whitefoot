@@ -612,10 +612,12 @@ RowHeldFit L4 open
 # boundary before the binding event, by induction over boundaries; and the
 # entry-window clause carries the inner target's membership over each access.
 RowBoundarySelected L4 open
-# The declared type of the open statement's state at a row's end. A row-local
-# proof needs two lemmas: the open binder is a valid holder on entry, so the
-# entry agreement types its state, and the activation's statement-binding
-# records are unchanged over the row (LEAN-L4.md, the result for obligation 3).
+# The declared type of the open statement's state at a row's end.
+# OpenStateRootTyped.open_state_type_of_valid_entry (#1648) proves it of a row
+# whose entry state holds the statement's binding valid. That holds not for
+# every accepted, formed body: Fixtures/OpenBinderDeadPredecessor.lean has a
+# forward predecessor no label reaches whose join makes the binding invalid
+# (LEAN-L4.md, the result for item #1648).
 OpenStateRootTyped L4 open
 # No pending destination is a storage's slots component; an update's resolved
 # target is the only kind still to be shown no such component.
@@ -989,7 +991,11 @@ MemberJoinTransfers L12 open
 MemberFactsRestrict L12 proved memberFactsRestrict
 MemberBirths L12 proved memberBirths
 MemberOtherSteps L12 proved memberOtherSteps
-# #1132 proves the family. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
+# #1132 proves the family in ConcurrencyProof/MemberPrefixInduction.lean from
+# the open MemberStepTransfers and MemberJoinTransfers, which the statement
+# takes as premises. #1035 projects it in ConcurrencyProof/MemberPrefixes.lean.
+MemberPrefixInduction L12 proved memberPrefixInduction
+# These two follow once MemberStepTransfers and MemberJoinTransfers are proved.
 MemberPrefixPositions L12 open
 MemberPrefixesMatch L12 open
 # #917 ConcurrencyProof/MemberDefined.lean composes the four statements.
