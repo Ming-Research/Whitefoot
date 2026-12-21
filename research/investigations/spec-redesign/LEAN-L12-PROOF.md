@@ -2682,7 +2682,7 @@ could not be proved as written, for three reasons:
   footprint, and nothing excluded a claim by the child's steps on an older word.
 
 #1602 therefore compares a word by lifetime, as a frozen value, in
-`MemberRetained` (`FrozenRetained` is now `ObjectRetained` for both), and
+`MemberRetained` (its lifetime predicate is now `ObjectRetained`, for both), and
 adds `words` to `ReplayStorage` and `JoinReplayed`: a word not born in the
 child's subtree that the replay has not recorded dead is as at the cut, since
 the child claims only words born in its own subtree. The proof of
