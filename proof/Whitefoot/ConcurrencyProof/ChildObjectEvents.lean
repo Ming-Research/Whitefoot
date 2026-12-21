@@ -109,7 +109,7 @@ theorem objectReleaseAt_cases {m : Machine P} {i : Nat} (h : m.objectReleaseAt i
     | none => rw [hc] at h; simp at h
     | some o =>
       rw [hc] at h
-      exact ⟨s, place, origin, o, hev, hc, by simpa using h⟩
+      exact ⟨s, place, origin, o, rfl, hc, by simpa using h⟩
 
 /-- A consumption flagged as an object's release stays flagged. -/
 theorem flag_step {env' : Env} {x x' : Machine P} {s : StrandId} {i : Nat}
@@ -194,7 +194,7 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
       have seen' : m'.trace[i]? = some e := seen
       have at_i : (x.trace.toList ++ (⟨t.id, EvKind.access ⟨.consume, q, false, false⟩,
           x.originOf t.id, false⟩ :: es))[i]? = some e := by
-        rw [← tr, ← Array.getElem?_toList]
+        rw [← tr, Array.getElem?_toList]
         exact seen'
       rcases appended_at len rfl le at_i with ⟨hi, he⟩ | ⟨_, hmem⟩
       · subst he
