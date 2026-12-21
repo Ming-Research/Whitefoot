@@ -1547,11 +1547,16 @@ class Tests(unittest.TestCase):
             "stage": made("stages-gate-static", "stage\n"),
             "merged": made("test-results", "merged\n"),
         }
-        run, slept, collected = self.run_collection([list(artifacts)], artifacts)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(slept, ["0"])
-        self.assertEqual(collected, {"junit-static.xml": "later\n", "static/gate.seconds.csv": "seconds\n",
-                                     "junit-runtime.xml": "runtime\n"})
+        # GitHub decides the order of the run's list, so the choice must hold
+        # for it as listed and reversed: taking the first, the last or the
+        # highest ID of a name is each wrong in one of the two.
+        for name, keys in (("as listed", list(artifacts)), ("reversed", list(reversed(artifacts)))):
+            with self.subTest(order=name):
+                run, slept, collected = self.run_collection([keys], artifacts)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(slept, ["0"])
+                self.assertEqual(collected, {"junit-static.xml": "later\n", "static/gate.seconds.csv": "seconds\n",
+                                             "junit-runtime.xml": "runtime\n"})
 
     def test_the_collection_tells_a_failed_listing_from_an_empty_one(self):
         both = {"junit-a": {"files": {"a.xml": "a\n"}}, "junit-b": {"files": {"b.xml": "b\n"}}}

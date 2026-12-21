@@ -64,8 +64,9 @@
 # can distinguish them from its own. Each group job writes JUnit XML for its
 # tests and steps, plus timing and budget CSVs and each job's runner report (.github/junit.py).
 # `Gate on both platforms` puts those files, the latest of each job's by
-# creation time, into `test-results` for the engine. Its verdict requires this run's matrix to be green and the merged
-# artifact to contain both timing CSVs for every group job.
+# creation time, into `test-results` for the engine. Its verdict requires this
+# run's matrix to be green and that artifact to contain both timing CSVs for
+# every group job.
 name: gate
 
 run-name: ${{ inputs.call && format('gate {0} on {1}', inputs.call, inputs.runner) || '' }}
