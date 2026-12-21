@@ -3,7 +3,7 @@
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
 verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
-ledger entries below, 84 at first and 79 now, then missed their target in the ledger test
+ledger entries below, 84 at first and 28 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
 none because it accepts what its target rejects. The owner chose to merge #796
@@ -69,38 +69,26 @@ merged since the sixth judgment. Item 891's
 as a witness or the code shows it; there, the group "A container's length
 after a call through a reference into it" is MSR-1's `len <= cap` not entering
 at a relation's read of the length, not a length left untied to its container.
+Item 891 gave the causes of run lengths, `len <= cap` at every read of a
+length, measures a type fixes and an entries view's length (its record's
+causes A to D): the 46 lines they missed, the five type-invariant lines and
+the removed `share-pos-map-callee-key-and-set` with its replacement moved back
+into their ledger files, each reaching its target as `ledger/<id>` (fast runs
+50802788599 and 50803552253). The two `free_empty` lines of "A window's length
+after a library call" stay: the new checker rejects them at the right site
+and cites REL-6, while their target cites OP-14, a choice of the draft's that
+the item on operation rows takes up.
 
 ## What the new checker does not derive
 
-### A written reference's length across a host call (25)
+### The rule a `free_empty` rejection cites (2)
 
-The length of a reference the function writes, at its exit, after a host or library call that writes the referent's elements: the call's row and contract leave the run's length unchanged, which the new checker does not carry across the call, so `next <= destination^.len` (or the call's `end <= source^.len`) is not derived.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-
-### A container's length after a call through a reference into it (13)
-
-A container's length after a call through a reference into it (a page, a slot, a ring slot, a range, a boxed or run element): the callee's `ensures` over the referent's length is not tied to the container the reference selects, so `place_back`'s `window^.len < window^.cap` is not derived.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-
-### A window's length after a library call (6)
-
-A window's length after a library call that writes it (`place_back`, `take_back`, `split_off`, `free_empty`, a child reborrow): the prelude function's postcondition over the length is not applied at the call.
+Releasing a window with `free_empty` whose length is not proved zero: the new checker rejects at the call, citing the requirement of `free_empty`'s declaration [REL-6], where the target cites OP-14. The fact sources are not what these lines miss.
 
 | Case | Ledger file | Target | Under the draft's rules now |
 | --- | --- | --- | --- |
 | `op14-neg-free-empty-nonempty-window` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage == 0_u64` |
 | `prov6-neg-an-empty-run-release-needs-a-proof` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == 0_u64` |
-
-### A measure fixed by a type or moved with its value (3)
-
-A measure fixed by a parameter's type: the capacity of a `Slots<u8, 4>` held at entry, or a length moved with its value, is not the type's constant or the moved value's, so the postcondition or requirement over it is not derived.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
 
 ### A boolean's origin (5)
 
@@ -170,87 +158,3 @@ A product of a quotient or a shift by the power of two it divided by: `(total / 
 | `msr4-pos-shift-quotient-product-bound` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `product <= total` |
 | `op17-pos-power-of-two-shift` | `t5.jsonl` | Accept | reject [REL-6] UndischargedRelation: `product <= total` |
 
-### A received value's type invariant (5)
-
-A type invariant [INV-2] of a value received from a call or a payload binder, which the invariants' block (C7, #474) gives: the sealed field's length or bound is not a fact where the value is received.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-
-### A loop header's bound (1)
-
-A loop header's value: the bound of a counted loop's binder against the length a callee's key and set give is not derived at the write.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-
-The removed entry `share-pos-map-callee-key-and-set` of `t7.jsonl` names
-`share-pos-map-callee-key-and-set-one-object` as its replacement, so it moved
-with it and moves back with it.
-
-## The lines
-
-Each line as its ledger file held it, by file.
-
-`t1.jsonl`:
-
-```jsonl
-{"id": "ent4-pos-origin-affine-child", "target": {"kind": "accept"}, "rules": ["DER-1", "OP-17", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-8 -> REL-6)."}
-{"id": "ent4-pos-origin-boolean", "target": {"kind": "accept"}, "rules": ["DER-1", "STATE-2", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-8 -> REL-6)."}
-{"id": "ent4-pos-origin-nested", "target": {"kind": "accept"}, "rules": ["DER-1", "STATE-2", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-8 -> REL-6)."}
-{"id": "msr4-pos-narrow-shift-quotient-product-bound", "target": {"kind": "accept"}, "rules": ["OP-17", "STATE-2", "REL-1", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-9 -> REL-1, REL-6)."}
-{"id": "msr4-pos-shift-quotient-product-bound", "target": {"kind": "accept"}, "rules": ["OP-17", "STATE-2", "REL-1", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (FN-9 -> REL-1, REL-6)."}
-```
-
-`t3.jsonl`:
-
-```jsonl
-{"id": "ent5-pos-enum-copy-value-delivery", "target": {"kind": "run", "exit": 6}, "rules": ["REL-6", "OP-17", "GIVE-1"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; ENT-5 becomes OP-17; GIVE-1 splits among GIVE-1, GIVE-2; the case exercises REL-6, OP-17, GIVE-1."}
-{"id": "ent5-pos-enum-move-value-delivery", "target": {"kind": "run", "exit": 7}, "rules": ["REL-6", "OP-17", "GIVE-1", "OWN-13"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; ENT-5 becomes OP-17; GIVE-1 splits among GIVE-1, GIVE-2; the case exercises REL-6, OP-17, GIVE-1, OWN-13."}
-{"id": "fn8-pos-disjunctive-guard-through-exact-alias", "target": {"kind": "run", "exit": 0}, "rules": ["REL-6", "STATE-1", "REF-1"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-8 splits among REL-6, REL-5, REL-1, REL-3 and others; ENT-2 becomes STATE-1; the case exercises REL-6, STATE-1, REF-1."}
-{"id": "fn8-pos-opaque-guard-survives-holder-rebinding", "target": {"kind": "accept"}, "rules": ["REL-6", "STATE-1", "OP-17", "REF-1"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-8 splits among REL-6, REL-5, REL-1, REL-3 and others; ENT-2 becomes STATE-1; ENT-5 becomes OP-17; the case exercises REL-6, STATE-1, OP-17, REF-1."}
-{"id": "fn9-neg-result-empty-forward", "target": {"kind": "reject", "rule": "REL-5"}, "rules": ["REL-5", "OP-17"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; ENT-5 becomes OP-17; the case exercises REL-5, OP-17."}
-{"id": "fn9-pos-result-conditional-joins", "target": {"kind": "accept"}, "rules": ["REL-6", "OP-17"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; ENT-5 becomes OP-17; MSR-2 retires; the case exercises REL-6, OP-17."}
-{"id": "fn9-pos-result-value-transport", "target": {"exit": 27, "kind": "run"}, "rules": ["REL-6", "REL-3", "OP-17", "ERR-3", "GIVE-1"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; CALL-4 splits among REL-3, REL-5; ENT-5 becomes OP-17; GIVE-1 splits among GIVE-1, GIVE-2; the case exercises REL-6, REL-3, OP-17, ERR-3, GIVE-1."}
-{"id": "fn9-pos-routed-ok-struct-payload-match", "target": {"kind": "run", "exit": 24}, "rules": ["REL-6", "REL-3", "OP-17", "MSR-3"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; CALL-4 splits among REL-3, REL-5; ENT-5 becomes OP-17; the case exercises REL-6, REL-3, OP-17, MSR-3."}
-{"id": "fn9-pos-routed-ok-struct-payload-propagate", "target": {"kind": "run", "exit": 24}, "rules": ["REL-6", "OP-17", "ERR-3"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; ENT-5 becomes OP-17; the case exercises REL-6, OP-17, ERR-3."}
-```
-
-`t4.jsonl`:
-
-```jsonl
-```
-
-`t5.jsonl`:
-
-```jsonl
-{"id": "op1-pos-infix-rows-run", "target": {"exit": 64, "kind": "run"}, "rules": ["OP-17", "OP-7"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-1 splits among OP-17, OP-7; OP-2 becomes OP-17; the case exercises OP-17, OP-7."}
-{"id": "op1-pos-integer-width-sign-run", "target": {"exit": 42, "kind": "run"}, "rules": ["OP-17"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-1 splits among OP-17, OP-7; OP-2 becomes OP-17; the case exercises OP-17."}
-{"id": "op14-neg-free-empty-nonempty-window", "target": {"kind": "reject", "rule": "OP-14"}, "rules": ["OP-14", "PROV-6"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: PROV-6 splits among PROV-6, TYPE-12, OWN-13, STOR-3 and others; the case exercises OP-14, PROV-6."}
-{"id": "op16-pos-requires-struct", "target": {"exit": 0, "kind": "run"}, "rules": ["OP-16", "REL-6", "STATE-2", "OP-17"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: FN-8 splits among REL-6, REL-5, REL-1, REL-3 and others; ENT-3 becomes STATE-2; ENT-6 becomes OP-17; the case exercises OP-16, REL-6, STATE-2, OP-17."}
-{"id": "op17-pos-power-of-two-shift", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "Conclusion section 4 item 3: the ishl row at one and the amount is the value the unsigned ishr row divides by. Today ENT-6 states it as the power atom and accepts."}
-{"id": "op6-pos-checked-integer-evidence", "target": {"kind": "run", "exit": 0}, "rules": ["OP-17", "STATE-2", "REL-6", "GIVE-1", "OP-4"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-6 becomes OP-17; ENT-3 becomes STATE-2; ENT-5 becomes OP-17; FN-9 splits among REL-1, REL-6, REL-2, REL-3 and others; GIVE-1 splits among GIVE-1, GIVE-2; the case exercises OP-17, STATE-2, REL-6, GIVE-1, OP-4."}
-{"id": "op6-pos-exact-domain-proofs", "target": {"kind": "run", "exit": 0}, "rules": ["OP-17", "STATE-2", "REL-6", "CONST-2"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-6 becomes OP-17; ENT-3 becomes STATE-2; ENT-6 becomes OP-17; FN-8 splits among REL-6, REL-5, REL-1, REL-3 and others; the case exercises OP-17, STATE-2, REL-6, CONST-2."}
-{"id": "op6-pos-generic-conversions", "target": {"kind": "run", "exit": 0}, "rules": ["OP-17", "FN-2", "FN-4", "REL-6", "REL-3", "TYPE-5", "FORM-5", "STATE-1"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-6 becomes OP-17; FN-8 splits among REL-6, REL-5, REL-1, REL-3 and others; ENT-2 becomes STATE-1; ENT-6 becomes OP-17; the case exercises OP-17, FN-2, FN-4, REL-6, REL-3, TYPE-5, FORM-5, STATE-1."}
-{"id": "op6-pos-nearest-rounding", "target": {"kind": "run", "exit": 0}, "rules": ["OP-17", "OP-3", "FN-2", "REL-6", "REL-3"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-6 becomes OP-17; OP-8 becomes OP-17; FN-8 splits among REL-6, REL-5, REL-1, REL-3 and others; the case exercises OP-17, OP-3, FN-2, REL-6, REL-3."}
-{"id": "op8-pos-integer-width-edges-run", "target": {"exit": 35, "kind": "run"}, "rules": ["OP-17"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-1 splits among OP-17, OP-7; OP-8 becomes OP-17; the case exercises OP-17."}
-{"id": "prov6-neg-an-empty-run-release-needs-a-proof", "target": {"kind": "reject", "rule": "OP-14"}, "rules": ["OP-14", "PROV-6", "OP-17"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: PROV-6 splits among PROV-6, TYPE-12, OWN-13, STOR-3 and others; ENT-6 becomes OP-17; the case exercises OP-14, PROV-6, OP-17."}
-{"id": "x-arith-iadd-wrap-overflow-to-negative", "target": {"exit": 42, "kind": "run"}, "rules": ["OP-17"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-1 splits among OP-17, OP-7; the case exercises OP-17."}
-{"id": "x-arith-isub-wrap-min-roundtrip-runs", "target": {"exit": 42, "kind": "run"}, "rules": ["OP-17", "OP-7"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-1 splits among OP-17, OP-7; the case exercises OP-17, OP-7."}
-{"id": "x-arith-wrapping-overflow-observed", "target": {"exit": 42, "kind": "run"}, "rules": ["OP-17"], "class": "renumbered", "why": "Only the cited rule ids change, the verdict stays: OP-1 splits among OP-17, OP-7; the case exercises OP-17."}
-```
-
-`t6.jsonl`:
-
-```jsonl
-```
-
-`t7.jsonl`:
-
-```jsonl
-```
-
-`t8.jsonl`:
-
-```jsonl
-```
