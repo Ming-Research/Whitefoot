@@ -251,12 +251,15 @@ structure NominalReports (sc : NameScope) : Prop where
   origins : ∀ s a id xs sel ks, SelectedUse sc s a id xs sel →
     nominalHeader sc id = some ks → fitsNominal sc id xs = false → sel.report id ks xs
 
-/-- The program's bindings declare no parameters and its modules'
-interface records are listed, and a forwarded member's receiver
-introduces the group whose binders it forwards. -/
+/-- The program's bindings declare no parameters, its modules'
+interface records are listed and its records have the source shape,
+which splits each function argument as the raw FN-3 check reads it, and
+a forwarded member's receiver introduces the group whose binders it
+forwards. -/
 structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
   headers : BindingHeadersEmpty sc.p
   interfaces : InterfacesRecorded sc.p
+  records : CompleteRecords sc.p
   member : s = sc.d.site → ∀ (gi : Nat) g r (src : NameScope), sc.d.header.generics[gi]? = some g →
     groupScope sc g = some (r, src) → ∀ mem ∈ src.d.members, ∀ w ∈ signatureTypes mem.sig,
     ∀ b, ItemAt src none mem.site w b → substitute (forwards sc gi g) b = some a →
@@ -265,7 +268,7 @@ structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
 theorem SourceFormat.useBindings {sc : NameScope} (source : SourceFormat sc.p)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) (s : Site)
     (a : Argument) : UseBindings sc s a :=
-  ⟨source.bindingHeaders, source.interfacesRecorded, fun _ gi g _ _ hg group _ _ _ _ _ _ _ =>
+  ⟨source.bindingHeaders, source.interfacesRecorded, source.shape, fun _ gi g _ _ hg group _ _ _ _ _ _ _ =>
     introduction_kind (valid g (List.mem_of_getElem? hg)) group⟩
 
 /-- Projection to a field needs the scope of every parameter and the
@@ -373,21 +376,23 @@ structure ExpansionWitnesses (sc : NameScope) : Prop where
     (∃ ys, Expands sc (some i) c.site c.bare ys)
 
 def ListScope (sc : NameScope) (xs : List Argument) : Prop :=
-  BindingHeadersEmpty sc.p → InterfacesRecorded sc.p → ListHeaders sc xs →
+  BindingHeadersEmpty sc.p → InterfacesRecorded sc.p → CompleteRecords sc.p → ListHeaders sc xs →
     fullList sc (header sc) xs = true
 
 /-- Existing applications are compared before asking about the scope
 of the parameters in them. A missing callable signature supplies no
 evidence of an empty generic list. A nominal's header is its module's
 inventory's, which holds a type another module's interface declares once
-that interface record is listed. -/
+that interface record is listed. A function argument's kinds are judged
+by FN-3 at its raw token, which the record's shape relates to its
+expansion. -/
 structure UseChecks (sc : NameScope) : Prop where
   nominalKinds : InterfacesRecorded sc.p → ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
     fitsNominal sc id xs = true
   directKinds : ∀ s r xs ks, Call sc s (.function r xs) → directHeader sc r = some ks →
     xs.map Argument.kind = ks
-  argumentKinds : ∀ s a, ArgumentUse sc s a → ∀ r xs ks, Subterm a (.function r xs) →
-    functionHeader sc r = some ks → xs.map Argument.kind = ks
+  argumentKinds : CompleteRecords sc.p → ∀ s a, ArgumentUse sc s a → ∀ r xs ks,
+    Subterm a (.function r xs) → functionHeader sc r = some ks → xs.map Argument.kind = ks
   call : ∀ s a, Call sc s a → UseBindings sc s a → FunctionHeaders sc a → fullCall sc a = true
   argument : ∀ s a, ArgumentUse sc s a → UseBindings sc s a → FunctionHeaders sc a →
     fullArgument sc (header sc) a = true

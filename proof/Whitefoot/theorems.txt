@@ -244,6 +244,10 @@ ApplicationReportChecks L3 proved applicationReportChecks
 # include both ordered lists at each written call.
 ArgumentExpansionExists L3 open
 ArgumentKindsAndScope L3 open
+# #1415 the draft states no rejection of a construction whose callee has no
+# inventory row: `let s = Run::v();` passes the argument checks with no
+# header for `Run` (Fixtures/ConstSources.lean, RunMember).
+ConstructionHeaders L3 open
 ArgumentNumbering L3 proved argumentNumbering
 ParameterOrigins L3 proved parameterOrigins
 ArgumentSubstitution L3 proved argumentSubstitution

@@ -77,10 +77,17 @@ def UseNominals (sc : NameScope) : Prop :=
   InterfacesRecorded sc.p → ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
     fitsNominal sc id xs = true
 
-/-- Every function a use holds takes arguments of its header's kinds. -/
+/-- Every function an argument use holds takes arguments of its header's
+kinds. A call's callee is compared with its direct header instead. -/
 def UseFunctions (sc : NameScope) : Prop :=
-  ∀ s a, Use sc s a → ∀ r xs ks, Subterm a (.function r xs) → functionHeader sc r = some ks →
-    xs.map Argument.kind = ks
+  CompleteRecords sc.p → ∀ s a, ArgumentUse sc s a → ∀ r xs ks, Subterm a (.function r xs) →
+    functionHeader sc r = some ks → xs.map Argument.kind = ks
+
+/-- Below its callee, a call's arguments hold functions as an argument
+use does. -/
+def CallFunctions (sc : NameScope) : Prop :=
+  CompleteRecords sc.p → ∀ s f ys, Call sc s (.function f ys) → ∀ y ∈ ys, ∀ r xs ks,
+    Subterm y (.function r xs) → functionHeader sc r = some ks → xs.map Argument.kind = ks
 
 /-- An expansion in the writer's scope names only the writer's
 parameters: a binding's scope supplies none. -/
@@ -110,8 +117,9 @@ def ArgOk (sc : NameScope) (a : Argument) : Prop :=
 
 /-- The arguments a binding's own application supplies fit their headers. -/
 def BindingItemsOk (sc : NameScope) : Prop :=
-  ∀ q items, sc.d.bindsTo = some (q, items) → ∀ dst xs, BindingResult sc q items dst xs →
-    ∀ x ∈ xs, ArgOk sc x
+  InterfacesRecorded sc.p → CompleteRecords sc.p →
+    ∀ q items, sc.d.bindsTo = some (q, items) → ∀ dst xs, BindingResult sc q items dst xs →
+      ∀ x ∈ xs, ArgOk sc x
 
 /-! ## Assembly -/
 
@@ -131,8 +139,15 @@ theorem nodeOk_of {a} (ok : ArgOk sc a) (heads : FunctionHeaders sc a)
   | _ => exact params _ sub
 
 theorem argOk_of (nominals : UseNominals sc) (functions : UseFunctions sc)
-    (interfaces : InterfacesRecorded sc.p) {s a} (used : Use sc s a) : ArgOk sc a :=
-  ⟨nominals interfaces s a used, functions s a used⟩
+    (interfaces : InterfacesRecorded sc.p) (records : CompleteRecords sc.p) {s a}
+    (used : ArgumentUse sc s a) : ArgOk sc a :=
+  ⟨nominals interfaces s a (.inr used), functions records s a used⟩
+
+theorem childOk_of (nominals : UseNominals sc) (calls : CallFunctions sc)
+    (interfaces : InterfacesRecorded sc.p) (records : CompleteRecords sc.p) {s f ys}
+    (call : Call sc s (.function f ys)) {y} (hy : y ∈ ys) : ArgOk sc y :=
+  ⟨fun id zs sub => nominals interfaces s _ (.inl call) id zs (.function _ _ _ _ hy sub),
+    calls records s f ys call y hy⟩
 
 theorem call_shape {s a} (call : Call sc s a) :
     (∃ r xs, a = .function r xs) ∨ ∃ k, a = .fnParam k := by
@@ -150,13 +165,12 @@ theorem call_shape {s a} (call : Call sc s a) :
   · exact target.elim
 
 theorem uses_of (nominals : UseNominals sc) (functions : UseFunctions sc)
-    (params : UseParams sc) (direct : DirectKinds sc) (types : UseTypes sc) : UseChecks sc where
+    (calls : CallFunctions sc) (params : UseParams sc) (direct : DirectKinds sc)
+    (types : UseTypes sc) : UseChecks sc where
   nominalKinds := nominals
   directKinds := direct
-  argumentKinds s a used r xs ks sub hk := functions s a (.inr used) r xs ks sub hk
+  argumentKinds := functions
   call s a call bound heads := by
-    have ok := nodeOk_of (argOk_of nominals functions bound.interfaces (.inl call)) heads
-      (params s a (.inl call) bound)
     rcases call_shape call with ⟨r, xs, rfl⟩ | ⟨k, rfl⟩
     · have known : (directHeader sc r).isSome = true := by
         have h := heads r xs (.self _)
@@ -170,11 +184,17 @@ theorem uses_of (nominals : UseNominals sc) (functions : UseFunctions sc)
       obtain ⟨ks, hk⟩ := Option.isSome_iff_exists.mp known
       have kinds := direct s r xs ks call hk
       rw [fullCall, hk, kinds, beq_self_eq_true, Bool.true_and]
-      exact fullList_of sc _ xs fun x hx b hb => ok b (.function _ _ _ _ hx hb)
+      exact fullList_of sc _ xs fun x hx b hb =>
+        nodeOk_of (childOk_of nominals calls bound.interfaces bound.records call hx)
+          (fun r' ys sub => heads r' ys (.function _ _ _ _ hx sub))
+          (fun b' sub => params s _ (.inl call) bound b' (.function _ _ _ _ hx sub)) b hb
     · rw [fullCall]
-      exact full_of sc _ _ ok
+      apply full_of
+      intro b sub
+      cases sub
+      exact params s _ (.inl call) bound _ (.self _)
   argument s a used bound heads :=
-    full_of sc _ a (nodeOk_of (argOk_of nominals functions bound.interfaces (.inr used)) heads
+    full_of sc _ a (nodeOk_of (argOk_of nominals functions bound.interfaces bound.records used) heads
       (params s a (.inr used) bound))
   projection s a used bound := by
     intro b sub
@@ -189,9 +209,9 @@ theorem uses_of (nominals : UseNominals sc) (functions : UseFunctions sc)
   projectedType := types
 
 theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults sc = [])
-    (nominals : UseNominals sc) (functions : UseFunctions sc) (expand : ExpandParams sc)
-    (params : UseParams sc) (direct : DirectKinds sc) (types : UseTypes sc)
-    (items : BindingItemsOk sc) : KindChecks sc where
+    (nominals : UseNominals sc) (functions : UseFunctions sc) (calls : CallFunctions sc)
+    (expand : ExpandParams sc) (params : UseParams sc) (direct : DirectKinds sc)
+    (types : UseTypes sc) (items : BindingItemsOk sc) : KindChecks sc where
   binding q items' head dst xs read := by
     refine ⟨?_, ?_⟩
     · apply Classical.byContradiction
@@ -199,16 +219,16 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
       have c := reports.binding q items' head dst xs read wrong
       rw [clean] at c
       exact not_cites c
-    · intro headers _ heads
+    · intro headers interfaces records heads
       apply fullList_of
       intro x hx b hb
-      exact nodeOk_of (items q items' head dst xs read x hx) (fun r ys sub => heads x hx r ys sub)
-        (expand headers _ _ _ _ read.2 x hx) b hb
+      exact nodeOk_of (items interfaces records q items' head dst xs read x hx)
+        (fun r ys sub => heads x hx r ys sub) (expand headers _ _ _ _ read.2 x hx) b hb
   initializer c mem id xs read := by
-    have used : Use sc c.site (.nominal id xs) :=
-      .inr (.inr (.inr ⟨id, xs, ⟨none, c, .inr ⟨rfl, mem⟩, rfl, read.1, read.2⟩, rfl⟩))
+    have used : ArgumentUse sc c.site (.nominal id xs) :=
+      .inr (.inr ⟨id, xs, ⟨none, c, .inr ⟨rfl, mem⟩, rfl, read.1, read.2⟩, rfl⟩)
     refine ⟨fun interfaces => ?_, ?_⟩
-    · have fits := nominals interfaces _ _ used id xs (.self _)
+    · have fits := nominals interfaces _ _ (.inr used) id xs (.self _)
       obtain ⟨expected, hk, ok⟩ : ∃ e, nominalHeader sc id = some e ∧
           (xs.map Argument.kind == e || (xs.map Argument.kind ++ [.const] == e &&
             hasRuntimeCapacity id)) = true := by
@@ -221,11 +241,11 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
       · have bad := (reports.initializer c mem).2 id xs expected read hk same
         rw [clean] at bad
         exact (not_cites bad).elim
-    · intro headers interfaces heads
+    · intro headers interfaces records heads
       apply fullList_of
       intro x hx b hb
       have sub : Subterm (.nominal id xs) b := .nominal _ _ _ _ hx hb
-      have ok := nodeOk_of (argOk_of nominals functions interfaces used)
+      have ok := nodeOk_of (argOk_of nominals functions interfaces records used)
         (fun r ys s' => by
           cases s' with
           | nominal _ _ y _ hy inner => exact heads y hy r ys inner)
@@ -234,7 +254,7 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
           | self => simp [paramIn]
           | nominal _ _ y _ hy inner => exact expand headers _ _ _ _ read.2 y hy _ inner)
       exact ok b sub
-  uses := uses_of nominals functions params direct types
+  uses := uses_of nominals functions calls params direct types
 
 end
 
