@@ -521,7 +521,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro e he
     cases e with
     | release p w =>
-      obtain ⟨hs, adm⟩ := admitted p w he
+      have adm := (admitted p w he).2
       exact Access.admitted_not_constant adm (by simp)
     | endOfLife o r => exact absurd he (owes o r)
     | drop _ => trivial
