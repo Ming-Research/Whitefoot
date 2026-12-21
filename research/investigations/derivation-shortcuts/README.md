@@ -137,3 +137,104 @@ The owner then took *part* as the work's one shortcut (W761's question
 Run 47943186418 meets it: over `tests/programs` the shortcut leaves 24% of
 the search time of the proved obligations, and no outcome differs
 (RESULTS.md, "The implementation's measurement").
+
+## The shortcut on the downstream programs (item #790)
+
+Written on 2026-12-21, before any run of the study below.
+
+W761 measured the shortcut on this repository's conformance cases and
+`tests/programs` with stand-in facts, and could not measure a real program:
+the new checker had no fact sources and the downstream programs could not
+reach it. The fact sources have merged (#471, #796), so this item measures
+the shortcut on the three downstream programs the compiler builds are
+measured on (`.github/measure-programs.pin`): Firn's `firn-test`, Halo's
+end-to-end program and Snowghost's renderer.
+
+### How the new checker reaches a downstream
+
+The command line runs no derivation: `check_form` judges the fact sources
+only under the draft's rules, and the pinned Firn is rejected under them
+before the derivation runs, at an atomic statement with two targets
+(`WAIT-RESTORATION.md`, section "Corpus trial"; `check/control/atomic.rs`).
+The study therefore checks each program under the active rules, which accept
+it, while a test-only recording (`Recording::visiting`) hands each function
+the checker builds an analysis phase for to the study, which judges the
+function's fact sources by the one derivation as the draft's check does
+(`kernel::sources::judge_state`). The relation formation fills the unit's
+contract table through a recording that keeps no relation record
+(`relation::recording::Recording::contracts_only`). The study is the ignored
+test `driver::tests::shortcut_study::shortcut_study_over_downstream`.
+
+### Questions
+
+1. Does the shortcut change the answer to any obligation of any function of
+   the three programs? Each function's fact sources are judged with the
+   shortcut on and off, and every answer and every other part of the sources
+   are compared.
+2. What does each setting cost, in derivation seconds, and where does the
+   derivation spend its time with the shortcut on?
+3. Do the new and the active checker answer the programs' obligations alike
+   (`compare_old_new`, the comparison the corpus test makes)?
+4. Is the difference closure worth adding in front of the shortcut?
+
+### Rejection criteria
+
+- Question 1: the proposal that the shortcut changes no outcome is
+  **rejected** by any answer that differs between the settings; each is an
+  internal error, fixed before the item merges. A program whose study judges
+  no obligation in both settings is not a measurement of it: the study fails
+  there and the cause is written down.
+- Question 3: an obligation the active checker refutes that the new checker
+  proves fails the study. Obligations only one checker proves, and functions
+  or records the new checker does not judge, are counted and not failed.
+- Question 4, fixed here before measuring. The difference closure is added
+  in front of the shortcut only if both hold, measured with the shortcut on:
+  (i) the decisions on the part connected to the goal take at least 50% of
+  the derivation's seconds (`closure condition (i)` of the study's rows,
+  over the runs that time the phases); (ii) the most the closure could save,
+  S, is at least 1% of the seconds of a cold build of the program on one core
+  plus the derivation's seconds with the shortcut on. S is the seconds of the
+  decisions on a connected part that proved their goal, less the number of
+  those decisions times 3 microseconds, the top of the 1 to 3 microseconds
+  `RESULTS.md` measured for the closure over a connected part
+  (`closure condition (ii)`); it takes the closure to prove everything the
+  shortcut proves, so it is an upper bound. Otherwise the closure is not
+  added and the numbers are written down. If it is added, its saving is
+  measured as this study measures the shortcut's.
+
+The item's text says to add the closure if the remaining derivation time is
+mainly spent before the theory step. The closure replaces the decision on the
+connected part and cannot shorten what comes before it (the facts and joins,
+forming the problem and the ceilings), so condition (i) reads the text as the
+share of the decision the closure would replace. It is taken over all
+obligations rather than the proved ones: the facts, forming and ceilings of
+an obligation are not attributed to its outcome.
+
+### Method
+
+- Each function is judged in both settings once to warm its memory and to
+  compare the answers, then in `rounds` rounds (5) that alternate the
+  settings, and the seconds kept for a function are its fastest round of each
+  setting. State formation is outside the timed span. The derivation is
+  judged as the checker judges it, with no question whether a proved goal's
+  state is contradictory; the comparison of answers asks it too.
+- Three further rounds of each function time the derivation's phases (the
+  state's facts, forming the problem and its ceilings, taking the connected
+  part, deciding it, and the search of the whole problem), so that the phase
+  timers do not move the two settings' totals. The timers run only in a test
+  build.
+- The timing job pins the process to one core (`taskset -c 0`), so
+  `in_parallel` runs no worker, and builds with the release profile, which has
+  no debug assertions: a build with them decides the whole problem again where
+  the shortcut proves, to check it (`derive::decide_formed`). The check job
+  uses the `gate` profile for that check.
+- The same job, on the same runner and core, times `whitefootc --check` and a
+  build from nothing of the program three times, as the references the study's
+  seconds are read against. A build today does not run the derivation, so
+  "the build and the derivation" is an estimate of a build after the switch.
+- The runner is a GitHub-hosted machine, which `decision
+  compiler-build-is-measured-on-the-downstream-programs` found too noisy to
+  show a change of 3% of a build. The comparison here is within one process
+  of one function's two settings, alternated, and the build is only a
+  reference: the verdict on the shortcut rests on the derivation's seconds
+  and on the answers.

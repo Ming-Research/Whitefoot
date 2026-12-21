@@ -139,8 +139,15 @@ impl KeptForm {
     }
 }
 
+/// What a test does with each function the checker builds an analysis phase
+/// for, instead of the recording's own judgments.
+pub(crate) type Visitor = Arc<dyn for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync>;
+
 #[derive(Default)]
 struct Recorded {
+    /// Where set, every built function is handed to it, and nothing else of
+    /// the recording runs.
+    visitor: Option<Visitor>,
     records: Vec<StateRecord>,
     keep: Vec<String>,
     /// Whether every function's form is kept.
@@ -237,6 +244,31 @@ impl Recording {
         Self(sink)
     }
 
+    /// A recording that hands each built function to `visitor`, keeps no
+    /// form and forms no state, fact sources or record of its own.
+    pub(crate) fn visiting(
+        visitor: impl for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync + 'static,
+    ) -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            visitor: Some(Arc::new(visitor)),
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
+    /// A recording that forms each function's fact sources through the new
+    /// checker's one path, and what the active checker answers for each
+    /// record, and keeps no form.
+    pub(crate) fn with_sources() -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            sources: true,
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
     /// A recording that also forms each function's fact sources, once under
     /// each corpus derivation, and keeps the form of every function, for
     /// the corpus tests that judge the kept forms.
@@ -286,6 +318,11 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let Some(Sink(recorded)) = current() else {
         return;
     };
+    let visitor = recorded.lock().unwrap_or_else(PoisonError::into_inner).visitor.clone();
+    if let Some(visitor) = visitor {
+        visitor(function, form, inputs);
+        return;
+    }
     let (keep, with_sources, waits, census, annotated) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
         let annotated = !recorded.wait_signatures.is_empty() && (recorded.wait_signatures.contains(&function.name.as_str())
