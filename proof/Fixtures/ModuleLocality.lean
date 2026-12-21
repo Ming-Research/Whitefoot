@@ -1,5 +1,6 @@
 import Fixtures.Modules
 import Whitefoot.ModuleInputs
+import Whitefoot.TypeProof.Sources
 
 /-!
 # Two pairs of programs that show what a module's verdict reads
@@ -14,6 +15,8 @@ show that the hypothesis can be met and is no stronger than needed.
   verdicts, while composition, which does read that record, differs.
 - Pair 2 differs in a named module's interface: the views differ, and the
   verdict changes from none to MOD-5.
+- Pair 3 differs only in a private type of another module that one fixed
+  operation supplier names as a result.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -303,5 +306,69 @@ def composesOf (p : Program) (e : EntryDecl) : Option Verdict :=
   ScopeView.of closureScope (privateFieldsInsideWith false) rootMod)
 #guard verdictOf (privateFieldsInsideWith true) rootMod == none
 #guard (verdictOf (privateFieldsInsideWith false) rootMod).map (·.rule) == some "MOD-5"
+
+/-! ## Pair 3: an operation result naming another module's private type
+
+The chapter 6 judgments are quantified over every supplier, including one
+`externalAt` refuses. Here the same supplier gives `imin` a result that
+neither its operands nor its type arguments name, and the two programs
+differ only in whether `data::Hidden` in `data/sign.wf` is `nocopy`. The
+caller compares the result with itself. -/
+
+private def hidden : Ty := .named (.program dataMod "Hidden") [] []
+
+private def supplying (t : Ty) : L3Params :=
+  { l3Fixture with opResult := fun op xs ys =>
+      if op == "imin" then some t else l3Fixture.opResult op xs ys }
+
+private def compareResult (restricted : Bool) : Program :=
+  let other : DeclView :=
+    { kind := .struct, name := "Hidden", site := signAt 0 20,
+      modifier := if restricted then .nocopy else .none,
+      fields := [{ name := "value", ty := tyP "u8", site := signAt 21 30 }] }
+  let a := lit "1" "u8" (mainAt 32 36)
+  let b := lit "2" "u8" (mainAt 38 42)
+  let caller := fnDef "test" rootMain 0 18
+    [letCall "x" (callW (here "imin") (mainAt 27 43) [("", a), ("", b)]) (mainAt 19 44),
+     stmt (.ret [.infix "==" (rd "x" (mainAt 52 53)) (rd "x" (mainAt 57 58)) (mainAt 52 58)]) (mainAt 45 59)]
+    { results := [{ name := "r", ty := tyN "Bool" }], row := [.lit "pure"] }
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, {}), (dataSign, { items := [.decl other] }), (rootIface, {}),
+     (rootMain, { items := [.decl caller] })]
+
+private def callerReports (l3 : L3Params) (p : Program) :=
+  tagged (chapter6Judgments fixtureParams l3) p rootMod
+
+#guard ScopeView.of closureScope (compareResult false) rootMod ==
+  ScopeView.of closureScope (compareResult true) rootMod
+#guard callerReports l3Fixture (compareResult false) == []
+#guard callerReports l3Fixture (compareResult true) == []
+-- externalAt reads the raw supplier, so both programs keep failing it.
+#guard [false, true].all fun b => !(L3.externalResults fixtureParams (supplying hidden) (compareResult b))
+#guard callerReports (supplying hidden) (compareResult false) ==
+  callerReports (supplying hidden) (compareResult true)
+-- The restricted input of #1555 gives the same reports as the whole program.
+#guard [false, true].all fun b =>
+  tagged (L3.ModuleInput.judgments fixtureParams (supplying hidden)) (compareResult b) rootMod ==
+    callerReports (supplying hidden) (compareResult b)
+
+/-! The read both typing rules use. It keeps a result whose program types
+come from the operands or the type arguments, at any depth, and withholds
+one that names any other program type. -/
+
+private def readAt (t : Ty) (ts us : List Ty) : Option Ty := (supplying t).readResult "imin" ts us
+
+private def option (t : Ty) : Ty := Ty.prelude "Option" [t]
+
+#guard readAt hidden [] [Ty.u8, Ty.u8] == none
+#guard readAt (option hidden) [] [Ty.u8, Ty.u8] == none
+#guard readAt (.run false hidden) [] [Ty.u8, Ty.u8] == none
+#guard readAt (option (.named (.program rootMod "Hidden") [] [])) [] [hidden] == none
+#guard readAt (option (option hidden)) [] [Ty.u8, option Ty.u8] == none
+#guard readAt Ty.bool [] [Ty.u8, Ty.u8] == some Ty.bool
+#guard readAt hidden [] [hidden] == some hidden
+#guard readAt hidden [option hidden] [Ty.u8] == some hidden
+#guard readAt (.run true (option hidden)) [] [Ty.u8, .run false (option hidden)] ==
+  some (.run true (option hidden))
 
 end Kernel.Modules.Fixtures
