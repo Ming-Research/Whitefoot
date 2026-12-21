@@ -1901,14 +1901,18 @@ program owes two things:
     own: touched, and that root's content is refused.
 
   With `coverPlaces` dropping ordinary roots, (b) and (d) fail to build
-  (run 50795254999 on `70ba16f31`).
+  (run 50796928841 on `52deeaa6c`).
 - The state monitor of `lake exe runs` decides `others`'s condition at
   every step of both first-case schedules (`checkUntouched`). It decides it
   for every activation it holds a witness of that is on no frame of the
   stepping strand, ready or waiting at a guard or a join. The code that
   keeps the root context's state root after its atomic statement must fail
   it (`FirstCaseStates.noLeave`). The counts are printed with the monitor's
-  report.
+  report: in each schedule the condition is decided 15 times, 7 of them
+  while the root context waits at its join, and holds each time (run
+  50800850604). With the check made to pass always, the `noLeave` control
+  reports no step and `lake exe runs` fails (the same run, on `02b7aca37`);
+  with the check as merged it passes (run 50800855008).
 
 **Members.** An overlap site's members have no symbolic code yet. They
 share their starter's bindings, so their reads may need a finer comparison
