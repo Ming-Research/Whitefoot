@@ -4508,9 +4508,9 @@ refuses that program, so it is left until a proof needs the name class.
 
 #1659 asked for `L3.InterfaceSlotsCovered`. It is not proved and stays
 `open` in `Whitefoot/theorems.txt`; two pieces are merged and the rest is
-named below. Size of the whole, from reading `slotsIn`, `slotsAt`,
-`applicationSlots`, `constSteps` and `stepSlot` against `normalize`: more
-than 3,000 lines, which is more than #1554's 2,000 to 3,000 for (b), (c), (d)
+named below. Size of the whole, an estimate from reading `slotsIn`,
+`slotsAt`, `applicationSlots`, `constSteps` and `stepSlot` against
+`normalize`: more than 3,000 lines, which is more than #1554's 2,000 to 3,000 for (b), (c), (d)
 and (f) together, because the two scopes `sb` and `sc` must agree in six
 families before a slot of one has a counterpart in the other: the group
 target of a head, the nominal and function parameters of a head, the length
@@ -4525,9 +4525,10 @@ the exclusion of the cross pair below.
   image, so equal streams of valid tokens split into equal images at the
   same places, token by token (`Pointwise`). It rests on `decide +kernel`
   facts about the spellings of the primitive table and the `infix_op`
-  atoms (a numeral, `fn`, `[]` and `<k>` are none of them). Validity is the
-  shape `SourceRecord.shape` already gives (`primTy`, an operator spelled as
-  `infix_op`).
+  atoms (a numeral, `fn`, `[]` and `<k>` are none of them). `Valid` is a
+  predicate on one token (a primitive keyword is in `primTy`, an operator
+  is spelled as `infix_op`); that `SourceRecord.shape` gives it is part of
+  stage (1) below.
 - The name classes (`SourceRecord.nameClass`, `aliasClass`, in
   `TypeProof/Domains.lean`). `kindShape` now requires a struct, enum,
   interface and binding to be named by a TYPEID and a function and a const by
@@ -4548,8 +4549,7 @@ the exclusion of the cross pair below.
   to test that identities read back apart. It no longer is a source record;
   the guard now asserts that (`!sourceRecords`) and keeps the rest (the unit
   is recorded, judged clean and its identities read back). No other
-  fixture needed a repair, so the #1607 count of 35 occurrences holds for
-  the others.
+  fixture needed a repair: the proof check passed on `41623a577`.
 
 **The three cases of #1554's questions.** None is a Lean theorem yet.
 - A type binder named like a module-level interface or binding: excluded by
