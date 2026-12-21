@@ -358,7 +358,7 @@ private theorem const_shape {d : DeclView} (h : shape d = true) (kind : d.kind =
     constName d.name = true ∧ typeTokens d.constTy = true ∧ values 1 d.cvalue = true := by
   simp only [shape, Bool.and_eq_true, and_assoc] at h
   have part := h.2.2.2.2.1
-  rw [if_pos (kind_beq kind)] at part
+  rw [ite_eq_left (kind_beq kind)] at part
   simpa only [Bool.and_eq_true, and_assoc] using part
 
 private theorem single_num {i : Int} {suffix : String} {rest : List CVTok}
