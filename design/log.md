@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 A Lean build from nothing is budgeted by an estimate of the whole model
+
+Nodes: development/verification
+
+Summary: For #1622 the architect chose option 1 of `initial-cells` for the owner. The decision lean-build-budget-follows-rebuild-size now gives a build with no restored Lake directory a scaled row too, estimated from the module timings main's last passing build kept in an entry of its own, and records the row of seconds it replaced. The decision new-budget-rows-are-set-from-the-runs-they-have now lets a scaled row that shares an estimate with another take that row's cells, and records the rejected cells from the six readings.
+
 ## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
 
 Nodes: language/soundness-proof

@@ -972,11 +972,13 @@ kept directory, so it follows the modules as they are. A change that slows
 modules is reported by the check before the merge of the work that makes it,
 which restores main's directory, and no longer once main has built it. A
 change that slows modules a little at a time is not reported at all by this
-row; builds from nothing, row `proof-build`, are what show the model's total,
-and its cells are those of 2026-12-08 until 20 of them exist per class (six
-exist). The seconds rows reported the slowdown for as long as the cells stayed,
-and also every growth of the model and every rebuild larger than the cell
-expected, which 5 of the 7 reports of item 1610 were.
+row. Until item 1622 the builds from nothing, row `proof-build`, were what
+showed the model's total, with the cells of 2026-12-08 until 20 of them existed
+per class (six existed); item 1622 gave them an estimate too, so they no longer
+show it (below, "Budgets for builds from nothing (item 1622)"). The seconds rows
+reported the slowdown for as long as the cells stayed, and also every growth of
+the model and every rebuild larger than the cell expected, which 5 of the 7
+reports of item 1610 were.
 
 ### A build with no estimate
 
@@ -1001,3 +1003,129 @@ s of work, over 4 processors), not 500 s. Linux has bash 4, which pads. The
 fixture now builds its names with `printf %02d` and fails on a name that is no
 module of the tree, so a stem written the wrong way is named and does not
 become a fixture of other modules. The whole script passes on macOS (19 s).
+
+## Budgets for builds from nothing (item 1622)
+
+Question: can the budget of a build from nothing grow with the model, and what
+slowdown does it report once it does? The row `proof-build` held its cells of
+seconds from 2026-12-08 (205 to 290 s), and the six builds from nothing of the
+25 hours before took 799 to 1233 s, 3 to 4 times their cells ("Why the wide
+cells had no data"). The cells wait for 20 builds of a class, and a build from
+nothing happens about once a day. The comparison was set before the numbers
+were read: a way is better if its budget follows the growth of the model and
+reports no build as it was measured; what it can report is listed beside it.
+
+### The growth
+
+`git ls-tree -r -l COMMIT proof/` counts the module files (`.lean`, 4th field
+bytes). `e41e8aa0b`, where the cells were set: 234 files, 4,626,943 bytes.
+`a87fa6c5323a`, the model of the six builds: 661 files, 15,389,528 bytes. That
+is 2.82 times the modules and 3.33 times the bytes. The builds from nothing took
+145.2 to 147.0 s (6975P-C), 150.1 s (9V45), 165.0 and 197.9 s (8573C) at
+`e41e8aa0b`, and 798.93 s, 817.92 s and 1032.50 s on the same three at
+`a87fa6c53` and `23cf406cd`: 5.2 to 6.3 times; 7763 took 220.9 s at 225
+modules (4,266,956 bytes at `7d2b357c2`) and 1196.07 to 1232.78 s now, 5.4 to
+5.6 times. The time grew about 1.9 times faster than the module count and 1.6
+times faster than the bytes (5.45 over 2.82 and over 3.33, on 6975P-C and 9V45),
+because the 375 modules added take 4.3 to 6.1 s each against 2.9 to 4.3 s for
+the 285 older ones ("Per-module time").
+
+### The ways
+
+| way | follows the growth | what it reports |
+| --- | --- | --- |
+| cells of seconds (as of 2026-12-08) | no | every build from nothing, 3 to 4 times over |
+| cells of seconds raised once from the six readings | not for long | the 6 readings are 3 on 7763, 1 each on 8573C, 6975P-C and 9V45 and none on 9V74, and the model grows 2.8 times in 12 days |
+| a budget in modules or in bytes | in part | content made heavier, as slowness: the builds of 2026-12-20 over the budget by 1.9 times (modules) or 1.6 times (bytes) if it fitted the builds of 2026-12-08 |
+| the module times main's last passing build kept, as the estimate of the whole model, in the scaled row of the restored build | yes | what makes a build from nothing slower than main's own last build of the same modules: the machine, the toolchain or the parallelism; a slowdown main has already built is in the estimate |
+| the same, with the times frozen when the cells were set and only new modules taken from the latest record | yes | the 285 older modules took 12% to 65% longer per module in 12 days (2.6 s to 2.9 to 4.3 s), content and environment not told apart, so all of it is reported as slowness, and the freezing is a step at each recompute |
+
+The fourth way was taken. The growth of the modules' own seconds is what the
+estimate follows, which the first three cannot do. The fifth reports the growth
+of old modules as slowness without a way to tell it from a heavier proof, as the
+estimate of the restored build would report a slowdown it has not yet built; it
+is not taken for that reason and because it adds a step to each recompute.
+
+### What a build from nothing is against the restored builds
+
+The six builds give their module seconds only in Lake's logs ("Per-module time":
+3099 s on 8573C, run 50586365879; 3532 s on 7763, run 50586196494; 2431 s on
+6975P-C, run 50585074698; 2476 s on 9V45, run 50583130878). The estimate the
+driver prints is the larger of the work over the processors and the longest
+chain, and the work of a build from nothing is the sum of its modules' seconds,
+over 4 processors (four on the hosted runners of the readings: lines 125, 402
+and 573 above); the longest chain is not known from the logs and is left out, so
+the numbers below are an approximation, not what the driver will print. With the
+budget of the scaled row, a build's seconds over (estimate plus 30 s) times 100
+are its seconds of the reference:
+
+| class | build, s | module seconds / 4, s | seconds of the reference | cell | restored builds that rebuilt over half: median, largest |
+| --- | ---: | ---: | ---: | ---: | --- |
+| epyc-7763 | 1196.07 (1210.87 and 1232.78 on other runs, the same sum) | 883.0 | 131.0 (132.6, 135.0) | 245 | 140.1, 180.3 (12 builds) |
+| xeon-8573c | 1032.50 | 774.8 | 128.3 | 245 | 100.1, 104.4 (3 builds) |
+| xeon-6975p | 798.93 | 607.8 | 125.3 | 170 | 90.2, 108.2 (19 builds) |
+| epyc-9v45 | 817.92 | 619.0 | 126.0 | 145 | 87.9, 95.3 (3 builds) |
+| epyc-9v74 | none | | | 170 | 108.5, 126.0 (9 builds) |
+
+(The restored builds are the readings of [`lean-stage-readings-2026-12-20.tsv`](lean-stage-readings-2026-12-20.tsv)
+that exit 0, are of a model of at least 650 modules, a class with a column and
+an estimate, and rebuilt more than half the modules, normalized as above.) The
+builds from nothing are 28% to 43% above those medians on three classes and 6%
+below on 7763; every one is under the cell its class has. The cell of 9V45 has
+15% over its build, the smallest margin of the five.
+
+The estimate also depends on the host that made it: for the one model of 661
+modules at `c4890ff7a`, the whole-model estimate was 705.4 s, 749.1 s and
+944.5 s (twice) in four readings of different classes, 34% from least to
+greatest. The cells of the restored build, 245, 170, 145, 245 and 170 s, are
+set from 196 such readings and hold that spread; the six builds from nothing
+have no estimate of their own to set cells from.
+
+### What was taken
+
+The owner ruled that the row `proof-build` takes the cells of `proof-build-cached`
+(245, 170, 145, 245 and 170 s, epyc-7763, epyc-9v74, epyc-9v45, xeon-8573c,
+xeon-6975p) as a scaled row of the same offset and reference, and keeps them
+until 20 builds from nothing of a class exist; the rule over the six
+approximate readings would give about 155, 155, 140, 155 and 155 s. It departs
+from the rule that a new row is set from the runs it has because those six runs
+have no estimate to set a scaled cell by; the readings above are the check that
+no build from nothing is over its cell. The cells of the five classes are the
+table's, and 9V74 has no reading of a build from nothing at all.
+
+Main's passing build writes `proof/whitefoot-times`, one line of milliseconds and
+module file for every module with an interval between Lake's setup and trace
+files (the interval the restored build's estimate uses), and `proof.yml` keeps it
+in an entry of its own, `proof-times-OS-HASH`, a few tens of kilobytes, which
+stays after the Lake directory (hundreds of megabytes) has been replaced. A build
+that restored no Lake directory takes the newest such entry, estimates the whole
+model from it as every module to build, and runs as `proof-build`; without an
+entry or with no module in it with a time it runs as `proof-build-unestimated`,
+class cold, whose cells of seconds stay as they were.
+
+### What is given up
+
+The estimate is the times of the modules in main's last passing build, so a
+slowdown that main has built is in the estimate of the build from nothing that
+follows, and it is not reported. What a build from nothing reports against the
+timings of main's last build is a machine, a toolchain or a degree of parallelism
+that got slower than when main last built these modules. A slowdown a change
+makes to modules, a little at a time, is reported by no row: the restored build's
+estimate took it in at the next build of main, and the build from nothing's does
+too. The accumulated slowing the item asked to report cannot be told from heavier
+proofs in these numbers, and any estimate from per-module times has that limit.
+The seconds of a build from nothing are still in every log, and their ratio to
+the estimate printed with them is the quantity to read when its cell is
+recomputed.
+
+### What the runs can and cannot show before the merge
+
+`proof.yml` and `fast.yml` run from main's files in the engine's checks, so the
+new restore and save steps do not run in the check of this work. The driver and
+its table run in `test-proof-check.sh` and `recompute-time-budgets.py
+--self-test`. The cache steps are written as the Lake directory's are and a
+temporary workflow checks them on a trial branch before the merge (the run is in
+the work's record); what only main can show is the first push to main after the
+merge, which should save a `proof-times-` entry, and the first build from nothing
+after it, whose log should have `estimated rebuild Y s of Y s ... every module to
+build` and a normalized time under its class's cell.
