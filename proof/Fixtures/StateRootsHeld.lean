@@ -216,4 +216,160 @@ def extraTarget : Lowered := { prog := [{
   (m.strand? []).any fun st => st.holding.isEmpty &&
     m.store.root? (.binding ([], 0) "r") == some (.ref (Place.binding ([], 0) "x"))
 
+/-! ## Where a frame's state selections come from (#1628)
+
+The third part of the proof shows that each state a frame's valid holder or
+argument temporary selects is the state of the statement open at the frame's
+node, which the strand holds, or a state the last recorded binding of one of
+the frame's entry targets selects. Its induction keeps more: the holder has a
+target rooted at the open statement's binding, and a valid statement binding
+stands only where its statement is open. Both readings are checked here on
+every interleaving. -/
+
+/-- The objects whose state a selection uses, its range base included. -/
+def statesOf (ts : List Place) (base : Option Place) : List ObjId :=
+  (ts.map (·.root) ++ base.toList.map (·.root)).filterMap fun
+    | .state o => some o
+    | _ => none
+
+/-- The objects whose state a binding of the activation selects. -/
+def bindingStates (store : Store) (act : ActId) (x : String) : List ObjId :=
+  match store.root? (.binding act x) with
+  | some held =>
+    match held.targets with
+    | some ts => statesOf ts held.base
+    | none => []
+  | none => []
+
+/-- The objects the last recorded binding of each reference parameter's entry
+target selects. -/
+def entryStates (trace : History) (act : ActId) (b : Body T) : List ObjId :=
+  b.params.flatMap fun
+    | (x, _, .ref) =>
+      match lastBind trace (.binding act (entryName x)) with
+      | some (_, ts, base) => statesOf ts base
+      | none => []
+    | _ => []
+
+def labelAt (b : Body T) (j : Nat) : Option (Option String) := (b.opensOnEntry[j]?).bind id
+
+/-- What the statement of the third part reads of one frame. Each origin can
+be left out, and with `validOnly` false the invalidated holders are read too. -/
+def originsB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : History)
+    (holding : List ObjId) (f : Frame Pt) (useLabel useEntry validOnly : Bool) : Bool :=
+  let isOpen := match labelAt b j with
+    | some (some _) => useLabel
+    | _ => false
+  let entry := if useEntry then entryStates trace f.act b else []
+  let origin := fun o => (isOpen && holding.contains o) || entry.contains o
+  (a.holders.all fun h => (validOnly && h.invalid.isSome) || (bindingStates store f.act h.name).all origin) &&
+  (List.range b.params.length).all fun i => (bindingStates store f.act (tempName "arg" i)).all origin
+
+def originsAt (L : Lowered) (ins : List (List (Option (AState T)))) (useLabel useEntry validOnly : Bool)
+    (m : Machine Pt) : Bool :=
+  m.ended.isSome || m.strands.all fun st =>
+    st.frames.all fun f =>
+      match L.prog[f.point.1]?, (ins.getD f.point.1 []).getD f.point.2 none with
+      | some b, some a => originsB b a f.point.2 m.store m.trace st.holding f useLabel useEntry validOnly
+      | _, _ => true
+
+def originsEverywhere (tc : TypeCells T) (L : Lowered)
+    (useLabel useEntry validOnly : Bool := true) : Bool :=
+  let ins := entries tc L
+  walk L env (originsAt L ins useLabel useEntry validOnly) (fun _ _ => ()) (fun _ _ => true) 60 ()
+    (Machine.start L)
+
+/-- What the induction keeps at a frame of a running or waiting-at-begin
+strand: a state selection not from an entry target is held and reached
+through a target rooted at the binding `binder` names, and a valid statement
+binding stands where its statement is open. -/
+def trackedB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : History)
+    (holding : List ObjId) (f : Frame Pt) (binder : ObjId → Option String) : Bool :=
+  let entry := entryStates trace f.act b
+  (a.holders.all fun h => h.invalid.isSome ||
+    (bindingStates store f.act h.name).all fun o =>
+      entry.contains o ||
+        match binder o with
+        | some x => holding.contains o && h.targets.any (·.root == .state x)
+        | none => false) &&
+  b.atomicBinders.all fun x =>
+    (a.holders.all fun h => h.name != x || h.invalid.isSome) || labelAt b j == some (some x)
+
+/-- With `byStore` the binding is any statement binding the store has naming
+the object, instead of the binding of the statement open at the node. -/
+def trackedAt (L : Lowered) (ins : List (List (Option (AState T)))) (byStore : Bool)
+    (m : Machine Pt) : Bool :=
+  m.ended.isSome || m.strands.all fun st =>
+    (match st.mode with
+     | .run | .atomic .. => false
+     | _ => true) ||
+    st.frames.all fun f =>
+      match L.prog[f.point.1]?, (ins.getD f.point.1 []).getD f.point.2 none with
+      | some b, some a =>
+        let binder : ObjId → Option String :=
+          if byStore then fun o => b.atomicBinders.find? fun x =>
+              m.store.root? (.binding f.act x) == some (.ref ⟨.state o, []⟩)
+          else fun _ => match labelAt b f.point.2 with
+            | some (some x) => some x
+            | _ => none
+        trackedB b a f.point.2 m.store m.trace st.holding f binder
+      | _, _ => true
+
+def trackedEverywhere (tc : TypeCells T) (L : Lowered) (byStore : Bool := false) : Bool :=
+  let ins := entries tc L
+  walk L env (trackedAt L ins byStore) (fun _ _ => ()) (fun _ _ => true) 60 () (Machine.start L)
+
+#guard originsEverywhere cells firstAtomic && trackedEverywhere cells firstAtomic
+#guard originsEverywhere cells statementInLoop && trackedEverywhere cells statementInLoop
+#guard originsEverywhere cells branchAndLoopInBlock && trackedEverywhere cells branchAndLoopInBlock
+#guard [true, false].all fun w => originsEverywhere statusCells (outsideBlock w ordinary) &&
+  trackedEverywhere statusCells (outsideBlock w ordinary)
+#guard originsEverywhere statusCells (withCallee (interference true) ordinary) &&
+  trackedEverywhere statusCells (withCallee (interference true) ordinary)
+#guard [false, true].all fun b => originsEverywhere cells (passState b) && trackedEverywhere cells (passState b)
+#guard originsEverywhere cells selfPass && trackedEverywhere cells selfPass
+#guard originsEverywhere cells emptyRange && trackedEverywhere cells emptyRange
+#guard originsEverywhere cells extraTarget && trackedEverywhere cells extraTarget
+
+-- Each origin is needed: the open statement inside a statement, an entry
+-- target in a callee and in a self transfer, and the reading skips the
+-- holders the analysis has invalidated.
+#guard !originsEverywhere cells firstAtomic (useLabel := false)
+#guard !originsEverywhere cells (passState true) (useEntry := false)
+#guard !originsEverywhere cells selfPass (useEntry := false)
+#guard !originsEverywhere statusCells (outsideBlock true ordinary) (validOnly := false)
+
+/-! ## Two statements on one object
+
+After the first statement ends, its binding still names the object in the
+store, and the second statement's binding names it too. The binding a
+holder's target must be rooted at is the open statement's, given by the
+node's label: taking it from the store instead finds the first one. -/
+
+def twoStatements : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("v", "u64", .ref), ("w", "u64", .ref), ("r", "u64", .ref),
+    ("q", "u64", .ref)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.atomicBegin "v" (B "h") []] [2],
+    nd [.formRef "r" (via "v")] [3],
+    nd [.atomicEnd "v"] [4],
+    nd [.scopeExit [["v"]]] [5],
+    nd [.atomicBegin "w" (B "h") []] [6],
+    nd [.formRef "q" (via "w")] [7],
+    nd [.atomicEnd "w"] [8],
+    nd [.scopeExit [["w"]]] [9],
+    nd [.scopeExit [["r", "q", "h"]]] [10],
+    nd [retStatus 0] []] }] }
+
+#guard statics cells twoStatements && realized cells twoStatements
+#guard heldEverywhere cells twoStatements
+#guard originsEverywhere cells twoStatements && trackedEverywhere cells twoStatements
+#guard !trackedEverywhere cells twoStatements (byStore := true)
+-- Inside the second statement both bindings name the object the strand holds.
+#guard (untilPoint twoStatements (0, 7) 30 (Machine.start twoStatements)).any fun m =>
+  (m.strand? []).any fun st => !st.holding.isEmpty &&
+    m.store.root? (.binding ([], 0) "v") == m.store.root? (.binding ([], 0) "w") &&
+    (m.store.root? (.binding ([], 0) "w")).isSome
+
 end OwnFixture.StateRootsHeld
