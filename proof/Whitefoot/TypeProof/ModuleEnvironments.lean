@@ -73,7 +73,7 @@ include h
 mutual
 /-- `evalCV` reads the inventory only at a `known` type and at the types it
 descends to, where the two inventories agree. -/
-theorem eval_eq : ∀ (cv : CValue) (t : Ty), known p m t →
+theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
     evalCV ((read p m).inventory pr l3) env cv t = evalCV (Inventory.ofProgram pr l3 p) env cv t
   | .ident x, t, kt => by
     simp only [evalCV, (h.rows t kt).1]
@@ -81,7 +81,7 @@ theorem eval_eq : ∀ (cv : CValue) (t : Ty), known p m t →
     obtain ⟨r1, -, r3⟩ := h.rows t kt
     simp only [evalCV, r1, r3]
     split
-    · rw [eval_list items _ (h.elements t kt _ (by assumption))]
+    · rw [evalList_agree items _ (h.elements t kt _ (by assumption))]
     · rfl
   | .str text, t, kt => by
     obtain ⟨r1, -, r3⟩ := h.rows t kt
@@ -96,12 +96,12 @@ theorem eval_eq : ∀ (cv : CValue) (t : Ty), known p m t →
       rfl
     · split
       · intro kt
-        rw [eval_fields values _ _ fun x hx => ?_]
+        rw [evalFields_agree values _ _ fun x hx => ?_]
         obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hx
         exact h.fields _ _ _ kt _ (by assumption) f (List.mem_append_left _ hf)
       · intro kt
         split
-        · rw [eval_fields values _ _ fun x hx => ?_]
+        · rw [evalFields_agree values _ _ fun x hx => ?_]
           obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hx
           exact h.fields _ _ _ kt _ (by assumption) f
             (List.mem_append_right _ (List.mem_flatMap.mpr
@@ -114,19 +114,19 @@ theorem eval_eq : ∀ (cv : CValue) (t : Ty), known p m t →
   | .unitLit, t, _ => by cases t <;> simp [evalCV]
   | .unresolved _ _, t, _ => by cases t <;> simp [evalCV]
 
-theorem eval_list : ∀ (vs : List CValue) (e : Ty), known p m e →
+theorem evalList_agree : ∀ (vs : List CValue) (e : Ty), known p m e →
     evalList ((read p m).inventory pr l3) env vs e = evalList (Inventory.ofProgram pr l3 p) env vs e
   | [], _, _ => by simp only [evalList]
   | c :: cs, e, ke => by
-    simp only [evalList, eval_eq c e ke, eval_list cs e ke]
+    simp only [evalList, evalCV_agree c e ke, evalList_agree cs e ke]
 
-theorem eval_fields : ∀ (vs : List CValue) (ts : List Ty) (fault : CFault), (∀ t ∈ ts, known p m t) →
+theorem evalFields_agree : ∀ (vs : List CValue) (ts : List Ty) (fault : CFault), (∀ t ∈ ts, known p m t) →
     evalFields ((read p m).inventory pr l3) env vs ts fault =
       evalFields (Inventory.ofProgram pr l3 p) env vs ts fault
   | [], [], _, _ => by simp only [evalFields]
   | c :: cs, t :: ts, fault, k => by
-    simp only [evalFields, eval_eq c t (k t List.mem_cons_self),
-      eval_fields cs ts fault fun x hx => k x (List.mem_cons_of_mem _ hx)]
+    simp only [evalFields, evalCV_agree c t (k t List.mem_cons_self),
+      evalFields_agree cs ts fault fun x hx => k x (List.mem_cons_of_mem _ hx)]
   | [], _ :: _, _, _ => by simp [evalFields]
   | _ :: _, [], _, _ => by simp [evalFields]
 end
@@ -156,13 +156,13 @@ theorem consts_eq (h : InventoryAgreement pr l3 p m) {seed : ConstEnv} {items : 
         items.foldl (passStep (Inventory.ofProgram pr l3 p)) env := fun env =>
     foldl_mem items env fun env c hc => by
       unfold passStep
-      rw [eval_eq h env c.value c.ty (k c hc)]
+      rw [evalCV_agree h env c.value c.ty (k c hc)]
   simp only [inner]
 
 /-! ## The value a kept const writes -/
 
 /-- A stream position whose remaining tokens are tokens of `ts`. -/
-abbrev Within (ts : List CVTok) (a : Option (List CValue × List CVTok)) : Prop :=
+abbrev StreamWithin (ts : List CVTok) (a : Option (List CValue × List CVTok)) : Prop :=
   ∀ vs r, a = some (vs, r) → ∀ t ∈ r, t ∈ ts
 
 /-- `cvalueOf` passes on only tokens of its input. -/
@@ -171,7 +171,7 @@ theorem cvalue_rest (sc : NameScope) : ∀ (fuel : Nat) (ts : List CVTok) (v : C
   | 0, ts, _, _, e => by cases ts <;> simp [cvalueOf] at e
   | _ + 1, [], _, _, e => by simp [cvalueOf] at e
   | fuel + 1, tok :: rest, v, r, e => by
-    have start : Within rest (some ([], rest)) := by
+    have start : StreamWithin rest (some ([], rest)) := by
       intro vs r' e'
       cases e'
       exact fun t ht => ht
@@ -179,9 +179,9 @@ theorem cvalue_rest (sc : NameScope) : ∀ (fuel : Nat) (ts : List CVTok) (v : C
     | list n =>
       simp only [cvalueOf] at e
       obtain ⟨⟨vs, r0⟩, hf, he⟩ := Option.map_eq_some_iff.mp e
-      have k : Within rest (some (vs, r0)) := by
+      have k : StreamWithin rest (some (vs, r0)) := by
         rw [← hf]
-        refine foldl_keep (Within rest) (fun a _ ha => ?_) _ _ start
+        refine foldl_keep (StreamWithin rest) (fun a _ ha => ?_) _ _ start
         intro vs' r' e'
         cases a with
         | none => simp at e'
@@ -198,9 +198,9 @@ theorem cvalue_rest (sc : NameScope) : ∀ (fuel : Nat) (ts : List CVTok) (v : C
     | construct q targs variant fields =>
       simp only [cvalueOf] at e
       obtain ⟨⟨vs, r0⟩, hf, he⟩ := Option.map_eq_some_iff.mp e
-      have k : Within rest (some (vs, r0)) := by
+      have k : StreamWithin rest (some (vs, r0)) := by
         rw [← hf]
-        refine foldl_keep (Within rest) (fun a _ ha => ?_) _ _ start
+        refine foldl_keep (StreamWithin rest) (fun a _ ha => ?_) _ _ start
         intro vs' r' e'
         cases a with
         | none => simp at e'
@@ -342,11 +342,11 @@ theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
   | 0, ts, _ => by cases ts <;> simp [cvalueOf]
   | _ + 1, [], _ => by simp [cvalueOf]
   | fuel + 1, tok :: rest, sub => by
-    have start : Within sc.d.cvalue (some ([], rest)) := by
+    have start : StreamWithin sc.d.cvalue (some ([], rest)) := by
       intro vs r e
       cases e
       exact fun t ht => sub t (List.mem_cons_of_mem _ ht)
-    have step : ∀ (a : Option (List CValue × List CVTok)), Within sc.d.cvalue a →
+    have step : ∀ (a : Option (List CValue × List CVTok)), StreamWithin sc.d.cvalue a →
         (a.bind fun (vs, r) => (cvalueOf (onto (read p m).program sc) r fuel).map fun (v, r') => (vs ++ [v], r')) =
           (a.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) := by
       intro a ha
@@ -356,8 +356,8 @@ theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
         obtain ⟨vs0, r1⟩ := x
         simp only [Option.bind_some]
         rw [cvalue_onto h fuel r1 (ha vs0 r1 rfl)]
-    have stays : ∀ (a : Option (List CValue × List CVTok)), Within sc.d.cvalue a →
-        Within sc.d.cvalue (a.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) := by
+    have stays : ∀ (a : Option (List CValue × List CVTok)), StreamWithin sc.d.cvalue a →
+        StreamWithin sc.d.cvalue (a.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) := by
       intro a ha vs' r' e'
       cases a with
       | none => simp at e'
@@ -372,7 +372,7 @@ theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
     | list n =>
       simp only [cvalueOf]
       congr 1
-      exact foldl_inv (Within sc.d.cvalue) (fun a _ ha => step a ha) (fun a _ ha => stays a ha) _ _ start
+      exact foldl_inv (StreamWithin sc.d.cvalue) (fun a _ ha => step a ha) (fun a _ ha => stays a ha) _ _ start
     | construct q targs variant fields =>
       have mem : CVTok.construct q targs variant fields ∈ sc.d.cvalue := sub _ List.mem_cons_self
       have ic : initializerConstruction (onto (read p m).program sc) q targs variant fields =
@@ -383,7 +383,7 @@ theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
       simp only [cvalueOf]
       rw [ic]
       congr 1
-      exact foldl_inv (Within sc.d.cvalue) (fun a _ ha => step a ha) (fun a _ ha => stays a ha) _ _ start
+      exact foldl_inv (StreamWithin sc.d.cvalue) (fun a _ ha => step a ha) (fun a _ ha => stays a ha) _ _ start
     | _ => simp only [cvalueOf]
 
 end Reads
@@ -430,14 +430,14 @@ def seenIn (n : ModId) (other : ModId → ConstEnv) :
       else ((other k).find? (·.1 == name)).map fun (_, t, v) => ((Modules.DeclRef.decl k name).text, t, v)
     | _ => none
 
-theorem items_eq (q : Modules.Program) (n : ModId) (decls : List (FileId × DeclView))
+theorem program_items (q : Modules.Program) (n : ModId) (decls : List (FileId × DeclView))
     (other : ModId → ConstEnv) :
     (constProgramWith pr l3 q n decls other).items =
       (rawConsts pr l3 q n (constsOf decls)).map fun c =>
         { c with value := c.value.renameIdents fun x =>
             ((readsIn n (identsFound pr l3 q n (constsOf decls))).lookup (c.name, x)).getD x } := rfl
 
-theorem visible_eq (q : Modules.Program) (n : ModId) (decls : List (FileId × DeclView))
+theorem program_visible (q : Modules.Program) (n : ModId) (decls : List (FileId × DeclView))
     (other : ModId → ConstEnv) :
     (constProgramWith pr l3 q n decls other).visible =
       (identsFound pr l3 q n (constsOf decls)).filterMap (seenIn n other) := rfl
@@ -462,7 +462,7 @@ theorem seen_eq {n : ModId} {o1 o2 : ModId → ConstEnv} (e : String × String �
       · rfl
       · rfl
 
-theorem scope_eq (q : Modules.Program) (n : ModId) (f : FileId) (d : DeclView) :
+theorem scope_onto (q : Modules.Program) (n : ModId) (f : FileId) (d : DeclView) :
     NameScope.of pr l3 q n f d = onto q (NameScope.of pr l3 p n f d) := rfl
 
 /-- A const's declared type is covered in its record. -/
@@ -500,7 +500,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
     obtain ⟨f, d⟩ := x
     have kb : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, kept _ hx, rfl⟩
     dsimp only
-    rw [scope_eq (p := p) (read p m).program n f d,
+    rw [scope_onto (p := p) (read p m).program n f d,
       cvalue_onto look fmt sp kb (d.cvalue.length + 1) d.cvalue (fun t ht => ht),
       tyOr_onto look fmt kb none (t := d.constTy) (const_cov fmt kb)]
   have hF : identsFound pr l3 (read p m).program n (constsOf decls) = identsFound pr l3 p n (constsOf decls) := by
@@ -515,8 +515,8 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
     try dsimp only
     rw [(look.names n f d hr).2.2.2.2 _ (single_name_covered (u := cvalueIdentUse y d.site) rfl)]
   refine ⟨?_, ?_⟩
-  · rw [items_eq, items_eq, hI, hF]
-  · rw [visible_eq, visible_eq, hF]
+  · rw [program_items, program_items, hI, hF]
+  · rw [program_visible, program_visible, hF]
     apply filterMap_mem
     intro e he
     apply seen_eq
