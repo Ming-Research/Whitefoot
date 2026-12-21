@@ -72,6 +72,22 @@ theorem under_slots {R : Root} {sub : Subscript} {q : Place} {h c : Nat} {offs :
     (hq : q.root = R) : under R (.elems q (slotPlaces sub q h c offs)) :=
   ⟨hq, fun e he => (slots_root e he).trans hq⟩
 
+/-- The entries a key set selects in a map lie under the map's root. -/
+theorem entriesAt_under {R : Root} {q : Place} {code : Nat} {y : Sel} (hq : q.root = R)
+    (h : entriesAt q code = some y) : under R y := by
+  unfold entriesAt at h
+  cases hk : Prelude.KeySet.capturedKeys code with
+  | none => simp [hk] at h
+  | some keys =>
+    simp only [hk] at h
+    by_cases nd : (keys.map q.entry).Nodup
+    · simp only [nd, ↓reduceIte, Option.some.injEq] at h
+      subst h
+      refine ⟨hq, fun e he => ?_⟩
+      obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
+      exact hq
+    · simp [nd] at h
+
 omit [DecidableEq Ty] in
 /-- A step other than a referent step selects under the root it starts at. -/
 theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Root} {z y : Sel}
@@ -94,6 +110,20 @@ theorem selStep_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {R : Ro
       simp only [selStep, Option.some.injEq] at h
       subst h
       exact hq
+    case key i =>
+      simp only [selStep] at h
+      split at h
+      all_goals first
+        | (simp only [Option.some.injEq] at h
+           subst h
+           exact hq)
+        | cases h
+    case keys i =>
+      simp only [selStep] at h
+      split at h
+      all_goals first
+        | exact entriesAt_under hq h
+        | cases h
     case index t i =>
       simp only [selStep] at h
       cases hd : descriptor st q with
