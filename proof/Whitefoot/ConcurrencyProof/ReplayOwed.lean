@@ -58,15 +58,16 @@ structure Ended (m n : Machine P) (os : List ObjId) (pend : List Pending) : Prop
   others : ∀ x, x ∉ os → n.obj? x = m.obj? x
   live : ∀ x, (n.obj? x).map Obj.live = (m.obj? x).map Obj.live
   queued : ∀ q ∈ pend, ∃ x ∈ os, q = .endOfLife x none
+  length : pend.length ≤ os.length
   trace : ReplaySides.Adds NoAccess m n
 
 theorem Ended.nil (m : Machine P) : Ended m m [] [] :=
-  ⟨rfl, rfl, rfl, fun _ _ => rfl, fun _ => rfl, by simp, ReplaySides.Adds.refl m⟩
+  ⟨rfl, rfl, rfl, fun _ _ => rfl, fun _ => rfl, by simp, Nat.le_refl _, ReplaySides.Adds.refl m⟩
 
 theorem Ended.trans {m n u : Machine P} {os os' : List ObjId} {p p' : List Pending}
     (a : Ended m n os p) (b : Ended n u os' p') : Ended m u (os ++ os') (p ++ p') := by
   refine ⟨b.store.trans a.store, b.walks.trans a.walks, b.strands.trans a.strands, ?_,
-    fun x => (b.live x).trans (a.live x), ?_, a.trace.trans b.trace⟩
+    fun x => (b.live x).trans (a.live x), ?_, ?_, a.trace.trans b.trace⟩
   · intro x hx
     exact (b.others x fun h => hx (List.mem_append_right _ h)).trans
       (a.others x fun h => hx (List.mem_append_left _ h))
@@ -76,6 +77,8 @@ theorem Ended.trans {m n u : Machine P} {os os' : List ObjId} {p p' : List Pendi
       exact ⟨x, List.mem_append_left _ hx, e⟩
     · obtain ⟨x, hx, e⟩ := b.queued q h
       exact ⟨x, List.mem_append_right _ hx, e⟩
+  · simp only [List.length_append]
+    exact Nat.add_le_add a.length b.length
 
 theorem endOne {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pending}
     (h : endHandle m s o none = .ok (n, pend)) : Ended m n [o] pend := by
@@ -87,7 +90,7 @@ theorem endOne {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pending
     · cases h
     · have base : Ended m ((m.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit s
           [.handleEnd o]) [o] [] := by
-        refine ⟨?_, ?_, ?_, ?_, ?_, by simp, ?_⟩
+        refine ⟨?_, ?_, ?_, ?_, ?_, by simp, by simp, ?_⟩
         · rw [Machine.emit_store]
           rfl
         · rw [emit_walks]
@@ -110,7 +113,7 @@ theorem endOne {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pending
           cases e
       split at h
       · cases h
-        refine { base with queued := ?_ }
+        refine { base with queued := ?_, length := by simp }
         intro q hq
         refine ⟨o, List.mem_singleton_self _, ?_⟩
         simpa using hq
@@ -424,6 +427,229 @@ theorem walkApart {x n : Machine P} {s : StrandId} {st : Strand P} {r : Root}
           rw [outMid] at cnt
           simp only [Machine.outstanding, hx, hm, Option.map_some, Option.getD_some] at cnt
           omega
+
+/-! ## Steps owed that give no state to a close -/
+
+/-- A step owed other than an end of life that gives the object's state to
+a close. -/
+def calm : Pending → Bool
+  | .endOfLife _ (some _) => false
+  | _ => true
+
+theorem calm_append {ps L : List Pending} (h : ∀ p ∈ L, calm p = true) :
+    ∀ p ∈ ps ++ L, p ∈ ps ∨ calm p = true := by
+  intro p hp
+  rcases List.mem_append.mp hp with a | b
+  · exact .inl a
+  · exact .inr (h p b)
+
+theorem calm_map {α : Type} {L : List α} {f : α → Pending} (h : ∀ x, calm (f x) = true) :
+    ∀ p ∈ L.map f, calm p = true := by
+  intro p hp
+  obtain ⟨x, _, rfl⟩ := List.mem_map.mp hp
+  exact h x
+
+/-- A step a strand owes queues only calm steps in front of the rest. -/
+theorem pendingCalm {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
+    (h : pendingStep m st p = .next n e) :
+    ∃ X : Strand P, n.strands = Strands.setL m.strands X ∧ X.id = st.id ∧
+      ∀ q ∈ X.pending, q ∈ st.pending ∨ calm q = true := by
+  cases p with
+  | release q walk =>
+    simp only [pendingStep] at h
+    split at h
+    · rename_i m' pend rel
+      cases h
+      obtain ⟨_, _, mid, _, _, _, _, mstrands, _, _, E, _, _, _⟩ := released rel
+      refine ⟨_, ?_, rfl, ?_⟩
+      · rw [Strands.setStrand_strands, E.strands, mstrands]
+      · intro x hx
+        rcases List.mem_append.mp hx with a | b
+        · obtain ⟨y, _, rfl⟩ := E.queued x a
+          exact .inr rfl
+        · exact .inl b
+    · cases h
+  | endOfLife o r =>
+    simp only [pendingStep] at h
+    split at h
+    · rename_i m' pend life
+      cases h
+      refine ⟨_, by rw [Strands.setStrand_strands, endOfLife_strands life], rfl, ?_⟩
+      intro x hx
+      rcases List.mem_append.mp hx with a | b
+      · simp only [endOfLife] at life
+        repeat' split at life
+        all_goals first
+          | contradiction
+          | (simp only [Except.ok.injEq, Prod.mk.injEq] at life
+             obtain ⟨_, rfl⟩ := life
+             first
+               | (simp at a; done)
+               | (rw [List.mem_singleton] at a
+                  subst a
+                  exact .inr rfl))
+      · exact .inl b
+    · cases h
+  | drop act =>
+    simp only [pendingStep] at h
+    split at h
+    · cases h
+    · cases h
+      exact ⟨_, by rw [Strands.setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands],
+        rfl, fun q hq => .inl hq⟩
+
+/-! ## A measure of the cleanup still owed -/
+
+/-- An object record's weight: a live object's handles and two more. -/
+def weight : Option Obj → Nat
+  | some ob => if ob.live then ob.handles + 2 else 0
+  | none => 0
+
+/-- The sum of `f` over the identities `K`. -/
+def msum (f : ObjId → Nat) : List ObjId → Nat
+  | [] => 0
+  | k :: K => f k + msum f K
+
+theorem msum_le {f g : ObjId → Nat} : ∀ {K : List ObjId}, (∀ k ∈ K, f k ≤ g k) → msum f K ≤ msum g K
+  | [], _ => Nat.le_refl _
+  | k :: K, h => by
+    simp only [msum]
+    have a := h k List.mem_cons_self
+    have b := msum_le (K := K) (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    omega
+
+theorem msum_drop {f g : ObjId → Nat} {a : ObjId} {d : Nat} :
+    ∀ {K : List ObjId}, a ∈ K → (∀ k ∈ K, f k ≤ g k) → f a + d ≤ g a → msum f K + d ≤ msum g K
+  | [], mem, _, _ => by cases mem
+  | k :: K, mem, h, ha => by
+    simp only [msum]
+    have rest := msum_le (K := K) (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    have hk := h k List.mem_cons_self
+    rcases List.mem_cons.mp mem with e | mem'
+    · rw [e] at ha
+      omega
+    · have := msum_drop mem' (fun x hx => h x (List.mem_cons_of_mem _ hx)) ha
+      omega
+
+theorem msum_add {f g : ObjId → Nat} : ∀ K : List ObjId,
+    msum (fun k => f k + g k) K = msum f K + msum g K
+  | [] => rfl
+  | k :: K => by
+    simp only [msum, msum_add K]
+    omega
+
+theorem msum_hit {a : ObjId} : ∀ {K : List ObjId}, a ∈ K → 1 ≤ msum (fun k => List.count k [a]) K
+  | [], mem => by cases mem
+  | k :: K, mem => by
+    simp only [msum]
+    rcases List.mem_cons.mp mem with e | mem'
+    · have one : List.count k [a] = 1 := by rw [e]; simp
+      omega
+    · have := msum_hit mem'
+      omega
+
+/-- Each object a list names once or more is counted, where the identities
+name every one. -/
+theorem msum_count : ∀ {L K : List ObjId}, (∀ a ∈ L, a ∈ K) → L.length ≤ msum (fun k => L.count k) K
+  | [], _, _ => Nat.zero_le _
+  | a :: L, K, h => by
+    have ih := msum_count (L := L) (K := K) (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    have hit : 1 ≤ msum (fun k => List.count k [a]) K := msum_hit (h a List.mem_cons_self)
+    have split : msum (fun k => List.count k (a :: L)) K =
+        msum (fun k => List.count k [a]) K + msum (fun k => List.count k L) K := by
+      rw [← msum_add]
+      congr 1
+      funext k
+      rw [show a :: L = [a] ++ L from rfl, List.count_append]
+    rw [split, List.length_cons]
+    omega
+
+theorem some_of_outstanding {x : Machine P} {a : ObjId} (h : 0 < x.outstanding a) :
+    (x.obj? a).isSome = true := by
+  unfold Machine.outstanding at h
+  cases hx : x.obj? a with
+  | none =>
+    rw [hx] at h
+    simp at h
+  | some _ => rfl
+
+/-- An object a machine records is named by its records' identities. -/
+theorem keyOf {x : Machine P} {k : ObjId} (h : (x.obj? k).isSome = true) :
+    k ∈ x.objects.map Prod.fst := by
+  unfold Machine.obj? at h
+  cases hf : x.objects.find? (·.1 == k) with
+  | none =>
+    rw [hf] at h
+    cases h
+  | some p =>
+    have mem := List.mem_of_find?_eq_some hf
+    have eq := List.find?_some hf
+    exact List.mem_map.mpr ⟨p, mem, by simpa using eq⟩
+
+/-- The ends of handles a release makes lower each object's weight by the
+handles of it the value held. -/
+theorem weight_ended {x mid n : Machine P} {os : List ObjId} {pend : List Pending}
+    (dead : OtherStep.DeadZero x) (objects : mid.objects = x.objects) (E : Ended mid n os pend)
+    (count : ∀ k, n.outstanding k + os.count k = mid.outstanding k) (k : ObjId) :
+    weight (n.obj? k) + os.count k = weight (x.obj? k) := by
+  have midObj : mid.obj? k = x.obj? k := by unfold Machine.obj?; rw [objects]
+  have c := count k
+  have l := E.live k
+  rw [midObj] at l
+  unfold Machine.outstanding at c
+  rw [midObj] at c
+  cases hx : x.obj? k with
+  | none =>
+    rw [hx] at l c
+    cases hn : n.obj? k with
+    | none =>
+      rw [hn] at c
+      simp only [Option.map_none, Option.getD_none] at c
+      simp only [weight]
+      omega
+    | some ob' =>
+      rw [hn] at l
+      simp at l
+  | some ob =>
+    cases hn : n.obj? k with
+    | none =>
+      rw [hn, hx] at l
+      simp at l
+    | some ob' =>
+      rw [hn, hx] at l
+      rw [hn, hx] at c
+      simp only [Option.map_some, Option.some.injEq] at l
+      simp only [Option.map_some, Option.getD_some] at c
+      simp only [weight, l]
+      cases hl : ob.live
+      · have z := dead k ob hx hl
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        omega
+      · simp only [↓reduceIte]
+        omega
+
+/-- The release's ends lower the total weight by at least the number of
+handles ended. -/
+theorem msum_ended {x mid n : Machine P} {os : List ObjId} {pend : List Pending}
+    (dead : OtherStep.DeadZero x) (objects : mid.objects = x.objects) (E : Ended mid n os pend)
+    (count : ∀ k, n.outstanding k + os.count k = mid.outstanding k) {K : List ObjId}
+    (cover : ∀ a ∈ os, a ∈ K) :
+    msum (fun k => weight (n.obj? k)) K + os.length ≤ msum (fun k => weight (x.obj? k)) K := by
+  have sum := msum_add (f := fun k => weight (n.obj? k)) (g := fun k => os.count k) K
+  have point : msum (fun k => weight (n.obj? k) + os.count k) K = msum (fun k => weight (x.obj? k)) K := by
+    congr 1
+    funext k
+    exact weight_ended dead objects E count k
+  have many := msum_count (L := os) (K := K) cover
+  omega
+
+/-- An object whose handles a release ends was recorded before it. -/
+theorem ended_recorded {mid n : Machine P} {os : List ObjId}
+    (count : ∀ k, n.outstanding k + os.count k = mid.outstanding k) {a : ObjId} (mem : a ∈ os) :
+    (mid.obj? a).isSome = true := by
+  have pos : 0 < os.count a := List.count_pos_iff.mpr mem
+  have c := count a
+  exact some_of_outstanding (by omega)
 
 end ReplayOwed
 end Kernel
