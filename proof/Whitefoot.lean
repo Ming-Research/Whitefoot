@@ -419,6 +419,7 @@ import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
 import Whitefoot.OwnProofs.ConsumeKeeps
+import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.Calls
