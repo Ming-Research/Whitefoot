@@ -6149,33 +6149,42 @@ the second write has hidden the first.
 For [OP-10], `evRow` in `Fixtures/Lowering.lean` saves the selected
 window once. In `nestedTake` the base is logical offset zero in a ring
 of two windows. The first length, head and capacity reads and the
-consumption name the first window and its last slot. The destination
-write precedes shortening. The altered rows write two empty windows
-into the outer ring there. The two possible length writes both put
-zero. `windowChecks` checks the addresses in the actual execution.
-Program checks, entry agreement, sharing and trace checks pass on all four.
+consumption name the first window and its last slot. The length write
+follows the consumption at once and the destination write follows the length
+write (item 1617; the destination used to be written first). The altered rows
+(`moveLength`) write the length at slot 0 or slot 1 of the ring, then
+replace the ring with two empty windows. The two possible length writes both
+put zero. `windowChecks` checks the addresses in the actual execution.
+Program checks, entry agreement, sharing and trace checks pass on all three.
 
-| Destination and replacement head | Length written at slot | Same address as first read | Matches selection at write | Old run passes | Revised run passes |
-| --- | --- | --- | --- | --- | --- |
-| Fresh destination, no replacement | 0 | yes | yes | yes | yes |
-| Ring, 0 | 0 | yes | yes | yes | yes |
-| Ring, 1 | 0 | yes | no | no | no |
-| Ring, 1 | 1 | no | yes | yes | no |
+| Destination | Length written at slot | Same address as first read | Run passes |
+| --- | --- | --- | --- |
+| Fresh destination, no replacement | 0 | yes | yes |
+| Ring | 0 | yes | yes |
+| Ring | 1 | no | no |
 
-The last two rows separate the two requirements. Checking each access
-in its own store still matters. Equality of the two addresses adds
-exactly the link lost when the intervening write changes the selection.
-The graph exercising it can use the ring as destination because
-`evTyped` checks the take's base and last step and `nodeFormed` asks
-for an owned destination. The same-address control shows the limit of
-this result. This test concerns the window address only. It does not
-validate the destination's element type or the operation's returned value.
+The last row fails the step's own access check: the length write is not at
+the place the static access selects in the store before it. Before item 1617
+the destination write came first, so a ring replaced there moved that
+selection, and two more rows could be built: a write at the first read's
+address that the recomputed selection did not match, and a write at the
+recomputed address that differed from the first read, which only the
+equality of the two addresses caught. With the length written before the
+destination nothing is written between the first read and the length write
+that changes the window's resolution, so neither row can be built. The
+equality of the two addresses stays: `takeAddresses` gives it to
+`RowPopShares`. The graph exercising the table can use the ring as
+destination because `evTyped` checks the take's base and last step and
+`nodeFormed` asks for an owned destination. The same-address control shows
+the limit of this result. This test concerns the window address only. It does
+not validate the destination's element type or the operation's returned value.
 
 **Change tried.** In `Whitefoot/Realizes.lean`, keep `stepActs` and
 add the two links to `stepLeaves`. Walk the events only for nodes with
 a preparation or take. Advance the state by `evStep`, the event number
 by one and the access count by the length of `evAccesses`. For a take,
-skip the address reads and compare the places at offsets zero and five,
+skip the address reads and compare the places at offsets zero and five (four
+since item 1617 put the length write before the result write),
 requiring both accesses. For a preparation compare each reference
 argument with the corresponding temporary at the end of its own event,
 including an empty range's base and all slots in order. Keep the final
@@ -6413,8 +6422,9 @@ and head 2. Its logical last element is at physical slot 0. The trace
 check expects the six accesses between the other reads to use slot 0 for
 the consumption and the same length address for the read and the write.
 The final store must hold the first element and have length 1. The
-`nestedTake` and `takeAfterRead` cases above exercise the independent
-checks for equality across the take and agreement at the final write.
+`nestedTake` and `takeAfterRead` cases above exercise the equality of the
+length write's address with the first read's and the agreement of each access
+with the place it selects.
 
 The [proof check on `4bdc13f2c`](https://github.com/Ming-Research/Whitefoot/actions/runs/49814647292/job/153480580018)
 passed the new fixture and the existing controls. The theorem table on
@@ -6864,11 +6874,13 @@ Per kind of access, in accepted programs:
   `useLeaves`), so each consumption passed the tests for it and left the
   descriptor words its selection reads (`wordsKept`). #1334 applies the
   theorem to each consumption for that holder.
-- An end take's length write follows the take and the write of its target.
-  Its address is the one the first length read saved (`takeAddresses`), and
-  the result goes to a whole binding. #1334 carries the window's selection
-  across the last-slot consumption (`RowPopShares`) and the result write
-  (`RowEditShares`) to supply the premise at the saved length address.
+- An end take's length write follows the take, and the write of its target
+  follows the length write (item 1617 put them in that order; the model had
+  written the target first). Its address is the one the first length read
+  saved (`takeAddresses`), and the result goes to a whole binding. #1334
+  carries the window's selection across the last-slot consumption
+  (`RowPopShares`) to supply the premise at the saved length address; the
+  result write is `RowEditShares`'s.
 - An exchange's second write follows the first. Both reads leave the store
   as it is, [OP-11] with decision `swap-excludes-possible-ancestry` excludes
   the first target being a proper ancestor of the second, so the second
@@ -6951,8 +6963,8 @@ the window is invalidated by the take even at offset zero. With different
 reference parameters, the existing `emptyAtTake` cases distinguish an
 unsupported positive apart answer for two aliases from a grounded answer
 for different windows. The length at the range's bound is still available
-after the slot consumption and result write in both cases. It is the length
-write that can lose the bound at the same base.
+after the slot consumption in both cases. It is the length write, which
+follows the consumption, that can lose the bound at the same base.
 
 A source for a future proof is the reason the judgment returned separation
 from the filled part. [WIN-2] compares a range and the filled part at the
@@ -7204,7 +7216,11 @@ an access's written steps hold no referent step. The other findings are these:
   unrealized, with `RowEventsAgree` and `FrameAgrees` findings. After the take's
   row the new value's window has length 0 while slots 0 and 1 still hold their
   nodes. The length write lands in the value the result write put there. The
-  model writes the result binding before the length (`Realizes.lean:253-262`).
+  model wrote the result binding before the length (`Realizes.lean:253-262`);
+  item 1617 corrected the order, and the two programs are now fixtures of
+  `OwnershipTargets.lean` (`takeUnderDestination`,
+  `takeUnderDestinationViaRef`) that realize their node and keep the window's
+  length 2 and both slots.
   The specification makes `take_back` write the window's length
   (`spec/next/kernel-appendix.md:168`, `spec/next/kernel-spec.md:1482`), and
   `set` evaluates its right side before its target (`spec/next/kernel-spec.md:497`).
@@ -7265,8 +7281,8 @@ three access theorems, and none of `RowInvalidationSound`,
 accesses in order and carries the witness of every holder valid before the
 event that the event writes no reference to (`Passes`):
 - The end take. `RowPopShares` no longer takes the selection of its access's
-  location. The model's order of the take's two writes, found above, is left
-  as it is and reported for an item of its own.
+  location. The model's order of the take's two writes, found above, is
+  corrected by item 1617.
 - The assignment. `RowEditAccess.sharesOfAnswers` carries a holder on the
   judgment's answers at each access, in place of its survival of the whole
   event, and `rowEditShares` follows from it. The written place's holder,
