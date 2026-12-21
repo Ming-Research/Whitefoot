@@ -1917,7 +1917,7 @@ theorem launchStep [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame P}
   rw [reach] at move
   simp only [frames, row] at move
   rw [← frames] at move
-  have h := launchLife (c := c) (store := store) (evs := evs) ok.toValidAny (Target.abs ok.target)
+  have h := launchLife (_c := c) (store := store) (evs := evs) ok.toValidAny (Target.abs ok.target)
     lookup frames move
   exact h
 

@@ -236,7 +236,9 @@ private theorem entry_outside {s : Store} {act : ActId} {name : String}
         Bool.true_or, Bool.and_eq_true] at ok
       rcases under with ⟨p, hp, covers⟩ | ⟨es, he⟩
       · have mem : p ∈ h.targets.getD [] := by
-          cases h <;> simp [rootSel, hs, ovPlaces, Sel.places, Held.targets] at hp
+          cases h <;> first
+            | (simp [rootSel, hs, ovPlaces, Sel.places, Held.targets] at hp; done)
+            | simpa [rootSel, hs, ovPlaces, Sel.places, Held.targets] using hp
         have hq := List.all_eq_true.mp ok.1 p mem
         unfold outsideAct
         rw [(ov_covers_iff.mp covers).1]
@@ -324,7 +326,9 @@ private theorem local_location {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {
     | none => simp [rootSel, get, ovPlaces] at hr
     | some v =>
       have tm : r ∈ v.targets.getD [] := by
-        cases v <;> simp [rootSel, get, ovPlaces, Held.targets, Sel.places] at hr
+        cases v <;> first
+          | (simp [rootSel, get, ovPlaces, Held.targets, Sel.places] at hr; done)
+          | simpa [rootSel, get, ovPlaces, Held.targets, Sel.places] using hr
       exact (ov_entry_outside outside binder get r tm name actual).elim
 
 private theorem not_entry {x : RowAccess d.toRowRun} (writes : x.access.writes = true) (name : String) :
@@ -902,7 +906,7 @@ private theorem new_reference {x : RowAccess d.toRowRun} {h : Held} {ts : List P
     refine ⟨?_, shape_of_held (selects_eq eq) siblings distinct⟩
     rw [root]
     have base : (match h.base with | some b => outsideAct d.f.act b | none => true) = true := by
-      cases he : h.base <;> simp [he]
+      cases he : h.base <;> first | (simp [he]; done) | simpa [he] using baseOutside
     simp only [passedOutside]
     apply Bool.or_eq_true_iff.mpr
     right

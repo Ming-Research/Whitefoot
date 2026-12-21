@@ -418,7 +418,7 @@ theorem Agree.stepsKnown (P : Follow) (hP : P ∈ [copyFollow, dropFollow, eqFol
   · intro u hu
     rcases List.mem_append.mp hu with hu | hu
     · exact h.ownedKnown ht u hu
-    · exact h.stateKnown ht u hu
+    · exact Agree.stateKnown ht u hu
   · exact h.ownedKnown ht
   · exact h.ownedKnown ht
 
