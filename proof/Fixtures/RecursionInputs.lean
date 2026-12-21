@@ -28,11 +28,17 @@ def inputFN6 (p : Program) (m : ModId) : List Staged :=
 def agrees (p : Program) : Bool :=
   !p.unitModules.isEmpty && p.unitModules.all fun m => inputFN6 p m == originalFN6 p m
 
-def probe (name : String) (p : Program) : IO Unit := do
-  IO.println s!"{name}: units {repr p.unitModules}"
-  for m in p.unitModules do
-    IO.println s!"{name}: {repr m} original {repr (originalFN6 p m)}"
-    IO.println s!"{name}: {repr m} input {repr (inputFN6 p m)}"
+/-- No other unit module has an FN-6 report. -/
+def onlyIn (p : Program) (m : ModId) : Bool :=
+  p.unitModules.all fun n => n == m || originalFN6 p n == []
+
+/-- Each report's rule, site and payload. -/
+def shown (xs : List Staged) : List (Modules.Stage × String × Site × List String) :=
+  xs.map fun r => (r.1, r.2.rule, r.2.site, r.2.payload)
+
+def named (m : ModId) (n : String) : String := DeclRef.text (.decl m n)
+
+def fnOf (m : ModId) (n : String) (xs : List L3.Argument) : L3.Argument := .function (.decl m n) xs
 
 open BundleSelection
 
@@ -52,7 +58,11 @@ def growsInX : Program :=
   { p with records := p.records.map fun (f, r) =>
       (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl d] } else r) }
 
-#eval probe "growsInX" growsInX
+#guard agrees growsInX
+#guard onlyIn growsInX x
+#guard shown (inputFN6 growsInX x) ==
+  [(.semantic, "FN-6", ⟨x.interfaceFile, 48, 72⟩, [named x "P", named x "P",
+    L3.ArgumentTable.render (.nominal (.prelude "Option") [.typeParam 0])])]
 
 /-- x's implementation record holds `nh<fn work>` and `nk<fn work>`, each
 returning `work()`, and `nf<fn w>`, whose body returns
@@ -71,7 +81,18 @@ def forwardsInX : Program :=
     host := { p.host with files := p.host.files ++ [xImpl] }
     records := p.records ++ [(xImpl, { items := ds.map .decl })] }
 
-#eval probe "forwardsInX" forwardsInX
+-- Each changed argument on the cycle has its own report: the call to nh
+-- and the actual `fn nf::<fn w>` passed to nk, directly and through nh's
+-- formal. All three sit at the supplying call.
+#guard agrees forwardsInX
+#guard onlyIn forwardsInX x
+#guard shown (inputFN6 forwardsInX x) ==
+  [(.semantic, "FN-6", mainAt 263 268, [named x "nf", named x "nh", named x "nk", named x "nf",
+     L3.ArgumentTable.render (fnOf x "nk" [fnOf x "nf" [.fnParam 0]])]),
+   (.semantic, "FN-6", mainAt 263 268, [named x "nf", named x "nk", named x "nf",
+     L3.ArgumentTable.render (fnOf x "nf" [.fnParam 0])]),
+   (.semantic, "FN-6", mainAt 263 268, [named x "nh", named x "nk", named x "nf", named x "nh",
+     L3.ArgumentTable.render (fnOf x "nf" [.fnParam 0])])]
 
 /-! ## Two modules
 
@@ -89,6 +110,10 @@ def twoModules : Program :=
     [(dataIface, { items := [.decl apply] }), (dataSign, {}), (rootIface, {}),
      (rootMain, { items := [.decl plainDef, .decl g, .decl useA] })]
 
-#eval probe "twoModules" twoModules
+#guard agrees twoModules
+#guard onlyIn twoModules rootMod
+#guard shown (inputFN6 twoModules rootMod) ==
+  [(.semantic, "FN-6", mainAt 103 108, [named rootMod "g", named rootMod "g",
+    L3.ArgumentTable.render (.nominal (.prelude "Option") [.typeParam 0])])]
 
 end Kernel.Modules.Fixtures.RecursionInputs
