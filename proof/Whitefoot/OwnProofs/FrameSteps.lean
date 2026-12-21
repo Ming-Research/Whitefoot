@@ -94,6 +94,12 @@ theorem emit_quiet {t : History} {x : Machine P} (base : x.trace = t) (sid : Str
   · exact quiet_append hq
   · exact fun _ => rfl
 
+/-- An emission after a step that keeps every last binding keeps them. -/
+theorem emit_then {t : History} {x : Machine P} (base : Silent t x.trace) (sid : StrandId)
+    (ks : List EvKind) (hq : ∀ k ∈ ks, ∀ r ts b, k ≠ .refBind r ts b) :
+    Silent t (x.emit sid ks).trace :=
+  base.trans (emit_silent (x := x) rfl sid ks hq)
+
 theorem installed_trace (x : Machine P) (y : Strand P) : (x.setStrand y).trace = x.trace := rfl
 
 theorem counts_trace (x : Machine P) (o : StrandId) (c : Counts) :
@@ -261,7 +267,11 @@ private theorem life_silent {o : ObjId} {recv : Option Place} {sid : StrandId} {
   all_goals first
     | (cases he; done)
     | (cases he; exact emit_silent (by rfl) _ _ (by simp))
-    | (cases he; exact (emit_silent (by rfl) _ _ (by simp)).trans (emit_silent (by rfl) _ _ (by simp)))
+    | (cases he
+       refine emit_then ?_ _ _ (by simp)
+       dsimp only
+       refine emit_then ?_ _ _ (by simp)
+       exact Silent.refl _)
 
 private theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
     Silent m.trace ((m.emit sid (activationEnd m act)).dropActivation act).trace := by
@@ -302,10 +312,9 @@ private theorem ret_silent {env : Env} {st : Strand P} {f : Frame P} {callers : 
     repeat' split at hc
     all_goals first
       | (cases hc; done)
-      | (cases hc; exact Silent.refl _)
-      | (cases hc; exact lastReturn_silent m st.id f.act)
-      | (rename_i he; cases hc; exact life_write he rfl)
-      | (rename_i he; cases hc
+      | (cases hc; rw [installed_trace]; exact lastReturn_silent m st.id f.act)
+      | (rename_i he; cases hc; rw [installed_trace]; exact life_write he rfl)
+      | (rename_i he; cases hc; rw [installed_trace]
          refine (drop_silent m st.id f.act).trans (pairs_silent he ?_)
          intro q hq
          first
@@ -315,7 +324,9 @@ private theorem ret_silent {env : Env} {st : Strand P} {f : Frame P} {callers : 
            | (split at hq
               · exact owned_pair q hq
               · simp at hq))
-      | (cases hc; exact emit_silent (by rfl) _ _ (by simp))
+      | (cases hc
+         refine emit_then ?_ _ _ (by simp)
+         exact Silent.refl _)
 
 /-- A join completes by writing results that hold no reference. -/
 private theorem join_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {st : Strand P}
@@ -355,7 +366,7 @@ private theorem atomic_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {s
   repeat' split at step
   all_goals first
     | (cases step; done)
-    | (cases step; exact Silent.refl _)
+    | (cases step; rw [installed_trace]; exact Silent.refl _)
     | (cases step; rw [installed_trace]; exact emit_silent (by rfl) _ _ (by simp))
 
 /-! ## What a step keeps of an activation -/
@@ -751,7 +762,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       (show Stack T m.store m.trace st.holding st.id
         ({ f with point := p, children := f.children ++ [child] } :: fs) from
         ⟨⟨id, origin, top⟩, below⟩).keep fun x hx id => k x.act (mine x hx id)
-    simp only [installed, installed_trace, counts_store, counts_trace, Machine.emit_store,
+    simp only [installed, installed_trace, counts_store, Machine.emit_store,
       setStrand_strands, setCounts_strands, Machine.emit_strands]
     exact ((old.keep (fun w hw _ a ha => k a fun eq =>
       unborn w hw (ha.symm.trans (congrArg Prod.fst eq)))).start born').set rfl (Ready.run mode frames)
@@ -802,8 +813,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     · split at hc
       · rename_i y' hy
         cases hc
-        have hs := installed_at (e := e) (OwnStep.begin_strands hy) found yid
-        have closed := T.closed after live hs (Or.inr ⟨_, _, _, _, rfl⟩)
+        have closed := T.closed after live (installed_at (OwnStep.begin_strands hy) found (by exact yid))
+          (by exact Or.inr ⟨_, _, _, _, rfl⟩)
         have k := holds_same (StackOrder.begin_store hy) (begin_silent hy)
         rw [installed, installed_trace, setStrand_strands, OwnStep.begin_strands hy]
         refine (old.keep fun _ _ _ a _ => k a).set rfl ?_
@@ -817,8 +828,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     split at hc
     · rename_i y' ys hy
       cases hc
-      have hs := installed_at (e := e) (OwnStep.complete_strands _ hy) found yid
-      have closed := T.closed after live hs (Or.inl rfl)
+      have closed := T.closed after live (installed_at (OwnStep.complete_strands _ hy) found (by exact yid))
+        (by exact Or.inl rfl)
       have k := holds_same (StackOrder.complete_store _ hy) (complete_silent hy)
       rw [installed, installed_trace, setStrand_strands, OwnStep.complete_strands _ hy]
       refine (old.keep fun _ _ _ a _ => k a).set rfl (Ready.run mode ?_)
@@ -864,7 +875,8 @@ private theorem pending {p : Pending} (old : Others T m.store m.trace m.strands 
     split at step
     · cases step
     · cases step
-      have k := holds_of (Keeps.plain (.drop .refl act)) (drop_silent m st.id act)
+      have k := holds_of (Keeps.plain (StackOrder.Plain.drop (StackOrder.Plain.refl (s := m.store)) act))
+        (drop_silent m st.id act)
       rw [installed, installed_trace, Machine.dropActivation_store, Machine.emit_store,
         setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands]
       exact (old.keep fun _ _ _ a _ => k a).set rfl (Ready.run mode (frames.keep fun x _ _ => k x.act))
@@ -970,12 +982,12 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
     subst eq
     rw [count]
     rw [hstore, count] at hN
-    exact T.call reach run stack res input reachN hN
+    exact T.call (st := st) reach run stack res input reachN hN
   · intro entry args dest p walk N eq reachN hN
     subst eq
     rw [count]
     rw [hstore, count] at hN
-    exact T.start reach run stack res input reachN hN
+    exact T.start (st := st) reach run stack res input reachN hN
   · rw [Machine.afterRow_strands]
     exact found
 
