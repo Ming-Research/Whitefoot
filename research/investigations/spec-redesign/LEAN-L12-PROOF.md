@@ -3017,7 +3017,8 @@ prefixes from actual births (`MemberFacts.soloHandles`), proves
 those five statements. The implication is checked; the five
 statements and `MemberJoinReplay` stay open in `theorems.txt` until
 #1166, #1167, #1168, #1614 and #1170 prove them, on #1130 and on the
-position as #1169 corrects it.
+position as #1169 corrects it. #1166's statement is proved
+(`memberReplayEntry`).
 
 `ReplayGiven` fixes all the inputs of one application, including the
 supplied `JoinLaunch`, the varied child return, the starter's current
@@ -3135,6 +3136,40 @@ has no objects. #1167 keeps them through rows, whose writes reach an
 old root only at the held state. #1168 passes them on, and #1170 does
 not read them. #1614 proves the cleanup statement on this position,
 along the route of the other findings above.
+
+**The position at the child's turn (#1166).** `memberReplayEntry` in
+`ConcurrencyProof/ReplayEntry.lean` proves `MemberReplayEntry` with no
+premise. `JoinChildrenFresh` could not be borrowed: its premises are a
+`JoinPrefix` of the ordered replay, which `ReplayGiven` does not carry, so
+the subtree's absence is proved along the paths `ReplayGiven` does carry:
+the path to the actual launch and its step, the starter's birth and run
+alone to `n`, the in-order launch `first`, and `JoinReplayInput.earlier`.
+On each of them a step of the child's origin `z` would need `z` reserved,
+and `z` is the next unstarted child of the frame's origin at the actual
+launch, and still at `n` (`MemberPosition.counts`), so it is not.
+
+* Objects: #1599's step law (`ObjectPlaces.Change.born`, `reachedRes`,
+  `noneOfUnreserved`, `aloneNone`): an object is born only under the
+  origin of the step that creates it.
+* Walks: `FrameStep.Rel.walks` says the same of `Machine.walk?`, and the
+  invariant `ReplayEntry.Entered` (`FrameStep.Inv`, empty counts at every
+  unstarted origin, and a walk only under a started origin) carries it
+  from the start.
+* Activations: `FrameStep.Inv.acts` places each activation under a
+  started child of its origin's counts; the subtree's counts are blank but
+  for `(z, 0)`, so `(z, 0)` is its only activation at `q` and at the
+  launch (`only_first`).
+* Older roots: both stores' handles name live objects
+  (`MemberFacts.soloHandles` through `ReplaySides.soloFacts`), and no
+  object of the subtree exists, so no root holds a handle of one.
+
+The child's strand, frames, redirect, holding and queue come from the
+child clause of `JoinLaunch.stack`. #1166 adds four facts to that clause:
+the new strand runs (`child.mode = .run`), has not completed
+(`child.completed = false`), and holds the same objects and read-only
+flag in its reach as the starter (`child.reach.holding`,
+`child.reach.readOnly`). That it owes nothing (`child.pending = []`) is
+#1168's.
 
 **The starter's step beside the child's (#1167).** The starter is a
 taken member (`JoinReady.member`, `taken`). Its run alone from its own
