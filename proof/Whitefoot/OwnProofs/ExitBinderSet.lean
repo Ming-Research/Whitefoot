@@ -90,6 +90,7 @@ theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String)
             exact Or.inl (e1.symm.trans h1)
       · exact Or.inr ⟨e', List.mem_cons_of_mem _ he', hh⟩
 
+omit [DecidableEq Ty] in
 /-- A node whose label names an open statement names a binder of the body. -/
 theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x : String,
     (b.opensOnEntry[j]?).bind id = some (some x) → x ∈ b.atomicBinders := by

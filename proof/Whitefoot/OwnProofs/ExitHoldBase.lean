@@ -276,6 +276,7 @@ theorem prS_of_same {st st' : Strand P} (hf : st'.frames = st.frames)
   · obtain ⟨seen₀, hm₀⟩ := hmA o hd seen next hm'
     exact .inr ⟨⟨o, hd, seen₀, next, hm₀⟩, rest, hf.symm.trans hfr, hb⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing a strand, and perhaps adding strands, where the roots of open and awaited
 bindings keep what they hold, with the new strands' facts and no destination a frame saves
 being the root of an open or awaited binding, keeps the invariant. -/

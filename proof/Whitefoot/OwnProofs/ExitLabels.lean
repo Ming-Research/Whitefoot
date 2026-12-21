@@ -109,12 +109,14 @@ theorem Body.label_eq (b : Body Ty) {j : Nat} (hj : j < b.nodes.length) :
     have hlt : i < j := List.mem_range.mp (List.mem_filter.mp hi).1
     simp only [Body.predOut, hacc i hlt]
 
+omit [DecidableEq Ty] in
 /-- Node `0` is closed on entry. -/
 theorem Body.label_zero (b : Body Ty) (h : 0 < b.nodes.length) :
     (b.opensOnEntry[0]?).bind id = some none := by
   rw [Body.label_eq b h]
   simp
 
+omit [DecidableEq Ty] in
 /-- A successor of a labelled node is labelled with the node's output. -/
 theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String}
     (closed : b.atomicsClosed = true) (formed : b.edgesFormed = true)
