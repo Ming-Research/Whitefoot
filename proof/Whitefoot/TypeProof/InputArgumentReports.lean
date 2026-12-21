@@ -78,6 +78,11 @@ theorem Prem.scope_twin (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d : De
     · simp [scopeOf, NameScope.of, eq, hs]
     · simp [scopeOf, NameScope.of, hs]
 
+theorem app_eq {α : Type} {a b c d : List α} (h1 : a = c) (h2 : b = d) : a ++ b = c ++ d := by
+  subst h1
+  subst h2
+  rfl
+
 /-! ## `constResolution` -/
 
 theorem constUses_single (c : ConstW) (pt : Point) (sites : Modules.ArgumentSites) :
@@ -143,9 +148,9 @@ theorem groupFaults_eq (P : Prem pr l3 p m u0) {n : ModId} {f : FileId} {d : Dec
     groupFaults (NameScope.of pr l3 p n f d) d
   unfold groupFaults
   dsimp only
-  congr 2
+  refine app_eq (app_eq ?_ rfl) rfl
   refine flatMap_congr' fun g hg => ?_
-  congr 1
+  refine app_eq ?_ ?_
   · cases hb : g.bound with
     | none => rfl
     | some b =>
