@@ -119,25 +119,27 @@ private theorem ready {r : ArrivalState SourcePt} {w : List (ActId × Wit)} {p :
 input orders. Each permitted step is also a step of the walk, so the
 predecessor store, the returning row and the arrival records agree. -/
 private theorem atIndex {env : Env} {ms : List (Machine SourcePt)} (ex : Execution secondCaseCode env ms) :
-    ∀ (i : Nat) (m : Machine SourcePt), (fromStart ms)[i]? = some m →
+    ∀ (i : Nat) (m : Machine SourcePt), (fromStart ms)[i]? = some m → m.ended = none →
       ∃ (n : Nat) (k : FactsCarry),
         walk secondCaseCode ({} : Env).unordered (checked secondCaseCode) (advance secondCaseSym)
           finish n k m = true ∧ k.prev = m ∧
         (arrivalRecords secondCaseSym.joinOf secondCaseSym.preds (fromStart ms))[i]? = some k.records ∧
         ∀ sf ∈ readyOf m, readyCheck (spec secondCaseSym) k.records k.wits m sf.1 sf.2 = []
-  | 0, m, hm => by
+  | 0, m, hm, _ => by
     have h0 := (execution_steps ex).1
     rw [h0] at hm
     cases hm
     exact ⟨45, start, fullWalk, rfl, arrivalRecords_zero h0, ready (clean fullWalk)⟩
-  | i + 1, next, hn => by
+  | i + 1, next, hn, hend => by
     obtain ⟨m, hm⟩ := prev_some hn
-    obtain ⟨s, hs⟩ := (execution_steps ex).2 i m next hm hn
-    obtain ⟨n, k, hw, hp, hr, _⟩ := atIndex ex i m hm
+    obtain ⟨src, hsrc⟩ := (execution_steps ex).2 i m next hm hn
+    have hlive := running_of_stepAt hsrc
+    obtain ⟨n, k, hw, hp, hr, _⟩ := atIndex ex i m hm hlive
     cases n with
     | zero => cases hw
     | succ n =>
       have free := (checked_parts m (walk_reaches hw (Reaches.refl m))).1
+      obtain ⟨s, hs⟩ := stepAt_strand_of hsrc hend fun t => produceStep_none (readsEnv_free free t) hlive
       have step := stepBy_empty (readsEnv_free free s) (stepBy_open hs)
       have hw' := walk_step (s := .strand s) hw step
       refine ⟨n, advance secondCaseSym k next, hw', rfl, ?_, ready (clean hw')⟩
@@ -171,7 +173,11 @@ theorem secondCaseEnds : SecondCaseEnds := by
 theorem secondCaseCovered : SecondCaseCovered := by
   intro env ms ex x hx
   obtain ⟨i, m, s, f, hm, hr, rfl⟩ := mem_readyArrivals_of hx
-  obtain ⟨_, k, _, _, hrec, hready⟩ := atIndex ex i m hm
+  have hend : m.ended = none := by
+    cases he : m.ended with
+    | none => rfl
+    | some v => simp [readyOf, he] at hr
+  obtain ⟨_, k, _, _, hrec, hready⟩ := atIndex ex i m hm hend
   rw [hrec]
   exact readyCheck_covers (hready (s, f) hr)
 
