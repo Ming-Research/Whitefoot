@@ -388,6 +388,9 @@ import Whitefoot.OwnProofs.ExitHoldPend
 import Whitefoot.OwnProofs.ExitHoldWait
 import Whitefoot.OwnProofs.ExitHoldHead
 import Whitefoot.OwnProofs.ExitHoldRow
+import Whitefoot.OwnProofs.ExitHoldEnd
+import Whitefoot.OwnProofs.ExitHoldCall
+import Whitefoot.OwnProofs.ExitHolding
 import Whitefoot.OwnProofs.ExitActs
 import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.ExitRoots
