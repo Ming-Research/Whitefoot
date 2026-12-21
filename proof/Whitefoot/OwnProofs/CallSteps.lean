@@ -4319,12 +4319,19 @@ theorem returnAgrees_last {r : List Owned} (h : R.StepFrom m s st m') (hseq : R.
     subst u
     rw [hw0]
     exact True.intro
+  have hlast : ((m.afterRow st.id store evs).lastReturn st.id f.act).record = true := by
+    rcases Machine.lastReturn_cases (m.afterRow st.id store evs) st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;>
+      rw [eq]
+    · exact hrec
+    · show (Machine.emit _ _ _).record = true
+      rw [Machine.emit_record]
+      exact hrec
   simp only [applyControl] at hc
   repeat' split at hc
   all_goals cases hc
   · simp [Realized.AllAgree, commit, Machine.emit, hrec]
   all_goals first
-    | exact empty hrec hstr _ rfl rfl
+    | exact empty hlast ((Machine.lastReturn_strands _ _ _).trans hstr) _ rfl rfl
     | rename_i n hw
       have hnr : n.record = true := by
         simp only [lifecycleWrite] at hw
@@ -5866,6 +5873,14 @@ private theorem KeepsBound.remove (m : Machine P) (s : StrandId) (a : ActId) :
     KeepsBound m ((m.emit s (activationEnd m a)).dropActivation a) := by
   exact (KeepsBound.emit m s (activationEnd m a)).trans ⟨rfl, rfl, fun hb => hb.drop a⟩
 
+/-- A last return keeps the machine or removes the activation a self-tail
+transfer began. -/
+private theorem KeepsBound.lastReturn (m : Machine P) (s : StrandId) (a : ActId) :
+    KeepsBound m (m.lastReturn s a) := by
+  rcases Machine.lastReturn_cases m s a with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact .refl m
+  · exact KeepsBound.remove m s a
+
 private theorem CallStack.pending {m u : Machine P} {st x : Strand P} {p : Pending} {e : List Effect}
     (hb : StoreBelow (m.counts []).acts m.store (frameCuts st.frames))
     (hs : m.strands = [x]) (hx : x.id = [])
@@ -6005,7 +6020,8 @@ private theorem CallStack.control {m u : Machine P} {st x : Strand P} {f : Frame
       all_goals cases h
       all_goals first
         | (apply same; refine KeepsBound.trans ?_ (KeepsBound.emit _ _ _); exact ⟨rfl, rfl, id⟩)
-        | exact install _ _ (.refl m) hi hdr hmode True.intro (fun _ hx => List.mem_cons_of_mem _ hx)
+        | exact install _ _ (KeepsBound.lastReturn _ _ _) hi hdr hmode True.intro
+            (fun _ hx => List.mem_cons_of_mem _ hx)
         | exact install _ _ (KeepsBound.write (by assumption)) hi hdr hmode True.intro
             (fun _ hx => List.mem_cons_of_mem _ hx)
     | cons g rest =>

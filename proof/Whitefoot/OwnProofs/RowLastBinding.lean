@@ -56,6 +56,24 @@ theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+
     cases he : d.b.decl? g.name <;> simp [Body.isRef, he] at ref ⊢
   exact declared_user names (List.mem_of_getElem? d.body) decl
 
+/-- A holder of the state a node leaves is a reference variable the program
+declares, so its name is no machine name and no argument temporary. -/
+theorem RowRun.output_user (d : RowRun C P Ty) {g : Holder Ty} (mem : g ∈ d.output.holders) :
+    machineName g.name = false := by
+  obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := d.reached.1
+  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have declared : FirstEvent.Declared d.b d.output := by
+    rw [d.output_after]
+    apply Joins.fold_inv (FirstEvent.Declared d.b)
+    · exact FirstEvent.declared_at names typed d.body hj (Realized.ins_of_stateAt d.body d.state)
+    · intro z hz e he
+      exact FirstEvent.Declared.event (c := d.context) hz e
+        (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) he).1
+  have ref : d.b.isRef g.name = true := declared g mem
+  have decl : (d.b.decl? g.name).isSome = true := by
+    cases he : d.b.decl? g.name <;> simp [Body.isRef, he] at ref ⊢
+  exact declared_user names (List.mem_of_getElem? d.body) decl
+
 /-- Of two cuts of one row, the one with no more accesses is a prefix of the
 other's records. -/
 theorem RowPrefix.prefix_of_le {r : StrandReach} {start row row' : Row P}
