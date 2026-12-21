@@ -3712,6 +3712,7 @@ private theorem updateMoveApart {fa : Nat} {ws : List (RPlace Ty)} {p q : RPlace
   obtain ⟨h₀, _⟩ := List.getElem?_eq_some_iff.mp head
   obtain ⟨h₁, _⟩ := List.getElem?_eq_some_iff.mp other
   unfold argumentsApart at apart
+  replace apart := (Bool.and_eq_true_iff.mp apart).1
   have pair := List.all_eq_true.mp (List.all_eq_true.mp apart (i + 1) (List.mem_range.mpr h₁))
     0 (List.mem_range.mpr h₀)
   dsimp only [sel, places] at head other
