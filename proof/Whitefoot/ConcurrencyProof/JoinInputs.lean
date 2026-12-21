@@ -45,6 +45,38 @@ theorem storage_of {n : Machine P} {t : Strand P} {p : Place} (ord : OrdinaryRoo
   | binding _ _ => trivial
   | constant _ => trivial
 
+/-- A step of the isolated run keeps whatever `inside` a larger test admits. -/
+theorem mono {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId}
+    {inside inside' : Machine P → Prop}
+    {a b : Machine P} (h : ∀ x, inside x → inside' x) (path : StepsAlone c env s inside a b) :
+    StepsAlone c env s inside' a b := by
+  induction path with
+  | refl => exact .refl _
+  | step _ _ _ here move _ ih => exact .step _ _ _ (h _ here) move ih
+
+/-- A root that no store entry holds agrees at every place under it, for a
+shared object's state, whose root exists in every store. -/
+theorem agreesState {p : Place} {a b : Store} {o : ObjId} (target : p.root = .state o)
+    (eq : a.root? p.root = b.root? p.root) : PlaceAgrees a b p := by
+  have get : ∀ path, a.get? ⟨p.root, path⟩ = b.get? ⟨p.root, path⟩ := by
+    intro path
+    simp only [Store.get?, eq]
+  constructor
+  · have existsEq : a.rootExists p.root = b.rootExists p.root := by
+      simp [target, Store.rootExists]
+    simp only [Store.placeExists, Store.holds, existsEq, get]
+  · rintro ⟨root, path⟩ cover
+    have he : root = p.root := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cover).1
+    subst root
+    exact get path
+
+/-- Reaching is transitive. -/
+theorem reachesAppend {C : Type} [Code C P] {c : C} {env : Env} {m n u : Machine P}
+    (h : Reaches c env m n) (j : Reaches c env n u) : Reaches c env m u := by
+  induction h with
+  | refl => exact j
+  | step _ _ _ _ first _ ih => exact .step _ _ _ _ first (ih j)
+
 /-- A strand owns the bindings of its own activations. -/
 theorem ownBinding (x : StrandId) (j : Nat) (name : String) :
     OwnRoot x (.binding (x, j) name) := by
@@ -56,11 +88,52 @@ variable {C Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q
   {den : Denotes Q} {T : Place → Owned → Prop} {m n start after next : Machine P}
   {y : StrandId} {k : MemberKey} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
+/-- Every cut of the replay is reached from the isolated launch by steps of
+the starter alone. -/
+theorem alone (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    {done rest : List StrandId} {q : Machine P}
+    (pre : JoinPrefix c env T m st b ids after done rest q) :
+    StepsAlone c env.solo y (fun _ => True) after q := by
+  have hid : b.starter.id = y := ctx.paused.id
+  induction pre with
+  | launch => exact .refl _
+  | extend _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ replayed _ ih =>
+    have path := replayed.path
+    rw [hid] at path
+    exact ih.trans (mono (fun _ _ => trivial) path)
+
+/-- A child created the state of an object `o` that neither the actual launch
+nor the cut `q` before its turn has: no store holds a root for it, so they
+agree at every place under it. -/
+theorem createdAgrees (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    (absentRoots : AbsentStateRootsEmpty) (childFresh : JoinChildrenFresh)
+    {done rest : List StrandId} {q : Machine P}
+    (pre : JoinPrefix c env T m st b ids after done rest q) {z : StrandId} (hz : z ∈ rest)
+    (hzIds : z ∈ ids) {o : ObjId} (mine : z <+: o.1) {p : Place} (root : p.root = .state o) :
+    PlaceAgrees q.store b.start.store p := by
+  obtain ⟨startNone, cutNone⟩ :=
+    childFresh C P Q c env J V den T m y k st b ids n start after next t ctx z hzIds o mine
+  have qNone := cutNone _ _ _ pre hz
+  obtain ⟨reach0, _, _, _, _, _, _, stepL, restL⟩ := ctx.ready.wait.launch
+  have launchReach : Reaches c env (Machine.start c) b.start :=
+    reachesAppend reach0 (.step _ _ _ (.strand b.starter.id) stepL (.refl _))
+  have birth : MemberStart c env m y k start := by
+    obtain ⟨b0, s0, h1, h2, h3, h4, h5, h6⟩ := ctx.paused.birth
+    exact ⟨b0, s0, h1, h2, reachesAppend h3 (.step _ _ _ (.strand b.starter.id) stepL restL),
+      h4, h5, h6⟩
+  have toAfter : StepsAlone c env.solo y (fun _ => True) start after :=
+    ctx.paused.alone.trans (.step n after after trivial ctx.launch (.refl _))
+  have absent := absentRoots C P Q c env J V den T m ctx.facts o
+  have atStart := absent.1 b.start ⟨launchReach, restL⟩ startNone
+  have atCut := absent.2 y k start birth q (toAfter.trans (alone ctx pre)) qNone
+  exact agreesState root (by rw [root]; exact atCut.trans atStart.symm)
+
 /-- At every cut, the ordinary inputs of each child still to be replayed,
 whose entries are distinct and listed by the launch. -/
 theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
     (sources : MemberChildSources) (locality : MemberChildLocal)
     (launch : MemberJoinLaunchInputs) (apart : MemberJoinSiblingsApart)
+    (absentRoots : AbsentStateRootsEmpty) (childFresh : JoinChildrenFresh)
     {done rest : List StrandId} {q : Machine P}
     (pre : JoinPrefix c env T m st b ids after done rest q) :
     rest.Nodup ∧ (∀ x ∈ rest, x ∈ ids) ∧
@@ -68,7 +141,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
         JoinOrdinaryInput b q z u := by
   have src := sources C P Q c env J V den T m y k st b ids n start after next t ctx
   have atLaunch :=
-    launch sources locality C P Q c env J V den T m y k st b ids n start after next t ctx
+    launch sources locality absentRoots childFresh C P Q c env J V den T m y k st b ids n start after next t ctx
   have away := apart sources C P Q c env J V den T m y k st b ids n start after next t ctx
   have targetRoot : ∀ cl ∈ b.cells, ∀ x ∈ ids, ∀ name : String,
       (b.starter.reached cl.cell).root ≠ .binding (x, 0) name := by
@@ -94,13 +167,13 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
       atLaunch z hz child key u position a ⟨⟨i, e, hi, he, ha, hr⟩, ord, nc⟩⟩
     obtain ⟨same, _⟩ := bindings name fresh
     exact same.symm
-  | extend _ rest z' q child' key' u' _ _ current frames out _ position input
-      contribution replayed _ ih =>
+  | extend done₀ rest z' q child' key' u' varied v current frames out prior position input
+      contribution replayed leaves ih =>
     obtain ⟨nodup, listed, inputs⟩ := ih
-    obtain ⟨fresh, nodupRest⟩ := List.nodup_cons.mp nodup
+    obtain ⟨notIn, nodupRest⟩ := List.nodup_cons.mp nodup
     refine ⟨nodupRest, fun x hx => listed x (List.mem_cons_of_mem _ hx), ?_⟩
     intro z hz child key u position'
-    have ne : z ≠ z' := fun e => fresh (e ▸ hz)
+    have ne : z ≠ z' := fun e => notIn (e ▸ hz)
     have hzIds := listed z (List.mem_cons_of_mem _ hz)
     obtain ⟨activation, bindings, accesses⟩ :=
       inputs z (List.mem_cons_of_mem _ hz) child key u position'
@@ -126,14 +199,22 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
     · intro i e a hi he ha hr ord nc
       have access : ChildAccess b u a := ⟨i, e, hi, he, ha, hr⟩
       have sourced := src z hzIds child key u position'
-      have agree := keep a.place
-        (storage_of ord fun o root => by rw [reach]; exact sourced.held a access o root)
-        (fun name' root => sourced.siblings a access ord z' input.child (Ne.symm ne)
-          (by rw [root]; exact ownBinding z' 0 name'))
-        (sourced.targets a access)
-        (accessesApart a ⟨access, ord, nc⟩)
       have before := accesses i e a hi he ha hr ord nc
-      exact ⟨agree.1.symm.trans before.1, fun r hr => (agree.2 r hr).symm.trans (before.2 r hr)⟩
+      by_cases born : ∃ o, a.place.root = .state o ∧ o ∉ b.starter.reach.holding
+      · obtain ⟨o, root, nothing⟩ := born
+        have mine : z <+: o.1 := ((sourced.held a access o root).resolve_left nothing).1
+        have newCut := JoinPrefix.extend done₀ rest z' q child' key' u' varied v current frames out
+          prior position input contribution replayed leaves
+        exact createdAgrees ctx absentRoots childFresh newCut hz hzIds mine root
+      · have held : ∀ o, a.place.root = .state o → o ∈ b.starter.reach.holding :=
+          fun o root => Classical.byContradiction fun nothing => born ⟨o, root, nothing⟩
+        have agree := keep a.place
+          (storage_of ord fun o root => by rw [reach]; exact held o root)
+          (fun name' root => sourced.siblings a access ord z' input.child (Ne.symm ne)
+            (by rw [root]; exact ownBinding z' 0 name'))
+          (sourced.targets a access)
+          (accessesApart a ⟨access, ord, nc⟩)
+        exact ⟨agree.1.symm.trans before.1, fun r hr => (agree.2 r hr).symm.trans (before.2 r hr)⟩
 
 end
 
@@ -141,10 +222,11 @@ end JoinInputs
 
 /-- #1161. The four parts give the ordinary inputs at every cut. -/
 theorem memberJoinInputs_of (sources : MemberChildSources) (locality : MemberChildLocal)
-    (launch : MemberJoinLaunchInputs) (apart : MemberJoinSiblingsApart) : MemberJoinInputs := by
+    (launch : MemberJoinLaunchInputs) (apart : MemberJoinSiblingsApart)
+    (absent : AbsentStateRootsEmpty) (fresh : JoinChildrenFresh) : MemberJoinInputs := by
   intro _ _ C P Q _ c env J V den T m y k st b ids n start after next t ctx _ z rest q pre
     child key u position
-  exact (JoinInputs.cuts ctx sources locality launch apart pre).2.2 z List.mem_cons_self
-    child key u position
+  exact (JoinInputs.cuts ctx sources locality launch apart absent fresh pre).2.2 z
+    List.mem_cons_self child key u position
 
 end Kernel
