@@ -683,8 +683,12 @@ StateRootsHeld L4 open
 # machine, and StateOriginsLanding, the one row's step that keeps it. #1641
 # proves the step in OwnProofs/StateLanding.lean, with trackedAt's statement
 # bindings carrying a target rooted at their state and entryRecords reading
-# the last record of any entry target.
-FrameStateOrigins L4 open
+# the last record of any entry target. #1642 OwnProofs/StateRuns.lean proves
+# frameStateOrigins_of_landing : StateOriginsLanding -> FrameStateOrigins by
+# the induction over a run of OwnProofs/FrameSteps.lean, which reads a frame
+# with the frames below it so that #1625's chain is an instance too, and
+# frameStateOrigins from the two.
+FrameStateOrigins L4 proved frameStateOrigins
 StateOriginsLanding L4 proved stateOriginsLanding
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
