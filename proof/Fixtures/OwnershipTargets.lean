@@ -1929,7 +1929,7 @@ private def windowChecks (L : Lowered) : Option (List Bool) := do
   [some [true, true, true, true, true, true, true], some [true, true, true, true, true, true, true],
    some [true, true, true, true, false, false, false]]
 #eval expectEq "take, changing the window at the length write"
-  (runVerdict (nestedTake (some 1))) ([], [], some "function 0 node 1: what it leaves", some 0)
+  (runVerdict (nestedTake (some 1))) ([], [], some "function 0 node 1", some 0)
 
 -- Read the other window's length first. That event itself reads the
 -- ring's head and capacity. Its length address must not be used for
@@ -1945,7 +1945,7 @@ private def takeAfterRead (i : Nat) : Lowered :=
 #eval expectEq "take after a length read of the other window"
   (runVerdict (takeAfterRead 0)) ([], [], none, some 0)
 #eval expectEq "take writing the length read by the preceding event"
-  (runVerdict (takeAfterRead 1)) ([], [], some "function 0 node 1: what it leaves", some 0)
+  (runVerdict (takeAfterRead 1)) ([], [], some "function 0 node 1", some 0)
 
 -- Logical slots 0 and 1 of roomyRing occupy physical slots 2 and 0.
 -- The length reads on either side delimit the take within the row.
