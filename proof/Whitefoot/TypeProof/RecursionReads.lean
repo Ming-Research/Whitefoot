@@ -283,7 +283,7 @@ theorem expands_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Sup
     have e1 : forwards y gi g = forwards sc gi g :=
       (near_fwd look ko ny gi g).trans (near_fwd look ko nx gi g).symm
     rw [← e1]
-    refine .group _ _ _ _ _ _ _ _ _ _ _ ?_ ht ?_
+    refine .group _ _ _ _ _ _ _ r d _ _ ?_ ht ?_
     · rw [near_group look ko ny gc, ← near_group look ko nx gc]
       exact hg
     · rw [near_intro look ko ny, ← near_intro look ko nx]
