@@ -4224,6 +4224,102 @@ def forwardOK (r : Bool) : Bool :=
     ensures := forwarded.contract.ensures.take 1 } }
   !forwarded.formedIn (after r) && current.formedIn (after r)
 
+/-! ### CallContinuationCovered: the return read sources say nothing of a selection
+
+`CallReadSources` asked of each referent read of a selected return clause
+`∃ r e ty, (lookup ∧ lookup ∧ referent ∧ readsTarget) → SelectedSource …`.
+Lean reads the implication inside the existential, so any `e` whose type
+has no referent satisfies it, whatever the call (`oldSelection_holds`).
+The state of `after false` has one target for `&p`, which `readOnly` passes
+as `arg` and whose postcondition reads `arg^`. A return frame whose `arg`
+holds a reference to the second slot is not the place that target selects:
+the old conjunct holds there and the corrected one, `ReturnSelectionSource`,
+does not (`selection_bad`). On the frame the call actually returns, the
+corrected one holds (`selection_returned`). -/
+
+def readOnly : CallInfo stSetting :=
+  { forwarded with contract := { forwarded.contract with
+      ensures := forwarded.contract.ensures.take 1 } }
+
+def returnAt (h : Held) : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "arg" (T.ref (T.arr u64)) h] (entryOf "out" u64 (o 0))
+    (left false).store (left false).store [rootOf "arg"]
+
+/-- The selection conjunct `CallReadSources` had, for one read. -/
+def oldSelection (st : St) (info : CallInfo stSetting) (v : SValuation)
+    (f : RelFrame stSetting.toRelSetting) (u : ReadUse) : Prop :=
+  ∀ atEntry, u.selection = some atEntry → ∃ r e ty,
+    info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧ stSetting.referent e.ty = some ty ∧
+    st.readsTarget r = true →
+      SelectedSource stSetting st v (if atEntry then f.entry else f.now) r e.held ty
+
+/-- The corrected conjunct: each reference the argument passes whose
+target the state reads gives the frame's value from the selected path. -/
+def newSelection (st : St) (info : CallInfo stSetting) (v : SValuation)
+    (f : RelFrame stSetting.toRelSetting) (u : ReadUse) : Prop :=
+  ∀ atEntry, u.selection = some atEntry → ∀ r, info.refs.lookup u.root = some r →
+    st.readsTarget r = true → ∃ e ty, f.lookup u.root = some e ∧ stSetting.referent e.ty = some ty ∧
+      SelectedSource stSetting st v (if atEntry then f.entry else f.now) r e.held ty
+
+theorem oldSelection_holds (st : St) (info : CallInfo stSetting) (v : SValuation)
+    (f : RelFrame stSetting.toRelSetting) (u : ReadUse) : oldSelection st info v f u := by
+  intro atEntry _
+  refine ⟨"", entryOf "x" u64 (o 0), u64, fun h => ?_⟩
+  have h3 : stSetting.referent u64 = some u64 := h.2.2.1
+  have hn : stSetting.referent u64 = none := rfl
+  rw [hn] at h3
+  cases h3
+
+def pTarget : RefTarget := { cond := [], root := "p^", ver := "entry p^", path := [] }
+
+-- The clause reads `arg^` at the exit, `&p` has the one target `pTarget`,
+-- which the valuation selects, and it resolves to the frame's reference
+-- only where that reference names the whole array.
+#guard ((readOnly.returnClauses.map (·.1)).flatMap Stated.readUses).any fun u =>
+  u.root == "arg" && u.selection == some false
+#guard (after false).readsTarget "&p"
+#guard ((after false).targetsOf (after false).nodes.length "&p").length == 1
+#guard targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (pl "xs")) (T.arr u64)
+#guard !targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (slot 1)) (T.arr u64)
+
+private theorem p_selected :
+    ((after false).targetsOf (after false).nodes.length "&p").filter
+      (RefTarget.selected (v false) (evalAll stSetting (v false) (after false))) = [pTarget] := rfl
+
+private theorem readOnly_arg : readOnly.refs.lookup "arg" = some "&p" := rfl
+
+theorem selection_bad (u : ReadUse) (hr : u.root = "arg") (hs : u.selection = some false) :
+    oldSelection (after false) readOnly (v false) (returnAt (.ref (slot 1))) u ∧
+      ¬ newSelection (after false) readOnly (v false) (returnAt (.ref (slot 1))) u := by
+  refine ⟨oldSelection_holds _ _ _ _ _, fun h => ?_⟩
+  obtain ⟨e, ty, he, hty, t, hfilt, hat⟩ :=
+    h false hs "&p" (by rw [hr]; exact readOnly_arg) rfl
+  rw [hr] at he
+  have hf : (returnAt (.ref (slot 1))).lookup "arg" =
+      some (entryOf "arg" (T.ref (T.arr u64)) (.ref (slot 1))) := rfl
+  rw [hf] at he
+  cases he
+  have hty' : stSetting.referent (T.ref (T.arr u64)) = some (T.arr u64) := rfl
+  rw [hty'] at hty
+  cases hty
+  rw [p_selected] at hfilt
+  cases hfilt
+  have hbad : targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (slot 1))
+      (T.arr u64) = false := rfl
+  rw [hbad] at hat
+  cases hat
+
+theorem selection_returned (u : ReadUse) (hr : u.root = "arg") (hs : u.selection = some false) :
+    newSelection (after false) readOnly (v false) (returnAt (capture false)) u := by
+  intro atEntry hsel r hlook _
+  rw [hs] at hsel
+  cases hsel
+  rw [hr, readOnly_arg] at hlook
+  cases hlook
+  refine ⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, ?_, rfl, pTarget, p_selected, rfl⟩
+  rw [hr]
+  rfl
+
 -- The caller has no node named i. The substituted write uses the
 -- argument it evaluated before the call, including for a range.
 def setAtInfo : CallInfo stSetting :=
