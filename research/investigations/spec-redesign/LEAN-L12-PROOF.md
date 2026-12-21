@@ -3040,8 +3040,9 @@ Restriction (#1133) is proved by `memberFactsRestrict`. Protection
 is proved by `memberPlacesStable` (#1525), which applies `memberPlacesStable_of`
 to its five proved parts. Both proofs are independent of join transfer.
 `proof/Fixtures/MemberSteps.lean` passes the implication's result to
-`memberJoinTransfers_of`. It also uses the two proved inputs to derive
-`MemberJoinLaunch`, whose row is open for block Z (#822). Proving these
+`memberJoinTransfers_of`. `MemberJoinLaunch` itself is proved without
+premises by `memberJoinLaunch` in `JoinStart.lean`, which applies the
+implication to the two proved inputs, and its row is proved. Proving these
 inputs again inside the launch proof would repeat the treatment of object
 cleanup in earlier prefixes and of outside writes through references and
 handles.
