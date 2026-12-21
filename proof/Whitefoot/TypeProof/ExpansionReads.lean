@@ -681,8 +681,9 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
     | name q k =>
       cases k with
       | zero =>
-        try dsimp only
-        rw [lookup_onto look h (group_tok (wc _ ht) none sc.d.site)]
+        exact congrArg (fun x : Except Miss Found => match x with
+            | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
+            | _ => none) (lookup_onto look h (group_tok (wc _ ht) none sc.d.site))
       | succ => rfl
     | _ => rfl
   · apply flatMap_eq
@@ -703,8 +704,9 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
       | name q k =>
         cases k with
         | zero =>
-          try dsimp only
-          rw [lookup_onto look h (group_tok (wc _ ht) none e.site)]
+          exact congrArg (fun x : Except Miss Found => match x with
+              | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
+              | _ => none) (lookup_onto look h (group_tok (wc _ ht) none e.site))
         | succ => rfl
       | _ => rfl
   · apply filterMap_eq
