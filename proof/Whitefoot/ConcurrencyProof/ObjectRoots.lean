@@ -212,11 +212,11 @@ theorem absentStateRootsEmptyOf : AbsentStateRootsEmpty := by
   have law : StepLaw (P := P) c := stepLaw c
   refine ⟨fun u hu hn => ?_, fun y k start hs u path hn => ?_⟩
   · obtain ⟨hu1, _⟩ := hu
-    exact ((reachedState law hu1).2 ((life_none u o).mpr hn)).2
+    exact ((reachedState (o := o) law hu1).2 ((life_none u o).mpr hn)).2
   · obtain ⟨before, s, reach, step, _⟩ := hs
     have toStart : Reaches c env (Machine.start c) start :=
       appendPath reach (.step _ _ _ (.strand s) step (.refl _))
-    exact ((stateAlong law (reachedState law toStart) (StepsAlone.reaches path)).2
+    exact ((stateAlong law (reachedState (o := o) law toStart) (StepsAlone.reaches path)).2
       ((life_none u o).mpr hn)).2
 
 /-! ## Objects of a child's subtree before its turn -/

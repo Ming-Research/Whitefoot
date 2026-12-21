@@ -1403,7 +1403,8 @@ private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
   have count : Quiet o r m u := (Quiet.refl m).counts _ _ rfl
   simp only [applyControl] at move
   split at move <;> cases move
-  · exact (count.trans (starts target t.id f.origin c.sites cells t.reach away 0 entries)).set _ good
+  · exact (count.trans (starts target t.id f.origin c.sites cells t.reach away 0 entries)).set _
+      ⟨good.1, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩
   · obtain ⟨q, frames⟩ := inOrder (m := u) target f.origin c.sites 0 entries head
     refine Quiet.set ((count.trans q).trans (Quiet.emit t.id ?_)) _ ⟨?_, good.2.1, good.2.2⟩
     · intro k hk
@@ -1967,13 +1968,22 @@ private theorem strandStep [Code C P] {c : C} {env : Env} {e : List Effect}
       cases move
       exact Action.change ((joined (t := t') next ok.root away thread reduce results).action ok)
 
+/-- The machine a step leaves counts the effects the step took (`commit`),
+which changes no record, root or strand. -/
+private theorem ChangeAny.committed [Code C P] {c : C} {v : Machine P} (e : List Effect)
+    (h : ChangeAny c o r m v s) : ChangeAny c o r m (commit v e) s :=
+  ⟨⟨h.members, h.stays, h.dead, h.born, h.changed, h.write, h.empty, h.made, h.wrote,
+    h.extension, h.frozen⟩,
+    ⟨h.valid.root, h.valid.records, h.valid.bound, h.valid.creation, h.valid.threads,
+      h.valid.unborn⟩⟩
+
 theorem stepLaw [Code C P] (c : C) : StepLaw (P := P) c := by
   intro env m n s o r ok step
   obtain ⟨v, e, move⟩ := stepBy_next step
   simp only [stepBy, move] at step
   split at step <;> try contradiction
   cases step
-  exact (strandStep ok.toValidAny (Target.abs ok.target) move).narrow ok.target
+  exact ((strandStep ok.toValidAny (Target.abs ok.target) move).committed e).narrow ok.target
 
 /-- The one-step law for the state of an object that has no record: no step
 changes the state root's emptiness except the creation that gives the object
@@ -1985,7 +1995,7 @@ theorem stateStepLaw [Code C P] (c : C) {env : Env} {m n : Machine P} {s : Stran
   simp only [stepBy, move] at step
   split at step <;> try contradiction
   cases step
-  exact strandStep ok (fun x hx => by cases hx; exact absent) move
+  exact (strandStep ok (fun x hx => by cases hx; exact absent) move).committed e
 
 /-! ## Handle selection and confinement -/
 
