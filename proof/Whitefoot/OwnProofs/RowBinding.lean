@@ -40,7 +40,7 @@ private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
 in the incoming state. The successful check also gives a valid source
 holder when the written place starts through a reference variable. -/
 private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
-    {h : Holder Ty} {p : RPlace Ty} {prog : Program Ty} {fn : Nat}
+    {h : Holder Ty} {p : RPlace Ty} {prog : OwnProgram Ty} {fn : Nat}
     (typed : evTyped c.tc prog fn c.body e = true) (formed : e.referentFormed c = true)
     (clean : (evStep c a e).2 = []) (hm : h ∈ (evStep c a e).1.holders)
     (hn : h.name ∈ e.boundRefs) (hp : e.formedPlace c h.name = some p) :
@@ -198,7 +198,7 @@ theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
 private def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc name], false, none⟩
 
 private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
-    {prog : Program Ty} {fn : Nat} (typed : evTyped c.tc prog fn c.body e = true)
+    {prog : OwnProgram Ty} {fn : Nat} (typed : evTyped c.tc prog fn c.body e = true)
     {name : String} (member : name ∈ e.boundRefs) :
     ∃ p, evAccesses c a k e = resolveAccesses c a p ++ e.boundRefs.map binderWrite ∧ e.boundRefs.Nodup := by
   cases e with

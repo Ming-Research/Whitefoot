@@ -1062,7 +1062,7 @@ def unformed : List String :=
 
 /-- A field consumed as a call's argument: the step that calls would owe the
 release of the owner it leaves [WIN-3], so that node is not formed. -/
-def fieldArgProg : Program T := [{
+def fieldArgProg : OwnProgram T := [{
     locals := [("value", "Box<u64>", .own), ("holder", "Holder", .own)],
     nodes := [
       nd [.init "value" (.leaf (lit (boxed (u 1))))] [1],
@@ -1074,7 +1074,7 @@ def fieldArgProg : Program T := [{
 
 /-- A scope exit before another event of its node, whose releases its step
 would not owe, so that node is not formed. -/
-def earlyExitProg : Program T := [{
+def earlyExitProg : OwnProgram T := [{
     locals := [("value", "Box<u64>", .own), ("n", "u64", .own)],
     nodes := [
       nd [.init "value" (.leaf (lit (boxed (u 1))))] [1],

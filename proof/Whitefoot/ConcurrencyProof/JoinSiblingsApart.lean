@@ -284,7 +284,12 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
       | true =>
         rcases release_root hi' hk hrel with ⟨o, hso⟩ | notOrd
         · have hsa : a.place.root = Root.state o := by rw [← same]; exact hso
-          exact srcZ'.kept i' e' d hge' hi' hk hrel o hso (srcZ.held a accA o hsa)
+          obtain ⟨notHeld, born'⟩ := srcZ'.kept i' e' d hge' hi' hk hrel o hso
+          rcases srcZ.held a accA o hsa with held | ⟨mine, atLaunch⟩
+          · exact notHeld held
+          · have lenEq : z.length = z'.length := by rw [eqz, eqz']; simp
+            exact ne (Lineage.equal (Lineage.shorter mine (born' atLaunch) (by omega))
+              (by omega))
         · exact notOrd (by rw [same]; exact ord)
     · obtain ⟨o, j⟩ := act
       have hpre : z' <+: o := Classical.byContradiction fun hn => hchg (acts' (o, j) hn)

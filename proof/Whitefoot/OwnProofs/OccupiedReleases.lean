@@ -1446,7 +1446,7 @@ private theorem ordinary_of_release {a : AState Ty} {es : List (Ev Ty)}
   cases e <;> first | exact ⟨_, rfl⟩ | simp only [ends, hn] at last; contradiction
 
 omit [DecidableEq Ty] in
-private theorem own_names {prog : Program Ty} {b : Body Ty}
+private theorem own_names {prog : OwnProgram Ty} {b : Body Ty}
     (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ x, b.isOwn x = true → machineName x = false := by
   intro x h

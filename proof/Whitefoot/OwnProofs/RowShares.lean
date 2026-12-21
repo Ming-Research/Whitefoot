@@ -138,7 +138,7 @@ private theorem find_eq {α : Type} {f g : α → Bool} (xs : List α)
 omit [DecidableEq Ty] in
 /-- A put keeps the declared types of the stack's roots unless it writes a
 whole binding of an atomic statement of a frame. -/
-theorem stackRootTy_put {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)}
+theorem stackRootTy_put {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)}
     {s t : Store} {p : Place} {v : Option Held} (hp : s.put p v = some t)
     (apart : p.path = [] → ∀ g ∈ frames, ∀ b, ((nodeOf g.point).bind fun (fn, _) => prog[fn]?) = some b →
       ∀ n ∈ b.atomicBinders, p.root ≠ .binding g.act n) :

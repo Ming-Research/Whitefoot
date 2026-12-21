@@ -12,8 +12,9 @@ possibly empty, for each step of the child's execution, and reads every
 clause of the return at that path's one endpoint. The frozen roots of older
 objects take `frozenRootKept`. The return also keeps, for frozen values and
 words, the storage relation of that endpoint, which the comparison of
-objects after the last child reads (#1162), and the observation of each
-ordinary place the child leaves uncovered (#1164).
+objects after the last child reads (#1162), the observation of each
+ordinary place the child leaves uncovered (#1164), and the words not born in
+the child's subtree that the replay has not recorded dead (`words`, #1602).
 -/
 
 namespace Kernel
@@ -65,7 +66,8 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
       other := other
       born := fun o mine => (final.storage.fresh o mine).1
       untouched := ?_
-      written := ?_ }⟩
+      written := ?_
+      words := fun o mine live => final.storage.words o mine live }⟩
   · intro p ord apart compared outside
     exact final.storage.untouched p (OrdinaryRoot.not_binding ord _) apart compared outside
   · intro p ord apart compared
