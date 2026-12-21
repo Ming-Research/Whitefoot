@@ -31,7 +31,7 @@ join them:
   protection, `ConcurrencyProof/MemberTransfer.lean` two for ordinary steps
   and `ConcurrencyProof/MemberJoin.lean` five for joins, one of which,
   the replay of one child, `ConcurrencyProof/JoinReplay.lean` composes from
-  five more and `FrozenRootKept`.
+  five more, `FrozenRootKept` and `SoloHeldObjectsLive`.
   `ConcurrencyProof/MemberPrefixes.lean` uses the machine facts and
   family of positions for the prefix comparison.
 
@@ -1186,7 +1186,9 @@ def Family.CopyChain (T : Owned → Prop) (f : Family) :
 
 /-- The same launch on two stacks. Entry j becomes a new strand in the
 actual execution and frame j above the continuation in isolation. The
-machine's private copies occur only on the strand side. -/
+machine's private copies occur only on the strand side. The new strand
+runs, owes nothing, has not completed and reaches the object the starter's
+statement holds. -/
 structure JoinLaunch (b : MemberSite P) (ids : List StrandId) (n after : Machine P) : Prop where
   size : ids.length = b.entries.length
   distinct : ids.Nodup
@@ -1207,7 +1209,9 @@ structure JoinLaunch (b : MemberSite P) (ids : List StrandId) (n after : Machine
       (∃ child, b.start.strand? z = some child ∧ child.id = z ∧ child.frames = [frame] ∧
         child.starter = b.starter.id ∧ child.member = true ∧ child.pending = [] ∧
         child.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
-          (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect) ∧
+          (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect ∧
+        child.mode = .run ∧ child.completed = false ∧
+        child.reach.holding = b.starter.reach.holding ∧ child.reach.readOnly = b.starter.reach.readOnly) ∧
       ∀ name : String, name.startsWith copyPrefix = false →
         let p := Place.binding (z, 0) name
         b.start.store.get? p = after.store.get? p ∧
@@ -2010,13 +2014,13 @@ structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
   cover `ObligationsSound` gives holds of the events of its origins only. -/
   origin : ∀ (i : Nat) (e : Event), b.start.trace.size ≤ i → u.trace[i]? = some e →
     z <+: e.origin
-  /-- No ordinary access lies under one of the site's original cells: the
-  child's redirects send each place under a cell to its copy, whose root is
-  not the cell's. -/
-  cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+  /-- No ordinary access outside the child's own storage lies under one of
+  the site's original cells: the child's redirects send each place under a
+  cell to its copy, whose root is not the cell's. -/
+  cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root → ¬ OwnRoot z a.place.root →
     ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true
 
-/-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
+/-- #1595, #1644 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
 accesses lie over its whole isolated run from the actual launch. -/
 def MemberChildSources : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
@@ -2291,6 +2295,12 @@ def MemberPrefixPositions : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
     m.ended = none → ∃ birth, MemberPrefixFamily c env m birth
+
+/-- #1132. The induction over finite prefixes, from the restriction, the
+births, the other strands' steps and the stable places, all proved, and the
+ordinary and join transfers, which it takes as premises. -/
+def MemberPrefixInduction : Prop :=
+  MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions
 
 /-- The comparison needed at a step follows from the prefix family (#1035). -/
 def MemberPrefixesMatch : Prop :=
