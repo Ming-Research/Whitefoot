@@ -1,3 +1,6 @@
+import Whitefoot.ConcurrencyProof.JoinReduce
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.WalkClosure
 import Fixtures.JoinHandleProof
 
 /-! # The positions and the join of the frozen-handle example (#1131)
@@ -178,6 +181,32 @@ theorem counts_default {m : Machine Pt} {o : StrandId} (h : o ∉ m.origins.map 
   | some a =>
     have he : a.1 = o := by simpa using List.find?_some e
     exact absurd (List.mem_map.mpr ⟨a, List.mem_of_find?_eq_some e, he⟩) h
+
+theorem obj?_default {m : Machine Pt} {o : ObjId} (h : o ∉ m.objects.map (·.1)) :
+    m.obj? o = none := by
+  unfold Machine.obj?
+  cases e : m.objects.find? (·.1 == o) with
+  | none => rfl
+  | some a =>
+    have he : a.1 = o := by simpa using List.find?_some e
+    exact absurd (List.mem_map.mpr ⟨a, List.mem_of_find?_eq_some e, he⟩) h
+
+/-- Two machines have the same record of every object born under `z`. -/
+def objectsAgreeUnder (m n : Machine Pt) (z : StrandId) : Bool :=
+  ((m.objects ++ n.objects).map (·.1)).all fun o => !z.isPrefixOf o.1 || m.obj? o == n.obj? o
+
+theorem objects_under {m n : Machine Pt} {z : StrandId} (h : objectsAgreeUnder m n z = true) :
+    ∀ o : ObjId, z <+: o.1 → m.obj? o = n.obj? o := by
+  intro o ho
+  by_cases hm : o ∈ (m.objects ++ n.objects).map (·.1)
+  · have e := List.all_eq_true.mp h o hm
+    simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at e
+    rcases e with np | e
+    · rw [List.isPrefixOf_iff_prefix.mpr ho] at np
+      cases np
+    · exact e
+  · simp only [List.map_append, List.mem_append, not_or] at hm
+    rw [obj?_default hm.1, obj?_default hm.2]
 
 /-- Two machines agree on the counts of every origin under `y`. -/
 def countsAgree (m n : Machine Pt) (y : StrandId) : Bool :=
@@ -643,7 +672,7 @@ theorem available : JoinAvailable prog takeEnv anyValue (mach readyS) starterId 
     intro z hz
     simp only [List.mem_singleton] at hz
     subst hz
-    exact ⟨by decide +kernel, childAt, childKey, childEnd, by decide +kernel, by decide +kernel,
+    exact ⟨childAt, childKey, childEnd, by decide +kernel, by decide +kernel,
       by decide +kernel, child_position, fun i cl hcl => by simp [site] at hcl⟩
 
 /-- The committed join is the reduction `memberJoinReduce` describes. -/
@@ -686,12 +715,21 @@ theorem replayed :
   dropped := no_bindings (by decide +kernel)
   counts := counts_split (by decide +kernel)
   targets := fun i cl hcl => by simp [site] at hcl
+  present := fun i cl hcl => by simp [site] at hcl
   other := by
     intro t _ p _ hp _
     refine ⟨fun _ => agree_except (by decide +kernel) hp, ?_⟩
     intro i e a hi he hk _ hw hc
     obtain ⟨name, root⟩ := writes_in (x := (childId, 0)) (by decide +kernel) hi he hk hw hc
     exact absurd root (hp name)
+  born := objects_under (by decide +kernel)
+  untouched := by
+    intro p ord _ _ _
+    exact agree_except (x := (childId, 0)) (by decide +kernel) (OrdinaryRoot.not_binding ord _)
+  written := by
+    intro p ord _ _ i e a hi he hk _ hw hc
+    obtain ⟨name, root⟩ := writes_in (x := (childId, 0)) (by decide +kernel) hi he hk hw hc
+    exact absurd root (OrdinaryRoot.not_binding ord (childId, 0) name)
 
 /-! ## The comparison by lifetime resumes -/
 

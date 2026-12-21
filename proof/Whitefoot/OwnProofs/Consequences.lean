@@ -508,7 +508,7 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold Realized.result at hres
   rw [hres] at hrz
   obtain ⟨c, st0, node, _, _, hleaves⟩ := stepRealizes_ok hrz
-  have hrb := (stepLeaves_parts hleaves).1
+  have hrb := (stepLeaves_parts hleaves).refBindsMatch
   unfold refBindsMatch at hrb
   rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hrb).2 hmem with ⟨b, _, he, _⟩ | hx
   · exact ⟨b.name, he⟩

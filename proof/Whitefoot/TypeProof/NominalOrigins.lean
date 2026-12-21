@@ -15,6 +15,71 @@ inductive Subterm : Argument → Argument → Prop where
 def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
   ∃ payload, (Modules.Stage.semantic, condRej rule k s payload) ∈ faults
 
+/-- A written member depends on the binding whose declared interface
+contains the name. Neither the application nor the entries need to have
+expanded yet. The interface path is relative to the declaring file. -/
+def DeclaredMember (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
+    (r : DeclRef) (b : Modules.DeclView) (j : Nat) : Prop :=
+  fnArgGroup sc q pt s = some (.binding r b) ∧
+    ∃ src target args ir i, scopeOf sc r b = some src ∧ b.bindsTo = some (target, args) ∧
+      groupTarget src none (b.sitesAt 0 0 b.site).argument target = some (.iface ir i) ∧
+      i.members.findIdx? (·.name == q.comps.getLast?.getD "") = some j
+
+section
+variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
+  {r : DeclRef} {b i : Modules.DeclView} {j : Nat}
+
+theorem declaredBindingInterface_iff :
+    declaredBindingInterface sc r b = some i ↔
+      ∃ src target args ir, scopeOf sc r b = some src ∧ b.bindsTo = some (target, args) ∧
+        groupTarget src none (b.sitesAt 0 0 b.site).argument target = some (.iface ir i) := by
+  constructor
+  · intro h
+    unfold declaredBindingInterface at h
+    obtain ⟨src, loc, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨⟨target, args⟩, app, h⟩ := Option.bind_eq_some_iff.mp h
+    try dsimp only at h
+    split at h <;> try contradiction
+    rename_i ir iface found
+    cases h
+    exact ⟨src, target, args, ir, loc, app, found⟩
+  · rintro ⟨src, target, args, ir, loc, app, found⟩
+    simp [declaredBindingInterface, loc, app, found]
+
+theorem DeclaredMember.of_interface
+    (group : fnArgGroup sc q pt s = some (.binding r b))
+    (decl : declaredBindingInterface sc r b = some i)
+    (index : i.members.findIdx? (·.name == q.comps.getLast?.getD "") = some j) :
+    DeclaredMember sc pt s q r b j := by
+  obtain ⟨src, target, args, ir, loc, app, found⟩ := declaredBindingInterface_iff.mp decl
+  exact ⟨group, src, target, args, ir, i, loc, app, found, index⟩
+
+theorem bindingInterface_declared (table : bindingInterface sc r b = some i) :
+    declaredBindingInterface sc r b = some i := by
+  unfold bindingInterface at table
+  obtain ⟨iface, hi, table⟩ := Option.bind_eq_some_iff.mp table
+  split at table <;> cases table
+  exact hi
+
+/-- The actual selected callable has the same edge and ordinal as the
+pre-publication lookup used by the cycle check. -/
+theorem DeclaredMember.of_target (hit : fnArgTarget sc q pt s = .ok (.member r b j)) :
+    DeclaredMember sc pt s q r b j := by
+  have group : fnArgGroup sc q pt s = some (.binding r b) := fnArgTarget_origin hit
+  simp only [fnArgTarget, group, List.isEmpty_nil, ↓reduceIte] at hit
+  cases table : bindingInterface sc r b with
+  | none => simp [table] at hit
+  | some iface =>
+    have decl := bindingInterface_declared table
+    cases idx : iface.members.findIdx? (·.name == q.comps.getLast?.getD "") with
+    | none => simp [table, idx] at hit
+    | some k =>
+      simp only [table, idx, Except.ok.injEq] at hit
+      cases hit
+      exact DeclaredMember.of_interface group decl idx
+
+end
+
 /-- Read the dependencies before expanding any group. Include nested
 uses inside entry arguments and qualifiers. A forwarded member depends on
 the binding that supplies it. An imported binding has its own identity. -/
@@ -24,9 +89,9 @@ def BindingStep (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Pr
     (∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
       (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.qualifier ++ e.targs)) ∧
       ∃ q b, Modules.WTok.name q 0 ∈ w ∧ groupTarget sc none s q = some (.binding y b)) ∨
-    (∃ e ∈ d.entries, e.qualifier = [] ∧ ∃ b j, fnArgTarget sc e.fn none e.site = .ok (.member y b j)) ∨
+    (∃ e ∈ d.entries, e.qualifier = [] ∧ ∃ b j, DeclaredMember sc none e.site e.fn y b j) ∨
     (∃ pt s q k rest, (pt, s, q, k, 0, rest) ∈ rawTokens d ∧
-      ∃ b j, fnArgTarget sc q pt s = .ok (.member y b j))
+      ∃ b j, DeclaredMember sc pt s q y b j)
 
 /-- One token of one root. The parent locates a lookup even when the
 record has no more precise diagnostic span. -/
@@ -49,7 +114,7 @@ def NominalToken (o : ArgumentPosition) (q : Modules.Path) (items : List TyW)
     o.sc.d.constRoots[o.root]? =
       some (o.pt, pre ++ (Modules.WTok.name q items.length :: rest), o.parent) ∧
     pre.length = o.tok ∧
-    (o.tok ≠ 0 ∨ (o.root < o.sc.d.constHeader.length ∧ (o.root ≠ 0 ∨ o.sc.d.bindsTo = none))) ∧
+    (o.tok ≠ 0 ∨ (o.sc.d.isTypeRoot o.root = true ∧ (o.root ≠ 0 ∨ o.sc.d.bindsTo = none))) ∧
     groupTarget o.sc o.pt o.parent q = none ∧
     takeItems (rest.length + 1) items.length rest = some (items, tail) ∧
     Expands o.sc o.pt o.site [Modules.WTok.name q items.length :: items.flatten] [.nominal id xs]
@@ -101,10 +166,10 @@ theorem NominalReport.of_fault {o : ArgumentPosition} {q items id ks xs}
     · simp [nz]
     · simp [nz]
     · simp [empty]
-  have typeRole : (o.tok == 0 && o.root ≥ o.sc.d.constHeader.length) = false := by
-    rcases role with nz | ⟨lt, _⟩
+  have typeRole : (o.tok == 0 && !o.sc.d.isTypeRoot o.root) = false := by
+    rcases role with nz | ⟨typed, _⟩
     · simp [nz]
-    · simp [Nat.not_le.mpr lt]
+    · simp [typed]
   have report : nominalRejection o.site id ks xs ∈ applicationFaults o.sc o.sc.d := by
     unfold applicationFaults
     refine List.mem_flatMap.mpr ⟨_, listed, List.mem_filterMap.mpr ⟨o.tok, List.mem_range.mpr ?_, ?_⟩⟩

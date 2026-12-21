@@ -493,8 +493,7 @@ private theorem consume_keep (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) {y : S
     have he : ((resolve a p).foldl (fun s l => s.invalidate c (.consume l)
         "a consumption of a prefix of its path") a).live = a.live :=
       Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-    rw [he]
-    exact h
+    simpa only [AState.recordWrite, he] using h
 
 /-- What an operand's use keeps live. -/
 private theorem leaf_keep (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) {y : String} (h : y ∈ a.live) :
@@ -778,7 +777,7 @@ private theorem known_covers {s : Store} {l : Loc Ty} {p : Place} (h : concretiz
 
 /-- The root a location's root selects in its formation store: a reference
 parameter's root is its entry target, outside the activation. -/
-private theorem root_ok_formation {now : Store} (hpass : passedRefsOutside entry act = true) (r : SRoot) :
+theorem root_ok_formation {now : Store} (hpass : passedRefsOutside entry act = true) (r : SRoot) :
     ∀ x ∈ ovPlaces (rootSel (formationStore entry now act r) act r), RootOK act r x.root := by
   cases r with
   | refParam n =>
@@ -1013,15 +1012,6 @@ private def ArgTemp (b : Body Ty) (x : String) : Prop :=
 
 /-- A binding whose whole value a node's releases release. -/
 private def Owed (rels : List (Loc Ty × Ty)) (x : String) : Prop := ∃ t, (bindingLoc x, t) ∈ rels
-
-/-- The bindings an event writes a reference to: the reference variables it
-binds and an atomic statement's binding, which its begin binds to the
-object's state [SHARE-2]. -/
-private def refWrites (e : Ev Ty) : List String :=
-  e.boundRefs ++
-    match e with
-    | .atomicBegin x _ _ => [x]
-    | _ => []
 
 section
 variable [DecidableEq Ty]
@@ -1356,6 +1346,35 @@ private theorem swap_side {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {a : AStat
       rcases hr' with rfl | rfl <;> simp [Ev.valueWrites, RPlace.wholeBinding, hy', hs]
     exact hready.2 y (path_owner hy' hnd' hpt (not_ref_of hpf hnd' hwhole))
 
+/-- Event typing supplies the type of each covered field used by its release. -/
+private theorem covered_type {c : Ctx Ty} {l : Leaf Ty} {v : Option Nat}
+    {bs : List (String × Nat)} {cov : List Nat} {i : Nat}
+    (typed : armFieldsTyped c.tc c.body l v bs cov = true) (hi : i ∈ cov) :
+    ∃ t, (coveredTypes c l v)[i]? = some t := by
+  suffices bound : i < (coveredTypes c l v).length from ⟨_, List.getElem?_eq_getElem bound⟩
+  cases l with
+  | lit _ => simp [armFieldsTyped] at typed
+  | use p mode =>
+    cases ty : c.body.placeTy c.tc p with
+    | none => simp [armFieldsTyped, ty] at typed
+    | some t =>
+      cases v with
+      | none =>
+        by_cases struct : (c.tc.elem t).isNone && (c.tc.variants t).isEmpty && !c.tc.releaseAction t &&
+            !c.tc.handle t && !c.tc.primitive t
+        · simp only [armFieldsTyped, ty, Option.bind_some, ite_eq_left struct] at typed
+          simp only [Bool.and_eq_true] at typed
+          have bound := of_decide_eq_true (List.all_eq_true.mp typed.1.2 i hi)
+          simpa only [coveredTypes, leafTy, ty, Option.map_some, Option.getD_some] using bound
+        · simp only [armFieldsTyped, ty, Option.bind_some, ite_eq_right struct, Bool.false_eq_true] at typed
+      | some v =>
+        cases fields : (c.tc.variants t)[v]? with
+        | none => simp [armFieldsTyped, ty, fields] at typed
+        | some fs =>
+          simp only [armFieldsTyped, ty, Option.bind_some, fields, Bool.and_eq_true] at typed
+          have bound := of_decide_eq_true (List.all_eq_true.mp typed.1.2 i hi)
+          simpa only [coveredTypes, leafTy, ty, Option.bind_some, fields, Option.getD_some] using bound
+
 /-- Every place an event writes is of a binding live after it, a temporary
 its releases release, a binding it writes a reference to, or an argument
 temporary. -/
@@ -1427,15 +1446,15 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
           have ho := path_owner hy' hnd' hpt (not_ref_of hpf hnd' hwhole)
           exact .inl (hlive y (.inl (displaces_live hjt ho)))
   | swap p q =>
-    have hpok : accessRejection c a p = none := by
-      cases h : accessRejection c a p with
+    have hpok : swapOperandRejection c a p = none := by
+      cases h : swapOperandRejection c a p with
       | none => rfl
       | some r => simp [evStep, h] at hcl
-    have hqok : accessRejection c a q = none := by
-      cases h : accessRejection c a q with
+    have hqok : swapOperandRejection c a q = none := by
+      cases h : swapOperandRejection c a q with
       | none => rfl
       | some r => simp [evStep, hpok, h] at hcl
-    have hst : (evStep c a (.swap p q)).1 = writeEffect c (writeEffect c a p) q := by
+    have hst : (evStep c a (.swap p q)).1.live = (writeEffect c (writeEffect c a p) q).live := by
       simp [evStep, hpok, hqok]
     rw [hst]
     rcases List.mem_append.mp hsa with h | h
@@ -1446,8 +1465,8 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
       rcases h with rfl | rfl | rfl | rfl
       · cases hk
       · cases hk
-      · exact .inl (mem_write (mem_write (swap_side hinv hok (.inl rfl) hpok hl hnd hy)))
-      · exact .inl (mem_write (mem_write (swap_side hinv hok (.inr rfl) hqok hl hnd hy)))
+      · exact .inl (mem_write (mem_write (swap_side hinv hok (.inl rfl) (swapOperandAccess hpok) hl hnd hy)))
+      · exact .inl (mem_write (mem_write (swap_side hinv hok (.inr rfl) (swapOperandAccess hqok) hl hnd hy)))
   | pop b x =>
     obtain ⟨h1, -, h3⟩ := pop_live c a b x
     obtain ⟨hbok, hx⟩ := h3 hcl
@@ -1529,11 +1548,9 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp h
         obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
-        have htt' : cov.all (fun i => ((coveredTypes c l' (some v))[i]?).isSome) = true := by
-          simpa [Ev.temporariesTyped, hc] using htt
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp htt' i hi)
+        obtain ⟨t, ht⟩ := covered_type (c := c) (l := l') (v := some v) (bs := bs) hok.formed.typed hi
         refine .inr (.inl ⟨t, List.mem_append_right _ ?_⟩)
-        rw [if_pos hc]
+        rw [ite_eq_left hc]
         exact List.mem_filterMap.mpr ⟨i, hi, by simp [ht]⟩
       · simp at h
   | destructure l' bs cov =>
@@ -1550,11 +1567,9 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp h
         obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
-        have htt' : cov.all (fun i => ((coveredTypes c l' none)[i]?).isSome) = true := by
-          simpa [Ev.temporariesTyped, hc] using htt
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp htt' i hi)
+        obtain ⟨t, ht⟩ := covered_type (c := c) (l := l') (v := none) (bs := bs) hok.formed.typed hi
         refine .inr (.inl ⟨t, List.mem_append_right _ ?_⟩)
-        rw [if_pos hc]
+        rw [ite_eq_left hc]
         exact List.mem_filterMap.mpr ⟨i, hi, by simp [ht]⟩
       · simp at h
   | call f args ws d tail =>
@@ -1969,7 +1984,7 @@ private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
   Joins.passEvents_fst c a es
 
 /-- `ok` at an event of a reached node, in the state its predecessors leave. -/
-private theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool) (hg : programEvsAll tc pr prog ok = true)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
@@ -2130,12 +2145,12 @@ private theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program
 
 /-- An atomic statement's begin, a node's last event, leaves its binding a
 reference to the object's state [SHARE-2]. -/
-private theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x : String} {h : RPlace Ty}
     {g : List (RPlace Ty)} (hl : evs.getLast? = some (.atomicBegin x h g)) :
-    ∃ q, store.root? (.binding act x) = some (.ref q) := by
+    ∃ o, store.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by
   unfold controlMatches at hc
   generalize nodeReleases c st0 evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
@@ -2436,12 +2451,9 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   simp only [Bool.and_eq_true] at acts
   have hm := acts.1.2
   have hc := acts.2
-  have hbr := (stepLeaves_parts leaves).2.1
-  have hfit : pendingFit (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.store d.input d.node.evs
-      d.ctl.pendingDest = true := by
-    unfold stepLeaves at leaves
-    simp only [Bool.and_eq_true] at leaves
-    exact leaves.2
+  have facts := stepLeaves_parts leaves
+  have hbr := facts.boundRefsHeld
+  have hfit := facts.pendingFit
   obtain ⟨hacc, hform, _, htyped, _, hrows, _, _, hnames, _, _, _, _, _, _, law⟩ := d.reached.1
   have hland : resultsLandDead d.R.tc d.R.pr d.R.prog = true := by
     have h := hform

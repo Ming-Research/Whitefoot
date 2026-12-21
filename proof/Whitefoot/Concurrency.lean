@@ -235,12 +235,6 @@ def Held.handleList : Held → List ObjId
   | .owned v => v.handles
   | _ => []
 
-/-- Whether a strand's mode is an atomic statement on `o` that has begun and
-not yet taken effect. -/
-def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
-  | .atomic t _ _ _ => t == o
-  | _ => false
-
 /-- Follow handles back to the objects containing them. Each nonempty
 round adds at least one new object root, even when states form a cycle. -/
 def Store.handleContainers (s : Store) (o : ObjId) : List ObjId :=
@@ -653,9 +647,12 @@ inductive StepsAlone {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
       inside m → stepBy c env m s = some m' → StepsAlone c env s inside m' m'' →
       StepsAlone c env s inside m m''
 
-/-- A member runs without waiting for effects of absent strands. The
-outcomes and values still come from the same origins [EXEC-7]. -/
-def Env.solo (env : Env) : Env := env.inOrder.unordered
+/-- A member runs without waiting for effects of absent strands. The host's
+termination does not stop it either: the count of host effects at which the
+host terminates [HOST-2] also counts the effects of strands that do not run
+here. The outcomes and values still come from the same origins [EXEC-7]. -/
+def Env.solo (env : Env) : Env :=
+  ({ env.inOrder with inputs := { env.inputs with termination := none } } : Env).unordered
 
 /-- The actual launch of this member, including the prefix before the site.
 The later member need not be reachable from the entry in sequential order. -/
