@@ -9397,7 +9397,8 @@ frame's node label itself, and #1625 has no use for it either.
    child's id is the origin extended by one element, so it differs from the
    acting strand's, and `FrameStep.Inv.ids` (`Reserved`) keeps every other
    strand's id from being the next child. These are the premises `fresh` and
-   `unborn` of `control` in `ExitFrames.lean`, discharged in `row`.
+   `unborn` of `control`, now in `FrameSteps.lean` (#1642), discharged in
+   `row`.
 2. A holder's name is not `tempName "arg" i`. `RowRun.output_user` gives
    that a holder of the state a node leaves is no machine name; the prepared
    argument is written to `tempName "arg" i`, which is one
