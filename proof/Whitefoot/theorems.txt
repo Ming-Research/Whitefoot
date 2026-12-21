@@ -634,8 +634,11 @@ ScopeExitRecords L4 proved scopeExitRecords
 TransferRecords L4 proved transferRecords
 PendingHeadOrigin L4 proved pendingHeadOrigin
 
-# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
-AtomicStackHolds L4 open
+# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean; #1584 proves it in
+# OwnProofs/ExitHolding.lean from the invariant HoldInv (OwnProofs/ExitHoldBase.lean),
+# kept by each kind of step (ExitHoldPend, ExitHoldWait, ExitHoldHead, ExitHoldRow,
+# ExitHoldEnd, ExitHoldCall) and by the strands' exclusion (OwnProofs/ExitExclusive.lean).
+AtomicStackHolds L4 proved atomicStackHolds
 # #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
 # hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
 # parts (#1626, #1627, #1628, #1625) whose theorem has the type
@@ -656,12 +659,14 @@ HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 # are not rows of this table.
 StateRootsHeld L4 open
 # #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
-# selections as two statements under the premise AtomicStackHolds, which its
-# two further items prove: FrameStateOrigins, which the third part gives of
-# every reached machine, and StateOriginsLanding, the one row's step that
-# keeps it.
+# selections as two statements under the premise AtomicStackHolds:
+# FrameStateOrigins, which the induction over the run gives of every reached
+# machine, and StateOriginsLanding, the one row's step that keeps it. #1641
+# proves the step in OwnProofs/StateLanding.lean, with trackedAt's statement
+# bindings carrying a target rooted at their state and entryRecords reading
+# the last record of any entry target.
 FrameStateOrigins L4 open
-StateOriginsLanding L4 open
+StateOriginsLanding L4 proved stateOriginsLanding
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
 # program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
@@ -694,6 +699,17 @@ ConsumeKeepsFrames L4 proved consumeKeepsFrames
 ReleaseOfBindingKeepsFrames L4 proved releaseOfBindingKeepsFrames
 ReleaseOfObjectKeepsFrames L4 proved releaseOfObjectKeepsFrames
 EndOfLifeKeepsFrames L4 proved endOfLifeKeepsFrames
+# #1633 OwnProofs/OwedRelease.lean and OwnProofs/OwedObject.lean: the release of
+# an object's root, the first origin PendingHeadOrigin gives a queued release,
+# keeps the frames in agreement under the next machine's valuation, which is
+# what OwedStepAgrees concludes. #1630 assembles it. Its premises are
+# ExitStackOrigins, StateRootsHeld (open) and, as its first premise, the
+# conversion #1632 proves as allAgree_of_valuedAt_kept (OwnProofs/OwedNoStore.lean,
+# not yet on main): for a step that leaves every strand's frames as they were,
+# agreement under the valuation of the machine before the step gives agreement
+# under the next machine's. The assembly instantiates that premise with #1632's
+# lemma.
+OwedObjectReleaseAgrees L4 proved owedObjectReleaseAgrees
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
@@ -948,9 +964,9 @@ AbsentStateRootsEmpty L12 proved absentStateRootsEmpty
 JoinObjectInputsHold L12 proved joinObjectInputsHold
 # #1601 ConcurrencyProof/JoinFrozen.lean
 JoinFrozenAgree L12 proved joinFrozenAgree
-# #1602 corrected the comparison of words; #1639 proves this in
+# #1602 corrected the comparison of words; #1639 proves it in
 # ConcurrencyProof/JoinWords.lean
-JoinWordsAgree L12 open
+JoinWordsAgree L12 proved joinWordsAgree
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 proved memberJoinSegments
 # #1164 ConcurrencyProof/JoinStorage.lean, from the open MemberChildSources
