@@ -8,8 +8,15 @@ reports, its TYPE-9 questions with their placement verdict, and CONST-2.
 The two programs' reads it needs are those of `retained_reads`, and the
 typing states those of `typeDeclEq`.
 
-`moduleTypingSources_of` composes it with the signatures and typing states
-proved in `InputDeclState` into `ModuleTypingSources`. -/
+`moduleDeclarationReports_of` composes it from three statements with its
+premises: `ModuleArgumentReports` (the argument reports), `ModuleConstantReports`
+(the const slot reports and CONST-2) and `ModulePlacementReports` (the TYPE-9
+questions and their placement verdict). `moduleTypingSources_of` composes it
+with the signatures and typing states proved in `InputDeclState` into
+`ModuleTypingSources`. What each statement's proof reads beyond the premises,
+and the lemma that closes each read, is listed in
+`research/investigations/spec-redesign/LEAN-L3.md` under the restricted
+input's declaration reports. -/
 
 namespace Kernel.L3.ModuleInput
 
@@ -34,6 +41,39 @@ structure TypingReports (pr : Modules.Params) (l3 : L3Params) (p : Modules.Progr
     declarationChecks (NameScope.of pr l3 i.program m f d) (NameScope.of pr l3 p m f d)
       (i.inventory pr l3) (Inventory.ofProgram pr l3 p)
   constants : ((read p m).checks pr l3).constants = [] → (original pr l3 p m).constants = []
+
+/-- The argument reports of each declaration of the module, for every
+typed list: `argumentReports` only prepends the typed list and filters it
+by `constResolution`'s payloads, so the typing state is not read. -/
+def ArgumentReportsAgree (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
+    Prop :=
+  ∀ f d, (f, d) ∈ moduleDecls p m → ∀ s : List Staged,
+    let i := read p m
+    argumentReports (NameScope.of pr l3 i.program m f d) (i.inventory pr l3) s =
+      argumentReports (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p) s
+
+/-- The const slot reports of each declaration of the module, and CONST-2. -/
+structure ConstantReportsAgree (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : ModId) : Prop where
+  slots : ∀ f d, (f, d) ∈ moduleDecls p m →
+    let a := NameScope.of pr l3 (read p m).program m f d
+    let b := NameScope.of pr l3 p m f d
+    (a.d.constSlots a).flatMap ConstSlot.faults = (b.d.constSlots b).flatMap ConstSlot.faults
+  constants : ((read p m).checks pr l3).constants = [] → (original pr l3 p m).constants = []
+
+/-- The TYPE-9 questions of each declaration of the module at its final
+typing context, and their placement verdict. -/
+def PlacementReportsAgree (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
+    Prop :=
+  ∀ f d, (f, d) ∈ moduleDecls p m →
+    let i := read p m
+    let a := NameScope.of pr l3 i.program m f d
+    let b := NameScope.of pr l3 p m f d
+    let x := typeDeclState a (i.inventory pr l3)
+    let y := typeDeclState b (Inventory.ofProgram pr l3 p)
+    type9Questions a x.2 = type9Questions b y.2 ∧
+    (placementReports (i.inventory pr l3) (type9Questions a x.2) = [] →
+      placementReports (Inventory.ofProgram pr l3 p) (type9Questions b y.2) = [])
 
 /-- The reports `moduleChecks` gives one declaration of its module. -/
 def declReports (a : NameScope) (d : DeclView) (inv : Inventory) : List Staged :=
@@ -78,7 +118,8 @@ end Kernel.L3.ModuleInput
 
 namespace Kernel
 
-open L3.ModuleInput (Checked Lookups Expansions Tables Environments Operations TypingReports)
+open L3.ModuleInput (Checked Lookups Expansions Tables Environments Operations TypingReports
+  ArgumentReportsAgree ConstantReportsAgree PlacementReportsAgree)
 
 /-- The declaration reports and CONST-2 of a module's input carry to the
 original program, on the premises of `ModuleTypingSources`. -/
@@ -86,6 +127,43 @@ def ModuleDeclarationReports : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
     Environments pr l3 p m → Operations l3 → TypingReports pr l3 p m
+
+/-- The argument reports of a module's input equal the original program's,
+on the premises of `ModuleDeclarationReports`. -/
+def ModuleArgumentReports : Prop :=
+  ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
+    Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
+    Environments pr l3 p m → Operations l3 → ArgumentReportsAgree pr l3 p m
+
+/-- The const slot reports of a module's input equal the original
+program's, and its CONST-2 passing carries to the original program, on the
+premises of `ModuleDeclarationReports`. -/
+def ModuleConstantReports : Prop :=
+  ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
+    Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
+    Environments pr l3 p m → Operations l3 → ConstantReportsAgree pr l3 p m
+
+/-- The TYPE-9 questions of a module's input equal the original program's,
+and its placement passing carries to the original program, on the premises
+of `ModuleDeclarationReports`. -/
+def ModulePlacementReports : Prop :=
+  ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
+    Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
+    Environments pr l3 p m → Operations l3 → PlacementReportsAgree pr l3 p m
+
+/-- The three statements give every declaration report and CONST-2: the
+argument reports at the typed list both programs' typing ends with. -/
+theorem moduleDeclarationReports_of (args : ModuleArgumentReports) (consts : ModuleConstantReports)
+    (places : ModulePlacementReports) : ModuleDeclarationReports := by
+  intro pr l3 p u C m hm L E T V O
+  have A := args pr l3 p u C m hm L E T V O
+  have K := consts pr l3 p u C m hm L E T V O
+  have P := places pr l3 p u C m hm L E T V O
+  refine ⟨fun f d hd => ?_, K.constants⟩
+  have s1 := (L3.ModuleInput.state_eq C L E T O hm hd).1
+  obtain ⟨q1, q2⟩ := P f d hd
+  exact ⟨(congrArg (fun st => argumentReports (NameScope.of pr l3 (L3.ModuleInput.read p m).program m f d)
+      ((L3.ModuleInput.read p m).inventory pr l3) st.staged) s1).trans (A f d hd _), K.slots f d hd, q1, q2⟩
 
 theorem moduleTypingSources_of (reports : ModuleDeclarationReports) : ModuleTypingSources := by
   intro pr l3 p u C m hm L E T V O

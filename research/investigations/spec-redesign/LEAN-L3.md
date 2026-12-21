@@ -2878,7 +2878,10 @@ Three conclusions have different domains.
 | #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
 | #1559 | `ModuleOperationSources` | Proved by `moduleOperationSources` with no premise (below). Both typing reads withhold a supplied result that names a program nominal absent from the type arguments and operand types, and keep every result of an actual scalar row. `externalAt` still checks the raw supplier. |
 | #1560 | `ModuleTypingSources` | `moduleTypingSources_of` composes it from `ModuleDeclarationReports` (below). Proves the signatures of retained functions and each declaration's typing state, locals and bounds from the preceding results. |
-| next item | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. The two programs' reads it needs are `retained_reads`, and the typing states `typeDeclEq`. |
+| #1063 | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. `moduleDeclarationReports_of` composes it from the three statements below; #1063 proves it and `ModuleTypingSources` once they are proved. |
+| #1660 | `ModuleArgumentReports` | The same premises. Each declaration's `argumentReports` agree for every typed list. |
+| #1661 | `ModuleConstantReports` | The same premises. Each declaration's const slot reports agree, and CONST-2 passing carries to the original program. |
+| #1662 | `ModulePlacementReports` | The same premises. Each declaration's `type9Questions` at its final context agree, and placement passing carries to the original program. |
 | #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve the complete ordered FN-6 reports, including argument origins and receiver positions. |
 
 The full specialization still takes the original inventory. FN-6 reads
@@ -3008,7 +3011,8 @@ declaration the input retains, from `Checked` with its `SourceFormat`,
 each declaration of the module, its final typing state, locals and
 bounds. The rest of `declarationReads`, the `perDecl` transfer and
 CONST-2 are the open statement `ModuleDeclarationReports`
-(`TypeProof/InputDeclReports.lean`), whose proof is the next item;
+(`TypeProof/InputDeclReports.lean`), which `moduleDeclarationReports_of`
+composes from three statements (table above);
 `moduleTypingSources_of` derives `ModuleTypingSources` from it, the
 `perDecl` transfer by `Lookups.own` and the per-declaration
 implications.
@@ -3059,6 +3063,21 @@ branch, and the others follow from the source format.
 | A lowercase initializer callee | None exists: `initializerCalls` come from the `cvalue`'s constructions, which `SourceRecord.shape` holds to `typePath`. |
 | `bindingReads` at `declCount` | No reader uses that fuel. Commit `7cbdd22ae` moved only the third clause to `FullArguments.bound`; #1557's branch moves the other two and removes `declCount`. |
 | Known types of nested items and raw exchange operands | `expanded_known` and `written_known` use membership in `rawItems` only for token coverage (`raw_covered`); `items_known` takes any covered stream, so both extend to covered token lists. |
+
+The shared known-types lemmas are in `TypeProof/InputScopes.lean` and
+`TypeProof/InputExpand.lean`, for a retained declaration's original scope
+and token lists whose `.name` tokens its record covers (`Covered`, which
+#1557's `TokCov` gives by unfolding `tokensCovered`):
+`covered_items_known` (item elaboration from any known memo, also the
+`elabArgs` reads), `covered_written_known` (`elabTy`),
+`covered_item_keeps` and `covered_args_keeps` (`expandItemAt` and
+`expandArgsAt` at every depth from every known memo, as `Keeps`) and
+`covered_expanded_known` (`expandArgs`). `written_known`,
+`expanded_known` and `raw_covered` are derived from them unchanged. The
+reads that continue from an earlier memo (`callTypeSites`,
+`refineArguments`, `resolveFns` and `resolveFnsAt`) chain
+`covered_args_keeps` with `keeps_bind` and `keeps_mapM`, and take
+resolution's known types from `expand_ok`'s `RFOK`.
 
 Estimated size of the proof with #1557's lemmas merged: argument reports
 1,200 to 1,800 lines, const slots 300 to 600, TYPE-9 questions with the
