@@ -3156,6 +3156,38 @@ placement implication 500 to 1,100, CONST-2 350 to 600, and the shared
 known-types lemma 100 to 200 (estimates, from the audit's count of the
 cases each reader has).
 
+#### `ModuleConstantReports` (#1661)
+
+`moduleConstantReports` is proved in `TypeProof/InputConstants.lean`
+(CONST-2, 287 lines) and `TypeProof/InputConstSlots.lean` (the const slot
+reports, 852 lines) from `Checked`, `Lookups`, `Expansions` and `Tables`;
+the [proof check at `f6a4fbbde`](https://github.com/Ming-Research/Whitefoot/actions/runs/50852849809/job/156954147140)
+builds both files with the three standard axioms and the theorem table's
+check passes. It found no counterexample to the statement. The slots are
+proved by reading the restricted scope as `onto` of the original: every
+slot the restricted program writes is the original's with its source read
+in the restricted program (`SlotsOf`), each source a kept scope, and
+`constSemantics` reads the same there (`constSemantics_onto`). The roots of
+`constRoots` split by where their lookups get coverage (`constRoots_ok`):
+
+* A row that `rawItems` holds, a binding's application and an entry's
+  arguments are covered by `SourceRecord.paths` as tokens.
+* A call's bare arguments name a type, so the callee's group use is
+  covered (`bare_named`, from the shape of `writtenCalls`); a
+  destructuring writes no arguments (`destr_facts`).
+* The callee of a call with type arguments is covered in the function role
+  unless it is spelt as a type. The record then covers it as a group, and
+  `FnHead` closes it: a path the record lists reads nothing beyond the
+  record and a request's interface, so its function-role lookup agrees
+  (`RecordReads.lookupEq` with `group_reads`) and finds only kept
+  declarations (`lookup_reached_ref`, the proofs of `found_reached` and
+  `found_kept` stated for a path the record lists in any role). A member
+  path that is not written alone resolves to nothing
+  (`member_unresolved`), because no registered module's path holds a TYPEID.
+
+`found_agree` in `TypeProof/ModuleEnvironments.lean` is the identifier-found
+step of `program_agree`, extracted for CONST-2's const program.
+
 ### Binding scopes and initializer resolution (#1328)
 
 Do the source conditions above suffice for part 4c?
