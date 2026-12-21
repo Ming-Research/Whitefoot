@@ -1000,7 +1000,18 @@ fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements()
         let before = state.value_at(call, root, &path).expect("a value").expect("a's length before the call");
         let after = state.value_at(length_at, root, &path).expect("a value").expect("a's length after the call");
         assert_eq!(after, before, "the call keeps the range's len");
-        assert_eq!(state.class(length).expect("a class"), before, "window^.len reads that value");
+        let formed = found
+            .iter()
+            .find_map(|(at, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { result, .. }) if *at == borrow => Some(*result),
+                _ => None,
+            })
+            .expect("the range borrow's result");
+        let own = state
+            .reference_measure(formed, CheckedMeasure::Length)
+            .expect("a value")
+            .expect("a range reference has its own len");
+        assert_eq!(state.class(length).expect("a class"), own, "window^.len reads the reference's own len");
 
         let (element_at, element, place) = read(&|step| matches!(step, crate::ir::IrStep::Index { .. }));
         let (root, path) = state

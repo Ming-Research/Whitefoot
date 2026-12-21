@@ -4,6 +4,9 @@
 //! the run's storage never reaches it; only a rebinding of the holder gives
 //! the holder a new reference, and with it a new length.
 //!
+//! A page's or a segment's `len` is the length that extent had at the
+//! formation, read there.
+//!
 //! What a reference names is read from where the reference was formed, not
 //! from the places it names at a point, so a cursor a loop rebinds through
 //! itself, whose places the state does not know, is still a run reference.
@@ -31,8 +34,46 @@ impl State<'_> {
         if !matches!(self.reference_named(reference, &mut Vec::new())?, Some(Named::Run(_))) {
             return Ok(None);
         }
+        if let Some(length) = self.extent_length(reference)? {
+            return Ok(Some(length));
+        }
         let class = self.reference_class(reference)?;
         self.measure_of_reference(class, measure).map(Some)
+    }
+
+    /// The `len` of a page or a segment a formation selects: the length that
+    /// extent had where the reference was formed [REF-4]. `None` where the
+    /// reference was formed otherwise, or its place names no one place there.
+    fn extent_length(&mut self, reference: IrValueId) -> Result<Option<ValueId>, StateFailure> {
+        let mut at = reference;
+        loop {
+            if let Some(content) = self.read_holder(at)? {
+                at = content;
+            } else if let Some(source) = self.rebound_from(at) {
+                at = source;
+            } else {
+                break;
+            }
+        }
+        let form = self.form;
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(at.index()).copied().flatten() else {
+            return Ok(None);
+        };
+        let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) = &form.blocks[block].instructions[index]
+        else {
+            return Ok(None);
+        };
+        let place = *place;
+        let point = Point::at(block, index)?;
+        let steps = form.analysis.places[place.index()].steps.len();
+        let Some((root, mut path)) = self.place_path(point, place, steps)? else {
+            return Ok(None);
+        };
+        if !matches!(path.last(), Some(Step::Page(_) | Step::Index(_))) {
+            return Ok(None);
+        }
+        path.push(Step::Measure(CheckedMeasure::Length));
+        self.value_at(point, root, &path)
     }
 
     /// [`Self::reference_measure`] of the reference a place's first `keep`
@@ -81,7 +122,27 @@ impl State<'_> {
         if let Some(content) = self.read_holder(value)? {
             return self.reference_class(content);
         }
+        if let Some(source) = self.rebound_from(value) {
+            return self.reference_class(source);
+        }
         self.class(value)
+    }
+
+    /// The reference a rebinding gave its holder, where `value` is the
+    /// content the rebinding left: `let q = r;` gives `q` the reference `r`
+    /// holds.
+    fn rebound_from(&self, value: IrValueId) -> Option<IrValueId> {
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(value.index()).copied().flatten() else {
+            return None;
+        };
+        match &self.form.blocks[block].instructions[index] {
+            IrInstruction::Analysis(IrAnalysisInstruction::Rebind {
+                value: source,
+                new_content,
+                ..
+            }) if *new_content == value => Some(*source),
+            _ => None,
+        }
     }
 
     /// The content a read of a whole reference variable reads, where
@@ -106,9 +167,10 @@ impl State<'_> {
     /// The measure of the reference whose class is `class`: a parameter's
     /// incoming reference has the one its storage held at entry, as an
     /// entry-version read of it gives; a selected or conditional reference
-    /// the one of the reference selected; one iteration's reference at a
-    /// loop header one iteration's measure; and any other reference a value
-    /// below it.
+    /// the one of the reference selected; a copy of a reference variable the
+    /// one of the reference it copied; one iteration's reference at a loop
+    /// header one iteration's measure; and any other reference a value below
+    /// it.
     fn measure_of_reference(&mut self, class: ValueId, measure: CheckedMeasure) -> Result<ValueId, StateFailure> {
         let step = Step::Measure(measure);
         let value = match self.values.node(class).clone() {
@@ -152,6 +214,16 @@ impl State<'_> {
             Node::Header { content, mut path } => {
                 path.push(step);
                 self.values.intern(Node::Header { content, path })
+            }
+            Node::Opaque(copied) => {
+                let named = self.reference_class(copied)?;
+                if named != class {
+                    return self.measure_of_reference(named, measure);
+                }
+                self.values.intern(Node::Sub {
+                    value: class,
+                    path: vec![step],
+                })
             }
             _ => self.values.intern(Node::Sub {
                 value: class,

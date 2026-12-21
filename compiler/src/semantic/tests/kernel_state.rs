@@ -1703,35 +1703,3 @@ fn a_length_has_a_capacity_beside_it_only_in_a_window() {
         assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
     });
 }
-
-#[test]
-fn tmp_w891_alias_dump() {
-    let items = "fn probe(r: &[u64]) -> result: u64 reads(r) contract {\n  requires r^.len >= 2_u64;\n} {\n  let q = r;\n  let first = q^[0_u64];\n  let n = q^.len;\n  let m = r^.len;\n  return first;\n}\n";
-    let mut out = String::new();
-    with_state_of(items, "probe", |kept, state| {
-        for (index, root) in kept.form.analysis.roots.iter().enumerate() {
-            out.push_str(&format!("root {index}: {:?}\n", root.key));
-        }
-        for (index, place) in kept.form.analysis.places.iter().enumerate() {
-            out.push_str(&format!("place {index}: {:?}\n", place));
-        }
-        for (point, instruction) in instructions(&kept.form) {
-            out.push_str(&format!("{point:?} {instruction:?}\n"));
-            let result = match instruction {
-                IrAnalysisInstruction::Read { result, .. }
-                | IrAnalysisInstruction::Take { result, .. }
-                | IrAnalysisInstruction::EntryContent { result, .. }
-                | IrAnalysisInstruction::Borrow { result, .. } => Some(*result),
-                _ => None,
-            };
-            if let Some(result) = result {
-                let class = state.class(result);
-                let node = class.as_ref().ok().map(|class| state.node(*class).clone());
-                let measure = state.reference_measure(result, CheckedMeasure::Length);
-                let measure_node = measure.as_ref().ok().and_then(|m| m.map(|m| state.node(m).clone()));
-                out.push_str(&format!("   class {class:?} {node:?}\n   reference_measure {measure:?} {measure_node:?}\n"));
-            }
-        }
-    });
-    panic!("{out}");
-}
