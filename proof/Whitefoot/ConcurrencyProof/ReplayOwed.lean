@@ -334,13 +334,13 @@ theorem sameId {L : List (Strand P)} (nd : (L.map (·.id)).Nodup) {a b : Strand 
   | cons c L ih =>
     rw [List.map_cons, List.nodup_cons] at nd
     have notIn : ∀ t ∈ L, t.id ≠ c.id := fun t ht he => nd.1 (List.mem_map.mpr ⟨t, ht, he⟩)
-    rcases List.mem_cons.mp ha with h1 | ha <;> rcases List.mem_cons.mp hb with h2 | hb
+    rcases List.mem_cons.mp ha with h1 | ha' <;> rcases List.mem_cons.mp hb with h2 | hb'
     · rw [h1, h2]
     · subst h1
-      exact absurd e.symm (notIn b hb)
+      exact absurd e.symm (notIn b hb')
     · subst h2
-      exact absurd e (notIn a ha)
-    · exact ih nd.2 ha hb
+      exact absurd e (notIn a ha')
+    · exact ih nd.2 ha' hb'
 
 /-- The release of a whole root by a strand ends no handle of an object the
 root's value does not hold, where the machine counts every live object's
@@ -365,9 +365,8 @@ theorem walkApart {x n : Machine P} {s : StrandId} {st : Strand P} {r : Root}
     obtain ⟨m, pend⟩ := res
     rw [rel] at step
     dsimp only at step
-    injection step with h1 h2
+    injection step with h1 _
     subst h1
-    subst h2
     obtain ⟨held', store, mid, hg, hs, mstore, _, mstrands, mobjects, _, E, count, ended, host⟩ :=
       released rel
     rw [Store.get?_root, value] at hg
