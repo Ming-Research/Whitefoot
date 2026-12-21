@@ -10,6 +10,7 @@ whose headers are the same. -/
 
 namespace Kernel.L3
 
+open ApplicationReports
 open Modules (Site TyW DeclRef DeclView)
 
 /-- Every nominal of an argument has a header under `H`. -/
@@ -149,12 +150,12 @@ theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
         rcases loc with h | ⟨reg, _, _, mem⟩
         · exact h
         · refine ⟨_, ?_, mem⟩
-          have rec := interfaces n
+          have listed := interfaces n
           have nonempty : (sc.p.view n.interfaceFile).decls.isEmpty = false := by
             cases e : (sc.p.view n.interfaceFile).decls with
             | nil => rw [e] at mem; cases mem
             | cons => rfl
-          simpa [SourceRecord.interfaceRecorded, reg, nonempty] using rec
+          simpa [SourceRecord.interfaceRecorded, reg, nonempty] using listed
       obtain ⟨f, hf, hd⟩ := file
       have mem : (f, dd) ∈ Modules.inventory sc.p n := by
         simp only [Modules.inventory, List.mem_filter]
