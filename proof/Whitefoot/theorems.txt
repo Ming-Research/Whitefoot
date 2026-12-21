@@ -226,9 +226,17 @@ ModuleEnvironmentSources L3 proved moduleEnvironmentSources
 # TypeProof/ModuleOperations.lean proves the operation reads (#1559).
 ModuleOperationSources L3 proved moduleOperationSources
 # TypeProof/InputDeclReports.lean proves moduleTypingSources_of from
-# ModuleDeclarationReports, the declaration reports and CONST-2.
+# ModuleDeclarationReports, the declaration reports and CONST-2, and
+# moduleDeclarationReports_of from the three statements below; #1063
+# proves both rows once those three are proved.
 ModuleTypingSources L3 open
 ModuleDeclarationReports L3 open
+# #1660 the argument reports of each declaration, for every typed list.
+ModuleArgumentReports L3 open
+# #1661 the const slot reports and CONST-2.
+ModuleConstantReports L3 open
+# #1662 the TYPE-9 questions and their placement verdict.
+ModulePlacementReports L3 open
 ModuleRecursionSources L3 open
 ModuleInputReportSources L3 open
 
