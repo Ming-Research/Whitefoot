@@ -2494,6 +2494,76 @@ same activations. `JoinProtection.waitingRecord` and
 `Launch.launchRecord` give the member flag and the result binding of the
 waiting and the launched starter, which `MemberControl` reads.
 
+**Other protected places after the replay (#1164).** `JoinStorage.lean`
+proves `MemberJoinStorage`. Checking it first showed the machine wrong. In
+`tailMembers` (`Fixtures/MemberSteps.lean`) each inner child transfers
+from its first frame to a new activation `(z, 1)` and returns. The last
+return, having no caller, left `(z, 1)` and its bindings in the store, and
+the join drops only `(z, 0)`, while the same return on the starter's stack
+ends `(z, 1)` (`proof` run
+[50626149326](https://github.com/Ming-Research/Whitefoot/actions/runs/50626149326)
+on commit f76157282). The statement compares existence at every binding
+`MemberRetained` keeps, so it was false there. Nothing reads the
+activation again and it holds nothing to release, so no observable
+behavior differed, but EXEC-2 ends every activation other than the first in
+the step that ends it. `Machine.lastReturn` in `Interpreter.lean` now ends
+the running activation with its `activationEnd` events at a strand's last
+return with no caller, outside the discarded-result branch, when that
+activation is not the strand's first. Three guards in
+`Fixtures/MemberSteps.lean` check that no `(z, 1)` remains after the
+actual join of `tailMembers`, nor after the join of a started context that
+transfers and returns, and that each inner member of `tailMembers` run
+alone to completion holds no activation `(z, n)` with `n ≥ 1`; all three
+failed without the correction (run
+[50629887577](https://github.com/Ming-Research/Whitefoot/actions/runs/50629887577)
+on commit 4df63f043). The merged proofs that read a last return were
+repaired. The first activation's two departures from EXEC-2, its end at a
+transfer from the first frame and a last return whose result release has
+work and no destination (O5352, O5353), are #1613's; nothing the proof adds
+depends on whether `(z, 0)` has ended.
+
+The replay statements gained two facts, both open statements of #1165 to
+#1170. The completed branch of `ReplayAt.child` and `JoinReplayed.isolated`
+say that the child's isolated return keeps no activation of its subtree
+other than `(z, 0)`, and `JoinReplayed.entry` that the cut holds none other
+either. `ReplayStorage.observed` and `JoinReplayed.observed` say that the
+cut and the stack side observe alike an ordinary place no target covers,
+outside the bindings of `(z, 0)`, where no program write of the child's
+isolated run covers it and that run neither begins nor ends its binding's
+activation. Without it nothing fixes the shape of a record a child writes
+only inside, as two children writing `r.0` and `r.1` do: `other` speaks
+only of places no write overlaps or some write covers. Every strict
+ancestor of a target is such a record. As `Place.overlaps p q` is
+`p.covers q || q.covers p`, the condition on the targets is that none
+covers the place.
+
+A child's isolated write and a sibling's actual write to the same record
+are separated by the permission only through the isolated write's
+`AccessCovered`, and the merged argument (`differentRuns`) takes that as a
+hypothesis of a running member. For a completed child it follows from
+`ChildSources.origin`, which #1598 added (every event of the isolated run
+after the launch is made inside the child), and `ObligationsSound`
+(`JoinSiblingsApart.coverAt`), so `MemberJoinStorage` takes
+`MemberChildSources` (#1595) as its one new premise.
+
+The proof compares observations path by path under the place
+(`PlaceFrame.observe_agrees`). A path at a binding of an activation in a
+child's subtree exists on neither side: the join drops `(z, 0)`, the
+child's position carries `isolated` to the actual join, and the replay
+ends the rest (`JoinStorage.cuts`). A path at or under a target lies under
+targets that agree and exist on both sides, at the join by the
+observations of the target's strict ancestors (`JoinReduce.observes`) and
+after the replay by `JoinReplayed.present`. Any other path the replay
+keeps across a child none of whose writes covers it (`observed`) and takes
+from the child across one that does (`other`, `JoinStorage.iso`). On the
+actual side the last such child's position compares the path, its covered
+write leaving no sibling's write overlapping it
+(`JoinProtection.outsideChild`). With no such child, either one child's
+actual write covers the path, and that child's run alone keeps the
+launch's observation there, or no write below the starter does; either way
+the launch's observation reaches the join (`keptSinceLaunch`), and the two
+launches agree there (`Launch.launchStart`).
+
 **What #1162 found.** As #1131 stated it, the second half of
 `MemberJoinObjects` could not be proved for a frozen object that a child
 creates and leaves alive at its return. The completed prefix
@@ -2537,8 +2607,48 @@ merged.
 | --- | --- | --- | --- |
 | 2 | #1599 | `ObjectRootSteps`: how one step can change an object's record, frozen root and word, its creation, death and the later release of its root, and a claim. `AbsentRootsEmpty`: an object with no record has empty roots on actual paths and on a member's run alone. `JoinChildrenFresh`: no object of a child's subtree exists at the launch or at a cut before its turn | `ObjectRoots.lean` |
 | 3 | #1600 | `JoinObjectInputsHold`: the frozen and word inputs of the next child at a cut | `JoinObjectInputs.lean` |
-| 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created | `JoinFrozen.lean` |
+| 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created; reads the event facts of #1640 | `JoinFrozen.lean` |
 | 5 | #1602 | `JoinWordsAgree`: the starter's private words after the last child | `JoinWords.lean` |
+
+**What #1599 proved.** The three statements stand as #1162 wrote them.
+`MemberObjectPlaces.lean` already held a one-step law of an object's record
+and its frozen and word roots (`Change`, under `Valid`) for every kind of
+step and for a path under any inputs. #1599 makes that law public and adds
+to it three conclusions the other statements need: an object with no record
+keeps empty roots, the step that gives an object its record has its creation
+among its events, and a word root that changes under a live object does so by
+a write of the step. `ObjectRootSteps` and `AbsentRootsEmpty` follow from the
+law. `JoinChildrenFresh` rests on the origin of a created object being
+reserved, which `FrameStep.Inv` and `Change.born` give. At the launch the
+starter's origin has not started the children, so no object of their subtrees
+exists. At the first cut the isolated run has the starter's counts, and the
+step that begins the launch takes place under an origin the child's id does not
+extend. Each later replay takes steps only under its own child's origin, and
+two children of one launch have origins of one length that differ.
+
+**What #1640 proved.** #1601 reads event facts the one-step law did not
+state. They are public lemmas in `ObjectEvents.lean`, for machines an
+execution reaches and for paths from them under any inputs, and the shared
+statements are unchanged.
+
+- `noBirth`, `life_iff_index`: `Valid` gains `unborn`, the converse of `bound`
+  (an object with no record has an index at or above its origin's creation
+  count), so an object has a record exactly when its index is below the
+  count. An origin that created nothing in a stretch gave no object its record
+  there.
+- `launchKeeps` (`launchStep`, in `MemberObjectPlaces.lean`): the step that
+  reaches an overlap site, whose row gives an overlap control, changes no
+  object's life and no origin's creation count.
+- `frozenEvents`: while an object is not dead, every access at its frozen
+  root that is not a read is the write of the whole root that creates it
+  (`Change.frozen`, from `Action.tail`, `Log` and `rowReads`), and the object
+  had no record at the start of the window. For this a trace event is
+  `NoWrite` at a root only when it is no write, and a consume only where the
+  object is dead (`Log` and `Quiet` carry that lifetime as a parameter); a row
+  only reads a frozen root (`rowReads`, from the admission rule); the creation
+  step says its events write the whole root (`Creates`, in `Action.tail`).
+- `tracePrefix` (`Change.extension`): the trace of a machine is a prefix of
+  the trace of every machine reached from it, under either inputs.
 
 A member's isolated word read or claim needs a word private to that
 member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
@@ -2708,12 +2818,13 @@ survives the step.
 
 **A transfer from a child's first activation, seen from the replay
 (#1167).** After a tail transfer from its first activation the child
-returns from `(z, n)` with `n ≥ 1`. A return with no caller keeps its
-activation (`Interpreter.lean`), while the starter, which still has the
-frames `rest` below, drops `(z, n)` at the same return. `ReplayStorage.written`
-then compares a binding of `(z, n)` the child wrote, present on the child's
-side and gone on the starter's, so `MemberReplayAccess` fails at that step,
-and `JoinReplayed.other` fails at the return for the same reason.
+returns from `(z, n)` with `n ≥ 1`. Before #1164's correction a return
+with no caller kept its activation (`Interpreter.lean`), while the
+starter, which still has the frames `rest` below, drops `(z, n)` at the
+same return. `ReplayStorage.written` then compared a binding of `(z, n)`
+the child wrote, present on the child's
+side and gone on the starter's, so `MemberReplayAccess` failed at that step,
+and `JoinReplayed.other` failed at the return for the same reason.
 `ReplayStorage.untouched` leaves `(z, n)` out, as the child's footprint
 begins it. This is the residue #1164 found at the join (its V1, run
 50626149326), seen from the replay. A probe, `tailWrites`, which is
@@ -2905,8 +3016,9 @@ Restriction (#1133) is proved by `memberFactsRestrict`. Protection
 is proved by `memberPlacesStable` (#1525), which applies `memberPlacesStable_of`
 to its five proved parts. Both proofs are independent of join transfer.
 `proof/Fixtures/MemberSteps.lean` passes the implication's result to
-`memberJoinTransfers_of`. It also uses the two proved inputs to derive
-`MemberJoinLaunch`, whose row is open for block Z (#822). Proving these
+`memberJoinTransfers_of`. `MemberJoinLaunch` itself is proved without
+premises by `memberJoinLaunch` in `JoinStart.lean`, which applies the
+implication to the two proved inputs, and its row is proved. Proving these
 inputs again inside the launch proof would repeat the treatment of object
 cleanup in earlier prefixes and of outside writes through references and
 handles.

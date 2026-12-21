@@ -253,6 +253,7 @@ import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
 import Whitefoot.ConcurrencyProof.ObjectRoots
+import Whitefoot.ConcurrencyProof.ObjectEvents
 import Whitefoot.ConcurrencyProof.JoinObjectInputs
 import Whitefoot.ConcurrencyProof.JoinFrozen
 import Whitefoot.ConcurrencyProof.JoinWords
@@ -366,6 +367,7 @@ import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
+import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
@@ -373,6 +375,10 @@ import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.ExitLanding
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.OwnProofs.StackLocal
+import Whitefoot.OwnProofs.ExitSeparate
+import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.RowOwners
@@ -580,6 +586,7 @@ import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
 import Whitefoot.TypeProof.ModuleLookups
+import Whitefoot.TypeProof.ModuleOperations
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
@@ -613,6 +620,7 @@ import Whitefoot.TypeProof.ModuleTables
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
 import Whitefoot.TypeProof.CycleSearch
+import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.ConstNames
 
 /-!
