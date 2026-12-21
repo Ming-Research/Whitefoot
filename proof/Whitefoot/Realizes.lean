@@ -767,7 +767,9 @@ use the struct fields in `fitsF` [TYPE-2, OP-12]. A payload's active tag
 requires a separate check. Neither kind of field can select a storage
 descriptor word or the slots [TYPE-12]. The shared `stepsTyped` check supplies
 the element type at each slot prefix, even for an empty range or a
-slice of a captured range [TYPE-8, REF-4]. -/
+slice of a captured range [TYPE-8, REF-4]. No field, payload or element step
+leaves a primitive, which has no parts, or a handle, whose parts are reached
+through its object [TYPE-12]. -/
 def argumentLayoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
@@ -775,7 +777,10 @@ def argumentLayoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool
       (b.placeTy tc (p.take n)).any fun t =>
         !tc.primitive t && !tc.handle t && (tc.elem t).isNone && (tc.variants t).isEmpty
     | some (.payload ..) =>
-      (b.placeTy tc (p.take n)).any fun t => (tc.elem t).isNone
+      (b.placeTy tc (p.take n)).any fun t => !tc.primitive t && !tc.handle t && (tc.elem t).isNone
+    | some (.index ..) | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _)
+    | some (.part ..) =>
+      (b.placeTy tc (p.take n)).any fun t => !tc.primitive t && !tc.handle t
     | _ => true
 
 /-- A written reference argument follows a reference binding exactly once

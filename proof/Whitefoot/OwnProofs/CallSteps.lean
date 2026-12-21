@@ -1115,12 +1115,14 @@ private theorem ArgumentPoint.payload {p : RPlace Ty} {u w : Ty} {n tag i : Nat}
     (hs : p.steps[n]? = some (.payload tag i))
     (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.payload tag i) = some w) :
-    c.tc.elem u = none ∧ ∃ heap parts,
+    c.tc.primitive u = false ∧ c.tc.handle u = false ∧ c.tc.elem u = none ∧ ∃ heap parts,
       store.get? q = some (.owned (.agg heap tag parts)) ∧
       partTy c.tc u (.agg heap tag parts) i = some w := by
   have hf := List.all_eq_true.mp ht n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  have layout : (c.tc.primitive u = false ∧ c.tc.handle u = false) ∧ c.tc.elem u = none := by
+    simpa [hs, hp.type] using hf
   obtain ⟨heap, parts, hg⟩ := hp.activeTag h hs
-  refine ⟨by simpa [hs, hp.type] using hf, heap, parts, hg, ?_⟩
+  refine ⟨layout.1.1, layout.1.2, layout.2, heap, parts, hg, ?_⟩
   have hv := Option.bind_eq_some_iff.mp
     (show ((c.tc.variants u)[tag]?).bind (·[i]?) = some w from hw)
   obtain ⟨fields, htag, hi⟩ := hv
@@ -1129,6 +1131,16 @@ private theorem ArgumentPoint.payload {p : RPlace Ty} {u w : Ty} {n tag i : Nat}
   | cons variant more =>
     rw [he] at htag
     simpa [partTy, he, htag] using hi
+
+omit [DecidableEq Ty] in
+/-- An element-selecting step of a reference argument's place leaves a type
+that is neither primitive nor a handle [TYPE-12]. -/
+private theorem ArgumentPoint.elemBase {p : RPlace Ty} {u : Ty} {n : Nat} {s : StepR Ty} {sel : Sel}
+    (ht : argumentLayoutTyped c.tc c.body p = true) (hs : p.steps[n]? = some s)
+    (hp : ArgumentPoint c val store act (p.take n) u sel) (slot : s.isSlot = true) :
+    c.tc.primitive u = false ∧ c.tc.handle u = false := by
+  have hf := List.all_eq_true.mp ht n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
+  cases s <;> simp only [StepR.isSlot, Bool.false_eq_true] at slot <;> simpa [hs, hp.type] using hf
 
 /-- The common slot check types the actual prefix. The tag may differ
 when the step uses offsets within an already selected range. -/
@@ -2051,7 +2063,7 @@ private theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some (.payload tag i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.payload tag i) = some w) (h : TargetAt c.tc store rt u q) :
     TargetAt c.tc store rt w (q.below [i]) := by
-  obtain ⟨he, _, _, hg, hi⟩ := hp.payload ht.layout arg.variants hs hw
+  obtain ⟨_, _, he, _, _, hg, hi⟩ := hp.payload ht.layout arg.variants hs hw
   exact h.part hg he hi
 
 private theorem TypedArgument.indexAt {a : Ty} {k : Sym} {sel : Sel} (ht : TypedArgument c t p)
@@ -2402,18 +2414,20 @@ private theorem copiedParent (read : store.get? d = some (.owned old))
 
 private theorem CopyAt.slot {tc : TypeCells Ty} (read : store.get? d = some (.owned old))
     (atBase : CopyAt tc store rt d u (.one q)) (k : Nat)
-    (under : (q.below [Layout.slots, k]).covers d = true) (el : tc.elem u = some w) :
+    (under : (q.below [Layout.slots, k]).covers d = true) (el : tc.elem u = some w)
+    (steps : tc.primitive u = false ∧ tc.handle u = false) :
     typedAt tc store rt w (q.below [Layout.slots, k]) = true := by
   obtain ⟨v, get, _⟩ := copiedParent read under
   exact CallFill.typed_below (atBase (ov_covers_trans (ov_covers_below _ _) under)) get
-    (by simp [typeAtPath, el])
+    (by simp [typeAtPath, steps.1, steps.2, el])
 
 private theorem CopyAt.slots {tc : TypeCells Ty} {es : List Place}
     (read : store.get? d = some (.owned old)) (atBase : CopyAt tc store rt d u (.one q))
-    (slots : SlotsOf q es) : CopyAt tc store rt d u (.elems q es) := by
+    (slots : SlotsOf q es) (steps : tc.primitive u = false ∧ tc.handle u = false) :
+    CopyAt tc store rt d u (.elems q es) := by
   intro x mem under e el
   obtain ⟨k, rfl⟩ := slots x mem
-  exact CopyAt.slot read atBase k under el
+  exact CopyAt.slot read atBase k under el steps
 
 private theorem CopyAt.advance {s : StepR Ty}
     (read : store.get? d = some (.owned old))
@@ -2453,9 +2467,9 @@ private theorem CopyAt.advance {s : StepR Ty}
       have eq : Sel.one (q.below [i]) = sel' := Option.some.inj hx
       subst sel'
       intro under
-      obtain ⟨he, _, _, get, part⟩ := hp.payload layout tags hs hw
+      obtain ⟨hpr, hh, he, _, _, get, part⟩ := hp.payload layout tags hs hw
       exact CallFill.typed_below (h (ov_covers_trans (ov_covers_below _ _) under)) get
-        (by simp [typeAtPath, he, part])
+        (by simp [typeAtPath, hpr, hh, he, part])
   | index a k =>
     cases sel with
     | elems b es =>
@@ -2469,7 +2483,7 @@ private theorem CopyAt.advance {s : StepR Ty}
         obtain ⟨len, head, cap⟩ := triple
         rw [ov_sel_index hd] at hx
         obtain rfl := Option.some.inj hx
-        exact fun under => CopyAt.slot read h _ under hw
+        exact fun under => CopyAt.slot read h _ under hw (hp.elemBase layout hs rfl)
   | segment a k =>
     have ew : u = w := Option.some.inj hw
     subst w
@@ -2481,7 +2495,7 @@ private theorem CopyAt.advance {s : StepR Ty}
       · rw [no] at hx; contradiction
       rw [pick] at hx
       obtain rfl := Option.some.inj hx
-      exact CopyAt.slots read h (ov_slotsOf_slotPlaces _ _ _ _ _)
+      exact CopyAt.slots read h (ov_slotsOf_slotPlaces _ _ _ _ _) (hp.elemBase layout hs rfl)
   | range a lo hi =>
     have ew : u = w := Option.some.inj hw
     subst w
@@ -2499,7 +2513,7 @@ private theorem CopyAt.advance {s : StepR Ty}
         obtain ⟨len, head, cap⟩ := triple
         simp [selStep, hd] at hx
         subst sel'
-        exact CopyAt.slots read h (ov_slotsOf_slotPlaces _ _ _ _ _)
+        exact CopyAt.slots read h (ov_slotsOf_slotPlaces _ _ _ _ _) (hp.elemBase layout hs rfl)
   | page a _ | segAll a =>
     have ew : u = w := Option.some.inj hw
     subst w
@@ -2512,7 +2526,7 @@ private theorem CopyAt.advance {s : StepR Ty}
         obtain ⟨len, head, cap⟩ := triple
         simp [selStep, hd] at hx
         subst sel'
-        exact CopyAt.slots read h (ov_slotsOf_slotPlaces _ _ _ _ _)
+        exact CopyAt.slots read h (ov_slotsOf_slotPlaces _ _ _ _ _) (hp.elemBase layout hs rfl)
 
 private theorem copiedPosition (read : store.get? d = some (.owned old))
     (ty : c.body.placeTy c.tc p = some t)
