@@ -161,7 +161,7 @@ theorem frozenFrom (law : StepLaw c) (path : Reaches c env' m b) (ok : Valid o (
         rw [h2, h1] at lt
         exact absurd lt (Nat.lt_irrefl _)
       · exact (liveW dead).elim
-    · obtain ⟨wr, p, absent⟩ := ih okw liveW e later acc kind root notRead
+    · obtain ⟨wr, p, absent⟩ := ih okw live e later acc kind root notRead
       refine ⟨wr, p, Classical.byContradiction fun hne => ?_⟩
       have stays := (along law ok (Reaches.step u w w s step (Reaches.refl w))).2.2.1
         ((life_ne u o).mpr hne)
