@@ -79,6 +79,7 @@ L8's `TransfersExtend` gives a loop header's intermediate states `headerSummarie
 L8's `UnwrittenKept` compares each iteration with the one before, keeps agreement with every earlier content, and lets only a whole-root write or a summary empty or fill a root.
 - rejected: an agent proposed comparing each iteration with the arrival on entering the loop; the architect rejected it for the owner, because the symbolic run would have to record each loop's entering arrival, changing its structure, the composition and the instances that use it.
 - rejected: an agent proposed keeping the comparison under a condition that the loop keep the parts above each written place and each array's length; the architect rejected it for the owner, because composing overlays across iterations is unmeasured work guessed at over a thousand lines.
+- rejected: an agent proposed counting a written root that a loop may empty as written whole in STATE-5's header; the architect rejected it for the owner, because it revises the specification, the compiler and the model and gives the header fewer facts with no correct program newly accepted.
 
 ### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
 Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
