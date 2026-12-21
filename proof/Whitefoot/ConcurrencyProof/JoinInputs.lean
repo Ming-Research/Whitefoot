@@ -186,7 +186,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
       have before := accesses i e a hi he ha hr ord nc
       by_cases born : ∃ o, a.place.root = .state o ∧ o ∉ b.starter.reach.holding
       · obtain ⟨o, root, nothing⟩ := born
-        have mine : z <+: o.1 := (sourced.held a access o root).resolve_left nothing
+        have mine : z <+: o.1 := ((sourced.held a access o root).resolve_left nothing).1
         obtain ⟨startNone, cutNone⟩ :=
           childFresh C P Q c env J V den T m y k st b ids n start after next t ctx z hzIds o mine
         have newCut := JoinPrefix.extend done₀ rest z' q child' key' u' varied v current frames out

@@ -2383,6 +2383,34 @@ The second is a condition of the statement and not of the proof: another
 context may write its own bindings, and only the rule that a start passes
 only values [WAIT-3] keeps them away from the child's reads.
 
+**Earlier siblings apart from a later child's inputs (#1598).**
+`JoinSiblingsApart.lean` proves `MemberJoinSiblingsApart`
+(`memberJoinSiblingsApart`) from `MemberChildSources`. A write of sibling
+`z'` that overlaps a place of child `z` is excluded by cases. An argument
+binding of `z` is `z`'s own storage, which `ChildSources.siblings` keeps
+`z'`'s accesses off; a cleanup of `z'` releases only state the starter does
+not hold (`kept`), while `z` accesses only held state (`held`); every change
+of activation `z'` makes lies below `z'` (`PlaceSource.soloActivations`
+along the run), which `z`'s activation is not. Two accesses that lie outside
+both members' own storage are covered by the views of the two members
+(`ObligationsSound`, taken at the key `JoinAvailable.children` gives, since a
+solo run from the launch does not depend on the key that names its position)
+and kept apart by `SeparationSound` under the site's pair judgment, as
+`Ordinary.differentRuns` does for an actual write; its `permittedPairs`,
+`differentRoots`, `sameView` and `notOtherRoot` are no longer private for it.
+
+The statement of `ChildSources` was not enough and gains two fields, both
+facts of the child's whole run that `MemberChildSources` has to prove anyway.
+`origin`: every event of the run after the launch has an origin under the
+child. `ObligationsSound` covers only events of such origins, and `ChildAccess`
+named an event with no origin. `cells`: no ordinary access lies under an
+original cell of the site. A pair of accumulating accesses of one cell is the
+one pair the pair judgment permits to overlap, and the view place of such an
+access denotes the cell itself (`SitesFaithfulIn`); `targets` speaks of the
+cell as the starter reaches it, which differs from the cell when the starter
+redirects it, so it could not exclude the pair. Neither field changes
+`MemberJoinSiblingsApart`, `SiblingApart` or `JoinInputs.lean`.
+
 **What #1595 found.** `ChildSources.held` as #1161 first stated it, that
 every state object a child's run accesses is held by the starter's statement,
 does not hold of a child that creates a shared object. `Objects.create`
@@ -2417,18 +2445,34 @@ cover (`EnclosingCover`), which #1164 reads.
 `JoinChildSources.lean` (`ChildRun`): an entry's strand is new at the launch
 (`newKey`), so the key of a child's position is the launch's own (`starts`);
 the run keeps every member the launch lists (`members`, from
-`PlaceSource.soloMembers`); and no access of the run overlaps a target
-(`targets`, from `MemberSite.Contributions` at the actual copies). The access
-cover by the rows' views of the starter and its ancestors follows from
-`ChildSources.covered` and `members` (`coverAt`). `MemberChildSources` itself is
-open: `own`, `held`, `kept`, `siblings` and `covered` need a walk over the
-events of the run alone that gives each event the child's origin, the run's
-reach (the holding stays the starter's, the redirects are nested layers over
-the child's copies and the starter's) and the locality of the references the
-run holds (`Lineage.Roots`, `Local`). The invariants of #1119
-(`Lineage.State`, `Preserves`) are proved of actual runs, `PlaceSource.Inv`
-keeps neither origins nor reaches, and `JoinWrites.stepMoves` classifies only
-writes; the walk is new.
+`PlaceSource.soloMembers`); no access of the run overlaps a target (`targets`,
+from `MemberSite.Contributions` at the actual copies); every event the run
+appends is of the child's strand under an origin the child is a prefix of
+(`events`, `origin`, from `PlaceSource.soloEvents`, which reads the events a
+solo step appends off its row, release, end of life or drop); every access of
+the run that is no cleanup lies in the child's enclosing cover (`covered`, from
+`ObligationsSound` at the run's last machine); and no ordinary access is to
+storage another entry of the launch owns (`siblings`: the cover gives storage
+the child owns, which equally deep origins cannot share, or storage no member
+of the site owns). The access cover by the rows' views of the starter and its
+ancestors follows from `covered` and `members` (`coverAt`).
+`MemberChildSources` itself is open in `own`, `held`, `kept` and `cells`. Each
+needs the run's reach (the holding stays the starter's, the redirects are
+nested layers over the child's copies and the starter's) and the locality of
+the references the run holds (`Lineage.Roots`, `Local`) at every machine of the
+run alone. The invariants of #1119 (`Lineage.State`, `Preserves`) are proved of
+actual runs, `PlaceSource.Inv` keeps neither reaches nor locality, and
+`JoinWrites.stepMoves` classifies only writes; that walk is new.
+
+Main's #1598 reads `held` and `kept` in its proof, which the correction above
+changed: it took `held` to give a state object the starter holds, and
+`kept` to say a sibling releases none. A sibling `z'` that releases an object
+`z` created would break that, so `held`'s second case also says the object is
+absent from the actual launch, and `kept` says a released object absent from
+it belongs to `z'`'s subtree; two distinct entries are equally deep, so they
+cannot both be prefixes of the object's origin. Both facts follow from the
+solo run's creation step and from `ObjectPlaces`'s account of where an object
+of a run comes from.
 
 **Replay in entry order (#1163).** `JoinSegments.lean` proves
 `MemberJoinSegments` by induction over the remaining entries. At each cut

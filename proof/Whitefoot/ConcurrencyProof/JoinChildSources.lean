@@ -13,15 +13,16 @@ file proves these of its fields:
   invariants all take;
 * `members`: the run keeps the members the launch lists (`ChildSources.members`);
 * `targets`: no access of the run overlaps a target (`ChildSources.targets`);
-* `events`, `covered`: every event the run appends is of the child's strand
-  under an origin the child is a prefix of, so `ObligationsSound`'s
-  conclusion at the run's last machine applies to each access of the run that
-  is not an object's cleanup (`ChildSources.covered`);
+* `events`, `origin`, `covered`: every event the run appends is of the
+  child's strand under an origin the child is a prefix of
+  (`ChildSources.origin`), so `ObligationsSound`'s conclusion at the run's last
+  machine applies to each access of the run that is not an object's cleanup
+  (`ChildSources.covered`);
 * `siblings`: the cover gives each access either storage the child owns,
   which no other entry of the launch owns, or storage no member of the same
   site owns (`ChildSources.siblings`).
 
-Not proved here: `own`, `held` and `kept`. Each needs facts about the rows the
+Not proved here: `own`, `held`, `kept` and `cells`. Each needs facts about the rows the
 run executed, where it stood in its holding and its redirects, and the
 locality of the references it held, which no invariant of #1119 or #1120 gives
 of a run alone (`Lineage.State` and `Lineage.Preserves` are stated of actual
@@ -160,6 +161,21 @@ theorem events (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
     (fun w path => ObjectPlaces.originAlong reach path.reaches z)
     (fun w path => (sound w path).2.1) position.alone
 
+/-- `ChildSources.origin`: every event of the run after the launch has an
+origin the child is a prefix of. -/
+theorem origin (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ (i : Nat) (e : Event), b.start.trace.size ≤ i → u.trace[i]? = some e → z <+: e.origin := by
+  intro i e hi he
+  obtain ⟨es, tr, ok⟩ := events ctx hz position
+  have ge : b.start.trace.toList.length ≤ i := by simpa using hi
+  have there : u.trace.toList[i]? = some e := by
+    rw [Array.getElem?_toList]
+    exact he
+  rw [tr, List.getElem?_append_right ge] at there
+  exact (ok e (List.mem_of_getElem? there)).2
+
 /-- `ChildSources.covered`: each access of the run that is not an object's
 cleanup is a program access of an origin the child is a prefix of, which
 `ObligationsSound` covers. -/
@@ -168,14 +184,8 @@ theorem covered (ctx : JoinOrderInputs c env J V den T m y k st b ids n start af
     (position : MemberPosition c env m z key child b.start u) :
     ∀ a, ChildAccess b u a → EnclosingCover V den u z a := by
   rintro a ⟨i, e, hi, he, ha, no⟩
-  obtain ⟨es, tr, ok⟩ := events ctx hz position
   have sound := ctx.facts.obligations _ _ _ position.birth (proved ctx hz position)
-  have ge : b.start.trace.toList.length ≤ i := by simpa using hi
-  have there : u.trace.toList[i]? = some e := by
-    rw [Array.getElem?_toList]
-    exact he
-  rw [tr, List.getElem?_append_right ge] at there
-  exact (sound u position.alone).2.2.2 i e a he (ok e (List.mem_of_getElem? there)).2 ha no
+  exact (sound u position.alone).2.2.2 i e a he (origin ctx hz position i e hi he) ha no
 
 /-- The strand of an entry of the launch is the origin's next child, and its
 member is listed at the launch. -/

@@ -1895,13 +1895,16 @@ structure ChildSources {Q : Type} (V : Views Q) (den : Denotes Q) (b : MemberSit
   own : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
     OwnRoot z a.place.root ∨ ∃ p, a.place = b.starter.reached p
   /-- The object state it accesses is held by the starter's statement or
-  belongs to an object the child's subtree created. -/
+  belongs to an object the child's subtree created, which the actual launch
+  does not have. -/
   held : ∀ a, ChildAccess b u a → ∀ o, a.place.root = .state o →
-    o ∈ b.starter.reach.holding ∨ z <+: o.1
-  /-- No object cleanup of the run releases the state the starter holds. -/
+    o ∈ b.starter.reach.holding ∨ (z <+: o.1 ∧ b.start.obj? o = none)
+  /-- No object cleanup of the run releases the state the starter holds, and
+  one it releases of an object the actual launch does not have belongs to the
+  child's subtree. -/
   kept : ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
     e.kind = .access a → u.objectReleaseAt i = true → ∀ o, a.place.root = .state o →
-      o ∉ b.starter.reach.holding
+      o ∉ b.starter.reach.holding ∧ (b.start.obj? o = none → z <+: o.1)
   /-- No access overlaps a target of the site. -/
   targets : ∀ a, ChildAccess b u a → ∀ cl ∈ b.cells,
     a.place.overlaps (b.starter.reached cl.cell) = false
@@ -1911,6 +1914,15 @@ structure ChildSources {Q : Type} (V : Views Q) (den : Denotes Q) (b : MemberSit
   /-- Every program access of the run is within the permission cover of the
   child's site, which `ObligationsSound` states of it. -/
   covered : ∀ a, ChildAccess b u a → EnclosingCover V den u z a
+  /-- Every event of the run after the launch is made inside the child: the
+  cover `ObligationsSound` gives holds of the events of its origins only. -/
+  origin : ∀ (i : Nat) (e : Event), b.start.trace.size ≤ i → u.trace[i]? = some e →
+    z <+: e.origin
+  /-- No ordinary access lies under one of the site's original cells: the
+  child's redirects send each place under a cell to its copy, whose root is
+  not the cell's. -/
+  cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+    ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true
 
 /-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
 accesses lie over its whole isolated run from the actual launch. -/
