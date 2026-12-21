@@ -7686,6 +7686,73 @@ example : LawfulCells pairStorageCells := by
   · intro t h
     cases h
 
+/-! ### Typed positions step through no primitive or handle [TYPE-12]
+
+`typedAt` reads a place's type along the value walk (`typeAtPath`), and
+`RowEdit.addressTy` along the physical route, which steps from no primitive or
+handle type. Lawful cells may give a primitive a field or a handle an element
+(`LawfulCells` asks nothing of them), so the walk refuses those steps too, and
+a typed place under a binding has its address. -/
+
+/-- A store whose binding `w` holds `v`. -/
+def walkStore (v : Owned) : Store := { roots := [(.binding ([], 0) "w", .owned v)] }
+
+/-- `w` declared of type `t`. -/
+def walkRoot (t : T) : Root → Option T
+  | .binding _ "w" => some t
+  | _ => none
+
+/-- Whether the walk gives the place of `w` at `path` type `want`, and the
+type its route gives. -/
+def walkTypes (tc : TypeCells T) (t : T) (v : Owned) (path : Path) (want : T) : Bool × Option T :=
+  let q : Place := ⟨.binding ([], 0) "w", path⟩
+  (typedAt tc (walkStore v) (walkRoot t) want q, RowEdit.addressTy tc (walkStore v) (walkRoot t) q)
+
+/-- Cells in which the primitive `u64` lists a field of its own type. -/
+def primitivePartCells : TypeCells T :=
+  { selectionCells 0 false with
+    fields := fun t => if t == "u64" then ["u64"] else (selectionCells 0 false).fields t }
+
+example : LawfulCells primitivePartCells := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+
+/-- Cells in which the handle `Shared` has the element type `u64`. -/
+def handleElementCells : TypeCells T :=
+  { selectionCells 0 false with
+    elem := fun t => if t == "Shared" then some "u64" else (selectionCells 0 false).elem t
+    handle := fun t => t == "Shared" }
+
+example : LawfulCells handleElementCells := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+  · intro t ht
+    show (t == "Shared") = false
+    cases hs : t == "Shared" with
+    | false => rfl
+    | true =>
+      rw [beq_iff_eq.mp hs] at ht
+      exact absurd ht (by decide)
+
+#eval expectEq "walkPrimitiveParts: a part of a primitive has no type"
+  (walkTypes primitivePartCells "Pair" (strct [strct [u 1], u 2]) [0, 0] "u64") (false, none)
+#eval expectEq "walkHandleElement: an element of a handle has no type"
+  (walkTypes handleElementCells "Shared" (.handle ([], 0)) [Layout.slots, 0] "u64") (false, none)
+#eval expectEq "walk controls: a struct field and a storage slot"
+  [walkTypes primitivePartCells "Pair" (strct [u 1, u 2]) [1] "u64",
+    walkTypes handleElementCells "Slots<u64>" (storage 1 1 0 [some (u 1)]) [Layout.slots, 0] "u64"]
+  [(true, some "u64"), (true, some "u64")]
+
 def zeroFirstField (v : Owned) : Lowered :=
   { prog := [{
       locals := [("w", "Pair", .own)],
@@ -8080,6 +8147,58 @@ def constLocalHeld : Lowered := { prog := constLocal.prog, consts := [("C", strc
 #guard !(checkRun constLocalHeld).stuck constLocalHeld
 #guard (checkRun constLocalHeld).exit == some 0
 #eval expectEq "constLocalHeld's findings" ((checkRun constLocalHeld).findings.map (·.1)) []
+
+/-! ### An update of a named constant's field [CONST-2, SET-1, OP-12]
+
+`set K.a = h(K.a)` is a copy update whose target is rooted at the named
+constant `K`. The draft refuses it: no row writes a path rooted at a const item
+[CONST-2], and such a place is never writable [SET-1, OP-12]. At run time a
+constant admits only reads (`Access.admitted`), so `h`'s return writes
+undefined (`lifecycleWrite`, `whyWriteUndefined`). The row cover refuses the
+update's target (`underRow`), so the program misses exactly `rowsCover`; its
+run is the same either way. A copy of `K.a` into a local, and `constRefHeld`'s
+reference to `C` passed to a read-only parameter, write no constant and meet
+every premise. -/
+
+/-- The reasons the strands of a run's last machine are stuck. -/
+def stuckReasons (L : Lowered) (r : Report) : List String :=
+  (stopsOf L {} r.machine).filterMap fun (_, x) =>
+    match x with
+    | .stuck e => some e
+    | _ => none
+
+/-- `main` makes the copy update `set K.a = h(K.a)`; `h` returns a `u64`. -/
+def constUpdate : Lowered :=
+  { prog := [{
+      consts := [("K", "Pair")],
+      nodes := [
+        nd [.update ⟨.constant "K", [.field 0]⟩ 1 [] []] [1],
+        nd [retStatus 0] []] },
+    { params := [("v", "u64", .own)], result := some "u64",
+      nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
+    consts := [("K", strct [u 1, u 2])] }
+
+#eval expectEq "constUpdate's missing premises" (premisesMissed constUpdate) ["rowsCover"]
+#eval expectEq "constUpdate's run: stuck at h's return, writing undefined"
+  (stepsAt (checkRun constUpdate).machine (· == (1, 0)), stuckReasons constUpdate (checkRun constUpdate),
+    (checkRun constUpdate).exit)
+  (true, [whyWriteUndefined], none)
+
+/-- `main` copies `K.a` into a local. -/
+def constCopy : Lowered :=
+  { prog := [{
+      consts := [("K", "Pair")],
+      locals := [("v", "u64", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (bare ⟨.constant "K", [.field 0]⟩))] [1],
+        nd [.scopeExit [["v"]]] [2],
+        nd [retStatus 0] []] }],
+    consts := [("K", strct [u 1, u 2])] }
+
+#eval expectEq "constCopy's missing premises, findings and exit"
+  (premisesMissed constCopy, (checkRun constCopy).findings.map (·.1), (checkRun constCopy).exit)
+  ([], [], some 0)
+#guard realizedThroughout (checkRun constCopy)
 
 /-! ### A write through a binding with no holder (#929)
 
