@@ -642,7 +642,7 @@ private def importedAt (ty : String) (hidden : Bool) : Program :=
 
 /-- `leaf` declares `base`; `data` reads it through an alias as `limit`;
 the root module reads `limit` through an alias as `total`. -/
-private def aliasChain : Program :=
+private def aliasChain (v : Int := 3) : Program :=
   let f := leaf.interfaceFile
   moduleProgram (leaf.dir :: signFiles.1) (f :: signFiles.2)
     { rows := [row ["leaf"] [], row ["data"] [pkgP ["leaf"]], row [] [pkgP ["data"]]] }
@@ -651,12 +651,15 @@ private def aliasChain : Program :=
      (rootIface, {}),
      (rootMain, { items := [pathAlias "limit" false ["data", "limit"] rootMain 0 30,
                             .decl (constAt "total" "u8" [.ident "limit"] (mainAt 32 56))] }),
-     (f, { items := [.decl (constAt "base" "u8" [.num 3 "u8"] ⟨f, 0, 20⟩ true)] })]
+     (f, { items := [.decl (constAt "base" "u8" [.num v "u8"] ⟨f, 0, 20⟩ true)] })]
 
 #guard
   let p := aliasChain
   envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod &&
     (originalChecks p rootMod).constants == [] && (envOf p dataMod).any (·.1 == "limit")
+-- The environment sees the value at the end of the chain: another value
+-- there gives another environment.
+#guard envOf (aliasChain 3) dataMod != envOf (aliasChain 4) dataMod
 
 /-- `data`'s `a` and `b` name each other; the root module reads `a`. -/
 private def cyclicConsts : Program :=

@@ -2873,9 +2873,9 @@ Three conclusions have different domains.
 | Work | Statement | Inputs and use |
 | --- | --- | --- |
 | #1556 | `ModuleLookupSources` | Proved by `moduleLookupSources` (below). Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence, and that a covered lookup reaches only the target and its requests. |
-| #1557 | `ModuleExpansionSources` | Uses lookups and local FN-3 checks. Gives integer constants, field elaboration, binding and member expansion, memo and cycle reports before building the inventory. |
+| #1557 | `ModuleExpansionSources` | Proved by `moduleExpansionSources` (below). Uses lookups and local FN-3 checks. Gives integer constants, field elaboration, binding and member expansion, memo and cycle reports before building the inventory. |
 | #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
-| #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
+| #1557 | `ModuleEnvironmentSources` | Proved by `moduleEnvironmentSources` (below). Uses lookup and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields, those of the module's own interface included. Both programs read the environments at the same depth. |
 | #1559 | `ModuleOperationSources` | Proved by `moduleOperationSources` with no premise (below). Both typing reads withhold a supplied result that names a program nominal absent from the type arguments and operand types, and keep every result of an actual scalar row. `externalAt` still checks the raw supplier. |
 | #1560 | `ModuleTypingSources` | `moduleTypingSources_of` composes it from `ModuleDeclarationReports` (below). Proves the signatures of retained functions and each declaration's typing state, locals and bounds from the preceding results. |
 | next item | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. The two programs' reads it needs are `retained_reads`, and the typing states `typeDeclEq`. |
@@ -2941,8 +2941,77 @@ The fixtures compare lookups in the restricted and source programs for a
 direct and a transitive dependency, a missing interface, an alias, a
 bound package and an interface-first function, each against a
 restricted program without the interface it reads, and a bundle that
-selects no library module. #1063 still needs the statements from #1557
-to #1561 in the table above.
+selects no library module. #1063 still needs the open statements in the
+table above.
+
+#### Expansions and CONST-2's environments (#1557)
+
+`TypeProof/ExpansionRuns.lean` proves `ModuleExpansionSources` and
+`TypeProof/ModuleEnvironments.lean` proves `ModuleEnvironmentSources`.
+Each program bounded these readers by its own size, and the restricted
+input is smaller, so a run could not be compared step by step with the
+original. The model and the statements were corrected where a result
+depended on the bound, and the runs were then compared at a common fuel.
+
+- The named const fuel was the declaration count. A file that belongs to
+  a bundle and to a library module gives more distinct (module, file,
+  declaration) keys than declarations. `sharedConstChain` in
+  `Fixtures/Chapter6Testing.lean` takes eight steps over five
+  declarations; it had no value at the old fuel (the guard alone failed
+  on the base, [run 50632708279](https://github.com/Ming-Research/Whitefoot/actions/runs/50632708279))
+  and has one at `FullArguments.bound + 1`, the bound binding expansion
+  already used. `declCount` is gone.
+- `bindingConst` followed a const position through bindings keyed by
+  binding and position, so a binding cycle could return to a binding at
+  another position and still reach a value after more steps than the
+  bound: its result depended on the fuel. `bindingConstFrom` records the
+  bindings on the chain and gives none on a repeat. The guard `bindingPair`
+  alone failed on the base ([run 50642345810](https://github.com/Ming-Research/Whitefoot/actions/runs/50642345810))
+  and passes, and its acyclic twin gives the same value at both fuels.
+  An accepted program never repeats a binding: FN-3 condition 7 refuses a
+  cycle within a module, and the module graph is acyclic across modules.
+- `interfaceConstEnv` ran to the record count + 1, which differs between
+  the two programs. It now runs to `interfaceDepth`, the graphs' rows + 1,
+  which both share. Under MOD-1 each step into another module goes to an
+  earlier row, so rows + 1 suffices; only a graph MOD-1 rejects can get
+  another CONST-2 report, and the conformance runs keep every verdict.
+- `bindingReads` compared bindings at the declaration count, which no
+  reader uses. It now compares them at the readers' `bound` and
+  `bound + 1`.
+- `Lookups` gains `targets`, that a covered lookup from a retained
+  declaration finds a retained declaration with the same source, and
+  `paths`, that a group introduction's `resolvePath` agrees and finds a
+  retained interface. #1556 merged without them, so this item proves
+  both in `moduleLookupSources`.
+- `InventoryAgreement.items` and `ModuleTables.Sources.items` also cover
+  the module's own interface consts. `Lookups.reached` lets an
+  interface's const chain read the checked module's consts, and only the
+  acyclic graph, `Modules.AcceptedGraphAcyclic` (L13, open), rules that
+  out. The prover of `ModuleTableInputs` (#1619) has that case to add.
+
+The expansion proof is in four files. `ExpansionSteps.lean` compares the
+single lookups, group targets, scopes and const steps of a kept scope.
+`ExpansionFuel.lean` shows that each reader gives the same result at any
+fuel above its program's bound. `ExpansionReads.lean` compares the
+readers that run over written token streams from every memo; a
+member-qualified path's fallback lookup reads no module, by MOD-1's
+module path form (`SourceFormat.modulePaths`). `ExpansionRuns.lean`
+compares the mutual `bindingArgsAt` block, whose stacks of entered
+bindings are distinct binding keys of each program. The environment
+proof evaluates at types both inventories read alike, compares a kept
+const's value, type and IDENT lookups, and inducts on the depth over the
+checked module and its requests.
+
+`Fixtures/ModuleLocality.lean` compares the expansion results and the
+environments in the input and the source program for an imported const
+read at its type and at another type (a CONST-2 report), each with and
+without a private const in the other module's implementation; a const
+read through aliases across three modules, with a control that another
+value at the chain's end gives another environment; two consts that name
+each other; a binding cycle (an FN-3 condition 7 report); and an
+aliased group introduction applied twice. A binding that forwards a
+const position has only the single-program guards of
+`Fixtures/Chapter6Testing.lean`.
 
 #### The operation results the typing rules read (#1559)
 
