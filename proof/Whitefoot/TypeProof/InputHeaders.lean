@@ -247,11 +247,6 @@ theorem header_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
 theorem const_accept {k : Modules.DeclKind} (h : (k == .constDecl) = true) : k = .constDecl := by
   cases k <;> first | rfl | exact absurd h (by decide)
 
-theorem elab_nil (sc : NameScope) (pt : Point) (s : Site) : elabTy sc pt s [] = .error none := by
-  first
-    | rfl
-    | simp [elabTy, elabArgs, elabItems]
-
 theorem bang_nil (sc : NameScope) (pt : Point) : elabTy! sc pt [] = .unit := by
   unfold elabTy!
   rw [elab_nil]

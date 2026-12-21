@@ -539,7 +539,15 @@ theorem entry_item {n : Nat} {sc : NameScope} {pt : Point} {site : Site} {b : De
     {e : Modules.BindEntry} (he : e ∈ b.entries) :
     Keeps pr l3 p m (expandItemAt n sc pt site (entryItem e))
       (fun res => ∀ xs, res = .ok xs → EntryShape b xs) := by
-  simp only [entryItem, expandItemAt]
+  unfold entryItem
+  split
+  case isFalse =>
+    unfold expandItemAt
+    refine keeps_pure fun xs hx => ?_
+    first
+      | (simp [elab_nil, Except.map] at hx; done)
+      | (rw [elab_nil] at hx; cases hx)
+  simp only [entryStream, expandItemAt]
   split
   · split
     · split

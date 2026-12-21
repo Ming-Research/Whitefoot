@@ -695,6 +695,8 @@ theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Optio
     | exact returnsPure (known_named.mpr ⟨hk, C.bareKnown _ ‹_›⟩)
     | exact returnsPure True.intro
     | split
+    | intro _
+    | dsimp only
 
 /-- The type arguments an operation reads are the list's type arguments. -/
 theorem opTypes {name : String} {xs : List XArg} {ts : List Ty}

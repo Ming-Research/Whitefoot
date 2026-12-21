@@ -69,7 +69,7 @@ variable {u0 : Modules.BoundUnit}
 theorem group_covered' (C : Checked pr l3 p u0) {f : FileId} {d : DeclView}
     (hd : d ∈ (p.view f).decls) {g : Generic} (hg : g ∈ d.header.generics) {q : Modules.Path}
     (hq : g.group = some q) (s : Site) :
-    SourceRecord.roleCovered f (p.view f) (Resolution.bindUse q s) = true := by
+    SourceRecord.roleCovered f (p.view f) (bindUse q s) = true := by
   have all := C.source.paths f d hd
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
   have gen0 := List.all_eq_true.mp all.2.2.2.1 g hg
@@ -263,5 +263,11 @@ theorem const_param_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : 
         exact params_known C L h _ hx nm _ rfl
       · cases e
     | _ => cases e
+
+/-- An empty written type elaborates to nothing. -/
+theorem elab_nil (sc : NameScope) (pt : Point) (s : Site) : elabTy sc pt s [] = .error none := by
+  first
+    | rfl
+    | simp [elabTy, elabArgs, elabItems]
 
 end Kernel.L3.ModuleInput
