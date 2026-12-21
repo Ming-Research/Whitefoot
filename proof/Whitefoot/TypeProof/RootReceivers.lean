@@ -353,7 +353,7 @@ private theorem expansion (applications : ConstApplications e.pr e.l3 e.p) (ex :
         rw [empty] at hw
         exact hes.noEmptyItem hw
       refine .inr ⟨[], [], entry.site, ?_⟩
-      rw [entryItem, if_pos intact, List.append_nil, List.nil_append, Modules.DeclView.constRoots]
+      rw [entryItem, ite_eq_left intact, List.append_nil, List.nil_append, Modules.DeclView.constRoots]
       apply List.mem_append_left
       apply List.mem_append_left
       apply List.mem_append_right
