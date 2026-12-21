@@ -1,4 +1,4 @@
-fn first(p: &Paged<u8>, c: bool) -> result: u8 reads(p) contract {
+fn first(p: &Paged<u8>, c: Bool) -> result: u8 reads(p) contract {
   requires 2_u64 <= p^.pages.len;
   requires 0_u64 < p^.pages[0_u64].len;
   requires 0_u64 < p^.pages[1_u64].len;
