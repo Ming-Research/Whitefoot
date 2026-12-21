@@ -855,8 +855,8 @@ theorem answers_read {c : Ctx Ty} {h : Holder Ty} {sa : SAccess Ty} (read : sa.k
 omit [DecidableEq Ty] in
 /-- A read passes every REF-2 test. -/
 theorem tests_of_read {a : Access} (read : a.kind = .read) (strand origin : StrandId)
-    (w : RowSelection Ty) : keepsTests strand origin a w = true := by
-  simp [keepsTests, invEvOf, read]
+    (w : RowSelection Ty) : keepsPathTests strand origin a w = true := by
+  simp [keepsPathTests, invEvOf, read]
 
 /-- An event with a non-read access at a cover location writes no reference:
 the events that do are reads of their operands followed by writes of whole
@@ -910,13 +910,13 @@ theorem tests_of_selected {d : RowRun C P Ty} {h : Holder Ty} {s : Store} {es : 
     {w w' : RowSelection Ty} {G : TargetMap} (sel : RowSelected d h s es w)
     (hw : w'.Witness d.R.tc (d.R.val d.m d.f) d.f.act G s (d.R.rootTy d.st.frames s) d.b h)
     (strand origin : StrandId) (a : Access) :
-    keepsTests strand origin a w = keepsTests strand origin a w' := by
+    keepsPathTests strand origin a w = keepsPathTests strand origin a w' := by
   have held : w.held = w'.held := Option.some.inj (sel.root.symm.trans hw.1.1)
   have targets : w.targets = w'.targets := by
     have places := sel.places
     rw [held, hw.1.2.1] at places
     exact (Option.some.inj places).symm
-  unfold keepsTests
+  unfold keepsPathTests
   rw [held, targets]
 
 theorem accesses_le (d : RowRun C P Ty) (pre tail : List (Ev Ty)) :
@@ -1778,7 +1778,7 @@ theorem access_edit {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)}
     {h : Holder Ty} (hc : Passes d pre e (left.length + 1) h) {w : RowSelection Ty}
     (hw : WitnessIn d G x.before h w) (read : x.access.kind ≠ .read)
     (notBegin : ∀ n p guard, e ≠ .atomicBegin n p guard) :
-    x.Keeps h w ∧ WitnessIn d G x.after h w := by
+    x.KeepsPath h w ∧ WitnessIn d G x.after h w := by
   have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, inside, count⟩
   have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
@@ -2090,7 +2090,7 @@ theorem coversApart_of (ob : Obligations d G)
       d.input = true)
     (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty) (survives : x.SurvivesTo h)
     (selected : RowSelected d.toRowRun h x.before x.prior w) (cover : x.SharesCover h) :
-    keepsTests d.strand (d.m.originOf d.strand) x.access w = true := by
+    keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true := by
   by_cases read : x.access.kind = .read
   · exact tests_of_read read _ _ w
   obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1
@@ -2121,11 +2121,8 @@ theorem coversApart_of (ob : Obligations d G)
   obtain ⟨w', hw'⟩ := carried h (passes_of_carried events hc _)
   have keeps := (access_edit events boundary atBoundary inside count carried (passes_of_carried events hc _) hw'
     read notBegin).1
-  have k : keepsAccess d.R.tc (d.R.val d.m d.f) x.before (d.R.rootTy d.st.frames x.before) d.f.act d.strand
-      (d.m.originOf d.strand) h.name x.access w' = true := keeps
-  simp only [keepsAccess, Bool.and_eq_true] at k
   rw [tests_of_selected selected hw' d.strand (d.m.originOf d.strand) x.access]
-  exact k.1.1
+  exact keeps.1
 
 end Walk
 

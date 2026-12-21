@@ -590,7 +590,7 @@ theorem sharesOfAnswers (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     (popKept : ∀ p dest, e = .pop p dest → h ∈ (evStep d.context (d.captures pre).input e).1.holders)
     (valid : h.invalid = none) (named : h.name ∉ e.boundRefs)
     (witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h) :
-    x.Keeps h w ∧ w.observations d.R.tc (d.R.val d.m d.f) d.f.act G x.before x.after x.access ∧
+    x.KeepsPath h w ∧ w.observations d.R.tc (d.R.val d.m d.f) d.f.act G x.before x.after x.access ∧
       (∀ p dest, e = .pop p dest → ∀ l ∈ resolve (d.captures pre).input p, ∀ t,
         d.b.placeTy d.R.tc p = some t →
         atOrAbove w.loc l = true ∨

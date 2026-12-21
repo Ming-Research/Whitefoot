@@ -2263,14 +2263,16 @@ def RowKeepsSharing : Prop :=
 /-- Part 5c4e: `RowInvalidationSound`'s case of two covers of one target
 identity, the premise item 1139 takes: where the static access an access
 matches and the surviving holder have covers of one identity
-(`RowAccess.SharesCover`), the access passes REF-2's tests for the holder's
-selection (`keepsTests`). -/
+(`RowAccess.SharesCover`), the access passes REF-2's tests for the places
+the holder's selection selects and its range path (`keepsPathTests`). The test
+of its selecting key sets, which `keepsTests` adds, is not a question of
+covers: it stays with `RowInvalidationSound`. -/
 def RowCoversApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
     ¬ BindsRoot (.binding d.f.act h.name) x.added →
     RowSelected d.toRowRun h x.before x.prior w → x.SharesCover h →
-    keepsTests d.strand (d.m.originOf d.strand) x.access w = true
+    keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true
 
 /-- The comparison needed by the waiting frame at a call or update.
 The argument binding comes from the machine's call. Compare each
