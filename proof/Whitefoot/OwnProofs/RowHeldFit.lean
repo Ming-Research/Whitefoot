@@ -1654,5 +1654,9 @@ theorem rowEventsAgreeShared_of_open (apart : RowEntriesApart) (typed : RowEntri
     rowHeldWellFormed rowEntryHolder bound sound kept
     (rowHeldFit_of_occupied selected outer typed openTyped dests)
 
+/-- `RowHeldFit` stays open on exactly these four statements. -/
+example : RowSelectedOccupied → RowOuterEntryOccupied → RowEntriesTyped → OpenStateRootTyped → RowHeldFit :=
+  rowHeldFit_of_occupied
+
 end RowHeldFit
 end Kernel
