@@ -123,12 +123,12 @@ table names the block whose merge makes the draft compiler reach the line.
 
 | Block | Class | Existing cases | New cases |
 | --- | --- | --- | --- |
-| C4 | `transfer-keeps-facts` | `call4-neg-result-field-stored-in-array-element`<br>`ent1-neg-generic-transitive-callee-postconditions`<br>`ent2-neg-placement-page-writable-field`<br>`ent2-neg-placement-segment-writable-field`<br>`ent2-neg-placement-entries-writable-payload-field`<br>`ent2-neg-indexed-aggregate-goal-datum` | none |
+| C4 | `transfer-keeps-facts` | `ent1-neg-generic-transitive-callee-postconditions`<br>`ent2-neg-placement-page-writable-field`<br>`ent2-neg-placement-segment-writable-field`<br>`ent2-neg-placement-entries-writable-payload-field`<br>`ent2-neg-indexed-aggregate-goal-datum` | none |
 | C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
 | C5 | `renumbered` | `ent2-neg-requirement-names-append-slot-element`<br>`ent2-neg-requirement-readonly-field-unbounded-subscript`<br>`ent2-neg-requirement-measure-unbounded-subscript`<br>`ent2-neg-definition-expanded-before-bound`<br>`ent2-neg-requirement-place-offset-through-definition-unbounded`<br>`ent5-neg-grow-then-element-write-invariant`<br>`ent5-neg-grow-nested-old-capacity-range`<br>`ent5-neg-grow-capacity-dependent-range` | none |
 | C8 | `now-redundant` | `msr4-pos-shift-quotient-digit-stored-as-byte` | none |
-| C5 | `new-case` | none | `rel2-pos-cancelling-products-fold-exactly`<br>`rel2-pos-an-ensures-side-beyond-i128-is-exact`<br>`rel2-pos-a-side-below-the-i128-minimum-is-exact`<br>`rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact` |
-| C3, C4 | `new-case` | none | `ent5-pos-header-frozen-flat-certificate-deleted`<br>`ent5-pos-header-frozen-nested-certificate-deleted`<br>`ent5-pos-header-frozen-nested-release-certificate-deleted`<br>`ent5-pos-header-real-boundary-certificate-deleted`<br>`msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` |
+| C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact`<br>`rel2-pos-a-side-below-the-i128-minimum-is-exact`<br>`rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact` |
+| C3, C4 | `new-case` | none | `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` |
 | C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
 
 #796 answered the fact sources (C4, #471) by the one derivation (C3, #470) and let the new checker decide, under the
@@ -140,10 +140,12 @@ c055500a0) reached 16 lines, which moved into `t1.jsonl`: from the `C4` rows, `m
 and the six new cases of the `C4` new-case row; from the `C3` row, `ent3-neg-s4-scaled-requirement-chain`.
 
 #842 let the new checker decide functions with local and loop header invariants and certificates under the draft's
-rules. Seven lines then reached their targets and moved into `t1.jsonl`: `call4-neg-indexed-writable-set-result`,
-which #796's later merges had already brought within reach, `ent5-neg-offset-derived-only`,
-`ent5-neg-offset-delivery-derived-only`, `ent5-neg-header-frozen-flat`, `-nested` and `-nested-release`, and
-`ent5-pos-header-real-boundary` (`FAMILY-VERDICTS.md`).
+rules, and gave a const generic and a named constant's field their values. Thirteen lines then reached their
+targets and moved into `t1.jsonl`: `call4-neg-indexed-writable-set-result`, `ent5-neg-header-frozen-flat`, `-nested`
+and `-nested-release`, which #796's later merges had already brought within reach, `ent5-neg-offset-derived-only`,
+`ent5-neg-offset-delivery-derived-only`, `ent5-pos-header-real-boundary`, `call4-neg-result-field-stored-in-array-element`,
+`rel2-pos-cancelling-products-fold-exactly` and the four `ent5-pos-header-*-certificate-deleted` new cases
+(`FAMILY-VERDICTS.md`).
 
 ### What #796 found
 
@@ -152,13 +154,12 @@ active verdict a function keeps where the new checker does not decide it (`compi
 
 | Case | Under the draft's rules now | What it waits for |
 | --- | --- | --- |
-| `call4-neg-result-field-stored-in-array-element` | reject [OP-4], the active verdict: `main` keeps it because a fact source of its body is not formed | C4: forming the fact of a call's result stored into an element |
 | `ent1-neg-generic-transitive-callee-postconditions` | reject [OP-4] at `lookup[bounded]`, the active verdict: `select` keeps it because the walk does not answer its subscript's record | C4: the record's goal at that subscript; the target is [REL-6] |
 | `ent2-neg-placement-page-writable-field`, `ent2-neg-placement-segment-writable-field` | reject [OP-2], the active verdict: `probe` keeps it because the subscript of its own requirement, owed in its entry state [REL-3, REL-4], is a record the new checker does not answer | C5 |
 | `ent2-neg-placement-entries-writable-payload-field` | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write | C4: a write through a reference read back at the written path |
 | `ent2-neg-indexed-aggregate-goal-datum` | the new checker rejects at [OP-17]: `ref^.len.value +defined 254_u8` is not derived | C4, as above |
 | `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
-| the five `*-certificate-deleted` new cases (C3, C4) | reject [INV-1] at the local invariant `third` or `total_bound`, the active verdict, for the same reason | C7 (#474) |
+| `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` (C3, C4) | not reached when #842 let the new checker decide local invariants (run 50813755215); the other four `*-certificate-deleted` cases moved into `t1.jsonl` then | C7 (#474) |
 
 The `C5` rows' requirement cases stay where they are: under REL-3 a requirement's read is proved defined in the
 function's entry state after its earlier requirements, a record the new checker does not answer yet, so each keeps the
@@ -174,12 +175,11 @@ and the new `rel2-pos-*` cases; C8 is the redundancy rule ([PRF-1], [DER-3]). Th
 accepting pairs wait for C3 and C4: they are accepted only when the state derives the consumer invariant from the
 joined values.
 
-The existing-case lines that wait (21):
+The existing-case lines that wait (20):
 
 ```jsonl
 {"id": "msr4-pos-shift-quotient-digit-stored-as-byte", "target": {"kind": "reject", "rule": "PRF-1"}, "rules": ["PRF-1", "DER-3", "OP-17", "STATE-2", "REL-3", "REL-6", "STATE-5"], "class": "now-redundant", "why": "The certificate `use 10 times remainder_bound` is a weighted premise of the target `total <= 10 * mask + 9`; the `*` row with a constant operand states `scaled == 10 * remainder` [OP-17], so the facts of the state decide the target by the basis alone [DER-3] and PRF-1 rejects the certificate as redundant. Pair: the same program with the certificate deleted, which keeps the run."}
 {"id": "ent2-neg-counted-subscript-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
-{"id": "call4-neg-result-field-stored-in-array-element", "target": {"kind": "accept"}, "rules": ["CALL-6", "STATE-3", "REL-6"], "class": "transfer-keeps-facts", "why": "The call's postcondition is a fact about its result value [CALL-6]; storing the result in an element and reading the element back along the same path reads that value [STATE-3], so the relation reaches the later requirement or subscript."}
 {"id": "ent1-neg-generic-transitive-callee-postconditions", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["FN-2", "REL-6", "CALL-6", "OP-4"], "class": "transfer-keeps-facts", "why": "The postcondition `relay` states holds at the call's continuation whether or not the body derives it [CALL-6], so the subscript in `select` is derived from `<= 7`; the rejection is `relay`'s own return, where `clamp`'s `<= 8` does not derive `<= 7` [REL-6]. The old compiler rejects at the subscript under OP-4."}
 {"id": "ent2-neg-writable-field-below-subscript-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
 {"id": "ent2-neg-element-offset-readonly-field-endpoint", "target": {"kind": "accept"}, "rules": ["STATE-5", "OP-4"], "class": "relation-shape-widened", "why": "A counted loop's endpoints are values evaluated once before the loop [STATE-5]; no rule limits an endpoint to a tracked term, so the program's own obligations, each constant subscript within its array, are all that remain, and they are derived."}
@@ -200,15 +200,10 @@ The existing-case lines that wait (21):
 {"id": "msr3-neg-entry-range-type-invariant", "target": {"kind": "reject", "rule": "REL-5", "span": {"start": 125, "end": 133}}, "rules": ["MSR-3", "REL-3", "REL-1", "REL-5"], "class": "renumbered", "why": "Only the cited rule ids change and the verdict stays (TYPE-11 -> REL-3; RANGE-1 -> REL-1); the construct or declaration is refused by its own admission condition, which no fact decides. The rejection the manifest cites as MSR-3 is REL-5's, condition 2: the entry former reads a referent with two versions [MSR-3], which only a postcondition gives, and a type invariant reads its binder at one version; the former is the smallest node whose condition fails, the span the target keeps. MSR-3 states the two versions and rejects nothing."}
 ```
 
-The new-case lines (9) that the draft compiler does not reach:
+The new-case lines (4) that the draft compiler does not reach:
 
 ```jsonl
-{"id": "ent5-pos-header-frozen-flat-certificate-deleted", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "STATE-5", "REL-6"], "class": "new-case", "why": "The program of ent5-neg-header-frozen-flat with the redundant certificate deleted, which PRF-1 rejects there [DER-3]: each arm's `set` gives a value equal to the parameter, the requirements decide the local invariant by the basis alone, and the consumer invariant is derived at the header [STATE-5]."}
-{"id": "ent5-pos-header-frozen-nested-certificate-deleted", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "STATE-5", "REL-6"], "class": "new-case", "why": "The program of ent5-neg-header-frozen-nested with the redundant certificate deleted, which PRF-1 rejects there [DER-3]: each arm's `set` gives a value equal to the parameter, the requirements decide the local invariant by the basis alone, and the consumer invariant is derived at the header [STATE-5]."}
-{"id": "ent5-pos-header-frozen-nested-release-certificate-deleted", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "STATE-5", "REL-6"], "class": "new-case", "why": "The program of ent5-neg-header-frozen-nested-release with the redundant certificate deleted, which PRF-1 rejects there [DER-3]: each arm's `set` gives a value equal to the parameter, the requirements decide the local invariant by the basis alone, and the consumer invariant is derived at the header [STATE-5]."}
-{"id": "ent5-pos-header-real-boundary-certificate-deleted", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "STATE-5", "REL-6"], "class": "new-case", "why": "The program of ent5-pos-header-real-boundary with the redundant certificate deleted, which PRF-1 rejects there [DER-3]: each arm's `set` gives a value equal to the parameter, the requirements decide the local invariant by the basis alone, and the consumer invariant is derived at the header [STATE-5]."}
 {"id": "msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted", "target": {"kind": "run", "exit": 0}, "rules": ["PRF-1", "DER-3", "OP-17", "REL-6"], "class": "new-case", "why": "The program of msr4-pos-shift-quotient-digit-stored-as-byte with the certificate `use 10 times remainder_bound` deleted, which PRF-1 rejects there as redundant [DER-3]: `scaled == 10 * remainder` is a result fact of the `*` row [OP-17], so total_bound is derived by the basis alone."}
-{"id": "rel2-pos-cancelling-products-fold-exactly", "target": {"kind": "run", "exit": 0}, "rules": ["REL-2", "DER-1", "REL-6", "STATE-1"], "class": "new-case", "why": "The side of the requirement folds exactly to 5 although a partial sum of it is 2^127; a constant expression folds to one mathematical integer with no bound on its size [REL-2], so the requirement is x <= 5 and the body's addition is derived. Control: rel2-neg-a-folded-bound-is-no-stronger-than-it-states. Source: the case msr5-neg-cancelling-products-leave-i128 of the unmerged branch claude/clause-i128-overflow, whose amendment rejects such a clause at MSR-5; the draft has no such rule."}
 {"id": "rel2-pos-an-ensures-side-beyond-i128-is-exact", "target": {"kind": "run", "exit": 0}, "rules": ["REL-2", "DER-1", "REL-6", "STATE-1"], "class": "new-case", "why": "The ensures side equals x exactly although a partial sum is 2^127 [REL-2], so the postcondition is derived at the return [REL-6]. Source: msr5-neg-ensures-side-leaves-i128 of the unmerged branch claude/clause-i128-overflow."}
 {"id": "rel2-pos-a-side-below-the-i128-minimum-is-exact", "target": {"kind": "run", "exit": 0}, "rules": ["REL-2", "DER-1", "REL-6", "STATE-1"], "class": "new-case", "why": "The side folds exactly to -2^127 - 1 [REL-2]; x <= that contradicts the type of x, so the entry state is contradictory and the instance uninhabited [STATE-1]. Source: msr5-neg-side-folds-below-i128-minimum of the unmerged branch claude/clause-i128-overflow."}
 {"id": "rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact", "target": {"kind": "run", "exit": 0}, "rules": ["REL-2", "DER-1", "REL-6", "STATE-1"], "class": "new-case", "why": "x < -2^127 is a comparison of mathematical values [REL-1, REL-2] and contradicts the type of x, so the instance is uninhabited [STATE-1]. Source: msr5-neg-strict-bound-below-i128-minimum of the unmerged branch claude/clause-i128-overflow."}

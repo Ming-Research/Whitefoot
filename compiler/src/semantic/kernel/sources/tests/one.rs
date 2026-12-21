@@ -403,6 +403,30 @@ fn a_const_generic_is_one_symbolic_constant_at_the_symbolic_instance() {
     }
 }
 
+/// [MSR-1, MSR-6] a window whose type fixes its capacity at a const generic
+/// has that capacity in every state: at the symbolic instance a read of its
+/// `cap` is the const generic, after a step that writes the whole window
+/// too [EFF-5].
+#[test]
+fn a_fixed_capacity_named_by_a_const_generic_is_the_const_generic() {
+    let items = "fn probe<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  let built = slots_new::<u8, n>();\n  if built.len < built.cap {\n    place_back(window: &built, value: 7_u8);\n  }\n  let capacity = built.cap;\n  return capacity;\n}\n";
+    with_sources_of(items, "probe", &mut one(), |kept, _, sources| {
+        let Some(Slot::Exits(exits)) = kept
+            .function
+            .obligations
+            .iter()
+            .position(|record| super::super::obligations::kind(&kept.function, record) == RecordKind::Postcondition)
+            .map(|index| &sources.answers[index])
+        else {
+            panic!("one postcondition record");
+        };
+        assert!(
+            exits.iter().all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
+            "the capacity read is the const generic: {exits:?}"
+        );
+    });
+}
+
 /// [CONST-2] a read of a named constant's struct field is the integer the
 /// constant holds there, a field named `len` included [TYPE-5]: the
 /// narrowing conversion of the read 7 is defined, and of a field holding 300

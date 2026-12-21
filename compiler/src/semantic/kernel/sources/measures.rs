@@ -15,7 +15,7 @@ use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::{Step, ValueId};
-use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure};
+use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedConstant, CheckedMeasure, CheckedType, CheckedValue, MeasureCell};
 
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Option<Fact> {
@@ -123,8 +123,8 @@ fn measure_facts(
         return Ok(Vec::new());
     };
     let mut facts = Vec::new();
-    if let Some(constant) = fixed_measure(ty, measure) {
-        facts.extend(holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)));
+    if let Some(fixed) = state.fixed_measure_value(ty, measure)? {
+        facts.extend(holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0));
     }
     if measure == CheckedMeasure::Length
         && matches!(ty, CheckedType::Window { .. })
