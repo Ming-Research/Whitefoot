@@ -172,6 +172,7 @@ theorem get_lt : ∀ {ps : Parts} {j : Nat} {x : Option Owned}, ps.get? j = some
     simp only [Parts.length]
     omega
 
+omit [DecidableEq Ty] in
 /-- A fit with no exempt place needs a value at the place, whose fit it
 gives. -/
 theorem fits_no_holes {s : Store} {t : Ty} {q : Place} (h : holdsFitExcept tc s t q [] = true) :
@@ -185,6 +186,7 @@ theorem fits_no_holes {s : Store} {t : Ty} {q : Place} (h : holdsFitExcept tc s 
     | owned v => exact ⟨v, v.size + 1, rfl, by simpa [hg, fitsTyExcept] using h⟩
     | _ => simp [hg] at h
 
+omit [DecidableEq Ty] in
 /-- A field or payload field of a fitting value fits its type. -/
 theorem part_of_fit {n : Nat} {t u : Ty} {hp : Bool} {tag : Nat} {ps : Parts} {i : Nat} {w : Owned}
     (fit : fitsF tc (n + 1) t (.agg hp tag ps) [] = true) (he : tc.elem t = none)
@@ -212,6 +214,7 @@ theorem part_of_fit {n : Nat} {t u : Ty} {hp : Bool} {tag : Nat} {ps : Parts} {i
       cases ha
       exact hfit
 
+omit [DecidableEq Ty] in
 /-- An element of a fitting storage fits the element type. -/
 theorem slot_child {n : Nat} {T e : Ty} {v w : Owned} {j : Nat}
     (fit : fitsF tc (n + 1) T v [] = true) (he : tc.elem T = some e)
@@ -300,6 +303,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
           | _ => simp [Owned.at?] at hw0
 termination_by l => l.length
 
+omit [DecidableEq Ty] in
 /-- The slot `j` of the storage at `p` counts as filled where its offset is
 among the filled offsets of the descriptor. -/
 theorem slotFilled_at {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty} {n h c j : Nat}
@@ -312,6 +316,7 @@ theorem slotFilled_at {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty}
     show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base, desc]
   exact mem
 
+omit [DecidableEq Ty] in
 theorem slotFilled_none {s : Store} {rt : Root → Option Ty} {p : Place} {j : Nat}
     (base : RowEdit.storageAt tc s rt p = none) :
     slotFilled tc s rt (p.below [Layout.slots, j]) = true := by
@@ -320,6 +325,7 @@ theorem slotFilled_none {s : Store} {rt : Root → Option Ty} {p : Place} {j : N
     List.nil_append, List.cons_append, List.reverse_reverse,
     show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base]
 
+omit [DecidableEq Ty] in
 /-- Two stores with the same storage at `p` and, where there is one, the
 same descriptor count the same slots of `p` as filled. -/
 theorem slotFilled_same {s u : Store} {rt rt' : Root → Option Ty} {p : Place} {j : Nat}
@@ -334,6 +340,7 @@ theorem slotFilled_same {s u : Store} {rt rt' : Root → Option Ty} {p : Place} 
   | none => rfl
   | some T => rw [hd T h]
 
+omit [DecidableEq Ty] in
 /-- A place that is no slot of a storage counts as filled in every store. -/
 theorem slot_cases (e : Place) :
     (∀ (s : Store) (rt : Root → Option Ty), slotFilled tc s rt e = true) ∨
@@ -398,6 +405,7 @@ theorem filled_of_fit {s : Store} {rt : Root → Option Ty} {p : Place} {T el : 
         exact slotFilled_at base desc mem
     · cases shape
 
+omit [DecidableEq Ty] in
 /-- The address type at a storage holding a value is the type its walk
 gives. -/
 theorem storage_walk {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty}
@@ -458,6 +466,7 @@ theorem word_head {s t : Store} {p : Place} {i : Nat}
   generalize t.get? (p.below [i]) = y at h ⊢
   cases h <;> rfl
 
+omit [DecidableEq Ty] in
 theorem storageAt_root {s : Store} {rt rt' : Root → Option Ty} {q : Place} (h : rt' q.root = rt q.root) :
     RowEdit.storageAt tc s rt' q = RowEdit.storageAt tc s rt q := by
   unfold RowEdit.storageAt RowEdit.addressTy
@@ -516,7 +525,7 @@ theorem lookup_record {act : ActId} {g : String} {o : Option Sel} :
             | true =>
               have gx : g = x := beq_iff_eq.mp hgx
               subst gx
-              simp [boundSoFar, List.lookup] at h
+              simp [boundSoFar] at h
               exact ⟨ts, base, List.mem_cons_self, h⟩
           · simp [boundSoFar, ha] at h
         | _ => simp [boundSoFar] at h
@@ -626,6 +635,7 @@ end Records
 section Steps
 variable {Ty : Type} [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- One step of a selection selects places under the places it starts
 from, the referent step aside. -/
 theorem sel_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {x z : Sel} {a : StepR Ty}

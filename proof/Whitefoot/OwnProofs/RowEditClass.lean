@@ -80,6 +80,7 @@ theorem mem_words {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {Q z
   · rw [ite_eq_right hs] at hz
     simp at hz
 
+omit [DecidableEq Ty] in
 /-- An access that passes the tests of a selected place keeps the slots of its storages counted
 filled: it writes no descriptor word of the storages a cover selects a slot of, nor of a range's
 base. -/

@@ -459,6 +459,7 @@ theorem allRead_ite {b : Prop} [Decidable b] {x y : List (SAccess Ty)} (hx : All
   · exact hx
   · exact hy
 
+omit [DecidableEq Ty] in
 theorem allRead_resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     AllRead (resolveAccesses c st p) := by
   unfold resolveAccesses
@@ -713,6 +714,7 @@ theorem through_of_last {a : AState Ty} {p : RPlace Ty} {i : Nat}
       | _ => exact direct (List.mem_singleton.mp hl)
   | _ => exact direct (List.mem_singleton.mp hl)
 
+omit [DecidableEq Ty] in
 theorem nonmeasure_of_kept {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (k : Kept c a p)
     {l' : Loc Ty} (hl : l' ∈ resolve a p) : ∀ i, p.steps.getLast? ≠ some (.measure i) := by
   intro i hi

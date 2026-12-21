@@ -44,6 +44,7 @@ theorem rootTy_of_typedAt {tc : TypeCells Ty} {s : Store} {rt : Root → Option 
     simp [typedAt, hr, eq] at h
     first | rw [h] | rw [hr, h]
 
+omit [DecidableEq Ty] in
 /-- A typed address has a root with a declared type. -/
 theorem addressTy_root {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place} {t : Ty}
     (h : RowEdit.addressTy tc s rt q = some t) : ∃ u, rt q.root = some u := by

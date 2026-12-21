@@ -214,6 +214,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-! ## Values of the right shape -/
 
+omit [DecidableEq Ty] in
 theorem holdsFitExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {q : Place}
     {holes : List Place} (hq : Z q.root) :
     holdsFitExcept tc s' t q holes = holdsFitExcept tc s t q holes := by
@@ -333,6 +334,7 @@ theorem fitsIn_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act 
 
 /-! ## Owners and apart entries -/
 
+omit [DecidableEq Ty] in
 theorem ownersLive_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId} {holes releasing : List Place}
     {a : AState Ty} (hact : ∀ n, Z (.binding act n)) :
     ownersLive s' b act holes releasing a = ownersLive s b act holes releasing a := by
@@ -353,6 +355,7 @@ theorem ownersLive_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId} {holes 
         simp only [hb, Bool.true_or]
     all_goals rfl
 
+omit [DecidableEq Ty] in
 theorem rowsApartHeld_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
     (hact : ∀ n, Z (.binding act n)) :
     rowsApartHeld s' b act = rowsApartHeld s b act := by
@@ -362,6 +365,7 @@ theorem rowsApartHeld_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
 
 /-! ## Typed positions -/
 
+omit [DecidableEq Ty] in
 theorem typeUnder_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {a q : Place}
     (ha : Z a.root) : typeUnder tc s' t a q = typeUnder tc s t a q := by
   unfold typeUnder
@@ -460,8 +464,8 @@ theorem refsTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → O
   apply all_congr_of_mem (fun _ => Iff.rfl)
   intro g hg
   cases hv : g.invalid with
-  | some _ => simp [hv]
-  | none => simp [hv, holderTyped_congr h hact (hholder g hg hv)]
+  | some _ => simp
+  | none => simp [holderTyped_congr h hact (hholder g hg hv)]
 
 /-! ## Well-formed references -/
 
@@ -685,7 +689,7 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
   · rw [heldWellFormed_congr h nd nd' hact hrange]; exact hE
   · intro g hg
     cases hv : g.invalid with
-    | some x => exact Or.inl (by simp [hv])
+    | some x => exact Or.inl (by simp)
     | none =>
       rcases hF g hg with hinv | hm
       · simp [hv] at hinv
@@ -707,6 +711,7 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
 
 /-! ## Frames that wait on a call, and the declared types of roots -/
 
+omit [DecidableEq Ty] in
 theorem writeEntryPlaces_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
     (hact : ∀ n, Z (.binding act n)) :
     writeEntryPlaces s' b act = writeEntryPlaces s b act := by
@@ -714,6 +719,7 @@ theorem writeEntryPlaces_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
   unfold writeEntryPlaces
   simp only [hb]
 
+omit [DecidableEq Ty] in
 theorem waitingRefs_congr (h : SameOn Z s s') {a : AState Ty} {act : ActId}
     (hact : ∀ n, Z (.binding act n)) :
     waitingRefs s' a act = waitingRefs s a act := by
@@ -738,6 +744,7 @@ theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β
     simp only [List.findSome?_cons, h x (List.mem_cons_self ..),
       ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
 
+omit [DecidableEq Ty] in
 theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} (frames : List (Frame P))
     (hf : ∀ g ∈ frames, ∀ n, Z (.binding g.act n)) :
@@ -925,13 +932,16 @@ def selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR
     (init : Option Sel) : Option Sel :=
   ss.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) init
 
+omit [DecidableEq Ty] in
 theorem concretize_selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) :
     concretize tc val st act p = selWalk tc val st p.steps (rootSel st act p.root) := rfl
 
+omit [DecidableEq Ty] in
 theorem selWalk_cons {tc : TypeCells Ty} {val : Valuation} {st : Store} (a : StepR Ty) (ss : List (StepR Ty))
     (init : Option Sel) :
     selWalk tc val st (a :: ss) init = selWalk tc val st ss (init.bind fun sel => selStep tc val st sel a) := rfl
 
+omit [DecidableEq Ty] in
 theorem selWalk_none {tc : TypeCells Ty} {val : Valuation} {st : Store} (ss : List (StepR Ty)) :
     selWalk tc val st ss none = none := by
   induction ss with
@@ -1171,6 +1181,7 @@ theorem boundedAt_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
   unfold Loc.boundedAt
   rw [boundedIn_same h hw, shapedAlong_same h hw]
 
+omit [DecidableEq Ty] in
 theorem rplace_take_length (p : RPlace Ty) : p.take p.steps.length = p := by
   cases p with
   | mk r ss => simp [RPlace.take]
@@ -1195,6 +1206,7 @@ theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelWF fin) (hz : Z t.root)
     rw [← hb, ← hr]
     exact hz
 
+omit [DecidableEq Ty] in
 theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option Place}
     (hm : walk.matchesCapture steps ts base = true) (hts : ∀ q ∈ ts, Z q.root)
     (hb : ∀ q, base = some q → Z q.root) : Z (selRoot walk) := by

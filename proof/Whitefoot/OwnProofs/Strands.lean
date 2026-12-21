@@ -252,6 +252,7 @@ theorem Joining.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {id
       exact .inr ⟨name, i, st', hl, rfl, strandAt_setL_self hy he, by rw [r.res]; exact hr⟩
     · exact .inr ⟨name, i, y, hl, rfl, strandAt_setL_other hy he, hr⟩
 
+omit [DecidableEq Ty] in
 theorem StrandShape.set {xs : List (Strand P)} {st st' x : Strand P}
     (r : Replaces tc prog nodeOf xs st st') (h : StrandShape tc prog nodeOf xs x) :
     StrandShape tc prog nodeOf (setL xs st') x where
@@ -303,6 +304,7 @@ theorem Joining.append {xs : List (Strand P)} {c : Strand P} {g : Frame P} {ids 
     exact hi'
   · exact .inr ⟨name, i, y, hl, rfl, strandAt_append_some hy, hr⟩
 
+omit [DecidableEq Ty] in
 theorem StrandShape.append {xs : List (Strand P)} {c x : Strand P}
     (h : StrandShape tc prog nodeOf xs x) : StrandShape tc prog nodeOf (xs ++ [c]) x where
   redirect := h.redirect
