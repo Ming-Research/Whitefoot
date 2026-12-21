@@ -1840,7 +1840,8 @@ def JoinChildrenFresh : Prop :=
 frozen values and the words): where no object record exists, no state root
 does, at every machine an execution passes through and on a member's run alone
 from an actual birth [EXEC-2]. A child that creates a shared object writes
-its state root, so a comparison at that root rests on it. -/
+its state root, so a comparison at that root rests on it. `absentStateRootsEmpty`
+(`ConcurrencyProof/ObjectRoots.lean`) proves it. -/
 def AbsentStateRootsEmpty : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
@@ -1988,7 +1989,7 @@ def MemberChildLocal : Prop :=
 replayed, the isolated launch agrees with the actual one at every ordinary
 access of a child's return outside its copies. -/
 def MemberJoinLaunchInputs : Prop :=
-  MemberChildSources → MemberChildLocal → AbsentStateRootsEmpty → JoinChildrenFresh →
+  MemberChildSources → MemberChildLocal →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →

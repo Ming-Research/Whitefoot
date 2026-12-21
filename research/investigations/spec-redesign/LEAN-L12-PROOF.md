@@ -2499,7 +2499,8 @@ object's absence: `JoinChildrenFresh` (#1599) gives no object `o` at the launch
 and at every cut before the child's turn, and the new open statement
 `AbsentStateRootsEmpty`, beside `AbsentRootsEmpty` and of the same form, gives
 no state root where there is no object. `memberJoinInputs_of` and
-`MemberJoinLaunchInputs` (#1597) take both as premises. `MemberChildLocal`
+`MemberJoinLaunchInputs` (#1597) took both as premises (#1643 proved the
+second and #1599 the first, and both premises are gone). `MemberChildLocal`
 (#1596) reads only `¬ OwnRoot z root` and does not change.
 
 **What #1595 proved.** In `JoinChildSources.lean` (`ChildRun`): an entry's
@@ -2526,8 +2527,8 @@ Main's #1597 proof read `held` as the starter's holding in two places and so did
 not cover a child's creation write at `.state o`. It now splits on whether the
 state is held: where it is not, `held` gives `z <+: o.1`, and
 `JoinInputs.createdAgrees` shows the two launches agree there because neither
-has a root for `o`: `JoinChildrenFresh` (#1599, now proved, still a premise of
-`MemberJoinLaunchInputs` and `memberJoinInputs_of`) gives no object `o` at the
+has a root for `o`: `JoinChildrenFresh` (#1599, a premise of
+`MemberJoinLaunchInputs` and `memberJoinInputs_of` until #1643 removed it) gives no object `o` at the
 launch and `after`, and `AbsentStateRootsEmpty` gives no state root where there
 is no object. `JoinInputs.cuts` uses the same lemma at a later cut.
 
@@ -2777,6 +2778,48 @@ member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
 the child's origin to be a prefix of the word's). So in part 3 every word a
 child reads or claims was born in its subtree. That object is absent at the
 launch and at the cut, and its root is empty on both sides.
+
+**What #1643 proved.** `AbsentStateRootsEmpty`, the state-root half #1595
+stated beside `AbsentRootsEmpty`, is `absentStateRootsEmpty` in
+`ObjectRoots.lean`: an object with no record has no state root, at every
+machine an execution passes through and on a member's run alone. An access to
+a shared object's state is admitted only under an object a strand holds
+(`Access.admitted`), a strand holds an object only from the step at which the
+guard of a statement it has begun takes effect, and it begins a statement
+only on an object that has a record (`beginStatement`); a member reaches its
+starter's object (`within`) only from the starter's holding. So while an
+object has no record no strand holds it, reaches it or has begun a statement
+on it, and the only step that writes its state root is the creation that gives
+the object its record. The proof follows #1599's for the frozen root and the
+word, and no object was found whose state root a step writes while it has no
+record, so no counterexample was built.
+
+The one-step law of `MemberObjectPlaces.lean` cannot follow the state root of
+an object that exists beside the frozen root and the word: a row writes a held
+object's state legitimately, so `StepLaw` would be false for it. The law's
+statements (`Target`, `Valid`, `Change`, `StepLaw`, `stepLaw`, `stepSplit`,
+`along`) are therefore unchanged, and the lemmas under them follow a wider root
+(`RootTarget`: the frozen root, the word, or the state) for a machine that is
+`ValidAny`, which `Valid` extends with the frozen root or word. A strand's
+facts (`Thread`) gain `HeldAway`: while the state root's object has no record
+the strand holds it nowhere (`holding`, `within`, the object of a begun
+statement). Each place that admits a write takes `Away`, that the objects it is
+admitted under exclude the object, which `HeldAway` gives at every strand
+step; the control that begins a statement, the guard that takes effect, the
+start of members and the host's production are the places `HeldAway` is kept
+rather than carried over unchanged. `stateStepLaw` is the one-step law at a state root of an
+object with no record. `ObjectRoots.stateAlong` carries the invariant
+`StateInv` along a path: the frozen root's validity, which keeps a record from
+disappearing, and, while there is no record, the state root's validity and
+emptiness.
+
+`MemberJoinLaunchInputs`, `memberJoinLaunchInputs`, `memberJoinInputs_of`,
+`JoinInputs.cuts` and `JoinInputs.createdAgrees` no longer take
+`AbsentStateRootsEmpty` and `JoinChildrenFresh`; they use the theorems, so
+`JoinInputs.lean` imports `ObjectRoots.lean`. `memberJoinObjects_of`
+(`JoinObjects.lean`) and `JoinObjectInputsHold` still take `ObjectRootSteps`,
+`AbsentRootsEmpty` and `JoinChildrenFresh`, now proved, as premises; the items
+that compose them can drop those the same way.
 
 **What #1602 found.** Part 5 had an open question: whether a word born in a
 child and handed up to the starter, or an older word private to the starter

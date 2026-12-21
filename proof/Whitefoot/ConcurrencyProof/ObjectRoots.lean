@@ -3,8 +3,8 @@ import Whitefoot.ConcurrencyProof.FrameStep
 
 /-! # How a step changes an object's record and roots (#1599)
 
-The shared statements are `ObjectRootSteps`, `AbsentRootsEmpty` and
-`JoinChildrenFresh` in `ConcurrencyLemmas.lean`.
+The shared statements are `ObjectRootSteps`, `AbsentRootsEmpty`,
+`JoinChildrenFresh` and (#1643) `AbsentStateRootsEmpty` in `ConcurrencyLemmas.lean`.
 
 The one-step law of `MemberObjectPlaces.lean` (`StepLaw`, `Change`) says how
 a step changes an object's record and its frozen and word roots. From it
@@ -155,6 +155,69 @@ theorem absentRootsEmptyOf : AbsentRootsEmpty := by
       appendPath reach (.step _ _ _ (.strand s) step (.refl _))
     obtain ⟨eS, okS⟩ := reachedFacts law toStart
     exact (emptyAlong law okS eS (StepsAlone.reaches path)) o ((life_none u o).mpr hn)
+
+/-! ## An object with no record has no state root
+
+A shared object's state is written only under an object a strand holds, and a
+strand holds and begins an atomic statement only on an object that has a
+record (`HeldAway` in `MemberObjectPlaces.lean`). So while an object has no
+record no step writes its state root except the creation that gives it the
+record, and the state root stays empty, exactly as the frozen root and the word
+do. The invariant below holds of every machine an execution reaches, for the
+frozen root of the object, which keeps the object's record from disappearing,
+and, while the object has no record, for its state root. -/
+
+/-- The object's record stays once it exists (the frozen root's law), and
+while the object has no record the state root is tracked and empty. -/
+def StateInv (o : ObjId) (m : Machine P) : Prop :=
+  Valid o (.frozen o) m ∧
+    (life m o = none → ValidAny o (.state o) m ∧ m.store.root? (.state o) = none)
+
+theorem stateStart (c : C) (o : ObjId) : StateInv o (Machine.start c : Machine P) :=
+  ⟨initial c (Or.inl rfl), fun _ => ⟨initialAny c (Or.inr rfl),
+    Machine.start_root?_none (fun x h => by cases h)⟩⟩
+
+theorem stateStep (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSource}
+    {o : ObjId} (inv : StateInv o m) (step : stepAt c env m src = some n) : StateInv o n := by
+  obtain ⟨okF, e⟩ := inv
+  refine ⟨validStep law okF step, fun hn => ?_⟩
+  have absent : life m o = none := by
+    refine Classical.byContradiction fun h => ?_
+    rcases stepSplit step with strand | quiet
+    · exact (law okF strand).stays h hn
+    · have same := (quiet okF).live
+      rw [same] at hn
+      exact h hn
+  obtain ⟨okS, root⟩ := e absent
+  rcases stepCasesAny okS (fun x hx => by cases hx; exact absent) step with strand | quiet
+  · have ch := stateStepLaw c okS absent strand
+    exact ⟨ch.valid, ch.empty absent root hn⟩
+  · exact ⟨quiet.validAny okS, by rw [quiet.root]; exact root⟩
+
+theorem stateAlong (law : StepLaw c) {env : Env} {u v : Machine P} {o : ObjId}
+    (inv : StateInv o u) (path : Reaches c env u v) : StateInv o v := by
+  induction path with
+  | refl => exact inv
+  | step m m' m'' src step _ ih => exact ih (stateStep law inv step)
+
+theorem reachedState (law : StepLaw c) {env : Env} {u : Machine P} {o : ObjId}
+    (path : Reaches c env (Machine.start c) u) : StateInv o u :=
+  stateAlong law (stateStart c o) path
+
+/-- An object with no record has no state root, at every machine an
+execution passes through and on a member's run alone from its actual launch
+[EXEC-2]. -/
+theorem absentStateRootsEmptyOf : AbsentStateRootsEmpty := by
+  intro C P Q _ c env J V den T m facts o
+  have law : StepLaw (P := P) c := stepLaw c
+  refine ⟨fun u hu hn => ?_, fun y k start hs u path hn => ?_⟩
+  · obtain ⟨hu1, _⟩ := hu
+    exact ((reachedState law hu1).2 ((life_none u o).mpr hn)).2
+  · obtain ⟨before, s, reach, step, _⟩ := hs
+    have toStart : Reaches c env (Machine.start c) start :=
+      appendPath reach (.step _ _ _ (.strand s) step (.refl _))
+    exact ((stateAlong law (reachedState law toStart) (StepsAlone.reaches path)).2
+      ((life_none u o).mpr hn)).2
 
 /-! ## Objects of a child's subtree before its turn -/
 
@@ -326,5 +389,9 @@ theorem absentRootsEmpty : AbsentRootsEmpty := ObjectPlaces.absentRootsEmptyOf
 /-- #1599. No object of a child's subtree exists at the launch or at a cut
 before its turn. -/
 theorem joinChildrenFresh : JoinChildrenFresh := ObjectPlaces.joinChildrenFreshOf
+
+/-- #1643. An object with no record has no state root, at every machine an
+execution passes through and on a member's run alone. -/
+theorem absentStateRootsEmpty : AbsentStateRootsEmpty := ObjectPlaces.absentStateRootsEmptyOf
 
 end Kernel
