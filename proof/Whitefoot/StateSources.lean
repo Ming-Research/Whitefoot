@@ -924,10 +924,11 @@ def entryRoots (σ : StateSetting) (sig : EntrySig σ) : State σ :=
 /-- The state at a function's entry: its roots, and, at the body's entry,
 each requirement of the function, then each type invariant its parameters
 carry, in the order REL-3's rows give, as facts over the parameters' values
-there. A parameter's type invariant reads the parameter, a reference
-parameter's the referent. A clause that reads what the state has no value
-of, such as the referent of a reference of several paths, adds no fact
-(`State.addRead`). -/
+there. A parameter's type invariant is its clause with the binder replaced by
+the parameter, a reference parameter's by its referent, read as a
+requirement is: the reads `valuesFor` gives the clause are the ones it was
+asked for. A clause that reads what the state has no value of, such as the
+referent of a reference of several paths, adds no fact (`State.addRead`). -/
 def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let st := entryRoots σ sig
   let reqs := sig.contract.requires
@@ -944,11 +945,8 @@ def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let st := reqs.zipIdx.foldl (fun st (s, i) =>
     st.addMapped s!"entry requirement {i}" s m .entry) st
   invClauses.zipIdx.foldl (fun st ((x, isRef, binder, s), i) =>
-    let value := if isRef then m.deref x else m.name x
-    match value with
-    | some v => st.addMapped s!"entry invariant {i}" s
-        { name := fun y => if y == binder then some v else none } .entry
-    | none => st) st
+    let term := if isRef then Term.deref (.name x) else .name x
+    st.addMapped s!"entry invariant {i}" (s.substMany [(binder, term)]) m .entry) st
 
 namespace State
 

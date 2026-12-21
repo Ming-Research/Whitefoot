@@ -6536,7 +6536,11 @@ whose requested reads are all lengths, that value is the capture itself, so
 the fact reads the length of the passed range, while `InvariantsAtEntry`
 asked the invariant of the content at the referent's root, the whole array.
 Here the invariant is `2 <= w.len`, the array holds two elements and the
-range passes one: the premise holds and the fact does not. -/
+range passes one: that premise held and the fact did not. The entry state now
+adds the clause with its binder replaced by the referent, as a requirement,
+and `InvariantsAtEntry` asks that clause in the entry frame: it reads the
+passed range's length, so the arrival passing one element is not an entry
+arrival, and the one passing both is covered. -/
 
 namespace RangeInvariant
 
@@ -6608,9 +6612,16 @@ def binderHolds (es : List Place) : Bool :=
 
 #guard (invariantPositions cxR.toRelSetting sigR.ctx).length == 1
 #guard st.facts.any (·.id == "entry invariant 0")
-#guard binderHolds [slot 1]
+/-- The corrected premise: the clause over the referent in the entry frame. -/
+def premise (es : List Place) : Bool :=
+  decideStated relR (entryFrame cxR sigR (arrival es))
+    ((cxR.carriedClause "long").2.substMany [("w", .deref (.name "p"))])
+
+#guard binderHolds [slot 1] && !premise [slot 1]
 #guard !((probsR [slot 1]).any (·.startsWith "the root"))
 #guard (probsR [slot 1]).any (·.startsWith "the fact")
+#guard premise [slot 0, slot 1]
+#guard (probsR [slot 0, slot 1]).isEmpty
 
 end RangeInvariant
 
