@@ -180,6 +180,13 @@ theorem literal_of_from {r : DeclRef} {sc : NameScope} {ρ : List CArg} {c : CAr
     have inRange := scoped_of_lit hn
     rw [List.length_map] at inRange
     exact .inl ⟨n, (constSubst_comp ρ inRange).trans hn⟩
+  | memberClosed gi g r' src c hg kind group hc =>
+    -- A closed const takes its value at the empty vector whatever the
+    -- forwarding substitutes first.
+    obtain ⟨n, hn⟩ := closed_literal evals hc
+    have noParams : c.closed = true := closed_of_scoped (scoped_of_lit hn)
+    refine .inl ⟨n, ?_⟩
+    rw [GeneratedProof.const_closed _ c noParams, hn] <;> rfl
   | closed c hc =>
     obtain ⟨n, hn⟩ := closed_literal evals hc
     have noParams : c.closed = true := closed_of_scoped (scoped_of_lit hn)

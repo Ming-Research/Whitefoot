@@ -1917,6 +1917,15 @@ structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
   /-- No ordinary access is to storage a sibling owns. -/
   siblings : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
     ∀ z' ∈ ids, z' ≠ z → ¬ OwnRoot z' a.place.root
+  /-- Every event of the run after the launch is made inside the child: the
+  cover `ObligationsSound` gives holds of the events of its origins only. -/
+  origin : ∀ (i : Nat) (e : Event), b.start.trace.size ≤ i → u.trace[i]? = some e →
+    z <+: e.origin
+  /-- No ordinary access lies under one of the site's original cells: the
+  child's redirects send each place under a cell to its copy, whose root is
+  not the cell's. -/
+  cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+    ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true
 
 /-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
 accesses lie over its whole isolated run from the actual launch. -/

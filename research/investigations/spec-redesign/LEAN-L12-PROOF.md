@@ -2383,6 +2383,34 @@ The second is a condition of the statement and not of the proof: another
 context may write its own bindings, and only the rule that a start passes
 only values [WAIT-3] keeps them away from the child's reads.
 
+**Earlier siblings apart from a later child's inputs (#1598).**
+`JoinSiblingsApart.lean` proves `MemberJoinSiblingsApart`
+(`memberJoinSiblingsApart`) from `MemberChildSources`. A write of sibling
+`z'` that overlaps a place of child `z` is excluded by cases. An argument
+binding of `z` is `z`'s own storage, which `ChildSources.siblings` keeps
+`z'`'s accesses off; a cleanup of `z'` releases only state the starter does
+not hold (`kept`), while `z` accesses only held state (`held`); every change
+of activation `z'` makes lies below `z'` (`PlaceSource.soloActivations`
+along the run), which `z`'s activation is not. Two accesses that lie outside
+both members' own storage are covered by the views of the two members
+(`ObligationsSound`, taken at the key `JoinAvailable.children` gives, since a
+solo run from the launch does not depend on the key that names its position)
+and kept apart by `SeparationSound` under the site's pair judgment, as
+`Ordinary.differentRuns` does for an actual write; its `permittedPairs`,
+`differentRoots`, `sameView` and `notOtherRoot` are no longer private for it.
+
+The statement of `ChildSources` was not enough and gains two fields, both
+facts of the child's whole run that `MemberChildSources` has to prove anyway.
+`origin`: every event of the run after the launch has an origin under the
+child. `ObligationsSound` covers only events of such origins, and `ChildAccess`
+named an event with no origin. `cells`: no ordinary access lies under an
+original cell of the site. A pair of accumulating accesses of one cell is the
+one pair the pair judgment permits to overlap, and the view place of such an
+access denotes the cell itself (`SitesFaithfulIn`); `targets` speaks of the
+cell as the starter reaches it, which differs from the cell when the starter
+redirects it, so it could not exclude the pair. Neither field changes
+`MemberJoinSiblingsApart`, `SiblingApart` or `JoinInputs.lean`.
+
 **Replay in entry order (#1163).** `JoinSegments.lean` proves
 `MemberJoinSegments` by induction over the remaining entries. At each cut
 (`ReplayCut`) the starter runs the remaining children's frames above the
