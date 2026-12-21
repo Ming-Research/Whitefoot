@@ -1118,7 +1118,7 @@ theorem rows_noTail (pt : Point) (act : ActId) : (Code.rowAt code pt act).NoTail
   cases pt <;> first
     | exact rfl
     | trivial
-    | (intro h; first | exact rfl | trivial | (split <;> first | exact rfl | trivial))
+    | (intro h; first | exact rfl | trivial | (dsimp only; split <;> first | exact rfl | trivial))
 
 theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn view den m) :
     MemberFacts code env pathJudges view den types m := by
