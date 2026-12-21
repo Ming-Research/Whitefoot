@@ -23,10 +23,15 @@ variable {P : Type}
 /-- An event kind that is no access. -/
 def NoAccess (k : EvKind) : Prop := ∀ a, k ≠ .access a
 
+theorem emit_objects (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).objects = m.objects := by
+  unfold Machine.emit
+  split <;> rfl
+
 theorem emit_obj (m : Machine P) (s : StrandId) (ks : List EvKind) (x : ObjId) :
     (m.emit s ks).obj? x = m.obj? x := by
   unfold Machine.obj?
-  rw [ReplayEffects.emit_objects]
+  rw [emit_objects]
 
 theorem emit_walks (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).walks = m.walks := by
@@ -198,7 +203,7 @@ theorem released {walk : Owned → List ObjId} {m n : Machine P} {s : StrandId} 
       intro x hx
       subst hx
       exact ⟨Machine.emit_store _ _ _, emit_walks _ _ _, Machine.emit_strands _ _ _,
-        ReplayEffects.emit_objects _ _ _⟩
+        emit_objects _ _ _⟩
     cases held with
     | ref r =>
       dsimp only at h
@@ -228,7 +233,7 @@ theorem released {walk : Owned → List ObjId} {m n : Machine P} {s : StrandId} 
           exact c
       · split
         · exact d
-        · rw [ReplayEffects.emit_objects]
+        · rw [emit_objects]
           exact d
       · split
         · exact first

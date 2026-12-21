@@ -111,6 +111,27 @@ theorem replayedKept {m n : Machine P} {t : Strand P} {z : StrandId}
       simp only [Pending.replayed]
       rw [none n liveN, none m liveM]
 
+/-- A strand that owes a step and is not stuck there takes it, alone with
+all orders open: the step it owes, committed. -/
+theorem owedExists [Code C P] {c : C} {env : Env} {x : Machine P} {s : StrandId} {st : Strand P}
+    {p : Pending} {ps : List Pending} (live : x.ended = none) (look : x.strand? s = some st)
+    (active : st.completed = false) (owes : st.pending = p :: ps)
+    (defined : ∀ why, stepStrand c env.solo x s ≠ .stop (.stuck why)) :
+    ∃ n e, pendingStep x { st with steps := st.steps + 1, pending := ps } p = .next n e ∧
+      stepBy c env.solo x s = some (commit n e) := by
+  have raw := stepStrand_pending (c := c) live look active (ReplayControl.soloRoom env x) owes
+  cases hstep : pendingStep x { st with steps := st.steps + 1, pending := ps } p
+  case next n e =>
+    refine ⟨n, e, rfl, ?_⟩
+    simp only [stepBy, raw, hstep, ReplayControl.soloTurn, ↓reduceIte]
+  all_goals
+    exfalso
+    rw [hstep] at raw
+    cases p <;> simp only [pendingStep] at hstep <;> (repeat' split at hstep) <;>
+      first
+        | (cases hstep; done)
+        | (cases hstep; exact defined _ raw)
+
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
