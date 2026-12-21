@@ -2980,7 +2980,11 @@ and the module's per-declaration and CONST-2 reports: a field of another
 module's type that TYPE-9 refuses and one it places, a member call
 through another module's binding, an imported function, const and alias
 in a body and an initializer, and a qualified member call whose callee
-names a binding, which TYPE-6 reports alike in both.
+names a binding, which TYPE-6 reports alike in both. The
+[proof check at `1c832be22`](https://github.com/Ming-Research/Whitefoot/actions/runs/50752488414/job/156612367081)
+builds these files with only Lean's three standard axioms and passes the
+controls; with their expected values flipped,
+[each of the five fails](https://github.com/Ming-Research/Whitefoot/actions/runs/50752489744/job/156612370156).
 
 The audit of what typing reads, against the premises of
 `ModuleTypingSources`. Each row is confirmed by the lemma named in it.
