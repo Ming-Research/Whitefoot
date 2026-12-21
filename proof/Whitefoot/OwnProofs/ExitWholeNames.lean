@@ -165,6 +165,7 @@ theorem allWhole_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     cases mode <;> simp only [leafAccesses] <;>
       exact .append (.of_reads (allReads_resolve c st p)) (.cons wholeIn_placed .nil)
 
+omit [DecidableEq Ty] in
 theorem allWhole_leaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) :
     AllWhole ns (ls.flatMap (leafAccesses c st)) :=
   .flatMap fun l _ => allWhole_leaf c st l

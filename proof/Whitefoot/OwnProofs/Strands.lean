@@ -403,6 +403,7 @@ theorem ShapeL.stepHold {xs : List (Strand P)} {st st' : Strand P}
   · intro g hg i hi
     exact (children g hg i hi).set r
 
+omit [DecidableEq Ty] in
 /-- A strand replaced by one of its identity, with the same result and the
 same objects held, that has not completed and whose last frame runs the same
 function, keeps the shape (`ShapeL.stepHold`). -/

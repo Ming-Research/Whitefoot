@@ -83,6 +83,7 @@ theorem filterMap_congr_mem {α β : Type} {f g : α → Option β} :
     have h2 := filterMap_congr_mem l fun x hx => h x (List.mem_cons_of_mem _ hx)
     simp only [List.filterMap_cons, h1, h2]
 
+omit [DecidableEq Ty] in
 /-- The label of node `j`, in terms of the labels of the nodes before it and
 their outputs. -/
 theorem Body.label_eq (b : Body Ty) {j : Nat} (hj : j < b.nodes.length) :
@@ -201,6 +202,7 @@ theorem foldlM_openAfter_plain : ∀ (es : List (Ev Ty)) (o out : Option String)
       have h2 := foldlM_openAfter_plain es o' out (fun e' he' => hp e' (List.mem_cons_of_mem _ he')) h'
       rw [h2, h1]
 
+omit [DecidableEq Ty] in
 /-- A node with no event that begins or ends a statement leaves the open
 statement as it was. -/
 theorem Node.openAfter_plain {node : Node Ty} {o out : Option String}

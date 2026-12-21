@@ -64,9 +64,9 @@ theorem strand?_setStrand {m : Machine P} {st t' : Strand P} {s : StrandId} (hid
   have pred : (t'.id == s) = true := by simpa using List.find?_some h'
   obtain ⟨y, _, e⟩ := List.mem_map.mp mem
   by_cases hid' : (y.id == st.id) = true
-  · rw [if_pos hid'] at e
+  · rw [ite_eq_left hid'] at e
     exact e.symm
-  · rw [if_neg hid'] at e
+  · rw [ite_eq_right hid'] at e
     subst e
     rw [hid] at hid'
     exact absurd pred hid'
@@ -86,7 +86,7 @@ theorem emit_trace {m : Machine P} (rec : m.record = true) (s : StrandId) (ks : 
     (m.emit s ks).trace.toList =
       m.trace.toList ++ ks.map (fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)) := by
   unfold Machine.emit
-  rw [if_pos rec]
+  rw [ite_eq_left rec]
   simp
 
 theorem lastOf_set {m : Machine P} {st : Strand P} {e : List Effect} (s : StrandId) :
@@ -174,7 +174,7 @@ theorem release_shape {walk : Owned → List ObjId} {m u : Machine P} {s : Stran
   have rec' : (({ m with store } : Machine P).emit s
       [EvKind.access { kind := .consume, place := p }]).record = true := by
     unfold Machine.emit
-    split <;> simp [Machine.noteBindings, rec]
+    split <;> simp [rec]
   have first := emit_trace (m := ({ m with store } : Machine P)) rec s
     [EvKind.access { kind := .consume, place := p }]
   have changed : Adds NonAcc
@@ -425,10 +425,10 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
           cases hk : ob.kind with
           | shared => simp [hk, ObjKind.root, OrdinaryRoot] at hord
           | frozen =>
-            refine ⟨o, Or.inl (by simp [hk, ObjKind.root]), ?_⟩
+            refine ⟨o, Or.inl (by simp [ObjKind.root]), ?_⟩
             exact (lastOf_set _).trans lastE
           | word =>
-            refine ⟨o, Or.inr (by simp [hk, ObjKind.root]), ?_⟩
+            refine ⟨o, Or.inr (by simp [ObjKind.root]), ?_⟩
             exact (lastOf_set _).trans lastE
     | drop act =>
       simp only [pendingStep] at raw

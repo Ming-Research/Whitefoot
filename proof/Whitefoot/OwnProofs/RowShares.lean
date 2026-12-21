@@ -649,6 +649,7 @@ theorem moved_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf 
       simp only [leafAccesses]
       exact .append (moved_resolve c ls a p) (.cons (fun _ q h => by cases h; exact mem) .nil)
 
+omit [DecidableEq Ty] in
 theorem moved_leaves (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
     AllOf (MovedFrom ls) (ls.flatMap (leafAccesses c a)) :=
   .flatMap fun _ hl => moved_leaf c a hl

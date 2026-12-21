@@ -358,6 +358,7 @@ theorem pn_frames_nil {y : Strand P} (h : y.frames = []) : PNs R y := by
   rw [h] at hfr
   cases hfr
 
+omit [Code C P] in
 /-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/
 theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
     {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} (hinv : HoldInv R m)

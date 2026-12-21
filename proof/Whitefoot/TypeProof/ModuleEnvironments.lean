@@ -67,13 +67,11 @@ private theorem foldl_keep {γ β : Type} {g : γ → β → γ} (I : γ → Pro
 /-! ## Evaluation at types both inventories read alike -/
 
 section Evaluation
-variable (h : InventoryAgreement pr l3 p m) (env : ConstEnv)
-include h
 
 mutual
 /-- `evalCV` reads the inventory only at a `known` type and at the types it
 descends to, where the two inventories agree. -/
-theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
+theorem evalCV_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) : ∀ (cv : CValue) (t : Ty), known p m t →
     evalCV ((read p m).inventory pr l3) env cv t = evalCV (Inventory.ofProgram pr l3 p) env cv t
   | .ident x, t, kt => by
     simp only [evalCV, (h.rows t kt).1]
@@ -81,7 +79,7 @@ theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
     obtain ⟨r1, -, r3⟩ := h.rows t kt
     simp only [evalCV, r1, r3]
     split
-    · rw [evalList_agree items _ (h.elements t kt _ (by assumption))]
+    · rw [evalList_agree h env items _ (h.elements t kt _ (by assumption))]
     · rfl
   | .str text, t, kt => by
     obtain ⟨r1, -, r3⟩ := h.rows t kt
@@ -96,12 +94,12 @@ theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
       rfl
     · split
       · intro kt
-        rw [evalFields_agree values _ _ fun x hx => ?_]
+        rw [evalFields_agree h env values _ _ fun x hx => ?_]
         obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hx
         exact h.fields _ _ _ kt _ (by assumption) f (List.mem_append_left _ hf)
       · intro kt
         split
-        · rw [evalFields_agree values _ _ fun x hx => ?_]
+        · rw [evalFields_agree h env values _ _ fun x hx => ?_]
           obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hx
           exact h.fields _ _ _ kt _ (by assumption) f
             (List.mem_append_right _ (List.mem_flatMap.mpr
@@ -114,21 +112,19 @@ theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
   | .unitLit, t, _ => by cases t <;> simp [evalCV]
   | .unresolved _ _, t, _ => by cases t <;> simp [evalCV]
 
-omit h in
-theorem evalList_agree : ∀ (vs : List CValue) (e : Ty), known p m e →
+theorem evalList_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) : ∀ (vs : List CValue) (e : Ty), known p m e →
     evalList ((read p m).inventory pr l3) env vs e = evalList (Inventory.ofProgram pr l3 p) env vs e
   | [], _, _ => by simp only [evalList]
   | c :: cs, e, ke => by
-    simp only [evalList, evalCV_agree c e ke, evalList_agree cs e ke]
+    simp only [evalList, evalCV_agree h env c e ke, evalList_agree h env cs e ke]
 
-omit h in
-theorem evalFields_agree : ∀ (vs : List CValue) (ts : List Ty) (fault : CFault), (∀ t ∈ ts, known p m t) →
+theorem evalFields_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) : ∀ (vs : List CValue) (ts : List Ty) (fault : CFault), (∀ t ∈ ts, known p m t) →
     evalFields ((read p m).inventory pr l3) env vs ts fault =
       evalFields (Inventory.ofProgram pr l3 p) env vs ts fault
   | [], [], _, _ => by simp only [evalFields]
   | c :: cs, t :: ts, fault, k => by
-    simp only [evalFields, evalCV_agree c t (k t List.mem_cons_self),
-      evalFields_agree cs ts fault fun x hx => k x (List.mem_cons_of_mem _ hx)]
+    simp only [evalFields, evalCV_agree h env c t (k t List.mem_cons_self),
+      evalFields_agree h env cs ts fault fun x hx => k x (List.mem_cons_of_mem _ hx)]
   | [], _ :: _, _, _ => by simp [evalFields]
   | _ :: _, [], _, _ => by simp [evalFields]
 end

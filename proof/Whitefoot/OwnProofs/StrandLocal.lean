@@ -328,6 +328,7 @@ theorem temporariesFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body T
             have hq := hh _ hrt
             simp [hp, selFitsExcept_congr h (selIn_sel? hq)]
 
+omit [DecidableEq Ty] in
 theorem fitsIn_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
     {holes : List Place} {a : AState Ty} (hact : ∀ n, Z (.binding act n))
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))

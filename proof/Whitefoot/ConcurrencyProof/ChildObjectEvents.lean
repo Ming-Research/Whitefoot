@@ -28,7 +28,7 @@ theorem clean_cleanup {m : Machine P} {p : Place} (h : OtherStep.Clean m p) :
   obtain ⟨i, a, ha, da, za, rfl⟩ := h
   refine ⟨i, ?_, ?_⟩
   · cases hk : a.kind <;> simp [Machine.cleanupObject?, ObjKind.root, ha, da, za, hk]
-  · cases hk : a.kind <;> simp [ObjKind.root, hk]
+  · cases hk : a.kind <;> simp [ObjKind.root]
 
 theorem cleanup_clean {m : Machine P} {p : Place} {o : ObjId} (h : m.cleanupObject? p = some o) :
     OtherStep.Clean m p := by

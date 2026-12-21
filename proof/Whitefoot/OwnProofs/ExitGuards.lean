@@ -178,6 +178,7 @@ theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option Stri
       rw [h1] at h'
       exact last_of_fold pre l o out (fun e' he' => hp e' (List.mem_cons_of_mem _ he')) h'
 
+omit [DecidableEq Ty] in
 /-- Where a statement is open on entry to a node, no event of the node
 begins one, transfers or returns. -/
 theorem open_node {node : Node Ty} {x : String} {out : Option String}
@@ -211,6 +212,7 @@ theorem open_label {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
   | none => simp [ho] at check
   | some out => exact open_node (steps_of_formed hf) ho
 
+omit [DecidableEq Ty] in
 /-- The label a node leaves is what its last event leaves, where the events before
 it end no step. -/
 theorem openAfter_last {node : Node Ty} {o out : Option String} {e : Ev Ty}

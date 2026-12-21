@@ -101,6 +101,7 @@ theorem sh_open_root {store : Store} :
             obtain ⟨o, _, _, hrest⟩ := (sh_cons_open h1 h2 ha hl).mp h
             exact sh_open_root rest [] hrest g hg' x hopen
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A binding open or awaited at a machine of the invariant references an object's state. -/
 theorem pr_ref (hinv : HoldInv R m) {a : ActId} {x : String} (h : Pr R m a x) :
     ∃ o, m.store.root? (.binding a x) = some (.ref ⟨.state o, []⟩) := by
@@ -188,6 +189,7 @@ theorem prS_setL {xs : List (Strand P)} {st' : Strand P} {a : ActId} {x : String
   · right
     exact ⟨y, hy', hne, hp⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing a strand, and perhaps adding strands, where the roots of open and awaited
 bindings keep what they hold, keeps what `HoldInv` says of the stacks, begin roots,
 labels and releases of the others, and takes what the new strands' own facts say. -/
@@ -323,6 +325,7 @@ theorem set_inv {m₂ : Machine P} {st st' : Strand P} (hinv : HoldInv R m) (hme
   · exact hinv.da y hy' f hf' d hd hpath a x (hpr a x hpx)
   · cases hy'
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that keeps the strands, where the roots of open and awaited bindings keep what
 they hold, keeps the invariant. -/
 theorem store_inv {m₂ : Machine P} (hinv : HoldInv R m) (hs : m₂.strands = m.strands)

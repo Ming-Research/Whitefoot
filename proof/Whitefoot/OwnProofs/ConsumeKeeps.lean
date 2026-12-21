@@ -371,6 +371,7 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
               simp only [hp] at hfq ⊢
               simpa [StrandLocal.selFitsExcept_congr h.sameOn (StrandLocal.selIn_sel? hq)] using hfq
 
+omit [DecidableEq Ty] in
 theorem fitsIn_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty} {b : Body Ty}
     {act : ActId} {holes : List Place} {a : AState Ty}
     (hlive : ∀ x ∈ a.live, Root.binding act x ≠ d)
@@ -1648,6 +1649,7 @@ theorem strand?_replace {m m1 : Machine P} {s : StrandId} {X : Strand P} {e : Li
     simp only [ha, Option.map_some, Option.some.injEq] at h
     exact ⟨a, rfl, h.symm⟩
 
+omit [Code C P] in
 /-- Every strand's frames agree after a step that consumes a root `d` that no
 frame reads, and replaces the acting strand's pending releases by the ones it
 still owes. -/
