@@ -9786,7 +9786,10 @@ holding `[]` through `reheld`.
 **Result.** The proof uses only Lean's three standard axioms and no
 `AllAgree`, `AllShare` or `StepFrom`. `FrameStateOrigins` and
 `StateOriginsLanding` stay open in `theorems.txt` until #1641 proves the
-second. Proof runs: PROOF_RUNS.
+second. The `proof` check passed on fda0008ae
+(https://github.com/Ming-Research/Whitefoot/actions/runs/50815139918), with
+`FrameSteps.lean` at 1,097 lines, `StateRuns.lean` at 515 and `ExitFrames.lean`
+down to 146.
 
 ## Instances found before block F's proofs
 
