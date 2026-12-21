@@ -989,11 +989,11 @@ theorem cert_update (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (f : 
   · exact .of_read (allRead_resolveAccesses c a p sa hs)
   · subst hs
     by_cases ht : targetConsumed c p = true
-    · simp only [ht, if_true, ite_true] at hl' ⊢
+    · simp only [ht, ite_true] at hl' ⊢
       exact place_cert _ rfl (fun l' h => h) (Or.inr ⟨rfl, rfl⟩) wi
         (facts.keptUpdate p f args writes rfl) l' hl'
     · have ht' : targetConsumed c p = false := by simpa using ht
-      simp only [ht', Bool.false_eq_true, if_false, ite_false] at hl' ⊢
+      simp only [ht', Bool.false_eq_true, ite_false] at hl' ⊢
       exact .of_read rfl
   · obtain ⟨arg, harg, hsa⟩ := List.mem_flatMap.mp hs
     cases arg with
