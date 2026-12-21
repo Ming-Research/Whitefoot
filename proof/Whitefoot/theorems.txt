@@ -841,7 +841,7 @@ MemberChildSources L12 open
 # #1596 ConcurrencyProof/JoinChildLocal.lean
 MemberChildLocal L12 open
 # #1597 ConcurrencyProof/JoinLaunchInputs.lean
-MemberJoinLaunchInputs L12 open
+MemberJoinLaunchInputs L12 proved memberJoinLaunchInputs
 # #1598 ConcurrencyProof/JoinSiblingsApart.lean
 MemberJoinSiblingsApart L12 proved memberJoinSiblingsApart
 # #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements

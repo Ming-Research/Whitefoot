@@ -1949,13 +1949,6 @@ theorem membersAtJoin (ready : JoinReady c env m y k st b ids n) :
     ∀ x ∈ b.start.members, x ∈ m.members :=
   membersKept (fromStart ready.wait.launch) ready.wait.launch.2.2.2.2.2.2.2.2
 
-/-- Away from the child bindings the launch installs, the actual launch keeps
-the store its row left. -/
-theorem launchBound (wait : MemberWaiting c env m y k st b ids n) (p : Place)
-    (away : ∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) :
-    PlaceAgrees b.start.store b.store p :=
-  (installedAt wait).2.2.2.bound p away
-
 end
 end JoinProtection
 

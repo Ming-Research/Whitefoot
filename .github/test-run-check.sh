@@ -1311,6 +1311,23 @@ group_scale() {
             perl "$work/run-host.pl" linux "$runner" "$label" true > "$dir/bad.log" 2>&1
         grep -q 'a scale line is `scale ROW OFFSET REFERENCE`' "$dir/bad-record"
     done
+    # The shipped table holds the restored build and the build from nothing to
+    # scaled rows: the budget of each is the cell of the host's CPU times the
+    # estimate plus 30 s over 100 s, rounded up, and the row of seconds for a
+    # build with no estimate stays its cell whatever the estimate is.
+    printf 'model name\t: AMD EPYC 7763 64-Core Processor\n' > "$dir/shipped-cpuinfo"
+    for label in proof-build proof-build-cached proof-build-unestimated; do
+        cell=$(awk -v label="$label" '$1 == label { print $2 }' "$table")
+        case "$label" in
+            proof-build-unestimated) expected=$cell ;;
+            *) expected=$(awk -v cell="$cell" 'BEGIN { seconds = cell * (30 + 270) / 100; print (seconds == int(seconds)) ? seconds : int(seconds) + 1 }') ;;
+        esac
+        test -n "$cell"
+        WHITEFOOT_TIME_BUDGET_FILE=$table WHITEFOOT_CPUINFO=$dir/shipped-cpuinfo \
+            WHITEFOOT_BUDGET_ESTIMATE=270 WHITEFOOT_TIME_BUDGET_RECORD=$dir/shipped-record \
+            perl "$work/run-host.pl" linux "$runner" "$label" true > "$dir/shipped.log" 2>&1
+        grep -q "^== BUDGET $label: [0-9.]* s of $expected s (linux) ==\$" "$dir/shipped.log"
+    done
     # Without a command the usage is printed and nothing runs; the old --row
     # option is gone, so it is no usage of its own.
     for arguments in "" "over" "--budget-verdict"; do

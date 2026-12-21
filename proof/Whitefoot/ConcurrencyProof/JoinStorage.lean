@@ -27,7 +27,7 @@ kinds.
   no sibling's write overlapping the path (`JoinProtection.outsideChild`). With no such child, either one child's
   actual write covers the path and its run alone keeps the launch's
   observation, or no write below the starter covers it; then the two launches
-  agree there (`Launch.launchAgrees`).
+  agree there (`Launch.launchStart`).
 
 `MemberChildSources` supplies where the children's isolated accesses lie and
 that their events are the child's own, for which `ObligationsSound` gives the
@@ -479,10 +479,8 @@ theorem memberJoinStorage : MemberJoinStorage := by
             w ⟨u', v', src', path, step', rest, inside, e, he, d, kind, dw, h⟩)
     have places := memberPlacesStable_of memberPlaceFrame memberLineage memberPlaceSources
       memberOrdinaryPlaces memberObjectPlaces
-    obtain ⟨after', move, agreeLaunch⟩ :=
-      Launch.launchAgrees memberFactsRestrict places ctx.facts ctx.ready.wait ctx.paused
-    have eqAfter : after' = after := Option.some.inj (move.symm.trans ctx.launch)
-    subst after'
+    obtain ⟨starts, _, _⟩ :=
+      Launch.launchStart memberFactsRestrict places ctx.facts ctx.ready.wait ctx.paused ctx.launch
     obtain ⟨_, _, pctl, pagree⟩ := ctx.paused.control
     have toNextFromBefore : Reaches c env b.before next :=
       .step _ _ _ (.strand b.starter.id) launchStep (Lineage.append launchRest toNext)
@@ -493,9 +491,8 @@ theorem memberJoinStorage : MemberJoinStorage := by
         outsideX u' v' src' path step' (Lineage.append rest toNextFromBefore) notY)
     calc next.store.observe x = m.store.observe x := joinKeeps.symm
       _ = b.start.store.observe x := atLaunch.symm
-      _ = b.store.observe x :=
-        PlaceFrame.agrees_observe (JoinProtection.launchBound ctx.ready.wait x notChildBinding)
-      _ = after.store.observe x := PlaceFrame.agrees_observe (agreeLaunch x notChildBinding prior)
+      _ = after.store.observe x := (PlaceFrame.agrees_observe
+        (starts x notChildBinding fun q hq => PlaceFrame.agrees_below prior hq)).symm
       _ = u.store.observe x := isoEq.symm
   · -- The last replayed child writing at or above `x` decides it on both sides.
     obtain ⟨i, e, a, hi, he, kind, aw, ac⟩ := cov

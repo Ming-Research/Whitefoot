@@ -439,10 +439,11 @@ The ordered replay at a nested join has seven parts: the counterexample to the o
 A later child's ordinary inputs at a cut are proved in five parts: the statements and composition, then the child run's sources, its reference locality, agreement at launch and siblings apart.
 - rejected: an agent proposed proving all five parts in one item; the architect rejected it for the owner, because several thousand lines would be written in sequence, a stalled part would hold up the rest, and one review would carry them all.
 
-### decision completed-children-cover-their-runs-by-their-origins
-A completed child's accesses in its run alone from the launch are covered by its view: each event there is the child's own (`ChildSources.origin`), and `ObligationsSound` covers those.
-- rejected: an agent proposed that the storage comparison after a nested join prove the cover itself, by a walk over every kind of step; the architect rejected it for the owner, because the proof of where the child's accesses lie walks the same steps, so the walk would be written twice.
-- rejected: an agent proposed a statement of its own for the cover, proved in an item of its own; the architect rejected it for the owner, because it adds an item and an interface for what that same walk gives.
+### decision child-run-facts-are-stated-in-child-sources
+ChildSources states each fact of a child's isolated run that the launch, sibling and storage proofs read, such as where an access lies and that each event is the child's; they track no events.
+- rejected: an agent proposed proving in the launch part that every event of the child's isolated run has its origin under the child; the architect rejected it for the owner, because it redoes the step analysis with event origins, hundreds of lines, and repeats the sources part's event tracking.
+- rejected: an agent proposed that the storage comparison after a nested join prove the cover of the child's accesses itself, by a walk over every kind of step; the architect rejected it for the owner, because the proof of where the child's accesses lie walks the same steps.
+- rejected: an agent proposed a statement of its own for that cover, proved in an item of its own; the architect rejected it for the owner, because it adds an item and an interface for what that same walk gives.
 
 ### decision object-comparison-at-a-nested-join-has-five-parts
 The objects at a nested join have five parts: the replay's handed-on relation with the statements and composition, then proofs of lifetime facts, inputs at a cut, frozen values and private words.
