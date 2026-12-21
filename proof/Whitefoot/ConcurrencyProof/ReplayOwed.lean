@@ -461,7 +461,7 @@ theorem pendingCalm {m n : Machine P} {st : Strand P} {p : Pending} {e : List Ef
     · rename_i m' pend rel
       cases h
       obtain ⟨_, _, mid, _, _, _, _, mstrands, _, _, E, _, _, _⟩ := released rel
-      refine ⟨_, ?_, rfl, ?_⟩
+      refine ⟨{ st with pending := pend ++ st.pending }, ?_, rfl, ?_⟩
       · rw [Strands.setStrand_strands, E.strands, mstrands]
       · intro x hx
         rcases List.mem_append.mp hx with a | b
@@ -474,7 +474,8 @@ theorem pendingCalm {m n : Machine P} {st : Strand P} {p : Pending} {e : List Ef
     split at h
     · rename_i m' pend life
       cases h
-      refine ⟨_, by rw [Strands.setStrand_strands, endOfLife_strands life], rfl, ?_⟩
+      refine ⟨{ st with pending := pend ++ st.pending },
+        by rw [Strands.setStrand_strands, endOfLife_strands life], rfl, ?_⟩
       intro x hx
       rcases List.mem_append.mp hx with a | b
       · simp only [endOfLife] at life
@@ -495,7 +496,8 @@ theorem pendingCalm {m n : Machine P} {st : Strand P} {p : Pending} {e : List Ef
     split at h
     · cases h
     · cases h
-      exact ⟨_, by rw [Strands.setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands],
+      exact ⟨{ st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) },
+        by rw [Strands.setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands],
         rfl, fun q hq => .inl hq⟩
 
 /-! ## A measure of the cleanup still owed -/
