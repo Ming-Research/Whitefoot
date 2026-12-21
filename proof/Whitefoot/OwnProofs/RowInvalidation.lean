@@ -96,6 +96,16 @@ theorem bound_lead (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) (bound : 
   | selectRef q v bs =>
     exact ⟨_, by simp [evAccesses, Ev.boundRefs, List.map_map, Function.comp_def, bindWrite],
       RowEditEvents.allRead_resolveAccesses c st q⟩
+  | formEntries r m keys i =>
+    refine ⟨resolveAccesses c st m ++ resolveAccesses c st keys ++
+        [⟨.read, resolve st keys, false, some keys⟩],
+      by simp [evAccesses, Ev.boundRefs, bindWrite], ?_⟩
+    intro y hy
+    simp only [List.mem_append, List.mem_singleton] at hy
+    rcases hy with (hy | hy) | rfl
+    · exact RowEditEvents.allRead_resolveAccesses c st m y hy
+    · exact RowEditEvents.allRead_resolveAccesses c st keys y hy
+    · rfl
   | _ => exact (bound rfl).elim
 
 /-- A non-read access of an event that binds references writes the binding
