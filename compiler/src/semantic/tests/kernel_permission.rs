@@ -466,7 +466,7 @@ fn an_argument_that_reads_where_it_may_not_be_defined_rejects_the_step() {
 /// `BOUNDED_APART` over one array that is both the index array and, after
 /// the iteration rewrites its own slot, the array the write's index is read
 /// from.
-const REWRITTEN_APART: &str = "fn rewrite_scatter(idx: &[u64], pos: &[u64], out: &[u64]) -> result: unit writes(idx, out) contract {\n  requires pos^.len == out^.len;\n  requires forall bounded(k in 0_u64..idx^.len): idx^[k] < out^.len;\n  requires forall inv(k in 0_u64..idx^.len) when idx^[k] < out^.len: pos^[idx^[k]] == k;\n} {\n  let count = idx^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = idx^[k];\n    set out^[e] = k;\n  }\n  return unit;\n}\n";
+const REWRITTEN_APART: &str = "fn rewrite_scatter(idx: &[u64], pos: &[u64], out: &[u64]) -> result: unit writes(idx), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires forall bounded(k in 0_u64..idx^.len): idx^[k] < out^.len;\n  requires forall inv(k in 0_u64..idx^.len) when idx^[k] < out^.len: pos^[idx^[k]] == k;\n} {\n  let count = idx^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = idx^[k];\n    set out^[e] = k;\n  }\n  return unit;\n}\n";
 
 /// [PRF-1, STATE-1] a step reads the storage at the loop's entering state:
 /// the instances of `inv` state where `idx` held its entry values, so an
