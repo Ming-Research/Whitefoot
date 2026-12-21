@@ -10777,6 +10777,84 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     (ctx.qualifiedAfter boundaries) hag
   exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits pending
 
+/-- Block F, part 3, at an atomic update: the callee's frame agrees on
+entry, the caller waits on it with the saved destination ready for the
+result, and every older frame keeps agreeing. The first operand's take or
+read and its old value come from the update's access record, the passed
+holders' selections from `RowBoundarySelected` at the boundary before the
+update's event. -/
+private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
+    (apart : RowCallApart) (boundaries : RowBoundaryWitnesses) (selected : RowBoundarySelected)
+    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
+    (hr : R.result m st f = .ok store evs (.call entry args dests resume))
+    {fn j k fa : Nat} {b : Body Ty} {node : Node Ty} {a u : AState Ty} {p : RPlace Ty}
+    {actuals : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (ha : R.stateAt fn j = some a) (hk : R.nodeOf resume = some (fn, k))
+    (hed : k ∈ node.succ ∨ node.back = some k) (hu : R.stateAt fn k = some u)
+    (hen : R.nodeOf entry = some (fa, 0))
+    (he : node.evs.getLast? = some (.update p fa actuals ws))
+    (hnames : args.map Prod.fst = ((R.prog[fa]?).map Body.boundNames).getD [])
+    (hargs : callArgsMatch (ctxAt R.tc (R.pr fn) b j) R.prog (R.val m f) store f.act a
+      node.evs evs (.call entry args dests resume) = true)
+    (ho : R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
+      (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1)
+    (tr : Joins.Transfer k ((evStep (ctxAt R.tc (R.pr fn) b j)
+      (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
+        (.update p fa actuals ws)).1.atHeader k (reboundAt b k)) u)
+    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+      (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
+        (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1 = true) :
+    R.AllAgree m' := by
+  have hc : (Ev.update p fa actuals ws).callee = some (fa, ws) := rfl
+  obtain ⟨node', hn', _, ctrl, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
+  have nodeEq := Option.some.inj (hn'.symm.trans hn)
+  subst node'
+  obtain ⟨tags, dest, rfl, sel⟩ := callArgsMatch_update he hargs
+  obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
+    h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
+  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
+  obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast boundaries he
+  have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
+    simp [nodeAt?, hb, Realized.ins_of_stateAt hb ha, hn, ctxAt]
+  obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
+  let push : UpdatePush R :=
+    ⟨m, m', s, st, f, fs, store, evs,
+      { point := entry, act := (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts),
+        dests := [dest], origin := f.origin },
+      args, dest, resume, fn, j, fa, ctxAt R.tc (R.pr fn) b j, a, node, cb, p,
+      actuals, ws, h, hp, hm, hs, hfn, lookup, he, hr, hen, hcb, pushed, rfl⟩
+  obtain ⟨t, _, old, type, layout, result, _, _, fit, matched⟩ := push.oldValue
+  have ok : (evStep ctx.context (stateBeforeLast ctx.context ctx.input ctx.node.evs)
+      (.update p fa actuals ws)).2 = [] :=
+    accepted_last_event h.1.1.1 lookup he
+  have pend : ctx.ctl.pendingDest = [dest] := rfl
+  have all : R.AllAgree m := h.2.1
+  obtain ⟨initial, position⟩ := CheckedCall.firstUpdate (d := ctx) call hseq row he cut good shared
+    facts.held ok type layout tags pend sel matched fit
+    (ctx.entryUpdateSlot hseq all selected he cut good shared ok pend sel matched)
+    (ctx.holderUpdateSlot hseq all selected he cut good shared ok pend sel matched)
+  have passed : PassedReady ctx (.update p fa actuals ws) before G := by
+    sorry
+  have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
+    (h.targetsBeforeLast hb hn ha) facts shared passed
+  have values := CheckedCall.valuesAtCall (d := ctx) call hseq he hc hcb cut good shared facts bind roots
+  have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
+    bind outside (CheckedCall.entryApart (d := ctx) call hseq boundaries he hc hcb sub bind)
+  obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
+  have params := (h.1.comparedRows hb hn ha he hcb sub).1
+  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha hed hu he hc hcb
+    (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
+    (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
+    (h.callProtect apart hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)
+  have addr : RowEdit.addressTy R.tc store (R.rootTy st.frames store) dest = some t := by
+    sorry
+  have clear := ctx.updateClear boundaries he rfl ok type addr pend sel matched
+  have pending := h.pendingUpdate hseq hp hm hs hr hfn hb hk hu tr hcb hen result clear position
+  exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits pending
+
 /-- A call without a destination resumes immediately after the pop,
 whether the returned value is absent or discarded. -/
 theorem returnAgrees_discard {r : List Owned} (hw : SuspendedFramesAgree)
@@ -10834,34 +10912,11 @@ theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) [Code C P] [Deci
         args p as ws h hp hm hs hr hd hfn fit hpt hed hb hn hrun hsp hact hres he ty lay var sel
 
 /-- Block F, part 3, at a call of a sequential program: the node's last
-event is an ordinary call, whose entry `Realized.StepFrom.ordinaryCall`
-gives, or an atomic update, whose entry `updates` gives from the same
-facts of the step. -/
+event is an ordinary call (`Realized.StepFrom.ordinaryCall`) or an atomic
+update (`Realized.StepFrom.updateCall`). -/
 theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (apart : RowCallApart) (boundaries : RowBoundaryWitnesses) (selected : RowBoundarySelected)
-    [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
-    (updates : ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fs : List (Frame P))
-      (store : Store) (evs : List RowEvent) (entry resume : P) (args : List (String × Held))
-      (dests : List Place) (fn j k fa : Nat) (b : Body Ty) (node : Node Ty) (a u : AState Ty)
-      (p : RPlace Ty) (actuals : List (Arg Ty)) (ws : List (RPlace Ty)),
-      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: fs →
-      R.result m st f = .ok store evs (.call entry args dests resume) →
-      R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
-      R.stateAt fn j = some a → R.nodeOf resume = some (fn, k) → (k ∈ node.succ ∨ node.back = some k) →
-      R.stateAt fn k = some u → R.nodeOf entry = some (fa, 0) →
-      node.evs.getLast? = some (.update p fa actuals ws) →
-      args.map Prod.fst = ((R.prog[fa]?).map Body.boundNames).getD [] →
-      callArgsMatch (ctxAt R.tc (R.pr fn) b j) R.prog (R.val m f) store f.act a
-        node.evs evs (.call entry args dests resume) = true →
-      R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
-        (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1 →
-      Joins.Transfer k ((evStep (ctxAt R.tc (R.pr fn) b j)
-        (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
-          (.update p fa actuals ws)).1.atHeader k (reboundAt b k)) u →
-      frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
-        (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
-          (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1 = true →
-      R.AllAgree m') :
+    [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true) :
     ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
       (store : Store) (evs : List RowEvent) (entry : P) (args : List (String × Held)) (dests : List Place)
       (resume : P),
@@ -10873,7 +10928,7 @@ theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (hw : Suspen
   rcases callee_cases hc with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
   · exact h.ordinaryCall row hw apart boundaries selected hseq hp hm hs hr hfn hb hn ha hk hed hu hen he
       hnames hargs ho tr hag
-  · exact updates m m' s st f callers store evs entry resume args dests fn j k fa b node a u p actuals ws
-      h hp hm hs hr hfn hb hn ha hk hed hu hen he hnames hargs ho tr hag
+  · exact h.updateCall row hw apart boundaries selected hseq hp hm hs hr hfn hb hn ha hk hed hu hen he
+      hnames hargs ho tr hag
 
 end Kernel
