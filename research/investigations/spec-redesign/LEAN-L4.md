@@ -9072,14 +9072,18 @@ consumes the object's root: it is outside these statements, and
   names, which no statement says yet, so that case is `consumeKeepsFrames`
   with `RootUnheld` to be shown. The `drop` of an activation is not a
   release.
-* #1586: a strand's frames after a scope exit of another strand
-  (`otherExitStacksAgree_of_holding`) do not read the roots the acting row
-  consumes; for a pending release of another strand, the same statements
-  apply, each with the acting strand `s` the other.
-* #1587: the scope-end event is a `scopeEnd`, not a consume, so
-  `refValid_extend` does not apply to it; `frameAgreesAt_release` and
-  `stackAgrees_release` take the new store and trace as premises and serve a
-  step that consumes a root a frame does not read, as an exit's release does.
+* #1586 (merged, `otherExitStacksAgree_of_holding`): it did not need this
+  lemma. A consumption by the acting row at a root the other strand does not
+  read is an event apart from what that strand reads (`EvApart`), and the
+  other strand's stack is carried by `SameOn` and `valid_extend`. Its
+  `frameAgrees_local` cannot take a frame of the strand that owns the
+  consumed binding, and the statements here do not take a frame of another
+  strand whose reads `SameOn` bounds more loosely than `RootUnheld`; they
+  agree where both apply.
+* #1587 (merged, `scopeExitStepAgrees_of_obligations`): the step it proves
+  queues the releases of the bindings that leave scope; those releases run
+  as later steps of the strand (`OwedStepAgrees`), which the statements above
+  serve. #1587's own proof does not call them.
 
 **Not shown.**
 
