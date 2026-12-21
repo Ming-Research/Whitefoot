@@ -21,4 +21,8 @@ def keepProgram (p : Program) : Program := p
 
 def targetDomains (t : Target) : List Domain := t.domains
 
+example : OwnProgram Nat = List (Body Nat) := rfl
+
+example : AssignTarget := .displaces
+
 end Kernel.ProgramNames
