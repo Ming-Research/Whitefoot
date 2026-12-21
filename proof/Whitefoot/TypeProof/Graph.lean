@@ -230,11 +230,16 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
 def decision : GraphOps := ⟨build, faults⟩
 
 theorem decides (args : ArgumentsPass pr l3 p) : GraphDecides decision pr l3 p := by
-  refine ⟨fun _ => mem_build (fun _ h => h), ?_⟩
+  have whole : ∀ n ∈ p.unitModules, n ∈ p.unitModules := fun _ h => h
+  refine ⟨fun e => ?_, ?_⟩
+  · exact mem_build (pr := pr) (l3 := l3) (e := e) whole
   intro m hm
-  exact ⟨fun _ => mem_build (single_unit hm), module_filter args hm,
-    fun _ _ h he => report_complete (fun _ => mem_build (single_unit hm)) h he,
-    fun _ hx => report_sound (fun _ => mem_build (single_unit hm)) hx⟩
+  have one := single_unit hm
+  have edges : ∀ e, e ∈ build pr l3 p [m] ↔ DependencyIn pr l3 p [m] e :=
+    fun e => mem_build (pr := pr) (l3 := l3) (e := e) one
+  exact ⟨edges, module_filter args hm,
+    fun _ _ h he => report_complete edges h he,
+    fun _ hx => report_sound edges hx⟩
 
 theorem passes_iff (args : ArgumentsPass pr l3 p) :
     PassesFN6 pr l3 p ↔ ∀ e i, ¬ Invalid pr l3 p e i := by
