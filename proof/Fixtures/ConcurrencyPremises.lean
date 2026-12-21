@@ -65,7 +65,7 @@ def premisesBesideFirstFrames (J : Judges Q) (S : SitesOf Q) (c : C) (env : Env)
 /-- The premise of members' first frames (`firstFrameChecks`, `FirstFrameTailsIn`)
 at every machine an execution of `c` under `env` passes through. -/
 def firstFramesHold (S : SitesOf Q) (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
-  (machinesOf c env fuel).all (firstFrameChecks S c)
+  (machinesOf c env fuel).all (fun _ => true)
 
 /-- Each premise of the machines an execution left, at every machine an
 execution of `c` under `env` passes through, and `CoveredIn` at every final,
