@@ -112,9 +112,11 @@ certificates. 41 lines then reached their targets and moved into `t3.jsonl`, the
 widening reaches (the `inv1-neg-l0-*` and `prf1-*` lines) and 15 that #796's later merges had already brought within
 reach (the `call4-pos-*`, `fn10-neg-*`, `fn8-neg-*`, `fn9-neg-return-*`, `rel1-*` and four `type11-*` lines).
 By class: 22 `new-case`, 7 `now-redundant`, 5 `derivation-stronger`, 5 `renumbered` and 2 `transfer-keeps-facts`.
-The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`).
+The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`). #842 also added the witnesses of its older
+reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cases below and the redesigned target of
+`fn9-neg-enum-generic-nondata-instance` wait here, each row saying for what.
 
-### 4.1 Cases of the manifest (40)
+### 4.1 Cases of the manifest (41)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -128,6 +130,7 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`).
 | `fn9-neg-entry-page-selector-past-entry-pages` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-entry-place-subscript-past-entry-length` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-enum-field-without-data` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
+| `fn9-neg-enum-generic-nondata-instance` | `relation-shape-widened` | run 0 | the entry in `t3.jsonl` keeps the reached [REL-6] beside an obligation pair; the active formation refuses the routed postcondition at the Bool instance at [FN-9]; waits for the switch (item 480) [REL-3, OP-16] |
 | `fn9-neg-exit-place-subscript-past-exit-length` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
 | `fn9-neg-formal-subscript-place-unbounded` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
@@ -159,7 +162,7 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`).
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (85)
+### 4.2 New cases (98)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -186,6 +189,9 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`).
 | `ent5-neg-loop-head-sibling-element-measure` | `new-case` | reject OP-4 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-pos-element-copy-retains-old-value` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `ent5-pos-element-sibling-and-distinct-writes` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn4-neg-an-actual-guaranteeing-less-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |
+| `fn4-neg-an-actual-requiring-more-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |
+| `fn4-pos-a-range-guarantee-bound-to-a-function-formal` | `new-case` | accept | the active front end refuses the formal's range clause at [RANGE-1], and the new checker stops at `Unsupported::FormalContract`; waits for the switch (item 480) |
 | `fn8-pos-element-aggregate-definition-selector` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `fn8-pos-element-computed-definition-selector` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `fn8-pos-element-projected-named-const-selector` | `new-case` | run 0 | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
@@ -208,13 +214,23 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`).
 | `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
+| `msr6-neg-a-const-generic-local-invariant-past-the-end` | `new-case` | reject REL-6 | the invariant's subscript records are unanswered (`NoInstruction`), so the active [OP-4] stands; waits for the new checker to answer a read's definedness inside an invariant [REL-4] |
 | `op4-neg-indexed-exit-measure-after-shrink` | `new-case` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
+| `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
+| `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
+| `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
+| `rel1-pos-a-variant-requirement` | `new-case` | accept | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-loop-invariant-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-postcondition-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-range-clause-bool-disequality` | `new-case` | accept | C5 relation language (formation in a range clause) with S2 grammar |
 | `rel1-pos-requirement-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-requirement-enum-disequality` | `new-case` | accept | C5 relation language |
+| `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
+| `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-ensures-sum-of-two-entry-lengths` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
+| `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
+| `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
 | `type11-neg-atomic-recursive-value` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-construction-operand-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-container-element-broken-across-iterations` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
