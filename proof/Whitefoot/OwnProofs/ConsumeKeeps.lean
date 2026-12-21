@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.Exits
 
 /-!
 # Part L4: the frames still agree after a root is consumed (#1631)
@@ -1360,8 +1361,9 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
     (hholes : ∀ q ∈ holes, q.root ≠ d)
     (hrel : ∀ q ∈ releasing, q.root = d ∨ ∃ q' ∈ releasing', q'.root = q.root)
     (hpart : ∀ n, Root.binding act n = d → (s'.root? d).isSome = true → ∃ q ∈ releasing', q.root = d)
-    (hrec : ∀ g ∈ a.holders, g.invalid = none → ∀ i ts base,
-      lastBind trace (.binding act g.name) = some (i, ts, base) → RootsAvoid d ts base)
+    (hrec : ∀ g ∈ a.holders, g.invalid = none → ∀ held ts, s.root? (.binding act g.name) = some held →
+      held.targets = some ts → ∀ i ts0 base0,
+        lastBind trace (.binding act g.name) = some (i, ts0, base0) → RootsAvoid d ts0 base0)
     (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
     (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
     frameAgrees tc val s' trace' rt b act holes releasing' a waiting = true := by
@@ -1414,12 +1416,780 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
                 ⟨l0, hl0, locHolds_release hnr hrw h l0 hra.1 hra.2 (held_ne ht) hl0'⟩
             · exact (h.placeExists (hra.1 q hq)).trans (hp q hq)
             · obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
-              have hra0 := hrec g hg hv i ts0 base0 hlb
+              have hra0 := hrec g hg hv held ts hr ht i ts0 base0 hlb
               exact refValid_extend hra0.1 hra0.2 evs hevs trace i hlb hrv
             · rw [heldFits_release h hh]
               exact hfit
 
 end FrameLemma
+
+
+/-! ## The machine a release leaves -/
+
+section Machine
+variable {P : Type}
+
+/-- Machine `m1` is machine `m` with events of kinds `K` appended to its
+trace; its store, strands, record and end are `m`'s. -/
+structure Extends (K : EvKind → Prop) (m m1 : Machine P) : Prop where
+  store : m1.store = m.store
+  record : m1.record = m.record
+  ended : m1.ended = m.ended
+  strands : m1.strands = m.strands
+  trace : m.record = true → ∃ evs : List Event, m1.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, K e.kind
+
+theorem Extends.refl (K : EvKind → Prop) (m : Machine P) : Extends K m m where
+  store := rfl
+  record := rfl
+  ended := rfl
+  strands := rfl
+  trace _ := ⟨[], by simp, by simp⟩
+
+theorem Extends.trans {K : EvKind → Prop} {m m1 m2 : Machine P} (h1 : Extends K m m1)
+    (h2 : Extends K m1 m2) : Extends K m m2 where
+  store := h2.store.trans h1.store
+  record := h2.record.trans h1.record
+  ended := h2.ended.trans h1.ended
+  strands := h2.strands.trans h1.strands
+  trace hr := by
+    obtain ⟨e1, t1, k1⟩ := h1.trace hr
+    obtain ⟨e2, t2, k2⟩ := h2.trace (h1.record.trans hr)
+    refine ⟨e1 ++ e2, ?_, ?_⟩
+    · rw [t2, t1, append_toArray_append]
+    · intro e he
+      rcases List.mem_append.mp he with h | h
+      · exact k1 e h
+      · exact k2 e h
+
+theorem Extends.mono {K K' : EvKind → Prop} (hK : ∀ k, K k → K' k) {m m1 : Machine P}
+    (h : Extends K m m1) : Extends K' m m1 where
+  store := h.store
+  record := h.record
+  ended := h.ended
+  strands := h.strands
+  trace hr := by
+    obtain ⟨evs, t, k⟩ := h.trace hr
+    exact ⟨evs, t, fun e he => hK _ (k e he)⟩
+
+theorem Extends.setObj (K : EvKind → Prop) (m : Machine P) (o : ObjId) (ob : Obj) :
+    Extends K m (m.setObj o ob) where
+  store := rfl
+  record := rfl
+  ended := rfl
+  strands := rfl
+  trace _ := ⟨[], by simp [Machine.setObj], by simp⟩
+
+theorem Extends.emit (K : EvKind → Prop) (m : Machine P) (s : StrandId) {ks : List EvKind}
+    (hk : ∀ k ∈ ks, K k) : Extends K m (m.emit s ks) where
+  store := Machine.emit_store m s ks
+  record := by unfold Machine.emit; split <;> rfl
+  ended := by unfold Machine.emit; split <;> rfl
+  strands := Machine.emit_strands m s ks
+  trace hr := by
+    refine ⟨ks.map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event), ?_, ?_⟩
+    · unfold Machine.emit
+      rw [if_pos hr]
+    · intro e he
+      obtain ⟨k, hk', rfl⟩ := List.mem_map.mp he
+      exact hk k hk'
+
+theorem endHandle_extends {m m1 : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
+    {pend : List Pending} (h : endHandle m s o r = .ok (m1, pend)) :
+    Extends InertKind m m1 ∧ ∀ q ∈ pend, ∃ o' r', q = Pending.endOfLife o' r' := by
+  simp only [endHandle] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h
+       refine ⟨(Extends.setObj _ _ _ _).trans (Extends.emit _ _ _ ?_), ?_⟩
+       · intro k hk
+         rw [List.mem_singleton] at hk
+         subst hk
+         exact trivial
+       · intro q hq
+         first
+           | exact absurd hq (by simp)
+           | exact ⟨_, _, List.mem_singleton.mp hq⟩)
+
+theorem endHandles_extends {s : StrandId} {os : List ObjId} {m m1 : Machine P}
+    {pend : List Pending} (h : endHandles m s os = .ok (m1, pend)) :
+    Extends InertKind m m1 ∧ ∀ q ∈ pend, ∃ o' r', q = Pending.endOfLife o' r' := by
+  induction os generalizing m m1 pend with
+  | nil =>
+    simp only [endHandles, Except.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨Extends.refl _ _, fun q hq => by simp at hq⟩
+  | cons o os ih =>
+    cases h1 : endHandle m s o none with
+    | error err => simp [endHandles, h1] at h
+    | ok r1 =>
+      obtain ⟨m2, p⟩ := r1
+      cases h2 : endHandles m2 s os with
+      | error err => simp [endHandles, h1, h2] at h
+      | ok r2 =>
+        obtain ⟨m3, q⟩ := r2
+        simp only [endHandles, h1, h2, Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        obtain ⟨e1, k1⟩ := endHandle_extends h1
+        obtain ⟨e2, k2⟩ := ih h2
+        refine ⟨e1.trans e2, fun x hx => ?_⟩
+        rcases List.mem_append.mp hx with hx | hx
+        · exact k1 x hx
+        · exact k2 x hx
+
+/-- What a release leaves: the store after the consumption of its place, and
+the events that follow, the consumption's, the free's and the ends of
+handles'; what it owes next is the ends of life of the objects whose last
+handle it ended. -/
+theorem release_shape {walk : Owned → List ObjId} {m m1 : Machine P} {s : StrandId} {p : Place}
+    {pend : List Pending} (h : release walk m s p = .ok (m1, pend)) :
+    ∃ store, m.store.put p none = some store ∧
+      Extends (fun k => InertKind k ∨ ConsumeKind p.root k) ({ m with store := store } : Machine P) m1 ∧
+      ∀ q ∈ pend, ∃ o' r', q = Pending.endOfLife o' r' := by
+  cases hg : m.store.get? p with
+  | none => simp [release, hg] at h
+  | some hd =>
+    cases hp : m.store.put p none with
+    | none => simp [release, hg, hp] at h
+    | some store =>
+      refine ⟨store, rfl, ?_⟩
+      have hconsume : ∀ k ∈ [EvKind.access { kind := .consume, place := p }],
+          InertKind k ∨ ConsumeKind p.root k := by
+        intro k hk
+        rw [List.mem_singleton] at hk
+        subst hk
+        exact Or.inr ⟨rfl, rfl, rfl⟩
+      have hinert : ∀ k, InertKind k → InertKind k ∨ ConsumeKind p.root k := fun k hk => Or.inl hk
+      cases hd with
+      | ref q =>
+        simp only [release, hg, hp, Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨Extends.emit _ _ _ hconsume, fun q hq => by simp at hq⟩
+      | range b es =>
+        simp only [release, hg, hp, Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨Extends.emit _ _ _ hconsume, fun q hq => by simp at hq⟩
+      | owned v =>
+        simp only [release, hg, hp] at h
+        split at h
+        · obtain ⟨e, k⟩ := endHandles_extends h
+          exact ⟨(Extends.emit _ _ _ hconsume).trans (e.mono hinert), k⟩
+        · obtain ⟨e, k⟩ := endHandles_extends h
+          refine ⟨(Extends.emit _ _ _ hconsume).trans ((Extends.emit _ _ _ ?_).trans (e.mono hinert)), k⟩
+          intro k hk
+          rw [List.mem_singleton] at hk
+          subst hk
+          exact Or.inl trivial
+
+/-- An object's end of life with no receiver changes no store and appends
+the event of its end; it owes the release of the object's root. -/
+theorem endOfLife_shape {m m1 : Machine P} {s : StrandId} {o : ObjId} {pend : List Pending}
+    (h : endOfLife m s o none = .ok (m1, pend)) :
+    Extends InertKind m m1 ∧ ∃ root walk, pend = [Pending.release root walk] := by
+  simp only [endOfLife] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h
+       refine ⟨(Extends.setObj _ _ _ _).trans (Extends.emit _ _ _ ?_), _, _, rfl⟩
+       intro k hk
+       rw [List.mem_singleton] at hk
+       subst hk
+       exact trivial)
+
+theorem pendingPlaces_of_ends {pend : List Pending} (h : ∀ q ∈ pend, ∃ o r, q = Pending.endOfLife o r) :
+    pendingPlaces pend = [] := by
+  unfold pendingPlaces
+  apply List.filterMap_eq_nil_iff.mpr
+  intro q hq
+  obtain ⟨o, r, rfl⟩ := h q hq
+  rfl
+
+theorem pendingPlaces_append (xs ys : List Pending) :
+    pendingPlaces (xs ++ ys) = pendingPlaces xs ++ pendingPlaces ys := by
+  unfold pendingPlaces
+  exact List.filterMap_append
+
+theorem pendingPlaces_release (p : Place) (w : Owned → List ObjId) (tail : List Pending) :
+    pendingPlaces (Pending.release p w :: tail) = p :: pendingPlaces tail := by
+  simp [pendingPlaces]
+
+theorem pendingPlaces_endOfLife (o : ObjId) (r : Option Place) (tail : List Pending) :
+    pendingPlaces (Pending.endOfLife o r :: tail) = pendingPlaces tail := by
+  simp [pendingPlaces]
+
+end Machine
+
+/-! ## The frame's types, and what a frame reads -/
+
+section Agrees
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+theorem plain_ne {o : Option Held} (h : Plain o) (q : Place) : (o == some (.ref q)) = false := by
+  cases o with
+  | none => rfl
+  | some v =>
+    cases v with
+    | owned x => simp
+    | ref x => exact (h : False).elim
+    | range b es => exact (h : False).elim
+
+/-- A release leaves the declared types of a stack's roots as they were: the
+type of an object's state is read from the binding that holds a reference to
+it, and a root that holds no reference is never that binding. -/
+theorem stackRootTy_release {d : Root} {s s' : Store} (h : Released d s s') (hnr : NoRef d s)
+    (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P)) :
+    stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
+  have hfind : ∀ (a : ActId) (o : ObjId) (l : List String),
+      List.find? (fun x => s'.root? (.binding a x) == some (.ref ⟨.state o, []⟩)) l =
+        List.find? (fun x => s.root? (.binding a x) == some (.ref ⟨.state o, []⟩)) l := by
+    intro a o l
+    congr 1
+    funext x
+    rcases h.same_or_plain hnr (.binding a x) with e | ⟨h1, h2⟩
+    · rw [e]
+    · rw [plain_ne h1, plain_ne h2]
+  funext r
+  cases r with
+  | binding a x => rfl
+  | state o => simp only [stackRootTy, hfind]
+  | constant c => rfl
+  | frozen o => rfl
+  | word o => rfl
+
+/-- What the frame `f` of the machine `m` must not read of the consumed root
+`d` (the hypotheses of `frameAgrees_release`, but those about what is owed):
+its entry and temporary bindings are not `d`; and at the node it is at, no
+live binding is `d`, and the references its entry bindings, argument
+temporaries and valid holders hold, and the trace recorded of the holders,
+select nothing under `d`. -/
+def FrameUnread (R : Realized C P Ty) (m : Machine P) (d : Root) (f : Frame P) : Prop :=
+  (∀ y, Root.binding f.act (entryName y) ≠ d) ∧ (∀ i, Root.binding f.act (tempName "arg" i) ≠ d) ∧
+  ∀ fn j b a, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
+    (∀ x ∈ a.live, Root.binding f.act x ≠ d) ∧
+    (∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d m.store f.act (entryName x)) ∧
+    (∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedAvoids d m.store f.act (tempName "arg" i)) ∧
+    (∀ g ∈ a.holders, g.invalid = none → NamedAvoids d m.store f.act g.name) ∧
+    (∀ g ∈ a.holders, g.invalid = none → ∀ held ts, m.store.root? (.binding f.act g.name) = some held →
+      held.targets = some ts → ∀ i ts0 base0,
+        lastBind m.trace (.binding f.act g.name) = some (i, ts0, base0) → RootsAvoid d ts0 base0)
+
+/-- A frame that agrees with the analysis before a release that consumes a
+root `d` it does not read agrees after, under the valuation of the machine
+before (`frameAgrees_release`). -/
+theorem frameAgreesAt_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
+    (h : Released d m.store m'.store) (hnr : NoRef d m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
+    {frames : List (Frame P)} {f : Frame P} {holes releasing releasing' : List Place}
+    (hun : FrameUnread R m d f) (hholes : ∀ q ∈ holes, q.root ≠ d)
+    (hrel : ∀ q ∈ releasing, q.root = d ∨ ∃ q' ∈ releasing', q'.root = q.root)
+    (hpart : ∀ n, Root.binding f.act n = d → (m'.store.root? d).isSome = true →
+      ∃ q ∈ releasing', q.root = d)
+    (hag : (R.valuedAt m).FrameAgreesAt m frames f holes releasing) :
+    (R.valuedAt m).FrameAgreesAt m' frames f holes releasing' := by
+  obtain ⟨fn, j, b, a, hn, hb, ha, hag⟩ := hag
+  obtain ⟨hentN, htmp, hu⟩ := hun
+  obtain ⟨hlive, hent, htemp, hhold, hrec⟩ := hu fn j b a hn hb ha
+  refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
+  have hrt : (R.valuedAt m).rootTy frames m'.store = (R.valuedAt m).rootTy frames m.store :=
+    stackRootTy_release h hnr _ _ _
+  rw [hrt]
+  exact frameAgrees_release h hnr hlive hentN htmp hent htemp hhold hholes hrel hpart hrec hev hag
+
+end Agrees
+
+
+/-! ## The frames that wait -/
+
+section Waiting
+variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
+
+theorem noPreparedRefs_release (h : Released d s s') {act : ActId} (hn : noPreparedRefs s act = true) :
+    noPreparedRefs s' act = true := by
+  unfold noPreparedRefs at hn ⊢
+  rw [List.all_eq_true] at hn ⊢
+  intro x hx
+  rcases h.mem x hx with hm | ⟨_, ht⟩
+  · exact hn x hm
+  · obtain ⟨r, v⟩ := x
+    have ht' : v.targets = none := ht
+    cases r with
+    | binding a name => simp [ht']
+    | state o => rfl
+    | constant c => rfl
+    | frozen o => rfl
+    | word o => rfl
+
+theorem protectHeld_release (h : Released d s s') {a : AState Ty} {act : ActId} {q : Place}
+    (hp : protectHeld (waitingRefs s a act) q = true) :
+    protectHeld (waitingRefs s' a act) q = true := by
+  unfold protectHeld at hp ⊢
+  rw [List.all_eq_true] at hp ⊢
+  intro x hx
+  obtain ⟨hh, hhm, hxe⟩ := List.mem_filterMap.mp hx
+  have hx' : hh.invalid.isSome = false ∧ s'.root? (.binding act hh.name) = some x := by
+    cases hi : hh.invalid.isSome with
+    | true => simp [hi] at hxe
+    | false => simp [hi] at hxe; exact ⟨rfl, hxe⟩
+  by_cases hr : Root.binding act hh.name = d
+  · rw [hr] at hx'
+    have ht : x.targets = none := h.noRef x hx'.2
+    cases x with
+    | owned o => simp [Held.targets, Held.base]
+    | ref q => simp [Held.targets] at ht
+    | range b es => simp [Held.targets] at ht
+  · apply hp x
+    refine List.mem_filterMap.mpr ⟨hh, hhm, ?_⟩
+    simp [hx'.1, ← h.root _ hr, hx'.2]
+
+theorem writeEntryPlaces_release (h : Released d s s') {b : Body Ty} {act : ActId}
+    (hge : ∀ y, Root.binding act (entryName y) ≠ d) (hgt : ∀ i, Root.binding act (tempName "arg" i) ≠ d) :
+    writeEntryPlaces s' b act = writeEntryPlaces s b act := by
+  unfold writeEntryPlaces
+  congr 1
+  funext e
+  split
+  · apply List.flatMap_congr
+    intro x hx
+    have hx' : (∃ y, x = entryName y) ∨ ∃ i, x = tempName "arg" i := by
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact Or.inl ⟨_, rfl⟩
+      · cases hfi : b.params.findIdx? (·.1 == e.path.param) with
+        | none => simp [hfi] at hx
+        | some i =>
+          simp only [hfi, Option.map_some, Option.toList_some, List.mem_singleton] at hx
+          exact Or.inr ⟨i, hx⟩
+    have hne : Root.binding act x ≠ d := by
+      rcases hx' with ⟨y, rfl⟩ | ⟨i, rfl⟩
+      · exact hge y
+      · exact hgt i
+    show heldRowPlaces e.path (s'.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
+    rw [h.root _ hne]
+  · rfl
+
+theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : Program Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {fn r : Nat} {actg : ActId} {fa : Nat} {acta : ActId}
+    {dests : List Place}
+    (hge : ∀ y, Root.binding actg (entryName y) ≠ d) (hgt : ∀ i, Root.binding actg (tempName "arg" i) ≠ d)
+    (hae : ∀ y, Root.binding acta (entryName y) ≠ d) (hat : ∀ i, Root.binding acta (tempName "arg" i) ≠ d)
+    (hw : waitsHeld tc prog pr s fn r actg fa acta dests = true) :
+    waitsHeld tc prog pr s' fn r actg fa acta dests = true := by
+  unfold waitsHeld at hw ⊢
+  cases hbg : prog[fn]? with
+  | none => simp [hbg] at hw
+  | some bg =>
+    cases hba : prog[fa]? with
+    | none => simp [hbg, hba] at hw
+    | some ba =>
+      simp only [hbg, hba, Bool.and_eq_true] at hw ⊢
+      obtain ⟨⟨hcalls, hnp⟩, hrest⟩ := hw
+      refine ⟨⟨hcalls, noPreparedRefs_release h hnp⟩, ?_⟩
+      cases hin : ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
+      | none => simp [hin] at hrest
+      | some a =>
+        simp only [hin] at hrest ⊢
+        rw [writeEntryPlaces_release h hge hgt, writeEntryPlaces_release h hae hat]
+        rw [List.all_eq_true] at hrest ⊢
+        intro q hq
+        have hq' := hrest q hq
+        simp only [WaitingView.allows, Bool.and_eq_true] at hq' ⊢
+        obtain ⟨⟨⟨c1, c2⟩, c3⟩, c4⟩ := hq'
+        exact ⟨⟨⟨c1, protectHeld_release h c2⟩, c3⟩, c4⟩
+
+end Waiting
+
+section Stacks
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+theorem waitsHeldAt_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
+    (h : Released d m.store m'.store) {g above : Frame P}
+    (hg : ∀ y, Root.binding g.act (entryName y) ≠ d) (hg' : ∀ i, Root.binding g.act (tempName "arg" i) ≠ d)
+    (ha : ∀ y, Root.binding above.act (entryName y) ≠ d)
+    (ha' : ∀ i, Root.binding above.act (tempName "arg" i) ≠ d)
+    (hw : R.WaitsHeldAt m g above) : R.WaitsHeldAt m' g above := by
+  obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
+  exact ⟨fn, r, fa, ja, h1, h2, waitsHeld_release h hg hg' ha ha' h3⟩
+
+/-- The frames that wait still agree after a release of a root they do not
+read: the places the frames above them may write are not under it, and no
+waiting activation has a binding at it. -/
+theorem suspendedAgree_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
+    (h : Released d m.store m'.store) (hnr : NoRef d m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
+    {frames : List (Frame P)} (hun : ∀ g ∈ frames, FrameUnread R m d g)
+    (hdest : ∀ g ∈ frames, ∀ q ∈ g.dests, q.root ≠ d) :
+    ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P),
+      (∀ g ∈ callers, g ∈ frames) → (∀ g ∈ callers, ∀ n, Root.binding g.act n ≠ d) →
+      (∀ q ∈ holes, q.root ≠ d) → above ∈ frames →
+      (R.valuedAt m).SuspendedAgree m frames holes above callers →
+      (R.valuedAt m).SuspendedAgree m' frames holes above callers := by
+  intro callers
+  induction callers with
+  | nil => intro _ _ _ _ _ _ _ _; simp [Realized.SuspendedAgree]
+  | cons g rest ih =>
+    intro holes above hmem hoff hholes hab hs
+    simp only [Realized.SuspendedAgree] at hs ⊢
+    obtain ⟨hf, hw, hrest⟩ := hs
+    have hg : g ∈ frames := hmem g List.mem_cons_self
+    have hholes' : ∀ q ∈ holes ++ above.dests, q.root ≠ d := by
+      intro q hq
+      rcases List.mem_append.mp hq with hq | hq
+      · exact hholes q hq
+      · exact hdest above hab q hq
+    refine ⟨?_, ?_, ?_⟩
+    · exact frameAgreesAt_release h hnr hev (hun g hg) hholes' (fun q hq => by simp at hq)
+        (fun n hn _ => absurd hn (hoff g List.mem_cons_self n)) hf
+    · exact waitsHeldAt_release (R := R.valuedAt m) h (hun g hg).1 (hun g hg).2.1 (hun above hab).1
+        (hun above hab).2.1 hw
+    · exact ih (holes ++ above.dests) g (fun x hx => hmem x (List.mem_cons_of_mem _ hx))
+        (fun x hx => hoff x (List.mem_cons_of_mem _ hx)) hholes' hg hrest
+
+/-- A strand's frames still agree after a release of a root they do not read:
+the running frame, but at the places the strand still owes. -/
+theorem stackAgrees_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
+    (h : Released d m.store m'.store) (hnr : NoRef d m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
+    {frames : List (Frame P)} {releasing releasing' : List Place}
+    (hun : ∀ g ∈ frames, FrameUnread R m d g) (hdest : ∀ g ∈ frames, ∀ q ∈ g.dests, q.root ≠ d)
+    (hrel : ∀ q ∈ releasing, q.root = d ∨ ∃ q' ∈ releasing', q'.root = q.root)
+    (hpart : ∀ f callers, frames = f :: callers → ∀ n, Root.binding f.act n = d →
+      (m'.store.root? d).isSome = true → ∃ q ∈ releasing', q.root = d)
+    (hoff : ∀ g ∈ frames.drop 1, ∀ n, Root.binding g.act n ≠ d)
+    (hs : (R.valuedAt m).StackAgrees m releasing frames) :
+    (R.valuedAt m).StackAgrees m' releasing' frames := by
+  cases frames with
+  | nil => simp [Realized.StackAgrees]
+  | cons f rest =>
+    simp only [Realized.StackAgrees] at hs ⊢
+    obtain ⟨hf, hrest⟩ := hs
+    refine ⟨frameAgreesAt_release h hnr hev (hun f List.mem_cons_self) (fun q hq => by simp at hq) hrel
+      (hpart f rest rfl) hf, ?_⟩
+    exact suspendedAgree_release h hnr hev hun hdest rest [] f
+      (fun g hg => List.mem_cons_of_mem _ hg) hoff (fun q hq => by simp at hq) List.mem_cons_self hrest
+
+end Stacks
+
+/-! ## The machine after a step -/
+
+section Step
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- No frame of any strand of `m` reads the root `d`: every frame's references
+and live bindings avoid it (`FrameUnread`), no place a frame saves for its
+return is under it, and no frame but the running frame of strand `s` has a
+binding at it. -/
+structure RootUnheld (R : Realized C P Ty) (m : Machine P) (s : StrandId) (d : Root) : Prop where
+  unread : ∀ t st, m.strand? t = some st → ∀ g ∈ st.frames, FrameUnread R m d g
+  dests : ∀ t st, m.strand? t = some st → ∀ g ∈ st.frames, ∀ q ∈ g.dests, q.root ≠ d
+  off : ∀ t st, m.strand? t = some st →
+    ∀ g ∈ (if t = s then st.frames.drop 1 else st.frames), ∀ n, Root.binding g.act n ≠ d
+
+/-- The machine after a step that replaces strand `s` by `X`: a strand is
+the same as before, but `s` is `X`. -/
+theorem strand?_replace {m m1 : Machine P} {s : StrandId} {X : Strand P} {e : List Effect}
+    (hX : X.id = s) (hs : m1.strands = m.strands) {t : StrandId} {st' : Strand P}
+    (h : (commit (m1.setStrand X) e).strand? t = some st') :
+    ∃ a, m.strand? t = some a ∧ st' = if t = s then X else a := by
+  rw [ScopeExit.strand?_commit_set, hX] at h
+  have hm : m1.strand? t = m.strand? t := by
+    unfold Machine.strand?
+    rw [hs]
+  rw [hm] at h
+  cases ha : m.strand? t with
+  | none => simp [ha] at h
+  | some a =>
+    simp only [ha, Option.map_some, Option.some.injEq] at h
+    exact ⟨a, rfl, h.symm⟩
+
+/-- Every strand's frames agree after a step that consumes a root `d` that no
+frame reads, and replaces the acting strand's pending releases by the ones it
+still owes. -/
+theorem allAgree_of_step {R : Realized C P Ty} {m m' : Machine P} {d : Root} {s : StrandId}
+    {st X : Strand P}
+    (hall : (R.valuedAt m).AllAgree m) (hst : m.strand? s = some st)
+    (hstr : ∀ t st', m'.strand? t = some st' → ∃ a, m.strand? t = some a ∧ st' = if t = s then X else a)
+    (hXf : X.frames = st.frames) (hrec : m'.record = m.record) (hend : m'.ended = m.ended)
+    (h : Released d m.store m'.store) (hnr : NoRef d m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
+    (hrel : ∀ q ∈ pendingPlaces st.pending, q.root = d ∨ ∃ q' ∈ pendingPlaces X.pending, q'.root = q.root)
+    (hpart : ∀ f callers, st.frames = f :: callers → ∀ n, Root.binding f.act n = d →
+      (m'.store.root? d).isSome = true → ∃ q ∈ pendingPlaces X.pending, q.root = d)
+    (hu : RootUnheld R m s d) : (R.valuedAt m).AllAgree m' := by
+  obtain ⟨hrecm, hall'⟩ := hall
+  refine ⟨hrec.trans hrecm, fun hne t st' hst' => ?_⟩
+  have hnem : m.ended = none := by rw [← hend]; exact hne
+  obtain ⟨a, hma, hst''⟩ := hstr t st' hst'
+  by_cases hts : t = s
+  · rw [if_pos hts] at hst''
+    subst hst''
+    rw [hts] at hma
+    have hat : a = st := Option.some.inj (hma.symm.trans hst)
+    subst hat
+    have hag := hall' hnem s a hma
+    rw [hXf]
+    refine stackAgrees_release h hnr hev (hu.unread s a hma) (hu.dests s a hma) hrel hpart ?_ hag
+    have := hu.off s a hma
+    rwa [if_pos rfl] at this
+  · rw [if_neg hts] at hst''
+    subst hst''
+    have hag := hall' hnem t st' hma
+    have hoff := hu.off t st' hma
+    rw [if_neg hts] at hoff
+    refine stackAgrees_release h hnr hev (hu.unread t st' hma) (hu.dests t st' hma)
+      (fun q hq => Or.inr ⟨q, hq, rfl⟩) ?_ (fun g hg n => hoff g (List.mem_of_mem_drop hg) n) hag
+    intro f callers hfr n hn _
+    exact absurd hn (hoff f (by rw [hfr]; exact List.mem_cons_self) n)
+
+end Step
+
+
+/-! ## The steps a strand owes -/
+
+section Owed
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+theorem stepBy_commit {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
+    (h : stepBy c env m s = some m') :
+    ∃ n e, stepStrand c env m s = .next n e ∧ m' = commit n e := by
+  unfold stepBy at h
+  cases hs : stepStrand c env m s with
+  | next n e =>
+    simp only [hs] at h
+    split at h
+    · exact ⟨n, e, rfl, (Option.some.inj h).symm⟩
+    · cases h
+  | stop x => simp [hs] at h
+  | completed => simp [hs] at h
+  | absent => simp [hs] at h
+
+/-- A step that releases a place its strand owes: the release, and the strand
+after it, owing the end of life of the objects whose last handle it ended and
+what it owed after the release. -/
+theorem release_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
+    (hstep : stepBy c env m s = some m') (hst : m.strand? s = some st)
+    (hp : st.pending = Pending.release p walk :: tail) :
+    ∃ (m1 : Machine P) (pend : List Pending) (e : List Effect), release walk m s p = .ok (m1, pend) ∧
+      m' = commit (m1.setStrand { st with steps := st.steps + 1, pending := pend ++ tail }) e := by
+  obtain ⟨n, e, hs, hm'⟩ := stepBy_commit hstep
+  obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
+  have e0 : st0 = st := Option.some.inj (hst0.symm.trans hst)
+  subst e0
+  have hid : st0.id = s := strand?_id hst
+  rw [stepStrand_pending hend hst hc hx hp] at hs
+  cases hr : release walk m st0.id p with
+  | error err => simp [pendingStep, hr] at hs
+  | ok r =>
+    obtain ⟨m1, pend⟩ := r
+    simp only [pendingStep, hr] at hs
+    injection hs with h1 h2
+    subst h1
+    subst h2
+    rw [hid] at hr
+    exact ⟨m1, pend, _, hr, hm'⟩
+
+/-- The step that ends an object's life, with no receiver. -/
+theorem endOfLife_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    {o : ObjId} {tail : List Pending}
+    (hstep : stepBy c env m s = some m') (hst : m.strand? s = some st)
+    (hp : st.pending = Pending.endOfLife o none :: tail) :
+    ∃ (m1 : Machine P) (pend : List Pending), endOfLife m s o none = .ok (m1, pend) ∧
+      m' = commit (m1.setStrand { st with steps := st.steps + 1, pending := pend ++ tail }) [] := by
+  obtain ⟨n, e, hs, hm'⟩ := stepBy_commit hstep
+  obtain ⟨hend, ⟨st0, hst0, hc⟩, hx⟩ := stepStrand_next_shape hs
+  have e0 : st0 = st := Option.some.inj (hst0.symm.trans hst)
+  subst e0
+  have hid : st0.id = s := strand?_id hst
+  rw [stepStrand_pending hend hst hc hx hp] at hs
+  cases hr : endOfLife m st0.id o none with
+  | error err => simp [pendingStep, hr] at hs
+  | ok r =>
+    obtain ⟨m1, pend⟩ := r
+    simp only [pendingStep, hr] at hs
+    injection hs with h1 h2
+    subst h1
+    subst h2
+    rw [hid] at hr
+    exact ⟨m1, pend, hr, hm'⟩
+
+/-- A release keeps every strand's frames in agreement when no frame reads the
+root it consumes (`RootUnheld`, `NoRef`): the acting strand's running frame is
+judged without the place it released and with the releases it still owes
+(`hpart`: where the release consumes a part, another release under the same
+root remains). The conclusion is under the valuation of the machine before
+the step; `frameAgrees_of_capturesKept` carries it to the valuation of the
+machine after. -/
+theorem allAgree_release {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
+    (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail)
+    (hnr : NoRef p.root m.store) (hpart : p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root)
+    (hu : RootUnheld R m s p.root) : (R.valuedAt m).AllAgree m' := by
+  obtain ⟨_, hall, hst, hstep, _⟩ := hfrom
+  obtain ⟨m1, pend, e, hrelease, hm'⟩ := release_step_shape hstep hst hp
+  obtain ⟨store, hput, hext, hpend⟩ := release_shape hrelease
+  have hR : Released p.root m.store store := Released.of_put hput
+  have hrecm : m.record = true := hall.1
+  obtain ⟨evs, htr, hevs⟩ := hext.trace hrecm
+  have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
+    strand?_id hst
+  have hstore : m'.store = store := by rw [hm']; exact hext.store
+  have hplaces : pendingPlaces (pend ++ tail) = pendingPlaces tail := by
+    rw [pendingPlaces_append, pendingPlaces_of_ends hpend]
+    rfl
+  refine allAgree_of_step (X := { st with steps := st.steps + 1, pending := pend ++ tail }) hall hst
+    (fun t st' h => strand?_replace hX hext.strands (by rw [hm'] at h; exact h)) rfl
+    (by rw [hm']; exact hext.record) (by rw [hm']; exact hext.ended)
+    (by rw [hstore]; exact hR) hnr ⟨evs, by rw [hm']; exact htr, hevs⟩ ?_ ?_ hu
+  · intro q hq
+    rw [hp, pendingPlaces_release] at hq
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact Or.inl rfl
+    · refine Or.inr ⟨q, ?_, rfl⟩
+      show q ∈ pendingPlaces (pend ++ tail)
+      rw [hplaces]
+      exact hq
+  · intro f callers _ n _ hsome
+    have hne : p.path ≠ [] := by
+      intro hpe
+      obtain ⟨v, hv, h0, _⟩ := put_shape hput
+      rw [hstore, hv, Store.root?_setRoot_self, h0 hpe] at hsome
+      simp at hsome
+    obtain ⟨q, hq, hqr⟩ := hpart hne
+    refine ⟨q, ?_, hqr⟩
+    show q ∈ pendingPlaces (pend ++ tail)
+    rw [hplaces]
+    exact hq
+
+theorem ownersLive_mono {s : Store} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
+    {a : AState Ty} (hsub : ∀ q ∈ releasing, q ∈ releasing')
+    (hf : ownersLive s b act holes releasing a = true) : ownersLive s b act holes releasing' a = true := by
+  unfold ownersLive at hf ⊢
+  simp only [Bool.and_eq_true, List.all_eq_true] at hf ⊢
+  obtain ⟨hr1, hr2⟩ := hf
+  refine ⟨fun q hq => ?_, hr2⟩
+  have hfq := hr1 q hq
+  cases q with
+  | binding a' x =>
+    cases hv : s.root? (.binding a' x) with
+    | none => simp [hv]
+    | some hld =>
+      simp only [hv] at hfq
+      dsimp only at hfq ⊢
+      refine or_last hfq (fun he => ?_)
+      obtain ⟨q0, hq0, e0⟩ := List.any_eq_true.mp he
+      exact List.any_eq_true.mpr ⟨q0, hsub q0 hq0, e0⟩
+  | state _ => simp
+  | constant _ => simp
+  | frozen _ => simp
+  | word _ => simp
+
+/-- A frame keeps agreeing when the store is as it was, the trace gains events
+that end no reference, and more is owed. -/
+theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
+    {a : AState Ty} {waiting : Option (String × Place)}
+    (hsub : ∀ q ∈ releasing, q ∈ releasing')
+    (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees tc val s trace' rt b act holes releasing' a waiting = true := by
+  obtain ⟨evs, rfl, hevs⟩ := hev
+  unfold frameAgrees at hag ⊢
+  simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
+  obtain ⟨⟨⟨hA, hB⟩, hX⟩, hF⟩ := hag
+  refine ⟨⟨⟨hA, ownersLive_mono hsub hB⟩, hX⟩, fun g hg => ?_⟩
+  rcases hF g hg with hinv | hm
+  · exact Or.inl hinv
+  · right
+    cases hr : s.root? (.binding act g.name) with
+    | none => simp [hr] at hm
+    | some held =>
+      cases ht : held.targets with
+      | none => simp [hr, ht] at hm
+      | some ts =>
+        simp only [hr, ht, Bool.and_eq_true, List.all_eq_true] at hm ⊢
+        obtain ⟨⟨⟨hl, hp⟩, hrv⟩, hfit⟩ := hm
+        refine ⟨⟨⟨hl, hp⟩, ?_⟩, hfit⟩
+        obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
+        exact refValid_extend_inert evs hevs trace i ts0 base0 hlb hrv
+
+theorem frameAgreesAt_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    {frames : List (Frame P)} {f : Frame P} {holes releasing releasing' : List Place}
+    (hsub : ∀ q ∈ releasing, q ∈ releasing')
+    (hag : (R.valuedAt m).FrameAgreesAt m frames f holes releasing) :
+    (R.valuedAt m).FrameAgreesAt m' frames f holes releasing' := by
+  obtain ⟨fn, j, b, a, hn, hb, ha, hag⟩ := hag
+  refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
+  have hrt : (R.valuedAt m).rootTy frames m'.store = (R.valuedAt m).rootTy frames m.store := by rw [hs]
+  rw [hrt, hs]
+  exact frameAgrees_inert hsub hev hag
+
+theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    {frames : List (Frame P)} :
+    ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P),
+      (R.valuedAt m).SuspendedAgree m frames holes above callers →
+      (R.valuedAt m).SuspendedAgree m' frames holes above callers := by
+  intro callers
+  induction callers with
+  | nil => intro _ _ _; simp [Realized.SuspendedAgree]
+  | cons g rest ih =>
+    intro holes above hsa
+    simp only [Realized.SuspendedAgree] at hsa ⊢
+    obtain ⟨hf, hw, hrest⟩ := hsa
+    refine ⟨frameAgreesAt_inert hs hev (fun q hq => hq) hf, ?_, ih (holes ++ above.dests) g hrest⟩
+    unfold Realized.WaitsHeldAt at hw ⊢
+    rw [hs]
+    exact hw
+
+theorem stackAgrees_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    {frames : List (Frame P)} {releasing releasing' : List Place} (hsub : ∀ q ∈ releasing, q ∈ releasing')
+    (hag : (R.valuedAt m).StackAgrees m releasing frames) :
+    (R.valuedAt m).StackAgrees m' releasing' frames := by
+  cases frames with
+  | nil => simp [Realized.StackAgrees]
+  | cons f rest =>
+    simp only [Realized.StackAgrees] at hag ⊢
+    exact ⟨frameAgreesAt_inert hs hev hsub hag.1, suspendedAgree_inert hs hev rest [] f hag.2⟩
+
+/-- The end of an object's life, with no receiver, keeps every strand's
+frames in agreement: it changes no store, and what its strand owes grows by
+the release of the object's root. -/
+theorem allAgree_endOfLife {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    {o : ObjId} {tail : List Pending}
+    (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.endOfLife o none :: tail) :
+    (R.valuedAt m).AllAgree m' := by
+  obtain ⟨_, hall, hst, hstep, _⟩ := hfrom
+  obtain ⟨m1, pend, hlife, hm'⟩ := endOfLife_step_shape hstep hst hp
+  obtain ⟨hext, root, walk, hpend⟩ := endOfLife_shape hlife
+  obtain ⟨hrecm, hall'⟩ := hall
+  obtain ⟨evs, htr, hevs⟩ := hext.trace hrecm
+  have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
+    strand?_id hst
+  have hstore : m'.store = m.store := by rw [hm']; exact hext.store
+  have hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind :=
+    ⟨evs, by rw [hm']; exact htr, hevs⟩
+  refine ⟨(by rw [hm']; exact hext.record).trans hrecm, fun hne t st' hst' => ?_⟩
+  have hnem : m.ended = none := by rw [← (by rw [hm']; exact hext.ended : m'.ended = m.ended)]; exact hne
+  obtain ⟨a, hma, hst''⟩ := strand?_replace hX hext.strands (by rw [hm'] at hst'; exact hst')
+  by_cases hts : t = s
+  · rw [if_pos hts] at hst''
+    subst hst''
+    rw [hts] at hma
+    have hat : a = st := Option.some.inj (hma.symm.trans hst)
+    subst hat
+    refine stackAgrees_inert hstore hev ?_ (hall' hnem s a hma)
+    intro q hq
+    rw [hp, pendingPlaces_endOfLife] at hq
+    show q ∈ pendingPlaces (pend ++ tail)
+    rw [hpend, pendingPlaces_append]
+    exact List.mem_append.mpr (Or.inr hq)
+  · rw [if_neg hts] at hst''
+    subst hst''
+    exact stackAgrees_inert hstore hev (fun q hq => hq) (hall' hnem t st' hma)
+
+end Owed
 
 end ConsumeKeeps
 end Kernel
