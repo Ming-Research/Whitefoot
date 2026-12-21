@@ -19,6 +19,7 @@ use crate::semantic::kernel::sources::derivation::Judged;
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
 use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::permission::{
     AccessSite, Accumulation, Apart, Disposition, LoopPermission, Overlapping, Permissions, Verdict,
 };
@@ -31,6 +32,9 @@ const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  re
 
 /// The checker's outcome on `source`, and every inventory's judged functions.
 fn judged(source: &str) -> (String, Vec<GroupRecord>) {
+    // The unit's contract table is filled, as the corpus fills it, for the
+    // certificates judged in a state the fact sources have been run over.
+    let _contracts = Relations::contracts_only();
     let recording = Recording::start();
     let outcome = with_semantics(source.as_bytes(), |outcome| match outcome {
         SemanticOutcome::Complete(_) => "accepted".to_owned(),
