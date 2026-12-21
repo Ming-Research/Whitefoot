@@ -88,6 +88,8 @@ private theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
     · exact ih run
     · cases run
 
+/-- A cell of a site names a place outside the copies: the launch row's
+control passed the copy-name check. -/
 theorem originalCell {b : MemberSite P} {m : Machine P}
     (facts : MemberFacts c env J V den T m) (site : b.Occurs c env m)
     (cl : Cell) (mem : cl ∈ b.cells) : cl.cell.outsideCopies = true := by
@@ -99,6 +101,8 @@ theorem originalCell {b : MemberSite P} {m : Machine P}
   apply List.all_eq_true.mp names.1
   exact List.mem_append_left _ (List.mem_map.mpr ⟨cl, mem, rfl⟩)
 
+/-- A cell a strand's redirects send to a copy covers no place those
+redirects give, when every redirect target is a copy. -/
 theorem redirectedAway {r : StrandReach} {p cl copy : Place}
     (mem : (cl, copy) ∈ r.redirect) (orig : cl.outsideCopies = true)
     (copies : CopyNames r) : cl.covers (p.redirectBy r.redirect) ≠ true := by

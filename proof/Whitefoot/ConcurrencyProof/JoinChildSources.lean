@@ -34,7 +34,10 @@ premise of `memberJoinInputs_of` in `JoinInputs.lean` and of
   child's redirects send each cell to one of its copies ahead of the
   starter's redirects (`Launch.childRecord`), so such a place is a copy, which
   the child owns, or a place the starter's redirects give, and it lies under
-  no cell. An object the starter's holding names stays alive over the run,
+  no cell. `cells` is stated of accesses outside the child's own storage, all
+  its one reader `JoinSiblingsApart.pairApart` uses: the walk does not exclude
+  a creation write of an object's root under a cell that names the state of
+  an object the launch does not have. An object the starter's holding names stays alive over the run,
   so no cleanup releases its state.
 -/
 
