@@ -58,8 +58,8 @@ theorem setAt_at_self : ∀ (q : Path) (o x : Owned), q ≠ [] → o.at? q = som
     o.setAt q (some x) = some o
   | [], _, _, hq, _ => absurd rfl hq
   | i :: rest, o, x, _, h => by
-    cases o with
-    | agg hp tg ps =>
+    cases o
+    case agg hp tg ps =>
       cases hg : ps.get? i with
       | none => simp [Owned.at?, hg] at h
       | some c =>
@@ -81,8 +81,8 @@ theorem setAt_at_self : ∀ (q : Path) (o x : Owned), q ≠ [] → o.at? q = som
 emptying a part a value does not have. -/
 theorem setAt_vacant_self (o : Owned) (i : Nat) (h : o.at? [i] = none) :
     (o.setAt [i] none).getD o = o := by
-  cases o with
-  | agg hp tg ps =>
+  cases o
+  case agg hp tg ps =>
     cases hg : ps.get? i with
     | none => simp [Owned.setAt, set?_none_of_get? ps i none hg]
     | some c =>
