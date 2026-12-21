@@ -2850,7 +2850,9 @@ first link. The creating origin `o.1` sorts `o` into three cases:
   root, which is a write and not a release, so `JoinReplayed.written` gives
   the agreement. If none does, the root is the empty root of the cut
   (`JoinChildrenFresh` and `AbsentRootsEmpty`, with the root kept along the
-  child's window by `frozenStable`) and `JoinReplayed.untouched` gives the
+  child's window by `rootStable`, which #1601 stated as `frozenStable` for
+  frozen roots only and #1639 generalized in place) and
+  `JoinReplayed.untouched` gives the
   agreement. Later children take no step under `o.1`, so the root stays (an
   earlier child's object is kept by `FrozenRootKept`, a later one is absent).
 - An origin under the starter `y` and under no child (`middleCase`). The
