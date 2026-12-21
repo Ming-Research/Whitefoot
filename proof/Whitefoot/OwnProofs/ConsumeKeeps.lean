@@ -1181,7 +1181,7 @@ theorem ownersLive_release (h : Released d s s') {b : Body Ty} {act : ActId}
     {holes releasing releasing' : List Place} {a : AState Ty}
     (hholes : ∀ q ∈ holes, q.root ≠ d)
     (hrel : ∀ q ∈ releasing, q.root = d ∨ ∃ q' ∈ releasing', q'.root = q.root)
-    (hpart : (s'.root? d).isSome = true → ∃ q ∈ releasing', q.root = d)
+    (hpart : ∀ n, Root.binding act n = d → (s'.root? d).isSome = true → ∃ q ∈ releasing', q.root = d)
     (hf : ownersLive s b act holes releasing a = true) : ownersLive s' b act holes releasing' a = true := by
   unfold ownersLive at hf ⊢
   simp only [Bool.and_eq_true, List.all_eq_true] at hf ⊢
@@ -1193,7 +1193,7 @@ theorem ownersLive_release (h : Released d s s') {b : Body Ty} {act : ActId}
       obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hsome
       rw [hv]
       have hd' : releasing'.any (·.root == Root.binding act n) = true := by
-        obtain ⟨q', hq', e⟩ := hpart hsome
+        obtain ⟨q', hq', e⟩ := hpart n rfl hsome
         exact List.any_eq_true.mpr ⟨q', hq', beq_iff_eq.mpr e⟩
       simp [hd']
     · have hsome_s : (s.root? (.binding act n)).isSome = true := by
@@ -1217,19 +1217,33 @@ end Frame
 
 /-! ## The events a release appends -/
 
-/-- An event that leaves valid every reference that selects nothing under `d`:
-a consumption of a place under `d`, the free of allocations, the end of a
-handle and the end of an object's life. -/
-def Harmless (d : Root) (e : Event) : Prop :=
-  match e.kind with
-  | .access a => a.kind = .consume ∧ a.updateTarget = false ∧ a.place.root = d
+/-- An event kind that ends no reference: the free of allocations, the end of
+a handle and the end of an object's life. -/
+def InertKind : EvKind → Prop
   | .free _ => True
   | .handleEnd _ => True
   | .endOfLife _ _ => True
   | _ => False
 
-theorem harmless_step {d R : Root} {ts : List Place} {base : Option Place} {t : History} {e : Event}
-    (he : Harmless d e) (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d) :
+/-- The consumption of a place under `d`, as a release makes it. -/
+def ConsumeKind (d : Root) : EvKind → Prop
+  | .access a => a.kind = .consume ∧ a.updateTarget = false ∧ a.place.root = d
+  | _ => False
+
+/-- An event that leaves valid every reference that selects nothing under `d`. -/
+def Harmless (d : Root) (e : Event) : Prop := InertKind e.kind ∨ ConsumeKind d e.kind
+
+theorem inert_step {R : Root} {t : History} {e : Event} (he : InertKind e.kind) :
+    lastBind (t.push e) R = lastBind t R ∧ invEvOf (fun _ => none) e = none := by
+  obtain ⟨s0, k, o, bh⟩ := e
+  cases k with
+  | free n => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | handleEnd o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | endOfLife o' b' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | _ => exact absurd he (by simp [InertKind])
+
+theorem consume_step {d R : Root} {ts : List Place} {base : Option Place} {t : History} {e : Event}
+    (he : ConsumeKind d e.kind) (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d) :
     lastBind (t.push e) R = lastBind t R ∧
       ∀ ev, invEvOf (fun _ => none) e = some ev →
         ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false ∧
@@ -1237,7 +1251,6 @@ theorem harmless_step {d R : Root} {ts : List Place} {base : Option Place} {t : 
   obtain ⟨s0, k, o, bh⟩ := e
   cases k with
   | access a =>
-    simp only [Harmless] at he
     obtain ⟨hk, hu, hr⟩ := he
     refine ⟨by rw [Creation.last_push], fun ev hev => ?_⟩
     simp only [invEvOf, hk, hu] at hev
@@ -1250,19 +1263,15 @@ theorem harmless_step {d R : Root} {ts : List Place} {base : Option Place} {t : 
       | some q =>
         have := covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q rfl)
         simp [rangePathEnds, invalidates, rangePathRel, this]
-  | free n =>
-    refine ⟨by rw [Creation.last_push], fun ev hev => ?_⟩
-    simp [invEvOf] at hev
-  | handleEnd o' =>
-    refine ⟨by rw [Creation.last_push], fun ev hev => ?_⟩
-    simp [invEvOf] at hev
-  | endOfLife o' b' =>
-    refine ⟨by rw [Creation.last_push], fun ev hev => ?_⟩
-    simp [invEvOf] at hev
-  | _ => simp only [Harmless] at he
+  | _ => exact absurd he (by simp [ConsumeKind])
 
 theorem append_cons_toArray (t : History) (e : Event) (es : List Event) :
     t ++ (e :: es).toArray = (t.push e) ++ es.toArray := by
+  apply Array.ext'
+  simp
+
+theorem append_toArray_append (t : History) (xs ys : List Event) :
+    (t ++ xs.toArray) ++ ys.toArray = t ++ (xs ++ ys).toArray := by
   apply Array.ext'
   simp
 
@@ -1280,10 +1289,38 @@ theorem refValid_extend {d R : Root} {ts : List Place} {base : Option Place}
     intro hh t i hl hv
     rw [append_cons_toArray]
     have he := hh e List.mem_cons_self
-    obtain ⟨same, ok⟩ := harmless_step (R := R) (t := t) he hts hb
+    have step : lastBind (t.push e) R = lastBind t R ∧
+        ∀ ev, invEvOf (fun _ => none) e = some ev →
+          ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false ∧
+            (match ev with | .scopeEnd rs => rs.contains R | _ => false) = false := by
+      rcases he with hi | hc
+      · obtain ⟨same, none'⟩ := inert_step (R := R) (t := t) hi
+        exact ⟨same, fun ev hev => by rw [none'] at hev; cases hev⟩
+      · exact consume_step (R := R) (t := t) hc hts hb
+    obtain ⟨same, ok⟩ := step
     have hl' : lastBind (t.push e) R = some (i, ts, base) := same.trans hl
     have hv' : refValid (t.push e) R = true := Creation.valid_push hl hv e same ok
     exact ih (fun e' he' => hh e' (List.mem_cons_of_mem _ he')) (t.push e) i hl' hv'
+
+/-- Events that end no reference at all leave every reference valid. -/
+theorem refValid_extend_inert {R : Root} :
+    ∀ (evs : List Event), (∀ e ∈ evs, InertKind e.kind) → ∀ (t : History) (i : Nat)
+      (ts : List Place) (base : Option Place),
+      lastBind t R = some (i, ts, base) → refValid t R = true →
+      refValid (t ++ evs.toArray) R = true := by
+  intro evs
+  induction evs with
+  | nil =>
+    intro _ t i ts base hl hv
+    simpa using hv
+  | cons e es ih =>
+    intro hh t i ts base hl hv
+    rw [append_cons_toArray]
+    obtain ⟨same, none'⟩ := inert_step (R := R) (t := t) (hh e List.mem_cons_self)
+    have hl' : lastBind (t.push e) R = some (i, ts, base) := same.trans hl
+    have hv' : refValid (t.push e) R = true :=
+      Creation.valid_push hl hv e same (fun ev hev => by rw [none'] at hev; cases hev)
+    exact ih (fun e' he' => hh e' (List.mem_cons_of_mem _ he')) (t.push e) i ts base hl' hv'
 
 theorem lastBind_of_valid {t : History} {R : Root} (hv : refValid t R = true) :
     ∃ i ts base, lastBind t R = some (i, ts, base) := by
@@ -1322,7 +1359,7 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
     (hhold : ∀ g ∈ a.holders, g.invalid = none → NamedAvoids d s act g.name)
     (hholes : ∀ q ∈ holes, q.root ≠ d)
     (hrel : ∀ q ∈ releasing, q.root = d ∨ ∃ q' ∈ releasing', q'.root = q.root)
-    (hpart : (s'.root? d).isSome = true → ∃ q ∈ releasing', q.root = d)
+    (hpart : ∀ n, Root.binding act n = d → (s'.root? d).isSome = true → ∃ q ∈ releasing', q.root = d)
     (hrec : ∀ g ∈ a.holders, g.invalid = none → ∀ i ts base,
       lastBind trace (.binding act g.name) = some (i, ts, base) → RootsAvoid d ts base)
     (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
