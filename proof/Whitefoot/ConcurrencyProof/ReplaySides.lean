@@ -162,6 +162,13 @@ theorem finish (h : Adds R m n) (v : Held) : Adds R m { n with ended := some v }
   obtain ⟨es, eq, each⟩ := h
   exact ⟨es, eq, each⟩
 
+/-- A last return adds at most the scope end of the activation it ends. -/
+theorem lastReturn (h : Adds Calm m n) (s : StrandId) (act : ActId) :
+    Adds Calm m (n.lastReturn s act) := by
+  rcases Machine.lastReturn_cases n s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact h
+  · exact (h.emit (quiet_end _ _)).dropOne _
+
 theorem claims (h : Adds R m n) (xs : List Access) : Adds R m (n.noteClaims xs) := by
   induction xs generalizing n with
   | nil => exact h
@@ -338,6 +345,7 @@ theorem returnAdds {results : List Owned}
     all_goals first
       | (cases step; done)
       | (cases step; exact h.set _)
+      | (cases step; exact (h.lastReturn _ _).set _)
       | (cases step; exact (h.write ‹_›).set _)
   | cons g gs =>
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
