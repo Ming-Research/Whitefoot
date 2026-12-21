@@ -6452,12 +6452,16 @@ end PairParts
 Between two arrivals of one activation, other strands step. `SymRun.others`
 keeps a run at its point across such a step where it leaves what the state
 reads untouched (`untouchedB`): an ordinary root's place, a formal
-referent's captured places, and the validity of each value. A write to
+referent's captured places, the targets of the valid references a fact or
+carried form reads, and the validity of each value. A write to
 another strand's binding, with that strand's events added to the history,
 leaves the state covering the arrival. A write to a root's place or to a
 captured place does not, and neither does a write to another strand's
 binding that the state also gives a root of its own there: a second
-description cannot take in the other strand's write. -/
+description cannot take in the other strand's write. A write through a
+reference value that a fact reads touches the state; the same write through
+one that no clause reads does not; and a value's validity changing touches
+it. -/
 
 namespace OtherStrandWrites
 
@@ -6499,6 +6503,26 @@ def vD : SValuation := val aD [("entry x", u 1), ("entry p^", pairV 1 2 0), ("en
 def aD' : ArrivalAt cx := { aD with store := storeWith (o 1) (.owned (pairV 1 2 0)) (o 5) }
 #guard !untouchedB cx stD vD aD aD'
 #guard contentBad stD aD' vD
+
+/-- A value `r`, a reference to the other strand's binding `y`, valid where
+the history holds its root. -/
+def rNode : SNode cx := { name := "r", kind := .val .own, ty := T.ref T.pair }
+def readsR : Fact := { id := "reads r", cond := [], stated := .rel (.cmp .eq (n "r") (n "r")), source := .row }
+def stR : Cx := { st with nodes := rNode :: st.nodes, facts := readsR :: st.facts }
+def stN : Cx := { st with nodes := rNode :: st.nodes }
+def vR : SValuation := { v with own := fun x => if x == "r" then some (.ref bY) else v.own x }
+def aR : ArrivalAt cx := { a with history := [rootOf "r"] }
+def aR' : ArrivalAt cx := { aR with store := storeWith (o 1) (.owned (pairV 1 2 0)) (o 5) }
+
+-- (e) A fact reads `r`, so the frame reads `y` through it: writing `y` touches.
+#guard valueRefPlaces cx stR vR aR == [bY]
+#guard !untouchedB cx stR vR aR aR'
+-- (f) No fact or carried form reads `r`: the same write leaves it untouched.
+#guard valueRefPlaces cx stN vR aR == []
+#guard untouchedB cx stN vR aR aR'
+-- (g) Only the history changes, and `r` is no longer valid: touched.
+def aRh : ArrivalAt cx := { aR with history := [] }
+#guard !untouchedB cx stN vR aR aRh
 
 end OtherStrandWrites
 
