@@ -277,11 +277,11 @@ theorem write_ready {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
         obtain ⟨entry, _, _, _, rfl⟩ := h
         exact (ha q (List.mem_filterMap.mpr ⟨.ref q, List.mem_of_getElem? hj, rfl⟩)).subst entry.path
 
-def Writes (prog : Program Ty) (e : Ev Ty) : Prop :=
+def Writes (prog : OwnProgram Ty) (e : Ev Ty) : Prop :=
   ∀ sub ws, e.calledRow prog = some (sub, ws) →
     ∀ p ∈ ws, ∃ i, (i, .writes, p) ∈ sub
 
-theorem writes_at {prog : Program Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
+theorem writes_at {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
     (hw : writesFromRows prog = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
     Writes prog e := by
   intro sub ws h p hp
@@ -349,7 +349,7 @@ theorem assigned {src : Src Ty} (h : (evStep c a (.assign p src)).2 = []) :
     exact hok.2.1 (c.reject "OWN-17" s!"a write of a place projected from the dead binding {x}")
       (by simp [targetJudgment, hx, hd, hn])
 
-theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
+theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     (ht : evTyped c.tc prog fn c.body e = true) (hw : Writes prog e)
     (h : (evStep c a e).2 = []) (hp : p ∈ e.places) : placeReady c a p := by
   cases e with
@@ -572,7 +572,7 @@ theorem Declared.form (h : Declared b a) (c : Ctx Ty) {x : String} (hx : b.isRef
   · exact h
   · exact h.bindRef hx _ _
 
-theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared c.body a)
+theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Declared c.body a)
     (e : Ev Ty) (ht : evTyped c.tc prog fn c.body e = true) : Declared c.body (evStep c a e).1 := by
   cases e with
   | init x src | share x src t =>
@@ -688,7 +688,7 @@ theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup
   · simp only [Declared]
     split <;> first | exact (hj.atHeader _ _).enter _ _ | exact hj
 
-theorem declared_at {prog : Program Ty} {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {fn j : Nat}
+theorem declared_at {prog : OwnProgram Ty} {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {fn j : Nat}
     (hn : namesFormed prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hj : j < b.nodes.length) (hs : (analyzeBody tc pr b).pass.ins[j]? = some (some a)) :
     Declared b a := by
