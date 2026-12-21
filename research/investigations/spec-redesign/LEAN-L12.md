@@ -255,8 +255,11 @@ inputs at a cut `JoinObjectInputsHold` (#1600), the frozen values
 `JoinFrozenAgree` (#1601) and the starter's private words `JoinWordsAgree`
 (#1602). For that comparison `JoinReplayed` now hands on the replay's own
 relation for the frozen values and words the replay compares, not only for
-those the starter selects. The other three statements of the ordered replay,
-these six and `MemberJoinOrder` stay open in the table.
+those the starter selects. `ConcurrencyProof/ObjectRoots.lean` proves the
+three lifetime facts (#1599) from the one-step law of `MemberObjectPlaces.lean`
+and the reserved origins of `FrameStep.Inv`. The other three statements of the
+ordered replay, `JoinObjectInputsHold`, `JoinFrozenAgree`, `JoinWordsAgree`
+and `MemberJoinObjects` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
