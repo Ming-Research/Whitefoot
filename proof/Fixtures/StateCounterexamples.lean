@@ -4463,6 +4463,72 @@ example (r : Bool) :
     exact False.elim (List.not_mem_nil h)
   · cases r <;> rfl
 
+/-! ### The two statements piece 9 composes, on real-shaped calls
+
+`CallWritesCovered` (piece 9a) and `CallReadMapAgrees` (piece 9b) are
+premises of `callContinuationCovered_of`. Their computable conclusions are
+checked here on `nested`, which writes through `q` at the site `inner`, and
+on `readOnly`, which writes nothing and whose postcondition reads `arg^`.
+Each check has a control: a wrong value of the new input is rejected.
+`ReadMapAgrees` quantifies over the clause's read uses and their
+selections, so it is not decided whole; the check compares what the
+mapped clause reads in the frame of values with what the clause reads in
+the return frame. -/
+
+-- 9a: the state after the writes covers the returned arrival under a
+-- valuation that keeps every input before the call, and each node the
+-- writes add is named with the call's site.
+def writtenCovered (r : Bool) (written : Held) : Bool :=
+  let st := before r
+  let t := callWritten stSetting st nested
+  let w := (v r).supply [("inner write 0#0", some written)]
+  covered t (left r) w &&
+    t.nodes.all (fun n => st.has n.name || n.name.startsWith "inner ") &&
+    t.nodes.any (fun n => !st.has n.name)
+
+#guard writtenCovered false (o 9) && writtenCovered true (o 9)
+#guard !writtenCovered false (o 7) && !writtenCovered true (o 7)
+
+-- 9b on `nested`: the reads' state covers the returned arrival once the
+-- result and the frame's batch are supplied, and the result holds the
+-- returned value. A wrong written input is not covered, and a wrong
+-- result input does not give the returned value.
+def nestedReads (r : Bool) (written returned : Held) : Bool × Bool :=
+  let (s, m) := callReadMap stSetting (before r) nested
+  let f := returnFrame stSetting (nestedArgs r) (entryOf "out" u64 (o 0))
+    (a r).store (left r).store (left r).history
+  let w := (v r).supply [("inner write 0#0", some written)]
+  let w' := w.supply (("answer", some returned) :: m.batch stSetting f)
+  let g := frameOf stSetting s (evalAll stSetting w' s) (left r).entry (left r).store (left r).history
+  (covered s (left r) w',
+    sameHeld (contentIn (evalAll stSetting w' s) "answer") (some (o 0)) &&
+      (g.lookup "answer").any (fun e => sameHeld (some e.held) (some (o 0))))
+
+#guard [false, true].all fun r => nestedReads r (o 9) (o 0) == (true, true)
+#guard [false, true].all fun r => !(nestedReads r (o 7) (o 0)).1 && !(nestedReads r (o 9) (o 3)).2
+
+-- 9b on `readOnly`: the clause's exit read `arg^[1]` reads 9 in the return
+-- frame, and its mapped read reads 9 in the frame of values when the
+-- input comes from that return frame. Giving the input the entry value
+-- [3, 7] instead makes the two frames disagree, and a return frame whose
+-- `arg` is the second slot does not read 9 at all.
+def exitRead : Term := .index (deref "arg") (lit 1)
+
+def readOnlyReads (f : RelFrame stSetting.toRelSetting) (input : Option (List Int)) :
+    Bool × Option Int × Option Int :=
+  let (s, m) := callReadMap stSetting (after false) readOnly
+  let batch := (m.batch stSetting f).map fun (x, h) =>
+    match input with
+    | some xs => (x, some (.owned (versionOf false xs)))
+    | none => (x, h)
+  let w := (v false).supply (("answer", some (o 0)) :: batch)
+  let g := frameOf stSetting s (evalAll stSetting w s) (left false).entry (left false).store f.history
+  (covered s (left false) w, evalInt setting f exitRead, evalInt setting g (Term.toValues m [] exitRead))
+
+#guard readOnlyReads (returnAt (capture false)) none == (true, some 9, some 9)
+#guard (readOnlyReads (returnAt (capture false)) (some [3, 7])).2 == (some 9, some 7)
+#guard (readOnlyReads (returnAt (.ref (slot 1))) none).2.1 != some 9
+
 -- EFF-5 compares even an entry read with the other argument's
 -- write. A position depending on the result ranges over the array.
 def competing (r : Bool) (idx : Term) (initial : Bool := false) : Bool :=
