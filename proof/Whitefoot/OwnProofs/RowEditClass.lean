@@ -29,6 +29,7 @@ theorem prefix_concat' {l₁ l₂ : List Nat} {a : Nat} (h : l₁ <+: l₂ ++ [a
          rw [← List.append_assoc] at ht
          exact ⟨u, (List.append_inj' ht rfl).1⟩)
 
+omit [DecidableEq Ty] in
 /-- A place at a descriptor word of a storage is no typed address, so a place that covers the
 word is above the storage or the word. -/
 theorem word_covered {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {a Q : Place} {t : Ty}

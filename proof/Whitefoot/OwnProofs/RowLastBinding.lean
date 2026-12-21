@@ -310,6 +310,7 @@ theorem selFitsExcept_congr {tc : TypeCells Ty} {u s : Store} {t : Ty} {holes : 
       exact ⟨fun h q hq => by rw [← each q hq]; exact h q hq,
         fun h q hq => by rw [each q hq]; exact h q hq⟩
 
+omit [DecidableEq Ty] in
 /-- The fit of a held selection reads only the values at its places. -/
 theorem heldFits_congr {tc : TypeCells Ty} {u s : Store} {holes : List Place} {b : Body Ty}
     {x : String} {sel : Sel} (same : ∀ q ∈ sel.places, u.get? q = s.get? q) :

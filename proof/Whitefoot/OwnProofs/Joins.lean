@@ -647,6 +647,7 @@ theorem Good.withBoundWrites (ha : Good allow a) (ws : List (BoundWrite Ty)) :
     Good allow { a with boundWrites := ws } :=
   ⟨ha.liveScope, ha.liveNodup, ha.holders⟩
 
+omit [DecidableEq Ty] in
 theorem Good.recordWrite (ha : Good allow a) (ws : List (Loc Ty)) : Good allow (a.recordWrite ws) :=
   ha.withBoundWrites _
 

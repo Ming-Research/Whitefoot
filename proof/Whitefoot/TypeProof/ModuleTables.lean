@@ -322,7 +322,7 @@ private theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
   | cons x xs ih =>
     by_cases e : x.1 = i
     · simp [e]
-    · simp [List.find?_cons, List.filter_cons, e]
+    · simp [e]
 
 theorem mem_keys {inv : Inventory} {i : DeclId} {c : Cap} :
     (i, c) ∈ keys inv ↔ ∃ d, (i, d) ∈ inv.decls.filter (·.1 == i) ∧ c ∈ capsOf d.cparams := by

@@ -228,6 +228,7 @@ theorem ChildOf.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {i 
     exact ⟨fn, k, b, t, h1, h2, h3, r.fit _ t (r.res.symm.trans hn) h4⟩
   · exact ⟨y, strandAt_setL_other hy he, hk⟩
 
+omit [DecidableEq Ty] in
 theorem Joining.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {ids : List StrandId}
     {next : P} (r : Replaces tc prog nodeOf xs st st') (h : Joining tc prog nodeOf xs g ids next) :
     Joining tc prog nodeOf (setL xs st') g ids next := by
@@ -288,6 +289,7 @@ theorem ChildOf.append {xs : List (Strand P)} {c : Strand P} {g : Frame P} {i : 
   obtain ⟨y, hy, hk⟩ := h
   exact ⟨y, strandAt_append_some hy, hk⟩
 
+omit [DecidableEq Ty] in
 theorem Joining.append {xs : List (Strand P)} {c : Strand P} {g : Frame P} {ids : List StrandId}
     {next : P} (h : Joining tc prog nodeOf xs g ids next) : Joining tc prog nodeOf (xs ++ [c]) g ids next := by
   obtain ⟨fn, j, b, node, h1, h2, h3, h4, h5, h6⟩ := h

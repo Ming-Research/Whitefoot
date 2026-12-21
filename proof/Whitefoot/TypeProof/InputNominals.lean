@@ -441,7 +441,7 @@ private theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
   | cons x xs ih =>
     by_cases e : x.1 = i
     · simp [e]
-    · simp [List.find?_cons, List.filter_cons, e]
+    · simp [e]
 
 theorem find_eq {a b : Inventory} {i : DeclId} (h : a.decls.filter (·.1 == i) = b.decls.filter (·.1 == i)) :
     a.find? i = b.find? i := by

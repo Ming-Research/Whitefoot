@@ -448,6 +448,7 @@ theorem allRead_symRead (b : Body Ty) (i : Sym) : AllRead (symRead b i) := by
   · simp at h; subst h; rfl
   · simp at h
 
+omit [DecidableEq Ty] in
 theorem allRead_wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : AllRead [wordRead ls p w] :=
   AllRead.single rfl
 
@@ -672,6 +673,7 @@ theorem any_measure_of_last {l : List (StepR Ty)} {i : Nat} (h : l.getLast? = so
   rw [hys]
   simp [StepR.isMeasure]
 
+omit [DecidableEq Ty] in
 theorem through_of_last {a : AState Ty} {p : RPlace Ty} {i : Nat}
     (h : p.steps.getLast? = some (.measure i)) : ∀ l ∈ resolve a p, l.throughMeasure = true := by
   intro l hl

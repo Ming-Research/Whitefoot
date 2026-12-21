@@ -168,6 +168,7 @@ private theorem keepsTests_of {strand origin : StrandId} {a : Access} {w : RowSe
   rw [ev]
   simp [targets, base]
 
+omit [DecidableEq Ty] in
 /-- A write, or the marked take of an update, passes REF-2's test of every
 selected place and of a range's base. -/
 theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume ∧ a.updateTarget = true)
@@ -181,6 +182,7 @@ theorem keeps_write {a : Access} (kind : a.kind = .write ∨ a.kind = .consume �
     · simp [invEvOf, take, marked]
   exact keepsTests_of ev (any_false fun q hq => targets q hq) (option_any_false fun b hb => base b hb)
 
+omit [DecidableEq Ty] in
 /-- An unmarked consumption passes the test of every selected place and of
 a range's base. -/
 theorem keeps_consume {a : Access} (kind : a.kind = .consume) (mark : a.updateTarget = false)
@@ -358,6 +360,7 @@ theorem primitive_no_cover {tc : TypeCells Ty} {s : Store} {rt : Root → Option
         simp [prim] at hnp
       | cons i rest => simp [RowEdit.route, prim] at hb'
 
+omit [DecidableEq Ty] in
 /-- The tests of a write at a place of a primitive type. -/
 theorem write_primitive {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {w : RowSelection Ty} {a : Place} {t : Ty} (prim : tc.primitive t = true)
