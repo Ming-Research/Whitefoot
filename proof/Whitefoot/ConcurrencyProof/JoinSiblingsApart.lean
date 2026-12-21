@@ -20,7 +20,8 @@ activation, which is below `z'`. Two accesses that both lie outside their
 own storage are covered by the views of the two members, whose places
 `SeparationSound` keeps apart where the pair judgment permits the site.
 Only the one pair of accumulating accesses of one cell is left to the cell
-itself; `ChildSources.cells` keeps `z`'s accesses off the cells.
+itself; `ChildSources.cells` keeps `z`'s accesses outside its own storage
+off the cells.
 -/
 
 namespace Kernel
@@ -133,13 +134,15 @@ theorem coverAt {b : MemberSite P} {z : StrandId} {k : MemberKey} {u : Machine P
 /-- Two accesses of two different direct children, the second a write, are
 apart: the places of their members' views are apart where the site's pair
 judgment permits it, and the one pair of accumulating accesses of a cell
-lies under the cell, which the first access avoids. -/
+lies under the cell, which the first access avoids where it is outside its
+member's own storage. -/
 theorem pairApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : Machine P}
     {a d : Access} (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
     (left : b.Starts z k) (right : b.Starts w l) (ne : k.index ≠ l.index)
     (memberR : (w, l) ∈ n.members) (memberL : (z, k) ∈ n'.members)
     (covA : AccessCovered V den n z k a) (covD : AccessCovered V den n' w l d)
-    (writing : d.writes = true) (noCell : ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true) :
+    (writing : d.writes = true)
+    (noCell : ¬ OwnRoot z a.place.root → ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true) :
     d.place.overlaps a.place = false := by
   by_cases root : d.place.root = a.place.root
   case neg => exact ov_overlaps_of_root root
@@ -167,7 +170,7 @@ theorem pairApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' : 
     · simp [hq] at unknown
     · cases Option.some.inj (hq'.symm.trans hq)
       rw [chosen x hx] at cover
-      exact noCell _ (List.getElem_mem hd) cover
+      exact noCell notLeft _ (List.getElem_mem hd) cover
   have ordinary : accumulatingPair ((V k.origin k.site).acc J) u1.use v1.use = false := by
     simpa using both
   have hw := vw writing
