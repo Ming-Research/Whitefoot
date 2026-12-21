@@ -68,11 +68,8 @@ theorem owner_not_program {nm : String} {e : DeclId} {dd : Decl}
     e ≠ .program k name := by
   intro he
   subst he
-  have mem : (DeclId.program k name, dd) ∈ Prelude.decls := List.mem_of_find?_eq_some h
-  have fixed : Prelude.decls.all
-      (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
-  have bad : false = true := List.all_eq_true.mp fixed _ mem
-  contradiction
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp h
+  simp at eq
 
 variable {u0 : Modules.BoundUnit}
 

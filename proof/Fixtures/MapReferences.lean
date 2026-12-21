@@ -78,7 +78,7 @@ private def header : AState Ty :=
 
 -- Both calls pass only map locations below an incoming parameter. Only
 -- the second selection through the alias depends on a local key set.
-private def tailProgram (localSet : Bool) : Program Ty :=
+private def tailProgram (localSet : Bool) : OwnProgram Ty :=
   let source := if localSet then wholeOf "tmp" else via "ks"
   let args := [Arg.ref (via "m"), .ref (via "ks"), .ref (via "picked")]
   [{ params := [("m", mapTy, .ref), ("ks", keySetTy, .ref), ("es", viewTy, .ref)]

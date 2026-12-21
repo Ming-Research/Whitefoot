@@ -295,7 +295,7 @@ theorem SelectorsLive.entries {a : AState Ty} (ha : SelectorsLive a) (ht : Targe
 /-! ## Every event -/
 
 theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : TargetsLive a) (c : Ctx Ty)
-    {prog : Program Ty} {fn : Nat} (e : Ev Ty) (hf : EvFormed c prog fn e) :
+    {prog : OwnProgram Ty} {fn : Nat} (e : Ev Ty) (hf : EvFormed c prog fn e) :
     SelectorsLive (evStep c a e).1 := by
   cases e with
   | init => exact ((ha.leaves _ _).write _ _).bind _
@@ -371,7 +371,7 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
   | atomicEnd => exact ha.invalidate _ _ _
 
 theorem SelectorsLive.events {a : AState Ty} (ha : SelectorsLive a) (ht : TargetsLive a) (c : Ctx Ty)
-    {prog : Program Ty} {fn : Nat} (es : List (Ev Ty)) (hf : ∀ e ∈ es, EvFormed c prog fn e) :
+    {prog : OwnProgram Ty} {fn : Nat} (es : List (Ev Ty)) (hf : ∀ e ∈ es, EvFormed c prog fn e) :
     SelectorsLive (es.foldl (fun s e => (evStep c s e).1) a) := by
   have both : SelectorsLive (es.foldl (fun s e => (evStep c s e).1) a) ∧
       TargetsLive (es.foldl (fun s e => (evStep c s e).1) a) :=
@@ -570,7 +570,7 @@ theorem input_selectors (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Ho
 
 /-- The settled pass keeps each key set a valid reference depends on live
 on entry to and after each node. -/
-theorem pass_selectors_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
+theorem pass_selectors_live {prog : OwnProgram Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
     (hp : FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass extra)
     (hform : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     (hn : NodesFormed tc (ask fn) prog fn b) (j : Nat) (hj : j < b.nodes.length) :

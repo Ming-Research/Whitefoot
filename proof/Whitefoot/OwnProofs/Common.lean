@@ -687,7 +687,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : V
 
 /-- The key sets each name the node binds holds are those its holder after
 the node records. -/
-theorem stepLeaves_selectors {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
+theorem stepLeaves_selectors {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
     (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :

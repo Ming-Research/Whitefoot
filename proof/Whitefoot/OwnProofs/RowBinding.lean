@@ -197,7 +197,7 @@ its entry binding. Selecting entries also brings in the set operand's
 own place, even when the selection contains no entries. -/
 def BindingSelectors : Prop :=
   ∀ (T : Type) [DecidableEq T] (c : Ctx T) (s : CaptureState T) (e : Ev T)
-    (h : Holder T) (p : RPlace T) (prog : Program T) (fn : Nat) (val : Valuation)
+    (h : Holder T) (p : RPlace T) (prog : OwnProgram T) (fn : Nat) (val : Valuation)
     (entry now : Store) (act : ActId),
     evTyped c.tc prog fn c.body e = true → e.referentFormed c = true →
     (evStep c s.input e).2 = [] → h ∈ (evStep c s.input e).1.holders →
