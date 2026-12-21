@@ -132,9 +132,25 @@ from `listArtifacts({latest: true})`, which keeps the highest ID of each name
 `src/merge/merge-artifacts.ts`). A rerun that ran a group job (or one of fast.yml's
 jobs) again would therefore leave two `junit-<job>` artifacts of which the merge may
 take either one. The four runs that can still be read hold no such case, and the
-other 48 cannot be read, so this says nothing about how often it happens. The two
-merges are left as they are: making them take the later artifact would replace the
-merge action in `gate.yml` and `fast.yml` by the selection the four results jobs use,
-and change `gate.yml`'s step that reads the merge's output. A separate item should do
-it if reruns of group jobs show up. Which `test-results` artifact the engine reads
-after a rerun that left two is a question for the engine, not for these workflows.
+other 48 cannot be read, so this says nothing about how often it happens.
+
+**The merges of `gate.yml` and `fast.yml` (work 1651).** Both now choose by creation
+time, as the four results jobs do. A step lists the run's artifacts, keeps for each
+`junit-*` name the non-expired artifact with the latest `created_at`, fetches it by ID
+and unzips it into one directory, listing again after waits of 5, 10, 20 and 40 s
+while a listing or a fetch fails (a failed listing is kept apart from `jq`, since a
+pipe takes the status of `jq` and would read it as an empty list); an
+ordinary `upload-artifact@v4` then publishes the directory as `test-results`, and the
+Gate's step that downloads it back and checks its digest is unchanged. A listing
+that succeeds and holds no `junit-*` is not retried, as the merge listed once.
+Not covered: after a rerun, a new attempt's `junit-<job>` that the listing does not
+show yet leaves the earlier attempt's artifact of that name as the latest, and
+fast.yml's wait, which looks only for a name, passes on it. Telling the attempts
+apart needs each job's start time against each artifact's creation time, and a rerun
+of failed jobs keeps the earlier attempt's artifacts of the jobs that passed, so the
+rule cannot be checked on the 4 readable reruns. The engine runs `gate.yml` and
+`fast.yml` from main's file, so the new steps first ran on GitHub's artifacts in a
+temporary workflow on a trial branch, which extracted the steps from `gate.yml` and
+ran them over two uploaded `junit-*` artifacts and a `stages-*` one. Which
+`test-results` artifact the engine reads after a rerun that left two is a question for
+the engine, not for these workflows.

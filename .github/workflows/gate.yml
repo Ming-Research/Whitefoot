@@ -63,8 +63,8 @@
 # Its group jobs are named `<group> (<os>) of <commit>` so an ordinary run
 # can distinguish them from its own. Each group job writes JUnit XML for its
 # tests and steps, plus timing and budget CSVs and each job's runner report (.github/junit.py).
-# `Gate on both platforms` merges those files into `test-results` for the
-# engine. Its verdict requires this run's matrix to be green and the merged
+# `Gate on both platforms` puts those files, the latest of each job's by
+# creation time, into `test-results` for the engine. Its verdict requires this run's matrix to be green and the merged
 # artifact to contain both timing CSVs for every group job.
 name: gate
 
@@ -570,15 +570,43 @@ jobs:
           [ -f "$script" ] || script=default-branch/.github/gate-both-platforms.sh
           sh "$script"
       # The results of every group job, in the one artifact the engine reads.
-      # A failed group may have left partial results. A merge failure on a
-      # successful matrix is a collection fault.
-      - uses: actions/upload-artifact/merge@v4
-        id: merge-results
+      # A failed group may have left partial results. A failure to collect on
+      # a successful matrix is a collection fault.
+      - name: Collect the latest results of each job
         if: ${{ inputs.call }}
+        continue-on-error: ${{ needs.gate.result != 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The run's list orders artifacts by ID, not by creation, so a rerun's
+          # artifact is found by its creation time: the latest of each name wins.
+          # The listing is kept apart from jq, so that a failed listing is not
+          # read as an empty one.
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            rm -rf "$RUNNER_TEMP/collected"
+            mkdir -p "$RUNNER_TEMP/collected"
+            listing=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100") ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            ids=$(printf '%s' "$listing" |
+              jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("junit-"))] | group_by(.name)[] | max_by(.created_at) | .id') || continue
+            failed=
+            for id in $ids; do
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/junit-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/junit-$id.zip" -d "$RUNNER_TEMP/collected"; } ||
+                { echo "Artifact $id could not be fetched yet."; failed=1; }
+            done
+            [ -z "$failed" ] && exit 0
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        id: merge-results
+        if: ${{ !cancelled() && inputs.call }}
         continue-on-error: ${{ needs.gate.result != 'success' }}
         with:
           name: test-results
-          pattern: junit-*
+          path: ${{ runner.temp }}/collected
+          if-no-files-found: error
       # A rerun can see a previous attempt's artifact under the same name.
       - name: Download merged test results
         if: ${{ !cancelled() && inputs.call && steps.merge-results.outcome == 'success' }}
