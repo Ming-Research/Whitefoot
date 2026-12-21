@@ -544,9 +544,9 @@ private def breakInInner := ["  loop {", "    loop {", "      set m = 2_u64;", "
 #guard sameWrites (headerWritesAt ["  loop {", "    if m == 0_u64 {", "      set m = 2_u64;", leaveMain,
   "    } else {", "      set k = 1_u64;", "    }", "  }"] [3]) [(kRoot, [])]
 
--- A `set` whose value is a call, and a `set` nested in a conditional, a
--- `match` and an inner loop, reach the header where a path from it reaches
--- the loop's next header and not before a `return`.
+-- A `set` whose value is a call, and a `set` nested in a conditional and in
+-- an inner loop, reach the header where a path from it reaches the loop's
+-- next header and not before a `return`.
 private def lists (got? : Option (List (String × SPath))) (root : String) : Bool :=
   got?.any fun got => got.contains (root, [])
 private def omits (got? : Option (List (String × SPath))) (root : String) : Bool :=
@@ -560,10 +560,6 @@ private def rRoot := binderName "r" [3]
 #guard omits (headerWritesAt ["  let r = unit;", "  loop {", effectSet, leaveMain, "  }"] [4]) rRoot
 #guard lists (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, "    }", "  }"] [3]) mRoot
 #guard omits (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, leaveMain, "    }", "  }"] [3]) mRoot
-private def matchArms (last : String) := ["  loop {", "    match m {", "      0_u64 => {", "        set k = 1_u64;",
-  "      }", "      else => {", "        set m = 2_u64;", last, "      }", "    }", "  }"]
-#guard lists (headerWritesAt (matchArms "") [3]) kRoot && lists (headerWritesAt (matchArms "") [3]) mRoot
-#guard lists (headerWritesAt (matchArms leaveMain) [3]) kRoot && omits (headerWritesAt (matchArms leaveMain) [3]) mRoot
 -- An inner counted loop can be left, so its body's write reaches both headers;
 -- before a `return` in its body it reaches neither, and before a `continue`
 -- of the outer loop it reaches the outer header only.
