@@ -36,7 +36,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
-pub(crate) use table::fixed_measure;
+pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
 use facts::Fact;

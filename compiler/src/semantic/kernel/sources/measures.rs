@@ -15,8 +15,10 @@ use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::{Step, ValueId};
-use crate::semantic::kernel::state::{Point, State, StateFailure};
-use crate::semantic::model::{CheckedConstant, CheckedMeasure, CheckedType, CheckedValue, MeasureCell};
+use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
+use crate::semantic::model::{
+    CheckedConst, CheckedConstant, CheckedMeasure, CheckedType, CheckedValue, IntegerType, MeasureCell,
+};
 
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Option<Fact> {
     relation(&sum(left, 0), written, &sum(right, constant)).map(Fact::Relation)
@@ -123,8 +125,17 @@ fn measure_facts(
         return Ok(Vec::new());
     };
     let mut facts = Vec::new();
-    if let Some(fixed) = state.fixed_measure_value(ty, measure)? {
-        facts.extend(holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0));
+    match fixed_measure_const(ty, measure) {
+        Some(CheckedConst::Value(constant)) => {
+            facts.extend(holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)));
+        }
+        // [MSR-6] at the symbolic instance the const generic the type
+        // names is one symbolic constant.
+        Some(CheckedConst::Parameter(declaration)) => {
+            let fixed = state.const_generic(declaration, IntegerType::U64)?;
+            facts.extend(holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0));
+        }
+        Some(CheckedConst::Derived(_)) | None => {}
     }
     if measure == CheckedMeasure::Length
         && matches!(ty, CheckedType::Window { .. })
