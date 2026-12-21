@@ -3606,7 +3606,9 @@ now refused by it at that step: `fitsAfter`'s old instances `unitStruct`,
 reference `escapeThroughParam` and `unresolvedWrite` write, the rings
 `droppedHandle` and `misfitAtExit` write (whose runs still lose a handle,
 `handleLost`), the moves of another handle in `twice` and `thrice`, and the
-boxes `boxBeforeCall` and `boxBeforeUpdate` write over a word.
+boxes `boxBeforeCall` and `boxBeforeUpdate` write over a word, and the
+word `middlePair` writes over a pair, which was refused at its formation's
+source.
 
 **Each fit clause keeps an instance only it refuses** (`fitAloneRefuses` in
 `Fixtures/OwnershipCounterexamples.lean`: the writes match their sources at
