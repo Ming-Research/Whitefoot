@@ -1464,7 +1464,7 @@ private theorem advance_newest {P : Type} {reach : StrandReach} {row next : Row 
 
 /-- The newest record of a binding in a row prefix binds the reference the
 binding holds, so a lookup in the records finds it or finds nothing. -/
-private theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row P}
+theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row P}
     {initial s : Store} {prior : List RowEvent}
     (path : RowPrefix reach start initial row s prior)
     (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →

@@ -268,7 +268,7 @@ private theorem item_node {enc : Encoding} (faithful : EncodingFaithful enc)
       rfl
     cases t with
     | named i' us' ds' =>
-      obtain ⟨q, k, rest, dst, cls, rfl, get, body⟩ := named_head read
+      obtain ⟨q, k, rest, dst, cls, rfl, get, body, -⟩ := named_head read
       rw [body] at hy
       obtain ⟨a, ha, part⟩ := expanded_type (t := .named i' us' ds') faithful hy (by
         simp [expandItemAt, ordinary_target get, read]
