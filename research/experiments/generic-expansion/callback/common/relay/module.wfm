@@ -1,0 +1,1 @@
+public fn forward<fn work() -> result: u8 pure>() -> result: u8 pure doc "Supplies a status code.";

@@ -28,8 +28,8 @@ private theorem Earlier.kill (ha : Earlier h input a) (x : String) :
     Earlier h input (a.kill x) := ha
 
 private theorem Earlier.bindRef (ha : Earlier h input a) {x : String} (ne : h.name ≠ x)
-    (ls : List (Loc Ty)) (subjects : List (Loc Ty × RPlace Ty)) :
-    Earlier h input (a.bindRef x ls subjects) := by
+    (ls : List (Loc Ty)) (subjects : RefSubjects Ty) {capturedRange : Bool} :
+    Earlier h input (a.bindRef x ls subjects capturedRange) := by
   intro valid mem
   rcases List.mem_append.mp mem with old | fresh
   · exact ha valid (List.mem_filter.mp old).1
@@ -38,6 +38,9 @@ private theorem Earlier.bindRef (ha : Earlier h input a) {x : String} (ne : h.na
 private theorem Earlier.exit (ha : Earlier h input a) (names : List String) :
     Earlier h input (a.exit names) :=
   fun valid mem => ha valid (List.mem_filter.mp mem).1
+
+private theorem Earlier.recordWrite (ha : Earlier h input a) (targets : List (Loc Ty)) :
+    Earlier h input (a.recordWrite targets) := ha
 
 variable [DecidableEq Ty]
 
@@ -61,8 +64,9 @@ private theorem Earlier.consume (ha : Earlier h input a) (c : Ctx Ty) (p : RPlac
     Earlier h input (consumeEffect c a p) := by
   unfold consumeEffect
   split
-  · exact (ha.invalidate _ _ _).kill _
-  · exact fold_inv (Earlier h input) ha (fun _ hs _ _ => hs.invalidate _ _ _)
+  · exact ((ha.invalidate _ _ _).kill _).recordWrite _
+  · apply Earlier.recordWrite
+    exact fold_inv (Earlier h input) ha (fun _ hs _ _ => hs.invalidate _ _ _)
 
 private theorem Earlier.leaf (ha : Earlier h input a) (c : Ctx Ty) (l : Leaf Ty) :
     Earlier h input (useLeaf c a l).1 := by
@@ -155,13 +159,13 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     exact fun _ hs _ _ => (hs.write _ _).bind _
   | call => exact ha.call _ _ _ _
   | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
-  | pop =>
+  | pop base x =>
     simp only [evStep, popStep]
     split
     · exact ha
     · split
       · exact ((ha.window _ _ _ _).write _ _).bind _
-      · exact ((ha.invalidate _ _ _).write _ _).bind _
+      · exact (((ha.recordWrite (resolve a base)).invalidate _ _ _).write _ _).bind x
   | scopeExit => exact (ha.invalidate _ _ _).exit _
   | start => exact ha.leaves _ _
   | joinOne | handle => exact (ha.write _ _).bind _

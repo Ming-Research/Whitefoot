@@ -3,10 +3,9 @@
 Newest first. One entry per change of the active specification,
 `kernel-spec.md`: a `## <date> <title>` heading, `Rules:` naming every rule
 added, changed or retired, and a concise `Summary:` of the change and its
-selection ground. The form is the design tree log's, with `Rules:` in place of
-`Nodes:`. The entry is committed with the change, and `make design-ready`
-requires a new entry whenever the active specification changes; it cannot tell
-whether `Rules:` names every changed rule. An entry is never edited and a new
+selection ground. The entry is committed with the change, and
+`make design-ready` requires a new entry whenever the active specification
+changes; it cannot tell whether `Rules:` names every changed rule. An entry is never edited and a new
 one goes first. Blank lines between entries do not matter, and the file merges
 with git's union driver, so two branches that each add an entry both keep it.
 Older entries also carry an `Owner-approved:` line, a field since retired.
@@ -21,6 +20,12 @@ entry by its date and title until it merges and by its version after. An
 archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
+
+## 2026-12-19 an empty waiting-frame spare leaves the heap reading
+
+Rules: changed PRE-2
+
+Summary: PRE-2 counted live pool grants and excluded unused reserves without classifying the empty frame block a context retains. The runtime kept counting that grant until it returned the block to the pool. The owner chose option 2 of `spare-chunk-counting` (#1535): an empty frame spare is unused reserve, moving into it releases the grant for heap accounting, and reuse adds the grant back. Keeping it available avoids a pool lock on reuse and leaves server heap limits free of the idle capacity.
 
 ## 2026-12-19 a field move preserves the obligation of a nodrop declaration
 

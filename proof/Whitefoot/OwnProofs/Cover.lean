@@ -215,52 +215,47 @@ theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty
   obtain ⟨r, hr, hrq⟩ := prefixCovers hnd hq (e.path.place (Ty := Ty)).steps.length
   exact ⟨r, hr, ov_covers_trans hrq hqa⟩
 
-omit [DecidableEq Ty] in
-/-- A row step extends a single place by its part number. It cannot
-project a field, payload or measure from a selection of elements. -/
-private theorem rowStepTarget (s : RowStep) (o : Option Sel) {q : Place}
-    (h : q ∈ ovPlaces (ovStep tc val st o s.toStepR)) :
-    ∃ p ∈ ovPlaces o, p.below [s.part] = q := by
-  cases o with
-  | none => exact absurd h ov_mem_none
-  | some sel =>
-    cases sel with
-    | one p =>
-      refine ⟨p, ov_mem_one.mpr rfl, ?_⟩
-      cases s <;> exact (ov_mem_one.mp h).symm
-    | elems b es => cases s <;> exact absurd h ov_mem_none
+/-- A place of a state's storage is selected from a reference parameter's
+entry or from an atomic statement's binding. -/
+private theorem stateRoot {r : SRoot} {q : Place} (hq : q ∈ ovPlaces (rootSel st act r))
+    {o : ObjId} (ho : q.root = .state o) : (∃ x, r = .refParam x) ∨ ∃ y, r = .state y := by
+  cases r with
+  | refParam x => exact .inl ⟨x, rfl⟩
+  | state y => exact .inr ⟨y, rfl⟩
+  | binding x =>
+    have h : q = Place.binding act x := ov_mem_one.mp hq
+    simp [h, Place.binding] at ho
+  | constant x =>
+    have h : q = ⟨.constant x, []⟩ := ov_mem_one.mp hq
+    rw [h] at ho
+    cases ho
 
-omit [DecidableEq Ty] in
-private theorem rowStepsTarget (steps : List RowStep) (o : Option Sel) {q : Place}
-    (h : q ∈ ovPlaces ((steps.map RowStep.toStepR).foldl (ovStep tc val st) o)) :
-    ∃ p ∈ ovPlaces o, p.below (steps.map RowStep.part) = q := by
-  induction steps generalizing o with
-  | nil => exact ⟨q, h, by simp [Place.below]⟩
-  | cons s ss ih =>
-    obtain ⟨r, hr, rfl⟩ := ih (ovStep tc val st o s.toStepR) h
-    obtain ⟨p, hp, rfl⟩ := rowStepTarget s o hr
-    exact ⟨p, hp, by simp [Place.below]⟩
+/-- With no referent step left, a selection covering a state's place starts
+at a reference parameter or at an atomic statement's binding. -/
+private theorem stateParam {p : RPlace Ty} {q a : Place}
+    (hnd : ∀ s ∈ p.steps, s ≠ .deref) (hq : q ∈ selPlaces tc val st act p)
+    (hqa : q.covers a = true) {o : ObjId} (ho : a.root = .state o) :
+    (∃ x, p.root = .refParam x) ∨ ∃ y, p.root = .state y := by
+  rw [ov_selPlaces, ov_conc_fold] at hq
+  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd p.steps hnd (rootSel st act p.root) q hq
+  apply stateRoot hr (o := o)
+  rw [← (ov_covers_iff.mp (ov_covers_trans hrq hqa)).1]
+  exact ho
+
+/-- A location the row check admits has no referent step in its known path. -/
+private theorem knownNoDeref {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty}
+    (hu : underRow tc pr row true l = true) : ∀ s ∈ l.known.steps, s ≠ .deref := by
+  unfold underRow at hu
+  obtain ⟨hd, _⟩ := Bool.and_eq_true_iff.mp hu
+  intro s hs he
+  subst s
+  simp [RPlace.hasDeref] at hd
+  exact hd hs
 
 private theorem rowPathSame {st' : Store} (path : RowPath)
     (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
     selPlaces tc val st act path.place = selPlaces tc val st' act path.place := by
   rw [ov_selPlaces, ov_selPlaces, row_path_selection_eq path h]
-
-/-- Every successful selection comes from a held target. This direction
-also handles the empty row path of a range, which selects its elements. -/
-private theorem belowEntry (path : RowPath) {q : Place}
-    (h : q ∈ selPlaces tc val st act path.place) :
-    q ∈ (heldTargets st (.binding act (entryName path.param))).map (·.below path.below) := by
-  have he : heldTargets st (.binding act (entryName path.param)) =
-      ovPlaces (rootSel st act (.refParam path.param)) := by
-    simp only [heldTargets, rootSel]
-    cases st.root? (.binding act (entryName path.param)) with
-    | none => rfl
-    | some v => cases v <;> rfl
-  rw [ov_selPlaces, ov_conc_fold] at h
-  rw [he, List.mem_map]
-  exact rowStepsTarget (tc := tc) (val := val) (st := st) path.steps
-    (rootSel st act (.refParam path.param)) h
 
 end
 
@@ -275,7 +270,6 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
     (hb : R.prog[fn]? = some b) (hres : R.result m st f = .ok store evs ctl)
     {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) (ho : OutsideActivation f.act a.place) :
     ∃ e ∈ b.row, e.cat = .writes ∧ ∃ q ∈ R.places m f e.path.place,
-      q ∈ (heldTargets m.store (.binding f.act (entryName e.path.param))).map (·.below e.path.below) ∧
       q.covers a.place = true := by
   obtain ⟨fn', j', hn, hstep⟩ := realizes_at hreal hrun
   rw [hnode] at hn
@@ -293,17 +287,57 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc (.inl ho)
   rw [hroot, rowPathSame (st := formationStore m.store now f.act (.refParam e.path.param)) (st' := m.store) e.path
     (Store.root?_setRoot_self _ _ _)] at hq
-  exact ⟨e, he, hcat, q, hq, belowEntry e.path hq, hqa⟩
+  exact ⟨e, he, hcat, q, hq, hqa⟩
 
 theorem writesUnderRow : WritesUnderRow := by
   intro C P Ty _ _ R m s st f fn j b a store evs ctl hr hrun hn hb _ _ hres acc ha hw ho
-  obtain ⟨e, he, hcat, q, _, hq, hqa⟩ := stepWriteCover hr.1 hrun hn hb hres ha hw ho
+  obtain ⟨e, he, hcat, q, hq, hqa⟩ := stepWriteCover hr.1 hrun hn hb hres ha hw ho
+  rw [Realized.places, selPlaces_entry] at hq
   exact ⟨e, he, hcat, q, hq, hqa⟩
 
 theorem effectCover : EffectCover := by
   intro C P Ty _ _ R m st f fn j b hr hb store evs ctl hres a ha hw ho
   obtain ⟨hp, ⟨s, hrun⟩, hn⟩ := hr
-  obtain ⟨e, he, hcat, q, hq, _, hqa⟩ := stepWriteCover hp.1 hrun hn hb hres ha hw ho
-  exact ⟨e, he, hcat, q, hq, hqa⟩
+  exact stepWriteCover hp.1 hrun hn hb hres ha hw ho
+
+/-- A write at a place of an object's state comes from a reference
+parameter's `writes` entry, whose place selected in the store before the
+step covers it, or from a location of the node rooted at an atomic
+statement's binding. -/
+theorem stateWriteSource {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
+    {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (hrun : RunningFrame R.code R.env m s st f) (hnode : R.nodeOf f.point = some (fn, j))
+    (hb : R.prog[fn]? = some b) (hres : R.result m st f = .ok store evs ctl)
+    {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) {o : ObjId}
+    (ho : a.place.root = .state o) :
+    (∃ e ∈ b.row, e.cat = .writes ∧
+      ∃ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
+        q.covers a.place = true) ∨
+    ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) ∧
+      ∃ sa ∈ nodeAccesses c st0 node.evs, ∃ l ∈ sa.locs, ∃ y, l.root = .state y := by
+  obtain ⟨fn', j', hn, hstep⟩ := realizes_at hreal hrun
+  rw [hnode] at hn
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
+  unfold Realized.result at hres
+  rw [hres] at hstep
+  obtain ⟨c, st0, node, hat, hacts, _⟩ := stepRealizes_ok hstep
+  obtain ⟨_, _, _, _, _, hrows, _⟩ := hreal
+  unfold stepActs at hacts
+  simp only [Bool.and_eq_true] at hacts
+  obtain ⟨sa, hsa, _, l, hl, hu, now, hc⟩ := matchedNodeWrite hat hrows hacts.1.2 ha hw
+  obtain ⟨q, hq, hqa⟩ := knownCovers hc
+  rcases stateParam (knownNoDeref hu) hq hqa ho with ⟨x, hx⟩ | ⟨y, hy⟩
+  · left
+    obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
+    rw [hb] at hb'
+    obtain rfl := Option.some.inj hb'
+    obtain ⟨e, he, hcat, hroot, r, hr, hra⟩ := selectedEntry hu hc (.inr ⟨x, hx⟩)
+    rw [hroot, rowPathSame (st := formationStore m.store now f.act (.refParam e.path.param)) (st' := m.store)
+      e.path (Store.root?_setRoot_self _ _ _), selPlaces_entry] at hr
+    exact ⟨e, he, hcat, r, hr, hra⟩
+  · right
+    exact ⟨c, st0, node, hat, sa, hsa, l, hl, y, by cases l <;> exact hy⟩
 
 end Kernel

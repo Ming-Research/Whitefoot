@@ -38,7 +38,9 @@
 # It reads GH_TOKEN, HEAD_SHA, GATE_JOBS (a JSON array of the expected job
 # names, `<name> (<os>)`, as .github/gate-matrix.sh gives them: a name may hold
 # spaces, so each is read as one), GATE_RUN_RESULT (the run's group matrix
-# result, optional) and GITHUB_REPOSITORY, uses RUNNER_TEMP (or a fresh
+# result, optional), GATE_REVIEW_BASE, and GITHUB_REPOSITORY. Static jobs from
+# other runs count only when their review step records the same head and base.
+# Uses RUNNER_TEMP (or a fresh
 # temporary directory) for scratch files, and queries GitHub with `gh`.
 # .github/test-gate-both-platforms.sh exercises it.
 set -eu
@@ -100,10 +102,15 @@ list() {
     for run in $runs; do
         api "list jobs of run $run" --paginate \
             "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" \
-            --jq '.jobs[] | select(.completed_at != null) | [.completed_at, .name, .conclusion] | @tsv'
+            --jq '.jobs[] | select(.completed_at != null)
+                | [.completed_at, .name, .conclusion,
+                   ([.steps[]? | select(.conclusion == "success" and (.name | startswith("Review "))) | .name][0] // "")]
+                | @tsv'
         cat "$work/answer" >> "$work/jobs.tsv"
     done
-    awk -F '\t' '$3 != "cancelled"' "$work/jobs.tsv" | sort -r > "$work/sorted.tsv"
+    awk -F '\t' -v base="${GATE_REVIEW_BASE:-}" -v review="Review $HEAD_SHA against ${GATE_REVIEW_BASE:-}" '
+        $3 != "cancelled" && (base == "" || $2 !~ /^static / || $4 == review)
+    ' "$work/jobs.tsv" | sort -r > "$work/sorted.tsv"
 }
 
 # judge: print a line per expected job; set absent (no entry) and failed

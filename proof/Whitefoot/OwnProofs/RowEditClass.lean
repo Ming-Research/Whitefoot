@@ -68,14 +68,14 @@ theorem mem_words {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {Q z
       [Q.below [Layout.len], Q.below [Layout.head], Q.below [Layout.cap]] else [])) :
     (∃ t, RowEdit.storageAt tc s rt Q = some t) ∧ ∃ i, i ≠ Layout.slots ∧ z = Q.below [i] := by
   by_cases hs : (RowEdit.storageAt tc s rt Q).isSome = true
-  · rw [if_pos hs] at hz
+  · rw [ite_eq_left hs] at hz
     refine ⟨Option.isSome_iff_exists.mp hs, ?_⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
     rcases hz with rfl | rfl | rfl
     · exact ⟨_, len_ne_slots, rfl⟩
     · exact ⟨_, head_ne_slots, rfl⟩
     · exact ⟨_, cap_ne_slots, rfl⟩
-  · rw [if_neg hs] at hz
+  · rw [ite_eq_right hs] at hz
     simp at hz
 
 /-- An access that passes the tests of a selected place keeps the slots of its storages counted

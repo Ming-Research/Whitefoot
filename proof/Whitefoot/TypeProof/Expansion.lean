@@ -61,9 +61,6 @@ def origins (sc : NameScope) : List (Nat × Nat) :=
 def parameters (sc : NameScope) : List (Position × Nat × Nat) :=
   (positions (header sc)).zip (origins sc)
 
-def constants (xs : List Argument) : List CArg :=
-  xs.filterMap fun | .constant c => some c | _ => none
-
 mutual
 /-- The part used for property lookup. It holds no function argument a
 nominal argument writes; instance identity is taken up to the same
@@ -80,36 +77,6 @@ def typeParts : List Argument → List Ty
   | [] => []
   | a :: xs => (typePart a).toList ++ typeParts xs
 end
-
-def actual (xs : List Argument) (k : Kind) (j : Nat) : Option Argument :=
-  (xs.filter fun x => x.kind == k)[j]?
-
-mutual
-def substitute (xs : List Argument) : Argument → Option Argument
-  | .typeParam j => actual xs .ty j
-  | .fnParam j => actual xs .fn j
-  | .constant c => some (.constant (c.subst (constants xs)))
-  | .function r ys => (substituteList xs ys).map (.function r)
-  | .nominal d ys => (substituteList xs ys).map (.nominal d)
-  | a => some a
-
-def substituteList (xs : List Argument) : List Argument → Option (List Argument)
-  | [] => some []
-  | a :: ys => do
-    let b ← substitute xs a
-    let zs ← substituteList xs ys
-    return b :: zs
-end
-
-/-- An interface use forwards the binders followed by its member
-parameters. The binding case of Expands instead reads each entry in
-the declaring scope of the binding. -/
-def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :=
-  g.binders.map (fun b =>
-    if Modules.isTypeId b then Argument.typeParam (typeParamIndex sc.d b)
-    else .constant (.param (constParamIndex sc.d b))) ++
-  (Modules.indexed (fnBinders sc)).filterMap fun (j, n) =>
-    if n.startsWith s!"#{gi}." then some (.fnParam j) else none
 
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
@@ -171,6 +138,27 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       takeItems (rest.length + 1) n rest = some (items, []) →
       introductionOf sc r items = some (gi, g) →
       Expands sc pt site [.name q n :: rest] (forwards sc gi g)
+
+/-- Zero-width groups have a written head. An absent item cannot be
+skipped, even when a later item supplies a complete token stream. -/
+theorem Expands.noEmptyItem {sc pt s ws xs} (h : Expands sc pt s ws xs) : [] ∉ ws := by
+  induction h with
+  | append _ _ _ _ _ _ _ _ _ first rest =>
+    intro mem
+    exact (List.mem_cons.mp mem).elim (fun eq => first (List.mem_singleton.mpr eq)) rest
+  | atom sc pt s w t a _ read _ _ =>
+    intro mem
+    have eq := List.mem_singleton.mp mem
+    subst w
+    change (Except.error none : Except (Option Modules.Rejection) Ty) = .ok t at read
+    cases read
+  | _ => simp
+
+theorem Expands.entryIntact {sc pt s xs} {e : Modules.BindEntry}
+    (h : Expands sc pt s [entryItem e] xs) : EntryIntact e := by
+  by_cases ok : EntryIntact e
+  · exact ok
+  · exact False.elim (h.noEmptyItem (by simp [entryItem, ok]))
 
 /-- The function identity includes its complete ordered substitution. -/
 structure Instance where

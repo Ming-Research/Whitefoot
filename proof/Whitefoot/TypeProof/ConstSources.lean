@@ -56,25 +56,32 @@ private theorem name_failure {sc : NameScope} {n : String} {pt : Point} {site : 
       · exact (other _ _ _ failed).elim
   | _ => exact ⟨_, rfl⟩
 
-private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
-    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
-    ConstLookups (NameScope.of pr l3 p m f d) (moduleStaged pr l3 p m) := by
+theorem const_lookups (sc : NameScope) : ConstLookups sc (constResolution sc) := by
   simp only [ConstLookups]
   intro root tok pt w s c hw hc
   intro n site operand miss failed
   obtain ⟨r, hr⟩ := name_failure failed
-  refine ⟨r, hr, module_report hd (.inl ?_)⟩
+  refine ⟨r, hr, ?_⟩
   refine List.mem_flatMap.mpr ⟨(root, pt, w, s), indexed_iff.mpr hw, ?_⟩
   refine List.mem_flatMap.mpr ⟨(tok, .const c), indexed_iff.mpr hc, ?_⟩
   refine List.mem_flatMap.mpr ⟨constNameUse n pt site, ?_, ?_⟩
-  · change constNameUse n pt site ∈ constUses c pt (d.sitesAt root tok s)
+  · change constNameUse n pt site ∈ constUses c pt (sc.d.sitesAt root tok s)
     unfold constUses
     rcases operand with ⟨left, rfl⟩ | ⟨op, mode, right, rfl⟩
     · apply List.mem_append_left
-      simp [left, NameScope.of]
+      simp [left]
     · apply List.mem_append_right
-      simp [right, NameScope.of]
+      simp [right]
   · simp [lookupFault, failed, hr]
+
+private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
+    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
+    ConstLookups (NameScope.of pr l3 p m f d) (moduleStaged pr l3 p m) := by
+  simp only [ConstLookups]
+  intro root tok pt w s c hw hc n site operand miss failed
+  obtain ⟨r, hr, report⟩ := const_lookups (NameScope.of pr l3 p m f d)
+    root tok pt w s c hw hc n site operand miss failed
+  exact ⟨r, hr, module_report hd (.inl report)⟩
 
 private theorem slot_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
     {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
@@ -96,19 +103,85 @@ private def Rooted (d : DeclView) (x : ConstRoot) : Prop :=
 private theorem whole {d : DeclView} {x : ConstRoot} (h : x ∈ d.constRoots) : Rooted d x :=
   fun _ hc => ⟨x.2.1, x.2.2, h, hc⟩
 
-private theorem header_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.constHeader) : Rooted d x :=
-  whole (by simp only [Modules.DeclView.constRoots, List.mem_append, h, true_or])
+/-- The exact slice of an expansion item. A slice beginning at the
+root must be a type, beyond any binding's own interface head. -/
+def ItemSlice (d : DeclView) (x : ConstRoot) : Prop :=
+  ∃ root, ∃ pre tail : TyW,
+    d.constRoots[root]? = some (x.1, pre ++ x.2.1 ++ tail, x.2.2) ∧
+    (pre.length ≠ 0 ∨ (d.isTypeRoot root = true ∧ (root ≠ 0 ∨ d.bindsTo = none)))
+
+private theorem ItemSlice.const {d : DeclView} {x : ConstRoot} (h : ItemSlice d x) : Rooted d x := by
+  obtain ⟨_, pre, tail, get, _⟩ := h
+  intro c hc
+  exact ⟨_, _, List.mem_of_getElem? get, List.mem_append_left _ (List.mem_append_right _ hc)⟩
+
+theorem header_at {d : DeclView} {i : Nat} {x : ConstRoot}
+    (h : d.constHeader[i]? = some x) : d.constRoots[i]? = some x := by
+  have lt := (List.getElem?_eq_some_iff.mp h).1
+  simp only [Modules.DeclView.constRoots, List.append_assoc, List.getElem?_append_left lt, h]
+
+private theorem beyond_binding {d : DeclView} {i : Nat} (h : d.bindsTo.toList.length ≤ i) :
+    i ≠ 0 ∨ d.bindsTo = none := by
+  cases e : d.bindsTo with
+  | none => exact .inr rfl
+  | some => left; simp [e] at h; omega
+
+private theorem header_root {d : DeclView} {x : ConstRoot}
+    (h : x ∈ ({ d with bindsTo := none } : DeclView).constHeader) : ItemSlice d x := by
+  have tail : x ∈ d.constHeader.drop d.bindsTo.toList.length := by
+    simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, List.append_assoc] at h ⊢
+    cases d.bindsTo <;> exact h
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp tail
+  rw [List.getElem?_drop] at get
+  refine ⟨_, [], [], ?_, .inr ⟨Modules.DeclView.isTypeRoot_of_header
+    (List.getElem?_eq_some_iff.mp get).1, beyond_binding (by omega)⟩⟩
+  simpa using header_at get
+
+private theorem after_root {d : DeclView} {x : ConstRoot}
+    (h : x ∈ d.constRoots.drop (d.constHeader ++ d.applicationRoots).length) : ItemSlice d x := by
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp h
+  rw [List.getElem?_drop] at get
+  have le : d.bindsTo.toList.length ≤ d.constHeader.length := by
+    simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix,
+      List.length_append, List.length_map]
+    omega
+  refine ⟨(d.constHeader ++ d.applicationRoots).length + i, [], [], ?_, .inr ⟨?_, beyond_binding ?_⟩⟩
+  · simpa using get
+  · simp only [Modules.DeclView.isTypeRoot, List.length_append, Bool.or_eq_true, decide_eq_true_eq]
+    right; omega
+  · rw [List.length_append]; omega
 
 private theorem argument_root {d : DeclView} {pt : Point} {s : Site} {xs : List TyW}
     (head : Nat → WTok) {w : TyW} (hw : w ∈ xs) (h : appRoot pt s head xs ∈ d.constRoots) :
-    Rooted d (pt, w, s) := by
-  intro c hc
-  refine ⟨head xs.length :: xs.flatten, s, h, List.mem_cons_of_mem _ ?_⟩
-  exact List.mem_flatten.mpr ⟨w, hw, hc⟩
+    ItemSlice d (pt, w, s) := by
+  obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp h
+  obtain ⟨before, after, eq⟩ := List.append_of_mem hw
+  refine ⟨i, head xs.length :: before.flatten, after.flatten, ?_, .inl (by simp)⟩
+  rw [get]
+  simp [appRoot, eq, List.flatten_append, List.append_assoc]
 
-private theorem application_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.applicationRoots) :
+theorem application_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.applicationRoots) :
     x ∈ d.constRoots := by
   simp only [Modules.DeclView.constRoots, List.mem_append, h, or_true, true_or]
+
+/-- Read the raw stream at the entry's own ordinal, also when another
+entry has exactly the same stream or the conversion fails. -/
+theorem entry_at {d : DeclView} {i : Nat} {e : Modules.BindEntry} (h : d.entries[i]? = some e) :
+    d.constRoots[entryRoot d i]? = some (none, entryStream e, e.site) := by
+  have lt := (List.getElem?_eq_some_iff.mp h).1
+  have le : d.entries.length ≤ d.applicationRoots.length := by
+    unfold Modules.DeclView.applicationRoots
+    rw [List.length_append, List.length_map]
+    omega
+  rw [Modules.DeclView.constRoots, entryRoot, List.getElem?_append_left
+      (by simp only [List.length_append]; omega),
+    List.getElem?_append_left (by rw [List.length_append]; omega),
+    List.getElem?_append_right (by omega), Nat.add_assoc, Nat.add_sub_cancel_left]
+  unfold Modules.DeclView.applicationRoots
+  rw [List.length_append, List.length_map, Nat.add_sub_cancel,
+    List.getElem?_append_right (by omega)]
+  simp only [Nat.add_sub_cancel_left, List.getElem?_map, h, Option.map_some]
+  <;> rfl
 
 private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
     appRoot none e.site (fun _ => WTok.fnArg e.fn e.targs.length e.qualifier.length)
@@ -118,7 +191,7 @@ private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.
   exact .inr (List.mem_map.mpr ⟨e, he, rfl⟩)
 
 private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, c) ∈ d.writtenCalls)
-    {w : TyW} (hw : w ∈ c.bare ++ c.targs) : Rooted d (some i, w, c.site) := by
+    {w : TyW} (hw : w ∈ c.bare ++ c.targs) : ItemSlice d (some i, w, c.site) := by
   have nonempty {xs : List TyW} (mem : w ∈ xs) : xs.isEmpty = false := by
     cases xs with
     | nil => contradiction
@@ -137,23 +210,24 @@ private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, 
     apply List.mem_append_left
     simp [nonempty targs]
 
-private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.writtenTypes) : Rooted d x := by
+private theorem written_type {d : DeclView} {x : ConstRoot} (h : x ∈ d.writtenTypes) : ItemSlice d x := by
   simp only [Modules.DeclView.writtenTypes, List.mem_append] at h
   rcases h with ((((param | gen) | field) | constTy) | stmt) | call
   · apply header_root
     simp only [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix,
       List.mem_append, param, true_or, or_true]
-  · apply whole
-    simp only [Modules.DeclView.constRoots, List.mem_append, gen, true_or, or_true]
+  · apply after_root
+    rw [Modules.DeclView.constRoots, List.append_assoc (d.constHeader ++ d.applicationRoots), List.drop_left]
+    exact List.mem_append_left _ gen
   · apply header_root
     simp only [Modules.DeclView.constHeader, List.mem_append, field, true_or, or_true]
   · apply header_root
     simp only [Modules.DeclView.constHeader, List.mem_append, constTy, or_true]
   · obtain ⟨⟨i, t⟩, ht, mem⟩ := List.mem_flatMap.mp stmt
     rcases List.mem_append.mp mem with lit | destr
-    · apply whole
-      simp only [Modules.DeclView.constRoots, List.mem_append]
-      exact .inr (List.mem_flatMap.mpr ⟨(i, t), ht, lit⟩)
+    · apply after_root
+      rw [Modules.DeclView.constRoots, List.append_assoc (d.constHeader ++ d.applicationRoots), List.drop_left]
+      exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨(i, t), ht, lit⟩)
     · dsimp only at destr
       split at destr
       · rename_i q args _ _ _ _ kind
@@ -175,18 +249,19 @@ private theorem signature_root {d : DeclView} {s : Site} {sig : Modules.FnSigW} 
     (hw : w ∈ signatureTypes sig)
     (includeSig : ∀ x ∈ (sig.params.map fun p => (s, p, false)) ++
       (sig.results.map fun p => (s, p, true)), x ∈ d.signatureTypeRoots) :
-    Rooted d (none, w, s) := by
+    ItemSlice d (none, w, s) := by
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
   apply header_root
   simp only [Modules.DeclView.constHeader, List.mem_append]
   refine .inl (.inl (.inr ?_))
+  change (none, p.ty, s) ∈ d.signatureTypeRoots.map (fun (site, param, _) => ((none : Point), param.ty, site))
   rcases List.mem_append.mp hp with param | result
   · exact List.mem_map.mpr ⟨(s, p, false), includeSig _ (List.mem_append_left _
       (List.mem_map.mpr ⟨p, param, rfl⟩)), rfl⟩
   · exact List.mem_map.mpr ⟨(s, p, true), includeSig _ (List.mem_append_right _
       (List.mem_map.mpr ⟨p, result, rfl⟩)), rfl⟩
 
-private theorem expansion_item {d : DeclView} {x : ConstRoot} (h : x ∈ expansionItems d) : Rooted d x := by
+theorem expansion_item {d : DeclView} {x : ConstRoot} (h : x ∈ expansionItems d) : ItemSlice d x := by
   simp only [expansionItems, nonInitializerItems, List.mem_append] at h
   rcases h with ((((types | formal) | member) | entry) | binding) | init
   · exact written_type types
@@ -227,20 +302,24 @@ covered, even in a stream with no successful expansion. -/
 theorem raw_const_root {d : DeclView} {pt : Point} {w : TyW} {s : Site}
     (h : (pt, w, s) ∈ rawItems d) : Rooted d (pt, w, s) := by
   rcases List.mem_append.mp h with other | init
-  · exact expansion_item (List.mem_append.mpr (.inl other))
+  · exact (expansion_item (List.mem_append.mpr (.inl other))).const
   obtain ⟨c, hc, eq⟩ := List.mem_map.mp init
   cases eq
   intro k hk
   obtain ⟨a, ha, hka⟩ := List.mem_flatten.mp ((List.mem_cons.mp hk).resolve_left (by intro e; cases e))
   have item : (none, a, c.site) ∈ expansionItems d :=
     List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨a, ha, rfl⟩⟩))
-  exact expansion_item item k hka
+  exact (expansion_item item).const k hka
 
-private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
+theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     (hw : WrittenItem sc pt s w) : Rooted sc.d (pt, w, s) := by
   rcases hw with raw | ⟨rfl, e, he, rfl, rfl⟩
-  · exact expansion_item raw
-  · exact whole (entry_root he)
+  · exact (expansion_item raw).const
+  · unfold entryItem
+    split
+    · exact whole (entry_root he)
+    · intro c hc
+      exact False.elim (List.not_mem_nil hc)
 
 /-! ## Semantic diagnostics at an existing slot -/
 
@@ -720,6 +799,24 @@ private theorem written_tokens (app : ConstApplication sc root head pt s dom q i
     simp only [constItemSteps, group, take, introOf]
     exact List.mem_append_left _ (List.mem_map.mpr ⟨(j, [.const c]), indexed_iff.mpr arg, rfl⟩)
 
+private theorem placed_writer (app : ConstApplication sc root head pt s dom q items)
+    {tok : Nat} {c : Modules.ConstW}
+    (step : ConstStep.direct tok c ∈ constSteps sc pt (head + 1) items) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.value = c ∧ a.source = sc ∧
+      a.point = pt := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp step
+  let a : ConstSlot := ⟨root, head, j, tok, sc.d.sitesAt root tok s, sc, (root, tok), pt, c,
+    slotReceiver (paramsAt sc pt s dom q) j⟩
+  exact ⟨a, (application_mem app rfl rfl).mpr (app_mem.mpr ⟨_, hj, rfl⟩), rfl, rfl, rfl, rfl, rfl⟩
+
+/-- A direct const item of an application has a slot that the
+application's own scope writes at the application's point (#1553). -/
+theorem ConstApplication.direct_slot (app : ConstApplication sc root head pt s dom q items)
+    {i : Nat} {c : Modules.ConstW} (hi : items[i]? = some [.const c]) :
+    ∃ a ∈ sc.d.constSlots sc, a.root = root ∧ a.head = head ∧ a.value = c ∧ a.source = sc ∧
+      a.point = pt :=
+  placed_writer app (step_of_item hi (head + 1) List.mem_cons_self)
+
 /-! ## Independent checks of the receiving header -/
 
 private theorem receiver_iff (ps : List XParam) (j : Nat) (ty : Ty) :
@@ -802,6 +899,15 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
       cases sig : sc.l3.prelSig n <;> simp [sig, receiver_iff]
     | module _ | variant _ _ _ => simp [slotReceiver]
 
+/-- Read the collector's actual receiving header, even if the
+independent description of the receiving declaration is not needed. -/
+theorem ConstApplication.callReceiver
+    (app : ConstApplication sc root head pt s .callable q items)
+    {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc) (hr : a.root = root) (hh : a.head = head) :
+    a.receiver = slotReceiver (functionParams sc (fnArgUse q pt s)) a.position := by
+  obtain ⟨_, _, hs⟩ := app_mem.mp ((application_mem app hr hh).mp mem)
+  exact (step_fields hs).2.2.2.2
+
 private theorem slot_receiver (app : ConstApplication sc root head pt s dom q items)
     (agree : ConstHeadAgrees sc pt s dom q) {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
     (hr : a.root = root) (hh : a.head = head) (ty : Ty) :
@@ -829,7 +935,7 @@ theorem elabTy_at_site {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
   cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
   rfl
 
-private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
+theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
     Expands sc pt t items xs := by
   induction e with
   | nil => exact .nil _ _ _
@@ -945,19 +1051,35 @@ private theorem single_of (e : Expands sc pt s items xs) :
     rw [group_site] at group
     exact .group group take found
 
-private theorem entry_positions {es : List Modules.BindEntry}
+/-- The suffix contributed by a binding is in entry order. Recover the
+selected entry at its own site, even if two entries expand identically. -/
+theorem entryCorrespondence {es : List Modules.BindEntry}
     (e : Expands sc pt s (es.map entryItem) xs) :
-    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs := by
+    xs.length = es.length ∧ (∀ c, Argument.constant c ∉ xs) ∧
+    ∀ (i : Nat) a, xs[i]? = some a →
+      ∃ entry, es[i]? = some entry ∧ EntryIntact entry ∧
+        Expands sc pt entry.site [entryItem entry] [a] := by
   induction es generalizing xs with
   | nil => cases e; simp
   | cons entry es ih =>
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
-    obtain ⟨width, tail⟩ := ih more
-    unfold entryItem at first
-    cases single_of first _ rfl with
+    obtain ⟨width, tail, indexed⟩ := ih more
+    have ok := first.entryIntact
+    have raw := first
+    rw [entryItem, ite_eq_left ok, entryStream] at raw
+    cases single_of raw _ rfl with
     | other _ _ ne =>
-      refine ⟨congrArg Nat.succ width, fun c h => ?_⟩
-      exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+      refine ⟨congrArg Nat.succ width, fun c h => ?_, ?_⟩
+      · exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+      · rintro (_ | i) a ha
+        · cases ha
+          exact ⟨entry, rfl, ok, expansion_at first entry.site⟩
+        · exact indexed i a ha
+
+private theorem entry_positions {es : List Modules.BindEntry}
+    (e : Expands sc pt s (es.map entryItem) xs) :
+    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs :=
+  ⟨(entryCorrespondence e).1, (entryCorrespondence e).2.1⟩
 
 /-! ## Widths of interface applications and binding entries -/
 
