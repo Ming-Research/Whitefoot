@@ -266,8 +266,11 @@ def known (p : Modules.Program) (m : ModId) (t : Ty) : Prop :=
   ∀ id ∈ t.namedIn.map Prod.fst, key p m id
 
 /-- The portion of #1558 required by #1557's second statement. The
-initial types come from actual const items. Evaluation can subsequently
-enter a type argument, array element or substituted struct or enum field. -/
+initial types come from actual const items: those of the requested
+interfaces and of the module's own interface, which an interface's const
+chain can reach through `Lookups.reached`; only an acyclic graph keeps it
+from doing so. Evaluation can subsequently enter a type argument, array
+element or substituted struct or enum field. -/
 structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     (p : Modules.Program) (m : ModId) : Prop where
   find : ∀ id, key p m id → ((read p m).inventory pr l3).find? id = (Inventory.ofProgram pr l3 p).find? id
@@ -275,7 +278,7 @@ structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
     rowOf a t = rowOf b t ∧ a.declOf t = b.declOf t ∧ elementType a t = elementType b t
-  items : ∀ n ∈ (read p m).interfaces, ∀ other,
+  items : ∀ n, (n = m ∨ n ∈ (read p m).interfaces) → ∀ other,
     ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, known p m c.ty
   arguments : ∀ t, known p m t → ∀ arg ∈ t.withArgs, known p m arg
   elements : ∀ t, known p m t → ∀ e, elementType (Inventory.ofProgram pr l3 p) t = some e → known p m e

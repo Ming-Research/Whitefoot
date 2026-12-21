@@ -584,6 +584,7 @@ import Whitefoot.TypeProof.ExpansionFuel
 import Whitefoot.TypeProof.ExpansionSteps
 import Whitefoot.TypeProof.ExpansionReads
 import Whitefoot.TypeProof.ExpansionRuns
+import Whitefoot.TypeProof.ModuleEnvironments
 import Whitefoot.TypeProof.InputInventory
 import Whitefoot.TypeProof.InputTables
 import Whitefoot.TypeProof.InputRecords
