@@ -4374,6 +4374,90 @@ first questions:
   makes the two compete, so the proof extracts that from
   `type6Inventory = []`.
 
+### The group part of the interface pair (#1607)
+
+#1607 asked for the five parts (b), (c), (d), (f) and (g) of #1554's
+reduction, then `BoundaryConstsQuiet` and `BoundaryConstTypes`. This section
+records what the work proved, what stays open, and what it learned about the
+rest. The statements' status is in `Whitefoot/theorems.txt`.
+
+**Proved: (g).** `L3.interfaceGroupsQuiet` in
+`TypeProof/BoundaryGroups.lean` (705 lines; the estimate for (g) alone was
+200 to 400). It reads the accepted unit's reports of both declarations
+(`moduleReportSources`) and goes by the position of each generic:
+- `generics_align` takes MOD-15's equal normal forms to a counterpart at the
+  same position with the same kind, and `normalize_interface` takes an
+  introduction's normal form to the identity of its interface's path.
+- `resolve_agree` takes equal identities of two type paths of one module to
+  one `DeclRef` and one `DeclView`, through `lookupIn_unique`
+  (`InventoryConditionsGiveOnce`) and `Names.key_injective`; the one
+  declaration gives one `groupScope`, since `scopeOf` reads only the
+  program and the parameters.
+- FN-3's kinds check (`group_checked`, from `Clean.groups`) gives one
+  pattern of type and const binders to both introductions of that
+  interface (`binder_pattern`), hence one const count per position.
+- `constParamIndex` is a position only if a header's const binders are
+  distinct. TYPE-6 condition 4 gives that (`constBinders_nodup`): the const
+  binders are the header-scope `constGeneric` locals, which are the first
+  entries of `localDecls`, and a repeat would be a `redeclaredLocal`.
+  `constParamIndex_at` then reads the index as the count of earlier const
+  binders plus the binder's place in its group, equal on both sides by
+  `take_count`.
+The pieces `position_aligned`, `resolve_agree`, `lookupIn_unique`,
+`constBinders_nodup` and `constParamIndex_at` are what (f) and
+`BoundaryConstTypes` reuse.
+
+**Open: (b), (c), (d), (f) and the two statements that need them.**
+`InterfaceSlotsCovered`, `BoundaryConstsQuiet` (derived by
+`boundaryConstsQuiet_of` once the cover is proved) and `BoundaryConstTypes`
+stay open. The (g) work used none of the pieces the estimates above name
+for (b) to (d), so the estimates of 2,000 to 3,000 lines for the rest were
+neither confirmed nor refuted by it; the (g) estimate was low by a factor of
+two, and the cover is not smaller in kind. What the reading found, for the
+next attempt:
+- `ConstW.toks` makes a const term not among the generic binders a
+  `.path ⟨.here, [s]⟩`, so MOD-15 compares a named const by identity, and a
+  numeral or operator by its spelling (`.lit`). A name in `typeGens` is a
+  `.bound` index; `typeGens` holds every binder of an introduction, const
+  binders included, so a const generic and a group's const binder are both
+  `.bound` positions (what `constParamIndex_at` aligns).
+- The cross pair of a type name and a const term of one identity is the one
+  place the equal streams do not identify the written form. `identity`
+  takes the first of the type, callable and value domains that resolves, so
+  a const and a type of one spelling in one module share an identity text
+  only if the type domain resolves first, which TYPE-6 condition 4 allows
+  across domains.
+- Two candidates of #1554's first questions: no counterexample was found,
+  and neither was proved absent in Lean. A generic type binder named like a
+  module-level interface or binding competes with it (`competes`), and
+  `shadowed` reads the module's inventory, so TYPE-6 condition 5 and
+  `type6Inventory = []` exclude it for module-level declarations; this is
+  from reading `shadowed`, not a Lean fact. The IDENT/TYPEID class of a
+  declaration's name affects only `Path.memberQualifier?` and the cross
+  pair, so it belongs to (f).
+- (g) did not need either candidate: it reads the interface through
+  `groupInterface`, whose result FN-3's checks make `some`.
+
+**The binding witness.** `BindingGroup` in `Fixtures/RootValuesProbe.lean`
+now checks that FN-3 condition 3 reports the introduction naming a binding
+(`moduleStaged` holds a `FN-3` rejection with payload `condition 3`), so the
+program fails the modules premise of both statements. The control, the same
+program with the introduction naming the interface `I`, has no such
+report; the pair shows the guard separates the two programs.
+
+**`sourceRecords`.** It now also checks `kindShape`
+(`Fixtures/VerdictInputs.lean`). None of its 35 uses needed a repaired
+fixture: the proof check passed with the change.
+
+**Not done: IDENT names in a function parameter's signature (O5417).**
+`genericParam`'s `fn` branch could require the parameter and result names of
+a function parameter's signature to be IDENTs (GRAM-2, FORM-3). No proof
+here uses it: MOD-15 compares those names as written (`NParam.name`), the
+slot walk reads the signature's types and not its names, and the
+reserved-word case (`ResultRow`, a result named `pure`) is already refused by
+the per-part comparison. Adding the check would only change which rule
+refuses that program, so it is left until a proof needs the name class.
+
 ### Layout cycles (#1064)
 
 The questions are whether a walk decides both returns to its start and
