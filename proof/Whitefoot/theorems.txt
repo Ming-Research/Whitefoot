@@ -586,9 +586,8 @@ AtomicEndStepShares L4 open
 RowSelectionKept L4 open
 
 # Block D, part 6c2a (#1518), statements in OwnProofs/Interface.lean.
-# Parts 6c2b (#1575), 6c2c (#1576) and 6c2d (#1577), respectively.
+# Parts 6c2b (#1575) and 6c2d (#1577), respectively.
 RowSelectedOccupied L4 open
-RowOuterEntryOccupied L4 open
 # #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
 # from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the two
 # statements below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
@@ -602,6 +601,9 @@ OpenStateRootTyped L4 open
 # No pending destination is a storage's slots component; an update's resolved
 # target is the only kind still to be shown no such component.
 RowDestsNoSlots L4 open
+
+# #1576 OwnProofs/RowOuterEntry.lean, block D, part 6c2c
+RowOuterEntryOccupied L4 proved rowOuterEntryOccupied
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
 ValidRootsLive L4 proved validRootsLive
