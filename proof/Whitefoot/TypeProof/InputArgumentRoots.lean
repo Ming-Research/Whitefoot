@@ -33,9 +33,11 @@ theorem rowCov_full {f : FileId} {r : Modules.RecordView} {w : Modules.TyW}
   have m : tok ∈ w.drop j := by
     rw [hd]
     exact List.mem_cons_self
-  refine ⟨fun t ht => h t (List.mem_of_mem_drop ?_), fun _ _ _ => h tok (List.mem_of_mem_drop m)⟩
-  rw [hd]
-  exact List.mem_cons_of_mem _ ht
+  refine ⟨fun t ht => ?_, fun _ _ _ => h tok (List.mem_of_mem_drop m)⟩
+  have mt : t ∈ w.drop j := by
+    rw [hd]
+    exact List.mem_cons_of_mem _ ht
+  exact h t (List.mem_of_mem_drop mt)
 
 theorem rowCov_head {f : FileId} {r : Modules.RecordView} {hd : WTok} {tl : Modules.TyW}
     (htl : ∀ t ∈ tl, TokCov f r t) (hhd : ∀ q k, hd = .name q k → TokCov f r hd) :
@@ -125,12 +127,9 @@ theorem roots_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
           have ok := List.all_eq_true.mp wcalls (i, c) hc
           simp only [Bool.and_eq_true] at ok
           have shaped := ok.1.1.1
-          have empty : (c.bare.isEmpty && c.member.isNone) = false := by
-            cases hb : c.bare.isEmpty
-            · rfl
-            · exact absurd hb nonempty
-          rw [empty] at shaped
-          simp only [Bool.false_eq_true, ↓reduceIte] at shaped
+          have notBoth : ¬ (c.bare.isEmpty = true ∧ c.member.isNone = true) :=
+            fun both => nonempty both.1
+          rw [if_neg notBoth] at shaped
           have typed : Modules.isTypeId (c.callee.comps.getLast?.getD "") = true := by
             simp only [SourceRecord.typePath, Bool.and_eq_true] at shaped
             exact shaped.2
