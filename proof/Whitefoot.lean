@@ -381,6 +381,7 @@ import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.RowTailSelections
 import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
@@ -603,6 +604,7 @@ import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Cycles
+import Whitefoot.TypeProof.CycleReports
 import Whitefoot.TypeProof.ModuleTables
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
