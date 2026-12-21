@@ -264,9 +264,11 @@ and words the replay compares, not only for those the starter selects, and
 the words the child's subtree did not create that the replay has not recorded
 dead as they were at the cut. `ConcurrencyProof/ObjectRoots.lean` proves the
 three lifetime facts (#1599) from the one-step law of `MemberObjectPlaces.lean`
-and the reserved origins of `FrameStep.Inv`. The other two statements of the
-ordered replay (`MemberJoinInputs`, `MemberJoinObjects`), the three of these
-six that are not proved (`JoinObjectInputsHold`, `JoinFrozenAgree`,
+and the reserved origins of `FrameStep.Inv`, and `ConcurrencyProof/JoinFrozen.lean`
+proves the frozen values after the last child (`joinFrozenAgree`, #1601) from
+them and the event facts of `ObjectEvents.lean` (#1640). The other two
+statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`),
+the two of these six that are not proved (`JoinObjectInputsHold`,
 `JoinWordsAgree`) and `MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
