@@ -4472,7 +4472,8 @@ next attempt:
   `declarationKey` holds a module and a spelling and no domain; `topCondition`
   lets declarations of different domains share a spelling, so a type and a
   const of one spelling in one module can share an identity text. Whether
-  FN-2's argument kinds exclude the pair is not settled.
+  FN-2's argument kinds exclude the pair is not settled; #1659 excludes it by
+  name classes (its section below).
 - Two candidates of #1554's first questions: no counterexample was found,
   and neither was proved absent in Lean. A generic type binder named like a
   module-level interface or binding competes with it (`competes`), and
@@ -4502,6 +4503,83 @@ here uses it: `normalize` keeps those names as written (`NParam.name`), and
 the reserved-word case (`ResultRow`, a result named `pure`) is already
 refused by the per-part comparison. Adding the check would only change which rule
 refuses that program, so it is left until a proof needs the name class.
+
+### The slot cover of the interface pair: decoding and name classes (#1659)
+
+#1659 asked for `L3.InterfaceSlotsCovered`. It is not proved and stays
+`open` in `Whitefoot/theorems.txt`; two pieces are merged and the rest is
+named below. Size of the whole, from reading `slotsIn`, `slotsAt`,
+`applicationSlots`, `constSteps` and `stepSlot` against `normalize`: more
+than 3,000 lines, which is more than #1554's 2,000 to 3,000 for (b), (c), (d)
+and (f) together, because the two scopes `sb` and `sc` must agree in six
+families before a slot of one has a counterpart in the other: the group
+target of a head, the nominal and function parameters of a head, the length
+of an introduction and of its forwarded arguments, the symbolic, elaborated
+and indexed form of a const term, the receiver at each step position, and
+the exclusion of the cross pair below.
+
+**Proved.**
+- `decode_images` in `TypeProof/BoundaryDecode.lean` (500 lines). The image
+  of a written token is the normalized tokens it writes. A continuation
+  literal (`<k>`, `qualifier<a>`, an operator of `infix_op`) starts no
+  image, so equal streams of valid tokens split into equal images at the
+  same places, token by token (`Pointwise`). It rests on `decide +kernel`
+  facts about the spellings of the primitive table and the `infix_op`
+  atoms (a numeral, `fn`, `[]` and `<k>` are none of them). Validity is the
+  shape `SourceRecord.shape` already gives (`primTy`, an operator spelled as
+  `infix_op`).
+- The name classes (`SourceRecord.nameClass`, `aliasClass`, in
+  `TypeProof/Domains.lean`). `kindShape` now requires a struct, enum,
+  interface and binding to be named by a TYPEID and a function and a const by
+  an IDENT, told apart by the first letter [GRAM-1, GRAM-2], and
+  `SourceFormat.aliases` requires an alias's `upper` flag to be true exactly
+  for a TYPEID. The owner chose this over deriving the exclusion from the
+  argument-kind check (decision `lean-source-typing-requires-source-records`).
+  The premise narrows every theorem that reads `ModulesPass`, only to
+  programs the grammar admits. `ItemFormat` and `RecordFormat` carry the same
+  field, `assemble_format` composes it, and `sourceRecords` of both fixture
+  files checks it. The guards in `Fixtures/RootArgumentsProbe.lean` refuse a
+  lowercase struct, an uppercase function, an interface and a const of the
+  other class, and an alias whose flag disagrees with its spelling; the four
+  negative name guards fail on the commit that adds them before the premise
+  (`0799a9001`) and pass after it.
+- One fixture changed. `twoNames "data::T"` in `Fixtures/VerdictInputs.lean`
+  declares a struct whose name holds a path separator, which no TYPEID does,
+  to test that identities read back apart. It no longer is a source record;
+  the guard now asserts that (`!sourceRecords`) and keeps the rest (the unit
+  is recorded, judged clean and its identities read back). No other
+  fixture needed a repair, so the #1607 count of 35 occurrences holds for
+  the others.
+
+**The three cases of #1554's questions.** None is a Lean theorem yet.
+- A type binder named like a module-level interface or binding: excluded by
+  TYPE-6 condition 5 and `type6Inventory = []`, from reading `shadowed`.
+  For an alias of that spelling MOD-4's `aliasCollision` reads
+  `(p.view f).locals`; whether that field holds a header's binders is not
+  checked, so the alias form is open. No counterexample.
+- A declaration or alias name without a class: this was a gap of the model,
+  not of the draft. A record can hold an alias `foo` flagged upper, which
+  `aliasTarget` resolves in the type domain, so a const term `foo` and a type
+  `Foo` get one identity text (`declarationKey` ends with the target's
+  name). GRAM-2 cannot write that program, so the draft's wording is not at
+  fault; the premise above closes the gap.
+- The cross pair of a type name and a const term: with the name classes a
+  type path ends in a TYPEID spelling and a const term in an IDENT, a
+  declaration key ends with the declaration's own name, a lowercase alias
+  binds only functions and consts and an uppercase alias only type-domain
+  declarations, and a prelude name is read as written. So their identity
+  texts differ. The Lean lemma needs that the frames of `declarationKey` are
+  prefix free and a case split over the four `Target` forms; it is not
+  written.
+
+**Remaining stages, in order.** (1) The roots of `dI` and `d`: for an
+`InterfacePair` the interface declaration's `constRoots` are its header and
+const-generic roots (`kindShape` empties its other parts), each with a root of
+`d` whose written type has the same images under `decode_images`. (2) The
+`takeItems` correspondence of two related streams, and the six agreement
+families above, as lemmas of a pair `(sb, sc)`. (3) The congruence of the
+slot walk, `L3.interfaceSlotsCovered`, and its entry in the table.
+`boundaryConstsQuiet_of` is unchanged, so `BoundaryConstsQuiet` waits for it.
 
 ### Layout cycles (#1064)
 
