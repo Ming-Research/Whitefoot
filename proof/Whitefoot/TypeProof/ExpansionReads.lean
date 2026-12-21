@@ -65,7 +65,7 @@ theorem registered_ident (fmt : SourceFormat p) {d : Modules.DirId} {path : List
 /-- A member-qualified path's prefix ends in its group's TYPEID, so it
 names no registered module and its lookup reads nothing beyond its
 record. -/
-theorem member_reads (fmt : SourceFormat p) {n : ModId} {f : FileId} {q g : Modules.Path}
+theorem member_path_reads (fmt : SourceFormat p) {n : ModId} {f : FileId} {q g : Modules.Path}
     (hg : q.memberQualifier? = some g) (Q : Modules.Program) : EntryChange.PathReads Q p n f q := by
   intro x hx
   exfalso
@@ -99,7 +99,7 @@ theorem member_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h
     Kernel.lookup (onto (read p m).program sc) u = Kernel.lookup sc u := by
   obtain ⟨n, f, d, ret, rfl⟩ := h
   exact EntryChange.RecordReads.lookupEq (NameScope.of pr l3 p n f d) (retained_reads fmt sp ret)
-    (member_reads fmt hg _)
+    (member_path_reads fmt hg _)
 
 /-! ## Runs that agree -/
 
@@ -250,7 +250,7 @@ private theorem rawIn_mem {pt0 : Point} {s0 : Modules.Site} {pt : Point} {s : Mo
       exact List.mem_cons_of_mem _ (rawIn_mem h')
 
 /-- A raw function argument of a kept declaration names a covered path. -/
-theorem raw_covered (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
+theorem raw_token_covered (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
     {s : Modules.Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
     (hx : (pt, s, q, k, a, rest) ∈ rawTokens sc.d) :
     SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true := by
@@ -712,7 +712,7 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
   · apply filterMap_eq
     rintro ⟨pt, s, q, k, a, rest⟩ hx
     dsimp only
-    rw [memberDep_onto look fmt h (raw_covered fmt h hx) pt s]
+    rw [memberDep_onto look fmt h (raw_token_covered fmt h hx) pt s]
 
 end Streams
 

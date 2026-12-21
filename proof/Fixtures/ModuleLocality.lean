@@ -464,6 +464,122 @@ private def signScope (q : Program) : Option (ModId × FileId × Bool) :=
     lookAt p rootMod stdBundleFile u == "qualified" &&
     (lookAt p rootMod stdBundleFile (calleeUse BundleSelection.target)).startsWith "found"
 
+/-! ## Typing in a module's input (#1560)
+
+Each control types every declaration of the queried module in its input
+and in the source program, and compares what `ModuleInput.Typing`
+compares: each declaration's typing reports, argument reports, const slot
+reports, TYPE-9 questions and placement reports, and the module's
+per-declaration and CONST-2 reports. -/
+
+/-- Each declaration of `m` in `q`, typed with `inv`, as the text of the
+parts `declarationReads` compares. -/
+private def declarationParts (q : Program) (inv : Inventory) (m : ModId) : List String :=
+  (moduleDecls q m).map fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture q m f d
+    let x := Kernel.typeDeclState sc inv
+    let qs := Kernel.type9Questions sc x.2
+    reprStr (x.1.staged, Kernel.argumentReports sc inv x.1.staged,
+      (d.constSlots sc).flatMap Kernel.ConstSlot.faults, qs, Kernel.placementReports inv qs)
+
+/-- The checks of `m` with the source program's inventory. -/
+private def originalChecks (p : Program) (m : ModId) : Kernel.ModuleChecks :=
+  Kernel.moduleChecks fixtureParams l3Fixture p m (Inventory.ofProgram fixtureParams l3Fixture p)
+    p.nominals p.unitOrdinal
+
+private def typingAgrees (p : Program) (m : ModId) : Bool :=
+  let i := L3.ModuleInput.read p m
+  let c := i.checks fixtureParams l3Fixture
+  let o := originalChecks p m
+  declarationParts i.program (invOf p m) m ==
+      declarationParts p (Inventory.ofProgram fixtureParams l3Fixture p) m &&
+    c.perDecl == o.perDecl && c.constants == o.constants
+
+/-- The rules of `m`'s per-declaration reports in the source program. -/
+private def declRules (p : Program) (m : ModId) : List String :=
+  (originalChecks p m).perDecl.map (·.2.rule)
+
+private def u8Result : Sig := u8Sig
+
+/-- `data`'s interface: `Pages`, whose field is paged, `Plain`, an
+interface `I` with a member `run`, its binding `B` to `one`, `one`'s
+header and a const `limit`. -/
+private def typingItems : List ItemView :=
+  [.decl { kind := .struct, name := "Pages", isPublic := true, site := ⟨dataIface, 0, 15⟩,
+           fields := [{ name := "elements", ty := tyN "Paged" [tyP "u64"], site := ⟨dataIface, 18, 39⟩ }] },
+   .decl { kind := .struct, name := "Plain", isPublic := true, site := ⟨dataIface, 40, 55⟩,
+           fields := [{ name := "value", ty := tyP "u64", site := ⟨dataIface, 58, 70⟩ }] },
+   .decl { kind := .interface, name := "I", isPublic := true, site := ⟨dataIface, 72, 80⟩,
+           members := [{ name := "run", sig := { results := [{ name := "result", ty := tyP "u8" }],
+                                                 row := [.lit "pure"] },
+                         site := ⟨dataIface, 82, 110⟩ }] },
+   .decl { kind := .func, name := "one", isPublic := true, doc := true, header := u8Result,
+           site := ⟨dataIface, 112, 150⟩ },
+   .decl { kind := .binding, name := "B", isPublic := true, bindsTo := some (here "I", []),
+           entries := [{ member := "run", fn := here "one", site := ⟨dataIface, 170, 179⟩ }],
+           site := ⟨dataIface, 152, 168⟩ },
+   .decl { kind := .constDecl, name := "limit", isPublic := true, constTy := tyP "u8",
+           cvalue := [.num 3 "u8"], site := ⟨dataIface, 182, 210⟩ }]
+
+/-- `pkg::data: []; pkg: [pkg::data];`, `data`'s interface and `one`'s
+body, and the root module's `main.wf` items. -/
+private def typingProgram (items : List ItemView) : Program :=
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := typingItems }),
+     (dataSign, { items := [.decl (fnDef "one" dataSign 0 10 [retAtom (lit "1" "u8" (signAt 19 23)) (signAt 12 24)])] }),
+     (rootMain, { items }), (rootIface, {})]
+
+/-- `struct Holder { inner: pkg::data::name; }`. -/
+private def holding (name : String) : Program :=
+  typingProgram
+    [.decl { kind := .struct, name := "Holder", site := mainAt 0 15,
+             fields := [{ name := "inner", ty := [.name (pkgP ["data", name]) 0], site := mainAt 18 45 }] }]
+
+-- A field of a type from `data`'s interface whose part is paged: TYPE-9
+-- refuses it alike in the input and in the source program.
+#guard typingAgrees (holding "Pages") rootMod && (declRules (holding "Pages") rootMod).contains "TYPE-9"
+-- A field of a plain type from `data`'s interface is placed in both.
+#guard typingAgrees (holding "Plain") rootMod && !(declRules (holding "Plain") rootMod).contains "TYPE-9"
+
+/-- `fn outer<interface pkg::data::I>() -> result: u8 pure { return
+pkg::data::I::run(); }` and `fn caller() -> result: u8 pure { return
+outer::<pkg::data::B>(); }`: a member call through `data`'s binding. -/
+private def throughBinding : Program :=
+  typingProgram
+    [.decl (fnDef "outer" rootMain 0 40
+       [stmt (.ret [.call (callW (pkgP ["data", "I"]) (mainAt 50 58) (member := some "run"))]) (mainAt 43 59)]
+       { u8Sig with generics := [{ name := "I", kind := "interface", group := some (pkgP ["data", "I"]) }] }),
+     .decl (fnDef "caller" rootMain 62 90
+       [stmt (.ret [.call (callW (here "outer") (mainAt 100 128) [] [[.name (pkgP ["data", "B"]) 0]])])
+         (mainAt 93 129)])]
+
+#guard typingAgrees throughBinding rootMod && declRules throughBinding rootMod == []
+
+/-- `alias limit = pkg::data::limit;`, `const total: u8 = limit;` and
+`fn caller() -> result: u8 pure { let k = limit; return pkg::data::one(); }`. -/
+private def importedUses : Program :=
+  typingProgram
+    [pathAlias "limit" false ["data", "limit"] rootMain 0 30,
+     .decl { kind := .constDecl, name := "total", constTy := tyP "u8", cvalue := [.ident "limit"],
+             site := mainAt 32 56 },
+     .decl (fnDef "caller" rootMain 58 90
+       [stmt (.letE "k" (.atom (rd "limit" (mainAt 101 106)))) (mainAt 93 107),
+        stmt (.ret [.call (callW (pkgP ["data", "one"]) (mainAt 117 134))]) (mainAt 110 135)])]
+
+#guard typingAgrees importedUses rootMod && declRules importedUses rootMod == [] &&
+  (originalChecks importedUses rootMod).constants == []
+
+/-- `fn caller() -> result: u8 pure { return pkg::data::B::run(); }`: the
+qualified callee names a binding, which no member call admits. -/
+private def bindingCallee : Program :=
+  typingProgram
+    [.decl (fnDef "caller" rootMain 0 30
+       [stmt (.ret [.call (callW (pkgP ["data", "B"]) (mainAt 40 60) (member := some "run"))]) (mainAt 33 61)])]
+
+-- The failed lookup's TYPE-6 report is the same in the input and the
+-- source program.
+#guard typingAgrees bindingCallee rootMod && declRules bindingCallee rootMod == ["TYPE-6"]
+
 end InputChecks
 
 /-- An entry's composition, when the program's bound unit forms. -/

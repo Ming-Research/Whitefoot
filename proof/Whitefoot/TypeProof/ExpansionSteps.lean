@@ -80,7 +80,7 @@ theorem Kept.prog : InProgram pr l3 p sc := ⟨h.pr_eq, h.l3_eq, h.p_eq⟩
 end KeptFields
 
 /-- A module program's interface record comes first among its records. -/
-theorem interface_head {n : ModId} {f : FileId} (nb : p.isBundleModule n = false)
+theorem interface_first {n : ModId} {f : FileId} (nb : p.isBundleModule n = false)
     (mem : f ∈ p.recordsOf n) (iface : Modules.isInterface f = true) :
     ∃ rest, p.recordsOf n = f :: rest := by
   obtain rfl := iface_of nb mem iface
@@ -126,7 +126,7 @@ theorem retained_source {n : ModId} {f : FileId} {d : DeclView} (h : retained p 
       rw [ef, ed] at hd0
       have hpred : ((p.view f).decls.any fun x => x.name == d.name && decide (x = d)) = true :=
         List.any_eq_true.mpr ⟨d, hd0, by simp⟩
-      obtain ⟨rest, shape⟩ := interface_head hb hf0 iface
+      obtain ⟨rest, shape⟩ := interface_first hb hf0 iface
       rw [shape] at hg
       simp only [List.find?_cons] at hg
       split at hg
@@ -146,7 +146,7 @@ theorem start_reached {n f} {d : DeclView} (h : retained p m n f d) : Reached p 
 
 omit look in
 /-- A name written alone is covered in every record. -/
-theorem single_covered {f : FileId} {r : Modules.RecordView} {u : NameUse}
+theorem single_name_covered {f : FileId} {r : Modules.RecordView} {u : NameUse}
     (h : u.path.single?.isSome = true) : SourceRecord.roleCovered f r u = true := by
   unfold SourceRecord.roleCovered
   apply List.all_eq_true.mpr
@@ -341,7 +341,7 @@ theorem constValue_onto {sc : NameScope} (hp : InProgram pr l3 p sc) :
               cases tok with
               | ident x =>
                 have cov : SourceRecord.roleCovered dsc.f (p.view dsc.f) (cvalueIdentUse x d.site) = true :=
-                  single_covered rfl
+                  single_name_covered rfl
                 simp only [lookup_onto look kept cov]
                 cases hl : Kernel.lookup dsc (cvalueIdentUse x d.site) with
                 | error => rfl
@@ -374,7 +374,7 @@ theorem cTerm_onto {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) (site :
   | num => rfl
   | name s =>
     have cov : SourceRecord.roleCovered sc.f (p.view sc.f) (constNameUse s pt site) = true :=
-      single_covered rfl
+      single_name_covered rfl
     simp only [elabCTerm, lookup_onto look h cov]
     cases hl : Kernel.lookup sc (constNameUse s pt site) with
     | error => rfl

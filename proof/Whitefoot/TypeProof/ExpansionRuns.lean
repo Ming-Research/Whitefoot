@@ -36,20 +36,20 @@ def ArgOut (o : Option XArg) : Prop := ∀ x, o = some x → ∀ q items, x ≠ 
 
 /-- A list whose raw function arguments name paths, and hold items, that a
 scope's record covers. -/
-def RawCov (p : Modules.Program) (sc : NameScope) (xs : List XArg) : Prop :=
+def RawsCovered (p : Modules.Program) (sc : NameScope) (xs : List XArg) : Prop :=
   ∀ q items, XArg.raw q items ∈ xs →
     SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true ∧
     ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t
 
 /-- What one written argument expands to. -/
 def ItemOut (p : Modules.Program) (sc : NameScope) (e : Except (Option Modules.Rejection) (List XArg)) : Prop :=
-  ∀ xs, e = .ok xs → RawCov p sc xs
+  ∀ xs, e = .ok xs → RawsCovered p sc xs
 
 /-- What a written list expands to. -/
 def ArgsOut (p : Modules.Program) (sc : NameScope) (r : Option (List XArg) × List Modules.Rejection) : Prop :=
-  ∀ xs, r.1 = some xs → RawCov p sc xs
+  ∀ xs, r.1 = some xs → RawsCovered p sc xs
 
-theorem Plain.cov {xs : List XArg} (h : Plain xs) (p : Modules.Program) (sc : NameScope) : RawCov p sc xs :=
+theorem Plain.cov {xs : List XArg} (h : Plain xs) (p : Modules.Program) (sc : NameScope) : RawsCovered p sc xs :=
   fun q items mem => absurd mem (h q items)
 
 theorem plain_nil : Plain [] := fun _ _ h => nomatch h
@@ -99,18 +99,18 @@ theorem member_plain {b : DeclView} {j : Nat} {xs : List XArg} {x : XArg} (h : P
   subst ex
   exact h q items (List.mem_of_getElem? e)
 
-theorem rawCov_tail {sc : NameScope} {x : XArg} {xs : List XArg} (h : RawCov p sc (x :: xs)) : RawCov p sc xs :=
+theorem rawCov_tail {sc : NameScope} {x : XArg} {xs : List XArg} (h : RawsCovered p sc (x :: xs)) : RawsCovered p sc xs :=
   fun q items mem => h q items (List.mem_cons_of_mem _ mem)
 
-theorem rawCov_flatten {sc : NameScope} {gs : List (List XArg)} (h : ∀ g ∈ gs, RawCov p sc g) :
-    RawCov p sc gs.flatten := by
+theorem rawCov_flatten {sc : NameScope} {gs : List (List XArg)} (h : ∀ g ∈ gs, RawsCovered p sc g) :
+    RawsCovered p sc gs.flatten := by
   intro q items mem
   obtain ⟨g, hg, hm⟩ := List.mem_flatten.mp mem
   exact h g hg q items hm
 
 /-- Every list of a complete option list stands as a success among the
 results it collects. -/
-theorem mapM_toOption {ε α : Type} : ∀ {rs : List (Except ε α)} {gs : List α},
+theorem options_ok {ε α : Type} : ∀ {rs : List (Except ε α)} {gs : List α},
     rs.mapM Except.toOption = some gs → ∀ g ∈ gs, Except.ok g ∈ rs
   | [], gs, h, g, hg => by
     rw [List.mapM_nil] at h
@@ -128,7 +128,7 @@ theorem mapM_toOption {ε α : Type} : ∀ {rs : List (Except ε α)} {gs : List
         cases h
         rcases List.mem_cons.mp hg with rfl | hg
         · exact List.mem_cons_self
-        · exact List.mem_cons_of_mem _ (mapM_toOption hr g hg)
+        · exact List.mem_cons_of_mem _ (options_ok hr g hg)
 
 theorem lookup_push {k j : BindingKey} {v : Option (List XArg)} {s : BindingMemo} :
     ((k, v) :: s).lookup j = if j = k then some v else s.lookup j := by
@@ -274,7 +274,7 @@ theorem tok_fnArg {f : FileId} {r : Modules.RecordView} {q : Modules.Path} {k a 
     rw [List.mem_singleton.mp hx]
     exact h
 
-theorem scope_decl {sc bsc : NameScope} {r : DeclRef} {b : DeclView} (loc : Kernel.scopeOf sc r b = some bsc) :
+theorem scope_binding {sc bsc : NameScope} {r : DeclRef} {b : DeclView} (loc : Kernel.scopeOf sc r b = some bsc) :
     bsc.d = b := by
   obtain ⟨⟨n, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
   rfl
@@ -323,7 +323,7 @@ theorem entry_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
   · cases ht
 
 /-- A written call's arguments are covered in its record. -/
-theorem call_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {j : Nat}
+theorem written_call_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {j : Nat}
     {c : Modules.CallW} (hc : (j, c) ∈ sc.d.writtenCalls) :
     ∀ w ∈ c.bare ++ c.targs, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t := by
   intro w hw t ht
@@ -366,7 +366,7 @@ same conditions. -/
 def FnRuns (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (dQ d : Nat) : Prop :=
   ∀ (S : List BindingKey) (sc : NameScope), Kept pr l3 p m sc →
     ExpansionMemo.Path (onto (read p m).program sc) S dQ → ExpansionMemo.Path sc S d →
-    ∀ pt site fuel (xs : List XArg), RawCov p sc xs →
+    ∀ pt site fuel (xs : List XArg), RawsCovered p sc xs →
       Twin S Out (resolveFnsAt dQ (onto (read p m).program sc) pt site fuel xs)
         (resolveFnsAt d sc pt site fuel xs)
 
@@ -515,7 +515,7 @@ theorem args_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
     item_twin look fmt sp A h hQ hP pt site t (cov t ht)) fun rs hrs => ?_
   refine Twin.ret _ fun xs e => ?_
   obtain ⟨gs, hgs, rfl⟩ := Option.map_eq_some_iff.mp e
-  exact rawCov_flatten fun g hg => hrs (.ok g) (mapM_toOption hgs g hg) g rfl
+  exact rawCov_flatten fun g hg => hrs (.ok g) (options_ok hgs g hg) g rfl
 
 /-- The raw function arguments of a list resolve alike once the bindings
 and lists they read do. -/
@@ -552,7 +552,7 @@ theorem fn_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
       cases x with
       | raw q items =>
         obtain ⟨qcov, icov⟩ := cov q items List.mem_cons_self
-        have rcov : RawCov p sc rest := rawCov_tail cov
+        have rcov : RawsCovered p sc rest := rawCov_tail cov
         simp only [resolveFnsAt, fnArgTarget_onto look fmt sp h qcov pt site, takes_onto]
         cases ht : fnArgTarget sc q pt site with
         | error => exact Twin.ret _ fun _ e => by cases e
@@ -669,7 +669,7 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) {dQ d : Nat}
     have pQ := hQ.enter locQ fresh
     have pP := hP.enter loc fresh
     have cov := entry_cov fmt kb
-    rw [scope_decl loc] at cov
+    rw [scope_binding loc] at cov
     cases hi : ((bindingItems (FullArguments.bound sc.p) sc r b).run []).toOption with
     | none => exact Twin.ret _ fun _ e => by cases e
     | some x =>
@@ -685,7 +685,7 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) {dQ d : Nat}
             cases e
             exact plain_append (plain_app app) (plain_mark r (hy es rfl))
 
-theorem bind_zero (dQ : Nat) : BindRuns pr l3 p m dQ 0 :=
+theorem binds_at_zero (dQ : Nat) : BindRuns pr l3 p m dQ 0 :=
   fun _ _ _ _ hP => absurd hP.positive (Nat.lt_irrefl 0)
 
 /-- The three runs agree at every pair of depths. -/
@@ -695,7 +695,7 @@ theorem runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
   induction d with
   | zero =>
     intro dQ
-    have A := bind_zero (pr := pr) (l3 := l3) (p := p) (m := m) dQ
+    have A := binds_at_zero (pr := pr) (l3 := l3) (p := p) (m := m) dQ
     have C := args_runs look fmt sp A
     exact ⟨A, C, fn_runs look fmt sp A C⟩
   | succ d ih =>
@@ -762,9 +762,9 @@ theorem expansions (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Suppl
         exact ⟨scopes_items look fmt h, scopes_args look fmt sp h, scopes_position look fmt h⟩,
       scopes_types look fmt h, scopes_fields look fmt h, fun j c hc => ⟨?_, ?_⟩, fun c hc => ?_⟩
     · exact args_agree look fmt sp kb (some j) c.site
-        fun w hw => call_cov fmt kb hc w (List.mem_append_right _ hw)
+        fun w hw => written_call_cov fmt kb hc w (List.mem_append_right _ hw)
     · exact args_agree look fmt sp kb (some j) c.site
-        fun w hw => call_cov fmt kb hc w (List.mem_append_left _ hw)
+        fun w hw => written_call_cov fmt kb hc w (List.mem_append_left _ hw)
     · exact args_agree look fmt sp kb none c.site (init_cov fmt kb hc)
 
 end Kernel.L3.ModuleInput
