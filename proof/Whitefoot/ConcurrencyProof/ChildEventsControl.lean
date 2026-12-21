@@ -1,11 +1,11 @@
 import Whitefoot.ConcurrencyProof.ChildEventsFine
 
-/-! # The events of a control, a step a strand owes, and a launch (#1600)
+/-! # The events of a control and a step a strand owes (#1600)
 
 The events a control appends make no access at a frozen value's or a word's
 root but the write that creates an object, which the origin of the creating
 frame names; the steps a strand owes append none but the consumption of a
-release (`ChildQueue.lean`). A launch appends no creation of an object.
+release (`ChildQueue.lean`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
@@ -177,68 +177,6 @@ theorem pendingFine {owed : Pending} (noRecv : ∀ o r, owed = .endOfLife o r �
       exact ((h.emit (fineEnd _ _)).dropOne _).set _
 
 end Steps
-
-/-! ## A launch creates no object -/
-
-section Launch
-
-variable [Code C P] {c : C} {env' : Env}
-
-theorem rowNoCreate (re : RowEvent) : NoCreate re.toEvKind := by
-  cases re <;> exact fun _ e => nomatch e
-
-/-- The step that runs an overlap site's launch row appends no creation. -/
-theorem overlapNoCreate {m u : Machine P} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
-    {entries : List (P × List (String × Held))} {cells : List Cell} {next : P}
-    {accs : List Access} {eff e : List Effect}
-    (step : applyControl env' m t f fs (.overlap entries cells next) accs eff = .next u e) :
-    Adds NoCreate m u := by
-  have h := Adds.refl (R := NoCreate) m
-  simp only [applyControl] at step
-  split at step
-  · cases step
-    exact (addsLaunch (fun _ => fun _ e => nomatch e) (fun act args => bindEvents_noCreate act args)
-      (h.counts _ _)).set _
-  · cases step
-    refine Adds.set (Adds.emit ?_ ?_) _
-    · refine Adds.same h ?_
-      exact (inOrderTrace _ _ _ _ _).trans rfl
-    · intro k hk
-      obtain ⟨⟨g, entry, args⟩, _, hk'⟩ := List.mem_flatMap.mp hk
-      exact bindEvents_noCreate _ _ k hk'
-
-/-- The step of a strand at the row of an overlap launch appends no creation. -/
-theorem launchNoCreate {x x' : Machine P} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
-    {store : Store} {evs : List RowEvent}
-    {entries : List (P × List (String × Held))} {cells : List Cell} {next : P}
-    (lookup : x.strand? t.id = some t) (empty : t.pending = []) (mode : t.mode = .run)
-    (frames : t.frames = f :: fs)
-    (row : execRow t.reach (Code.rowAt c f.point f.act) x.store [] =
-      .ok store evs (.overlap entries cells next))
-    (step : stepBy c env' x t.id = some x') :
-    ∃ es, x'.trace.toList = x.trace.toList ++ es ∧ ∀ e ∈ es, ∀ o, e.kind ≠ EvKind.create o := by
-  obtain ⟨t', u, e, found, _, _, _, rfl, branch⟩ :=
-    stepSplit (c := c) (fun t'' h => by
-      rw [lookup] at h
-      cases h
-      exact mode) step
-  rw [lookup] at found
-  cases found
-  rcases branch with ⟨p, rest, hp, _⟩ | ⟨_, raw⟩
-  · rw [empty] at hp
-    cases hp
-  · obtain ⟨f', fs', store', evs', ctl', frames', row', ctl⟩ := rowSplit raw
-    rw [frames] at frames'
-    cases frames'
-    rw [row] at row'
-    cases row'
-    have first : Adds NoCreate x (x.afterRow t.id store evs) :=
-      afterRow_adds (fun re => rowNoCreate re) x t.id store evs
-    have second := overlapNoCreate ctl
-    obtain ⟨es, tr, each⟩ := first.trans second
-    exact ⟨es, tr, each⟩
-
-end Launch
 
 end ChildEvents
 end Kernel

@@ -25,9 +25,6 @@ variable {C P Q : Type}
 /-- An event that is no access. -/
 def NonAcc (k : EvKind) : Prop := ∀ a, k ≠ EvKind.access a
 
-/-- An event that is no creation. -/
-def NoCreate (k : EvKind) : Prop := ∀ o, k ≠ EvKind.create o
-
 /-- The access an event makes at a frozen value's or a word's root is a write
 of an object born in the subtree of `z`. -/
 def Fine (z : StrandId) (k : EvKind) : Prop :=
@@ -98,12 +95,6 @@ theorem bindEvents_nonAcc (act : ActId) (args : List (String × Held)) :
 theorem activationEnd_nonAcc (x : Machine P) (act : ActId) : ∀ k ∈ activationEnd x act, NonAcc k := by
   intro k hk
   obtain ⟨roots, rfl⟩ := activationEnd_scope hk
-  exact fun _ e => nomatch e
-
-theorem bindEvents_noCreate (act : ActId) (args : List (String × Held)) :
-    ∀ k ∈ bindEvents act args, NoCreate k := by
-  intro k hk
-  obtain ⟨r, ts, b, rfl⟩ := bindEvents_refBind act args k hk
   exact fun _ e => nomatch e
 
 /-! ## The operations a control composes -/
@@ -402,15 +393,6 @@ theorem rowSplit {env' : Env} {x u : Machine P} {t : Strand P} {e : List Effect}
       refine ⟨f, fs, store, evs, ctl, rfl, row, ?_⟩
       rw [← frames]
       exact raw
-
-/-- The events of a row's accesses and records, which are no creation. -/
-theorem afterRow_adds {R : EvKind → Prop} (hrow : ∀ re : RowEvent, R re.toEvKind) (x : Machine P)
-    (s : StrandId) (store : Store) (evs : List RowEvent) : Adds R x (x.afterRow s store evs) := by
-  unfold Machine.afterRow
-  refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _
-  intro k hk
-  obtain ⟨re, _, rfl⟩ := List.mem_map.mp hk
-  exact hrow re
 
 end ChildEvents
 end Kernel
