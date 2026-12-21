@@ -2832,10 +2832,11 @@ all reports at the use before the selector runs.
 
 ### Restricted module checks (#1555)
 
-Piece 15 has eight parts. This part shares the computation and states
-the obligations in `TypeProof/Interfaces.lean`. Parts 2 through 7 supply
-the proofs below. Part 8 (#1063) switches the judgments and discharges
-the premises. The existing `ModuleReportSources` proof and the open
+Piece 15 has ten parts. This part shares the computation and states
+the obligations in `TypeProof/Interfaces.lean`. Six parts supply the
+proofs below, two more prove the module tables' source facts and
+typing's declaration reports and CONST-2, and the last (#1063) switches
+the judgments and discharges the premises. The existing `ModuleReportSources` proof and the open
 `Chapter6ReadsOnlyInterfaces` statement still concern the original
 judgments.
 
