@@ -506,6 +506,117 @@ private def countVersionKept (t : Tree) : Option Bool := do
     | [⟨"[4, 0, 0].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
     | _ => false
 
+-- A header lists a direct assignment only when a path from it reaches a
+-- next-header input of the loop: one that returns, or breaks out of the
+-- loop, does not [STATE-5]. The loop is at position [3]; `m` is declared at
+-- [1] and `k` at [2].
+private def headerWritesAt (lines : List String) (loopPos : SPos) : Option (List (String × SPath)) := do
+  let t ← replaceFill (["  let m = 0_u64;", "  let k = 0_u64;"] ++ lines)
+  let c := secondCaseSymOf (readSource t)
+  let .header _ _ h := SymCode.into c { fn := "main", pos := loopPos, tag := "header" } | none
+  return h.writes
+
+private def sameWrites (got? : Option (List (String × SPath))) (want : List (String × SPath)) : Bool :=
+  got?.any fun got => got.length == want.length && want.all got.contains
+
+private def leaveMain := "  return exit_status(code: 0_u8);"
+private def mRoot := binderName "m" [1]
+private def kRoot := binderName "k" [2]
+
+-- An assignment followed by a return reaches no header, of either loop.
+private def returnInInner := ["  loop {", "    loop {", "      set m = 2_u64;", leaveMain, "    }", "  }"]
+#guard sameWrites (headerWritesAt returnInInner [3]) []
+#guard sameWrites (headerWritesAt returnInInner [3, 0, 0]) []
+
+-- A `break` leaves the inner loop and the outer one continues.
+private def breakInInner := ["  loop {", "    loop {", "      set m = 2_u64;", "      break;", "    }", "  }"]
+#guard sameWrites (headerWritesAt breakInInner [3, 0, 0]) []
+#guard sameWrites (headerWritesAt breakInInner [3]) [(mRoot, [])]
+
+-- The end of the body, a `continue` and a counted loop's body reach the header.
+#guard sameWrites (headerWritesAt ["  loop {", "    set m = 2_u64;", "  }"] [3]) [(mRoot, [])]
+#guard sameWrites (headerWritesAt ["  loop {", "    set m = 2_u64;", "    continue;", "  }"] [3]) [(mRoot, [])]
+#guard sameWrites (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set m = 2_u64;", "  }"] [3]) [(mRoot, [])]
+#guard sameWrites (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set m = 2_u64;", "    continue;", "  }"] [3]) [(mRoot, [])]
+#guard sameWrites (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set m = 2_u64;", leaveMain, "  }"] [3]) []
+
+-- One arm leaves and the other continues.
+#guard sameWrites (headerWritesAt ["  loop {", "    if m == 0_u64 {", "      set m = 2_u64;", leaveMain,
+  "    } else {", "      set k = 1_u64;", "    }", "  }"] [3]) [(kRoot, [])]
+
+-- A `set` whose value is a call, and a `set` nested in a conditional and in
+-- an inner loop, reach the header where a path from it reaches the loop's
+-- next header and not before a `return`.
+private def lists (got? : Option (List (String × SPath))) (root : String) : Bool :=
+  got?.any fun got => got.contains (root, [])
+private def omits (got? : Option (List (String × SPath))) (root : String) : Bool :=
+  got?.any fun got => !got.contains (root, [])
+private def callSet := "    set m = total(values: &values);"
+private def effectSet := "    set r = fill(values: &values, count: 1_u64, base: 3_u64);"
+private def rRoot := binderName "r" [3]
+#guard lists (headerWritesAt ["  loop {", callSet, "  }"] [3]) mRoot
+#guard omits (headerWritesAt ["  loop {", callSet, leaveMain, "  }"] [3]) mRoot
+#guard lists (headerWritesAt ["  let r = unit;", "  loop {", effectSet, "  }"] [4]) rRoot
+#guard omits (headerWritesAt ["  let r = unit;", "  loop {", effectSet, leaveMain, "  }"] [4]) rRoot
+#guard lists (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, "    }", "  }"] [3]) mRoot
+#guard omits (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, leaveMain, "    }", "  }"] [3]) mRoot
+-- The symbolic code has no edge into a `match`, so a `set` in an arm has no
+-- path to follow and the header lists it, as before.
+private def matchArms := ["  loop {", "    match m {", "      0_u64 => {", "        set k = 1_u64;",
+  "      }", "      else => {", "        set m = 2_u64;", "      }", "    }", "  }"]
+#guard lists (headerWritesAt matchArms [3]) kRoot && lists (headerWritesAt matchArms [3]) mRoot
+-- An inner counted loop can be left, so its body's write reaches both headers;
+-- before a `return` in its body it reaches neither, and before a `continue`
+-- of the outer loop it reaches the outer header only.
+private def innerLoop (label : String) (body : List String) :=
+  ["  loop" ++ label ++ " {", "    for (j in 0_u64..2_u64) {"] ++ body ++ ["    }", "  }"]
+#guard lists (headerWritesAt (innerLoop "" ["      set m = 2_u64;"]) [3]) mRoot &&
+  lists (headerWritesAt (innerLoop "" ["      set m = 2_u64;"]) [3, 0, 0]) mRoot
+#guard omits (headerWritesAt (innerLoop "" ["      set m = 2_u64;", leaveMain]) [3]) mRoot &&
+  omits (headerWritesAt (innerLoop "" ["      set m = 2_u64;", leaveMain]) [3, 0, 0]) mRoot
+#guard lists (headerWritesAt (innerLoop " @outer" ["      set m = 2_u64;", "      continue @outer;"]) [3]) mRoot &&
+  omits (headerWritesAt (innerLoop " @outer" ["      set m = 2_u64;", "      continue @outer;"]) [3, 0, 0]) mRoot
+
+-- A binding the body declares is no root of the header, and a subscript
+-- stands for any value.
+#guard sameWrites (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    let b = 0_u64;", "    set b = 1_u64;", "  }"] [3]) []
+#guard sameWrites (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set values[j] = 1_u64;", "  }"] [3])
+  [(binderName "values" [0], [.index "*"])]
+
+-- Direct assignments, a write through an alias and a call's write share one
+-- reachability: all three reach the header on a `continue`, only the alias
+-- write where the other arm leaves.
+private def mixedLoop (body : List String) := headerWritesAt ([
+  "  let n = 4_u64;", "  let p = &n;", "  let q = p;", "  for (j in 0_u64..2_u64) {"] ++ body ++ ["  }"]) [6]
+private def nRoot := binderName "n" [3]
+#guard sameWrites (mixedLoop ["    fill(values: &values, count: 1_u64, base: 3_u64);", "    set q^ = 5_u64;",
+  "    set m = 1_u64;", "    continue;"]) [(mRoot, []), (binderName "values" [0], []), (nRoot, [])]
+#guard sameWrites (mixedLoop ["    fill(values: &values, count: 1_u64, base: 3_u64);", "    set q^ = 5_u64;",
+  "    set m = 1_u64;", leaveMain]) []
+#guard sameWrites (mixedLoop ["    if m == 0_u64 {", "      set m = 1_u64;", leaveMain, "    } else {",
+  "      set q^ = 5_u64;", "    }"]) [(nRoot, [])]
+
+-- More paths from a `set` to the next header [STATE-5]. A `break @outer`
+-- leaves both loops; a `break` of the inner loop lets the outer one go on; a
+-- `break` of this loop leaves it on the arm that sets and the other arm goes
+-- back; an inner loop that cannot be left cuts the outer header off.
+private def listsAt (got? : Option (List (String × SPath))) (root : String) (path : SPath) : Bool :=
+  got?.any fun got => got.contains (root, path)
+private def valuesRoot := binderName "values" [0]
+#guard omits (headerWritesAt (innerLoop " @outer" ["      set m = 2_u64;", "      break @outer;"]) [3]) mRoot &&
+  omits (headerWritesAt (innerLoop " @outer" ["      set m = 2_u64;", "      break @outer;"]) [3, 0, 0]) mRoot
+#guard lists (headerWritesAt ["  loop {", "    loop {", "      break;", "    }", "    set m = 2_u64;", "  }"] [3]) mRoot &&
+  omits (headerWritesAt ["  loop {", "    loop {", "      break;", "    }", "    set m = 2_u64;", "  }"] [3, 0, 0]) mRoot
+#guard lists (headerWritesAt ["  loop {", "    set m = 2_u64;", "    loop {", "      if k == 0_u64 {", "        break;",
+  "      }", "    }", "  }"] [3]) mRoot
+#guard omits (headerWritesAt ["  loop {", "    set m = 2_u64;", "    loop {", "      if k == 0_u64 {", leaveMain,
+  "      }", "    }", "  }"] [3]) mRoot
+#guard lists (headerWritesAt ["  loop {", "    set m = 2_u64;", "    if k == 0_u64 {", "      break;", "    }", "  }"] [3]) mRoot
+#guard omits (headerWritesAt ["  loop {", "    if k == 0_u64 {", "      set m = 2_u64;", "      break;", "    }", "  }"] [3]) mRoot
+-- A subscripted assignment is cut off by a `return` like any other.
+#guard listsAt (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set values[j] = 1_u64;", "  }"] [3]) valuesRoot [.index "*"]
+#guard !listsAt (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set values[j] = 1_u64;", leaveMain, "  }"] [3]) valuesRoot [.index "*"]
+
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.
 private def unreadableContractTree : Option Tree := do
