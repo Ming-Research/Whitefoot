@@ -1578,7 +1578,11 @@ that every content the earlier arrival's content agrees with by the overlay
 agree so with the later one's, for an ordinary root and for a formal's
 observation alike. The fixture proves that the corrected premise refuses the
 third arrival and that an iteration that keeps both slots and writes only
-their `hi` passes it for every earlier content. The owner's question
+their `hi` passes it for every earlier content
+([run 50846520321](https://github.com/Ming-Research/Whitefoot/actions/runs/50846520321/job/156932149785)
+on `61d91e4cd`; on the old definition the refusal does not build,
+[run 50842114649](https://github.com/Ming-Research/Whitefoot/actions/runs/50842114649/job/156916739420)
+on the trial commit `102e3723a`). The owner's question
 `unwritten-kept-across-iterations` on item 901 chose this over comparing each
 arrival with the arrival on entering the loop and over a condition that the
 loop keep the shape above each written place. The composition (#893) proves
@@ -1589,12 +1593,16 @@ all wherever the header lists the root as written, comparing nothing, since
 `HeaderInfo.replacesBinding` held of every written root. `VacatedRoot` is a
 loop that writes only `x.hi`, whose first iteration consumes `x` and whose
 second gives it a pair whose `lo` differs from the entering one: each step
-passes, and the header covers the second arrival and not the third. A
+passes, and the header covers the second arrival and not the third.
+[Run 50848725923](https://github.com/Ming-Research/Whitefoot/actions/runs/50848725923/job/156939790085)
+on `e5fd4db66` proved both steps pass the premise and checked the guards. A
 program empties a root only by writing the whole root, so `replacesBinding`
 now holds only of a root the loop writes whole or summarizes, and the formal
 branch takes the later content in the same case. The fixture proves the
 corrected premise refuses the first step and that a loop that writes the
-whole root passes it.
+whole root passes it
+([run 50848727250](https://github.com/Ming-Research/Whitefoot/actions/runs/50848727250/job/156939792696)
+on `2dfb3ee38`).
 
 ## What item 510 merged and what it hands on
 
