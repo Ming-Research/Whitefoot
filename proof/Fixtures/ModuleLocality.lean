@@ -700,6 +700,40 @@ private def aliasedGroup : Program :=
 
 #guard expansionsAgree aliasedGroup rootMod && typingAgrees aliasedGroup rootMod
 
+/-- The root module's `binding R = pkg::data::I<pkg::data::B>;`. -/
+private def forwarder : DeclView :=
+  { kind := .binding, name := "R", bindsTo := some (pkgP ["data", "I"], [[.name (pkgP ["data", "B"]) 0]]),
+    site := mainAt 0 40 }
+
+/-- `data`'s public `interface I<const a: u64> {}`, `binding C = I<5>;` and
+`binding B = I<C>;` beside `forwarder`, `data`'s implementation holding a
+private const or not. R's position 0 is B's, which is C's 5. -/
+private def forwarded (c : Int) (hidden : Bool) : Program :=
+  let i : DeclView := { kind := .interface, name := "I", isPublic := true, site := ⟨dataIface, 0, 18⟩,
+                        header := { generics := [{ name := "a", kind := "const", ty := tyP "u64" }] } }
+  let bind (name : String) (arg : TyW) (a : Nat) : DeclView :=
+    { kind := .binding, name, isPublic := true, bindsTo := some (here "I", [arg]), site := ⟨dataIface, a, a + 18⟩ }
+  let spare := constAt "spare" "u8" [.num 9 "u8"] ⟨dataSign, 30, 50⟩
+  twoModules [.decl i, .decl (bind "C" [.const { left := .num c }] 20), .decl (bind "B" (tyN "C") 40)]
+    (if hidden then [.decl spare] else []) [.decl forwarder]
+
+/-- What R's position `j` reads in `q` at the fuel `stepSlot` gives it: the
+owning binding's module, file and name, its token and its const. -/
+private def forwardedRead (q : Program) (j : Nat) : Option (ModId × FileId × String × Nat × ConstW) :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture q rootMod rootMain forwarder
+  (Kernel.bindingConst (Kernel.L3.FullArguments.bound q) sc j).map fun (o, tok, c) => (o.m, o.f, o.d.name, tok, c)
+
+-- A const position forwarded through two of another module's bindings
+-- reads the same binding, token and const in both programs: C's 5.
+#guard [false, true].all fun hidden =>
+  let p := forwarded 5 hidden
+  forwardedRead (L3.ModuleInput.read p rootMod).program 0 == forwardedRead p 0 &&
+    (forwardedRead p 0).map (fun (_, _, name, _, c) => (name, c)) == some ("C", { left := .num 5 }) &&
+    expansionsAgree p rootMod
+-- The read sees the const at the end of the chain: another const there
+-- gives another read.
+#guard forwardedRead (forwarded 5 false) 0 != forwardedRead (forwarded 6 false) 0
+
 end InputChecks
 
 /-- An entry's composition, when the program's bound unit forms. -/
