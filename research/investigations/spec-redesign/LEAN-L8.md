@@ -88,6 +88,8 @@ needs one takes `StateLaws` whole.
 | `const_bounds` | a named const's bounds hold its folded value | L3 |
 | `same_ty`, `same_ty_refl` | a successful `sameTy` establishes equality and comparing a type with itself succeeds | L3 |
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
+| `int_no_referent` | an integer type has no referent, so formation refuses a referent selection of a range clause's bound variable | L3 |
+| `element_len` | a type with elements has the measure `len`, so a range's length read has a type wherever its elements do | L3 |
 
 The three naming laws (`row_facts_names`, `measure_facts_names`,
 `const_names`) are what the transfers need to keep a state well formed:
@@ -1539,6 +1541,28 @@ still checks that both facts reuse `B` directly.
 [Run 49695026558](https://github.com/Ming-Research/Whitefoot/actions/runs/49695026558/job/153078013773)
 passed both implications and their controls. Neither clause of
 `TransfersExtend` takes an arrival as a premise.
+
+### Read maps of piece 4 (item 897)
+
+Piece 4 found four counterexamples to `ReadMapMeans` as item 510 stated it.
+In each, a clause that formation and the read map accept holds in the
+source frame and not in its rewrite, or the reverse. Each is a section of
+`Fixtures/StateCounterexamples.lean` whose guard failed on its own commit
+and passed after the smallest fix, made as a commit of its own.
+
+| Section | Fault | Fix | Failing guard | Passing after the fix |
+| --- | --- | --- | --- | --- |
+| `PairedShapes` | `P unchanged` of an integer and an aggregate: `Owned.same` is false, so `bnot` of it holds in the source, while the `paired` relation of the two values had no truth value | `evalRel`'s `paired` arm (L7, `RelMeaning.lean`) is false of two values of different kinds | [`f8c50f481`](https://github.com/Ming-Research/Whitefoot/actions/runs/50831257604/job/156878798828) | [`d7c054842`](https://github.com/Ming-Research/Whitefoot/actions/runs/50831252215/job/156878779276) |
+| `RangeLength` | the rewrite reads a range's `len` as its captured length, of type `u64`, while the source's read has a type only where the referent's type has the measure `len`; a setting gave `pair` elements and no `len` | the law `element_len`: a type with elements has the measure `len` | [`9f02afa3e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836927335/job/156898598297) | [`0053ba82a`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836926061/job/156898590294) |
+| `RangeHeldElement` | a range element place holding a reference: the source's read through the range is defined with no value, while the projection holds nothing there | `ReadUse.available` and `ReadUse.selectionAgrees` require each element place of a range to hold an owned value or nothing | [`3f4f153f3`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836932305/job/156898615128) | [`a7aa01c1e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836936887/job/156898631238) |
+| `BoundReferent` | a setting gave the integer type a referent, so formation accepted `i^` of a range clause's bound variable `i`, which the map rewrote as a value of the state while the source's bound variable has no referent | the law `int_no_referent` | [`c2756b5e2`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836949638/job/156898676807) | [`381439e25`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836942973/job/156898653938) |
+
+The float case of O3875 (`P unchanged` of a float compared bitwise before
+and by `eqValue` after) no longer reproduces: W510 already reads
+`unchanged` as `paired` over `Owned.same`, and `UnchangedBits` keeps that
+case. The two laws are owed by L3 with the other laws above. The element
+condition is owed by whoever supplies `ReadsAvailable` for a frame: a
+range's element place that holds anything holds an owned value.
 
 ## What item 510 merged and what it hands on
 
