@@ -670,7 +670,10 @@ theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Pla
     obtain ⟨t, m⟩ := d
     cases m with
     | own => rfl
-    | ref => rw [selFitsExcept_congr h (selIn_sel? hh), selectorRootsLive_congr h (heldIn_selectors hh)]
+    | ref =>
+      show (selFitsExcept tc s' holes t held.sel? && selectorRootsLive s' held) =
+        (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
+      rw [selFitsExcept_congr h (selIn_sel? hh), selectorRootsLive_congr h (heldIn_selectors hh)]
 
 /-- The frame invariant of a frame whose reads lie under `Z` carries over to a
 store that agrees on `Z`, given the trace and the valuation answer the same.

@@ -42,7 +42,7 @@ private theorem name_prel {k : ModId} {f : FileId} {dom : Domain} {s y : String}
 
 /-- A lookup in a prelude signature's scope finds no declaration. -/
 theorem prelude_decl {n : String} {sig : Modules.Sig} {u : NameUse} {r : DeclRef} {d : DeclView}
-    {c : DeclClass} (h : lookup (preludeScope pr l3 n sig) u = .ok (.target (.decl r d) c)) : False := by
+    {c : DeclClass} (h : lookup (preludeScope n sig) u = .ok (.target (.decl r d) c)) : False := by
   cases r with
   | decl k name =>
     obtain ⟨_, _, seen, _, _⟩ := lookup_located h (.inl rfl)
@@ -71,7 +71,7 @@ theorem prelude_decl {n : String} {sig : Modules.Sig} {u : NameUse} {r : DeclRef
       · cases e
 
 theorem prelude_group {n : String} {sig : Modules.Sig} {pt : Point} {site : Site} {q : Modules.Path}
-    {g : GroupTarget} (h : groupTarget (preludeScope pr l3 n sig) pt site q = some g) : False := by
+    {g : GroupTarget} (h : groupTarget (preludeScope n sig) pt site q = some g) : False := by
   unfold groupTarget at h
   split at h
   · rename_i r d c hl
@@ -80,7 +80,7 @@ theorem prelude_group {n : String} {sig : Modules.Sig} {pt : Point} {site : Site
 
 /-- A prelude signature's types name no program declaration. -/
 theorem prelude_known {n : String} {sig : Modules.Sig} (x : Param) :
-    KnownMT (key p m) (paramMT (preludeScope pr l3 n sig) x) := by
+    KnownMT (key p m) (paramMT (preludeScope n sig) x) := by
   refine paramKnown (bang_known (key := key p m) (s := default) fun t ok => ?_)
   unfold elabTy at ok
   split at ok <;> try contradiction
@@ -89,10 +89,10 @@ theorem prelude_known {n : String} {sig : Modules.Sig} (x : Param) :
   simp only [elabArgs] at he
   obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
   cases e
-  obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := preludeScope pr l3 n sig)
+  obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := preludeScope n sig)
     (Cov := fun _ => True) (pt := none) (site := default)
     (binding := fun r b =>
-      bindingItems (FullArguments.bound (preludeScope pr l3 n sig).p) (preludeScope pr l3 n sig) r b)
+      bindingItems (FullArguments.bound (preludeScope n sig).p) (preludeScope n sig) r b)
     (fun _ _ _ _ _ _ hl => (prelude_decl hl).elim)
     (fun _ _ _ _ _ hg _ _ _ _ _ => (prelude_group hg).elim)
     (x.ty.length + 1) false 1 x.ty (fun _ _ => trivial) [] (fun _ h => nomatch h) _ _ _ hr

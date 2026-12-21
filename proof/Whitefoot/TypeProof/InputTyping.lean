@@ -188,8 +188,8 @@ structure Reads (key : DeclId → Prop) (a b : NameScope) (ia ib : Inventory) : 
     ∀ x ∈ s.params ++ s.results, paramMT a x = paramMT b x
   formalsKnown : ∀ g ∈ b.d.header.generics, ∀ s, g.fnSig = some s →
     ∀ x ∈ s.results, KnownMT key (paramMT b x)
-  preludeKnown : ∀ n sig, b.l3.prelSig n = some sig →
-    ∀ x ∈ sig.results, KnownMT key (paramMT (preludeScope b.pr b.l3 n sig) x)
+  preludeKnown : ∀ n f, Prelude.function? n = some f →
+    ∀ x ∈ f.header.results, KnownMT key (paramMT (preludeScope n f.header) x)
   ops : ∀ op ts us t, b.l3.readResult op ts us = some t → (∀ u ∈ ts ++ us, Known key u) →
     Known key t
   calls : ∀ j c, (j, c) ∈ b.d.writtenCalls → CallReads key a b (some j) c
@@ -741,6 +741,129 @@ theorem operandKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
 def CallResult (key : DeclId → Prop) (out : Option (List MT) × Bool) : Prop :=
   WhenSome (Results key) out.1
 
+/-! ## A prelude call's generic arguments -/
+
+theorem inferredEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (C : CallReads key a cx.sc pt c) (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) (n : String) :
+    Prelude.inferredArgs (lift a ia cx) pt c n = Prelude.inferredArgs cx pt c n := by
+  unfold Prelude.inferredArgs
+  simp only [lift_sc, C.targs, checkOperandsEq R L atoms]
+  repeat' first
+    | with_reducible rfl
+    | (refine bind_left (forIn_congr_mem fun x hx y => ?_)
+       obtain ⟨_, x⟩ := x
+       simp only [atomEq R L (atoms _ hx)])
+    | split
+
+theorem types_ty (us : List Ty) : XArg.types (us.map XArg.ty) = us := by
+  induction us with
+  | nil => rfl
+  | cons u us ih =>
+    show u :: XArg.types (us.map XArg.ty) = u :: us
+    rw [ih]
+
+/-- The first type argument of a nominal names only what the nominal names. -/
+theorem firstKnown {w e : Ty} (h : ∃ id rest cs, w = .named id (e :: rest) cs) (hw : Known key w) :
+    Known key e := by
+  obtain ⟨id, rest, cs, rfl⟩ := h
+  exact (known_named.mp hw).2 _ List.mem_cons_self
+
+set_option maxHeartbeats 800000 in
+/-- The arguments the operands of a window or exchange call supply name only
+what the operands' types name. -/
+theorem operandTypesKnown {name : String} {ts us : List Ty}
+    (h : Prelude.operandTypes name ts = some us) (valid : ∀ t ∈ ts, Known key t) :
+    ∀ u ∈ us, Known key u := by
+  unfold Prelude.operandTypes at h
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨w, hw, rest⟩ := h
+  have hwd : Known key w := by
+    cases ts with
+    | nil => cases hw
+    | cons x tl =>
+      cases hw
+      exact valid _ List.mem_cons_self
+  have last {x : Ty} (hx : ts.getLast? = some x) : Known key x := by
+    obtain ⟨ys, e⟩ := List.getLast?_eq_some_iff.mp hx
+    exact valid x (by rw [e]; exact List.mem_append_right _ (List.mem_singleton_self x))
+  intro u hu
+  revert rest
+  repeat' split
+  all_goals intro rest
+  all_goals try simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at rest
+  all_goals first
+    | (subst rest
+       obtain rfl := List.mem_singleton.mp hu
+       exact hwd)
+    | (obtain ⟨x, hx, rfl⟩ := rest
+       rcases List.mem_cons.mp hu with rfl | hu
+       · exact hwd
+       · obtain rfl := List.mem_singleton.mp hu
+         first
+           | exact firstKnown (Scope.headShape hx) hwd
+           | exact last hx)
+    | (obtain ⟨b, hb, x, hx, rfl⟩ := rest
+       obtain rfl := List.mem_singleton.mp hu
+       exact firstKnown (Scope.headShape hx) (firstKnown (Scope.contentShape hb) hwd))
+
+set_option maxHeartbeats 1600000 in
+/-- A prelude call's generic arguments, written or supplied by its operands'
+types, name only nominals in `key` [OP-10, OP-11]. -/
+theorem inferredKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (C : CallReads key a cx.sc pt c) (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) (n : String) :
+    Returns (Prelude.inferredArgs cx pt c n) (WhenSome fun xs => ∀ t ∈ XArg.types xs, Known key t) := by
+  unfold Prelude.inferredArgs
+  try dsimp only
+  split
+  · cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+    | none =>
+      try simp only
+      exact returnsAfter fun _ => returnsPure True.intro
+    | some xs =>
+      try simp only
+      exact returnsPure (C.targsKnown xs read)
+  split
+  · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
+  try dsimp only
+  refine returnsBind (Scope.loop (P := fun (st : List Ty × Bool) => ∀ t ∈ st.1, Known key t)
+    (fun _ h => nomatch h) ?_) ?_
+  · rintro ⟨_, x⟩ hx ⟨ts, typed⟩ hts
+    try dsimp only
+    refine returnsBind (atomKnown R L (atoms _ hx)) fun out h => ?_
+    cases out with
+    | none => exact returnsPure hts
+    | some m =>
+      have hm : Known key (Prelude.actualType m) := by
+        cases m with
+        | owned u => exact h
+        | ref k =>
+          cases k with
+          | one u => exact h
+          | run p u => exact known_run.mpr h
+      refine returnsPure ?_
+      show ∀ t ∈ ts ++ [Prelude.actualType m], Known key t
+      intro t ht
+      rcases List.mem_append.mp ht with old | new
+      · exact hts t old
+      · obtain rfl := List.mem_singleton.mp new
+        exact hm
+  · rintro ⟨ts, typed⟩ hts
+    have fit : WhenSome (fun xs : List XArg => ∀ t ∈ XArg.types xs, Known key t)
+        ((Prelude.operandTypes n ts).map fun xs => xs.map XArg.ty) := by
+      cases h : Prelude.operandTypes n ts with
+      | none => exact True.intro
+      | some us =>
+        show ∀ t ∈ XArg.types (us.map XArg.ty), Known key t
+        rw [types_ty]
+        exact operandTypesKnown h hts
+    repeat' first
+      | exact fit
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible refine returnsPure ?_
+      | exact True.intro
+      | dsimp only
+      | split
+
 set_option maxHeartbeats 4000000 in
 theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     (C : CallReads key a cx.sc pt c) (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) :
@@ -759,14 +882,17 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
       simp only [memberEq R ok, lift_sc, R.d, checkArgsEq R L atoms, checkOperandsEq R L atoms]
     | formal g => simp only [lift_sc, R.d, formalEq R ok, checkArgsEq R L atoms]
     | prelude n =>
-      simp only [lift_sc, R.l3, R.pr, R.d, C.targs, checkOperandsEq R L atoms,
-        checkArgsEq R L atoms]
+      simp only [lift_sc, R.d, checkOperandsEq R L atoms, checkArgsEq R L atoms,
+        inferredEq R L C atoms]
       repeat' first
         | with_reducible rfl
-        | rw [boundFaultsEq A (C.targsKnown _ ‹_›)]
-        | (refine bind_left (forIn_congr_mem fun x hx y => ?_)
-           obtain ⟨_, x⟩ := x
-           simp only [atomEq R L (atoms _ hx)])
+        | rw [boundFaultsEq A (by assumption)]
+        | (refine bind_congr' (inferredKnown R L C atoms _) fun out known => ?_
+           cases out with
+           | none => rfl
+           | some xs =>
+             change ∀ t ∈ XArg.types xs, Known key t at known
+             try dsimp only)
         | split
     | source m f d =>
       have S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
@@ -847,8 +973,16 @@ theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
       dsimp only
       repeat' first
         | exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
-            (substResults (R.preludeKnown n _ ‹_›) (C.targsKnown _ ‹_›))
+            (substResults (R.preludeKnown n _ ‹_›) (by assumption))
         | exact resultOne known_unit
+        | (refine returnsBind (inferredKnown R L C atoms _) fun out known => ?_
+           cases out with
+           | none =>
+             try dsimp only
+             exact returnsPure True.intro
+           | some xs =>
+             change ∀ t ∈ XArg.types xs, Known key t at known
+             try dsimp only)
         | with_reducible refine returnsAfter (fun _ => ?_)
         | with_reducible refine returnsPure ?_
         | exact True.intro

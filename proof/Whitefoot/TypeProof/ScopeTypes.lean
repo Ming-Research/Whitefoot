@@ -802,7 +802,7 @@ private theorem supplied {dst : NameScope} {rs : List Param}
 
 /-- A direct window or exchange call takes its arguments from operand
 types: an operand's type, a window's element or a cell's window element. -/
-private theorem headShape {w e : Ty} (h : winElem w = some e) : ∃ id rest cs, w = .named id (e :: rest) cs := by
+theorem headShape {w e : Ty} (h : winElem w = some e) : ∃ id rest cs, w = .named id (e :: rest) cs := by
   unfold winElem at h
   split at h
   · cases h
@@ -811,7 +811,7 @@ private theorem headShape {w e : Ty} (h : winElem w = some e) : ∃ id rest cs, 
       | exact ⟨_, _, _, by assumption⟩
   · cases h
 
-private theorem contentShape {w e : Ty} (h : boxContent w = some e) : ∃ id rest cs, w = .named id (e :: rest) cs := by
+theorem contentShape {w e : Ty} (h : boxContent w = some e) : ∃ id rest cs, w = .named id (e :: rest) cs := by
   unfold boxContent at h
   split at h
   · cases h
