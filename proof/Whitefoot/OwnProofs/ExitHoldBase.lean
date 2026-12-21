@@ -140,7 +140,7 @@ theorem plain_of_formed {c : Ctx Ty} {a0 : AState Ty} {node : Node Ty}
   have steps := Guards.steps_of_formed formed
   rcases Guards.split_last node.evs with hnil | ⟨pre, l, hl⟩
   · rw [hnil]
-    exact ⟨fun e he => by cases he, fun e he => by cases he⟩
+    exact ⟨fun e he => (by cases he), fun e he => (by cases he)⟩
   · rw [hl] at steps
     rw [Guards.dropLast_snoc] at steps
     have hlast : node.evs.getLast? = some l := by rw [hl]; simp
