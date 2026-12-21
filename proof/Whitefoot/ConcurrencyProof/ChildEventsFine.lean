@@ -220,7 +220,7 @@ theorem addsLife {R : EvKind → Prop} (nonacc : ∀ k, NonAcc k → R k) (h : A
   split at ok <;> try contradiction
   rename_i ob _
   split at ok <;> try contradiction
-  simp only at ok
+  try simp only at ok
   split at ok <;> try contradiction
   cases ok
   refine (h.obj _ _).emit ?_
@@ -367,10 +367,10 @@ theorem stepSplit {env' : Env} {x x' : Machine P} {s : StrandId}
   cases hp : t.pending with
   | cons p rest =>
     rw [stepStrand_pending live found active room hp] at raw
-    exact .inl ⟨p, rest, hp, raw⟩
+    exact .inl ⟨p, rest, rfl, raw⟩
   | nil =>
     rw [stepStrand_row live found active room hp (mode t found)] at raw
-    exact .inr ⟨hp, raw⟩
+    exact .inr ⟨rfl, raw⟩
 
 /-- A row step runs its frame's row to a control. -/
 theorem rowSplit {env' : Env} {x u : Machine P} {t : Strand P} {e : List Effect}
@@ -398,7 +398,9 @@ theorem rowSplit {env' : Env} {x u : Machine P} {t : Strand P} {e : List Effect}
         simp only [rowStep, frames, Strand.reach] at row ⊢
         rw [row] <;> rfl
       rw [eqn] at raw
-      exact ⟨f, fs, store, evs, ctl, rfl, row, raw⟩
+      refine ⟨f, fs, store, evs, ctl, rfl, row, ?_⟩
+      rw [← frames]
+      exact raw
 
 /-- The events of a row's accesses and records, which are no creation. -/
 theorem afterRow_adds {R : EvKind → Prop} (hrow : ∀ re : RowEvent, R re.toEvKind) (x : Machine P)
