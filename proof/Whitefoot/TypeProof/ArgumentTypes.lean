@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.ArgumentFunctionKinds
 import Whitefoot.TypeProof.ApplicationConstructions
 import Whitefoot.TypeProof.SelectedArguments
+import Whitefoot.TypeProof.Capabilities
 
 /-! # Types of the arguments a use holds
 
@@ -39,7 +40,7 @@ private theorem find_congr {α : Type} {p q : α → Bool} :
 
 private theorem flat_none {α β : Type} (F : α → List β) (key : β → α) (q : β → Bool) (m : α)
     (hF : ∀ a, ∀ b ∈ F a, key b = a) (hq : ∀ b, q b = true → key b = m)
-    (none : (F m).find? q = none) (l : List α) : (l.flatMap F).find? q = none := by
+    (miss : (F m).find? q = none) (l : List α) : (l.flatMap F).find? q = none := by
   apply List.find?_eq_none.mpr
   intro b hb hqb
   obtain ⟨a, _, hba⟩ := List.mem_flatMap.mp hb
@@ -47,7 +48,7 @@ private theorem flat_none {α β : Type} (F : α → List β) (key : β → α) 
   have e2 := hq b hqb
   rw [e1] at e2
   subst e2
-  exact List.find?_eq_none.mp none b hba hqb
+  exact List.find?_eq_none.mp miss b hba hqb
 
 private theorem flat_find {α β : Type} (F : α → List β) (key : β → α) (q : β → Bool) (m : α)
     (hF : ∀ a, ∀ b ∈ F a, key b = a) (hq : ∀ b, q b = true → key b = m) :
@@ -62,9 +63,9 @@ private theorem flat_find {α β : Type} (F : α → List β) (key : β → α) 
       | none =>
         rw [Option.none_or]
         exact flat_none F key q a hF hq hf l
-    · have none : (F a).find? q = none :=
+    · have miss : (F a).find? q = none :=
         List.find?_eq_none.mpr fun b hb hqb => ha ((hF a b hb).symm.trans (hq b hqb))
-      rw [none, Option.none_or]
+      rw [miss, Option.none_or]
       exact flat_find F key q m hF hq l ((List.mem_cons.mp h).resolve_left fun e => ha e.symm)
 
 private theorem ofRef_program {root : Modules.DirId} {m m' : ModId} {n n' : String}
@@ -159,14 +160,17 @@ private theorem program_row {pr : Modules.Params} {l3 : L3Params} {p : Modules.P
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hb
         exact hb.1)
       _ (List.mem_eraseDups.mpr hm)]
-    rw [find_map, find_filter, ← inMods]
-    simp only [Option.map_eq_some_iff]
-    rw [find_congr (q := fun x => x.2.name == n && (x.2.kind == .struct || x.2.kind == .enum))]
-    · rw [inMods]
-      exact ⟨(file, decl), rfl, rfl⟩
-    · intro a _
-      simp only [decide_true, Bool.true_and]
-      exact Bool.and_comm _ _
+    rw [find_map, find_filter]
+    have same := find_congr (l := moduleDecls p m)
+      (p := fun a => (a.snd.kind == .struct || a.snd.kind == .enum) &&
+        (decide ((m, a).fst = m) && (m, a).snd.snd.name == n))
+      (q := fun x => x.2.name == n && (x.2.kind == .struct || x.2.kind == .enum))
+      (by
+        intro a _
+        cases h1 : (a.2.name == n) <;>
+          cases h2 : (a.2.kind == .struct || a.2.kind == .enum) <;> simp [h1, h2])
+    rw [same, inMods]
+    all_goals rfl
   unfold Inventory.find? Inventory.ofProgram Inventory.ofNominals
   rw [List.find?_append]
   have fixed : (Prelude.decls ++ Host.decls).find? (·.1 == DeclId.program m n) = none :=
