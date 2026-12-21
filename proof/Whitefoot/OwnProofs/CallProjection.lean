@@ -251,7 +251,7 @@ theorem projected {b : Place} {es : List Place}
         have sibs : SibsO (some start) := by
           cases start with
           | one => trivial
-          | elems base es' => exact (ov_range_ok (r := base.root) wf).1
+          | elems base es' => exact (ov_range_ok (r := base.root) (keys := []) wf).1
         exact walks f.ranges sibs dx dy (ov_stepsFrom ha (shaped ha)).1
           (ov_stepsFrom hb (shaped hb)).1 le
           ⟨w, (Sel.matchesCapture_prefix ma).places_subset hw, ov_covers_refl w⟩
