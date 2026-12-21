@@ -961,7 +961,12 @@ private def readsBack (p : Program) (id : DeclId) : Bool :=
   Kernel.readWhole (Kernel.Ty.ofTyRef inv 0 (r.length + 1) r) == some t
 
 #guard checked (twoNames "T") && readsBack (twoNames "T") (.program rootMod "T")
-#guard checked (twoNames "data::T") && readsBack (twoNames "data::T") (.program dataMod "T")
+-- GRAM-2's TYPEID has no separator, so that name is no source record. The
+-- chapters still judge the program and its identities read back apart.
+#guard
+  let p := twoNames "data::T"
+  !sourceRecords p && p.unitModules.all (interfaceRecorded p) && clean fixtureParams l3Fixture p &&
+    readsBack p (.program dataMod "T")
 #guard readsBack (twoNames "data::T") (.program rootMod "data::T")
 
 -- The host can supply directory components containing punctuation.
