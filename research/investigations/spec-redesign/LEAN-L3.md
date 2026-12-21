@@ -3041,6 +3041,31 @@ The audit of what typing reads, against the premises of
 | Operation results | Only `Operations.origin`; `L3Params.readResult` is never unfolded. |
 | Argument, slot and TYPE-9 reports | They rerun atoms, expressions and calls at the final context, whose locals the walk proves known. `ModuleDeclarationReports` states them. |
 
+#### What the declaration reports read beyond the premises (#1645 research)
+
+An audit of `argumentReports`, the const slot reports, `type9Questions`,
+`placementReports` and CONST-2 against the premises of
+`ModuleDeclarationReports`, on main at `2b6e6c664`, by reading the
+definitions. It found reads that neither `Lookups` nor `Expansions` gives
+equal; each closes as below, and none gives a counterexample to the
+statement. No fixture was built: the first two rows are proofs on #1557's
+branch, and the others follow from the source format.
+
+| Read | How it closes |
+| --- | --- |
+| Expansion of a list other than a written call's or an initializer's (nested items under `constRoots` heads, entry and binding arguments, raw tokens, `initializerHead` at the declaration's site), and the per-item runs with a shared memo in `refineArguments`, `callTypeSites` and `rawExchanges` | #1557's branch at `6458c57b2`, whose `proof` check passed ([run 50794935812](https://github.com/Ming-Research/Whitefoot/actions/runs/50794935812)), proves `args_agree` (`TypeProof/ExpansionRuns.lean`) for every list whose tokens the record covers, each program at its own bound, and `runs` for the memo-level reads; `ty_onto` and `args_onto` give `elabTy` and `elabArgs`. A bound difference never shows: the bindings entered on a path are distinct keys of each program (`ExpansionMemo.Path`), so neither run reaches depth zero. |
+| The lexical lookup of a member path `T::f` whose `T` is a type but no group | `member_onto` on the same branch: a member path's prefix ends in a TYPEID, which no registered module path holds (MOD-1's form, a new `SourceFormat` clause there), so the lookup reads only its record. |
+| `rawArgRefinement`'s lexical lookup of a type-named qualified callee | The record covers the callee as a group use (`SourceRecord.paths`), so `Supply.paths` puts the prefix's module among the requests. `PathReads` names the module, not the domain, so `RecordReads.lookupEq` gives the lookup in every role. |
+| A lowercase initializer callee | None exists: `initializerCalls` come from the `cvalue`'s constructions, which `SourceRecord.shape` holds to `typePath`. |
+| `bindingReads` at `declCount` | No reader uses that fuel. Commit `7cbdd22ae` moved only the third clause to `FullArguments.bound`; #1557's branch moves the other two and removes `declCount`. |
+| Known types of nested items and raw exchange operands | `expanded_known` and `written_known` use membership in `rawItems` only for token coverage (`raw_covered`); `items_known` takes any covered stream, so both extend to covered token lists. |
+
+Estimated size of the proof with #1557's lemmas merged: argument reports
+1,200 to 1,800 lines, const slots 300 to 600, TYPE-9 questions with the
+placement implication 500 to 1,100, CONST-2 350 to 600, and the shared
+known-types lemma 100 to 200 (estimates, from the audit's count of the
+cases each reader has).
+
 ### Binding scopes and initializer resolution (#1328)
 
 Do the source conditions above suffice for part 4c?
