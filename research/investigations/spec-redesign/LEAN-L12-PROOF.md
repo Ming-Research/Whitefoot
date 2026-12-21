@@ -3901,7 +3901,9 @@ step, ruling this out. The argument covers the whole queue, including
 releases behind its head. The same object progress carries a frozen
 value's unended life back to the earlier machine.
 
-The induction supplying `MemberPrefixPositions` remains open.
+`ConcurrencyProof/MemberPrefixInduction.lean` proves the induction
+(`MemberPrefixInduction`, part 5). `MemberPrefixPositions` stays open only
+because it still needs the open `MemberStepTransfers` and `MemberJoinTransfers`.
 
 ## 8. The table
 
