@@ -221,7 +221,7 @@ theorem toks_eq (gens : List String) (w : TyW) : w.toks gens = w.flatMap (stoks 
   unfold Modules.TyW.toks
   congr 1
   funext t
-  cases t <;> rfl
+  all_goals (cases t <;> rfl)
 
 /-- The image of a written token: the normalized tokens it writes. -/
 def tokImg (res : Modules.Path → String) (ns : Modules.Names) (t : WTok) : List NTok :=
@@ -271,9 +271,8 @@ def Valid : WTok → Prop
   | _ => True
 
 theorem termStok_nonlit (gens : List String) (n : String) : ∀ s, termStok gens (.name n) ≠ .lit s := by
-  intro s
-  unfold termStok
-  split <;> intro e <;> cases e
+  intro s e
+  by_cases h : gens.contains n = true <;> simp [termStok, h] at e
 
 theorem termImg_head {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
     (t : CTerm) : isHead (Modules.ntok res ns (termStok ns.gens t)) = true := by
@@ -305,9 +304,8 @@ theorem tokImg_head {res : Modules.Path → String} {ns : Modules.Names} (hat : 
     · split at h <;> cases h
     · cases h
   | const c =>
-    refine ⟨_, _, tokImg_cons (x := termStok ns.gens c.left) ?_, termImg_head hat c.left⟩
-    show c.toks ns.gens = _
-    exact const_toks ns.gens c
+    exact ⟨Modules.ntok res ns (termStok ns.gens c.left), (constTail ns.gens c).map (Modules.ntok res ns),
+      tokImg_cons (t := WTok.const c) (const_toks ns.gens c), termImg_head hat c.left⟩
   | fnArg q k a =>
     exact ⟨.lit "fn", _, rfl, isHead_of fn_plain.1 fn_plain.2⟩
   | run => exact ⟨.lit "[]", [], rfl, isHead_of run_plain.1 run_plain.2⟩
@@ -492,8 +490,8 @@ theorem decode_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ : M
       simp only [List.flatMap_cons] at e
       have vt₁ : ∀ t ∈ w₁, Valid t := fun t ht => v₁ t (List.mem_cons_of_mem _ ht)
       have vt₂ : ∀ t ∈ w₂, Valid t := fun t ht => v₂ t (List.mem_cons_of_mem _ ht)
-      have s₁ := split_tokImg h₁ (v₁ a (by simp)) (starts_flatMap (res := res₁) h₁ vt₁)
-      have s₂ := split_tokImg h₂ (v₂ b (by simp)) (starts_flatMap (res := res₂) h₂ vt₂)
+      have s₁ := split_tokImg (res := res₁) h₁ (v₁ a (by simp)) (starts_flatMap (res := res₁) h₁ vt₁)
+      have s₂ := split_tokImg (res := res₂) h₂ (v₂ b (by simp)) (starts_flatMap (res := res₂) h₂ vt₂)
       rw [e] at s₁
       obtain ⟨he, hf⟩ := Prod.mk.inj (s₁.symm.trans s₂)
       exact .cons he (ih w₂ vt₁ vt₂ hf)
