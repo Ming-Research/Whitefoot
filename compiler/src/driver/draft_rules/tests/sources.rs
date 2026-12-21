@@ -187,10 +187,12 @@ fn the_new_checker_reads_each_rebinding_s_own_run_length() {
         ),
         (
             "a postcondition reads the len of the reference the caller passed, not of the rebound one",
-            "fn pick(items: &[u64], other: &[u64]) -> result: u64 reads(other), writes(items) contract {
+            "fn pick(items: &[u64], other: &[u64]) -> result: u64 writes(items) contract {
+  requires 0_u64 < items^.len;
   requires other^.len == 10_u64;
   ensures result < items^.len;
 } {
+  set items^[0_u64] = 1_u64;
   set items = &other^[0_u64..10_u64];
   return 9_u64;
 }",
@@ -199,11 +201,12 @@ fn the_new_checker_reads_each_rebinding_s_own_run_length() {
         ),
         (
             "a postcondition keeps the entry len after the parameter is rebound to an empty range",
-            "fn keep(items: &[u64], other: &[u64]) -> result: u64 reads(other), writes(items) contract {
+            "fn keep(items: &[u64], other: &[u64]) -> result: u64 writes(items) contract {
   requires 0_u64 < items^.len;
   ensures result < items^.len;
 } {
   let n = items^.len;
+  set items^[0_u64] = 1_u64;
   set items = &other^[0_u64..0_u64];
   return n - 1_u64;
 }",
