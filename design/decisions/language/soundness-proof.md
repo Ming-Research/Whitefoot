@@ -512,7 +512,7 @@ The frozen values at a nested join are proved in two parts: the frozen root's ev
 
 ### decision words-at-a-nested-join-are-proved-in-one-part
 The words at a nested join are proved in one item: the word root's event fact beside the one-step law and the join statement from it.
-- rejected: an agent proposed two items, the event fact first and then the join proof; the architect rejected it for the owner, because the fact is 150 to 250 lines that no other proof reads, a second item adds a round, and a parallel split would add a premise to the shared statement and change the later composition.
+- rejected: an agent proposed two items, the event fact first and then the join proof; the architect rejected it for the owner, because the fact is 150 to 250 lines that nothing else reads, a second item adds a round, and a parallel split would add a premise to the shared statement.
 
 ### decision member-transfers-keep-the-launch
 The ordinary and join statements keep the member's launch through steps and nested joins, and the prefix family assigns each child the launch its starter saved.
