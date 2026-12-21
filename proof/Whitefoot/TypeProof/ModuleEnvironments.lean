@@ -105,7 +105,7 @@ theorem evalCV_agree : ∀ (cv : CValue) (t : Ty), known p m t →
           obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hx
           exact h.fields _ _ _ kt _ (by assumption) f
             (List.mem_append_right _ (List.mem_flatMap.mpr
-              ⟨_, List.mem_of_find?_eq_some (by assumption), hf⟩))
+              ⟨_, Decl.mem_variantsByTag (List.mem_of_find?_eq_some (by assumption)), hf⟩))
         · rfl
       · intro _
         rfl

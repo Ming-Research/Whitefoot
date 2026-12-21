@@ -1522,16 +1522,28 @@ def RowOwnersLive : Prop :=
 last binding invalidates neither a selected place nor its range path, and
 writes neither the holder's binding, a place its selection is read at, nor a
 descriptor word of a storage a cover selects a slot of or of a cover's range
-base (`RowAccess.Keeps`) [REF-2, REF-4, OP-12, TYPE-2, OP-10, WIN-1]: only an
-end take writes such a word, and it ends every reference into its window,
+base (`RowAccess.KeepsPath`) [REF-2, REF-4, OP-12, TYPE-2, OP-10, WIN-1]: only
+an end take writes such a word, and it ends every reference into its window,
 while a write of a whole storage fails REF-2's tests. Item 1139 proves
 it (`RowInvalidation.rowInvalidationSound`) from part 5c's node induction,
-the case of two covers of one target identity included. -/
+the case of two covers of one target identity included. The key sets the
+selection depends on are `RowSelectorsApart`'s. -/
 def RowInvalidationSound : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
     ¬ BindsRoot (.binding d.f.act h.name) x.added →
-    RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w
+    RowSelected d.toRowRun h x.before x.prior w → x.KeepsPath h w
+
+/-- If the analysis keeps a holder valid, a matching access after its last
+binding that writes covers no key set its selection depends on, an empty
+selection's included [REF-2, PRE-1]. With `RowInvalidationSound` it gives
+`RowAccess.Keeps` (`RowAccess.KeepsPath.keeps`). -/
+def RowSelectorsApart : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
+    ¬ BindsRoot (.binding d.f.act h.name) x.added →
+    RowSelected d.toRowRun h x.before x.prior w →
+    x.access.writes = true → w.held.selectors.any x.access.place.covers = false
 
 /-! ### Part 5c (#1140 and the four items after it), what a target identity stands for
 

@@ -414,7 +414,7 @@ theorem keeps_selected (events : d.node.evs = pre ++ .pop p dest :: post) (bound
     (nonread : sa.kind ≠ .read) (place : sa.place ≠ none)
     (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h)
     (hd : .deref ∉ w.loc.known.steps) :
-    x.Keeps h w := by
+    x.KeepsPath h w := by
   obtain ⟨k⟩ := d.toRowRun.take_accesses pre p dest post events s prior boundary
   have indices := k.accesses x sa atEvent nonread place
   obtain ⟨y, places, baseEq, window⟩ :=
@@ -427,16 +427,15 @@ theorem keeps_selected (events : d.node.evs = pre ++ .pop p dest :: post) (bound
     exact window.2 _ (by simp [Sel.places]) b (by rw [baseEq]; exact hb)
   have ranges := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
   have finish
-      (tests : keepsTests d.strand (d.m.originOf d.strand) x.access w = true)
+      (tests : keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true)
       (binds : RowEdit.bindingsKept d.f.act h.name w.loc.root x.access)
       (slots : slotWordsKept d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access w = true)
       (classified : RowEdit.classified d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access
         (w.loc.knownStorageStep d.R.tc (d.R.val d.m d.f) x.before d.f.act)) :
-      x.Keeps h w := by
+      x.KeepsPath h w := by
     have kept := (RowEdit.rowEditKnown (RowEditAccess.lawful d) ranges x.advance hd binds tests known
       classified).1
-    simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]
-    exact ⟨⟨tests, kept⟩, slots⟩
+    exact ⟨tests, kept, slots⟩
   rcases indices with take | shorten
   · obtain ⟨before, access⟩ := matching_access (take.trans k.takeIndex.symm)
     have kind := (congrArg Access.kind access).trans k.takeKind

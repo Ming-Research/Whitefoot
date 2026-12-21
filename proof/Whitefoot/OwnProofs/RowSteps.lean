@@ -821,7 +821,8 @@ private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
 this root. A new binding supplies all the witnesses together. Every later
 access keeps those same witnesses by parts 5 and 6. -/
 theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
-    (sound : RowInvalidationSound) (kept : RowSelectionKept) (d : RowContext C P Ty)
+    (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
+    (d : RowContext C P Ty)
     (h : Holder Ty) (hm : h ∈ d.output.holders) (hv : h.invalid = none) :
     ∃ w, RowSelected d.toRowRun h d.store d.events w := by
   let root := Root.binding d.f.act h.name
@@ -845,13 +846,14 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
           · exact binds ⟨ts, base, here⟩
           · exact noLater ⟨ts, base, later⟩
         obtain ⟨w, hw⟩ := ih (added ++ tail) (he.trans (List.append_assoc _ _ _)) noBind
-        have safe := sound C P Ty d x h w matched survives binds hw
+        have safe := (sound C P Ty d x h w matched survives binds hw).keeps
+          (keysApart C P Ty d x h w matched survives binds hw)
         exact ⟨w, kept C P Ty d x h w matched survives binds hw safe⟩
   exact finished [] (List.append_nil _).symm (by simp [BindsRoot])
 
 end
 
-/-- The complete row conclusion, conditional on the twelve statements of
+/-- The complete row conclusion, conditional on the thirteen statements of
 block D still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, which `Realized.StepFrom` supplies. The typed
@@ -861,7 +863,8 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
     (temps : RowTemporariesFit) (owners : RowOwnersLive) (apart : RowEntriesApart)
     (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
     (entry : RowEntryHolder) (bound : RowLastBinding)
-    (sound : RowInvalidationSound) (kept : RowSelectionKept) (heldFit : RowHeldFit) :
+    (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
+    (heldFit : RowHeldFit) :
     RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
     hr hrun hp hb hn ht ha ho hag hsh hok
@@ -870,7 +873,7 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
-  have selected := rowSelected_at_finish entry bound sound kept d
+  have selected := rowSelected_at_finish entry bound sound keysApart kept d
   unfold frameAgrees refsTyped
   simp only [Bool.and_eq_true, List.all_eq_true]
   refine ⟨⟨⟨fit, owners C P Ty d⟩, ⟨apart C P Ty d, typed C P Ty d, ?_⟩,

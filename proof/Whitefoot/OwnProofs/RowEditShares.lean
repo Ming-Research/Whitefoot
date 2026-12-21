@@ -537,16 +537,16 @@ what `w0`'s own known path reads (`RowEdit.rowEditKnown`). -/
 theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSelection Ty}
     (known : w0.Known d.R.tc (d.R.val d.m d.f) d.f.act k.x.before (d.R.rootTy d.st.frames k.x.before) d.b k.h)
     (hd : .deref ∉ w0.loc.known.steps) :
-    k.x.Keeps k.h w0 := by
+    k.x.KeepsPath k.h w0 := by
   have held : w0.held = k.w.held := Option.some.inj (known.1.symm.trans k.witness.1.1)
   have targets : w0.targets = k.w.targets := by
     have places := known.2.1
     rw [held, k.witness.1.2.1] at places
     exact (Option.some.inj places).symm
-  have tests : keepsTests d.strand (d.m.originOf d.strand) k.x.access w0 = true := by
-    have same : keepsTests d.strand (d.m.originOf d.strand) k.x.access w0 =
-        keepsTests d.strand (d.m.originOf d.strand) k.x.access k.w := by
-      unfold keepsTests
+  have tests : keepsPathTests d.strand (d.m.originOf d.strand) k.x.access w0 = true := by
+    have same : keepsPathTests d.strand (d.m.originOf d.strand) k.x.access w0 =
+        keepsPathTests d.strand (d.m.originOf d.strand) k.x.access k.w := by
+      unfold keepsPathTests
       rw [held, targets]
     rw [same]
     exact k.tests_of k.answers
@@ -563,8 +563,7 @@ theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSe
   · have binds := typed_bindings_kept events k.member known rfl ad
     have words := (RowEdit.rowEditKnown (lawful d) k.ranges k.x.advance hd binds tests known
       (Or.inr (Or.inr (Or.inl ⟨t, ad⟩)))).1
-    simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]
-    exact ⟨⟨tests, words⟩, RowEditClass.slot_words_kept (Or.inl ⟨t, ad⟩) proper base⟩
+    exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inl ⟨t, ad⟩) proper base⟩
   · obtain ⟨hn1, hn2, hn3⟩ := k.binder_ne nr clause
     have binds : RowEdit.bindingsKept d.f.act k.h.name w0.loc.root k.x.access := by
       refine .inr ⟨fun eq => ?_, ?_⟩
@@ -587,8 +586,7 @@ theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSe
     have whole : k.x.access.place.path = [] := by rw [hplace]; rfl
     have words := (RowEdit.rowEditKnown (lawful d) k.ranges k.x.advance hd binds tests known
       (Or.inr (Or.inl whole))).1
-    simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]
-    exact ⟨⟨tests, words⟩, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper base⟩
+    exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper base⟩
 
 /-- The conclusions of `RowEditShares` for the case. -/
 theorem conclude (k : Case d)
