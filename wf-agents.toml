@@ -8,8 +8,8 @@
 # work's branch. The engine finds the tree's entries in the files under
 # `principles/` and `decisions/` of this directory, in the form its own rules
 # give (`agents/tree.toml` of the engine's flow). Whitefoot's tree holds its
-# decisions under `decisions/` and no principles yet. `log.md` beside them is
-# the record of the older tree's changes and is not part of the tree.
+# decisions under `decisions/` and no principles yet. The older tree's
+# change log is frozen in `archive/design-log.md`, outside the tree.
 tree = "design/"
 
 # The guide for the project's agents, which every agent's session begins with.

@@ -72,3 +72,9 @@ developer's absolute directory.
   original runs from revision `44032cac693afe4246cf9e9b872ddf40c2491945`, where
   the driver and its imported generator share their original paths. The live
   comparison is in `research/investigations/contract-surface/OWNERSHIP.md`.
+
+- `design-log.md` — the change log of the design tree up to 2026-12-20, retired
+  when the tree took the wf-agents engine's form: its decisions in
+  `design/decisions/` and git history are the record of a change now. The log
+  was kept beside the tree for a time and entries were still added; moved here,
+  it is frozen, and `make design-ready` fails if `design/log.md` is made again.
