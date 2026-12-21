@@ -28,7 +28,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 theorem endHandle_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
     {pend : List Pending} (h : endHandle m s o recv = .ok (m', pend)) :
     ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
-  unfold endHandle at h
+  simp only [endHandle, ite_self] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
@@ -57,7 +57,7 @@ theorem endHandles_pend {s : StrandId} : ∀ (os : List ObjId) (m m' : Machine P
         intro it hit
         rcases List.mem_append.mp hit with hp | hq
         · exact endHandle_pend h1 it hp
-        · exact endHandles_pend os m2 m3 q h2 it hq
+        · exact endHandles_pend os _ _ q h2 it hq
 
 /-- The ends of handles a release or a completed statement owes are ends of life. -/
 theorem release_pend {walk : Owned → List ObjId} {m m' : Machine P} {s : StrandId} {p : Place}
@@ -92,12 +92,13 @@ theorem completeStatement_pend {s : StrandId} : ∀ (os : List ObjId) (m m' : Ma
         intro it hit
         rcases List.mem_append.mp hit with hp | hq
         · exact endHandle_pend h1 it hp
-        · exact completeStatement_pend os m2 m3 q h2 it hq
+        · exact completeStatement_pend os _ _ q h2 it hq
 
 /-- An end of life queues only the release of its object's root. -/
 theorem endOfLife_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
     {pend : List Pending} (h : endOfLife m s o recv = .ok (m', pend)) :
-    ∀ it ∈ pend, ∃ k o' w, it = Pending.release ⟨k.root o', []⟩ w := by
+    ∀ it ∈ pend, ∃ (k : ObjKind) (o' : ObjId) (w : Owned → List ObjId),
+      it = Pending.release ⟨k.root o', []⟩ w := by
   simp only [endOfLife] at h
   repeat' split at h
   all_goals first
