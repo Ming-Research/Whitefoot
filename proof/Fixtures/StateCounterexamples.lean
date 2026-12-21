@@ -2060,10 +2060,11 @@ theorem slots_keep (o0 : Owned) (qs1 qs2 : Parts)
   simp only [overlayAt, Bool.false_eq_true, ↓reduceIte, hsl, hel] at h0 ⊢
   rw [show (Owned.arrayParts 2 qs1).at? [Layout.slots] = some (.agg false 0 qs1) from rfl] at h0
   rw [show (Owned.arrayParts 2 qs2).at? [Layout.slots] = some (.agg false 0 qs2) from rfl]
-  cases ha : o0.at? [Layout.slots] with
-  | none => rw [ha] <;> rfl
+  revert h0
+  cases o0.at? [Layout.slots] with
+  | none => intro _; rfl
   | some c =>
-    rw [ha] at h0 ⊢
+    intro h0
     cases c
     case agg hp tg ps =>
       change (o0.setAt [Layout.slots] (some (.agg hp tg (Parts.overlayWith hiOver ps qs1)))).getD o0 =
