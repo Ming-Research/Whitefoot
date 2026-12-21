@@ -220,7 +220,8 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
       rw [← actsEq] at first
       show v.store.placeExists ⟨.binding (z, 0) (copyName i), []⟩ = true
       rw [exists_root]
-      simpa [Store.rootExists, List.contains_iff_mem] using first
+      show v.store.acts.contains (z, 0) = true
+      exact List.contains_iff_mem.mpr first
 
 /-- The join keeps whether each target exists: the target's strict ancestors
 are under no target, and its root is no child's first activation. -/
