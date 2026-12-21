@@ -580,6 +580,123 @@ private def bindingCallee : Program :=
 -- source program.
 #guard typingAgrees bindingCallee rootMod && declRules bindingCallee rootMod == ["TYPE-6"]
 
+/-! ## Expansions and CONST-2's environments (#1557)
+
+Each control compares what `ModuleInput.Expansions` and `Environments`
+compare: FN-3 condition 7's reports, each own const's named value, and
+the const environment of each requested interface, in the module's input
+and in the source program. -/
+
+/-- The const environments of `m`'s requested interfaces, in the input and
+in the source program. -/
+private def envsAgree (p : Program) (m : ModId) : Bool :=
+  let i := L3.ModuleInput.read p m
+  i.interfaces.all fun n =>
+    interfaceConstEnv fixtureParams l3Fixture i.program (invOf p m) (interfaceDepth i.program) n ==
+      interfaceConstEnv fixtureParams l3Fixture p (Inventory.ofProgram fixtureParams l3Fixture p) (interfaceDepth p) n
+
+/-- FN-3 condition 7's reports and each own const's named value, in the
+input and in the source program. -/
+private def expansionsAgree (p : Program) (m : ModId) : Bool :=
+  let i := L3.ModuleInput.read p m
+  (i.checks fixtureParams l3Fixture).bindings == (originalChecks p m).bindings &&
+    (moduleDecls p m).all fun (f, d) =>
+      d.kind != .constDecl ||
+        namedConstInt (Kernel.NameScope.of fixtureParams l3Fixture i.program m f d) (.decl m d.name) d ==
+          namedConstInt (Kernel.NameScope.of fixtureParams l3Fixture p m f d) (.decl m d.name) d
+
+/-- The const environment of `n`'s interface in the source program. -/
+private def envOf (p : Program) (n : ModId) : ConstEnv :=
+  interfaceConstEnv fixtureParams l3Fixture p (Inventory.ofProgram fixtureParams l3Fixture p) (interfaceDepth p) n
+
+/-- `data`'s interface items, its implementation's items and the root
+module's `main.wf` items. -/
+private def twoModules (dataItems sign rootItems : List ItemView) : Program :=
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := dataItems }), (dataSign, { items := sign }), (rootMain, { items := rootItems }),
+     (rootIface, {})]
+
+private def constAt (name ty : String) (v : List CVTok) (s : Site) (pub : Bool := false) : DeclView :=
+  { kind := .constDecl, name, isPublic := pub, constTy := tyP ty, cvalue := v, site := s }
+
+/-- `alias limit = pkg::data::limit; const total: ty = limit;` beside
+`typingItems`, `data`'s implementation holding a private const or not. -/
+private def importedAt (ty : String) (hidden : Bool) : Program :=
+  let spare := constAt "spare" "u8" [.num 9 "u8"] ⟨dataSign, 30, 50⟩
+  twoModules typingItems (if hidden then [.decl spare] else [])
+    [pathAlias "limit" false ["data", "limit"] rootMain 0 30,
+     .decl (constAt "total" ty [.ident "limit"] (mainAt 32 56))]
+
+-- An imported const of the type it is read at: no CONST-2 report in
+-- either program, whatever `data`'s implementation holds.
+#guard [false, true].all fun hidden =>
+  let p := importedAt "u8" hidden
+  input p rootMod == input (importedAt "u8" false) rootMod &&
+    envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod &&
+    (originalChecks p rootMod).constants == [] && (envOf p dataMod).any (·.1 == "limit")
+-- Read at another type: the same CONST-2 report in both.
+#guard [false, true].all fun hidden =>
+  let p := importedAt "u16" hidden
+  envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod &&
+    ((originalChecks p rootMod).constants.map (·.2.rule)).contains "CONST-2"
+
+/-- `leaf` declares `base`; `data` reads it through an alias as `limit`;
+the root module reads `limit` through an alias as `total`. -/
+private def aliasChain : Program :=
+  let f := leaf.interfaceFile
+  moduleProgram (leaf.dir :: signFiles.1) (f :: signFiles.2)
+    { rows := [row ["leaf"] [], row ["data"] [pkgP ["leaf"]], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [pathAlias "base" false ["leaf", "base"] dataIface 0 25,
+                             .decl (constAt "limit" "u8" [.ident "base"] ⟨dataIface, 30, 50⟩ true)] }),
+     (rootIface, {}),
+     (rootMain, { items := [pathAlias "limit" false ["data", "limit"] rootMain 0 30,
+                            .decl (constAt "total" "u8" [.ident "limit"] (mainAt 32 56))] }),
+     (f, { items := [.decl (constAt "base" "u8" [.num 3 "u8"] ⟨f, 0, 20⟩ true)] })]
+
+#guard
+  let p := aliasChain
+  envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod &&
+    (originalChecks p rootMod).constants == [] && (envOf p dataMod).any (·.1 == "limit")
+
+/-- `data`'s `a` and `b` name each other; the root module reads `a`. -/
+private def cyclicConsts : Program :=
+  twoModules
+    [.decl (constAt "a" "u8" [.ident "b"] ⟨dataIface, 0, 20⟩ true),
+     .decl (constAt "b" "u8" [.ident "a"] ⟨dataIface, 21, 40⟩ true)] []
+    [pathAlias "a" false ["data", "a"] rootMain 0 30, .decl (constAt "total" "u8" [.ident "a"] (mainAt 32 56))]
+
+-- Neither program gives the cycle a value.
+#guard
+  let p := cyclicConsts
+  envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod && (envOf p dataMod).isEmpty
+
+/-- `interface J<T> {}`, `binding P = J<Q>;` and `binding Q = J<P>;`. -/
+private def bindingCycle : Program :=
+  let j : DeclView := { kind := .interface, name := "J", header := { generics := [{ name := "T" }] },
+                        site := mainAt 0 10 }
+  let b (name other : String) (a : Nat) : DeclView :=
+    { kind := .binding, name, bindsTo := some (here "J", [tyN other]), site := mainAt a (a + 18) }
+  twoModules typingItems [] [.decl j, .decl (b "P" "Q" 12), .decl (b "Q" "P" 32)]
+
+-- FN-3 condition 7 reports the cycle alike.
+#guard expansionsAgree bindingCycle rootMod && typingAgrees bindingCycle rootMod &&
+  !(originalChecks bindingCycle rootMod).bindings.isEmpty
+
+/-- `alias Run = pkg::data::I;`, `fn outer<interface Run>() -> result: u8
+pure { return Run::run(); }` and a caller that applies `outer` to
+`pkg::data::B` twice. -/
+private def aliasedGroup : Program :=
+  let call (a : Nat) := stmt (.ret [.call (callW (here "outer") (mainAt a (a + 28)) [] [[.name (pkgP ["data", "B"]) 0]])])
+    (mainAt (a - 7) (a + 29))
+  typingProgram
+    [pathAlias "Run" true ["data", "I"] rootMain 0 20,
+     .decl (fnDef "outer" rootMain 22 60
+       [stmt (.ret [.call (callW (here "Run") (mainAt 70 78) (member := some "run"))]) (mainAt 63 79)]
+       { u8Sig with generics := [{ name := "I", kind := "interface", group := some (here "Run") }] }),
+     .decl (fnDef "caller" rootMain 82 200 [call 130, call 170])]
+
+#guard expansionsAgree aliasedGroup rootMod && typingAgrees aliasedGroup rootMod
+
 end InputChecks
 
 /-- An entry's composition, when the program's bound unit forms. -/
