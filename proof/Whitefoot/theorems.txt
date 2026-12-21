@@ -749,6 +749,9 @@ HolderPrefixesMembers L12 open
 ReferencesStayInContext L12 open
 HeldObjectsLive L12 open
 
+# #1629
+SoloHeldObjectsLive L12 open
+
 # #828 ConcurrencyProof/Guards.lean
 GuardHoldsAtEffect L12 open
 GuardChangesOnlyByWrites L12 open
