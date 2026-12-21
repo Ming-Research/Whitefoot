@@ -1,0 +1,86 @@
+name: tmp repository-invariants times
+
+# Temporary (item 1665): the seconds of each command of the Makefile's
+# repository-invariants recipe on the gate's static runners, one at a time and
+# then the recipe whole. Deleted before the full check.
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  times:
+    name: times ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Record the host
+        run: |
+          uname -a
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          git ls-files | wc -l
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+
+      - name: Time each command
+        shell: bash
+        run: |
+          t() {
+            local a b rc
+            a=$(date +%s.%N)
+            "$@" >/tmp/out.txt 2>&1
+            rc=$?
+            b=$(date +%s.%N)
+            printf 'TIME %7.2f rc=%s %s\n' "$(echo "$b - $a" | bc)" "$rc" "$*"
+            if [ "$rc" != 0 ]; then tail -5 /tmp/out.txt; fi
+          }
+          t sh .github/test-run-check.sh
+          t sh .github/host-toolchain.sh --self-test
+          t bash .github/test-proof-check.sh
+          t bash .github/test-measure-build-cache.sh
+          t python3 .github/test-measure-lock.py
+          t python3 .github/check-research-inputs.py --self-test
+          t python3 .github/check-research-inputs.py
+          t python3 .github/check-measure-declaration.py --self-test
+          t python3 .github/check-measure-declaration.py
+          t bash .github/test-measurement-details.sh
+          t python3 .github/measure-firn.py --self-test
+          t python3 .github/recompute-time-budgets.py --self-test
+          t perl .github/shard-tests.pl --self-test
+          t sh .github/test-gate-matrix.sh
+          export WHITEFOOT_LOT_MANIFEST=not-a-batch
+          t sh .github/merge-base.sh --self-test
+          t sh .github/test-merge-base.sh
+          unset WHITEFOOT_LOT_MANIFEST
+          t sh .github/test-gate-scope.sh
+          t sh .github/test-completion-scratch.sh
+          t sh .github/test-gate-both-platforms.sh
+          t sh .github/test-compiler-release-retention.sh
+          t bash .github/test-check-runtime-frames.sh
+          t python3 .github/junit.py --self-test
+          t perl .github/check-english.pl --self-test
+          t perl .github/check-english.pl
+          t perl .github/check-manual-size.pl --self-test
+          t perl .github/check-manual-size.pl
+          t git grep -a -l -F -e /Users/ -e /home/ -e -Users- -e '\Users\' -- .
+          t git grep -a -l -F -e do_not_scan -- . ':(exclude)archive'
+
+      - name: The recipe whole, three times
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            a=$(date +%s.%N)
+            make repository-invariants > /tmp/recipe.txt 2>&1
+            rc=$?
+            b=$(date +%s.%N)
+            printf 'RECIPE %7.2f rc=%s\n' "$(echo "$b - $a" | bc)" "$rc"
+            if [ "$rc" != 0 ]; then tail -8 /tmp/recipe.txt; fi
+          done
