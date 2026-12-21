@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyLemmas
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.RelProofs
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-! # Reduction, removal of child activations and resumption (#1129)
 
@@ -453,7 +454,8 @@ private theorem write (m : Machine P) (y : StrandId) (ks : List EvKind) (holding
     (fits : m.store.selectsEntry p = true → ∃ e, Sparse.pack (some v) = some e) :
     ∃ n, lifecycleWrite (m.emit y ks) y holding p (.owned v) = .ok n ∧ Preserved m n ∧
       n.store.get? p = some (.owned v) ∧
-      ∀ q : Place, q.overlaps p = false → Agrees m.store n.store q := by
+      (∀ q : Place, q.overlaps p = false → Agrees m.store n.store q) ∧
+      ∀ q : Place, p.covers q = false → m.store.observe q = n.store.observe q := by
   have existsP : m.store.placeExists p = true := (Bool.and_eq_true_iff.mp
     (Bool.and_eq_true_iff.mp ok).1).1
   obtain ⟨s, put, read, acts, kept⟩ := ownWrite existsP v fits
@@ -462,7 +464,7 @@ private theorem write (m : Machine P) (y : StrandId) (ks : List EvKind) (holding
   let events := EvKind.ofWrite a p (.owned v)
   obtain ⟨before, eq⟩ := emit m y ks
   obtain ⟨after, store⟩ := emit mid y events
-  refine ⟨mid.emit y events, ?_, Preserved.trans (n := mid) ?_ after, ?_, ?_⟩
+  refine ⟨mid.emit y events, ?_, Preserved.trans (n := mid) ?_ after, ?_, ?_, ?_⟩
   · unfold lifecycleWrite
     simp only [eq, ok, put]
     rfl
@@ -471,6 +473,8 @@ private theorem write (m : Machine P) (y : StrandId) (ks : List EvKind) (holding
     exact read
   · rw [store]
     exact kept
+  · rw [store]
+    exact fun q away => PlaceFrame.put_observe put away
 
 private structure Available (T : Place → Owned → Prop) (st : Strand P) (ids : List StrandId)
     (s : Store) (i : Nat) (cl : Cell) : Prop where
@@ -489,7 +493,9 @@ private def Endpoint (T : Place → Owned → Prop) (st : Strand P) (ids : List 
 private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.store i cl) :
     ∃ n, reduceCell m y st.reach (actsOf ids) i cl = .ok n ∧ Preserved m n ∧
       Endpoint T st ids m.store n.store i cl ∧
-      ∀ q : Place, q.overlaps (st.reached cl.cell) = false → Agrees m.store n.store q := by
+      (∀ q : Place, q.overlaps (st.reached cl.cell) = false → Agrees m.store n.store q) ∧
+      ∀ q : Place, (st.reached cl.cell).covers q = false →
+        m.store.observe q = n.store.observe q := by
   let reads := (actsOf ids).map fun a => EvKind.access {kind := .read, place := copyPlace a i}
   obtain ⟨cell, family⟩ := cl
   let p := st.reached cell
@@ -526,9 +532,9 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
       exact h
     have result : T cell (copies.foldl op v) :=
       foldClosed a.lawful.2.1 copies v current typed
-    obtain ⟨n, step, keep, read, frame⟩ :=
+    obtain ⟨n, step, keep, read, frame, shape⟩ :=
       write m y ks st.writes p (copies.foldl op v) a.write fun h => a.entries h _ result
-    refine ⟨n, ?_, keep, ?_, frame⟩
+    refine ⟨n, ?_, keep, ?_, frame, shape⟩
     · simp only [reduceCell]
       change m.store.get? (cell.redirectBy st.reach.redirect) = _ at hv
       rw [hv]
@@ -545,8 +551,8 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
   | mark x =>
     cases test : (returnedCopies m.store ids i).any Option.isSome with
     | true =>
-      obtain ⟨n, step, keep, read, frame⟩ := write m y reads st.writes p x a.write a.entries
-      refine ⟨n, ?_, keep, ?_, frame⟩
+      obtain ⟨n, step, keep, read, frame, shape⟩ := write m y reads st.writes p x a.write a.entries
+      refine ⟨n, ?_, keep, ?_, frame, shape⟩
       · simp only [reduceCell, marked, test, ite_true]
         exact step
       · intro last chain
@@ -555,7 +561,7 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
         exact read.trans h
     | false =>
       obtain ⟨keep, store⟩ := emit m y reads
-      refine ⟨m.emit y reads, ?_, keep, ?_, ?_⟩
+      refine ⟨m.emit y reads, ?_, keep, ?_, ?_, ?_⟩
       · simp only [reduceCell, marked, test, Bool.false_eq_true, ite_false]
         rfl
       · intro last chain
@@ -565,6 +571,8 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
         exact h
       · rw [store]
         exact fun _ _ => ⟨⟨rfl, fun _ _ => rfl⟩, rfl⟩
+      · rw [store]
+        exact fun _ _ => rfl
 
 /-! ## A suffix of the cells, starting at any column -/
 
@@ -600,15 +608,17 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
     (inputs : ∀ j cl, cs[j]? = some cl → Available T st ids m.store (i + j) cl) :
     ∃ n, reduceCells m y st.reach (actsOf ids) i cs = .ok n ∧ Preserved m n ∧
       (∀ j cl, cs[j]? = some cl → Endpoint T st ids m.store n.store (i + j) cl) ∧
-      ∀ p : Place, (∀ cl ∈ cs, p.overlaps (st.reached cl.cell) = false) →
-        Agrees m.store n.store p := by
+      (∀ p : Place, (∀ cl ∈ cs, p.overlaps (st.reached cl.cell) = false) →
+        Agrees m.store n.store p) ∧
+      ∀ p : Place, (∀ cl ∈ cs, (st.reached cl.cell).covers p = false) →
+        m.store.observe p = n.store.observe p := by
   induction cs generalizing m i with
   | nil =>
-    exact ⟨m, rfl, .refl m, by simp, fun _ _ => ⟨⟨rfl, fun _ _ => rfl⟩, rfl⟩⟩
+    exact ⟨m, rfl, .refl m, by simp, fun _ _ => ⟨⟨rfl, fun _ _ => rfl⟩, rfl⟩, fun _ _ => rfl⟩
   | cons head tail ih =>
     obtain ⟨separate, pair⟩ := List.pairwise_cons.mp apart
     have first : Available T st ids m.store i head := inputs 0 head rfl
-    obtain ⟨mid, step, kept, endpoint, frame⟩ := one m y first
+    obtain ⟨mid, step, kept, endpoint, frame, shape⟩ := one m y first
     have col (k : Nat) : returnedCopies m.store ids k = returnedCopies mid.store ids k := by
       apply List.map_congr_left
       intro z hz
@@ -622,8 +632,8 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
       rw [← index]
       exact (inputs (j + 1) cl (by rw [List.getElem?_cons_succ]; exact hj)).move
         (later cl (List.mem_of_getElem? hj)) (col _)
-    obtain ⟨n, steps, preserved, ends, rest⟩ := ih mid (i + 1) pair next
-    refine ⟨n, ?_, kept.trans preserved, ?_, ?_⟩
+    obtain ⟨n, steps, preserved, ends, rest, shapes⟩ := ih mid (i + 1) pair next
+    refine ⟨n, ?_, kept.trans preserved, ?_, ?_, ?_⟩
     · rw [reduceCells, step]
       exact steps
     · intro j cl hj
@@ -642,6 +652,9 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
     · intro p hp
       exact (frame p (hp head List.mem_cons_self)).compose
         (rest p (fun cl h => hp cl (List.mem_cons_of_mem _ h)))
+    · intro p hp
+      exact (shape p (hp head List.mem_cons_self)).trans
+        (shapes p (fun cl h => hp cl (List.mem_cons_of_mem _ h)))
 
 /-! ## Completion and removal of the child activations -/
 
@@ -763,7 +776,10 @@ private theorem inputs (avail : JoinAvailable c env T m y st b ids)
 
 private theorem join (avail : JoinAvailable c env T m y st b ids) :
     ∃ raw t, stepStrand c env m y = .next raw [] ∧
-      JoinReduced T m y st b ids (commit raw []) t := by
+      JoinReduced T m y st b ids (commit raw []) t ∧
+      ∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
+        (∀ cl ∈ b.cells, (st.reached cl.cell).covers p = false) →
+        m.store.observe p = raw.store.observe p := by
   have done : Complete m ids := by
     intro z hz
     obtain ⟨child, key, u, completed, result, _, pos, _⟩ := avail.children z hz
@@ -771,7 +787,7 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
   let start := m.emit y (ids.map EvKind.join)
   have initial := emit m y (ids.map EvKind.join)
   have store : start.store = m.store := initial.2
-  obtain ⟨n, steps, stable, ends, frame⟩ :=
+  obtain ⟨n, steps, stable, ends, frame, shapes⟩ :=
     suffix (T := T) start y st ids 0 b.cells avail.apart (by
       intro j cl hj
       rw [store, Nat.zero_add]
@@ -795,7 +811,7 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
   have resumed : t.id = y ∧ t.completed = false ∧
       ∃ f fs, t.frames = f :: fs ∧ f.point = b.next := by
     simp [t, Strand.goto, stack, avail.id, avail.running]
-  refine ⟨before.setStrand t, t, ?_, ?_⟩
+  refine ⟨before.setStrand t, t, ?_, ?_, ?_⟩
   · simp only [stepStrand, avail.live, avail.current, avail.running, avail.resources,
       Bool.false_eq_true, ite_false, avail.pending, avail.waiting, ready done]
     simp only [Strand.reach] at steps results ⊢
@@ -837,11 +853,34 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
         change (acts.foldl Store.dropActivation (n.emit y events).store).get? (st.reached cl.cell) = last
         rw [afterEvents]
         exact (readEq h).symm.trans (e last chain)
+  · intro p outside uncovered
+    have h := shapes p uncovered
+    rw [store] at h
+    change m.store.observe p =
+      (acts.foldl Store.dropActivation (n.emit y events).store).observe p
+    rw [afterEvents]
+    exact h.trans (PlaceFrame.agrees_observe (dropApart n.store ids p outside))
+
+/-- The join writes only the targets and ends only the children's first
+activations, so it keeps the observation of every other path no target
+covers, an enclosing record included. -/
+theorem observes (avail : JoinAvailable c env T m y st b ids) {next : Machine P}
+    (step : stepBy c env m y = some next) (p : Place)
+    (outside : ∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name)
+    (uncovered : ∀ cl ∈ b.cells, (st.reached cl.cell).covers p = false) :
+    m.store.observe p = next.store.observe p := by
+  obtain ⟨raw, t, eq, _, shapes⟩ := join avail
+  simp only [stepBy, eq] at step
+  split at step
+  · cases step
+    exact shapes p outside uncovered
+  · cases step
 
 end JoinReduce
 
 theorem memberJoinReduce : MemberJoinReduce := by
   intro C P inst c env T m y st b ids avail
-  exact JoinReduce.join avail
+  obtain ⟨raw, t, eq, reduced, _⟩ := JoinReduce.join avail
+  exact ⟨raw, t, eq, reduced⟩
 
 end Kernel

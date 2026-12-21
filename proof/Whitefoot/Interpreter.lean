@@ -166,6 +166,50 @@ theorem Machine.dropActivation_store (m : Machine P) (act : ActId) :
 theorem Machine.dropActivation_strands (m : Machine P) (act : ActId) :
     (m.dropActivation act).strands = m.strands := rfl
 
+/-- The machine at strand `s`'s last return from its running activation
+`act`, before the strand is marked completed: an activation a self-tail
+transfer began ends here, its bindings leaving scope [REF-2], as a return to
+a caller ends its; the activation the strand began in, `(s, 0)`, is left to
+the join that waits for the strand, or to the drop a tail transfer from it
+owes [EXEC-2]. -/
+def Machine.lastReturn (m : Machine P) (s : StrandId) (act : ActId) : Machine P :=
+  if act = (s, 0) then m else (m.emit s (activationEnd m act)).dropActivation act
+
+theorem Machine.lastReturn_first {m : Machine P} {s : StrandId} {act : ActId}
+    (h : act = (s, 0)) : m.lastReturn s act = m :=
+  if_pos h
+
+theorem Machine.lastReturn_replaced {m : Machine P} {s : StrandId} {act : ActId}
+    (h : act ≠ (s, 0)) :
+    m.lastReturn s act = (m.emit s (activationEnd m act)).dropActivation act :=
+  if_neg h
+
+theorem Machine.lastReturn_cases (m : Machine P) (s : StrandId) (act : ActId) :
+    (act = (s, 0) ∧ m.lastReturn s act = m) ∨
+      (act ≠ (s, 0) ∧ m.lastReturn s act = (m.emit s (activationEnd m act)).dropActivation act) := by
+  by_cases h : act = (s, 0)
+  · exact .inl ⟨h, Machine.lastReturn_first h⟩
+  · exact .inr ⟨h, Machine.lastReturn_replaced h⟩
+
+/-- A last return changes no strand before the strand is marked completed. -/
+theorem Machine.lastReturn_strands (m : Machine P) (s : StrandId) (act : ActId) :
+    (m.lastReturn s act).strands = m.strands := by
+  rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  show (m.emit s (activationEnd m act)).strands = m.strands
+  unfold Machine.emit
+  split <;> rfl
+
+/-- A last return's store: the activation's bindings are gone where a
+self-tail transfer began it. -/
+theorem Machine.lastReturn_store (m : Machine P) (s : StrandId) (act : ActId) :
+    (m.lastReturn s act).store = if act = (s, 0) then m.store else m.store.dropActivation act := by
+  by_cases h : act = (s, 0)
+  · rw [Machine.lastReturn_first h, if_pos h]
+  · rw [Machine.lastReturn_replaced h, if_neg h, Machine.dropActivation_store]
+    congr 1
+    unfold Machine.emit
+    split <;> rfl
+
 /-- The values of an activation's bindings that the program holds: every
 binding but the copies `copies`, those of the cells an overlapped member
 accumulates. A copy records the member's contributions for the join, for a
@@ -378,7 +422,11 @@ the one that ends the execution, the return of the root context's last
 activation [EXEC-8]. An overlap member leaves its copies for the join. A
 context a whole statement started owes the result's release before it
 completes, and a context a binding statement started delivers its result to
-that binding at the join [WAIT-3]. -/
+that binding at the join [WAIT-3]. A context's or member's last return ends
+its activation when a self-tail transfer began that activation, as a return to
+a caller ends its; the activation the strand began in is left to the join
+that waits for the strand, or to the drop a tail transfer from it owes
+[EXEC-2]. -/
 def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (ctl : Control P) (accs : List Access) (eff : List Effect) :
     StrandStep P :=
@@ -436,8 +484,9 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
         | .error e => .stop (.stuck e)
       | [] =>
-        .next (m.setStrand { st with completed := true, frames := [],
-                                     result := if received then results.head?.map Held.owned else none }) eff
+        .next ((m.lastReturn s f.act).setStrand
+          { st with completed := true, frames := [],
+                    result := if received then results.head?.map Held.owned else none }) eff
   | .tail entry args rel =>
     let rel := rel.map fun (p, w) => (st.reached p, w)
     if !f.children.isEmpty then

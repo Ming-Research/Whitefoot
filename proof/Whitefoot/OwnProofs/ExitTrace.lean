@@ -299,6 +299,12 @@ private theorem Kept.drop (h : Kept m) (sid : StrandId) (act : ActId) :
     simp)
   exact ⟨hs.1, hs.2.drop act⟩
 
+private theorem Kept.lastReturn (h : Kept m) (sid : StrandId) (act : ActId) :
+    Kept (m.lastReturn sid act) := by
+  rcases Machine.lastReturn_cases m sid act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact h
+  · exact h.drop sid act
+
 private theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {r : List Owned} {accs : List Access} {eff e : List Effect}
     (hc : applyControl env m st f callers (.ret r) accs eff = .next n e) : Kept n := by
@@ -308,6 +314,7 @@ private theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
     all_goals first
       | (cases hc; done)
       | (cases hc; exact h)
+      | (cases hc; exact h.lastReturn st.id f.act)
       | (rename_i he; cases hc; have kept := h.lifecycle he; exact kept)
       | (rename_i he; cases hc; have kept := (h.drop st.id f.act).pairs he; exact kept)
       | (cases hc; refine Kept.emit ?_ _ _ (by simp); exact h)

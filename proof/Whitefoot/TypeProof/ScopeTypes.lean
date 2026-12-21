@@ -1114,7 +1114,7 @@ private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
             | none => exact True.intro
             | some t =>
               exact resultOne (sig xs read targs written us (ext.operands ops)
-                (operands rules locals atoms ops) t get)
+                (operands rules locals atoms ops) t (L3Params.readResult_eq_some get).1)
     | member r iface name =>
       refine returnsBind (member sig) fun result ok => ?_
       cases result with
@@ -1221,7 +1221,8 @@ private theorem expression {e : ExprW} (rules : Rules cx.inv P) (ext : Extends c
         cases get : cx.sc.l3.readResult op [] [x,y] with
         | none => exact True.intro
         | some t =>
-          exact source.binary _ _ _ _ rfl x y (left.2 x rfl) (right.2 y rfl) left.1 right.1 t get
+          exact source.binary _ _ _ _ rfl x y (left.2 x rfl) (right.2 y rfl) left.1 right.1 t
+            (L3Params.readResult_eq_some get).1
     · exact returnsPure True.intro
 
 private theorem binderList {xs : List String} (rules : Rules cx.inv P)

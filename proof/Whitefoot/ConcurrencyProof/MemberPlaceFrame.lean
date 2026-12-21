@@ -683,6 +683,204 @@ theorem put_observe {s s' : Store} {p q : Place} {w : Option Held}
   unfold Store.observe
   rw [put_exists put ne, put_held put ne]
 
+/-! ## Agreement under a place
+
+Whether a place one step below another exists is whether that one exists and
+holds an aggregate with the part, so agreement at a place carries to every
+place under it. -/
+
+/-- Whether a store holds at a place an aggregate with part `i`: the last
+test of `Store.placeExists`. -/
+def hasPart (s : Store) (p : Place) (i : Nat) : Bool :=
+  match s.get? p with
+  | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+  | _ => false
+
+theorem snoc_inj {l l' : Path} {i j : Nat} (e : l ++ [i] = l' ++ [j]) : l = l' ∧ i = j := by
+  have h1 := congrArg List.dropLast e
+  have h2 := congrArg List.getLast? e
+  simp at h1 h2
+  exact ⟨h1, h2⟩
+
+/-- A path one step below a place holds a value only where the place holds an
+aggregate with that part. -/
+theorem holds_snoc {s : Store} {r : Root} {l : Path} {i : Nat}
+    (h : s.holds ⟨r, l ++ [i]⟩ = true) : hasPart s ⟨r, l⟩ i = true := by
+  unfold Store.holds at h
+  by_cases ho : ∃ v, s.root? r = some (.owned v)
+  · obtain ⟨v, hv⟩ := ho
+    rw [get?_root_owned hv, at?_append] at h
+    unfold hasPart
+    rw [get?_root_owned hv]
+    cases e : v.at? l with
+    | none => rw [e] at h; simp at h
+    | some w =>
+      rw [e] at h
+      cases w with
+      | agg hp tg ps =>
+        cases eg : ps.get? i with
+        | none => simp [Owned.at?, eg] at h
+        | some x => simpa using rel_parts_get?_lt ps i x eg
+      | int | float | unit | handle => simp [Owned.at?] at h
+  · have other : ∀ v, s.root? r ≠ some (.owned v) := fun v hv => ho ⟨v, hv⟩
+    cases l with
+    | nil => rw [List.nil_append, get?_root_other other] at h; simp at h
+    | cons j l => rw [List.cons_append, get?_root_other other] at h; simp at h
+
+theorem holds_of_hasPart {s : Store} {p : Place} {i : Nat} (h : hasPart s p i = true) :
+    s.holds p = true := by
+  unfold hasPart at h
+  unfold Store.holds
+  cases e : s.get? p with
+  | none => rw [e] at h; simp at h
+  | some x => rfl
+
+/-- `Store.placeExists` as three conditions: the root exists, every proper
+prefix holds a value, and the last step names a part of its aggregate. -/
+theorem exists_iff (s : Store) (p : Place) :
+    s.placeExists p = true ↔ s.rootExists p.root = true ∧
+      (∀ n, n < p.path.length → s.holds ⟨p.root, p.path.take n⟩ = true) ∧
+      ∀ l j, p.path = l ++ [j] → hasPart s ⟨p.root, l⟩ j = true := by
+  obtain ⟨r, path⟩ := p
+  unfold Store.placeExists
+  simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range, and_assoc]
+  refine and_congr Iff.rfl (and_congr Iff.rfl ?_)
+  cases last : path.getLast? with
+  | none =>
+    have e : path = [] := List.getLast?_eq_none_iff.mp last
+    subst e
+    simp
+  | some j =>
+    obtain ⟨l, rfl⟩ := List.getLast?_eq_some_iff.mp last
+    have dl : (l ++ [j]).dropLast = l := by simp
+    change hasPart s ⟨r, (l ++ [j]).dropLast⟩ j = true ↔ _
+    rw [dl]
+    exact ⟨fun h l' j' e => by obtain ⟨rfl, rfl⟩ := snoc_inj e; exact h, fun h => h l j rfl⟩
+
+/-- The place one step below another exists where that one exists and holds
+an aggregate with the part. -/
+theorem exists_snoc (s : Store) (r : Root) (l : Path) (i : Nat) :
+    s.placeExists ⟨r, l ++ [i]⟩ = (s.placeExists ⟨r, l⟩ && hasPart s ⟨r, l⟩ i) := by
+  have tl : (l ++ [i]).take l.length = l := by simp
+  apply Bool.eq_iff_iff.mpr
+  rw [Bool.and_eq_true, exists_iff, exists_iff]
+  dsimp only
+  constructor
+  · rintro ⟨root, held, part⟩
+    have whole : s.holds ⟨r, l⟩ = true := by
+      have := held l.length (by simp)
+      rwa [tl] at this
+    refine ⟨⟨root, fun n hn => ?_, fun l' j e => ?_⟩, part l i rfl⟩
+    · have := held n (by simp; omega)
+      rwa [List.take_append_of_le_length (Nat.le_of_lt hn)] at this
+    · subst e
+      exact holds_snoc whole
+  · rintro ⟨⟨root, held, _⟩, part⟩
+    refine ⟨root, fun n hn => ?_, fun l' j e => ?_⟩
+    · by_cases lt : n < l.length
+      · rw [List.take_append_of_le_length (Nat.le_of_lt lt)]
+        exact held n lt
+      · have : n = l.length := by simp at hn; omega
+        subst this
+        rw [tl]
+        exact holds_of_hasPart part
+    · obtain ⟨rfl, rfl⟩ := snoc_inj e
+      exact part
+
+/-- Existence under a place, from its existence and the values under it. -/
+theorem exists_below {s t : Store} {r : Root} :
+    ∀ (d l : Path), s.placeExists ⟨r, l⟩ = t.placeExists ⟨r, l⟩ →
+      (∀ e, s.get? ⟨r, l ++ e⟩ = t.get? ⟨r, l ++ e⟩) →
+      s.placeExists ⟨r, l ++ d⟩ = t.placeExists ⟨r, l ++ d⟩
+  | [], l, ex, _ => by rw [List.append_nil]; exact ex
+  | i :: d, l, ex, get => by
+    have step : s.placeExists ⟨r, l ++ [i]⟩ = t.placeExists ⟨r, l ++ [i]⟩ := by
+      have g := get []
+      rw [List.append_nil] at g
+      rw [exists_snoc, exists_snoc, ex]
+      congr 1
+      unfold hasPart
+      rw [g]
+    have rest := exists_below d (l ++ [i]) step (fun e => by
+      rw [List.append_assoc]
+      exact get ([i] ++ e))
+    rwa [List.append_assoc, List.singleton_append] at rest
+
+/-- Agreement at a place gives agreement at every place under it. -/
+theorem agrees_below (h : PlaceAgrees s t p) (hq : p.covers q = true) : PlaceAgrees s t q := by
+  refine ⟨?_, fun x hx => h.2 x (ov_covers_trans hq hx)⟩
+  obtain ⟨er, d, hd⟩ := ov_covers_iff.mp hq
+  obtain ⟨r, l⟩ := p
+  obtain ⟨r', l'⟩ := q
+  dsimp only at er hd
+  subst er hd
+  exact exists_below d l h.1 (fun e => h.2 _ (ov_covers_iff.mpr ⟨rfl, ⟨e, rfl⟩⟩))
+
+/-- `hasPart` reads only the shape held at the place. -/
+theorem hasPart_shape (s : Store) (p : Place) (i : Nat) :
+    hasPart s p i = match (s.get? p).map Held.shape with
+      | some (.agg _ _ w) => decide (i < w)
+      | _ => false := by
+  unfold hasPart
+  cases s.get? p with
+  | none => rfl
+  | some x =>
+    cases x with
+    | owned v => cases v <;> rfl
+    | ref _ => rfl
+    | range _ _ => rfl
+
+theorem hasPart_of_shape {s t : Store} {p : Place} (i : Nat)
+    (h : (s.get? p).map Held.shape = (t.get? p).map Held.shape) :
+    hasPart s p i = hasPart t p i := by
+  rw [hasPart_shape, hasPart_shape, h]
+
+/-- Equal observations at a place give the same existence one step below it. -/
+theorem exists_snoc_of_observe {s t : Store} {r : Root} {l : Path} (i : Nat)
+    (h : s.observe ⟨r, l⟩ = t.observe ⟨r, l⟩) :
+    s.placeExists ⟨r, l ++ [i]⟩ = t.placeExists ⟨r, l ++ [i]⟩ := by
+  have e1 : s.placeExists ⟨r, l⟩ = t.placeExists ⟨r, l⟩ := congrArg Prod.fst h
+  have e2 : (s.get? ⟨r, l⟩).map Held.shape = (t.get? ⟨r, l⟩).map Held.shape :=
+    congrArg Prod.snd h
+  rw [exists_snoc, exists_snoc, e1, hasPart_of_shape i e2]
+
+/-- Equal values at a place give equal values at every place under it. -/
+theorem get?_below {s t : Store} {r : Root} {l : Path} (same : s.get? ⟨r, l⟩ = t.get? ⟨r, l⟩)
+    (d : Path) : s.get? ⟨r, l ++ d⟩ = t.get? ⟨r, l ++ d⟩ := by
+  cases l with
+  | nil =>
+    rw [Store.get?_root, Store.get?_root] at same
+    simp only [Store.get?, same]
+  | cons i l =>
+    have walk (s : Store) :
+        s.get? ⟨r, (i :: l) ++ d⟩ =
+          (s.get? ⟨r, i :: l⟩).bind (fun h => match h with
+            | .owned v => (v.at? d).map Held.owned
+            | _ => none) := by
+      cases h : s.root? r with
+      | none => simp [Store.get?, h]
+      | some x =>
+        cases x with
+        | owned v =>
+          simp only [Store.get?, h]
+          change (v.at? ((i :: l) ++ d)).map Held.owned = _
+          rw [rel_at?_append]
+          cases v.at? (i :: l) <;> rfl
+        | ref | range => simp [Store.get?, h]
+    rw [walk, walk t, same]
+
+/-- A store shows nothing at a place whose root does not exist. -/
+theorem observe_absent (hs : RootsExist s) (hr : s.rootExists p.root = false) :
+    s.observe p = (false, none) := by
+  have absent : s.root? p.root = none := missing hs (by simp [hr])
+  have ex : s.placeExists p = false := by simp [Store.placeExists, hr]
+  unfold Store.observe
+  rw [ex]
+  obtain ⟨r, l⟩ := p
+  cases l with
+  | nil => simp [Store.get?, absent]
+  | cons i l => simp [Store.get?, absent]
+
 /-! ## From the entry of a step to an intermediate machine -/
 
 variable {P : Type} {b m n : Machine P}
@@ -1432,6 +1630,47 @@ theorem reached (r : Reaches c env (Machine.start c) m) : Valid m := by
   · intro o k hk
     have e : o ++ [k] = [] := congrArg Prod.fst (List.mem_singleton.mp hk)
     simp at e
+
+/-- One strand's run keeps the machine invariant. -/
+theorem alone_valid {y : StrandId} {inside : Machine P → Prop} {w v : Machine P}
+    (base : Valid w) (path : StepsAlone c env y inside w v) : Valid v := by
+  induction path with
+  | refl => exact base
+  | step _ _ _ _ first _ ih => exact ih (step (src := .strand y) base first).valid
+
+/-- Along one strand's run, a place keeps its observation where no event of
+the run writes at or above it and no step begins or ends its binding's
+activation. -/
+theorem alone_observe {y : StrandId} {inside : Machine P → Prop} {w v : Machine P} {p : Place}
+    (valid : Valid w) (path : StepsAlone c env y inside w v)
+    (acts : ∀ a d, StepsAlone c env y inside w a → stepBy c env a y = some d →
+      ∀ act name, p.root = .binding act name → (act ∈ a.store.acts ↔ act ∈ d.store.acts))
+    (clear : ∀ e ∈ stepEvents w v, ∀ x, e.kind = .access x → x.writes = true →
+      x.place.covers p = false) :
+    w.store.observe p = v.store.observe p := by
+  have frame : ∀ a d, StepsAlone c env y inside a d → StepsAlone c env y inside w a → Valid a →
+      ∃ es, d.trace.toList = a.trace.toList ++ es ∧
+        ((∀ e ∈ es, ∀ x, e.kind = .access x → x.writes = true → x.place.covers p = false) →
+          a.store.observe p = d.store.observe p) := by
+    intro a d steps pre good
+    induction steps with
+    | refl => exact ⟨[], (List.append_nil _).symm, fun _ => rfl⟩
+    | step a d e here first _ ih =>
+      have progress := step (src := .strand y) good first
+      obtain ⟨head, grown, _⟩ := progress.2.2.2
+      obtain ⟨tail, last, kept⟩ := ih (pre.trans (.step _ _ _ here first (.refl _))) progress.valid
+      refine ⟨head ++ tail, by rw [last, grown, List.append_assoc], ?_⟩
+      intro clean
+      refine (progress.observes ?_ (acts _ _ pre first)).trans
+        (kept fun ev he => clean ev (List.mem_append_right _ he))
+      intro ev he x kind hw
+      unfold stepEvents at he
+      rw [grown, show a.trace.size = a.trace.toList.length by simp, List.drop_left] at he
+      exact clean ev (List.mem_append_left _ he) x kind hw
+  obtain ⟨es, trace, kept⟩ := frame _ _ path (.refl _) valid
+  unfold stepEvents at clear
+  rw [trace, show w.trace.size = w.trace.toList.length by simp, List.drop_left] at clear
+  exact kept clear
 
 end PlaceFrame
 

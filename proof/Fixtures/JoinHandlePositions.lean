@@ -173,6 +173,20 @@ theorem acts_without {s t : Store} {x : ActId} (h : actsWithout s t x = true) (a
   · simp only [List.mem_append, not_or] at ha
     simp [ha.1, ha.2]
 
+/-- A store keeps no activation of the subtree `z` but `(z, 0)`. -/
+def onlyFirstUnder (s : Store) (z : StrandId) : Bool :=
+  s.acts.all fun a => !z.isPrefixOf a.1 || a == (z, 0)
+
+theorem only_first_under {s : Store} {z : StrandId} (h : onlyFirstUnder s z = true) :
+    ∀ a : ActId, z <+: a.1 → a ∈ s.acts → a = (z, 0) := by
+  intro a ha mem
+  have e := List.all_eq_true.mp h a mem
+  simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at e
+  rcases e with np | e
+  · rw [List.isPrefixOf_iff_prefix.mpr ha] at np
+    cases np
+  · exact e
+
 theorem counts_default {m : Machine Pt} {o : StrandId} (h : o ∉ m.origins.map (·.1)) :
     m.counts o = {} := by
   unfold Machine.counts
@@ -714,6 +728,10 @@ theorem replayed :
     exact congrArg some (eq_of_sameStrand (by decide +kernel))⟩
   acts := acts_without (by decide +kernel)
   dropped := no_bindings (by decide +kernel)
+  isolated := only_first_under (by decide +kernel)
+  entry := only_first_under (by decide +kernel)
+  observed := fun _ _ hp _ _ _ _ =>
+    PlaceFrame.agrees_observe (agree_except (x := (childId, 0)) (by decide +kernel) hp)
   counts := counts_split (by decide +kernel)
   targets := fun i cl hcl => by simp [site] at hcl
   present := fun i cl hcl => by simp [site] at hcl
