@@ -273,7 +273,7 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
       | ref z =>
         rw [hh] at places
         exact ⟨z, .inl (by rw [← Option.some.inj places]; simp)⟩
-      | range b es => exact ⟨b, .inr (by rw [hh]; rfl)⟩
+      | range b es => exact ⟨b, .inr rfl⟩
     have notState := (knownTyped_rt (rt' := d.R.rootTy d.st.frames x.before) hd wf known.2.2.2.1 outside hz0
       (fun _ _ => rfl)).2
     exact keeps_binding_write known hd wf place (binder_untyped binders x.before) named
@@ -296,7 +296,8 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
       have conc := (Bool.and_eq_true_iff.mp hit).1
       simpa [bindingLoc, concretizesB, concretize, formationStore, rootSel, Sel.places, Loc.known] using conc
     have member : y0 ∈ e.boundRefs := List.mem_of_getElem? hi
-    obtain ⟨t, hdecl⟩ := evFacts.refs y0 member
+    obtain ⟨t, hdecl0⟩ := evFacts.refs y0 member
+    have hdecl : d.b.decl? y0 = some (t, .ref) := hdecl0
     have untyped := RowEditAccess.rootTy_none d x.before (y := y0) (fun u hu => by rw [hdecl] at hu; cases hu)
     have named : y0 ≠ h.name := by
       intro eq
