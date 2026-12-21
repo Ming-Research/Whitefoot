@@ -258,8 +258,8 @@ theorem joinChildrenFreshOf : JoinChildrenFresh := by
     have born := (law okB step).born lifeB h
     rw [horig] at born
     have hl := Lineage.lengthLe zpre
-    rw [born] at hl
-    simp at hl
+    rw [born, List.length_append, List.length_singleton] at hl
+    omega
   -- At the first cut: the isolated run keeps the starter's counts.
   obtain ⟨before0, s0, reach0, step0, _, _, _, _⟩ := inputs.paused.birth
   have toStart : Reaches c env (Machine.start c) start :=
