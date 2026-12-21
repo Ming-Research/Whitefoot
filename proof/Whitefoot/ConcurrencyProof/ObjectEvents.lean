@@ -42,7 +42,7 @@ theorem noBirth (reach : Reaches c env (Machine.start c) a) (path : Reaches c en
   have law : StepLaw (P := P) c := stepLaw c
   have oka := (along law (initial (P := P) c (o := o) (r := .frozen o) (Or.inl rfl)) reach).1
   have okb := (along law oka path).1
-  by_contra h
+  refine Classical.byContradiction fun h => ?_
   have lt := okb.bound ((life_ne b o).mpr h)
   have le := oka.unborn ((life_none a o).mpr absent)
   rw [same] at lt
@@ -141,9 +141,9 @@ theorem frozenFrom (law : StepLaw c) (path : Reaches c env' m b) (ok : Valid o (
       acc.place.root = .frozen o → acc.kind ≠ .read →
       acc.kind = .write ∧ acc.place.path = [] ∧ m.obj? o = none := by
   induction path with
-  | refl =>
+  | refl w =>
     intro e he
-    have h0 : stepEvents m m = [] := List.drop_eq_nil_of_le (by simp)
+    have h0 : stepEvents w w = [] := List.drop_eq_nil_of_le (by simp)
     rw [h0] at he
     cases he
   | step u w x s step rest ih =>
@@ -154,8 +154,7 @@ theorem frozenFrom (law : StepLaw c) (path : Reaches c env' m b) (ok : Valid o (
     rcases List.mem_append.mp he with first | later
     · rcases stepFrozen law ok step acc ⟨e, first, kind⟩ root notRead with
         ⟨wr, p, y, born⟩ | ⟨_, dead⟩
-      · refine ⟨wr, p, ?_⟩
-        by_contra hne
+      · refine ⟨wr, p, Classical.byContradiction fun hne => ?_⟩
         have lt := ok.bound ((life_ne u o).mpr hne)
         have h1 : o.1 = y := by rw [born]
         have h2 : o.2 = (u.counts y).creations := by rw [born]
@@ -163,8 +162,7 @@ theorem frozenFrom (law : StepLaw c) (path : Reaches c env' m b) (ok : Valid o (
         exact absurd lt (Nat.lt_irrefl _)
       · exact (liveW dead).elim
     · obtain ⟨wr, p, absent⟩ := ih okw liveW e later acc kind root notRead
-      refine ⟨wr, p, ?_⟩
-      by_contra hne
+      refine ⟨wr, p, Classical.byContradiction fun hne => ?_⟩
       have stays := (along law ok (Reaches.step u w w s step (Reaches.refl w))).2.2.1
         ((life_ne u o).mpr hne)
       exact stays ((life_none w o).mpr absent)
