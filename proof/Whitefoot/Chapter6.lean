@@ -741,13 +741,18 @@ def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
   | .error miss => (missRejection use miss).map fun r => (Modules.Stage.resolution, r)
   | .ok found => do
     let xs ← (expandArgs sc pt site items).1
-    let (name, ps, runtime) := match namedTy found [] sc with
-      | .named id _ _ => (id.text, nominalParams sc q pt, hasRuntimeCapacity id)
-      | .run .. => (q.text, [XParam.ty "T" .none], false)
+    let (name, ks, runtime) := match namedTy found [] sc with
+      | .named id _ _ =>
+        -- The identity also fixes the header of a host type. An
+        -- incomplete inventory may have only the written declaration.
+        let ks := (L3.nominalHeader sc id).getD ((nominalParams sc q pt).map L3.kindOf)
+        (id.text, ks, hasRuntimeCapacity id)
+      | .run .. => (q.text, [L3.Kind.ty], false)
       | _ => (q.text, [], false)
-    if kindsAgree ps xs ||
-        (runtime && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then none
-    else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
+    let actual := xs.map XArg.kindOf
+    if actual == ks || (actual ++ [.const] == ks && runtime) then none
+    else some (Modules.Stage.semantic, condRej "FN-2" 1 site
+      [name, s!"{ks.map L3.Kind.text}", s!"{actual.map L3.Kind.text}"])
 
 theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path)
     (items : List TyW) (x : Staged) (h : typeApplicationFault sc pt site q items = some x) :
@@ -764,6 +769,12 @@ theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Mo
       | dsimp only at h
       | split at h
 
+def introductionFault (sc : NameScope) (site : Site) (r : DeclRef) (q : Modules.Path)
+    (k : Nat) (rest : TyW) : Option Staged :=
+  match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
+  | some _ => none
+  | none => some (.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
+
 -- spec FN-3 df847661210f258a
 /-- Inspect every head in prefix order, including a type with no
 arguments. A binding and a constructor have their own rules at the root.
@@ -779,10 +790,7 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
         if root == 0 && j == 0 && d.bindsTo.isSome then none else
         match groupTarget sc pt site q with
         | some (.iface r _) =>
-          match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
-          | some _ => none
-          | none =>
-            some (Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
+          introductionFault sc (d.sitesAt root j site).argument r q k rest
         | some (.binding ..) =>
           if k == 0 then none else
             some (Modules.Stage.semantic, condRej "FN-3" 3 (d.sitesAt root j site).argument
@@ -793,17 +801,21 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
             typeApplicationFault sc pt (d.sitesAt root j site).argument q items
       | _ => none
 
-/-- FN-2 condition 2 at one written nominal whose kinds already agree:
-each type argument admitted by its parameter's bound, judged in the
-writing declaration's bounds by `boundFaults`. -/
+/-- FN-2 condition 2 at one written nominal whose kinds already agree
+with the header condition 1 compares (`typeApplicationFault`): each type
+argument admitted by its parameter's bound, judged in the writing
+declaration's bounds by `boundFaults`. -/
 def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
     (q : Modules.Path) (items : List TyW) : List Rejection :=
   match lookup cx.sc (typeNameUse q pt site), (expandArgs cx.sc pt site items).1 with
   | .ok found, some xs =>
     match namedTy found [] cx.sc with
     | .named id _ _ =>
-      let ps := nominalParams cx.sc q pt
-      if kindsAgree ps xs || (hasRuntimeCapacity id && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then
+      -- The identity's parameters, whose kinds are `nominalHeader`
+      -- (`L3.nominalHeader_params`), or the written ones without it.
+      let ps := (L3.nominalParamsOf cx.sc id).getD (nominalParams cx.sc q pt)
+      let actual := xs.map XArg.kindOf
+      if actual == ps.map L3.kindOf || (actual ++ [.const] == ps.map L3.kindOf && hasRuntimeCapacity id) then
         boundFaults cx site ps xs
       else []
     | _ => []

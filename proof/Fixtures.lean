@@ -85,6 +85,7 @@ import Fixtures.BindingMemberCycle
 import Fixtures.WrittenArguments
 import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
+import Fixtures.BindingReports
 import Fixtures.Roots
 import Fixtures.RootArgumentsProbe
 import Fixtures.ConstsTracedProbe

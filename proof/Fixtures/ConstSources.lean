@@ -55,11 +55,12 @@ private theorem hasInterface_target (sc : Kernel.NameScope) (q : Path) (h : hasI
     exact ⟨dst, r, i, found, scope⟩
   · cases h
 
-/-- No initializers, entries or raw function arguments. Check binding
-targets and the qualified-name premise at every type name. -/
+/-- No initializers or raw function arguments. Check binding targets and
+the qualified-name premise at every type name and entry. -/
 private def simpleNames (sc : Kernel.NameScope) : Bool :=
   sc.d.initializerCalls.isEmpty && (sc.d.bindsTo.all fun b => hasInterface sc b.1) &&
-  (Kernel.L3.rawTokens sc.d).isEmpty && sc.d.entries.isEmpty &&
+  (Kernel.L3.rawTokens sc.d).isEmpty &&
+  (sc.d.entries.all fun e => noQualifiedMiss (Kernel.lookup sc (Kernel.fnArgNameUse e.fn none e.site))) &&
   sc.d.constRoots.all fun (pt, w, s) => w.all fun
     | .name q _ => noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s))
     | _ => true
@@ -89,7 +90,12 @@ private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc
     change false = true at ok
     cases ok
   · simp [raw]
-  · simp [entries]
+  · intro e he miss
+    have ok := List.all_eq_true.mp entries e he
+    change noQualifiedMiss (Kernel.lookup sc (Kernel.fnArgNameUse e.fn none e.site)) = true at ok
+    rw [miss] at ok
+    change false = true at ok
+    cases ok
 
 private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Program)
     (h : argumentsPass pr l3 p = true) :
@@ -109,6 +115,152 @@ private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Pr
 namespace BindingScope
 open Kernel.L3
 open Kernel.Modules.Fixtures.VerdictInputs (boxedBinding mvFile vsite boxProgram boxBinding)
+
+namespace EntryBoundary
+
+-- Flattening loses the item boundary after the first element. An empty
+-- first item and a second item with trailing tokens are not two types.
+private def splitEntry (whole : Bool) : BindEntry :=
+  { member := "run", fn := here "helper", site := cat 30 35,
+    targs := if whole then [tyP "u8", tyP "u8"] else [[], tyP "u8" ++ tyP "u8"] }
+
+private def splitScope (whole : Bool) : NameScope :=
+  let d := bindingView "B" "I" [] [splitEntry whole] (cat 20 38)
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 4 8 }] (cat 2 9)
+  let p := constructed [.decl i, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard [true, false].all fun whole =>
+  let sc := splitScope whole
+  let e := splitEntry whole
+  let bad : List Kernel.Staged := [(.semantic, condRej "FN-2" 1 e.site
+    ["helper", s!"{["type"]}", s!"{["type", "type"]}"])]
+  sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    entryStream e == entryStream (splitEntry true) && decide (EntryIntact e) == whole &&
+    functionHeader sc (.decl bundleModule "helper") == some [.ty] &&
+    (match fnArgTarget sc e.fn none e.site e.qualifier with
+     | .ok target => target.takesArguments sc && target.ordinaryRef == some (.decl bundleModule "helper")
+     | _ => false) &&
+    (expandArgs sc none e.site e.targs).1.isSome == whole &&
+    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == (if whole then bad else [])
+
+private def splitReady : Bool :=
+  let sc := splitScope false
+  decide (sc.m ∈ sc.p.unitModules) && argumentsPass sc.pr sc.l3 sc.p
+
+#guard !SourceRecord.shape (splitScope false).d && splitReady
+
+-- Neither a whole group nor member selection may recover a function
+-- from argument positions that the stored entry cannot supply.
+private def readsHelper (sc : NameScope) (ws : List TyW) (whole : Bool) : Bool :=
+  let site := (splitEntry whole).site
+  match FullArguments.read sc none site ws, (resolveFns sc none site ws).run' [] with
+  | some [.function r [.int 8 false, .int 8 false]], some [.entry f [.ty t, .ty u] _] =>
+    whole && r == .decl bundleModule "helper" && f == r && t == Ty.u8 && u == Ty.u8
+  | none, none => !whole
+  | _, _ => false
+
+private def groupUseItems : List TyW := [tyN "B"]
+private def memberUseItems : List TyW := [[.fnArg ⟨.here, ["B", "run"]⟩ 0]]
+
+#guard readsHelper (splitScope true) [entryItem (splitEntry true)] true &&
+  readsHelper (splitScope true) groupUseItems true &&
+  readsHelper (splitScope true) memberUseItems true
+#guard readsHelper (splitScope false) [entryItem (splitEntry false)] false
+#guard readsHelper (splitScope false) groupUseItems false
+#guard readsHelper (splitScope false) memberUseItems false
+
+-- The qualifier selects the second introduction. It stays attached to
+-- the member when the member is itself the argument of another entry.
+#guard
+  let work := ifaceView "Work" [{ name := "run", sig := unitSigW, site := cat 5 8 }]
+    (cat 2 9) [{ name := "X" }]
+  let introOf (x : String) : Generic :=
+    { name := "Work", kind := "interface", group := some (here "Work"), binders := [x] }
+  let d := fnView "caller" { generics := [introOf "T", introOf "U"] } [] (cat 20 50)
+  let helper := unitFnAt "helper" 10 [{ name := "f", kind := "fn", fnSig := some unitSigW }]
+  let p := constructed [.decl work, .decl helper, .decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let e : BindEntry :=
+    { member := "run", fn := ⟨.here, ["Work", "run"]⟩, qualifier := [tyN "U"], site := cat 30 35 }
+  let nested := { splitEntry true with targs := [entryItem e] }
+  let read (item : BindEntry) := FullArguments.read sc none e.site [entryItem item]
+  let resolve (item : BindEntry) := (resolveFns sc none e.site [entryItem item]).run' []
+  decide (EntryIntact e) && decide (EntryIntact nested) &&
+    match read e, resolve e, read nested, resolve nested with
+    | some [.fnParam 1], some [.formal 1], some [.function r [.fnParam 1]], some [.entry t [.formal 1] none] =>
+      r == .decl bundleModule "helper" && t == r
+    | _, _, _, _ => false
+
+-- The same stream can cross the qualifier boundary too. Keep the
+-- qualifier separate even if a member cannot take further arguments.
+#guard
+  let e := { splitEntry true with qualifier := [tyN "T"], targs := [tyN "Box" [tyP "u8"]] }
+  let crossed := { e with qualifier := [[]], targs := [(e.qualifier ++ e.targs).flatten] }
+  entryStream e == entryStream crossed && entryItem e == entryStream e &&
+    decide (EntryIntact e) && !decide (EntryIntact crossed) && (entryItem crossed).isEmpty
+
+-- A missing item fails a read. An empty list supplies zero positions.
+#guard
+  let sc := splitScope false
+  let s := sc.d.site
+  readsHelper sc [[]] false &&
+    match FullArguments.read sc none s [], (resolveFns sc none s []).run' [] with
+    | some [], some [] => true
+    | _, _ => false
+
+-- The second child still has its own nominal judgment at the original
+-- token, even though no argument can be read from the first item.
+#guard
+  let tag : DeclView :=
+    { kind := .struct, name := "Tag", site := cat 40 45, header := { generics := [{ name := "T" }] } }
+  let e := { splitEntry false with targs := [[], tyN "Tag"] }
+  let d := { (splitScope false).d with
+    entries := [e], argumentSites := [((1, 1), { argument := cat 31 34 })] }
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 4 8 }] (cat 2 9)
+  let p := constructed [.decl i, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl d, .decl tag]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let bad := nominalRejection (cat 31 34) (.program bundleModule "Tag") [.ty] []
+  (expandArgs sc none e.site e.targs).1.isNone &&
+    applicationFaults sc d == [bad] && (argumentFaults sc).contains bad &&
+    (moduleStaged sc.pr sc.l3 p sc.m).contains bad
+
+-- The two streams are indistinguishable after flattening. The
+-- malformed one can pass the independent checks, but no use of the
+-- binding or of its member can reconstruct the helper from it.
+example (ok : splitReady = true) :
+    let sc := splitScope false
+    ArgumentsPass sc.pr sc.l3 sc.p := by
+  exact argumentsPass_sound _ _ _ (Bool.and_eq_true_iff.mp ok).2
+
+example (a : Argument) :
+    ¬ ItemAt (splitScope false) none (cat 30 35) (entryItem (splitEntry false)) a := by
+  intro h
+  exact (by decide : ¬ EntryIntact (splitEntry false)) h.entryIntact
+
+private theorem noRead {ws : List TyW} (h : readsHelper (splitScope false) ws false = true) :
+    ¬ ∃ xs, Expands (splitScope false) none (splitEntry false).site ws xs := by
+  apply FullArguments.absent.mp
+  unfold readsHelper at h
+  dsimp only at h
+  split at h <;> first | assumption | simp at h
+
+example (bad : readsHelper (splitScope false) groupUseItems false = true) :
+    ¬ ∃ xs, Expands (splitScope false) none (cat 30 35) groupUseItems xs :=
+  noRead bad
+
+example (bad : readsHelper (splitScope false) memberUseItems false = true) :
+    ¬ ∃ xs, Expands (splitScope false) none (cat 30 35) memberUseItems xs :=
+  noRead bad
+
+-- Failure must not compact the later entry into the earlier ordinal.
+#guard
+  let es := [splitEntry false, splitEntry true]
+  let items := es.map entryItem
+  items == [[], entryStream (splitEntry true)] &&
+    readsHelper (splitScope false) items false
+
+end EntryBoundary
 
 -- groupScope can find I even when the record declares a type parameter
 -- X. Only an interface introduction binds T in the receiving header.
@@ -2151,8 +2303,10 @@ private def expandedNone (sc : Kernel.NameScope) : Bool :=
 #guard
   let sc := initScope (tyN "Option" [tyP "u8"]) [.construct (here "None") [tyN "Empty"] none []]
     [ifaceView "Empty" [] (cat 1 12)]
-  (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
-    stage == .semantic && r.rule == "FN-3" && r.site == cat 50 85 && r.payload.head? == some "condition 3"
+  -- FN-3 judges Empty at token 1. Token 0 belongs to the construction.
+  (Kernel.L3.argumentFaults sc).filter (fun x => x.2.rule == "FN-3") ==
+    [(.semantic, Kernel.condRej "FN-3" 3 (cat 55 74)
+      ["Empty", "the application names no introduction in scope"])]
 #guard
   let args : List TyW := [[.fnArg (here "outer") 1, .fnArg (here "inner") 0], [.const one]]
   let d := constItem "item" (tyP "unit") [.construct (here "Missing") args none []] (cat 1 54)
