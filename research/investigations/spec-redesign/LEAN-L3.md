@@ -3330,10 +3330,13 @@ that `SourceRecord.paths` inspects.
 `program_format` proves erasure identity on the entire record list.
 It lifts shape and coverage through `Program.view`'s first match or
 empty default. Neither file uniqueness nor successful name lookup is
-needed. The program supplies the MOD-2 correspondence between interface
-views and files separately, since a derived item cannot attest to the
-host file list. Given that correspondence and a reader meeting the local
-obligation, `format_of_derived`
+needed. The program supplies two facts separately, since a derived item
+attests to neither: the MOD-2 correspondence between interface views and
+files, and MOD-1's module path form, that every segment of a graph
+record's registered module path is an IDENT and not a TYPEID
+(`SourceFormat.modulePaths`). A proof of the concrete graph reader
+derives the second from the `module_path` grammar. Given both facts and
+a reader meeting the local obligation, `format_of_derived`
 gives `SourceFormat` on the projected records and `modulesPass_of_derived`
 combines that result with `RawModulesPass` for the same program and bound
 unit. These implications leave the proof for the concrete reader open.
