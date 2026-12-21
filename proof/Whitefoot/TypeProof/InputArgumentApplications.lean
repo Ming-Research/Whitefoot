@@ -166,7 +166,7 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
     case named id ts cs =>
       obtain ⟨hh, _⟩ := named_agree P h cu rfl hl hn
       dsimp only
-      rw [hh, nominalParams_eq P h cu0]
+      simp only [hh, nominalParams_eq P h cu0]
     all_goals rfl
 
 /-- The context `applicationBoundFaults` judges a scope's bounds in. -/
