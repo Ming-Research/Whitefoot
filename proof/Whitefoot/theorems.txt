@@ -366,15 +366,15 @@ ConstsTraced L3 open
 BoundaryConstsQuiet L3 open
 # The slots of the local questions and the groups of a defined function's
 # interface declaration and its definition (#1554). #1607 proves the groups
-# (TypeProof/BoundaryGroups.lean); the cover of the slots is open, as are
-# BoundaryConstsQuiet and BoundaryConstTypes, which need it.
+# (TypeProof/BoundaryGroups.lean); #1659 proves the cover of the slots and
+# #1658 BoundaryConstsQuiet and BoundaryConstTypes, which need it.
 L3.InterfaceSlotsCovered L3 open
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The const parameter types of that interface declaration and of the
 # definition, position by position, under MOD-15 (#1552). Like
 # BoundaryConstsQuiet it failed on an introduction naming a binding, which
 # #1554's FN-3 correction refuses (`BindingGroup` in
-# Fixtures/RootValuesProbe.lean); its proof is open with the slot cover.
+# Fixtures/RootValuesProbe.lean); #1658 proves it after the slot cover.
 BoundaryConstTypes L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2

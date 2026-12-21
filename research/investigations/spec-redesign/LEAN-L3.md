@@ -4408,7 +4408,7 @@ The pieces `position_aligned`, `resolve_agree`, `lookupIn_unique`,
 `constBinders_nodup` and `constParamIndex_at` are what (f) and
 `BoundaryConstTypes` reuse.
 
-**Open: (b), (c), (d), (f) and the two statements that need them.**
+**Open: (b), (c), (d), (f) and the two statements that need them (#1659 proves the slot cover, #1658 the other two).**
 `InterfaceSlotsCovered`, `BoundaryConstsQuiet` (derived by
 `boundaryConstsQuiet_of` once the cover is proved) and `BoundaryConstTypes`
 stay open. The (g) work used none of the pieces the estimates above name
