@@ -7753,6 +7753,44 @@ example : LawfulCells handleElementCells := by
     walkTypes handleElementCells "Slots<u64>" (storage 1 1 0 [some (u 1)]) [Layout.slots, 0] "u64"]
   [(true, some "u64"), (true, some "u64")]
 
+/-! ### Argument places step only through parts [TYPE-12]
+
+A reference argument's or an update target's place passes the layout check
+(`argumentLayoutTyped`) only where each payload and element step leaves a type
+that is neither primitive nor a handle, as a field step does: a primitive has no
+parts and a handle's are reached through its object. Lawful cells may give a
+primitive a variant or a handle an element type, and the check refuses a step
+into either. -/
+
+/-- Cells in which the primitive `u64` also lists the variant `[u64]`. -/
+def primitivePayloadCells : TypeCells T :=
+  { selectionCells 0 false with
+    variants := fun t => if t == "u64" then [["u64"]] else (selectionCells 0 false).variants t }
+
+example : LawfulCells primitivePayloadCells := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  · intro t _ h c n _ i k _ _ he
+    exact he
+  · intro t _ h c i hi
+    exact hi
+  · intro t h
+    cases h
+
+/-- Whether the place `y` of type `ty` reaches by `steps` passes the layout
+check of a reference argument. -/
+def layoutAt (tc : TypeCells T) (ty : T) (steps : List (StepR T)) : Bool :=
+  argumentLayoutTyped tc ({ params := [("y", ty, .ref)] } : Body T) (at_ "y" (.deref :: steps))
+
+#eval expectEq "layoutPrimitivePayload, layoutHandleElement: no step leaves a primitive or a handle"
+  (layoutAt primitivePayloadCells "Pair" [.field 0, .payload 0 0],
+    layoutAt handleElementCells "BoxHandle" [.field 1, .index "Shared" 0])
+  (false, false)
+#eval expectEq "layout controls: a struct field, an enum payload field and a storage index"
+  [layoutAt primitivePayloadCells "Pair" [.field 0],
+    layoutAt primitivePayloadCells "E" [.payload 0 0],
+    layoutAt handleElementCells "Slots<u64>" [.index "Slots<u64>" 0]]
+  [true, true, true]
+
 def zeroFirstField (v : Owned) : Lowered :=
   { prog := [{
       locals := [("w", "Pair", .own)],
