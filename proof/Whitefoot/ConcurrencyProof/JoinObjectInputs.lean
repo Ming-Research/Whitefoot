@@ -145,6 +145,10 @@ theorem nonOrdinary {r : Root} (h : ¬ OrdinaryRoot r) : ∃ o, r = Root.frozen 
   | state o => exact absurd trivial h
   | constant name => exact absurd trivial h
 
+end JoinObjects
+
+open JoinObjects ReplaySides
+
 /-- (#1600) At every cut of the replay, the next child's frozen and word
 inputs agree with the actual launch's. -/
 theorem joinObjectInputsHold : JoinObjectInputsHold := by
@@ -270,5 +274,4 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
           rw [s1, s2]
       exact agreesRoot (Or.inl hfrozen) (by rw [hfrozen]; exact hq)
 
-end JoinObjects
 end Kernel
