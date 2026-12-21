@@ -102,24 +102,6 @@ private theorem mem_sortBy {α : Type} {lt : α → α → Bool} {x : α} :
     · exact h ▸ List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_sortBy (l := ys) h)
 
-private theorem dedup_nodup {α : Type} [BEq α] [LawfulBEq α] (xs : List α) : (dedup xs).Nodup := by
-  suffices ∀ acc : List α, acc.Nodup →
-      (xs.foldl (fun a x => if a.contains x then a else a ++ [x]) acc).Nodup from
-    this [] (by simp)
-  induction xs with
-  | nil => exact fun _ h => h
-  | cons x xs ih =>
-    intro acc h
-    rw [List.foldl_cons]
-    apply ih
-    split
-    · exact h
-    · rename_i absent
-      refine List.nodup_append.mpr ⟨h, by simp, ?_⟩
-      intro a ha b hb eq
-      have : a = x := eq.trans (List.mem_singleton.mp hb)
-      exact absent (List.contains_iff_mem.mpr (this ▸ ha))
-
 private theorem flatMap_nil {α β : Type} {l : List α} {f : α → List β} (h : ∀ a ∈ l, f a = []) :
     l.flatMap f = [] := by
   induction l with

@@ -351,9 +351,9 @@ private def boundaryCase (n : Nat) (capacity : Kernel.CArg) (quiet : Bool) : Boo
 receiver at each position. #1554's witness program, whose introduction
 names a binding, breaks it in the current model, as it breaks
 `BoundaryConstsQuiet`: the definition reads `B<t>` as a const binder and
-the interface declaration `B<T>` as a type binder. The FN-3 correction
-#1554 plans refuses that introduction, so the program no longer passes
-the modules premise of either statement. -/
+the interface declaration `B<T>` as a type binder. #1554's FN-3
+correction refuses that introduction under condition 3, so the program no
+longer passes the modules premise of either statement. -/
 
 namespace BindingGroup
 
