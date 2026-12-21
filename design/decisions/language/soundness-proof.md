@@ -459,7 +459,7 @@ The one-child replay compares the two release queues with each release place of 
 - rejected: an agent proposed queuing the place as the code writes it and redirecting it when the release runs; the architect rejected it for the owner, because the machine and many merged proofs would change, and it would conflict with two works changing the machine.
 
 ### decision replay-takes-held-objects-live-as-an-open-statement
-The one-child replay takes as a premise a statement proved in a block of its own from the member facts: a member run alone from its actual launch keeps live each object its reach holds.
+The one-child replay's control step takes as a premise a statement its composition uses as a proved theorem: a member run alone from its actual launch keeps live each object its reach holds.
 - rejected: an agent proposed proving that liveness inside the replay's control proof; the architect rejected it for the owner, because it would add over a thousand lines to that work and still rest on open premises.
 - rejected: an agent proposed counting each release of a held object's whole state as replayed whatever its liveness; the architect rejected it for the owner, because it would only move the gap to the cleanup statement.
 
