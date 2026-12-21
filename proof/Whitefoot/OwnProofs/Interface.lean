@@ -2301,6 +2301,29 @@ def RowHeldFit : Prop :=
     heldFits d.R.tc d.store (referentHoles (d.ctl.waitingBinder d.node) h.name d.ctl.pendingDest)
       d.b h.name w.held = true
 
+/-- At a row's end, the declared type the stack gives the object whose state
+the statement open on entry holds (`rootTy`) is that statement binding's
+declared type [SHARE-2]. Each begin checks every statement binding on the
+stack that names the object against its creation (`beginAtType`); this
+carries that agreement to the end of a row the statement stays open
+across. `RowHeldFit` reads it to type the places under the open state. -/
+def OpenStateRootTyped : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : String) (t : Ty) (q : Place),
+    d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
+    d.R.rootTy d.st.frames d.store q.root = some t
+
+/-- No place a row's control writes later is the slots component of a
+storage (`RowEdit.storageAt`) [WIN-1, OP-12]. A value's fit exempts a
+storage's slots one offset at a time (`fitsF`), so a hole at the component
+itself exempts no slot of the storage's fit, while the fits the row
+establishes (`holdsFitExcept`) exempt every place under it. `RowHeldFit`
+reads it to restore the fit of a storage over entry targets that are its
+slots. -/
+def RowDestsNoSlots : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ∀ p ∈ d.ctl.pendingDest, ∀ c, p = c.below [Layout.slots] →
+      RowEdit.storageAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) c = none
+
 /-- Part 6c3: on entry to or after node `j` of function `fn` of an accepted,
 formed program, a valid reference variable's location rooted at an own-mode
 binding of the function has that binding live in the analysis's state

@@ -394,6 +394,7 @@ import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.RowFormed
+import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
