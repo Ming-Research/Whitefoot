@@ -894,7 +894,7 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
   | .formEntries r m ks _ =>
     match b.decl? r, b.placeTy tc m, b.placeTy tc ks with
     | some (t, .ref), some tm, some tk =>
-      tc.keyed tm && tc.keySet tk && (tc.elem tm).isSome && tc.entryView t == tc.elem tm
+      slotRootTyped b m && tc.keyed tm && tc.keySet tk && (tc.elem tm).isSome && tc.entryView t == tc.elem tm
     | _, _, _ => false
   | .formRange r base lo hi =>
     match b.decl? r, b.placeTy tc base with
