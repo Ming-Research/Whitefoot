@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.Reachability
+import Whitefoot.ConcurrencyProof.JoinSegments
 
 /-! # Cleanup owed by either execution of one child (#1614)
 
@@ -338,7 +339,7 @@ theorem cleanup_admitted {x : Machine P} {t : Strand P} {p : Place}
 /-- An end of life that gives the state to no close, as a strand's step. -/
 theorem lifeStep {w nn : Machine P} {st : Strand P} {o : ObjId} {e : List Effect}
     (h : pendingStep w st (.endOfLife o none) = .next nn e) :
-    ∃ ob walk, w.obj? o = some ob ∧ ob.live = true ∧
+    ∃ ob walk, w.obj? o = some ob ∧ ob.live = true ∧ w.walk? o = some walk ∧
       nn.strands = Strands.setL w.strands
         { st with pending := Pending.release ⟨ob.kind.root o, []⟩ walk :: st.pending } ∧
       nn.store = w.store ∧ nn.walks = w.walks ∧ (∀ x, x ≠ o → nn.obj? x = w.obj? x) ∧
@@ -354,9 +355,9 @@ theorem lifeStep {w nn : Machine P} {st : Strand P} {o : ObjId} {e : List Effect
     dsimp only at h
     injection h with h1 _
     subst h1
-    obtain ⟨ob, walk, hob, alive, _, rfl, mstore, mwalks, mstrands, others, objO, adds⟩ :=
+    obtain ⟨ob, walk, hob, alive, hw, rfl, mstore, mwalks, mstrands, others, objO, adds⟩ :=
       ReplayOwed.lifeNone life
-    refine ⟨ob, walk, hob, alive, ?_, mstore, mwalks, others, objO, adds.set _⟩
+    refine ⟨ob, walk, hob, alive, hw, ?_, mstore, mwalks, others, objO, adds.set _⟩
     (rw [Strands.setStrand_strands, mstrands]) <;> rfl
 
 /-- The release of a whole root, as a strand's step. -/
@@ -591,6 +592,104 @@ theorem owesSame {m n : Machine P} {t : Strand P} (e : ∀ i, m.obj? i = n.obj? 
     exact ⟨b, by rw [← e]; exact hb, z⟩
   | drop a => trivial
 
+/-- Whether a step owed is cleanup of an older object reads only the records
+of the objects older than the replay. -/
+theorem replayed_older {m n : Machine P} {z : StrandId} (h : ∀ o, ¬ z <+: o.1 → n.obj? o = m.obj? o)
+    (p : Pending) : Pending.replayed z n p = Pending.replayed z m p := by
+  cases p with
+  | endOfLife o r => rfl
+  | drop a => rfl
+  | release p w =>
+    have key : ∀ (x y : Machine P), (∀ o, ¬ z <+: o.1 → y.obj? o = x.obj? o) →
+        ((x.cleanupObject? p).map fun o => z.isPrefixOf o.1).getD true = false →
+        ((y.cleanupObject? p).map fun o => z.isPrefixOf o.1).getD true = false := by
+      intro x y hxy hx
+      cases hc : x.cleanupObject? p with
+      | none =>
+        rw [hc] at hx
+        cases hx
+      | some o =>
+        rw [hc] at hx
+        simp only [Option.map_some, Option.getD_some] at hx
+        obtain ⟨ob, hob, dead, zero, rfl⟩ := cleanup_some hc
+        rw [cleanup_clean ((hxy o (prefixOf hx)).trans hob) dead zero]
+        simp only [Option.map_some, Option.getD_some]
+        exact hx
+    show ((n.cleanupObject? p).map fun o => z.isPrefixOf o.1).getD true =
+      ((m.cleanupObject? p).map fun o => z.isPrefixOf o.1).getD true
+    cases e1 : ((m.cleanupObject? p).map fun o => z.isPrefixOf o.1).getD true with
+    | false => exact key m n h e1
+    | true =>
+      cases e2 : ((n.cleanupObject? p).map fun o => z.isPrefixOf o.1).getD true with
+      | false =>
+        have back := key n m (fun o ho => (h o ho).symm) e2
+        rw [e1] at back
+        cases back
+      | true => rfl
+
+/-- A drop, as a strand's step: it ends the activation's bindings, keeps
+every object and walk, and appends events that access nothing. -/
+theorem dropFacts {m n : Machine P} {st : Strand P} {a : ActId} {e : List Effect}
+    (h : pendingStep m st (.drop a) = .next n e) :
+    n.store = m.store.dropActivation a ∧ n.objects = m.objects ∧ n.walks = m.walks ∧
+      ReplaySides.Adds ReplayOwed.NoAccess m n := by
+  simp only [pendingStep] at h
+  split at h
+  · cases h
+  · cases h
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · show ((m.emit st.id (activationEnd m a)).dropActivation a).store = _
+      rw [Machine.dropActivation_store, Machine.emit_store]
+    · show (m.emit st.id (activationEnd m a)).objects = m.objects
+      exact ReplayOwed.emit_objects _ _ _
+    · show (m.emit st.id (activationEnd m a)).walks = m.walks
+      unfold Machine.emit
+      split <;> rfl
+    · refine ((ReplaySides.Adds.refl m).emit fun k hk => ?_).same rfl
+      obtain ⟨roots, rfl⟩ := activationEnd_scope hk
+      intro x hx
+      cases hx
+
+/-- An activation a run has ended is not begun again where the run's counts
+have numbered it: no step begins an activation its source machine has
+numbered (`FrameStep.Rel.begun`). Here the first activation of a strand whose
+identity the run has reserved. -/
+theorem firstGone [Code C P] {c : C} {env : Env} {s z : StrandId} {inside : Machine P → Prop} :
+    ∀ {x w : Machine P}, StepsAlone c env s inside x w → FrameStep.Inv x → Lineage.Reserved x z →
+      (z, 0) ∉ x.store.acts → (z, 0) ∉ w.store.acts := by
+  intro x w path
+  induction path with
+  | refl => exact fun _ _ gone => gone
+  | step a d _ _ move _ ih =>
+    intro inv res gone
+    have rel := FrameStep.stepAt_rel (c := c) (src := .strand s) inv move
+    refine ih rel.now (FrameStep.reservedGrow res fun y => (rel.grow y).2) fun mem => ?_
+    rcases rel.begun _ mem with old | fresh
+    · exact gone old
+    · exact fresh ⟨inv.first z, res⟩
+
+/-- A place whose root is no copy of the child's stands for itself on the
+starter's stack. -/
+theorem onStack_plain (b : MemberSite P) (z : StrandId) {p : Place}
+    (away : ∀ i, p.root ≠ (copyPlace (z, 0) i).root) : b.onStack z p = p := by
+  unfold MemberSite.onStack
+  split
+  · rename_i j cl hB
+    have sat := List.find?_some hB
+    simp only [beq_iff_eq] at sat
+    exact absurd sat (away j)
+  · rfl
+
+/-- A value at every copy of child `z`: the varied one at an operation's
+copy, which holds one, and the mark at a mark's. -/
+def filledInit (cells : List Cell) (varied : Store) (z : StrandId) (j : Nat) : Option Held :=
+  match cells[j]? with
+  | some cl =>
+    match cl.family with
+    | .op _ _ => varied.get? (copyPlace (z, 0) j)
+    | .mark w => some (.owned w)
+  | none => none
+
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
@@ -791,7 +890,7 @@ theorem leadStep (held : SoloHeldObjectsLive)
     | none =>
       have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
       have acts₁ : (commit nn e).store.acts = w.store.acts := actsN
-      obtain ⟨ob, walk, hob, alive, strands₁, store₁, walks₁, others₁, objO₁, _⟩ := lifeStep hstep
+      obtain ⟨ob, walk, hob, alive, _, strands₁, store₁, walks₁, others₁, objO₁, _⟩ := lifeStep hstep
       obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero w o := owesW _ memX
       obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
       have lookS₁ := ReplaySteps.found (n := commit nn e) lookS (by show s.id = _; exact ReplaySteps.foundId lookS) strands₁
@@ -1067,7 +1166,7 @@ theorem alone (held : SoloHeldObjectsLive)
     | none =>
       have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
       have acts₁ : (commit nn e).store.acts = u.store.acts := actsN
-      obtain ⟨ob, walk, hob, _, strands₁, store₁, walks₁, others₁, objO₁, adds⟩ := lifeStep hstep
+      obtain ⟨ob, walk, hob, _, _, strands₁, store₁, walks₁, others₁, objO₁, adds⟩ := lifeStep hstep
       obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero u o := owesT _ memX
       obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
       have objO : (commit nn e).obj? o = some { ob with live := false } := objO₁
@@ -1175,6 +1274,122 @@ theorem alone (held : SoloHeldObjectsLive)
       obtain ⟨x, hx, rfl⟩ := E.queued p hp'
       exact notPrefix fun h => apart x h hx
 
+/-- The child's first activation is in its launch. -/
+theorem startActs
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest) :
+    (z, 0) ∈ b.start.store.acts := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp given.input.child
+  have lt := (List.getElem?_eq_some_iff.mp hj).1
+  rw [given.launch.size] at lt
+  obtain ⟨entry, args, ha⟩ : ∃ entry args, b.entries[j]? = some (entry, args) :=
+    ⟨b.entries[j].1, b.entries[j].2, List.getElem?_eq_some_iff.mpr ⟨lt, rfl⟩⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, indexed⟩ := given.launch.stack
+  obtain ⟨_, _, _, _, _, _, inStart, _⟩ := indexed j z entry args hj ha
+  exact inStart
+
+/-- The child's launch with other values at its copies keeps the frame
+invariant: the copies are bindings of its first activation. -/
+theorem copiedInv
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    (init : Nat → Option Held) :
+    FrameStep.Inv ({ b.start with store := Segments.copyStore b.start.store z init b.cells.length } :
+      Machine P) := by
+  obtain ⟨_, birth, _, _⟩ := ReplaySides.childBirth given
+  have inv := (birthSafe birth).2
+  refine ⟨inv.record, Segments.copyStore_bound inv.bound (startActs given) _, fun act h => inv.acts act ?_,
+    inv.ids, inv.frames, inv.first⟩
+  rw [← Segments.copyStore_acts (s := b.start.store) (z := z) (init := init) (n := b.cells.length)]
+  exact h
+
+/-- The child's run from varied copies starts where the frame invariant
+holds. -/
+theorem variedInv
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest) :
+    FrameStep.Inv ({ b.start with store := varied } : Machine P) := by
+  rcases given.input.legal.1 with eq | ⟨init, eq⟩
+  · obtain ⟨_, birth, _, _⟩ := ReplaySides.childBirth given
+    rw [eq]
+    exact (birthSafe birth).2
+  · have e : varied = Segments.copyStore b.start.store z init b.cells.length := eq
+    rw [e]
+    exact copiedInv given init
+
+/-- The child's run from varied copies ends with its first activation where
+the site has a cell: started instead from a value at every copy, the run
+leaves a value at each, which a binding holds only while its activation
+exists, and the two runs have the same activations. -/
+theorem firstAtEnd
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {i : Nat} {cl : Cell} (hi : b.cells[i]? = some cl) : (z, 0) ∈ v.store.acts := by
+  obtain ⟨key, _, fresh, starts⟩ := ReplaySides.childBirth given
+  obtain ⟨siteTargets, contributions⟩ := given.facts.sites b given.ready.wait.launch
+  obtain ⟨_, _, run⟩ := contributions z key starts.2.2.2.2.2.2 fresh
+  have legal : b.CopyStarts T z
+      (Segments.copyStore b.start.store z (filledInit b.cells varied z) b.cells.length) := by
+    refine ⟨.inr ⟨filledInit b.cells varied z, rfl⟩, fun j cl' hj => ?_⟩
+    show Segments.Legal (T cl'.cell) cl'.family
+      ((Segments.copyStore b.start.store z (filledInit b.cells varied z) b.cells.length).get?
+        (copyPlace (z, 0) j))
+    rw [Segments.copyStore_get_copy (List.getElem?_eq_some_iff.mp hj).1]
+    have vl : Segments.Legal (T cl'.cell) cl'.family (varied.get? (copyPlace (z, 0) j)) :=
+      given.input.legal.2 j cl' hj
+    cases hf : cl'.family with
+    | op identity combine =>
+      have e : filledInit b.cells varied z j = varied.get? (copyPlace (z, 0) j) := by
+        simp only [filledInit, hj, hf]
+      rw [e]
+      rw [hf] at vl
+      exact vl
+    | mark w =>
+      have e : filledInit b.cells varied z j = some (.owned w) := by
+        simp only [filledInit, hj, hf]
+      rw [e]
+      exact ⟨trivial, .inr ⟨w, rfl, (Segments.markTargets siteTargets (List.mem_of_getElem? hj) hf).1⟩⟩
+  obtain ⟨tc, hv, finished⟩ := given.input.complete
+  obtain ⟨_, v', path', _, _, _, _, acts, _, _, leaves⟩ :=
+    run varied _ given.input.legal legal v given.input.isolated
+  have filled : (v'.store.get? (copyPlace (z, 0) i)).isSome = true := by
+    refine Segments.leaves_isSome ?_ (leaves tc hv finished i cl hi)
+    rw [Segments.copyStore_get_copy (List.getElem?_eq_some_iff.mp hi).1]
+    have vl : Segments.Legal (T cl.cell) cl.family (varied.get? (copyPlace (z, 0) i)) :=
+      given.input.legal.2 i cl hi
+    cases hf : cl.family with
+    | op identity combine =>
+      have e : filledInit b.cells varied z i = varied.get? (copyPlace (z, 0) i) := by
+        simp only [filledInit, hi, hf]
+      rw [e]
+      rw [hf] at vl
+      cases hg : varied.get? (copyPlace (z, 0) i) with
+      | none =>
+        rw [hg] at vl
+        exact False.elim vl.1
+      | some _ => rfl
+    | mark w => simp [filledInit, hi, hf]
+  have invV : FrameStep.Inv v' := FrameStep.inv_reaches path'.reaches (copiedInv given _)
+  rw [← acts]
+  exact invV.bound (z, 0) (copyName i) filled
+
+/-- While the child runs, it has dropped its first activation only where the
+site has no cell: its run ends with that activation, which no step begins
+again. -/
+theorem keepsFirst
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u' : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u')
+    (remaining : StepsAlone c env.solo z (fun _ => True) u' v)
+    (gone : (z, 0) ∉ u'.store.acts) : b.cells = [] := by
+  cases hc : b.cells with
+  | nil => rfl
+  | cons cl cls =>
+    exfalso
+    have hi : b.cells[0]? = some cl := by rw [hc]; rfl
+    have kept := firstAtEnd given hi
+    have inv : FrameStep.Inv u' := FrameStep.inv_reaches begun.reaches (variedInv given)
+    obtain ⟨t', look', _⟩ := ReplayControl.childAt given begun
+    have res : Lineage.Reserved u' z := by
+      have r := inv.ids t' (List.mem_of_find?_eq_some look')
+      rwa [ReplaySteps.foundId look'] at r
+    exact firstGone remaining inv res gone kept
+
 /-- (3) Every other step the child owes, beside the step it stands for on
 the starter's stack. -/
 theorem matched (held : SoloHeldObjectsLive)
@@ -1189,7 +1404,181 @@ theorem matched (held : SoloHeldObjectsLive)
       ∃ t' s', u'.strand? z = some t' ∧ w'.strand? b.starter.id = some s' ∧
         s'.pending.filter (Pending.replayed z w') =
           (t'.pending.filter (Pending.replayed z u')).map (Pending.onStack b z) := by
-  sorry
+  obtain ⟨t₀, look₀, running, _⟩ := pos.child
+  obtain rfl : t = t₀ := Option.some.inj (look.symm.trans look₀)
+  have R := running active
+  obtain ⟨s₀, lookS₀, eqS, _, _, filterS⟩ := R.stack
+  obtain rfl : s = s₀ := Option.some.inj (lookS.symm.trans lookS₀)
+  obtain ⟨t₂, look₂, record⟩ := ReplayControl.childAt given pos.begun
+  obtain rfl : t = t₂ := Option.some.inj (look.symm.trans look₂)
+  have sActive : s.completed = false := by
+    have e : s.completed = current.completed := by rw [eqS]
+    rw [e]
+    exact given.input.running.2.2.2.1
+  have fT : t.frames.isEmpty = false := by
+    cases hf : t.frames with
+    | nil => exact absurd hf (record.frames active)
+    | cons _ _ => rfl
+  have fS : s.frames.isEmpty = false := by
+    have fr : s.frames = t.frames ++ rest := by rw [eqS]
+    rw [fr]
+    cases hf : t.frames with
+    | nil => exact absurd hf (record.frames active)
+    | cons _ _ => rfl
+  obtain ⟨birth, _⟩ := ReplayControl.starterBirth given
+  have idY : b.starter.id = y := given.paused.id
+  have F := ReplaySides.soloFacts given.facts birth given.ready.live (ReplayControl.starterPath given path)
+  have defined : ∀ why, stepStrand c env.solo w b.starter.id ≠ .stop (.stuck why) := by
+    rw [idY]
+    exact F.defined
+  obtain ⟨nn₂, e₂, hstepS, stepW⟩ := owedExists F.live lookS sActive owes defined
+  obtain ⟨nn₁, e₁, hstep, rfl⟩ := ReplaySteps.pendingNext step look hp
+  obtain ⟨_, birthZ, _, startsZ⟩ := ReplaySides.childBirth given
+  obtain ⟨u₀, path₀, strand₀, _, _, objects₀, _⟩ :=
+    ReplaySides.paired given.facts given.ready.wait.launch startsZ given.input.legal pos.begun
+  have F₀ := ReplaySides.soloFacts given.facts birthZ given.ready.live path₀
+  have look₀' : u₀.strand? z = some t := strand₀.trans look
+  have objEq : ∀ k, u₀.obj? k = u.obj? k := fun k => by unfold Machine.obj?; rw [objects₀]
+  have owesT : OtherStep.Owes u t := owesSame objEq (F₀.inv.owes t (List.mem_of_find?_eq_some look₀'))
+  have memX : x ∈ t.pending := by rw [hp]; exact List.mem_cons_self
+  have tailEq : ∀ _ : Pending.replayed z w (Pending.onStack b z x) = true,
+      ys.filter (Pending.replayed z w) = (xs.filter (Pending.replayed z u)).map (Pending.onStack b z) := by
+    intro hx
+    have f := filterS
+    rw [owes, hp, ReplayPlaces.filterKeep hx, ReplayPlaces.filterKeep keep, List.map_cons] at f
+    exact (List.cons.inj f).2
+  cases x with
+  | drop a =>
+    have hS : pendingStep w { s with steps := s.steps + 1, pending := ys } (.drop a) = .next nn₂ e₂ := hstepS
+    have pre : z <+: a.1 := record.drops a memX
+    have strandsU : nn₁.strands = Strands.setL u.strands { t with steps := t.steps + 1, pending := xs } := by
+      rcases ReplaySteps.pending_strands hstep with ⟨_, _, notDrop, _⟩ | ⟨_, _, eq⟩
+      · exact absurd rfl (notDrop a)
+      · rw [eq, ReplaySteps.dropKeeps { t with steps := t.steps + 1, pending := xs } fT]
+    have strandsW : nn₂.strands = Strands.setL w.strands { s with steps := s.steps + 1, pending := ys } := by
+      rcases ReplaySteps.pending_strands hS with ⟨_, _, notDrop, _⟩ | ⟨_, _, eq⟩
+      · exact absurd rfl (notDrop a)
+      · rw [eq, ReplaySteps.dropKeeps { s with steps := s.steps + 1, pending := ys } fS]
+    have lookT := ReplaySteps.found (n := commit nn₁ e₁) look
+      (by show t.id = _; exact ReplaySteps.foundId look) strandsU
+    have lookW := ReplaySteps.found (n := commit nn₂ e₂) lookS
+      (by show s.id = _; exact ReplaySteps.foundId lookS) strandsW
+    obtain ⟨storeU, objsU, walksU, addsU⟩ := dropFacts hstep
+    obtain ⟨storeW, objsW, walksW, _⟩ := dropFacts hS
+    have objU : ∀ k, (commit nn₁ e₁).obj? k = u.obj? k := fun k => by
+      unfold Machine.obj?
+      rw [show (commit nn₁ e₁).objects = u.objects from objsU]
+    have objW : ∀ k, (commit nn₂ e₂).obj? k = w.obj? k := fun k => by
+      unfold Machine.obj?
+      rw [show (commit nn₂ e₂).objects = w.objects from objsW]
+    have walkU : ∀ k, (commit nn₁ e₁).walk? k = u.walk? k := fun k => by
+      unfold Machine.walk?
+      rw [show (commit nn₁ e₁).walks = u.walks from walksU]
+    have walkW : ∀ k, (commit nn₂ e₂).walk? k = w.walk? k := fun k => by
+      unfold Machine.walk?
+      rw [show (commit nn₂ e₂).walks = w.walks from walksW]
+    have copiesKept : b.cells ≠ [] → a ≠ (z, 0) := by
+      intro ne eq
+      subst eq
+      refine ne (keepsFirst given (ReplayControl.snoc pos.begun trivial step)
+        (ReplayControl.remaining_next pos.remaining step given.input.complete) fun mem => ?_)
+      have h' : (commit nn₁ e₁).store.acts = u.store.acts.filter (· != (z, 0)) :=
+        ReplaySteps.dropStepActs hstep
+      rw [h', ReplaySteps.memDrop] at mem
+      exact mem.2 rfl
+    have Fq := ReplaySides.soloFacts given.facts birth given.ready.live
+      (ReplayControl.starterPath given (inside := fun _ => True) (.refl q))
+    have entry : a ≠ (z, 0) → a ∉ q.store.acts ∧ ∀ n, q.store.root? (.binding a n) = none := by
+      intro ne
+      have notIn : a ∉ q.store.acts := fun mem => ne (pos.entry a pre mem)
+      refine ⟨notIn, fun nm => ?_⟩
+      cases hr : q.store.root? (.binding a nm) with
+      | none => rfl
+      | some _ => exact absurd (Fq.frame.bound a nm (by rw [hr]; rfl)) notIn
+    have targets : ∀ cl ∈ b.cells, ∀ nm, (b.starter.reached cl.cell).root ≠ .binding a nm := by
+      intro cl mem nm hr
+      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+      have rootEx := FrameStep.placeExists_root (given.input.copies i cl hi).1
+      rw [hr] at rootEx
+      have inQ : a ∈ q.store.acts := List.contains_iff_mem.mp rootEx
+      exact copiesKept (List.ne_nil_of_mem mem) (pos.entry a pre inQ)
+    obtain ⟨es, tr, kinds⟩ := addsU
+    have storage : ReplayStorage b z v q current (commit nn₁ e₁) (commit nn₂ e₂) :=
+      ReplayEdits.bothDrop pos.storage copiesKept entry targets storeU storeW objU objW walkU walkW tr
+        (fun ev hev x' => kinds ev hev x')
+        (releaseAt_kept (fun k => by rw [objU k]; exact progressSame _) tr)
+    refine ⟨commit nn₂ e₂, stepW, storage, _, _, lookT, lookW, ?_⟩
+    show ys.filter (Pending.replayed z (commit nn₂ e₂)) =
+      (xs.filter (Pending.replayed z (commit nn₁ e₁))).map (Pending.onStack b z)
+    rw [List.filter_congr (fun p _ => replayed_older (fun o _ => objW o) p),
+      List.filter_congr (fun p _ => replayed_older (fun o _ => objU o) p)]
+    exact tailEq rfl
+  | endOfLife o r =>
+    have pre : z <+: o.1 := List.isPrefixOf_iff_prefix.mp (show z.isPrefixOf o.1 = true from keep)
+    cases r with
+    | some r =>
+      have calm := quietChild given path₀ t look₀' _ memX
+      simp [ReplayOwed.calm] at calm
+    | none =>
+      have hS : pendingStep w { s with steps := s.steps + 1, pending := ys } (.endOfLife o none) =
+          .next nn₂ e₂ := hstepS
+      obtain ⟨ob, walk, hob, _, hwalk, strands₁, store₁, walks₁, others₁, objO₁, adds₁⟩ := lifeStep hstep
+      obtain ⟨ob', walk', hob', _, hwalk', strandsS, storeS, walksS, othersS, objOS, _⟩ := lifeStep hS
+      obtain ⟨objF, walkF⟩ := pos.storage.fresh o pre
+      obtain rfl : ob' = ob := Option.some.inj (hob'.symm.trans (objF.trans hob))
+      obtain rfl : walk' = walk := Option.some.inj (hwalk'.symm.trans (walkF.trans hwalk))
+      obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero u o := owesT _ memX
+      obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
+      have objO : (commit nn₁ e₁).obj? o = some { ob with live := false } := objO₁
+      have objOW : (commit nn₂ e₂).obj? o = some { ob with live := false } := objOS
+      have objK : ∀ k, k ≠ o → (commit nn₁ e₁).obj? k = u.obj? k := others₁
+      have objKW : ∀ k, k ≠ o → (commit nn₂ e₂).obj? k = w.obj? k := othersS
+      have life : OtherStep.Life u (commit nn₁ e₁) := lifeEnd hob zero objK objO
+      have liveOf : ∀ (x x' : Machine P), (∀ k, k ≠ o → x'.obj? k = x.obj? k) →
+          x'.obj? o = some { ob with live := false } →
+          ∀ k, (x'.obj? k).all Obj.live = true → (x.obj? k).all Obj.live = true := by
+        intro x x' others dead k h
+        by_cases hk : k = o
+        · rw [hk, dead] at h
+          simp at h
+        · rw [← others k hk]
+          exact h
+      obtain ⟨es, tr, kinds⟩ := adds₁
+      have storage : ReplayStorage b z v q current (commit nn₁ e₁) (commit nn₂ e₂) :=
+        ReplayEdits.bothLife pos.storage pre store₁ storeS objK objKW (objOW.trans objO.symm)
+          (liveOf _ _ objK objO) (liveOf _ _ objKW objOW)
+          (fun k => by unfold Machine.walk?; rw [show (commit nn₁ e₁).walks = u.walks from walks₁])
+          (fun k => by unfold Machine.walk?; rw [show (commit nn₂ e₂).walks = w.walks from walksS])
+          tr (fun ev hev x' => kinds ev hev x') (releaseAt_kept life tr)
+      have lookT := ReplaySteps.found (n := commit nn₁ e₁) look
+        (by show t.id = _; exact ReplaySteps.foundId look) strands₁
+      have lookW := ReplaySteps.found (n := commit nn₂ e₂) lookS
+        (by show s.id = _; exact ReplaySteps.foundId lookS) strandsS
+      refine ⟨commit nn₂ e₂, stepW, storage, _, _, lookT, lookW, ?_⟩
+      have headU : Pending.replayed z (commit nn₁ e₁) (.release ⟨ob.kind.root o, []⟩ walk) = true := by
+        show (((commit nn₁ e₁).cleanupObject? ⟨ob.kind.root o, []⟩).map fun o => z.isPrefixOf o.1).getD true
+          = true
+        rw [cleanup_clean (m := commit nn₁ e₁) (ob := { ob with live := false }) objO rfl zero]
+        exact keep
+      have headW : Pending.replayed z (commit nn₂ e₂) (.release ⟨ob.kind.root o, []⟩ walk) = true := by
+        show (((commit nn₂ e₂).cleanupObject? ⟨ob.kind.root o, []⟩).map fun o => z.isPrefixOf o.1).getD true
+          = true
+        rw [cleanup_clean (m := commit nn₂ e₂) (ob := { ob with live := false }) objOW rfl zero]
+        exact keep
+      have head : Pending.onStack b z (.release ⟨ob.kind.root o, []⟩ walk) =
+          .release ⟨ob.kind.root o, []⟩ walk := by
+        show Pending.release (b.onStack z ⟨ob.kind.root o, []⟩) walk = _
+        rw [onStack_plain b z fun i => FrameStep.root_not_binding ob.kind o _ _]
+      have older : ∀ (x x' : Machine P), (∀ k, k ≠ o → x'.obj? k = x.obj? k) →
+          ∀ k, ¬ z <+: k.1 → x'.obj? k = x.obj? k :=
+        fun x x' others k hk => others k fun e => hk (e ▸ pre)
+      show (Pending.release ⟨ob.kind.root o, []⟩ walk :: ys).filter (Pending.replayed z (commit nn₂ e₂)) =
+        ((Pending.release ⟨ob.kind.root o, []⟩ walk :: xs).filter
+          (Pending.replayed z (commit nn₁ e₁))).map (Pending.onStack b z)
+      rw [ReplayPlaces.filterKeep headW, ReplayPlaces.filterKeep headU, List.map_cons, head,
+        List.filter_congr (fun p _ => replayed_older (older _ _ objKW) p),
+        List.filter_congr (fun p _ => replayed_older (older _ _ objK) p), tailEq keep]
+  | release p walk => sorry
 
 end
 
