@@ -166,9 +166,6 @@ impl State<'_> {
                 }
             }
             IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. } => {
-                if let Some(measure) = self.referent_measure_read(point, *place)? {
-                    return Ok(measure);
-                }
                 match self.place_value(point, *place)? {
                     Some(class) => Ok(class),
                     None => Ok(self.values.intern(Node::Opaque(value))),

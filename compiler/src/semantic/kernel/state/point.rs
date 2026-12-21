@@ -36,8 +36,13 @@ impl State<'_> {
         Ok(self.convert(named, raw, Subscripts::Classes, None)?.map(|path| (*root, path)))
     }
     /// The value at a place at `point`, where it names one place; a place
-    /// through a reference that names several, or none known, has none.
+    /// through a reference that names several, or none known, has none. A
+    /// run reference's own `len`, `r^.len`, is a value of the reference
+    /// [REF-4], whichever places it names.
     pub(crate) fn place_value(&mut self, point: Point, place: IrPlaceId) -> Result<Option<ValueId>, StateFailure> {
+        if let Some(measure) = self.referent_measure_read(point, place)? {
+            return Ok(Some(measure));
+        }
         let Some((root, path)) = self.place_path(point, place, usize::MAX)? else {
             return Ok(None);
         };
