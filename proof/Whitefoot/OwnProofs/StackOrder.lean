@@ -1694,7 +1694,7 @@ theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem :
 
 /-- A binding a frame's saved destination names is an earlier activation of the frame's
 own origin. -/
-theorem destsBelow {m : Machine P} (h : R.Reached m) {st : Strand P} (mem : st ∈ m.strands)
+theorem destsBelowAct {m : Machine P} (h : R.Reached m) {st : Strand P} (mem : st ∈ m.strands)
     {f : Frame P} (hf : f ∈ st.frames) {d : Place} (hd : d ∈ f.dests) {a : ActId} {x : String}
     (hr : d.root = .binding a x) : a.1 = f.act.1 ∧ a.2 < f.act.2 := by
   obtain ⟨hbef, hne⟩ := ((reached h).2 st mem).frames.dests f hf d hd
@@ -1707,6 +1707,13 @@ theorem destsBelow {m : Machine P} (h : R.Reached m) {st : Strand P} (mem : st �
     have : a = f.act := Prod.ext e1 eq
     subst this
     exact hne x rfl
+
+/-- The places a frame saves for its return lie strictly below its
+activation: they are reachable from it and no binding of it. -/
+theorem destsBelow {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, ∀ d ∈ g.dests,
+      ExitFacts.accessible g.act d.root ∧ ∀ x, d.root ≠ .binding g.act x :=
+  fun g hg d hd => ((reached h).2 st mem).frames.dests g hg d hd
 
 private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :

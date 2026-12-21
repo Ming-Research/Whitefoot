@@ -546,12 +546,14 @@ RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 proved RowEditAccess.rowEditShares
 RowPopShares L4 proved RowPop.rowPopShares
-# Part 5c4e, OwnProofs/RowShares.lean
+# Part 5c4e, OwnProofs/RowShares.lean: the node induction proves the first
+# three conclusions of RowSharingInduction. #1612 proves RowCallApart, the call
+# projection, and assembles RowSharingInduction.
 RowSharingInduction L4 open
 # RowEdit.boundaries projects the first conclusion of the same induction.
-RowBoundaryWitnesses L4 open
-RowKeepsSharing L4 open
-RowCoversApart L4 open
+RowBoundaryWitnesses L4 proved RowShares.rowBoundaryWitnesses
+RowKeepsSharing L4 proved RowShares.rowKeepsSharing
+RowCoversApart L4 proved RowShares.rowCoversApart
 RowCallApart L4 open
 # Part 5c5, OwnProofs/StepShares.lean
 OwedStepShares L4 open
@@ -671,6 +673,18 @@ ScopeExitStepAgrees L4 open
 # object's root names an object whose life has ended, which the proof still
 # to write, from ExitStackOrigins, PendingHeadOrigin and StateRootsHeld, reads
 OwedStepAgrees L4 open
+# #1631 OwnProofs/ConsumeKeeps.lean: one shared lemma for the releases the strand
+# owes, which OwedStepAgrees (#1605), #1586 and #1587 read. A release (or the end
+# of an object's life, with no receiver) keeps every strand's frames in agreement,
+# under the valuation of the machine before the step (frameAgrees_of_capturesKept
+# carries it to the machine after), where no frame reads the consumed root. The
+# last two derive that from ExitStackOrigins and bindingRelease for a binding of
+# the running frame, and from ExitStackOrigins and StateRootsHeld, with the
+# object's end of life and StatementObjectsLive, for the root of an object.
+ConsumeKeepsFrames L4 proved consumeKeepsFrames
+ReleaseOfBindingKeepsFrames L4 proved releaseOfBindingKeepsFrames
+ReleaseOfObjectKeepsFrames L4 proved releaseOfObjectKeepsFrames
+EndOfLifeKeepsFrames L4 proved endOfLifeKeepsFrames
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a

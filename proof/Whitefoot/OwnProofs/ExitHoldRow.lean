@@ -214,7 +214,7 @@ theorem new_root_fresh (reach : R.Reached m) {st : Strand P} {f : Frame P} {call
     (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers) {y : Strand P} (hy : y ∈ m.strands)
     {f2 : Frame P} (hf2 : f2 ∈ y.frames) {d : Place} (hd : d ∈ f2.dests) {x : String}
     (hroot : d.root = .binding f.act x) : False := by
-  obtain ⟨h1, h2⟩ := StackOrder.destsBelow reach hy hf2 hd hroot
+  obtain ⟨h1, h2⟩ := StackOrder.destsBelowAct reach hy hf2 hd hroot
   have own := reached_inv1 reach.1 reach.2.2.1
   have o1 := own.2.2 y hy f2 hf2
   have o2 := own.2.2 st hmem f (by rw [hfr]; exact List.mem_cons_self)
