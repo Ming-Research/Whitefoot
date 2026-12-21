@@ -83,7 +83,7 @@ theorem owedEndOfLifeAgrees : OwedEndOfLifeAgrees := by
   obtain ⟨m1, pend, hlife, hm'⟩ := ConsumeKeeps.endOfLife_step_shape hstep hst hp
   obtain ⟨hext, _, _, _⟩ := ConsumeKeeps.endOfLife_shape hlife
   have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
-    strand?_id hst
+    (by show st.id = s; exact strand?_id hst)
   intro t st' hst'
   obtain ⟨a, hma, hst''⟩ :=
     ConsumeKeeps.strand?_replace hX hext.strands (by rw [hm'] at hst'; exact hst')
