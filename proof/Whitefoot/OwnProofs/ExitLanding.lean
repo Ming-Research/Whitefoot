@@ -4,32 +4,37 @@ import Whitefoot.OwnProofs.ExitTrace
 /-!
 # Where a successful row leaves the references of each activation
 
-A call or a start binds parameters that cannot name a local root of the
-new activation. A transfer achieves the same bound with its prepared
-arguments. Other edges transport local roots through the settled pass.
+A call or a start binds the bindings of a new activation and no other. Its
+parameters select no binding of that activation, and a transfer achieves
+the same bound with its prepared arguments. Other edges transport roots
+through the settled pass.
 -/
 
 namespace Kernel.ExitHistory
 
 variable {C P Ty : Type} {u v : Store} {act : ActId} {args : List (String × Held)}
 
-/-- All references selecting a local binding in the later store already
-selected it in the earlier one. -/
+/-- All references selecting a root in the later store already selected it
+in the earlier one. -/
 def Keeps (u v : Store) : Prop :=
-  ∀ a name x, Points v a name x → Points u a name x
+  ∀ a name r, RootPoints v a name r → RootPoints u a name r
+
+/-- The same for every activation but `act`. -/
+def KeepsExcept (act : ActId) (u v : Store) : Prop :=
+  ∀ a, a ≠ act → ∀ name r, RootPoints v a name r → RootPoints u a name r
 
 theorem Keeps.plain (changes : StackOrder.Plain u v) : Keeps u v := by
   induction changes with
   | refl => exact fun _ _ _ h => h
   | put_plain _ put plain ih =>
-    rintro a name x ⟨held, ts, hv, ht, sel⟩
+    rintro a name r ⟨held, ts, hv, ht, sel⟩
     rcases reference_after_put put hv ht with prev | ⟨_, written⟩
-    · exact ih a name x ⟨held, ts, prev, ht, sel⟩
+    · exact ih a name r ⟨held, ts, prev, ht, sel⟩
     rw [plain held written] at ht
     cases ht
   | drop _ _ ih =>
-    rintro a name x ⟨held, ts, hv, ht, sel⟩
-    exact ih a name x ⟨held, ts, Store.root?_of_dropActivation hv, ht, sel⟩
+    rintro a name r ⟨held, ts, hv, ht, sel⟩
+    exact ih a name r ⟨held, ts, Store.root?_of_dropActivation hv, ht, sel⟩
 
 private theorem fold_bind (outside : StackOrder.ArgumentsOutside act args)
     {a : ActId} {name x : String}
@@ -52,8 +57,22 @@ private theorem fold_bind (outside : StackOrder.ArgumentsOutside act args)
     · exact eq (by rw [same, first])
     · exact tail same later
 
-theorem Keeps.bind (outside : StackOrder.ArgumentsOutside act args) : Keeps u (bindArgs u act args) :=
-  fun _ _ _ p => (fold_bind (u := u.beginActivation act) outside p).1
+/-- Binding the parameters of an activation changes the references of no
+other activation, whatever roots they select. -/
+private theorem fold_other {a : ActId} (ne : a ≠ act) {name : String} {r : Root}
+    (p : RootPoints (args.foldl (fun s (n, w) => s.setRoot (.binding act n) (some w)) u) a name r) :
+    RootPoints u a name r := by
+  induction args generalizing u with
+  | nil => exact p
+  | cons z rest ih =>
+    obtain ⟨held, ts, get, ht, sel⟩ :=
+      ih (u := u.setRoot (.binding act z.1) (some z.2)) p
+    have diff : ¬ Root.binding a name = .binding act z.1 := fun eq => ne (Root.binding.inj eq).1
+    rw [Store.root?_setRoot_other _ _ diff] at get
+    exact ⟨held, ts, get, ht, sel⟩
+
+theorem Keeps.bind : KeepsExcept act u (bindArgs u act args) :=
+  fun _ ne _ _ p => fold_other (u := u.beginActivation act) ne p
 
 variable [DecidableEq Ty] {R : Realized C P Ty} {f : Frame P}
 
@@ -65,7 +84,7 @@ variable [Code C P] {m : Machine P} {s : StrandId} {st : Strand P}
 
 private theorem aligned_entry {fn : Nat} (reach : R.Reached m) (point : R.nodeOf f.point = some (fn, 0))
     (outside : ∀ b, R.prog[fn]? = some b → ∀ x t, (x, t, BindMode.ref) ∈ b.params →
-      ∀ y, ¬ Points u f.act x y) : Aligned R u f := by
+      ∀ y, ¬ Points u f.act x y) : RootAligned R u f := by
   intro g j b a pt body state
   obtain ⟨eg, ej⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
   subst g j
@@ -76,13 +95,17 @@ private theorem aligned_entry {fn : Nat} (reach : R.Reached m) (point : R.nodeOf
     rw [pass.run] at lt
     have sizes := Joins.recorded_first R.tc (R.pr fn) b extra _ (Nat.le_refl _)
     exact Nat.lt_of_lt_of_le lt (Nat.le_of_eq sizes.1)
-  refine Tracks.transfer (o := entryState b) ?_ (Joins.entry_transfer ne ins)
-  intro h hh _ y p
-  obtain ⟨t, ref, _⟩ := SelfTransfer.entry_holder b h hh
-  exact (outside b body h.name t ref y p).elim
+  refine RootTracks.transfer (o := entryState b) ?_ (Joins.entry_transfer ne ins)
+  intro h hh _ r p
+  obtain ⟨t, ref, targets⟩ := SelfTransfer.entry_holder b h hh
+  rw [targets]
+  refine ⟨_, List.mem_singleton_self _, ?_⟩
+  intro y eq
+  subst eq
+  exact outside b body h.name t ref y p
 
 theorem Entry.aligned (d : Entry R f.point args) (reach : R.Reached m)
-    (outside : StackOrder.ArgumentsOutside f.act args) : Aligned R (bindArgs u f.act args) f := by
+    (outside : StackOrder.ArgumentsOutside f.act args) : RootAligned R (bindArgs u f.act args) f := by
   obtain ⟨fn, pt, names⟩ := d
   apply aligned_entry reach pt
   intro b body x t ref y p
@@ -95,18 +118,18 @@ theorem Entry.aligned (d : Entry R f.point args) (reach : R.Reached m)
 continuation will wait for a call, a join or an atomic statement. -/
 def Landing (R : Realized C P Ty) (u : Store) (f : Frame P) : Control P → Prop
   | .call entry args _ n | .start entry args _ n _ =>
-    Aligned R u {f with point := n} ∧ Entry R entry args
+    RootAligned R u {f with point := n} ∧ Entry R entry args
   | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n
   | .join n | .joinOne _ n | .atomicBegin _ _ n | .atomicEnd n =>
-    Aligned R u {f with point := n}
+    RootAligned R u {f with point := n}
   | .ret _ => True
   | _ => False
 
-private theorem edge (d : RowRun C P Ty) (input : Aligned d.R d.m.store d.f)
+private theorem edge (d : RowRun C P Ty) (input : RootAligned d.R d.m.store d.f)
     (n : P) (next : (match d.R.nodeOf n with
       | some (g, k) => g == d.fn && (d.node.succ.contains k || d.node.back == some k)
       | none => false) = true) :
-    Aligned d.R d.store {d.f with point := n} := by
+    RootAligned d.R d.store {d.f with point := n} := by
   intro g k b a pt hb ha
   change d.R.nodeOf n = some (g, k) at pt
   simp only [pt, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at next
@@ -120,7 +143,7 @@ private theorem edge (d : RowRun C P Ty) (input : Aligned d.R d.m.store d.f)
   exact post.transfer (Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode follows out
     (Realized.ins_of_stateAt d.body ha))
 
-private theorem ordinary (d : RowRun C P Ty) (input : Aligned d.R d.m.store d.f) :
+private theorem ordinary (d : RowRun C P Ty) (input : RootAligned d.R d.m.store d.f) :
     Landing d.R d.store d.f d.ctl := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -178,7 +201,7 @@ install references even at places the row does not otherwise access. -/
 theorem other_row {es : List RowEvent} {ctl : Control P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) {a : ActId} (ne : a ≠ f.act) :
-    ∀ name x, Points u a name x → Points m.store a name x := by
+    ∀ name r, RootPoints u a name r → RootPoints m.store a name r := by
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz
@@ -186,8 +209,8 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
   have recs := (stepLeaves_parts leaves).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at recs
   refine execRow_induction st.reach (Code.rowAt R.code f.point f.act) m.store u es ctl res
-    (fun t _ => ∀ name x, Points t a name x → Points m.store a name x) (fun _ _ h => h) ?_
-  intro row t acc z added next v _ step rest ih name x point
+    (fun t _ => ∀ name r, RootPoints t a name r → RootPoints m.store a name r) (fun _ _ h => h) ?_
+  intro row t acc z added next v _ step rest ih name r point
   obtain ⟨held, ts, hv, ht, sel⟩ := point
   obtain ⟨_, events⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
   have mem : ∀ e ∈ added, e ∈ es := fun e he => by
@@ -199,7 +222,7 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
     | none => rfl
     | some w => simp [StackOrder.claims_plain acts k w (mem _ hm) claim]
   rcases step.reference_origin claims hv ht with prior | record
-  · exact ih name x ⟨held, ts, prior, ht, sel⟩
+  · exact ih name r ⟨held, ts, prior, ht, sel⟩
   rcases matchRefRecords_origin recs.2 (mem _ record) with ⟨_, _, eq, _⟩ | extra
   · exact (ne (Root.binding.inj eq).1).elim
   rcases Bool.or_eq_true_iff.mp extra with tr | atomic
@@ -209,7 +232,7 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
 
 theorem row_landing {es : List RowEvent} {ctl : Control P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok u es ctl) (input : Aligned R m.store f) :
+    (res : R.result m st f = .ok u es ctl) (input : RootAligned R m.store f) :
     Landing R u f ctl ∧ StackOrder.Passed m.counts f.origin ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
   have exec := res
@@ -244,7 +267,7 @@ theorem row_landing {es : List RowEvent} {ctl : Control P}
       have zero : k = 0 := kind.elim (fun h => by simp [tr] at h) And.right
       subst k
       refine ⟨?_, True.intro⟩
-      change Aligned R u {f with point := n}
+      change RootAligned R u {f with point := n}
       apply aligned_entry reach target
       intro b' hb x t member y p
       rw [body] at hb

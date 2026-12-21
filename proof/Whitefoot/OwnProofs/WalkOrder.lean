@@ -222,6 +222,10 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     all_goals first
       | (cases h; done)
       | (cases h; simp [Machine.setStrand, emit_walks]; done)
+      | (cases h
+         rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;>
+           simp [eq, Machine.setStrand, Machine.dropActivation, Machine.dropActivations, emit_walks]
+         done)
       | (rename_i hw; have eq := write_walks hw; cases h
          simpa only [Machine.setStrand, List.append_nil] using eq)
       | (rename_i _ hw; have eq := writes_walks hw; cases h
