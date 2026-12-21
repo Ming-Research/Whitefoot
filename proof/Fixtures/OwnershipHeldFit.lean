@@ -615,9 +615,9 @@ outside the window; the same clause over the parameters the row reaches only
 holds. A row's code is any `Row`, and a value it writes is checked against a
 type only where the step's realization asks it (the fit after the row, an
 argument, a result). Two rows write a value of another shape than the
-place's, bind a reference into it and write the place again: a local array,
-whose second write ends the binding, and a field of an object's state, whose
-second write is at the binding's target and keeps it valid. -/
+place's, bind a reference into it and write the place again: a local record,
+emptied, whose second write ends the binding, and a field of an object's
+state, whose second write is at the binding's target and keeps it valid. -/
 
 /-- `g(&v, &v[1])`; `g` writes `p` and takes its last element. -/
 def popBesideUnreached : Lowered :=
@@ -659,23 +659,21 @@ private def entryInnerAround : Option (List Bool × List Bool) := do
   return ([m.store, s].map fun x => entryInnerIn b f.act 0 m.store x (rt x) all,
     [m.store, s].map fun x => entryInnerIn b f.act 0 m.store x (rt x) reached)
 
-#eval expectEq "an end take beside an unreached parameter: premises, run, EntryInnerFilled"
+#eval expectEq "an end take beside an unreached parameter: premises, run, findings, EntryInnerFilled"
   (premisesHold popBesideUnreached, realizedThroughout (checkRun popBesideUnreached),
-    (checkRun popBesideUnreached).exit, entryInnerAround)
-  (true, true, some 0, some ([true, false], [true, true]))
+    (checkRun popBesideUnreached).exit, (checkRun popBesideUnreached).findings, entryInnerAround)
+  (true, true, some 0, ([] : List Finding), some ([true, false], [true, true]))
 
-/-- `a` holds two elements; then, in one node, `a` takes an array whose
-descriptor counts two elements and whose slots hold one, `p = &a[1]`, and `a`
-takes two elements again. -/
-def rewrittenUnderBinding : Lowered :=
+/-- `o` holds `Outer(Inner(1), 2)`; then, in one node, `o` takes a record of
+no parts, `y = &o.0`, and `o` takes `Outer(Inner(3), 4)` again. -/
+def fieldRewritten : Lowered :=
   { prog := [{
-      locals := [("a", "Array<u64>", .own), ("p", "u64", .ref)],
+      locals := [("o", "Outer", .own), ("y", "Inner", .ref)],
       nodes := [
-        nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.assign (B "a") (.leaf (lit (storage 2 2 0 [some (u 1)]))),
-            .formRef "p" (at_ "a" [.index "Array<u64>" 1]),
-            .assign (B "a") (.leaf (lit (full [u 3, u 4]))), .scopeExit []] [2],
-        nd [.scopeExit [["a", "p"]]] [3],
+        nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.assign (B "o") (.leaf (lit (strct []))), .formRef "y" (at_ "o" [.field 0]),
+            .assign (B "o") (.leaf (lit (strct [strct [u 3], u 4]))), .scopeExit []] [2],
+        nd [.scopeExit [["o", "y"]]] [3],
         nd [retStatus 0] []] }] }
 
 /-- Within an atomic statement over an `Outer` state: `v^.0 = 9`, a number
@@ -707,13 +705,22 @@ private def rewrittenAt (L : Lowered) (j : Nat) (x : String) : Option (Bool × L
   return (h.invalid.isNone, (rowFindings cells L [] m st f).filter fun k =>
     k.1 == "RowFormedPlacesPresent" || k.1 == "RowLastBinding")
 
-#eval expectEq "a row writes a place again under a binding: premises, run, validity and findings"
-  ([rewrittenUnderBinding, stateRewrittenUnderBinding].map fun L =>
-    (premisesHold L, realizedThroughout (checkRun L), (checkRun L).exit))
-  [(true, true, some 0), (true, true, some 0)]
-#eval expectEq "a row writes a place again under a binding: validity and findings"
-  [rewrittenAt rewrittenUnderBinding 1 "p", rewrittenAt stateRewrittenUnderBinding 2 "y"]
-  [some (false, [("RowFormedPlacesPresent", "function 0 node 1: p")]),
-   some (true, [("RowFormedPlacesPresent", "function 0 node 2: y fit"), ("RowLastBinding", "function 0 node 2: y")])]
+-- The emptied record: the program and the run, with the rejections and the
+-- first step that does not realize its node shown should either be there.
+#eval expectEq "a local record emptied under a binding: premises, rejections, realization, exit, findings"
+  (premisesHold fieldRewritten, rejectionsOf fieldRewritten, firstUnrealized fieldRewritten,
+    (checkRun fieldRewritten).exit, (checkRun fieldRewritten).findings)
+  (true, ([] : List String), (none : Option String), some 0,
+    [("RowFormedPlacesPresent", "function 0 node 1: y")])
+#eval expectEq "a field of the open state rewritten under a binding: premises, run, exit"
+  (premisesHold stateRewrittenUnderBinding, realizedThroughout (checkRun stateRewrittenUnderBinding),
+    (checkRun stateRewrittenUnderBinding).exit)
+  (true, true, some 0)
+-- `y` dies with the second write of `o`, and its record selects a field the
+-- emptied record does not have; the open state is exempted at an
+-- intermediate cut (`selectionHoles`), so `v^.0`'s number is no finding.
+#eval expectEq "a place written again under a binding: validity and findings"
+  [rewrittenAt fieldRewritten 1 "y", rewrittenAt stateRewrittenUnderBinding 2 "y"]
+  [some (false, [("RowFormedPlacesPresent", "function 0 node 1: y")]), some (true, [])]
 
 end OwnCounter
