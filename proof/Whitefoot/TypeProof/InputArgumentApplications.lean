@@ -64,8 +64,10 @@ theorem named_key (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m s
         rw [← e']
         exact kk
       | prelude nm' dm =>
-        unfold namedTy at e
-        split at e <;> cases e
+        by_cases hr : nm' = "Run"
+        · subst hr
+          simp [namedTy] at e
+        · simp [namedTy, hr] at e
       | _ => cases e
   | _ => trivial
 
@@ -93,17 +95,15 @@ theorem named_agree (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
 
 /-- A nominal's parameters, read in the scope of its declaration, are the same
 in both programs. -/
-theorem nominalParams_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+theorem nominalParams_eq (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {q : Modules.Path} {pt : Point}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (typeNameUse q pt default) = true) :
     nominalParams (onto (read p m).program sc) q pt = nominalParams sc q pt := by
   have covi : SourceRecord.roleCovered sc.f (p.view sc.f)
       { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits } = true :=
     nominal_covered rfl rfl rfl cov
-  have e := lookup_onto P.L h covi
   unfold nominalParams
-  dsimp only
-  rw [e]
+  simp only [lookup_onto P.L h covi]
   cases hl : lookup sc
       { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits } with
   | error _ => rfl
@@ -125,9 +125,14 @@ theorem nominalParams_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr
           exact key
       | _ => rfl
 
-theorem tokCov_covered {sc : NameScope} {t : WTok} (h : TokCov sc.f (p.view sc.f) t) : Covered sc t := by
+theorem tokCov_covered {sc : NameScope} (hp : sc.p = p) {t : WTok} (h : TokCov sc.f (p.view sc.f) t) :
+    Covered sc t := by
   cases t with
-  | name q k => exact List.all_eq_true.mp h _ List.mem_cons_self
+  | name q k =>
+    have c := List.all_eq_true.mp h _ List.mem_cons_self
+    show SourceRecord.roleCovered sc.f (sc.p.view sc.f) (typeNameUse q none default) = true
+    rw [hp]
+    exact c
   | _ => trivial
 
 /-- A written application's tokens after its head stay inside the root's. -/
@@ -157,34 +162,36 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
   | ok found =>
     dsimp only
     rw [hx, namedTy_onto h.p_eq]
-    cases hn : namedTy found [] sc with
-    | named id ts cs =>
+    cases hn : namedTy found [] sc
+    case named id ts cs =>
       obtain ⟨hh, _⟩ := named_agree P h cu rfl hl hn
-      rw [hh, nominalParams_onto P h cu0]
-    | _ => rfl
+      dsimp only
+      rw [hh, nominalParams_eq P h cu0]
+    all_goals rfl
+
+/-- The context `applicationBoundFaults` judges a scope's bounds in. -/
+def boundCx (sc : NameScope) (inv : Inventory) : TCtx := { sc, inv, bounds := boundsOf sc sc.d }
 
 /-- FN-2 condition 2 at a written nominal reads alike in a kept scope. -/
 theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {pt : Point} {site : Site} {q : Modules.Path} {k : Nat} {items : List Modules.TyW}
     (cq : TokCov sc.f (p.view sc.f) (.name q k))
     (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    typeApplicationBounds
-        { sc := onto (read p m).program sc, inv := (read p m).inventory pr l3,
-          bounds := boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d } pt site q items =
-      typeApplicationBounds
-        { sc := sc, inv := Inventory.ofProgram pr l3 p, bounds := boundsOf sc sc.d } pt site q items := by
+    typeApplicationBounds (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) pt site q items =
+      typeApplicationBounds (boundCx sc (Inventory.ofProgram pr l3 p)) pt site q items := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have cu := name_covered cq pt site
   have cu0 := name_covered cq pt default
   have hx := (args_agree P.L fmt sp h pt site cov).1
+  have hpe : sc.p = p := h.p_eq
   have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
   have hb : boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d = boundsOf sc sc.d :=
     R.bounds
-  unfold typeApplicationBounds
+  unfold typeApplicationBounds boundCx
   dsimp only
   rw [lookup_onto P.L h cu, hx]
   cases hl : lookup sc (typeNameUse q pt site) with
@@ -194,34 +201,27 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
     | none => rfl
     | some xs =>
       dsimp only
-      rw [namedTy_onto h.p_eq]
-      cases hn : namedTy found [] sc with
-      | named id ts cs =>
+      rw [namedTy_onto hpe]
+      cases hn : namedTy found [] sc
+      case named id ts cs =>
         obtain ⟨_, hp⟩ := named_agree P h cu rfl hl hn
         dsimp only
-        rw [hp, nominalParams_onto P h cu0]
+        rw [hp, nominalParams_eq P h cu0]
         have known : XKnown (key p m) xs := by
           obtain ⟨n, f, d, ret, rfl⟩ := h
           exact covered_expanded_known P.C P.L ret
-            (fun w hw tok ht => tokCov_covered (cov w hw tok ht)) xs hxs
-        have bf : ∀ ps, boundFaults
-            { sc := onto (read p m).program sc, inv := (read p m).inventory pr l3,
-              bounds := boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d }
-            site ps xs =
-          boundFaults { sc := sc, inv := Inventory.ofProgram pr l3 p, bounds := boundsOf sc sc.d } site ps xs := by
+            (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
+        have bf : ∀ ps, boundFaults (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) site ps xs =
+            boundFaults (boundCx sc (Inventory.ofProgram pr l3 p)) site ps xs := by
           intro ps
-          have e : ({ sc := onto (read p m).program sc, inv := (read p m).inventory pr l3,
-              bounds := boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d } : TCtx) =
+          have e : boundCx (onto (read p m).program sc) ((read p m).inventory pr l3) =
               InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
-                { sc := sc, inv := Inventory.ofProgram pr l3 p, bounds := boundsOf sc sc.d } := by
-            show ({ sc := _, inv := _, bounds := boundsOf (onto (read p m).program sc)
-              (onto (read p m).program sc).d, locals := [] } : TCtx) =
-              { sc := _, inv := _, bounds := boundsOf sc sc.d, locals := [] }
-            rw [hb]
+                (boundCx sc (Inventory.ofProgram pr l3 p)) := by
+            simp only [boundCx, InputTyping.lift, hb]
           rw [e]
           exact InputTyping.boundFaultsEq R.inv known site ps
-        exact if_congr Iff.rfl (bf _) rfl
-      | _ => rfl
+        exact ite_congr rfl (fun _ => bf _) (fun _ => rfl)
+      all_goals rfl
 
 /-! ## Every root's heads -/
 
@@ -238,8 +238,7 @@ theorem applicationFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
   have hrow : (pt, t, site) ∈ sc.d.constRoots := (List.of_mem_zip hx).2
   have cov := rc _ hrow
   dsimp only
-  apply filterMap_congr'
-  intro j _
+  refine InputTyping.filterMap_congr_mem fun j _ => ?_
   cases hdj : t.drop j with
   | nil => rfl
   | cons tok rest =>
@@ -248,12 +247,12 @@ theorem applicationFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
       obtain ⟨hrest, hname⟩ := cov j _ rest hdj
       have cq : TokCov sc.f (p.view sc.f) (.name q k) := hname q k rfl
       dsimp only
-      refine if_congr Iff.rfl rfl ?_
+      refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
       rw [groupTarget_onto P.L h (group_tok cq pt site)]
       cases hg : groupTarget sc pt site q with
       | none =>
         dsimp only
-        refine if_congr Iff.rfl rfl ?_
+        refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
         cases htk : takeItems (rest.length + 1) k rest with
         | none => rfl
         | some y =>
@@ -292,7 +291,7 @@ theorem applicationBoundFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h 
       obtain ⟨hrest, hname⟩ := cov j _ rest hdj
       have cq : TokCov sc.f (p.view sc.f) (.name q k) := hname q k rfl
       dsimp only
-      refine if_congr Iff.rfl rfl ?_
+      refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
       rw [groupTarget_onto P.L h (group_tok cq pt site)]
       cases hg : groupTarget sc pt site q with
       | none =>
