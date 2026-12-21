@@ -1127,9 +1127,280 @@ theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.
     · show (entryRoots σ sig).isVal ("&" ++ x) = true
       simp [State.isVal, hamp x ty hq' rty hrty]
 
+/-! ## The valuation of an entry arrival -/
+
+theorem findSome?_eq_some {α β : Type} (f : α → Option β) {b : β} : ∀ (l : List α),
+    (∃ y ∈ l, f y = some b) → (∀ y ∈ l, f y = none ∨ f y = some b) → l.findSome? f = some b
+  | [], ⟨_, h, _⟩, _ => by simp at h
+  | y :: l, ⟨z, hz, hfz⟩, hall => by
+    rcases hall y List.mem_cons_self with h | h
+    · simp only [List.findSome?_cons, h]
+      rcases List.mem_cons.1 hz with hz | hz
+      · rw [hz, h] at hfz
+        cases hfz
+      · exact findSome?_eq_some f l ⟨z, hz, hfz⟩ (fun w hw => hall w (List.mem_cons_of_mem _ hw))
+    · simp only [List.findSome?_cons, h]
+
+/-- The base of an entry version: a by-value parameter's value, or what a
+reference parameter's capture holds at entry. -/
+def entryBase (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) (n : String) : Option Owned :=
+  sig.params.findSome? fun (x, _, isRef) =>
+    if isRef then
+      if n == entryVerName (referentName x) then
+        ((a.place x).bind a.store.get?).bind (captureContents a.entry)
+      else none
+    else if n == entryVerName x then
+      match (a.place x).bind a.store.get? with
+      | some (.owned w) => some w
+      | _ => none
+    else none
+
+/-- The value of a reference parameter's reference: what its place holds. -/
+def entryOwn (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) (n : String) : Option Held :=
+  sig.params.findSome? fun (x, _, isRef) =>
+    if isRef && n == "&" ++ x then (a.place x).bind a.store.get? else none
+
+/-- The valuation of an entry arrival. -/
+def entryValuation (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : SValuation :=
+  { base := entryBase σ sig a, own := entryOwn σ sig a, took := a.took, place := a.place }
+
+theorem entryBase_val {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = true) {x : String}
+    {ty : σ.Ty} {w : Owned} {p : Place} (hp : (x, ty, false) ∈ sig.params)
+    (hpl : a.place x = some p) (hh : a.store.get? p = some (.owned w)) :
+    entryBase σ sig a (entryVerName x) = some w := by
+  obtain ⟨h1, h2, -⟩ := params_apart hf
+  apply findSome?_eq_some _ _ ⟨_, hp, by simp [hpl, hh]⟩
+  intro ⟨y, ty', r⟩ hy
+  by_cases hyx : y = x
+  · subst hyx
+    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    cases he
+    right
+    simp [hpl, hh]
+  · left
+    cases r
+    · have hne : (entryVerName x == entryVerName y) = false :=
+        beq_eq_false_iff_ne.2 (fun h => hyx (entryVerName_inj h).symm)
+      simp [hne]
+    · have hne : (entryVerName x == entryVerName (referentName y)) = false :=
+        beq_eq_false_iff_ne.2 (fun h => h2 _ hp _ hy rfl (entryVerName_inj h))
+      simp [hne]
+
+theorem entryBase_ref {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = true) {x : String}
+    {ty : σ.Ty} {p : Place} {h : Held} {w : Owned} (hp : (x, ty, true) ∈ sig.params)
+    (hpl : a.place x = some p) (hh : a.store.get? p = some h) (hw : captureContents a.entry h = some w) :
+    entryBase σ sig a (entryVerName (referentName x)) = some w := by
+  obtain ⟨h1, h2, -⟩ := params_apart hf
+  apply findSome?_eq_some _ _ ⟨_, hp, by simp [hpl, hh, hw]⟩
+  intro ⟨y, ty', r⟩ hy
+  by_cases hyx : y = x
+  · subst hyx
+    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    cases he
+    right
+    simp [hpl, hh, hw]
+  · left
+    cases r
+    · have hne : (entryVerName (referentName x) == entryVerName y) = false :=
+        beq_eq_false_iff_ne.2 (fun h => h2 _ hy _ hp rfl (entryVerName_inj h).symm)
+      simp [hne]
+    · have hne : (entryVerName (referentName x) == entryVerName (referentName y)) = false :=
+        beq_eq_false_iff_ne.2 (fun h => hyx (referentName_inj (entryVerName_inj h)).symm)
+      simp [hne]
+
+theorem entryOwn_ref {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = true) {x : String}
+    {ty : σ.Ty} {p : Place} {h : Held} (hp : (x, ty, true) ∈ sig.params)
+    (hpl : a.place x = some p) (hh : a.store.get? p = some h) :
+    entryOwn σ sig a ("&" ++ x) = some h := by
+  obtain ⟨h1, -, -⟩ := params_apart hf
+  apply findSome?_eq_some _ _ ⟨_, hp, by simp [hpl, hh]⟩
+  intro ⟨y, ty', r⟩ hy
+  by_cases hyx : y = x
+  · subst hyx
+    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    cases he
+    right
+    simp [hpl, hh]
+  · left
+    have hne : ("&" ++ x == "&" ++ y) = false := beq_eq_false_iff_ne.2 (fun h => hyx (amp_inj h).symm)
+    simp [hne]
+
+/-! ## The contents of the entry's roots -/
+
+theorem entry_content (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) (v : SValuation)
+    {n : SNode σ} (hn : n ∈ (entryRoots σ sig).nodes) :
+    contentIn (evalAll σ v (entryRoots σ sig)) n.name =
+      evalNode σ v (evalAll σ v (entryRoots σ sig)) (entryRoots σ sig).tyOf n := by
+  obtain ⟨hnr, hro, -, -⟩ := wf_parts (entryRoots_wellFormed hl hf)
+  rw [evalAll_eq]
+  exact fold_content v _ _ hnr hro n hn
+
+theorem entry_tyOf (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = true) {n : SNode σ}
+    (hn : n ∈ (entryRoots σ sig).nodes) : (entryRoots σ sig).tyOf n.name = some n.ty :=
+  tyOf_of_mem (wf_parts (entryRoots_wellFormed hl hf)).1 hn
+
+/-- A reference parameter's referent version holds what its capture holds at entry. -/
+theorem entry_ref_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = true)
+    {x : String} {ty rty : σ.Ty} {p : Place} {h : Held} {w : Owned} (hp : (x, ty, true) ∈ sig.params)
+    (hrty : σ.referent ty = some rty) (hpl : a.place x = some p) (hh : a.store.get? p = some h)
+    (hw : captureContents a.entry h = some w) :
+    contentIn (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) (entryVerName (referentName x)) =
+      some (.owned w) := by
+  have hn : (⟨entryVerName (referentName x), .ver .base, rty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+    entryRoots_node_of hf hp (by simp [paramNodes, hrty])
+  rw [show entryVerName (referentName x) = (⟨entryVerName (referentName x), .ver .base, rty⟩ : SNode σ).name
+    from rfl, entry_content hl hf _ hn]
+  show (entryBase σ sig a (entryVerName (referentName x))).map Held.owned = _
+  rw [entryBase_ref hf hp hpl hh hw]
+  rfl
+
+/-- A reference parameter's reference value holds what its place holds. -/
+theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = true)
+    {x : String} {ty rty : σ.Ty} {p q : Place} {h : Held} (hp : (x, ty, true) ∈ sig.params)
+    (hrty : σ.referent ty = some rty) (hpl : a.place x = some p) (hh : a.store.get? p = some h)
+    (hq : a.place (referentName x) = some q)
+    (hct : captureTyped σ rty (sig.ranges.lookup x) a.entry q h = true) (hty : typedHeld σ h ty = true) :
+    contentIn (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) ("&" ++ x) = some h := by
+  have hn : (⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+    entryRoots_node_of hf hp (by simp [paramNodes, hrty])
+  have hn1 : (⟨entryVerName (referentName x), .ver .base, rty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+    entryRoots_node_of hf hp (by simp [paramNodes, hrty])
+  have hty1 := entry_tyOf hl hf hn1
+  rw [show "&" ++ x = (⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ : SNode σ).name from rfl,
+    entry_content hl hf _ hn, evalNode_val rfl]
+  have hnc : nodeContent σ (entryValuation σ sig a) (evalAll σ (entryValuation σ sig a) (entryRoots σ sig))
+      (entryRoots σ sig).tyOf ⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ = some h := by
+    have hmode : (formalReads σ sig x).mode = sig.ranges.lookup x := rfl
+    simp only [nodeContent, paramRef, hmode, List.find?_cons, RefTarget.selected, SValuation.holds,
+      List.all_nil, choiceHolds, Bool.and_self]
+    cases hm : sig.ranges.lookup x with
+    | none =>
+      cases h with
+      | ref q' =>
+        simp only [captureTyped, hm, Option.isNone_none, Bool.true_and, Bool.and_eq_true, beq_iff_eq] at hct
+        obtain ⟨hqq, hany⟩ := hct
+        subst hqq
+        obtain ⟨w, hw⟩ : ∃ w, ownedAt a.entry q = some w := by
+          cases hw : ownedAt a.entry q with
+          | none => rw [hw] at hany; cases hany
+          | some w => exact ⟨w, rfl⟩
+        have hc1 := entry_ref_content hl hf hp hrty hpl hh hw
+        have hv1 : contentValue (evalAll σ (entryValuation σ sig a) (entryRoots σ sig))
+            (entryVerName (referentName x)) = some w := by
+          simp [contentValue, hc1]
+        simp [hq, hv1, hty1, walkPath, entryValuation]
+      | owned w => simp [captureTyped, hm] at hct
+      | range b es => simp [captureTyped, hm] at hct
+    | some m =>
+      cases h with
+      | range b es =>
+        simp [entryValuation, entryOwn_ref hf hp hpl hh]
+      | owned w => simp [captureTyped, hm] at hct
+      | ref q' => simp [captureTyped, hm] at hct
+  rw [hnc]
+  simp [Option.filter, inTypeRange_of_typedHeld hty]
+
+/-- A parameter's entry version holds what its place holds. -/
+theorem entry_param_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (ha : EntryArrival σ sig a) {x : String} {ty : σ.Ty} {b : Bool} {p : Place} {h : Held}
+    (hp : (x, ty, b) ∈ sig.params) (hpl : a.place x = some p) (hh : a.store.get? p = some h) :
+    contentIn (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) (entryVerName x) = some h ∧
+      (entryRoots σ sig).tyOf (entryVerName x) = some ty := by
+  have hf := ha.1
+  obtain ⟨-, hes, -, hplaced, -, -, -⟩ := ha
+  obtain ⟨p', h', hpl', hh', hty, hown, href⟩ := hplaced x ty b hp
+  rw [hpl] at hpl'
+  cases hpl'
+  rw [hh] at hh'
+  cases hh'
+  cases b with
+  | false =>
+    obtain ⟨w, rfl⟩ := hown rfl
+    have hn : (⟨entryVerName x, .ver .base, ty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+      entryRoots_node_of hf hp (by simp [paramNodes])
+    refine ⟨?_, entry_tyOf hl hf hn⟩
+    rw [show entryVerName x = (⟨entryVerName x, .ver .base, ty⟩ : SNode σ).name from rfl, entry_content hl hf _ hn]
+    show (entryBase σ sig a (entryVerName x)).map Held.owned = _
+    rw [entryBase_val hf hp hpl hh]
+    rfl
+  | true =>
+    obtain ⟨-, q, rty, hq, hrty, hct⟩ := href rfl
+    have hn : (⟨entryVerName x, .ver (.value ("&" ++ x)), ty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+      entryRoots_node_of hf hp (by simp [paramNodes, hrty])
+    refine ⟨?_, entry_tyOf hl hf hn⟩
+    rw [show entryVerName x = (⟨entryVerName x, .ver (.value ("&" ++ x)), ty⟩ : SNode σ).name from rfl,
+      entry_content hl hf _ hn]
+    show contentIn _ ("&" ++ x) = _
+    exact entry_amp_content hl hf hp hrty hpl hh hq hct hty
+
+/-- A referent root agrees with its formal snapshot. -/
+theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (ha : EntryArrival σ sig a) {x : String} {ty : σ.Ty} (hp : (x, ty, true) ∈ sig.params) :
+    ∃ q, a.place (referentName x) = some q ∧
+      RootAgreement (entryRoots σ sig) (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) a.entry a.store
+        (referentName x) (entryVerName (referentName x)) q := by
+  sorry
+
 theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) : ∃ v, CoversUnder σ (entryRoots σ sig) a v := by
-  sorry
+  have hf := ha.1
+  have sh := entryRoots_shape hf
+  have hw := entryRoots_wellFormed hl hf
+  have hes := ha.2.1
+  have hplaced := ha.2.2.2.1
+  refine ⟨entryValuation σ sig a, rfl, rfl, ?_, ?_, ?_⟩
+  · intro e he
+    rw [sh.joins] at he
+    simp at he
+  · intro r hr
+    rw [sh.roots] at hr
+    obtain ⟨⟨x, ty, b⟩, hq, hrq⟩ := List.mem_flatMap.1 hr
+    have hp := List.mem_reverse.1 hq
+    have hplain : ∃ p, a.place x = some p ∧ RootAgreement (entryRoots σ sig)
+        (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) a.entry a.store x (entryVerName x) p := by
+      obtain ⟨pl, h, hpl, hh, hty, -, -⟩ := hplaced x ty b hp
+      obtain ⟨hc, htyx⟩ := entry_param_content hl ha hp hpl hh
+      refine ⟨pl, hpl, ?_⟩
+      unfold RootAgreement
+      rw [formal?_of_name (entryRoots_names_param hf hp)]
+      refine ⟨by rw [hh, hc], ?_, fun _ => ⟨by rw [hes, hh, hc], ?_⟩⟩
+      · intro h' ty' hh' hty'
+        rw [hh] at hh'
+        rw [htyx] at hty'
+        cases hh'
+        cases hty'
+        exact hty
+      · intro h' ty' hh' hty'
+        rw [hes, hh] at hh'
+        rw [htyx] at hty'
+        cases hh'
+        cases hty'
+        exact hty
+    cases b with
+    | false =>
+      simp only [paramRoots, List.mem_singleton] at hrq
+      subst hrq
+      exact hplain
+    | true =>
+      simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false] at hrq
+      rcases hrq with hrq | hrq <;> subst hrq
+      · exact hplain
+      · exact entry_formal_agreement hl ha hp
+  · intro f hfm _
+    obtain ⟨⟨x, ty, b⟩, hq, hr, hsrc, -, hroute, hst⟩ := sh.facts f hfm
+    simp only at hr
+    subst hr
+    obtain ⟨rty, hrty⟩ := Option.isSome_iff_exists.1 (((params_apart hf).2.2 _ hq).2)
+    have hrty' : σ.referent ty = some rty := hrty
+    have hn : (⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+      entryRoots_node_of hf hq (by simp [paramNodes, hrty'])
+    refine ⟨fun _ => typeFacts_hold hl hw _ _ _ _ hn rfl _ hst, fun _ y hy _ => ?_⟩
+    obtain ⟨-, -, hnames⟩ := typeFacts_form hst
+    rw [hnames y hy]
+    obtain ⟨pl, h, hpl, hh, hty, -, href⟩ := hplaced x ty true hq
+    obtain ⟨-, q, rty2, hq2, hrty2, hct⟩ := href rfl
+    rw [entry_amp_content hl hf hq hrty2 hpl hh hq2 hct hty]
+    rfl
 
 theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) :
