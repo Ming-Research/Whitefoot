@@ -171,7 +171,7 @@ theorem local_binder {d : DeclView} {x : LocalName}
       obtain ⟨arm, _, h⟩ := h
       cases eq : arm.head <;> simp [eq] at h
 
-private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDecl}
+theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDecl}
     (locals : sc.locals = localsOf sc.d)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true)
     (get : lookup sc (typeNameUse q none s) = .ok (.local l)) :
