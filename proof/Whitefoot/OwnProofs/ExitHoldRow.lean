@@ -410,7 +410,7 @@ theorem mem_scope_pending {st : Strand P} {rs : List (Place × (Owned → List O
   have h2' : Pending.release q1 w1 = it := h2
   have h4' : (st.reached p0, w0) = (q1, w1) := h4
   obtain ⟨e1, e2⟩ := Prod.mk.inj h4'
-  exact ⟨(p0, w0), h3, by rw [← h2']; exact congrArg₂ Pending.release e1.symm e2.symm⟩
+  exact ⟨(p0, w0), h3, by rw [← h2']; subst e1; subst e2; rfl⟩
 
 section Controls
 
@@ -449,9 +449,10 @@ theorem goto_inv {n : P} (hinv : HoldInv R m)
 
 theorem scopeExit_out {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env M1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :
-    m₂.strands = setL M1.strands { st with frames := { f with point := n } :: callers,
-      pending := st.pending ++ (rs.map fun (p, w) => (st.reached p, w)).map
-        fun (p, w) => Pending.release p w } := by
+    m₂.strands = setL M1.strands
+      { st with frames := { f with point := n } :: callers,
+                pending := st.pending ++ (rs.map fun (p, w) => (st.reached p, w)).map
+                  fun (p, w) => Pending.release p w } := by
   simp only [applyControl] at h
   repeat' split at h
   all_goals first

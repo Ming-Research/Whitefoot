@@ -42,18 +42,18 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
   split at h
   · split at h
     · cases h
-      exact pick (Machine.emit_strands _ _ _) ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+      exact Strands.pick (Machine.emit_strands _ _ _) ⟨rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
     · cases h
   · split at h
     · cases h
     · split at h
       · cases h
       · cases h
-        refine pick (Machine.emit_strands _ _ _) ?_
-        simp [Strand.goto, hfr]
+        refine Strands.pick (Machine.emit_strands _ _ _) ⟨?_, ?_, .inr ⟨?_, ?_, ?_⟩⟩ <;>
+          simp [Strand.goto, hfr]
       · split at h
         · cases h
-          exact pick rfl ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
+          exact Strands.pick rfl ⟨rfl, rfl, .inl ⟨rfl, rfl, _, rfl⟩⟩
         · cases h
 
 /-- The statement a strand waits for takes effect: the frame moves to the node where the
@@ -155,8 +155,8 @@ theorem joining_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : 
     split at h
     · rename_i m₄ h₄
       cases h
-      exact pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
-        reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [hfr, hp])
+      exact Strands.pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
+        reduceCells_strands _ _ _ _ h₃]) (by simp [Strand.goto, hfr, hp])
     · cases h
   · cases h
 
