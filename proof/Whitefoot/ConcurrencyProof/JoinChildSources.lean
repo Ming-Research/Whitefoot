@@ -308,8 +308,7 @@ theorem held (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
     exact inHolding o root
   · right
     rw [place] at root
-    have shared : kind.root o' = ObjKind.root .shared o := root
-    have same : o' = o := ChildWalk.root_inj shared
+    have same : o' = o := ChildEvents.root_obj_eq (r := kind.root o') (ChildWalk.kind_root kind o') (.inl root)
     subst same
     exact ⟨mine, absent⟩
 

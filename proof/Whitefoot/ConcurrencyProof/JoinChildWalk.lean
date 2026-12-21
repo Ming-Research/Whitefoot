@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyProof.ReplayChildWrites
 import Whitefoot.ConcurrencyProof.JoinChildLocal
-import Whitefoot.OwnProofs.Strands
+import Whitefoot.ConcurrencyProof.ChildObjectEvents
 
 /-! # Where the accesses of a child's isolated run lie (#1644)
 
@@ -32,7 +32,8 @@ object of the running origin whose index the launch has not used
 consumptions of redirected places (`controlSourced`). An end of life that
 receives nothing makes the object dead with no handle and queues the release
 of its root (`lifeObj`), so that release is the object's cleanup
-(`released_at`). The statement that holds an object the reach holds is some
+(`released_at`, from #1600's `ChildEvents.objectReleaseAt_of`, which
+`ChildEvents.cleanup_life` keeps over later steps). The statement that holds an object the reach holds is some
 strand's, so the object has a handle and stays alive (`liveStep`).
 -/
 
@@ -526,36 +527,35 @@ end Control
 /-- The event at index `i` of `x`'s trace is the machine's release of the
 root of an object whose life `z`'s last event before it ended. -/
 def Released (z : StrandId) (x : Machine P) (i : Nat) (e : Event) : Prop :=
-  ∃ (p : Place) (o : ObjId) (kind : ObjKind) (org : StrandId),
+  ∃ (p : Place) (o : ObjId) (org : StrandId),
     e = { strand := z, kind := .access { kind := .consume, place := p }, origin := org } ∧
-    p = ⟨kind.root o, []⟩ ∧ OtherStep.Clean x p ∧
+    x.cleanupObject? p = some o ∧
     (x.trace.toList.take i).reverse.find? (·.strand == z) =
       some { strand := z, kind := .endOfLife o false, origin := org }
 
-theorem root_inj {k k' : ObjKind} {o o' : ObjId} (h : k.root o = k'.root o') : o = o' := by
-  cases k <;> cases k' <;> simp [ObjKind.root] at h <;> exact h
+/-- The root of an object of any kind is its state, frozen value or word. -/
+theorem kind_root (kind : ObjKind) (o : ObjId) :
+    kind.root o = Root.state o ∨ kind.root o = Root.frozen o ∨ kind.root o = Root.word o := by
+  cases kind <;> simp [ObjKind.root]
 
-theorem cleanupOf {x : Machine P} {p : Place} {kind : ObjKind} {o : ObjId}
-    (clean : OtherStep.Clean x p) (root : p = ⟨kind.root o, []⟩) : x.cleanupObject? p = some o := by
-  obtain ⟨o', ob, hob, dead, zero, rfl⟩ := clean
-  have same : o' = o := by
-    injection root with h _
-    exact root_inj h
+/-- The root of a dead object with no handle is the cleanup it is owed. -/
+theorem cleanupAt {x : Machine P} {kind : ObjKind} {o : ObjId}
+    (clean : OtherStep.Clean x ⟨kind.root o, []⟩) : x.cleanupObject? ⟨kind.root o, []⟩ = some o := by
+  obtain ⟨o', hc, hr⟩ := ChildEvents.clean_cleanup clean
+  have same : o' = o := ChildEvents.root_obj_eq (r := kind.root o) hr (kind_root kind o)
   subst same
-  cases hk : ob.kind <;> simp [Machine.cleanupObject?, ObjKind.root, hob, dead, zero, hk]
+  exact hc
 
 theorem released_at {x : Machine P} {i : Nat} {e : Event} (h : Released z x i e)
     (seen : x.trace[i]? = some e) : x.objectReleaseAt i = true := by
-  obtain ⟨p, o, kind, org, rfl, root, clean, last⟩ := h
-  unfold Machine.objectReleaseAt
-  rw [seen]
-  simp only [cleanupOf clean root, Option.any_some, last, beq_self_eq_true]
+  obtain ⟨p, o, org, rfl, hc, last⟩ := h
+  exact ChildEvents.objectReleaseAt_of seen hc last
 
 theorem released_keep {x y : Machine P} {es : List Event}
     (tr : y.trace.toList = x.trace.toList ++ es) (life : OtherStep.Life x y) {i : Nat} {e : Event}
     (le : i ≤ x.trace.size) (h : Released z x i e) : Released z y i e := by
-  obtain ⟨p, o, kind, org, he, root, clean, last⟩ := h
-  refine ⟨p, o, kind, org, he, root, ChildWrites.cleanKept life clean, ?_⟩
+  obtain ⟨p, o, org, he, hc, last⟩ := h
+  refine ⟨p, o, org, he, ChildEvents.cleanup_life life hc, ?_⟩
   have within : i ≤ x.trace.toList.length := by simpa using le
   rw [tr, List.take_append_of_le_length within]
   exact last
@@ -566,8 +566,7 @@ life. -/
 structure Queue (x : Machine P) (z : StrandId) (r : StrandReach) (t : Strand P) : Prop where
   tail : ∀ q ∈ t.pending.tail, Owe r q
   head : ∀ q ∈ t.pending.head?, Owe r q ∨
-    ∃ p w o kind, q = .release p w ∧ p = ⟨ObjKind.root kind o, []⟩ ∧ OtherStep.Clean x p ∧
-      ChildWrites.LastEnd x z o
+    ∃ p w o, q = .release p w ∧ x.cleanupObject? p = some o ∧ ChildWrites.LastEnd x z o
 
 theorem Queue.ofOwes {x : Machine P} {t : Strand P} (h : ∀ q ∈ t.pending, Owe r q) :
     Queue x z r t := by
@@ -655,17 +654,6 @@ theorem liveStep {R x x' : Machine P} {t : Strand P} (state : Ordinary.State R x
       · rw [alive] at dead
         cases dead
       · exact (notZero ⟨ob, found, zero⟩).elim
-
-theorem emit_counts (m : Machine P) (s : StrandId) (ks : List EvKind) (o : StrandId) :
-    (m.emit s ks).counts o = m.counts o := by
-  unfold Machine.emit
-  split <;> rfl
-
-theorem afterRow_counts (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
-    (o : StrandId) : (x.afterRow s store evs).counts o = x.counts o := by
-  unfold Machine.afterRow
-  rw [Strands.noteClaims_counts, emit_counts]
-  rfl
 
 variable [Code C P] {c : C}
 
@@ -764,11 +752,11 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       · intro i e le seen
         rcases ChildWrites.traceAt₁ tr' seen with ⟨lt, _⟩ | ⟨rfl, rfl⟩ | inEs
         · omega
-        · rcases head with good | ⟨p', w'', o, kind, same, root, clean, last⟩
+        · rcases head with good | ⟨p', w'', o, same, hc, last⟩
           · exact .inl (src_good good)
           · injection same with ep _
             subst ep
-            refine .inr ⟨p, o, kind, x.originOf t.id, rfl, root, ChildWrites.cleanKept life clean, ?_⟩
+            refine .inr ⟨p, o, x.originOf t.id, rfl, ChildEvents.cleanup_life life hc, ?_⟩
             rw [tr', ← Array.length_toList, List.take_left]
             exact last
         · exact .inl (src_silent (each _ inEs))
@@ -781,7 +769,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         · exact tail q h
     | endOfLife o d =>
       have none' : d = none := by
-        rcases head with h | ⟨_, _, _, _, same, _⟩
+        rcases head with h | ⟨_, _, _, same, _⟩
         · exact h
         · cases same
       subst none'
@@ -825,7 +813,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
         refine ⟨record.reach, record.member, fun q hq => tail q (by simpa using hq), fun q hq => ?_⟩
         simp at hq
         subst hq
-        exact .inr ⟨_, walkFn, o, ob.kind, rfl, rfl, clean, last⟩
+        exact .inr ⟨_, walkFn, o, rfl, cleanupAt clean, last⟩
     | drop act =>
       simp only [pendingStep] at raw
       split at raw
@@ -888,7 +876,7 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
           exact ⟨record.reach, record.member, fun q hq => by rw [hp] at hq; cases hq⟩
         have freshRow : ∀ s, b0.obj? (s, ((x.afterRow t.id store evs).counts s).creations) = none := by
           intro s
-          rw [afterRow_counts]
+          rw [Machine.afterRow_counts]
           exact fresh s
         obtain ⟨control, kept⟩ := controlSourced (st := { t with steps := t.steps + 1 }) nov calm
           notEnd fOrigin record.reach record.member hp freshRow idle raw
@@ -995,22 +983,22 @@ makes has `o` in the machine. -/
 theorem released_present {u : Machine P} {i : Nat} {e : Event} {a : Access} {o : ObjId}
     (record : u.trace[i]? = some e) (kind : e.kind = .access a) (root : a.place.root = .state o)
     (rel : u.objectReleaseAt i = true) : u.obj? o ≠ none := by
-  intro absent
-  have noCleanup : u.cleanupObject? a.place = none := by
-    unfold Machine.cleanupObject?
-    rw [root]
-    simp [absent]
-  have quiet : u.objectReleaseAt i = false := by
-    cases e with
-    | mk s k origin byHost =>
-      change k = .access a at kind
-      subst k
-      rcases a with ⟨ak, p, claim, mark⟩
-      change u.cleanupObject? p = none at noCleanup
-      cases ak <;> cases claim <;> cases mark <;> cases byHost <;>
-        simp [Machine.objectReleaseAt, record, noCleanup]
-  rw [quiet] at rel
-  cases rel
+  obtain ⟨s, p, origin, o', hev, hc, _⟩ := ChildEvents.objectReleaseAt_cases rel
+  rw [record] at hev
+  have he := Option.some.inj hev
+  subst he
+  have ha : ({ kind := .consume, place := p } : Access) = a := by
+    injection kind with h
+    exact h
+  subst ha
+  obtain ⟨i', ob, hob, _, _, hroot⟩ := ChildEvents.cleanup_clean hc
+  have r1 : p.root = Root.state o := root
+  rw [hroot] at r1
+  have r2 : ob.kind.root i' = Root.state o := r1
+  have same : i' = o := by
+    cases hk : ob.kind <;> rw [hk] at r2 <;> simp [ObjKind.root] at r2 <;> exact r2
+  subst same
+  simp [hob]
 
 end ChildWalk
 end Kernel

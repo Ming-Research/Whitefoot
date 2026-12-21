@@ -2545,7 +2545,8 @@ every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
   creation write of the root of an object of the child's subtree that the
   launch does not have, or the release of an object's root right after the
   child ended the object's life (`Released`, which `released_at` shows is the
-  machine's cleanup, `objectReleaseAt`);
+  machine's cleanup, `objectReleaseAt`, through #1600's
+  `ChildEvents.objectReleaseAt_of` and `cleanup_life`);
 - the child's record keeps its reach and member flag, and owes releases `Good`
   admits as consumptions, ends of life that receive nothing and drops, but a
   cleanup release at the head (`Queue`);
