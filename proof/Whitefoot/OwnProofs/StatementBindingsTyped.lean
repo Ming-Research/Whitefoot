@@ -524,7 +524,8 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       have hb := (PlaceFrame.reached reach.2.2.1).2.2.child _ _ hin
       rw [hM1c] at hb
       exact Nat.lt_irrefl _ hb
-    refine back_of (frames_set_add h2 (fun c hc => Or.inl (moved n hedge c hc)) ?_)
+    obtain ⟨kn, hkn, _⟩ := hedge
+    refine back_of (frames_set_add h2 (fun c hc => Or.inl (head_moved hmem hfr hc rfl rf.point hkn)) ?_)
       fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
     · intro c hc
       rw [hSfr] at hc
@@ -604,7 +605,9 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
         rw [← row_root reach run res rf hB (fun ha hh gg hl => hx ⟨ha, hh, gg, hl⟩)]
         exact hr
     refine ⟨some (ob, t), fun o d h => ?_⟩
-    rcases names_back (frames_set h2 fun c hc => Or.inl (Old.self hmem (by rw [hfr]; exact hc))) roots h
+    rcases names_back
+        (E := fun a y => a = f.act ∧ ∃ hh gg, node.evs.getLast? = some (Ev.atomicBegin y hh gg))
+        (frames_set h2 fun c hc => Or.inl (Old.self hmem (by rw [hfr]; exact hc))) roots h
       with old | ⟨g, bg, y, hB, ⟨ha, hh, gg, hl⟩, hr, hd⟩
     · exact Or.inl old
     · right
