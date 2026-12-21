@@ -250,10 +250,11 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
     cases n with
     | zero => simp [fitsF] at fit
     | succ n =>
+      have hg := typeAtPath_steps ty
       cases he : tc.elem T with
-      | some e => simp [typeAtPath, he] at ty
+      | some e => simp [typeAtPath, hg, Bool.false_eq_true, ↓reduceIte, he] at ty
       | none =>
-        simp only [typeAtPath, he] at ty
+        simp only [typeAtPath, hg, Bool.false_eq_true, ↓reduceIte, he] at ty
         cases v with
         | agg hp tag ps => exact ⟨n, part_of_fit fit he ty (agg_get hat)⟩
         | _ => simp [Owned.at?] at hat
@@ -261,6 +262,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
     cases n with
     | zero => simp [fitsF] at fit
     | succ n =>
+      have hg := typeAtPath_steps ty
       have hs := ov_at?_append v [i, j] rest
       rw [show [i, j] ++ rest = i :: j :: rest from rfl, hat] at hs
       cases h1 : v.at? [i, j] with
@@ -270,7 +272,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
         have h2 : w1.at? rest = some w := hs.symm
         cases he : tc.elem T with
         | some e =>
-          simp only [typeAtPath, he] at ty
+          simp only [typeAtPath, hg, Bool.false_eq_true, ↓reduceIte, he] at ty
           by_cases hi : i = Layout.slots
           · subst hi
             have f1 := slot_child fit he h1
@@ -286,7 +288,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
               exact fit_project (k :: ks) f1 ty2 h2
           · simp [hi] at ty
         | none =>
-          simp only [typeAtPath, he] at ty
+          simp only [typeAtPath, hg, Bool.false_eq_true, ↓reduceIte, he] at ty
           obtain ⟨ft, hft, ty'⟩ := Option.bind_eq_some_iff.mp ty
           obtain ⟨w0, hw0, ty''⟩ := Option.bind_eq_some_iff.mp ty'
           cases v with
