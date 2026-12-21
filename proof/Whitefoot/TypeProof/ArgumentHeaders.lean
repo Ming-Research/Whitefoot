@@ -157,10 +157,13 @@ theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
             | cons => rfl
           simpa [SourceRecord.interfaceRecorded, reg, nonempty] using listed
       obtain ⟨f, hf, hd⟩ := file
+      have notFn : (dd.kind != .func) = true := by rcases kind with k | k <;> rw [k] <;> decide
+      have nominal : (dd.kind == .struct || dd.kind == .enum) = true := by
+        rcases kind with k | k <;> rw [k] <;> decide
       have mem : (f, dd) ∈ Modules.inventory sc.p n := by
         simp only [Modules.inventory, List.mem_filter]
         refine ⟨List.mem_flatMap.mpr ⟨f, hf, List.mem_map.mpr ⟨dd, hd, rfl⟩⟩, ?_⟩
-        rcases kind with k | k <;> simp [k]
+        simp [notFn]
       rw [hid]
       simp only [DeclId.ofRef]
       split
@@ -173,7 +176,7 @@ theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
             x.2.name == dd.name && (x.2.kind == .struct || x.2.kind == .enum)) with
         | none =>
           have no := List.find?_eq_none.mp get _ mem
-          rcases kind with k | k <;> simp [k] at no
+          simp [nominal] at no
         | some entry => simp [nominalHeader, constructionHeader, inventoryScope, get]
     | prelude name dom =>
       have hid : id = .prelude name := PartTypes.namedTy_target named
