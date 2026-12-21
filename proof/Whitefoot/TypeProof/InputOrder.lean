@@ -100,7 +100,7 @@ theorem flatMap_sublist_filter (R : ModId → List FileId) (Q : FileId → Bool)
       List.filter_eq_nil_iff.mpr fun f hf => by rw [hout a List.mem_cons_self notin f hf]; exact Bool.false_ne_true,
       List.nil_append]
     exact ih nd' hin fun n hn hn1 => hout n (List.mem_cons_of_mem _ hn) hn1
-  | @cons₂ l1 l2 a h ih =>
+  | @cons_cons l1 l2 a h ih =>
     obtain ⟨na, nd'⟩ := List.nodup_cons.mp nd
     rw [List.flatMap_cons, List.flatMap_cons, List.filter_append,
       List.filter_eq_self.mpr fun f hf => hin a List.mem_cons_self f hf]
@@ -136,7 +136,8 @@ theorem rows_nodup {p : Modules.Program} {w : Modules.Walk} {d : Modules.DirId} 
   | nil => exact ⟨List.nodup_nil, fun _ h => nomatch h⟩
   | @cons prev r rs hroot hn _ _ ih =>
     have hreg : registered (r :: rs) = r.path.comps :: registered rs := by
-      simp [registered, hroot]
+      simp only [registered, List.filterMap_cons, hroot,
+        show (Modules.Root.pkg == Modules.Root.pkg) = true from rfl, ↓reduceIte]
     rw [hreg]
     refine ⟨List.nodup_cons.mpr ⟨fun hm => ih.2 _ hm (List.mem_append_right _ List.mem_cons_self), ih.1⟩, ?_⟩
     intro c hc
@@ -211,7 +212,7 @@ theorem mapM_records {q : Modules.Program} :
     change Modules.Formed.ok _ = Modules.Formed.ok _ at h
     cases e
     cases h
-    rw [← moduleRecords_ok hr, ih hbs]
+    rw [moduleRecords_ok hr, ih hbs]
     rfl
 
 theorem lookup_map (R : ModId → List FileId) {n : ModId} :
@@ -256,9 +257,9 @@ theorem bundle_order (hm : m ∈ p.unitModules) {files : List FileId} (hmain : p
   cases hu
   have ers : rs = files := (moduleRecords_ok hrs).trans rf
   show Modules.BoundUnit.ordinal _ f = _
-  rw [ordinal_of (R := p.recordsOf) (by rw [mapM_records hrecs, ← moduleRecords_ok hrs]; rfl) f]
+  rw [ordinal_of (R := p.recordsOf) (by rw [mapM_records hrecs, moduleRecords_ok hrs]; rfl) f]
   dsimp only
-  rw [List.flatMap_cons, ← moduleRecords_ok hrs, ers]
+  rw [List.flatMap_cons, rf, ers]
   rfl
 
 /-- A module program's input forms the program's bound unit. -/
@@ -266,7 +267,8 @@ theorem unit_read (hm : m ∈ p.unitModules) {r : Modules.DirId} (hmain : p.main
     Modules.boundUnit (read p m).program = Modules.boundUnit p := by
   obtain ⟨v, hu, _⟩ := unit_ok hm
   have hw : (Modules.withEntries p []).main = .graph r := (EntryChange.sameData p []).main.trans hmain
-  rw [EntryChange.graphsUnit hw (sameGraphOf rfl rfl rfl rfl) rfl, EntryChange.clearedUnit p hu]
+  exact (EntryChange.graphsUnit (q := (read p m).program) hw (sameGraphOf rfl rfl rfl rfl) rfl).trans
+    (EntryChange.clearedUnit p hu)
 
 /-- A record of a unit module. -/
 def UnitFile (p : Modules.Program) (f : FileId) : Prop := ∃ n ∈ p.unitModules, f ∈ p.recordsOf n
@@ -386,7 +388,7 @@ theorem trace_reach {inv : Inventory} {steps : List LayoutStep} :
     intro u w h
     have e : u = w := h
     rw [e]
-    exact ⟨fun _ hs => nomatch hs, .refl _⟩
+    exact ⟨(fun _ hs => nomatch hs), .refl _⟩
   | cons s ss ih =>
     intro u w h
     obtain ⟨hown, ⟨name, hidx⟩, rest⟩ := h
@@ -476,19 +478,17 @@ theorem records_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m ∈ 
   unfold LayoutReports.fields
   apply filterMap_congr'
   intro x hx
-  obtain ⟨_, _, hret⟩ := key_retained L hk hx
+  obtain ⟨e1, _, hret⟩ := key_retained L hk hx
   obtain ⟨n', f, d⟩ := x
-  dsimp only at hret ⊢
+  dsimp only at e1 hret ⊢
+  subst e1
   split
-  · rename_i c
-    rw [ite_eq_left c]
-    cases ho : (LayoutReports.writtenFields d)[i]? with
+  · cases ho : (LayoutReports.writtenFields d)[i]? with
     | none => rfl
     | some fv =>
       simp only [Option.map_some]
       rw [resolved_eq C L hret (writtenFields_mem (List.mem_of_getElem? ho))]
-  · rename_i c
-    rw [ite_eq_right c]
+  · rfl
 
 /-- Every candidate the whole program reads is a unit module's record. -/
 theorem cand_file {key : LayoutReports.Key} {x : LayoutReports.Candidate}
@@ -534,23 +534,19 @@ theorem sites_of (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansion
   have h2 := order_agree hm (file y hy) (file x hx)
   unfold LayoutReports.earlier
   simp only [LayoutReports.source]
-  generalize (read p m).order x.file = i at h1 h2 ⊢
-  generalize (read p m).order y.file = j at h1 h2 ⊢
-  generalize p.unitOrdinal x.file = i' at h1 h2 ⊢
-  generalize p.unitOrdinal y.file = j' at h1 h2 ⊢
   apply decide_eq_decide.mpr
   constructor
   · rintro (h | ⟨h, hs⟩)
     · exact .inl (h1.mp h)
     · refine .inr ⟨?_, hs⟩
-      have a : ¬ i' < j' := fun h' => by have := h1.mpr h'; omega
-      have b : ¬ j' < i' := fun h' => by have := h2.mpr h'; omega
+      have a : ¬ p.unitOrdinal x.file < p.unitOrdinal y.file := fun h' => by have := h1.mpr h'; omega
+      have b : ¬ p.unitOrdinal y.file < p.unitOrdinal x.file := fun h' => by have := h2.mpr h'; omega
       omega
   · rintro (h | ⟨h, hs⟩)
     · exact .inl (h1.mpr h)
     · refine .inr ⟨?_, hs⟩
-      have a : ¬ i < j := fun h' => by have := h1.mp h'; omega
-      have b : ¬ j < i := fun h' => by have := h2.mp h'; omega
+      have a : ¬ (read p m).order x.file < (read p m).order y.file := fun h' => by have := h1.mp h'; omega
+      have b : ¬ (read p m).order y.file < (read p m).order x.file := fun h' => by have := h2.mp h'; omega
       omega
 
 end Kernel.L3.ModuleInput
