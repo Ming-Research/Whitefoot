@@ -204,15 +204,14 @@ theorem controlCalm {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
 def Quiet (y : StrandId) (x : Machine P) : Prop :=
   ∀ s, x.strand? y = some s → ∀ p ∈ s.pending, ReplayOwed.calm p = true
 
-/-- A step of a strand that runs rows that do not wait keeps its queue
-quiet: no such row closes, and the steps owed queue only calm ones. -/
+/-- A step of a strand whose rows do not wait keeps its queue quiet: no
+such row closes, the steps owed queue only calm ones, and a resumption
+queues nothing. -/
 theorem quietStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandId}
-    {current : Strand P} (quiet : Quiet y x) (keeps : ReplayControl.Keeps y current x)
-    (rows : SoloRow c env x y) (step : stepBy c env.solo x y = some x') : Quiet y x' := by
-  obtain ⟨s, look, mode, _, _⟩ := keeps
+    (quiet : Quiet y x) (rows : SoloRow c env x y) (step : stepBy c env.solo x y = some x') :
+    Quiet y x' := by
   obtain ⟨n', e, raw, rfl⟩ := ReplayControl.soloStepBy step
-  obtain ⟨hend, ⟨s', look', active⟩, room⟩ := stepStrand_next_shape raw
-  obtain rfl : s = s' := Option.some.inj (look.symm.trans look')
+  obtain ⟨hend, ⟨s, look, active⟩, room⟩ := stepStrand_next_shape raw
   have old := quiet s look
   have done : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = s.id →
       (∀ p ∈ X.pending, p ∈ s.pending ∨ ReplayOwed.calm p = true) → Quiet y (commit n' e) := by
@@ -223,6 +222,9 @@ theorem quietStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
     rcases pend p hp with h | h
     · exact old p h
     · exact h
+  have keep : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = s.id →
+      X.pending = s.pending → Quiet y (commit n' e) :=
+    fun X eq id pend => done X eq id fun p hp => .inl (by rw [← pend]; exact hp)
   cases hp : s.pending with
   | cons p ps =>
     rw [stepStrand_pending hend look active room hp] at raw
@@ -232,23 +234,68 @@ theorem quietStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
     · exact .inl (by rw [hp]; exact List.mem_cons_of_mem _ h)
     · exact .inr h
   | nil =>
-    rw [stepStrand_row hend look active room hp mode] at raw
-    unfold rowStep at raw
-    split at raw
-    · cases raw
-    · rename_i f fs frames
+    cases hm : s.mode with
+    | run =>
+      rw [stepStrand_row hend look active room hp hm] at raw
+      unfold rowStep at raw
       split at raw
       · cases raw
-      · rename_i store evs ctl row
-        obtain ⟨now, _, _, notEnd⟩ := rows s f fs store evs ctl look mode hp frames row
-        rcases controlCalm now notEnd raw with same | ⟨X, eq, id, pend⟩
-        · rw [Machine.noteClaims_strands, Machine.emit_strands] at same
-          intro t lookT p hpT
-          have lookS : (commit n' e).strand? y = some s := (ReplayControl.strand?_congr same y).trans look
-          obtain rfl : t = s := Option.some.inj (lookT.symm.trans lookS)
-          exact old p hpT
-        · rw [Machine.noteClaims_strands, Machine.emit_strands] at eq
-          exact done X eq id pend
+      · rename_i f fs frames
+        split at raw
+        · cases raw
+        · rename_i store evs ctl row
+          obtain ⟨now, _, _, notEnd⟩ := rows s f fs store evs ctl look hm hp frames row
+          rcases controlCalm now notEnd raw with same | ⟨X, eq, id, pend⟩
+          · rw [Machine.noteClaims_strands, Machine.emit_strands] at same
+            intro t lookT p hpT
+            have lookS : (commit n' e).strand? y = some s := (ReplayControl.strand?_congr same y).trans look
+            obtain rfl : t = s := Option.some.inj (lookT.symm.trans lookS)
+            exact old p hpT
+          · rw [Machine.noteClaims_strands, Machine.emit_strands] at eq
+            exact done X eq id pend
+    | joining ids cells next =>
+      exact keep _ (ReplaySteps.joining_strands hend look active room hp hm raw) (StepWalk.goto_id _ _)
+        (StepWalk.goto_pending _ _)
+    | host k d ws next produced =>
+      exact keep _ (ReplaySteps.resume_strands hend look active room hp hm raw) (StepWalk.goto_id _ _)
+        (StepWalk.goto_pending _ _)
+    | atomic o hd seen next =>
+      simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
+      simp only [atomicStep] at raw
+      have set' : ∀ (M : Machine P) (X : Strand P) (e' : List Effect), M.strands = x.strands →
+          X.id = s.id → X.pending = s.pending → Quiet y (commit (M.setStrand X) e') := by
+        intro M X e' same id pend t lookT p hpT
+        have lookX : (commit (M.setStrand X) e').strand? y = some X :=
+          ReplaySteps.found look (id.trans (ReplaySteps.foundId look))
+            (by show (M.setStrand X).strands = _; rw [Strands.setStrand_strands, same])
+        obtain rfl : t = X := Option.some.inj (lookT.symm.trans lookX)
+        exact old p (by rw [← pend]; exact hpT)
+      repeat' split at raw
+      all_goals first
+        | (cases raw; done)
+        | (cases raw
+           refine set' _ _ _ ?_ ?_ ?_
+           · first
+               | rfl
+               | exact Machine.emit_strands _ _ _
+           · first
+               | rfl
+               | exact StepWalk.goto_id _ _
+           · first
+               | rfl
+               | exact StepWalk.goto_pending _ _)
+
+/-- A strand's queue stays quiet along a run alone whose rows do not wait. -/
+theorem quietRun [Code C P] {c : C} {env : Env} {y : StrandId} {inside : Machine P → Prop}
+    {a : Machine P} (rowsAt : ∀ x, StepsAlone c env.solo y inside a x → SoloRow c env x y) :
+    ∀ {x w : Machine P}, StepsAlone c env.solo y inside x w → StepsAlone c env.solo y inside a x →
+      Quiet y x → Quiet y w := by
+  intro x w path
+  induction path with
+  | refl => exact fun _ quiet => quiet
+  | step x₁ _ _ here move _ ih =>
+    intro pre quiet
+    exact ih (ReplayControl.snoc pre here move) (quietStep quiet (rowsAt x₁ pre) move)
 
 /-! ## One step of the starter's cleanup of an older object -/
 
@@ -293,7 +340,7 @@ theorem lifeStep {w nn : Machine P} {st : Strand P} {o : ObjId} {e : List Effect
       nn.strands = Strands.setL w.strands
         { st with pending := Pending.release ⟨ob.kind.root o, []⟩ walk :: st.pending } ∧
       nn.store = w.store ∧ nn.walks = w.walks ∧ (∀ x, x ≠ o → nn.obj? x = w.obj? x) ∧
-      nn.obj? o = some { ob with live := false } := by
+      nn.obj? o = some { ob with live := false } ∧ ReplaySides.Adds ReplayOwed.NoAccess w nn := by
   simp only [pendingStep] at h
   cases life : endOfLife w st.id o none with
   | error msg =>
@@ -305,9 +352,9 @@ theorem lifeStep {w nn : Machine P} {st : Strand P} {o : ObjId} {e : List Effect
     dsimp only at h
     injection h with h1 _
     subst h1
-    obtain ⟨ob, walk, hob, alive, _, rfl, mstore, mwalks, mstrands, others, objO, _⟩ :=
+    obtain ⟨ob, walk, hob, alive, _, rfl, mstore, mwalks, mstrands, others, objO, adds⟩ :=
       ReplayOwed.lifeNone life
-    refine ⟨ob, walk, hob, alive, ?_, mstore, mwalks, others, objO⟩
+    refine ⟨ob, walk, hob, alive, ?_, mstore, mwalks, others, objO, adds.set _⟩
     (rw [Strands.setStrand_strands, mstrands]) <;> rfl
 
 /-- The release of a whole root, as a strand's step. -/
@@ -319,7 +366,8 @@ theorem releaseStep {w nn : Machine P} {st : Strand P} {r : Root} {walk : Owned 
       ReplayOwed.Ended mid m' (ReplayOwed.walked walk held) pend ∧
       (∀ x, m'.outstanding x + (ReplayOwed.walked walk held).count x = mid.outstanding x) ∧
       nn.strands = Strands.setL w.strands { st with pending := pend ++ st.pending } ∧
-      (∀ x, nn.obj? x = m'.obj? x) ∧ nn.walks = m'.walks ∧ nn.store = m'.store := by
+      (∀ x, nn.obj? x = m'.obj? x) ∧ nn.walks = m'.walks ∧ nn.store = m'.store ∧
+      ReplaySides.Adds (fun k => ∀ a, k = .access a → a = { kind := .consume, place := ⟨r, []⟩ }) w nn := by
   simp only [pendingStep] at h
   cases rel : release walk w st.id ⟨r, []⟩ with
   | error msg =>
@@ -331,12 +379,13 @@ theorem releaseStep {w nn : Machine P} {st : Strand P} {r : Root} {walk : Owned 
     dsimp only at h
     injection h with h1 _
     subst h1
-    obtain ⟨held, store, mid, hg, hs, mstore, mwalks, mstrands, mobjects, _, E, count, _, _⟩ :=
+    obtain ⟨held, store, mid, hg, hs, mstore, mwalks, mstrands, mobjects, addsMid, E, count, _, _⟩ :=
       ReplayOwed.released rel
     rw [Store.get?_root] at hg
     rw [Store.put_root] at hs
     obtain rfl := Option.some.inj hs
-    refine ⟨held, mid, m', pend, hg, mstore, mwalks, mobjects, E, count, ?_, fun _ => rfl, rfl, rfl⟩
+    refine ⟨held, mid, m', pend, hg, mstore, mwalks, mobjects, E, count, ?_, fun _ => rfl, rfl, rfl,
+      (addsMid.trans (E.trace.mono fun k nk a e => absurd e (nk a))).set _⟩
     (rw [Strands.setStrand_strands, E.strands, mstrands]) <;> rfl
 
 /-- The release of the root of an older object outside the statement's
@@ -383,6 +432,162 @@ theorem sideEnded {z : StrandId} {w w₁ mid m' : Machine P} {os : List ObjId} {
         simp only [Option.all] at hk ⊢
         rw [← l]
         exact hk
+
+
+/-! ## What a step owed keeps of every object -/
+
+theorem progressSame : ∀ x : Option Obj, OtherStep.Progress x x
+  | none => trivial
+  | some x =>
+    show x.kind = x.kind ∧ (x.handles = 0 → x.handles = 0) ∧ (x.live = false → x.live = false) ∧
+      (x.live = false → x.live = false ∨ x.handles = 0) from ⟨rfl, id, id, Or.inl⟩
+
+/-- An end of life of an object with no handle keeps every object's
+progress. -/
+theorem lifeEnd {m n : Machine P} {o : ObjId} {ob : Obj} (hob : m.obj? o = some ob) (zero : ob.handles = 0)
+    (others : ∀ x, x ≠ o → n.obj? x = m.obj? x) (objO : n.obj? o = some { ob with live := false }) :
+    OtherStep.Life m n := by
+  intro x
+  by_cases h : x = o
+  · rw [h, hob, objO]
+    show ob.kind = ob.kind ∧ (ob.handles = 0 → ob.handles = 0) ∧ (ob.live = false → false = false) ∧
+      (false = false → ob.live = false ∨ ob.handles = 0)
+    exact ⟨rfl, id, fun _ => rfl, fun _ => .inr zero⟩
+  · rw [others x h]
+    exact progressSame _
+
+/-- Ends of handles keep every object's progress. -/
+theorem lifeEnded {w mid m' : Machine P} {os : List ObjId} {pend : List Pending}
+    (mobjects : mid.objects = w.objects) (E : ReplayOwed.Ended mid m' os pend)
+    (count : ∀ k, m'.outstanding k + os.count k = mid.outstanding k) : OtherStep.Life w m' := by
+  intro k
+  have midObj : mid.obj? k = w.obj? k := by unfold Machine.obj?; rw [mobjects]
+  have l := E.live k
+  have kd := E.kinds k
+  have c := count k
+  unfold Machine.outstanding at c
+  rw [midObj] at l kd c
+  cases hw : w.obj? k with
+  | none =>
+    cases hn : m'.obj? k with
+    | none => exact trivial
+    | some _ =>
+      rw [hn, hw] at l
+      cases l
+  | some ob =>
+    cases hn : m'.obj? k with
+    | none =>
+      rw [hn, hw] at l
+      cases l
+    | some ob' =>
+      rw [hn, hw] at l kd c
+      simp only [Option.map_some, Option.some.injEq] at l kd
+      simp only [Option.map_some, Option.getD_some] at c
+      show ob'.kind = ob.kind ∧ (ob.handles = 0 → ob'.handles = 0) ∧ (ob.live = false → ob'.live = false) ∧
+        (ob'.live = false → ob.live = false ∨ ob.handles = 0)
+      exact ⟨kd, fun _ => by omega, fun h => by rw [l]; exact h, fun h => .inl (by rw [← l]; exact h)⟩
+
+/-- A place a machine owes as cleanup is the root of a dead object with no
+handle. -/
+theorem cleanup_some {m : Machine P} {p : Place} {o : ObjId} (h : m.cleanupObject? p = some o) :
+    ∃ ob, m.obj? o = some ob ∧ ob.live = false ∧ ob.handles = 0 ∧ p = ⟨ob.kind.root o, []⟩ := by
+  have key : ∀ o', (m.obj? o').any (fun ob => !ob.live && ob.handles == 0 && p == ⟨ob.kind.root o', []⟩) =
+      true → ∃ ob, m.obj? o' = some ob ∧ ob.live = false ∧ ob.handles = 0 ∧ p = ⟨ob.kind.root o', []⟩ := by
+    intro o' hc
+    cases hmo : m.obj? o' with
+    | none =>
+      rw [hmo] at hc
+      simp at hc
+    | some ob =>
+      rw [hmo] at hc
+      simp only [Option.any, Bool.and_eq_true] at hc
+      obtain ⟨⟨d, z0⟩, pe⟩ := hc
+      exact ⟨ob, rfl, by simpa using d, by simpa using z0, by simpa using pe⟩
+  unfold Machine.cleanupObject? at h
+  cases hr : p.root with
+  | binding a name =>
+    rw [hr] at h
+    cases h
+  | constant x =>
+    rw [hr] at h
+    cases h
+  | state o' =>
+    rw [hr] at h
+    dsimp only at h
+    split at h
+    · rename_i hc
+      obtain rfl := Option.some.inj h
+      exact key _ hc
+    · cases h
+  | frozen o' =>
+    rw [hr] at h
+    dsimp only at h
+    split at h
+    · rename_i hc
+      obtain rfl := Option.some.inj h
+      exact key _ hc
+    · cases h
+  | word o' =>
+    rw [hr] at h
+    dsimp only at h
+    split at h
+    · rename_i hc
+      obtain rfl := Option.some.inj h
+      exact key _ hc
+    · cases h
+
+/-- What a machine owes as cleanup stays owed across a step that keeps
+every object's progress. -/
+theorem cleanup_kept {m n : Machine P} (life : OtherStep.Life m n) {p : Place} {o : ObjId}
+    (h : m.cleanupObject? p = some o) : n.cleanupObject? p = some o := by
+  obtain ⟨ob, hob, dead, zero, rfl⟩ := cleanup_some h
+  obtain ⟨ob', hob', dead', zero', kind⟩ := clean_kept life hob dead zero
+  have eqp : (⟨ob.kind.root o, []⟩ : Place) = ⟨ob'.kind.root o, []⟩ := by rw [kind]
+  rw [eqp]
+  exact cleanup_clean hob' dead' zero'
+
+/-- An event that released an object's root stays one as the trace grows
+and every object keeps its progress. -/
+theorem releaseAt_kept {m n : Machine P} (life : OtherStep.Life m n) {es : List Event}
+    (trace : n.trace.toList = m.trace.toList ++ es) (i : Nat) (h : m.objectReleaseAt i = true) :
+    n.objectReleaseAt i = true := by
+  unfold Machine.objectReleaseAt at h ⊢
+  split at h
+  · rename_i s p origin heq
+    have hn := ReplayEdits.trace_old trace heq
+    have lt : i ≤ m.trace.toList.length := by
+      have h' := heq
+      rw [← Array.getElem?_toList] at h'
+      exact Nat.le_of_lt (List.getElem?_eq_some_iff.mp h').1
+    rw [hn]
+    dsimp only
+    rw [trace, List.take_append_of_le_length lt]
+    cases hc : m.cleanupObject? p with
+    | none =>
+      rw [hc] at h
+      cases h
+    | some o =>
+      rw [hc] at h
+      rw [cleanup_kept life hc]
+      exact h
+  · cases h
+
+/-- What a strand owes reads only the object records. -/
+theorem owesSame {m n : Machine P} {t : Strand P} (e : ∀ i, m.obj? i = n.obj? i)
+    (h : OtherStep.Owes m t) : OtherStep.Owes n t := by
+  intro q hq
+  have g := h q hq
+  cases q with
+  | release p w =>
+    rcases (show OtherStep.Clean m p ∨ (t.completed = false ∧
+        ({ kind := .consume, place := p } : Access).admitted t.writes = true) from g) with
+      ⟨o, b, hb, d, z, rfl⟩ | r
+    · exact Or.inl ⟨o, b, by rw [← e]; exact hb, d, z, rfl⟩
+    · exact Or.inr r
+  | endOfLife i r =>
+    obtain ⟨b, hb, z⟩ := (show OtherStep.Zero m i from g)
+    exact ⟨b, by rw [← e]; exact hb, z⟩
+  | drop a => trivial
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
@@ -458,26 +663,14 @@ theorem childHeld (held : SoloHeldObjectsLive)
 
 /-- The starter's queue is quiet along its run from `q`, where it owes
 nothing. -/
-theorem quietAlong
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {inside : Machine P → Prop} :
-    ∀ {x w : Machine P}, StepsAlone c env.solo b.starter.id inside x w →
-      StepsAlone c env.solo b.starter.id inside q x → Quiet b.starter.id x → Quiet b.starter.id w := by
-  intro x w path
-  induction path with
-  | refl => exact fun _ quiet => quiet
-  | step a _ _ here move _ ih =>
-    intro pre quiet
-    have rows := (ReplayControl.starterRows given pre).2.1
-    rw [← given.paused.id] at rows
-    exact ih (ReplayControl.snoc pre here move)
-      (quietStep quiet (ReplayControl.keepsAt given pre) rows move)
-
 theorem quietAt
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {inside : Machine P → Prop} {w : Machine P} (path : StepsAlone c env.solo b.starter.id inside q w) :
     Quiet b.starter.id w := by
-  refine quietAlong given path (.refl _) ?_
+  refine quietRun (fun x pre => ?_) path (.refl _) ?_
+  · have rows := (ReplayControl.starterRows given pre).2.1
+    rw [← given.paused.id] at rows
+    exact rows
   intro s look p hp
   obtain rfl : current = s := Option.some.inj (given.input.running.1.symm.trans look)
   rw [given.input.running.2.2.1] at hp
@@ -596,7 +789,7 @@ theorem leadStep (held : SoloHeldObjectsLive)
     | none =>
       have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
       have acts₁ : (commit nn e).store.acts = w.store.acts := actsN
-      obtain ⟨ob, walk, hob, alive, strands₁, store₁, walks₁, others₁, objO₁⟩ := lifeStep hstep
+      obtain ⟨ob, walk, hob, alive, strands₁, store₁, walks₁, others₁, objO₁, _⟩ := lifeStep hstep
       obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero w o := owesW _ memX
       obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
       have lookS₁ := ReplaySteps.found (n := commit nn e) lookS (by show s.id = _; exact ReplaySteps.foundId lookS) strands₁
@@ -678,7 +871,7 @@ theorem leadStep (held : SoloHeldObjectsLive)
       cases hk : ob.kind <;> simp [ObjKind.root]
     have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
     have acts₁ : (commit nn e).store.acts = w.store.acts := actsN
-    obtain ⟨held', mid, m', pend, hg, mstore, mwalks, mobjects, E, count, strands₁, obj₁, walks₁, store₁⟩ :=
+    obtain ⟨held', mid, m', pend, hg, mstore, mwalks, mobjects, E, count, strands₁, obj₁, walks₁, store₁, _⟩ :=
       releaseStep hstep
     have apart : ∀ x, z <+: x.1 → x ∉ ReplayOwed.walked walk held' := fun x hx =>
       ReplayOwed.walkApart lookS hstep safe.ids safe.1.1 F.counted F₁.counted F.inv.dead hg
@@ -790,7 +983,36 @@ theorem leading (held : SoloHeldObjectsLive)
   exact leadingAux held given look active (w.objects.map Prod.fst) _ w s path pos lookS
     (fun _ hk => ReplayOwed.keyOf hk) (Nat.le_refl _)
 
-/-- (2) The child's cleanup of an older object, without the starter. -/
+/-- The child owes nothing at its launch. -/
+theorem childEmpty
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest) :
+    ∃ t, b.start.strand? z = some t ∧ t.pending = [] := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp given.input.child
+  have lt := (List.getElem?_eq_some_iff.mp hj).1
+  rw [given.launch.size] at lt
+  obtain ⟨entry, args, ha⟩ : ∃ entry args, b.entries[j]? = some (entry, args) :=
+    ⟨b.entries[j].1, b.entries[j].2, List.getElem?_eq_some_iff.mpr ⟨lt, rfl⟩⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, indexed⟩ := given.launch.stack
+  obtain ⟨_, _, _, _, _, _, _, _, ⟨child, look, _, _, _, _, pending, _⟩, _⟩ :=
+    indexed j z entry args hj ha
+  exact ⟨child, look, pending⟩
+
+/-- The child's queue is quiet along its actual run from its launch. -/
+theorem quietChild
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u₀ : Machine P} (path₀ : StepsAlone c env.solo z (fun _ => True) b.start u₀) : Quiet z u₀ := by
+  obtain ⟨_, birth, _, _⟩ := ReplaySides.childBirth given
+  refine quietRun (fun x pre => (ReplaySides.soloFacts given.facts birth given.ready.live pre).rows)
+    path₀ (.refl _) ?_
+  intro s look p hp
+  obtain ⟨t0, look0, pend0⟩ := childEmpty given
+  obtain rfl : t0 = s := Option.some.inj (look0.symm.trans look)
+  rw [pend0] at hp
+  cases hp
+
+/-- (2) The child's cleanup of an older object, without the starter. Its
+actual run, whose record, objects and older roots are the child's, owes the
+same step, which counts every handle before and after it. -/
 theorem alone (held : SoloHeldObjectsLive)
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u w u' : Machine P} {t : Strand P} {x : Pending} {xs : List Pending}
@@ -801,7 +1023,155 @@ theorem alone (held : SoloHeldObjectsLive)
     ReplayStorage b z v q current u' w ∧
       ∃ t', u'.strand? z = some t' ∧
         t'.pending.filter (Pending.replayed z u') = xs.filter (Pending.replayed z u) := by
-  sorry
+  obtain ⟨t₀, look₀, running, _⟩ := pos.child
+  obtain rfl : t = t₀ := Option.some.inj (look.symm.trans look₀)
+  have R := running active
+  obtain ⟨s, lookS, eqS, holdS, _, _⟩ := R.stack
+  obtain ⟨sK, lookK, _, holdK, roK⟩ := ReplayControl.keepsAt given path
+  obtain rfl : s = sK := Option.some.inj (lookS.symm.trans lookK)
+  have reachS : s.reach = current.reach := starterReach eqS holdK roK
+  have holdT : t.reach.holding = current.reach.holding := by rw [← holdS, reachS]
+  obtain ⟨_, birth, _, starts⟩ := ReplaySides.childBirth given
+  obtain ⟨u₀, path₀, strand₀, _, _, objects₀, _, agree₀, _, _⟩ :=
+    ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal pos.begun
+  have F₀ := ReplaySides.soloFacts given.facts birth given.ready.live path₀
+  have look₀' : u₀.strand? z = some t := strand₀.trans look
+  have objEq : ∀ k, u₀.obj? k = u.obj? k := fun k => by unfold Machine.obj?; rw [objects₀]
+  have owesT : OtherStep.Owes u t := owesSame objEq (F₀.inv.owes t (List.mem_of_find?_eq_some look₀'))
+  have liveU := childHeld held given pos.begun look active
+  have begun₁ := ReplayControl.snoc pos.begun trivial step
+  obtain ⟨nn, e, hstep, rfl⟩ := ReplaySteps.pendingNext step look hp
+  have memX : x ∈ t.pending := by rw [hp]; exact List.mem_cons_self
+  have keptOf : ∀ t₁ : Strand P, (commit nn e).strand? z = some t₁ → t₁.reach = t.reach →
+      t₁.completed = false → OtherStep.Life u (commit nn e) →
+      ∀ p ∈ xs, Pending.replayed z (commit nn e) p = Pending.replayed z u p := by
+    intro t₁ lookT₁ reach₁ act₁ life p hp'
+    have liveN := childHeld held given begun₁ lookT₁ act₁
+    rw [reach₁] at liveN
+    exact replayedKept owesT life liveU liveN p (by rw [hp]; exact List.mem_cons_of_mem _ hp')
+  have filterOf : ∀ pend : List Pending, (∀ p ∈ pend, Pending.replayed z (commit nn e) p = false) →
+      (∀ p ∈ xs, Pending.replayed z (commit nn e) p = Pending.replayed z u p) →
+      (pend ++ xs).filter (Pending.replayed z (commit nn e)) = xs.filter (Pending.replayed z u) := by
+    intro pend queued kept
+    rw [List.filter_append, filterNone queued, List.nil_append, List.filter_congr kept]
+  cases x with
+  | drop a => simp [Pending.replayed] at skip
+  | endOfLife o r =>
+    have older : ¬ z <+: o.1 := prefixOf (show z.isPrefixOf o.1 = false from skip)
+    cases r with
+    | some r =>
+      have calm := quietChild given path₀ t look₀' _ memX
+      simp [ReplayOwed.calm] at calm
+    | none =>
+      have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
+      have acts₁ : (commit nn e).store.acts = u.store.acts := actsN
+      obtain ⟨ob, walk, hob, _, strands₁, store₁, walks₁, others₁, objO₁, adds⟩ := lifeStep hstep
+      obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero u o := owesT _ memX
+      obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
+      have objO : (commit nn e).obj? o = some { ob with live := false } := objO₁
+      have objK : ∀ k, k ≠ o → (commit nn e).obj? k = u.obj? k := others₁
+      have life : OtherStep.Life u (commit nn e) := lifeEnd hob zero objK objO
+      have lookT₁ := ReplaySteps.found (n := commit nn e) look
+        (by show t.id = _; exact ReplaySteps.foundId look) strands₁
+      obtain ⟨es, tr, kinds⟩ := adds
+      refine ⟨?_, _, lookT₁, ?_⟩
+      · refine ReplayEdits.childOlder pos.storage ?_ ?_ tr ?_ (releaseAt_kept life tr)
+        · intro r ne
+          exact absurd (congrArg (fun st : Store => st.root? r) store₁) ne
+        · refine ⟨acts₁, fun k hk => ?_, fun k hk => ?_⟩
+          · have ne : k ≠ o := fun h => older (h ▸ hk)
+            refine ⟨objK k ne, ?_⟩
+            unfold Machine.walk?
+            rw [show (commit nn e).walks = u.walks from walks₁]
+          · by_cases ne : k = o
+            · rw [ne, objO] at hk
+              simp at hk
+            · rw [objK k ne] at hk
+              exact hk
+        · intro ev hev a hk _
+          exact absurd hk (kinds ev hev a)
+      · refine filterOf [Pending.release ⟨ob.kind.root o, []⟩ walk] (fun p hp' => ?_)
+          (keptOf _ lookT₁ rfl active life)
+        rw [List.mem_singleton] at hp'
+        subst hp'
+        have cl : (commit nn e).cleanupObject? ⟨ob.kind.root o, []⟩ = some o :=
+          cleanup_clean (m := commit nn e) (ob := { ob with live := false }) objO rfl zero
+        show (((commit nn e).cleanupObject? ⟨ob.kind.root o, []⟩).map fun o => z.isPrefixOf o.1).getD true
+          = false
+        rw [cl]
+        exact notPrefix older
+  | release p walk =>
+    have clean : OtherStep.Clean u p := by
+      rcases (show OtherStep.Clean u p ∨ (t.completed = false ∧
+          ({ kind := .consume, place := p } : Access).admitted t.writes = true) from owesT _ memX) with
+        clean | ⟨_, adm⟩
+      · exact clean
+      · have noCl := cleanup_admitted (x := u) adm liveU
+        simp [Pending.replayed, noCl] at skip
+    obtain ⟨o, ob, hob, dead, zero, rfl⟩ := clean
+    have cl := cleanup_clean hob dead zero
+    have older : ¬ z <+: o.1 := by
+      apply prefixOf
+      have r : (((u.cleanupObject? ⟨ob.kind.root o, []⟩).map fun o => z.isPrefixOf o.1).getD true) = false :=
+        skip
+      rw [cl] at r
+      exact r
+    have notHeld : o ∉ current.reach.holding := by
+      intro h
+      obtain ⟨ob', hob', live'⟩ := liveU o (by rw [holdT]; exact h)
+      rw [hob] at hob'
+      obtain rfl := Option.some.inj hob'
+      rw [dead] at live'
+      cases live'
+    have rootKind : ob.kind.root o = .state o ∨ ob.kind.root o = .frozen o ∨ ob.kind.root o = .word o := by
+      cases hk : ob.kind <;> simp [ObjKind.root]
+    have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
+    have acts₁ : (commit nn e).store.acts = u.store.acts := actsN
+    obtain ⟨held', mid, m', pend, hg, mstore, mwalks, mobjects, E, count, strands₁, obj₁, walks₁, store₁, adds⟩ :=
+      releaseStep hstep
+    have notBinding : ∀ a nm, (⟨ob.kind.root o, []⟩ : Place).root = .binding a nm → ¬ z <+: a.1 := by
+      intro a nm h
+      rcases rootKind with h' | h' | h' <;> rw [h'] at h <;> cases h
+    have hg₀ : u₀.store.root? (ob.kind.root o) = some held' := (agree₀ ⟨ob.kind.root o, []⟩ notBinding).trans hg
+    obtain ⟨n₀, e₀, hstep₀, stepW₀⟩ := owedExists F₀.live look₀' active hp F₀.defined
+    have F₀' := ReplaySides.soloFacts given.facts birth given.ready.live (ReplayControl.snoc path₀ trivial stepW₀)
+    obtain ⟨safe₀, _⟩ := safeAlong path₀ (birthSafe birth).1 (birthSafe birth).2
+    have apart : ∀ x, z <+: x.1 → x ∉ ReplayOwed.walked walk held' := fun x hx =>
+      ReplayOwed.walkApart look₀' hstep₀ safe₀.ids safe₀.1.1 F₀.counted F₀'.counted F₀.inv.dead hg₀
+        (pos.storage.older.1 o x _ held' older notHeld rootKind hg hx)
+    have midObj : ∀ k, mid.obj? k = u.obj? k := fun k => by unfold Machine.obj?; rw [mobjects]
+    have objN : ∀ k, (commit nn e).obj? k = m'.obj? k := obj₁
+    have life₀ : OtherStep.Life u m' := lifeEnded mobjects E count
+    have life : OtherStep.Life u (commit nn e) := fun k => by rw [objN]; exact life₀ k
+    have deadN : ((commit nn e).obj? o).all Obj.live = false := by
+      rw [objN]
+      have l := E.live o
+      rw [midObj, hob] at l
+      cases h : m'.obj? o with
+      | none =>
+        rw [h] at l
+        cases l
+      | some ob'' =>
+        rw [h] at l
+        simp only [Option.map_some, Option.some.injEq] at l
+        simp [Option.all, l, dead]
+    have lookT₁ := ReplaySteps.found (n := commit nn e) look
+      (by show t.id = _; exact ReplaySteps.foundId look) strands₁
+    have storeN : (commit nn e).store = u.store.setRoot (ob.kind.root o) none :=
+      store₁.trans (E.store.trans mstore)
+    obtain ⟨es, tr, kinds⟩ := adds
+    refine ⟨?_, _, lookT₁, ?_⟩
+    · refine ReplayEdits.childOlder pos.storage (rootsReleased storeN older notHeld deadN)
+        (sideEnded E mwalks mobjects objN walks₁ acts₁ apart) tr ?_ (releaseAt_kept life tr)
+      intro ev hev a hk _
+      have ha := kinds ev hev a hk
+      subst ha
+      show (commit nn e).store.root? (ob.kind.root o) ≠ u.store.root? (ob.kind.root o)
+      rw [storeN, Store.root?_setRoot_self, hg]
+      simp
+    · refine filterOf pend (fun p hp' => ?_) (keptOf _ lookT₁ rfl active life)
+      obtain ⟨x, hx, rfl⟩ := E.queued p hp'
+      exact notPrefix fun h => apart x h hx
 
 /-- (3) Every other step the child owes, beside the step it stands for on
 the starter's stack. -/

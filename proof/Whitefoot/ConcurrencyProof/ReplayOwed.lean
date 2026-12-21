@@ -57,17 +57,19 @@ structure Ended (m n : Machine P) (os : List ObjId) (pend : List Pending) : Prop
   strands : n.strands = m.strands
   others : ∀ x, x ∉ os → n.obj? x = m.obj? x
   live : ∀ x, (n.obj? x).map Obj.live = (m.obj? x).map Obj.live
+  kinds : ∀ x, (n.obj? x).map Obj.kind = (m.obj? x).map Obj.kind
   queued : ∀ q ∈ pend, ∃ x ∈ os, q = .endOfLife x none
   length : pend.length ≤ os.length
   trace : ReplaySides.Adds NoAccess m n
 
 theorem Ended.nil (m : Machine P) : Ended m m [] [] :=
-  ⟨rfl, rfl, rfl, fun _ _ => rfl, fun _ => rfl, by simp, Nat.le_refl _, ReplaySides.Adds.refl m⟩
+  ⟨rfl, rfl, rfl, fun _ _ => rfl, fun _ => rfl, fun _ => rfl, by simp, Nat.le_refl _, ReplaySides.Adds.refl m⟩
 
 theorem Ended.trans {m n u : Machine P} {os os' : List ObjId} {p p' : List Pending}
     (a : Ended m n os p) (b : Ended n u os' p') : Ended m u (os ++ os') (p ++ p') := by
   refine ⟨b.store.trans a.store, b.walks.trans a.walks, b.strands.trans a.strands, ?_,
-    fun x => (b.live x).trans (a.live x), ?_, ?_, a.trace.trans b.trace⟩
+    fun x => (b.live x).trans (a.live x), fun x => (b.kinds x).trans (a.kinds x), ?_, ?_,
+    a.trace.trans b.trace⟩
   · intro x hx
     exact (b.others x fun h => hx (List.mem_append_right _ h)).trans
       (a.others x fun h => hx (List.mem_append_left _ h))
@@ -90,7 +92,7 @@ theorem endOne {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pending
     · cases h
     · have base : Ended m ((m.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit s
           [.handleEnd o]) [o] [] := by
-        refine ⟨?_, ?_, ?_, ?_, ?_, by simp, by simp, ?_⟩
+        refine ⟨?_, ?_, ?_, ?_, ?_, ?_, by simp, by simp, ?_⟩
         · rw [Machine.emit_store]
           rfl
         · rw [emit_walks]
@@ -101,6 +103,12 @@ theorem endOne {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pending
           rw [emit_obj, obj_set]
           have ne : x ≠ o := fun e => hx (by simp [e])
           simp [ne]
+        · intro x
+          rw [emit_obj, obj_set]
+          by_cases e : x = o
+          · subst e
+            simp [ho]
+          · simp [e]
         · intro x
           rw [emit_obj, obj_set]
           by_cases e : x = o
