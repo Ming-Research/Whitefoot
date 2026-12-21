@@ -31,7 +31,7 @@ join them:
   protection, `ConcurrencyProof/MemberTransfer.lean` two for ordinary steps
   and `ConcurrencyProof/MemberJoin.lean` five for joins, one of which,
   the replay of one child, `ConcurrencyProof/JoinReplay.lean` composes from
-  five more and `FrozenRootKept`.
+  five more, `FrozenRootKept` and `SoloHeldObjectsLive`.
   `ConcurrencyProof/MemberPrefixes.lean` uses the machine facts and
   family of positions for the prefix comparison.
 
@@ -2026,13 +2026,13 @@ structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
   cover `ObligationsSound` gives holds of the events of its origins only. -/
   origin : ∀ (i : Nat) (e : Event), b.start.trace.size ≤ i → u.trace[i]? = some e →
     z <+: e.origin
-  /-- No ordinary access lies under one of the site's original cells: the
-  child's redirects send each place under a cell to its copy, whose root is
-  not the cell's. -/
-  cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+  /-- No ordinary access outside the child's own storage lies under one of
+  the site's original cells: the child's redirects send each place under a
+  cell to its copy, whose root is not the cell's. -/
+  cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root → ¬ OwnRoot z a.place.root →
     ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true
 
-/-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
+/-- #1595, #1644 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
 accesses lie over its whole isolated run from the actual launch. -/
 def MemberChildSources : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
