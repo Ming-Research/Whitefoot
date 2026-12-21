@@ -999,7 +999,7 @@ by `RowOuterEntryOccupied`. #1577 added two open statements to
 
 * `OpenStateRootTyped`: at the row's end, the stack gives the open
   statement's object that statement binding's declared type. A row-local
-  proof is likely (inferred, not tried) and needs two lemmas, with no
+  proof was thought likely (inferred, not tried) from two lemmas, with no
   induction over the run. The first: the open binder is a valid holder of
   the input state, an argument over the analysis's final pass
   (`opensOnEntry`, the begin's binding in `evStep`); the entry agreement
@@ -1008,10 +1008,11 @@ by `RowOuterEntryOccupied`. #1577 added two open statements to
   `RowEntriesTyped.stateTy_kept` gives that only for a state that no
   statement binding of the activation holds, and a statement binding holds
   the open state; `atomicSources_holder` refuses a begin while the open
-  binder is valid, and no other event writes a binder record. The two are
-  guessed at a few hundred lines. The work follows option 1 of question
-  `open-state-type`: the statement is a premise, for a later item to prove
-  by these two lemmas.
+  binder is valid, and no other event writes a binder record. The work
+  follows option 1 of question `open-state-type`: the statement is a
+  premise, for a later item to prove by these two lemmas (item #1648 did
+  the second and the combination, and found the first false in general;
+  see "Result for item #1648" below).
 * `RowDestsNoSlots`: no pending destination is a storage's slots
   component. `fitsF` exempts a storage's slots one offset at a time, so a
   hole at the component itself exempts no slot, while `holdsFitExcept`
@@ -1078,6 +1079,52 @@ with nothing exempt; `partsFitF_at` and
 `slotsFitF_at` in `OwnProofs/Consequences.lean`, of which `part_fit` and
 `slot_fit` are those cases; and `ov_get_path` in `OwnProofs/Overlap.lean`,
 of which `ov_get_below` is the case of one index.
+
+**Result for item #1648.** `OwnProofs/OpenStateRootTyped.lean` proves
+`OpenStateRootTyped.open_state_type_of_valid_entry` ([proof run
+50813307118](https://github.com/Ming-Research/Whitefoot/actions/runs/50813307118)
+on `b0c4830b5`): if the analysis's state on entry to a row's node holds a
+valid reference variable `x` of the row's body whose binding holds a whole
+state `q` in the store the row starts from, and `x` is declared as a
+reference to type `t`, then at the row's end the stack gives `q`'s root the
+declared type `t`. Its parts: the entry agreement types the state in the
+store the row starts from (`entry_type`); the holder is a valid input holder
+naming a state, so `atomicSources_holder` excludes a begin from the node
+(`no_begin`); no access the row makes that writes or consumes is at the
+root of a statement binding of the running activation
+(`access_apart`: a whole-binding write is a bound reference, a begin, an
+own-mode binding or an undeclared name, a write of a place is at a typed
+address of an own-mode root), so the activation's statement bindings are the
+same at the row's end (`binders_kept`), and with `EntriesTyped.binder_kept`
+for the other frames the stack's search for the binding that names the
+object finds the same binding (`state_type_kept`). It is a theorem of one
+row with the holder as a hypothesis, not a replacement of the open
+statement.
+
+The first lemma, that the statement open on entry is a valid holder of the
+state on entry, is false of some accepted, formed bodies.
+`Fixtures/OpenBinderDeadPredecessor.lean` has a function with one reference
+parameter and no own-mode binding: node 0 begins the statement, node 1 has
+no predecessor, and node 2, inside the statement, has nodes 0 and 1 as
+predecessors. `opensOnEntry` labels node 2 open and node 1 not reached, the
+body is accepted, `atomicsFormed` and `programFormed` (`atomicsClosed`
+admits a predecessor the label does not reach, and the function has no scope
+that `scopesClosed` could compare); `passStep` still gives node 1 a state,
+with no binding of the statement, and `joinHolders` makes the binding invalid
+on entry to node 2 (`unboundOnEdge`), so `staticValid` is false there. The
+control, with the edge from node 0 to node 1, has it valid. A row at
+node 2 takes the analysis's state on entry as its input, so for the first
+body the input holds the binding invalid and the theorem's hypothesis
+fails there, though the machine reaches node 2 only through node 0. This
+shows that `OpenStateRootTyped` is not derived row-locally for such a body;
+it does not show the statement false. A row-local proof of it needs either
+the clause "every forward predecessor of a node the label opens is reached
+by the label" in `Body.atomicsFormed`, or the same hypothesis in the
+statement. The rest of the first lemma, for a body
+with no such predecessor, is an induction over the analysis (events that
+leave the binding valid, the join, the rounds of the loop headers'
+summaries, and the label's correspondence to the analysis); the size is
+guessed at 1,500 to 3,000 lines. `OpenStateRootTyped` stays open.
 
 #### What the atomic source check already supplies (#1517 and #1518)
 

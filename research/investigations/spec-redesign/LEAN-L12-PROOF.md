@@ -1968,7 +1968,7 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | #1032 | `MemberPlaces.lean` | `memberPlacesStable_of` derives `MemberPlacesStable` from the five place statements below for a prospective solo step and a waiting starter's reduction targets. |
 | #1033 | `MemberTransfer.lean` | `memberStepTransfers_of` derives `MemberStepTransfers` from the row and pending statements below using the comparison of section 4. |
 | #1126 | `MemberJoin.lean` | #1034 composes the five join statements below into `MemberJoinTransfers`, restoring the continuation from each supplied launch with the in-order cell values. The first step follows from the place and ordinary step statements given the successor facts. |
-| #1132 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, including when an earlier member never returns. The interfaces and machine facts are divided below. |
+| #1132 | `MemberPrefixInduction.lean` | `MemberPrefixInduction` (proved) gives the family of launches at every unended finite prefix from the ordinary and join transfers, including when an earlier member never returns; `MemberPrefixes.lean` projects it to `MemberPrefixesMatch`, and `takenMemberStepsDefined_of_transfers` leaves only those two transfers as premises. |
 
 `MemberComparison` distinguishes a `MemberPosition` from a `MemberWaiting`.
 The former compares frames, program releases, counts and storage conditional
@@ -3740,7 +3740,7 @@ None assumes the conclusion of the induction.
    Use the source facts at both ends of the step. A waiting
    starter needs the unchanged lookup and an extension of its launch
    path. Its children can change, so part 5 rebuilds the child clause.
-5. **Induction (#1132, `MemberPrefixPositions`).** From parts 2–4 and
+5. **Induction (#1132, `MemberPrefixInduction`, proved).** From parts 2–4 and
    `MemberPlacesStable`, `MemberStepTransfers` and `MemberJoinTransfers`,
    derive the family of positions below at each unended endpoint. Part 1 proves that
    the family gives `MemberPrefixesMatch`. The same projection
@@ -3780,10 +3780,26 @@ its children.
 The three machine facts concern the execution under consideration.
 Both step statements require unended endpoints, since an ended
 machine takes no further step and the prefix conclusion requires an
-unended endpoint. `takenMemberStepsDefined_of_induction` takes the
-induction as an explicit premise. Part 5 must discharge it and use
-the three machine proofs to leave only the original three local
-premises for `memberPrefixesMatch_of`. Section 8 applies throughout.
+unended endpoint. Section 8 applies throughout.
+
+**Induction proof (#1132).** `ConcurrencyProof/MemberPrefixInduction.lean`
+carries the family forward from the start, whose machine has no members,
+one `stepAt` at a time. The assignment keeps every old pair's launch and
+gives each pair a step adds the committed successor. The unended flags of
+both ends of a step come from `endedTakesNoStep` and `reaches_from_ended`,
+and the source facts at both from `memberFactsRestrict`. A step by another
+strand or the host keeps positions (`memberOtherSteps`) and extends a
+waiting starter's path. The member's own step uses the ordinary transfer,
+whose paused branch builds the `MemberSuspension` with `memberBirths`'s
+taken children, or the join transfer from the paused launch; a completed
+strand and a starter with an unfinished child take no step.
+`memberPrefixInduction` proves `MemberPrefixInduction`, and
+`takenMemberStepsDefined_of_transfers` leaves `MemberStepTransfers` and
+`MemberJoinTransfers` as the only premises of `TakenMemberStepsDefined`.
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/50814258821/job/156820038337)
+reported the missing theorem `memberPrefixInduction`; the
+[proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50814254450/job/156820022390)
+accepted it with the standard axiom bound.
 
 **Checked connection.** The [interface check before the change](https://github.com/Ming-Research/Whitefoot/actions/runs/49000435341/job/150715626445)
 lacked both projections and the prefix statements. In the
@@ -3885,7 +3901,9 @@ step, ruling this out. The argument covers the whole queue, including
 releases behind its head. The same object progress carries a frozen
 value's unended life back to the earlier machine.
 
-The induction supplying `MemberPrefixPositions` remains open.
+`ConcurrencyProof/MemberPrefixInduction.lean` proves the induction
+(`MemberPrefixInduction`, part 5). `MemberPrefixPositions` stays open only
+because it still needs the open `MemberStepTransfers` and `MemberJoinTransfers`.
 
 ## 8. The table
 
