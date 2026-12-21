@@ -212,12 +212,17 @@ L3 piece 14 joins five parts through their statements as premises, covering the 
 L3's candidate module checks share an input that limits record reads to the module and reachable interfaces, with a separate obligation to recover the original program's reports on success.
 - rejected: an agent proposed passing the whole program to each check and proving its independence from other modules' bodies separately; the architect rejected it for the owner, because every new or changed read would need that proof even for malformed inputs.
 
-### decision l3-piece-15-has-nine-parts
-L3 piece 15 has nine parts: shared input and statements, six parallel proofs, the module tables' source facts as a separate open statement, and a final composition and switch.
+### decision l3-piece-15-has-ten-parts
+L3 piece 15 has ten parts: shared input and statements, six parallel proofs, open statements for table source facts and for typing's declaration reports and CONST-2, and a composition and switch.
+- replaced: the typing part as one item proving every declaration report and CONST-2 was on main; the architect changed it for the owner, because the walk and its reads (4,800 lines) were done and the remaining reports and CONST-2 were estimated at 3,000 to 5,000 more.
 - rejected: an agent proposed merging all corrections and proofs together; the architect rejected it for the owner, because every correction would wait for the longest proof while other work relied on judgments with known counterexamples.
 - replaced: the module tables as one part proving their agreement from the shared statements was on main; the architect changed it for the owner, because their source facts (field parameter bound, elaboration provenance, bundle record order) are neither in the shared statements nor proved on main.
 - rejected: an agent proposed proving those source facts within the table part; the architect rejected it for the owner, because it adds several thousand lines of induction over elaboration with nothing on main to build on, and the checked agreement would wait for it.
 - rejected: an agent proposed stating the field parameter bound and elaboration provenance as new clauses of the expansion statement; the architect rejected it for the owner, because it adds those obligations to the expansion part's proof while that part is in progress.
+
+### decision l3-lookups-place-the-found-module
+L3's lookup proof shows that a covered lookup in a retained scope finds a declaration only of the target module or a request, and the typing proof reads it from `Lookups`.
+- rejected: an agent proposed proving in the typing work that the requests cover the dependency closure and the bundle's selection; the architect rejected it for the owner, because it would repeat the lookup proof's reasoning, an estimated 600 to 1,000 lines.
 
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2 covers the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`, in four parts.
