@@ -112,7 +112,7 @@ A hosted gate requires its path-selected groups on the exact head and base for e
 
 ### decision tool-self-tests-run-in-every-static-group
 The self-tests of the CI tools run in `repository-invariants` of every static group, and their processor time is cut in the tests, not by running them only when the tools change.
-- rejected: an agent proposed a gate group of its own for them, chosen by changed paths; the architect rejected it for the owner, because it saves 45 to 69 CPU seconds only on merges that touch no tool, and costs a job, budget rows and a narrower self-test range between weekly runs (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: an agent proposed a gate group of its own for them, chosen by changed paths; the architect rejected it for the owner, because it saves 45 to 69 CPU seconds only on merges touching no tool and costs a job, budget rows and weekly-only detection (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision design-log-is-archived
 The design tree's older change log is frozen in `archive/design-log.md`, and `make design-ready` fails while `design/log.md` exists.
