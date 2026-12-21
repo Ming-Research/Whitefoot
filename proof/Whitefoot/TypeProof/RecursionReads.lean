@@ -11,7 +11,7 @@ introduces and the scopes of the bindings it names. At a declaration the
 input keeps (`Kept`), each of these reads the same in the restricted
 program as in the original. `FullArguments.read` is the fuel-free relation
 `Expands` (`FullArguments.reads`), which carries over between a scope and
-its reading in the other program (`Twin`) token by token, since every
+its reading in the other program (`ReadPair`) token by token, since every
 token a kept declaration writes is covered in its record. -/
 
 namespace Kernel.L3.ModuleInput
@@ -50,10 +50,10 @@ theorem Near.takes (h : Near q o z) (t : FnArgTarget) : t.takesArguments z = t.t
 end Near
 
 /-- Two readings of one kept scope. -/
-def Twin (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (x y : NameScope) : Prop :=
+def ReadPair (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (x y : NameScope) : Prop :=
   ∃ o, Kept pr l3 p m o ∧ Near (read p m).program o x ∧ Near (read p m).program o y
 
-theorem Twin.symm {x y : NameScope} (h : Twin pr l3 p m x y) : Twin pr l3 p m y x :=
+theorem ReadPair.symm {x y : NameScope} (h : ReadPair pr l3 p m x y) : ReadPair pr l3 p m y x :=
   let ⟨o, k, a, b⟩ := h
   ⟨o, k, b, a⟩
 
@@ -170,7 +170,7 @@ theorem member_tok {f : FileId} {r : Modules.RecordView} {q g : Modules.Path} {k
 theorem expands_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
     {x : NameScope} {pt : Point} {site : Site} {ws : List TyW} {xs : List Argument}
     (h : Expands x pt site ws xs) :
-    ∀ y, Twin pr l3 p m x y → (∀ w ∈ ws, ∀ t ∈ w, TokCov x.f (p.view x.f) t) →
+    ∀ y, ReadPair pr l3 p m x y → (∀ w ∈ ws, ∀ t ∈ w, TokCov x.f (p.view x.f) t) →
       Expands y pt site ws xs := by
   induction h with
   | nil sc pt site => intro y _ _; exact .nil _ _ _
@@ -263,7 +263,7 @@ theorem expands_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Sup
     obtain ⟨by', hby, nb'⟩ := ny.scopeTo ko reach hbo
     have bd : bo.d = b := scope_binding hbo
     have hb' : bo.d.bindsTo = some (target, items) := by rw [bd]; exact hb
-    have tb : Twin pr l3 p m bsc by' := ⟨bo, kbo, nb, nb'⟩
+    have tb : ReadPair pr l3 p m bsc by' := ⟨bo, kbo, nb, nb'⟩
     obtain ⟨dst', ht', dd⟩ := target_twin look fmt kbo hb' nb nb' ht
     refine .binding _ _ _ _ _ _ _ _ _ _ _ _ ?_ hby hb ht' (ihx _ tb ?_) (by rw [dd]; exact hk)
       (by rw [dd]; exact hm) (ihe _ tb ?_)
@@ -291,7 +291,7 @@ theorem expands_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Sup
 
 /-- The full argument reader reads covered streams alike in twin scopes. -/
 theorem read_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
-    {x y : NameScope} (tw : Twin pr l3 p m x y) {pt : Point} {site : Site} {ws : List TyW}
+    {x y : NameScope} (tw : ReadPair pr l3 p m x y) {pt : Point} {site : Site} {ws : List TyW}
     (cov : ∀ w ∈ ws, ∀ t ∈ w, TokCov x.f (p.view x.f) t) :
     FullArguments.read x pt site ws = FullArguments.read y pt site ws := by
   have covy : ∀ w ∈ ws, ∀ t ∈ w, TokCov y.f (p.view y.f) t := by
@@ -563,6 +563,7 @@ theorem resolve_eq {a b : TCtx} {pt : Point} {c : CallW}
       declSource a.sc.p r dv = declSource b.sc.p r dv) :
     resolveCallee a pt c = resolveCallee b pt c := by
   unfold resolveCallee
+  dsimp only
   split
   · rename_i h
     rw [InputTyping.typeCalleeEq (typeUse (by simpa [typeNamed] using h)) std]
@@ -613,7 +614,8 @@ theorem calleeW_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) {o : Name
   refine callee_eq rfl rfl (std_onto ko) (fun ht => lookup_onto look ko (type_cov (cc.1 ht)))
     (fun hf => lookup_onto look ko (cc.2 hf)) ?_
   intro hf r dv cls hl
-  have reach := target_reached look ko (cc.2 hf) hl
+  -- A callee and a function argument share the domain, admitted classes and path.
+  have reach := target_reached look ko (u := calleeUse c (some j)) (cc.2 hf) hl
   rw [ko.p_eq]
   exact reach.1
 
@@ -717,7 +719,7 @@ theorem referent_sub (sc : NameScope) (pt : Point) (s : Site) :
     subst hv
     exact ht
 
-theorem items_onto {pt : Point} {s : Site} {w : TyW} (cov : ∀ t ∈ w, TokCov o.f (p.view o.f) t) :
+theorem written_items_onto {pt : Point} {s : Site} {w : TyW} (cov : ∀ t ∈ w, TokCov o.f (p.view o.f) t) :
     Discovery.items FullArguments.read (onto (read p m).program o) pt s w =
       Discovery.items FullArguments.read o pt s w := by
   unfold Discovery.items
@@ -733,7 +735,7 @@ theorem targets_onto {i : Nat} {c : CallW} (hc : (i, c) ∈ o.d.writtenCalls) :
     read_onto look fmt sp ko (fun w hw => cov w (List.mem_append_right _ hw))
   unfold Discovery.targets
   rw [calleeW_onto look fmt ko hc, hr]
-  simp only [binders_onto look ko, memberApp_onto look ko, onto_l3]
+  simp only [binders_onto look ko, memberApp_onto look ko, onto_l3] <;> rfl
 
 theorem calls_onto :
     Discovery.calls FullArguments.read (onto (read p m).program o) =
@@ -763,7 +765,7 @@ theorem written_onto :
         exact init_cov fmt ko hc w hw
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
       exact entry_cov fmt ko _ (List.mem_map.mpr ⟨e, he, rfl⟩)
-  rw [items_onto look fmt sp ko cov]
+  rw [written_items_onto look fmt sp ko cov]
 
 omit fmt sp in
 theorem groupScope_some {g : Generic} (hg : g ∈ o.d.header.generics) {a : DeclRef × NameScope}
@@ -780,7 +782,7 @@ theorem memberInputs_onto :
   intro mem hmem
   apply fm_congr
   intro w hw
-  exact items_onto look fmt sp ko (RawW.cov fmt ko (raw_member hmem hw))
+  exact written_items_onto look fmt sp ko (RawW.cov fmt ko (raw_member hmem hw))
 
 theorem members_onto :
     Discovery.members FullArguments.read (onto (read p m).program o) =
@@ -792,11 +794,20 @@ theorem members_onto :
   have mem : g ∈ o.d.header.generics := List.mem_of_getElem? hg
   rw [forwards_onto look ko]
   cases hs : groupScope o g with
-  | none => rw [groupScope_onto look ko mem, hs] <;> rfl
+  | none => simp only [groupScope_onto look ko mem, hs, Option.map, Discovery.through]
   | some a =>
     rw [groupScope_some look ko mem hs]
     simp only [Discovery.through]
     rw [memberInputs_onto look fmt sp (groupScope_kept look ko mem hs)]
+
+omit look fmt sp ko in
+theorem constructs_nil {sc : NameScope} {pt : Point} {c : CallW}
+    (h : ∀ d v, Discovery.callee sc pt c ≠ some (.construct d v)) :
+    Discovery.constructs FullArguments.read sc pt c = [] := by
+  unfold Discovery.constructs
+  split
+  · next d v hd => exact absurd hd (h d v)
+  · rfl
 
 omit look fmt sp ko in
 theorem constructs_eq {x y : NameScope} {pt : Point} {c : CallW}
@@ -805,14 +816,10 @@ theorem constructs_eq {x y : NameScope} {pt : Point} {c : CallW}
         ∀ d v, Discovery.callee y pt c ≠ some (.construct d v)))
     (hr : FullArguments.read x pt c.site c.bare = FullArguments.read y pt c.site c.bare) :
     Discovery.constructs FullArguments.read x pt c = Discovery.constructs FullArguments.read y pt c := by
-  unfold Discovery.constructs
   rcases hc with e | ⟨nx, ny⟩
-  · rw [e, hr]
-  · split
-    · next d v hd => exact absurd hd (nx d v)
-    · split
-      · next d v hd => exact absurd hd (ny d v)
-      · rfl
+  · unfold Discovery.constructs
+    rw [e, hr]
+  · rw [constructs_nil nx, constructs_nil ny]
 
 theorem constructions_onto :
     Discovery.constructions FullArguments.read (onto (read p m).program o) =
@@ -896,8 +903,10 @@ theorem rootPlaces_onto :
   funext root
   unfold WrittenGraph.rootPlaces
   simp only [onto_d]
+  -- Reduce by the equations: `rfl` makes the kernel compare both sides'
+  -- unreduced readers before it reduces `through`.
   cases hr : o.d.constRoots[root]? with
-  | none => rfl
+  | none => simp only [Discovery.through]
   | some x =>
     obtain ⟨pt, ts, s⟩ := x
     simp only [Discovery.through]
@@ -914,7 +923,7 @@ theorem memberPlaces_onto :
   have mem : g ∈ o.d.header.generics := List.mem_of_getElem? hg
   rw [forwards_onto look ko]
   cases hs : groupScope o g with
-  | none => rw [groupScope_onto look ko mem, hs] <;> rfl
+  | none => simp only [groupScope_onto look ko mem, hs, Option.map, Discovery.through]
   | some a =>
     rw [groupScope_some look ko mem hs]
     simp only [Discovery.through, onto_d, rootPlaces_onto look fmt sp (groupScope_kept look ko mem hs)]
