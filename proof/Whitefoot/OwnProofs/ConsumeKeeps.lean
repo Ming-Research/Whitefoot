@@ -1616,7 +1616,7 @@ theorem plain_ne {o : Option Held} (h : Plain o) (q : Place) : (o == some (.ref 
 type of an object's state is read from the binding that holds a reference to
 it, and a root that holds no reference is never that binding. -/
 theorem stackRootTy_release {d : Root} {s s' : Store} (h : Released d s s') (hnr : NoRef d s)
-    (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P)) :
+    (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P)) :
     stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
   have hfind : ∀ (a : ActId) (o : ObjId) (l : List String),
       List.find? (fun x => s'.root? (.binding a x) == some (.ref ⟨.state o, []⟩)) l =
@@ -1753,7 +1753,7 @@ theorem writeEntryPlaces_release (h : Released d s s') {b : Body Ty} {act : ActI
     rw [h.root _ hne]
   · rfl
 
-theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : Program Ty}
+theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r : Nat} {actg : ActId} {fa : Nat} {acta : ActId}
     {dests : List Place}
     (hge : ∀ y, Root.binding actg (entryName y) ≠ d) (hgt : ∀ i, Root.binding actg (tempName "arg" i) ≠ d)
