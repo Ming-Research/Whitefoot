@@ -634,6 +634,66 @@ def FirstFrameTailsIn {C P Q : Type} [Code C P] (c : C) (V : Views Q) (env : Env
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.isTail = true →
     (y, k) ∈ m₀.members → f.act = (y, 0) → ((V k.origin k.site).member k.index).leaves = true
 
+/-- A row that never ends with a self-tail transfer, whatever its reads give. -/
+def Row.NoTail {P : Type} : Row P → Prop
+  | .read _ k => ∀ h, Row.NoTail (k h)
+  | .consume _ k _ => ∀ h, Row.NoTail (k h)
+  | .write _ _ next => Row.NoTail next
+  | .claim _ _ k => ∀ h, Row.NoTail (k h)
+  | .outside _ => True
+  | .finish ctl => ctl.isTail = false
+
+theorem execRow_noTail {P : Type} {r : StrandReach} (row : Row P) :
+    ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent} {ctl : Control P},
+      row.NoTail → execRow r row s acc = .ok s' evs ctl → ctl.isTail = false := by
+  induction row with
+  | read p k ih =>
+    intro s acc s' evs ctl no
+    simp only [execRow]
+    split
+    · exact ih _ (no _)
+    · intro h; cases h
+  | consume p k mark ih =>
+    intro s acc s' evs ctl no
+    simp only [execRow]
+    split
+    · exact ih _ (no _)
+    · intro h; cases h
+  | write p v next ih =>
+    intro s acc s' evs ctl no
+    simp only [execRow]
+    split
+    · exact ih no
+    · intro h; cases h
+  | claim p update k ih =>
+    intro s acc s' evs ctl no
+    simp only [execRow]
+    split
+    · split
+      · exact ih _ (no _)
+      · split
+        · exact ih _ (no _)
+        · intro h; cases h
+    · intro h; cases h
+  | outside why =>
+    intro s acc s' evs ctl _ h
+    simp [execRow] at h
+  | finish c =>
+    intro s acc s' evs ctl no h
+    simp only [execRow, RowResult.ok.injEq] at h
+    obtain ⟨_, _, rfl⟩ := h
+    exact no
+
+/-- A code none of whose rows ends with a self-tail transfer meets the premise
+of members' first frames. -/
+theorem FirstFrameTailsIn.of_noTail {C P Q : Type} [Code C P] {c : C} {V : Views Q} {env : Env}
+    {m : Machine P} (h : ∀ (pt : P) (act : ActId), (Code.rowAt c pt act).NoTail) :
+    FirstFrameTailsIn c V env m := by
+  intro m₀ st f callers s' accs ctl y k _ _ _ _ _ hrow htail _ _
+  have no := execRow_noTail (r := st.reach) (Code.rowAt c f.point f.act) (h f.point f.act) hrow
+  rw [htail] at no
+  cases no
+
 /-- What the execution under `env` reaching `m` gives chapter 12's
 statements, each a fact of its own steps: the effect cover of its trace, the
 sites it passed, the places its steps named, and the count of handles at

@@ -238,7 +238,7 @@ private def checkOrdinals (twoHandles : Bool) (expected : List (StrandId × EvKi
        ([0], .endOfLife second false), ([0], stateRelease second),
        ([0], .endOfLife first false), ([0], stateRelease first), ([], .join [0])]
 
-/-- A context a whole statement started releases its result, in a binding of
+/- A context a whole statement started releases its result, in a binding of
 its first activation, and ends that activation at its own completion, before
 the starter's join; EXEC-2 ends it at the join. No frame of the context is
 left and no reference reaches the activation, a started context holding only
