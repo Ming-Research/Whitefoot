@@ -628,74 +628,61 @@ WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows"
 
 # The `gh` that tests of the workflows' steps put first on PATH
 # (Tests.stage_tools). It answers only the calls the steps make and fails on
-# any other, so a step that asked for something else shows.
-FAKE_GH = """#!/usr/bin/env python3
-import json, os, sys
-
-state = os.environ["FAKE_STATE"]
-args = sys.argv[1:]
-data = json.load(open(os.path.join(state, "state.json")))
-
-
-def call_number(kind):
-    path = os.path.join(state, kind)
-    number = int(open(path).read()) if os.path.exists(path) else 0
-    with open(path, "w") as handle:
-        handle.write(str(number + 1))
-    return number
-
-
-def listing(number):
-    listings = data["listings"]
-    return listings[min(number, len(listings) - 1)] if listings else []
-
-
-def entry(key):
-    return data["artifacts"].get(key, {"name": key, "id": 0, "created_at": "", "expired": False})
-
-
-if args[:3] == ["api", "--paginate", "--slurp"] and "/artifacts?" in args[3]:
-    assert args[3] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
-    # One artifact to a page, as the real listing pages, so a step must join the pages.
-    keys = listing(call_number("listings"))
-    if keys is None:
-        print("gh: HTTP 502", file=sys.stderr)
-        sys.exit(1)
-    pages = [{"artifacts": [{name: value for name, value in entry(key).items() if name != "files"}]}
-             for key in keys]
-    print(json.dumps(pages))
-elif args[:3] == ["api", "--paginate", "--slurp"]:
-    assert args[3] == "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100", args
-    if os.path.exists(os.path.join(state, "job-listings.json")):
-        # The run's jobs at the n-th call (the last repeats; null is a call that fails with HTTP 502).
-        job_listings = json.load(open(os.path.join(state, "job-listings.json")))
-        jobs = job_listings[min(call_number("job-listings"), len(job_listings) - 1)]
-        if jobs is None:
-            print("gh: HTTP 502", file=sys.stderr)
-            sys.exit(1)
-        print(json.dumps([{"total_count": len(jobs), "jobs": jobs}]))
-    else:
-        sys.stdout.write(open(os.path.join(state, "jobs.json")).read())
-elif len(args) == 2 and args[0] == "api" and args[1].startswith("repos/test/repo/actions/artifacts/") \\
-        and args[1].endswith("/zip"):
-    wanted = int(args[1].split("/")[-2])
-    found = [spec for spec in data["artifacts"].values() if spec["id"] == wanted and not spec.get("gone")]
-    if not found:
-        print("gh: HTTP 404", file=sys.stderr)
-        sys.exit(1)
-    # Only this call needs zipfile, and importing it costs more than a call's other work.
-    import io, zipfile
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        for path, content in found[0]["files"].items():
-            archive.writestr(path, content)
-    sys.stdout.buffer.write(buffer.getvalue())
-elif args[:2] == ["api", "--paginate"] and args[3:] == ["--jq", ".artifacts[].name"]:
-    assert args[2] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
-    print("\\n".join(entry(key)["name"] for key in listing(call_number("listings"))))
-else:
-    print("unexpected gh call", args, file=sys.stderr)
-    sys.exit(2)
+# any other, so a step that asked for something else shows. Each answer is
+# written beforehand by stage_tools, so the script only counts the calls and
+# prints a file: a step calls it hundreds of times in the self-test, and a
+# program that started Python and read the whole state for each call took
+# most of the self-test's processor time.
+FAKE_GH = """#!/bin/sh
+state=$FAKE_STATE
+# The n-th call of a kind (counting from 0) takes the n-th answer, the last one repeating.
+choose() {
+    n=0
+    [ ! -f "$state/$1-calls" ] || read -r n < "$state/$1-calls"
+    echo $((n + 1)) > "$state/$1-calls"
+    read -r total < "$state/$2-count"
+    [ "$n" -lt "$total" ] || n=$((total - 1))
+}
+failing() {
+    if [ -f "$state/$1-$n.fail" ]; then
+        echo "gh: HTTP 502" >&2
+        exit 1
+    fi
+}
+case "$*" in
+"api --paginate --slurp repos/test/repo/actions/runs/1/artifacts?per_page=100")
+    choose listings listing
+    failing listing
+    cat "$state/listing-$n.json"
+    ;;
+"api --paginate --slurp repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100")
+    if [ -f "$state/jobs-count" ]; then
+        choose job-listings jobs
+        failing jobs
+        cat "$state/jobs-$n.json"
+    else
+        cat "$state/jobs.json"
+    fi
+    ;;
+"api repos/test/repo/actions/artifacts/"*/zip)
+    id=${2#repos/test/repo/actions/artifacts/}
+    id=${id%/zip}
+    if [ ! -f "$state/zip-$id" ]; then
+        echo "gh: HTTP 404" >&2
+        exit 1
+    fi
+    cat "$state/zip-$id"
+    ;;
+"api --paginate repos/test/repo/actions/runs/1/artifacts?per_page=100 --jq .artifacts[].name")
+    choose listings listing
+    [ ! -f "$state/listing-$n.fail" ] || exit 1
+    cat "$state/names-$n"
+    ;;
+*)
+    echo "unexpected gh call $*" >&2
+    exit 2
+    ;;
+esac
 """
 
 NEEDS_XML = """\
@@ -1340,15 +1327,49 @@ class Tests(unittest.TestCase):
                          for kind in ("seconds", "budgets")}
                 specs[key] = {"name": key, "id": 1000 + index, "created_at": "2026-12-16T12:00:00Z",
                               "expired": False, "files": files}
-        with open(os.path.join(state, "state.json"), "w", encoding="utf-8") as handle:
-            json.dump({"listings": [None if listing is None else list(listing) for listing in listings],
-                       "artifacts": specs}, handle)
+        def entry(key):
+            return specs.get(key, {"name": key, "id": 0, "created_at": "", "expired": False})
+
+        def count(prefix, total):
+            with open(os.path.join(state, prefix + "-count"), "w", encoding="utf-8") as handle:
+                handle.write(f"{total}\n")
+
+        # The run's artifact list at the n-th call, one artifact to a page as the
+        # real listing pages, so a step must join the pages; None is a call that
+        # fails with HTTP 502. No listing at all lists nothing.
+        for number, keys in enumerate(listings or [[]]):
+            if keys is None:
+                open(os.path.join(state, f"listing-{number}.fail"), "w").close()
+                continue
+            pages = [{"artifacts": [{name: value for name, value in entry(key).items() if name != "files"}]}
+                     for key in keys]
+            with open(os.path.join(state, f"listing-{number}.json"), "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(pages) + "\n")
+            with open(os.path.join(state, f"names-{number}"), "w", encoding="utf-8") as handle:
+                handle.write("\n".join(entry(key)["name"] for key in keys) + "\n")
+        count("listing", len(listings) or 1)
+        # An artifact's files as the ZIP `gh api .../zip` serves; the first artifact
+        # of an ID serves it, and one marked gone or with no files is a 404.
+        import zipfile
+        for spec in specs.values():
+            path = os.path.join(state, f"zip-{spec['id']}")
+            if spec.get("gone") or "files" not in spec or os.path.exists(path):
+                continue
+            with zipfile.ZipFile(path, "w") as archive:
+                for member, content in spec["files"].items():
+                    archive.writestr(member, content)
         if jobs is not None:
             with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
                 json.dump(jobs, handle)
         if job_listings is not None:
-            with open(os.path.join(state, "job-listings.json"), "w", encoding="utf-8") as handle:
-                json.dump(job_listings, handle)
+            # The run's jobs at the n-th call (the last repeats; None fails with HTTP 502).
+            for number, listed in enumerate(job_listings):
+                if listed is None:
+                    open(os.path.join(state, f"jobs-{number}.fail"), "w").close()
+                    continue
+                with open(os.path.join(state, f"jobs-{number}.json"), "w", encoding="utf-8") as handle:
+                    handle.write(json.dumps([{"total_count": len(listed), "jobs": listed}]) + "\n")
+            count("jobs", len(job_listings))
         gh = os.path.join(tools, "gh")
         with open(gh, "w", encoding="utf-8") as handle:
             handle.write(FAKE_GH)

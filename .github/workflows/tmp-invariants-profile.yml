@@ -26,7 +26,7 @@ jobs:
             echo "== $label: $(cat "$RUNNER_TEMP/time.txt")"
             strace -f -qq -e trace=execve -o "$RUNNER_TEMP/exec.txt" "$@" > /dev/null 2>&1
             echo "   processes started: $(grep -c ' = 0$' "$RUNNER_TEMP/exec.txt")"
-            grep ' = 0$' "$RUNNER_TEMP/exec.txt" | sed -E 's/^[0-9]+ +execve\("[^"]*", \[([^]]*)\].*/\1/' | sed -E 's|/tmp/[A-Za-z0-9._-]+|/tmp/X|g; s|/home/runner/work/_temp/[A-Za-z0-9._/-]+|TEMP|g' | cut -c1-110 | sort | uniq -c | sort -rn | head -14 | sed 's/^/     /'
+            grep ' = 0$' "$RUNNER_TEMP/exec.txt" | sed -E 's/^[0-9]+ +execve\("[^"]*", \[([^]]*)\].*/\1/' | sed -E 's|/tmp/[A-Za-z0-9._-]+|/tmp/X|g; s|/[A-Za-z0-9._/-]*_temp/[A-Za-z0-9._/-]+|TEMP|g' | cut -c1-110 | sort | uniq -c | sort -rn | head -14 | sed 's/^/     /'
           }
           profile test-proof-check bash .github/test-proof-check.sh
           profile test-measure-build-cache bash .github/test-measure-build-cache.sh
