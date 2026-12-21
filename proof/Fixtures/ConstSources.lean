@@ -116,7 +116,8 @@ private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Pr
 /-- A declaration of the unit, with no call and no initializer, in a
 program that passes the checks above. -/
 def kindReady (sc : Kernel.NameScope) : Bool :=
-  decide (sc.m ∈ sc.p.unitModules) && decide ((sc.f, sc.d) ∈ Kernel.moduleDecls sc.p sc.m) &&
+  decide (sc.m ∈ sc.p.unitModules) &&
+    (Kernel.moduleDecls sc.p sc.m).any (fun x => decide (x = (sc.f, sc.d))) &&
     argumentsPass sc.pr sc.l3 sc.p && sc.d.writtenCalls.isEmpty && sc.d.initializerCalls.isEmpty
 
 /-- Such a declaration makes no construction, so its arguments have the
@@ -124,8 +125,9 @@ kinds and scope `kindChecks_of_scope` gives (#1415). -/
 theorem kindChecks_ready {pr : Params} {l3 : Kernel.L3Params} {p : Program} {m : ModId}
     {f : FileId} {d : DeclView} (ok : kindReady (Kernel.NameScope.of pr l3 p m f d) = true) :
     Kernel.L3.KindChecks (Kernel.NameScope.of pr l3 p m f d) := by
-  simp only [kindReady, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at ok
-  obtain ⟨⟨⟨⟨hm, hd⟩, pass⟩, calls⟩, inits⟩ := ok
+  simp only [kindReady, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, List.any_eq_true] at ok
+  obtain ⟨⟨⟨⟨hm, x, hd, same⟩, pass⟩, calls⟩, inits⟩ := ok
+  rw [same] at hd
   refine Kernel.L3.kindChecks_of_scope (Kernel.L3.ApplicationReports.inRecord hm hd)
     (argumentsPass_sound _ _ _ pass) ?_
   intro s id xs h
@@ -2935,7 +2937,7 @@ private def mainScope : Kernel.NameScope :=
   | .accept => true
   | _ => false
 
-example : ¬ ConstructionKnown mainScope := by
+example : ¬ Kernel.L3.ConstructionKnown mainScope := by
   intro known
   have h := known call.site (.prelude "Run") []
     ⟨some 0, call, .inl ⟨0, rfl, List.mem_of_getElem? (n := 0) (by rfl)⟩, rfl, ⟨some "v", rfl⟩,
