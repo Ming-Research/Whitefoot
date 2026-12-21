@@ -703,7 +703,7 @@ theorem replay_input :
   counts := counts_of (by decide +kernel)
   arguments := ⟨by decide +kernel, fun name _ => bindings_of (by decide +kernel) name⟩
   copies := fun i cl hcl => by simp [site] at hcl
-  places := fun i e a hi he hk _ _ => accesses_of (by decide +kernel) hi he hk
+  places := fun i e a hi he hk _ _ _ => accesses_of (by decide +kernel) hi he hk
 
 theorem replayed :
     JoinReplayed prog takeEnv site childId childEnd soloLaunch launchAt [resumeFrame] soloResumed where
