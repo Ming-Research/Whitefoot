@@ -8983,25 +8983,21 @@ returns and self transfers (`ExitRoots.lean`, `ExitLanding.lean`,
 longer proved separately, which removed `Tracks.keep`, `Tracks.transfer` and
 `binding_source`.
 
-**Which targets stand for a state.** A callee's reference parameter can
+**What the tracking says of a state.** A callee's reference parameter can
 select the caller's state. The analysis keeps one target for it, the
-parameter's own `.refParam p`, and no `.state` target (`passState`, whose
-callee frame is the example). `RootOK act (.refParam _) r` holds for every
-root that is no binding of this activation, a state included. So a state
-selection is tracked by `StateTarget`: the target's static root is `.state _`
-or `.refParam _` (`RootTracks.state`, `RootAligned.state`,
-`state_tracked_row`). A tracking that accepted `.state _` targets only would
-be false. The reading `trackedAt` of `Fixtures/StateRootsHeld.lean` checks
-this on every program of #1585 (`firstAtomic`, `statementInLoop`,
-`branchAndLoopInBlock`, `outsideBlock` in both variants, the caller of
-`interference`, `passState` in both variants, `selfPass`, `emptyRange`,
-`extraTarget`), reading a strand that waits at a join or an atomic header at
-the point where it resumes, as the proof does. Two controls refuse it: with
-`.refParam` targets not allowed it fails on `passState`, and with `.state`
-targets not allowed it fails on `firstAtomic`.
-What `RootOK` gives of a state is its kind only: `.state x` names the atomic
-binding, not the object `o` the actual selection names. #1628 has to tie the
-two by the holder's label, not by this tracking.
+parameter's own `.refParam p`, and no `.state` target (`passState` of
+`Fixtures/StateRootsHeld.lean`, whose callee frame is the example).
+`RootOK act (.refParam _) r` holds for every root that is no binding of this
+activation, a state included, so the tracking is true there, and a version
+that accepted `.state _` targets only would be false. What `RootOK` gives of
+a state selection is its kind only: `.state x` names the atomic binding, not
+the object `o` the actual selection names, and `RootOK act (.state _) r`
+asks only for some `o` with `r = .state o`. The plan had a corollary for
+#1628 that a valid holder whose actual selection names a state has a target
+with a `.state _` or `.refParam _` root. It was not written: the architect's
+report from #1628 (O5441) says that #1628 cannot use it, since it does not
+say which statement's binding the target is, and finds the statement by the
+frame's node label itself, and #1625 has no use for it either.
 
 **The three open points of the plan.**
 
@@ -9032,18 +9028,21 @@ two by the holder's label, not by this tracking.
    No case needed an argument of a class of root of its own, so neither A2
    nor B was needed.
 
-**What this gives to #1628 and #1625.** For a machine `m` that has not ended
-and a strand `st` of it, `ExitHistory.rootAligned_ready` gives `Ready R
-m.store st`, whose frames are `RootAligned`: the running frames at their
-points, and for a strand waiting at a join or an atomic header, with no
-queued work, the frames with the top one at the point where the strand goes
-on. `rootAligned_pending` is the case of a strand with queued work, which is
-at its actual point. `RootAligned.state` then gives each valid holder a
-state or reference-parameter target at the frame's analysis state, whenever
-its actual selection (a range's base included) names a state. The row's
-version is `rootTracked_row` and `state_tracked_row`. `tracked_row` and
-`aligned_pending` are their local-root consequences, with the types they had.
-The tracking does not change `StateRootsHeld`'s row, which stays open.
+**What this gives to the rest of `StateRootsHeld`.** For a machine `m` that
+has not ended and a strand `st` of it, `ExitHistory.rootAligned_ready` gives
+`Ready R m.store st`, whose frames are `RootAligned`: the running frames at
+their points, and for a strand waiting at a join or an atomic header, with
+no queued work, the frames with the top one at the point where the strand
+goes on. `rootAligned_pending` is the case of a strand with queued work,
+which is at its actual point, and `rootTracked_row` is the row's version, at
+the state the row leaves. Each says of every root a valid holder's actual
+selection reaches (a range's base included) that the holder keeps a
+compatible target. `tracked_row` and `aligned_pending` are their local-root
+consequences, with the types they had. The tracking does not change
+`StateRootsHeld`'s row, which stays open. The step-by-step induction of
+`ExitFrames.lean` (the `control`, `row` and `strand` cases of `Ready`) is the
+skeleton that #1642 generalizes to the step-by-step induction of the state
+origins.
 
 ## Instances found before block F's proofs
 

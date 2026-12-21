@@ -493,13 +493,6 @@ theorem rootTracked_row (d : RowRun C P Ty) : RootTracks d.store d.f.act d.outpu
 theorem tracked_row (d : RowRun C P Ty) : Tracks d.store d.f.act d.output :=
   (rootTracked_row d).tracks
 
-/-- A holder a row leaves valid, whose reference selects a shared state, has
-a target that can stand for one. -/
-theorem state_tracked_row (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.output.holders)
-    (valid : g.invalid = none) {o : ObjId} (p : RootPoints d.store d.f.act g.name (.state o)) :
-    Joins.Has (fun l => StateTarget l.root) g.targets :=
-  (rootTracked_row d).state hg valid p
-
 theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
     (mem : st ∈ m.strands) (due : st.pending ≠ []) : ∀ g ∈ st.frames, Aligned R m.store g :=
   fun g hg => (rootAligned_pending reach live mem due g hg).tracks

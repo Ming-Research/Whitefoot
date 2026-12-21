@@ -64,26 +64,6 @@ def RootTracks (store : Store) (act : ActId) (a : AState Ty) : Prop :=
 def RootAligned [DecidableEq Ty] (R : Realized C P Ty) (store : Store) (f : Frame P) : Prop :=
   atFrame R f fun _ a => RootTracks store f.act a
 
-/-- A target that can stand for a selection of shared state: the state
-itself, or a reference parameter, which a caller may have passed a state
-reference to. -/
-def StateTarget : SRoot → Prop
-  | .state _ => True
-  | .refParam _ => True
-  | _ => False
-
-theorem RootOK.stateTarget {s : SRoot} {o : ObjId} (h : RootOK act s (.state o)) :
-    StateTarget s := by
-  cases s with
-  | binding n =>
-    have eq : Root.state o = .binding act n := h
-    cases eq
-  | refParam => exact True.intro
-  | constant c =>
-    have eq : Root.state o = .constant c := h
-    cases eq
-  | state => exact True.intro
-
 /-- The local roots are the instance of `RootTracks` at the roots that are
 bindings of this activation. -/
 theorem RootTracks.tracks (h : RootTracks u act a) : Tracks u act a := by
@@ -99,23 +79,9 @@ theorem RootTracks.tracks (h : RootTracks u act a) : Tracks u act a := by
   case constant => simp [RootOK] at ok
   case state => simp [RootOK] at ok
 
-/-- A valid holder whose reference selects a shared state has a target that
-can stand for one. -/
-theorem RootTracks.state (h : RootTracks u act a) {g : Holder Ty} (hg : g ∈ a.holders)
-    (valid : g.invalid = none) {o : ObjId} (p : RootPoints u act g.name (.state o)) :
-    Joins.Has (fun l => StateTarget l.root) g.targets := by
-  obtain ⟨l, hl, ok⟩ := h g hg valid (.state o) p
-  exact ⟨l, hl, RootOK.stateTarget ok⟩
-
 theorem RootAligned.tracks [DecidableEq Ty] {R : Realized C P Ty} {f : Frame P}
     (h : RootAligned R u f) : Aligned R u f :=
   fun fn j b a pt hb ha => (h fn j b a pt hb ha).tracks
-
-theorem RootAligned.state [DecidableEq Ty] {R : Realized C P Ty} {f : Frame P}
-    (h : RootAligned R u f) :
-    atFrame R f fun _ a => ∀ g ∈ a.holders, g.invalid = none → ∀ o : ObjId,
-      RootPoints u f.act g.name (.state o) → Joins.Has (fun l => StateTarget l.root) g.targets :=
-  fun fn j b a pt hb ha _ hg valid _ p => (h fn j b a pt hb ha).state hg valid p
 
 theorem RootTracks.keep (h : RootTracks u act a)
     (preserved : ∀ name r, RootPoints v act name r → RootPoints u act name r) :
