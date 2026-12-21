@@ -722,15 +722,30 @@ def sameRoots (store : Store) (place : String → Option Place) : List String �
   | r :: rs, k :: ks => sameHeld (heldAt store place r) k && sameRoots store place rs ks
   | _, _ => false
 
-/-- The truth a conditional at a point selects, read from the store its step
-reads: its condition's value, or at the point after a call the call's
-result. The state monitor reads it only where both of the conditional's
-edges reach one point. -/
-def branchTruth {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : ActId) (pt : SourcePt) (store : Store) : Option Bool :=
-  let ofBool : Held → Option Bool := fun h =>
+/-- The edge a conditional or a `match` at a point takes, numbered as the
+symbolic code numbers a point's edges (`SymEdge.k`): 0 where a conditional's
+condition is true and 1 where it is false, the arm's index for a `match`. It
+is read from the store its step reads: the condition's or the scrutinee's
+value, or at the point after a call the call's result. The state monitor reads
+it only where several edges from the point reach one point. -/
+def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : ActId) (pt : SourcePt) (store : Store) :
+    Option Nat :=
+  let ofBool : Held → Option Nat := fun h =>
     match h with
-    | .owned (.agg false 1 .nil) => some true
-    | .owned (.agg false 0 .nil) => some false
+    | .owned (.agg false 1 .nil) => some 0
+    | .owned (.agg false 0 .nil) => some 1
+    | _ => none
+  let ofArm : Tree → Held → Option Nat := fun s h =>
+    match h with
+    | .owned v => (selectArm c.code.params c.code.source (armsOf s) v).toOption
+    | _ => none
+  -- The value of the expression a conditional or a match tests at its point.
+  let tested : SourceFn → Tree → Tree → Option Held := fun f s e =>
+    let row : Row Held :=
+      withExpr c.code.params c.code.source act (scopeAt f pt.pos) (s.tokens.length * 4 + 8) e
+        fun h => .finish (.goto h)
+    match execRow reach row store [] with
+    | .ok _ _ (.goto h) => some h
     | _ => none
   match c.code.source.fn? pt.fn with
   | some f =>
@@ -738,16 +753,13 @@ def branchTruth {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : A
     | some s0, 0 =>
       let s := s0.stmt
       match s.prod, s.kids.find? (·.prod == "expr") with
-      | "if_stmt", some cnd =>
-        let row : Row Held :=
-          withExpr c.code.params c.code.source act (scopeAt f pt.pos) (s.tokens.length * 4 + 8) cnd
-            fun h => .finish (.goto h)
-        match execRow reach row store [] with
-        | .ok _ _ (.goto h) => ofBool h
-        | _ => none
+      | "if_stmt", some cnd => (tested f s cnd).bind ofBool
       | _, _ => none
     | some s0, 1 =>
-      if s0.stmt.prod == "if_stmt" then (store.get? (Place.binding act "%result")).bind ofBool else none
+      let s := s0.stmt
+      let result := store.get? (Place.binding act "%result")
+      if s.prod == "if_stmt" then result.bind ofBool
+      else none
     | _, _ => none
   | none => none
 
@@ -836,9 +848,9 @@ iteration, and the call's result; each value it makes is set in the table
 its kind in the state it reaches names, a version with no cases in `base`,
 any other in `own`, from the root that holds it, placed where its reference
 points for a root reached through a reference. Where two edges from `src`
-reach the point, the conditional's truth chooses between them. -/
+reach the point, the edge the conditional or the `match` takes chooses between them. -/
 def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
-    (truth : Unit → Option Bool) (result : Option Held) (store entry : Store) : Cover :=
+    (selected : Unit → Option Nat) (result : Option Held) (store entry : Store) : Cover :=
   let (prior, others) := takeWitness act cv.acts
   let cv := { cv with acts := others }
   let w : Witness := match src, prior with
@@ -859,7 +871,7 @@ def arriveAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (src :
       | some hop =>
         let chosen := match hop.cands with
           | [x] => some x
-          | cands => cands.find? fun (e : MonitorEdge σ) => e.arrival.branch == truth ()
+          | cands => cands.find? fun (e : MonitorEdge σ) => e.arrival.choice == selected ()
         match chosen with
         | none =>
           (cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
@@ -1014,9 +1026,9 @@ def returnValue {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : 
 
 /-- The state monitor's record after an arrival. -/
 def Watch.arrive {σ : StateSetting} (w : Watch) (c : Case σ) (act : ActId) (src : Option SourcePt) (dst : SourcePt)
-    (truth : Unit → Option Bool) (result : Option Held) (store : Store) : Watch :=
+    (selected : Unit → Option Nat) (result : Option Held) (store : Store) : Watch :=
   let entry := (List.lookup act w.entries).getD store
-  { w with cover := arriveAt c w.cover act src dst truth result store entry }
+  { w with cover := arriveAt c w.cover act src dst selected result store entry }
 
 /-- The arrival of a strand's start or of an activation's entry, in the store
 `m'` has: its entry store is kept, the function's requirements and what the
@@ -1087,11 +1099,11 @@ def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) :
     | .transfer =>
       let w := passes c g.act g.point.1.fn g.point.2 m'.store w
       let src := ((w.cover.acts.lookup g.act).map (·.last)).orElse fun _ => a.stepped.map (·.point.1)
-      let truth : Unit → Option Bool := fun _ =>
+      let selected : Unit → Option Nat := fun _ =>
         match src, m.strand? a.strand with
-        | some p, some st => branchTruth c st.reach g.act p m.store
+        | some p, some st => selectedEdge c st.reach g.act p m.store
         | _, _ => none
-      w.arrive c g.act src g.point.1 truth none m'.store
+      w.arrive c g.act src g.point.1 selected none m'.store
     | .enter => enterAt c g m'.store w
 
 /-- The monitor's record before a run: no relation evaluated. -/

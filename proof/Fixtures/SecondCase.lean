@@ -579,6 +579,29 @@ private def fieldLoop (target : String) := ["  let s = 0_u64;", "  loop {", "   
 #guard sameWrites (headerWritesAt (fieldLoop "s.Pair.x") [4]) [(sRoot, [.payload "Pair" "x"])]
 #guard sameWrites (headerWritesAt (fieldLoop "s") [4]) [(sRoot, [])]
 
+-- A `match` has an edge for each of its arms, or for none: where an arm
+-- names a constant its point is incomplete, and where every arm has an edge
+-- the match is complete and each arm's edge is needed to say so [STATE-1].
+private def matchIn (arms : List String) : Option Tree :=
+  replaceFill (["  let m = 0_u64;", "  let k = 0_u64;", "  match m {"] ++ arms ++ ["  }"])
+private def matchPoint : SourcePt := { fn := "main", pos := [3] }
+private def supportedArms := ["    0_u64 => {", "      set k = 1_u64;", "    }", "    else => {", "      set m = 2_u64;", "    }"]
+private def emptyArms := ["    0_u64 => {", "    }", "    else => {", "    }"]
+private def constArms := ["    limit => {", "      set k = 1_u64;", "    }", "    else => {", "      set m = 2_u64;", "    }"]
+private def flowOf (t : Tree) (drop : Option Nat := none) : List SourcePt :=
+  let src := readSource t
+  let c := secondCaseSymOf src
+  let states := statesOf c secondCaseDerives
+  let broken := { c with arrivals := c.arrivals.map fun (key, es) =>
+    (key, if key.1 == matchPoint then es.filter fun e => e.choice != drop else es) }
+  incompleteFlow secondCaseParams src broken states
+#guard (matchIn supportedArms).any fun t => (flowOf t).isEmpty
+#guard (matchIn emptyArms).any fun t => (flowOf t).isEmpty
+#guard (matchIn supportedArms).any fun t => flowOf t (some 1) == [matchPoint]
+#guard (matchIn emptyArms).any fun t => flowOf t (some 0) == [matchPoint]
+#guard (matchIn constArms).any fun t => (flowOf t).contains matchPoint
+#guard (matchIn constArms).any fun t =>
+  (secondCaseSymOf (readSource t)).arrivals.all fun (key, _) => key.1 != matchPoint
 -- An inner counted loop can be left, so its body's write reaches both headers;
 -- before a `return` in its body it reaches neither, and before a `continue`
 -- of the outer loop it reaches the outer header only.
