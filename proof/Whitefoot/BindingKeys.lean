@@ -120,6 +120,21 @@ theorem source_key (h : scopeOf sc r b = some src) :
   obtain ⟨hd, hs, mem, _⟩ := source_keys h
   exact ⟨hd, hs, mem⟩
 
+/-- A declaration of one of a module's records has its scope's key. -/
+theorem decl_key {p : Modules.Program} {m : ModId} {f : FileId} {d : DeclView}
+    (hf : f ∈ p.recordsOf m) (hd : d ∈ (p.view f).decls) (pr : Modules.Params) (l3 : L3Params) :
+    key (NameScope.of pr l3 p m f d) ∈ keys p := by
+  unfold Modules.Program.view at hd
+  cases hv : p.records.lookup f with
+  | none =>
+    rw [hv] at hd
+    exact (List.not_mem_nil hd).elim
+  | some v =>
+    rw [hv] at hd
+    unfold keys
+    exact List.mem_flatMap.mpr ⟨(f, v), stored hv,
+      List.mem_flatMap.mpr ⟨m, home hf, List.mem_map.mpr ⟨d, hd, rfl⟩⟩⟩
+
 /-- The checker keys both binding memos by reference and declaration.
 Projecting the cover can repeat a key without losing any lookup. -/
 def bindingKeys (p : Modules.Program) : List BindingKey :=
