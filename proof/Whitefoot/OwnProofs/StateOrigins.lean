@@ -66,7 +66,7 @@ the argument temporary of a reference parameter, selects has an origin. -/
 def originsAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) (act : ActId)
     (b : Body Ty) (j : Nat) (a : AState Ty) : Prop :=
   ∀ o, ((∃ h ∈ a.holders, h.invalid = none ∧ selectsState store act h.name o) ∨
-      ∃ (i : Nat) x t, b.params[i]? = some (x, t, .ref) ∧ selectsState store act (tempName "arg" i) o) →
+      ∃ (i : Nat) (x : String) (t : Ty), b.params[i]? = some (x, t, .ref) ∧ selectsState store act (tempName "arg" i) o) →
     stateOrigin held trace act b j o
 
 /-- What the run keeps at a frame, which implies `originsAt`: a valid holder's
