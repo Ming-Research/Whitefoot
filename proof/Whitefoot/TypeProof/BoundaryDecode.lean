@@ -220,8 +220,6 @@ def stoks (gens : List String) : WTok → List STok
 theorem toks_eq (gens : List String) (w : TyW) : w.toks gens = w.flatMap (stoks gens) := by
   unfold Modules.TyW.toks
   congr 1
-  funext t
-  all_goals (cases t <;> rfl)
 
 /-- The image of a written token: the normalized tokens it writes. -/
 def tokImg (res : Modules.Path → String) (ns : Modules.Names) (t : WTok) : List NTok :=
@@ -272,7 +270,8 @@ def Valid : WTok → Prop
 
 theorem termStok_nonlit (gens : List String) (n : String) : ∀ s, termStok gens (.name n) ≠ .lit s := by
   intro s e
-  by_cases h : gens.contains n = true <;> simp [termStok, h] at e
+  simp only [termStok] at e
+  split at e <;> cases e
 
 theorem termImg_head {res : Modules.Path → String} {ns : Modules.Names} (hat : ns.atoms = [])
     (t : CTerm) : isHead (Modules.ntok res ns (termStok ns.gens t)) = true := by
