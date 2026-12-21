@@ -945,10 +945,11 @@ def oldHeldB (holding : List ObjId) (a : Access) : Bool :=
   | .state o => holding.contains o
   | _ => true
 
-/-- `ChildSources.held` corrected: or the object was born under the child `z`. -/
-def correctedHeldB (z : StrandId) (holding : List ObjId) (a : Access) : Bool :=
+/-- `ChildSources.held` corrected: or the object was born under the child `z`
+and the actual launch `start` has no such object. -/
+def correctedHeldB (start : Machine P) (z : StrandId) (holding : List ObjId) (a : Access) : Bool :=
   match a.place.root with
-  | .state o => holding.contains o || z.isPrefixOf o.1
+  | .state o => holding.contains o || (z.isPrefixOf o.1 && (start.obj? o).isNone)
   | _ => true
 
 /-- Whether an access names the state of an object. -/
@@ -987,12 +988,12 @@ def memberReturn : Option (Machine Pt) :=
     let m ← memberReturn
     let st ← s.strand? []
     some ((childAccessesB s m).any fun a => namesStateB a && !oldHeldB st.reach.holding a)) == some true
--- Corrected: the object was born under the child, and every access of its
--- return names such an object or one held.
+-- Corrected: the object was born under the child and the launch has none such,
+-- and every access of its return names such an object or one held.
 #guard (do
     let s ← memberLaunch
     let m ← memberReturn
     let st ← s.strand? []
-    some ((childAccessesB s m).all (correctedHeldB [0] st.reach.holding))) == some true
+    some ((childAccessesB s m).all (correctedHeldB s [0] st.reach.holding))) == some true
 
 end Probe.ConcurrencyCounterexamples
