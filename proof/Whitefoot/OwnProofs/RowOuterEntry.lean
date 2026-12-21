@@ -57,7 +57,12 @@ theorem covers_antisymm {a b : Place} (hab : a.covers b = true) (hba : b.covers 
   obtain ⟨r1, p1⟩ := ov_covers_iff.mp hab
   have p2 := (ov_covers_iff.mp hba).2
   have eq : a.path = b.path := p1.eq_of_length (Nat.le_antisymm p1.length_le p2.length_le)
-  exact place_below r1.symm (by rw [eq, List.append_nil])
+  cases a
+  cases b
+  simp only at r1 eq
+  subst r1
+  subst eq
+  rfl
 
 /-- A place covering a child of `p` covers `p` or is that child. -/
 theorem cover_one {t p : Place} {a : Nat} (h : t.covers (p.below [a]) = true) :
@@ -332,7 +337,7 @@ theorem slotFilled_same {s u : Store} {rt rt' : Root → Option Ty} {p : Place} 
 /-- A place that is no slot of a storage counts as filled in every store. -/
 theorem slot_cases (e : Place) :
     (∀ (s : Store) (rt : Root → Option Ty), slotFilled tc s rt e = true) ∨
-      ∃ p j, e = p.below [Layout.slots, j] := by
+      ∃ (p : Place) (j : Nat), e = p.below [Layout.slots, j] := by
   cases path : e.path.reverse with
   | nil => exact .inl fun s rt => by simp [slotFilled, path]
   | cons j rest =>
@@ -340,11 +345,12 @@ theorem slot_cases (e : Place) :
     | nil => exact .inl fun s rt => by simp [slotFilled, path]
     | cons k tail =>
       by_cases eq : k = Layout.slots
-      · subst k
-        refine .inr ⟨⟨e.root, tail.reverse⟩, j, ?_⟩
+      · subst eq
+        refine .inr ⟨⟨e.root, tail.reverse⟩, j, place_below rfl ?_⟩
         have rev := congrArg List.reverse path
-        simp at rev
-        exact congrArg (fun xs => (⟨e.root, xs⟩ : Place)) rev
+        rw [List.reverse_reverse] at rev
+        rw [rev]
+        simp
       · exact .inl fun s rt => by simp [slotFilled, path, eq]
 
 /-- A fitting window counts each slot holding a value as filled [WIN-1]. -/
@@ -505,9 +511,13 @@ theorem lookup_record {act : ActId} {g : String} {o : Option Sel} :
         | binding a x =>
           by_cases ha : a = act
           · subst ha
-            simp [boundSoFar, List.lookup] at h
-            obtain ⟨rfl, eq⟩ := h
-            exact ⟨ts, base, List.mem_cons_self, eq⟩
+            cases hgx : g == x with
+            | false => simp [boundSoFar, List.lookup, hgx] at h
+            | true =>
+              have gx : g = x := beq_iff_eq.mp hgx
+              subst gx
+              simp [boundSoFar, List.lookup] at h
+              exact ⟨ts, base, List.mem_cons_self, h⟩
           · simp [boundSoFar, ha] at h
         | _ => simp [boundSoFar] at h
 
@@ -582,10 +592,12 @@ theorem origin_last {P : Type} {reach : StrandReach} {start row : Row P} {initia
     (initial.root? r = some held ∧ ¬ BindsRoot r prior) ∨ RowEvent.refBind r ts held.base ∈ prior := by
   induction path with
   | entry => exact .inl ⟨hr, fun ⟨_, _, h⟩ => by cases h⟩
-  | step prev step ih =>
-    have before := fun a value (h : RowEvent.access a value ∈ _) => claims a value (List.mem_append.mpr (.inl h))
-    have here := fun a value (h : RowEvent.access a value ∈ _) => claims a value (List.mem_append.mpr (.inr h))
-    by_cases hb : BindsRoot r _
+  | @step row₁ s₁ acc₁ a₁ added₁ next₁ t₁ prev step ih =>
+    have before := fun a value (h : RowEvent.access a value ∈ acc₁) =>
+      claims a value (List.mem_append.mpr (.inl h))
+    have here := fun a value (h : RowEvent.access a value ∈ added₁) =>
+      claims a value (List.mem_append.mpr (.inr h))
+    by_cases hb : BindsRoot r added₁
     · obtain ⟨ts', base', hm⟩ := hb
       obtain ⟨_, place, _⟩ := step.binding_write hm
       refine .inr (List.mem_append.mpr (.inr ?_))
@@ -825,7 +837,7 @@ theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d
   have fit : selFitsExcept d.R.tc d.m.store [] u (rootSel d.m.store d.f.act (.refParam x)) = true := by
     have h := List.all_eq_true.mp agree.1.1.1.1.2 _ hp
     simpa [row] using h
-  unfold rootSel at fit
+  simp only [rootSel] at fit
   rw [saved] at fit
   cases v with
   | owned _ => simp [Held.targets] at hz
@@ -964,7 +976,7 @@ theorem occupancy_kept (d : RowContext C P Ty) {p : Place} {j : Nat}
       slotFilled d.R.tc d.m.store (RowKept.startTy d) (p.below [Layout.slots, j]) := by
   obtain ⟨x, u, v, _, row, saved, hz⟩ := entry_parts d he
   have rootEq : d.R.rootTy d.st.frames d.store p.root = RowKept.startTy d p.root :=
-    EntriesTyped.rootTy_kept d row saved hz
+    EntriesTyped.rootTy_kept (z := p.below [Layout.slots, j]) d row saved hz
   have notP : ∀ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers p = true → False :=
     fun z hz zp => entry_not_above outer hz zp
   have safeP : ∀ w : RowAccess d.toRowRun, w.access.writes = true →
@@ -983,12 +995,13 @@ theorem occupancy_kept (d : RowContext C P Ty) {p : Place} {j : Nat}
       intro w i wr nc cov
       rcases cover_one cov with cp | eqw
       · exact safeP w wr nc cp
-      · obtain ⟨z, hz', zc, ty, typed⟩ := write_source d he w wr nc (congrArg Place.root eqw)
+      · have er := congrArg Place.root eqw
+        obtain ⟨z, hz', zc, ty, typed⟩ := write_source d he w wr nc er
         rw [eqw] at zc
         rcases cover_one zc with zp | zeq
         · exact notP z hz' zp
         · subst zeq
-          exact word_untyped hT occ (fun c h => nc c ((congrArg Place.root eqw).trans h)) typed
+          exact word_untyped hT occ (fun c h => nc c (er.trans h)) typed
     simp only [descriptor, words_kept d safeW]
 
 /-- The target of a reference variable valid on entry is typed and fits
@@ -1059,7 +1072,7 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
       obtain ⟨_, l, hl⟩ := ov_covers_iff.mp tp
       have step := RowKept.walk_suffix l t.path walkT
       have tEq : (⟨p.root, []⟩ : Place).below t.path = t :=
-        (place_below proot.symm (List.nil_append _).symm).symm
+        (place_below (p := ⟨p.root, []⟩) (l := t.path) proot.symm (List.nil_append _).symm).symm
       rw [hl, walkP, tEq, RowKept.walk_owned hvt] at step
       have hat : vt.at? l = some vp := at_of_get hvt (by rw [← place_below proot hl.symm]; exact hvp)
       obtain ⟨m, fitP⟩ := fit_project l fitvt step.symm hat
@@ -1115,7 +1128,7 @@ theorem rootSel_targets {st : Store} {act : ActId} {y : String} {x : Sel}
     (h : rootSel st act (.refParam y) = some x) :
     ∀ q ∈ x.places, q ∈ heldTargets st (.binding act (entryName y)) := by
   intro q hq
-  unfold rootSel at h
+  simp only [rootSel] at h
   unfold heldTargets
   cases hr : st.root? (.binding act (entryName y)) with
   | none => simp [hr] at h
@@ -1282,7 +1295,7 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
               rw [split] at whole
               have h1 := List.length_pos_of_mem he'
               have h2 := congrArg List.length whole
-              simp only [List.length_append, List.length_cons, List.length_singleton] at h2
+              simp only [List.length_append, List.length_cons, List.length_nil] at h2
               omega
             | _ => simp at ha
         have gin := EntryHolder.earlier_of_unbound (h := g) (input := d.input) d.context pre free valid gmem
@@ -1298,7 +1311,7 @@ read only the records before their event. -/
 theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
     d.store d.events d.ctl d.result (fun _ acc => RecordsTraced d acc)
-    (fun _ _ _ mem => absurd mem (List.not_mem_nil _)) ?_
+    (fun _ _ _ mem => absurd mem List.not_mem_nil) ?_
   intro row u0 acc a added next t path step rest ih
   intro r ts base mem user q hq
   rcases List.mem_append.mp mem with old | new
