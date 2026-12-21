@@ -1,0 +1,39 @@
+# Temporary: prints every Lean warning of the model build (#1650); removed before the merge.
+name: tmp-lean-warnings
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  warnings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Restore main's Lake build directory
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the model and list the warnings
+        working-directory: proof
+        run: |
+          echo "cache matched: ${{ steps.lake-cache.outputs.cache-matched-key }}"
+          set +e
+          perl ../.github/run-check.pl tmp-lean-warnings lake build Whitefoot 2>&1 | tee "$RUNNER_TEMP/build.log" | tail -n 5
+          echo "build exit: ${PIPESTATUS[0]}"
+          echo "== warning lines: $(grep -c 'warning:' "$RUNNER_TEMP/build.log")"
+          echo "== by linter"
+          grep 'warning:' "$RUNNER_TEMP/build.log" | grep -o '\[linter[^]]*\]' | sort | uniq -c | sort -rn
+          echo "== by file"
+          grep 'warning:' "$RUNNER_TEMP/build.log" | sed -E 's/^warning: ([^:]*):.*/\1/' | sort | uniq -c | sort -rn
+          echo "== all warnings"
+          grep -A3 'warning:' "$RUNNER_TEMP/build.log" | cut -c1-260
