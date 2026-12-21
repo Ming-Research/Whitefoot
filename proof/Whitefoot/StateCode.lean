@@ -1322,7 +1322,8 @@ only its operands and its result (L5, L3); the truth type's variants are
 a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
-measures, a type with elements has the measure `len`, and a named const's
+measures, an integer type has no referent, a type with elements has the
+measure `len`, and a named const's
 bounds hold its folded value (L3); `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
@@ -1392,6 +1393,9 @@ structure StateLaws (σ : StateSetting) : Prop where
     ∀ (ps : Parts) (z : Int),
       (σ.slot (σ.projectionTy ty) (.agg false 0 ps) z).map (σ.toRelSetting.slotPath (σ.projectionTy ty)) =
         if 0 ≤ z ∧ z.toNat < ps.length then some [z.toNat] else none
+  /-- An integer type, a range clause's bound variable's among them, has no
+  referent (L3). -/
+  int_no_referent : ∀ (b : Nat) (s : Bool), σ.referent (σ.int b s) = none
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true

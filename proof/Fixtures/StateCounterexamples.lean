@@ -3493,7 +3493,13 @@ def body : Option Stated := clause.checkedValues cfg m
 
 #guard (statedFailure rel ctx .requirement clause).isNone
 #guard clause.readUses.all fun u => (u.mapped m).isSome
-#guard decideStated rel source clause == body.any fun b => decideStated rel values b
+-- The setting gives an integer type a referent, which
+-- `StateLaws.int_no_referent` excludes, and the source and its rewrite
+-- disagree.
+#guard (rel.referent (rel.int 64 true)).isSome
+#guard decideStated rel source clause && !(body.any fun b => decideStated rel values b)
+-- Where the integer type has no referent, formation refuses the clause.
+#guard (statedFailure RelProbe.setting { params := [("i", T.ref u64)] } .requirement clause).isSome
 
 end BoundReferent
 
