@@ -33,7 +33,7 @@ A Linux stage budgets each CPU model with 20+ exit-0 runs at 1.1 Ã— max + (max â
 - rejected: an agent proposed budgets taken from the main line's recent stage times per model; the owner rejected it, because two models lack enough main-line runs, so it cannot replace the table, and small steps of growth would be absorbed unseen.
 - rejected: an agent proposed timing every push's gate against its merge base; the owner rejected it, because it doubles every job's builds and cases to detect growth that a fixed budget detects beyond a stage's headroom.
 - replaced: The rule over every row's own seconds was on main; the architect changed it for the owner, because the seconds of a restored Lean build follow its rebuild's size, so its row takes seconds normalized to its estimate (data: `research/investigations/test-economy/lean-stage-budgets.md`).
-- rejected: an agent proposed recomputing a row at once from its latest 50 readings when they mixed runs from before and after self-tests joined its stage; the architect rejected it for the owner, because the margin over the median then counted the growth itself (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: an agent proposed recomputing a row at once from 50 readings mixing runs before and after self-tests joined its stage; the architect rejected it for the owner, because the margin then counted the growth itself (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision a-class-budget-margin-follows-its-own-spread
 A class's margin grows with its own spread above its median: the unit group's quiet classes keep +26% to +42% headroom, under the 57% once refused, and EPYC 9V74, whose runs vary most, +74%.
