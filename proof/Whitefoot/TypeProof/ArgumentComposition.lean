@@ -14,6 +14,8 @@ statement. -/
 
 namespace Kernel.L3
 
+open ApplicationReports
+
 theorem kindChecks_of_scope {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
     (constructions : ConstructionKnown sc) : KindChecks sc := by
   have reports := reports_of v pass

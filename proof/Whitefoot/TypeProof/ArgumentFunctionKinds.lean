@@ -18,6 +18,7 @@ interface's functions, since the forwarded binders hold no function. -/
 
 namespace Kernel.L3
 
+open ApplicationReports
 open ArgumentExpansion (Slice Actuals)
 open Modules (Site TyW WTok)
 

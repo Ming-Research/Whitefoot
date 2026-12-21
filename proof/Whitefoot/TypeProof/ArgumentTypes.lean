@@ -12,6 +12,7 @@ that identity. Its integers and floats come from primitive keywords. -/
 
 namespace Kernel.L3
 
+open ApplicationReports
 open ArgumentExpansion (Slice Actuals)
 open Modules (Site TyW WTok ModId FileId DeclView)
 
