@@ -669,7 +669,8 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
       s.root? (.binding act g.name) = some held → held.targets = some ts →
       g.targets.any (fun l => locHolds tc val s act l ts held.base) = true →
       g.targets.any (fun l => locHolds tc val' s' act l ts held.base) = true)
-    (htrace : ∀ g ∈ a.holders, g.invalid = none →
+    (htrace : ∀ g ∈ a.holders, g.invalid = none → ∀ held ts,
+      s.root? (.binding act g.name) = some held → held.targets = some ts →
       refValid trace (.binding act g.name) = true → refValid trace' (.binding act g.name) = true)
     (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
     frameAgrees tc val' s' trace' rt b act holes releasing a waiting = true := by
@@ -700,7 +701,7 @@ theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
             obtain ⟨⟨⟨hl, hp⟩, hrv⟩, hfit⟩ := hm
             have hh : HeldIn Z held := hholder g hg hv held hr
             have hq := heldIn_targets hh ht
-            refine ⟨⟨⟨hloc g hg hv held ts hr ht hl, fun q hq' => ?_⟩, htrace g hg hv hrv⟩, ?_⟩
+            refine ⟨⟨⟨hloc g hg hv held ts hr ht hl, fun q hq' => ?_⟩, htrace g hg hv held ts hr ht hrv⟩, ?_⟩
             · exact (h.placeExists (r := q.root) q.path (hq q hq')).trans (hp q hq')
             · rw [heldFits_congr h hh]; exact hfit
 
