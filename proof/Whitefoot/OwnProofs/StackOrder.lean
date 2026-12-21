@@ -755,7 +755,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
     simp only [stepActs, Bool.and_eq_true] at acts
     have matched := acts.1.2
     rw [single] at matched
-    have recs := (stepLeaves_parts hl).1
+    have recs := (stepLeaves_parts hl).refBindsMatch
     unfold refBindsMatch at recs
     simp only [Bool.and_eq_true] at recs
     have matchRec := recs.2
@@ -1371,6 +1371,11 @@ theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P
       | (cases h; simpa only [Machine.emit_store] using refs)
       | (rename_i hw; cases h; simp only [setStrand_store]; exact Plain.lifecycle refs hw rfl)
       | (cases h; exact refs)
+      | (cases h
+         simp only [setStrand_store, Machine.lastReturn_store]
+         split
+         · exact refs
+         · exact refs.drop _)
   | cons g rest =>
     simp only [applyControl] at h
     repeat' split at h
@@ -1625,7 +1630,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
           obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hrz
           simp only [stepActs, Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have pushed := pushOf (post.closed f.act) hcm (stepLeaves_parts hleaves).2.2.1
+          have pushed := pushOf (post.closed f.act) hcm (stepLeaves_parts hleaves).callArgsMatch
           simp only [hfr, res] at hu
           obtain ⟨M1, x, accs, eff, hM1s, hM1c, hM1t, hxf, hxr, hu⟩ : ∃ (M1 : Machine P)
               (x : Strand P) (accs : List Access) (eff : List Effect), M1.strands = m.strands ∧
@@ -1700,6 +1705,12 @@ theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
 
+/-- Only bindings hold references. -/
+theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+    (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
+  obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  exact ⟨b, x, e⟩
+
 /-- Even a location referring to an entry copy by name, without the
 parameter's position, reads a selection outside this activation. -/
 theorem passedOutsideAt {m : Machine P} (h : R.Reached m) (act : ActId) :
@@ -1749,7 +1760,7 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   have refs := rowRefs d.reached d.running (reached d.reached).1 d.result
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
-  have pushed := pushOf (refs.closed d.f.act) acts.2 (stepLeaves_parts d.stepChecks.2).2.2.1
+  have pushed := pushOf (refs.closed d.f.act) acts.2 (stepLeaves_parts d.stepChecks.2).callArgsMatch
   obtain ⟨_, _, found, _, _, callers, frames⟩ := d.running
   have stack := (reached d.reached).2 d.st (List.mem_of_find?_eq_some found)
   have fr := stack.frames

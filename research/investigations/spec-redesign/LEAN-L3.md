@@ -340,7 +340,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
-| 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
+| 12 #1060 | `Graph.lean`, `GraphEdges.lean`, `GraphSites.lean`, `GraphPaths.lean` | [Written graph](#the-written-graph-1060), `writtenEdges` proves `WrittenEdges` including rejection sites | Merged reader and discovery lemmas, no other statement assumed |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
 | 13a to 13e | [Instance finiteness](#instance-finiteness-1061) | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields` | 2, 10, 12, L13 |
 | 13f #1273 | `InstanceFiniteness.lean` | `instancesFinite_of` proves `InstancesFinite` and `partTypesFinite_of` proves `PartTypesFinite` | Both take 10 (`LookupExtendsResolve`), 12 (`WrittenEdges`) and L13 (`Modules.AcceptedGraphAcyclic`). Only the latter takes 2 (`ExpandedArguments`) and 10's `LookupByRoleOnly`. |
@@ -355,9 +355,9 @@ supply, so its row names piece 11 as a whole.
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, shared statements and composition | #1562 and #1563 for `LayoutCycleDecides`, all three for `LayoutCyclesBelow`, #1563 and #1564 for agreement used by #1558 |
-| 16.2 #1562 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
-| 16.3 #1563 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields, agreement of field decisions and traversals | Indexed steps and search of 16.1 |
-| 16.4 #1564 | `CycleReports.lean` | `LayoutReportsExact` for eligible fields, diagnostics and agreement of reports | Traces and reporting of 16.1, lookup |
+| 16.2 #1562 | `CycleFields.lean`, `CycleRoutes.lean` | `layoutFieldsRetained_of` proves `LayoutFieldsRetained` for regular inventories; `route_dependencyBack` proves that a recorded route is a dependency path | `ExpandedArguments`, `WrittenEdges` (#1060) and `Modules.AcceptedGraphAcyclic`; merged lemmas of 13a, 13c, 13e and #1321 |
+| 16.3 #1563 | `CycleSearch.lean` | `layoutSearchExact` proves [`LayoutSearchExact`](#layout-search-1563) for both queries on every inventory: replay, the exact path in `layoutCycles`, completeness, excluded fields, and agreement of field decisions and traversals (`layoutSearchAgreement`) | No open premise. Uses the indexed steps and search of 16.1, `route_dependencyBack` of 16.2 and the cycle lemmas in `RootCycles.lean` (#1322) |
+| 16.4 #1564 | `CycleReports.lean` | [`layoutReportsExact`](#reporting-proof-1564) proves `LayoutReportsExact`: eligible fields, diagnostics and agreement of reports; `layoutCyclesBelow_of_fields` joins it with 16.3 | No open premise. Uses traces and reporting of 16.1 and `lookupByRoleOnly`. |
 | 17 #1065 | `Layout.lean` | `layoutDecides`, `ceilingWellFormed`, `allocSizeTotal` and `layoutAcyclicWellFormed_of` | Only the last takes `PartTypesFinite` (13f), using the cycle lemmas in `RootCycles.lean` (#1322). The decision uses `summaryFixedPoint` (4) and the parameter demand proof in `Capabilities.lean`. |
 | 18 #1066 | `Release.lean` | `releasePartsDecides_of` proves `ReleasePartsDecides` with substituted zero conditions | 13f (`PartTypesFinite`) |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
@@ -697,6 +697,170 @@ comparison commits. The seven guards in the first run belong to #1050
 type), #1064 (both layout cycles) and #1066 (release). The three further
 guards belong to #1060 (plain and grouped) and #1062 (the entry). Each repair
 must exercise the same required answers before and after the change.
+
+### The written graph (#1060)
+
+FN-6 uses the entire expanded sequence for parameter positions. In
+[the comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/50567331876/job/156031071751)
+the old per-kind counters admitted both permutations, with and without
+the group. The type projection also admitted the free const in
+`Array<u8, n>`. For the growing mutual call the report gave only the
+first two vertices and no repair. The new slot check uses the writer's
+and receiver's headers, with `ArgumentTable.check_eq` relating it to
+`admitted`. No execution closure or bound on instances enters this proof.
+
+The following are the reuse points for the restricted-input proof
+(#1561). Names are in `Kernel.L3.WrittenGraph` unless qualified.
+
+- `build pr l3 p ms` selects scopes by module membership. `mem_templates`
+  retains both a declared signature and a definition. `mem_edgesOf`
+  characterizes `WrittenAt` using `Discovery.mem_uses`, `FullArguments.reads`
+  and `mem_origins`. Forgetting the supplying site gives exactly `Written`
+  by `L3.written_iff_located`.
+  `mem_build` gives both directions of `DependencyIn` for any module list,
+  hence `DependencyOf` for the unit. The singleton version is the one
+  that `moduleStaged` uses.
+- `supply_origin` exposes a concrete seed and a path of forwarded
+  function slots. `mem_supplies` recovers exactly `Supplies` at queried
+  slots. `supplier_module` and `dependency_module` put the writer in the
+  selected modules and the unit. The origin site locates the report even
+  if an arbitrary record puts it in an unrelated file. The site does
+  not establish module membership.
+- `paths_spec` supplies predecessor walks and forward route evidence.
+  `report_complete` and `report_sound` relate `faults` to `Invalid` and
+  `ReportsChange` given exact membership for the module's graph.
+  None of these lemmas requires `Formed`. Membership alone does not give
+  equality of the ordered report lists for two different inputs.
+- `module_filter` uses `ArgumentsPass` and module membership to isolate
+  the exact FN-6 subsequence of `moduleStaged`. `decides` and `passes_iff`
+  use `ArgumentsPass`, supplied by `Formed.arguments` in
+  `Kernel.writtenEdges`. This work does not assume a source projection
+  for the raw-record comparison or prove invariance under input restriction.
+
+The repeated binding chain in `Fixtures/Chapter6Testing.lean` exposed
+two distinct costs. The original `ReportsChange` required `reprStr` on
+the expanded argument. Its [counterexample](https://github.com/Ming-Research/Whitefoot/actions/runs/50568148629/job/156033606228)
+printed `plain` 1, 2, 4 and 8 times for A through D. The executable
+report previously printed just the outer function name. Only this field
+of the shared statement now uses `ArgumentTable.render`. Its table has
+the root last and zero-based child indices. `ArgumentTable.recover_compact`
+reconstructs the exact argument. `reportedLeaves` reads the emitted field
+and checks both its contents and the single leaf. The default `Repr`
+is unchanged.
+
+`Subterm.left` and `Subterm.right` include the operands of a const
+operation. For `f::<n + n>()`, [the first table](https://github.com/Ming-Research/Whitefoot/actions/runs/50581217793/job/156074597737)
+rejected the call at the expected site but printed the parameter twice
+in a single row and gave the operation no child references. The table
+now gives the parameter one row and the operator two references to it.
+Closedness uses the child results, and decoding rebuilds the ordered
+operation without folding it. CONST-1 limits a written const argument
+to one operation, so this example concerns representation and reuse.
+
+[Without reuse](https://github.com/Ming-Research/Whitefoot/actions/runs/50570998858/job/156042672984),
+both closedness and member-signature substitution completed 1, 3, 7 and
+15 function nodes. The open wrapper added two nodes and the signature
+one holder. `ArgumentTable.visit` checks membership before visiting
+children. The table is local to one substitution environment or slot
+list. `Discovery.renamed_eq` preserves the ordered optional substitution,
+including failed children. The work counters measure completed rows
+before any output filtering, without a time threshold.
+
+The row count misses work done when looking up a result. In
+`memberLookupHits`, the two parameters of `J.see` independently read
+the same `&Holder<D>`. The first version of `renamed` built its table
+from shared roots and looked up the original inputs. For each of A
+through D, [the lookup probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50577688306/job/156063653148)
+found one Holder row and two structurally equal inputs, with neither
+input identical to the row key. All four programs passed FN-6. The
+probe observes object identity in the fixture to check the shortcut
+used by `withPtrEqDecEq`. It does not count recursive comparisons.
+Without shared children, comparing two equal `pair` terms descends into
+both copies of the preceding level. `ArgumentTable.prepare` keeps the
+shared roots alongside the table built from them. Both `renamed` and
+`WrittenGraph.changes` query those roots in order, with each position
+retained. The probe checks the two keys from that same preparation.
+
+#### Nested forwarding and the return through a formal
+
+The two forwarding examples in #1281 check more than the self-edge.
+In `h::<fn k::<fn f::<fn w>>>()`, the edge from `f` to itself forwards
+`w` unchanged. The edge from `f` to `k` supplies `fn f::<fn w>`, which
+contains the caller's parameter. When `k` calls its formal, that call
+resolves to `f` and closes the second cycle. FN-6 rejects the argument
+on that cycle. Expanding the single member of `I` gives the same result.
+The old `Generics.edgesOf` kept only calls resolved directly to declarations
+and missed the return through the formal.
+
+[The two original acceptance checks](https://github.com/Ming-Research/Whitefoot/actions/runs/50576049781/job/156058575814)
+failed with the cycle `f → k → f` at the supplying call in `main.wf`
+at bytes [263, 268). [The controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50576761467/job/156060795488)
+change only the call in `k` to `plain()`. Both forwarding cases then
+pass and both cases wrapping the formal in `g` still fail FN-6 on the
+self-edge. The two original acceptance checks remained red in that run.
+
+#### A nested type supplies the changed argument
+
+The `recursiveField` fixture in `proof/Fixtures/Chapter6Testing.lean`
+models the following declaration as a record. The source is a sketch.
+
+```whitefoot
+struct P<T> { item: T; rest: Box<P<Option<T>>>; }
+```
+
+[The fixture run](https://github.com/Ming-Research/Whitefoot/actions/runs/50588431494/job/156096786169)
+and [the reproduction after merging main](https://github.com/Ming-Research/Whitefoot/actions/runs/50589106087/job/156098853594)
+both rejected the self-edge. The second run reported the cycle `P → P`,
+the changed argument `Option<T>` and a repair at bytes [23, 47), the
+whole field. FN-6 selects the type supplying the argument. DIAG-1 gives
+that node's complete extent, [33, 45) for `P<Option<T>>`. The record
+gives this span at root 1, token 1, distinct from both the enclosing
+`Box` at [29, 46) and the argument at [35, 44).
+
+In the statement at `648d36cc4`, `Written` takes the site of the
+containing `Use` for every subterm. The direct branch of `DependencyIn`
+equates the origin to that site and `ReportsChange` requires the origin.
+For this field the only `Use` containing the application of `P` has
+the field's site. A report at the type's span alone therefore fails
+the completeness clause of `GraphDecides` as that statement stands.
+
+**Equal applications at different positions.** The [paired field
+probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50590305506/job/156102596890)
+at `7c7ee5d82` checked both the edges of `WrittenGraph.build` and the
+FN-6 reports of `moduleStaged`. The field type in the record was
+`Box<Result<P<Option<T>>, P<Option<T>>>>`. The graph had one self-edge
+and one report, both at the field [23, 69). Replacing the second
+application with `P<T>` gave two self-edges and one report, all at the
+field [23, 61). Thus the equal applications already lost a position
+before reporting. Unequal applications retained both edges but lost
+both type spans.
+
+The graph needs the source of the use and the type supplying the
+argument. In both records the first occurrence is [40, 52). The second
+is [54, 66) for the repeated application and [54, 58) for the unchanged
+forwarding. Both occurrences belong in the graph. Only the growing
+ones give reports. The choice on #1060 is to keep both locations in
+the graph. Finding them again at report time would leave the first
+record's two dependencies indistinguishable to other graph readers.
+Sharing a computed argument still permits a list of all its written
+positions.
+
+The [member probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50592396172/job/156108993398)
+found one edge at the enclosing declaration [60, 65) when an introduced
+member's `Pair<X>` and a header's `Pair<T>` both read as `Pair<T>`.
+The type positions [42, 49) and [83, 90) belong to different records.
+`MemberTypeAt` uses the original signature's root and token, then
+renames its arguments in the introducing scope. Local types use the
+same `NominalToken` judgment in their own record.
+
+A function argument inherits its supplying call or type. In the
+[nested function probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50592893448/job/156110500067),
+both the nominal and the function in `Box<Holder<fn work>>` need
+the span of `Holder<fn work>`, [55, 70). `SuppliedHere` follows
+function children only, so the outer `Box` cannot supply `work`.
+`OriginFor` retains the enclosing use when expansion has no separate
+written source there. A concrete binding starts with the supplying
+site. Forwarding carries it unchanged to each call through a formal.
 
 ### Release work after substitution (#1066)
 
@@ -1407,7 +1571,9 @@ bindings and on cycles":
 - the keys at depth;
 - FN-6 on a nested self-reference: `f` reaching `f` only through
   `fn f::<fn g::<fn w>>` is refused, as is the same one level up, while
-  forwarding `w` at its position or a closed actual is admitted.
+  the model then admitted both forwarding `w` at its position and a closed
+  actual. See [the additional cycle found in #1060](#nested-forwarding-and-the-return-through-a-formal)
+  for the correction to both forwarding expectations.
 
 Every guard but the nested FN-6 refusal held on `03df7d7a4`, the guards over
 the model of `c04e638cc`. That one failed because `edgesOf` added an edge for
@@ -2019,6 +2185,124 @@ These are proof obligations. A green fixture run leaves
 `ExpandedArguments` open until the checks and the laws compose and
 all premises have proofs.
 
+### Application reports and their sources (#1417)
+
+These probes use hand-built Lean records. They establish no compiler
+verdict or claim that a parser can produce the records.
+
+* In `Fixtures/TypeInterface.lean`, `EntryOrigin` selects `B::run` in
+  an entry of C. B's entry supplies `helper::<Tag>`. The
+  [proof check at `f71e008a6`](https://github.com/Ming-Research/Whitefoot/actions/runs/50567475018/job/156031515634)
+  checked the selection, the FN-2 report at B's span 71–74 and the
+  negation of the requested source evidence. `Expands.boundMember`
+  selects a member from the suffix of a binding's expansion. The
+  corresponding function token in C has no children. Following a
+  child or looking for a bare binding name cannot reach B's entry.
+  The qualified step now follows the resolved member ordinal into
+  that suffix. The [build of `Fixtures.TypeInterface`](https://github.com/Ming-Research/Whitefoot/actions/runs/50591909332/job/156107473993)
+  checked the positive report and proved that every supplier for
+  this selection ends at B's root 1, token 1. A second example keeps
+  two equal function values at distinct entry roots.
+* In the same run, a direct exchange with a written argument and an
+  empty supplied prelude signature gave OP-10. Turning off the exchange
+  flag gave FN-2 condition 4. `DirectChecks` now takes the exchange
+  obligation from the written list independently of expansion.
+* At [`5a0dfa383`](https://github.com/Ming-Research/Whitefoot/actions/runs/50568302660/job/156034103090),
+  an unintroduced interface had a span of 31–32 but FN-3 condition 3
+  used the call's span 30–35. The [regressions at `1a8fdd901`](https://github.com/Ming-Research/Whitefoot/actions/runs/50568872182/job/156035886629)
+  failed for the explicit span, two distinct sibling spans and a
+  missing TYPE-5 condition 6 candidate for an opaque construction.
+  [At `e73212c1e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50571190373/job/156043281105)
+  the interface check uses the root and token's argument site with the
+  parent as fallback. The opaque construction emits TYPE-2 first,
+  retains a separately established argument mismatch and returns no value.
+
+#### A binding entry can lose its item boundaries
+
+In `Fixtures/ConstSources.lean`, `BindingScope.EntryBoundary` gives
+`helper<A>` one type parameter. The entry has no qualifier. Each
+`u8` below is a single primitive token.
+
+| Stored type arguments | Expansion of the stored list | FN-2 at the entry |
+| --- | --- | --- |
+| `[[u8], [u8]]` | two types | condition 1 at 30–35, expected one type and received two |
+| `[[], [u8, u8]]` | fails | none |
+
+`entryArgumentFaults` in `Generics.lean` reads the stored list.
+`entryItem` in `Declarations.lean` originally kept the two counts and flattened
+the qualifier and arguments. Both rows therefore have the same function
+token and tail. `Expands.function` could split that tail into two types
+even in the second row, crossing the empty item's boundary.
+
+The [proof check at `04208a2e0`](https://github.com/Ming-Research/Whitefoot/actions/runs/50572576319/job/156047675546)
+evaluated `splitReady` to true and checked an implication from that
+equality to both negations below. The sufficient check for
+`ArgumentsPass` verifies the entry's name lookup as well as the
+inventory, cycle, initializer, other lookup and report premises.
+
+* `ApplicationReportChecks` would give `BindingEntries` at the second
+  row. The expansion of `[entryItem e]` and the header mismatch would
+  put FN-2 condition 1 in an empty report list.
+* `ArgumentKindsAndScope` would give `UseChecks.argumentKinds` for
+  the same function through `WrittenItem` and `ItemAt`. Its list of
+  two kinds would have to equal the singleton header.
+
+The second record fails `SourceRecord.shape`. Neither implication
+requires that check. The report now requires expansion of `e.targs`.
+To rule out the second contradiction, `entryItem` checks that the
+stream splits into the original qualifier and arguments with no tail.
+Failure leaves one unreadable item at that ordinal. The original
+children remain available for DIAG-4. The three guards for the entry,
+the whole binding and the qualified member
+[failed at `f4d1387e9`](https://github.com/Ming-Research/Whitefoot/actions/runs/50574426968/job/156053496328).
+The [build of `Fixtures.ConstSources`](https://github.com/Ming-Research/Whitefoot/actions/runs/50585235399/job/156086941476)
+checked both readers on both rows and the separate FN-2 report on
+`Tag` at 31–34 following an empty item.
+
+#### A second lookup can change the expected kinds
+
+Two [failing guards in `Fixtures.BindingReports`](https://github.com/Ming-Research/Whitefoot/actions/runs/50585235399/job/156086941476)
+isolate different ways to lose a header.
+
+* The binding names an alias of an interface with one type parameter.
+  Adding a local type parameter of the alias's spelling lost the FN-3
+  condition 3 report on an empty argument list. The binding now uses
+  the interface that its own lookup selected.
+* A partial standard interface advertises a type parameter on `Clock`.
+  The resolved host identity still has no parameters. The nominal
+  check now compares the supplied type with the header of that identity,
+  retaining FN-2 condition 1 at 29–38.
+
+Both pairs of guards [built at `b4f95b388`](https://github.com/Ming-Research/Whitefoot/actions/runs/50587328125/job/156093383189).
+These are results for the named fixture modules. Other proof modules
+failed in the same jobs.
+
+#### Results that needed #1418's readers
+
+* `RunPositions` writes `&Run<A, Tag>` and `&Run<Tag, A>` with an empty
+  binding `A`. With only the single-item referent, the
+  [proof check at `b28d040e3`](https://github.com/Ming-Research/Whitefoot/actions/runs/50613540642/job/156175130001)
+  proved that no `SelectedUse` reaches `Tag`. With `referentItems`
+  both written items stay in the list. `tagSelected` proves the
+  selection at expanded index zero, at token 2 or 1 respectively, and
+  its report is the FN-2 condition 1 at that token's span.
+* Eight guards pair a direct entry with a nested argument for `B::run`
+  while B's table is unavailable, `B::missing`, `B<u8>::run` and
+  `B<Tag>::run`. They
+  [failed at `09f9720da`](https://github.com/Ming-Research/Whitefoot/actions/runs/50594228286/job/156114576945),
+  before #1418's pre-publication member dependency and the binding
+  branch of `fnArgNameFaults` were on the branch. After #1418 merged
+  they pass in the
+  [proof check at `7c9cc35ea`](https://github.com/Ming-Research/Whitefoot/actions/runs/50634332360/job/156240069054):
+  only `B::run` gives a dependency, `B::missing` gives FN-3 condition 6
+  at its own occurrence, and each qualifier gives FN-3 condition 3 at
+  50–56. For `B<Tag>`, FN-2 condition 1 at 52–55 is reported as well.
+* `Prefix.entry_intact` reads the boundary check from
+  `SourceRecord.shape` through #1418's `Prefix.entry`, so every entry
+  of a complete record expands from its raw stream.
+
+`ArgumentSubstitution` and `ArgumentEncoding` are proved, so
+`applicationReportChecks` closes `ApplicationReportChecks`.
 ### Forwarded members in written arguments (#1418)
 
 Does resolving the group suffice to expand a function selected from it?
@@ -2573,9 +2857,8 @@ types. Its records need not form a new bound unit.
 Three conclusions have different domains.
 
 - For arbitrary records, `ModuleInput.readsOnly_of` needs just
-  `ModuleInputDetermined` (#1556). The latter must recover the ordered
-  first hits and show that every request is covered by the comparison
-  view. No success condition on a graph, supplier or program is available.
+  `ModuleInputDetermined`, which #1556 proves, so `moduleInputReadsOnly`
+  holds with no success condition on a graph, supplier or program.
 - For two formed graphs, `moduleInputEntries` gives exact equality of
   the three typed judgments. Erasing after a first lookup agrees with
   looking up the erased record. Clearing entries twice removes the
@@ -2589,23 +2872,115 @@ Three conclusions have different domains.
 
 | Work | Statement | Inputs and use |
 | --- | --- | --- |
-| #1556 | `ModuleLookupSources` | Uses the selected source modules and their checked aliases and paths. Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence. |
+| #1556 | `ModuleLookupSources` | Proved by `moduleLookupSources` (below). Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence, and that a covered lookup reaches only the target and its requests. |
 | #1557 | `ModuleExpansionSources` | Uses lookups and local FN-3 checks. Gives integer constants, field elaboration, binding and member expansion, memo and cycle reports before building the inventory. |
 | #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
 | #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
-| #1559 | `ModuleOperationSources` | Both typing reads must preserve actual scalar rows and introduce program types only from operands and type arguments. The effective reader still returns the raw result. `externalAt` checks the raw supplier independently. |
+| #1559 | `ModuleOperationSources` | Proved by `moduleOperationSources` with no premise (below). Both typing reads withhold a supplied result that names a program nominal absent from the type arguments and operand types, and keep every result of an actual scalar row. `externalAt` still checks the raw supplier. |
 | #1560 | `ModuleTypingSources` | Uses the preceding results for signatures, typing state, writes, slot and argument reports, TYPE-9 questions and transfer of clean per-declaration and CONST-2 checks. |
 | #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve the complete ordered FN-6 reports, including argument origins and receiver positions. |
 
-The full specialization still takes the original inventory and all
-unit suppliers. `fullInventory` and `fullStages` check its enumeration
-and concatenation by definitional equality. `Fixtures/ModuleLocality.lean`
+The full specialization still takes the original inventory. FN-6 reads
+the written graph of the module alone (#1060), so neither specialization
+selects supplying modules. `fullInventory` and `fullStages` check its
+enumeration and concatenation by definitional equality. `Fixtures/ModuleLocality.lean`
 checks first hits, missing and reordered records, entry replacement,
 transitive field types, bundle requests and a direct library layout
-cycle with and without selection. The four failing guards from
-[#1063's proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/50569158728/job/156036806206)
-remain with #1063. In particular the short cycle here does not establish
-completeness for the long field path.
+cycle with and without selection. Of the four failing guards from
+[#1063's proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/50569158728/job/156036806206),
+the invalid operation supplier's is pair 4 of that fixture and passes
+since #1559; the other three remain with #1063. In particular the short
+cycle here does not establish completeness for the long field path.
+
+#### The module input view and its lookups (#1556)
+
+`TypeProof/ModuleInputView.lean` proves `ModuleInputDetermined` with no
+premise. The own view of `withEntries p []` is the comparison view with
+the own graph's entries cleared and its records erased, the closure
+scope reads only graph data and row counts, and every request lies in
+the closure scope, whose interface hits the comparison view holds.
+
+`TypeProof/ModuleLookups.lean` proves `ModuleLookupSources`. It uses
+only `SourceFormat` and the formation of the source program's unit that
+`m ∈ p.unitModules` implies; the chapter 5 checks in `LocalChecks` are
+not needed. The route has four parts.
+
+- The restricted program stores only first hits of the source program,
+  so each own record and each request's interface reads as the source
+  stores it, and an unlisted record reads as empty.
+- `TypeProof/ReadCongruence.lean` states once what name resolution
+  reads: graph data, the record, the records its module sees, and the
+  interface declarations of each other module an alias or a qualified
+  prefix names and may name. `EntryChange` instantiates it with every
+  record agreeing.
+- A module program requests every other module of the closure scope.
+  The walk stays in any list closed under dependencies, and its fuel
+  suffices because the closed list of the unit's registered modules is
+  no longer than the graphs' rows, so the closure scope holds the
+  dependencies of each of its modules. A dependency back on the module
+  itself reads its own interface, which `SourceFormat.interfaces` makes
+  agree.
+- A bundle requests the library modules its records select. An alias or
+  a written path of its records names a seed, and the dependencies of a
+  selected module are selected. A qualified use whose role admits no
+  class of a module domain is a qualified miss in every program, so its
+  coverage, which is vacuous, needs no written path.
+
+`Lookups.reached`, which #1560 reads, states that a covered lookup in a
+retained scope finds a declaration of the target or of a request, the
+modules whose nominals the restricted inventory holds. It follows from the
+requests, not from the records: `ModId.interfaceFile` gives the modules of
+two packages one interface record when one package's directory is the
+other's module directory. The found module is the scope's module or one it
+may name (`WrittenCycles.lookup_decl`), a dependency of a request is the
+target or a request, and in the bundle's own records `path_selected` and
+`name_selected` place the found module in the bound unit.
+
+The fixtures compare lookups in the restricted and source programs for a
+direct and a transitive dependency, a missing interface, an alias, a
+bound package and an interface-first function, each against a
+restricted program without the interface it reads, and a bundle that
+selects no library module. #1063 still needs the statements from #1557
+to #1561 in the table above.
+
+#### The operation results the typing rules read (#1559)
+
+Chapter 6 judges a module for every supplier of operation results,
+including one `externalAt` refuses. Pair 4 of `Fixtures/ModuleLocality.lean`
+gives `imin` on two `u8` operands the result `data::Hidden`, a type private
+to another module, and varies only whether that type is `nocopy`. At
+`95647a635` ([run 50746489444](https://github.com/Ming-Research/Whitefoot/actions/runs/50746489444/job/156593380394))
+the caller's reports differed between the two programs, the restricted
+input's judgments differed from the whole program's, and the read kept
+the five invented results its guards withhold, among them `Option<Hidden>`,
+`[Hidden]` and a nested `Option`.
+
+`L3Params.readResult`, which `callTy` and the infix branch of `exprTy`
+read, now keeps a supplied result only when every `DeclId.program` it
+names, at any depth through `Run` and type arguments, is named by the
+written type arguments or the operand types: the list `operandTypes`
+passes, so the read and #1320's operand check see the same operands.
+Prelude and host nominals are not constrained, and a const argument name
+in a supplied result is read only through the caller's own scope
+(`constNameInt`). Prelude signatures need no such read: `preludeScope`
+elaborates them over the default program, which declares no program type.
+`externalAt` still compares the raw supplier with the row, so a wrong
+supplier keeps failing the premise.
+
+Every scalar row's Result type is a type argument, an operand type,
+`Bool`, `u32`, or the prelude `Result` around one with `Overflow`,
+`DivError` or `NarrowError`. `RootRows.rowType`, factored out of
+`RootRows.operation`, gives a row's Result type every property `Fixed`
+keeps, and `ModuleOperations.originFixed` shows that "names only the
+program nominals of a list" is one. `moduleOperationSources` in
+`TypeProof/ModuleOperations.lean` then proves `ModuleOperationSources`
+with no premise, which #1063 passes as `operationSources` to
+`moduleInputReportSources_of`. The fixture adds two controls: a `Result`
+around an operand's program type is kept, and the table itself as the
+supplier gives `==` on two `data::Hidden` operands `Bool` unchanged.
+The proof check at `23d94a3bc`
+([run 50749011527](https://github.com/Ming-Research/Whitefoot/actions/runs/50749011527/job/156601377582))
+passed every stage, pair 4's formerly failing guards included.
 
 ### Binding scopes and initializer resolution (#1328)
 
@@ -3123,7 +3498,9 @@ The last two cases test a different boundary. OP-17's conversions name
 two numeric types (`spec/next/kernel-spec.md`, lines 1465–1471).
 `Fixtures/Modules.lean` gives the last written type for a conversion.
 `L3Params.opResult` in `Names.lean` permits an arbitrary result, which
-`callTy` and the infix branch of `exprTy` take as owned. Neither example
+`callTy` and the infix branch of `exprTy` take as owned (since #1559
+through `L3Params.readResult`, which withholds a result naming a program
+type its operands and type arguments do not name). Neither example
 establishes that an actual OP-17 row gives such a result.
 
 **Layout controls.** In the same run, the field `Box<R<B, B>>` in
@@ -3681,8 +4058,9 @@ owns the correction, its regression guards, the two statements
 correspondence) and the proof of `RootArgumentsLiteral` from them.
 #1553 proves `ConstsTraced` after #1319 and #1318 merge, since the
 closed applications reach `ConstSourceInputs` only through #1318's
-generalized `ConstApplicationFacts`. #1554 proves `BoundaryConstsQuiet`
-after #1319 merges. #1552, which carries #1320's proof of the value
+generalized `ConstApplicationFacts`. #1554 was to prove
+`BoundaryConstsQuiet` after #1319 merged; it corrected the model and
+reduced the statement to two others, which #1607 proves (below). #1552, which carries #1320's proof of the value
 types, may use the latter for the consts of a result type written at an
 interface.
 
@@ -3702,11 +4080,13 @@ three changed guards, lines 61 to 63; with the correction, run
 written item itself still elaborates to the operation, so the
 substitution is what evaluates it.
 
-**The two statements.** `ConstFrom` in `TypeProof/Sources.lean` names six
-sources of a const of a use of `sc`: a parameter, the elaboration of a
-`WrittenConst` slot of `sc`, that of a slot of an introduced interface
+**The two statements.** `ConstFrom` in `TypeProof/Sources.lean` names five
+kinds of source of a const of a use of `sc`: a parameter, the elaboration
+of a `WrittenConst` slot of `sc`, that of a slot of an introduced interface
 substituted by the introduction's forwarding, a `ClosedConst` (a slot of a
-unit declaration with no generics), and either operand of one of these.
+unit declaration with no generics), and either operand of one of these,
+the last kind with one constructor for each side. #1553 adds a sixth kind,
+a `ClosedConst` substituted by an introduction's forwarding (below).
 The operand cases let `ConstsTraced` quantify over every `Subterm`, the
 form `LiteralArguments` reads. `literal_of_from` in
 `TypeProof/RootArguments.lean` gives each source a literal value at a
@@ -3748,6 +4128,192 @@ among the expansion items of `S`. At `[.lit 0]` the substituted capacity
 stays `.op "-" (.lit 0) (.lit 1)` and `constQuestions` is not empty; at
 `[.lit 1]` it is empty and the capacity is `.lit 0`. Substitution alone
 gives no literal; the silent questions that `WrittenEvaluation` takes do.
+
+#### Traced consts (#1553)
+
+`constsTraced_of` in `TypeProof/ConstsTraced.lean` proves `ConstsTraced`
+from `ConstApplicationSources` alone. Its other inputs are proved:
+`constArgumentSources`, `moduleReportSources`, `Resolution.names` and the
+source format `ModulesPass` carries. An example in the same file composes
+it with `rootArgumentsLiteral_of`, so `RootArgumentsLiteral` now rests on
+`ConstApplicationSources`, whose expansions (#1383) and receivers (#1385)
+are open, `BoundaryConstsQuiet` (#1607) and `ModuleVerdictSources`. The example is
+not in `TypeProof/RootArguments.lean`, which `ConstsTraced.lean` imports.
+`ConstsTraced` stays open in the theorem table until those premises are
+proved.
+
+**Route.** A const subterm is a top const, below nominal and function
+arguments, or an operand of one (`split_subterm`). An induction over
+`Expands` shows that every top const of a scope's expansion satisfies the
+predicate the scope admits (`Admits`), given where each written item sits
+(`Seat`): at a position of a const application, in a root as no const
+item, as a bare name, or as a qualifier's name of a const binder. A direct
+const item has a slot (`ConstApplication.direct_slot`), which
+`ConstApplicationFacts` and `ConstCoverage` make a `WrittenConst`. The
+items of a nested `Expands.nominal` or `Expands.function` form an
+application of the same root at a deeper head, read back by `takeItems`
+(`nested_nominal`, `nested_function`, `take_items`). A binding is read in
+its own record, which has no parameters, so its consts are `ClosedConst`.
+A forwarded group gives parameters. A member's signature is read in its
+interface and substituted by the introduction's forwarding
+(`substitute_top`). `ItemAt` reads `referentItems`, so the items of a
+`Run` wrapper are again items of an application (`referent_seats`).
+
+**The correction.** `proof/Fixtures/ConstsTracedProbe.lean` writes
+`binding B : J<Marker<2 + 2>>`, an interface `I` whose member takes
+`Foo<B>`, and `fn g<interface I>`. The program is accepted, its one const
+token is `B`'s `2 + 2`, its one slot is `B`'s, and `g`'s substituted
+member item holds the literal 4, because `CArg.subst` folds an operation
+over two literals. No source the statement named covered 4: the
+[`proof` run 50622817861](https://github.com/Ming-Research/Whitefoot/actions/runs/50622817861)
+at `152794d52` passed with those guards and no correction.
+`ConstFrom.memberClosed` names a `ClosedConst` read in an introduced
+interface and substituted by its forwarding, and `literal_of_from`
+evaluates it as the closed const it is, since substitution leaves a
+closed const unchanged (`GeneratedProof.const_closed`). Two other
+corrections were not taken. Extending `member` to any source of the
+interface is recursive, an interface can introduce interfaces of its own,
+and `literal_of_from` reads one level of forwarding through
+`ConstContext`. A closed const under any substitution covers more than
+the probe needs.
+
+**Qualified entries.** An entry's qualifier is no const application, so
+its const items have no slot. In a binding, which has no parameters, a
+qualifier names no introduction and FN-3 refuses it: the probe's
+`binding C : K { run = A<5>.run; }` is refused at condition 3. A record of
+the model can carry entries outside a binding. There a qualified entry
+that the module check accepts selects the formal member of an
+introduction (`qualified_target`), has no trailing list (condition 9), and
+each const item of its qualifier is a binder's name. The source format
+makes that name an IDENT (`const_name_item`), so the binder is a const
+parameter, and lookup finds it or fails on a second candidate
+(`binder_candidate`, `found_local`); the item elaborates to a parameter
+(`binder_param`). The probe shows both sides. With the binder `n` of a
+const parameter, the qualifier item expands to `.param 0`. With the
+binder `N` of a type parameter and a module `const N`, the probe accepts
+the program and the item expands to the literal 4, a const of no slot, but
+the record is outside the source format, which `ModulesPass` requires.
+
+**Size.** `ConstsTraced.lean` has 1,436 lines and the probe 246; the
+other files of the model gain 49 lines. The estimate was 1,500 to
+3,000 lines for the proof.
+
+### The interface declaration and its definition (#1554)
+
+#1554 set out to prove `BoundaryConstsQuiet`. Five of the model's premises
+turned out wider than the specification, each shown by a counterexample in
+`proof/Fixtures/RootArgumentsProbe.lean` whose guards evaluate every
+executable premise of the statement. The model now follows the
+specification at each, and the specification is unchanged.
+
+1. **Record parts by kind** (`Boundary`). A bodiless interface function
+   with an interface member passed `SourceFormat`, and its member's const
+   root asked a question the definition did not. `SourceRecord.kindShape`
+   (`TypeProof/Domains.lean`) gives each GRAM-2 declaration form its own
+   parts, and `SourceFormat` carries it as `kinds`. The probe proves
+   `¬ SourceFormat p` (before: run 50613551296 at `978aec0bb`).
+2. **FN-3 for an introduction naming a binding** (`BindingGroup`).
+   `groupFaults` checked an introduction's binders only when its path named
+   an interface, and `expandParams` classed a binding introduction's
+   binders by spelling. FN-3's condition 3 now refuses an introduction
+   whose path names no interface (`df5ba8c61`; red before on `6b6470237`,
+   run 50620361223).
+3. **A function parameter's row** (`RowSplit`). MOD-15 compared a
+   function parameter's signature as one flat stream, so `- 1` could move
+   from a result type into the row. `effectRow` requires a row to start
+   with `pure`, `reads` or `writes` (GRAM-2's `effects`, EFF-1), in
+   `genericParam`'s `"fn"` alternative and in `kindShape`.
+4. **MOD-15's binders in written types** (`FnParamConst`,
+   `FnParamBinder`). `normalize` read a const argument's name as a generic
+   binder whenever a generic of that spelling existed, function
+   parameters included, and applied one-atom contract definitions to
+   header types. Written types are now read through `typeGens`, the
+   binder list with each function parameter's name masked, and take no
+   atom (`63d2c8789`). Rows and clauses, a function parameter's own
+   included, still rename every generic binder: `NestedClause` keeps a
+   definition that swaps two function parameters a clause calls rejected
+   (red before on `8bb513060`, run 50630946944).
+5. **A function parameter's results and its row** (`ResultRow`). With
+   result names unread, an interface declaration could name a second
+   result `pure`, and its definition write that result's tokens after its
+   row's `pure` (guards true in run 50637821764 at `d9b259167`). MOD-15
+   now compares a function parameter's signature by its parts:
+   `NGeneric.sig`, an `NFnSig` of parameters, results, row, `waits` and
+   clauses (`b5b864ca2`). `RowSplit` and `ResultRow` are regression
+   guards at `generic 2`. The clauses were still one token stream, as on
+   main, with each clause's kind and each definition's name dropped, so
+   `requires x > 0` corresponded to `ensures x > 0` (`ClauseKind`, red in
+   run 50745329362), and two compound definitions whose names traded
+   places corresponded with their uses kept. A function
+   parameter's contract is now normalized as the signature's own, by
+   `contractNames` and `nclause`: clause by clause, its one-atom
+   definitions erased and its contract-local binders renamed by first use.
+
+The conformance and runs stages of the `proof` check show no verdict
+moving (runs 50634732843 and 50637821764). The spec's wording at FN-3's
+condition 3 and MOD-15's "a use of it" is left to the owner.
+
+**What #1554 proves.** `TypeProof/BoundaryConsts.lean` locates the pair,
+`boundaryPair`: a caller's scope and the definition's are one declaration,
+or the interface record's bodiless declaration and the definition MOD-15
+compares with it. `constNameFound` reads a const name's successful lookup
+off an accepted module's empty `moduleStaged`. `boundaryConstsQuiet_of`
+derives `BoundaryConstsQuiet` from two open statements of an
+`InterfacePair`: `L3.InterfaceSlotsCovered`, that each boundary slot
+asking a question at a literal vector has a definition slot asking one,
+and `L3.InterfaceGroupsQuiet`, the group part of `constQuestions`.
+`pointwise_of_flatMap` is the core of the token decoding below.
+
+**What #1607 inherits.** #1607 proves the two statements, then
+`BoundaryConstsQuiet` and `BoundaryConstTypes`. The sizes are guesses from
+reading the definitions.
+- (b) Roots, 200 to 300 lines. The bodiless declaration's const roots are
+  its header types, its function parameters' signature types and its const
+  generics' types (MOD-7 and `kindShape` leave no others). The header
+  types share indices with the definition's; the const generics' types sit
+  `applicationRoots.length` further on at the definition. The cover works
+  by membership, since `localConstQuestions` is a `filterMap`.
+- (c) Resolution, 500 to 800 lines. Equal `identity` texts and successful
+  lookups give one target and `DeclView`, or locals at one binder
+  position. `resolveName` takes an alias first, then `visibleDecls`,
+  whose interface record sees only its own declarations; MOD-4 refuses an
+  alias a declaration would shadow; `InventoryConditionsGiveOnce` gives
+  one entry per name and domain; prelude texts carry the spelling.
+- (d) Decoding, 300 to 400 lines. Each type's normalized list is the
+  `flatMap` of one image per token. Continuation literals (`<k>`,
+  `qualifier<a>` and the `infix_op` atoms) never start an image, which
+  starts with a primitive keyword, a numeral, `fn`, `[]` or a name; with
+  the arity counts of `SourceRecord.arguments`, an image followed by a
+  token or by the end of the list cuts at one place. The cross pair of a
+  type name and a const term of one identity needs the next item's answer.
+- (f) The slot walk, 1,000 to 1,500 lines, over `slotsIn`, `slotsAt`,
+  `takeItems`, `constSteps`, `constItemSteps` and `stepSlot`. Observations
+  that shorten it: a lookup reads no site, so firing is independent of
+  sites; a binding declaration has no const locals, so a binding step's
+  slot never fires; both scopes' `Clean` reports (`ArgumentHeads.lean`)
+  give each interface application an introduction; with
+  `moduleStaged = []`, `WrittenReports` makes a slot's receiver the type
+  of the const names it holds, which MOD-15 makes equal on both sides, and
+  a slot with no receiver fires only on a value fault, which fires at any
+  receiver; `constParamIndex` agrees through `typeGens` given FN-3's kinds
+  check of each group binder against one interface.
+- (g) The group part, 200 to 400 lines: one `groupScope`, from the group
+  path's identity, and the same forwarded indices.
+
+Two cases found by reading have no counterexample yet and are #1607's
+first questions:
+- `shape` and `kindShape` give no declaration's name a token class, so the
+  model admits a binding named with an IDENT, which GRAM-2 excludes. A
+  type name in one header and a const term in the other could then share
+  one `.ident` identity at one position, and a binding expands to several
+  positions. GRAM-2's name classes in `kindShape`, with the const term's
+  lookup, exclude the pair; without them the proof needs an FN-2 argument
+  through group expansion.
+- `groupUse` drops a generic type binder, whose class it does not admit,
+  so a module-level interface or binding of the binder's spelling could
+  give the two headers different `groupTarget`s. TYPE-6's `competes`
+  makes the two compete, so the proof extracts that from
+  `type6Inventory = []`.
 
 ### Layout cycles (#1064)
 
@@ -3912,9 +4478,9 @@ field keys before name resolution. D8 writes only T. The report still
 needs 512 ordered owners after the condition. These counts follow
 from the fixture, without a timing claim. Keeping the two lists costs
 space and membership checks even if all the fields are distinct.
-For #1564, prove the two membership equivalences with `CycleField`
-using `mem_dedup` in `TypeProof/Instances.lean` and prove the fold
-keeps a minimum. For #1558, compare corresponding records in order
+[The reporting proof](#reporting-proof-1564) gives the two membership
+equivalences with `CycleField` and the minimum the fold keeps. For
+#1558, compare corresponding records in order
 within each key so the choice on ties is preserved.
 
 #### What supplies termination
@@ -3965,11 +4531,15 @@ the site file in the module's records. The two cases for
 `checkGrowthOwner` distinguish a file absent from the unit from a file
 belonging to another selected module.
 
-`moduleChecks` now builds FN-6's graph from its suppliers' templates, all
-unit modules in `moduleStaged` and the target alone in
-`ModuleInput.checks`. `fn6Faults` judges only the edges whose source is
-a declaration of the module being judged. The restricted reader's graph
-is the single-module dependency relation of `GraphDecides`. A written
+At `ba0bd5b33`, `moduleChecks` built FN-6's graph from its suppliers'
+templates, all unit modules in `moduleStaged` and the target alone in
+`ModuleInput.checks`, and `fn6Faults` judged only the edges whose source
+was a declaration of the module being judged. The written graph of
+[#1060](#the-written-graph-1060) replaced that reader. `moduleChecks`
+now reads `WrittenGraph.build` over the judged module alone, the
+single-module dependency relation of `GraphDecides`, so a dependency
+belongs to the module whose scope writes it, whatever file its recorded
+site names. Both cases of `checkGrowthOwner` pass with that graph. A written
 cycle stays in one module under the premises of
 `writtenCyclesStayInModule_of_lookup` in `TypeProof/WrittenCycles.lean`,
 so the unit-wide graph returns along the same paths.
@@ -3997,23 +4567,25 @@ the excluded field `b`. The old FN-6 check counted only type parameters
 inside the argument `A<n>`, so it missed the const parameter and
 admitted the edge. This left the program without either rejection.
 
-The projected type check in `TypeArguments.lean`, `Ty.closed`, now
-serves both `EdgeArg.admitted` and `LayoutSearch.typeOK`. It checks
-the const expressions at each nested nominal using `CArg.closed`.
+The projected type check in `TypeArguments.lean`, `Ty.closed`, served
+both the old `EdgeArg.admitted` and `LayoutSearch.typeOK`. It checks
+the const expressions at each nested nominal using `CArg.closed`. The
+written graph's `admitted` uses `Argument.closed`, which descends into
+the same const expressions.
 FN-6 must reject the open argument at `A.b` with a repair. Changing
 the inner argument to `A<2>` permits this edge under FN-6 and leaves
 the layout cycle for TYPE-2 to reject.
 
 In `threeNominals` the written cycle is A → B → C → A. The last
 field stores a Box, so only FN-6 rejects. The [first report](https://github.com/Ming-Research/Whitefoot/actions/runs/50584836879/job/156085721511)
-gave A, B and the argument `Array<u8, N0>`, losing C. For each edge
-`fn6Faults` now starts the breadth-first walk `bindingCycle` at that
-edge's destination and searches for its source. A shortest return
-has no repeated vertex. The source followed by that path gives the
+gave A, B and the argument `Array<u8, N0>`, losing C. At `ba0bd5b33`
+`fn6Faults` started the breadth-first walk `bindingCycle` at each
+edge's destination and searched for its source. The written graph
+takes the return route from `GraphPaths`, and `report_sound` gives the
 closed sequence of names in `ReportsChange`, including both occurrences
-of the source for a self-edge. The final entry retains the changed
-argument's spelling. #1060 still owns the full written graph, the
-correspondence of its arguments to the payload and the report proof.
+of the source for a self-edge. The final entry is the compact form
+`ArgumentTable.render` of the changed argument, so the regressions for
+`threeNominals`, `constLayout` and `checkGrowthOwner` compare that form.
 
 #### Which declaration supplies a dependency
 
@@ -4074,21 +4646,27 @@ The regular-input corollary yields the report without this alternative.
    next three obligations and proves their implications to the two
    shared results in `TypeProof/Cycles.lean`. Termination uses none
    of the three premises.
-2. **#1562, `LayoutFieldsRetained`** must prove that regularity rules
-   out any exclusion.
+2. **#1562, `LayoutFieldsRetained`**: regularity rules out any
+   exclusion. `layoutFieldsRetained_of` proves it from three premises
+   ([Field retention](#field-retention-1562)).
 3. **#1563, `LayoutSearchExact`** must prove replay, completeness for retained steps, the
    reachable obstruction alternative for missed cycles, and agreement
    under equal relevant inputs. It treats exact returns and cycles
    reached through a prefix separately.
-4. **#1564, `LayoutReportsExact`** must prove that a selected replayable cycle gives the
-   required staged diagnostic and that every report comes from such a
+4. **#1564, `LayoutReportsExact`**: a selected replayable cycle gives the
+   required staged diagnostic and every report comes from such a
    cycle. It covers positions, repairs and agreement under equal
-   resolved fields and source order.
+   resolved fields and source order. `layoutReportsExact` proves it
+   ([Reporting proof](#reporting-proof-1564)).
 
 All three proof items depend on #1064 and can merge independently.
-`layoutCycleDecides_of` takes the first two open statements.
+`layoutCycleDecides_of` takes the first two statements.
 `layoutCyclesBelow_of` takes all three and joins replay to the
-diagnostic for the same returning segment. #1043 supplies the proofs
+diagnostic for the same returning segment. `layoutSearchExact` proves
+search ([Layout search](#layout-search-1563)) and `layoutReportsExact`
+proves reporting ([Reporting proof](#reporting-proof-1564)), so
+`layoutCycleDecides_of_fields` and `layoutCyclesBelow_of_fields` take
+only `LayoutFieldsRetained` (#1562), whose premises #1043 supplies
 before closing the two results in the theorem table.
 
 #### Consumers of the shared statements
@@ -4131,11 +4709,14 @@ that it agrees with the bound unit on the eligible fields, as
   reports, including the selected site and repair. Absolute file
   ordinals may differ between the inputs.
 * #1064 composes these two clauses independently of field retention.
-  #1558 proves that the module projection supplies the input
-  equalities. Requiring `Declarations` from the report transfer here
-  would assume a downstream result. While #1563 and #1564 are open,
-  #1558 can take their named statements as premises and list them
-  for discharge before #1063 switches the module judgment.
+  #1558 composes them with the table agreement over the input
+  equalities, which the open statement `ModuleTableInputs` supplies
+  (see "Module tables on the restricted input (#1558)" below).
+  Requiring `Declarations` from the report transfer here would assume a
+  downstream result. `layoutSearchAgreement` in
+  `TypeProof/CycleSearch.lean` proves the search clause and
+  `layoutReportsExact` in `TypeProof/CycleReports.lean` the report
+  clause.
 
 **Open roots (#1322, O5189).** In `TypeProof/RootCycles.lean`,
 `rootCycleTransfer_of` uses the third conjunct of `ModuleVerdictSources`
@@ -4181,18 +4762,301 @@ external premises are unchanged.
   inside types as well as type parameters. A returning arc between
   program declarations projects from a written use. Fixed declarations
   lead only to fixed types or parameters.
-* For #1563, replay successful returns against `layoutCycles` and
-  `LayoutTrace`. Use `RootCycles.fieldSteps_fst` to convert a field
-  trace into reachability. Show that a missed cycle requires a
-  reachable excluded field even on raw records.
-* For #1564, recover an eligible field on the returned cycle.
-  A nonempty cycle must include a program field with a nominal head.
-  Otherwise every continuing step descends into a proper type argument
-  and strictly decreases depth. The head resolves to the next owner
-  on the cycle. This gives at least one candidate. Compare **all**
-  candidates of `CycleField` by record ordinal and start byte.
+* #1563 replays successful returns against `layoutCycles` and
+  `LayoutTrace`, converting a field trace into reachability with
+  `RootCycles.fieldSteps_fst`, and shows that a missed cycle requires
+  a reachable excluded field even on raw records
+  ([Layout search](#layout-search-1563)).
+* For #1564, see [Reporting proof](#reporting-proof-1564).
 * For traversal agreement, replay the same pending frames on the two
   inputs. The proof-only covers and their cardinalities may differ.
+
+#### Reporting proof (#1564)
+
+`TypeProof/CycleReports.lean` proves `LayoutReportsExact` as
+`layoutReportsExact`, with no open premise. It uses only the traces and
+reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
+
+* **A written field on every returning cycle.** `step_kind` sorts each
+  layout step:
+  - a step from a program declaration's field whose elaborated type
+    starts with a nominal (`Written`);
+  - a step into a type argument of its owner, which is strictly
+    smaller by `sizeOf`;
+  - a step to a type with no layout step.
+
+  A fixed declaration's field is a parameter, an integer or a leaf,
+  by the `rfl` table of `PartTypes.fixed_step`, now public. A program
+  field that is a parameter enters an argument or reaches a bare
+  parameter, and any other non-nominal field reaches a type with no
+  step. On a nonempty `LayoutTrace inv u cycle u`, every child owns the
+  next step, so `written_step` rules out the third kind. If every step
+  were of the second kind, `trace_size` would give `sizeOf u` plus the
+  cycle's length at most `sizeOf u`. Substitution keeps the field's
+  head, so the head's identity is the owner of the next step.
+* **Back to the written field.** `program_entry` gives the declaring
+  record, and `elaborate_allFields` shows that the elaborated fields are
+  the written fields in `writtenFields` order, mapped one by one. So the
+  step's ordinal indexes the written field, which keeps apart two
+  variants' fields of one spelling. `type_site` with `lookupByRoleOnly`
+  moves the elaboration to the field's own site.
+  `PartTypes.named_head` now also gives the head's identity
+  (`TargetNames`, through `namedTy_target`), so the written first name
+  resolves to that owner (`NamesNominal`). Hence `CycleField` holds,
+  and by the membership equivalence the eligible list is nonempty.
+* **The first minimum.** `first` folds with `pick`. For any strict weak
+  order (`earlier_trans`, `earlier_cotrans`), `fold_least` and
+  `fold_keep` give `first = some c ↔ FirstAt`. `first_least` turns
+  `FirstAt` into minimality over every `CycleField`, which
+  `CycleDiagnostic` asks for in the bound unit's order.
+* **Issued reports and stage.** `issued_law` reads `faults` through
+  `mem_dedup`, which needs the new `LawfulBEq` instances for the derived
+  equality of `Site` and `Rejection`. `RootCycles.cycle_staged` places
+  the report in the semantic stage of the module checking the start.
+* **Agreement.** Records equal on the cycle's keys give equal
+  `eligible` lists (`eligible_congr`). A fold whose comparisons agree on
+  its elements gives the same result (`fold_congr`). So equal searches
+  give equal `faults` whatever the absolute file ordinals.
+* **Join.** `layoutCyclesBelow_of_fields` applies #1563's
+  `layoutCyclesBelow_of_parts` to `layoutReportsExact`, so
+  `LayoutCyclesBelow` takes only `LayoutFieldsRetained` (#1562).
+* **Shared lemmas.** `dedup_nodup`, which `ClosureWalk.lean` and
+  `ModuleLookups.lean` each proved privately, is now one generic
+  theorem in `TypeProof/Instances.lean`. `ClosureWalk.lean` and the
+  reporting proof use `EntryChange.flatMap_agree` of
+  `TypeProof/ReadCongruence.lean` instead of a private copy.
+
+### Module tables on the restricted input (#1558)
+
+`TypeProof/ModuleTables.lean` proves `moduleTableSources_of :
+LayoutSearchExact → LayoutReportsExact → ModuleTableInputs →
+ModuleTableSources`. It uses only `.agreement` of #1563's and #1564's
+statements, and `layoutReportsExact` proves #1564's. `ModuleTableSources`
+and `ModuleTableInputs` are `L3 open` in `theorems.txt`.
+
+#### Route
+
+* `FixedPoint.ordinary` and `FixedPoint.placement` read `Declarations`
+  only for the bound on field type parameters. They now take
+  `FieldParams`: every field names only its declaration's type
+  parameters. `fieldParams_of` derives it from `Declarations` for
+  `summaryFixedPoint`, whose statement is unchanged.
+* `Agree a b rel` holds when, on a set `rel` that contains `Option` and
+  is closed under the types its rows' fields name, both inventories give
+  each identity the same rows. Every read of a summary or placement
+  round at a type naming only `rel` identities then agrees: the row, the
+  declaration, the Parts, Drop, Copy, `==`, Placement and Layout cells,
+  the step types and the const exclusion.
+* Each table is `iterateRounds` to its own bound, stopping at its own
+  fixed point. `stable_iter` turns a stable iteration into the pure
+  iterate at any later round, without BEq laws. With `FieldParams` on
+  both sides, both tables equal the pure iterates at the larger bound,
+  and those agree at every `rel` key by induction on the round
+  (`summaries_agree`, `places_agree`).
+* `layout_agree` gives TYPE-2's faults on both inventories through
+  `layoutFaultsAgree`, from the closure under `Arc`, `Known` starts and
+  `CorrespondOn`.
+* `Sources pr l3 p m` collects the input's facts: `agree` on `key p m`,
+  `FieldParams` of both inventories, the interfaces' const item types,
+  equal starts and `CorrespondOn`. `tables_of` derives `Tables` from it.
+
+#### Every module's lookups
+
+`agree` needs each field type of a `key` row to name only `key`
+identities. `key` admits a foreign identity only when no implementation
+record of its module declares a struct or enum of that name
+(`Interfaces.lean`, `key`). That fact is the module's own TYPE-6 check,
+`LocalChecks.inventory` on its own input, which only its own `Lookups`
+(`.inventory`, `.own`) carry to the whole program. `ModuleTableSources`
+and `ModuleTableInputs` therefore take the lookups of every unit module,
+and `moduleInputReportSources_of` passes them.
+
+The control in `Fixtures/ModuleLocality.lean` redeclares x's interface
+struct `W` in x's implementation record with one more const parameter.
+x's own TYPE-6 reports are not empty. The whole inventory has the key
+`(W, consts [false])`, the bundle module's input lacks it, and the copy
+summaries at that key differ.
+
+#### Fixtures
+
+On the input's explicit inventory, nominals and order:
+
+* the selected direct query of x gives the whole program's report;
+* the unselected one gives one report, at `Loop.next`;
+* both private depths of the 512-step path give the whole program's
+  report.
+
+The summary and placement tables equal the whole program's at every key
+of the input on both depths, on `acrossRecords` and on `withLoop`
+direct. The trial that reads `i.program.nominals` in the library guard
+failed at that guard
+([run 50634881864](https://github.com/Ming-Research/Whitefoot/actions/runs/50634881864)),
+and its revert passed
+([run 50634879225](https://github.com/Ming-Research/Whitefoot/actions/runs/50634879225)).
+
+#### What `ModuleTableInputs` still needs
+
+Neither `Lookups` nor `Expansions` states these facts, and main has no
+proof of them to reuse:
+
+* **Field parameter bound.** On the whole program,
+  `ModuleFields.source_field` proves it from `DeclarationReports`,
+  `ApplicationChecks` (from `ExpandedArguments`, open), `ArgumentsPass`
+  and `EncodingFaithful`, because a written type's arguments pass
+  through `expandItemAt`. `Checked` gives only each module's input
+  checks, and the original's reports follow from `Tables` in
+  `moduleInputReportSources_of`. Either an induction over `elabTy`,
+  `elabArgs`, `expandItemAt` and `bindingItems` from the source alone,
+  or a shared clause, has to supply it. The input's bound follows from
+  the whole program's through `agree` once every input identity is a
+  `key` identity.
+* **Elaboration provenance and `boundsOf`.** Every nominal a retained
+  declaration's elaboration names over the input must resolve to a
+  record of the input. `boundsOf` must read the same interface through
+  `groupScope` and `scopeOf`. `Lookups.names` gives lookup equality on
+  role-covered uses, and `Domains.paths` covers group paths.
+  `TypeProof/CycleFields.lean` (#1562) shows each nominal node of an
+  elaborated program field to be the type part of a written use, under
+  `ExpandedArguments`. Still missing are a lemma that such a use's
+  lookup over the input resolves to an input record, and `declSource`
+  agreement at the interface a group finds.
+* **Nominal triples, starts and items.** At each `key` identity the
+  input's nominals equal the whole program's in order; the module's own
+  part gives equal starts; the interfaces' const item types name only
+  `key` identities.
+* **Site order.** For a bundle, the selected library modules' records
+  are an order-preserving sublist of the full library order that
+  `ModuleInput.order` indexes, and the eligible files lie in the
+  bundle's records or in a selected interface.
+
+### Field retention (#1562)
+
+The question was whether `LayoutFieldsRetained` in `TypeProof/Cycles.lean`
+holds: whether in a `Regular` inventory the finite traversal's guard
+`fieldBlock` excludes no field. The guard excludes a field only at an
+application with an argument that is neither a bare parameter nor
+closed (`badArgs`), and only when `route` finds a dependency path from
+the applied declaration back to the field's owner.
+
+`TypeProof/CycleFields.lean` proves `layoutFieldsRetained_of` from
+`ExpandedArguments`, `WrittenEdges` (#1060) and
+`Modules.AcceptedGraphAcyclic`. The last premise, with the proved
+`LookupExtendsResolve`, gives `WrittenCyclesStayInModule` through
+`writtenCyclesStayInModule_of_lookup`. `WrittenEdges` with `PassesFN6`
+gives the absence of `Invalid` edges. These three premises remain for
+#1043. The executable traversal, its guard and its obstruction evidence
+on raw records are unchanged.
+
+* **Routes.** `TypeProof/CycleRoutes.lean` proves
+  `LayoutSearch.route_dependencyBack`: every path `saturate` stores
+  satisfies `DependencyBack`, since `frontier` extends a path only along
+  an arc. The proof uses the functional induction of `saturate`. The
+  file imports only `Domains` and `LayoutSearch`, so #1563 can read the
+  same lemma for `LayoutObstruction`.
+* **Fixed rows.** A table checked by `rfl` shows that every application
+  node of a fixed field has only bare parameters or closed arguments and
+  names no program declaration. A dependency path therefore never
+  leaves the fixed rows, and a fixed owner keeps every field.
+* **Program rows.** Every nominal node of an elaborated program field
+  is the type part of a nominal subterm of a written use, nested
+  arguments included. The outer type follows `PartTypes.named_head` and
+  `expanded_type`, as in `read_field`. The prelude `Run` uses the run
+  clause of `WrittenExpansions`. The nodes inside come from
+  `RootFields.part_node`. `RootFields.field_shape` rules out a field
+  written as a window: under `SourceFormat` a field type starts with a
+  primitive or a name, and only a leading `.run` token elaborates to
+  `.run false`. An inventory arc between program rows is therefore a
+  `WrittenArc`. A route back gives a written walk, and
+  `GeneratedProof.cycle_admitted` makes each written argument forwarded
+  or closed. A forwarded type argument projects to `.param`. A closed
+  argument projects to a type that `Ty.closed` accepts, const indices
+  included, so `badArgs` is empty.
+
+`PartTypes.named_head` and `PartTypes.bind_result` became public for
+this proof. `RootFields.field_arg` was not reused, because it takes
+`ModuleReports`, which `Regular` does not give.
+
+### Layout search (#1563)
+
+`TypeProof/CycleSearch.lean` proves `LayoutSearchExact` as
+`layoutSearchExact`, with no premise and for every inventory, including
+raw records. No executable definition changed, and the guards of 16.1
+in `Fixtures/LayoutCycles.lean`, `Fixtures/TypesTesting.lean` and
+`Fixtures/ModuleLocality.lean` still run unchanged.
+
+**One relation for the walk.** `walk` recurses on a decreasing cover
+and carries the pending invariant as an argument. The proof replaces
+it by `Explores`, an inductive relation with one rule for each step of
+`walk` and the number of steps as an index. `walk_of` shows that a
+derivation gives the result of `walk` for any pending proof, and
+`explores` that a derivation exists. Every later argument is an
+induction on derivations, and `explores_append` splits the run of
+`xs ++ rest` into the run of `xs` and the run of `rest` that follows.
+The step count orders the subtrees for the argument below the start.
+
+**Invariants.**
+
+* Soundness (`Placed`, `Sound`): each pending frame's reversed path is a
+  trace from the start through retained steps, and its owners are
+  distinct and already expanded. A recorded obstruction is an excluded
+  field of an expanded instance, so `LayoutObstruction` follows from
+  the trace to its owner and from the stored route.
+* A run that ends without a return (`fin_facts`): every pending frame
+  was inspected without a hit, every expandable current instance was
+  visited, and each visited instance pushed all its retained children.
+  Its visited set is therefore closed under retained steps into
+  nominal instances, and it records an obstruction once it expands an
+  instance with an excluded field.
+* Below the start (`Settled`, `SingleOK`): after the subtree of a frame
+  whose owners are `P`, the visited instances outside `P` are closed
+  under retained steps, stay outside `P`, and lie on no retained cycle.
+  A child in `P` is a hit, because the hit test precedes the visited
+  test. When an instance finishes, its children are settled, so a cycle
+  through it would have to leave the settled set.
+
+**Results.** An exact hit replays as the reversed path of its frame,
+and its distinct owners make it a path of `layoutCycles` of its own
+length (`cycles_mem`), which `RootCycles.cycles_found` alone did not
+give. A hit below the start splits the path at the first step owned by
+the current instance. A retained return to the start needs a visited
+owner whose child frame was inspected without a hit, which is
+impossible. A missed cycle has a first excluded step; its owner is
+reached by retained steps, so it was expanded and the search ends
+blocked.
+
+A child that is not nominal, such as `u8`, has no layout steps and no
+successors, so it lies on no cycle; the proofs set it aside instead of
+requiring it to be visited.
+
+**What `excluded` does not state.** Item #1563 asked for the first
+excluded reachable field. The shared statement of #1064 requires only
+a reachable excluded field with its dependency evidence, and has no
+minimality clause. The search returns the first obstruction in
+traversal order, and agreement fixes that choice on two inventories
+with the same relevant records, so no further statement was added.
+
+**Agreement.** `saturate` reads `dependencies` only at the vertices it
+has stored, so on lookups that agree on a closed relevant set its
+routes, and hence `route` and `fieldBlock`, agree (`fields_agree`).
+Equal lookups and field decisions give equal edges through the indexed
+form (`order_agree`), and equal edges at reachable instances give the
+same derivation on both inventories (`search_agree`).
+`layoutSearchAgreement` exports the clause for #1558.
+
+**Routes.** A stored obstruction carries the route of `fieldBlock`.
+`LayoutObstruction` reads it through `route_dependencyBack` of #1562 in
+`TypeProof/CycleRoutes.lean`, which stays the one proof of that fact in
+`proof/`.
+
+**Premises left for #1043.** `layoutCycleDecides_of_fields` gives
+`LayoutCycleDecides` from `LayoutFieldsRetained` (#1562) alone, and
+`layoutCyclesBelow_of_parts` gives `LayoutCyclesBelow` from
+`LayoutFieldsRetained` and `LayoutReportsExact` (#1564).
+`layoutReportsExact` proves the second, and `layoutCyclesBelow_of_fields`
+in `TypeProof/CycleReports.lean` takes `LayoutFieldsRetained` alone,
+whose premises #1043 discharges. `moduleTableSources_of` (#1558) also
+takes `LayoutSearchExact` and `LayoutReportsExact`, which
+`layoutSearchExact` and `layoutReportsExact` supply.
 
 ### Evaluated values (#1320)
 
@@ -4312,6 +5176,130 @@ the guards of `RootValuesProbe.lean`. A later item proves
 induction in `ScopeTypes.lean` and gives it the supplied results at
 their uses. `ScopeTypeSources` derives them from `RowsInDomain`, and the
 new proof from `ExternalResults` with the walk's prefix property.
+
+### Whole constant reads and evaluated types (#1552)
+
+The question was whether the type of a constant with a closed arithmetic
+argument agrees with its value at a call and at a root. The guards in
+`proof/Fixtures/RootValuesProbe.lean` check the source grammar separately
+from the hand-built chapter 6 records. They exercise the judgments below
+without establishing every premise of `SuccessfulEntry`.
+
+```wf
+struct Marker<const n: u64> { size: u8; }
+const item: Marker<2 + 2> = Marker<2 + 2>(size: 1_u8);
+fn inspect(v: Marker<4>) -> r: unit pure { return unit; }
+```
+
+With `inspect(v: item);`,
+[`proof` run 50582461735](https://github.com/Ming-Research/Whitefoot/actions/runs/50582461735)
+at `3b560f777` reproduced TYPE-5 condition 4 at `item` in both
+`checkArgs` and the program verdict. The expected argument was 4 and
+the actual one was the sum. Changing both occurrences in the constant to
+4 passed and changing both to 5 gave the expected rejection. In a body
+with `let x = item;` the sum survived in the binding and in `valueTypes`.
+The empty substitution of `AtInstance` already yielded 4. The connection
+to `TypeRoot` is `valueType_iff` and the definition in `TypeProof/Sources.lean`.
+
+With a generic `inspect<const k: u64>(v: Marker<k>)` and
+`inspect::<2 + 2>(v: item);`,
+[`proof` run 50584370307](https://github.com/Ming-Research/Whitefoot/actions/runs/50584370307)
+at `0f9d9c966` showed the reverse mismatch when the constant used 4.
+The call with the sum on both sides passed.
+[`proof` run 50585031231](https://github.com/Ming-Research/Whitefoot/actions/runs/50585031231)
+at `44b2dab2a` isolated the comparison by passing the pair from
+`sourceSig` and `atomTy` to `expect`. Evaluating the actual alone
+reproduced the mismatch. Evaluating both sides gave no diagnostic.
+These probes included a failing acceptance guard to expose the discrepancy.
+
+Under CONST-1, CONST-2, FN-2 and TYPE-5, `placeTy` now takes the empty
+substitution when reading a named constant. Its declaration retains the
+written term. A substituted parameter can also supply a closed operation,
+so `expect` evaluates both sides before comparing the mode and type.
+The permanent guards failed on the two calls and the unannotated binding
+in [run 50585959842](https://github.com/Ming-Research/Whitefoot/actions/runs/50585959842)
+at `96a820259` and passed in
+[run 50587133235](https://github.com/Ming-Research/Whitefoot/actions/runs/50587133235)
+at `2c1e5d776`. Both controls with unequal capacities still report
+condition 4 with the two types in order. The comparison still separates
+`n * 2` from `2 * n`, `n + 0` from `n` and `4 / 0` from `4`.
+
+**The proof.** `rootValuesConcrete_of` in `TypeProof/RootValues.lean`
+derives `RootValuesConcrete` from `ConstsTraced`, `BoundaryConstsQuiet`,
+`BoundaryConstTypes`, `ConstApplicationSources`, `ModuleVerdictSources`,
+`ExpandedArguments` and the first part of `RootFieldsConcrete`. The
+statement is unchanged and takes no `RowsInDomain`. It applies the
+value induction `Scope.values`, which `scopeTypeSources_of` also uses,
+to the property `Ready`. An open type has this property when it lies in
+its declaration's domain and its substitution at the instance is
+concrete, with a `Needed` witness for each program nominal in it. The
+witness lets a field selected from a value take its type from the
+request that fixed the receiver's arguments (`Requested.nested`).
+
+The induction asks for an operation's result only where the walk typed
+every operand. `Extends` in
+`TypeProof/TypingPrefix.lean` carries those operand types to the final
+context, where `ExternalResults` checks the supplied result against
+`opRowType`. A prelude call's results are checked by `preludeResults`
+in the prelude's scope. `TypeProof/RootRows.lean` shows that a scalar
+row returns an input or a fixed template, and that a prelude result
+template introduces only fixed heads. The statement order of the records does not
+enter, so the `loopFirst` control keeps its meaning.
+
+A call to a source function reads the signature of the declaration that
+lookup selects, `boundaryScope`, and the callee is reachable at the
+caller's substitution (`Reading.sourceCall`). Interface and member
+signatures are read in their own declarations, with the introduction's
+binders substituted in order.
+
+**Const parameter types.** A body reads a const binder at its declared
+type. The model refuses no non-integer type there, so
+`Facts.constInteger` takes the type from the writer of the argument.
+`TypeProof/RootReceivers.lean` traces each const position of a reachable
+instance through calls, nested function arguments, bound members and
+binding entries to the application that wrote it. There
+`integerReceivers` in `ExternalResults` checked the receiver at that
+position. `ConstApplicationSources` places the receiver in the header of
+the declaration lookup selects, and `lookupBoundary` in
+`TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
+function with a separate interface declaration has its definition in a
+different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
+for #1607, states that under MOD-15 the two headers expand to the same
+const parameter types.
+
+**A shared counterexample.** `BoundaryConstTypes` fails in the current
+model on #1554's witness for `BoundaryConstsQuiet`, for the same cause.
+In that program, an interface group introduction names a binding, the
+interface declaration writes the binder `T` and the definition writes `t`.
+`expandParams` classes a binding introduction's binders by spelling.
+The `BindingGroup` guards in `proof/Fixtures/RootValuesProbe.lean` show
+that `mod15` is empty and that the instance scope is the definition while
+the boundary scope is the interface declaration. At position 0,
+`slotReceiver` gives a receiver for the definition and none for the
+interface
+([`proof` run 50619873865](https://github.com/Ming-Research/Whitefoot/actions/runs/50619873865)
+at `a872bbb50`). The witness passes `ModulesPass` by #1554's `passed`
+lemma on its branch. The statement stays as written. Narrowing it to the
+positions the proof uses would not help, because position 0 is a const
+position the body reads. #1554's FN-3 correction refuses an
+introduction that names a binding, so the witness no longer passes the
+modules premise of either statement.
+
+**Remaining premises for #1043.** These remain open:
+- `ConstsTraced`, which #1553's `constsTraced_of` derives from
+  `ConstApplicationSources` below;
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both for #1607;
+- `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
+  joins from `ConstApplicationExpansions` (#1383),
+  `ConstApplicationPositions` (proved by #1384) and
+  `ConstApplicationReceivers` (#1385);
+- `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
+  parts #1327 to #1330;
+- `ExpandedArguments`, which #1415 closes by joining kinds and scope with
+  binding cycles (#1416), application reports (#1417) and expansion
+  existence (#1418);
+- the field projection of `RootFieldsConcrete`, whose `rootFieldsConcrete_of` (#1321) is itself conditional. `RootValuesConcrete` stays open in
+`proof/Whitefoot/theorems.txt` until they are proved.
 
 ### Instance finiteness (#1061)
 
@@ -5621,6 +6609,158 @@ still needs `ConstApplicationExpansions` (#1383) and
 `entryConstChecks_of` remain `ModuleVerdictSources`,
 `InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
 
+#### Expansion at the selected const application (#1383)
+
+[constApplicationExpansions_of](../../../proof/Whitefoot/TypeProof/ConstExpansions.lean)
+proves `ConstApplicationExpansions` from two statements of #1418:
+`ArgumentExpansionExists` for the written items and their whole lists,
+and `ParameterHeadExpansions` for the items on a head whose expansion
+reads none of them. `constApplicationExpansions_of_checks` supplies both
+through `argumentExpansionExists_of` and `parameterHeadExpansions_of`.
+The premises left for #1043 are therefore `BindingCycleChecks` and
+`ApplicationReportChecks`. `constApplication_read` adds that
+`FullArguments.read` returns that expansion, the only one the list has.
+
+`ModulesPass.expansionWitnesses` recovers `ArgumentsPass` from the
+original module reports (`moduleReportSources`) and the name resolution
+`moduleResolutionSources_of_inventory inventoryConditionsGiveOnce`. Both
+are proved. The source shape supplies `CompleteRecords` to
+`ArgumentExpansionExists`. Both inputs matter. In `shortField`, the head announces two items but only one
+follows it. The argument checks pass, the shape check fails, and the
+reader finds no expansion of the field.
+
+`items_at_head` follows the selected token in an expanded list.
+It keeps the tokens of earlier siblings in the offset and puts the
+trailing tokens back after the selected item. At a non-nominal atom,
+`headItems_of_root` applies `ParameterHeadExpansions` at that root,
+offset, point and site. Its guard requires a successful type elaboration,
+a type other than `.named`, and an argument with that `typePart`.
+The guard excludes a run. The descent into the atom's children uses
+the strictly shorter token stream.
+
+The [checked examples](https://github.com/Ming-Research/Whitefoot/actions/runs/50592857899)
+cover `Array<u8, n>` and `Box<Array<u8, n + 1>>`. The selected head
+moves from token 0 to 1 and the const from token 2 to 3. Its position
+in the expanded list stays 1. The reader returns the literal 4 for
+`binding B: I<4>` at both the argument and declaration spans, and for
+the closed call `f::<4>()` at the call site. In `T<n>`, elaboration
+gives the type parameter and the child list reads as one const parameter.
+
+`root_items` takes each root's list from one of #1418's witnesses. The
+table distinguishes whole applications from types that enclose them.
+
+| Source root | Evidence for the selected list |
+| --- | --- |
+| Binding interface | `BindingResult` at the argument span, transported by `expansion_at` to the declaration |
+| Parameters, results, nested signatures, fields, const declarations and const formal types | Written expansion and the TYPE-5 and FN-3 exclusions below |
+| Initializer construction | `InitializerResult` for its own call and site |
+| Explicit call arguments, constructor arguments and member qualifiers | The two ordered lists of the written call at its statement and site |
+| Binding entry | Written function item including its qualifier and trailing arguments |
+| Literal suffix or destructuring | Source shape permits no arguments on the head |
+| Nested application | The enclosing derivation and the token offset in its original root |
+
+##### Probes at heads that omit their children
+
+The witnesses of `ArgumentExpansionExists` expand each written item, each
+binding's application and each initializer's construction list. An
+application's own derivation holds the derivations of its items, except
+where its head reads none of them. These hand-built records in
+`Fixtures/ConstSources.lean`, namespace `Heads`, test those heads.
+Each passes `VerdictInputs.sourceRecords` and has one const slot.
+
+| Record | Module verdict | `FullArguments.read` of the items | Run |
+| --- | --- | --- | --- |
+| `struct Holder<T, const n: u64> { x: T<Run<u8>, n> }` | refused, FN-2 at `T` | none | [8500d01f6](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633) |
+| the same, with `g` stored with the qualifier `u8` after `n` | clean before #1418; refused by the source-record check after it, FN-3 at `g` | none | [d3c63a5b8](https://github.com/Ming-Research/Whitefoot/actions/runs/50570618689), [cb2cafc3d](https://github.com/Ming-Research/Whitefoot/actions/runs/50572666137), [after #1418](https://github.com/Ming-Research/Whitefoot/actions/runs/50630782045) |
+| `struct Holder<interface G: G<m>> { x: G<m> }` | refused, TYPE-5 at the field | one const parameter | [verdict](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633), [reader](https://github.com/Ming-Research/Whitefoot/actions/runs/50592857899) |
+| `f::<Run<u8>, 3>()` and `Wrap<Run<u8>, 3>(v: 1_u8)` | refused, TYPE-8 at the call | none for both lists | [verdict](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633), [reader](https://github.com/Ming-Research/Whitefoot/actions/runs/50592857899) |
+
+At `d3c63a5b8` the build stopped on the guard that expected the second
+record to be refused. At `cb2cafc3d` its guards state that it is clean.
+The record is therefore a counterexample to `ConstApplicationExpansions`
+and to `ParameterHeadExpansions`. The type parameter `T` closes its item
+by `Expands.atom`. `fnArgTarget` misses `g` with `.qualified`, which
+`missRejection` does not report. Chapter 6's `expandArgs` fails at `g`, so
+FN-2 has no list to compare at `T`. GRAM-5 has no place for a qualifier on
+a bare IDENT. #1418 added a source-record check of a callable path
+against its qualifier count, and an FN-3 report for that miss. On main
+`VerdictInputs.sourceRecords` refuses the record, and its guards now say
+so. The counterexample no longer holds against either statement.
+
+A run written as a call's type argument makes the item's witness
+expand only the run's element (`referentBody`). Source shape excludes
+the `.run` token in arguments. TYPE-8 refuses the prelude spelling
+`Run<u8>` when it elaborates. A call needs a witness for its whole
+ordered list. A failed read cannot supply an empty list.
+
+At an interface application at the head of a root, `Expands.group`
+holds no derivation of the binder items. `G` below is an interface with
+one const parameter, introduced as `interface G: G<m>` where the root
+needs an introduction. Each record passes `VerdictInputs.sourceRecords`.
+Guards at `44efc46ff` ([run](https://github.com/Ming-Research/Whitefoot/actions/runs/50576888880))
+give the complete report lists.
+
+| Root with the head `G<m>` | Reports |
+| --- | --- |
+| field type | TYPE-5 condition 1, resolution, at the field |
+| value parameter type, result type, const formal's type | TYPE-5 condition 1, resolution, at the declaration |
+| an interface member's parameter type, the introduction in the interface's header | FN-3 condition 8 at the interface |
+| construction `G<m>(...)` | TYPE-6 condition 8, resolution, at the call |
+| parameter type of a function formal's signature, `fn cb(x: G<m>) -> r: unit` | none |
+
+TYPE-5 admits only a primitive type or an ordinary nominal type for a
+type name, so the last row needs a rejection. `headerFaults` in
+`Typing.lean` elaborated the types of parameters, results, fields and const
+formals, but not the signature types of function formals or members.
+`applicationFaults` accepts an interface head whose introduction is in
+scope. A binding name heading a signature type was accepted in the same way.
+
+`headerFaults` now also elaborates each of `DeclView.signatureTypeRoots` at
+its root's site. The reports before the change are from
+[`8ba565c28`](https://github.com/Ming-Research/Whitefoot/actions/runs/50579526096).
+The reports after it are guards at
+[`e45270d1c`](https://github.com/Ming-Research/Whitefoot/actions/runs/50580930295).
+`B` is a binding of an interface with no parameters. `P` is an interface
+with one type parameter, introduced as `interface P: P<Y>`.
+
+| Signature type | Before | After |
+| --- | --- | --- |
+| function formal's parameter `G<m>` | none | TYPE-5 condition 1, resolution, at the declaration |
+| function formal's result `G<m>` | none | the same |
+| function formal's parameter `B` | none | TYPE-5 condition 1 naming `binding`, at the declaration |
+| member's parameter `B` | none | TYPE-5 condition 1 naming `binding`, at the member |
+| member's parameter `G<m>`, introduction in the interface's header | FN-3 condition 8 | FN-3 condition 8, and TYPE-5 condition 1 at the member |
+| function formal's or member's parameter `u8` | none | none |
+| function formal's parameter `Box<P<Y>>` | none | none |
+| the declaration's own parameter `B` | TYPE-5 condition 1 | unchanged |
+| the declaration's own parameter `Box<P<Y>>` | none | unchanged |
+
+An interface application written as a type argument still forwards its
+binders (TYPE-6), as the two `Box<P<Y>>` rows show. The model's runs over
+the conformance cases give the same results before and after the change.
+
+For header types, a qualified occurrence has the MOD-5 path check at
+its own site. For a single name, MOD-4 prevents a local type parameter
+from shadowing an alias and TYPE-6 condition 5 prevents it from shadowing
+a visible declaration. The definition and the interface each contribute
+their own locals. The [shadowing probes](https://github.com/Ming-Research/Whitefoot/actions/runs/50587645979)
+cover declared and private definitions. With those checks, a successful
+type lookup excludes a group target. At a const declaration without
+generics or in an interface, FN-3 also requires an introduction where
+none can be in scope. A binding keeps its own application at root zero.
+
+Call roots have a different judgment. Two [controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50589793463)
+show why excluding every interface head there would be too strong.
+The member call `G<m>::run()` selects the introduced member. Its
+qualifier occupies root 1, head 0, with `m` at token 1 and position 0.
+The bare construction `G<m>()` normally reports TYPE-6 condition 8 at
+the call. Adding just `("G", .structCtor)` to the fixture's
+`L3Params.prelExtra` lets the constructor lookup select a separate
+prelude constructor while the group lookup still sees the interface.
+This second control uses hand-built prelude parameters. Both records
+pass module checking and the reader returns `[.constant (.param 0)]`
+for the bare list. Neither requires a broader premise on type heads.
+
 ### Written const arguments (#1318)
 
 `writtenConstsEvaluate_of` in
@@ -5715,20 +6855,68 @@ faults, which `ModuleReportSources` gives, in place of their `Readings`.
 
 #### What #1551 proves
 
-- The `ctermTy = none` case is unreachable. `constNameUse` admits
-  `.namedConst` and `.constGeneric`. Only a `.constDecl` record gives
-  `.namedConst`, and no prelude entry gives it now. A declaration
-  target is always `.decl (.decl m name) d`. So `ctermTy` reads
-  `namedConstTy sc m name`, whose `constantScope` finds the const in
-  `Modules.inventory p m`. If the case is reachable, that is a
-  counterexample, to be reported and fixed minimally.
-- From condition 3 and `constantScope`, the declared type is the
-  receiver's (`writtenIntTy`).
-- CONST-2 acceptance (`const_accept`, `item_value`, `preserveConstEnv`,
-  `evalConsts`) gives a finite derivation along the deterministic lookup
-  chain, over distinct declarations, within the fuel `declCount + 1`.
-- Renaming, and the interface environment of other modules.
-- Estimated 600 to 1,100 lines.
+[ConstNames.lean](../../../proof/Whitefoot/TypeProof/ConstNames.lean)
+proves `ConstNameValues` as `constNameValues` from `ModulesPass` alone.
+`constNameInt_module` states more: the reader's value is the value
+CONST-2's evaluation of the const's own module gives that const.
+
+- The target. `constNameUse` admits `.namedConst` and `.constGeneric`.
+  A prelude entry gives neither, a variant gives `.enumVariant` and a
+  module no class, so the lookup finds a declaration of kind
+  `.constDecl`. `name_located` and `SourceFormat.interfaces` place it in
+  a record of its module, and `InUnit.declaration` places that module
+  in the unit.
+- The declared type. `constantScope` finds the const by its module's
+  `InventoryOnce`, so `ctermTy` reads `elabTy!` of the declared type and
+  never returns `none` for such a target. A type that elaborates to an
+  integer type is written as its keyword (`typeTokens` from
+  `SourceFormat.shape`), so `writtenIntTy` gives the receiver's type.
+- The shape. `SourceFormat.shape` requires `values 1`, so an integer
+  const's `cvalue` is one literal or one IDENT, the two forms the reader
+  takes. The fixture `twoValues` shows the case the source format
+  refuses: CONST-2 reads the first of two values and the reader none.
+- The values. In an accepted module every const item has an entry
+  (`all_present`: a pass that adds nothing leaves no item whose IDENTs
+  all have entries). Every entry of an environment `evalConsts` builds,
+  the module's own by name and another module's by its identity's
+  text, is at an integer type the reader's value of that const
+  (`env_good`). The interface environments satisfy the same invariant
+  by induction on their depth (`interface_good`), with no acyclicity
+  premise: `interfaceConstEnv` recurses at decreasing depth, so
+  `AcceptedGraphAcyclic`, still open, is not needed.
+- The bound. One record can be read by several modules: the fixture
+  `threeModules` has a directory that is module `b` of the root
+  package and the root module of the package at `b`. Reading `k1` in
+  the first module follows five consts over three declarations, so
+  `namedConstInt` at the fuel `declCount + 1`, four, gave none while
+  CONST-2 gave the module 7. `namedConstInt` now uses
+  `L3.FullArguments.bound + 1`, the bound #1384 gave the binding reader,
+  which counts each record's declarations once for every module split of
+  its directory (`bindingKeys`). A chain of the reader enters no
+  reference and declaration twice before its literal (`value_path`), so
+  that fuel reaches every value (`value_bound`). This changes the model
+  only, not the specification, the compiler or a conformance verdict.
+  With the fixture and the old fuel, at `cf262d5ac`, the `proof` check
+  failed on exactly the guard that reads `k1` in the first module
+  ([run 50621759297](https://github.com/Ming-Research/Whitefoot/actions/runs/50621759297));
+  with the new fuel, at `93b0992e3`, it passed
+  ([run 50621760449](https://github.com/Ming-Research/Whitefoot/actions/runs/50621760449)).
+- [Fixtures/ConstNames.lean](../../../proof/Fixtures/ConstNames.lean)
+  compares the reader with the module's CONST-2 environment for a direct
+  read, a chain within a module, an alias read of another module's
+  const and chains that continue in another module, and checks no value
+  for a cycle, an unresolved IDENT (with CONST-2's rejection), a `f64`
+  const and two written values. The proof and the fixtures passed the
+  `proof` check at `baa517fbd`
+  ([run 50634632311](https://github.com/Ming-Research/Whitefoot/actions/runs/50634632311)).
+  Expecting 8 for the five-const chain failed that guard alone
+  ([run 50634630175](https://github.com/Ming-Research/Whitefoot/actions/runs/50634630175)).
+- `WrittenConstsEvaluate` stays open for #1043 while
+  `ConstApplicationSources` is: `ConstApplicationExpansions` (#1383)
+  and `ConstApplicationReceivers` (#1385) are its open parts.
+  `ConstNameValues` itself leaves no chapter premise.
+- Size: `ConstNames.lean` has 1,374 lines and the fixture 167, against
+  the estimate of 600 to 1,100 for the proof.
 
 ## Cost of visiting instances
 

@@ -16,7 +16,7 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m n : ModId} {f : 
 
 /-! ## Qualified paths -/
 
-private theorem path_eq {u : Modules.UseKind} {dom : Domain}
+theorem path_eq {u : Modules.UseKind} {dom : Domain}
     (h : (u == .path dom q) = true) : u = .path dom q := by
   cases u with
   | path md a =>
@@ -460,32 +460,47 @@ private theorem from_root {root j k : Nat} {w : TyW}
       simp only [rawItems, nonInitializerItems, List.mem_append]
       exact .inl (.inl (.inr (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨x,hx,rfl⟩⟩)))
 
+/-- A type name at a root position other than an application's own head
+never misses as an inaccessible qualified path, whatever it names. -/
+theorem root_type_names (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
+    (hd : shape d = true) (hp : paths f (p.view f) d = true)
+    {root j : Nat} {point : Point} {w : TyW} {site : Site} {a : Modules.Path} {k : Nat}
+    (hw : d.constRoots[root]? = some (point, w, site)) (ht : w[j]? = some (WTok.name a k))
+    (pos : j ≠ 0 ∨ d.isTypeRoot root = true) :
+    lookup (NameScope.of pr l3 p m f d) (typeNameUse a point site) ≠ .error .qualified := by
+  simp only [paths, Bool.and_eq_true, and_assoc] at hp
+  obtain ⟨raw, bound, _⟩ := hp
+  have fmt := hd
+  simp only [shape, Bool.and_eq_true, and_assoc] at fmt
+  apply noMiss (dom := .typeName) checks hf _ _ rfl
+  · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
+    · exact raw_sound hd hy _ mem
+    · have ok := fmt.2.2.2.2.2.2.1
+      simp only [hb, Option.all_some, Bool.and_eq_true] at ok
+      exact proper (Bool.and_eq_true_iff.mp ok.1).1
+  · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
+    · have tok := List.all_eq_true.mp raw _ hy
+      have role := List.all_eq_true.mp (show tokensCovered f (p.view f) ys = true from tok) _ mem
+      exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse a none default) = true
+        from role) .typeName List.mem_cons_self
+    · rw [hb] at bound
+      exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
+        from bound) .typeName List.mem_cons_self
+
 /-- Coverage is independent of the site used in the lookup. -/
 private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
     (hd : shape d = true) (hp : paths f (p.view f) d = true)
     (binding : ∀ a xs, d.bindsTo = some (a,xs) →
       ∃ dst, BindingTarget (NameScope.of pr l3 p m f d) a dst) :
     ArgumentNamesResolved (NameScope.of pr l3 p m f d) := by
+  have covered := hp
   simp only [paths, Bool.and_eq_true, and_assoc] at hp
-  obtain ⟨raw, bound, entries, _⟩ := hp
+  obtain ⟨raw, _, entries, _⟩ := hp
   have fmt := hd
   simp only [shape, Bool.and_eq_true, and_assoc] at fmt
   refine ⟨binding, ?_, ?_, ?_⟩
   · intro i j point w site a k hw ht pos _
-    apply noMiss (dom := .typeName) checks hf _ _ rfl
-    · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
-      · exact raw_sound hd hy _ mem
-      · have ok := fmt.2.2.2.2.2.2.1
-        simp only [hb, Option.all_some, Bool.and_eq_true] at ok
-        exact proper (Bool.and_eq_true_iff.mp ok.1).1
-    · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
-      · have tok := List.all_eq_true.mp raw _ hy
-        have role := List.all_eq_true.mp (show tokensCovered f (p.view f) ys = true from tok) _ mem
-        exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse a none default) = true
-          from role) .typeName List.mem_cons_self
-      · rw [hb] at bound
-        exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
-          from bound) .typeName List.mem_cons_self
+    exact root_type_names checks hf hd covered hw ht pos
   · intro point site a k qual rest ht
     obtain ⟨x,w,z,hw,mem⟩ := raw_origin (d := d) ht
     have tok := List.all_eq_true.mp raw _ hw
@@ -512,7 +527,9 @@ private theorem binding_clean (h : DeclarationReports sc) : bindingFaults sc sc.
 -- Separate what lookup establishes from the reason an imported
 -- interface is present. Expansion has unit formation and each recorded
 -- path, whereas the module verdict also has SourceFormat.interfaces.
-private def Located (p : Modules.Program) (m : ModId) (r : DeclRef) (a : DeclView) : Prop :=
+/-- A reference from module `m` names a declaration of one of its module's
+records, or of the interface of a registered module `m` may name. -/
+def Located (p : Modules.Program) (m : ModId) (r : DeclRef) (a : DeclView) : Prop :=
   ∃ n, r = .decl n a.name ∧
     ((∃ f ∈ p.recordsOf n, a ∈ (p.view f).decls) ∨
       (p.isRegistered n = true ∧ p.mayName m n = true ∧ n ≠ m ∧ a ∈ (p.view n.interfaceFile).decls))
@@ -575,9 +592,11 @@ private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
   all_goals refine found _ _ _ (item_registered (m := m) (a := a) ?_) (by assumption) (by assumption)
   all_goals assumption
 
-private theorem name_located {name : String} {r : DeclRef}
+/-- A name alone resolves, in any domain, to a declaration its reference
+names that is `Located`. -/
+theorem name_located {name : String} {r : DeclRef} {dom : Domain}
     (hf : f ∈ p.recordsOf m)
-    (h : Modules.resolveName pr p m f .typeName name = some (.decl r d)) : Located p m r d := by
+    (h : Modules.resolveName pr p m f dom name = some (.decl r d)) : Located p m r d := by
   unfold Modules.resolveName at h
   split at h
   · split at h
@@ -704,10 +723,6 @@ private theorem prelude_classes {name : String} {c : DeclClass}
     subst c
     simp [DeclClass.domain] at dom
 
-def bindUse (q : Modules.Path) (s : Site) : NameUse :=
-  { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-    rule := "FN-3", cond := 1, point := none, site := s }
-
 private theorem binding_lookup (h : bindingFaults sc sc.d = []) {xs : List TyW}
     (b : sc.d.bindsTo = some (q,xs)) (site : s = (sc.d.sitesAt 0 0 sc.d.site).argument)
     (ok : lookup sc (bindUse q s) ≠ .error .qualified) :
@@ -716,7 +731,6 @@ private theorem binding_lookup (h : bindingFaults sc sc.d = []) {xs : List TyW}
   | ok x => exact ⟨x,rfl⟩
   | error miss =>
     subst s
-    unfold bindUse at e
     simp only [bindingFaults, b, e] at h
     cases miss <;> first | contradiction | exact (ok e).elim
 
@@ -776,6 +790,28 @@ theorem interface_lookups {r : DeclRef} {a : DeclView}
   refine ⟨?_, look.2⟩
   simp only [groupTarget, look.1, kind]
   rfl
+
+/-- Once a group lookup selects an interface, restricting the role to
+interfaces keeps that very declaration. -/
+theorem binding_interface {r : DeclRef} {a : DeclView}
+    (locals : sc.locals = localsOf sc.d)
+    (group : groupTarget sc none s q = some (.iface r a)) :
+    lookup sc (bindUse q s) = .ok (.target (.decl r a) .interface) := by
+  unfold groupTarget at group
+  split at group
+  next ref decl cls found =>
+    split at group
+    · cases group
+    split at group
+    next kind =>
+      have eq : decl.kind = .interface := by
+        cases k : decl.kind <;> first | rfl | (rw [k] at kind; contradiction)
+      have selected := (interface_lookups (s := s) (q := q)
+        (PartTypes.target_source rfl found).1 eq locals).2
+      cases group
+      exact selected
+    · contradiction
+  · contradiction
 
 theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (mem : (f,d) ∈ moduleDecls p m) :

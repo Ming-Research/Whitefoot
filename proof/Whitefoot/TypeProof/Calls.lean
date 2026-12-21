@@ -94,7 +94,7 @@ private theorem nominal_source {xs zs : List Argument} {a : Argument} {d : DeclI
     contradiction
   all_goals cases h
 
-private theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argument}
+theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argument}
     (h : Subterm (.constant c) (.function f zs)) : False := by
   induction c with
   | op _ _ _ ih₁ ih₂ =>
@@ -105,7 +105,7 @@ private theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argumen
 
 /-- A function at any depth either comes from the written term, with
 its own arguments substituted, or occurs intact in a caller argument. -/
-private theorem function_origin {xs zs : List Argument} {a b : Argument} {f : DeclRef}
+theorem function_origin {xs zs : List Argument} {a b : Argument} {f : DeclRef}
     (h : substitute xs a = some b) (hs : Subterm b (.function f zs)) :
     (∃ ys, Subterm a (.function f ys) ∧ substituteList xs ys = some zs) ∨
     ∃ x ∈ xs, Subterm x (.function f zs) := by
@@ -268,6 +268,20 @@ private theorem graph_entry {d : DirId} {w : Modules.Walk} {e : Modules.EntryDec
     · contradiction
     · exact ⟨hd, entry_registered checks e he⟩
 
+theorem interface_first {m : ModId} {rs : List FileId}
+    (hb : p.isBundleModule m = false) (h : Modules.moduleRecords p m = .ok rs) :
+    ∃ tail, p.recordsOf m = m.interfaceFile :: tail := by
+  have present : ((p.host.files.filter (·.1 == m.dir)).map (·.2)).contains "module.wfm" = true := by
+    simp only [Modules.moduleRecords, hb, Bool.false_eq_true, ↓reduceIte] at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h
+    · contradiction
+    · rename_i ok
+      simpa using ok
+  simp only [Modules.Program.recordsOf, hb, Bool.false_eq_true, ↓reduceIte, present]
+  exact ⟨_, rfl⟩
+
 private theorem bundle_module {u : BoundUnit} {files : List FileId}
     (hu : Modules.boundUnit p = .ok u) (hb : p.main = .bundle files) :
     (⟨p.ownRoot, []⟩ : ModId) ∈ p.unitModules := by
@@ -390,7 +404,8 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
   · intro k f args hk
     obtain ⟨y, hy, he⟩ := subst_actual eq hk
     rcases function_source he with ⟨bs, rfl, _⟩ | ⟨j, rfl, hj⟩
-    · exact ⟨sc, s, bs, .binds i.fn sc s g ys k f bs scope (scope_selected scope) written hy⟩
+    · obtain ⟨origin, atUse⟩ := written_iff_located.mp written
+      exact ⟨sc, origin, bs, .binds i.fn sc origin g ys k f bs scope (scope_selected scope) ⟨s, atUse⟩ hy⟩
     · obtain ⟨owner, origin, bs, supply⟩ := caller.supplied j f args hj
       exact ⟨owner, origin, bs, .forward i.fn sc s g ys k j owner origin _
         scope (scope_selected scope) written hy supply⟩
@@ -442,7 +457,7 @@ private theorem request_edge {i j : Instance} {s : Site} {sc : NameScope}
   rcases function_source eq with ⟨ys, rfl, _⟩ | ⟨k, rfl, hk⟩
   · exact ⟨⟨i.fn, j.fn, s, s, ys, caller, sc⟩,
       ⟨caller, fromScope, toScope, scope_selected fromScope, scope_selected toScope,
-        .inl ⟨rfl, rfl, _, .inl call, .inl (.self _)⟩⟩, rfl, rfl, rfl⟩
+        .inl ⟨rfl, Call.writtenAt call⟩⟩, rfl, rfl, rfl⟩
   · obtain ⟨owner, origin, ys, supply⟩ := src.head.supplied k j.fn j.args hk
     exact ⟨⟨i.fn, j.fn, s, origin, ys, owner, sc⟩,
       ⟨caller, fromScope, toScope, scope_selected fromScope, scope_selected toScope,

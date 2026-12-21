@@ -213,11 +213,12 @@ private theorem drop_queued (i : Nat) (rs : Releases) :
 
 /-- Use the analysis of the actual edge even while the destination
 cannot run because releases are due. -/
-theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
-    Due R st.id ({ f with point := n } :: callers) (queued rs) := by
+    Due R st.id ({ f with point := n } :: callers) (queued rs) ∧
+      ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
   obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz
@@ -257,28 +258,51 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     obtain ⟨⟨_, matched, _⟩, rfl, edge⟩ := control
     obtain ⟨_, _, _, _, _, _, _, _, namesOK, _⟩ := reach.1
     have written := ExitPlaces.sourceNames namesOK (List.mem_of_getElem? hb)
-    intro i head tail hd
-    rw [drop_queued] at hd
-    cases rest : rs.drop i with
-    | nil => rw [rest] at hd; contradiction
-    | cons pair qs =>
-      obtain ⟨p, w⟩ := pair
-      rw [rest] at hd
-      cases hd
-      obtain ⟨x, eligible, root, whole⟩ :=
-        groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self)
-      obtain ⟨entry, arg⟩ := Eligible.apart written eligible
-      refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, arg, ?_, ?_⟩)
-      · intro proper
-        rw [rest, List.map_cons, List.mem_cons] at whole
-        refine ⟨⟨p.root, []⟩, ?_, rfl⟩
-        change (⟨p.root, []⟩ : Place) ∈ pendingPlaces (queued qs)
-        rw [queued_places]
-        exact whole.resolve_left fun eq => proper (congrArg Place.path eq.symm)
-      · intro fn' k' b' a pt body state
-        change R.nodeOf n = _ at pt
-        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
-        obtain rfl := Option.some.inj (body.symm.trans hb)
-        exact disjoint reach hb hn output edge state eligible
+    refine ⟨?_, ?_⟩
+    · intro i head tail hd
+      rw [drop_queued] at hd
+      cases rest : rs.drop i with
+      | nil => rw [rest] at hd; contradiction
+      | cons pair qs =>
+        obtain ⟨p, w⟩ := pair
+        rw [rest] at hd
+        cases hd
+        obtain ⟨x, eligible, root, whole⟩ :=
+          groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self)
+        obtain ⟨entry, arg⟩ := Eligible.apart written eligible
+        refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, arg, ?_, ?_⟩)
+        · intro proper
+          rw [rest, List.map_cons, List.mem_cons] at whole
+          refine ⟨⟨p.root, []⟩, ?_, rfl⟩
+          change (⟨p.root, []⟩ : Place) ∈ pendingPlaces (queued qs)
+          rw [queued_places]
+          exact whole.resolve_left fun eq => proper (congrArg Place.path eq.symm)
+        · intro fn' k' b' a pt body state
+          change R.nodeOf n = _ at pt
+          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
+          obtain rfl := Option.some.inj (body.symm.trans hb)
+          exact disjoint reach hb hn output edge state eligible
+    · intro pw hpw
+      obtain ⟨x, _, root, _⟩ := groups.concrete matched 0 pw.1
+        (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩)
+      exact ⟨x, root⟩
+
+/-- Use the analysis of the actual edge even while the destination
+cannot run because releases are due. -/
+theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
+    Due R st.id ({ f with point := n } :: callers) (queued rs) :=
+  (scope_both reach run res callers).1
+
+/-- A scope exit queues only releases of bindings of the activation that
+leaves scope: no release of an object's state or value. -/
+theorem scope_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {ends : List Root} {rs : Releases} {n : P}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
+    ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x :=
+  (scope_both reach run res []).2
 
 end Kernel.ExitHistory

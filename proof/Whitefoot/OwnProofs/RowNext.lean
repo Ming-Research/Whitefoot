@@ -203,6 +203,7 @@ theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env}
         | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
         | (rename_i hw; have same := lifecycleWrite_strands hw; cases h; exact hset _ _ same hst)
         | (cases h; exact hset _ _ rfl hst)
+        | (cases h; exact hset _ _ (Machine.lastReturn_strands _ _ _) hst)
     | cons g rest =>
       simp only [applyControl] at h
       repeat' split at h
@@ -431,6 +432,11 @@ theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
       | (cases h; exact hs)
       | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
       | (cases h; simp only [Machine.setStrand]; exact hs.drop _)
+      | (cases h
+         simp only [Machine.setStrand, Machine.lastReturn_store]
+         split
+         · exact hs
+         · exact hs.drop _)
       | (rename_i hw; have roots := RootsExist.lifecycle hs hw; cases h
          simpa only [Machine.setStrand] using roots)
       | (rename_i hw; cases h; apply RootsExist.writes _ hw
@@ -1056,8 +1062,8 @@ def TransferRow.ofStep {C : Type} [Code C P] [DecidableEq Ty] (R : Realized C P 
   have names : namesFormed R.prog = true := real.2.2.2.2.2.2.2.2.1
   have namesB := List.all_eq_true.mp names b (List.mem_of_getElem? hb)
   simp only [Bool.and_eq_true, decide_eq_true_eq] at namesB
-  have en := (stepLeaves_parts leaves).2.2.2.1
-  have tr := (stepLeaves_parts leaves).2.2.2.2.1
+  have en := (stepLeaves_parts leaves).entryHeld
+  have tr := (stepLeaves_parts leaves).transferLeaves
   simp only [stepActs, Bool.and_eq_true] at acts
   have ac := acts.1.2
   rw [single] at ac en tr
@@ -2010,7 +2016,7 @@ theorem gotoStepAgrees_of_obligations
           ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj hb ha) hres)
     · have he := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha he
-      have fit := (stepLeaves_parts leaves).2.2.2.2.2.1
+      have fit := (stepLeaves_parts leaves).fitsAfter
       rw [he] at fit
       have wf := real.2.1
       simp only [programFormed, Bool.and_eq_true] at wf

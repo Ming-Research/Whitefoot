@@ -65,7 +65,8 @@ namespace Prefix
 
 open SourceRecord (arguments)
 
-private def children : WTok → Nat
+/-- The number of items a token takes after it, as `takeItems` reads it. -/
+def children : WTok → Nat
   | .name _ k => k
   | .fnArg _ k a => a + k
   | .run => 1
@@ -81,7 +82,7 @@ private theorem take_cons (fuel n : Nat) (t : WTok) (ts : TyW) :
         | some (ys, tail) => some ((t :: xs.flatten) :: ys, tail) := by
   cases t <;> rfl
 
-private theorem head (t : WTok) (ts : TyW) (n : Nat) :
+theorem head (t : WTok) (ts : TyW) (n : Nat) :
     arguments (n + 1) (t :: ts) =
       ((match t with
        | .prim kw => (primTy kw).isSome
@@ -106,6 +107,16 @@ theorem append {n : Nat} {ts : TyW} (ok : arguments n ts = true) (m : Nat) (tail
       change arguments (m + n + 1) ((t :: ts) ++ tail) = _
       rw [List.cons_append, head, ok.1, Bool.true_and, Nat.add_assoc]
       exact ih ok.2
+
+/-- A list of complete items is complete as a stream of its length. -/
+theorem complete {ws : List TyW} (each : ∀ v ∈ ws, arguments 1 v = true) :
+    arguments ws.length ws.flatten = true := by
+  induction ws with
+  | nil => simp [arguments]
+  | cons v vs ih =>
+    obtain ⟨head, more⟩ := List.forall_mem_cons.mp each
+    rw [List.flatten_cons, List.length_cons, append head]
+    exact ih more
 
 /-- The first n positions cannot consume any of the m later ones.
 In particular every compact item obtained here has its own complete
@@ -209,17 +220,29 @@ theorem callable {qualifier items : List TyW}
   rw [List.take_left, List.drop_left]
 
 /-- In a checked source record, an entry's qualifier and trailing list
-survive the flattening in entryItem. This also covers entries reached
+survive the flattening in entryStream. This also covers entries reached
 through a binding in another module, using the declaring record's shape. -/
 theorem entry {d : Modules.DeclView} {e : Modules.BindEntry}
     (shape : SourceRecord.shape d = true) (mem : e ∈ d.entries) (tail : TyW) :
-    fnArgumentItems e.targs.length e.qualifier.length ((entryItem e).tail ++ tail) =
+    fnArgumentItems e.targs.length e.qualifier.length ((entryStream e).tail ++ tail) =
       some (e.qualifier, e.targs, tail) := by
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
   obtain ⟨_, _, _, _, _, _, _, entries, _, _⟩ := shape
   have ok := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp entries e mem)).2
   have each : ∀ w ∈ e.qualifier ++ e.targs, arguments 1 w = true := List.all_eq_true.mp ok
   exact callable each tail
+
+/-- Every entry of a checked source record passes the local boundary
+check, so its expandable item is its raw stream. -/
+theorem entry_intact {d : Modules.DeclView} {e : Modules.BindEntry}
+    (shape : SourceRecord.shape d = true) (mem : e ∈ d.entries) : EntryIntact e := by
+  have h := entry shape mem []
+  rw [List.append_nil] at h
+  exact h
+
+theorem entry_item {d : Modules.DeclView} {e : Modules.BindEntry}
+    (shape : SourceRecord.shape d = true) (mem : e ∈ d.entries) : entryItem e = entryStream e := by
+  rw [entryItem, ite_eq_left (entry_intact shape mem)]
 
 end Prefix
 

@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
+import Whitefoot.OwnProofs.Joins
 
 /-!
 # Part L4, block D, part 2 (#1010): a row's events keep the frame invariant
@@ -186,11 +187,11 @@ theorem RowPrefix.storeBefore {code : C} {m : Machine P} {st : Strand P} {f : Fr
   rw [e0] at e
   unfold rowStoreBefore
   by_cases hz : (RowEvent.accesses acc).length = 0
-  · rw [if_pos (by simp [hz])]
+  · rw [ite_eq_left (by simp [hz])]
     rw [hz] at e
     simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at e
     rw [e.1]
-  · rw [if_neg (by simp [hz])]
+  · rw [ite_eq_right (by simp [hz])]
     simp only [e]
 
 end
@@ -351,7 +352,8 @@ private theorem window_with_holes (tc : TypeCells Ty) (t : Ty) (v : Owned) (free
     exact ⟨bounds, fun j hj => Bool.or_eq_true_iff.mpr (.inr (filled j hj))⟩
   · simp
 
-private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
+/-- A fully fitting value also fits when some of its parts are exempt. -/
+theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
     ∀ t v ps, fitsF tc n t v [] = true → fitsF tc n t v ps = true := by
   induction n with
   | zero => simp [fitsF]
@@ -427,8 +429,98 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
           intro fit q hq
           exact holdsFitExcept_with_holes tc s e q holes (fit q hq)
 
+/-! ## The static fold -/
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- Split the static accesses at the state and ordinal reached by the
+capture fold, starting at any event and any initial access count. -/
+theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (pre : List (Ev Ty)) :
+    let a := pre.foldl (captureEvent c val act before) s
+    a.index = s.index + pre.length ∧
+    a.accesses = s.accesses + (nodeAccessesFrom c s.index s.input pre).length ∧
+    a.input = pre.foldl (fun st e => (evStep c st e).1) s.input ∧
+    ∀ tail, nodeAccessesFrom c s.index s.input (pre ++ tail) =
+      nodeAccessesFrom c s.index s.input pre ++ nodeAccessesFrom c a.index a.input tail := by
+  induction pre generalizing s with
+  | nil => simp [nodeAccessesFrom]
+  | cons e pre ih =>
+    obtain ⟨hi, hn, hs, ha⟩ := ih (captureEvent c val act before s e)
+    simp only [List.foldl_cons, List.length_cons, List.cons_append, nodeAccessesFrom,
+      List.length_append]
+    refine ⟨hi.trans ?_, hn.trans ?_, hs, ?_⟩
+    · change s.index + 1 + pre.length = s.index + (pre.length + 1)
+      omega
+    · exact Nat.add_assoc _ _ _
+    · intro tail
+      rw [List.append_assoc]
+      exact congrArg (fun xs => evAccesses c s.input s.index e ++ xs) (ha tail)
+
+end
+
+theorem accessesMatch_length {Ty : Type} {tc : TypeCells Ty} {val : Valuation}
+    {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
+    {xs : List Access} {ys : List (SAccess Ty)}
+    (h : accessesMatch tc val entry before act dest xs ys = true) : xs.length = ys.length := by
+  induction xs generalizing before ys with
+  | nil => cases ys <;> simp [accessesMatch] at h ⊢
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      exact congrArg Nat.succ (ih (Bool.and_eq_true_iff.mp h).2)
+
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+theorem RowRun.nodeAtRow (d : RowRun C P Ty) :
+    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
+  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
+
+/-- Realization for the successful execution recorded by this row. -/
+theorem RowRun.stepRealized (d : RowRun C P Ty) :
+    stepRealizes d.R.tc (d.R.val d.m d.f) d.R.prog d.R.nodeOf d.R.pr d.fn d.j d.m.store d.f.act
+      d.snapshot d.st.frames (.ok d.store d.events d.ctl) = true := by
+  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
+  rw [d.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  have ok := d.result
+  unfold Realized.result at ok
+  rw [ok] at real
+  exact real
+
+/-- The state-source check uses the input and output stores of the same row. -/
+theorem RowRun.atomic_sources (d : RowRun C P Ty) :
+    atomicSources d.context d.m.store d.store d.f.act d.input d.node
+      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true :=
+  stepRealizes_atomicSources d.stepRealized d.nodeAtRow
+
+/-- The holes used for projection are selected by reached parameters.
+At a state target this gives both endpoint lookups and rules out a
+write through a statement of the running frame. -/
+theorem RowRun.entry_state (d : RowRun C P Ty) {q : Place} {o : ObjId}
+    (mem : q ∈ rowHoles d.m.store d.b d.f.act []) (root : q.root = .state o) :
+    (d.b.stateApart d.f.act d.m.store o = true ∧ d.b.stateApart d.f.act d.store o = true) ∧
+    d.node.beginsAtomic = false ∧
+    ∀ sa ∈ nodeAccesses d.context d.input d.node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
+  simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
+  obtain ⟨⟨x, t, mode⟩, _, target⟩ := mem
+  change q ∈ (if mode == .ref && d.b.inRow x then
+    heldTargets d.m.store (.binding d.f.act (entryName x)) else []) at target
+  split at target
+  · rename_i reached
+    have row := (Bool.and_eq_true_iff.mp reached).2
+    simp only [Body.inRow, List.any_eq_true, beq_iff_eq] at row
+    obtain ⟨e, he, rfl⟩ := row
+    cases saved : d.m.store.root? (.binding d.f.act (entryName e.path.param)) with
+    | none => simp [heldTargets, saved] at target
+    | some v =>
+      have atTarget : q ∈ v.targets.getD [] := by simpa [heldTargets, saved] using target
+      exact ⟨atomicSources_entry d.atomic_sources he saved (.inl atTarget) root,
+        atomicSources_noLocalState d.atomic_sources he saved (.inl atTarget) root⟩
+  · simp at target
 
 /-- The action and result checks with the context and input of this row. -/
 theorem RowRun.stepChecks (d : RowRun C P Ty) :
@@ -436,17 +528,56 @@ theorem RowRun.stepChecks (d : RowRun C P Ty) :
       d.input d.node d.store d.events d.ctl = true ∧
     stepLeaves d.context d.R.prog (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
       d.input d.node d.store d.events d.ctl = true := by
-  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  have ok := d.result
-  unfold Realized.result at ok
-  rw [ok] at real
-  obtain ⟨c, st, node, atNode, acts, leaves⟩ := stepRealizes_ok real
-  have ins := Realized.ins_of_stateAt d.body d.state
-  simp only [nodeAt?, d.body, ins, Option.bind_some, id, d.atNode, Option.some.injEq, Prod.mk.injEq] at atNode
+  obtain ⟨c, st, node, atNode, acts, leaves⟩ := stepRealizes_ok d.stepRealized
+  rw [d.nodeAtRow] at atNode
+  simp only [Option.some.injEq, Prod.mk.injEq] at atNode
   obtain ⟨rfl, rfl, rfl⟩ := atNode
   exact ⟨acts, leaves⟩
+
+theorem RowRun.capturePositions (d : RowRun C P Ty) (pre : List (Ev Ty)) :
+    let a := d.captures pre
+    a.index = pre.length ∧ a.accesses = (nodeAccesses d.context d.input pre).length ∧
+    a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
+    ∀ tail, nodeAccesses d.context d.input (pre ++ tail) =
+      nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail := by
+  simpa only [Nat.zero_add, RowRun.captures, capturesThrough, nodeAccesses] using
+    captureFold_positions d.context (d.R.val d.m d.f) d.f.act d.snapshot ⟨d.input, 0, 0, []⟩ pre
+
+theorem RowRun.access_count (d : RowRun C P Ty) :
+    (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input d.node.evs).length := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  exact accessesMatch_length acts.1.2
+
+/-- The analysis's state after the row's node is what the node's events
+leave of the state on entry to it. -/
+theorem RowRun.output_after (d : RowRun C P Ty) :
+    d.output = d.node.evs.foldl (fun s e => (evStep d.context s e).1) d.input := by
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have eqi := Option.some.inj (Option.some.inj
+    ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
+  have eqo := Option.some.inj (d.out.symm.trans (Realized.outAt_of (R := d.R) d.body (pass.atNode hj).after))
+  have eq : d.output = (passEvents (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).1 := by
+    simpa only [Joins.output, eqi, d.atNode, Option.getD_some] using eqo
+  exact eq.trans (Joins.passEvents_fst _ _ _)
+
+theorem RowContext.output_after (d : RowContext C P Ty) :
+    d.output = d.node.evs.foldl (fun s e => (evStep d.context s e).1) d.input :=
+  d.toRowRun.output_after
+
+/-- The end of the row is the boundary after the node's last event. -/
+theorem RowContext.finalBoundary (d : RowContext C P Ty) :
+    d.boundary d.node.evs d.store d.events := by
+  refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
+  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+    d.store d.events d.ctl d.result
+    (fun u prior => ∃ row,
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u prior ∧
+        execRow d.st.reach row u prior = .ok d.store d.events d.ctl)
+    ⟨_, .entry, d.result⟩ ?_
+  intro row u prior a added next t path move rest _
+  exact ⟨next, .step path move, rest⟩
 
 /-- The static access at this point is determined by the row's complete
 realization and the number of preceding accesses. -/

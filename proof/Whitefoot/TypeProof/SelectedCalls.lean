@@ -88,10 +88,11 @@ private theorem pure_result (x : Option CalleeIs) :
     (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
 
 /-- Only lookup of a lexical name can return a source function. -/
-theorem callee {cx : TCtx} {c : CallW} {m f d}
-    (v : InUnit u cx.sc) (hq : c.callee ∈ cx.sc.d.paths)
+theorem calleeLookup {cx : TCtx} {c : CallW} {m f d}
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.source m f d)) :
-    m ∈ u.modules ∧ f ∈ cx.sc.p.recordsOf m ∧ d ∈ (cx.sc.p.view f).decls := by
+    ∃ use : NameUse, use.path = c.callee ∧ use.point = pt ∧ use.domain = .lexical ∧
+      use.admits = [.function, .fnParam] ∧ ∃ r cls,
+      lookup cx.sc use = .ok (.target (.decl r d) cls) ∧ declSource cx.sc.p r d = some (m, f) := by
   simp only [resolveCallee] at h
   split at h
   · cases hl : lookup cx.sc (typeCalleeUse c.callee pt c.member c.site) with
@@ -109,13 +110,34 @@ theorem callee {cx : TCtx} {c : CallW} {m f d}
       next n g hg =>
         simp only [pure_result] at h
         cases h
-        exact source hg (v.declaration (Or.inr hq) hl)
+        exact ⟨{ path := c.callee, domain := .lexical, admits := [.function, .fnParam],
+                 role := "callee name", rule := "OP-7", point := pt, site := c.site },
+          rfl, rfl, rfl, rfl, r, cls, hl, hg⟩
       · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
     · split at h
       · simp only [pure_result] at h; cases h
       · split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
+
+/-- The callee's lookup reads the same fields of its use as a function
+argument's lookup, so it selects the same declaration. -/
+theorem callee_source {cx : TCtx} {c : CallW} {m f d}
+    (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.source m f d)) :
+    ∃ r cls, lookup cx.sc (fnArgUse c.callee pt c.site) = .ok (.target (.decl r d) cls) ∧
+      declSource cx.sc.p r d = some (m, f) := by
+  obtain ⟨use, path, point, domain, admits, r, cls, look, found⟩ := calleeLookup h
+  cases use
+  dsimp only at path point domain admits
+  subst path point domain admits
+  exact ⟨r, cls, look, found⟩
+
+theorem callee {cx : TCtx} {c : CallW} {m f d}
+    (v : InUnit u cx.sc) (hq : c.callee ∈ cx.sc.d.paths)
+    (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.source m f d)) :
+    m ∈ u.modules ∧ f ∈ cx.sc.p.recordsOf m ∧ d ∈ (cx.sc.p.view f).decls := by
+  obtain ⟨use, path, _, _, _, _, _, look, found⟩ := calleeLookup h
+  exact source found (v.declaration (use := use) (.inr (path.symm ▸ hq)) look)
 
 private theorem call (v : InUnit u sc) (h : Call sc s a) : Covered u a := by
   obtain ⟨i, c, hc, _, ht⟩ := h

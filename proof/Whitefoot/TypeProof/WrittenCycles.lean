@@ -55,7 +55,8 @@ private theorem resolve_path_decl
       · contradiction
     · contradiction
 
-private theorem lookup_decl (res : LookupExtendsResolve) {u : NameUse} {c : DeclClass}
+/-- A lookup finds a declaration only in a module its scope may name. -/
+theorem lookup_decl (res : LookupExtendsResolve) {u : NameUse} {c : DeclClass}
     (h : lookup sc u = .ok (.target (.decl (.decl n name) d) c)) :
     sc.p.mayName sc.m n = true := by
   have hr := res sc u _ _ h
@@ -507,9 +508,10 @@ private theorem arc_data (res : LookupExtendsResolve) (h : WrittenArc pr l3 p x 
     rw [← (scope_data hx).1]
     exact written_from res hw
   · intro e
-    exact ⟨⟨x, y, site, site, args, src, dst⟩,
+    obtain ⟨origin, located⟩ := written_iff_located.mp hw
+    exact ⟨⟨x, y, site, origin, args, src, dst⟩,
       ⟨src, hx, hy, List.mem_singleton.mpr rfl, List.mem_singleton.mpr e.symm,
-        .inl ⟨rfl, rfl, hw⟩⟩, rfl, rfl⟩
+        .inl ⟨rfl, located⟩⟩, rfl, rfl⟩
 
 private theorem walk_from (res : LookupExtendsResolve) (w : Walk (WrittenArc pr l3 p) x y) :
     ∀ {src dst}, ScopeOf pr l3 p x src → ScopeOf pr l3 p y dst → Along p src.m dst.m := by
