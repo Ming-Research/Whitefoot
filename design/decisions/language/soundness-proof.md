@@ -95,7 +95,7 @@ L3 has one interface, 21 pieces in `proof/Whitefoot/TypeProof/` using concurrent
 - replaced: the plan to prove the module verdicts in one item was on main; the architect changed it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
 
 ### decision lean-source-typing-requires-source-records
-L3's `ModulesPass` requires raw verdicts, recorded interfaces, unfilled typing results, own-file qualified uses, complete token streams, record parts by kind and const names unlike foreign keys.
+L3's `ModulesPass` requires raw verdicts, recorded interfaces, unfilled typing results, own-file qualified uses, full token streams, parts by kind, const names unlike foreign keys, IDENT module paths.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
 - rejected: an agent proposed computing const slots by declaration kind instead; the architect rejected it for the owner, because it changes chapter 6's own definitions, every merged proof that reads const slots would need rechecking, and the grammar fact would be hidden in a computation.
 - rejected: an agent proposed the record parts premise for functions only; the architect rejected it for the owner, because the same gap would stay in structs, interfaces and the other forms, whose fields and members the value type and const source proofs read.
