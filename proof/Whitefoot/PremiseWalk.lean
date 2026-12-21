@@ -44,12 +44,25 @@ section
 
 variable {c : C} {J : Judges Q} {S : SitesOf Q} {e₀ : Env} {k₀ : StrandId × Nat}
 
+theorem premisesAt_base {m : Machine P} (h : premisesAt c J S e₀ k₀ m = true) :
+    premisesAtBase c J S e₀ k₀ m = true := by
+  simp only [premisesAt, Bool.and_eq_true] at h
+  exact h.1
+
+/-- At a machine that passes `premisesAt`, a strand at a member's first frame
+makes a self-tail transfer only where the member's view has a row that leaves
+it. -/
+theorem premisesAt_firstFrame {m : Machine P} (h : premisesAt c J S e₀ k₀ m = true) :
+    firstFrameChecks S c m = true := by
+  simp only [premisesAt, Bool.and_eq_true] at h
+  exact h.2
+
 theorem premisesAt_parts {m : Machine P} (h : premisesAt c J S e₀ k₀ m = true) :
     checkedAt c e₀ k₀ m = true ∧ rootChoosesAt c k₀ m = true ∧ readsNoInput c m = true ∧
       sitesAtChoice e₀ J S c m = true ∧ rowsStayLocalAt c e₀.unordered m = true ∧
       handlesCountedAt m = true ∧ noCellsAt c m = true ∧ coveredInB S m = true ∧ copyNamesAt c m = true ∧
       soloRowsAt c e₀.unordered m = true ∧ doneOrInnerStepB c e₀.unordered m = true ∧ resourcesB m = true := by
-  simpa only [premisesAt, Bool.and_eq_true, and_assoc] using h
+  simpa only [premisesAtBase, Bool.and_eq_true, and_assoc] using premisesAt_base h
 
 /-- The parts of `premisesAt` that say how a machine reads the inputs and
 the choice. -/
@@ -447,6 +460,13 @@ theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
       exact handlesCounted_of_handlesCountedAt hcount
     · obtain ⟨_, _, _, _, _, hcount, _⟩ := premisesAt_parts hm
       exact handlesCounted_of_handlesCountedAt (ht.handlesCountedAt_of hcount)
+  firstFrame := by
+    intro m₀ st f callers s' accs ctl y k hp hst hmode hpend hf hrow htail hmem hact
+    obtain ⟨m₁, hm, es, est, _, em⟩ := hw.passed hp.1
+    rw [es] at hst
+    rw [est] at hrow
+    rw [em] at hmem
+    exact firstFrameChecks_tail (premisesAt_firstFrame hm) hst hmode hpend hf hrow htail hmem hact
 
 theorem cellsLawful (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned → Prop) (m : Machine P) :
     CellsLawfulIn c T env m := by
