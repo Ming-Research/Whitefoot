@@ -750,7 +750,7 @@ theorem keepStep {env env' : Env} {x x' : Machine P} {base : Nat} (rows : SoloRo
     (mode : ∀ t, x.strand? z = some t → t.mode = .run) (origin : z <+: x.originOf z)
     (keeps : Keeps z base x) (move : stepBy c env' x z = some x') : Keeps z base x' := by
   have life : OtherStep.Life x x' := (inv.step (src := .strand z) move).life
-  have rec : x.record = true := frame.record
+  have recording : x.record = true := frame.record
   obtain ⟨u, eff, raw⟩ := stepBy_next move
   have eq : x' = commit u eff := by
     simp only [stepBy, raw] at move
@@ -777,7 +777,7 @@ theorem keepStep {env env' : Env} {x x' : Machine P} {base : Nat} (rows : SoloRo
       split at raw <;> try contradiction
       rename_i w' pend run
       injection raw with hu _
-      obtain ⟨⟨es, tr, each⟩, ordinary⟩ := releaseFacts run rec
+      obtain ⟨⟨es, tr, each⟩, ordinary⟩ := releaseFacts run recording
       have tr' : (commit u eff).trace.toList = x.trace.toList ++
           ({ strand := t.id, kind := .access { kind := .consume, place := p },
              origin := x.originOf t.id } : Event) :: es := by
@@ -818,7 +818,7 @@ theorem keepStep {env env' : Env} {x x' : Machine P} {base : Nat} (rows : SoloRo
       split at raw <;> try contradiction
       rename_i w' pend run
       injection raw with hu _
-      obtain ⟨tr, strands, kind, walk, rfl⟩ := lifeFacts run rec
+      obtain ⟨tr, strands, kind, walk, rfl⟩ := lifeFacts run recording
       have tr' : (commit u eff).trace.toList = x.trace.toList ++
           [({ strand := t.id, kind := .endOfLife o false, origin := x.originOf t.id } : Event)] := by
         rw [← hu]
