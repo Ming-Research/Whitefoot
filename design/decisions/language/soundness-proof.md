@@ -245,7 +245,7 @@ Shared fixes and composition let the proofs of binding cycles, reports and origi
 L3's function argument kinds and all argument scope conclusions take the program's complete records, from which they read that no binding declares a generic.
 - replaced: a local premise that only the bindings an argument's tokens select declare no generic was on main; the architect changed it for the owner, because it missed a binding entered through another entry's member name and kept a description of entry paths beside the expansion rules.
 - rejected: an agent proposed keeping the local premise and adding the member-name route; the architect rejected it for the owner, because a later route of the expansion could be missed again and relating expansion nodes to written tokens would add several hundred lines.
-- rejected: an agent proposed relating expanded function nodes to written tokens without the record shape, so both hold on any record; the architect rejected it for the owner, because it adds several hundred to over a thousand lines with no known counterexample, and may not hold on every malformed record.
+- rejected: an agent proposed relating expanded function nodes to written tokens without the record shape; the architect rejected it for the owner, because it adds several hundred to over a thousand lines with no known counterexample and may fail on some malformed record.
 
 ### decision l3-argument-kinds-take-construction-headers-as-a-statement
 L3's kinds and scope proof takes as an open statement that every construction a passing declaration makes names an identity with a header, which the draft does not yet give.
