@@ -4423,10 +4423,11 @@ next attempt:
   `.bound` positions (what `constParamIndex_at` aligns).
 - The cross pair of a type name and a const term of one identity is the one
   place the equal streams do not identify the written form. `identity`
-  takes the first of the type, callable and value domains that resolves, so
-  a const and a type of one spelling in one module share an identity text
-  only if the type domain resolves first, which TYPE-6 condition 4 allows
-  across domains.
+  takes the first of the type, callable and value domains that resolves, and
+  `declarationKey` holds a module and a spelling and no domain; `topCondition`
+  lets declarations of different domains share a spelling, so a type and a
+  const of one spelling in one module can share an identity text. Whether
+  FN-2's argument kinds exclude the pair is not settled.
 - Two candidates of #1554's first questions: no counterexample was found,
   and neither was proved absent in Lean. A generic type binder named like a
   module-level interface or binding competes with it (`competes`), and
@@ -4446,16 +4447,15 @@ program with the introduction naming the interface `I`, has no such
 report; the pair shows the guard separates the two programs.
 
 **`sourceRecords`.** It now also checks `kindShape`
-(`Fixtures/VerdictInputs.lean`). None of its 35 uses needed a repaired
+(`Fixtures/VerdictInputs.lean`). None of its 35 occurrences needed a repaired
 fixture: the proof check passed with the change.
 
 **Not done: IDENT names in a function parameter's signature (O5417).**
 `genericParam`'s `fn` branch could require the parameter and result names of
 a function parameter's signature to be IDENTs (GRAM-2, FORM-3). No proof
-here uses it: MOD-15 compares those names as written (`NParam.name`), the
-slot walk reads the signature's types and not its names, and the
-reserved-word case (`ResultRow`, a result named `pure`) is already refused by
-the per-part comparison. Adding the check would only change which rule
+here uses it: `normalize` keeps those names as written (`NParam.name`), and
+the reserved-word case (`ResultRow`, a result named `pure`) is already
+refused by the per-part comparison. Adding the check would only change which rule
 refuses that program, so it is left until a proof needs the name class.
 
 ### Layout cycles (#1064)
