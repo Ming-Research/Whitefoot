@@ -337,6 +337,9 @@ structure SourceFormat (p : Modules.Program) : Prop where
   shape : ∀ f d, d ∈ (p.view f).decls → SourceRecord.shape d = true
   kinds : ∀ f d, d ∈ (p.view f).decls → SourceRecord.kindShape d = true
   interfaces : ∀ n, SourceRecord.interfaceRecorded p n = true
+  /-- A graph row's module path is IDENTs below its root [MOD-1], so a
+  path whose prefix ends in a TYPEID names no module. -/
+  modulePaths : ∀ d, ∀ path ∈ Modules.registeredIn (p.graphAt d), ∀ s ∈ path, Modules.isTypeId s = false
 
 /-- Executable module acceptance, even for hand-built records. -/
 structure RawModulesPass (pr : Modules.Params) (l3 : L3Params) (sel : Modules.Select)
