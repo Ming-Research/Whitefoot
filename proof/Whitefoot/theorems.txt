@@ -854,7 +854,7 @@ MemberReplayEntry L12 open
 MemberReplayAccess L12 open
 MemberReplayControl L12 open
 MemberReplayCleanup L12 open
-MemberReplayStorage L12 open
+MemberReplayStorage L12 proved memberReplayStorage
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements
 # below (`memberJoinOrder_of`).

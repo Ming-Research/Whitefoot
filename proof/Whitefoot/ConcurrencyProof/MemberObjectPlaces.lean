@@ -1984,6 +1984,39 @@ private theorem solo (law : StepLaw c) (ok : Valid o r start)
       · exact .inl absent
     · exact .inr own
 
+private theorem bornSteps (law : StepLaw c) {env' : Env} {inside : Machine P → Prop} {a d : Machine P}
+    (ok : Valid o r a) (path : StepsAlone c env' s inside a d) :
+    life d o ≠ none → life a o ≠ none ∨ ∃ x, inside x ∧ o.1 = x.originOf s := by
+  induction path with
+  | refl => exact Or.inl
+  | step u w d' here move _ ih =>
+    intro present
+    have ch := law ok move
+    rcases ih ch.valid present with earlier | born
+    · by_cases absent : life u o = none
+      · exact .inr ⟨u, here, ch.born absent earlier⟩
+      · exact .inl absent
+    · exact .inr born
+
+private theorem life_ne_none {m : Machine P} : life m o ≠ none ↔ m.obj? o ≠ none := by
+  unfold life
+  cases m.obj? o <;> simp
+
+/-- An object present at the end of a strand's run alone was present at its
+start, or a step of the run created it, at a machine the run's condition
+holds of and with that machine's origin of the strand: the run starts after
+a path from a machine an execution reaches. -/
+theorem bornAlong {env' : Env} {inside : Machine P → Prop} {a d₀ d : Machine P}
+    (reach : Reaches c env (Machine.start c) a) (pre : Reaches c env' a d₀)
+    (path : StepsAlone c env' s inside d₀ d) (present : d.obj? o ≠ none) :
+    d₀.obj? o ≠ none ∨ ∃ x, inside x ∧ o.1 = x.originOf s := by
+  have law : StepLaw (P := P) c := stepLaw c
+  have first := initial (P := P) c (o := o) (r := .frozen o) (Or.inl rfl)
+  have ok := (along law (along law first reach).1 pre).1
+  rcases bornSteps law ok path (life_ne_none.mpr present) with earlier | born
+  · exact .inl (life_ne_none.mp earlier)
+  · exact .inr born
+
 private theorem launchValid (law : StepLaw c) (hist : MemberHistory c env start m y k st)
     (target : Target o r) : Valid o r start := by
   obtain ⟨_, starter, path, step, _⟩ := hist.birth
