@@ -35,7 +35,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 /-- A statement binding of a frame of the machine holds a reference to the whole state of
 object `o`, and `d` is its declaration. -/
 def BinderNames (R : Realized C P Ty) (m : Machine P) (o : ObjId) (d : Option (Ty × BindMode)) : Prop :=
-  ∃ g b x, Binder R m g b x ∧ m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) ∧
+  ∃ g b x, BinderSet.Binder R m g b x ∧ m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) ∧
     b.decl? x = d
 
 /-- Each statement binding that names an object is declared a reference to a type the
@@ -67,6 +67,7 @@ theorem bindArgs_root (t : Store) (act : ActId) (args : List (String × Held)) (
   suffices ∀ b : Store, (∀ n ∈ args.map (·.1), r ≠ .binding act n) →
       (args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) b).root? r = b.root? r from
     this (t.beginActivation act) hr
+  clear hr
   induction args with
   | nil => exact fun _ _ => rfl
   | cons a as ih =>
@@ -136,15 +137,15 @@ theorem frames_set_add {u : Machine P} {st' S : Strand P} (hs : u.strands = setL
 /-- A record of the next machine is a record of the machine, or its binding is one the
 step may write (`E`). -/
 theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String → Prop}
-    (roots : ∀ g b x q, Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
+    (roots : ∀ g b x q, BinderSet.Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
       m.store.root? (.binding g.act x) = some (.ref q) ∨ E g.act x)
     {o : ObjId} {d : Option (Ty × BindMode)} (h : BinderNames R u o d) :
-    BinderNames R m o d ∨ ∃ g b x, Binder R m g b x ∧ E g.act x ∧
+    BinderNames R m o d ∨ ∃ g b x, BinderSet.Binder R m g b x ∧ E g.act x ∧
       u.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) ∧ b.decl? x = d := by
   obtain ⟨c, b, x, ⟨y, hy, hc, fn, k, hpt, hb, hx⟩, hroot, hd⟩ := h
   rcases fr y hy c hc with ⟨y0, hy0, g, hg, hact, hnode⟩ | fresh
   · obtain ⟨j, hj⟩ := hnode fn k hpt
-    have hB : Binder R m g b x := ⟨y0, hy0, hg, fn, j, hj, hb, hx⟩
+    have hB : BinderSet.Binder R m g b x := ⟨y0, hy0, hg, fn, j, hj, hb, hx⟩
     rw [← hact] at hroot
     rcases roots g b x _ hB hroot with old | ex
     · exact Or.inl ⟨g, b, x, hB, old, hd⟩
@@ -159,7 +160,7 @@ def Back (R : Realized C P Ty) (m u : Machine P) : Prop :=
       ∀ d', BinderNames R m o d' → d' = d
 
 theorem back_of {u : Machine P} (fr : Frames R m u)
-    (roots : ∀ g b x q, Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
+    (roots : ∀ g b x q, BinderSet.Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
       m.store.root? (.binding g.act x) = some (.ref q)) : Back R m u := by
   refine ⟨none, fun o d h => ?_⟩
   rcases names_back (E := fun _ _ => False) fr (fun g b x q hB hr => Or.inl (roots g b x q hB hr)) h
@@ -194,7 +195,7 @@ theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e �
 running frame's and the node's last event begins its statement. -/
 theorem row_root (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (rf : RowFacts R f u ctl fn j b node)
-    {g : Frame P} {bg : Body Ty} {x : String} (hB : Binder R m g bg x)
+    {g : Frame P} {bg : Body Ty} {x : String} (hB : BinderSet.Binder R m g bg x)
     (nl : g.act = f.act → ∀ h gd, node.evs.getLast? ≠ some (Ev.atomicBegin x h gd)) :
     u.root? (.binding g.act x) = m.store.root? (.binding g.act x) := by
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
@@ -331,6 +332,7 @@ theorem create_plain {kind : ObjKind} {walk : Owned → List ObjId} {value : Own
   split at h
   · rename_i mc hc
     cases h
+    show StackOrder.Plain m1.store mc.store
     exact StackOrder.Plain.put_plain
       (StackOrder.Plain.put_plain StackOrder.Plain.refl (Store.put_root _ _ _)
         (fun v hv => by cases hv; rfl))
@@ -344,6 +346,7 @@ theorem share_plain {o : ObjId} {dest : Place} {n : P}
   split at h
   · rename_i m' hc
     cases h
+    show StackOrder.Plain m1.store m'.store
     exact StackOrder.Plain.share StackOrder.Plain.refl hc
   · cases h
 
@@ -407,7 +410,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
   have hfm : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u evs ctl := res
   have rowb : (∀ x h gd, node.evs.getLast? ≠ some (Ev.atomicBegin x h gd)) →
-      ∀ g bg x q, Binder R m g bg x → u.root? (.binding g.act x) = some (.ref q) →
+      ∀ g bg x q, BinderSet.Binder R m g bg x → u.root? (.binding g.act x) = some (.ref q) →
         m.store.root? (.binding g.act x) = some (.ref q) := by
     intro nl g bg x q hB hr
     rw [← row_root reach run res rf hB (fun _ h gd => nl x h gd)]
@@ -421,13 +424,13 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       ∀ c ∈ ({ f with children := cs } :: callers : List (Frame P)), Old R m c := by
     intro cs c hc
     exact head_moved hmem hfr hc rfl rf.point rf.point
-  have counted : ∀ g bg x, Binder R m g bg x → g.act ≠ (f.origin, (M1.counts f.origin).acts) := by
+  have counted : ∀ g bg x, BinderSet.Binder R m g bg x → g.act ≠ (f.origin, (M1.counts f.origin).acts) := by
     intro g bg x hB hact
     obtain ⟨y0, hy0, hg, _⟩ := hB
     have hc := StackOrder.counted reach hy0 hg
     rw [hact, hM1c] at hc
     exact Nat.lt_irrefl _ hc
-  have started : ∀ g bg x, Binder R m g bg x →
+  have started : ∀ g bg x, BinderSet.Binder R m g bg x →
       g.act ≠ (f.origin ++ [(M1.counts f.origin).started], 0) := by
     intro g bg x hB hact
     obtain ⟨y0, hy0, hg, _⟩ := hB
@@ -590,7 +593,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
     · cases check
     simp only [Bool.and_eq_true] at check
     have all := check.2
-    have roots : ∀ g bg y q, Binder R m g bg y → m₂.store.root? (.binding g.act y) = some (.ref q) →
+    have roots : ∀ g bg y q, BinderSet.Binder R m g bg y → m₂.store.root? (.binding g.act y) = some (.ref q) →
         m.store.root? (.binding g.act y) = some (.ref q) ∨
           (g.act = f.act ∧ ∃ hh gg, node.evs.getLast? = some (Ev.atomicBegin y hh gg)) := by
       intro g bg y q hB hr
