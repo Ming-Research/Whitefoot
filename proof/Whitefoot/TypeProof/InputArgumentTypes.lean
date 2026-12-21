@@ -62,11 +62,11 @@ theorem init_reads (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m 
   · obtain ⟨n, f, d, ret, rfl⟩ := h
     exact typed_reads P.C P.L P.E P.hm ret cov hx
   · rw [targs]
-    exact (args_agree P.L fmt sp h none c.site fun w hw => nomatch hw).1
+    exact (args_agree P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw).1
   · intro xs hx
     rw [targs] at hx
     obtain ⟨n, f, d, ret, rfl⟩ := h
-    exact covered_expanded_known P.C P.L ret (fun w hw => nomatch hw) xs hx
+    exact covered_expanded_known P.C P.L ret (items := []) (fun w hw => nomatch hw) xs hx
   · intro xs hx
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact covered_expanded_known P.C P.L ret
@@ -90,7 +90,7 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
   have e1 : resolveCallee (TCtx.of (onto (read p m).program sc) ((read p m).inventory pr l3)) none c =
       resolveCallee (InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
         (TCtx.of sc (Inventory.ofProgram pr l3 p))) none c := by
-    simp only [resolveCallee, TCtx.of, InputTyping.lift]
+    first | rfl | (simp only [resolveCallee, TCtx.of, InputTyping.lift]; rfl)
   have e2 := InputTyping.resolveEq (cx := TCtx.of sc (Inventory.ofProgram pr l3 p)) R CR
   have ok : CalleeOK (key p m) (onto (read p m).program sc) sc
       (Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram pr l3 p)) none c).run {})).1 :=
@@ -106,7 +106,6 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
     case construct id v =>
       dsimp only
       rw [bareAgree]
-      dsimp only at ok
       rw [ok.2]
     all_goals rfl
 
