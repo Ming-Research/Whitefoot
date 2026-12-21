@@ -417,7 +417,7 @@ private theorem slot_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.ro
   unfold RowEdit.slotBase
   cases step.baseTy? <;> cases z <;> simp [storage_eq same]
 
-private theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (z : Sel) (want : Ty) : RowEdit.selectionTyped tc u rt want z = RowEdit.selectionTyped tc s rt want z := by
   cases z <;> simp [RowEdit.selectionTyped, address_eq same, storage_eq same]
 
@@ -455,7 +455,7 @@ private theorem step_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.ro
 
 /-- The first projection is the check for raw concretization, the second
 for a formation walk. Both use the same typed slot bases. -/
-private theorem walk_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem walk_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (steps : List (StepR Ty)) (z : Option Sel) (nd : .deref ∉ steps)
     (typed : basesTyped tc val s rt z steps = true) :
     steps.foldl (fun o a => o.bind fun x => selStep tc val u x a) z =
@@ -520,7 +520,7 @@ private theorem holds_leLen {act : ActId} {q : RPlace Ty} {z : Sel} (i : Sym)
   simp only [Query.holds, len]
   cases z.len? s <;> rfl
 
-private theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     {act : ActId} {l : Loc Ty} {places : List Place} {base : Option Place}
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
     (nd : .deref ∉ l.known.steps) (typed : l.knownTyped tc val s rt act = true)
@@ -722,7 +722,7 @@ private theorem bases_append (head tail : List (StepR Ty)) (z : Option Sel)
       have ⟨slot, rest⟩ := Bool.and_eq_true_iff.mp first
       exact Bool.and_eq_true_iff.mpr ⟨slot, ih _ rest last⟩
 
-private theorem formation_raw (steps : List (StepR Ty)) (z : Option Sel) {sel : Sel}
+theorem formation_raw (steps : List (StepR Ty)) (z : Option Sel) {sel : Sel}
     (formed : steps.foldl (fun o a => o.bind fun x => formationStep tc val s x a) z = some sel) :
     steps.foldl (fun o a => o.bind fun x => selStep tc val s x a) z = some sel := by
   induction steps generalizing z with
