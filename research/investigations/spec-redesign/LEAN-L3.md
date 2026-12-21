@@ -717,7 +717,8 @@ The following are the reuse points for the restricted-input proof
   characterizes `WrittenAt` using `Discovery.mem_uses`, `FullArguments.reads`
   and `mem_origins`. Forgetting the supplying site gives exactly `Written`
   by `L3.written_iff_located`.
-  `mem_build` gives both directions of `DependencyIn` for any module list,
+  `mem_build` gives both directions of `DependencyIn` for any list of unit
+  modules,
   hence `DependencyOf` for the unit. The singleton version is the one
   that `moduleStaged` uses.
 - `supply_origin` exposes a concrete seed and a path of forwarded
@@ -2883,7 +2884,7 @@ Three conclusions have different domains.
 | #1660 | `ModuleArgumentReports` | The same premises. Each declaration's `argumentReports` agree for every typed list. |
 | #1661 | `ModuleConstantReports` | The same premises. Each declaration's const slot reports agree, and CONST-2 passing carries to the original program. |
 | #1662 | `ModulePlacementReports` | The same premises. Each declaration's `type9Questions` at its final context agree, and placement passing carries to the original program. |
-| #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve the complete ordered FN-6 reports, including argument origins and receiver positions. |
+| #1561 | `ModuleRecursionSources` | Proved by `moduleRecursionSources` (below). Uses lookup, #1557's readers at kept scopes and #1060's written graph to show the two ordered FN-6 report lists equal, with sites, payloads and rendered arguments. |
 
 The full specialization still takes the original inventory. FN-6 reads
 the written graph of the module alone (#1060), so neither specialization
@@ -4805,12 +4806,76 @@ site names. Both cases of `checkGrowthOwner` pass with that graph. A written
 cycle stays in one module under the premises of
 `writtenCyclesStayInModule_of_lookup` in `TypeProof/WrittenCycles.lean`,
 so the unit-wide graph returns along the same paths.
-`ModuleRecursionSources`, open for #1561, states the equality of the two
-readers' reports as `Recursion`. The rejection retains the supplied site.
+`ModuleRecursionSources` states the equality of the two readers' reports
+as `Recursion`; #1561 proves it ([below](#fn-6-on-a-restricted-input-1561)).
+The rejection retains the supplied site.
 Both cases with complete fields have an FN-6 rejection in the declaring
 module, so neither witnesses a missed cycle under `PassesFN6`. The raw
 layout search still records the obstruction independently of that
 rejection.
+
+#### FN-6 on a restricted input (#1561)
+
+`moduleRecursionSources` in `TypeProof/RecursionSources.lean` proves
+`ModuleRecursionSources`: on a checked unit, for each unit module `m`
+with `Lookups`, FN-6's report list from `m`'s restricted input equals the
+original program's, element by element. It does not use the restricted
+judgment's success, so it gives more than both lists being empty.
+
+**A defect found first.** `WrittenGraph.templates p ms` kept
+`p.unitModules.filter ms.contains`. The restricted input of a library
+module that a source bundle selects does not contain the bundle's records,
+which select that module, so its own unit list lacks the module and its
+FN-6 graph was empty. `RecursionInputs.growsInX` in
+`Fixtures/RecursionInputs.lean` puts
+`struct P<T> { rest: Box<P<Option<T>>>; }` in the interface of such a
+module `x`: the original judgment reports FN-6 and the restricted one did
+not ([run 50637507910](https://github.com/Ming-Research/Whitefoot/actions/runs/50637507910/job/156249999869)).
+`templates` now reads the modules of `ms` directly. Composition passes
+`p.unitModules`, so its result is unchanged; `mem_templates` and
+`mem_build` take the premise that `ms` lists unit modules. With the
+correction reverted at `8a1cea110`, the guards for `growsInX` and the
+forwarding chain below fail ([run 50843322687](https://github.com/Ming-Research/Whitefoot/actions/runs/50843322687/job/156920958180));
+with it they pass ([run 50851541453](https://github.com/Ming-Research/Whitefoot/actions/runs/50851541453/job/156949620888)).
+
+**Route.** Write `onto q sc` for a scope read in program `q`.
+`TypeProof/RecursionGraph.lean` shows that `build`, its requests,
+supplies and `faults` commute with reading every template's scope in
+`q`, given that each template writes the same edges and calls the same
+formals there (`Same`) and that headers agree; `restricted_faults`
+concludes the equality of the report lists. `TypeProof/RecursionReads.lean`
+proves those premises at every kept scope from #1557's readers:
+`lookup_onto`, `groupTarget_onto`, `introductionOf_onto`, `const_onto`,
+`ty_onto`, `fnArgTarget_onto`, `fnBinders_onto`, `scopeOf_onto`,
+`groupScope_onto` and `Reached.kept`. `FullArguments.read` carries over by
+induction on `Expands`, since every token a kept declaration writes is
+covered in its record. `TypeProof/RecursionSources.lean` maps the
+templates of `[m]` from `Lookups.own` and keeps every built dependency's
+scopes. No fallback was needed.
+
+**Elaboration.** Once `templates` iterated `[m]` directly, unifying
+`GraphOps.faults decision` with `faults`, or a `ModuleChecks` field with
+`faults`, unfolded `faults` and timed out (`Graph.lean`'s `decides`,
+[run 50843323572](https://github.com/Ming-Research/Whitefoot/actions/runs/50843323572/job/156920996803)).
+Rewriting with the definitions' equations first removed it. Likewise
+`rfl` between two `Discovery.through none` terms made the kernel compare
+their unreduced readers and time out; the equations of `through` close it.
+
+**Cases.** `Fixtures/RecursionInputs.lean` compares the restricted and
+original FN-6 lists for every unit module and checks each report:
+
+- `growsInX`: one report in `x`, at the field's type.
+- `forwardsInX`: #1060's `nestedRecursion` (`f` passes itself to `h`, `k`
+  forwards it back through its formal `work`) in a bundle-selected module
+  `x`: three reports in `x` at the supplying call, one per changed
+  argument, and none in the bundle module.
+- `twoModules`: the root module writes `g<T>` calling `g::<Option<T>>`
+  and passes its own function to module `data`'s generic `apply`: one
+  report in the root module, none in `data`.
+
+`Fixtures/LayoutCycles.lean` checks the same equality for `outside` and
+`foreignSite`, whose recorded sites name a file outside the unit or
+another module's file.
 
 #### A const parameter inside a recursive type argument
 
