@@ -58,6 +58,11 @@ theorem childPrefix {after : Machine P} (h : JoinLaunch b ids n after)
 
 end JoinStart
 
+/-- #1127. The launch correspondence holds outright: both facts its proof takes
+are proved. -/
+theorem memberJoinLaunch : MemberJoinLaunch :=
+  memberJoinLaunch_of memberFactsRestrict memberPlacesStable
+
 theorem memberJoinStart : MemberJoinStart := by
   intro C P Q _ c env J V den T m y k st b ids n start after next t ctx
   have places := memberPlacesStable_of memberPlaceFrame memberLineage memberPlaceSources
