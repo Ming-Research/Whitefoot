@@ -71,7 +71,7 @@ theorem storageOf (frk : FrozenRootKept)
   obtain ⟨child, there, complete⟩ := g.input.complete
   have same : tc = child := Option.some.inj (here.symm.trans there)
   subst same
-  obtain ⟨steps, stack⟩ := (back complete).stack
+  obtain ⟨steps, stack⟩ := (back complete).1.stack
   have record : t = { current with frames := rest, steps } := Option.some.inj (found.symm.trans stack)
   subst record
   have rootOf : ∀ a : Access, a.place.covers p = true → a.place.root = p.root := fun a cov =>
