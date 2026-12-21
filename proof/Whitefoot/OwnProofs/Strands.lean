@@ -32,7 +32,7 @@ frame at its node; the step that takes effect holds the object and goes on at
 the begin's successor, and the end holds none.
 
 `reached_shape`, the one strand of a run of a program that starts and joins
-no strand (`Program.sequential`), is a corollary.
+no strand (`OwnProgram.sequential`), is a corollary.
 -/
 
 namespace Kernel
@@ -139,7 +139,7 @@ def lastFn (nodeOf : P → Option (Nat × Nat)) (fs : List (Frame P)) : Option N
 /-- A strand's result fits type `t`: while the strand has not completed, the
 activation it began with runs a function whose result type is `t`, and once
 it has, a result it holds is an owned value of `t`'s shape [WAIT-3]. -/
-def ResultFits (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+def ResultFits (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (y : Strand P) (t : Ty) : Prop :=
   (y.completed = false → ∃ fn b, lastFn nodeOf y.frames = some fn ∧ prog[fn]? = some b ∧ b.result = some t) ∧
   ∀ h, y.result = some h → ∃ v, h = .owned v ∧ fitsTy tc t v = true
@@ -148,7 +148,7 @@ def ResultFits (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (N
 its result goes to a binding of the frame's activation, the function the
 frame runs declares that binding own-mode with a type the strand's result
 fits [WAIT-3]. -/
-def ChildOf (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+def ChildOf (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (xs : List (Strand P)) (g : Frame P) (i : StrandId) : Prop :=
   ∃ y, strandAt xs i = some y ∧ ∀ name, y.resultTo = some (Place.binding g.act name) →
     ∃ fn k b t, nodeOf g.point = some (fn, k) ∧ prog[fn]? = some b ∧ b.decl? name = some (t, .own) ∧
@@ -160,7 +160,7 @@ strand the activation started, none of `ids` has its result go to a binding;
 after the join of one binding, `ids` is the one strand whose result goes to
 that binding of the frame's activation. Each is a strand the frame started
 (`ChildOf`). -/
-def Joining (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+def Joining (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (xs : List (Strand P)) (g : Frame P) (ids : List StrandId) (next : P) : Prop :=
   ∃ fn j b node, nodeOf g.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
     (∃ k, nodeOf next = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true) ∧
@@ -172,13 +172,13 @@ def Joining (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat 
 /-- Frame `g` waits at an atomic statement's begin, at a node whose last
 event begins the statement, until the statement takes effect, when its strand
 goes on at `next`, a successor of the node in the same function [SHARE-3]. -/
-def AtomicWait (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (g : Frame P) (next : P) : Prop :=
+def AtomicWait (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (g : Frame P) (next : P) : Prop :=
   ∃ fn j b node, nodeOf g.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
     (∃ k, nodeOf next = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true) ∧
     ∃ x h gd, node.evs.getLast? = some (Ev.atomicBegin x h gd)
 
 /-- The shape of one strand `x` among the strands `xs`. -/
-structure StrandShape (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+structure StrandShape (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (xs : List (Strand P)) (x : Strand P) : Prop where
   redirect : x.redirect = []
   within : x.within = []
@@ -193,23 +193,23 @@ structure StrandShape (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Op
 
 /-- The shape of a list of strands: distinct identities, one strand in a run
 of a sequential program, and each strand's shape. -/
-def ShapeL (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+def ShapeL (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (xs : List (Strand P)) : Prop :=
   (xs.map Strand.id).Nodup ∧ (prog.sequential = true → xs.length = 1) ∧
     ∀ x ∈ xs, StrandShape tc prog nodeOf xs x
 
 /-- The shape of the strands of a machine a realized run reaches. -/
-def StrandsShape (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+def StrandsShape (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (m : Machine P) : Prop :=
   ShapeL tc prog nodeOf m.strands
 
-variable {tc : TypeCells Ty} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+variable {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
 
 /-! ## Replacing a strand -/
 
 /-- `st'` replaces `st`, the strand of its identity among `xs`, keeping where
 its result goes and what its result fits. -/
-structure Replaces (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+structure Replaces (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (xs : List (Strand P)) (st st' : Strand P) : Prop where
   found : strandAt xs st.id = some st
   id : st'.id = st.id
@@ -814,7 +814,8 @@ theorem ret_strands {r : List Owned}
       | (rename_i hw; have same := lifecycleWrite_strands hw; cases h
          exact .inr (.inr (.inl ⟨rfl, by assumption, _, by rw [setStrand_strands, same]⟩)))
       | (cases h
-         refine .inr (.inl ⟨rfl, _, ?_, setStrand_strands _ _⟩)
+         rw [setStrand_strands, Machine.lastReturn_strands]
+         refine .inr (.inl ⟨rfl, _, ?_, rfl⟩)
          intro hv hx
          first
            | (cases hx; done)
@@ -1294,7 +1295,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               cases hq : prog.sequential with
               | false => rfl
               | true =>
-                have := Program.sequential_node hq hb hnd _ (Ev.mem_of_getLast? hl)
+                have := OwnProgram.sequential_node hq hb hnd _ (Ev.mem_of_getLast? hl)
                 simp [Ev.concurrent] at this
             have hSshape : StrandShape tc prog nodeOf (m.strands ++ [S]) S := by
               refine ⟨hSred, hSwit, .inl hShold, ?_, fun h => Bool.noConfusion (hScomp.symm.trans h), .inl hSmode, ?_⟩
@@ -1467,7 +1468,7 @@ open Strands in
 produces no outcome at it (`StrandsShape.no_production`), and the host's
 termination keeps the strands. -/
 theorem reached_strands {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
-    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) : StrandsShape tc prog nodeOf m := by
@@ -1484,12 +1485,12 @@ theorem reached_strands {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c 
 
 open Strands in
 /-- Every machine a realized run of a sequential program
-(`Program.sequential`) reaches has one strand, in the mode that runs rows,
+(`OwnProgram.sequential`) reaches has one strand, in the mode that runs rows,
 each of whose frames is at a point of a node (`RunShape`): the shape of its
 strands (`reached_strands`) gives one strand, and a strand waits only at a
 node whose last event joins. -/
 theorem reached_shape {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
-    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+    {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
     (hseq : prog.sequential = true) (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine P} (hr : Reaches c env (Machine.start c) m) : RunShape nodeOf m := by
@@ -1502,12 +1503,12 @@ theorem reached_shape {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : 
   · exact hm
   · exfalso
     rcases hl with ⟨hl, _⟩ | ⟨_, _, _, hl, _⟩
-    · have := Program.sequential_node hseq hb hnd _ (Ev.mem_of_getLast? hl)
+    · have := OwnProgram.sequential_node hseq hb hnd _ (Ev.mem_of_getLast? hl)
       simp [Ev.concurrent] at this
-    · have := Program.sequential_node hseq hb hnd _ (Ev.mem_of_getLast? hl)
+    · have := OwnProgram.sequential_node hseq hb hnd _ (Ev.mem_of_getLast? hl)
       simp [Ev.concurrent] at this
   · exfalso
-    have := Program.sequential_node hseq hb hnd _ (Ev.mem_of_getLast? hl)
+    have := OwnProgram.sequential_node hseq hb hnd _ (Ev.mem_of_getLast? hl)
     simp [Ev.concurrent] at this
 
 end Kernel

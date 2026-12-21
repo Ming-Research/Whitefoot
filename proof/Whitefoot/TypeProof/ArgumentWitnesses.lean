@@ -120,6 +120,9 @@ theorem Readers.witnesses (r : Readers sc) : ExpansionWitnesses sc := by
       exact ⟨xs, tr.read, element, fun _ => tr.tracks⟩
     · obtain ⟨rfl, e, he, rfl, rfl⟩ := Or.resolve_left source mem
       obtain ⟨a, read, _⟩ := (r.entry e he).2
+      -- A shaped record's entry is its raw stream, which has a
+      -- function head and so is its own referent.
+      rw [Prefix.entry_item r.shape he] at read mem ⊢
       exact ⟨[a], read, fun _ ok =>
         (elabTy_fnArg_ne_ok sc none e.site e.fn e.targs.length e.qualifier.length
           (e.qualifier ++ e.targs).flatten _ ok).elim, fun row => (mem row).elim⟩

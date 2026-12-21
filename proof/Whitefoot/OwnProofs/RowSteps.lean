@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
+import Whitefoot.OwnProofs.Joins
 
 /-!
 # Part L4, block D, part 2 (#1010): a row's events keep the frame invariant
@@ -300,107 +301,247 @@ private theorem event_at [DecidableEq Ty] (c : Ctx Ty) (es : List (Ev Ty)) (k : 
 
 end
 
-/-! ## Exempting the pending destination on entry
+/-! ## Exempting more paths
 
-With no exemptions every field is present and every occupied slot fits.
-Descending into a field or slot still starts with no exemptions on the
-premise side, whatever paths remain on the conclusion side. -/
+A fit with some paths exempt holds with any more paths exempt: what one list
+exempts, a part, a slot or a window offset, the larger list exempts too. With
+no exemptions on the premise side this exempts the pending destination on
+entry. -/
+
+section
+variable {Ty : Type} {tc : TypeCells Ty}
+
+theorem mem_pathsUnder {ps : List Path} {i : Nat} {y : Path} : y ∈ pathsUnder ps i ↔ i :: y ∈ ps := by
+  unfold pathsUnder
+  simp only [List.mem_filterMap]
+  constructor
+  · rintro ⟨p, hp, h⟩
+    cases p with
+    | nil => simp at h
+    | cons j rest =>
+      by_cases hj : j = i
+      · subst hj
+        simp only [beq_self_eq_true, ite_true, Option.some.injEq] at h
+        subst h
+        exact hp
+      · simp [hj] at h
+  · intro h
+    exact ⟨i :: y, h, by simp⟩
+
+theorem sub_pathsUnder {ps ps' : List Path} (h : ∀ y ∈ ps, y ∈ ps') (i : Nat) :
+    ∀ y ∈ pathsUnder ps i, y ∈ pathsUnder ps' i :=
+  fun _ hy => mem_pathsUnder.mpr (h _ (mem_pathsUnder.mp hy))
+
+theorem sub_contains {ps ps' : List Path} (h : ∀ y ∈ ps, y ∈ ps') (hc : ps.contains [] = true) :
+    ps'.contains [] = true :=
+  List.contains_iff_mem.mpr (h _ (List.contains_iff_mem.mp hc))
+
+theorem fits_of_contains {n : Nat} {t : Ty} {v : Owned} {ps : List Path} (h : ps.contains [] = true) :
+    fitsF tc (n + 1) t v ps = true := by
+  simp only [fitsF, h, ↓reduceIte]
+
+/-- Parts fit part by part: what one test asks of each part the other gives. -/
+theorem parts_point {F G : Ty → Owned → List Path → Bool} {ps ps' : List Path} :
+    ∀ (k : Nat) (fs : List Ty) (parts : Parts),
+    (∀ i ft, fs[i]? = some ft → parts.get? i = some none →
+      (pathsUnder ps (k + i)).contains [] = true → (pathsUnder ps' (k + i)).contains [] = true) →
+    (∀ i ft w, fs[i]? = some ft → parts.get? i = some (some w) →
+      ((pathsUnder ps (k + i)).contains [] || F ft w (pathsUnder ps (k + i))) = true →
+      ((pathsUnder ps' (k + i)).contains [] || G ft w (pathsUnder ps' (k + i))) = true) →
+    partsFitF F ps k fs parts = true → partsFitF G ps' k fs parts = true
+  | _, [], .nil, _, _, _ => rfl
+  | _, [], .full _ _, _, _, h => by simp [partsFitF] at h
+  | _, [], .vacant _, _, _, h => by simp [partsFitF] at h
+  | _, _ :: _, .nil, _, _, h => by simp [partsFitF] at h
+  | k, t :: ts, .full w rest, vac, ful, h => by
+    simp only [partsFitF, Bool.and_eq_true] at h ⊢
+    refine ⟨by simpa using ful 0 t w rfl rfl (by simpa using h.1), ?_⟩
+    refine parts_point (k + 1) ts rest (fun i ft hi hv => ?_) (fun i ft w' hi hw => ?_) h.2
+    · have := vac (i + 1) ft (by simpa using hi) (by simpa [Parts.get?] using hv)
+      rwa [show k + (i + 1) = k + 1 + i by omega] at this
+    · have := ful (i + 1) ft w' (by simpa using hi) (by simpa [Parts.get?] using hw)
+      rwa [show k + (i + 1) = k + 1 + i by omega] at this
+  | k, t :: ts, .vacant rest, vac, ful, h => by
+    simp only [partsFitF, Bool.and_eq_true] at h ⊢
+    refine ⟨by simpa using vac 0 t rfl rfl (by simpa using h.1), ?_⟩
+    refine parts_point (k + 1) ts rest (fun i ft hi hv => ?_) (fun i ft w' hi hw => ?_) h.2
+    · have := vac (i + 1) ft (by simpa using hi) (by simpa [Parts.get?] using hv)
+      rwa [show k + (i + 1) = k + 1 + i by omega] at this
+    · have := ful (i + 1) ft w' (by simpa using hi) (by simpa [Parts.get?] using hw)
+      rwa [show k + (i + 1) = k + 1 + i by omega] at this
+
+/-- Slots fit slot by slot. -/
+theorem slots_point {F G : Owned → List Path → Bool} {ps ps' : List Path} :
+    ∀ (k : Nat) (parts : Parts),
+    (∀ i w, parts.get? i = some (some w) →
+      ((pathsUnder ps (k + i)).contains [] || F w (pathsUnder ps (k + i))) = true →
+      ((pathsUnder ps' (k + i)).contains [] || G w (pathsUnder ps' (k + i))) = true) →
+    slotsFitF F ps k parts = true → slotsFitF G ps' k parts = true
+  | _, .nil, _, _ => rfl
+  | k, .vacant rest, ful, h => by
+    simp only [slotsFitF] at h ⊢
+    refine slots_point (k + 1) rest (fun i w hw => ?_) h
+    have := ful (i + 1) w (by simpa [Parts.get?] using hw)
+    rwa [show k + (i + 1) = k + 1 + i by omega] at this
+  | k, .full w rest, ful, h => by
+    simp only [slotsFitF, Bool.and_eq_true] at h ⊢
+    refine ⟨by simpa using ful 0 w rfl (by simpa using h.1), ?_⟩
+    refine slots_point (k + 1) rest (fun i w' hw => ?_) h.2
+    have := ful (i + 1) w' (by simpa [Parts.get?] using hw)
+    rwa [show k + (i + 1) = k + 1 + i by omega] at this
+
+/-- The shape of a storage whose window test passes. -/
+theorem window_form {t : Ty} {v : Owned} {f : Nat → Bool} (h : windowShapedExcept tc t v f = true) :
+    ∃ hp tag b1 s1 len b2 s2 cap b3 s3 head sh st xs rest,
+      v = .agg hp tag (.full (.int b1 s1 len) (.full (.int b2 s2 cap) (.full (.int b3 s3 head)
+        (.full (.agg sh st xs) rest)))) := by
+  unfold windowShapedExcept at h
+  split at h
+  · first
+    | exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩
+    | (rename_i heq; exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, heq⟩)
+  · contradiction
+
+/-- The window test of a storage value, unfolded. -/
+theorem window_iff {t : Ty} {hp tag b1 s1 len b2 s2 cap b3 s3 head sh st} {xs rest : Parts}
+    {f : Nat → Bool} :
+    windowShapedExcept tc t (.agg hp tag (.full (.int b1 s1 len) (.full (.int b2 s2 cap)
+      (.full (.int b3 s3 head) (.full (.agg sh st xs) rest))))) f = true ↔
+    (xs.length = cap.toNat ∧ filledEnd tc t len.toNat cap.toNat ≤ cap.toNat ∧
+      afterSlots tc t len cap rest = true) ∧
+    ∀ j, j < cap.toNat → (f j ||
+      match xs.get? j with
+      | some (some _) =>
+        ((offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
+          ((tc.subscript t).slot head.toNat cap.toNat)).contains j
+      | some none =>
+        !((offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
+          ((tc.subscript t).slot head.toNat cap.toNat)).contains j
+      | none => false) = true := by
+  unfold windowShapedExcept
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range, and_assoc]
+  exact Iff.rfl
+
+theorem window_mono {t : Ty} {v : Owned} {f f' : Nat → Bool} (hf : ∀ j, f j = true → f' j = true)
+    (h : windowShapedExcept tc t v f = true) : windowShapedExcept tc t v f' = true := by
+  obtain ⟨hp, tag, b1, s1, len, b2, s2, cap, b3, s3, head, sh, st, xs, rest, rfl⟩ := window_form h
+  rw [window_iff] at h ⊢
+  refine ⟨h.1, fun j hj => ?_⟩
+  have hj' := h.2 j hj
+  simp only [Bool.or_eq_true] at hj' ⊢
+  rcases hj' with e | m
+  · exact .inl (hf j e)
+  · exact .inr m
+
+/-- A fit holds with more paths exempt. -/
+theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
+    (∀ y ∈ ps, y ∈ ps') → fitsF tc n t v ps = true → fitsF tc n t v ps' = true
+  | 0, _, _, _, _, _, h => by simp [fitsF] at h
+  | n + 1, t, v, ps, ps', hps, h => by
+    by_cases e' : ps'.contains [] = true
+    · exact fits_of_contains e'
+    have e : ps.contains [] = false := by
+      cases hc : ps.contains [] with
+      | false => rfl
+      | true => exact absurd (sub_contains hps hc) e'
+    have e'' : ps'.contains [] = false := Bool.eq_false_iff.mpr e'
+    simp only [fitsF, e, e'', Bool.false_eq_true, ↓reduceIte] at h ⊢
+    have mono : ∀ (t : Ty) (w : Owned) (qs qs' : List Path), (∀ y ∈ qs, y ∈ qs') →
+        fitsF tc n t w qs = true → fitsF tc n t w qs' = true :=
+      fun t w qs qs' hq f => fitsF_mono n t w qs qs' hq f
+    cases v with
+    | int _ _ _ => exact h
+    | float _ _ => exact h
+    | unit => exact h
+    | handle _ => exact h
+    | agg heap tag parts =>
+      simp only [Bool.and_eq_true] at h ⊢
+      refine ⟨h.1, ?_⟩
+      have body := h.2
+      have pm : ∀ (fs : List Ty), partsFitF (fitsF tc n) ps 0 fs parts = true →
+          partsFitF (fitsF tc n) ps' 0 fs parts = true := fun fs hf =>
+        parts_point 0 fs parts
+          (fun i _ _ _ hc => sub_contains (sub_pathsUnder hps _) hc)
+          (fun i ft w _ _ hc => by
+            simp only [Bool.or_eq_true] at hc ⊢
+            rcases hc with hc | hc
+            · exact .inl (sub_contains (sub_pathsUnder hps _) hc)
+            · exact .inr (mono _ _ _ _ (sub_pathsUnder hps _) hc)) hf
+      cases he : tc.elem t with
+      | none =>
+        cases hv : tc.variants t with
+        | nil =>
+          simp only [he, hv] at body ⊢
+          exact pm _ body
+        | cons f fs =>
+          cases hh : (f :: fs)[tag]? with
+          | none => simp [he, hv, hh] at body
+          | some ts =>
+            simp only [he, hv, hh] at body ⊢
+            exact pm _ body
+      | some e =>
+        simp only [he, Bool.and_eq_true] at body ⊢
+        have sl := sub_pathsUnder hps Layout.slots
+        refine ⟨window_mono (fun j hj => sub_contains (sub_pathsUnder sl j) hj) body.1, ?_⟩
+        have slots := body.2
+        split at slots
+        · exact slots_point 0 _ (fun i w _ hc => by
+            simp only [Bool.or_eq_true] at hc ⊢
+            rcases hc with hc | hc
+            · exact .inl (sub_contains (sub_pathsUnder sl _) hc)
+            · exact .inr (mono _ _ _ _ (sub_pathsUnder sl _) hc)) slots
+        · contradiction
+
+theorem exempt_sub {L L' : List Place} (h : ∀ d ∈ L, d ∈ L') (x : Place) :
+    ∀ y ∈ exemptUnder x L, y ∈ exemptUnder x L' := by
+  intro y hy
+  unfold exemptUnder at hy ⊢
+  obtain ⟨l, hl, hf⟩ := List.mem_filterMap.mp hy
+  exact List.mem_filterMap.mpr ⟨l, h l hl, hf⟩
+
+theorem holdsFit_of_exempt {s : Store} {t : Ty} {q : Place} {L : List Place}
+    (h : (exemptUnder q L).contains [] = true) : holdsFitExcept tc s t q L = true := by
+  simp only [holdsFitExcept, h, Bool.true_or]
+
+theorem holdsFit_get {s : Store} {t : Ty} {q : Place} {L : List Place}
+    (h : holdsFitExcept tc s t q L = true) (no : (exemptUnder q L).contains [] = false) :
+    ∃ v, s.get? q = some (.owned v) ∧ fitsF tc (v.size + 1) t v (exemptUnder q L) = true := by
+  unfold holdsFitExcept at h
+  simp only [no, Bool.false_or] at h
+  split at h
+  · rename_i v hv
+    exact ⟨v, hv, h⟩
+  · contradiction
+
+/-- A held place's fit holds with more holes. -/
+theorem holdsFit_mono {s : Store} {t : Ty} {q : Place} {L L' : List Place} (hL : ∀ d ∈ L, d ∈ L')
+    (h : holdsFitExcept tc s t q L = true) : holdsFitExcept tc s t q L' = true := by
+  cases hc : (exemptUnder q L').contains [] with
+  | true => exact holdsFit_of_exempt hc
+  | false =>
+    have no : (exemptUnder q L).contains [] = false := by
+      cases h' : (exemptUnder q L).contains [] with
+      | false => rfl
+      | true => rw [sub_contains (exempt_sub hL q) h'] at hc; contradiction
+    obtain ⟨v, hg, hf⟩ := holdsFit_get h no
+    unfold holdsFitExcept
+    simp only [hg, fitsTyExcept, hc, Bool.false_or]
+    exact fitsF_mono _ t v _ _ (exempt_sub hL q) hf
+
+end
 
 section
 variable {Ty : Type}
 
-private theorem partsFitF_with_holes (fit : Ty → Owned → List Path → Bool)
-    (weaken : ∀ t v ps, fit t v [] = true → fit t v ps = true)
-    (ps : List Path) (i : Nat) (ts : List Ty) (parts : Parts) :
-    partsFitF fit [] i ts parts = true → partsFitF fit ps i ts parts = true := by
-  induction ts generalizing i parts with
-  | nil => cases parts <;> simp [partsFitF]
-  | cons t ts ih =>
-    cases parts with
-    | nil => simp [partsFitF]
-    | vacant rest => simp [partsFitF, pathsUnder]
-    | full v rest =>
-      simp only [partsFitF, Bool.and_eq_true]
-      rintro ⟨here, tail⟩
-      exact ⟨Bool.or_eq_true_iff.mpr (.inr (weaken t v _ here)), ih _ _ tail⟩
-
-private theorem slotsFitF_with_holes (fit : Owned → List Path → Bool)
-    (weaken : ∀ v ps, fit v [] = true → fit v ps = true)
-    (ps : List Path) (j : Nat) (parts : Parts) :
-    slotsFitF fit [] j parts = true → slotsFitF fit ps j parts = true := by
-  cases parts with
-  | nil => simp [slotsFitF]
-  | vacant rest =>
-    simp only [slotsFitF]
-    exact slotsFitF_with_holes fit weaken ps (j + 1) rest
-  | full v rest =>
-    simp only [slotsFitF, Bool.and_eq_true]
-    rintro ⟨here, tail⟩
-    exact ⟨Bool.or_eq_true_iff.mpr (.inr (weaken v _ here)),
-      slotsFitF_with_holes fit weaken ps (j + 1) rest tail⟩
-termination_by parts.length
-decreasing_by all_goals simp [Parts.length]
-
-private theorem window_with_holes (tc : TypeCells Ty) (t : Ty) (v : Owned) (free : Nat → Bool) :
-    windowShapedExcept tc t v (fun _ => false) = true →
-    windowShapedExcept tc t v free = true := by
-  unfold windowShapedExcept
-  split
-  · simp only [Bool.and_eq_true, List.all_eq_true]
-    rintro ⟨bounds, filled⟩
-    exact ⟨bounds, fun j hj => Bool.or_eq_true_iff.mpr (.inr (filled j hj))⟩
-  · simp
-
-private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
-    ∀ t v ps, fitsF tc n t v [] = true → fitsF tc n t v ps = true := by
-  induction n with
-  | zero => simp [fitsF]
-  | succ n ih =>
-    intro t v ps
-    by_cases exempt : ps.contains [] = true
-    · intro _
-      simp only [fitsF, ite_eq_left exempt]
-    have empty : ¬ ([] : List Path).contains [] = true := by decide
-    simp only [fitsF, ite_eq_right empty, ite_eq_right exempt]
-    cases v with
-    | agg heap tag parts =>
-      simp only [Bool.and_eq_true]
-      rintro ⟨head, body⟩
-      refine ⟨head, ?_⟩
-      cases he : tc.elem t with
-      | some e =>
-        simp only [he, Bool.and_eq_true] at body
-        refine Bool.and_eq_true_iff.mpr ⟨window_with_holes tc t _ _ body.1, ?_⟩
-        have slots := body.2
-        split at slots
-        · exact slotsFitF_with_holes _ (ih e) _ _ _ slots
-        · contradiction
-      | none =>
-        cases hv : tc.variants t with
-        | nil =>
-          simp only [he, hv] at body
-          exact partsFitF_with_holes _ ih ps _ _ _ body
-        | cons fields more =>
-          cases hs : (fields :: more)[tag]? with
-          | none => simp [he, hv, hs] at body
-          | some fs =>
-            simp only [he, hv, hs] at body ⊢
-            exact partsFitF_with_holes _ ih ps _ _ _ body
-    | _ => exact id
+/-- A fully fitting value also fits when some of its parts are exempt. -/
+theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
+    ∀ t v ps, fitsF tc n t v [] = true → fitsF tc n t v ps = true :=
+  fun t v ps => fitsF_mono (tc := tc) n t v [] ps (by simp)
 
 private theorem holdsFitExcept_with_holes (tc : TypeCells Ty) (s : Store) (t : Ty)
     (q : Place) (holes : List Place) (h : holdsFitExcept tc s t q [] = true) :
-    holdsFitExcept tc s t q holes = true := by
-  unfold holdsFitExcept at h ⊢
-  refine Bool.or_eq_true_iff.mpr (.inr ?_)
-  cases hv : s.get? q with
-  | none => simp [exemptUnder, hv] at h
-  | some w =>
-    cases w with
-    | owned v =>
-      simp [exemptUnder, hv] at h
-      exact fitsF_with_holes tc (v.size + 1) t v _ h
-    | _ => simp [exemptUnder, hv] at h
+    holdsFitExcept tc s t q holes = true :=
+  holdsFit_mono (by simp) h
 
 end
 
@@ -426,6 +567,49 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
           simp only [Held.sel?, selFitsExcept, he, List.all_eq_true]
           intro fit q hq
           exact holdsFitExcept_with_holes tc s e q holes (fit q hq)
+
+/-! ## The static fold -/
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- Split the static accesses at the state and ordinal reached by the
+capture fold, starting at any event and any initial access count. -/
+theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (pre : List (Ev Ty)) :
+    let a := pre.foldl (captureEvent c val act before) s
+    a.index = s.index + pre.length ∧
+    a.accesses = s.accesses + (nodeAccessesFrom c s.index s.input pre).length ∧
+    a.input = pre.foldl (fun st e => (evStep c st e).1) s.input ∧
+    ∀ tail, nodeAccessesFrom c s.index s.input (pre ++ tail) =
+      nodeAccessesFrom c s.index s.input pre ++ nodeAccessesFrom c a.index a.input tail := by
+  induction pre generalizing s with
+  | nil => simp [nodeAccessesFrom]
+  | cons e pre ih =>
+    obtain ⟨hi, hn, hs, ha⟩ := ih (captureEvent c val act before s e)
+    simp only [List.foldl_cons, List.length_cons, List.cons_append, nodeAccessesFrom,
+      List.length_append]
+    refine ⟨hi.trans ?_, hn.trans ?_, hs, ?_⟩
+    · change s.index + 1 + pre.length = s.index + (pre.length + 1)
+      omega
+    · exact Nat.add_assoc _ _ _
+    · intro tail
+      rw [List.append_assoc]
+      exact congrArg (fun xs => evAccesses c s.input s.index e ++ xs) (ha tail)
+
+end
+
+theorem accessesMatch_length {Ty : Type} {tc : TypeCells Ty} {val : Valuation}
+    {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
+    {xs : List Access} {ys : List (SAccess Ty)}
+    (h : accessesMatch tc val entry before act dest xs ys = true) : xs.length = ys.length := by
+  induction xs generalizing before ys with
+  | nil => cases ys <;> simp [accessesMatch] at h ⊢
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      exact congrArg Nat.succ (ih (Bool.and_eq_true_iff.mp h).2)
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
@@ -488,6 +672,51 @@ theorem RowRun.stepChecks (d : RowRun C P Ty) :
   simp only [Option.some.injEq, Prod.mk.injEq] at atNode
   obtain ⟨rfl, rfl, rfl⟩ := atNode
   exact ⟨acts, leaves⟩
+
+theorem RowRun.capturePositions (d : RowRun C P Ty) (pre : List (Ev Ty)) :
+    let a := d.captures pre
+    a.index = pre.length ∧ a.accesses = (nodeAccesses d.context d.input pre).length ∧
+    a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
+    ∀ tail, nodeAccesses d.context d.input (pre ++ tail) =
+      nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail := by
+  simpa only [Nat.zero_add, RowRun.captures, capturesThrough, nodeAccesses] using
+    captureFold_positions d.context (d.R.val d.m d.f) d.f.act d.snapshot ⟨d.input, 0, 0, []⟩ pre
+
+theorem RowRun.access_count (d : RowRun C P Ty) :
+    (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input d.node.evs).length := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  exact accessesMatch_length acts.1.2
+
+/-- The analysis's state after the row's node is what the node's events
+leave of the state on entry to it. -/
+theorem RowRun.output_after (d : RowRun C P Ty) :
+    d.output = d.node.evs.foldl (fun s e => (evStep d.context s e).1) d.input := by
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have eqi := Option.some.inj (Option.some.inj
+    ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
+  have eqo := Option.some.inj (d.out.symm.trans (Realized.outAt_of (R := d.R) d.body (pass.atNode hj).after))
+  have eq : d.output = (passEvents (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).1 := by
+    simpa only [Joins.output, eqi, d.atNode, Option.getD_some] using eqo
+  exact eq.trans (Joins.passEvents_fst _ _ _)
+
+theorem RowContext.output_after (d : RowContext C P Ty) :
+    d.output = d.node.evs.foldl (fun s e => (evStep d.context s e).1) d.input :=
+  d.toRowRun.output_after
+
+/-- The end of the row is the boundary after the node's last event. -/
+theorem RowContext.finalBoundary (d : RowContext C P Ty) :
+    d.boundary d.node.evs d.store d.events := by
+  refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
+  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+    d.store d.events d.ctl d.result
+    (fun u prior => ∃ row,
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u prior ∧
+        execRow d.st.reach row u prior = .ok d.store d.events d.ctl)
+    ⟨_, .entry, d.result⟩ ?_
+  intro row u prior a added next t path move rest _
+  exact ⟨next, .step path move, rest⟩
 
 /-- The static access at this point is determined by the row's complete
 realization and the number of preceding accesses. -/
