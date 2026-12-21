@@ -227,4 +227,34 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
 
 end
 
+/-! ## Nominals -/
+
+/-- Every nominal a use holds names a declaration with a header. -/
+def UseHeaders (sc : NameScope) : Prop :=
+  ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) → (nominalHeader sc id).isSome = true
+
+/-- A mismatch has a report at the construction or at its supplier, a
+declaration of the unit of the same program, whose reports are empty. -/
+theorem useNominals_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
+    (headers : UseHeaders sc) : UseNominals sc := by
+  intro s a used id xs sub
+  cases fits : fitsNominal sc id xs with
+  | true => rfl
+  | false =>
+    exfalso
+    obtain ⟨u, unit⟩ := v.selected
+    have known := headers s a used id xs sub
+    obtain ⟨ks, hk⟩ := Option.isSome_iff_exists.mp known
+    rcases coverage_of (outer argumentEncoding unit) used sub known fits with ⟨_, _, c⟩ | ⟨sel, use⟩
+    · rw [clean_of v pass] at c
+      exact not_cites c
+    · obtain ⟨out, _, _, _, _, report, record, kin⟩ :=
+        originsRecorded argumentEncoding argumentSubstitution v use hk fits
+      have pass' : ArgumentsPass out.sc.pr out.sc.l3 out.sc.p := by
+        rw [kin.1, kin.2.1, kin.2.2]
+        exact pass
+      have bad := report.reported
+      rw [clean_of record pass'] at bad
+      cases bad
+
 end Kernel.L3
