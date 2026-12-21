@@ -168,7 +168,7 @@ theorem handles_noteClaims : ∀ (accs : List Access) (m : Machine P) (o : ObjId
     have ih := handles_noteClaims as
     unfold Machine.noteClaims at ih ⊢
     rw [List.foldl_cons, ih]
-    split <;> (try split) <;> first | rfl | (rename_i found; exact handles_setObj found _ rfl o)
+    split <;> (try split) <;> first | rfl | (rename_i found; exact handles_setObj found _ (by rfl) o)
 
 theorem obj?_emit (m : Machine P) (s : StrandId) (ks : List EvKind) (o : ObjId) :
     (m.emit s ks).obj? o = m.obj? o := by
@@ -266,11 +266,13 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
     | joining ids cells next =>
       have hs := ReplaySteps.joining_strands hend look active room hp hm raw
       obtain rfl := settle hs look (by rw [goto_id]) look'
-      exact Follows.idle (by rw [goto_within]) (by rw [goto_holding]) (fun _ => by rw [goto_mode])
+      exact Follows.idle (by rw [goto_within]) (by rw [goto_holding])
+        (fun _ => by rw [goto_mode]; show Mode.begun _ x.mode = false; rw [hm]; rfl)
     | host k dest writes next produced =>
       have hs := ReplaySteps.resume_strands hend look active room hp hm raw
       obtain rfl := settle hs look (by rw [goto_id]) look'
-      exact Follows.idle (by rw [goto_within]) (by rw [goto_holding]) (fun _ => by rw [goto_mode])
+      exact Follows.idle (by rw [goto_within]) (by rw [goto_holding])
+        (fun _ => by rw [goto_mode]; show Mode.begun _ x.mode = false; rw [hm]; rfl)
     | atomic o hd seen next =>
       obtain ⟨X, hs, hid, hw, hh, hb⟩ := atomic_record hend look active room hp hm raw
       obtain rfl := settle hs look hid.symm look'
