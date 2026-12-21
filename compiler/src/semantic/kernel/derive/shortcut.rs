@@ -54,11 +54,13 @@ pub(crate) fn decide(problem: &Problem, negated: &[Vec<Literal>]) -> Option<(boo
 /// problem.
 ///
 /// The reached atoms start from the atoms the negation's alternatives name.
-/// A reached atom reaches the atoms of every given literal that names it,
-/// and a read reaches the atoms of its subscripts and the other reads of its
-/// version, until nothing more is reached. The part gives every given
-/// literal that names a reached atom, and every one that names no atom, the
-/// contradiction a negation with no alternative holds among them. Its one
+/// A reached atom reaches the atoms of every given literal that names it
+/// and a read reaches its subscripts. Link reads of one version where the
+/// negation or a given literal other than a type range or join bound names
+/// them, including through subscripts. Otherwise the ranges alone would
+/// bring in read pairs from instances whose rules the part omits.
+/// Keep every given literal that names a reached atom or names no atom,
+/// including the contradiction for a negation with no alternative. The one
 /// choice is the negation's where the negation has several alternatives,
 /// and it has no rule. A read its literals do not name, directly or through
 /// a subscript of a read they name, is a plain atom in it, so the search
@@ -78,19 +80,11 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
             }
         }
     }
-    let mut linked = vec![Vec::new(); count];
+    let named = named_atoms(problem, problem.given.iter().filter(|given| given.reaches), negated);
     let mut versions: BTreeMap<u32, Vec<AtomId>> = BTreeMap::new();
     for (atom, kind) in problem.atoms.iter().enumerate() {
-        let AtomKind::Read { base, subscripts } = kind else {
-            continue;
-        };
-        let atom = AtomId::try_from(atom).ok()?;
-        versions.entry(*base).or_default().push(atom);
-        linked[atom as usize].extend(subscripts.iter().flat_map(Lin::atoms));
-    }
-    for reads in versions.values().filter(|reads| reads.len() > 1) {
-        for read in reads {
-            linked[*read as usize].extend(reads.iter().copied().filter(|other| other != read));
+        if named[atom] && let AtomKind::Read { base, .. } = kind {
+            versions.entry(*base).or_default().push(AtomId::try_from(atom).ok()?);
         }
     }
     let mut reached = vec![false; count];
@@ -103,7 +97,12 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
             continue;
         }
         *seen = true;
-        pending.extend(linked[atom as usize].iter().copied());
+        if let AtomKind::Read { base, subscripts } = &problem.atoms[atom as usize] {
+            pending.extend(subscripts.iter().flat_map(Lin::atoms));
+            if named[atom as usize] && let Some(reads) = versions.remove(base) {
+                pending.extend(reads);
+            }
+        }
         for position in &naming[atom as usize] {
             if !taken[*position] {
                 taken[*position] = true;
@@ -122,24 +121,7 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
         .filter(|(_, taken)| **taken)
         .map(|(given, _)| given.clone())
         .collect::<Vec<Given>>();
-    let mut named = vec![false; count];
-    let mut pending = given
-        .iter()
-        .flat_map(|given| given.literal.atoms())
-        .chain(negated.iter().flatten().flat_map(Literal::atoms))
-        .collect::<Vec<_>>();
-    while let Some(atom) = pending.pop() {
-        let Some(seen) = named.get_mut(atom as usize) else {
-            continue;
-        };
-        if *seen {
-            continue;
-        }
-        *seen = true;
-        if let Some(AtomKind::Read { subscripts, .. }) = problem.atoms.get(atom as usize) {
-            pending.extend(subscripts.iter().flat_map(Lin::atoms));
-        }
-    }
+    let named = named_atoms(problem, given.iter(), negated);
     Some(Problem {
         atoms: problem
             .atoms
@@ -158,4 +140,26 @@ pub(crate) fn part(problem: &Problem, negated: &[Vec<Literal>]) -> Option<Proble
         },
         rules: Vec::new(),
     })
+}
+
+/// The atoms the literals name, directly or through a read's subscripts.
+fn named_atoms<'a>(problem: &Problem, given: impl Iterator<Item = &'a Given>, negated: &[Vec<Literal>]) -> Vec<bool> {
+    let mut named = vec![false; problem.atoms.len()];
+    let mut pending = given
+        .flat_map(|given| given.literal.atoms())
+        .chain(negated.iter().flatten().flat_map(Literal::atoms))
+        .collect::<Vec<_>>();
+    while let Some(atom) = pending.pop() {
+        let Some(seen) = named.get_mut(atom as usize) else {
+            continue;
+        };
+        if *seen {
+            continue;
+        }
+        *seen = true;
+        if let Some(AtomKind::Read { subscripts, .. }) = problem.atoms.get(atom as usize) {
+            pending.extend(subscripts.iter().flat_map(Lin::atoms));
+        }
+    }
+    named
 }

@@ -244,7 +244,7 @@ impl<'a> Sites<'a, '_> {
                 | CheckedStatement::Break { .. }
                 | CheckedStatement::Continue { .. } => Ok(None),
                 _ if own.is_empty() => Ok(Some(entry)),
-                _ => Err(RewriteFailure::Unsupported("blocks of a statement")),
+                _ => Err(RewriteFailure::unsupported("blocks of a statement")),
             },
             IrRegionKind::Branch | IrRegionKind::Initializer(_) => match self.statement(region)? {
                 CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {

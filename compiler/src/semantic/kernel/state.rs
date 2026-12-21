@@ -185,7 +185,6 @@ impl<'f> State<'f> {
     }
 
     /// The blocks `block`'s terminator may go to.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a certificate's fold walks a block's successors, and certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
         self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
             graph::successors(&body.terminator)
@@ -258,6 +257,12 @@ impl<'f> State<'f> {
     /// The checked type a value is read at, where the table records one.
     pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
         self.values.ty(value)
+    }
+
+    /// A run has a length and subscriptable elements but no checked type
+    /// of its own [MSR-1].
+    pub(crate) fn is_run(&self, value: ValueId) -> bool {
+        matches!(self.values.named(value), Some(types::Named::Run(_)))
     }
 
     /// Records the checked type a value a source formed is read at.

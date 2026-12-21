@@ -1,0 +1,140 @@
+import Whitefoot.SecondCaseOwnership
+import Fixtures.SecondCasePrefixes
+
+/-!
+# Realization of the second transcription
+
+The patched rows implement the checked bodies with node-specific answers.
+The loop can read a new offset at each access. No surviving holder names
+that offset, and no waiting caller captures one.
+-/
+
+namespace SecondCaseRuns.LoweredWalk
+open Kernel OwnFixture
+
+private theorem static_ok : staticPremises secondCaseCells secondCasePr secondCaseProg = true := by
+  decide +kernel
+
+private theorem no_rebound : noReboundHolders secondCaseCells secondCasePr secondCaseProg = true := by
+  decide +kernel
+
+private theorem lawful : LawfulCells secondCaseCells :=
+  ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ _ h => h, fun _ _ => rfl, fun _ _ => rfl,
+    fun _ h => False.elim (Bool.false_ne_true h), fun _ _ => rfl⟩
+
+private def plainTargets : Bool :=
+  (List.range secondCaseProg.length).all fun fn =>
+    match secondCaseProg[fn]? with
+    | none => false
+    | some b => (ins fn b).all fun entry =>
+      match entry with
+      | some a => a.holders.all fun g => g.targets.all fun l => l.syms.isEmpty
+      | none => true
+
+private theorem plain : plainTargets = true := by decide +kernel
+
+private theorem no_symbols {fn j : Nat} {b : Body String} {a : AState String}
+    (hb : secondCaseProg[fn]? = some b) (ha : (ins fn b)[j]? = some (some a))
+    {g : Holder String} (hg : g ∈ a.holders) {l : Loc String} (hl : l ∈ g.targets) : l.syms = [] := by
+  have h := plain
+  unfold plainTargets at h
+  have h1 := List.all_eq_true.mp h fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
+  simp only [hb] at h1
+  have h2 := List.all_eq_true.mp h1 (some a) (List.mem_of_getElem? ha)
+  exact List.isEmpty_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp h2 g hg) l hl)
+
+private theorem carry (fn j : Nat) (b : Body String) (a : AState String)
+    (hb : secondCaseProg[fn]? = some b)
+    (ha : (analyzeBody secondCaseCells (secondCasePr fn) b).pass.ins[j]? = some (some a))
+    (v v' : Valuation) (store : Store) (rt : Root → Option String) (act : ActId) :
+    CapturesCarried secondCaseCells (reboundAt b j) a v v' store act ∧
+    HeaderLayouts secondCaseCells (reboundAt b j) a v' store rt act := by
+  constructor
+  · intro g hg hinv
+    refine ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders no_rebound hb ha hg hinv), ?_⟩
+    intro _ l hl i hi
+    rw [no_symbols hb ha hg hl] at hi
+    cases hi
+  · intro g hg hinv hr
+    exact absurd hr (not_rebound_of_noReboundHolders no_rebound hb ha hg hinv)
+
+private theorem waiting {m : M} {t : StrandId} {st : Strand Pt} {f g : F} {rest : List F}
+    (ok : node m = true) (ht : m.strand? t = some st) (hf : st.frames = f :: rest) (hg : g ∈ rest) :
+    valuation m g = Sym.own := by
+  have hst : m.strands.find? (·.id == t) = some st := ht
+  unfold node at ok
+  simp only [Bool.and_eq_true] at ok
+  have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.1.2 st (List.mem_of_find?_eq_some hst))).2
+  rw [hf, List.tail_cons] at hall
+  have h := List.isEmpty_iff.mp (List.all_eq_true.mp hall g hg)
+  unfold valuation
+  rw [h]
+  rfl
+
+private theorem kept (env : Env) :
+    CapturesKept secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some valuation := by
+  intro m m' s t t' st st' g g' reach hs ht _ ht' _
+  refine ⟨fun _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _,
+    fun _ _ _ _ _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _, ?_⟩
+  intro g0 rest g1 rest' hf hg hf' hg'
+  have hr := live_empty reach (ended_of_stepBy hs)
+  have h := walk_reaches walked hr
+  have step := stepBy_empty (readsEnv_free (free m h) s) (stepBy_open hs)
+  have h' := walk_reaches walked (hr.tail (s := .strand s) step)
+  rw [waiting h' ht' hf' hg', waiting h ht hf hg]
+
+private theorem row_ok {env : Env} {m : M} {s : StrandId} {st : Strand Pt} {f : F}
+    (run : RunningFrame secondCaseLowered env m s st f) :
+    frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some
+      (valuation m f) ins m st f = true ∧ noCreation (rowResult m st f) = true := by
+  have h := live_node run.1 run.2.1
+  unfold node at h
+  exact Bool.and_eq_true_iff.mp (runningAll_at (Bool.and_eq_true_iff.mp h).2 run)
+
+private theorem no_create (env : Env) :
+    CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg some := by
+  intro m s st f store evs k w v d n run h
+  have hc := (row_ok run).2
+  unfold rowResult at hc
+  rw [h] at hc
+  cases hc
+
+private theorem no_statements (env : Env) :
+    SharedStates secondCaseLowered env secondCaseCells secondCaseProg some := by
+  intro m reach live st mem
+  have ok := live_node reach live
+  simp only [node, Bool.and_eq_true] at ok
+  have absent := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.1.2 st mem)).1
+  unfold noStatement at absent
+  obtain ⟨noBegin, noWait⟩ := Bool.and_eq_true_iff.mp absent
+  constructor
+  · cases hp : st.pending <;> cases hm : st.mode <;> first | rfl | simp [guardStateFit, hp, hm] at noWait ⊢
+  · intro f after o capture
+    rw [capture] at noBegin
+    contradiction
+
+private theorem objects_live (x : M) (h : node x = true) : statementObjectsLiveB x = true := by
+  unfold node at h
+  simp only [Bool.and_eq_true] at h
+  exact h.1.2
+
+private theorem no_apart {fn j : Nat} {p q : RPlace String}
+    (h : secondCasePr fn j (.apart p q) = true) : False := by
+  have hd := secondCase_fromState fn j _ h
+  unfold prOfStates at hd
+  split at hd <;> simp [Query.toObligation] at hd
+
+theorem realizes (env : Env) :
+    RealizesProgram secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some valuation := by
+  have h := static_ok
+  unfold staticPremises at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, rfl, h11, ?_,
+    ⟨no_create env, no_statements env⟩, ⟨kept env, statementObjectsLive_of_walk walked free objects_live env⟩,
+    lawful⟩
+  intro m s st f run
+  obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec (fun _ _ _ => rfl) (row_ok run).1
+  exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩
+
+end SecondCaseRuns.LoweredWalk

@@ -51,6 +51,9 @@ the work-branch and merge boundary.
   deferred research into no-heap computations with proved completion and
   storage bounds; retained stack/rank/cleanup evidence, proposals and a
   resumption checkpoint reached from the single TODO topic.
+- [Implicit generic expansion](investigations/generic-expansion/README.md):
+  how per-origin and pooled limits compare on repeated calls, recursive
+  resets, containers and pinned downstream programs.
 - [Containers over x1](investigations/containers-and-resources/X1-LIBRARY.md):
   complete container operations and representation costs over merged PR #70,
   the restored source-library home, and the next implementation trials.
@@ -75,6 +78,9 @@ the work-branch and merge boundary.
 - [Range type invariants](investigations/range-type-invariants/DESIGN.md):
   a struct's range fact over its own stores, kept by its module's writers and
   assumed by every function that receives the struct.
+- [Carried invariants](investigations/carried-invariants/README.md):
+  how much work a boundary creates through distinct owned paths to the
+  same declaration, and which limits preserve the required combinations.
 - [Writer-lost facts](investigations/writer-lost-facts/DESIGN.md): facts
   agent writers established and the checker dropped (loop exit, conjunction,
   value `if`, `Option`, chained certificates), each classified against v0.77

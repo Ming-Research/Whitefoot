@@ -142,16 +142,13 @@ private theorem forwardsEq (sc : NameScope) (i : Nat) (g : Modules.Generic) :
   simp only [forwards, scDecl, bindersEq]
 
 private theorem bodyEq (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
-    referentBody (inScope [] sc) pt s w = referentBody sc pt s w := by
-  unfold referentBody
+    referentItems (inScope [] sc) pt s w = referentItems sc pt s w := by
+  unfold referentItems
   cases w with
   | nil => rfl
   | cons t rest =>
     cases t <;> try rfl
-    rename_i q n
-    cases n with
-    | zero => rfl
-    | succ n => cases n <;> simp only [lookupEq]
+    simp only [lookupEq]
 
 private theorem constantsEq (sc : NameScope) :
     constantSources (inScope [] sc) =
@@ -164,7 +161,7 @@ private theorem constantsEq (sc : NameScope) :
   rw [List.map_filterMap]
   congr 1
   funext pl
-  simp only [lookupEq, scProgram, scL3, show (inScope [] sc).pr = sc.pr from rfl, inventoryScopeEq]
+  simp only [lookupEq, constantScope, scProgram, scL3, scPr, inventoryScopeEq]
   split <;> simp only [Option.map_map, Function.comp_def, Option.map_none]
 
 include hr
@@ -178,7 +175,7 @@ private theorem itemsEq (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
   simp only [items, bodyEq, readerEq _ _ _ _ hr]
 
 private theorem membersEq (sc : NameScope) : members read (inScope [] sc) = members read sc := by
-  simp only [members, scDecl, groupScopeEq, through_map, itemsEq hr, forwardsEq]
+  simp only [members, memberInputs, scDecl, groupScopeEq, through_map, itemsEq hr, forwardsEq]
 
 private theorem usesEq (sc : NameScope) : uses read (inScope [] sc) = uses read sc := by
   simp only [uses, callsEq hr, membersEq hr, scDecl, written, itemsEq hr, constructions,
@@ -208,7 +205,8 @@ private theorem demandsEq (hu : (withEntries p []).unitModules = p.unitModules) 
     demands pr l3 (withEntries p []) s a =
       (demands pr l3 p s a).map (NominalDemand.inProgram (withEntries p [])) := by
   have hn : (withEntries p []).nominals = p.nominals := by
-    simp only [Modules.Program.nominals, hu, (sameData p []).recordsOfEq, viewEq]
+    simp only [Modules.Program.nominals, nominalsFrom, moduleDecls, hu,
+      (sameData p []).recordsOfEq, viewEq]
   rw [demands, demands, List.map_flatMap]
   congr 1
   funext b

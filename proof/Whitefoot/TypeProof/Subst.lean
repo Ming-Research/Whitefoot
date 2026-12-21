@@ -10,18 +10,16 @@ namespace Kernel.L3
 
 variable {n c : Nat} {inv : Inventory} {σ : List Ty} {ρ : List CArg}
 
-/-- Structural induction with one hypothesis per type argument. -/
-theorem tyInduction {P : Ty → Prop}
-    (int : ∀ b s, P (.int b s)) (float : ∀ b, P (.float b)) (unit : P .unit)
-    (named : ∀ d ts cs, (∀ t ∈ ts, P t) → P (.named d ts cs))
-    (param : ∀ j, P (.param j)) (run : ∀ b t, P t → P (.run b t)) (t : Ty) : P t :=
-  @Ty.rec P (fun ts => ∀ x ∈ ts, P x) int float unit named param run
-    (fun _ h => nomatch h)
-    (fun _ _ ih rest y h => (List.mem_cons.mp h).elim (fun e => e.symm ▸ ih) (rest y)) t
-
-theorem substList_eq_map (σ : List Ty) (ρ : List CArg) (ts : List Ty) :
-    Ty.substList σ ρ ts = ts.map (Ty.subst σ ρ) := by
-  induction ts <;> simp [Ty.substList, *]
+/-- Row selection distinguishes an omitted capacity from a supplied one.
+Substitution changes only the arguments themselves. -/
+theorem namedRow_map (i : DeclId) (ds : List CArg) (f : CArg → CArg) :
+    namedRow i (ds.map f) = namedRow i ds := by
+  cases ds with
+  | nil => rfl
+  | cons a as =>
+    rw [List.map_cons]
+    unfold namedRow
+    split <;> first | rfl | (split <;> first | rfl | contradiction | simp_all)
 
 private theorem namedInList_eq (ts : List Ty) :
     Ty.namedInList ts = ts.flatMap Ty.namedIn := by
@@ -30,10 +28,6 @@ private theorem namedInList_eq (ts : List Ty) :
 private theorem paramsInList_eq (ts : List Ty) :
     Ty.paramsInList ts = ts.flatMap Ty.paramsIn := by
   induction ts <;> simp [Ty.paramsInList, *]
-
-theorem withArgsList_eq (ts : List Ty) :
-    Ty.withArgsList ts = ts.flatMap Ty.withArgs := by
-  induction ts <;> simp [Ty.withArgsList, *]
 
 def Arity (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List CArg) : Prop :=
   ∃ d, inv.find? id = some d ∧ ts.length = d.tparams.length ∧
