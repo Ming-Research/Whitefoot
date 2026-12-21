@@ -114,7 +114,7 @@ theorem put_shape {s t : Store} {p : Place} (h : s.put p none = some t) :
     obtain ⟨v, _, hv⟩ := Option.map_eq_some_iff.mp h
     refine ⟨some (.owned v), hv.symm, (fun e => by cases e), fun _ => ⟨⟨v, rfl⟩, ?_⟩⟩
     show (s.root? r).isSome = true
-    rw [hroot]
+    rw [o]
     rfl
 
 theorem Released.of_put {s s' : Store} {p : Place} (h : s.put p none = some s') :
