@@ -2643,13 +2643,19 @@ def entryUpdateWindow : Option (Bool × Bool) := do
 #eval expectEq "the caller's agreement with its window, and with the window emptied" entryUpdateWindow
   (some (true, false))
 
-/-! ## A copy update's destination inside a passed place [OP-12, REF-2]
+/-! ## A copy update's destination and a passed place [OP-12, REF-2]
 
 A copy update reads its destination and leaves it in place while its callee
 runs, so a reference argument of the callee may select a place that contains
-the destination, or a place inside it. The callee's entry agrees: the
-destination keeps its value, and a place it covers is no reached entry
-target the update takes. -/
+the destination, or the destination itself. The callee's entry agrees: the
+destination keeps its value, and no place strictly inside it is a reached
+entry target the update takes.
+
+The model's program form lets a copy update's destination be only primitive
+(`resultsLandDead`), so no reference argument selects a place strictly inside
+it: `copyInsidePair` is the program form's refusal of a `Pair` destination
+with a field passed, and `copyInside` passes the primitive destination
+itself. -/
 
 /-- `f(&r, &r.s, &r.s.n)` with `f(p: &R, x: &S, y: &u64) writes(y) reads(x.c)`,
 here `R` is `Deep`, `S` its field `Outer`, `n` the second field of `Outer`
@@ -2673,10 +2679,30 @@ def copyNested : Lowered :=
     { params := [("old", "u64", .own), ("q", "Deep", .ref)], result := some "u64",
       nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
 
-/-- `f(&w)` with `f(y: &Pair) writes(y)` making the copy update
-`set y^ = h(y^, &y^.a)`: `h`'s second argument selects a field inside the
-destination, and `h` reads it before returning its first operand. -/
+/-- `f(&w)` with `f(y: &u64) writes(y)` making the copy update
+`set y^ = h(y^, &y^)`: `h`'s second argument selects the destination itself,
+and `h` reads it before returning its first operand. -/
 def copyInside : Lowered :=
+  { prog := [{
+      locals := [("w", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (u 1)))] [1],
+        nd [.call 1 [.ref (B "w")] [B "w"] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("y", "u64", .ref)], row := [rowWrites "y"],
+      nodes := [
+        nd [.update (via "y") 2 [.ref (via "y")] []] [1],
+        nd [retUnit] []] },
+    { params := [("old", "u64", .own), ("q", "u64", .ref)], result := some "u64",
+      row := [rowReads "q"],
+      nodes := [
+        nd [.read (via "q")] [1],
+        nd [.ret (some (.leaf (bare (B "old")))) none] []] }] }
+
+/-- `set y^ = h(y^, &y^.a)` with `y: &Pair`: a copy update of a `Pair`, with
+`h` passed a field inside the destination. -/
+def copyInsidePair : Lowered :=
   { prog := [{
       locals := [("w", "Pair", .own)],
       nodes := [
@@ -2699,17 +2725,15 @@ def copyInside : Lowered :=
     let r := checkRun L
     (rejectionsOf L, premisesMissed L, realizedThroughout r, r.exit, r.findings.map (·.1)))
   (List.replicate 2 ([], [], true, some 0, []))
-#eval expectEq "copyNested, copyInside: the judged premises, the trace's checks and the releases"
-  ([copyNested, copyInside].map fun L =>
-    let r := checkRun L
-    ([Kernel.accepted cells L.pr L.prog, programFormed cells L.pr L.prog, programArgsApart cells L.pr L.prog,
-      entryTakesNothing L.prog, r.machine.record, !races r.machine.trace, (r.of "CapturesKept").isEmpty,
-      r.machine.ended.isSome, r.releasedOnce], unformedNodes L))
-  (List.replicate 2 (List.replicate 9 true, []))
 #guard runPremises copyNested && cleanRun copyNested
 #guard runPremises copyInside && cleanRun copyInside
-#eval expectEq "h's entry past a copy update's destination, inside and around a passed place"
+#eval expectEq "h's entry past a copy update's destination, around and at a passed place"
   ([copyNested, copyInside].map fun L => (waitingAt L (2, 0)).map fun (b, _, a) => (b, a))
   [some (true, []), some (true, [])]
+#eval expectEq "copyInsidePair: the judgment, the nodes' form and the results' landing"
+  (Kernel.accepted cells copyInsidePair.pr copyInsidePair.prog, unformedNodes copyInsidePair,
+    resultsLandDead cells copyInsidePair.pr copyInsidePair.prog,
+    programFormed cells copyInsidePair.pr copyInsidePair.prog)
+  (true, [], false, false)
 
 end OwnTesting

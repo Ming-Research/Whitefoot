@@ -9312,9 +9312,18 @@ of one range leave a written place covering no other reached entry target
 (`RowContext.writeCoversEntry`). So such a target is the destination itself.
 `copyNested` and `copyInside` (`OwnershipTesting.lean`) are the instances. In
 `copyNested`, `f(&r, &r.s, &r.s.n)` makes `set y^ = h(y^, &p^)`, passing a
-place around the destination. In `copyInside`, `set y^ = h(y^, &y^.a)` passes
-a field inside it, which `h` reads. Both expect `h`'s entry to agree and the
-run to exit 0.
+place around the destination. The plan's `copyInside` was
+`set y^ = h(y^, &y^.a)` with `y: &Pair`, passing a field inside the
+destination, which `h` reads. The model's program form refuses it: a copy
+update's destination must be primitive (`resultsLandDead`, decision
+l4-program-form-closes-scopes-and-lands-results-on-empty-places), so no place
+strictly inside a copied destination can be passed. On 33b97e9f1
+([run 50831184337](https://github.com/Ming-Research/Whitefoot/actions/runs/50831184337))
+it was accepted and every node formed, but `programFormed` was false. It is
+kept as `copyInsidePair`, expecting exactly `resultsLandDead` to fail.
+`copyInside` is rebuilt within that rule: `set y^ = h(y^, &y^)` on a `u64`
+passes the destination itself, the one case left. Both instances expect
+`h`'s entry to agree and the run to exit 0.
 
 The changed fixtures' green values above come from e183b42b2
 ([run 50821218445](https://github.com/Ming-Research/Whitefoot/actions/runs/50821218445)),
