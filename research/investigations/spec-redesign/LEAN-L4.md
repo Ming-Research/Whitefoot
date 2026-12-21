@@ -9001,6 +9001,136 @@ enters the proof at one place, the premise `hex` of
 `ExitSeparate.exit_writes_apart`, and without it a write to a held state is
 not kept out of what `t` reads. No run shows the disagreement.
 
+### A root a release consumes (#1631): the frames still agree
+
+`OwnProofs/ConsumeKeeps.lean` proves once what every step that consumes a
+root needs of the frame invariant: the invariant of every frame of every
+strand holds after a release, or after an object's end of life, when no frame
+reads the root. Main had no such lemma. #1586 (`StrandLocal.frameAgrees_local`)
+and #1587 (`Exits.lean`) prove two other things: a step that changes no root a
+strand reads, and the event that ends the bindings of a scope. #1605 queues
+the releases and ends of life these statements are about
+(`PendingObjectsEnded.lean`). `OwedStepAgrees` is still open, and the four
+statements below are what it needs for its release and end-of-life steps.
+
+**The four closed statements** (`proof/Whitefoot/theorems.txt`, all proved):
+
+| statement | premises beyond the step |
+|---|---|
+| `ConsumeKeepsFrames` | the consumed place's root holds no reference (`NoRef`); where only a part is consumed, another owed release under the root (`hpart`); no frame reads the root (`RootUnheld`) |
+| `ReleaseOfBindingKeepsFrames` | `ExitStackOrigins`; the head frame's release of one of its bindings (`ExitFacts.bindingRelease`); `NoRef` |
+| `ReleaseOfObjectKeepsFrames` | `ExitStackOrigins`, `StateRootsHeld`; the place is the root of an object |
+| `EndOfLifeKeepsFrames` | `PendingHeadOrigin` (which gives the end of life no receiver) |
+
+The conclusion of each is `(R.valuedAt m).AllAgree m'`: every strand of the
+machine after the step agrees, the running frame but at the places the strand
+still owes, **under the valuation of the machine before the step**
+(`Realized.valuedAt`). `R.val` is an arbitrary function of the machine
+(`OwnStatements.lean`), and the frame invariant reads it through the
+locations of a valid reference, so the same statement about `R.val m'` is not
+true of an arbitrary step. A user holds the step as `R.StepFrom m s st m'`
+and moves a frame of the conclusion to `R.val m'` as the machine-level
+statements do for a row, with `frameAgrees_of_capturesKept` (it takes
+`hreal` from `hfrom.1.1`, `hreach` from `hfrom.1.2.2.1`, the step from
+`hfrom.2.2.2.1`, and the frame's activation, which a release keeps).
+
+**What the lemma needs of the store.** `Released d s s'` says every root but
+`d` holds what it held, every entry of `s'` is old or the entry of `d` with no
+reference, and `d` holds no reference in `s'`. A whole-root consumption
+removes the root; a part consumption (`put p none` with a path) changes an
+owned value, which never holds a reference. So `heldWellFormed` needs no
+premise: the new roots are a sublist of the old, or `d` holds no reference.
+
+**Why walks outside `d` read as before.** A location is read by walking the
+store from a root (`concretize`). If `d` holds no reference, a walk that
+stands under `d` stays under it (`selStep_sink`), so a walk that ends outside
+`d` never stood under `d`, and reads the same in both stores
+(`concretize_good`). The elements of a range lie under its base's root
+(`rangesWellFormed`, `range_wf`).
+
+**The events of a release.** One release appends the consumption at `d`, a
+free where the value owns allocations, and one handle end for each handle it
+ends; an end of life appends its own event and changes no store (with no
+receiver). The reference check (`refValid`) reads the whole trace, and only
+write, consume and scope-end events end a reference (`invEvOf` with
+`fun _ => none`), so the lemma is about the events together
+(`refValid_extend`): free, handle end and end of life leave every reference
+valid, and a consumption leaves valid every reference that selects nothing
+under its root. An end of life with a receiver also writes the receiver and
+consumes the object's root: it is outside these statements, and
+`PendingHeadOrigin` excludes it.
+
+**Used by.**
+
+* #1605 `OwedStepAgrees`: for the pending head, `PendingHeadOrigin` gives one
+  of three cases: a release of an object's root
+  (`releaseOfObjectKeepsFrames`), of a binding of the head frame
+  (`releaseOfBindingKeepsFrames`), or of the discarded result of a context
+  with no frame left, and an end of life with no receiver
+  (`endOfLifeKeepsFrames`). The discarded result's release has no frame in
+  its own strand; its other strands' frames read a root `discardedResultPlace`
+  names, which no statement says yet, so that case is `consumeKeepsFrames`
+  with `RootUnheld` to be shown. The `drop` of an activation is not a
+  release.
+* #1586: a strand's frames after a scope exit of another strand
+  (`otherExitStacksAgree_of_holding`) do not read the roots the acting row
+  consumes; for a pending release of another strand, the same statements
+  apply, each with the acting strand `s` the other.
+* #1587: the scope-end event is a `scopeEnd`, not a consume, so
+  `refValid_extend` does not apply to it; `frameAgreesAt_release` and
+  `stackAgrees_release` take the new store and trace as premises and serve a
+  step that consumes a root a frame does not read, as an exit's release does.
+
+**Not shown.**
+
+* `ReleaseOfBindingKeepsFrames` takes `NoRef p.root m.store`. `bindingRelease`
+  gives the binding is not live and no valid holder or reference selects it,
+  but not that it holds an owned value. For a release of a part the premise
+  follows from the put (it needs an owned value at the root); for a whole
+  binding it does not follow from any statement on main.
+* `ReleaseOfObjectKeepsFrames` for the state of a shared object reads that no
+  strand holds the object. That follows from `pendingObjectsEnded` and the
+  realization's `StatementObjectsLive` (a strand holding it keeps it alive).
+  For a frozen object's value and a one-word cell's word, no frame reads
+  them: neither root is `accessible`.
+* The third case of `PendingHeadOrigin` (the discarded result) is not covered
+  by a corollary.
+
+**Two counterexamples** (`Fixtures/OwnershipCounterexamples.lean`, end of
+the file). A reference to a place bound and the place then consumed is
+invalid (`refValid` false), and valid when another place is consumed: the
+premise of `refValid_extend` that the reference selects nothing under the
+root cannot be dropped. A dead binding holding a handle is owed a release
+only while a release under its root is owed (`ownersLive`): where the release
+of a part leaves none, the value is owed no release, so `hpart` cannot be
+dropped.
+
+**Lemmas that repeat #1586's.** The proof started before `StrandLocal.lean`
+merged, and #1586's `frameAgrees_local` does not cover a consumed root: its
+premise `hact` puts every binding of the frame's activation in the readable
+set, and the consumed binding is one. The walk lemma is the part both prove:
+`selRoot` (`ConsumeKeeps.lean:499`, `StrandLocal.selRoot`), `SelWF` (504),
+`wordAt_same` (518), `descriptor_same` (523), `selStep_same` (528), `selWalk`
+(621), `concretize_selWalk` (625), `selWalk_cons` (628), `selWalk_none` (632),
+`WalkSame` (777), `concretize_good` (782) and `rootSel_same` (337). The
+congruence lemmas of the frame invariant repeat as
+`holdsFitExcept_release` (288), `selFitsExcept_release` (294),
+`liveFit_release` (359), `entryTargetsFit_release` (373),
+`temporariesFit_release` (389), `fitsIn_release` (469),
+`typedAt_release` (1042), `bindingTyped_release` (1056),
+`entriesTyped_release` (1081), `holderTyped_release` (1102),
+`refsTyped_release` (1114), `heldFits_release` (1129),
+`rowsApartHeld_release` (1153), `ownersLive_release` (1183),
+`heldWellFormed_release` (229), `writeEntryPlaces_release` (1755),
+`waitsHeld_release` (1780) and `stackRootTy_release` (1642), against
+`StrandLocal`'s `holdsFitExcept_congr` through `waitsHeld_congr`,
+`stackRootTy_congr`. The two sets differ in what the store before and after
+agree on (`SameOn Z`, with `Z` the readable roots; here every root but `d`,
+and at `d` no reference) and in the sink argument for `d` itself. A common
+form of both would take `Z` as every root but `d` and the walk facts for `d`
+as a premise; it is not made. `ExitHistory.frame_ids` of #1586 is used here,
+in place of a lemma of the same statement this work wrote first.
+
 ### Origins (#1585): the executable reading of `StateRootsHeld`
 
 **Question.** Is `StateRootsHeld` true of every machine of every
