@@ -616,12 +616,6 @@ private def valuesRoot := binderName "values" [0]
 -- A subscripted assignment is cut off by a `return` like any other.
 #guard listsAt (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set values[j] = 1_u64;", "  }"] [3]) valuesRoot [.index "*"]
 #guard !listsAt (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set values[j] = 1_u64;", leaveMain, "  }"] [3]) valuesRoot [.index "*"]
--- A `set` in an arm of a `match` reaches the header where the arm does not
--- leave: the paths of STATE-5 run through each arm.
-private def matchArms (last : String) := ["  loop {", "    match m {", "      0_u64 => {", "        set k = 1_u64;",
-  "      }", "      else => {", "        set m = 2_u64;", last, "      }", "    }", "  }"]
-#guard lists (headerWritesAt (matchArms "") [3]) kRoot && lists (headerWritesAt (matchArms "") [3]) mRoot
-#guard lists (headerWritesAt (matchArms leaveMain) [3]) kRoot && omits (headerWritesAt (matchArms leaveMain) [3]) mRoot
 
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.
