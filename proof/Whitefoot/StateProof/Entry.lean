@@ -233,7 +233,8 @@ theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArri
     have hk' : k = .requirement := beq_iff_eq.1 hk
     subst hk'
     simp only [Option.ite_none_right_eq_some] at he
-    obtain ⟨hform, rfl⟩ := he
+    obtain ⟨hform, he⟩ := he
+    obtain rfl := Option.some.inj he
     refine ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) },
       Or.inl (Option.isNone_iff_eq_none.1 hform)⟩, ?_⟩
     have hc := hB (x, c, .requirement) hm
@@ -368,7 +369,8 @@ theorem entryRoots_eq (sig : EntrySig σ) : entryRoots σ sig = sig.params.foldl
 
 /-- The value a reference parameter's reference is. -/
 def paramRef (σ : StateSetting) (sig : EntrySig σ) (x : String) : SVal :=
-  .ref [{ cond := [], root := referentName x, ver := entryVerName (referentName x), path := [],
+  .ref [{
+    cond := [], root := referentName x, ver := entryVerName (referentName x), path := [],
     capture := ((formalReads σ sig x).mode.map Capture.formal).getD .plain }]
 
 /-- The nodes a parameter's step adds, newest first. -/
@@ -476,10 +478,10 @@ theorem entryStep_ref (sig : EntrySig σ) (st : State σ) (x : String) (ty rty :
   have e : entryStep σ sig st (x, ty, true) =
       refTail (((st.addNode (entryVerName (referentName x)) (.ver .base) rty).setRoot (referentName x)
         (entryVerName (referentName x))).addValue ("&" ++ x) (paramRef σ sig x) ty) x ty (formalReads σ sig x) := by
-    unfold entryStep
-    rw [hr]
-    rfl
-  let S1 : State σ := { st with nodes := ⟨entryVerName (referentName x), .ver .base, rty⟩ :: st.nodes,
+    simp only [entryStep, hr, ↓reduceIte]
+    try rfl
+  let S1 : State σ := { st with
+    nodes := ⟨entryVerName (referentName x), .ver .base, rty⟩ :: st.nodes,
     roots := (referentName x, entryVerName (referentName x)) :: st.roots.filter (·.1 != referentName x) }
   have hS1 : (({ st with nodes := ⟨entryVerName (referentName x), .ver .base, rty⟩ :: st.nodes } : State σ).setRoot
       (referentName x) (entryVerName (referentName x))) = S1 := rfl
@@ -558,26 +560,16 @@ structure EntryShape (σ : StateSetting) (sig : EntrySig σ) (ps : List (String 
   carried : st.carried = []
   facts : ∀ f ∈ st.facts, ∃ p ∈ ps, p.2.2 = true ∧ TypeFactOf σ ("&" ++ p.1) p.2.1 f
 
-theorem entryShape (sig : EntrySig σ) : ∀ (ps : List (String × σ.Ty × Bool)),
-    ps.Pairwise (fun p q => p.1 ≠ q.1) →
-    (∀ p ∈ ps, ∀ q ∈ ps, q.2.2 = true → p.1 ≠ referentName q.1) →
-    (∀ p ∈ ps, (σ.referent p.2.1).isSome = p.2.2) →
-    EntryShape σ sig ps (ps.foldl (entryStep σ sig) {}) := by
-  intro ps
-  induction ps using List.reverseRecOn with
-  | nil =>
-    intro _ _ _
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun f hf => by simp at hf⟩
-  | append_singleton qs p ih =>
-    intro hpw hx hrf
+/-- One parameter's step keeps the shape. -/
+theorem entryShape_step (sig : EntrySig σ) (qs : List (String × σ.Ty × Bool)) (p : String × σ.Ty × Bool)
+    (st : State σ) (hpw : (qs ++ [p]).Pairwise (fun p q => p.1 ≠ q.1))
+    (hx : ∀ a ∈ qs ++ [p], ∀ b ∈ qs ++ [p], b.2.2 = true → a.1 ≠ referentName b.1)
+    (hrf : ∀ a ∈ qs ++ [p], (σ.referent a.2.1).isSome = a.2.2) (sh : EntryShape σ sig qs st) :
+    EntryShape σ sig (qs ++ [p]) (entryStep σ sig st p) := by
     have hpw' := List.pairwise_append.1 hpw
-    have sh := ih hpw'.1 (fun a ha b hb => hx a (List.mem_append_left _ ha) b (List.mem_append_left _ hb))
-      (fun a ha => hrf a (List.mem_append_left _ ha))
     have hpq : ∀ q ∈ qs, q.1 ≠ p.1 := fun q hq => hpw'.2.2 q hq p (List.mem_singleton_self _)
     have hpin : p ∈ qs ++ [p] := List.mem_append_right _ (List.mem_singleton_self _)
     have hqin : ∀ q ∈ qs, q ∈ qs ++ [p] := fun q hq => List.mem_append_left _ hq
-    rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
-    generalize qs.foldl (entryStep σ sig) {} = st at sh
     have hrev : (qs ++ [p]).reverse = p :: qs.reverse := by simp
     -- every node of `st` comes from a parameter of `qs`
     have hnode : ∀ n ∈ st.nodes, ∃ q ∈ qs, n ∈ paramNodes σ sig q := by
@@ -681,11 +673,31 @@ theorem entryShape (sig : EntrySig σ) : ∀ (ps : List (String × σ.Ty × Bool
           exact ⟨q, hqin q hq, hrq, hfq⟩
         · exact ⟨_, hpin, rfl, h⟩
 
+theorem entryShape (sig : EntrySig σ) : ∀ (ps qs : List (String × σ.Ty × Bool)) (st : State σ),
+    (qs ++ ps).Pairwise (fun p q => p.1 ≠ q.1) →
+    (∀ p ∈ qs ++ ps, ∀ q ∈ qs ++ ps, q.2.2 = true → p.1 ≠ referentName q.1) →
+    (∀ p ∈ qs ++ ps, (σ.referent p.2.1).isSome = p.2.2) →
+    EntryShape σ sig qs st → EntryShape σ sig (qs ++ ps) (ps.foldl (entryStep σ sig) st)
+  | [], qs, st, _, _, _, sh => by
+    rw [List.append_nil]
+    exact sh
+  | p :: ps, qs, st, hpw, hx, hrf, sh => by
+    have he : qs ++ p :: ps = (qs ++ [p]) ++ ps := by simp
+    rw [he] at hpw hx hrf ⊢
+    rw [List.foldl_cons]
+    have hpw1 : (qs ++ [p]).Pairwise (fun p q => p.1 ≠ q.1) := (List.pairwise_append.1 hpw).1
+    have hsub : ∀ a ∈ qs ++ [p], a ∈ (qs ++ [p]) ++ ps := fun a ha => List.mem_append_left _ ha
+    refine entryShape sig ps (qs ++ [p]) _ hpw hx hrf ?_
+    exact entryShape_step sig qs p st hpw1 (fun a ha b hb => hx a (hsub a ha) b (hsub b hb))
+      (fun a ha => hrf a (hsub a ha)) sh
+
 theorem entryRoots_shape {sig : EntrySig σ} (hf : sig.formed = true) :
     EntryShape σ sig sig.params (entryRoots σ sig) := by
   obtain ⟨h1, h2, h3⟩ := params_apart hf
   rw [entryRoots_eq]
-  exact entryShape sig sig.params h1 h2 (fun p hp => (h3 p hp).2)
+  have := entryShape sig sig.params [] {} h1 h2 (fun p hp => (h3 p hp).2)
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun f hf => by simp at hf⟩
+  simpa using this
 
 /-! ## What the entry's roots give -/
 
