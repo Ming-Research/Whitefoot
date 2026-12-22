@@ -296,11 +296,12 @@ structure ReadInv (st0 : State σ) (a : ArrivalAt σ) (v : SValuation) (r : Stat
     (⟨y, .val sv, ty⟩ : SNode σ) ∈ r.1.nodes ∧ contentIn (evalAll σ v r.1) y = some hd
 
 theorem ReadInv.idle {st0 st : State σ} {a : ArrivalAt σ} {v : SValuation} {m : ReadMap}
-    (h : ReadInv st0 a v (st, m)) {r : State σ × ReadMap} (i : Idle st m r) : ReadInv st0 a v r := by
+    (h : ReadInv st0 a v (st, m)) {r : State σ × ReadMap} (i : Idle st r) (hn : r.2.name = m.name) :
+    ReadInv st0 a v r := by
   obtain ⟨s, n⟩ := r
   have hs : s = st := i.state
   subst hs
-  exact ⟨h.wf, h.sub, h.kept, h.covers, i.noRequest, fun x y hy => h.value x y (by rw [← i.name]; exact hy)⟩
+  exact ⟨h.wf, h.sub, h.kept, h.covers, i.noRequest, fun x y hy => h.value x y (by rw [← hn]; exact hy)⟩
 
 theorem nameStep_reads (hl : StateLaws σ) {st0 : State σ} (w0 : WF st0) {a : ArrivalAt σ} {v : SValuation}
     {acc : State σ × ReadMap} (h : ReadInv st0 a v acc) (x : String)
@@ -370,12 +371,12 @@ theorem nameStep_reads (hl : StateLaws σ) {st0 : State σ} (w0 : WF st0) {a : A
           refine ⟨rt, ver', ty', sv', hd', e1, e2, e3, e4, hs1 _ e5, ?_⟩
           exact (content_sub v w.wellFormed hwT.wellFormed hs1 _ e5).trans e6
       cases hs : st1.singleTarget ref with
-      | none => exact h1.idle (mapAlternatives_idle h1.noRequest x ref _)
+      | none => exact h1.idle (mapAlternatives_idle h1.noRequest x ref _) (mapAlternatives_name _ _ x ref _)
       | some t =>
         dsimp only
         cases ht : st1.rootVer t.root with
         | none => exact h1
-        | some tv => exact h1.idle (mapSelections_idle h1.noRequest x ref t _ true)
+        | some tv => exact h1.idle (mapSelections_idle h1.noRequest x ref t _ true) (mapSelections_name _ _ x ref t _ _ true)
 
 /-- Names read with no request, each of whose roots' versions has a content
 in its type's range. -/
@@ -651,8 +652,7 @@ theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesS
     obtain ⟨pu, hpu, hcu, htu⟩ := plain_agrees hcov fu ok.verUpper
     have hr := hreads v hcov
     rw [hend] at hr
-    have held := heldAt_of_readsHeld hcov (fun x hx =>
-      Option.isNone_iff_eq_none.1 (List.all_eq_true.1 ok.apart (.name x) hx)) hr
+    have held := heldAt_of_readsHeld hcov (constant_none_of_bindingsApart ok.apart) hr
     have ml : b.lower ∈ [b.lower, b.upper] := List.mem_cons_self
     have mu : b.upper ∈ [b.lower, b.upper] := List.mem_cons_of_mem _ List.mem_cons_self
     obtain ⟨dl, hgl⟩ := heldAt_content held ml ok.nameLower ok.verLower hpl
