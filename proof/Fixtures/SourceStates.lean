@@ -96,7 +96,7 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     apply := rowApply
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
-    rowPaths := fun _ _ => []
+    rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
     rowWrites := fun f => ((d.writes.lookup f).getD []).map fun x => (x, { path := [] })
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))

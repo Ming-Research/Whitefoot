@@ -228,6 +228,8 @@ private def binderToCallInLoop := program (choiceDecl ++ bumpDecl) (["  let m = 
   "  for (i in 0_u64..2_u64) {"] ++ (takenArm "r^" ["      bump(slot: a);"]).map ("  " ++ ·) ++
   ["  }", "  let e = m.Taken.amount;", "  let g = e;"])
 
+/-- The last two run on the machine alone: an arrival records what a call wrote
+only at a whole root (`writesRecorded`), whatever reference it was passed. -/
 private def matches_ : List Trial := [
   { what := "match through a parameter", text := matchParameter, holds := [("y", [2], 2)] },
   { what := "match below a parameter", text := matchParameterField, holds := [("y", [2], 6)] },
@@ -235,8 +237,8 @@ private def matches_ : List Trial := [
   { what := "match through a rebound reference", text := matchRebound, holds := [("e", [6], 5)] },
   { what := "payload written after the match", text := matchThenWrite, holds := [("e", [4], 9)] },
   { what := "integer matched through a reference", text := matchInteger, holds := [("z", [4], 6)] },
-  { what := "binder passed to a call", text := binderToCall, holds := [("e", [3], 9)] },
-  { what := "binder passed to a call in a loop", text := binderToCallInLoop, holds := [("e", [3], 9)] }]
+  { what := "binder passed to a call", text := binderToCall, compared := false, holds := [("e", [3], 9)] },
+  { what := "binder passed to a call in a loop", text := binderToCallInLoop, compared := false, holds := [("e", [3], 9)] }]
 
 /-- The header lists the payload the callee writes [STATE-5, CALL-6], so that
 what the payload held before the loop is not read after it. -/

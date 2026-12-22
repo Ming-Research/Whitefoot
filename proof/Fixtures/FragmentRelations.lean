@@ -64,6 +64,9 @@ structure TypeDecls where
   /-- Each function with the reference parameters its effect row writes below,
   each taken as a write of the whole referent [EFF-1]. -/
   writes : List (String × List String) := []
+  /-- Each function with the reference parameters its effect row reads below,
+  each taken as a read of the whole referent [EFF-1]. -/
+  reads : List (String × List String) := []
 
 /-- A field's index among declared fields, with its type. -/
 def fieldAmong (fs : List (String × Whitefoot.Ty)) (f : String) : Option (Nat × Whitefoot.Ty) :=
@@ -180,7 +183,7 @@ def typeAmong (kids : List Tree) : Option Whitefoot.Ty :=
     if k.prod == "rtype" then ((k.kids.find? (·.prod == "type")).map tyOfNode).getD (tyOfNode k) else tyOfNode k
 
 /-- The struct and enum types a tree's items declare, and what its functions
-write. -/
+write and read. -/
 def typeDeclsOf (tree : Tree) : TypeDecls :=
   let decls := tree.kids.filterMap fun item => (item.kids.filter (·.prod != "")).head?
   let fields := fun (kids : List Tree) (prod : String) =>
@@ -188,17 +191,19 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
       match fieldName n, typeAmong n.kids with
       | some f, some ty => some (f, ty)
       | _, _ => none
+  let effects := fun (kind : String) => (decls.filter (·.prod == "fn_decl")).map fun f =>
+    ((readFn f).name, (((f.kids.find? (·.prod == "effects")).toList.flatMap Tree.kids).filterMap fun e =>
+      match e.prod, e.tokens.map (·.text) with
+      | "effect", k :: _ :: x :: _ => if k == kind then some x else none
+      | _, _ => none).eraseDups)
   { structs := (decls.filter (·.prod == "struct_decl")).map fun s => (typeName s.kids, fields s.kids "field"),
     enums := (decls.filter (·.prod == "enum_decl")).map fun e =>
       (typeName e.kids, (e.kids.filter (·.prod == "variant")).map fun v =>
         (typeName v.kids, match v.kids.find? (·.prod == "vfield_list") with
           | some fl => fields fl.kids "vfield"
           | none => [])),
-    writes := (decls.filter (·.prod == "fn_decl")).map fun f =>
-      ((readFn f).name, (((f.kids.find? (·.prod == "effects")).toList.flatMap Tree.kids).filterMap fun e =>
-        match e.prod, e.tokens.map (·.text) with
-        | "effect", "writes" :: _ :: x :: _ => some x
-        | _, _ => none).eraseDups) }
+    writes := effects "writes",
+    reads := effects "reads" }
 
 /-- The parameters a `fn_decl` node declares, with their types; a reference
 to a type `refTy` has no reference type of by the name of no type. -/
