@@ -219,9 +219,9 @@ fn a_routed_bound_of_another_place_does_not_serve() {
                 "pure",
                 "  let small = seven(n: 7_u64);
   let large = nine(n: 9_u64);
-  let held = small;
+  let kept = small;
   set small = large;
-  set large = held;
+  set large = kept;
   return small;
 ",
             ),
