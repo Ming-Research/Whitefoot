@@ -5,18 +5,17 @@ import Whitefoot.StateProof.Extend.JoinForms
 
 `joinExtends` proves `JoinExtends`: a join of well-formed inputs is well
 formed and, for the valuations that took an input the basis does not leave
-out, extends that input. It follows the stages of `join`
-(`StateProof/Bounds/Fold.lean`):
+out, extends that input. It follows the stages of `join` (`StateJoin.lean`):
 
-- **What the inputs give** (`baseOf`). Two inputs give one name one node, one
+- **What the inputs give** (`joinBase`). Two inputs give one name one node, one
   fact and one recorded join (`Inputs`), so their nodes together are distinct
   and each still follows the older ones it reads (`union_shape`), and what an
   input's state may hold the join may hold (`base_wf`). A fact or a join that
   one input alone has is kept under that input's literal, which holds for
   the valuations that took it (`base_extends`).
-- **The joined versions** (`vstep`): each reads the version every input
+- **The joined versions** (`joinVersion`): each reads the version every input
   passes, of the inputs left out too, all nodes of the state (`versions_wf`).
-- **The joined values** (`pstep`): reads and measures of the joined versions
+- **The joined values** (`joinPlace`): reads and measures of the joined versions
   (`places_ok`).
 - **The bounds and the carried forms** (`joinBounds_wf`).
 
@@ -29,74 +28,10 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
+open JoinStages (placesOf versionsOf mem_joinInputs mem_joinRemaining mem_liveInputs liveInputs_ne fact_same_eq
+  sameFormals_eq)
+
 variable {σ : StateSetting}
-
-/-! ## Clauses, facts and descriptors written identically are one -/
-
-theorem listSame_eq {α : Type} {eq : α → α → Bool} (h : ∀ a b, eq a b = true → a = b) :
-    ∀ l l' : List α, State.listSame eq l l' = true → l = l'
-  | [], [], _ => rfl
-  | [], _ :: _, h' => by simp [State.listSame] at h'
-  | _ :: _, [], h' => by simp [State.listSame] at h'
-  | a :: as, b :: bs, h' => by
-    simp only [State.listSame, Bool.and_eq_true] at h'
-    rw [h a b h'.1, listSame_eq h as bs h'.2]
-
-theorem binder_same_eq (a b : Binder) (h : (a.var == b.var && a.lo.beq b.lo && a.hi.beq b.hi) = true) :
-    a = b := by
-  obtain ⟨x, l, u⟩ := a
-  obtain ⟨x', l', u'⟩ := b
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨h1, h2⟩, h3⟩ := h
-  rw [h1, rel_term_beq_eq l l' h2, rel_term_beq_eq u u' h3]
-
-theorem stated_same_eq (a b : Stated) (h : Stated.same a b = true) : a = b := by
-  cases a with
-  | rel r =>
-    cases b with
-    | rel r' =>
-      simp only [Stated.same] at h
-      rw [Bounds.rel_same_eq r r' h]
-    | range c' => simp [Stated.same] at h
-  | range c =>
-    cases b with
-    | rel r' => simp [Stated.same] at h
-    | range c' =>
-      obtain ⟨n, bs, gs, cs⟩ := c
-      obtain ⟨n', bs', gs', cs'⟩ := c'
-      simp only [Stated.same, Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-      rw [h1, listSame_eq binder_same_eq bs bs' h2, listSame_eq Bounds.rel_same_eq gs gs' h3,
-        listSame_eq Bounds.rel_same_eq cs cs' h4]
-
-theorem fact_same_eq (f g : Fact) (h : Fact.same f g = true) : f = g := by
-  obtain ⟨i, c, s, src, rt⟩ := f
-  obtain ⟨i', c', s', src', rt'⟩ := g
-  simp only [Fact.same, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-  rw [h1, h2, stated_same_eq s s' h3, h4, h5]
-
-theorem readUse_same_eq (a b : ReadUse) (h : ReadUse.same a b = true) : a = b := by
-  obtain ⟨sc, r, t, sel⟩ := a
-  obtain ⟨sc', r', t', sel'⟩ := b
-  simp only [ReadUse.same, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-  rw [h1, h2, rel_term_beq_eq t t' h3, listSame_eq binder_same_eq sc sc' h4]
-
-theorem formals_same_eq (a b : FormalReads) (h : FormalReads.same a b = true) : a = b := by
-  obtain ⟨p, c, m, ps, bv, r, rd, wr, rq, po⟩ := a
-  obtain ⟨p', c', m', ps', bv', r', rd', wr', rq', po'⟩ := b
-  simp only [FormalReads.same, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
-  rw [h1, h2, h3, h4, h5, h6, h7, h8, listSame_eq readUse_same_eq rq rq' h9,
-    listSame_eq readUse_same_eq po po' h10]
-
-theorem sameFormals_eq {a b : State σ} (h : a.sameFormals b = true) : a.known = b.known := by
-  refine listSame_eq (fun x y hxy => ?_) a.known b.known h
-  obtain ⟨r, d⟩ := x
-  obtain ⟨r', d'⟩ := y
-  simp only [Bool.and_eq_true, beq_iff_eq] at hxy
-  rw [hxy.1, formals_same_eq d d' hxy.2]
 
 /-! ## What `joinFormed` gives of the inputs -/
 
@@ -136,7 +71,7 @@ theorem inputs_of (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
     (h : joinFormed j fork inputs = true) (hw : ∀ s ∈ inputs, WF s) : Inputs j fork inputs := by
   have F := Bounds.formed_of hl h
   simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hj⟩, _⟩, h2⟩, h3⟩, _⟩, h5⟩, _⟩, _⟩, _⟩, _⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hj⟩, _⟩, h2⟩, h3⟩, _⟩, h5⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
   have hsub : ∀ s ∈ inputs, ∀ n ∈ fork.nodes, n ∈ s.nodes := by
     intro s hs n hn
     rw [F.forkNodes s hs] at hn
@@ -173,43 +108,25 @@ theorem inputs_of (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
 
 /-! ## The inputs the join is made from -/
 
-theorem live_mem {inputs : List (State σ)} {i : Nat} {s : State σ} (h : (i, s) ∈ Bounds.liveOf σ inputs) :
-    inputs[i]? = some s := by
-  unfold Bounds.liveOf at h
-  split at h
-  · exact Bounds.allOf_mem h
-  · exact (Bounds.remOf_mem h).1
-
-theorem live_ne {inputs : List (State σ)} (h : inputs ≠ []) : Bounds.liveOf σ inputs ≠ [] := by
-  unfold Bounds.liveOf
-  split
-  · obtain ⟨s, l, e⟩ := List.exists_cons_of_ne_nil h
-    exact List.ne_nil_of_mem (Bounds.mem_allOf (i := 0) (s := s) (by rw [e]; rfl))
-  · next hne =>
-    intro e
-    rw [e] at hne
-    exact hne rfl
-
 /-- An input the basis keeps is one the join is made from, and so is every
 input where it keeps none. -/
 theorem mem_live {inputs : List (State σ)} {i : Nat} {s : State σ} (h : inputs[i]? = some s)
     (hb : basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) :
-    (i, s) ∈ Bounds.liveOf σ inputs := by
-  unfold Bounds.liveOf
+    (i, s) ∈ liveInputs σ inputs := by
+  unfold liveInputs
   split
-  · exact Bounds.mem_allOf h
+  · exact mem_joinInputs.2 h
   · next hne =>
     rcases hb with hb | hb
-    · exact Bounds.mem_remOf h hb
+    · exact mem_joinRemaining.2 ⟨h, hb⟩
     · exfalso
-      cases hr : Bounds.remOf σ inputs with
+      cases hr : joinRemaining σ inputs with
       | nil =>
         rw [hr] at hne
         exact hne rfl
       | cons p l =>
         obtain ⟨i', s'⟩ := p
-        have hm := Bounds.remOf_mem (σ := σ) (inputs := inputs) (i := i') (s := s')
-          (by rw [hr]; exact List.mem_cons_self)
+        have hm := mem_joinRemaining.1 (show (i', s') ∈ joinRemaining σ inputs by rw [hr]; exact List.mem_cons_self)
         have h1 := List.all_eq_true.1 hb s' (List.mem_of_getElem? hm.1)
         rw [hm.2] at h1
         cases h1
@@ -267,11 +184,11 @@ theorem union_shape : ∀ (l : List (State σ)) (acc : List (SNode σ)), (∀ s 
 
 theorem base_kept {j : String} {fork : State σ} {inputs : List (State σ)} (F : Bounds.Formed j fork inputs)
     (I : Inputs j fork inputs) (hw : ∀ s ∈ inputs, WF s) {first : State σ} (live : List (Nat × State σ)) :
-    noRepeat ((Bounds.baseOf σ j fork inputs first live).nodes.map (·.name)) = true ∧
-      readsOlder (Bounds.baseOf σ j fork inputs first live).nodes = true ∧
-      (∀ n ∈ (Bounds.baseOf σ j fork inputs first live).nodes, ∃ s ∈ inputs, n ∈ s.nodes) ∧
-      (∀ s ∈ inputs, ∀ n ∈ s.nodes, n ∈ (Bounds.baseOf σ j fork inputs first live).nodes) ∧
-      ∀ s ∈ inputs, NodesKept s (Bounds.baseOf σ j fork inputs first live) := by
+    noRepeat ((joinBase j fork inputs (joinRemaining σ inputs) live first).nodes.map (·.name)) = true ∧
+      readsOlder (joinBase j fork inputs (joinRemaining σ inputs) live first).nodes = true ∧
+      (∀ n ∈ (joinBase j fork inputs (joinRemaining σ inputs) live first).nodes, ∃ s ∈ inputs, n ∈ s.nodes) ∧
+      (∀ s ∈ inputs, ∀ n ∈ s.nodes, n ∈ (joinBase j fork inputs (joinRemaining σ inputs) live first).nodes) ∧
+      ∀ s ∈ inputs, NodesKept s (joinBase j fork inputs (joinRemaining σ inputs) live first) := by
   obtain ⟨s0, l0, e0⟩ := List.exists_cons_of_ne_nil F.nonempty
   have hs0 : s0 ∈ inputs := by rw [e0]; exact List.mem_cons_self
   have w0 := hw s0 hs0
@@ -306,13 +223,13 @@ theorem base_kept {j : String} {fork : State σ} {inputs : List (State σ)} (F :
 theorem base_wf {j : String} {fork : State σ} {inputs : List (State σ)} (F : Bounds.Formed j fork inputs)
     (I : Inputs j fork inputs) (hw : ∀ s ∈ inputs, WF s) {first : State σ} (hf : first ∈ inputs)
     {live : List (Nat × State σ)} (hlive : ∀ i s, (i, s) ∈ live → s ∈ inputs) :
-    WF (Bounds.baseOf σ j fork inputs first live) := by
+    WF (joinBase j fork inputs (joinRemaining σ inputs) live first) := by
   obtain ⟨h1, h2, h3, _, kept⟩ := base_kept F I hw (first := first) live
-  have hnc : NoConst (Bounds.baseOf σ j fork inputs first live) := by
+  have hnc : NoConst (joinBase j fork inputs (joinRemaining σ inputs) live first) := by
     intro n hn
     obtain ⟨s, hs, hm⟩ := h3 n hn
     exact (hw s hs).noConst n hm
-  have hfact : ∀ s ∈ inputs, ∀ f ∈ s.facts, FactOk (Bounds.baseOf σ j fork inputs first live) f :=
+  have hfact : ∀ s ∈ inputs, ∀ f ∈ s.facts, FactOk (joinBase j fork inputs (joinRemaining σ inputs) live first) f :=
     fun s hs f h => ((hw s hs).facts f h).mono (kept s hs) hnc
   refine ⟨h1, h2, hnc, fun f h => ?_, fun rv h => ?_, fun n h => ?_, fun n h => ?_, fun c h => ?_, ?_,
     fun a h => ?_, fun e h => ?_⟩
@@ -357,7 +274,7 @@ theorem base_extends {j : String} {fork : State σ} {inputs : List (State σ)} (
     (I : Inputs j fork inputs) (hw : ∀ s ∈ inputs, WF s) {first : State σ} (hf : first ∈ inputs)
     {live : List (Nat × State σ)} {i0 : Nat} (hfl : (i0, first) ∈ live) {i : Nat} {s : State σ}
     (hs : s ∈ inputs) (hsl : (i, s) ∈ live) :
-    State.ExtendsWhere (fun v => v.took j = some i) s (Bounds.baseOf σ j fork inputs first live) := by
+    State.ExtendsWhere (fun v => v.took j = some i) s (joinBase j fork inputs (joinRemaining σ inputs) live first) := by
   have hnodes := (base_kept F I hw (first := first) live).2.2.2.1
   have hlit : ∀ (v : SValuation) (c : Cond), v.took j = some i → v.holds c = true →
       v.holds ({ join := j, input := i } :: c) = true := by
@@ -400,14 +317,14 @@ theorem versions_wf (hl : StateLaws σ) {j : String} {fork : State σ} {inputs :
     (I : Inputs j fork inputs) (hw : ∀ s ∈ inputs, WF s) {B : State σ} (wB : WF B)
     (kept : ∀ s ∈ inputs, NodesKept s B) (hB : ∀ n ∈ B.nodes, n.name.startsWith (j ++ " ") = false)
     (hA : ∀ a ∈ B.aliases, a.1.startsWith (j ++ " ") = false) (R : List (String × String)) :
-    Adds B (R.foldl (Bounds.vstep j inputs) B) ∧ WF (R.foldl (Bounds.vstep j inputs) B) := by
+    Adds B (R.foldl (joinVersion j inputs) B) ∧ WF (R.foldl (joinVersion j inputs) B) := by
   have key := foldl_inv
     (fun T : State σ => Adds B T ∧ WF T ∧ T.aliases = B.aliases ∧
       ∀ x, x.startsWith (j ++ " ") = true → T.has x = true → T.isVer x = true)
-    (g := Bounds.vstep j inputs) R ?_ B ⟨Adds.refl B, wB, rfl, ?_⟩
+    (g := joinVersion j inputs) R ?_ B ⟨Adds.refl B, wB, rfl, ?_⟩
   · exact ⟨key.1, key.2.1⟩
   · rintro T ⟨r, ver⟩ _ ⟨ha, w, hal, hv⟩
-    unfold Bounds.vstep
+    unfold joinVersion joinedVer
     dsimp only
     cases ht : T.tyOf ver with
     | none => exact ⟨ha, w, hal, hv⟩
@@ -457,7 +374,7 @@ theorem versions_wf (hl : StateLaws σ) {j : String} {fork : State σ} {inputs :
 /-- What each step of the places' fold keeps: the state only grows and stays
 well formed, and each place's joined value, and its value at the fork, are
 values of it. -/
-def PlacesOk (T : State σ) (acc : Bounds.Acc σ) : Prop :=
+def PlacesOk (T : State σ) (acc : JoinPlaced σ) : Prop :=
   Quiet T acc.1 ∧ WF acc.1 ∧ ∀ b ∈ acc.2.1, acc.1.isVal b.v = true ∧ ∀ x, b.x0 = some x → acc.1.isVal x = true
 
 theorem placesOk_add {T st st' : State σ} {bs : List Bounded} {barred : List String}
@@ -471,15 +388,15 @@ theorem placesOk_add {T st st' : State σ} {bs : List Bounded} {barred : List St
   · rw [List.mem_singleton.1 h1]
     exact ⟨hv, fun x hx' => (q0.trans q).adds.kept.isVal (hx x hx')⟩
 
-theorem ostep_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList) {T fork : State σ}
+theorem bindingPlace_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList) {T fork : State σ}
     {rem : List (Nat × State σ)} {r : String} {t : σ.Ty} (hr : T.rootVer r = some (j ++ " " ++ r))
     (ht : T.tyOf (j ++ " " ++ r) = some t)
     (hx : ∀ x, (fork.rootVer r).bind fork.valueOf = some x → T.isVal x = true) (ty : σ.Ty)
     {st : State σ} {bs : List Bounded} {barred : List String} (h : PlacesOk T (st, bs, barred)) :
-    PlacesOk T (Bounds.ostep j fork rem r ty st bs barred) := by
+    PlacesOk T (bindingPlace j fork rem (st, bs, barred) r ty) := by
   have q : Quiet T st := h.1
   have w : WF st := h.2.1
-  unfold Bounds.ostep
+  unfold bindingPlace bindingEnds joinedVer
   dsimp only
   split
   · split
@@ -495,16 +412,16 @@ theorem ostep_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList)
     · exact h
   · exact h
 
-theorem mstep_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList) {T fork : State σ}
+theorem measurePlace_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList) {T fork : State σ}
     {rem : List (Nat × State σ)} {r : String} {t : σ.Ty} (hr : T.rootVer r = some (j ++ " " ++ r))
     (ht : T.tyOf (j ++ " " ++ r) = some t) {p : SPath} {m : String} {t' : σ.Ty} (hpt : pathTy σ t p = some t')
     (hps : ∀ i ∈ p.subscripts, T.has i = true)
     (hx : ∀ x, ((fork.rootVer r).bind fun fv => fork.measureAt? fv p m) = some x → T.isVal x = true)
     {st : State σ} {bs : List Bounded} {barred : List String} (h : PlacesOk T (st, bs, barred)) :
-    PlacesOk T (Bounds.mstep j fork rem r (st, bs, barred) (p, m)) := by
+    PlacesOk T (measurePlace j fork rem r (st, bs, barred) (p, m)) := by
   have q : Quiet T st := h.1
   have w : WF st := h.2.1
-  unfold Bounds.mstep
+  unfold measurePlace measureEnds joinedVer
   dsimp only
   split
   · have hp : Plain (j ++ " " ++ r ++ SPath.key p ++ " value").toList :=
@@ -536,7 +453,7 @@ theorem places_ok (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
     {T : State σ} (w : WF T) (kept : ∀ s ∈ inputs, NodesKept s T) {rem : List (Nat × State σ)}
     (hrem : ∀ i s, (i, s) ∈ rem → s ∈ inputs) (R : List (String × String))
     (hR : ∀ x ∈ R, ∃ t, RootOk j inputs T x.1 t) :
-    PlacesOk T (R.foldl (Bounds.pstep j fork rem) (T, [], [])) := by
+    PlacesOk T (R.foldl (joinPlace j fork rem) (T, [], [])) := by
   obtain ⟨s0, l0, e0⟩ := List.exists_cons_of_ne_nil F.nonempty
   have hs0 : s0 ∈ inputs := by rw [e0]; exact List.mem_cons_self
   have hx0 : ∀ (k : Bounds.Key) x, Bounds.valueAt fork k = some x → T.isVal x = true := fun k x hx =>
@@ -544,14 +461,14 @@ theorem places_ok (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
   refine foldl_inv (PlacesOk T) R ?_ (T, [], []) ⟨Quiet.refl T, w, fun b hb => by cases hb⟩
   rintro ⟨st, bs, barred⟩ ⟨r, ver⟩ hx h
   obtain ⟨t, ok⟩ := hR (r, ver) hx
-  unfold Bounds.pstep
+  unfold joinPlace
   dsimp only
   cases st.tyOf ver with
   | none => exact h
   | some ty =>
-    refine foldl_inv (PlacesOk T) _ ?_ _ (ostep_ok hl hj ok.root ok.ty (fun x hx => hx0 (r, none) x hx) ty h)
+    refine foldl_inv (PlacesOk T) _ ?_ _ (bindingPlace_ok hl hj ok.root ok.ty (fun x hx => hx0 (r, none) x hx) ty h)
     rintro ⟨st, bs, barred⟩ ⟨p, m⟩ hpm h
-    obtain ⟨i, s, u, hs, hu, hmem⟩ := Bounds.msOf_mem hpm
+    obtain ⟨i, s, u, hs, hu, hmem⟩ := Bounds.measuredPlaces_mem hpm
     have hsi := hrem i s hs
     have ws := hw s hsi
     have hpath : (∃ t', pathTy σ t p = some t') ∧ ∀ i ∈ p.subscripts, T.has i = true := by
@@ -561,45 +478,31 @@ theorem places_ok (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
       · exact ⟨⟨t', Bounds.read_ty hl ws.wellFormed hy (ok.tys s hsi u hu)⟩, fun i hi =>
           (kept s hsi).has (ws.reads hy i (List.mem_cons_of_mem _ hi))⟩
     obtain ⟨⟨t', hpt⟩, hps⟩ := hpath
-    exact mstep_ok hl hj ok.root ok.ty hpt hps (fun x hx => hx0 (r, some (p, m)) x hx) h
+    exact measurePlace_ok hl hj ok.root ok.ty hpt hps (fun x hx => hx0 (r, some (p, m)) x hx) h
 
 /-! ## The join -/
 
 /-- A join of inputs the basis leaves out all together records no bound. -/
 theorem join_eq_none {j : String} {fork : State σ} {inputs : List (State σ)} {i : Nat} {first : State σ}
-    {rest : List (Nat × State σ)} (hl : Bounds.liveOf σ inputs = (i, first) :: rest)
-    (hne : (Bounds.remOf σ inputs).isEmpty = true) :
-    join σ j fork inputs = (Bounds.placed σ j fork inputs first).1 := by
-  unfold Kernel.join
-  dsimp only
-  split
-  · rename_i h
-    have h' : Bounds.liveOf σ inputs = [] := h
-    rw [hl] at h'
-    cases h'
-  · rename_i i' first' rest' h
-    have h' : Bounds.liveOf σ inputs = (i', first') :: rest' := h
-    rw [hl] at h'
-    cases h'
-    show (if (Bounds.remOf σ inputs).isEmpty = true then (Bounds.placed σ j fork inputs first).1
-      else joinBounds σ j fork (Bounds.remOf σ inputs) (Bounds.placed σ j fork inputs first).2.1
-        (Bounds.placed σ j fork inputs first).2.2 (Bounds.placed σ j fork inputs first).1) = _
-    rw [ite_eq_left hne]
+    {rest : List (Nat × State σ)} (hl : liveInputs σ inputs = (i, first) :: rest)
+    (hne : (joinRemaining σ inputs).isEmpty = true) :
+    join σ j fork inputs = (placesOf j fork inputs first).1 := by
+  simp only [Kernel.join, placesOf, versionsOf, hl, hne, ↓reduceIte]
 
 /-- A join adds to what it takes from its inputs and is well formed. -/
 theorem join_adds (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (F : Bounds.Formed j fork inputs) (I : Inputs j fork inputs) (hw : ∀ s ∈ inputs, WF s) {i0 : Nat}
-    {first : State σ} {rest : List (Nat × State σ)} (hlive : Bounds.liveOf σ inputs = (i0, first) :: rest) :
-    Adds (Bounds.baseOf σ j fork inputs first (Bounds.liveOf σ inputs)) (join σ j fork inputs) ∧
+    {first : State σ} {rest : List (Nat × State σ)} (hlive : liveInputs σ inputs = (i0, first) :: rest) :
+    Adds (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first) (join σ j fork inputs) ∧
       WF (join σ j fork inputs) := by
-  have hf : first ∈ inputs := List.mem_of_getElem? (live_mem (by rw [hlive]; exact List.mem_cons_self))
-  have hli : ∀ i s, (i, s) ∈ Bounds.liveOf σ inputs → s ∈ inputs := fun i s h => List.mem_of_getElem? (live_mem h)
-  have hrem : ∀ i s, (i, s) ∈ Bounds.remOf σ inputs → s ∈ inputs := fun i s h =>
-    List.mem_of_getElem? (Bounds.remOf_mem h).1
-  obtain ⟨_, _, hBn, _, hBk⟩ := base_kept F I hw (first := first) (Bounds.liveOf σ inputs)
+  have hf : first ∈ inputs := List.mem_of_getElem? (mem_liveInputs (by rw [hlive]; exact List.mem_cons_self))
+  have hli : ∀ i s, (i, s) ∈ liveInputs σ inputs → s ∈ inputs := fun i s h => List.mem_of_getElem? (mem_liveInputs h)
+  have hrem : ∀ i s, (i, s) ∈ joinRemaining σ inputs → s ∈ inputs := fun i s h =>
+    List.mem_of_getElem? (mem_joinRemaining.1 h).1
+  obtain ⟨_, _, hBn, _, hBk⟩ := base_kept F I hw (first := first) (liveInputs σ inputs)
   have wB := base_wf F I hw hf hli
-  obtain ⟨B, hB⟩ : ∃ B, Bounds.baseOf σ j fork inputs first (Bounds.liveOf σ inputs) = B := ⟨_, rfl⟩
-  obtain ⟨R, hR⟩ : ∃ R, Bounds.joinedOf first (Bounds.liveOf σ inputs) = R := ⟨_, rfl⟩
+  obtain ⟨B, hB⟩ : ∃ B, joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first = B := ⟨_, rfl⟩
+  obtain ⟨R, hR⟩ : ∃ R, joinedRoots (liveInputs σ inputs) first = R := ⟨_, rfl⟩
   have hBa : ∀ a ∈ B.aliases, a.1.startsWith (j ++ " ") = false := by
     intro a ha
     rw [← hB] at ha
@@ -638,33 +541,33 @@ theorem join_adds (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
       exact F.fresh first hf n hm)
     { nodes := fun _ h => h, new := fun _ h => Or.inl h, aliases := rfl, names := rfl, known := rfl,
       facts := rfl, carried := rfl, tys := fun _ _ => rfl, made := fun _ h => by cases h }
-  have hroots : ∀ x ∈ R, ∃ t, RootOk j inputs (R.foldl (Bounds.vstep j inputs) B) x.1 t := by
+  have hroots : ∀ x ∈ R, ∃ t, RootOk j inputs (R.foldl (joinVersion j inputs) B) x.1 t := by
     intro x hx
     obtain ⟨t, h1, h2⟩ := hty x hx
     obtain ⟨h3, h4⟩ := V.made x (by simpa using hx) t ((hBk first hf).tyOf t h1)
     exact ⟨t, h3, tyOf_of_mem w1.nodup h4, h2⟩
-  obtain ⟨T1, hT1⟩ : ∃ T1, R.foldl (Bounds.vstep j inputs) B = T1 := ⟨_, rfl⟩
+  obtain ⟨T1, hT1⟩ : ∃ T1, R.foldl (joinVersion j inputs) B = T1 := ⟨_, rfl⟩
   rw [hT1] at a1 w1 hroots
   have kept1 : ∀ s ∈ inputs, NodesKept s T1 := fun s hs x n hn => a1.kept x n (hBk s hs x n hn)
   have hP := places_ok hl F I.plain hw w1 kept1 hrem R hroots
-  have hPeq : Bounds.placed σ j fork inputs first =
-      R.foldl (Bounds.pstep j fork (Bounds.remOf σ inputs)) (T1, [], []) := by
+  have hPeq : placesOf j fork inputs first =
+      R.foldl (joinPlace j fork (joinRemaining σ inputs)) (T1, [], []) := by
     rw [← hT1, ← hB, ← hR]
     rfl
   rw [← hPeq] at hP
   have q := hP.1
   have w2 := hP.2.1
   have a2 := a1.trans q.adds
-  cases hne : (Bounds.remOf σ inputs).isEmpty with
+  cases hne : (joinRemaining σ inputs).isEmpty with
   | true =>
     rw [join_eq_none hlive hne]
     exact ⟨a2, w2⟩
   | false =>
     rw [Bounds.join_eq hlive hne]
-    have kept2 : ∀ s ∈ inputs, NodesKept s (Bounds.placed σ j fork inputs first).1 :=
+    have kept2 : ∀ s ∈ inputs, NodesKept s (placesOf j fork inputs first).1 :=
       fun s hs x n hn => q.adds.kept x n (kept1 s hs x n hn)
-    have h3 := joinBounds_wf w2 (fork := fork) (rem := Bounds.remOf σ inputs)
-      (bs := (Bounds.placed σ j fork inputs first).2.1)
+    have h3 := joinBounds_wf w2 (fork := fork) (rem := joinRemaining σ inputs)
+      (bs := (placesOf j fork inputs first).2.1)
       { forkFacts := fun f h => ((hw first hf).facts f (I.forkFacts first hf f h)).mono (kept2 first hf) w2.noConst
         forkCarried := fun c h => by
           obtain ⟨d, hd, e⟩ := I.forkCarried first hf c h
@@ -674,7 +577,7 @@ theorem join_adds (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
           exact ⟨hc.1, readsValues_mono (kept2 first hf) w2.noConst hc.2⟩
         facts := fun i s hs f h => ((hw s (hrem i s hs)).facts f h).mono (kept2 s (hrem i s hs)) w2.noConst
         joined := fun b hb => (hP.2.2 b hb).1
-        x0 := fun b hb => (hP.2.2 b hb).2 } j (Bounds.placed σ j fork inputs first).2.2
+        x0 := fun b hb => (hP.2.2 b hb).2 } j (placesOf j fork inputs first).2.2
     exact ⟨a2.trans h3.1, h3.2⟩
 
 theorem extendsWhere_all {P : SValuation → Prop} {a b : State σ} (h : a.Extends b) : State.ExtendsWhere P a b := by
@@ -695,12 +598,14 @@ theorem joinExtends : JoinExtends := by
   have hw : ∀ s ∈ inputs, WF s := fun s hs => wellFormed_iff.1 (hin s hs)
   have F := StateProof.Bounds.formed_of hl hjf
   have I := inputs_of hl hjf hw
-  obtain ⟨⟨i0, first⟩, rest, hlive⟩ := List.exists_cons_of_ne_nil (live_ne (σ := σ) F.nonempty)
-  have hfl : (i0, first) ∈ StateProof.Bounds.liveOf σ inputs := by rw [hlive]; exact List.mem_cons_self
+  obtain ⟨⟨i0, first⟩, rest, hlive⟩ := List.exists_cons_of_ne_nil
+    (StateProof.JoinStages.liveInputs_ne (σ := σ) F.nonempty)
+  have hfl : (i0, first) ∈ liveInputs σ inputs := by rw [hlive]; exact List.mem_cons_self
   obtain ⟨ha, w⟩ := join_adds hl F I hw hlive
   refine ⟨w.wellFormed, fun i s hs hb => ?_⟩
   exact extendsWhere_trans
-    (base_extends F I hw (List.mem_of_getElem? (live_mem hfl)) hfl (List.mem_of_getElem? hs) (mem_live hs hb))
+    (base_extends F I hw (List.mem_of_getElem? (StateProof.JoinStages.mem_liveInputs hfl)) hfl
+      (List.mem_of_getElem? hs) (mem_live hs hb))
     (extendsWhere_all ha.extends)
 
 end Kernel

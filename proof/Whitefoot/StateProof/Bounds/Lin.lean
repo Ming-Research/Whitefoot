@@ -882,16 +882,20 @@ theorem opposite_true {g : RelFrame σ} {op : Cmp} {a b : Term} (ht : evalRel σ
           | _ => cases ht
 
 /-- Each form of what a relation states, or of what it denies, is a form of
-a comparison over names the relation reads, which is true wherever the
-relation is true, or false. -/
+a comparison over names the relation reads, which follows no reference where
+the relation follows none and is true wherever the relation is true, or
+false. -/
 theorem boundsWhere_from : ∀ (r : Rel) (holds : Bool) (l : Lin), l ∈ r.boundsWhere σ holds →
     ∃ op a b, l ∈ Cmp.asBounds σ op a b ∧ (∀ y, y ∈ a.names ∨ y ∈ b.names → y ∈ r.names) ∧
+      (r.stable = true → a.stable = true ∧ b.stable = true) ∧
       ∀ g : RelFrame σ, evalRel σ g r = some holds → evalRel σ g (.cmp op a b) = some true
-  | .cmp op a b, true, l, h => ⟨op, a, b, h, fun _ hy => names_cmp.2 hy, fun _ ht => ht⟩
-  | .cmp op a b, false, l, h => ⟨op.opposite, a, b, h, fun _ hy => names_cmp.2 hy, fun _ ht => opposite_true ht⟩
+  | .cmp op a b, true, l, h => ⟨op, a, b, h, fun _ hy => names_cmp.2 hy,
+      fun hs => Bool.and_eq_true_iff.1 hs, fun _ ht => ht⟩
+  | .cmp op a b, false, l, h => ⟨op.opposite, a, b, h, fun _ hy => names_cmp.2 hy,
+      fun hs => Bool.and_eq_true_iff.1 hs, fun _ ht => opposite_true ht⟩
   | .truth1 .bnot a, holds, l, h => by
-    obtain ⟨op, x, y, hl, hn, ht⟩ := boundsWhere_from a (!holds) l (by cases holds <;> exact h)
-    refine ⟨op, x, y, hl, fun z hz => names_truth1.2 (hn z hz), fun g hr => ht g ?_⟩
+    obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from a (!holds) l (by cases holds <;> exact h)
+    refine ⟨op, x, y, hl, fun z hz => names_truth1.2 (hn z hz), hs, fun g hr => ht g ?_⟩
     simp only [evalRel] at hr
     cases ha : evalRel σ g a with
     | none => rw [ha] at hr; cases hr
@@ -915,10 +919,12 @@ theorem boundsWhere_from : ∀ (r : Rel) (holds : Bool) (l : Lin), l ∈ r.bound
           obtain ⟨hu, hw⟩ := Bool.and_eq_true_iff.1 huw
           exact ⟨by rw [hu], by rw [hw]⟩
     rcases List.mem_append.1 (show l ∈ a.boundsWhere σ true ++ b.boundsWhere σ true from h) with h | h
-    · obtain ⟨op, x, y, hl, hn, ht⟩ := boundsWhere_from a true l h
-      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inl (hn z hz)), fun g hr => ht g (hab g hr).1⟩
-    · obtain ⟨op, x, y, hl, hn, ht⟩ := boundsWhere_from b true l h
-      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inr (hn z hz)), fun g hr => ht g (hab g hr).2⟩
+    · obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from a true l h
+      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inl (hn z hz)),
+        fun h2 => hs (Bool.and_eq_true_iff.1 h2).1, fun g hr => ht g (hab g hr).1⟩
+    · obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from b true l h
+      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inr (hn z hz)),
+        fun h2 => hs (Bool.and_eq_true_iff.1 h2).2, fun g hr => ht g (hab g hr).2⟩
   | .truth2 .bor a b, false, l, h => by
     have hab : ∀ g : RelFrame σ, evalRel σ g (.truth2 .bor a b) = some false →
         evalRel σ g a = some false ∧ evalRel σ g b = some false := by
@@ -935,10 +941,12 @@ theorem boundsWhere_from : ∀ (r : Rel) (holds : Bool) (l : Lin), l ∈ r.bound
           obtain ⟨hu, hw⟩ := Bool.or_eq_false_iff.1 huw
           exact ⟨by rw [hu], by rw [hw]⟩
     rcases List.mem_append.1 (show l ∈ a.boundsWhere σ false ++ b.boundsWhere σ false from h) with h | h
-    · obtain ⟨op, x, y, hl, hn, ht⟩ := boundsWhere_from a false l h
-      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inl (hn z hz)), fun g hr => ht g (hab g hr).1⟩
-    · obtain ⟨op, x, y, hl, hn, ht⟩ := boundsWhere_from b false l h
-      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inr (hn z hz)), fun g hr => ht g (hab g hr).2⟩
+    · obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from a false l h
+      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inl (hn z hz)),
+        fun h2 => hs (Bool.and_eq_true_iff.1 h2).1, fun g hr => ht g (hab g hr).1⟩
+    · obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from b false l h
+      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inr (hn z hz)),
+        fun h2 => hs (Bool.and_eq_true_iff.1 h2).2, fun g hr => ht g (hab g hr).2⟩
   | .truth2 .band _ _, false, l, h | .truth2 .bor _ _, true, l, h =>
     absurd (show l ∈ ([] : List Lin) from h) List.not_mem_nil
   | .truth2 .bxor _ _, holds, l, h | .truth2 .bnot _ _, holds, l, h | .truth1 .band _, holds, l, h
@@ -951,7 +959,7 @@ theorem boundsWhere_from : ∀ (r : Rel) (holds : Bool) (l : Lin), l ∈ r.bound
 relation reads. -/
 theorem asBounds_shape {r : Rel} {l : Lin} (h : l ∈ r.asBounds σ) :
     Distinct l.terms ∧ ∀ p ∈ l.terms, ∀ y ∈ p.1.names, y ∈ r.names := by
-  obtain ⟨op, a, b, hl, hn, _⟩ := boundsWhere_from r true l h
+  obtain ⟨op, a, b, hl, hn, _, _⟩ := boundsWhere_from r true l h
   obtain ⟨h1, h2⟩ := cmpBounds_shape hl
   exact ⟨h1, fun p hp y hy => hn y (h2 p hp y hy)⟩
 
@@ -1049,7 +1057,7 @@ values that are no integers. -/
 theorem asBounds_sound (hr : ConstantsRead σ f) {r : Rel} {l : Lin} (h : l ∈ r.asBounds σ)
     (ht : evalRel σ f r = some true) :
     (AllInt σ f l.terms ∧ linVal (intOf σ f) l ≤ 0) ∨ NoInt σ f l.terms := by
-  obtain ⟨op, a, b, hl, _, hc⟩ := boundsWhere_from r true l h
+  obtain ⟨op, a, b, hl, _, _, hc⟩ := boundsWhere_from r true l h
   exact cmpBounds_sound hr hl (hc f ht)
 
 end Frame
