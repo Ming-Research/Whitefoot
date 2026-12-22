@@ -111,9 +111,12 @@ impl Checker<'_, '_> {
         Ok(())
     }
 
-    /// [FN-10] condition 2. Under the draft's rules the key sets a reference
-    /// argument's selections depend on [PRE-1] are rooted the same way, since
-    /// the transfer would otherwise release a set its view still follows.
+    /// [FN-10] condition 2: whether every reference argument names storage that
+    /// outlives the current activation, as a transfer to the next one needs. A
+    /// reference that follows a key set of this activation [PRE-1, SHARE-2]
+    /// keeps an unmarked call ordinary: the transfer would release the set
+    /// before the callee reads through the reference. The draft's rules reject
+    /// a marked one for the same reason.
     pub(super) fn check_self_tail_arguments(
         &mut self,
         node: NodeId,
@@ -132,13 +135,14 @@ impl Checker<'_, '_> {
             })
         };
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
+        let marked = self.types.declarations.is_musttail_call(node)?;
         for (ordinal, (paths, mode)) in paths.iter().zip(modes).enumerate() {
             if !mode.is_reference() {
                 continue;
             }
             let condition = if paths.is_empty() || !paths.iter().all(incoming) {
                 "every musttail reference argument must be rooted at a reference parameter, not current-activation storage"
-            } else if draft
+            } else if (draft || !marked)
                 && !anchors
                     .get(ordinal)
                     .is_none_or(|anchors| anchors.iter().all(incoming))
@@ -147,7 +151,7 @@ impl Checker<'_, '_> {
             } else {
                 continue;
             };
-            if self.types.declarations.is_musttail_call(node)? {
+            if marked {
                 self.record_musttail_rejection(
                     node,
                     condition,

@@ -489,17 +489,23 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
       have none := List.all_eq_true.mp (List.all_eq_true.mp quiet.2 sa hsa) l hl
       simp [hy] at none
 
-/-- A reference no record from an access on binds is held before the access
-if the row leaves it. -/
+/-- A reference no record between an access and a later event boundary binds is
+held before the access if it is held at the boundary. -/
 theorem held_before (x : RowAccess d.toRowRun) {r : String} {tail : List RowEvent}
-    (htail : d.events = (x.prior ++ x.added) ++ tail) (unbound : ¬ BindsRoot (.binding d.f.act r) tail)
+    {pre : List (Ev Ty)} {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior)
+    (htail : prior = (x.prior ++ x.added) ++ tail) (unbound : ¬ BindsRoot (.binding d.f.act r) tail)
     (free : ¬ BindsRoot (.binding d.f.act r) x.added) {held : Held} {ts : List Place}
-    (root : d.store.root? (.binding d.f.act r) = some held) (targets : held.targets = some ts) :
+    (root : u.root? (.binding d.f.act r) = some held) (targets : held.targets = some ts) :
     x.before.root? (.binding d.f.act r) = some held := by
-  have total : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses d.events).length := by
+  have total : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses prior).length := by
     rw [htail, accesses_length_append, added_count x]
     omega
-  have back : ∀ k v, (RowEvent.accesses x.prior).length + k ≤ (RowEvent.accesses d.events).length →
+  have within : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length := by
+    obtain ⟨_, _, _, _, exec⟩ := cut
+    obtain ⟨rest, all⟩ := own_execRow_extends _ _ _ _ _ _ _ exec
+    rw [all, accesses_length_append]
+    exact Nat.le_add_right _ _
+  have back : ∀ k v, (RowEvent.accesses x.prior).length + k ≤ (RowEvent.accesses prior).length →
       d.snapshot ((RowEvent.accesses x.prior).length + k) = some v →
       v.root? (.binding d.f.act r) = some held → x.before.root? (.binding d.f.act r) = some held := by
     intro k
@@ -534,11 +540,10 @@ theorem held_before (x : RowAccess d.toRowRun) {r : String} {tail : List RowEven
         · apply free
           have same := (RowAccess.same_records x y (by omega)).2
           exact ⟨_, _, by rw [same]; exact bind⟩
-        · exact unbound (RowAccess.later_binds x y (by omega) htail ⟨_, _, bind⟩)
-  have last := (d.toRowRun.position_of_boundary _ _ _ d.finalBoundary).2.2.2.1
-  have whole := (d.toRowRun.capturePositions d.node.evs).2.1
-  rw [whole, ← d.toRowRun.access_count] at last
-  exact back ((RowEvent.accesses d.events).length - (RowEvent.accesses x.prior).length) d.store (by omega)
+        · exact unbound (RowAccess.later_binds_to x y cut (by omega) (by omega) htail ⟨_, _, bind⟩)
+  have last := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
+  rw [(d.toRowRun.capturePositions pre).2.1, ← cut.2.1] at last
+  exact back ((RowEvent.accesses prior).length - (RowEvent.accesses x.prior).length) u (by omega)
     (by rw [Nat.add_sub_cancel' (by omega)]; exact last) root
 
 /-- The write of an event that binds references is a whole binding with no
@@ -576,6 +581,7 @@ depends on. -/
 theorem rowSelectorsApart : RowSelectorsApart := by
   intro C P Ty _ _ d x h w _ survives free selected writes
   obtain ⟨G, shared⟩ := d.shared
+  obtain ⟨pre', u, prior', cut, member', valid, tail, htail, unbound⟩ := id survives
   refine List.any_eq_false.mpr fun q hq => ?_
   rw [Bool.not_eq_true]
   have read : x.access.kind ≠ .read := by
@@ -595,12 +601,16 @@ theorem rowSelectorsApart : RowSelectorsApart := by
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
     have named := RowInvalidation.begin_binder_named only survives free
     have member : h ∈ d.input.holders := by
-      have mem := survives.1
+      have out : d.output = (d.captures d.node.evs).input :=
+        ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
+      have mem : h ∈ d.output.holders := by
+        rw [out, ← (RowInvalidation.begin_boundary only cut htail).1]
+        exact member'
       rw [d.output_after, only] at mem
       exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n p g]
-        (by simpa [refWrites, Ev.boundRefs] using named.symm) survives.2.1 mem
+        (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
     obtain ⟨place, roots⟩ := begin_write d only x read
-    rcases shared.2.1 h member survives.2.1 w.held ((roots _).symm.trans holds) q hq with entry | dep
+    rcases shared.2.1 h member valid w.held ((roots _).symm.trans holds) q hq with entry | dep
     · exact entry_apart d shared.2.2 x writes entry
     · refine untyped_apart (d := d) (G := G) (s := d.m.store) ?_ dep
       rw [place]
@@ -614,13 +624,8 @@ theorem rowSelectorsApart : RowSelectorsApart := by
     exact notBegin n p g (List.mem_singleton.mp mem)
   have keyedAt := boundaries_keyed d shared noBegin
   have witnesses := boundaries_of (begin_obligations d G) shared.1
-  have out : d.output = (d.captures d.node.evs).input :=
-    ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
-  have memberOut : h ∈ (d.captures d.node.evs).input.holders := by rw [← out]; exact survives.1
   by_cases unwritten : refWrites e = []
-  · have toEnd : x.SurvivesTo h :=
-      ⟨d.node.evs, d.store, d.events, d.finalBoundary, memberOut, survives.2.1, survives.2.2⟩
-    have hc := carried_of_unwritten atEvent unwritten toEnd
+  · have hc := carried_of_unwritten atEvent unwritten survives
     obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 pre ⟨e :: post, events.symm⟩
     have atBoundary := witnesses pre s prior boundary
     have le : left.length ≤ (evAccesses d.context (d.captures pre).input pre.length e).length := by
@@ -649,13 +654,12 @@ theorem rowSelectorsApart : RowSelectorsApart := by
       cases e with
       | atomicBegin n p g => exact (notBegin n p g rfl).elim
       | _ => rfl
-    obtain ⟨tail, htail, unbound⟩ := survives.2.2
-    obtain ⟨w0, hw0⟩ := witnesses _ _ _ d.finalBoundary h memberOut survives.2.1
-    have now := held_before x htail unbound free hw0.1.1 hw0.1.2.1
+    obtain ⟨w0, hw0⟩ := witnesses _ _ _ cut h member' valid
+    have now := held_before x cut htail unbound free hw0.1.1 hw0.1.2.1
     have eq : w.held = w0.held := Option.some.inj (holds.symm.trans now)
     rw [eq] at hq
-    rcases keyedAt _ _ _ d.finalBoundary h memberOut survives.2.1 w0.held hw0.1.1 q hq with entry | dep
+    rcases keyedAt _ _ _ cut h member' valid w0.held hw0.1.1 q hq with entry | dep
     · exact entry_apart d shared.2.2 x writes entry
-    · exact untyped_apart (bound_place atEvent facts nonread bound d.store) dep
+    · exact untyped_apart (bound_place atEvent facts nonread bound u) dep
 
 end Kernel.RowKeySets

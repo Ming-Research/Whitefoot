@@ -268,47 +268,66 @@ impl State<'_> {
         self.dominates(counted.header, block)
     }
 
-    fn defined_in(&self, counted: &CountedLoop, value: IrValueId) -> bool {
-        self.definition_block(value).is_some_and(|block| self.in_counted(counted, block))
-    }
-
     /// Whether `value` may differ between two iterations of `counted`: it is
     /// the binder's header value, reads a value the loop's blocks define, or
     /// a join of the loop selects it. `seen` keeps the answers.
     pub(crate) fn varies(&self, counted: &CountedLoop, value: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
-        if value == counted.counter {
-            return true;
-        }
+        seen.insert(counted.counter, true);
+        self.varies_within(&|block| self.in_counted(counted, block), value, seen)
+    }
+
+    /// Whether `value` may differ between two iterations of the loop whose
+    /// header is `header`, a value read after the loop included: its last
+    /// iteration's. `seen` keeps the answers.
+    pub(crate) fn varies_in_loop(&self, header: IrBlockId, value: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
+        self.varies_within(&|block| self.graph.bodies[header.index()].contains(&block.index()), value, seen)
+    }
+
+    /// Whether `value` is one a block `inside` holds defines or selects, or
+    /// names such a value.
+    fn varies_within(
+        &self,
+        inside: &dyn Fn(IrBlockId) -> bool,
+        value: ValueId,
+        seen: &mut HashMap<ValueId, bool>,
+    ) -> bool {
         if let Some(varies) = seen.get(&value) {
             return *varies;
         }
         // A value's definition names only values interned before it.
         seen.insert(value, false);
+        let defined = |value: IrValueId| self.definition_block(value).is_some_and(inside);
         let varies = match self.node(value) {
-            Node::Opaque(defined) => self.defined_in(counted, *defined),
-            Node::Operation { operands, .. } => operands.iter().any(|operand| self.varies(counted, *operand, seen)),
-            Node::Construct { fields, .. } => fields.iter().any(|field| self.varies(counted, *field, seen)),
-            Node::Entry { path, .. } => self.path_varies(counted, path, seen),
+            Node::Opaque(value) => defined(*value),
+            Node::Operation { operands, .. } => operands.iter().any(|operand| self.varies_within(inside, *operand, seen)),
+            Node::Construct { fields, .. } => fields.iter().any(|field| self.varies_within(inside, *field, seen)),
+            Node::Entry { path, .. } => self.path_varies_within(inside, path, seen),
             Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
-                self.defined_in(counted, *content) || self.path_varies(counted, path, seen)
+                defined(*content) || self.path_varies_within(inside, path, seen)
             }
-            Node::Sub { value, path } => self.varies(counted, *value, seen) || self.path_varies(counted, path, seen),
+            Node::Sub { value, path } => {
+                self.varies_within(inside, *value, seen) || self.path_varies_within(inside, path, seen)
+            }
             Node::Cond {
                 conditions,
                 then,
                 otherwise,
             } => {
-                self.varies(counted, *then, seen)
-                    || self.varies(counted, *otherwise, seen)
-                    || conditions
-                        .iter()
-                        .flat_map(Condition::operands)
-                        .any(|operand| self.varies(counted, operand, seen))
+                self.varies_within(inside, *then, seen)
+                    || self.varies_within(inside, *otherwise, seen)
+                    || conditions.iter().any(|condition| match condition {
+                        Condition::Taken { join, .. } => inside(*join),
+                        _ => condition
+                            .operands()
+                            .into_iter()
+                            .any(|operand| self.varies_within(inside, operand, seen)),
+                    })
             }
             Node::Select { join, arms } => {
-                self.in_counted(counted, *join) || arms.iter().any(|arm| self.varies(counted, *arm, seen))
+                inside(*join) || arms.iter().any(|arm| self.varies_within(inside, *arm, seen))
             }
-            Node::Offset { value, .. } => self.varies(counted, *value, seen),
+            Node::Target { content, .. } => defined(*content),
+            Node::Offset { value, .. } => self.varies_within(inside, *value, seen),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,
             Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Unspecified => false,
@@ -322,8 +341,26 @@ impl State<'_> {
     /// Whether a value a step of `path` names may differ between two
     /// iterations of `counted`.
     pub(crate) fn path_varies(&self, counted: &CountedLoop, path: &[Step], seen: &mut HashMap<ValueId, bool>) -> bool {
+        seen.insert(counted.counter, true);
+        self.path_varies_within(&|block| self.in_counted(counted, block), path, seen)
+    }
+
+    fn path_varies_within(
+        &self,
+        inside: &dyn Fn(IrBlockId) -> bool,
+        path: &[Step],
+        seen: &mut HashMap<ValueId, bool>,
+    ) -> bool {
         path.iter()
-            .any(|step| step.values().into_iter().any(|value| self.varies(counted, value, seen)))
+            .any(|step| step.values().into_iter().any(|value| self.varies_within(inside, value, seen)))
+    }
+
+    /// The header of each loop built within `blocks`, a statement's.
+    pub(crate) fn loop_headers(&self, blocks: std::ops::Range<u32>) -> Vec<IrBlockId> {
+        blocks
+            .filter(|block| self.graph.is_header(*block as usize))
+            .map(IrBlockId)
+            .collect()
     }
 
     /// The block that defines `value`.

@@ -883,8 +883,8 @@ range whose base lies under it: what a write of a new value at `d` would leave
 selecting the old contents [OP-12]. -/
 def Held.selectsInside (d : Place) : Held → Bool
   | .owned _ => false
-  | .ref q => d.covers q && q != d
-  | .range q _ => d.covers q
+  | .ref q _ => d.covers q && q != d
+  | .range q _ _ => d.covers q
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
@@ -1676,7 +1676,7 @@ selection's included [REF-2, PRE-1]. With `RowInvalidationSound` it gives
 `RowAccess.Keeps` (`RowAccess.KeepsPath.keeps`). -/
 def RowSelectorsApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
-    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
+    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
     ¬ BindsRoot (.binding d.f.act h.name) x.added →
     RowSelected d.toRowRun h x.before x.prior w →
     x.access.writes = true → w.held.selectors.any x.access.place.covers = false
