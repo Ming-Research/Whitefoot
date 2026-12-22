@@ -24,7 +24,8 @@ fn walk(m: &ConcurrentHashMap<u8>, entries: &Entries<u8>, n: u64) -> result: u8 
     }
     return 1_u8;
   }
-  return musttail walk(m: m, entries: fresh, n: n - 1_u64);
+  let rest = n - 1_u64;
+  return musttail walk(m: m, entries: fresh, n: rest);
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
