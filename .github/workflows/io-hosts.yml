@@ -796,17 +796,42 @@ jobs:
           if missing:
               raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
           PY_CHECK_STAGES
-          # The run's list orders artifacts by ID, not by creation, so a rerun's
-          # artifact is found by its creation time: the latest of each name wins.
+          # A stage file is its job's result of the run's latest attempt when
+          # its artifact was made at or after that job's start: a job kept from
+          # an earlier attempt keeps its start, and a job run again starts after
+          # the artifact it replaces. An artifact holds a directory named by its
+          # job, and the run's list of jobs gives the start of the job of that
+          # name. The run's list of artifacts orders them by ID, not by creation,
+          # so they are read by creation time and a later directory replaces an
+          # earlier one. The listings are kept apart from jq, so that a failed
+          # listing is not read as an empty one.
           for delay in 0 5 10 20 40; do
             sleep "$delay"
             mkdir -p "$RUNNER_TEMP/junit"
-            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |
-              jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("stages-"))] | group_by(.name)[] | max_by(.created_at) | .id' |
-              while read -r id; do
-                { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/stages-$id.zip" &&
-                  unzip -q -o "$RUNNER_TEMP/stages-$id.zip" -d "$RUNNER_TEMP/junit"; } || echo "Artifact $id could not be fetched yet."
-              done || true
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/stage-artifacts.json" ||
+              { echo "The run's artifacts could not be listed after a wait of $delay s."; continue; }
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/stage-jobs.json" ||
+              { echo "The run's jobs could not be listed after a wait of $delay s."; continue; }
+            jq '[.[].jobs[] | {key: .name, value: (.started_at // "9999")}] | from_entries' "$RUNNER_TEMP/stage-jobs.json" > "$RUNNER_TEMP/stage-starts.json" || continue
+            jq -r '[.[].artifacts[] | select(.expired | not) | select(.name | startswith("stages-"))] | sort_by(.created_at)[] | "\(.id) \(.created_at)"' \
+              "$RUNNER_TEMP/stage-artifacts.json" > "$RUNNER_TEMP/stage-ids.txt" || continue
+            while read -r id created; do
+              rm -rf "$RUNNER_TEMP/stages-$id"
+              mkdir -p "$RUNNER_TEMP/stages-$id"
+              { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/stages-$id.zip" &&
+                unzip -q -o "$RUNNER_TEMP/stages-$id.zip" -d "$RUNNER_TEMP/stages-$id"; } ||
+                { echo "Artifact $id could not be fetched yet."; continue; }
+              for source in "$RUNNER_TEMP/stages-$id"/*/; do
+                [ -d "$source" ] || continue
+                job=$(basename "$source")
+                if jq -e --arg job "$job" --arg created "$created" '.[$job] != null and $created >= .[$job]' "$RUNNER_TEMP/stage-starts.json" > /dev/null; then
+                  mkdir -p "$RUNNER_TEMP/junit/$job"
+                  cp -R "$source." "$RUNNER_TEMP/junit/$job/"
+                else
+                  echo "Artifact $id holds $job, which was not made since the start of that job."
+                fi
+              done
+            done < "$RUNNER_TEMP/stage-ids.txt"
             python3 -B "$RUNNER_TEMP/check-stages.py" && exit 0
             echo "The stage files are incomplete after a wait of $delay s."
           done
