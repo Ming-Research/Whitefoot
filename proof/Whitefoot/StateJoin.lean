@@ -904,7 +904,7 @@ with the binder at `b + 1`. -/
 def nextBatchState {σ : StateSetting} (input : State σ) (h : HeaderInfo) : State σ :=
   input.withBinder h (h.counted.map (·.next))
 
--- spec STATE-5 76fa11ce9f035fe6
+-- spec STATE-5 7a055cad74eb2259
 -- spec STATE-5 42c5538b0272151b
 -- spec STATE-5 7249828fa74b2fcc
 -- spec STATE-5 37e67becdcb3b070

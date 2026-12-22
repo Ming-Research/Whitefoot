@@ -1,7 +1,7 @@
 //! The repairs the new checker's answers print under the draft's rules
 //! [`crate::RuleSet::Draft`]: an operation's domain [OP-17], a subscript's
-//! bounds [OP-4] and a contract's instance [REL-6] not derived, refuted,
-//! unproved or over a ceiling of the derivation [DER-2], each route of its
+//! bounds [OP-4], a requirement's own subscript and a contract's instance
+//! [REL-6] not derived, refuted, unproved or over a ceiling of the derivation [DER-2], each route of its
 //! repair (decisions `repair-routes-follow-the-goal` and
 //! `over-ceiling-goal-moves-its-computation-out`) carried out as written and
 //! accepted with no goal proved only in a contradictory state. The draft run
@@ -240,6 +240,73 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         ],
+    },
+    RepairPair {
+        name: "draft-source-requirement-subscript-unbounded.wf",
+        rejected: br#"fn inspect(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {
+  requires rows^[at].len >= 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: at < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires at < rows^.len;` to the contract ahead of the requirement that reads `rows^[at]`, so that each caller establishes it\n",
+        ],
+        repaired: &[br#"fn inspect(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {
+  requires at < rows^.len;
+  requires rows^[at].len >= 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "draft-source-requirement-subscript-bounded-later.wf",
+        rejected: br#"fn inspect(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {
+  define inside = at < rows^.len;
+  requires rows^[at].len >= 1_u64;
+  requires inside;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: at < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: move `requires inside;`, with any `define` it needs, ahead of the requirement that reads `rows^[at]`: it already gives `at < rows^.len`\n",
+        ],
+        repaired: &[br#"fn inspect(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {
+  define inside = at < rows^.len;
+  requires inside;
+  requires rows^[at].len >= 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
     },
     RepairPair {
         name: "draft-source-requirement-of-a-call-result.wf",

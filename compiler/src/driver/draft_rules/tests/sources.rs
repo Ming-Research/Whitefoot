@@ -650,6 +650,93 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     assert_accepted(&program(bound, bound), RuleSet::Draft);
 }
 
+/// [REL-3, REL-4, REL-6] the new checker answers a subscript a requirement
+/// reads, in the entry state after the earlier requirements, so it decides
+/// the function: accepted where an earlier requirement gives the bound, a page
+/// selector's and one of a nested place included, and rejected at the
+/// subscript where none does, where only a later one does, and where the
+/// entry state refutes it.
+#[test]
+fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
+    let probe = |parameters: &str, requirements: &str| {
+        format!("fn probe({parameters}) -> result: unit pure contract {{\n{requirements}}} {{\n  return unit;\n}}\n{MAIN}")
+    };
+    let rows = "rows: &[Slots<u8, 8>], at: u64";
+    let bound = "  requires at < rows^.len;\n";
+    let read = "  requires rows^[at].len >= 1_u64;\n";
+    for (parameters, requirements) in [
+        (rows, format!("{bound}{read}")),
+        (
+            "rows: &[Slots<u8, 8>], at: u64",
+            "  define last = at;\n  requires last < rows^.len;\n  requires rows^[last].len >= 1_u64;\n".to_owned(),
+        ),
+        (
+            "cells: &Paged<u8>",
+            "  requires cells^.pages.len > 0_u64;\n  requires cells^.pages[0_u64].len > 0_u64;\n".to_owned(),
+        ),
+    ] {
+        let source = probe(parameters, &requirements);
+        let (verdict, decisions) = decided(&source);
+        assert!(verdict.is_ok(), "{requirements}: {}", verdict.map_or_else(|failure| failure.to_string(), |()| String::new()));
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{requirements}: {decisions:?}");
+    }
+    let constant = "rows: &Array<Slots<u8, 8>, 4>";
+    for (parameters, requirements, cited, disposition, repair) in [
+        (rows, read.to_owned(), "[at]", "Unproved", "add `requires at < rows^.len;` to the contract ahead of"),
+        (rows, format!("{read}{bound}"), "[at]", "Unproved", "move `requires at < rows^.len;`"),
+        (
+            constant,
+            "  requires rows^[4_u64].len >= 1_u64;\n".to_owned(),
+            "[4_u64]",
+            "Refuted",
+            "change what reaches `rows^[4_u64]`",
+        ),
+    ] {
+        let source = probe(parameters, &requirements);
+        let (verdict, decisions) = decided(&source);
+        let failure = verdict.expect_err("the subscript is not bounded where it is read");
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{requirements}: {decisions:?}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains("\n  place: Requirement\n"), "{text}");
+        assert!(text.contains(&format!("\n  disposition: {disposition}\n")), "{text}");
+        assert!(text.contains(&format!("\n  mechanical_fix: {repair}")) && !text.contains("if at"), "{text}");
+        let (_, span) = cited_span(&source, RuleSet::Draft);
+        assert_eq!(&source[span], cited, "{text}");
+    }
+}
+
+/// [REL-4, OP-4] a subscript a postcondition or an invariant reads keeps its
+/// function's active verdict, cited at REL-6 in the relation's place, and
+/// one the body evaluates is OP-4's.
+#[test]
+fn a_kept_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules() {
+    let probe = |contract: &str, body: &str| {
+        format!(
+            "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: u64 reads(rows){contract} {{\n{body}  return rows^.len;\n}}\n{MAIN}"
+        )
+    };
+    for (source, place) in [
+        (probe(" contract {\n  ensures rows^[at].len <= 8_u64;\n}", ""), "Postcondition"),
+        (probe("", "  invariant row: rows^[at].len <= 8_u64;\n"), "LocalInvariant"),
+        (
+            probe("", "  for (\n    i in 0_u64..2_u64,\n    invariant row: rows^[at].len <= 8_u64\n  ) {\n  }\n"),
+            "LoopHeaderInvariant",
+        ),
+    ] {
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        assert_eq!(cited, "[at]", "{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains(&format!("\n  place: {place}\n")), "{text}");
+        let (failure, _) = rejected(&source, RuleSet::Active);
+        assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+    }
+    let (failure, _) = rejected(&probe("", "  let width = rows^[at].len;\n"), RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+}
+
 /// A generic function whose invariant scales `x <= y` by a factor equal to
 /// the const generic `n`, with `steps` after the invariant's relation.
 fn scaled_by_a_const_generic(steps: &str) -> String {
