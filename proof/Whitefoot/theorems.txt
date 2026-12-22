@@ -252,7 +252,10 @@ ModuleArgumentReports L3 open
 ModuleConstantReports L3 proved moduleConstantReports
 # #1662 the TYPE-9 questions and their placement verdict.
 ModulePlacementReports L3 open
-ModuleRecursionSources L3 open
+# TypeProof/RecursionSources.lean proves the FN-6 reports (#1561) from
+# the readers of TypeProof/RecursionReads.lean and the graph transport of
+# TypeProof/RecursionGraph.lean.
+ModuleRecursionSources L3 proved moduleRecursionSources
 ModuleInputReportSources L3 open
 
 # L3 shared statements and their composition (TypeProof/Interface.lean)
