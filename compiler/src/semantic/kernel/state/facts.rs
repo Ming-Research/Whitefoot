@@ -21,9 +21,30 @@ use crate::ir::{IrBlockId, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedMeasure, CheckedType};
 
-/// The value each root a range clause reads stands for, by the version it
-/// is read at [CALL-6].
-pub(crate) type ClauseRoots = Vec<(Root, Version, ValueId)>;
+/// What each root a range clause reads stands for, by the version it is read
+/// at [CALL-6].
+pub(crate) type ClauseRoots = Vec<(Root, Version, ClauseRoot)>;
+
+/// What one root of a range clause stands for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ClauseRoot {
+    Value(ValueId),
+    /// The place the reference argument at `position` of the call at `call`
+    /// names, as it stands at `at`: each read of the clause below the
+    /// parameter is a read of that place, so it is compared with a write
+    /// there at its own path [OWN-7].
+    Argument { call: Point, position: usize, at: Point },
+}
+
+impl ClauseRoot {
+    /// The value, where the root stands for one.
+    pub(crate) const fn value(self) -> Option<ValueId> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Argument { .. } => None,
+        }
+    }
+}
 
 /// What a match edge selects of its scrutinee.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -68,10 +89,9 @@ pub(crate) enum Fact {
     /// instantiates at each `j` a literal of the problem compares it with.
     Family { when: FamilySum, then: FamilySum },
     /// A range clause [REL-1] that holds from `at` on: its reads are read at
-    /// `at`, a root in `roots` read at a version standing for its value at
-    /// that version, as a call's entry and exit versions of an argument are
-    /// two values [CALL-6]. A reference parameter's root stands for the
-    /// value its referent holds, which a read's leading `^` selects.
+    /// `at`, a root in `roots` read at a version standing for what it is at
+    /// that version, as a call reads an argument at its entry and at its
+    /// exit [CALL-6].
     Clause {
         /// Only requirements and enclosing headers can be named [PRF-2].
         /// Identical clauses may read different versions.
@@ -121,7 +141,7 @@ impl Fact {
                 .chain(&then.terms)
                 .map(|(value, _, _)| *value)
                 .collect(),
-            Self::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
+            Self::Clause { roots, .. } => roots.iter().filter_map(|(_, _, root)| root.value()).collect(),
             Self::Instance(instance) => instance.named(),
         }
     }
@@ -145,7 +165,7 @@ impl Instance {
     pub(crate) fn named(&self) -> Vec<ValueId> {
         self.roots
             .iter()
-            .map(|(_, _, value)| *value)
+            .filter_map(|(_, _, root)| root.value())
             .chain(self.values.iter().copied())
             .collect()
     }
@@ -305,7 +325,7 @@ impl State<'_> {
     /// where the fact sources publish, which add what the edge states of it
     /// [STATE-2].
     fn selection(&mut self, scrutinee: IrValueId, selected: Selected) -> Result<Option<Fact>, StateFailure> {
-        let value = self.class(scrutinee)?;
+        let value = self.selected_value(scrutinee)?;
         let published = self.sourced && self.type_of(value) == Some(CheckedType::Bool);
         Ok((!published).then_some(Fact::Selection { value, selected }))
     }

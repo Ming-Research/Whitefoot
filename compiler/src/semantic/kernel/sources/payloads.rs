@@ -207,7 +207,13 @@ fn routes(
             relation_keys(relation, &mut values);
             values
         }
-        Claim::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
+        Claim::Clause { roots, .. } => {
+            let mut values = Vec::with_capacity(roots.len());
+            for (_, _, root) in roots {
+                values.extend(state.read_root(*root, &[], &[])?);
+            }
+            values
+        }
         Claim::Instance(instance) => instance.named(),
         Claim::Defined(_) => Vec::new(),
     };
@@ -554,12 +560,14 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
             "the value at the place a reference names".to_owned()
         }
         Node::Cond { .. } => "the value a storage row hands over".to_owned(),
-        Node::Offset { .. } => "a length a storage row moves".to_owned(),
+        Node::Sum { .. } => "the slot an element is at".to_owned(),
         Node::Operation { .. } => "the result of an operation the program applies".to_owned(),
         Node::Construct { .. } => "a value the program builds".to_owned(),
         Node::Sub { .. } => "a part of a value the program computes".to_owned(),
         Node::Unspecified => "a subscript of unknown value".to_owned(),
         Node::Iteration(_) => "an iteration's binder".to_owned(),
+        Node::InIteration { .. } => "a value one iteration computes".to_owned(),
+        Node::Binder(_) => "a range clause's bound variable".to_owned(),
         #[cfg(test)]
         Node::WaitParameter(index) => format!("wait parameter {index}"),
     }

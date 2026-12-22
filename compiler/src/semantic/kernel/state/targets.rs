@@ -74,6 +74,15 @@ impl Raw {
         })
     }
 
+    /// The step below a borrowed scrutinee's place a payload binder names.
+    const fn of_binder(step: &Step) -> Option<Self> {
+        match *step {
+            Step::Field(field) => Some(Self::Field(field)),
+            Step::Payload { variant, field } => Some(Self::Payload { variant, field }),
+            _ => None,
+        }
+    }
+
     const fn kind(self) -> StepKind {
         match self {
             Self::Field(field) => StepKind::Field(field),
@@ -269,6 +278,7 @@ impl State<'_> {
                     }
                     self.content_at(ir_place.base, point)
                 }
+                IrInstruction::Analysis(IrAnalysisInstruction::Destructure { .. }) => Some(value),
                 _ => None,
             },
             Some(Def::Parameter { .. }) => Some(value),
@@ -308,10 +318,25 @@ impl State<'_> {
                 From::Reference(value) => value,
             };
             self.parts += 1;
-            match self.values.node(value).clone() {
+            let node = self.values.node(value).clone();
+            // A binder of a match on a reference names the scrutinee's place
+            // with the payload's step below it [STATE-3].
+            let bound = match &node {
+                Node::Entry { path, .. } | Node::Header { path, .. } | Node::Sub { path, .. } => {
+                    path.iter().map(Raw::of_binder).collect::<Option<RawPath>>()
+                }
+                _ => Some(Vec::new()),
+            };
+            let Some(mut bound) = bound else {
+                return Ok(None);
+            };
+            bound.append(&mut naming.below);
+            naming.below = bound;
+            match node {
+                Node::Sub { value, .. } => naming.from = From::Reference(value),
                 // An incoming reference names the storage its parameter root
                 // stands for.
-                Node::Entry { root, path } if path.is_empty() => {
+                Node::Entry { root, .. } => {
                     let IrRootKey::Holder(binding) = form.analysis.roots[root.index()].key else {
                         return Ok(None);
                     };
@@ -339,7 +364,7 @@ impl State<'_> {
                             .collect(),
                     }));
                 }
-                Node::Header { content, path } if path.is_empty() => {
+                Node::Header { content, .. } => {
                     let Some(described) = self.described(content)? else {
                         return Ok(None);
                     };

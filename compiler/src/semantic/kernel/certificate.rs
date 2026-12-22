@@ -33,7 +33,7 @@ pub(crate) mod rejection;
 
 use super::derive::Outcome as Derived;
 use super::number::Num;
-use super::derive::problem::{Former, integer_constant};
+use super::derive::problem::Former;
 use super::relation::{
     Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Relation, Root, Sum, Written,
     WrittenComparison, compare,
@@ -41,7 +41,7 @@ use super::relation::{
 use super::sources::derivation::{Derivation as Deriving, Judged};
 use super::sources::operations::integer_domain;
 use super::sources::{Claim, Goal};
-use super::state::facts::{ClauseRoots, Fact, Instance};
+use super::state::facts::{ClauseRoot, ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
 use crate::NodePath;
@@ -668,7 +668,7 @@ fn named(
         };
         // Type invariants have one binder, read only at the point of
         // substitution, including reads that cancel from the comparison.
-        let roots = vec![(Root::Parameter(0), super::relation::Version::AtPoint, *first)];
+        let roots = vec![(Root::Parameter(0), super::relation::Version::AtPoint, ClauseRoot::Value(*first))];
         if let Some(written) = type_bound {
             bound = Some(bound_values(written, |read| state.clause_value(point, &roots, &[], read))?);
         }
@@ -946,7 +946,7 @@ fn product(
             let operands = [state.class(*left)?, state.class(*right)?];
             let matches = |state: &State<'_>, operand: ValueId| match factor {
                 Factor::Value(factor) => operand == *factor,
-                Factor::Const(factor) => integer_constant(state, operand).as_ref() == Some(factor),
+                Factor::Const(factor) => state.integer(operand).as_ref() == Some(factor),
             };
             let one_with = (operands[1] == value && matches(&*state, operands[0]))
                 || (operands[0] == value && matches(&*state, operands[1]));

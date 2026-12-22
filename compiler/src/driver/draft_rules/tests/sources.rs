@@ -491,10 +491,10 @@ fn a_refuted_certificate_step_rejects_as_refuted_under_the_draft_rules() {
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
 }
 
-/// A function with a local invariant still keeps the active verdict where
-/// it also has a range clause or a parameter's type invariant.
+/// A function with a range clause is decided by the new checker, and one with
+/// a parameter's type invariant keeps the active verdict.
 #[test]
-fn a_local_invariant_beside_a_range_clause_or_a_type_invariant_keeps_the_active_verdict() {
+fn a_range_clause_is_decided_and_a_type_invariant_keeps_the_active_verdict() {
     let ranged = format!(
         "fn probe(a: &Array<u64, 8>, i: u64) -> r: u64 reads(a) contract {{
   requires i < 8_u64;
@@ -520,7 +520,7 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
 {MAIN}"
     );
     let (_, decisions) = decided(&ranged);
-    assert!(matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Range, .. }]), "{decisions:?}");
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
     let (_, decisions) = decided(&typed);
     assert!(
         matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),

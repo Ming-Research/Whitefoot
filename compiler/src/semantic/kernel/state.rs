@@ -27,6 +27,7 @@ mod point;
 pub(crate) mod recording;
 mod references;
 pub(crate) mod rows;
+mod sums;
 mod table;
 mod targets;
 pub(crate) mod types;

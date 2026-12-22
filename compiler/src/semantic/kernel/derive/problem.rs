@@ -76,40 +76,6 @@ pub(crate) fn range_of(state: &State<'_>, value: ValueId) -> Option<(Num, Num)> 
     Some((Num::from(least), Num::from(greatest)))
 }
 
-/// The integer an integer constant's bits denote at its type: the low
-/// `width` bits, read as two's complement where the type is signed.
-fn constant_value(ty: IntegerType, bits: u64) -> Num {
-    let width = u32::from(ty.width());
-    let masked = if width >= 64 {
-        i128::from(bits)
-    } else {
-        i128::from(bits & ((1_u64 << width) - 1))
-    };
-    Num::from(if ty.signed() && masked >> (width - 1) & 1 == 1 {
-        masked - (1_i128 << width)
-    } else {
-        masked
-    })
-}
-
-/// The integer a value is where it is an integer constant: an integer
-/// literal's value at its type, or a storage row's constant.
-pub(crate) fn integer_constant(state: &State<'_>, value: ValueId) -> Option<Num> {
-    match state.node(value) {
-        Node::Constant(constant) => Some(Num::from(*constant)),
-        // The row's type is the checked type the value is read at.
-        Node::Operation { row, operands } if operands.is_empty() => {
-            match (state.operation_row(*row), state.type_of(value)) {
-                (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
-                    Some(constant_value(ty, *bits))
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
 /// Adds alternatives that hold to a problem: one alternative as literals
 /// given, none as a contradiction, and several as a choice split by cases.
 pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reaches: bool) {
@@ -133,6 +99,7 @@ type Guards = Vec<(IrBlockId, Vec<usize>)>;
 
 /// The conditions on a range fact are deferred with the clause. Neither
 /// its joins nor the tag of a routed result enter the basis [DER-3].
+#[derive(Clone)]
 struct RangeFact {
     guards: Guards,
     route: Option<Fact>,
@@ -147,7 +114,7 @@ type Plain = (Vec<Vec<Literal>>, bool);
 
 /// What a join's choice gathers: each joined value with the value each
 /// input passes, and each guarded fact with the inputs it excludes.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct JoinCases {
     values: Vec<(Lin, Vec<Lin>)>,
     facts: Vec<(Vec<usize>, Vec<Literal>)>,
@@ -170,8 +137,15 @@ pub(crate) struct Former<'s, 'f> {
     keys: HashMap<Key, AtomId>,
     atom_keys: Vec<Key>,
     bases: HashMap<Base, u32>,
-    /// The value with holes for each base used by a clause.
-    read_keys: HashMap<u32, AtomKey>,
+    /// The atom of each read by its base and subscripts: two values that
+    /// read one version along one path at one subscript are one atom.
+    read_atoms: HashMap<(u32, Vec<Lin>), AtomId>,
+    /// Each read the problem names, in the order it came to name them, with
+    /// its base.
+    named_reads: Vec<(u32, Key)>,
+    /// The subscripted reads of the clauses, by the number a clause's
+    /// [`super::instances::Key::Read`] gives one.
+    clause_reads: Vec<clauses::ClauseRead>,
     domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
@@ -217,7 +191,9 @@ impl<'s, 'f> Former<'s, 'f> {
             keys: HashMap::new(),
             atom_keys: Vec::new(),
             bases: HashMap::new(),
-            read_keys: HashMap::new(),
+            read_atoms: HashMap::new(),
+            named_reads: Vec::new(),
+            clause_reads: Vec::new(),
             domains: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
@@ -229,6 +205,36 @@ impl<'s, 'f> Former<'s, 'f> {
             iterations: None,
             copy: 0,
             varies: HashMap::new(),
+        }
+    }
+
+    /// Another problem that starts as this one: the one with a goal's
+    /// negation and the one with the goal name different values, so each
+    /// opens its own.
+    pub(crate) fn fork(&mut self) -> Former<'_, 'f> {
+        Former {
+            state: &mut *self.state,
+            point: self.point,
+            problem: self.problem.clone(),
+            keys: self.keys.clone(),
+            atom_keys: self.atom_keys.clone(),
+            bases: self.bases.clone(),
+            read_atoms: self.read_atoms.clone(),
+            named_reads: self.named_reads.clone(),
+            clause_reads: self.clause_reads.clone(),
+            domains: self.domains.clone(),
+            join_names: self.join_names.clone(),
+            joins: self.joins.clone(),
+            families: self.families.clone(),
+            over_instances: self.over_instances,
+            range_facts: self.range_facts.clone(),
+            instances: self.instances.clone(),
+            opened: self.opened,
+            iterations: self.iterations.clone(),
+            copy: self.copy,
+            varies: self.varies.clone(),
+            truths: self.truths,
+            held: self.held.clone(),
         }
     }
 
@@ -296,12 +302,6 @@ impl<'s, 'f> Former<'s, 'f> {
         if varies { copy } else { 0 }
     }
 
-    /// The atom of `key` in the iteration the caller names values in, added
-    /// where the problem has none.
-    pub(crate) fn atom(&mut self, key: AtomKey) -> Result<AtomId, StateFailure> {
-        self.atom_at(self.copy, key)
-    }
-
     /// The binder and the iteration a value names where it is one of the two
     /// names of a separation certificate's iterations [PAR-3].
     fn named_iteration(&self, key: AtomKey) -> Option<(u8, AtomKey)> {
@@ -313,6 +313,8 @@ impl<'s, 'f> Former<'s, 'f> {
         Some((u8::try_from(position + 1).ok()?, AtomKey::Value(iterations.counter)))
     }
 
+    /// The atom of `key` in iteration `copy`, added where the problem has
+    /// none.
     fn atom_at(&mut self, copy: u8, key: AtomKey) -> Result<AtomId, StateFailure> {
         if let Some((named, binder)) = self.named_iteration(key) {
             return self.atom_at(named, binder);
@@ -322,10 +324,24 @@ impl<'s, 'f> Former<'s, 'f> {
             return Ok(*atom);
         }
         let kind = self.kind(keyed)?;
+        let read = match &kind {
+            AtomKind::Read { base, subscripts } => Some((*base, subscripts.clone())),
+            _ => None,
+        };
+        if let Some(read) = &read {
+            self.named_reads.push((read.0, keyed));
+            if let Some(atom) = self.read_atoms.get(read) {
+                self.keys.insert(keyed, *atom);
+                return Ok(*atom);
+            }
+        }
         let atom = AtomId::try_from(self.problem.atoms.len()).map_err(|_| StateFailure("too many atoms".to_owned()))?;
         self.problem.atoms.push(kind);
         self.atom_keys.push(keyed);
         self.keys.insert(keyed, atom);
+        if let Some(read) = read {
+            self.read_atoms.insert(read, atom);
+        }
         Ok(atom)
     }
 
@@ -333,7 +349,7 @@ impl<'s, 'f> Former<'s, 'f> {
         let AtomKey::Value(value) = key else {
             return Ok(AtomKind::Plain);
         };
-        let Some((base, indexes)) = self.read_base(copy, value) else {
+        let Some((base, indexes)) = self.read_base(copy, value)? else {
             return Ok(AtomKind::Plain);
         };
         let mut subscripts = Vec::with_capacity(indexes.len());
@@ -355,17 +371,20 @@ impl<'s, 'f> Former<'s, 'f> {
     /// Where `value` is a read of a version along a path with integer
     /// subscripts, its base, the subscripts left out, and the value of each
     /// subscript in path order; `None` for any other value.
-    fn read_base(&mut self, copy: u8, value: ValueId) -> Option<(Base, Vec<ValueId>)> {
+    fn read_base(&mut self, copy: u8, value: ValueId) -> Result<Option<(Base, Vec<ValueId>)>, StateFailure> {
         let (version, path) = match self.state.node(value).clone() {
             Node::Leaf { content, path } => (Version::Content(0, content), path),
             Node::Header { content, path } => (Version::Content(1, content), path),
             Node::Fresh { content, path } => (Version::Content(2, content), path),
             Node::Entry { root, path } => (Version::Entry(root), path),
             Node::Sub { value, path } => (Version::Below(value), path),
-            _ => return None,
+            _ => return Ok(None),
         };
+        // An aggregate keeps the slice it was read through, whose element is
+        // the base's [REF-4].
+        let path = self.state.element_path(&path)?;
         if !path.iter().any(|step| matches!(step, Step::Index(_))) {
-            return None;
+            return Ok(None);
         }
         let mut subscripts = Vec::new();
         let mut holed = Vec::with_capacity(path.len());
@@ -390,14 +409,14 @@ impl<'s, 'f> Former<'s, 'f> {
                 Version::Entry(_) => false,
                 Version::Below(value) => self.varies(value),
             } || self.path_varies(&unsubscripted));
-        Some((
+        Ok(Some((
             Base {
                 copy: if varies { copy } else { 0 },
                 version,
                 path: holed,
             },
             subscripts,
-        ))
+        )))
     }
 
     /// The integer a constant key stands for: an integer literal's value at
@@ -412,11 +431,38 @@ impl<'s, 'f> Former<'s, 'f> {
         self.lin_at(self.copy, key)
     }
 
+    /// A sum is its terms', and what a value is in one iteration is that
+    /// iteration's, so neither is an atom of its own.
     fn lin_at(&mut self, copy: u8, key: AtomKey) -> Result<Lin, StateFailure> {
-        match self.constant_of(key) {
-            Some(constant) => Ok(Lin::constant(constant)),
-            None => Ok(Lin::atom(self.atom_at(copy, key)?)),
+        if let Some(constant) = self.constant_of(key) {
+            return Ok(Lin::constant(constant));
         }
+        if let AtomKey::Value(value) = key {
+            match self.state.node(value).clone() {
+                Node::Sum { terms, constant } => {
+                    let mut lin = Lin::constant(constant);
+                    for (value, coefficient) in terms {
+                        lin = lin.plus(&self.lin_at(copy, AtomKey::Value(value))?.scaled(&coefficient));
+                    }
+                    return Ok(lin);
+                }
+                Node::InIteration { copy, value } => return self.lin_at(copy, AtomKey::Value(value)),
+                _ => {}
+            }
+        }
+        Ok(Lin::atom(self.atom_at(copy, key)?))
+    }
+
+    /// The state's value of a sum over the problem's atoms.
+    fn value_of(&mut self, lin: &Lin) -> Result<ValueId, StateFailure> {
+        let mut terms = Vec::with_capacity(lin.terms.len());
+        for (atom, coefficient) in &lin.terms {
+            let Some((copy, AtomKey::Value(value))) = self.atom_keys.get(*atom as usize).copied() else {
+                return Err(StateFailure("a subscript names an atom that is no value".to_owned()));
+            };
+            terms.push((self.state.in_iteration(copy, value)?, coefficient.clone()));
+        }
+        self.state.sum(&terms, &lin.constant)
     }
 
     /// `constant + sum coefficient * value`, constants folded.
@@ -726,7 +772,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// varies with j, or names no atom, forms no instance. More than
     /// [`INSTANCES`] instances of one family put the problem over that
     /// ceiling [DER-2].
-    fn instantiate(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
+    fn instantiate_families(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
         let families = std::mem::take(&mut self.families);
         if families.is_empty() {
             return Ok(());
@@ -785,32 +831,31 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
-    /// Step 2, with each value's type range: opens the definition of every
-    /// atom not yet opened, until none is left.
+    /// Step 2, with each value's type range, for a problem with no range
+    /// clause: opens the definition of every atom, until none is left.
     pub(crate) fn open(&mut self) -> Result<(), StateFailure> {
         self.open_with(&[])
     }
 
     /// Step 2, then step 1's families over the problem's literals and
     /// `goal`'s, after every definition is added [DER-1], then step 2 for the
-    /// values the instances name.
+    /// values the instances name, and the joins' choices.
     pub(crate) fn open_with(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
-        self.open_values()?;
-        self.instantiate(goal)?;
-        self.walk(Opening::All)?;
+        self.open_families(goal)?;
         self.bypasses()
     }
 
-    /// Open the values reached so far [DER-1]. Written instances can add
-    /// read atoms between walks. Give each its base's type and definition,
-    /// keeping atom_keys in atom order as the walk adds further values.
+    /// [`Self::open_with`] up to the joins' choices, to which a range
+    /// clause's instances can still add cases.
+    pub(crate) fn open_families(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
+        self.open_values()?;
+        self.instantiate_families(goal)?;
+        self.open_values()
+    }
+
+    /// Step 2 for the values the problem names and has not opened yet
+    /// [DER-1].
     pub(crate) fn open_values(&mut self) -> Result<(), StateFailure> {
-        for kind in &self.problem.atoms[self.atom_keys.len()..] {
-            let AtomKind::Read { base, .. } = kind else {
-                return Err(StateFailure("a written instance added a non-read atom".to_owned()));
-            };
-            self.atom_keys.push(self.read_key(*base)?);
-        }
         self.walk(Opening::All)
     }
 
@@ -820,7 +865,7 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// The type range of every atom and the definitions that are
-    /// equalities, a constant's or an offset's, with no case [STATE-4].
+    /// equalities, a constant's, with no case [STATE-4].
     pub(crate) fn ranges_and_equalities(&mut self) -> Result<(), StateFailure> {
         self.walk(Opening::RangesAndEqualities)
     }
@@ -839,42 +884,14 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
-    /// Only a base accepted by read_base can occur in an instance. Its
-    /// type is independent of the subscripts and at copy 0 it is a leaf
-    /// of step 2.
-    fn read_key(&self, base: u32) -> Result<Key, StateFailure> {
-        let Some(&key) = self.read_keys.get(&base) else {
-            return Err(StateFailure("an instance read has no clause base".to_owned()));
-        };
-        Ok((0, key))
-    }
-
-    /// Open the reads step 1 added after the goal and written instances.
-    /// No new round of instantiation is needed.
-    pub(crate) fn open_reads(&mut self, problem: &mut Problem) -> Result<(), StateFailure> {
-        std::mem::swap(&mut self.problem, problem);
-        for index in self.opened..self.problem.atoms.len() {
-            let AtomKind::Read { base, .. } = &self.problem.atoms[index] else {
-                continue; // An arbitrary binder in a clause goal.
-            };
-            let key = self.read_key(*base)?;
-            let atom = AtomId::try_from(index).map_err(|_| StateFailure("too many atoms".to_owned()))?;
-            self.range(atom, key)?;
-            self.define(atom, key, true)?;
-        }
-        std::mem::swap(&mut self.problem, problem);
-        Ok(())
-    }
-
     fn give(&mut self, literal: Literal, reaches: bool) {
         self.problem.given.push(Given { literal, reaches });
     }
 
     fn range(&mut self, atom: AtomId, (_, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
-            // An index a storage row's cell moves is a sum, not a value of
-            // the program: the one before index 0 lies below its type.
-            AtomKey::Value(value) if matches!(self.state.node(value), Node::Offset { .. }) => return Ok(()),
+            // An arbitrary integer, which only its clause's ranges bound.
+            AtomKey::Value(value) if matches!(self.state.node(value), Node::Binder(_)) => return Ok(()),
             AtomKey::Value(value) => match range_of(self.state, value) {
                 Some(range) => range,
                 None => return Ok(()),
@@ -1064,10 +1081,6 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.define_truth(&this, whole)?;
                 self.copy = named;
             }
-            Node::Offset { value: base, by } => {
-                let base = self.lin_at(copy, AtomKey::Value(base))?;
-                self.give(Literal::equal(&this, &base.plus_constant(&Num::from(i128::from(by)))), true);
-            }
             Node::Constant(constant) => {
                 self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
             }
@@ -1201,7 +1214,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// did not pass an earlier join, taking one of those inputs or itself
     /// bypassed, bypassed that earlier join; taking another input, it did
     /// not.
-    fn bypasses(&mut self) -> Result<(), StateFailure> {
+    pub(crate) fn bypasses(&mut self) -> Result<(), StateFailure> {
         for ((copy, join), cases) in std::mem::take(&mut self.joins) {
             let join = IrBlockId(join);
             let arms = self.state.arm_sources(join).len();
@@ -1301,7 +1314,7 @@ fn both(left: &[Vec<Literal>], right: &[Vec<Literal>]) -> Vec<Vec<Literal>> {
 /// value at its type, a storage row's constant, or a variant's number.
 pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
     match key {
-        AtomKey::Value(value) => integer_constant(state, value),
+        AtomKey::Value(value) => state.integer(value),
         AtomKey::Selector(_) => None,
     }
 }

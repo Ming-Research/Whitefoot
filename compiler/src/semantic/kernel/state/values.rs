@@ -8,6 +8,7 @@ use super::types::Named;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::DeclarationId;
+use super::super::number::Num;
 use crate::semantic::model::{CheckedMeasure, CheckedType, DerivedConstId, NominalId};
 use crate::semantic::places::WindowPart;
 
@@ -187,9 +188,14 @@ pub(crate) enum Node {
     /// The value the arm a join was reached by gives, one per arm, numbered
     /// as `Graph::arms` orders the join's arms.
     Select { join: IrBlockId, arms: Vec<ValueId> },
-    /// A value plus a small constant, as a storage row's Result value cell
-    /// states: the last slot below a length, or an index a shift moves.
-    Offset { value: ValueId, by: i64 },
+    /// The integer `constant + sum coefficient * value`, exact whatever its
+    /// size: an element's slot in the base of a slice [REF-4], the slot a
+    /// storage row's Result value cell names, or a range clause's subscript.
+    /// It is no value of the program, so nothing is owed for it and no type
+    /// bounds it. [`super::State::sum`] alone builds one: its terms are
+    /// sorted, none is a sum or an integer constant, and a sum that is one
+    /// value or one constant is that value.
+    Sum { terms: Vec<(ValueId, Num)>, constant: Num },
     /// An integer constant a storage row's Result value cell names.
     Constant(i128),
     /// The symbolic constant a const generic is at the symbolic instance,
@@ -209,6 +215,13 @@ pub(crate) enum Node {
     /// problem over two iterations reads it as the loop's binder in that
     /// iteration.
     Iteration(u8),
+    /// What `value` is in iteration `copy`, 1 or 2, of a problem over two
+    /// iterations: a range clause read at another iteration's subscript.
+    InIteration { copy: u8, value: ValueId },
+    /// An arbitrary integer: a bound variable of the range clause a problem
+    /// is formed to derive, or a subscript whose place in the path a range
+    /// clause's read selects is looked for.
+    Binder(u32),
 }
 
 /// The interned values of one state.

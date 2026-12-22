@@ -22,7 +22,7 @@ use crate::semantic::kernel::relation::{
     Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Sum, Version, Written,
     compare,
 };
-use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
+use crate::semantic::kernel::state::facts::{ClauseRoot, ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
 use crate::semantic::model::{CheckedMeasure, FunctionId, NominalId};
@@ -825,8 +825,8 @@ pub(crate) fn deliver(
     crate::semantic::kernel::invariant::boundary::deliver(walk, state, before, point, result, call)
 }
 
-/// The value each root a range clause reads stands for under `binder`, at
-/// each version it is read at [CALL-6]: under a call's binder a parameter's
+/// What each root a range clause reads stands for under `binder`, at each
+/// version it is read at [CALL-6]: under a call's binder a parameter's
 /// and a result's, in the function's own body a result's, the state reading
 /// every other root at its own point.
 pub(crate) fn clause_roots(
@@ -862,7 +862,17 @@ pub(crate) fn clause_roots(
         if !named || roots.iter().any(|(root, version, _)| *root == read.root && *version == read.version) {
             continue;
         }
-        // A reference parameter's root stands for its referent's value.
+        if let (Root::Parameter(position), Binder::Call { call, before, after, .. }) = (&read.root, binder)
+            && call.arguments.get(*position as usize).is_some_and(|argument| argument.reference.is_some())
+        {
+            let argument = ClauseRoot::Argument {
+                call: *before,
+                position: *position as usize,
+                at: if read.version == Version::Exit { *after } else { *before },
+            };
+            roots.push((read.root.clone(), read.version, argument));
+            continue;
+        }
         let steps = match read.steps.first() {
             Some(ReadStep::Referent) => vec![ReadStep::Referent],
             _ => Vec::new(),
@@ -872,7 +882,7 @@ pub(crate) fn clause_roots(
             ..read.clone()
         };
         match binder.resolve(state, &whole)? {
-            Some(value) => roots.push((read.root.clone(), read.version, value)),
+            Some(value) => roots.push((read.root.clone(), read.version, ClauseRoot::Value(value))),
             None => return Ok(Err(Unsupported::NoValue(format!("{whole:?}")))),
         }
     }

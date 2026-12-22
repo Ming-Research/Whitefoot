@@ -22,6 +22,7 @@ use super::rows::StorageRow;
 use super::targets::{Folded, Naming, Offset, Raw, Target};
 use super::types::Named;
 use super::values::{Condition, Node, Path, Step, ValueId};
+use super::super::number::Num;
 use super::{Point, State, StateFailure};
 use crate::IrOperation;
 use crate::ir::{
@@ -291,7 +292,7 @@ impl State<'_> {
                     state.offset(length, -1)?
                 }
                 (_, Some(at)) => at,
-                _ => state.zero(),
+                _ => state.zero()?,
             };
             let mut path = window;
             path.push(Step::Index(index));
@@ -398,11 +399,9 @@ impl State<'_> {
         })
     }
 
-    fn fresh(&mut self, content: IrValueId, path: &[Step]) -> ValueId {
-        self.values.intern(Node::Fresh {
-            content,
-            path: path.to_vec(),
-        })
+    fn fresh(&mut self, content: IrValueId, path: &[Step]) -> Result<ValueId, StateFailure> {
+        let path = self.element_path(path)?;
+        Ok(self.values.intern(Node::Fresh { content, path }))
     }
 
     fn aggregate(&mut self, content: IrValueId, path: &[Step]) -> ValueId {
@@ -417,10 +416,7 @@ impl State<'_> {
         // A freed binder is one iteration's value, as a loop header's binder
         // is, and not the value the entry binds [PAR-2].
         if self.freed_binder == Some(content) {
-            return Ok(Looked::Value(self.values.intern(Node::Header {
-                content,
-                path: path.to_vec(),
-            })));
+            return Ok(Looked::Value(self.header_value(content, path)?));
         }
         let form = self.form;
         let root = self
@@ -453,10 +449,8 @@ impl State<'_> {
                 };
                 match instruction {
                     IrAnalysisInstruction::EntryContent { root, .. } => {
-                        Ok(Looked::Value(self.values.intern(Node::Entry {
-                            root: *root,
-                            path: path.to_vec(),
-                        })))
+                        let path = self.element_path(path)?;
+                        Ok(Looked::Value(self.values.intern(Node::Entry { root: *root, path })))
                     }
                     IrAnalysisInstruction::Write { place, value, .. } => {
                         self.written(content, root, previous, (point, *place), *value, path)
@@ -468,7 +462,7 @@ impl State<'_> {
                         let value = self.class(*value)?;
                         Ok(Looked::Value(self.sub(value, path.to_vec())?))
                     }
-                    IrAnalysisInstruction::Hold { .. } => Ok(Looked::Value(self.fresh(content, path))),
+                    IrAnalysisInstruction::Hold { .. } => Ok(Looked::Value(self.fresh(content, path)?)),
                     _ => Err(StateFailure(format!(
                         "content {} is defined by an instruction that writes no root",
                         content.0
@@ -489,12 +483,12 @@ impl State<'_> {
         path: &[Step],
     ) -> Result<Looked, StateFailure> {
         let Some(naming) = self.place_naming(place, point, usize::MAX)? else {
-            return Ok(Looked::Value(self.fresh(content, path)));
+            return Ok(Looked::Value(self.fresh(content, path)?));
         };
         if let Some(targets) = self.placed(std::slice::from_ref(&naming))? {
             return match self.written_at(content, root, previous, &targets, value, path)? {
                 Some(looked) => Ok(looked),
-                None => Ok(Looked::Value(self.fresh(content, path))),
+                None => Ok(Looked::Value(self.fresh(content, path)?)),
             };
         }
         let aggregate = self.aggregate(content, path);
@@ -511,7 +505,7 @@ impl State<'_> {
         })?;
         Ok(Looked::Value(match left.filter(|_| reached) {
             Some(left) => left,
-            None => self.fresh(content, path),
+            None => self.fresh(content, path)?,
         }))
     }
 
@@ -542,11 +536,11 @@ impl State<'_> {
     }
 
     /// `previous`'s value at `path`, where there is a previous content.
-    fn through(&mut self, content: IrValueId, previous: Option<IrValueId>, path: &[Step]) -> Looked {
-        match previous {
+    fn through(&mut self, content: IrValueId, previous: Option<IrValueId>, path: &[Step]) -> Result<Looked, StateFailure> {
+        Ok(match previous {
             Some(previous) => Looked::Through(previous),
-            None => Looked::Value(self.fresh(content, path)),
-        }
+            None => Looked::Value(self.fresh(content, path)?),
+        })
     }
 
     /// The value `looked` says `path` holds.
@@ -559,7 +553,7 @@ impl State<'_> {
 
     /// The value `path` held before `content`.
     fn kept(&mut self, content: IrValueId, previous: Option<IrValueId>, path: &[Step]) -> Result<ValueId, StateFailure> {
-        let looked = self.through(content, previous, path);
+        let looked = self.through(content, previous, path)?;
         self.looked(looked, path)
     }
 
@@ -573,18 +567,21 @@ impl State<'_> {
         path: &[Step],
         writes: Writes,
     ) -> Result<Looked, StateFailure> {
-        let outcomes = writes
-            .iter()
-            .map(|(written, _)| compare(path, written))
-            .collect::<Vec<_>>();
+        let mut outcomes = Vec::with_capacity(writes.len());
+        let mut reads = Vec::with_capacity(writes.len());
+        for (written, _) in &writes {
+            let read = self.read_beside(path, written)?;
+            outcomes.push(compare(&read, written));
+            reads.push(read);
+        }
         if outcomes.iter().all(|outcome| *outcome == Overlap::Disjoint) {
             return Ok(match before {
                 Some(before) => Looked::Value(before),
-                None => self.through(content, previous, path),
+                None => self.through(content, previous, path)?,
             });
         }
         if outcomes.contains(&Overlap::Possible) {
-            return Ok(Looked::Value(self.fresh(content, path)));
+            return Ok(Looked::Value(self.fresh(content, path)?));
         }
         if outcomes.iter().any(|outcome| {
             matches!(
@@ -601,14 +598,14 @@ impl State<'_> {
             Some(before) => before,
             None => self.kept(content, previous, path)?,
         };
-        for ((_, written), outcome) in writes.into_iter().zip(outcomes) {
+        for (((_, written), outcome), read) in writes.into_iter().zip(outcomes).zip(reads) {
             let Overlap::Meet { conditions, meet } = outcome else {
                 continue;
             };
             let then = match (meet, written) {
                 (Meet::Equal, Some(written)) => written,
-                (Meet::Below(position), Some(written)) => self.sub(written, path[position..].to_vec())?,
-                _ => self.fresh(content, path),
+                (Meet::Below(position), Some(written)) => self.sub(written, read[position..].to_vec())?,
+                _ => self.fresh(content, path)?,
             };
             value = self.cond(conditions, then, value);
         }
@@ -631,7 +628,7 @@ impl State<'_> {
             return Ok(looked);
         }
         let Some(written) = self.written_arguments(call, root)? else {
-            return Ok(Looked::Value(self.fresh(content, path)));
+            return Ok(Looked::Value(self.fresh(content, path)?));
         };
         let namings = written.iter().map(|(_, naming)| naming.clone()).collect::<Vec<_>>();
         if let Some(targets) = self.placed(&namings)? {
@@ -639,7 +636,7 @@ impl State<'_> {
             for ((position, _), target) in written.iter().zip(&targets) {
                 match self.row_writes(call, *position, root, target, previous)? {
                     Some(paths) => writes.extend(paths),
-                    None => return Ok(Looked::Value(self.fresh(content, path))),
+                    None => return Ok(Looked::Value(self.fresh(content, path)?)),
                 }
             }
             return self.apply(content, (previous, None), path, writes);
@@ -670,7 +667,7 @@ impl State<'_> {
             })?;
             match left.filter(|_| reached) {
                 Some(left) => value = left,
-                None => return Ok(Looked::Value(self.fresh(content, path))),
+                None => return Ok(Looked::Value(self.fresh(content, path)?)),
             }
         }
         Ok(Looked::Value(value))
@@ -747,27 +744,12 @@ impl State<'_> {
         self.leaf(content, path)
     }
 
-    fn zero(&mut self) -> ValueId {
-        let zero = self.values.intern(Node::Constant(0));
-        let _ = self
-            .values
-            .note_type(zero, CheckedType::Integer(IntegerType::U64));
-        zero
+    fn zero(&mut self) -> Result<ValueId, StateFailure> {
+        self.subscript_constant(0)
     }
 
-    fn offset(&mut self, value: ValueId, by: i64) -> Result<ValueId, StateFailure> {
-        let (value, by) = match self.values.node(value) {
-            Node::Offset { value: inner, by: first } => (*inner, first.saturating_add(by)),
-            _ => (value, by),
-        };
-        if by == 0 {
-            return Ok(value);
-        }
-        let offset = self.values.intern(Node::Offset { value, by });
-        if let Some(ty) = self.values.ty(value) {
-            self.values.note_type(offset, ty)?;
-        }
-        Ok(offset)
+    fn offset(&mut self, value: ValueId, by: i128) -> Result<ValueId, StateFailure> {
+        self.sum(&[(value, Num::ONE)], &Num::from(by))
     }
 
     /// A storage row's new content at `path`, where its Result value cell
@@ -896,15 +878,16 @@ impl State<'_> {
                 let Some(old) = previous.filter(|_| window_root == root) else {
                     return Ok(None);
                 };
-                let looked = match compare(path, &window) {
+                let read = self.read_beside(path, &window)?;
+                let looked = match compare(&read, &window) {
                     Overlap::Disjoint => Looked::Through(old),
-                    Overlap::Possible => Looked::Value(self.fresh(content, path)),
+                    Overlap::Possible => Looked::Value(self.fresh(content, path)?),
                     Overlap::Meet { conditions, meet } => {
                         let then = match meet {
                             Meet::Equal | Meet::Prefix => self.aggregate(content, path),
-                            Meet::Stop => self.fresh(content, path),
+                            Meet::Stop => self.fresh(content, path)?,
                             Meet::Below(position) => {
-                                self.shifted(row, (content, old), (&path[..position], &path[position..]), call)?
+                                self.shifted(row, (content, old), (&read[..position], &read[position..]), call)?
                             }
                         };
                         if conditions.is_empty() {
@@ -929,6 +912,7 @@ impl State<'_> {
         (window, rest): (&[Step], &[Step]),
         call: &IrAnalysisCall,
     ) -> Result<ValueId, StateFailure> {
+        let rest = &self.element_path(rest)?[..];
         let mut full = window.to_vec();
         full.extend_from_slice(rest);
         let front = matches!(row, StorageRow::PlaceFront | StorageRow::TakeFront);
@@ -937,13 +921,13 @@ impl State<'_> {
                 let renewed = measure.support_word() == CheckedMeasure::Length
                     || (front && *measure == CheckedMeasure::Head);
                 return if renewed {
-                    Ok(self.fresh(content, &full))
+                    self.fresh(content, &full)
                 } else {
                     self.leaf(old, full)
                 };
             }
             Some(Step::Index(index)) => *index,
-            _ => return Ok(self.fresh(content, &full)),
+            _ => return self.fresh(content, &full),
         };
         let below = rest[1..].to_vec();
         let at = |index: ValueId| {
@@ -983,7 +967,7 @@ impl State<'_> {
                 let placed = argument(1)?;
                 let placed = self.class(placed)?;
                 let placed = self.sub(placed, below.clone())?;
-                let zero = self.zero();
+                let zero = self.zero()?;
                 let before = self.offset(index, -1)?;
                 let moved = self.leaf(old, at(before))?;
                 Ok(self.cond(vec![Condition::Equal(index, zero)], placed, moved))
@@ -1006,12 +990,16 @@ impl State<'_> {
         root: IrRootId,
         path: &[Step],
     ) -> Result<Looked, StateFailure> {
-        let untouched = match self.loop_writes(block, root)? {
-            Some(writes) => writes
-                .iter()
-                .all(|written| compare(path, written) == Overlap::Disjoint),
-            None => false,
-        };
+        let mut untouched = false;
+        if let Some(writes) = self.loop_writes(block, root)? {
+            untouched = true;
+            for written in &writes {
+                if compare(&self.read_beside(path, written)?, written) != Overlap::Disjoint {
+                    untouched = false;
+                    break;
+                }
+            }
+        }
         if untouched {
             let mut entries = Vec::new();
             for edge in self.graph.arms(block) {
@@ -1026,10 +1014,13 @@ impl State<'_> {
                 return Ok(Looked::Value(first));
             }
         }
-        Ok(Looked::Value(self.values.intern(Node::Header {
-            content,
-            path: path.to_vec(),
-        })))
+        Ok(Looked::Value(self.header_value(content, path)?))
+    }
+
+    /// The value one iteration starts with at `path`.
+    fn header_value(&mut self, content: IrValueId, path: &[Step]) -> Result<ValueId, StateFailure> {
+        let path = self.element_path(path)?;
+        Ok(self.values.intern(Node::Header { content, path }))
     }
 
     /// Every path of `root` an instruction of `header`'s loop writes, its
@@ -1249,21 +1240,18 @@ impl State<'_> {
             full
         };
         match node {
-            Node::Entry { root, path: base } => Ok(self.values.intern(Node::Entry {
-                root,
-                path: joined(&base),
-            })),
+            Node::Entry { root, path: base } => {
+                let path = self.element_path(&joined(&base))?;
+                Ok(self.values.intern(Node::Entry { root, path }))
+            }
             Node::Leaf { content, path: base } | Node::Header { content, path: base } => {
                 self.leaf(content, joined(&base))
             }
-            Node::Fresh { content, path: base } => Ok(self.values.intern(Node::Fresh {
-                content,
-                path: joined(&base),
-            })),
-            Node::Sub { value, path: base } => Ok(self.values.intern(Node::Sub {
-                value,
-                path: joined(&base),
-            })),
+            Node::Fresh { content, path: base } => self.fresh(content, &joined(&base)),
+            Node::Sub { value, path: base } => {
+                let path = self.element_path(&joined(&base))?;
+                Ok(self.values.intern(Node::Sub { value, path }))
+            }
             Node::Cond {
                 conditions,
                 then,
@@ -1301,11 +1289,13 @@ impl State<'_> {
             }
             Node::Opaque(_)
             | Node::Operation { .. }
-            | Node::Offset { .. }
+            | Node::Sum { .. }
             | Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
             | Node::Iteration(_)
+            | Node::InIteration { .. }
+            | Node::Binder(_)
             | Node::Target { .. }
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
@@ -1373,6 +1363,11 @@ impl State<'_> {
         fixed_measure_const(ty, measure)
             .map(|constant| self.const_argument(constant))
             .transpose()
+    }
+
+    /// The root `content` is a version of.
+    pub(crate) fn content_root(&self, content: IrValueId) -> Option<IrRootId> {
+        self.graph.content_roots.get(&content).copied()
     }
 
     /// The content `root` holds at `point`.

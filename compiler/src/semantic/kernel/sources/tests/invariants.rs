@@ -28,7 +28,7 @@ use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_inte
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
 use crate::semantic::kernel::sources::{Answer, Claim, ExitAnswer, Goal, Slot, Sources, Unsupported};
-use crate::semantic::kernel::state::facts::{Fact, relation_keys};
+use crate::semantic::kernel::state::facts::{ClauseRoot, Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
@@ -634,8 +634,13 @@ fn a_range_postcondition_reads_each_version_of_a_written_referent() {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("the postcondition holds after the call: {facts:?}"));
-        assert!(roots.contains(&(Root::Parameter(0), Version::Entry, before)), "{roots:?}");
-        assert!(roots.contains(&(Root::Parameter(0), Version::Exit, exited)), "{roots:?}");
+        for (version, value) in [(Version::Entry, before), (Version::Exit, exited)] {
+            let (_, _, root) = roots
+                .iter()
+                .find(|(root, held, _)| (root, *held) == (&Root::Parameter(0), version))
+                .unwrap_or_else(|| panic!("the clause reads keep at {version:?}: {roots:?}"));
+            assert_eq!(state.read_root(*root, &[], &[]).expect("a read"), Some(value), "{version:?}");
+        }
     });
 }
 
@@ -1146,7 +1151,7 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
             if at == next_at {
                 let (binder, _) = binder_of(form, &mut state, header);
                 let successor = state.affine(&[(binder, Num::ONE)], &Num::ONE).unwrap().expect("b + 1");
-                assert!(roots.iter().any(|(root, _, value)| matches!(root, Root::Local(_)) && *value == successor),
+                assert!(roots.iter().any(|(root, _, value)| matches!(root, Root::Local(_)) && *value == ClauseRoot::Value(successor)),
                     "the next range endpoint is b + 1: {roots:?}");
             }
             built.get_or_insert_with(|| clause.clone());
