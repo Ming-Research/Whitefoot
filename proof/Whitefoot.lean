@@ -422,6 +422,7 @@ import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
 import Whitefoot.OwnProofs.ConsumeKeeps
+import Whitefoot.OwnProofs.OwedBinding
 import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
@@ -659,8 +660,13 @@ import Whitefoot.TypeProof.InputExpand
 import Whitefoot.TypeProof.InputHeaders
 import Whitefoot.TypeProof.InputDecl
 import Whitefoot.TypeProof.InputCalls
+import Whitefoot.TypeProof.RecursionGraph
+import Whitefoot.TypeProof.RecursionReads
+import Whitefoot.TypeProof.RecursionSources
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
+import Whitefoot.TypeProof.InputConstants
+import Whitefoot.TypeProof.InputConstSlots
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView

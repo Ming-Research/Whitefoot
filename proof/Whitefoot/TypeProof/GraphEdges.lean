@@ -150,21 +150,32 @@ end Applications
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {ms : List ModId}
   {r dst : DeclRef} {sc : NameScope} {s : Site} {xs : List Argument}
 
-theorem mem_templates :
-    (r, sc) ∈ templates pr l3 p ms ↔ ScopeOf pr l3 p r sc ∧ sc.m ∈ ms := by
-  simp only [templates, List.mem_flatMap, List.mem_filter, List.contains_iff_mem, List.mem_filterMap]
-  constructor
-  · rintro ⟨m, ⟨hm, hms⟩, ⟨f, d⟩, hd, h⟩
-    try dsimp only at h
-    split at h
-    · rename_i hk
-      cases h
-      exact ⟨⟨m, hm, f, d, hd, hk, rfl, rfl⟩, hms⟩
-    · contradiction
-  · rintro ⟨⟨m, hm, f, d, hd, hk, rfl, rfl⟩, hms⟩
-    exact ⟨m, ⟨hm, hms⟩, (f, d), hd, by simp [hk]⟩
+theorem mem_templates_of (hr : ScopeOf pr l3 p r sc) (hm : sc.m ∈ ms) :
+    (r, sc) ∈ templates pr l3 p ms := by
+  obtain ⟨m, _, f, d, hd, hk, rfl, rfl⟩ := hr
+  simp only [templates, List.mem_flatMap, List.mem_filterMap]
+  exact ⟨m, hm, (f, d), hd, by simp [hk]⟩
 
-theorem mem_writes {o : Site} :
+/-- Exact when the selected modules belong to the unit. -/
+theorem mem_templates (sub : ∀ n ∈ ms, n ∈ p.unitModules) :
+    (r, sc) ∈ templates pr l3 p ms ↔ ScopeOf pr l3 p r sc ∧ sc.m ∈ ms := by
+  refine ⟨fun h => ?_, fun ⟨hr, hm⟩ => mem_templates_of hr hm⟩
+  simp only [templates, List.mem_flatMap, List.mem_filterMap] at h
+  obtain ⟨m, hms, ⟨f, d⟩, hd, h⟩ := h
+  try dsimp only at h
+  split at h
+  · rename_i hk
+    cases h
+    exact ⟨⟨m, sub m hms, f, d, hd, hk, rfl, rfl⟩, hms⟩
+  · contradiction
+
+theorem mem_writes_of {o : Site} (hr : ScopeOf pr l3 p r sc) (hm : sc.m ∈ ms)
+    (hw : WrittenAt sc s o dst xs) :
+    ((r, sc), ⟨dst, xs, s, o⟩) ∈ writes (templates pr l3 p ms) :=
+  List.mem_flatMap.mpr ⟨(r, sc), mem_templates_of hr hm,
+    List.mem_map.mpr ⟨_, mem_edgesOf.mpr hw, rfl⟩⟩
+
+theorem mem_writes {o : Site} (sub : ∀ n ∈ ms, n ∈ p.unitModules) :
     ((r, sc), ⟨dst, xs, s, o⟩) ∈ writes (templates pr l3 p ms) ↔
     ScopeOf pr l3 p r sc ∧ sc.m ∈ ms ∧ WrittenAt sc s o dst xs := by
   constructor
@@ -172,10 +183,9 @@ theorem mem_writes {o : Site} :
     obtain ⟨t, ht, mapped⟩ := List.mem_flatMap.mp h
     obtain ⟨e, he, eq⟩ := List.mem_map.mp mapped
     cases eq
-    exact ⟨(mem_templates.mp ht).1, (mem_templates.mp ht).2, mem_edgesOf.mp he⟩
+    exact ⟨((mem_templates sub).mp ht).1, ((mem_templates sub).mp ht).2, mem_edgesOf.mp he⟩
   · rintro ⟨hr, hm, hw⟩
-    exact List.mem_flatMap.mpr ⟨(r, sc), mem_templates.mpr ⟨hr, hm⟩,
-      List.mem_map.mpr ⟨_, mem_edgesOf.mpr hw, rfl⟩⟩
+    exact mem_writes_of hr hm hw
 
 private theorem mem_slots {w : WrittenUse} {j : Nat} {a : Argument} {ws : List WrittenUse} :
     (w, j, a) ∈ slots ws ↔ w ∈ ws ∧ actual w.2.args .fn j = some a := by
@@ -193,7 +203,7 @@ private def Link (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (ms
   (x, y) ∈ forwardsTo (entries pr l3 p ms)
 
 private theorem propagate {owner : NameScope} {origin : Site} {a : Argument} {x y : Slot}
-    (path : Walk (Link pr l3 p ms) x y)
+    (sub : ∀ n ∈ ms, n ∈ p.unitModules) (path : Walk (Link pr l3 p ms) x y)
     (hx : Supplies pr l3 p ms x.1 x.2 owner origin a) :
     Supplies pr l3 p ms y.1 y.2 owner origin a := by
   induction path with
@@ -201,7 +211,7 @@ private theorem propagate {owner : NameScope} {origin : Site} {a : Argument} {x 
   | next x y z edge _ ih =>
     obtain ⟨⟨⟨⟨r, sc⟩, ⟨dst, xs, s, o⟩⟩, j, b⟩, hs, eq⟩ := List.mem_filterMap.mp edge
     obtain ⟨hw, ha⟩ := mem_slots.mp hs
-    obtain ⟨hr, hm, he⟩ := mem_writes.mp hw
+    obtain ⟨hr, hm, he⟩ := (mem_writes sub).mp hw
     cases b with
     | fnParam k =>
       cases eq
@@ -210,11 +220,11 @@ private theorem propagate {owner : NameScope} {origin : Site} {a : Argument} {x 
     | _ => cases eq
 
 private theorem seed_supply {x : Slot} {f : DeclRef} {ys : List Argument}
-    (h : (x, sc, s, f, ys) ∈ seeds (entries pr l3 p ms)) :
+    (sub : ∀ n ∈ ms, n ∈ p.unitModules) (h : (x, sc, s, f, ys) ∈ seeds (entries pr l3 p ms)) :
     Supplies pr l3 p ms x.1 x.2 sc s (.function f ys) := by
   obtain ⟨⟨⟨⟨r, owner⟩, ⟨dst, xs, parent, origin⟩⟩, j, b⟩, hs, eq⟩ := List.mem_filterMap.mp h
   obtain ⟨hw, ha⟩ := mem_slots.mp hs
-  obtain ⟨hr, hm, he⟩ := mem_writes.mp hw
+  obtain ⟨hr, hm, he⟩ := (mem_writes sub).mp hw
   cases b with
   | function =>
     cases eq
@@ -232,15 +242,15 @@ theorem supply_origin {j : Nat} {a : Argument} (h : Supplies pr l3 p ms r j sc s
     obtain ⟨parent, located⟩ := hw
     exact ⟨(dst, j), f, ys, rfl, List.mem_filterMap.mpr
       ⟨(((r, sc), ⟨dst, xs, parent, s⟩), j, .function f ys),
-        mem_slots.mpr ⟨mem_writes.mpr ⟨hr, hm, located⟩, ha⟩, rfl⟩, .refl _⟩
+        mem_slots.mpr ⟨mem_writes_of hr hm located, ha⟩, rfl⟩, .refl _⟩
   | forward r sc s dst xs j k owner origin a hr hm hw ha _ ih =>
     obtain ⟨x, f, ys, eq, seed, path⟩ := ih
     obtain ⟨o, located⟩ := written_iff_located.mp hw
     refine ⟨x, f, ys, eq, seed, joinWalk path (.next _ _ _ ?_ (.refl _))⟩
     exact List.mem_filterMap.mpr ⟨(((r, sc), ⟨dst, xs, s, o⟩), j, .fnParam k),
-      mem_slots.mpr ⟨mem_writes.mpr ⟨hr, hm, located⟩, ha⟩, rfl⟩
+      mem_slots.mpr ⟨mem_writes_of hr hm located, ha⟩, rfl⟩
 
-theorem mem_supplies {qs : List Slot} {j : Nat} :
+theorem mem_supplies {qs : List Slot} {j : Nat} (sub : ∀ n ∈ ms, n ∈ p.unitModules) :
     ((r, j), sc, s, dst, xs) ∈ supplies (writes (templates pr l3 p ms)) qs ↔
       (r, j) ∈ qs ∧ Supplies pr l3 p ms r j sc s (.function dst xs) := by
   have spec (x : Slot) := paths_spec (q := (r, j)) (route := fun _ _ => True) qs
@@ -252,7 +262,7 @@ theorem mem_supplies {qs : List Slot} {j : Nat} :
     obtain ⟨b, hb, eq⟩ := List.mem_map.mp hs
     cases eq
     obtain ⟨hq, walk, _⟩ := (spec x).1 path hp
-    exact ⟨hq, propagate walk (seed_supply (mem_atKey.mp hb))⟩
+    exact ⟨hq, propagate sub walk (seed_supply sub (mem_atKey.mp hb))⟩
   · rintro ⟨hq, h⟩
     obtain ⟨x, f, ys, eq, seed, walk⟩ := supply_origin h
     cases eq
@@ -260,7 +270,7 @@ theorem mem_supplies {qs : List Slot} {j : Nat} :
     exact List.mem_flatMap.mpr ⟨(((r, j), x), path), hp,
       List.mem_map.mpr ⟨_, mem_atKey.mpr seed, rfl⟩⟩
 
-private theorem mem_calls {j : Nat} :
+private theorem mem_calls {j : Nat} (sub : ∀ n ∈ ms, n ∈ p.unitModules) :
     ((r, j), s) ∈ calls (templates pr l3 p ms) ↔
       ∃ sc, ScopeOf pr l3 p r sc ∧ sc.m ∈ ms ∧ Call sc s (.fnParam j) := by
   constructor
@@ -270,14 +280,14 @@ private theorem mem_calls {j : Nat} :
     cases a with
     | fnParam =>
       cases eq
-      exact ⟨sc, (mem_templates.mp ht).1, (mem_templates.mp ht).2,
+      exact ⟨sc, ((mem_templates sub).mp ht).1, ((mem_templates sub).mp ht).2,
         (Discovery.mem_calls FullArguments.reads).mp written⟩
     | _ => cases eq
   · rintro ⟨sc, hr, hm, hc⟩
-    exact List.mem_flatMap.mpr ⟨(r, sc), mem_templates.mpr ⟨hr, hm⟩, List.mem_filterMap.mpr
+    exact List.mem_flatMap.mpr ⟨(r, sc), mem_templates_of hr hm, List.mem_filterMap.mpr
       ⟨(s, .fnParam j), (Discovery.mem_calls FullArguments.reads).mpr hc, rfl⟩⟩
 
-private theorem mem_requests {origin : Site} {owner : NameScope} :
+private theorem mem_requests {origin : Site} {owner : NameScope} (sub : ∀ n ∈ ms, n ∈ p.unitModules) :
     ⟨r, s, owner, origin, dst, xs⟩ ∈ requests (templates pr l3 p ms) ↔
     ∃ src, ScopeOf pr l3 p r src ∧ src.m ∈ ms ∧
       ((owner = src ∧ WrittenAt src s origin dst xs) ∨
@@ -287,24 +297,24 @@ private theorem mem_requests {origin : Site} {owner : NameScope} :
     rcases List.mem_append.mp h with direct | via
     · obtain ⟨⟨⟨d, sc⟩, ⟨t, ys, o, u⟩⟩, hw, eq⟩ := List.mem_map.mp direct
       cases eq
-      obtain ⟨hr, hm, he⟩ := mem_writes.mp hw
+      obtain ⟨hr, hm, he⟩ := (mem_writes sub).mp hw
       exact ⟨_, hr, hm, .inl ⟨rfl, he⟩⟩
     · obtain ⟨⟨⟨d, j⟩, t⟩, hc, hb⟩ := List.mem_flatMap.mp via
       obtain ⟨⟨sc, o, f, ys⟩, hs, eq⟩ := List.mem_map.mp hb
       cases eq
-      obtain ⟨src, hr, hm, hcall⟩ := mem_calls.mp hc
-      exact ⟨src, hr, hm, .inr ⟨j, hcall, (mem_supplies.mp (mem_atKey.mp hs)).2⟩⟩
+      obtain ⟨src, hr, hm, hcall⟩ := (mem_calls sub).mp hc
+      exact ⟨src, hr, hm, .inr ⟨j, hcall, ((mem_supplies sub).mp (mem_atKey.mp hs)).2⟩⟩
   · rintro ⟨src, hr, hm, (⟨sameScope, hw⟩ | ⟨j, hc, hs⟩)⟩
     · subst owner
       exact List.mem_append.mpr (.inl (List.mem_map.mpr
-        ⟨((r, src), ⟨dst, xs, s, origin⟩), mem_writes.mpr ⟨hr, hm, hw⟩, rfl⟩))
-    · have hcall := mem_calls.mpr ⟨src, hr, hm, hc⟩
+        ⟨((r, src), ⟨dst, xs, s, origin⟩), mem_writes_of hr hm hw, rfl⟩))
+    · have hcall := (mem_calls sub).mpr ⟨src, hr, hm, hc⟩
       refine List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨((r,j), s), hcall, ?_⟩))
       exact List.mem_map.mpr ⟨(owner, origin, dst, xs),
-        mem_atKey.mpr (mem_supplies.mpr ⟨List.mem_map.mpr ⟨_, hcall, rfl⟩, hs⟩), rfl⟩
+        mem_atKey.mpr ((mem_supplies sub).mpr ⟨List.mem_map.mpr ⟨_, hcall, rfl⟩, hs⟩), rfl⟩
 
-/-- Exact for every selection of modules, without any formation premise. -/
-theorem mem_build {e : Dependency} :
+/-- Exact for every selection of unit modules, without any formation premise. -/
+theorem mem_build {e : Dependency} (sub : ∀ n ∈ ms, n ∈ p.unitModules) :
     e ∈ build pr l3 p ms ↔ DependencyIn pr l3 p ms e := by
   obtain ⟨r, dst, s, origin, xs, owner, receiver⟩ := e
   constructor
@@ -312,12 +322,12 @@ theorem mem_build {e : Dependency} :
     obtain ⟨⟨d, t, sc, o, f, ys⟩, hreq, hrecv⟩ := List.mem_flatMap.mp h
     obtain ⟨recv, hr, eq⟩ := List.mem_map.mp hrecv
     cases eq
-    obtain ⟨src, hsrc, hmod, he⟩ := mem_requests.mp hreq
-    obtain ⟨hd, hm⟩ := mem_templates.mp (mem_atKey.mp hr)
+    obtain ⟨src, hsrc, hmod, he⟩ := (mem_requests sub).mp hreq
+    obtain ⟨hd, hm⟩ := (mem_templates sub).mp (mem_atKey.mp hr)
     exact ⟨src, hsrc, hd, hmod, hm, he⟩
   · rintro ⟨src, hsrc, hd, hmod, hm, he⟩
     exact List.mem_flatMap.mpr ⟨⟨r, s, owner, origin, dst, xs⟩,
-      mem_requests.mpr ⟨src, hsrc, hmod, he⟩,
-      List.mem_map.mpr ⟨receiver, mem_atKey.mpr (mem_templates.mpr ⟨hd, hm⟩), rfl⟩⟩
+      (mem_requests sub).mpr ⟨src, hsrc, hmod, he⟩,
+      List.mem_map.mpr ⟨receiver, mem_atKey.mpr (mem_templates_of hd hm), rfl⟩⟩
 
 end Kernel.L3.WrittenGraph

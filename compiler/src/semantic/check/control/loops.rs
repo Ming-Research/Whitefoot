@@ -489,6 +489,7 @@ impl<'unit> Checker<'_, 'unit> {
                             check_context: context.check_context,
                             function: Some(context.function),
                             bindings: Some(bindings),
+                            iterations: None,
                             binder: None,
                         },
                         clause,
@@ -520,6 +521,7 @@ impl<'unit> Checker<'_, 'unit> {
                     check_context: context.check_context,
                     function: Some(context.function),
                     bindings: Some(bindings),
+                    iterations: None,
                     binder: None,
                 },
                 node,
@@ -681,6 +683,11 @@ impl<'unit> Checker<'_, 'unit> {
                             facts.insert(clause.declaration, clause.binders.len());
                         }
                     }
+                }
+                // Every step is kept before the active checker judges any,
+                // since it stops at the first that fails.
+                if self.keeps_contracts() || crate::semantic::kernel::certificate::recording::active() {
+                    self.shadow_apart_certificate(context, apart, &body_bindings);
                 }
                 Some(self.check_apart_clause(context, apart, &body_bindings, &facts)?)
             }
