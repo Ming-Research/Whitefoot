@@ -35,6 +35,7 @@ mod validate;
 pub(crate) mod values;
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
@@ -44,6 +45,7 @@ pub(crate) use types::Types;
 use facts::Fact;
 use values::{Node, Path, ValueId};
 
+use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{
     CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, FunctionId, IntegerType,
@@ -133,6 +135,10 @@ pub(crate) struct State<'f> {
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
     iteration_names: Option<[ValueId; 2]>,
+    /// What each truth value a rule asked for states.
+    truths: HashMap<ValueId, Rc<Stated>>,
+    /// Whether the fact sources publish into this state [`State::note_sources`].
+    sourced: bool,
     /// The one constant each value a declaration or a literal gives is,
     /// where no operation row states it [CONST-2, FORM-5].
     constants: HashMap<ValueId, CheckedValue>,
@@ -174,6 +180,8 @@ impl<'f> State<'f> {
             edge_added: HashMap::new(),
             freed_binder: None,
             iteration_names: None,
+            truths: HashMap::new(),
+            sourced: false,
             constants: HashMap::new(),
         };
         let modes = &callees
@@ -334,16 +342,14 @@ impl<'f> State<'f> {
         self.values.row_at(row)
     }
 
-    /// How many variants a value of `ty` may hold: two for `Bool`, an
-    /// enum's variants; none for any other type.
-    pub(crate) fn variants(&self, ty: CheckedType) -> Option<u32> {
-        match ty {
-            CheckedType::Bool => Some(2),
-            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
-                CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
-                _ => None,
-            },
-            _ => None,
+    /// The least and greatest integer `value` may be by what it is read as:
+    /// its integer type's range [TYPE-12], or the numbers of the variants its
+    /// type has where it is a value's tag; none for any other value.
+    pub(crate) fn range_of(&self, value: ValueId) -> Option<(i128, i128)> {
+        match self.values.named(value)? {
+            types::Named::Value(CheckedType::Integer(ty)) => Some(integer_range(ty)),
+            types::Named::Tag(count) => Some((0, i128::from(count) - 1)),
+            types::Named::Value(_) | types::Named::Run(_) => None,
         }
     }
 
@@ -353,7 +359,7 @@ impl<'f> State<'f> {
     #[cfg_attr(not(test), expect(dead_code, reason = "only the redundancy judgments spell a selected variant, and only the compiler's tests reach them"))]
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
-            CheckedType::Bool => Some(((if tag == 1 { "True" } else { "False" }).to_owned(), true)),
+            CheckedType::Bool => Some(((if tag == truth_tag(true) { "True" } else { "False" }).to_owned(), true)),
             CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
                 CheckedNominalKind::Enum { variants } => variants
                     .iter()
@@ -459,6 +465,20 @@ impl<'f> State<'f> {
         Ok(Some(constant))
     }
 
+    /// The value of the constant subscript `index`: the program's `u64`
+    /// constant, or, where the phase names no `u64`, an integer constant no
+    /// value of the program is.
+    pub(crate) fn subscript_constant(&mut self, index: i128) -> Result<ValueId, StateFailure> {
+        match self.constant(IntegerType::U64, index)? {
+            Some(constant) => Ok(constant),
+            None => {
+                let constant = self.values.intern(Node::Constant(index));
+                self.values.note_type(constant, CheckedType::Integer(IntegerType::U64))?;
+                Ok(constant)
+            }
+        }
+    }
+
     /// Records that `value` is the constant `constant`.
     pub(crate) fn note_constant(&mut self, value: ValueId, constant: CheckedValue) {
         self.constants.insert(value, constant);
@@ -499,6 +519,28 @@ impl<'f> State<'f> {
                 Ok(value)
             }
         }
+    }
+
+    pub(crate) fn known_truth(&self, value: ValueId) -> Option<Rc<Stated>> {
+        self.truths.get(&value).cloned()
+    }
+
+    pub(crate) fn keep_truth(&mut self, value: ValueId, stated: Rc<Stated>) {
+        self.truths.insert(value, stated);
+    }
+
+    /// Notes that the fact sources publish into this state, before any of
+    /// its facts is asked for.
+    pub(crate) const fn note_sources(&mut self) {
+        self.sourced = true;
+    }
+
+    /// Whether a problem formed over this state reads what a computed truth
+    /// value states. The overlap permission judges states no fact source ran
+    /// on (decision `new-permission-judges-without-fact-sources`), and a
+    /// truth value there stays its own value.
+    pub(crate) const fn reads_truths(&self) -> bool {
+        self.sourced
     }
 
     /// The number of the variant named `name` of the enum `ty`.
@@ -559,6 +601,13 @@ impl<'f> State<'f> {
             .idom_of(block.index())
             .and_then(|parent| u32::try_from(parent).ok().map(IrBlockId))
     }
+}
+
+/// The number of `Bool`'s variant `truth`: `True` is its first variant and
+/// `False` its second [PRE-1]. The IR numbers them the other way round, and
+/// a match edge's selection of a `Bool` is stated in these numbers.
+pub(crate) const fn truth_tag(truth: bool) -> u32 {
+    if truth { 0 } else { 1 }
 }
 
 /// The least and greatest value of an integer type [TYPE-12].

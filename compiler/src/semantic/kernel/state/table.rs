@@ -1176,6 +1176,13 @@ impl State<'_> {
                 return Ok(constant);
             }
         }
+        // Joins share their inputs, so the paths to one value can outnumber
+        // the values exponentially: each path below a join is read once.
+        let joined = matches!(self.values.node(value), Node::Select { .. } | Node::Cond { .. })
+            .then(|| (value, path.clone()));
+        if let Some(below) = joined.as_ref().and_then(|key| self.below_joins.get(key)) {
+            return Ok(*below);
+        }
         let named = match (self.values.named(value), path.last()) {
             (Some(start), _) => Some(self.types.walk(start, &path, |value| self.values.named(value))?),
             (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
@@ -1185,7 +1192,28 @@ impl State<'_> {
         if let Some(named) = named {
             self.values.note_named(below, named)?;
         }
+        if let Some(key) = joined {
+            self.below_joins.insert(key, below);
+        }
         Ok(below)
+    }
+
+    /// The number of the variant `value` holds [REL-1].
+    pub(crate) fn tag(&mut self, value: ValueId) -> Result<ValueId, StateFailure> {
+        self.sub(value, vec![Step::Tag])
+    }
+
+    /// The variant number a value of its own form fixes: a constructed
+    /// variant's, and a truth literal's.
+    fn fixed_tag(&self, node: &Node) -> Option<u32> {
+        match node {
+            Node::Construct { variant, .. } => *variant,
+            Node::Operation { row, operands } if operands.is_empty() => match self.values.row_at(*row) {
+                Some(IrOperation::Constant(crate::IrConstant::Bool(truth))) => Some(super::truth_tag(*truth)),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// The constant the measure `step` is where the type of what it measures,
@@ -1210,13 +1238,10 @@ impl State<'_> {
             return Ok(value);
         }
         let node = self.values.node(value).clone();
-        // Joined and conditional values share their inputs, so the paths to
-        // one value can outnumber the values exponentially.
-        let key = (value, path.clone());
-        if matches!(node, Node::Cond { .. } | Node::Select { .. })
-            && let Some(known) = self.below_joins.get(&key)
+        if path == [Step::Tag]
+            && let Some(tag) = self.fixed_tag(&node)
         {
-            return Ok(*known);
+            return Ok(self.values.intern(Node::Constant(i128::from(tag))));
         }
         let joined = |base: &Path| {
             let mut full = base.clone();
@@ -1246,9 +1271,7 @@ impl State<'_> {
             } => {
                 let then = self.sub(then, path.clone())?;
                 let otherwise = self.sub(otherwise, path)?;
-                let below = self.cond(conditions, then, otherwise);
-                self.below_joins.insert(key, below);
-                Ok(below)
+                Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
                 #[cfg(test)]
@@ -1259,9 +1282,7 @@ impl State<'_> {
                 for arm in arms {
                     below.push(self.sub(arm, path.clone())?);
                 }
-                let selected = self.select(join.index(), below)?;
-                self.below_joins.insert(key, selected);
-                Ok(selected)
+                self.select(join.index(), below)
             }
             Node::Construct {
                 variant, fields, ..

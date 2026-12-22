@@ -13,8 +13,7 @@ namespace Kernel
 open L3.ModuleInput (Checked Lookups Expansions)
 
 theorem moduleTableInputs : ModuleTableInputs := by
-  intro pr l3 p u checked m hm looks expand
-  have L := looks m hm
+  intro pr l3 p u checked m hm L expand
   exact
     { agree := L3.ModuleInput.tableAgree checked L expand hm
       input := L3.ModuleInput.input_params checked.source m

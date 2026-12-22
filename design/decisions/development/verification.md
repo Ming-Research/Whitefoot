@@ -187,8 +187,12 @@ Where the draft front end reaches a verdict the redesigned rules do not give, th
 - rejected: an agent proposed deleting the entry and listing the known difference in the comparison test; the owner rejected it, because a list of known exceptions in a test is not allowed, and the difference would leave the ledger.
 
 ### decision conformance-verdicts-come-from-the-front-end
-Accept and reject conformance cases take their verdict from the same front-end continuation that full compilation uses; run cases go on through lowering and target compilation.
+Accept and reject cases take their verdict from the front-end continuation full compilation uses; an accept case's generation is judged beside it, and run cases go on to execution.
 - rejected: an agent proposed requiring every source-only verdict to produce a native image; the owner rejected it, because STOR-6 begins after source acceptance, and an incidental host address domain cannot replace the source verdict.
+
+### decision accept-cases-are-generated-in-the-walk
+The conformance walk generates each accept case that has an entry [MOD-9] with overlap off and with every permitted call offered, verifies its LLVM and reports a failure beside its verdict.
+- replaced: Checking accept cases without generating code for them was on main; the architect changed it for the owner, because the gate could then miss an accepted program that stops in generation.
 
 ### decision conformance-rejections-pin-their-span
 A single-source conformance rejection may assert a half-open byte span, and the ordinary and cached adapters compare its source, span and cited rule from the same rejection.
@@ -306,7 +310,7 @@ An agent requests compute-regression before merge only when the task needs fresh
 - replaced: Running the comparison for a ready pull request, its later pushes and by hand, with a draft shown skipped, was on main; the owner changed it, because measurements run on the owner's NUC through the engine, where an agent names one before the merge and reports it in the pull request.
 
 ### decision emitted-llvm-is-verified-explicitly
-The backend tests of indexed marks and fields run the host clang's LLVM verifier on their emitted modules through one shared helper, not only the link.
+The backend tests of indexed marks and fields and the conformance walk's accept cases run the host clang's LLVM verifier on emitted modules through one shared helper, not only the link.
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision fast-lean-builds-stay-with-their-work
@@ -315,8 +319,10 @@ Fast Lean checks cache passing cold or wide builds by work, configuration and so
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
-The fast check stops its Lean build command at 21 minutes in a job of 24, and each other Lean command at 15; `proof.yml` keeps its own 30-minute limits.
+A Lean build stops at the later of 21 minutes (fast check) or 30 (`proof.yml`) and 5 minutes past its budget, in a job of 90; the other Lean commands stop at 15 minutes and 30.
 - replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
+- replaced: A fixed 21-minute stop for the fast check's build in a job of 24 was on main; the architect changed it for the owner, because budgets reach 2,850 s and a build within its budget ran 33 s short of the stop (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed a fixed 50-minute stop instead; the architect rejected it for the owner, because budgets would pass it after about 5% more model and false stops would return (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision lean-build-budget-follows-rebuild-size
 Restored builds and cold builds with main's kept timings have scaled rows, budgeted at the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.

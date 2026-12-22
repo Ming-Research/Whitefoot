@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowPrefixPositions
+import Whitefoot.OwnProofs.StatesApart
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.Cover
 
@@ -136,41 +137,31 @@ private theorem compared_places {tc : TypeCells Ty} {val : Valuation} {entry : S
     | none => simp [hs] at h
     | some v => exact ⟨u, v, rfl, rfl, h.2⟩
 
-omit [DecidableEq Ty] in
-private theorem apart_of_beside {tc : TypeCells Ty} {val : Valuation} {entry : Store}
-    {act : ActId} {r s : RPlace Ty} {u v : Sel} (hu : concretize tc val entry act r = some u)
-    (hv : concretize tc val entry act s = some v) (beside : u.beside v) :
-    (Query.apart r s).holds tc val entry act = true := by
-  have neg (b : Bool) : (!b) = true ↔ b = false := by cases b <;> decide
-  simp only [Query.holds, hu, hv, Option.map_some, Option.getD_some, Option.bind_some,
-    Bool.and_eq_true, List.all_eq_true, neg]
-  refine ⟨⟨beside.1, ?_⟩, ?_⟩
-  · intro p hp
-    cases h : v.base? with
-    | none => rfl
-    | some b => exact beside.2.1 p hp b h
-  · intro p hp
-    cases h : u.base? with
-    | none => rfl
-    | some b => exact beside.2.2 p hp b h
-
 /-- A comparison can use a shorter right cut if every covering entry that
 actually selects in the entry store already covers the cut. This lets a
 caller omit the unselected suffix on a captured range. -/
 theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
-    {p q : RPlace Ty} {x y : Sel} {extra : List (StepR Ty)}
-    (checked : apartGround c.tc c.proves c.body.row val entry act p (q.extend extra) = true)
+    {p q : RPlace Ty} {x y : Sel} {extra : List (StepR Ty)} (opened : StatesOpened c.body entry now act)
+    (checked : apartGround c.tc c.proves c.body val entry act p (q.extend extra) = true)
     (short : ∀ name write e v, entryCovers c.tc c.proves name write (q.extend extra) e = true →
       concretize c.tc val entry act e.path.place = some v →
       entryCovers c.tc c.proves name write q e = true)
     (px : AtComparedCut c.tc val entry now act p x) (qy : AtComparedCut c.tc val entry now act q y) :
-    p.root ≠ q.root ∧ ∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
-      CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
-      (Query.apart r s).holds c.tc val entry act = true := by
+    p.root ≠ q.root ∧
+      ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
+        CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
+        (Query.apart r s).holds c.tc val entry act = true) ∨
+      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root)) := by
   have root : (q.extend extra).root = q.root := rfl
   cases hp : p.root <;> cases hq : q.root <;>
     simp only [apartGround, root, hp, hq, Bool.and_eq_true, Bool.and_false] at checked
   all_goals try contradiction
+  case refParam.state name binder =>
+    refine ⟨by simp, .inr ⟨.inl ⟨name, binder, rfl, rfl⟩, ?_⟩⟩
+    exact StatesApart.rootsBeside opened checked.2.1 checked.2.2
+  case state.refParam binder name =>
+    refine ⟨by simp, .inr ⟨.inr ⟨name, binder, rfl, rfl⟩, ?_⟩⟩
+    exact (StatesApart.rootsBeside opened checked.2.1 checked.2.2).swap
   · obtain ⟨different, rows⟩ := checked.2
     obtain ⟨e, he, eOk⟩ := List.any_eq_true.mp rows
     obtain ⟨coverP, others⟩ := Bool.and_eq_true_iff.mp eOk
@@ -178,8 +169,8 @@ theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {a
     obtain ⟨fCovers, apart⟩ := Bool.and_eq_true_iff.mp fOk
     obtain ⟨coverQ, writes⟩ := Bool.and_eq_true_iff.mp fCovers
     obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
-    refine ⟨?_, e.path.place, f.path.place, e.cat == .writes, f.cat == .writes, u, v,
-      ?_, ?_, Bool.or_eq_true_iff.mp writes, apart⟩
+    refine ⟨?_, .inl ⟨e.path.place, f.path.place, e.cat == .writes, f.cat == .writes, u, v,
+      ?_, ?_, Bool.or_eq_true_iff.mp writes, apart⟩⟩
     · intro eq
       simp [SRoot.refParam.inj eq] at different
     · exact param_selection hp he (by cases hc : e.cat <;> simpa [entryCovers, hc] using coverP) px hu
@@ -188,14 +179,14 @@ theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {a
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
-    exact ⟨by simp, e.path.place, _, true, false, u, v,
-      param_selection hp he cover px hu, constant_selection hq qy hv, .inl rfl, apart⟩
+    exact ⟨by simp, .inl ⟨e.path.place, _, true, false, u, v,
+      param_selection hp he cover px hu, constant_selection hq qy hv, .inl rfl, apart⟩⟩
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨u, v, hu, hv, apart⟩ := compared_places apart
-    refine ⟨by simp, _, e.path.place, false, true, v, u,
-      constant_selection hp px hv, param_selection hq he (short _ _ _ _ cover hu) qy hu, .inr rfl, ?_⟩
-    exact apart_of_beside hv hu (RowComparison.swap (RowComparison.query_beside apart hu hv))
+    refine ⟨by simp, .inl ⟨_, e.path.place, false, true, v, u,
+      constant_selection hp px hv, param_selection hq he (short _ _ _ _ cover hu) qy hu, .inr rfl, ?_⟩⟩
+    exact RowComparison.apart_of_beside hv hu (RowComparison.swap (RowComparison.query_beside apart hu hv))
 
 end
 
@@ -575,7 +566,7 @@ private theorem take_agrees (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace
 
 theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
     (answer : d.context.proves (.apart p q) = true) :
-    apartGround d.context.tc d.context.proves d.context.body.row (d.R.val d.m d.f)
+    apartGround d.context.tc d.context.proves d.context.body (d.R.val d.m d.f)
       d.m.store d.f.act p q = true := by
   have allSteps := d.reached.1
   unfold RealizesProgram at allSteps
@@ -590,15 +581,15 @@ theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
 
 theorem rowPrefixWindows : RowPrefixWindows := by
   intro C P Ty _ _ d
-  have current (store : Store) :
+  have current (store : Store) (opened : StatesOpened d.context.body d.m.store store d.f.act) :
       RowComparisons d.context (d.R.val d.m d.f) d.m.store store d.f.act := by
     intro p q x y answer px qy
-    refine groundedComparison (extra := []) ?_ ?_ px qy
+    refine groundedComparison (extra := []) opened ?_ ?_ px qy
     · simpa [RPlace.extend] using d.grounded p q answer
     · intro name write e v cover _
       simpa [RPlace.extend] using cover
   exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
-    fun x => current x.before, current d.store⟩
+    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_end d.toRowRun)⟩
 
 end
 

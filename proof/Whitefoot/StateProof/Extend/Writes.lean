@@ -15,7 +15,7 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
-open ValueActs
+open Growing ValueActs
 
 variable {σ : StateSetting}
 
@@ -235,7 +235,7 @@ theorem addNode_version_inv {st s : State σ} (h : ThroughInv st s) {name : Stri
     · exact Or.inr (h1.1.adds.kept.isVer h')
 
 theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {place : SPath} {wk : WriteKind}
-    {ver : String} {region : Option RowRegion} {t : RefTarget} {i : Nat} (ht : TargetOk st t)
+    {ver : String} {region : Option RowRegion} {t : RefTarget} {i : Nat} (ht : TargetOk s t)
     (hf : VersionName st (State.writtenVersion ver i)) (hc : VersionName st (ver ++ "?" ++ toString i))
     (href : st.has (st.canon ref) = true) (hw : WriteReads st place wk)
     (hrow : ∀ row, region = some row → ∀ p ∈ row.positions, st.has p = true) :
@@ -260,7 +260,7 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
         refine ⟨fun x hx => ?_, hw'.2⟩
         rw [subscripts_append] at hx
         rcases List.mem_append.1 hx with hx | hx
-        · exact kept.has (ht.path x hx)
+        · exact ht.path x hx
         · exact hw'.1 x hx
       obtain ⟨u1, u2⟩ : (∀ y ∈ (⟨State.writtenVersion ver i, .ver (throughVersion ref place wk region s t old),
             ty⟩ : SNode σ).reads, s.has y = true) ∧
@@ -288,7 +288,6 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
       obtain ⟨h1, v1⟩ := addNode_version_inv h hf u1 u2
       obtain ⟨h2, v2⟩ := addNode_version_inv h1 (name := ver ++ "?" ++ toString i)
         (v := .cond t.cond t.choice (State.writtenVersion ver i) old) (ty := ty) hc (fun y hy => by
-          have hk1 := h1.rooted.adds.kept
           have hy' : y ∈ State.writtenVersion ver i :: old :: choiceReads t.choice := hy
           rcases List.mem_cons.1 hy' with hy' | hy'
           · rw [hy']
@@ -296,8 +295,22 @@ theorem throughStep_inv {st s : State σ} (h : ThroughInv st s) {ref : String} {
           rcases List.mem_cons.1 hy' with hy' | hy'
           · rw [hy']
             exact (addNode_kept s _ _ ty).has hold
-          · exact hk1.has (choice_has ht y hy')) rfl
+          · exact (addNode_kept s _ _ ty).has (choice_has ht y hy')) rfl
       exact ⟨h2.rooted.trans (setRoot_rooted _ t.root _), (setRoot_wf h2.wf t.root v2).2, h2.new⟩
+
+/-- One target's part of a write keeps every node under its name. -/
+theorem throughStep_kept (ref : String) (place : SPath) (wk : WriteKind) (ver : String) (region : Option RowRegion)
+    (s : State σ) (a : RefTarget × Nat) : NodesKept s (throughStep ref place wk ver region s a) := by
+  obtain ⟨t, i⟩ := a
+  unfold throughStep
+  dsimp only
+  cases s.rootVer t.root with
+  | none => exact fun _ _ h => h
+  | some old =>
+    dsimp only
+    cases s.tyOf old with
+    | none => exact fun _ _ h => h
+    | some ty => exact fun x n h => addNode_kept _ _ _ ty x n (addNode_kept s _ _ ty x n h)
 
 /-- A write through a reference keeps the state well formed, where each
 target's two versions have names new to the state. -/
@@ -317,7 +330,7 @@ theorem writeThrough_wf {st : State σ} (w : WF st) {ref : String} {targets : Li
       have hi : i < targets.length := by
         have := (List.mem_zipIdx ha).2.1
         omega
-      exact throughStep_inv h (ht t hm) (hn i hi).1 (hn i hi).2 (href (by
+      exact throughStep_inv h ((ht t hm).mono h.rooted.adds.kept) (hn i hi).1 (hn i hi).2 (href (by
         intro he
         rw [he] at hm
         cases hm)) hw hrow) st ⟨Rooted.refl st, w, fun _ h => Or.inl h⟩

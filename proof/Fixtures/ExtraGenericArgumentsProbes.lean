@@ -21,7 +21,7 @@ private def fnParam (name : String) : Generic :=
   { name, kind := "fn", fnSig := some unitSig }
 
 private def reports (p : Program) : List (Stage × Rejection) :=
-  Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule
+  moduleReports fixtureParams l3Fixture p Kernel.bundleModule
 
 private def isCond (rule : String) (k : Nat) (r : Rejection) : Bool :=
   r.rule == rule && r.payload.head? == some s!"condition {k}"

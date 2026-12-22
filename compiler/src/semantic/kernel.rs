@@ -15,6 +15,7 @@
 pub(crate) mod certificate;
 pub(crate) mod derive;
 pub(crate) mod invariant;
+pub(crate) mod number;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "the overlap permission is judged beside the active checker, and only compiler tests read it")
@@ -31,6 +32,7 @@ pub(crate) mod sources;
 #[cfg(test)]
 pub(crate) mod stand_in;
 pub(crate) mod state;
+pub(crate) mod truth;
 #[cfg(test)]
 pub(crate) mod wait_restoration;
 

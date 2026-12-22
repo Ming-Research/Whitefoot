@@ -2,28 +2,33 @@
 //! place the table holds a value at [validator rule 2], and how a relation's
 //! read of a `Box`'s `inner` selects the content the table keys it by.
 
-use super::StateFailure;
+use super::super::relation::Parts;
+use super::{StateFailure, truth_tag};
 use super::values::{Step, ValueId};
 use crate::semantic::model::{
-    CheckedElement, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, DerivedConst,
+    CheckedConst, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, DerivedConst,
     IntegerType, MeasureCell, MeasuredKind,
 };
 
-/// What a path names: a value of one checked type, or a run of elements of
+/// What a path names: a value of one checked type; the number of the variant
+/// a value holds, of how many the value's type has; or a run of elements of
 /// one type (a range, a page, a window part, one `Segments` segment, or the
 /// storage a range-reference parameter names), which has no checked type of
 /// its own and whose element a subscript selects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Named {
     Value(CheckedType),
+    Tag(u32),
     Run(CheckedType),
 }
 
 impl Named {
-    /// The checked type of the value named, where it is a value.
+    /// The checked type of the value named, where it is a value: a variant's
+    /// number is read as a `u32`.
     pub(super) const fn ty(self) -> Option<CheckedType> {
         match self {
             Self::Value(ty) => Some(ty),
+            Self::Tag(_) => Some(CheckedType::Integer(IntegerType::U32)),
             Self::Run(_) => None,
         }
     }
@@ -45,6 +50,44 @@ impl Types<'_> {
             return None;
         };
         self.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind)
+    }
+
+    /// How many variants a value of `ty` may hold: two for `Bool`, an
+    /// enum's variants; none for any other type.
+    fn variants(&self, ty: CheckedType) -> Option<u32> {
+        match ty {
+            CheckedType::Bool => Some(2),
+            _ => match self.nominal(ty)? {
+                CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
+                _ => None,
+            },
+        }
+    }
+
+    /// The parts a value equality of two values of `ty` relates [OP-16].
+    pub(crate) fn parts(&self, ty: CheckedType) -> Parts {
+        let fields = |fields: &[CheckedField]| {
+            (0..).zip(fields).map(|(ordinal, field)| (ordinal, field.ty)).collect::<Vec<(u32, _)>>()
+        };
+        match ty {
+            // [REL-3] a value of a type parameter is taken as an integer.
+            CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_) => Parts::Integer,
+            CheckedType::Unit => Parts::Struct(Vec::new()),
+            CheckedType::Bool => Parts::Enum([true, false].map(|truth| (truth_tag(truth), Vec::new())).to_vec()),
+            CheckedType::Array { element, length } => match (self.element_type(element), length) {
+                (Some(element), CheckedConst::Value(length)) => Parts::Array(length, element),
+                (Some(element), _) if !matches!(self.parts(element), Parts::Opaque) => Parts::Unlisted,
+                _ => Parts::Opaque,
+            },
+            _ => match self.nominal(ty) {
+                Some(CheckedNominalKind::Struct { fields: parts }) => Parts::Struct(fields(parts)),
+                Some(CheckedNominalKind::Enum { variants }) => {
+                    Parts::Enum(variants.iter().map(|variant| (variant.tag, fields(&variant.fields))).collect())
+                }
+                Some(CheckedNominalKind::Box { content, .. }) => Parts::Struct(vec![(0, content.read())]),
+                _ => Parts::Opaque,
+            },
+        }
     }
 
     /// Whether `ty` is a `Box` [TYPE-9], whose content a path reaches by
@@ -98,7 +141,7 @@ impl Types<'_> {
                 _ => return Err(none()),
             },
             (Named::Value(ty), Step::Deref) => match self.nominal(ty) {
-                Some(CheckedNominalKind::Box { referent, .. }) => Named::Value(*referent),
+                Some(CheckedNominalKind::Box { content, .. }) => Named::Value(content.read()),
                 _ => return Err(none()),
             },
             // [REF-4] a subscript of a `Segments` selects one segment, and
@@ -145,8 +188,9 @@ impl Types<'_> {
                 Named::Value(CheckedType::Integer(IntegerType::U64))
             }
             // [REL-1] a variant's number, read as an integer.
-            (Named::Value(_), Step::Tag) => Named::Value(CheckedType::Integer(IntegerType::U32)),
+            (Named::Value(ty), Step::Tag) => Named::Tag(self.variants(ty).ok_or_else(none)?),
             (Named::Value(_), Step::All)
+            | (Named::Tag(_), _)
             | (
                 Named::Run(_),
                 Step::Field(_)

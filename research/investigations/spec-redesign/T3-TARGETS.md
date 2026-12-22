@@ -103,10 +103,11 @@ lines of section 4.2, which moved into `t3.jsonl`: `ent2-pos-indexed-writable-go
 `ent5-pos-element-reference-selector-alias` and `ent5-pos-element-set-rhs-selector-write`. For every other line that
 named C2, C3 and C4, the last column now gives the verdict the draft's rules give on that commit and what the line
 waits for. Twelve entries of `t3.jsonl` that the new checker did not reach moved out of the ledger, with every
-other family's, to `NEW-CHECKER-PENDING.md`, which lists the ones there still; item 1654 moved seven back, and
-`type11-neg-received-value-keeps-debt` and
+other family's, to `NEW-CHECKER-PENDING.md`, and none is there now: item 1653 moved three back and item 1654
+six, and `type11-neg-received-value-keeps-debt` and
 `type11-pos-call-result-sealed-at-receiver` reached their targets in #796's fourth judgment of them (fast run
-48118630365) and are back in `t3.jsonl`.
+48118630365) and are back in `t3.jsonl`. The line of section 4.1 `fn8-neg-disjunctive-guard-through-rebound-alias`
+moved into `t3.jsonl` once a computed truth value was what it states.
 
 #842 let the new checker decide, under the draft's rules, functions with local and loop header invariants and
 certificates. 41 lines then reached their targets and moved into `t3.jsonl`, their rows deleted below: 26 that this
@@ -117,11 +118,10 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`). #842 al
 reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cases below and the redesigned target of
 `fn9-neg-enum-generic-nondata-instance` wait here, each row saying for what.
 
-### 4.1 Cases of the manifest (41)
+### 4.1 Cases of the manifest (40)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `fn8-neg-disjunctive-guard-through-rebound-alias` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `fn8-neg-formal-requirement-place-unbounded-subscript` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn8-neg-requires-noncopy-cvt-local` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-affine-composite-unit-coefficient` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |

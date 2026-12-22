@@ -3,10 +3,10 @@
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
 verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
-ledger entries below, 84 at first and 8 now, then missed their target in the ledger test
+ledger entries below, 84 at first and 2 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
-none because it accepts what its target rejects. The owner chose to merge #796
+none then because it accepts what its target rejects. The owner chose to merge #796
 with these lines moved here, each with what the new checker gives and the fact
 it does not derive, and to bring them back in a work of their own
 (`i1_questions` of #796, question `ledger-misses-from-the-new-checker`,
@@ -77,7 +77,12 @@ into their ledger files, each reaching its target as `ledger/<id>` (fast runs
 50802788599 and 50803552253). The two `free_empty` lines of "A window's length
 after a library call" stay: the new checker rejects them at the right site
 and cites REL-6, while their target cites OP-14, a choice of the draft's that
-item 1682 takes up.
+item 1682 takes up. The 22 lines left were judged again on
+commit 5f7a5f701, which is c435da87a with those lines back, after a computed
+truth value got what it states as its definition and a variant's number became
+one value of its own (fast run 51058448493): `fn9-pos-result-conditional-joins`
+reached its target and is back in `t3.jsonl`; the others missed with the rule
+their row gives, but `fn9-neg-result-empty-forward`, which is now accepted.
 Item 1652 gave the exact values at constant operands, the conversions' domains
 at constants and type parameters, the shift's quotient and the payload of a
 checked conversion (its
@@ -86,9 +91,9 @@ lines they missed moved back into their ledger files. The whole ledger walk
 with those lines passed on commit 684f4e23d, a prototype of that change
 (run 51050608550).
 Item 1654 gave the facts of a variant and of a routed postcondition through a
-join (the record's cause H): seven lines moved back into `t3.jsonl`, each
-missing its target before (fast run 51052994307) and reaching it after (fast
-run 51052995691).
+join (the record's cause H): the last six lines of that group moved back into
+`t3.jsonl`, each missing its target before (fast run 51052994307) and reaching
+it after (fast run 51052995691).
 
 ## What the new checker does not derive
 
@@ -101,22 +106,3 @@ Releasing a window with `free_empty` whose length is not proved zero: the new ch
 | `op14-neg-free-empty-nonempty-window` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage == 0_u64` |
 | `prov6-neg-an-empty-run-release-needs-a-proof` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == 0_u64` |
 
-### A boolean's origin (5)
-
-A boolean's origin: a `Bool` a comparison or a `bor` computed, passed to a requirement that names it, is not related to the comparison it holds, so `requires value;` or a disjunctive requirement is not derived.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-| `ent4-pos-origin-affine-child` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `bnot(a part of a value the program computes == 0_u32)` |
-| `ent4-pos-origin-boolean` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `a part of a value the program computes == 0_u32` |
-| `ent4-pos-origin-nested` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `band(a part of a value the program computes == 0_u32, a relation that always holds)` |
-| `fn8-pos-disjunctive-guard-through-exact-alias` | `t3.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `bor(i < a value a parameter held at entry, i == 0_u64)` |
-| `fn8-pos-opaque-guard-survives-holder-rebinding` | `t3.jsonl` | Accept | reject [REL-6] UndischargedRelation: `bor(a^ == 1_u64, a^ == 3_u64)` |
-
-### A value equality over a struct (1)
-
-A value equality over a struct [OP-16]: the requirement `left == right` over two struct parameters is not derived from the caller's equal arguments.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-| `op16-pos-requires-struct` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == a value a parameter held at entry` |
