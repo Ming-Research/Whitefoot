@@ -1546,6 +1546,72 @@ still checks that both facts reuse `B` directly.
 passed both implications and their controls. Neither clause of
 `TransfersExtend` takes an arrival as a premise.
 
+### The read through a reference in piece 1 (item 894)
+
+`Act.readThrough`, the read of a place through a reference's current
+target, came with 3eb3350f1 (Lean call arguments that read a rebound
+reference's current target), after item 510 wrote the piece statements.
+None of `ValueActsCovered`, `EdgeActsCovered` and `WriteKeepsCovered`
+listed it, while `SourceFactsHold` leaves out only `.write` and
+`.through`, so the composition could not have given `SourceFactsHold`
+for that act from the pieces. The read makes a value as `.read` does and
+changes no root or store, so `ValueActsCovered` lists it now and piece 1
+proves it. `ActTaken`'s case supplies what its proof reads: the
+reference is valid, the selected targets are one, `throughPlace` gives
+the place, and the new value's content is what the store holds there.
+The fault is a missing case, not a false statement, so it has no
+counterexample section. Piece 1 also proves
+`ValueActsCovered → EdgeActsCovered → SourceFactsHold` by cases on the
+act (`sourceFactsHold_of_pieces`), so a constructor of `Act` that neither
+statement lists fails the build of the change that adds it.
+
+### A read that names an older value (item 894)
+
+`ReusedReadNoContent` (`Fixtures/StateCounterexamples.lean`) refuted
+`ValueActsCovered`. A read of a version along a path that an older value
+already reads names that value again (`readVer`) and publishes its type's
+facts over it, and `FactsHold` asks that a value a type fact names has a
+content. Such a read makes no node, so `NewNodesTaken` asked nothing of it,
+and `ActTaken`'s read case asked besides only that the root is valid and
+that the read is a version read. A well-formed state may hold an older read
+with no fact over it whose content is missing at the arrival: the read `r1`
+of `a`'s version at `i`, with `i` at 5 and two elements in `a`. That arrival
+is covered, the read of `a` at `i` names `r1` again, and no valuation that
+keeps the old contents gives `r1` one. `ActTaken`'s read case now also asks
+that the value the read names, `canon name` in the state after it, has a
+content, as the machine's read was made there. With `i` at 1 the section's
+control is covered after the read. The other acts that name an older value
+need no such premise: a row's alias adds no fact, a read through a
+reference states the content of the value it names, and a constant's read
+gives its one version's content.
+
+### The extent of a reference to a formal's part (item 894)
+
+`FormalExtent` (`Fixtures/StateCounterexamples.lean`) refuted
+`ValueActsCovered`. A formal's version agrees with the store only at the
+positions its rows and relations observe, and `versionRead` decides whether
+a path is among them by comparing a subscript with the entry version of the
+position's name. Nothing in a well-formed state keeps that name apart from
+the named constants, whose observation reads the constant instead. In the
+section's state the row `p^[N]` observes position 8 of an array of two,
+while the subscript `i` reads a version named as `N`'s entry version and
+holds 1. The array at position 1 has grown from one element to two since
+entry, which no observation sees, so the arrival is covered. Forming
+`&p^[i]` measures the extent 2 in the store (`extentAt`), the length of the
+new reference is measured of the version's read, 1, and the formation's
+fact that the two are equal is false.
+
+`ActTaken`'s formation case now also asks, for a formal root and a captured
+extent, that the value whose length is taken holds what the store holds at
+the place `extentAt` measured (`extentRead`). A read through a reference
+already states the content of the value it names in the same way. An
+ordinary root's version is compared whole with the store, so piece 1 proves
+the equality there and `extentRead` asks nothing. The premise is owed with
+the rest of `ActTaken` by SAFE-2's assembly (L14 by the skeleton), from the
+observation of a formal's selected path in the states a program reaches,
+where no parameter is named as a constant. Before the element grows, the
+section's control is covered after the formation.
+
 ### The return read sources (item 902)
 
 `CallReadSources` asked of each referent read of a selected return clause
@@ -2126,7 +2192,8 @@ main the formation test in `entryInvariants` is to be removed, and
 
 The names the entry state maps are those its clauses read, the invariants'
 included, and the root of each read it requests, the names
-`ValuesForCovered` asks to contain those roots; before, an invariant's constants were requested and not named.
+`ValuesForCovered` asks to contain those roots; before, an invariant's
+constants were requested and not named.
 
 ### The reads of the entry's clauses (item 898)
 
@@ -2207,8 +2274,8 @@ when that root is itself a formal referent.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `WriteKeepsCovered` (2) | prem `CoversUnder`; prem `ActTaken` (`sameBut`) | prem `CoversUnder`; a write adds no join (`addNode_joins`, `setRoot_joins`) | the written root: prem `Act.formedIn` (typed version), `ActTaken` (`placeUnder`, `WriteGives`, the store's `put`, and for a through write `referenceValid` and the unique `RefTarget.selected` target checked by `throughPlace` and used by `Ver.cond`); apply the selected-path update lemma. For other roots use `ActTaken` (`PlaceApart`), the disjoint observation lemma, `setRoot_rootVer_ne` and `content_sub` under `TransfersExtend` | prem `ActTaken` (`StoreTyped`) | prem `CoversUnder`, `ActTaken` (`sameBut`); `content_sub`; prem `Act.formedIn` (the new version is no entry version) | prem `CoversUnder`; stable transport under `TransfersExtend` with constants preserved by the write | none (`addNode_facts`, `setRoot_facts`) | `TransfersExtend` |
 | `EdgeActsCovered` (2) | prem `CoversUnder`; prem `ActTaken` gives the new root's place and preserves other places and choices, for a binding and for an atomic statement's entry. Apply the `placementFresh` argument above to both, and for an atomic entry `StoreRootApart`, which keeps every old root's place and capture off the object's store root. A scope end and the other cases have `a' = a` | prem `CoversUnder`; `addNode_joins`, `setRoot_joins`, `addFact_joins`; a scope end keeps `joins` | a binding: prem `ActTaken` (the store's `put` of the bound value's content, `FreshPlacement`); an atomic entry: prem `ActTaken` (the store at the root's place holds the new version's content and is unchanged under every other store root, and `StoreRootApart` puts every old root and capture under such another store root); a scope end: the root leaves `roots` and the others keep their versions; the others: `a' = a`; `content_sub` under `TransfersExtend` | a binding and an atomic entry: prem `ActTaken` (`StoreTyped`); the others: prem `CoversUnder`, `addFact_tyOf` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; stable transport with constant agreement (`ConstantsKept` in `ActTaken`) for a binding and an atomic entry, otherwise `holds_sub`, under `TransfersExtend` | a branch: `nodeKinds` gives value operands for the expanded row, prem `ActTaken` (the condition holds its truth and has the truth type), laws `row_cmp`, `row_truth`, `row_query`, `truth_variants`; an arm: prem `ActTaken` (its facts hold), `holds_sub`; a counted binder's edge uses `ActTaken` (`HeldAt` for the binder and upper bound), `ValuesForCovered` for the type facts and `ActTaken` for the comparison; an atomic entry: `Act.formedIn` supplies `atomicInvariant?` for each clause, prem `ActTaken` (the invariants it adds hold; `NewNodesTaken` for its read's content), `typeFacts_hold` for that read's type facts; a scope end: none | `TransfersExtend` |
-| `ValueActsCovered` (1) | prem `CoversUnder`; prem `ActTaken` (`a' = a`) | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | `nodeKinds` puts every existing root version among the old nodes (`MissingAllocation`), prem `CoversUnder` (`a' = a`; `addValue_roots`, `addFact_roots`. For a constant use `constantFormed` and the placed `base` in `ActTaken` as in `ConstantRoot`); `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addValue_rootVer`, `addFact_tyOf`, `tyOf_of_mem`. For a constant use the typed declaration content in `ActTaken` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | a value's type uses prem `ActTaken` (`NewNodesTaken` supplies its content), `inTypeRange_of_typed`, `typeFacts_hold` and law `parts`; a row's: `NewNodesTaken` (its value defined), law `row_facts`; a measure's: law `measures`; a constant's: prem `ActTaken` (the stored content agrees with the folded integer), law `const_bounds`; formation and payload reads use `CoversUnder`, the resolved target type, validity and `NewNodesTaken`. For extents combine `extentAt` with `referencePath`, `readVer`, `nodeKinds` and law `same_ty` before applying `measures`, or use `independentRead` (`ReusedExtent`, `IndependentExtent`). For a subrange `rangeAt` uses `validReferenceSource`, REF-2 validity and `sameHeld` on the stored capture or the last temporary range binding (`ParentValidity`, `TemporaryCapture`) | `TransfersExtend` |
-| `SourceFactsHold` (composition) | `ValueActsCovered` or `EdgeActsCovered`, by the act's case | as before | as before | as before | as before | as before | as before | `TransfersExtend` |
+| `ValueActsCovered` (1) | prem `CoversUnder`; prem `ActTaken` (`a' = a`) | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | `nodeKinds` puts every existing root version among the old nodes (`MissingAllocation`), prem `CoversUnder` (`a' = a`; `addValue_roots`, `addFact_roots`. For a constant use `constantFormed` and the placed `base` in `ActTaken` as in `ConstantRoot`); `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addValue_rootVer`, `addFact_tyOf`, `tyOf_of_mem`. For a constant use the typed declaration content in `ActTaken` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | a value's type uses prem `ActTaken` (`NewNodesTaken` supplies its content), `inTypeRange_of_typed`, `typeFacts_hold` and law `parts`; a row's: `NewNodesTaken` (its value defined), law `row_facts`; a measure's: law `measures`; a constant's: prem `ActTaken` (the stored content agrees with the folded integer), law `const_bounds`; formation and payload reads use `CoversUnder`, the resolved target type, validity and `NewNodesTaken`; a read through a reference uses prem `ActTaken` (`referenceValid`, the one selected target, `throughPlace` and the stored content) and `NewNodesTaken` for a new `refRead` value, and where it reuses an older one, that value's type facts. For extents combine `extentAt` with `referencePath`, `readVer`, `nodeKinds` and law `same_ty` before applying `measures`, or use `independentRead` (`ReusedExtent`, `IndependentExtent`), and for a formal root `extentRead` (`FormalExtent`). For a subrange `rangeAt` uses `validReferenceSource`, REF-2 validity and `sameHeld` on the stored capture or the last temporary range binding (`ParentValidity`, `TemporaryCapture`) | `TransfersExtend` |
+| `SourceFactsHold` (1, from the pieces' statements) | `ValueActsCovered` or `EdgeActsCovered`, by the act's case (`sourceFactsHold_of_pieces`) | as before | as before | as before | as before | as before | as before | `TransfersExtend` |
 | `EntryCovered` (5) | the valuation the piece builds: the arrival's places and choices, the parameter values and projected referent snapshots (prem `EntryArrival`) | the entry state names no join (`addNode_joins`, `addFact_joins`; `ValuesForCovered` for its reads) | prem `EntryArrival` (placed parameters, exact captures and available selected contents) | prem `EntryArrival` (typed parameters and present referent projections) | prem `EntryArrival` (`a.entry = a.store`) | none: the entry state is the first | requirements: prem `EntryArrival` (they hold in `entryFrame` and `EntrySig.formed` supplies formation), `ReadMapMeans`, `ValuesForCovered`; REL-3's invariants: the same as the requirements, over the clause with its binder replaced (prem `InvariantsAtEntry` in `entryFrame`); type facts use `ValuesForCovered` with `HeldAt` from `EntryArrival` for parameters and actual selections; constants: prem `EntryArrival` (`ConstantsInStore`) | not concluded; `TransfersExtend` gives it to the composition |
 | `LocalInvariantHolds` (11) | prem `CoversUnder` | prem `CoversUnder`; `addFact_joins` | prem `CoversUnder`; `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addFact_tyOf` | prem `CoversUnder`; `content_sub` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | Use prem `out v` and `CoversUnder` to specialize `ReadsAvailable` to `v` for `ReadSources`. Use `DerivesSound`, `ReadsHeld`, `coversUnder_models` and `ReadMapMeans` for the invariant. The read's type facts use `ValuesForCovered` with `HeldAt` from `heldAt_of_readsHeld` for names distinct from constants | `TransfersExtend` |
 | `JoinKeepsCovered` (6) | prem: the input's covering valuation, `a.took j = some i` | the input's covering; law `theory_sound` (the basis leaves out no input whose facts hold, so `i` remains); prem `joinFormed` (no input names `j`) | kept versions: the input's covering, `content_sub` under `TransfersExtend` (the join extends the input for the valuations that took it); joined versions: the input's covering, read through the version input `i` passes, prem `joinFormed` (one node to a name) | the input's covering; prem `joinFormed` (versions of one type) | the input's covering; `content_sub` | the input's covering, `holds_sub` under `TransfersExtend`; another input's facts hold under its own input's literal, which the valuation does not meet | bounds use `JoinBoundsHold` and law `theory_sound`. Joined values use `typeFacts_hold` and the chosen input's `CoversUnder` and `readPlain` for a content, for a binding and for a measure | `TransfersExtend` |
@@ -2330,7 +2397,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 
 | Block | Item | File | Proves | May take as premises |
 | --- | --- | --- | --- | --- |
-| 1 | 894 | `Values.lean` | `ValueActsCovered` | `TransfersExtend` |
+| 1 | 894 | `Values.lean` | `ValueActsCovered`, and `SourceFactsHold` from it and `EdgeActsCovered` | `TransfersExtend`, `EdgeActsCovered` |
 | 2 | 895 | `Edges.lean` | `WriteKeepsCovered`, `EdgeActsCovered` | `TransfersExtend`, `ValuesForCovered` |
 | 3 | 896 | `Extend.lean` | `TransfersExtend`, from the formation premises (`Act.formedIn`, `HeaderInfo.formedIn`, `CallInfo.formedIn`, `joinFormed`) and the three naming laws | none |
 | 4 | 897 | `ReadMap.lean` | `ReadMapMeans`, `ValuesForCovered` | `TransfersExtend` |
