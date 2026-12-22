@@ -12,7 +12,7 @@ use crate::semantic::check::TypeContext;
 use crate::syntax::NodeId;
 use crate::{
     NodePath, Production, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind,
-    SemanticLocation, SemanticRule, StaticObligationDisposition,
+    SemanticLocation, SemanticRule, StaticObligationDisposition, UnsupportedSemanticFeature,
 };
 
 use super::super::entailment::{
@@ -459,9 +459,10 @@ impl<'unit> TypeContext<'unit> {
     /// their rule's rank; the relations of FN-9, decided at the exits, follow
     /// in source order. A record left unanswered while another is answered
     /// undischarged is that failure's consequence: the engine stops judging
-    /// what a failed obligation guards. Unanswered records alone, or a
-    /// judgment answering none, are the checker and the engine disagreeing,
-    /// and the function is not accepted.
+    /// what a failed obligation guards. Where the range walk then proved that
+    /// obligation, a guarded record it did not prove too is an unsupported
+    /// form. Unanswered records alone, or a judgment answering none, are the
+    /// checker and the engine disagreeing, and the function is not accepted.
     ///
     /// This is the active checker's verdict under either rule set: a bodyless
     /// [FN-4] query and the replay of a callee's rejection read it.
@@ -559,10 +560,30 @@ impl<'unit> TypeContext<'unit> {
         }
         #[cfg(test)]
         super::super::kernel::state::recording::answered(function, None);
-        if inconclusive.is_empty() && entailment.answers.iter().any(Option::is_none) {
-            return Err(SemanticCompilerFailure::ObligationContract.into());
+        if !inconclusive.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let unanswered = function
+            .obligations
+            .iter()
+            .zip(&entailment.answers)
+            .enumerate()
+            .find(|(index, (_, answer))| answer.is_none() && !discharged.contains(index));
+        match unanswered {
+            None => Ok(()),
+            // The flow judges nothing a bound it left unproved guards, and the
+            // range walk then proved that bound.
+            Some((_, (record, _))) if !discharged.is_empty() => {
+                let node = self
+                    .declarations
+                    .tree
+                    .node_with_path(&record.site)
+                    .ok_or(SemanticCompilerFailure::ObligationContract)?;
+                self.declarations
+                    .unsupported(UnsupportedSemanticFeature::RangeOrdinaryGoal, node)
+            }
+            Some(_) => Err(SemanticCompilerFailure::ObligationContract.into()),
+        }
     }
     /// The issue one undischarged record reports: its rule selects the kind,
     /// and the record with the judgment that answered it fill it in.
