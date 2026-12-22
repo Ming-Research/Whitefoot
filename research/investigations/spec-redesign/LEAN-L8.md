@@ -244,7 +244,8 @@ read premise of `DerivesSound`.
   makes `v` and the encoded version and path (`read v` when an
   alias occupies the name), a reference parameter's value `&x`, a
   constant's version `K` and the constant, an exit view's roots and
-  versions `exit` (its roots also apart from the roots a node reads), and what a join, a header or a call makes the join's,
+  versions `exit` (its roots, and those of a call's view of its arguments,
+  also apart from the roots a node reads), and what a join, a header or a call makes the join's,
   header's or call site's name and a space. `State.fresh` keeps an act's
   names out of those forms and off every named const, the formation
   premises keep a join's, a header's and a call's names off the nodes they
@@ -1577,7 +1578,8 @@ reads `bt` from the `Branch` payload and the continuation covers a `Jump`.
 
 ### The roots of the exit's view and the parameters' contents (item 903)
 
-Proving piece 10 found two faults in shared definitions. In both, every
+Proving piece 10 found two faults in shared definitions, `ExitViewRoot` and
+`ExitParameterContent`. In both, every
 premise of `ExitDerivedGivesReturn` held and the exit's view described no
 frame, so a sound derivation could derive anything in it. The sections of
 `Fixtures/StateCounterexamples.lean` take the postcondition `result <= 4`
@@ -1590,6 +1592,11 @@ at a returned 5.
   place, and the reference lost its content. `State.nodeRoots` lists the
   roots whose places a state's nodes read, and both definitions now name
   each new root apart from those too.
+- **`CallArgumentRoot`.** `callArgView` (`StateAcceptance.lean`), the view a
+  call's requirements are derived in, named its arguments' roots in the same
+  way and had the same fault: an argument 5 passed where a requirement asks
+  `p <= 4`. No statement of part L8 reads this view, so the proofs did not
+  show it. It now names each root apart from `State.nodeRoots` too.
 - **`ExitParameterContent`.** `ExitReturnFrame` gave each parameter's entry
   the parameter's type and the entry store's content, and did not say that
   the content is a value of the type. `CoversUnder` types the entry store
@@ -1598,10 +1605,10 @@ at a returned 5.
   such a referent. `ExitReturnFrame` now asks each parameter's content to
   be a value of the parameter's type, as it asks of the result's.
 
-The second correction strengthens a premise. The assembly of SAFE-2, which
+The correction of `ExitReturnFrame` strengthens a premise. The assembly of SAFE-2, which
 builds the frame of the return, supplies it from part L3's typing of the
-activation's entry store. The first changes only names: where no node reads
-a root of the form `exit ...`, both definitions give the states they gave
+activation's entry store. The others change only names: where no node reads
+a root the view would name, the three definitions give the states they gave
 before.
 
 ## What item 510 merged and what it hands on

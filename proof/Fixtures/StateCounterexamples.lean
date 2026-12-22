@@ -1,6 +1,7 @@
 import Fixtures.States
 import Whitefoot.Interface.Relations
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateAcceptance
 
 /-!
 # Instances that show why part L8's statements read as they do
@@ -38,8 +39,8 @@ The sections from `ConditionalFact` on, together with `UntakenRange`,
 exercise type ranges, guarded facts, and the premises on reads and frames. `UnreadName`, `IllTypedFrame` and `IllTypedReferent`
 are of what the statements ask of the derivation (`DerivesSound`), and
 `IllTypedEntry`, `ExitEntryType` and `ExitParameterContent` of what the
-exit's view needs of the frame of the return, and `ExitViewRoot` of the
-roots that view names. `ConsumedInvariant`, `ConsumedHeader`,
+exit's view needs of the frame of the return, and `ExitViewRoot` and
+`CallArgumentRoot` of the roots that view and a call's name. `ConsumedInvariant`, `ConsumedHeader`,
 `ConsumedReferent`, `ConsumedBinder` and `ConsumedAtExit` are of the
 premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
 `CallReturned`, `frameReads`). `OtherStrandWrites` is of what a step of
@@ -2671,6 +2672,63 @@ def oldView : St :=
 #guard (modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
 
 end ExitViewRoot
+
+/-! ## REL-6 at a call: a root of the caller's view that a reference still selects
+
+`callArgView` gives each nonliteral argument a binding with a root of its
+own, and named that root apart from the roots the state holds alone, as the
+exit's view did (`ExitViewRoot`). The root `call argument p` leaves scope
+while `k` holds a reference to it, and the call passes 5 to `p`. The state at
+the call covers the arrival, but the old view (`oldView`) gave the argument
+that root again and described no frame in which `k` and the argument hold
+what they hold. A sound derivation could derive in it the requirement
+`p <= 4`, false of the argument. `callArgView` now names each root apart from
+`State.nodeRoots` too. -/
+
+namespace CallArgumentRoot
+
+def info : CallInfo stSetting :=
+  { callee := "g",
+    contract := { params := ["p"], result := "result", requires := [.rel (.cmp .le (n "p") (lit 4))], ensures := [] },
+    values := [("p", "arg")], result := "gr", resultTy := u64, site := "call g" }
+
+def beforeActs : List (Act stSetting) :=
+  [.lit "one" (u 1) u64, .declare "t" "call argument p" "one" "t0",
+   .form "r" "call argument p" [] (T.ref u64) none, .declare "k" "k" "r" "k0", .leave "call argument p",
+   .own "arg" u64]
+
+def atCall : St := (stateAtEntry stSetting (sig [])).applyAll beforeActs
+
+def a : ArrivalAt stSetting := arrive [("k", .ref (pl "call argument p"))]
+def v : SValuation := witness a [] [("arg", o 5)]
+
+/-- The frame a view of the call describes, its argument's binding named `x`. -/
+def callFrame (x : String) : RelFrame stSetting.toRelSetting :=
+  { entry := a.entry, now := a.store, history := a.history,
+    roots := [entryOf x u64 (o 5), entryOf "k" (T.ref u64) (.ref (pl "call argument p"))] }
+
+/-- The caller's view as it was: the argument's root apart from the state's names and roots alone. -/
+def oldView : St :=
+  let root := atCall.unused "call argument p" (atCall.names.map (·.1))
+  atCall.declare root root "arg" (atCall.unused "call version p" [root])
+
+def view : St := (callArgView atCall info).1
+
+#guard (stateAtEntry stSetting (sig [])).actsFormed beforeActs && atCall.WellFormed
+#guard covered atCall a v
+#guard atCall.nodeRoots == ["call argument p"] && (atCall.rootVer "call argument p").isNone
+#guard oldView.names.lookup "call argument p" == some "call argument p"
+#guard modelsProblems oldView (callFrame "call argument p") (viewValuation atCall oldView v) ==
+  ["the root k", "the store at the root k"]
+#guard modelsProblems oldView (callFrame "call argument p") v == ["the store at the root call argument p"]
+#guard view.names.lookup "call argument p'" == some "call argument p'"
+#guard (modelsProblems view (callFrame "call argument p'") (viewValuation atCall view v)).isEmpty
+-- The requirement the call owes in the view is false of the argument.
+#guard (owedAtCall info.contract (callArgView atCall info).2).all fun
+  | .holds _ _ s _ => !decideStated stSetting.toRelSetting (callFrame "call argument p'") s
+  | _ => false
+
+end CallArgumentRoot
 
 /-! ## LocalInvariantHolds: an invariant over a name whose root holds no value
 

@@ -113,15 +113,18 @@ def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt
 `State.valuesFor` reads binding names. Give each nonliteral a fresh binding
 to its evaluated value, so a later argument can change the original root
 without changing that value. For a reference this preserves the captured
-path and reads its target at the version just before the call. Only the
-requirement check sees these bindings. -/
+path and reads its target at the version just before the call. Each
+binding's root is named apart from the roots the state's nodes read, as the
+exit's view names its roots (`exitView`), so no node's content reads the
+place of a root that has none. Only the requirement check sees these
+bindings. -/
 def callArgView (st : State σ) (info : CallInfo σ) : State σ × List Term :=
   info.contract.params.foldr (fun x (acc : State σ × List Term) =>
     let (view, args) := acc
     let actual := info.values.lookup x <|> info.refs.lookup x
     match actual.map st.termOf with
     | some (.name v) =>
-      let root := view.unused ("call argument " ++ x) (view.names.map (·.1))
+      let root := view.unused ("call argument " ++ x) (view.names.map (·.1) ++ view.nodeRoots)
       let ver := view.unused ("call version " ++ x) [root]
       (view.declare root root v ver, .name root :: args)
     | some literal => (view, literal :: args)
