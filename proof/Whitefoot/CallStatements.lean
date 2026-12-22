@@ -145,7 +145,7 @@ def RowApartSound : Prop :=
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r → ResolvedOverlapSound c env r → ConstArgsUnwritten prog →
     CoversSelectCallPlaces c env prog r → EntryReferentsApart c env prog r →
-    ParametersMissOpenedStates c env r → RowApartHolds c env prog r
+    ParametersMissOpenedStates c env prog r → RowApartHolds c env prog r
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere.
 Given that OWN-7's `disjoint` verdicts over the state's answers are true

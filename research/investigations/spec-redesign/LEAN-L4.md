@@ -1165,7 +1165,7 @@ In the model:
 - The answer is `Query.apart`'s. `rootsApart` still leaves the pair undecided,
   since it reads no body. `apartGround` accepts the pair of a reference parameter
   of the body and the state of one of its statements with no row entry, and part
-  L6's `rowApart` answers it so.
+  L6's `rowApart` answers it so, for the same pairs (`besideOpened`).
 - The ground is checked of each realized step. `atomicSources` and
   `Body.refsOutsideState` read every reference parameter, where they read only
   those the row reaches. A function that passes on a parameter its row does not
