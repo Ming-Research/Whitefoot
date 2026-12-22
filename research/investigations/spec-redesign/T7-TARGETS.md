@@ -126,7 +126,7 @@ not posed and their rows stay inferred.
 | --- | --- | --- | --- |
 | `par2-run-sum-counts-natural` | `sum_scalars` and `sum_fields` | given | each cell is written by unsigned `+sat` with a value that reads no accumulated cell: a pair of accumulating accesses [PAR-1], accumulation by values [PAR-4], identity 0; certain |
 | `par2-run-sum-counts-reads-another-accumulator` | `sum_scalars` and `sum_fields` | not given | the value added to `entries` reads `contexts`, an accumulated cell, so [PAR-4] gives no accumulation and the iterations' accesses to it overlap [PAR-1]; certain |
-| `par2-run-emit-fragments-natural` | `emit_fragments` | not given | the loop's call counts as `place_back`'s declared row [EFF-5], whose window is marked left and holds the row's content after the step, so each iteration writes the whole window `out^.inner` and the two iterations' writes meet [PAR-1]; certain |
+| `par2-run-emit-fragments-natural` | `emit_fragments` | not given | the loop's call counts as `place_back`'s declared row [EFF-5], which writes `out^.inner.len`, so the two iterations' writes of it meet [PAR-1]; certain |
 | `par2-run-emit-fragments-reads-the-previous-slot` | `emit_fragments` | not given | an iteration reads the slot the previous one wrote, so a write and a read overlap [PAR-1]; certain |
 | `par3-pos-certificate-over-ordered-runs` without its `apart` certificate | `align_lines` | given only where the derivation proves the ordered runs apart from the requirement; inferred | [PAR-1], [PAR-2]; with the certificate, [PAR-3] asks the derivation for the same proof |
 | `par3-neg-certificate-over-sorted-starts` without its certificate | `align_lines` | not given | the requirement orders only the runs' starts, so two runs may share an item [PAR-1] |

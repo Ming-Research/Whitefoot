@@ -295,7 +295,7 @@ fn storage_free(
     }
     seen.insert(value, false);
     let free = match state.node(value) {
-        Node::Constant(_) => true,
+        Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) => true,
         Node::Operation { operands, .. } => operands
             .iter()
             .all(|operand| storage_free(state, constants, *operand, seen)),
@@ -439,7 +439,7 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
         Node::Offset { value, .. } => operands.push(*value),
-        Node::Opaque(_) | Node::Constant(_) | Node::Unspecified | Node::Iteration(_) => {}
+        Node::Opaque(_) | Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Unspecified | Node::Iteration(_) => {}
         #[cfg(test)]
         Node::WaitParameter(_) => {}
     }
