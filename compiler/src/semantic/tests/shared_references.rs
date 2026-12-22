@@ -10,26 +10,61 @@ use crate::semantic::places::sets::counted::{self, Work};
 /// A function that writes both of its references.
 const PUT: &str = "fn put(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {\n  set first^ = 1_u64;\n  set second^ = 2_u64;\n  return unit;\n}\n\n";
 
-/// A write through a reference that takes one of two fields at each level.
-fn fields(levels: usize) -> String {
-    let types = (1..=levels)
+/// The structs of a descent through one of two fields at each level, down to
+/// `leaf`.
+fn field_types(levels: usize, leaf: &str) -> String {
+    (1..=levels)
         .map(|level| {
             let below = if level == 1 {
-                "u64".to_owned()
+                leaf.to_owned()
             } else {
                 format!("T{}", level - 1)
             };
             format!("struct T{level} {{\n  a: {below};\n  b: {below};\n}}\n\n")
         })
-        .collect::<String>();
+        .collect()
+}
+
+/// The references `name` takes at each level of that descent.
+fn field_steps(levels: usize, name: &str) -> String {
+    (0..levels)
+        .rev()
+        .map(|level| {
+            let above = level + 1;
+            format!("  let {name}{level} = &{name}{above}^.a;\n  if n > {level}_u64 {{\n    set {name}{level} = &{name}{above}^.b;\n  }}\n")
+        })
+        .collect()
+}
+
+/// `body` below a reference `q0` that takes one of two fields at each level.
+fn fields(levels: usize, leaf: &str, body: &str) -> String {
+    let (types, steps) = (field_types(levels, leaf), field_steps(levels, "q"));
+    format!("{types}fn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}{body}  return unit;\n}}\n")
+}
+
+/// An observation held through such a reference in an atomic statement whose
+/// block writes beside it.
+fn held(levels: usize) -> String {
+    let (types, steps) = (field_types(levels, "u64"), field_steps(levels, "q"));
+    format!("{types}struct State {{\n  top: T{levels};\n  visits: u64;\n}}\n\nfn observe(value: &u64) -> result: u64 reads(value) contract {{\n  requires held(value);\n}} {{\n  return value^;\n}}\n\nfn sample(state: &Shared<State>, n: u64) -> result: u64 reads(state) waits {{\n  atomic current = &state^ {{\n    set current^.visits = 1_u64;\n    let q{levels} = &current^.top;\n{steps}    let seen = observe(value: q0);\n    set current^.visits = 2_u64;\n    return seen;\n  }}\n}}\n")
+}
+
+/// A use, after an append on the window `root`, of a reference to one of many
+/// places of one of its slots.
+fn windowed(levels: usize) -> String {
+    let each = |text: &dyn Fn(usize) -> String| (0..levels).map(text).collect::<String>();
+    let parameters = each(&|level| format!(", x{level}: u64, y{level}: u64"));
+    let bounds =
+        each(&|level| format!("  requires x{level} < 2_u64;\n  requires y{level} < 2_u64;\n"));
     let steps = (0..levels)
         .rev()
         .map(|level| {
             let above = level + 1;
-            format!("  let q{level} = &q{above}^.a;\n  if n > {level}_u64 {{\n    set q{level} = &q{above}^.b;\n  }}\n")
+            format!("  let p{level} = &p{above}^[x{level}];\n  if n > {level}_u64 {{\n    set p{level} = &p{above}^[y{level}];\n  }}\n")
         })
         .collect::<String>();
-    format!("{types}fn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}  set q0^ = 5_u64;\n  return unit;\n}}\n")
+    let ty = format!("Slots<{}, 4>", nested(levels));
+    format!("fn elements(root: &{ty}, more: &{ty}, n: u64{parameters}, lo: u64) -> result: unit writes(root), writes(more) contract {{\n{bounds}  requires lo < root^.len;\n  requires more^.len <= 4_u64 - root^.len;\n}} {{\n  let p{levels} = &root^[lo];\n{steps}  append(destination: root, source: more);\n  set p0^ = 5_u64;\n  return unit;\n}}\n")
 }
 
 fn nested(levels: usize) -> String {
@@ -88,9 +123,18 @@ fn grows_with_the_levels(name: &str, shape: impl Fn(usize) -> String) {
         eprintln!("{name}, {levels} levels: {work:?}");
         assert_eq!(work.own, 0, "{name}, {levels} levels: {work:?}");
         assert!(work.pairs > 0, "{name}, {levels} levels: {work:?}");
+        // One function writes at most both ends of each path.
+        assert!(
+            work.written <= 2 << levels,
+            "{name}, {levels} levels: {work:?}"
+        );
         if let Some(before) = before {
             assert!(
                 2 * work.pairs <= 5 * before.pairs,
+                "{name}, {levels} levels: {work:?} after {before:?} at two levels fewer"
+            );
+            assert!(
+                2 * work.records <= 5 * before.records,
                 "{name}, {levels} levels: {work:?} after {before:?} at two levels fewer"
             );
         }
@@ -98,9 +142,20 @@ fn grows_with_the_levels(name: &str, shape: impl Fn(usize) -> String) {
     }
 }
 
+/// Holds what the graph alone serves to the levels too: for these shapes the
+/// active flow has no question to list.
+fn asks_nothing(name: &str, shape: impl Fn(usize) -> String) {
+    for levels in [4, 6, 8] {
+        let work = work(&shape(levels));
+        assert_eq!(work.questions, 0, "{name}, {levels} levels: {work:?}");
+    }
+}
+
 #[test]
 fn a_write_below_joined_fields_grows_with_its_levels() {
-    grows_with_the_levels("fields", fields);
+    let shape = |levels| fields(levels, "u64", "  set q0^ = 5_u64;\n");
+    grows_with_the_levels("fields", shape);
+    asks_nothing("fields", shape);
 }
 
 #[test]
@@ -127,4 +182,33 @@ fn a_joined_reference_used_after_a_call_beside_it_grows_with_its_levels() {
             "  reset(row: &root^[hi]);\n  set p0^ = 5_u64;\n",
         )
     });
+}
+
+#[test]
+fn an_exchange_of_joined_references_grows_with_their_levels() {
+    let shape = |levels| {
+        let more = format!("  let p{levels} = root;\n{}", field_steps(levels, "p"));
+        fields(levels, "u64", &format!("{more}  swap(first: p0, second: q0);\n"))
+    };
+    grows_with_the_levels("exchange", shape);
+    asks_nothing("exchange", shape);
+}
+
+#[test]
+fn a_match_on_a_joined_reference_grows_with_its_levels() {
+    let body = "  match q0^ {\n    None() => {\n    }\n    Some(value: item) => {\n      set item^ = 5_u64;\n    }\n  }\n";
+    let shape = |levels| fields(levels, "Option<u64>", body);
+    grows_with_the_levels("match", shape);
+    asks_nothing("match", shape);
+}
+
+#[test]
+fn a_joined_reference_used_after_an_append_on_its_window_grows_with_its_levels() {
+    grows_with_the_levels("window", windowed);
+}
+
+#[test]
+fn an_observation_held_through_a_joined_reference_grows_with_its_levels() {
+    grows_with_the_levels("held", held);
+    asks_nothing("held", held);
 }

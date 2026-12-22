@@ -20,7 +20,7 @@ use super::super::place_graph::Side;
 use super::super::places::compare::{
     BelowWindow, Comparison, Known, Meeting, below_window, separable_by_position,
 };
-use super::super::places::sets::OrderedPath;
+use super::super::places::sets::{OrderedPath, counted};
 use super::super::places::{
     CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,
 };
@@ -301,6 +301,7 @@ impl Checker<'_, '_> {
         &self,
         open: &[OpenPairs],
     ) -> Result<Vec<CheckedCallSeparation>, CheckStop> {
+        counted::records(open.len());
         let mut questions = Vec::new();
         let mut asked = HashMap::<(String, String), Vec<usize>>::new();
         for pairs in open {

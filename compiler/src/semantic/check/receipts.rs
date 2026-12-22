@@ -799,7 +799,9 @@ impl Checker<'_, '_> {
         parameters.sort_by_key(|(ordinal, _)| *ordinal);
         text.label("const parameters");
         text.push(&format!("{parameters:?}"), &mut spell, &mut item)?;
-        Some(text.into_text().into_bytes())
+        let key = text.into_text().into_bytes();
+        crate::semantic::places::sets::counted::keyed(key.len());
+        Some(key)
     }
 
     /// The analysis a recorded receipt stands for, when the store holds one

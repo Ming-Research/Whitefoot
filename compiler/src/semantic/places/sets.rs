@@ -646,8 +646,8 @@ fn list_pairs<F: Fold<Root = KeptRoot, Step = KeptStep>>(
     pairs
 }
 
-/// How many paths this thread listed for each reason, and how many pairs of
-/// nodes its comparisons met, which tests hold to the size of the graph.
+/// How many paths this thread listed for each reason, and how much it did on
+/// the graph instead, which tests hold to the size of the graph.
 pub(crate) mod counted {
     use super::Listing;
 
@@ -657,8 +657,14 @@ pub(crate) mod counted {
     #[cfg(not(test))]
     pub(crate) const fn pairs(_pairs: usize) {}
 
+    #[cfg(not(test))]
+    pub(crate) const fn records(_records: usize) {}
+
+    #[cfg(not(test))]
+    pub(crate) const fn keyed(_bytes: usize) {}
+
     #[cfg(test)]
-    pub(crate) use work::{Work, add, pairs, take};
+    pub(crate) use work::{Work, add, keyed, pairs, records, take};
 
     #[cfg(test)]
     mod work {
@@ -668,6 +674,10 @@ pub(crate) mod counted {
         #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
         pub(crate) struct Work {
             pub(crate) pairs: usize,
+            /// Judgments that left pairs of places to a proof.
+            pub(crate) records: usize,
+            /// The longest receipt key, in bytes.
+            pub(crate) key: usize,
             pub(crate) questions: usize,
             pub(crate) handed_over: usize,
             pub(crate) written: usize,
@@ -677,7 +687,7 @@ pub(crate) mod counted {
 
         thread_local! {
             static WORK: Cell<Work> = const {
-                Cell::new(Work { pairs: 0, questions: 0, handed_over: 0, written: 0, own: 0 })
+                Cell::new(Work { pairs: 0, records: 0, key: 0, questions: 0, handed_over: 0, written: 0, own: 0 })
             };
         }
 
@@ -700,6 +710,14 @@ pub(crate) mod counted {
 
         pub(crate) fn pairs(pairs: usize) {
             change(|work| work.pairs += pairs);
+        }
+
+        pub(crate) fn records(records: usize) {
+            change(|work| work.records += records);
+        }
+
+        pub(crate) fn keyed(bytes: usize) {
+            change(|work| work.key = work.key.max(bytes));
         }
 
         /// The work since it was last taken.
