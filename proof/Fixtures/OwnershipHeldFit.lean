@@ -1174,4 +1174,34 @@ def binderByCode : Lowered :=
 #eval expectEq "an arm whose code writes another word into its binder: premises, first unrealized step"
   (premisesHold binderByCode, firstUnrealized binderByCode) (true, some "function 0 node 1: what it writes")
 
+/-! ### The type of what a read finds (#1637)
+
+A place that names a range is typed at the range's own type, and the elements
+it selects are not of that type. A step that read one of them for the range
+would give its destination a value of another shape. -/
+
+/-- `r = &w[0..1]`, then `x` takes a bare use of what `r` names, or of its
+first element. -/
+def rangeRead (element : Bool) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("r", "Range<u64>", .ref),
+        ("x", if element then "u64" else "Range<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.formRange "r" (B "w") 0 1] [2],
+        nd [.init "x" (.leaf (bare (via "r" (if element then [.index "Range<u64>" 0] else []))))] [3],
+        nd [.scopeExit [["w", "r", "x"]]] [4],
+        nd [retStatus 0] []] }] }
+
+-- The event types a use of the whole range; its step does not realize it.
+#eval expectEq "a bare use of a range's element, and of the range: typed, first unrealized step"
+  ([true, false].map fun k => (callsTyped cells (rangeRead k).prog, firstUnrealized (rangeRead k)))
+  [(true, none), (true, some "function 0 node 2")]
+
+/-- The fixtures' cells with a descriptor word whose type is not primitive. -/
+def recordWordCells : TypeCells T := { cells with word := "Outer" }
+
+-- The integer a read of `len` finds would not be of the read's type.
+example : ¬ LawfulCells recordWordCells := fun h => absurd h.word_primitive (by decide)
+
 end OwnCounter

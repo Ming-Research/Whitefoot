@@ -924,7 +924,7 @@ private theorem totalKept {v v' : Owned} {j : Nat} {s : Path} {w : Option Owned}
   | _ => simp [Owned.setAt] at h
 
 private theorem fixedLawful : LawfulCells (table false) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
   · intro _ _ _ _ _ h
@@ -954,6 +954,7 @@ private theorem fixedLawful : LawfulCells (table false) := by
       · simp [extent, hn] at hi
   · intro _ _
     rfl
+  · rfl
 
 /- The first write moves the boundary, leaving the second write outside
 the segment the caller selects. -/

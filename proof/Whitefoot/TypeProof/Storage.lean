@@ -45,6 +45,7 @@ def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (
   { rest with
     primitive := rowPrimitive
     handle := rowHandle inv
+    word := Ty.u64
     subscript := fun t => slotCell (rowOf inv t)
     rangeKind := rowRange inv
     pageSize := fun t => if (rowOf inv t).subscript.contains .page then page t else 0

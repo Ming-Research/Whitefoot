@@ -1943,10 +1943,19 @@ def fresh (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Opti
     (refs : List (String × Option Sel)) (p : RPlace Ty) : Option Sel :=
   resolvePlaceWith (freshStep c.tc val now rt) c.body (formationStore entry now act p.root) act refs p
 
-/-- An edit of an ordinary position has the type used by writeEffect.
-A pop edits a length word directly after consuming the last slot. -/
+/-- An access of an ordinary position is at an address of the written
+place's type: an edit has the type used by writeEffect, and a read finds a
+value of the type its node is judged at (`leafTyped`), so a place that names
+a range reads none of its elements as a value of the storage's type. A read
+of a descriptor word is at a word of the storage it steps from
+(`parentFits`). A pop edits a length word directly after consuming the last
+slot. -/
 def editTyped (c : Ctx Ty) (now : Store) (rt : Root → Option Ty) (a : Access) (p : RPlace Ty) : Bool :=
-  if a.kind == .read then true else
+  if a.kind == .read then
+    match p.steps.getLast? with
+    | some (.measure _) => true
+    | _ => (c.body.placeTy c.tc p).any fun t => addressTy c.tc now rt a.place == some t
+  else
   match p.steps.getLast? with
   | some (.measure i) => a.kind == .write && i == Layout.len
   | _ => (c.body.placeTy c.tc p).any fun t => addressTy c.tc now rt a.place == some t
@@ -3251,7 +3260,9 @@ any part of it preserves every extent, even while a take leaves a hole.
 Replacing the entire run may give it different boundaries.
 No primitive type is a handle [TYPE-1], so a primitive value owns
 nothing where a binding stays live or is overwritten (`scopesClosed`,
-`resultsLandDead`). Part L3, which models the table, discharges these facts. -/
+`resultsLandDead`). A descriptor word's type is primitive [WIN-1], so the
+integer a read of a storage's `len` finds is of the read's type. Part L3,
+which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
   LawfulSubscripts tc ∧
   (∀ t, (tc.elem t).isSome = true → ∀ h c i, i < c → (tc.subscript t).slot h c i < c) ∧
@@ -3263,7 +3274,8 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
     (∀ (v v' : Owned) (j : Nat) (rest : Path) (w : Option Owned),
       v.setAt (Layout.slots :: j :: rest) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i) ∧
     OrderedExtents (tc.segmentExtent t)) ∧
-  (∀ t, tc.primitive t = true → tc.handle t = false)
+  (∀ t, tc.primitive t = true → tc.handle t = false) ∧
+  tc.primitive tc.word = true
 
 omit [DecidableEq Ty] in
 /-- A slot edit preserves both the extent of each segment and which indices have one. -/
@@ -3287,7 +3299,12 @@ theorem LawfulCells.slot_lt {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
 omit [DecidableEq Ty] in
 /-- A primitive type cannot be a handle type [TYPE-1]. -/
 theorem LawfulCells.primitive_not_handle {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
-    (ht : tc.primitive t = true) : tc.handle t = false := h.2.2.2.2.2 t ht
+    (ht : tc.primitive t = true) : tc.handle t = false := h.2.2.2.2.2.1 t ht
+
+omit [DecidableEq Ty] in
+/-- A descriptor word's type is primitive [WIN-1]. -/
+theorem LawfulCells.word_primitive {tc : TypeCells Ty} (h : LawfulCells tc) :
+    tc.primitive tc.word = true := h.2.2.2.2.2.2
 
 /-- At one machine, every object a strand's atomic statement holds or has
 begun on lives: the statement counts as one of its object's handles until it

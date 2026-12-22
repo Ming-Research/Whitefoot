@@ -168,7 +168,7 @@ open L3 in
 theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBounds) :
     RowCellsLawful := by
   intro inv page lengths rest
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl⟩
   · intro t _ h c n hn
     exact slotCell_injective slots (rowOf inv t) h c n hn
   · intro t _ h c i hi

@@ -30,9 +30,9 @@ def suffixCells (seg : Bool) (ext : Owned → Nat → Option (Nat × Nat)) (slot
   segmentExtent _ := ext
   segmented _ := seg
   handle _ := false
-  primitive _ := false
+  primitive t := t == 1
   releaseAction _ := false
-  word := 0
+  word := 1
 
 def act0 : ActId := ([], 0)
 
@@ -71,7 +71,7 @@ def sA' : List (StepR Nat) := [.index 0 1]
 #guard overlapsLoc tcA (holdsIn tcA storeA) (.cover anchor0 tid sA) (.cover anchor0 tid sA') == false
 
 theorem lawfulA : LawfulCells tcA := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
   · intro _ h
@@ -165,7 +165,7 @@ def sC' : List (StepR Nat) := [.index 0 2]
 #guard overlapsLoc tcC (holdsIn tcC storeC) (.cover anchor0 tid sC) (.cover anchor0 tid sC') == false
 
 theorem lawfulC : LawfulCells tcC := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl⟩
   · intro _ _ _ c n hn i k hi hk h
     change i % c = k % c at h
     rwa [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h
