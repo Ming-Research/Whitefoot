@@ -607,16 +607,22 @@ RowLastBinding L4 open
 # OwnProofs/RowFormed.lean derives it from RowFormedStep, which is proved, and
 # every event boundary shaped and selected
 # (RowFormed.rowFormedPlacesPresent_of_boundaries). The boundary clauses are
-# what remains: BoundaryShaped (#1637) and BoundarySelected (#1575).
+# what remains: BoundaryShaped, whose step is proved and whose start rests on
+# OpenStateShapedOnEntry, and BoundarySelected (#1575).
 RowFormedPlacesPresent L4 open
 # #1611 OwnProofs/RowFormed.lean states the steps the boundary induction
-# (#1575) uses at each binding. #1637 proves the shape at each event boundary
+# (#1575) uses at each binding: the shape at each event boundary
 # (BoundaryShaped: live own-mode bindings, reached entry targets and the open
 # state), from the row's entry and from event to event. The row's pending
 # destination is exempt only at the boundary after the node's last event
-# (boundaryHoles).
+# (boundaryHoles). #1637 OwnProofs/RowShape.lean proves the step, with the
+# lemmas of FitEdit.lean, RowReads.lean and RowKeeps.lean, and the start from
+# OpenStateShapedOnEntry (RowShape.rowShapeStart_of_openState): that a state a
+# statement has open on the row's entry fits its type, which the statement's
+# entry has to establish and the rows in it have to keep.
+OpenStateShapedOnEntry L4 open
 RowShapeStart L4 open
-RowShapeStep L4 open
+RowShapeStep L4 proved RowShape.rowShapeStep
 # #1638 OwnProofs/RowFormedStep.lean, with the walk of a formation's steps in
 # OwnProofs/FormedFit.lean: the formed places' conclusion at each access of an
 # event whose boundary is shaped and whose valid references are selected
