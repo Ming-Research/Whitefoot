@@ -7,7 +7,7 @@ import Whitefoot.StateProof.Growing
 
 `valueActsCovered` proves `ValueActsCovered` from `TransfersExtend`: a
 literal, a read, a read through a reference, a row's application, a
-measure's read, a constant's read, a value of its own, a reference's
+construction, a measure's read, a constant's read, a value of its own, a reference's
 formation and a payload binder's referent keep a covered arrival covered
 under the same valuation. Such an act leaves the store, the places and the
 choices as they were and adds nodes, names for older values and facts, so
@@ -59,7 +59,11 @@ theorem sourceFactsHold_of_pieces (hv : ValueActsCovered) (he : EdgeActsCovered)
   | payloadRef n s vn f ty =>
     exact hv σ st a a' v _ hl hwf hf hc
       (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-        ⟨_, _, _, _, _, rfl⟩))))))))) htk
+        (Or.inl ⟨_, _, _, _, _, rfl⟩)))))))))) htk
+  | construct n tag fields ty =>
+    exact hv σ st a a' v _ hl hwf hf hc
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+        (Or.inr ⟨_, _, _, _, rfl⟩)))))))))) htk
   | declare x r y ver => exact he σ st a a' v _ hl hwf hf hc (Or.inl ⟨_, _, _, _, rfl⟩) htk
   | write r p w ver => exact (hw _ _ _ _ rfl).elim
   | through r p w ver => exact (ht _ _ _ _ rfl).elim
@@ -173,6 +177,24 @@ theorem own_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {
   refine ⟨v, ?_, ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
   rw [hp]
   exact addValue_covers hl hw hw' hfr (addValue_taken hp (fresh_parts hfr).1 hn) hc
+
+theorem construct_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
+    {v : SValuation} {name : String} {tag : Nat} {fields : List (SStep × String)} {ty : σ.Ty}
+    (hw : st.WellFormed = true) (hf : (Act.construct name tag fields ty).formedIn st = true)
+    (hc : CoversUnder σ st a v) (htk : ActTaken σ st v a a' (.construct name tag fields ty)) :
+    ∃ u, CoversUnder σ (st.perform (.construct name tag fields ty)) a' u ∧
+      ActOutput st (.construct name tag fields ty) v u := by
+  have htk' : a' = a ∧ NewNodesTaken σ st v (.construct name tag fields ty) := htk
+  obtain ⟨rfl, hn⟩ := htk'
+  have hf' : (st.fresh name && fields.all fun f => st.readsVal f.2) = true := hf
+  rw [Bool.and_eq_true] at hf'
+  have hp : st.perform (.construct name tag fields ty) =
+      st.addValue name (.construct tag (fields.map fun (s, x) => (s, st.canon x))) ty := rfl
+  have hw' := (perform_wf hT hl hw hf).2
+  rw [hp] at hw'
+  refine ⟨v, ?_, ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
+  rw [hp]
+  exact addValue_covers hl hw hw' hf'.1 (addValue_taken hp (fresh_parts hf'.1).1 hn) hc
 
 /-! ### What a state keeps through the small transfers -/
 
@@ -1649,7 +1671,8 @@ statement that every transfer extends the state it is applied to. -/
 theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
   intro σ st a a' v act hl hw hf hc hact htk
   rcases hact with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ |
-    ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, _, e, rfl⟩ | ⟨_, _, _, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩
+    ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, _, e, rfl⟩ | ⟨_, _, _, _, _, _, _, rfl⟩ |
+    ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
   · exact lit_covered hT hl hw hf hc htk
   · exact read_covered hT hl hw hf hc htk
   · exact readThrough_covered hT hl hw hf hc htk
@@ -1662,6 +1685,7 @@ theorem valueActsCovered (hT : TransfersExtend) : ValueActsCovered := by
     | some e => exact form_some_covered hT hl hw hf hc htk
   · exact formRange_covered hT hl hw hf hc htk
   · exact payloadRef_covered hT hl hw hf hc htk
+  · exact construct_covered hT hl hw hf hc htk
 
 end ValueActs
 end StateProof

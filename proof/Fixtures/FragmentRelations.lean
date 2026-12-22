@@ -66,6 +66,12 @@ structure TypeDecls where
 def fieldAmong (fs : List (String × Whitefoot.Ty)) (f : String) : Option (Nat × Whitefoot.Ty) :=
   fs.zipIdx.findSome? fun ((g, ty), i) => if g == f then some (i, ty) else none
 
+/-- The declared type a constructor's name gives a value of: the struct of
+that name, or the enum with a variant of it. -/
+def TypeDecls.constructed (d : TypeDecls) (n : String) : Option String :=
+  if (d.structs.lookup n).isSome then some n
+  else (d.enums.find? fun (_, vs) => vs.any (·.1 == n)).map (·.1)
+
 /-- The index and the type of a field of a declared struct. -/
 def TypeDecls.field (d : TypeDecls) : Whitefoot.Ty → String → Option (Nat × Whitefoot.Ty)
   | .named [s], f => (d.structs.lookup s).bind fun fs => fieldAmong fs f
@@ -216,8 +222,8 @@ def atomTy (env : List (String × Whitefoot.Ty)) (a : Tree) (d : TypeDecls := {}
 /-- The type of an initializer's expression, as the provisional parameters
 compute its value: a comparison or a `defined` row gives `Bool`, any other
 infix operation its left operand's type; a call its function's single
-result, the variants `True` and `False` `Bool`, `exit_status` an exit
-status, `array_filled::<T, N>` an array, and a row of the operation table the
+result, the variants `True` and `False` `Bool`, a construction of a declared
+type that type, `exit_status` an exit status, `array_filled::<T, N>` an array, and a row of the operation table the
 Result type part L5's row gives at its written type arguments and operand
 types. -/
 def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List (String × Whitefoot.Ty))
@@ -237,7 +243,9 @@ def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List 
         let path := calleePath (RelRead.fuelOf c) c
         match callee src path with
         | .function name => List.lookup name results
-        | .construction _ _ => if path == ["True"] || path == ["False"] then some .bool else none
+        | .construction _ _ =>
+          if path == ["True"] || path == ["False"] then some .bool
+          else (path.getLast?.bind d.constructed).map fun n => .named [n]
         | .operation "std::process::exit_status" => some (.named ["std", "process", "ExitStatus"])
         | .operation "array_filled" =>
           match callTargs k.kids with

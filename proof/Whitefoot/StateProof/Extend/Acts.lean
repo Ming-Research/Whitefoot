@@ -899,6 +899,19 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
   | row name r args ty =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     exact (applyRow_wf hl w (fresh_name hf.1) (List.all_eq_true.1 hf.2)).addsWF
+  | construct name tag fields ty =>
+    simp only [Act.formedIn, Bool.and_eq_true] at hf
+    have hv : ∀ f ∈ fields, st.isVal (st.canon f.2) = true := List.all_eq_true.1 hf.2
+    refine (addValue_wf w fun _ => (fresh_name hf.1).node (fun y hy => ?_) ?_).addsWF
+    · have hy' : y ∈ (fields.map fun (s, x) => (s, st.canon x)).map (·.2) := hy
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.1 hy'
+      obtain ⟨f, hfm, rfl⟩ := List.mem_map.1 hg
+      exact has_of_isVal (hv f hfm)
+    · show ((fields.map fun (s, x) => (s, st.canon x)).all fun g => st.isVal g.2) = true
+      rw [List.all_eq_true]
+      intro g hg
+      obtain ⟨f, hfm, rfl⟩ := List.mem_map.1 hg
+      exact hv f hfm
   | measure name x m =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     have hn := fresh_name hf.1

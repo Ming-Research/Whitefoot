@@ -308,6 +308,12 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       rw [hr] at hv
       have hargs : args.mapM (contentValue memo) = args.mapM (contentValue memo') := listMapM_congr args hv
       simp only [nodeContent, hargs]
+    | construct tag fields =>
+      have hr : (⟨nm, .val (.construct tag fields), ty⟩ : SNode σ).reads = fields.map (·.2) := rfl
+      rw [hr] at hv
+      have hfields : (fields.map (·.2)).mapM (contentValue memo) = (fields.map (·.2)).mapM (contentValue memo') :=
+        listMapM_congr _ hv
+      simp only [nodeContent, hfields]
     | read ver path =>
       have hr : (⟨nm, .val (.read ver path), ty⟩ : SNode σ).reads = ver :: path.subscripts := rfl
       rw [hr] at hm ht

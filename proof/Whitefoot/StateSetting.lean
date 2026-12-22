@@ -258,6 +258,9 @@ inductive SVal where
   /-- The result of one row of the operation table at its operands [OP-17],
   the row named with its selected type arguments. -/
   | row (r : String) (args : List String)
+  /-- A struct's or a variant's value built from its fields' values, in
+  declared order, each with the step that selects it [TYPE-5]. -/
+  | construct (tag : Nat) (fields : List (SStep × String))
   /-- The read of a version along a path [STATE-3]. -/
   | read (ver : String) (path : SPath)
   /-- The current read of the one target selected at this arrival. -/

@@ -382,6 +382,38 @@ private def heldKinds (text x : String) (pos : SPos) : List String :=
 
 private def constructed := program pairDecl ["  let p = Pair(left: 1_u64, right: 2_u64);", "  let x = p.right;"]
 
+/-- A construction whose fields' values are constructions, one of them a
+variant's, and one field moved in. -/
+private def constructedNested := program (choiceDecl ++ purseDecl ++ "nocopy struct Sack {\n  purse: Purse;\n  choice: Choice;\n}\n\n")
+  ["  let c = Taken(amount: 5_u64, spare: 6_u64);", "  let k = Token(number: 3_u64, mark: 4_u64);",
+   "  let p = Purse(count: 9_u64, token: move k);", "  let s = Sack(purse: move p, choice: c);",
+   "  let x = s.purse.token.number;", "  let y = s.choice.Taken.spare;"]
+
+/-- Whether the state at a point of `main` derives that a binding has a value. -/
+private def derivesAt (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (pos : SPos) (x : String)
+    (n : Int) : Bool :=
+  ((Kernel.statesOf c srcDerives).lookup { fn := "main", pos }).any fun st =>
+    srcDerives st (.holds .localInvariant 0 (.rel (.cmp .eq (.name x) (.lit 64 false n))) none)
+
+/-- The values among `ns` the state there derives a binding to have. -/
+private def derivedValues (text : String) (pos : SPos) (x : String) (ns : List Int) : List Int :=
+  (treeOf text).toList.flatMap fun tree => ns.filter (derivesAt tree (symOf tree) pos x)
+
+-- A field of a constructed value is the value written for it [GRAM-8, TYPE-5].
+#guard derivedValues constructed [2] "x" [1, 2] == [2]
+#guard derivedValues constructedNested [6] "x" [3, 4, 5, 6, 9] == [3]
+#guard derivedValues constructedNested [6] "y" [3, 4, 5, 6, 9] == [6]
+
+-- The check sees a construction whose fields' values are exchanged.
+#guard (treeOf constructed).any fun tree =>
+  let c := symOf tree
+  let c' := { c with table := c.table.map fun (q, i) => (q, match i with
+    | .step p acts => .step p (acts.map fun
+        | .construct n k [(s, x), (s', y)] ty => .construct n k [(s, y), (s', x)] ty
+        | a => a)
+    | i => i) }
+  !(runProblems tree c').isEmpty
+
 private def referentMatch := program choiceDecl ["  let m = choose(count: 6_u64);", "  let r = &m;", "  let k = 0_u64;",
   "  match r^ {", "    Missing() => {", "    }", "    Taken(amount: a, spare: b) => {", "      set k = a^;", "    }", "  }"]
 
@@ -391,6 +423,7 @@ private def movedArgument := program (purseDecl ++
 
 private def partProblems : List String :=
   problems "construction with fields" constructed ++
+  problems "construction of constructions" constructedNested ++
   problems "field moved to a binding" (moved "s.token") ++
   problems "field moved to an argument" movedArgument ++
   problems "field moved to a scrutinee" (matchMoved "make_folder" "o.ticket") ++

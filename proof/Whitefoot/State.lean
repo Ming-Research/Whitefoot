@@ -209,6 +209,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val .own => []
   | .val (.lit _) => []
   | .val (.row _ args) => args
+  | .val (.construct _ fields) => fields.map (·.2)
   | .val (.read ver path) => ver :: path.subscripts
   | .val (.refRead reads _) => reads.flatMap RefRead.operands
   | .val (.slot ver src path) => ver :: src.ref :: (src.projection.toList ++ path.subscripts)
@@ -717,6 +718,7 @@ def readContent (σ : StateSetting) (memo : List (String × Option Held))
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
 of its own the valuation's, a row's result its Result value at its operands,
+a construction the aggregate of its fields' values,
 a read the part of its version's content its path selects, the content
 itself along no path, a reference included, a measure the
 measure's value, a reference the path of the target whose condition holds.
@@ -735,6 +737,8 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val .own => v.own n.name
   | .val (.lit w) => some (.owned w)
   | .val (.row r args) => ((args.mapM (contentValue memo)).bind (σ.apply r)).map Held.owned
+  | .val (.construct tag fields) =>
+    ((fields.map (·.2)).mapM (contentValue memo)).map fun ws => .owned (.agg false tag (Parts.ofList (ws.map some)))
   | .val (.read ver path) => readContent σ memo tyOf ver path
   | .val (.refRead reads selection) =>
     match reads.filter (RefRead.selected (selection.origin v.took) v memo) with

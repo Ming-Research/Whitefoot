@@ -160,17 +160,27 @@ def litRels {σ : StateSetting} (st : State σ) : List Rel :=
     | .val (.lit (.int b s z)) => some (.cmp .eq (.name n.name) (.lit b s z))
     | _ => none
 
-/-- Find the value written at the read's path, following version inputs
-fixed by the selection. At an unresolved version, use an existing read. -/
+/-- The value a path selects in a value: the value itself, or the one a
+construction was given for the path's first field, and on below it. -/
+def constructedAt {σ : StateSetting} (st : State σ) : SPath → String → Option String
+  | [], x => some x
+  | s :: rest, x =>
+    match st.node? (st.canon x) with
+    | some ⟨_, .val (.construct _ fields), _⟩ => (fields.lookup s).bind (constructedAt st rest)
+    | _ => none
+
+/-- Find the value written at the read's path, or below it by a
+construction, following version inputs fixed by the selection. At an
+unresolved version, use an existing read. -/
 def readTerm {σ : StateSetting} (st : State σ) (path : SPath) (cond : Cond)
     (selector : Option TargetChoice) (namedRead : String → Option Term) : Nat → String → Option Term
   | 0, _ => none
   | fuel + 1, version =>
     let follow := readTerm st path cond selector namedRead fuel
     let resolved := match st.node? version with
-      | some ⟨_, .ver (.value x), _⟩ => if path.isEmpty then some (st.termOf x) else none
+      | some ⟨_, .ver (.value x), _⟩ => (constructedAt st path x).map st.termOf
       | some ⟨_, .ver (.write _ written (.value x)), _⟩ =>
-        if written == path then some (st.termOf x) else none
+        if written.isPrefixOf path then (constructedAt st (path.drop written.length) x).map st.termOf else none
       | some ⟨_, .ver (.joined j ins), _⟩ => do
         let choice ← cond.find? (·.join == j)
         (ins[choice.input]?).bind follow

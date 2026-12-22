@@ -236,6 +236,7 @@ theorem kept_of_nodes {st T : State σ} (h : T.nodes = st.nodes) : NodesKept st 
 def kindOk (st : State σ) (n : SNode σ) : Bool :=
   match n.kind with
   | .val (.row _ args) => args.all st.isVal
+  | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
   | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
   | .val (.read ver path) =>
     st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
@@ -263,6 +264,11 @@ theorem kindOk_mono {st T : State σ} (hn : NodesKept st T) {n : SNode σ} (h : 
     | row r args =>
       have h' : args.all st.isVal = true := h
       show args.all T.isVal = true
+      rw [List.all_eq_true] at h' ⊢
+      exact fun x hx => hn.isVal (h' x hx)
+    | construct tag fields =>
+      have h' : (fields.all fun f => st.isVal f.2) = true := h
+      show (fields.all fun f => T.isVal f.2) = true
       rw [List.all_eq_true] at h' ⊢
       exact fun x hx => hn.isVal (h' x hx)
     | read ver path =>

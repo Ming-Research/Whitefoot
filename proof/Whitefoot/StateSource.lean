@@ -14,7 +14,7 @@ their steps (`withAtom`, `withPlace`, `withSteps`, `withExpr`): a literal, the
 read of a place, its subscript offsets first, field and payload steps being
 steps of its path, a consuming read, a reference's
 formation, an operation row named by its spelling with the type arguments its
-call writes, and a construction without fields. A place reached through a
+call writes, and a construction from its fields' values. A place reached through a
 reference binding whose referent root the code knows reads that root, and a
 write of it is a write through the reference.
 -/
@@ -220,11 +220,22 @@ def stepsActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → N
     | _ => none
 end
 
+/-- The step that selects a field of a value a construction makes: a
+struct's field, or the payload field of the variant the callee names. -/
+def constructedStep {σ : StateSetting} (ty : σ.Ty) (variant f : String) : Option SStep :=
+  if (σ.field ty f).isSome then some (.field f)
+  else (σ.payloadField ty variant f).map fun _ => .payload variant f
+
+/-- The last name of a call's callee, a variant's in its construction. -/
+def calleeVariant (ck : List Tree) : String :=
+  (((ck.find? (·.prod == "callee")).map fun c => calleePath (c.tokens.length * 4 + 8) c).bind List.getLast?).getD ""
+
 /-- The acts that put the value of an expression that enters no function in
 the state, named `name`, with the value's name, in the order `withExpr` makes
 its steps: an atom; an infix operation over its two atoms; a truth
 application or an operation row's call over its atoms by position; a
-construction without fields. A truth application's result is a truth value
+construction over its atoms as written, each field then read at its own step
+of the type [GRAM-8]. A truth application's result is a truth value
 of type `truth`. A call of a function a declaration names is a call, whose
 result is a value of its own [CALL-6], and has no acts here, even where the
 rows carry it out as an operation (`declaredCall?`). -/
@@ -254,6 +265,16 @@ def exprActs {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src
     | .construction tag [] => do
       let ty ← rd.exprTy e
       pure ([.lit name (Owned.agg false tag (Parts.ofList [])) ty], name)
+    | .construction tag fields => do
+      let args := callArgs ck
+      let parts ← operands (args.map (·.2))
+      let ty ← rd.exprTy e
+      let named := (args.map (·.1)).zip (parts.map (·.2))
+      let values ← fields.mapM fun f => do
+        let step ← constructedStep ty (calleeVariant ck) f
+        let (_, x) ← named.find? (·.1 == some f)
+        return (step, x)
+      pure (parts.flatMap (·.1) ++ [.construct name tag values ty], name)
     | _ => none
   | _ => none
 
