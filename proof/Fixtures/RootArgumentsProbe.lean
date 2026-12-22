@@ -888,4 +888,69 @@ private def notEffects : List (List STok) := [[.lit "waits"], [.lit "u8"], [.pat
 
 end KindTable
 
+/-! ## Function arguments of a header type (temporary probe, #1671) -/
+
+namespace HeaderFnArguments
+
+open Kernel.L3
+
+private def at' (a b : Nat) : Site := ⟨rootIface, a, b⟩
+private def formalSig : FnSigW := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+private def headerSig : Sig := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+private def holder : DeclView :=
+  { kind := .struct, name := "S", isPublic := true, generic := true, site := at' 0 9,
+    header := { generics := [{ name := "apply", kind := "fn", fnSig := some formalSig }] },
+    fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' 2 4 }] }
+private def member : DeclView :=
+  { ifaceView "I" [{ name := "run", sig := formalSig, site := at' 12 16 }] (at' 10 19) with isPublic := true }
+private def bound (n h : String) (a : Nat) : DeclView :=
+  { bindingView n "I" [] [{ member := "run", fn := here h, site := at' (a + 2) (a + 5) }] (at' a (a + 9)) with
+    isPublic := true }
+private def helper (n : String) (a : Nat) : DeclView :=
+  { kind := .func, name := n, isPublic := true, doc := true, header := headerSig, site := at' a (a + 9) }
+
+private def program (dcl dfn : Sig) (extra : List DeclView) : Program :=
+  let g := !dcl.generics.isEmpty
+  let d : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, generic := g, header := dcl, site := at' 90 99 }
+  let i : DeclView := { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] dfn with generic := g }
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row [] []] })], main := .graph [],
+    records := [(rootIface, { items := ([holder, member, bound "B" "h" 20, bound "C" "k" 30, helper "h" 40, helper "k" 50] ++
+        extra ++ [d]).map .decl }), (rootMain, { items := [.decl i] })] }
+
+private def taking (gs : List Generic) (q : Path) : Sig :=
+  { u8Sig with params := [{ name := "x", ty := [.name (here "S") 1, .fnArg q 0] }], generics := gs }
+private def m (b : String) : Path := ⟨.here, [b, "run"]⟩
+private def fnp (n : String) : Generic := { name := n, kind := "fn", fnSig := some formalSig }
+
+private def shaped (p : Program) : Bool := p.records.all fun (f, r) => r.decls.all fun d =>
+  SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+private def others (p : Program) : List (String × List String) :=
+  let t := p.typed fixtureParams l3Fixture
+  ((tagged (chapter5Judgments fixtureParams) t rootMod).map fun x => (x.2.rule, x.2.payload)) ++
+    ((moduleStaged fixtureParams l3Fixture t.untyped rootMod).map fun x => (x.2.rule, x.2.payload)) ++
+    ((type6Inventory fixtureParams l3Fixture t.untyped rootMod).map fun x => (x.rule, x.payload))
+private def refuses (p : Program) : Bool := !(mod15 fixtureParams p rootMod).isEmpty
+
+private def same := program (taking [] (m "B")) (taking [] (m "B")) []
+private def members := program (taking [] (m "B")) (taking [] (m "C")) [helper "run" 60]
+private def shadowedMember := program (taking [] (m "B")) (taking [] (here "run")) [helper "run" 60]
+private def membersPlain := program (taking [] (m "B")) (taking [] (m "C")) []
+private def swapped := program (taking [fnp "a", fnp "b"] (here "a")) (taking [fnp "b", fnp "a"] (here "a")) []
+private def renamed := program (taking [fnp "a"] (here "a")) (taking [fnp "b"] (here "b")) []
+
+#guard [same, members, shadowedMember, membersPlain, swapped, renamed].all shaped
+#eval [same, members, shadowedMember, membersPlain, swapped, renamed].map others
+-- control: refused, as the draft asks
+#guard refuses membersPlain
+-- the draft asks a refusal of each
+#guard refuses members
+#guard refuses shadowedMember
+#guard refuses swapped
+-- the draft asks acceptance
+#guard !refuses renamed
+#guard !refuses same
+
+end HeaderFnArguments
+
 end Kernel.Modules.Fixtures.RootArguments
