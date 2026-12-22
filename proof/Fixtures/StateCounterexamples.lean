@@ -6917,6 +6917,111 @@ theorem not_lawful : ¬ StateLaws long := by
 
 end SlotPastLength
 
+/-! ## ValuesForCovered: an entry version of another type
+
+A reference's path is resolved at the type of its root's current version,
+and the read of the entry store reads the root's entry version at the type
+that version has. In the state below, which `State.WellFormed` admits, the
+current version of `xs` is a `Pair` and its entry version an `Insn`, whose
+field `lo` this setting puts in the second part. The reference selects the
+first part of `xs`, which holds 3, and the read mapped for the entry store
+gives the second, 9. The statement now asks that an entry version it is
+given have the type of its root's current version, which these two lack
+(`entry_typed`). The versions of one type read 3. -/
+
+namespace EntryRetyped
+
+def swap : StateSetting :=
+  { cx with toRelSetting :=
+      { RelProbe.setting with field := fun (t : T) f =>
+          match t, f with
+          | .insn, "lo" => some (1, u64)
+          | t, f => tField t f } }
+def element : Term := .deref (.entry (n "y"))
+def clause : Stated := .rel (.cmp .le (lit 0) element)
+/-- `y` refers to the field `lo` of `xs`, whose entry version has the type `ty`. -/
+def st (ty : T) : State swap :=
+  ((({} : State swap).addNode "xs0" (.ver .base) T.pair).addNode "entry xs" (.ver .base) ty
+    |>.setRoot "xs" "xs0").applyAll
+      [.form "r" "xs" [.field "lo"] (T.ref u64) none, .declare "y" "y" "r" "y1"]
+def ev (r : String) : Option String := if r == "xs" then some "entry xs" else none
+def a : ArrivalAt swap :=
+  let s := storeOf [("xs", .owned (pairV 3 9 0)), ("y", .ref ⟨rootOf "xs", [0]⟩)]
+  { store := s, entry := s, history := [rootOf "y"], place := fun r => some (pl r), took := fun _ => none }
+def v : SValuation :=
+  { base := fun x => [("xs0", pairV 3 9 0), ("entry xs", pairV 3 9 0)].lookup x, own := fun _ => none,
+    took := a.took, place := a.place }
+def source (ty : T) : Option Int := evalInt swap.toRelSetting (pointFrame swap (st ty) v a) element
+def mapped (ty : T) : Option Int :=
+  let (t, m) := (st ty).valuesFor ["y"] ev (some clause.readUses)
+  let g := frameOf swap t (evalAll swap v t) a.entry a.store a.history
+  evalInt swap.toRelSetting g (Term.toValues m [] element)
+
+#guard [T.pair, T.insn].all fun ty => (st ty).WellFormed && (checkCovers swap (st ty) a v (fun _ => "")).problems.isEmpty
+#guard [T.pair, T.insn].all fun ty => (st ty).bindingsApart ["y"] && heldAt swap (st ty) a ["y"]
+#guard [T.pair, T.insn].all fun ty =>
+  ((st ty).valuesFor ["y"] ev (some clause.readUses)).2.inputs.isEmpty && (st ty).isVer "entry xs"
+#guard ((st T.insn).singleTarget "r").any fun t => targetAt swap (st T.insn) v a.entry t (.ref ⟨rootOf "xs", [0]⟩) u64
+#guard source T.pair == some 3 && mapped T.pair == some 3
+#guard source T.insn == some 3 && mapped T.insn == some 9
+
+theorem entry_typed : ¬ ∀ r ver, ev r = some ver → ver = entryVerName r ∧ (st T.insn).isVer ver = true ∧
+    ∀ cur, (st T.insn).rootVer r = some cur → (st T.insn).tyOf ver = (st T.insn).tyOf cur := by
+  intro h
+  have e : some T.insn = some T.pair := (h "xs" "entry xs" rfl).2.2 "xs0" rfl
+  cases e
+
+end EntryRetyped
+
+/-! ## ValuesForCovered: a formal's version with no content, or outside its type's range
+
+An observation below a selection that fails is the same of every content and
+of none: a slot of a fixed array past its length, a field its type does not
+have. Where the formal of `p` observes only such a position, the version of
+`p^` could have no content, or one outside the range of its type, while the
+store held a value. The formal observes every read of the clause, so
+`State.knownSelection` maps `p^` to the read of that version, which then has
+no content, or breaks the type's fact. `formalAgreement` now also asks that
+the version of a formal that is no range have a content exactly where the
+store does, and one in its type's range. -/
+
+namespace UnobservedContent
+
+def signature (ty : T) (clause : Stated) : EntrySig cx := sigOf [("p", T.ref ty, true)] [clause]
+/-- The entry's state with a second version of `p^`, `p1`. -/
+def st (ty : T) (clause : Stated) : Cx :=
+  ((entryRoots cx (signature ty clause)).addNode "p1" (.ver .base) ty).setRoot "p^" "p1"
+def a (w : Owned) : ArrivalAt cx :=
+  { arriveCx [("p", .ref (pl "xs")), ("xs", .owned w)] [] [("p^", "xs")] with history := [rootOf "p"] }
+def v (w : Owned) (later : Option Owned) : SValuation :=
+  val (a w) (("entry p^", w) :: later.toList.map fun x => ("p1", x))
+/-- What `valuesFor` maps `p^` to holds. -/
+def mapped (ty : T) (clause : Stated) (w : Owned) (later : Option Owned) : Option Held :=
+  let (t, m) := (st ty clause).valuesFor ["p"] (requests := some clause.readUses)
+  (m.deref "p").bind (contentIn (evalAll cx (v w later) t))
+def factsHeld (ty : T) (clause : Stated) (w : Owned) (later : Option Owned) : Bool :=
+  covers ((st ty clause).valuesFor ["p"] (requests := some clause.readUses)).1 (a w) (v w later)
+
+/-- The slot 5 of an array of two elements. -/
+def past : Stated := .rel (.cmp .le (lit 0) (.index (deref "p") (lit 5)))
+/-- A field an integer does not have. -/
+def lacked : Stated := .rel (.cmp .le (lit 0) (.field (deref "p") "lo"))
+
+#guard (st (T.projection u64) past).WellFormed && (st u64 lacked).WellFormed
+#guard (st (T.projection u64) past).bindingsApart ["p"] && heldAt cx (st (T.projection u64) past) (a (projV [1, 2])) ["p"]
+#guard ((st (T.projection u64) past).valuesFor ["p"] (requests := some past.readUses)).2.inputs.isEmpty
+#guard ((st u64 lacked).valuesFor ["p"] (requests := some lacked.readUses)).2.inputs.isEmpty
+#guard (mapped (T.projection u64) past (projV [1, 2]) none).isNone
+#guard !factsHeld u64 lacked (u 1) (some (.int 64 false (-1)))
+#guard !covers (st (T.projection u64) past) (a (projV [1, 2])) (v (projV [1, 2]) none)
+#guard !covers (st u64 lacked) (a (u 1)) (v (u 1) (some (.int 64 false (-1))))
+-- A version with another content of its type's range is covered, and its reads hold.
+#guard covers (st (T.projection u64) past) (a (projV [1, 2])) (v (projV [1, 2]) (some (projV [3])))
+#guard factsHeld (T.projection u64) past (projV [1, 2]) (some (projV [3]))
+#guard covers (st u64 lacked) (a (u 1)) (v (u 1) (some (u 2))) && factsHeld u64 lacked (u 1) (some (u 2))
+
+end UnobservedContent
+
 /-! ## The address of an element reborrow from a formal range -/
 namespace ElementAddress
 
