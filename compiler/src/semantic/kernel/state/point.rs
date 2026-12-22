@@ -386,8 +386,21 @@ impl State<'_> {
             }
         };
         let below = path.len();
-        for step in steps {
+        let mut written = steps.iter();
+        while let Some(step) = written.next() {
             let step = match step {
+                // [MSR-1] a page selector and what follows it are one step:
+                // the page a subscript selects, or the count of the pages.
+                ReadStep::Pages => match written.next() {
+                    Some(ReadStep::Index(_)) => {
+                        let Some(page) = subscripts.next() else {
+                            return Ok(None);
+                        };
+                        Step::Page(page)
+                    }
+                    Some(ReadStep::Measure(_)) => Step::Measure(CheckedMeasure::Pages),
+                    _ => return Ok(None),
+                },
                 ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => Step::Deref,
                 ReadStep::Field(field) => Step::Field(*field),
                 ReadStep::Payload { variant, field } => Step::Payload {
@@ -406,7 +419,7 @@ impl State<'_> {
                         Step::Index(index)
                     }
                 }
-                ReadStep::Referent | ReadStep::Pages | ReadStep::WholeSelection => return Ok(None),
+                ReadStep::Referent | ReadStep::WholeSelection => return Ok(None),
             };
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);

@@ -273,7 +273,7 @@ impl<'unit> DeclarationInventory<'unit> {
                             repairs::counted_element_invariant(
                                 &outcome.name,
                                 element,
-                                &failure.extent,
+                                Some(&failure.extent),
                             )
                         }
                         _ => repairs::loop_invariant_formation(&outcome.name),

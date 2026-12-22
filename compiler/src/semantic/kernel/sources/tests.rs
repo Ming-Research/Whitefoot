@@ -42,6 +42,7 @@ mod constants;
 mod edges;
 mod invariants;
 mod one;
+mod reads;
 mod soundness;
 mod spawn;
 mod truths;
@@ -1905,18 +1906,18 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record no instruction of the body guards, as a subscript read
-/// inside a local invariant, is listed as an unsupported stop, never passed
+/// [STATE-2] a record the walk forms no goal of, as a subscript a
+/// postcondition reads, is listed as an unsupported stop, never passed
 /// over; and a const generic is a value [MSR-6], so a postcondition owed at
 /// the exits and a call requirement owed once that read one are answered.
 #[test]
 fn a_record_no_instruction_guards_is_listed_as_unsupported() {
-    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n} {\n  invariant same: rows^[index].len == rows^[index].len;\n  return index;\n}\n";
+    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n  ensures r <= rows^[index].len;\n} {\n  return 0_u64;\n}\n";
     with_sources_of(items, "probe", &mut proved(), |_, _, sources| {
         assert_eq!(
             sources.unanswered.iter().map(|(_, why)| why).collect::<Vec<_>>(),
-            [&Unsupported::NoInstruction, &Unsupported::NoInstruction],
-            "the invariant's two subscripts: {:?}",
+            [&Unsupported::NoInstruction],
+            "the postcondition's subscript: {:?}",
             sources.unanswered
         );
     });

@@ -752,3 +752,38 @@ fn the_new_checker_decides_each_repaired_source() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// [REL-6] a counted loop's header invariant that reads the element at the
+/// loop's own binder has the active checker's repair under the draft's rules
+/// too, whether the base input fails, as over a run that may be empty, or
+/// the next one does, as over a run whose length its type gives; and each
+/// form it offers is accepted. A function with a range clause keeps the
+/// active verdict under the draft's rules.
+#[test]
+fn a_header_subscript_at_the_loops_binder_is_repaired_with_a_range_clause() {
+    let pair = super::REPAIRS
+        .iter()
+        .find(|pair| pair.name == "loop-invariant-element-at-the-binder.wf")
+        .expect("the active pair is pinned");
+    let fix = pair.sentences.last().expect("the pair pins its repair");
+    for (written, fixed) in [("main", "main"), ("rows: &Slots<Slots<u8, 8>, 8>", "rows: &Array<Slots<u8, 8>, 8>")] {
+        let check = |source: &[u8]| {
+            let source = String::from_utf8(source.to_vec()).expect("a source is text").replace(written, fixed);
+            decisions(|| {
+                check_under(&[SourceInput::new(pair.name, source.as_bytes())], CompilerLimits::default(), RuleSet::Draft)
+            })
+        };
+        let (verdict, made) = check(pair.rejected);
+        let failure = verdict.expect_err("the element need not exist at every header");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        assert!(format!("{failure}\n").contains(fix), "{failure}");
+        assert!(
+            made.iter().any(|made| *made == ("total".to_owned(), Decision::Decided { accepted: false })),
+            "{made:?}"
+        );
+        for source in pair.repaired {
+            let (verdict, _) = check(source);
+            assert!(verdict.is_ok(), "{verdict:?}");
+        }
+    }
+}

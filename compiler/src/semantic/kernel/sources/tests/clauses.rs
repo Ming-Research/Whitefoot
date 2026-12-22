@@ -517,7 +517,7 @@ fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
                 ExitAnswer::Judged { answer, .. } => Some(answer.outcome.clone()),
                 _ => None,
             })),
-            Slot::Other => {}
+            Slot::Other | Slot::Certified => {}
             other => panic!("an unanswered record: {other:?}"),
         }
     }

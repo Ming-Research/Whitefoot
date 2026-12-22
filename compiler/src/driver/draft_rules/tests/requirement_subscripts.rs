@@ -34,7 +34,7 @@ fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
 
 /// The draft's verdict on `source`, the new checker having decided every
 /// instance of `probe`.
-fn decided(source: &str) -> Result<(), CompilationFailure> {
+pub(super) fn decided(source: &str) -> Result<(), CompilationFailure> {
     let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
     let made = made
         .iter()
@@ -52,7 +52,7 @@ fn decided(source: &str) -> Result<(), CompilationFailure> {
 }
 
 /// The value of `field` in a printed rejection.
-fn field<'t>(text: &'t str, field: &str) -> &'t str {
+pub(super) fn field<'t>(text: &'t str, field: &str) -> &'t str {
     let start = text.find(&format!("\n  {field}: ")).unwrap_or_else(|| panic!("no {field}: {text}")) + field.len() + 5;
     text[start..].lines().next().unwrap_or_default()
 }

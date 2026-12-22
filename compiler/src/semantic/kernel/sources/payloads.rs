@@ -29,6 +29,7 @@ use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sour
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrStep, IrValueId,
 };
+use crate::semantic::RelationPlace;
 use crate::semantic::check::floats::float_value_spelling;
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::number::Num;
@@ -123,7 +124,6 @@ pub(crate) fn payload(
     };
     let (rule, place) = match formed.kind {
         RecordKind::Bounds => ("OP-4", None),
-        RecordKind::RequirementBounds => ("REL-6", Some(Place::Requirement)),
         RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", None),
         RecordKind::RangeFormation(_) => ("REF-4", None),
         RecordKind::CallRequirement => ("REL-6", Some(Place::Requirement)),
@@ -133,14 +133,20 @@ pub(crate) fn payload(
         RecordKind::Construction => ("REL-6", Some(Place::TypeInvariant(TypeSite::Formation))),
         RecordKind::HeaderInvariant => ("REL-6", Some(Place::LoopHeaderInvariant)),
         RecordKind::LocalInvariant => ("REL-6", Some(Place::LocalInvariant)),
-        RecordKind::RelationBounds | RecordKind::Other => ("REL-6", None),
+        RecordKind::RelationBounds(RelationPlace::Requirement) => ("REL-6", Some(Place::Requirement)),
+        RecordKind::RelationBounds(RelationPlace::Postcondition) => ("REL-6", Some(Place::Postcondition)),
+        RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant) => ("REL-6", Some(Place::LoopHeaderInvariant)),
+        RecordKind::RelationBounds(RelationPlace::LocalInvariant) => ("REL-6", Some(Place::LocalInvariant)),
+        RecordKind::RelationBounds(RelationPlace::TypeInvariant) | RecordKind::CertificateBounds | RecordKind::Other => {
+            ("REL-6", None)
+        }
     };
     let contract = rule == "REL-6";
     let construct = formed
         .site
         .as_ref()
         .and_then(|site| match formed.kind {
-            RecordKind::RequirementBounds => super::contracts::requirement_place(walk, site),
+            RecordKind::RelationBounds(place) => super::contracts::read_place(walk, place, site),
             _ => node_text(walk, state, site),
         })
         .unwrap_or_else(|| described("the construct that owes the goal"));
@@ -183,7 +189,7 @@ pub(crate) fn payload(
 /// own requirement reads a subscript.
 fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<String> {
     match formed.kind {
-        RecordKind::RequirementBounds
+        RecordKind::RelationBounds(_)
         | RecordKind::Postcondition
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
@@ -218,7 +224,7 @@ fn routes(
     construct: &str,
     obligation: &str,
 ) -> Result<Vec<String>, StateFailure> {
-    if let (RecordKind::RequirementBounds, Some(site), Claim::Relation(goal)) =
+    if let (RecordKind::RelationBounds(RelationPlace::Requirement), Some(site), Claim::Relation(goal)) =
         (formed.kind, &formed.site, &formed.goal.claim)
     {
         return Ok(vec![match super::contracts::later_requirement(walk, state, point, site, goal)? {
@@ -250,6 +256,13 @@ fn routes(
     };
     if let Some(requirement) = &requirement {
         routes.push(words::add_requirement(requirement));
+    }
+    // [DIAG-5] a loop header evaluates nothing a guard could reach, and the
+    // relation that fails to be read is the loop's own invariant: the checker
+    // that knows the invariant's name and its loop's binder words the rest
+    // (decision `counted-loop-binder-bound-gets-range-forms`).
+    if formed.kind == RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant) {
+        return Ok(routes);
     }
     // A range clause names what a loop header may only name where it is the
     // header's own or reads the parameters alone.

@@ -44,6 +44,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
+use crate::semantic::RelationPlace;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
@@ -142,6 +143,10 @@ pub(crate) enum Slot {
     /// base input's first, then each next-header input's as the walk
     /// reaches it [STATE-5].
     Inputs(Vec<(Point, Answer)>),
+    /// A bound of a certificate's step, judged with the certificate: the
+    /// certificate's verdict, of the local invariant's record, covers it
+    /// [PRF-1].
+    Certified,
 }
 
 /// Why a record of this block's kinds is not answered: a compiler limit,
@@ -456,7 +461,7 @@ pub(crate) struct Walk<'c> {
     /// [`invariant::boundary`].
     pub(crate) carried: HashSet<(usize, usize, usize)>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
-    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch>>,
+    pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
     #[cfg(test)]
     atomic_guard_facts: bool,
 }
@@ -681,6 +686,11 @@ impl<'c> Walk<'c> {
         {
             // The header's batch answers it as the walk enters the header.
             Some(RecordKind::HeaderInvariant) => return Ok(()),
+            // The relation that reads the subscript answers its bound.
+            Some(
+                RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant | RelationPlace::LocalInvariant)
+                | RecordKind::CertificateBounds,
+            ) => return Ok(()),
             Some(RecordKind::LocalInvariant) => return invariant::local::record(self, state, derivation, point, record),
             _ => {}
         }
@@ -715,6 +725,32 @@ impl<'c> Walk<'c> {
             }
         }
         Ok(())
+    }
+
+    /// The answer to the record `record`, whose goal is `formed` at `point`;
+    /// `None`, the record listed with why, where the goal is not formed or
+    /// the derivation declines it.
+    pub(crate) fn answered(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        record: u32,
+        formed: Result<obligations::Formed, Unsupported>,
+    ) -> Result<Option<Answer>, StateFailure> {
+        let formed = match formed {
+            Ok(formed) => formed,
+            Err(unsupported) => {
+                self.stop(record, unsupported);
+                return Ok(None);
+            }
+        };
+        let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
+            self.stop(record, Unsupported::RangeClause);
+            return Ok(None);
+        };
+        let payload = payloads::payload(self, state, point, &formed, &judged)?;
+        self.answer(state, derivation, point, formed.goal, judged.outcome, payload).map(Some)
     }
 
     /// The next place in the order the walk judges goals in.
@@ -1155,7 +1191,14 @@ impl<'c> Walk<'c> {
                         self.sources.unselected.push(record);
                     }
                 }
-                Slot::Other | Slot::One(_) | Slot::Inputs(_) => {}
+                // An input whose goal was not formed or not judged leaves
+                // the record unanswered, whatever its other inputs gave.
+                Slot::Inputs(_) => {
+                    if let Some(why) = self.stops.remove(&record) {
+                        self.sources.unanswered.push((record, why));
+                    }
+                }
+                Slot::Other | Slot::One(_) | Slot::Certified => {}
             }
         }
         Ok(())

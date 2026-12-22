@@ -26,7 +26,8 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
-use crate::semantic::model::{CheckedMeasure, FunctionId, IntegerType, NominalId};
+use crate::semantic::RelationPlace;
+use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, FunctionId, IntegerType, MeasureCell, NominalId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;
 
@@ -325,7 +326,7 @@ pub(crate) enum Binder<'a> {
     /// at `at`, and result reads of `results`.
     Body { at: Point, results: Option<Results> },
     /// [STATE-5] The next iteration sees b + 1 even before the shared update.
-    Next { at: Point, binder: crate::semantic::model::BindingId, value: ValueId },
+    Next { at: Point, binder: BindingId, value: ValueId },
     /// At a call: a parameter's entry reads before the call, its exit reads
     /// after it, and result reads of `results` [CALL-6].
     Call {
@@ -605,7 +606,7 @@ pub(crate) fn requirement_goal(
         },
         results: None,
     };
-    let formed = call_requirement(state, &binder, contract, Some(record.site.clone()))?;
+    let formed = call_requirement(walk, state, &binder, contract, Some(record.site.clone()))?;
     Ok(formed.map(|formed| Formed {
         guarded: Some((point.block.index(), index)),
         ..formed
@@ -615,6 +616,7 @@ pub(crate) fn requirement_goal(
 /// The goal one requirement of a callee poses at a call, with the
 /// draft-only goals its reads owe.
 pub(crate) fn call_requirement(
+    walk: &mut Walk<'_>,
     state: &mut State<'_>,
     binder: &Binder<'_>,
     contract: &Contract,
@@ -649,10 +651,7 @@ pub(crate) fn call_requirement(
         Ok(goal) => goal,
         Err(unsupported) => return Ok(Err(unsupported)),
     };
-    let drafts = requirement_reads(state, binder, relation, site.as_ref())?
-        .into_iter()
-        .map(|formed| (DraftKind::RequirementReads, formed))
-        .collect();
+    let drafts = requirement_reads(walk, state, binder, contract, site.as_ref())?;
     Ok(Ok(Formed {
         kind: RecordKind::CallRequirement,
         goal: Goal::relation(goal),
@@ -663,67 +662,46 @@ pub(crate) fn call_requirement(
     }))
 }
 
-/// [REL-4] each subscript of a requirement's reads lies below the length of
-/// what it subscripts, where the call owes the requirement.
+/// [REL-4] each subscript a callee's requirement reads lies below the length
+/// of what it subscripts, where the call owes the requirement. A subscript
+/// whose bound has no value is listed as unformed.
 fn requirement_reads(
+    walk: &mut Walk<'_>,
     state: &mut State<'_>,
     binder: &Binder<'_>,
-    relation: &Relation<Read>,
+    contract: &Contract,
     site: Option<&NodePath>,
-) -> Result<Vec<Formed>, StateFailure> {
-    let mut keys = Vec::new();
-    relation_keys(relation, &mut keys);
+) -> Result<Vec<(DraftKind, Formed)>, StateFailure> {
     let mut goals = Vec::new();
-    for key in keys {
-        for (position, step) in key.steps.iter().enumerate() {
-            let ReadStep::Index(offset) = step else {
-                continue;
-            };
-            let prefix = Read {
-                steps: key.steps[..position].to_vec(),
-                ..key.clone()
-            };
-            let Some(base) = binder.resolve(state, &prefix)? else {
-                continue;
-            };
-            let measurable = state.type_of(base).and_then(|ty| ty.measured()).is_some_and(|measured| {
-                CheckedMeasure::Length.cell(measured) != crate::semantic::model::MeasureCell::Absent
-            });
-            if !measurable {
-                continue;
-            }
-            let mut measured = prefix;
-            measured.steps.push(ReadStep::Measure(CheckedMeasure::Length));
-            let length = binder.resolve(state, &measured)?;
-            let offset = binder.linear(state, offset, Some(IntegerType::U64))?;
-            let (Some(length), Some(offset)) = (length, offset) else {
-                continue;
-            };
-            goals.push(Formed {
-                kind: RecordKind::Bounds,
-                goal: Goal::relation(compare(&Sum::term(offset), Written::Less, &Sum::term(length))),
-                guarded: None,
-                site: site.cloned(),
-                clause: None,
-                drafts: Vec::new(),
-            });
+    for subscript in &contract.subscripts {
+        match subscript_bound(binder, state, subscript)? {
+            Ok(Some(bound)) => goals.push((
+                DraftKind::RequirementReads,
+                Formed {
+                    kind: RecordKind::Bounds,
+                    goal: Goal::relation(bound),
+                    guarded: None,
+                    site: site.cloned(),
+                    clause: None,
+                    drafts: Vec::new(),
+                },
+            )),
+            Ok(None) => {}
+            Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
     }
     Ok(goals)
 }
 
 /// [REL-3, REL-4] the bounds of a subscript the function's own requirement
-/// reads, at the entry after its earlier requirements: the offset lies below
-/// the length of what it subscripts, and an offset that is no one value is
-/// also at least zero. A page selector's has no goal: the state forms no
-/// value of a read through one ([`Unsupported::NoValue`]).
+/// reads, at the entry after its earlier requirements.
 pub(crate) fn requirement_bounds(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     record: &ObligationRecord,
 ) -> Result<Result<Formed, Unsupported>, StateFailure> {
-    let OwedIn::Relation { clause, .. } = &record.owed_in else {
+    let OwedIn::Relation { place, clause } = &record.owed_in else {
         return Ok(Err(Unsupported::NoInstruction));
     };
     let contracts = walk.context.contracts;
@@ -737,30 +715,111 @@ pub(crate) fn requirement_bounds(
         return Ok(Err(Unsupported::NoInstruction));
     };
     let binder = Binder::Body { at: point, results: None };
-    let (offset, length) = match subscript_values(&binder, state, subscript)? {
+    relation_bounds(walk, state, &binder, *place, contract, subscript, &[])
+}
+
+/// The records of `function` a subscript of the relation of `contract` owes,
+/// written in `place` by `clause`, each with its subscript.
+pub(crate) fn owed_reads<'c>(
+    function: &CheckedFunction,
+    contract: &'c Contract,
+    place: RelationPlace,
+    clause: &NodePath,
+) -> Vec<(u32, &'c Subscript)> {
+    let owed = |record: &ObligationRecord| {
+        matches!(&record.owed_in, OwedIn::Relation { place: owner, clause: written } if *owner == place && written == clause)
+    };
+    (0_u32..)
+        .zip(&function.obligations)
+        .filter(|(_, record)| owed(record))
+        .filter_map(|(index, record)| {
+            let subscript = contract.subscripts.iter().find(|subscript| subscript.node == record.site)?;
+            Some((index, subscript))
+        })
+        .collect()
+}
+
+/// [REL-3, REL-4, REL-6] the goal of the bounds of `subscript`, which the
+/// function's relation `contract` in `place` reads under `binder`, where the
+/// facts `assuming` hold too.
+pub(crate) fn relation_bounds(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    binder: &Binder<'_>,
+    place: RelationPlace,
+    contract: &Contract,
+    subscript: &Subscript,
+    assuming: &[Fact],
+) -> Result<Result<Formed, Unsupported>, StateFailure> {
+    let goal = match subscript_bound(binder, state, subscript)? {
+        Ok(Some(goal)) => goal,
+        // The checker records no bound of a map's entry.
+        Ok(None) => return Ok(Err(Unsupported::NoInstruction)),
+        Err(unsupported) => return Ok(Err(unsupported)),
+    };
+    let point = binder.at();
+    let measured = length_read(subscript);
+    if let Some(length) = (Binder::Body { at: point, results: None }).resolve(state, &measured)? {
+        walk.spelled
+            .entry((length, point))
+            .or_insert_with(|| length_text(subscript));
+    }
+    super::payloads::name_reads(walk, state, point, &contract.reads)?;
+    Ok(Ok(Formed {
+        kind: RecordKind::RelationBounds(place),
+        goal: Goal {
+            assuming: assuming.to_vec(),
+            ..Goal::relation(goal)
+        },
+        guarded: None,
+        site: Some(subscript.node.clone()),
+        clause: Some(contract.spelling.clone()),
+        drafts: Vec::new(),
+    }))
+}
+
+/// [OP-4, REL-4] what `subscript` owes where `binder` reads it: its offset
+/// lies below the length of what it subscripts, and an offset that is no one
+/// value is also at least zero. `None` where what it subscripts has no
+/// length, as a map, whose key selects an entry [SHARE-1].
+pub(crate) fn subscript_bound(
+    binder: &Binder<'_>,
+    state: &mut State<'_>,
+    subscript: &Subscript,
+) -> Result<Result<Option<Relation<ValueId>>, Unsupported>, StateFailure> {
+    // A page selector has the count of the pages, and no value of its own.
+    if !matches!(subscript.base.steps.last(), Some(ReadStep::Pages))
+        && let Some(base) = binder.resolve(state, &subscript.base)?
+        && let Some(ty) = state.type_of(base)
+        && ty.measured().is_none_or(|measured| CheckedMeasure::Length.cell(measured) == MeasureCell::Absent)
+    {
+        return Ok(Ok(None));
+    }
+    let (offset, length) = match subscript_values(binder, state, subscript)? {
         Ok(values) => values,
         Err(read) => return Ok(Err(Unsupported::NoValue(format!("{read:?}")))),
     };
     let below = compare(&offset, Written::Less, &Sum::term(length));
     let (terms, constant) = offset.parts();
     let one_value = terms.is_empty() || (terms.len() == 1 && terms.values().all(|coefficient| *coefficient == Num::ONE));
-    let goal = if one_value && !constant.is_negative() {
+    Ok(Ok(Some(if one_value && !constant.is_negative() {
         below
     } else {
         Relation::And(vec![compare(&Sum::constant(Num::ZERO), Written::LessEqual, &offset), below])
-    };
-    walk.spelled
-        .entry((length, point))
-        .or_insert_with(|| format!("{}.len", subscript.base_text));
-    super::payloads::name_reads(walk, state, point, &contract.reads)?;
-    Ok(Ok(Formed {
-        kind: RecordKind::RequirementBounds,
-        goal: Goal::relation(goal),
-        guarded: None,
-        site: Some(record.site.clone()),
-        clause: Some(contract.spelling.clone()),
-        drafts: Vec::new(),
-    }))
+    })))
+}
+
+/// The read of the length `subscript` is bounded by, of a page selector the
+/// count of the pages.
+fn length_read(subscript: &Subscript) -> Read {
+    let mut measured = subscript.base.clone();
+    measured.steps.push(ReadStep::Measure(CheckedMeasure::Length));
+    measured
+}
+
+/// That length as written. A page selector's base text ends in `.pages`.
+pub(crate) fn length_text(subscript: &Subscript) -> String {
+    format!("{}.len", subscript.base_text)
 }
 
 /// The values the bound of `subscript` compares: its offset and the length
@@ -770,8 +829,7 @@ fn subscript_values(
     state: &mut State<'_>,
     subscript: &Subscript,
 ) -> Result<Result<(Sum<ValueId>, ValueId), Read>, StateFailure> {
-    let mut measured = subscript.base.clone();
-    measured.steps.push(ReadStep::Measure(CheckedMeasure::Length));
+    let measured = length_read(subscript);
     let Some(length) = binder.resolve(state, &measured)? else {
         return Ok(Err(measured));
     };
@@ -809,10 +867,18 @@ fn subscript_of<'c>(walk: &Walk<'c>, site: &NodePath) -> Option<(&'c Contract, &
         .find_map(|contract| Some((contract, contract.subscripts.iter().find(|subscript| subscript.node == *site)?)))
 }
 
-/// The subscripted place at `site` of a requirement of the function, as
-/// written.
-pub(crate) fn requirement_place(walk: &Walk<'_>, site: &NodePath) -> Option<String> {
-    let (_, subscript) = subscript_of(walk, site)?;
+/// The subscripted place at `site` of a relation of the function in `place`,
+/// as written.
+pub(crate) fn read_place(walk: &Walk<'_>, place: RelationPlace, site: &NodePath) -> Option<String> {
+    let (contracts, function) = (walk.context.contracts, walk.context.function.id);
+    let written = match place {
+        RelationPlace::Requirement => contracts.requirements(function),
+        RelationPlace::Postcondition => contracts.postconditions(function),
+        RelationPlace::LoopHeaderInvariant => contracts.headers.get(&function).map_or(&[][..], Vec::as_slice),
+        RelationPlace::LocalInvariant => contracts.locals.get(&function).map_or(&[][..], Vec::as_slice),
+        RelationPlace::TypeInvariant => &[],
+    };
+    let subscript = written.iter().flat_map(|contract| &contract.subscripts).find(|subscript| subscript.node == *site)?;
     Some(format!("{}[{}]", subscript.base_text, subscript.offset_text))
 }
 
@@ -906,7 +972,7 @@ pub(crate) fn launch(
             continue;
         }
         let site = state.site(point);
-        if let Ok(mut formed) = call_requirement(state, &binder_at(None), contract, site)? {
+        if let Ok(mut formed) = call_requirement(walk, state, &binder_at(None), contract, site)? {
             formed.guarded = Some((point.block.index(), point.index));
             let kind = if range {
                 DraftKind::RangeRequirement
@@ -1070,6 +1136,24 @@ fn read_reads(read: &Read, reads: &mut Vec<Read>) {
             linear_reads(offset, reads);
         }
     }
+}
+
+/// Whether `offset` is the local `binding` alone.
+pub(crate) fn is_local(offset: &Linear<Read>, binding: BindingId) -> bool {
+    offset.constant.is_zero()
+        && matches!(
+            offset.terms.as_slice(),
+            [(read, coefficient)]
+                if *coefficient == Num::ONE && read.root == Root::Local(binding) && read.steps.is_empty()
+        )
+}
+
+/// Whether `read` reads the local `binding`, in a subscript or an operand of
+/// its own too.
+pub(crate) fn reads_local(read: &Read, binding: BindingId) -> bool {
+    let mut reads = Vec::new();
+    read_reads(read, &mut reads);
+    reads.iter().any(|read| read.root == Root::Local(binding))
 }
 
 /// Whether the value `value` returned at `point` may hold the variant

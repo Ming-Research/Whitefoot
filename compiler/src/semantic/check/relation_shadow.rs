@@ -5,7 +5,7 @@
 //!
 //! While a test records, or while the unit is judged under the draft's rules
 //! [`crate::RuleSet::Draft`], each site of the active checker forms its
-//! relation a second time through [`kernel::relation::form`] just before its
+//! relation a second time through [`kernel::relation::form_with_text`] just before its
 //! own formation. A test's recording keeps both outcomes, and each
 //! requirement and postcondition formed is kept in the unit's contract
 //! table, its clause's first formation. Under the draft's
@@ -37,8 +37,8 @@ use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    WrittenComparison, WrittenText, form, form_atoms, form_with_text, written_comparison,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Version,
+    WrittenComparison, WrittenText, form_atoms, form_with_text, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -476,15 +476,20 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
 
 impl Checker<'_, '_> {
     /// The new formation of the relation at `node` in `site`'s environment,
-    /// recorded nowhere: a certificate step's comparison [PRF-1].
-    pub(super) fn form_in(&self, site: RelationSite<'_>, node: NodeId) -> Result<Formed<Read>, FormationFailure> {
-        form(
-            node,
-            &Environment {
-                types: &*self.types,
-                site: &site,
-            },
-        )
+    /// recorded nowhere, and each subscript it reads: a certificate step's
+    /// comparison [PRF-1].
+    pub(super) fn form_in(
+        &self,
+        site: RelationSite<'_>,
+        node: NodeId,
+    ) -> (Result<Formed<Read>, FormationFailure>, Vec<Subscript>) {
+        let mut text = WrittenText::default();
+        let environment = Environment {
+            types: &*self.types,
+            site: &site,
+        };
+        let formed = form_with_text(node, &environment, &mut text);
+        (formed, text.subscripts)
     }
 
     /// A certificate step's comparison at `node`, its operator as written

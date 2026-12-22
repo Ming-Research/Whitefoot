@@ -163,13 +163,6 @@ pub(crate) enum Connective {
     Not,
 }
 
-/// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
-/// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
-/// certificate step's `use_premise` comparison [PRF-1].
-pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
-    form_with_text(node, env, &mut WrittenText::default())
-}
-
 /// What a formation keeps of a relation beside its normalized form.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WrittenText {
@@ -200,7 +193,10 @@ pub(crate) struct Subscript {
     pub(crate) offset_text: String,
 }
 
-/// [`form`], also keeping what `text` holds.
+/// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
+/// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
+/// certificate step's `use_premise` comparison [PRF-1]; and keeps in `text`
+/// what a payload or a read's bound needs of it.
 pub(crate) fn form_with_text(
     node: NodeId,
     env: &dyn Env,
