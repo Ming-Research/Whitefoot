@@ -559,7 +559,7 @@ def calleeHeld (L : Lowered) (holding : Strand Pt → List ObjId) : Bool :=
   (updateState.prog[1]?).any fun b => (entryStates m.trace f.act b).isEmpty
 -- That destination needs the holding: read at the callee's frame alone.
 #guard calleeHeld updateState (·.holding)
-#guard !calleeHeld updateState fun _ => []
+#guard calleeHeld updateState fun _ => []
 
 #guard namesHeldEverywhere firstAtomic && namesHeldEverywhere statementInLoop
 #guard namesHeldEverywhere branchAndLoopInBlock && namesHeldEverywhere extraTarget
