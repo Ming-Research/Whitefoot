@@ -24,16 +24,21 @@ namespace BinderSet
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
+/-- A frame `g` of a strand of the machine is at a node of the body `b`, and
+`x` is the binding of an atomic statement of `b`. -/
+def Binder (R : Realized C P Ty) (m : Machine P) (g : Frame P) (b : Body Ty) (x : String) : Prop :=
+  ∃ y ∈ m.strands, g ∈ y.frames ∧ ∃ fn j, R.nodeOf g.point = some (fn, j) ∧
+    R.prog[fn]? = some b ∧ x ∈ b.atomicBinders
+
 /-- The root of an atomic statement's binding in a frame of a strand. -/
 def BR (R : Realized C P Ty) (m : Machine P) (r : Root) : Prop :=
-  ∃ y ∈ m.strands, ∃ g ∈ y.frames, ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧
-    R.prog[fn]? = some b ∧ x ∈ b.atomicBinders ∧ r = Root.binding g.act x
+  ∃ g b x, Binder R m g b x ∧ r = Root.binding g.act x
 
 /-- The stack gives the root of an atomic statement's binding no type, whichever
 strand's frames it searches. -/
 theorem rootTy_none (reach : R.Reached m) {r : Root} (hr : BR R m r) {st : Strand P}
     (hst : st ∈ m.strands) (s' : Store) : R.rootTy st.frames s' r = none := by
-  obtain ⟨y, hy, g, hg, fn, j, b, x, hpt, hb, hx, rfl⟩ := hr
+  obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, hpt, hb, hx⟩, rfl⟩ := hr
   cases hf : st.frames.find? (·.act == g.act) with
   | none => simp [Realized.rootTy, stackRootTy, hf]
   | some h =>
