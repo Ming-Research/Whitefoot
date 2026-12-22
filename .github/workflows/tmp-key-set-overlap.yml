@@ -19,13 +19,13 @@ jobs:
         run: |
           bin="$PWD/compiler/target/gate/whitefootc"
           out="$RUNNER_TEMP/out"; mkdir -p "$out"
-          for f in research/investigations/key-set-overlap/programs/*.wf; do
+          for f in research/investigations/key-set-overlap/programs/{slot,length,loop,key-bytes.}*.wf; do
             n=$(basename "$f" .wf)
             echo "=== $n"
             if ! "$bin" --par --par-call-grain off --par-ledger "$f" -o "$out/$n" > "$out/$n.ledger" 2>&1; then
-              echo "refused:"; head -30 "$out/$n.ledger"; continue
+              echo "refused:"; head -30 "$out/$n.ledger"; "$bin" "$f" -o "$out/$n.plain" && echo "builds without --par"; continue
             fi
-            grep -E "loop|total|fill|spell|seen_byte|size|actualization" "$out/$n.ledger" | head -30
+            grep -E "chain|weigh|watch|spell|actualization" "$out/$n.ledger" | head -30
             "$bin" --par --par-call-grain off --sanitize thread "$f" -o "$out/$n.tsan" || { echo "tsan build failed"; continue; }
             wrong=0; for i in $(seq 200); do WF_WORKERS=4 "$out/$n" >/dev/null 2>&1 || wrong=$((wrong+1)); done
             one=0; for i in $(seq 20); do WF_WORKERS=1 "$out/$n" >/dev/null 2>&1 || one=$((one+1)); done
