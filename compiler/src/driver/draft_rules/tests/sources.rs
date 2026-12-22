@@ -649,3 +649,119 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     assert!(cited.starts_with("[at]"), "{failure}");
     assert_accepted(&program(bound, bound), RuleSet::Draft);
 }
+
+/// A generic function whose invariant scales `x <= y` by a factor equal to
+/// the const generic `n`, with `steps` after the invariant's relation.
+fn scaled_by_a_const_generic(steps: &str) -> String {
+    format!(
+        "fn scaled<const n: u64>(k: u64, x: u64, y: u64) -> r: unit pure contract {{
+  requires k <= 100_u64;
+  requires k == n;
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+}} {{
+  let sx = k * x;
+  let sy = k * y;
+  invariant ordered: sx <= sy{steps}
+  return unit;
+}}
+
+fn top() -> r: unit pure {{
+  let got = scaled::<3>(k: 3_u64, x: 1_u64, y: 2_u64);
+  return got;
+}}
+{MAIN}"
+    )
+}
+
+/// [FN-2, PRF-1, DIAG-5] whether a written certificate is redundant is a
+/// judgment of the written body, as [OP-5]'s of a condition is, so it is
+/// made at the symbolic instance and not again at a concrete one. The step
+/// is needed there, where `n * x` is a product of two unknowns: without it
+/// the generic body rejects. At `n = 3` the basis decides the target, and a
+/// rejection there would have a repair, deleting the step, that the generic
+/// body does not admit, so the function could be written in no way.
+#[test]
+fn a_certificate_the_generic_body_needs_is_not_redundant_at_a_concrete_instance() {
+    let without = scaled_by_a_const_generic(";");
+    let ((failure, _), decisions) = decisions(|| rejected(&without, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("REL-6"), "without its step the symbolic instance rejects: {failure}");
+    assert_eq!(of(&decisions, "scaled::<n>"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    let with = scaled_by_a_const_generic(" {\n    use k times (x <= y);\n  }");
+    assert_accepted(&with, RuleSet::Active);
+    assert_accepted(&with, RuleSet::Draft);
+}
+
+/// [DIAG-1, DIAG-5, REL-6] the payload spells a datum as the writer writes
+/// it, and only one with no source spelling in words; and a repair can be
+/// carried out as it directs. The parameters `a` and `b` have their names
+/// at a local invariant and at a loop's header, whether or not the body
+/// read them before.
+#[test]
+fn an_invariant_s_rejection_spells_the_parameters_it_names() {
+    let sources = [
+        "  invariant same: a == b;\n",
+        "  loop @once (\n    invariant same: a == b\n  ) {\n    break @once;\n  }\n",
+    ];
+    for body in sources {
+        let source = format!(
+            "fn probe(a: u64, b: u64) -> r: unit pure contract {{\n  requires a <= b;\n}} {{\n{body}  return unit;\n}}\n{MAIN}"
+        );
+        let (failure, _) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        let text = format!("{failure}\n");
+        assert!(
+            text.contains("\n  instance: a == b\n") || text.contains("\n  instance: b == a\n"),
+            "the instance names the two parameters: {text}"
+        );
+        assert!(!text.contains("held at entry"), "a named parameter is not described in words: {text}");
+    }
+}
+
+/// [PRF-1, REL-6] a target its derived steps do not reach is no failure of
+/// the certificate: the invariant rejects at the place that owes it.
+#[test]
+fn a_target_its_certificate_does_not_reach_rejects_at_rel_6_under_the_draft_rules() {
+    let source = format!(
+        "fn probe(n: u64, x: u64, y: u64) -> r: unit pure contract {{
+  requires n <= 100_u64;
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+}} {{
+  let sx = n * x;
+  let sy = n * y;
+  invariant ordered: sx + 1_u64 <= sy {{
+    use n times (x <= y);
+  }}
+  return unit;
+}}
+{MAIN}"
+    );
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    assert!(cited.contains("invariant ordered"), "{cited:?} in {failure}");
+    assert!(format!("{failure}\n").contains("\n  place: LocalInvariant\n"), "{failure}");
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [DIAG-4] a rejected certificate takes its place in the walk's order among
+/// the other failures: before a subscript after it, and after one before it.
+#[test]
+fn a_rejected_certificate_is_ordered_among_the_other_failures() {
+    let redundant = "  invariant small: i <= 9_u64 {\n    use (i <= 9_u64);\n  }\n";
+    let subscript = "  let read = a^[i];\n";
+    for (body, rule) in [
+        (format!("{redundant}{subscript}"), "PRF-1"),
+        (format!("{subscript}{redundant}"), "OP-4"),
+    ] {
+        let source = format!(
+            "fn probe(a: &Array<u8, 4>, i: u64) -> r: u8 reads(a) contract {{\n  requires i <= 9_u64;\n}} {{\n{body}  return read;\n}}\n{MAIN}"
+        );
+        let ((failure, _), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+        assert_eq!(failure.rule_id(), Some(rule), "{failure}");
+        assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    }
+}
