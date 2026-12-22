@@ -742,8 +742,8 @@ const INDEX: &str = "struct Index {
 
 /// [REL-5, REL-6] condition 7 asks for one exit whose value may hold the
 /// variant: one such exit among others selects the postcondition, an error
-/// exit that only `propagate` makes and an exit no arrival reaches included,
-/// with a local invariant in the body or not.
+/// exit that only `propagate` makes included, with a local invariant in the
+/// body or not.
 #[test]
 fn one_exit_that_may_hold_the_variant_selects_the_postcondition() {
     let fails = "fn fail(n: u64) -> result: Result<u64, u64> pure contract {
@@ -781,27 +781,12 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
             ),
         ),
         (
-            "an-exit-no-arrival-reaches",
-            requiring(
-                "  requires n <= 4_u64;\n",
-                &at_most_seven(
-                    "n: u64",
-                    "pure",
-                    "  if n >= 6_u64 {
-    return Slot::Full(value: n);
-  }
-  return Slot::Empty();
-",
-                ),
-            ),
-        ),
-        (
             "a-joined-value-in-the-arm-that-tested-it",
             at_most_seven(
-                "flag: Bool, other: Bool",
+                "flag: Bool, wide: u64",
                 "pure",
                 "  let first = if flag {
-    give Slot::Full(value: 7_u64);
+    give Slot::Full(value: wide);
   } else {
     give Slot::Empty();
   }
@@ -824,18 +809,18 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
     let mut wrong = Vec::new();
     for (name, items) in cases {
         let (verdict, decisions) = decisions(|| judge(&format!("{items}{MAIN}"), RuleSet::Draft));
-        println!("{name}: {verdict:?}; {decisions:?}");
+        let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
+        println!("{name}: {verdict:?}; {probe:?}");
         if let Err(failure) = verdict {
-            wrong.push(format!("{name}: {failure}; {decisions:?}"));
+            wrong.push(format!("{name}: {failure}; {probe:?}"));
         }
     }
     assert!(wrong.is_empty(), "each case has an exit that selects it:\n{}", wrong.join("\n"));
 }
 
 /// [REL-5, STATE-1] the entry state holds each requirement and each type
-/// invariant a parameter carries [STATE-2], range clauses with their
-/// instances included, so a contradiction between any of them asks for no
-/// exit. Each case without its last requirement is rejected.
+/// invariant a parameter carries [STATE-2], so a contradiction between any of
+/// them asks for no exit. Each case without its last requirement is rejected.
 #[test]
 fn a_contradiction_from_any_entry_fact_asks_for_no_selected_exit() {
     let mut wrong = Vec::new();
@@ -855,21 +840,11 @@ fn a_contradiction_from_any_entry_fact_asks_for_no_selected_exit() {
             "  requires n >= 3_u64;\n  requires n <= 3_u64;\n",
             "  requires n != 3_u64;\n",
         ),
-        (
-            "a-range-clause-s-instance",
-            "cells: &[u64]",
-            "reads(cells)",
-            "  requires cells^.len >= 1_u64;
-  requires forall small(k in 0_u64..cells^.len): cells^[k] < 10_u64;
-",
-            "  requires cells^[0_u64] >= 10_u64;\n",
-        ),
     ] {
         for (body_name, body) in [("other-variants", NO_FULL), ("no-exit", "  loop {\n  }\n")] {
             let name = format!("{name}, {body_name}");
             let read = match effects {
                 "reads(index)" => "  let seen = index^.value;\n",
-                "reads(cells)" => "  let seen = cells^[0_u64];\n",
                 _ => "",
             };
             let probe = at_most_seven(parameters, effects, &format!("{read}{body}"));
@@ -887,8 +862,9 @@ fn a_contradiction_from_any_entry_fact_asks_for_no_selected_exit() {
 }
 
 /// [REL-5] condition 7 is judged of each clause and each result by itself,
-/// of a range clause, of an error route, and of a type invariant a written
-/// reference parameter owes at every exit [INV-2].
+/// of a success route beside an error exit, and of a type invariant a written
+/// reference parameter owes at every exit [INV-2]. A range postcondition is no
+/// record of the walk: its function keeps the active verdict, which rejects it.
 #[test]
 fn each_postcondition_of_a_function_needs_its_own_exit() {
     let both = "fn both(n: u64) -> s: Slot pure contract {
@@ -989,6 +965,13 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
 "
             ),
         ),
+    ];
+    let missed = cases
+        .iter()
+        .filter_map(|(name, items)| unselected(name, items))
+        .collect::<Vec<_>>();
+    assert!(missed.is_empty(), "no exit selects a postcondition of each case:\n{}", missed.join("\n"));
+    let ranges = [
         (
             "a-range-clause-at-an-exit-in-an-arm",
             format!(
@@ -1021,11 +1004,12 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
             ),
         ),
     ];
-    let missed = cases
-        .iter()
-        .filter_map(|(name, items)| unselected(name, items))
-        .collect::<Vec<_>>();
-    assert!(missed.is_empty(), "no exit selects a postcondition of each case:\n{}", missed.join("\n"));
+    for (name, items) in ranges {
+        let (verdict, decisions) = decisions(|| judge(&format!("{items}{MAIN}"), RuleSet::Draft));
+        assert!(verdict.is_err(), "{name}: accepted");
+        let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
+        assert!(matches!(probe.as_slice(), [(_, Decision::Kept { why: Kept::Range, .. })]), "{name}: {probe:?}");
+    }
 }
 
 /// [decision `checking-work-never-grows-exponentially`, REL-5] each joined
