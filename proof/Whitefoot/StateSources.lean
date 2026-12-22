@@ -1325,6 +1325,14 @@ def truthOperands (st : State σ) (r : String) (args : List String) : Bool :=
 
 end State
 
+/-- Whether the parameters that the referents' observations read, those a
+referent is captured at among them, are still ordinary roots of the state
+and have their versions at entry. An arrival's place of a parameter says
+where it was at entry only while the state has the root. -/
+def State.formalsRooted {σ : StateSetting} (st : State σ) : Bool :=
+  st.roots.all fun (r, _) => (st.formal? r).all fun d => (d.parameter :: d.params).all fun x =>
+    (st.rootVer x).isSome && (st.formal? x).isNone && st.has (entryVerName x)
+
 /-- Whether an act is formed in a state: each name it makes is new to the
 state and of no form a transfer gives what it makes by; each name it reads
 (an operand, a written value, a condition, a scrutinee, a reference, a
@@ -1372,14 +1380,16 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       (match place, w with
        | [], .value x => (st.versionType root []).any fun ty => (st.tyOf (st.canon x)).any (σ.sameTy ty)
        | _, _ => true) &&
-      ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false))
+      ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false)) &&
+      st.formalsRooted
   | .through ref place w ver =>
     let targets := st.targetsOf st.nodes.length ref
     st.readsVal ref && !targets.isEmpty && st.writeReads w &&
       targets.all (fun t => st.capturePath t.root (t.path ++ place) &&
         (t.capture == .plain || (match place with | .index _ :: _ => true | _ => false))) &&
-      (List.range targets.length).all fun i =>
-        st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)
+      ((List.range targets.length).all fun i =>
+        st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
+      st.formalsRooted
   | .branch c _ _ => st.readsVal c
   | .arm s arms _ _ =>
     st.readsVal s && arms.all fun p =>

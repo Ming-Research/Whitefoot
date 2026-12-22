@@ -572,6 +572,38 @@ def SameLayout (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) 
     | .offsets sel => ∀ idx, σ.rowOffsets ty a sel idx = σ.rowOffsets ty b sel idx
     | .measure m => σ.measurePath ty a m = σ.measurePath ty b m ∧ σ.measure ty m a = σ.measure ty m b
 
+/-- The part one step of an observation reaches in a value, and its type: a
+field its declared part, a payload field its part where the value holds the
+variant, an element the part of its slot. -/
+def ObservationStep.part (σ : StateSetting) (a : Owned) (ty : σ.Ty) : ObservationStep → Option (Path × σ.Ty)
+  | .field f => (σ.field ty f).map fun e => ([e.1], e.2)
+  | .payload vn f =>
+    match σ.variants ty, σ.payloadField ty vn f with
+    | some vs, some (i, el) => if a.tag?.isSome && indexIn vn vs == a.tag? then some ([i], el) else none
+    | _, _ => none
+  | .index z =>
+    match σ.element ty, σ.slot ty a z with
+    | some el, some k => some (σ.toRelSetting.slotPath ty k, el)
+    | _, _ => none
+  | _ => none
+
+/-- Whether neither path is the other or below it. -/
+def pathsApart (p q : Path) : Bool := !p.isPrefixOf q && !q.isPrefixOf p
+
+/-- What a layout keeps apart in one value of a type: two steps reach the
+same part, of one type, or parts apart; no step reaches a descriptor of the
+layout, a part of one or a value that holds one; and a type with elements
+has neither fields nor payloads. -/
+def layoutApart (σ : StateSetting) (a : Owned) (ty : σ.Ty) (s t : ObservationStep) (q : LayoutQuery) : Bool :=
+  match s.part σ a ty with
+  | none => true
+  | some (p, el) =>
+    ((t.part σ a ty).all fun e => (p == e.1 && σ.sameTy el e.2) || pathsApart p e.1) &&
+      (layoutPaths σ ty a q).all (pathsApart p) &&
+      ((σ.element ty).isNone || match s with
+        | .index _ => true
+        | _ => false)
+
 def observePath (σ : StateSetting) (idx : String → Option Int) :
     ObservationPath → Path → σ.Ty → Option Owned → Bool → List ObservedPart
   | [], path, ty, w, projected =>
@@ -987,11 +1019,19 @@ def captureContents (s : Store) : Held → Option Owned
   | .range _ es => some (projectRange s es)
   | _ => none
 
+/-- Whether no place of a list is another's or lies within another. -/
+def placesApart : List Place → Bool
+  | [] => true
+  | p :: ps => ps.all (fun q => !p.overlaps q) && placesApart ps
+
+/-- Whether a reference's value is one captured at a place, with values of
+the type there. The elements of a range lie apart, as the slots of one run
+do (L4), so a write within one leaves every other as it was. -/
 def captureTyped (σ : StateSetting) (ty : σ.Ty) (mode : Option RangeMode)
     (s : Store) (p : Place) : Held → Bool
   | .ref q => mode.isNone && p == q && (ownedAt s p).any (fun w => typedHeld σ (.owned w) ty)
   | .range b es =>
-    mode.isSome && p == b && decide es.Nodup && (σ.element ty).any fun el =>
+    mode.isSome && p == b && placesApart es && (σ.element ty).any fun el =>
       es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)
   | _ => false
 

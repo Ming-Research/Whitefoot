@@ -1966,6 +1966,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
   | range b es =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hct
     obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
+    replace hnd := placesApart_nodup hnd
     subst hqq
     obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 hsome
     have hmd : (formalReads σ sig x).mode = some m := hm

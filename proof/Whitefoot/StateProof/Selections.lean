@@ -1113,6 +1113,7 @@ theorem versionOf_projected {s : State σ} {memo : List (String × Option Held)}
   | range b es =>
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcap
     obtain ⟨⟨⟨_, rfl⟩, hn⟩, hel⟩ := hcap
+    replace hn := placesApart_nodup hn
     cases he : σ.element ty with
     | none => rw [he] at hel; cases hel
     | some el =>

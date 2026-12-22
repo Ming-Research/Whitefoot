@@ -48,7 +48,9 @@ another source must leave as it was (`SymRun.others`, `untouchedB`).
 `TruthOperand` and `BinderConstant` are of what a branch's condition and a
 counted binder's edge take from the formation of the row and of the edge.
 `StoreFrame` shows what `StoreChangeKeepsCovered` says of a write and of a
-new binding.
+new binding, and `WriteGaps` what `WriteKeepsCovered` takes: the parameters
+of the referents still roots, a layout whose parts lie apart, a declared
+write of contents, and captured elements that lie apart.
 -/
 
 namespace StateCounter
@@ -9278,10 +9280,11 @@ end LongInvariant
 
 /-! ## WriteKeepsCovered: a write the state's new version does not follow
 
-Three instances in which every premise of `WriteKeepsCovered` holds and no
-valuation covers the arrival after the write. In each the version at entry
-is fixed by the entry store and the written version by the act, so another
-valuation gives the roots nothing else. -/
+Four instances in which the state after a write would not cover the arrival
+after it. In each the version at entry is fixed by the entry store and the
+written version by the act, so another valuation gives the roots nothing
+else. Each pairs the premise that leaves the instance out, which fails on
+it, with the nearest instance that keeps the premise and the cover. -/
 namespace WriteGaps
 
 /-- The place a write of a root names, and the arrival after it. -/
@@ -9291,14 +9294,16 @@ def written {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuati
   let s ← a.store.put p (contentIn (evalAll σ v st) (st.canon x))
   return (p, { a with store := s })
 
-/-- `Act.formedIn` and `ActTaken` of a write of a value, the arrival after it
-being the one `written` gives, and `sameBut` by its construction. -/
+def formed {σ : StateSetting} (st : State σ) (root : String) (place : SPath) (x ver : String) : Bool :=
+  (Act.write root place (.value x) ver : Act σ).formedIn st
+
+/-- `ActTaken` of a write of a value, the arrival after it being the one
+`written` gives, and `sameBut` by its construction. -/
 def taken {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (root : String) (place : SPath)
     (x ver : String) : Bool :=
-  let act : Act σ := .write root place (.value x) ver
-  act.formedIn st && formalValid st a root && (written st a v root place x).any fun (p, a') =>
-    constantsKept σ.toRelSetting a.store a'.store && attributedWrite st a root p && placeApart st a root p &&
-      storeTyped σ (st.perform act) a'
+  formalValid st a root && (written st a v root place x).any fun (p, a') =>
+    constantsKept σ.toRelSetting a.store a'.store && attributedWrite st a root p true && placeApart st a root p &&
+      storeTyped σ (st.perform (.write root place (.value x) ver)) a'
 
 def coveredBy {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) : Bool :=
   (checkCovers σ st a v (fun _ => "")).problems.isEmpty
@@ -9312,7 +9317,9 @@ def coversAfter {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SVal
 /-! The reference parameter `p` has left the state, which observes its
 referent whole. The arrival places `p` where the entry store holds a
 reference to `other`, so the check that the write of `x` is apart from the
-referent looks at `other`, while `x` lies at the referent. -/
+referent looks at `other`, while `x` lies at the referent. A write is formed
+only where the parameters the observations read are roots
+(`State.formalsRooted`). -/
 namespace Left
 
 def whole : Cx :=
@@ -9326,18 +9333,20 @@ def a (p : String) : ArrivalAt cx :=
 def v (p : String) : SValuation := val (a p) [("entry p^", u 1), ("entry x", u 1)] [("&p", .ref (pl "obj"))]
 
 #guard st.WellFormed && coveredBy st (a "q") (v "q")
-#guard taken st (a "q") (v "q") "x" [] "two" "x1"
-#guard !coversAfter st (a "q") (v "q") "x" [] "two" "x1"
+#guard taken st (a "q") (v "q") "x" [] "two" "x1" && !coversAfter st (a "q") (v "q") "x" [] "two" "x1"
+#guard !formed st "x" [] "two" "x1"
 -- With `p` placed where it was at entry, the write is refused, and the state
 -- that still has `p` covers no arrival that places it elsewhere.
-#guard coveredBy whole (a "p") (v "p") && !taken whole (a "p") (v "p") "x" [] "two" "x1"
+#guard formed whole "x" [] "two" "x1" && coveredBy whole (a "p") (v "p") && !taken whole (a "p") (v "p") "x" [] "two" "x1"
 #guard whole.WellFormed && !coveredBy whole (a "q") (v "q")
 
 end Left
 
 /-! A type with elements has a field `n` whose part is the length word. The
 row reads every element and writes `n`. The version and the store differ at
-the second element, which the length 1 hides. The write of 2 shows it. -/
+the second element, which the length 1 hides. The write of 2 shows it. The
+setting breaks `StateLaws.layout_apart`: the field lies at a word a lookup
+reads, and a type with elements has a field. -/
 namespace Word
 
 def layout : StateSetting :=
@@ -9361,16 +9370,94 @@ def v (last : Int) : SValuation :=
   { base := fun _ => some (projV [1, 3, 7]), own := fun _ => none, place := (a last).place, took := (a last).took }
 
 #guard st.WellFormed && coveredBy st (a 9) (v 9)
-#guard taken st (a 9) (v 9) "p^" [.field "n"] "two" "w1"
+#guard formed st "p^" [.field "n"] "two" "w1" && taken st (a 9) (v 9) "p^" [.field "n"] "two" "w1"
 #guard !coversAfter st (a 9) (v 9) "p^" [.field "n"] "two" "w1"
+#guard !layoutApart layout (projV [1, 3, 7]) (T.arr u64) (.field "n") (.field "n") (.slot 0)
+-- The fields and the element type apart, the descriptor alone breaks it.
+#guard (layoutPaths layout (T.arr u64) (projV [1, 3, 7]) (.slot 0)).any (!pathsApart [0] ·)
 -- Where the hidden element is the version's, the write keeps the cover.
 #guard taken st (a 7) (v 7) "p^" [.field "n"] "two" "w1" && coversAfter st (a 7) (v 7) "p^" [.field "n"] "two" "w1"
 
 end Word
 
+/-! `StateLaws.layout_apart` on values of the ordinary layouts of `cx`, the
+steps two elements, two fields, two payload fields and two projected
+elements. Every step is one the value has, but for the payload field of the
+variant it does not hold, which has the same part. -/
+namespace Layouts
+
+def has (w : Owned) (ty : T) (s : ObservationStep) : Bool := (s.part cx w ty).isSome
+def apart (w : Owned) (ty : T) (s t : ObservationStep) : Bool :=
+  [LayoutQuery.slot 0, .slot 1, .slot 9, .measure "len", .offsets .all, .offsets .whole].all fun q =>
+    layoutApart cx w ty s t q && layoutApart cx w ty t s q && layoutApart cx w ty s s q
+
+#guard [T.arr u64, T.wordStorage].all fun ty =>
+  has (arrV [3, 7]) ty (.index 0) && has (arrV [3, 7]) ty (.index 1) && apart (arrV [3, 7]) ty (.index 0) (.index 1) &&
+    !(layoutPaths cx ty (arrV [3, 7]) (.slot 0)).isEmpty
+#guard has (pairV 1 2 3) T.pair (.field "lo") && has (pairV 1 2 3) T.pair (.field "hi") &&
+  apart (pairV 1 2 3) T.pair (.field "lo") (.field "hi")
+#guard has (branch 1 2) T.insn (.payload "Branch" "t") && has (branch 1 2) T.insn (.payload "Branch" "c") &&
+  apart (branch 1 2) T.insn (.payload "Branch" "t") (.payload "Branch" "c")
+#guard has (jump 1) T.insn (.payload "Jump" "t") && !has (jump 1) T.insn (.payload "Branch" "t") &&
+  apart (jump 1) T.insn (.payload "Jump" "t") (.payload "Branch" "t")
+#guard has (projV [3, 7]) (T.projection u64) (.index 0) && has (projV [3, 7]) (T.projection u64) (.index 1) &&
+  apart (projV [3, 7]) (T.projection u64) (.index 0) (.index 1)
+
+end Layouts
+
+/-! A range that captured the length word as its element, in a function that
+declares a write of the length and reads every element. A write through the
+range changes the length, which shows the second element as in `Word`. A
+step names no measure, so its write is under a declared write of contents
+(`attributedWrite`). -/
+namespace Length
+
+def layout : StateSetting := IndexSupport.layout
+def target : RefTarget :=
+  { cond := [], root := "p^", ver := entryVerName "p^", path := [], capture := .all }
+def st : State layout :=
+  let st := (entryRoots layout
+    { fn := "first", params := [("p", T.ref (T.arr u64), true)], ctx := { params := [("p", T.ref (T.arr u64))] },
+      contract := { params := ["p"], result := "out", ensures := [], requires := [] } }).applyAll
+    [.lit "zero" (u 0) u64, .lit "two" (u 2) u64]
+  let st := st.addValue "r" (.ref [target]) (T.ref (T.arr u64))
+  { st with known := st.known.map fun (r, d) =>
+      (r, { d with reads := [{ path := [], selection := .all }], writes := [{ path := [], selection := .measure "len" }] }) }
+def captured : Held := .range (pl "xs") [(pl "xs").below [0]]
+def a (last : Int) : ArrivalAt layout :=
+  { store := storeOf [("xs", .owned (projV [1, 3, last])), ("p", .ref (pl "xs")), ("r", captured)],
+    entry := storeOf [("xs", .owned (projV [1, 3, 7])), ("p", .ref (pl "xs"))],
+    history := [rootOf "p", rootOf "r"], took := fun _ => none,
+    place := fun x => some (pl (if x == "p^" then "xs" else x)) }
+def v (last : Int) : SValuation :=
+  { base := fun _ => some (projV [1, 3, 7]), own := fun x => if x == "r" then some captured else none,
+    place := (a last).place, took := (a last).took }
+def act : Act layout := .through "r" [.index "zero"] (.value "two") "w"
+/-- The premises of `ActTaken` for the write, `step` as `attributedWrite`
+takes it. -/
+def taken (last : Int) (step : Bool) : Bool :=
+  let (st, a, v) := (st, a last, v last)
+  act.formedIn st && target.selected v (evalAll layout v st) && referenceValid st a v "r" &&
+    (throughPlace layout st v a.store "r" target [.index "zero"]).any fun p =>
+      (a.store.put p (some (o 2))).any fun s =>
+        let a' := { a with store := s }
+        constantsKept layout.toRelSetting a.store a'.store && attributedWrite st a "p^" p step &&
+          placeApart st a "p^" p && storeTyped layout (st.perform act) a'
+def after (last : Int) : ArrivalAt layout :=
+  { a last with store := (a last).store.setRoot (rootOf "xs") (some (.owned (projV [2, 3, last]))) }
+
+#guard st.WellFormed && coveredBy st (a 9) (v 9) && st.targetsOf st.nodes.length "r" == [target]
+#guard taken 9 false && !coveredBy (st.perform act) (after 9) (v 9)
+#guard !taken 9 true
+-- Where the hidden element is the version's, the state covers the arrival.
+#guard coveredBy (st.perform act) (after 7) (v 7)
+
+end Length
+
 /-! A captured range whose second element lies within its first. The version
 holds the two apart, so a write of the second changes one slot of it and both
-elements of the store. -/
+elements of the store. No state covers an arrival with such a capture, whose
+elements must lie apart (`captureTyped`). -/
 namespace Nested
 
 /-- A tree of aggregates, at most `k` deep. -/
@@ -9412,8 +9499,8 @@ def v (second : Path) : SValuation :=
   { base := fun _ => some (node [node [leaf 0], leaf 0]), own := fun _ => some (xs second),
     place := (a second).place, took := (a second).took }
 
-#guard st.WellFormed && coveredBy st (a [0, 0]) (v [0, 0])
-#guard taken st (a [0, 0]) (v [0, 0]) "p^" [.index "one"] "new" "w1"
+#guard st.WellFormed && !coveredBy st (a [0, 0]) (v [0, 0])
+#guard formed st "p^" [.index "one"] "new" "w1" && taken st (a [0, 0]) (v [0, 0]) "p^" [.index "one"] "new" "w1"
 #guard !coversAfter st (a [0, 0]) (v [0, 0]) "p^" [.index "one"] "new" "w1"
 -- With the second element beside the first, the write keeps the cover.
 #guard coveredBy st (a [1]) (v [1]) && taken st (a [1]) (v [1]) "p^" [.index "one"] "new" "w1"

@@ -1764,6 +1764,17 @@ theorem projected_snapshot {s : Store} {es : List Place} {w : Owned}
     w.at? (i :: rest) = es[i]?.bind (fun p => ownedAt s ⟨p.root, p.path ++ rest⟩) := by
   rw [hw, projectRange_at]
 
+/-- Places apart are distinct. -/
+theorem placesApart_nodup : ∀ {es : List Place}, placesApart es = true → es.Nodup
+  | [], _ => List.nodup_nil
+  | p :: ps, h => by
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (ps.all (fun q => !p.overlaps q) && placesApart ps) = true from h)
+    refine List.nodup_cons.2 ⟨fun hm => ?_, placesApart_nodup h2⟩
+    have h3 := List.all_eq_true.1 h1 p hm
+    have h4 : p.overlaps p = true := by simp [Place.overlaps, Place.covers, List.isPrefixOf_iff_prefix]
+    rw [h4] at h3
+    cases h3
+
 /-- A write reconstructs every ancestor. Its target now has the supplied
 optional content. No other path changes if neither path prefixes the other. -/
 theorem setAt_reads : ∀ (rest : Path) (i : Nat) (w w' : Owned) (x : Option Owned),
