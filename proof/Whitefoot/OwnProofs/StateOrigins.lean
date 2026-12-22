@@ -247,21 +247,6 @@ theorem held_uses {h : Held} {z : Sel} {o : ObjId} (hz : h.sel? = some z)
     · exact Or.inr ⟨b, rfl, hb⟩
     · exact Or.inl ⟨q, hq, hr⟩
 
-theorem rootSel_ref_held {st : Store} {act : ActId} {x : String} {z : Sel}
-    (h : rootSel st act (.refParam x) = some z) :
-    ∃ held, st.root? (.binding act (entryName x)) = some held ∧ held.sel? = some z := by
-  simp only [rootSel] at h
-  split at h
-  · rename_i p heq
-    simp only [Option.some.injEq] at h
-    subst h
-    exact ⟨_, heq, rfl⟩
-  · rename_i b es heq
-    simp only [Option.some.injEq] at h
-    subst h
-    exact ⟨_, heq, rfl⟩
-  · cases h
-
 theorem rootSel_state_held {st : Store} {act : ActId} {x : String} {z : Sel} {o : ObjId}
     (h : rootSel st act (.state x) = some z) (u : ExitFacts.SelUses z o) :
     st.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by

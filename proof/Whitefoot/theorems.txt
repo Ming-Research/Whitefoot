@@ -672,6 +672,18 @@ RowSelectedOccupied L4 open
 # RowEntriesTyped are. What a pending destination holds
 # (RowOwners.dest_holds, #1647) keeps it clear of a storage's slots component.
 RowHeldFit L4 open
+# #930 states, and #1575 proves, the selection and occupancy of every holder
+# valid at an event boundary, which the call proof reads before the call's event,
+# with each reached entry target strictly inside an outside selected place
+# filled, and each reached entry target outside the activation that is a filled
+# slot where the row starts still one at every boundary (the entry-window
+# clause, which entryOccupancyKept proves, #1636). Inferred route for the
+# clause on targets strictly inside a selected place: a holder kept from the
+# row's start fits with no hole in the agreement on entry; a holder bound in the
+# row takes it from its formation source at the boundary before the binding
+# event, by induction over boundaries; and the entry-window clause carries the
+# inner target's membership over each access.
+RowBoundarySelected L4 open
 # The declared type of the open statement's state at a row's end, from the run
 # invariant StatementBindings.bindersTyped_reached (#1620,
 # OwnProofs/StatementBindingsTyped.lean): every statement binding that names an
@@ -846,13 +858,23 @@ AtomicEndStepAgrees L4 open
 WritesUnderRow L4 proved writesUnderRow
 EffectCover L4 proved effectCover
 
-# #930 OwnProofs/CallSteps.lean, block F's part 3
+# #930 OwnProofs/CallSteps.lean, block F's part 3.
+# callEntryAgrees_of_obligations proves CallEntryAgrees's conclusion for every
+# sequential program; the remaining programs belong to #1514.
 CallEntryAgrees L4 open
+# returnAgrees_of_obligations proves ReturnAgrees's conclusion for every
+# sequential program from SuspendedFramesAgree and UpdateReturnAgrees.
 ReturnAgrees L4 open
+# returnAgrees_of_obligations takes UpdateReturnAgrees for the return to a
+# caller waiting at an update. #1674 proves its conclusion for every
+# sequential program; the remaining programs belong to #1514.
+UpdateReturnAgrees L4 open
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
-# #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_selections
-# from the call proof's selection and separation obligations (#930).
+# #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_push and its
+# general corollary updateEntryApart_of_selections. #930 CallSteps.lean
+# proves updateEntryApart_of_sequential from RowBoundaryWitnesses.
+# The remaining programs belong to #1514.
 UpdateEntryApart L4 open
 # #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
 WaitingStackOrder L4 proved waitingStackOrder
