@@ -129,7 +129,9 @@ pub enum IrAddressed {
     },
     /// One `KeySet` place [SHARE-1].
     KeySet,
-    /// The entries an entry binding over a key set names [SHARE-2].
+    /// The entries a key set names in a map [SHARE-2], as a place below an
+    /// [`IrType::EntriesReference`] starts from them. They are scattered over
+    /// the map, so no storage holds them and no value is their address.
     Entries {
         element: IrElement,
     },
@@ -171,9 +173,10 @@ impl IrAddressed {
             IrType::Segments { element } => Self::Segments { element },
             IrType::KeySet => Self::KeySet,
             IrType::Entries { element } => Self::Entries { element },
-            IrType::Range { .. } | IrType::Run { .. } | IrType::RuntimeBoxPayload { .. } => {
-                return None;
-            }
+            IrType::Range { .. }
+            | IrType::Run { .. }
+            | IrType::EntriesReference { .. }
+            | IrType::RuntimeBoxPayload { .. } => return None,
             IrType::Array { element, length } => Self::Array { element, length },
             IrType::Window {
                 shape,
@@ -264,11 +267,22 @@ pub enum IrType {
     /// One `KeySet` [SHARE-1]: its key count, the type's one measure, then a
     /// pointer to the runtime's store of its keys and payloads, `{ i64, ptr }`.
     KeySet,
-    /// The entries an entry binding over a key set names [SHARE-2]: the
-    /// statement's record of its hold, the position of the set's first key in
-    /// that hold and the set's count, `{ ptr, i64, i64 }`. It is only ever
-    /// reached through its address, which the binding names.
+    /// `Entries<V>`, the entries a key set names in a map [SHARE-2]: the
+    /// referent of an [`Self::EntriesReference`]. No value or storage has
+    /// this type.
     Entries {
+        element: IrElement,
+    },
+    /// One `&Entries<V>` reference: where the entries are held, the position
+    /// of the set's first key there, the set's count when the reference was
+    /// formed and the set's address, `{ ptr, i64, i64, ptr }`
+    /// (compiler/storage-representation). Entries selected for a write, or
+    /// taken by a statement's header, are at their positions in the hold the
+    /// first word names. Entries selected to be read were not materialized:
+    /// the first word is then the table, the position
+    /// [`crate::backend::TABLE_READ_FIRST`], and each access looks its key up.
+    /// Like a range it is a reference kind, so no storage ever holds one.
+    EntriesReference {
         element: IrElement,
     },
     /// One `Slots<T, N>`, `Slots<T>`, `Ring<T, N>` or `Ring<T>` [TYPE-9].
@@ -358,7 +372,10 @@ pub(crate) fn type_derives_release(
                 statically_empty: false,
                 runtime_backing: true,
             },
-            IrType::Entries { element } | IrType::Run { element } | IrType::Range { element } => {
+            IrType::Entries { element }
+            | IrType::EntriesReference { element }
+            | IrType::Run { element }
+            | IrType::Range { element } => {
                 ReleaseShape::Borrowed(*elements.get(element.index()).ok_or(())?)
             }
             IrType::Address(_)
@@ -438,9 +455,9 @@ pub enum IrShared {
 
 /// A record a statement keeps in its frame for the runtime
 /// (compiler/waiting-contexts/state-locks): the lock of one entry, a hold of
-/// a table's entries, the entries an entry binding over a key set names, or
-/// a guard's watch. A function numbers its records; the backend reserves
-/// each once in the frame, so a statement inside a loop reuses its own.
+/// a table's entries, or a guard's watch. A function numbers its records; the
+/// backend reserves each once in the frame, so a statement inside a loop
+/// reuses its own.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct IrRecord {
     pub(crate) index: u32,
@@ -465,7 +482,6 @@ pub enum IrRecordKind {
     AtomicGroup { count: u32 },
     TableEntry,
     TableHold,
-    Entries,
     Watch,
 }
 
@@ -788,7 +804,6 @@ impl IrMeasure {
         match (self, ty) {
             (Self::Length, IrType::Buffer { .. } | IrType::Segments { .. } | IrType::KeySet)
             | (Self::Length, IrType::Window { .. }) => Some(0),
-            (Self::Length, IrType::Entries { .. }) => Some(2),
             (Self::Capacity, IrType::Window { capacity: None, .. }) => Some(1),
             (
                 Self::Head,
@@ -865,10 +880,6 @@ pub enum IrPlaceStep {
         offset: IrValueId,
         target_domain: IrTargetDomainObligation,
     },
-    /// [OP-4] entry `offset`, below their `len`, of the entries an entry
-    /// binding over a key set names: the slot its hold keeps for the set's
-    /// key `offset` [SHARE-2].
-    EntriesElement { offset: IrValueId },
 }
 
 /// A total, nonnegative estimate evaluated only for a parallel split budget.
@@ -1468,14 +1479,38 @@ pub enum IrOperation {
         key: IrValueId,
         write: bool,
     },
-    /// Build the entries reference for a set computed under a whole hold.
+    /// The entries the key set `set` addresses names in a map its statement
+    /// holds whole [SHARE-2]: to write, which materializes each of them at a
+    /// position of the map's hold, or only to read. Defines an
+    /// [`IrType::EntriesReference`].
     TableHeldEntries {
         table: IrValueId,
         set: IrValueId,
-        record: IrRecord,
-        /// A private frame descriptor for a read selection; None materializes.
-        read_record: Option<IrRecord>,
+        write: bool,
         element: IrElement,
+    },
+    /// The entries a statement's header takes under the key set `set`
+    /// addresses, whose keys are the only ones its hold `hold` is given: its
+    /// first key is at position 0. Defines an [`IrType::EntriesReference`].
+    EntriesOfHold {
+        hold: IrRecord,
+        set: IrValueId,
+        element: IrElement,
+    },
+    /// [OP-4] the address of entry `offset`, below their count, of
+    /// `entries`.
+    EntriesSlot {
+        entries: IrValueId,
+        offset: IrValueId,
+    },
+    /// [MSR-1] the count of `entries`, a `u64`.
+    EntriesCount {
+        entries: IrValueId,
+    },
+    /// The address of the key set that names `entries`, whose length a
+    /// borrow of theirs names [SHARE-2].
+    EntriesSet {
+        entries: IrValueId,
     },
     /// Begins the hold `record` of entries of the table `table`. Defines `Unit`.
     TableHoldBegin {
@@ -1516,22 +1551,6 @@ pub enum IrOperation {
     TableHoldRelease {
         nominal: IrNominalId,
         record: IrRecord,
-    },
-    /// The entries an entry binding over a key set names [SHARE-2], kept in
-    /// `record`, which [`Self::EntriesFill`] fills when the hold is
-    /// taken. Defines their address, an [`IrAddressed::Entries`].
-    EntriesRecord {
-        record: IrRecord,
-        element: IrElement,
-    },
-    /// Records in the entries `entries` addresses the hold `hold`, the
-    /// position `position` of the first key of the set `set` addresses in
-    /// it, and the set's count. Defines `Unit`.
-    EntriesFill {
-        entries: IrValueId,
-        hold: IrRecord,
-        position: IrValueId,
-        set: IrValueId,
     },
     /// [SHARE-1] an empty key set with room for `capacity` keys. Defines the
     /// set.
@@ -1771,6 +1790,10 @@ impl IrOperation {
             | Self::TableUnlockEntry { .. }
             | Self::TableHeldEntry { .. }
             | Self::TableHeldEntries { .. }
+            | Self::EntriesOfHold { .. }
+            | Self::EntriesSlot { .. }
+            | Self::EntriesCount { .. }
+            | Self::EntriesSet { .. }
             | Self::TableHoldBegin { .. }
             | Self::TableHoldKey { .. }
             | Self::TableHoldKeys { .. }
@@ -1778,8 +1801,6 @@ impl IrOperation {
             | Self::TableHoldTake { .. }
             | Self::TableHoldSlot { .. }
             | Self::TableHoldRelease { .. }
-            | Self::EntriesRecord { .. }
-            | Self::EntriesFill { .. }
             | Self::KeySetNew { .. }
             | Self::KeySetInsert { .. }
             | Self::KeySetBytes { .. }

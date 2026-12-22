@@ -1,6 +1,6 @@
 # Storage representation
 
-How the compiler lays out storage shapes in memory: Box owners and their headers, empty and zero-sized storage, growth, Segments, Paged, range and run references, and heap alignment.
+How the compiler lays out storage shapes in memory: Box owners and their headers, empty and zero-sized storage, growth, Segments, Paged, range, run and entries references, and heap alignment.
 
 ### decision a-runtime-capacity-box-is-one-pointer-to-a-header-first-block
 A contiguous runtime-capacity Box owner is one pointer to header-first storage that holds only the shape's runtime measure words.
@@ -86,6 +86,11 @@ A positive-capacity Paged allocates page 0 at the least power of two covering it
 A Run reference lowers as the directory pointer at cell + 24, its lower endpoint and its length; a page reference is an ordinary contiguous pointer and length.
 - rejected: an agent proposed carrying a Box owner in the nonowning run; the owner rejected it, because element addressing needs only the page and offset, which the directory gives.
 - rejected: an agent proposed keeping references across a reallocation of the cell; the owner rejected it, because growth replaces the cell that holds the directory, so it invalidates every reference first.
+
+### decision an-entries-reference-carries-its-hold-position-count-and-key-set
+A reference to the entries a key set names is a value of four words: where they are held, the position of the first there, their count when it was formed and the key set's address.
+- rejected: an agent proposed a frame record for each reference variable, copied on every control-flow edge; the plan rejected it, because each edge pays a copy and a reference to the length would still name an overwritten record.
+- rejected: an agent proposed a reference of three words that reads its length from the key set; the plan rejected it, because a call that also writes that key set, which the compiler still accepts, would then index past the entries selected.
 
 ### decision heap-blocks-are-aligned-to-16-bytes
 Every target record states 16 bytes as the alignment of heap blocks, so Box cells, Slots, Ring, Paged and the HashMap hold elements aligned up to 16 through the ordinary heap functions.

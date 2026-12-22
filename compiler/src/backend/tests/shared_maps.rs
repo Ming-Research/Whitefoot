@@ -3,7 +3,12 @@
 //! These checks qualify the conformance observations independently of the
 //! emitted instruction sequences they damage.
 
-use super::{compile, compile_and_run, compile_link_and_run};
+use super::system::{corpus_source, with_mutated_ir_lowering};
+use super::{
+    BoundedOutput, build_executable, compile, compile_and_run, compile_link_and_run,
+    emitted_function, test_directory,
+};
+use crate::OverlapLowering;
 
 /// Keep every ledger witness on the ordinary source-to-emission path used by
 /// the dispatch ledger. The entry is used on every path; only the body's
@@ -383,7 +388,7 @@ fn entries_witness_detects_selection_of_one_slot_for_every_set_index() {
     let damaged = llvm
         .lines()
         .map(|line| {
-            if line.contains("call ptr @wf__table_hold_slot(") {
+            if line.contains("call ptr @wf__table_entries_slot(") {
                 let (prefix, _) = line.rsplit_once(", i64 ").expect("slot call's index");
                 changes += 1;
                 format!("{prefix}, i64 0)")
@@ -395,6 +400,139 @@ fn entries_witness_detects_selection_of_one_slot_for_every_set_index() {
         .join("\n");
     assert!(changes > 0, "the slot-selection damage was applied");
     assert_ne!(compile_and_run(&damaged).status.code(), Some(3));
+}
+
+/// Every entries reference carries what it selects, so forming one again at
+/// the same place needs no storage of its own: a loop round and a self
+/// transfer reuse the frame the entry block reserved.
+#[test]
+fn entries_references_formed_again_take_no_more_stack() {
+    for (name, transfers) in [
+        ("share2-pos-entries-reference-kept-across-loop-rounds", false),
+        ("share2-pos-entries-reference-written-across-loop-rounds", false),
+        ("share2-pos-entries-reference-through-musttail-call", true),
+    ] {
+        for overlap in [OverlapLowering::Off, OverlapLowering::On] {
+            let module = with_mutated_ir_lowering(&corpus_source(name), overlap, |program| {
+                crate::emit_llvm(program)
+                    .expect("the entries references emit")
+                    .into_string()
+            });
+            let walk = emitted_function(&module, "walk");
+            let (_, repeated) = walk.split_once("\nbb1:").expect("walk has a second block");
+            assert!(!repeated.contains("alloca "), "{name}: {walk}");
+            assert!(
+                repeated.contains("insertvalue { ptr, i64, i64, ptr }"),
+                "{name} forms a reference after its entry block: {walk}"
+            );
+            if transfers {
+                assert_eq!(walk.matches("@wf_walk(").count(), 1, "{name}: {walk}");
+            }
+        }
+    }
+}
+
+/// The count of entries is the reference's own, as it was when the
+/// reference was formed, and not a read of the key set.
+#[test]
+fn an_entries_reference_carries_its_count() {
+    let module = compile(
+        br#"fn sized(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries.len) {
+  return entries^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 1_u64);
+  let keys = key_set_new(capacity: 1_u64);
+  let counted = 0_u64;
+  atomic t = &store {
+    set counted = sized(entries: &t^[keys], keys: &keys);
+  }
+  let code = cvt.wrap::<u64, u8>(counted);
+  return std::process::exit_status(code: code);
+}
+"#,
+    );
+    let sized = emitted_function(&module, "sized");
+    assert!(
+        sized.contains("extractvalue { ptr, i64, i64, ptr }"),
+        "{sized}"
+    );
+    assert!(!sized.contains(" load "), "{sized}");
+    assert!(!sized.contains(" call "), "{sized}");
+}
+
+/// Entries a statement's header takes and entries its block selects reach
+/// one function through one kind of parameter, each once read and once
+/// written.
+#[test]
+fn header_and_block_entries_share_one_parameter() {
+    let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn carry(from: &Entries<u8>, to: &Entries<u8>) -> result: unit reads(from), writes(to) {
+  if 0_u64 < from^.len {
+    if 0_u64 < to^.len {
+      match from^[0_u64] {
+        Some(value: byte) => {
+          let next = byte^ +wrap 1_u8;
+          set to^[0_u64] = Some<u8>(value: next);
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let other = shared_map_new::<u8>(capacity: 2_u64);
+  let first = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &first, key: &names[0_u64..1_u64]);
+  let second = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &second, key: &names[1_u64..2_u64]);
+  atomic t = &store {
+    set t^[&names[0_u64..1_u64]] = Some<u8>(value: 3_u8);
+  }
+  atomic whole = &store, taken = &other[second] {
+    carry(from: &whole^[first], to: taken);
+    carry(from: taken, to: &whole^[second]);
+    carry(from: &whole^[second], to: taken);
+  }
+  let seen = 0_u8;
+  atomic slot = &other[&names[1_u64..2_u64]] {
+    match slot^ {
+      Some(value: byte) => {
+        set seen = byte^;
+      }
+      None() => {
+      }
+    }
+  }
+  return std::process::exit_status(code: seen);
+}
+"#;
+    for overlap in [OverlapLowering::Off, OverlapLowering::On] {
+        let module = with_mutated_ir_lowering(source, overlap, |program| {
+            let mut module = crate::emit_llvm(program)
+                .expect("header and block entries emit")
+                .into_string();
+            module.push_str(
+                &crate::driver::launcher::render(program, "main")
+                    .expect("ordinary test launcher")
+                    .render(),
+            );
+            module
+        });
+        let directory = test_directory();
+        let executable = build_executable(&module, &directory);
+        let output = std::process::Command::new(&executable)
+            .bounded_output()
+            .expect("run the entries program");
+        assert_eq!(output.status.code(), Some(6), "{overlap:?}: {output:?}");
+        std::fs::remove_dir_all(directory).expect("remove the entries program");
+    }
 }
 
 #[test]

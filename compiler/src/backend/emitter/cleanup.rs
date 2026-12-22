@@ -249,7 +249,7 @@ fn emit_shared_drop_helper(
 /// table or a key set [SHARE-1], and so names the runtime's entries for them.
 pub(super) fn program_uses_shared(program: &IrProgram, cleanup: &CleanupPlan) -> bool {
     cleanup.types.iter().any(|ty| match *ty {
-        IrType::KeySet | IrType::Entries { .. } => true,
+        IrType::KeySet | IrType::EntriesReference { .. } => true,
         IrType::Nominal(id) => program.nominal(id).is_some_and(|nominal| {
             matches!(
                 nominal.kind(),
@@ -333,7 +333,12 @@ pub(super) fn shared_runtime_declarations() -> Module {
         (
             "wf__table_held_entries",
             "void",
-            &["ptr", "ptr", "ptr", "ptr"],
+            &["ptr", "ptr", "ptr"],
+        ),
+        (
+            "wf__table_entries_slot",
+            "ptr",
+            &["ptr", "i64", "ptr", "i64"],
         ),
         ("wf__table_hold_begin", "void", &["ptr", "ptr"]),
         ("wf__table_hold_key", "i64", &["ptr", "ptr", "i64"]),
@@ -609,6 +614,9 @@ fn stable_type_spelling(program: &IrProgram, ty: IrType) -> Result<String, Backe
         IrType::Range { element: held } => format!("range<{}>", element(held)?),
         IrType::KeySet => "keyset".to_owned(),
         IrType::Entries { element: held } => format!("entries<{}>", element(held)?),
+        IrType::EntriesReference { element: held } => {
+            format!("entries-reference<{}>", element(held)?)
+        }
         IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
         IrType::RuntimeBoxPayload { nominal } => format!(
             "payload<{}>",
@@ -700,7 +708,10 @@ fn reachable_types(program: &IrProgram, seeds: Vec<IrType>) -> Result<Vec<IrType
             IrType::Buffer { element } | IrType::Segments { element } => {
                 pending.push(program.element(element).ok_or(BackendFailure::InvalidIr)?)
             }
-            IrType::Range { element } | IrType::Run { element } | IrType::Entries { element } => {
+            IrType::Range { element }
+            | IrType::Run { element }
+            | IrType::Entries { element }
+            | IrType::EntriesReference { element } => {
                 pending.push(program.element(element).ok_or(BackendFailure::InvalidIr)?);
             }
             IrType::RuntimeBoxPayload { .. } | IrType::KeySet => {}
@@ -985,8 +996,7 @@ fn emit_cleanup_jobs(
                 // cell arm below is the one route to its release, exactly as
                 // it is for a runtime-capacity window. Reaching here would
                 // mean a value of a type no storage can hold.
-                // The entries an entry binding names are its statement's
-                // record and own nothing [SHARE-2].
+                // `Entries<V>` is a referent alone [SHARE-2].
                 IrType::Buffer { .. } | IrType::Segments { .. } | IrType::Entries { .. } => {
                     return Err(BackendFailure::InvalidIr);
                 }
@@ -1165,6 +1175,7 @@ fn emit_cleanup_jobs(
                 | IrType::Float { .. }
                 | IrType::Run { .. }
                 | IrType::Range { .. }
+                | IrType::EntriesReference { .. }
                 | IrType::RuntimeBoxPayload { .. }
                 | IrType::Address(_) => {}
                 IrType::Checked(_) => return Err(BackendFailure::InvalidIr),

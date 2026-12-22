@@ -1517,6 +1517,16 @@ impl<'unit> Checker<'_, 'unit> {
                     anchor
                 }));
         }
+        // [SHARE-2, REF-2] the length of the entries a key set names is the
+        // set's own, so a reference to it follows the set as they do.
+        if matches!(root_type, CheckedType::Entries { .. })
+            && matches!(path.as_slice(), [CheckedPlaceStep::Measure(_)])
+            && let Some(entries) = root_binding
+                .as_ref()
+                .and_then(|local| local.reference.as_ref())
+        {
+            reference.anchors.clone_from(&entries.anchors);
+        }
         let kind = ReferenceKind::Single;
         // Retain the point-current ownership judgment, not the function-wide
         // union of a rebound holder's origins. Lowering refines captured places from their completed statements' write footprints.
