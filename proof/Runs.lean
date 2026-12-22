@@ -1423,6 +1423,42 @@ def matchCornerProbeProblems : List String :=
     else ["the match corner probe: the header of a loop ending in a match of empty arms does not list exactly the write of k"])
 
 
+/-- A loop that reaches three joins in each iteration. The first keeps
+`x < y` under a condition. The second lowers `x` and raises `y` on one input,
+so the difference of a state form does not rise there. The third does so
+again, and reads what the second carried. `requires` is the function's
+further requirement, and `calls` gives `main` the values to run it with. -/
+def joinProbe (requires : String) (calls : List (Nat × Nat)) : String :=
+  "fn settle(first: u8, second: u8) -> flag: u8 pure contract {\n" ++
+  "  requires first >= 2_u8;\n  requires second <= 9_u8;\n" ++ requires ++ "} {\n" ++
+  "  let pick = 0_u8;\n  let flag = 0_u8;\n  loop {\n" ++
+  "    let x = first;\n    let y = second;\n" ++
+  "    if x < y {\n      set flag = 1_u8;\n    }\n" ++
+  "    if pick == 1_u8 {\n      set x = 1_u8;\n      set y = 9_u8;\n    }\n" ++
+  "    if pick == 2_u8 {\n      set x = 0_u8;\n      set y = 10_u8;\n    }\n" ++
+  "    if pick == 2_u8 {\n      break;\n    }\n" ++
+  "    set pick = pick + 1_u8;\n  }\n  return flag;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n" ++
+  String.join (calls.zipIdx.map fun ((x, y), i) =>
+    s!"  let r{i} = settle(first: {x}_u8, second: {y}_u8);\n") ++
+  "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- The monitor decides STATE-1 at every arrival of the joins of
+`joinProbe`, in every iteration, for values on both sides of the comparison,
+and evaluates bounds that the joins record. -/
+def joinProbeProblems : List String :=
+  [("a condition", joinProbe "" [(4, 5), (5, 5), (8, 5)]),
+   ("a requirement", joinProbe "  requires first <= second;\n" [(4, 5), (5, 5)])].flatMap fun (what, text) =>
+    monitoredRunProblems s!"join under {what}" text ++
+    match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+    | .derived tree _ =>
+      let (_, w) := watchRun (Case.of tree)
+      (if (w.cover.facts.lookup FactSource.join).getD 0 > 0 && (w.cover.contents.lookup "join").getD 0 > 0 then []
+        else [s!"the join under {what} probe: no bound or joined version was compared"]) ++
+      (if w.cover.arrivals == w.seen then []
+        else [s!"the join under {what} probe: {w.cover.arrivals} arrivals decided, the machine reports {w.seen}"])
+    | _ => []
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1635,7 +1671,7 @@ def main : IO UInt32 := do
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
-    matchCornerProbeProblems.toArray
+    matchCornerProbeProblems.toArray ++ joinProbeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
