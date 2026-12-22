@@ -3163,6 +3163,10 @@ and that a valuation which keeps the header's versions and summaries
 (`KeepsHeaderValues`) keeps `SummaryFrom` (`summaryFrom_of_values`). The sizes
 below are estimates, except where a row says measured.
 
+Part (c) is proved as `headerSummariesAgree_of : HeaderExtends →
+HeaderSummariesAgree` (item 1744), so its row in `theorems.txt` stays `open`
+until `HeaderExtends` is proved.
+
 | Part | Statement and file | Premises | Route and lemmas | Lines |
 | --- | --- | --- | --- | --- |
 | (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Proved (`headerOverlayObserved`) in two halves, "The overlay's observations (item 1742)": the overlay is a `Mix` of the two contents (`overlayAt_mix`), and every `Mix` is observed as they are (`observe_mix`) | 1229, measured |
