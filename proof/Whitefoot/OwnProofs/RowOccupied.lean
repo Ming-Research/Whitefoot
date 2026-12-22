@@ -13,11 +13,12 @@ filled in that snapshot once each valid reference of the event's state is
 (`BoundaryOccupied`), and the binding's own writes leave the declared roots
 as they were.
 
-Nothing here proves the boundary clause itself. The statement that every
+Nothing here proves the boundary clause itself. Its part on entry targets
+(`EntryInnerFilled`) is `entryInnerFilled`. The statement that every
 valid holder's qualifying slots are filled at each event boundary carries
 occupancy through the accesses between bindings, which is the part that
 needs `RowKeepsSharing`'s induction; `rowBindingOccupied_of_boundaries`
-takes it as its premise.
+takes both as its premises.
 -/
 
 namespace Kernel
@@ -208,7 +209,8 @@ holds that lies strictly under another reached entry target is a filled slot
 in the store `s`: the reached entry targets keep the occupancy they started
 the row with. A formation reads an entry target only through a parameter the
 row reaches (`formed_root_reached`); an unreached parameter's target may lie
-in a window the row shortens. -/
+in a window the row shortens. `entryInnerFilled` proves it at every event
+boundary. -/
 def EntryInnerFilled (d : RowContext C P Ty) (s : Store) : Prop :=
   ∀ name x, d.b.inRow name = true → rootSel s d.f.act (.refParam name) = some x →
     ∀ q ∈ x.places, Qualifies d q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true
