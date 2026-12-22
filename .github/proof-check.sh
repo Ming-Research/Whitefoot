@@ -443,6 +443,12 @@ stages=(
     "proof-syntax lake exe syntax"
 )
 failed=0
+# `--no-build` for the stages after a `lake build` that finished with failures.
+# Lake keeps no record of a failed module, so each `lake exe` would elaborate it
+# again; with the flag a stage that needs it fails at once and one whose targets
+# are built runs as before. After a build that was stopped, or never ran, the
+# later stages still build what they need.
+no_build=
 for stage in "${stages[@]}"; do
     read -r -a words <<< "$stage"
     label=${words[0]}
@@ -470,7 +476,13 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
+        # Lake exits 1 when it has tried every target and some failed. The status
+        # run-check.pl prints for it says Lake ran: a stage that could not enter
+        # its memory limit also ends with 1.
+        if [ "$label" = "$build_label" ] && grep -q "^== END $label: .*, exit 1 ==\$" "$logs/$label.log"; then
+            no_build=--no-build
+        fi
     fi
     if [ -n "$cg" ]; then
         limit_mib=$(( memory_limit / 1048576 ))
