@@ -3,8 +3,9 @@ import Whitefoot.TypeProof.ReportStages
 
 /-! # Part L3, piece 11, part 4b (#1327)
 
-The verdict on a checked program gives the reports of its erased records.
-When the input contains only source data, these are the original records. -/
+The reports a passing verdict clears, and the source records that erasing a
+typed program recovers. `ModuleInputCompose.lean` joins them to give
+`ModuleReportSources`. -/
 
 namespace Kernel
 namespace L3
@@ -102,33 +103,6 @@ theorem allStages {xs : List Staged} (stages : TypingState.Stages xs)
   · exact List.filter_eq_nil_iff.mp (List.map_eq_nil_iff.mp res) x hx (by rw [h]; rfl)
   · exact List.filter_eq_nil_iff.mp (List.map_eq_nil_iff.mp sem) x hx (by rw [h]; rfl)
 
-/-- This transfer needs only a successful check on q. No assumption
-about the origin of its calls, types or access uses enters here. -/
-private theorem erasedReports (selects : Modules.SelectsByContent sel)
-    (bound : Modules.boundUnit q = .ok u)
-    (verdict : Modules.unitVerdicts pr sel (chapter6Judgments pr l3) q u.modules [] = none) :
-    OriginalReports pr l3 q.untyped u := by
-  intro m hm
-  have member := ReportModules.selected bound hm
-  have all := cleanJudgments selects verdict m member
-  have five : ∀ j ∈ Modules.chapter5Judgments pr, j.judge q m = [] :=
-    fun j hj => all j (List.mem_append_left _ hj)
-  have six : ∀ j ∈ chapter6Judgments pr l3, j.judge q m = [] :=
-    fun j hj => all j (List.mem_append_right _ hj)
-  have aliases := ReportModules.mod4 (q := q) (m := m) pr
-    (five (Modules.mod4Judgment pr) (by simp [Modules.chapter5Judgments]))
-  have access := ReportModules.mod5 (q := q) (m := m)
-    (five Modules.mod5Judgment (by simp [Modules.chapter5Judgments]))
-  have prefixes := ReportModules.mod10 (q := q) (m := m)
-    (five Modules.mod10Judgment (by simp [Modules.chapter5Judgments]))
-  have inv := six _ List.mem_cons_self
-  have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
-  have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-  have staged := allStages (ReportStages.moduleStages pr l3 q.untyped m) res sem
-  obtain ⟨cycles, decls⟩ := details staged
-  exact ⟨member, aliases, access, prefixes, ReportModules.checkedPaths access prefixes,
-    inv, staged, cycles, decls⟩
-
 /-! ## Recovering the source -/
 
 private def fill (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (f : FileId) :
@@ -194,11 +168,5 @@ theorem roundTrip (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
   (untypedTyped pr l3 p).trans src.untyped_eq
 
 end L3
-
-theorem moduleReportSources : ModuleReportSources := by
-  intro pr l3 sel p u passed
-  have reports := L3.erasedReports passed.raw.selects passed.raw.bound passed.raw.verdict
-  rw [L3.roundTrip pr l3 p passed.source] at reports
-  exact reports
 
 end Kernel

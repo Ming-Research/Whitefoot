@@ -437,7 +437,8 @@ def LocalInvariantExtends : Prop :=
       st.Extends (st.localInvariant derives inv site) ∧ (st.localInvariant derives inv site).WellFormed = true
 
 /-- A join of well-formed inputs is well formed, and extends each input the
-basis does not leave out for the valuations that took it. -/
+basis does not leave out for the valuations that took it. Proved in
+`StateProof/Extend/Join.lean`. -/
 def JoinExtends : Prop :=
   ∀ (σ : StateSetting), StateLaws σ →
     ∀ (j : String) (fork : State σ) (inputs : List (State σ)), joinFormed j fork inputs = true →

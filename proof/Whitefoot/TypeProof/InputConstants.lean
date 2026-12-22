@@ -80,7 +80,7 @@ theorem env_depth (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
 /-- The const items of the module's own declarations name only `key` identities. -/
 theorem own_items_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (other : ModId → ConstEnv) :
-    ∀ c ∈ (constProgramWith pr l3 p m (Modules.inventory p m) other).items, known p m c.ty := by
+    ∀ c ∈ (constProgramWith pr l3 p m (Modules.inventory p m) other).items, Known (key p m) c.ty := by
   intro c hc
   simp only [constProgramWith] at hc
   obtain ⟨c0, hc0, rfl⟩ := List.mem_map.mp hc
@@ -126,7 +126,7 @@ theorem pickFault_congr {f g : ConstEnv → ConstItem → Option (ConstItem × C
       exact h env c (List.mem_of_mem_head? (Option.mem_def.mpr hm))
 
 theorem firstFaultItem_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) (items : List ConstItem)
-    (k : ∀ c ∈ items, known p m c.ty) :
+    (k : ∀ c ∈ items, Known (key p m) c.ty) :
     firstFaultItem ((read p m).inventory pr l3) env items =
       firstFaultItem (Inventory.ofProgram pr l3 p) env items := by
   rw [firstFaultItem_eq, firstFaultItem_eq]
@@ -162,7 +162,7 @@ theorem constFollow_mem : constFollow ∈ InputInventory.follows := by
 
 /-- CONST-2 accepts the const program in the original program's inventory
 when it accepts it in the restricted one, for consts whose types are known. -/
-theorem judge_agree (T : Tables pr l3 p m) (cp : ConstProgram) (k : ∀ c ∈ cp.items, known p m c.ty)
+theorem judge_agree (T : Tables pr l3 p m) (cp : ConstProgram) (k : ∀ c ∈ cp.items, Known (key p m) c.ty)
     (acc : judgeConst2 ((read p m).inventory pr l3) cp = .accept) :
     judgeConst2 (Inventory.ofProgram pr l3 p) cp = .accept := by
   obtain ⟨h1, h2, h3, h4, h5⟩ := accept_comps acc

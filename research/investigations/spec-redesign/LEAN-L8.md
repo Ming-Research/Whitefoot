@@ -337,9 +337,9 @@ clauses of `TransfersExtend` are stated beside it, each on its own:
 `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
 (`StateProof/Exit.lean`), and `EntryWellFormed`, `ActsExtend`,
-`ValuesForExtends`, `CallExtends` and `LocalInvariantExtends`
-(`StateProof/Extend/`) are proved; the others are
-open. `theorems.txt` groups the
+`ValuesForExtends`, `CallExtends`, `LocalInvariantExtends` and `JoinExtends`
+(`StateProof/Extend/`) are proved;
+`theorems.txt` marks each statement proved or open, and groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
 `HeaderArrival` of every iteration, and `CallContinuationCovered`, whose
@@ -2839,7 +2839,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 3 | 896 | `Extend/`, `Extend.lean` | `ValuesForExtends`, `LocalInvariantExtends`, `EntryWellFormed`, and `TransfersExtend` from its seven clauses (`transfersExtend_of`) | none |
 | 3b | 1709 | `Extend/Acts.lean`, `Extend/Call.lean` | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
 | 3c | opened by the architect | its own file | `HeaderExtends`, the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
-| 3d | opened by the architect | its own file | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
+| 3d | 1711 | `Extend/Join.lean`, over `Extend/JoinForms.lean` | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
 | 4a | 1688 | `ReadMap.lean` | `ReadMapMeans` | `TransfersExtend` |
 | 4b | 1689 | `ValuesFor.lean` | `ValuesForCovered`, over item 1681's lemmas on the shared read map in `Selections.lean` | `TransfersExtend` |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
@@ -2881,10 +2881,18 @@ Piece 3b adds two files over them:
 - `Extend/Call.lean`: `callExtends`, over the call's writes
   (`callWritten_inv`) and the reads of its referents (`callReadMap_inv`).
 
+Piece 3d proves the join in two files:
+
+- `Extend/JoinForms.lean`: each atom of a candidate form is a term a fact of
+  the state may hold (`joinForms_ok`), so the bounds and carried forms a join
+  records keep the state well formed (`joinBounds_wf`).
+- `Extend/Join.lean`: what the join takes from its inputs is well formed and
+  extends each of them (`base_wf`, `base_extends`), and so are the joined
+  versions and values added to it (`versions_wf`, `places_ok`).
+
 `transfersExtend_of` takes the seven clauses and nothing else, and
-`TransfersExtend` stays `open` until the last of them is proved. The two
-open clauses, `HeaderExtends` and `JoinExtends`, are listed `open` in
-`theorems.txt`.
+`TransfersExtend` stays `open` until the last of them is proved. Each
+clause's own row in `theorems.txt` says whether it is proved.
 
 Piece 4 is proved in two parts, the architect's answer for the owner to
 item 897's question `split-piece-4`. Item 897 supplied four corrections of

@@ -13,7 +13,7 @@ together.
 What formation gives is the same for every act: a name the act makes is new
 and of no form a transfer gives (`fresh_name`), and each operand stands for a
 value. A fact an act adds is a relation that reads only values of the state
-and follows no reference into a live store (`RelOk`, over `TermOk`).
+and follows no reference into a live store (`ValueRel`, over `ValueTerm`).
 -/
 
 namespace Kernel
@@ -75,40 +75,40 @@ theorem mem_rel_names {r : Rel} {y : String} : y ∈ r.names ↔ ∃ s, s ∈ r.
   rw [List.mem_eraseDups, List.mem_filterMap]
 
 /-- A term that reads only values of the state. -/
-structure TermOk (st : State σ) (t : Term) : Prop where
+structure ValueTerm (st : State σ) (t : Term) : Prop where
   stable : t.stable = true
   names : ∀ y ∈ t.names, st.isVal y = true
 
 /-- A relation that reads only values of the state. -/
-structure RelOk (st : State σ) (r : Rel) : Prop where
+structure ValueRel (st : State σ) (r : Rel) : Prop where
   stable : r.stable = true
   names : ∀ y ∈ r.names, st.isVal y = true
 
-theorem TermOk.mono {st T : State σ} (hn : NodesKept st T) {t : Term} (h : TermOk st t) : TermOk T t :=
+theorem ValueTerm.mono {st T : State σ} (hn : NodesKept st T) {t : Term} (h : ValueTerm st t) : ValueTerm T t :=
   ⟨h.stable, fun y hy => hn.isVal (h.names y hy)⟩
 
-theorem RelOk.mono {st T : State σ} (hn : NodesKept st T) {r : Rel} (h : RelOk st r) : RelOk T r :=
+theorem ValueRel.mono {st T : State σ} (hn : NodesKept st T) {r : Rel} (h : ValueRel st r) : ValueRel T r :=
   ⟨h.stable, fun y hy => hn.isVal (h.names y hy)⟩
 
-theorem lit_ok (st : State σ) (b : Nat) (s : Bool) (z : Int) : TermOk st (.lit b s z) :=
+theorem lit_ok (st : State σ) (b : Nat) (s : Bool) (z : Int) : ValueTerm st (.lit b s z) :=
   ⟨rfl, fun _ hy => absurd hy lit_names⟩
 
-theorem name_ok {st : State σ} {x : String} (h : st.isVal x = true) : TermOk st (.name x) :=
+theorem name_ok {st : State σ} {x : String} (h : st.isVal x = true) : ValueTerm st (.name x) :=
   ⟨rfl, fun y hy => by rw [name_names hy]; exact h⟩
 
-theorem termOf_ok {st : State σ} {x : String} (h : st.isVal (st.canon x) = true) : TermOk st (st.termOf x) :=
+theorem termOf_ok {st : State σ} {x : String} (h : st.isVal (st.canon x) = true) : ValueTerm st (st.termOf x) :=
   ⟨(termOf_form st x).1, fun y hy => by rw [(termOf_form st x).2 y hy]; exact h⟩
 
-theorem termOf_value_ok {st : State σ} (w : WF st) {x : String} (h : st.isVal x = true) : TermOk st (st.termOf x) :=
+theorem termOf_value_ok {st : State σ} (w : WF st) {x : String} (h : st.isVal x = true) : ValueTerm st (st.termOf x) :=
   termOf_ok (by rw [w.canon (has_of_isVal h)]; exact h)
 
-theorem termReads_ok {st : State σ} {t : Term} (h : st.termReadsValues t = true) : TermOk st t := by
+theorem termReads_ok {st : State σ} {t : Term} (h : st.termReadsValues t = true) : ValueTerm st t := by
   unfold State.termReadsValues at h
   rw [Bool.and_eq_true, List.all_eq_true] at h
   exact ⟨h.1, h.2⟩
 
-theorem RelOk.cmp {st : State σ} {op : Cmp} {a b : Term} (ha : TermOk st a) (hb : TermOk st b) :
-    RelOk st (.cmp op a b) := by
+theorem ValueRel.cmp {st : State σ} {op : Cmp} {a b : Term} (ha : ValueTerm st a) (hb : ValueTerm st b) :
+    ValueRel st (.cmp op a b) := by
   refine ⟨?_, fun y hy => ?_⟩
   · show (a.stable && b.stable) = true
     rw [ha.stable, hb.stable]
@@ -119,18 +119,18 @@ theorem RelOk.cmp {st : State σ} {op : Cmp} {a b : Term} (ha : TermOk st a) (hb
     · exact ha.names y (mem_term_names.2 ⟨t, h, hr⟩)
     · exact hb.names y (mem_term_names.2 ⟨t, h, hr⟩)
 
-theorem RelOk.isV {st : State σ} {t : Term} (h : TermOk st t) (neg : Bool) (v : String) :
-    RelOk st (.isV t neg v) :=
+theorem ValueRel.isV {st : State σ} {t : Term} (h : ValueTerm st t) (neg : Bool) (v : String) :
+    ValueRel st (.isV t neg v) :=
   ⟨h.stable, fun y hy => h.names y (mem_term_names.2 (mem_rel_names.1 hy))⟩
 
-theorem RelOk.bare {st : State σ} {t : Term} (h : TermOk st t) : RelOk st (.bare t) :=
+theorem ValueRel.bare {st : State σ} {t : Term} (h : ValueTerm st t) : ValueRel st (.bare t) :=
   ⟨h.stable, fun y hy => h.names y (mem_term_names.2 (mem_rel_names.1 hy))⟩
 
-theorem RelOk.truth1 {st : State σ} {k : TruthRow} {r : Rel} (h : RelOk st r) : RelOk st (.truth1 k r) :=
+theorem ValueRel.truth1 {st : State σ} {k : TruthRow} {r : Rel} (h : ValueRel st r) : ValueRel st (.truth1 k r) :=
   ⟨h.stable, fun y hy => h.names y (mem_rel_names.2 (mem_rel_names.1 hy))⟩
 
-theorem RelOk.truth2 {st : State σ} {k : TruthRow} {a b : Rel} (ha : RelOk st a) (hb : RelOk st b) :
-    RelOk st (.truth2 k a b) := by
+theorem ValueRel.truth2 {st : State σ} {k : TruthRow} {a b : Rel} (ha : ValueRel st a) (hb : ValueRel st b) :
+    ValueRel st (.truth2 k a b) := by
   refine ⟨?_, fun y hy => ?_⟩
   · show (a.stable && b.stable) = true
     rw [ha.stable, hb.stable]
@@ -145,7 +145,7 @@ theorem RelOk.truth2 {st : State σ} {k : TruthRow} {a b : Rel} (ha : RelOk st a
 def rowOperands (st : State σ) (args : List String) : Terms :=
   args.foldr (fun a acc => .cons (st.termOf a) acc) .nil
 
-theorem rowOperands_ok {st : State σ} : ∀ (args : List String), (∀ a ∈ args, TermOk st (st.termOf a)) →
+theorem rowOperands_ok {st : State σ} : ∀ (args : List String), (∀ a ∈ args, ValueTerm st (st.termOf a)) →
     (rowOperands st args).stable = true ∧
       ∀ s ∈ Terms.formedReads (Terms.normAt (rowOperands st args)), ∀ y, s.root? = some y → st.isVal y = true
   | [], _ => ⟨rfl, fun s hs => by
@@ -163,21 +163,21 @@ theorem rowOperands_ok {st : State σ} : ∀ (args : List String), (∀ a ∈ ar
       · exact ha.names y (mem_term_names.2 ⟨s, hs', hy⟩)
       · exact h2 s hs' y hy
 
-theorem rowAtom_ok {st : State σ} (r : String) {args : List String} (h : ∀ a ∈ args, TermOk st (st.termOf a)) :
-    RelOk st (.bare (.row r [] (rowOperands st args))) := by
+theorem rowAtom_ok {st : State σ} (r : String) {args : List String} (h : ∀ a ∈ args, ValueTerm st (st.termOf a)) :
+    ValueRel st (.bare (.row r [] (rowOperands st args))) := by
   obtain ⟨h1, h2⟩ := rowOperands_ok args h
   refine .bare ⟨h1, fun y hy => ?_⟩
   obtain ⟨s, hs, hr⟩ := mem_term_names.1 hy
   exact h2 s hs y hr
 
 /-- A relation over values of the state is added as a fact. -/
-theorem addRel_wf {st : State σ} (w : WF st) (id : String) (src : FactSource) {r : Rel} (h : RelOk st r) :
+theorem addRel_wf {st : State σ} (w : WF st) (id : String) (src : FactSource) {r : Rel} (h : ValueRel st r) :
     FactsWF st (st.addFact id [] (.rel r) src) :=
   addFact_wf w id [] (.rel r) src none (rel_factOk id src h.stable h.names)
 
 /-- A list of such relations is. -/
 theorem addRels_wf {st : State σ} (w : WF st) (id : Nat → String) (src : FactSource) {l : List Rel}
-    (h : ∀ r ∈ l, RelOk st r) :
+    (h : ∀ r ∈ l, ValueRel st r) :
     FactsWF st (l.zipIdx.foldl (fun (st : State σ) ((f, i) : Rel × Nat) => st.addFact (id i) [] (.rel f) src) st) :=
   factsWF_foldl w _ fun s hs ws a ha => by
     obtain ⟨f, i⟩ := a
@@ -382,7 +382,7 @@ theorem applyRow_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name r : St
       hn.node (fun y hy => has_of_isVal (hargs y hy)) (List.all_eq_true.2 hargs)
     have hname : (st.addValue name (.row r (args.map st.canon)) ty).isVal name = true := addValue_isVal hn.value
     generalize st.addValue name (.row r (args.map st.canon)) ty = S at h1 hname ⊢
-    have hterm : ∀ t ∈ (args.map st.canon).map S.termOf, TermOk S t := by
+    have hterm : ∀ t ∈ (args.map st.canon).map S.termOf, ValueTerm S t := by
       intro t ht
       obtain ⟨y, hy, he⟩ := List.mem_map.1 ht
       rw [← he]
@@ -484,7 +484,7 @@ theorem canon_of_free {st : State σ} {x : String} (h : st.aliases.lookup x = no
 
 theorem formRef_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name root : String} {path : SPath} {ty : σ.Ty}
     {extent : Option Term} (hn : VersionName st name) (hp : st.referencePath root path ty = true)
-    (he : ∀ e, extent = some e → TermOk st e) : QuietWF st (st.formRef name root path ty extent) := by
+    (he : ∀ e, extent = some e → ValueTerm st e) : QuietWF st (st.formRef name root path ty extent) := by
   obtain ⟨hsub, ver, nm, k, t, s, target, hv, hnode, hs, _⟩ := referencePath_spec hp
   have hsub' := subscripts_has hsub
   have hver := has_of_isVer (root_isVer w hv)
@@ -564,7 +564,7 @@ theorem capture_operands (f : String → String) : ∀ c : Capture, (c.canonical
 theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {path : SPath}
     {ty : σ.Ty} {selector : Capture} {extent : Term} (hn : VersionName st name) (hlen : VersionName st length)
     (hne : name ≠ length) (hsub : path.subscripts.all st.readsVal = true)
-    (hops : selector.operands.all st.readsVal = true) (he : TermOk st extent) :
+    (hops : selector.operands.all st.readsVal = true) (he : ValueTerm st extent) :
     QuietWF st (st.formRange name length root path ty selector extent) := by
   unfold State.formRange
   cases hv : st.rootVer root with
@@ -748,10 +748,10 @@ theorem write_act_wf {st : State σ} (w : WF st) {root ver : String} {place : SP
 
 /-- The relation a value states reads only values. -/
 theorem statedBy_ok {st : State σ} (w : WF st) : ∀ (n : Nat) (c : String), st.isVal (st.canon c) = true →
-    RelOk st (st.statedBy n c)
+    ValueRel st (st.statedBy n c)
   | 0, c, h => .isV (name_ok h) false "True"
   | n + 1, c, h => by
-    have base : RelOk st (.isV (.name (st.canon c)) false "True") := .isV (name_ok h) false "True"
+    have base : ValueRel st (.isV (.name (st.canon c)) false "True") := .isV (name_ok h) false "True"
     unfold State.statedBy
     dsimp only
     split
@@ -769,9 +769,9 @@ theorem statedBy_ok {st : State σ} (w : WF st) : ∀ (n : Nat) (c : String), st
         intro a he
         rw [he] at hcan
         exact hcan a List.mem_cons_self
-      have atom : RelOk st (.bare (.row r [] (rowOperands st args))) :=
+      have atom : ValueRel st (.bare (.row r [] (rowOperands st args))) :=
         rowAtom_ok r fun a ha => termOf_ok (hcan a ha)
-      have rest : RelOk st (if σ.rowQuery r then .bare (.row r [] (rowOperands st args))
+      have rest : ValueRel st (if σ.rowQuery r then .bare (.row r [] (rowOperands st args))
           else .isV (.name (st.canon c)) false "True") := by
         split
         · exact atom
@@ -798,8 +798,8 @@ theorem branch_wf {st : State σ} (w : WF st) {c : String} (truth : Bool) (site 
   | false => exact .truth1 hr
 
 theorem arm_wf {st : State σ} (w : WF st) {s : String} {arms : List ArmPattern} (k : Nat) (site : String)
-    (h : st.readsVal s = true) (ha : ∀ t, .literal t ∈ arms → TermOk st t) : AddsWF st (st.arm s arms k site) := by
-  have hx : TermOk st (.name (st.canon s)) := name_ok h
+    (h : st.readsVal s = true) (ha : ∀ t, .literal t ∈ arms → ValueTerm st t) : AddsWF st (st.arm s arms k site) := by
+  have hx : ValueTerm st (.name (st.canon s)) := name_ok h
   unfold State.arm
   dsimp only
   split
