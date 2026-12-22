@@ -75,6 +75,20 @@ pub(crate) struct RangeClause<K: Ord> {
     pub(crate) conclusion_reads: Vec<Vec<K>>,
 }
 
+impl<K: Clone + Ord> RangeClause<K> {
+    /// The clause's ranges with the reads they owe, and nothing concluded.
+    pub(crate) fn ranges_alone(&self) -> Self {
+        Self {
+            guards: Vec::new(),
+            conclusions: Vec::new(),
+            written: Arc::default(),
+            guard_reads: Vec::new(),
+            conclusion_reads: Vec::new(),
+            ..self.clone()
+        }
+    }
+}
+
 /// Position in the formed clause, including each part of a value equality.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum RangePart {

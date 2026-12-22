@@ -19,6 +19,11 @@ pub(crate) fn add_requirement(goal: &str) -> String {
     format!("add `requires {goal};` to the function, so that each caller establishes it")
 }
 
+/// An unproved read of a requirement's own ranges: a requirement before it.
+pub(crate) fn add_earlier_requirement(goal: &str, clause: &str) -> String {
+    format!("add `requires {goal};` before `{clause}`, so that each caller establishes it and the read in the clause's range is defined")
+}
+
 /// An unproved goal inside a loop: a loop invariant.
 pub(crate) fn add_loop_invariant(goal: &str) -> String {
     format!("add an invariant that gives `{goal}` to the enclosing loop, so that each iteration establishes it")

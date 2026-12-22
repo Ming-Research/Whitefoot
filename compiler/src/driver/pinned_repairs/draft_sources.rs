@@ -368,6 +368,42 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // [REL-4, REL-6] a read in the range of the function's own requirement.
+    RepairPair {
+        name: "draft-source-range-endpoint-unproved.wf",
+        rejected: br#"fn probe(rows: &Slots<Slots<u8, 8>, 4>, at: u64, v: &[u8]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..rows^[at].len) when k < v^.len: v^[k] <= 3_u8;
+} {
+  doc "No requirement bounds the subscript the upper end of the range reads at.";
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Requirement\n",
+            "\n  atom: at < rows^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires at < rows^.len;` before `requires forall small(k in 0_u64..rows^[at].len) when k < v^.len: v^[k] <= 3_u8`, so that each caller establishes it and the read in the clause's range is defined\n",
+        ],
+        repaired: &[
+            br#"fn probe(rows: &Slots<Slots<u8, 8>, 4>, at: u64, v: &[u8]) -> result: unit pure contract {
+  requires at < rows^.len;
+  requires forall small(k in 0_u64..rows^[at].len) when k < v^.len: v^[k] <= 3_u8;
+} {
+  doc "The first requirement bounds the subscript the upper end of the range reads at.";
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
     // [REL-6] the function's own range postcondition at an exit.
     RepairPair {
         name: "draft-source-range-postcondition-unproved.wf",

@@ -32,6 +32,9 @@ pub(crate) enum RecordKind {
     RangeFormation(u8),
     /// [REL-3] one written requirement of the callee, owed at the call.
     CallRequirement,
+    /// [REL-4] the reads in the ranges of one of the function's own range
+    /// requirements, owed at its entry.
+    RangeEndpoints,
     /// [REL-6] one postcondition, owed at each exit.
     Postcondition,
     /// [REL-3, INV-2] a type invariant a callee's parameter carries, owed at
@@ -68,6 +71,10 @@ pub(crate) enum DraftKind {
     /// no record for it: a part's invariant lifted to its path, or one a
     /// type carries at a site the active checker does not owe it at.
     CarriedInvariant,
+    /// [REL-4] the reads in the ranges of the function's own range
+    /// requirement, owed at its entry after its earlier requirements, which
+    /// the active checker judges nowhere.
+    RangeEndpoints,
     /// [REL-3] a callee's range requirement, owed at the call, which the
     /// active checker's range judgment judges with no record.
     RangeRequirement,
@@ -84,9 +91,10 @@ pub(crate) enum DraftKind {
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 5] = [
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 6] = [
     DraftKind::RequirementReads,
     DraftKind::CarriedInvariant,
+    DraftKind::RangeEndpoints,
     DraftKind::RangeRequirement,
     DraftKind::RangeHeaderInvariant,
     DraftKind::RangePostcondition,
@@ -269,6 +277,7 @@ pub(crate) fn record_goal(
         | RecordKind::CarriedPostcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant
+        | RecordKind::RangeEndpoints
         | RecordKind::Other => Ok(Err(Unsupported::NoInstruction)),
     }
 }

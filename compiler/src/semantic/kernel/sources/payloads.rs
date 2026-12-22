@@ -120,6 +120,7 @@ pub(crate) fn payload(
         RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", None),
         RecordKind::RangeFormation(_) => ("REF-4", None),
         RecordKind::CallRequirement => ("REL-6", Some(Place::Requirement)),
+        RecordKind::RangeEndpoints => ("REL-6", Some(Place::Requirement)),
         RecordKind::Postcondition => ("REL-6", Some(Place::Postcondition)),
         RecordKind::CarriedRequirement => ("REL-6", Some(Place::TypeInvariant(TypeSite::Call))),
         RecordKind::CarriedPostcondition => ("REL-6", Some(Place::TypeInvariant(TypeSite::Exit))),
@@ -134,8 +135,9 @@ pub(crate) fn payload(
         .as_ref()
         .and_then(|site| node_text(walk, state, site))
         .or_else(|| match (formed.kind, &formed.goal.claim, &formed.clause) {
-            // The analysis form keeps no node for a header's range clause.
+            // The analysis form keeps no node for a range clause.
             (RecordKind::HeaderInvariant, Claim::Clause { .. }, Some(clause)) => Some(format!("invariant {clause}")),
+            (RecordKind::RangeEndpoints, _, Some(clause)) => Some(format!("requires {clause}")),
             _ => None,
         })
         .unwrap_or_else(|| described("the construct that owes the goal"));
@@ -162,6 +164,17 @@ pub(crate) fn payload(
         (true, None, None) => Some(conclusion.unwrap_or_else(|| obligation.clone())),
     };
     let repairs = match disposition {
+        // A read under an earlier bound variable is defined by that
+        // variable's range, which no requirement changes.
+        Disposition::Unproved if formed.kind == RecordKind::RangeEndpoints => {
+            let read = first_not_derived.as_deref().unwrap_or(&obligation);
+            let bound = range_text::bound_names(&obligation);
+            if range_text::free_names(read).iter().any(|name| bound.contains(name)) {
+                vec![words::change_what_reaches(&construct, read)]
+            } else {
+                vec![words::add_earlier_requirement(read, &construct)]
+            }
+        }
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],
         Disposition::Unproved => match &formed.goal.claim {
             Claim::Clause { roots, .. } => range_routes(walk, state, point, formed, roots, &construct, &obligation)?,
@@ -191,6 +204,7 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
         | RecordKind::HeaderInvariant
+        | RecordKind::RangeEndpoints
         | RecordKind::LocalInvariant => Some(walk.context.names.function.clone()),
         RecordKind::CallRequirement | RecordKind::CarriedRequirement => {
             let (block, index) = formed.guarded?;

@@ -356,6 +356,7 @@ impl TypeContext<'_> {
             RecordKind::IntegerDomain | RecordKind::ConversionDomain => SemanticRule::Op17,
             RecordKind::RangeFormation(_) => SemanticRule::Ref4,
             RecordKind::CallRequirement
+            | RecordKind::RangeEndpoints
             | RecordKind::Postcondition
             | RecordKind::HeaderInvariant
             | RecordKind::LocalInvariant => {
@@ -458,6 +459,7 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::ConversionDomain
         | RecordKind::RangeFormation(_)
         | RecordKind::CallRequirement
+        | RecordKind::RangeEndpoints
         | RecordKind::Postcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant => true,
@@ -575,6 +577,7 @@ fn postcondition_block<'s>(function: &'s CheckedFunction, record: &ObligationRec
 const fn range_kind(drafted: &Drafted) -> Option<(RecordKind, RelationPlace)> {
     match drafted.kind {
         DraftKind::RangeRequirement => Some((RecordKind::CallRequirement, RelationPlace::Requirement)),
+        DraftKind::RangeEndpoints => Some((RecordKind::RangeEndpoints, RelationPlace::Requirement)),
         DraftKind::RangeHeaderInvariant => Some((RecordKind::HeaderInvariant, RelationPlace::LoopHeaderInvariant)),
         DraftKind::RangePostcondition => Some((RecordKind::Postcondition, RelationPlace::Postcondition)),
         DraftKind::RequirementReads

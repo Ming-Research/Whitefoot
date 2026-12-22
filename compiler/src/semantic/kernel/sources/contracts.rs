@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::obligations::{DraftKind, Formed, RecordKind};
 use super::{Claim, Goal, Unsupported, Walk};
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrProof};
 use crate::ir::IrValueId;
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
 use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
@@ -522,19 +522,71 @@ pub(crate) fn entry_requirement(
 /// `at`, its reads of the parameters at their entry versions. A range
 /// requirement has no requirement record of its own, so the walk adds them
 /// where it adds the requirements each parameter's type carries.
-pub(crate) fn range_requirements(walk: &Walk<'_>, state: &mut State<'_>, at: Point) {
-    for contract in walk.context.contracts.requirements(walk.context.function.id) {
-        if let Ok(FormedRelation::Forall(clause)) = &contract.formed {
-            state.add(
-                at,
-                Fact::Clause {
-                    lexical: Some(contract.node.clone()),
-                    clause: clause.clone(),
-                    at,
-                    roots: Vec::new(),
+///
+/// Before that, each read in a clause's ranges is owed defined in the state
+/// after the requirements written before the clause [REL-3, REL-4].
+pub(crate) fn range_requirements(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    derivation: &mut dyn Derivation,
+    at: Point,
+) -> Result<(), StateFailure> {
+    let contracts = walk.context.contracts;
+    let mut earlier = Vec::new();
+    for contract in contracts.requirements(walk.context.function.id) {
+        let Ok(FormedRelation::Forall(clause)) = &contract.formed else {
+            continue;
+        };
+        if clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()) {
+            let point = before_requirement(walk, state, contract, at);
+            let formed = Formed {
+                kind: RecordKind::RangeEndpoints,
+                goal: Goal {
+                    claim: Claim::Clause {
+                        clause: clause.ranges_alone(),
+                        at: point,
+                        roots: Vec::new(),
+                    },
+                    assuming: earlier.clone(),
                 },
-            );
+                guarded: None,
+                site: Some(contract.node.clone()),
+                clause: Some(contract.spelling.clone()),
+                relation: Some(contract.node.clone()),
+                drafts: Vec::new(),
+            };
+            walk.draft(state, derivation, point, DraftKind::RangeEndpoints, formed)?;
         }
+        earlier.push(Fact::Clause {
+            lexical: Some(contract.node.clone()),
+            clause: clause.clone(),
+            at,
+            roots: Vec::new(),
+        });
+    }
+    for fact in earlier {
+        state.add(at, fact);
+    }
+    Ok(())
+}
+
+/// The point of the entry block, at most `at`, that the function's other
+/// requirements written before `contract` hold at and no later one does.
+fn before_requirement(walk: &Walk<'_>, state: &State<'_>, contract: &Contract, at: Point) -> Point {
+    let function = walk.context.function;
+    let later = |instruction: &IrInstruction| match instruction {
+        IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Requirement { ordinal })) => {
+            function.requirements.get(*ordinal as usize).is_none_or(|requirement| {
+                requirement.subject.is_some() || requirement.clause.components() > contract.node.components()
+            })
+        }
+        _ => false,
+    };
+    let block = state.form().blocks.get(at.block.index());
+    let index = block.and_then(|block| block.instructions.iter().take(at.index).position(later));
+    Point {
+        index: index.unwrap_or(at.index),
+        ..at
     }
 }
 

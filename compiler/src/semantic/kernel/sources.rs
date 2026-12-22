@@ -550,7 +550,7 @@ impl<'c> Walk<'c> {
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
             if entry == Some(index) {
-                contracts::range_requirements(self, state, point);
+                contracts::range_requirements(self, state, derivation, point)?;
                 invariant::boundary::entry(self, state, point)?;
             }
             match instruction {
@@ -567,7 +567,7 @@ impl<'c> Walk<'c> {
         }
         let end = Point::at(block, ir.instructions.len())?;
         if entry == Some(ir.instructions.len()) {
-            contracts::range_requirements(self, state, end);
+            contracts::range_requirements(self, state, derivation, end)?;
             invariant::boundary::entry(self, state, end)?;
         }
         branches::terminator(self, state, end, &ir.terminator)?;

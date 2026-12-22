@@ -185,6 +185,10 @@ pub(crate) fn decide_goal_in(
                 }
             }
         }
+        // A clause of ranges alone owes nothing more.
+        if clause.conclusions.is_empty() {
+            return Ok(Some(RangeJudgment { outcome: Outcome::Proved, endpoint: None, work }));
+        }
     }
     Ok(decide_with(state, point, iterations, &facts, Some(goal), shortcuts)?.map(|(outcome, more)| RangeJudgment {
         outcome,
