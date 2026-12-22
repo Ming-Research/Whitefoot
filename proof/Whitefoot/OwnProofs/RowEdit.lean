@@ -669,6 +669,7 @@ private theorem observe_slot {rt : Root → Option Ty} {a : Access}
     have slot : SegmentSlotEdit x x' := .inr ⟨j, rest, z, ed⟩
     exact ⟨x, x', before, after, slot, slot.extent law ht (val i)⟩
 
+omit [DecidableEq Ty] in
 /-- Application of the slot observation to the inverse of a marked
 take. The restored store may use a different order of root bindings. -/
 theorem observed_restore {rt : Root → Option Ty} {d q : Place} {t e : Ty}

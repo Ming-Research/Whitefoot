@@ -386,7 +386,7 @@ theorem route_split {s : Store} :
         by_cases hi : i = Layout.slots
         · subst hi
           simp only [beq_self_eq_true, ite_true] at hr
-          simp only [typeAtPath, np', Bool.false_eq_true, ↓reduceIte, el, beq_self_eq_true, ite_true] at hty
+          simp only [typeAtPath, np', Bool.false_eq_true, ↓reduceIte, el, beq_self_eq_true] at hty
           rw [RowEdit.route]
           simp only [np', Bool.false_eq_true, ↓reduceIte, el, beq_self_eq_true]
           cases rest with

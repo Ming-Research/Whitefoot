@@ -239,7 +239,7 @@ theorem lookup_mem_nodup {r ver : String} : ∀ (l : List (String × String)), (
     rw [List.map_cons, List.nodup_cons] at hn
     rcases List.mem_cons.1 h with e | h
     · cases e
-      simp [List.lookup_cons]
+      simp
     · have hne : (r == a) = false := by
         have : r ≠ a := fun e => hn.1 (e ▸ List.mem_map.2 ⟨(r, ver), h, rfl⟩)
         simpa using this

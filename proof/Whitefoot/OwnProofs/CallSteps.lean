@@ -5950,6 +5950,7 @@ private theorem Realized.Reached.stack (h : R.Reached m) (hseq : R.prog.sequenti
   rw [RunShape.strand_eq hx hs]
   exact ⟨hb, hi, hd, hf⟩
 
+omit [DecidableEq Ty] in
 /-- The frames of a stack have distinct activations, so a frame is the
 first of the stack with its own. -/
 private theorem StackBelow.find : ∀ {n : Nat} {frames : List (Frame P)}, StackBelow R n frames →
@@ -8637,18 +8638,21 @@ private theorem exempt_free {q : Place} {holes : List Place}
     cases hq
   · cases hf
 
+omit [DecidableEq Ty] in
 private theorem holdsFitExcept_congr {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
     {holes holes' : List Place} (h : exemptUnder q holes = exemptUnder q holes') :
     holdsFitExcept tc s t q holes = holdsFitExcept tc s t q holes' := by
   unfold holdsFitExcept
   rw [h]
 
+omit [DecidableEq Ty] in
 private theorem holdsFitExcept_root {tc : TypeCells Ty} {s s' : Store} {t : Ty} {q : Place}
     {holes : List Place} (same : s.root? q.root = s'.root? q.root) :
     holdsFitExcept tc s t q holes = holdsFitExcept tc s' t q holes := by
   unfold holdsFitExcept
   rw [StateProof.get?_of_same_root q same]
 
+omit [DecidableEq Ty] in
 /-- A hole neither above nor below the place exempts nothing there. -/
 private theorem holdsFitExcept_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {q H : Place}
     {holes : List Place} (outer : q.covers H = false) (inner : H.covers q = false) :
@@ -8656,6 +8660,7 @@ private theorem holdsFitExcept_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {q 
   apply holdsFitExcept_congr
   simp only [exemptUnder, List.filterMap_cons, outer, inner, Bool.false_eq_true, ↓reduceIte]
 
+omit [DecidableEq Ty] in
 private theorem read_fit {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
     (h : holdsFitExcept tc s t q [] = true) :
     ∃ w, s.get? q = some (.owned w) ∧ fitsTy tc t w = true := by
@@ -8663,6 +8668,7 @@ private theorem read_fit {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
   refine ⟨w, get, ?_⟩
   simpa [holdsFitExcept, exemptUnder, get, fitsTy, fitsTyExcept] using h
 
+omit [DecidableEq Ty] in
 /-- A place no hole covers holds an owned value where it fits. -/
 private theorem read_of_free {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place} {holes : List Place}
     (h : holdsFitExcept tc s t q holes = true) (free : (exemptUnder q holes).contains [] = false) :
@@ -8709,6 +8715,7 @@ private theorem fillNested {tc : TypeCells Ty} {s : Store} {rt : Root → Option
     · rw [holdsFitExcept_drop (Bool.eq_false_iff.mpr under) (apart H List.mem_cons_self)] at fit
       exact tail fit
 
+omit [DecidableEq Ty] in
 /-- A begin's waiting binder waits for a captured state. -/
 private theorem waitingBinder_state {P : Type} {ctl : Control P} {node : Node Ty} {x : String} {q : Place}
     (h : ctl.waitingBinder node = some (x, q)) : ∃ o, q.root = .state o := by
@@ -8722,6 +8729,7 @@ private theorem waitingBinder_state {P : Type} {ctl : Control P} {node : Node Ty
     · cases h
   | _ => simp [Control.waitingBinder] at h
 
+omit [DecidableEq Ty] in
 /-- The open statement's state is a captured state. -/
 private theorem openState_state {b : Body Ty} {j : Nat} {s : Store} {act : ActId} {q : Place}
     (h : b.openState j s act = some q) : ∃ o, q.root = .state o := by
@@ -8733,6 +8741,7 @@ private theorem openState_state {b : Body Ty} {j : Nat} {s : Store} {act : ActId
     exact ⟨_, rfl⟩
   · cases hx
 
+omit [DecidableEq Ty] in
 /-- The content exemptions of a selection beyond the row's holes are
 captured states. -/
 private theorem selectionHoles_state {P : Type} {entry : Store} {b : Body Ty} {act : ActId} {j : Nat}
@@ -8925,7 +8934,7 @@ private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.s
   have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   cases hout : outsideAct d.f.act q with
   | false =>
-    rw [ite_eq_right (by simp [hout])]
+    rw [ite_eq_right (by simp)]
     exact ⟨present, .inr (occ q qw (.inl hout))⟩
   | true =>
     have allOut : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true := by
@@ -10767,6 +10776,7 @@ private theorem callee_cases {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
     exact .inr ⟨p, actuals, rfl⟩
   | _ => cases h
 
+omit [Code C P] in
 /-- An ordinary call saves exactly its declared result binding, if any. -/
 private theorem callDests {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {name : Option String}
