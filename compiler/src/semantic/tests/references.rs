@@ -2694,128 +2694,11 @@ fn a_loop_cover_does_not_depend_on_the_order_of_entering_paths() {
     }
 }
 
-/// The nested loops of the Lean fixture `staleWrite` over owned boxes: the
-/// outer loop rebinds `q` between two parts of `e`, so its header holds `q` as
-/// a cover of `e`; the inner loop is entered with `x` naming a place below
-/// `q`'s target, writes through `x`, and rebinds `x` to `rebind`.
-fn nested_projection_program(body: &str, rebind: &str) -> Vec<u8> {
-    format!(
-        r#"struct Part {{
-  inner: Box<u64>;
-  tag: u64;
-}}
-
-struct Pair {{
-  left: Part;
-  right: Part;
-}}
-
-fn probe(e: &Pair, z: &Part) -> result: u64 writes(e), writes(z) {{
-  let total = 0_u64;
-  let q = &e^.left;
-  for (i in 0_u64..2_u64) {{
-    let x = &q^.inner;
-    for (j in 0_u64..2_u64) {{
-      {body}
-      set x = {rebind};
-    }}
-    set q = &e^.right;
-  }}
-  return total;
-}}
-
-fn main() -> status: std::process::ExitStatus pure {{
-  return std::process::exit_status(code: 0_u8);
-}}
-"#
-    )
-    .into_bytes()
-}
-
-const WRITE_X: &str = "set x^ = box_new::<u64>(value: 5_u64);";
-const WRITE_X_READ_Q: &str =
-    "set x^ = box_new::<u64>(value: 5_u64);\n      set total = q^.tag;";
-
-#[test]
-fn probe_nested_projection_same_root_read_after_write() {
-    assert_accepts(&nested_projection_program(WRITE_X_READ_Q, "&q^.inner"));
-}
-
-#[test]
-fn probe_nested_projection_other_root_read_after_write() {
-    assert_accepts(&nested_projection_program(WRITE_X_READ_Q, "&z^.inner"));
-}
-
-#[test]
-fn probe_nested_projection_no_read_of_q() {
-    assert_accepts(&nested_projection_program(WRITE_X, "&z^.inner"));
-}
-
-#[test]
-fn probe_nested_projection_same_root_no_write() {
-    assert_accepts(&nested_projection_program(
-        "set total = q^.tag;",
-        "&q^.inner",
-    ));
-}
-
-/// The Lean fixture `staleWrite false true` as a source program: `x` enters
-/// the inner loop as the payload of `q`'s target, and `detour` is what the
-/// inner body does with `x` before it takes that payload again.
-fn stale_write_program(detour: &str) -> Vec<u8> {
-    format!(
-        r#"enum Part {{
-  Full(value: Box<u64>);
-  Bare();
-}}
-
-struct Pair {{
-  left: Part;
-  right: Part;
-}}
-
-fn probe(e: &Pair) -> result: unit writes(e) {{
-  let q = &e^.left;
-  for (i in 0_u64..2_u64) {{
-    match &q^ {{
-      Bare() => {{
-      }}
-      Full(..) => {{
-        let x = &q^.Full.value;
-        for (j in 0_u64..2_u64) {{
-          set x^ = box_new::<u64>(value: 9_u64);
-          {detour}set x = &q^.Full.value;
-        }}
-      }}
-    }}
-    set q = &e^.right;
-  }}
-  return unit;
-}}
-
-fn main() -> status: std::process::ExitStatus pure {{
-  return std::process::exit_status(code: 0_u8);
-}}
-"#
-    )
-    .into_bytes()
-}
-
-#[test]
-fn probe_stale_write_with_the_inner_local() {
-    assert_accepts(&stale_write_program(
-        "let y = box_new::<u64>(value: 5_u64);\n          set x = &y;\n          ",
-    ));
-}
-
-#[test]
-fn probe_stale_write_without_the_inner_local() {
-    assert_accepts(&stale_write_program(""));
-}
-
-/// The nested loops with `q` rebound before the inner loop in source order,
-/// so that the walk first meets the inner loop with `q` already a cover.
-fn rebind_first_program(rebind: &str) -> Vec<u8> {
+/// Two nested loops whose outer header holds `q` as a cover of `e` [REF-1].
+/// The inner loop is entered with `x` below `q`'s target and writes through
+/// `x` before it reads through `q`. `x` gives `x`'s entering value and
+/// `rebind` its value on the backedge.
+fn nested_projection_program(x: &str, rebind: &str) -> Vec<u8> {
     format!(
         r#"struct Part {{
   inner: Box<u64>;
@@ -2835,7 +2718,7 @@ fn probe(e: &Pair, z: &Part) -> result: u64 writes(e), writes(z) {{
       set q = &e^.right;
       continue;
     }}
-    let x = &q^.inner;
+    let x = {x};
     for (j in 0_u64..2_u64) {{
       set x^ = box_new::<u64>(value: 5_u64);
       set total = q^.tag;
@@ -2850,64 +2733,35 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "#
     )
+    .replace("};\n    for", "}\n    for")
     .into_bytes()
 }
 
+/// [REF-1, REF-2] the inner header holds `x` as its own cover of `e`, with no
+/// suffix below `q`'s target, so the write through `x` may replace a proper
+/// prefix of the path `q` names.
 #[test]
-fn probe_rebind_first_other_root() {
-    assert_accepts(&rebind_first_program("&z^.inner"));
-}
-
-#[test]
-fn probe_rebind_first_same_root() {
-    assert_accepts(&rebind_first_program("&q^.inner"));
-}
-
-/// The inner summary names the dead local `y`; the body only uses `x` as
-/// `body` says.
-fn dead_local_program(body: &str) -> Vec<u8> {
-    format!(
-        r#"fn probe(e: &u64) -> result: u64 writes(e) {{
-  let total = 0_u64;
-  let x = &e^;
-  for (j in 0_u64..2_u64) {{
-    {body}
-    let y = 5_u64;
-    set x = &y;
-    set x = &e^;
-  }}
-  set e^ = total;
-  return total;
-}}
-
-fn main() -> status: std::process::ExitStatus pure {{
-  return std::process::exit_status(code: 0_u8);
-}}
-"#
-    )
-    .into_bytes()
-}
-
-#[test]
-fn probe_dead_local_read() {
-    assert_accepts(&dead_local_program("set total = x^;"));
-}
-
-#[test]
-fn probe_dead_local_write() {
-    assert_accepts(&dead_local_program("set x^ = 1_u64;"));
-}
-
-/// The inner loop is entered with `x` joined from a projection of the outer
-/// cover and from `z`, and rebinds `x` to the shape of `z` it entered with, so
-/// no rebinding changes the header's description after the entry seeds it.
-#[test]
-fn probe_entry_cover_kept_by_an_unchanged_summary() {
-    let source = String::from_utf8(rebind_first_program("&z^.inner"))
-        .expect("text")
-        .replace(
-            "    let x = &q^.inner;\n",
-            "    let x = if total == 0_u64 {\n      give &q^.inner;\n    } else {\n      give &z^.inner;\n    }\n",
+fn a_projection_rebound_in_an_inner_loop_ends_the_outer_reference() {
+    for rebind in ["&q^.inner", "&z^.inner"] {
+        assert_rule_at(
+            &nested_projection_program("&q^.inner", rebind),
+            SemanticRule::Ref2,
+            "q^.tag",
         );
-    assert_accepts(source.as_bytes());
+    }
+}
+
+/// [REF-1, REF-2] the same holds where no rebinding changes the description
+/// the entry seeds: `x` enters on both roots and is rebound to a shape it
+/// entered with.
+#[test]
+fn an_entering_projection_belongs_to_the_receiving_header_holder() {
+    assert_rule_at(
+        &nested_projection_program(
+            "if total == 0_u64 {\n      give &q^.inner;\n    } else {\n      give &z^.inner;\n    }",
+            "&z^.inner",
+        ),
+        SemanticRule::Ref2,
+        "q^.tag",
+    );
 }

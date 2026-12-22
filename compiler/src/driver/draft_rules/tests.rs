@@ -102,6 +102,37 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
+/// [REF-1, REF-2] A backedge gives the header's description of `x` the local
+/// `y`, whose scope ends before the header, so `x` is not valid there although
+/// the last rebinding names `e` again.
+#[test]
+fn draft_rejects_a_holder_whose_header_summary_names_a_dead_local() {
+    for use_of_x in ["set total = x^;", "set x^ = 1_u64;"] {
+        let source = format!(
+            "fn probe(e: &u64) -> result: u64 writes(e) {{
+  let total = 0_u64;
+  let x = &e^;
+  for (j in 0_u64..2_u64) {{
+    {use_of_x}
+    let y = 5_u64;
+    set x = &y;
+    set x = &e^;
+  }}
+  set e^ = total;
+  return total;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+        );
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REF-2"), "{failure}");
+        assert_eq!(at, "x^", "{failure}");
+    }
+}
+
 /// [REF-2] The use is rejected at the whole `place` that holds it, under
 /// both rule sets.
 fn assert_invalid_use_at(source: &str, place: &str) {
