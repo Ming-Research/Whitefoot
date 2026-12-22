@@ -20,6 +20,7 @@
 //! new checker decides the function. Otherwise the active rejection stands.
 
 use super::{CheckStop, TypeContext};
+use crate::NodePath;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::Rejection;
 use crate::semantic::kernel::derive::Outcome;
@@ -269,14 +270,9 @@ impl TypeContext<'_> {
     }
 
     /// The rejection of a local invariant's certificate, at the smallest
-    /// node of its failure, with its payload and repair [PRF-1, PRF-2]. The
-    /// draft's PRF-2 is the active RANGE-4 renumbered, so it is cited by
-    /// that id until the switch.
+    /// node of its failure, with its payload and repair [PRF-1, PRF-2].
     fn certificate_issue(&self, rejection: &Rejection) -> Result<SemanticIssue, CheckStop> {
-        let (rule, node) = match rejection {
-            Rejection::Prf1(payload) => (SemanticRule::Prf1, &payload.node),
-            Rejection::Prf2(payload) => (SemanticRule::Range4, &payload.node),
-        };
+        let (rule, node) = certificate_rule(rejection);
         Ok(SemanticIssue {
             rule,
             location: self.declarations.node_location(node)?,
@@ -443,6 +439,16 @@ fn rejected_certificate<'s>(sources: &'s Sources, record: &ObligationRecord) -> 
         })
 }
 
+/// The rule a certificate's rejection cites and the node it stands at. The
+/// draft's PRF-2 is the active RANGE-4 renumbered, so it is cited by that id
+/// until the switch.
+const fn certificate_rule(rejection: &Rejection) -> (SemanticRule, &NodePath) {
+    match rejection {
+        Rejection::Prf1(payload) => (SemanticRule::Prf1, &payload.node),
+        Rejection::Prf2(payload) => (SemanticRule::Range4, &payload.node),
+    }
+}
+
 /// What the draft's acceptance did with each function it judged, on this
 /// thread, for a test that reads which functions the new checker decides.
 #[cfg(test)]
@@ -507,5 +513,30 @@ pub(crate) mod log {
 
     pub(super) fn decided(types: &TypeContext<'_>, function: &CheckedFunction, accepted: bool) {
         push(types, function, Decision::Decided { accepted });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::certificate_rule;
+    use crate::NodePath;
+    use crate::semantic::SemanticRule;
+    use crate::semantic::kernel::certificate::rejection::{Prf2, Rejection};
+
+    /// [PRF-2] a named step's rejection cites the active RANGE-4 at the
+    /// step's own node. No function the new checker decides reaches it yet:
+    /// a named step takes a range fact or a type invariant, and either keeps
+    /// the active verdict.
+    #[test]
+    fn a_prf_2_rejection_cites_the_active_range_4_at_its_step() {
+        let node = NodePath { components: vec![3, 1] };
+        let rejection = Rejection::Prf2(Prf2 {
+            node: node.clone(),
+            name: "within".to_owned(),
+            found_by: Vec::new(),
+            takes: None,
+            repair: Vec::new(),
+        });
+        assert_eq!(certificate_rule(&rejection), (SemanticRule::Range4, &node));
     }
 }
