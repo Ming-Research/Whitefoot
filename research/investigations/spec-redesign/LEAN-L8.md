@@ -2289,6 +2289,18 @@ composition joins the implications once every piece has merged. A statement
 proved under another's premise stays `open` in `theorems.txt` until the
 composition, as in part L9.
 
+Piece 11's implications are `uninhabitedBodyDerivesAll_of : TransfersExtend
+→ UninhabitedBodyDerivesAll` and `localInvariantHolds_of : TransfersExtend →
+ValuesForCovered → ReadMapMeans → LocalInvariantHolds`. The join case of the
+first reads `join`'s own first recorded join, over the inputs the basis keeps.
+`TransfersExtend` gives the extension for each of those inputs and, where the
+basis finds every input contradictory, for every input. It does not say which
+input a valuation takes, so the proof reads that from the recorded join. The
+second reads piece 9's merged `coversUnder_addMapped` directly. It supplies
+the reads' fresh inputs to the covering valuation, so it carries `ReadsAvailable`'s read sources to that
+valuation and proves that each use a relation makes reads one of the names
+it reads.
+
 Two items came before the pieces. Item 1212 corrected the three findings
 in the shared definitions. Item 1211 has given `Describes` and `SymRun`
 their form over several strands and the host's steps ("Several strands and
