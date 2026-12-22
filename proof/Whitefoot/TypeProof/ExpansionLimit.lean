@@ -13,6 +13,7 @@ namespace Kernel.L3.ExpansionLimit
 
 open Modules (DeclRef Site)
 open WrittenGraph (Template distinct atKey paths mem_distinct mem_atKey paths_spec)
+open GeneratedProof (joinWalk)
 
 variable {es : List Application} {g d : DeclRef} {start xs ys : List Argument}
   {limit : DeclRef → Nat}
@@ -147,9 +148,7 @@ theorem mem_reached {x : DeclRef} : x ∈ reached es g ↔ Walk (Step es) g x :=
 
 theorem mem_searched {e : Application} :
     e ∈ searched es g ↔ e ∈ es ∧ Walk (Step es) g e.src := by
-  rw [searched]
-  dsimp only
-  rw [mem_distinct, List.mem_filter, holds_iff, mem_reached]
+  rw [searched, mem_distinct, List.mem_filter, holds_iff, mem_reached]
 
 theorem searched_nodup : (searched es g).Nodup := distinct_nodup _
 
@@ -302,7 +301,7 @@ private theorem fresh_good (inv : Good es g start limit s.found)
     (sub : substituteList x.args e.args = some ys)
     (fresh : ¬ (s.found.any fun y => decide (y.decl = e.dst ∧ y.args = ys)) = true) :
     (∀ y ∈ s.found ++ [⟨e.dst, ys, e :: x.path⟩], y.path ≠ [] ∧ Trace es g start y.path y.decl y.args) ∧
-    ((s.found ++ [⟨e.dst, ys, e :: x.path⟩]).map Found.key).Nodup := by
+    ((s.found ++ [(⟨e.dst, ys, e :: x.path⟩ : Found)]).map Found.key).Nodup := by
   constructor
   · intro y hy
     rcases List.mem_append.mp hy with old | new
@@ -702,7 +701,7 @@ theorem attempts_cost {size : Nat} {x : Found} : ∀ (l : List Application) (s :
     | ok t =>
       rw [step] at cost
       have eq : t.cost = charge s.cost e := cost
-      obtain ⟨keys, tried, built⟩ := attempts_cost (limit := limit) (x := x) (size := size) l t
+      obtain ⟨keys, tried, built⟩ := attempts_cost (x := x) (size := size) l t
         fun e h => sizes e (List.mem_cons_of_mem _ h)
       rw [eq] at keys tried built
       rw [attempts_ok step]

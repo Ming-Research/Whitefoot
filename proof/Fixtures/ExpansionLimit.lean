@@ -70,8 +70,9 @@ def sourceTypes (n : Nat) : List Application :=
   | .beyond d 288 289 _ => d == level 9
   | _ => false
 
--- One application at each level stays one vector at each target.
-#guard outcome (chain 96 [over "Option" [T], over "Option" [T]]) == .within 96 ⟨97, 192, 192⟩
+-- One application at each level stays one vector at each target. The repeat
+-- is the same application, so each level tries one.
+#guard outcome (chain 96 [over "Option" [T], over "Option" [T]]) == .within 96 ⟨97, 96, 96⟩
 -- `Pair<T, T>` doubles the text at each level. Each application builds one
 -- node for it.
 #guard outcome (chain 96 [over "Pair" [T, T]]) == .within 96 ⟨97, 96, 96⟩
@@ -173,7 +174,7 @@ def behindClosed : Program :=
 /-- `g<T>` calls prelude functions at 40 different arguments. -/
 def preludeCalls : Program :=
   single [caller "g" oneType ((List.range 40).map fun k =>
-    (here "box_new", [tyN "Array" [tyN "T", cTerm (.num k)]])) 0]
+    (here "frozen_new", [tyN "Array" [tyN "T", cTerm (.num k)]])) 0]
 
 -- A prelude function is no node, so its instances have no allowance. Each
 -- is one of the applications the program writes.
@@ -211,7 +212,7 @@ def links (n : Nat) (iface body : Nat → List DeclView) : Program :=
     { rows := is.reverse.map (fun i => row [s!"m{i}"] (if i = n then [] else [pkgP [s!"m{i + 1}"]])) ++
         [row [] [pkgP ["m0"]]] }
     (is.flatMap (fun i => [(linkIface i, items (iface i)), (linkBody i, items (body i))]) ++
-      [(rootMain, {}), (rootIface, {})])
+      [(rootMain, items []), (rootIface, items [])])
 
 /-- The two arguments `Option<T>` and `Box<T>` for the name `n` of the
 module after `mi`. -/
@@ -288,7 +289,7 @@ def whole (p : Program) := L3.WrittenGraph.templates fixtureParams l3Fixture p p
 #guard starts (whole behindClosed) [] ==
   [(node "g", [T]), (node "h", [T]), (node "leaf", [T]), (node "h", [.int 8 false])]
 
--- The 40 calls and the 40 types they apply `box_new` to.
+-- The 40 calls and the 40 types they apply `frozen_new` to.
 #guard (preludeApplications (whole preludeCalls)).length == 80
 
 end Kernel.Modules.Fixtures.ExpansionLimit
