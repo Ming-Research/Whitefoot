@@ -787,3 +787,85 @@ fn the_share2_cases_need_their_multiplied_step() {
         assert!(matches!(without, Outcome::TargetNotDerived(_)), "{name}: {without:?}");
     }
 }
+
+/// [PRF-2, REL-3] the lexical lookup also finds a range invariant of a loop
+/// header that encloses the step. At `Bool` that invariant orders no integer
+/// and is inactive as a requirement is: its step states nothing, a target
+/// that holds without it is derived, and one that needs it is not derived.
+#[test]
+fn a_step_naming_an_inactive_loop_invariant_states_nothing() {
+    let items = |calls: &str| {
+        format!(
+            "fn probe<T: copy, const n: u64>(value: T, values: &Array<T, 1>, count: u64) -> result: unit pure contract {{
+  requires forall between(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count;
+}} {{
+  for (
+    k in 0_u64..2_u64,
+    invariant forall kept(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count
+  ) {{
+    invariant enough: n <= count {{
+      use kept(0_u64);
+    }}
+  }}
+  return unit;
+}}
+
+fn caller(flag: Bool, words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64) -> result: unit pure contract {{
+  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
+}} {{
+  {calls}
+  return unit;
+}}
+"
+        )
+    };
+    let of = |call: &str, ty: CheckedType| {
+        fixture_of(&items(call), "probe", |form| form.function.parameters[0].ty == ty)
+    };
+    let integer = of(INTEGER, CheckedType::Integer(IntegerType::U64));
+    assert_eq!(integer.walked().1, [Outcome::Holds]);
+    let (without, _) = integer.judge("enough", Vec::clear);
+    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    assert_eq!(of(TRUTH, CheckedType::Bool).walked().1, [Outcome::Holds]);
+    let outcomes = of(&TRUTH.replace("0>", "5>"), CheckedType::Bool).walked().1;
+    assert!(matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]), "{outcomes:?}");
+}
+
+/// [FN-2, PRF-1] a function generic in a const alone is judged once as
+/// written too. Its two steps are one instance where `n` is 0, and the
+/// target is decided there with no step, and neither rejects that instance;
+/// the same function with 0 written in place of `n` is redundant.
+#[test]
+fn a_const_argument_makes_no_step_redundant_or_repeated() {
+    let generic = "fn probe<const n: u64>(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
+  requires n < 9_u64;
+  requires forall between(q in 0_u64..9_u64): n <= values^[q], values^[q] <= count;
+} {
+  invariant enough: n <= count {
+    use between(0_u64);
+    use between(n);
+  }
+  return unit;
+}
+";
+    let caller = "
+fn caller(values: &Array<u64, 9>, count: u64) -> result: unit pure contract {
+  requires forall within(q in 0_u64..9_u64): 0_u64 <= values^[q], values^[q] <= count;
+} {
+  probe::<0>(values: values, count: count);
+  return unit;
+}
+";
+    // The recording keeps the written body and the instance.
+    for place in 0..2 {
+        let seen = std::cell::Cell::new(0);
+        let form = fixture_of(&format!("{generic}{caller}"), "probe", |_| seen.replace(seen.get() + 1) == place);
+        assert_eq!(form.walked().1, [Outcome::Holds], "form {place}");
+    }
+    let written = generic
+        .replace("<const n: u64>", "")
+        .replace("  requires n < 9_u64;\n", "")
+        .replace("n <= ", "0_u64 <= ")
+        .replace("between(n)", "between(0_u64)");
+    assert_eq!(prf1(&verdict(&written)).condition, Condition::Redundant);
+}

@@ -986,6 +986,46 @@ fn an_inactive_step_leaves_a_needed_separation_certificate_holding() {
     }
 }
 
+/// [PRF-1, REL-3, PAR-3] a separation certificate whose needed steps name a
+/// requirement on elements of the type parameter: at `u64` it holds, and at
+/// `Bool`, where the requirement compares a truth value with an integer and
+/// is inactive, the steps state nothing and the pair is left overlapping,
+/// unproved and no gap of the compiler.
+#[test]
+fn a_separation_certificate_that_needs_an_inactive_step_leaves_the_pair_unproved() {
+    let source = |argument: &str| {
+        let function = BOUNDED_APART.replacen("fn scatter_bounded(", "fn scatter_bounded<T: copy>(", 1).replacen(
+            "pos: &[u64]",
+            "pos: &[T]",
+            1,
+        );
+        let (header, _) = BOUNDED_APART.split_once("} {\n").expect("the contract ends before the body");
+        let caller = header
+            .replacen("fn scatter_bounded(", "fn caller(", 1)
+            .replacen("pos: &[u64]", &format!("pos: &[{argument}]"), 1);
+        let caller = if argument == "u64" {
+            caller
+        } else {
+            let start = caller.find("  requires forall inv(").expect("the requirement on pos");
+            caller[..start].to_owned()
+        };
+        format!(
+            "{function}\n{caller}}} {{\n  scatter_bounded::<{argument}>(order: order, twin: twin, mirror: mirror, pos: pos, out: out);\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let verdict = |argument: &str| {
+        let (outcome, groups) = judged(&source(argument));
+        let records = concrete_of(groups);
+        assert!(!records.is_empty(), "the concrete instances are judged: {outcome}");
+        let counted = only_loop(&records, "scatter_bounded");
+        (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter_bounded")))
+    };
+    let (apart, report) = verdict("u64");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+    let (apart, report) = verdict("Bool");
+    assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}\n{report}");
+}
+
 /// [PAR-1, PAR-4] a read is part of a pair of accumulating accesses of one
 /// cell only where its value reaches that cell's accumulating writes: the
 /// first statement reads `y` and writes `x`, and the second accumulates `y`.

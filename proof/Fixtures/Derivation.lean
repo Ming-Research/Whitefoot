@@ -263,6 +263,29 @@ def oneOf (least : Affine) : Problem :=
 #guard outcome (oneOf 9) == some .proved
 #guard outcome (oneOf 8) == some (.undecided [])
 
+-- The other case: where `x >= 9` the saved comparison `x < 9` is `False`, so
+-- the requirement that it is `True` is refuted and that it is `False` proved.
+def notComputed (value : Nat) : Problem :=
+  { computed [test9] 0 with
+    facts := [([], ofCmp .ge (v 0) 9)], goal := .rel (variantLit 1 value true) }
+
+#guard outcome (notComputed 0) == some .proved
+#guard outcome (notComputed 1) == some .refuted
+
+-- `let low = x < 9_u64; let small = y < 4_u64; let both = band(low, small);`
+-- and the obligation that `both` is `True`: the definition of `both` names
+-- the other two tags, whose definitions step 2 then opens. Atoms: 0 `x`, 1
+-- the tag of `low`, 2 `y`, 3 the tag of `small`, 4 the tag of `both`.
+def nested (bound : Affine) : Problem :=
+  { facts := [([], ofCmp .lt (v 0) 8), ([], ofCmp .lt (v 2) bound)],
+    ranges := [(0, 0, u64), (1, 0, 1), (2, 0, u64), (3, 0, 1), (4, 0, 1)],
+    truths := [test9, { tag := 3, yes := 1, no := 0, stated := ofCmp .lt (v 2) 4 },
+      { tag := 4, yes := 1, no := 0, stated := .band (variantLit 1 1 true) (variantLit 3 1 true) }],
+    goal := .rel (variantLit 4 1 true), next := 5 }
+
+#guard outcome (nested 4) == some .proved
+#guard outcome (nested 5) == some (.undecided [])
+
 /-! ## Conformance cases decided by an obligation -/
 
 -- `op5-neg-redundant-literal` (ledger target: reject OP-5): `if True()`. The

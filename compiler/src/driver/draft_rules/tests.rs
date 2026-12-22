@@ -997,6 +997,71 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
     }
 }
 
+/// [REL-1, REL-2, REL-5] a truth value a clause reads is no relation however
+/// its read is written: behind a reference, a field, an element or a routed
+/// payload, or in a type invariant.
+#[test]
+fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
+    for (items, form) in [
+        ("fn probe(flag: &Bool) -> result: unit reads(flag) contract {\n  requires flag^;\n} {\n  let seen = flag^;\n  return unit;\n}\n", "flag^"),
+        ("struct Pair {\n  low: u64;\n  on: Bool;\n}\n\nfn probe(pair: Pair) -> result: unit pure contract {\n  requires pair.on;\n} {\n  return unit;\n}\n", "pair.on"),
+        ("fn probe(flags: &Array<Bool, 4>) -> result: unit reads(flags) contract {\n  requires bnot(flags^[1_u64]);\n} {\n  let seen = flags^[1_u64];\n  return unit;\n}\n", "flags^[1_u64]"),
+        ("fn probe() -> result: Option<Bool> pure contract {\n  ensures when Some(value: held): held;\n} {\n  let yes = True();\n  return Some<Bool>(value: yes);\n}\n", "held"),
+        ("struct Switch {\n  serial: u64;\n  on: Bool;\n  invariant set(switch): switch.on;\n}\n", "switch.on"),
+    ] {
+        let source = format!("{items}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{items}{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains("\n  reason: BareTruth\n"), "{text}");
+        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert_eq!(cited, form, "{text}");
+    }
+}
+
+/// [PRF-1, REL-3, FN-2] a step that writes a value of type `Bool` in the
+/// place of a fact's integer variable is wrong as written, whatever the type
+/// argument: no concrete instance makes it inactive for the written body.
+#[test]
+fn draft_rules_reject_a_step_that_no_type_argument_makes_right() {
+    let source = |argument: &str| {
+        format!(
+            "fn probe<T: copy>(value: T, flag: Bool, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{\n  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;\n}} {{\n  invariant enough: 5_u64 <= count {{\n    use within(0_u64);{argument}\n  }}\n  return unit;\n}}\n\nfn caller(flag: Bool, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{\n  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;\n}} {{\n  probe::<Bool>(value: flag, flag: flag, words: words, count: count);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    assert_accepted(&source(""), RuleSet::Draft);
+    let source = source("\n    use within(flag);");
+    let (failure, cited) = rejected(&source, RuleSet::Draft);
+    assert!(cited.contains("flag"), "{cited}: {failure}");
+}
+
+/// [REL-3, REL-4, MSR-3, REL-6] the subscript of an entry read is proved at
+/// each exit that selects the clause, against the entry length: a guard
+/// tested after the append bounds the subscript by the longer length alone,
+/// and a guard before one of two selected returns proves nothing at the
+/// other.
+#[test]
+fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
+    let source = |body: &str| {
+        format!(
+            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    let append = "  let fresh = slots_new::<u8, 8>();\n  place_back(window: rows, value: move fresh);\n";
+    let some = "return Some<u64>(value: 0_u64);\n";
+    let none = "return None<u64>();\n";
+    let before = format!("  let inside = i < rows^.len;\n{append}  if inside {{\n    {some}  }}\n  {none}");
+    assert_accepted(&source(&before), RuleSet::Draft);
+    let after = format!("{append}  let inside = i < rows^.len;\n  if inside {{\n    {some}  }}\n  {none}");
+    let two = format!("  let inside = i < rows^.len;\n{append}  if inside {{\n    {some}  }}\n  {some}");
+    for body in [after, two] {
+        let source = source(&body);
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{body}{failure}");
+        assert!(cited.contains('i'), "{cited}: {failure}");
+    }
+}
+
 /// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
 /// the complement of their equality, so the relation forms and the draft's
 /// rules give the active checker's rejection of it.
