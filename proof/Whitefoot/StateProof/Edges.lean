@@ -1003,54 +1003,43 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
 
 /-! ## A place for a root no node names -/
 
-/-- Whether a node's content reads the place of no root of a name. -/
-def offRoot (root : String) (n : SNode σ) : Bool :=
-  match n.kind with
-  | .val (.summary ts) | .val (.ref ts) => ts.all (·.root != root)
-  | .val (.slot _ src _) | .val (.projection _ src)
-  | .ver (.slots _ src _ _) | .ver (.region _ src _) => src.root != root
-  | _ => true
-
 theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root : String}
     (hg : ∀ r, r ≠ root → g r = v.place r) (memo : List (String × Option Held)) (tyOf : String → Option σ.Ty)
-    (n : SNode σ) (hn : offRoot root n = true) :
+    (n : SNode σ) (hn : root ∉ n.placeRoots) :
     nodeContent σ { v with place := g } memo tyOf n = nodeContent σ v memo tyOf n := by
+  have ne : ∀ r ∈ n.placeRoots, r ≠ root := fun r hr he => hn (he ▸ hr)
   obtain ⟨nm, kind, ty⟩ := n
   cases kind with
   | val sv =>
     cases sv with
     | slot ver src path =>
-      change (src.root != root) = true at hn
-      have h := hg src.root (by simpa using hn)
+      have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
     | projection ver src =>
-      change (src.root != root) = true at hn
-      have h := hg src.root (by simpa using hn)
+      have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
     | ref ts =>
-      change ts.all (·.root != root) = true at hn
       have hs : RefTarget.selected { v with place := g } memo = RefTarget.selected v memo := rfl
       cases hf : ts.find? (RefTarget.selected v memo) with
       | none => simp only [nodeContent, hs, hf]
       | some t =>
-        have h := hg t.root (by simpa using List.all_eq_true.1 hn t (List.mem_of_find?_eq_some hf))
+        have h := hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
+          List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))
         simp only [nodeContent, hs, hf, h]
     | _ => rfl
   | ver vr =>
     cases vr with
     | slots old src path wk =>
-      change (src.root != root) = true at hn
-      have h := hg src.root (by simpa using hn)
+      have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
     | region old src row =>
-      change (src.root != root) = true at hn
-      have h := hg src.root (by simpa using hn)
+      have h := hg src.root (ne src.root (by simp [SNode.placeRoots]))
       simp only [nodeContent, h]
     | _ => rfl
 
 theorem foldMemo_place (v : SValuation) (g : String → Option Place) {root : String}
     (hg : ∀ r, r ≠ root → g r = v.place r) (tyOf : String → Option σ.Ty) :
-    ∀ (ns : List (SNode σ)), (∀ n ∈ ns, offRoot root n = true) →
+    ∀ (ns : List (SNode σ)), (∀ n ∈ ns, root ∉ n.placeRoots) →
       foldMemo σ { v with place := g } tyOf ns = foldMemo σ v tyOf ns
   | [], _ => rfl
   | n :: ns, h => by
@@ -1064,7 +1053,7 @@ theorem foldMemo_place (v : SValuation) (g : String → Option Place) {root : St
 /-- A root no node of a state names can be given any place without changing
 a node's content. -/
 theorem evalAll_place_fresh (v : SValuation) (g : String → Option Place) {root : String}
-    (hg : ∀ r, r ≠ root → g r = v.place r) (st : State σ) (hoff : ∀ n ∈ st.nodes, offRoot root n = true) :
+    (hg : ∀ r, r ≠ root → g r = v.place r) (st : State σ) (hoff : ∀ n ∈ st.nodes, root ∉ n.placeRoots) :
     evalAll σ { v with place := g } st = evalAll σ v st :=
   foldMemo_place v g hg st.tyOf st.nodes hoff
 
@@ -1706,7 +1695,7 @@ theorem covers_placed {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'
     (hreads : ReadsKept st (evalAll σ v st) a a' (fun _ => false))
     (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
     (hnew : ∀ n ∈ st'.nodes, n ∈ st.nodes ∨ ∀ x, n.name ≠ entryVerName x)
-    (hoff : ∀ n ∈ st'.nodes, offRoot root n = true)
+    (hoff : ∀ n ∈ st'.nodes, root ∉ n.placeRoots)
     (hroots : st'.roots = (root, ver) :: st.roots.filter (·.1 != root)) (hjoins : st'.joins = st.joins)
     (hform : ∀ r, r ≠ root → st'.formal? r = st.formal? r) (hformR : st'.formal? root = none)
     (hp : a'.place root = some p) (hcontent : a'.store.get? p = contentIn (evalAll σ v st') ver)
@@ -1763,13 +1752,34 @@ theorem addNode_names (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty
 
 /-- The parts of a fresh placement's formation. -/
 theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFresh root = true) :
-    st.rootVer root = none ∧ st.has (entryVerName root) = false ∧ ∀ n ∈ st.nodes, offRoot root n = true := by
+    st.rootVer root = none ∧ st.has (entryVerName root) = false ∧ ∀ n ∈ st.nodes, root ∉ n.placeRoots := by
   unfold State.placementFresh at h
   simp only [Bool.and_eq_true] at h
   refine ⟨Option.isNone_iff_eq_none.1 h.1.1, by simpa using h.1.2, fun n hn => ?_⟩
   have h' := List.all_eq_true.1 h.2 n hn
-  unfold offRoot
-  exact h'
+  intro hm
+  have targets : ∀ ts : List RefTarget, ts.all (·.root != root) = true → root ∉ ts.map (·.root) := by
+    intro ts hts hmem
+    obtain ⟨t, ht, he⟩ := List.mem_map.1 hmem
+    have hne := List.all_eq_true.1 hts t ht
+    simp [he] at hne
+  have source : ∀ r : String, (r != root) = true → root ∉ [r] := by
+    intro r hr hmem
+    simp [List.mem_singleton.1 hmem] at hr
+  obtain ⟨nm, kind, ty⟩ := n
+  cases kind with
+  | val sv =>
+    cases sv with
+    | summary ts => exact targets ts h' hm
+    | ref ts => exact targets ts h' hm
+    | slot _ src _ => exact source src.root h' hm
+    | projection _ src => exact source src.root h' hm
+    | _ => cases hm
+  | ver vr =>
+    cases vr with
+    | slots _ src _ _ => exact source src.root h' hm
+    | region _ src _ => exact source src.root h' hm
+    | _ => cases hm
 
 theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
     {a a' : ArrivalAt σ} {v : SValuation} {x root y ver : String}
@@ -1835,7 +1845,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
       intro n hn
       rw [hnodes] at hn
       rcases List.mem_cons.1 hn with rfl | hn
-      · rfl
+      · exact List.not_mem_nil
       · exact hoff n hn)
     hroots hjoins
     (by
@@ -2029,9 +2039,9 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       intro n hn
       rw [hnodes] at hn
       rcases List.mem_cons.1 hn with rfl | hn
-      · rfl
+      · exact List.not_mem_nil
       · rcases List.mem_cons.1 hn with rfl | hn
-        · rfl
+        · exact List.not_mem_nil
         · exact hoff n hn)
     hroots hjoins
     (by
