@@ -1793,6 +1793,38 @@ activation's entry store. The others change only names: where no node reads
 a root the view would name, the three definitions give the states they gave
 before.
 
+### What another source's step must leave (item 1649)
+
+**The fault.** `UntouchedKeepsCovered` did not hold as item 1211 stated it.
+`coverPlaces` took a formal referent's captured places from the entry store
+at the place the arrival gives the reference parameter. The cover takes them
+from the content the state gives the capture (`formalAgreement`). The two are
+one while the parameter's root is in the state. Once that root has left
+scope the statement's premises place it nowhere, and the referent's root
+stays. `OtherStrandWrites` (h) gives such an arrival no place for `p`: the
+state is well formed and covers it, another strand's write to the referent
+ends the cover, and `untouchedB` found nothing touched (run 51063563340 on
+`666d49ae3` fails at that guard alone). A run of `SymRun` keeps the
+parameter's place, so none is known to reach the instance. It is a fault of
+the statement, and nothing proved rests on it.
+
+**The fix.** `coverPlaces` takes the capture's content under the valuation,
+as `formalAgreement` does. A premise that the two agree would instead have to
+be kept along every run by each user of the statement.
+
+**Two comparisons dropped.** `untouchedB` also compared the referents of the
+reference values that clauses name and the validity of every value. Item 1211
+had left open whether a clause reads the store through a value. It does not:
+`State.WellFormed` asks that each fact and carried form is stable, a stable
+term selects no referent, and `factsHold_of_agreement` and
+`carriedHold_of_agreement` carry such clauses across any history and any
+store that keeps the named constants. An assembly that proves `Describes`
+therefore owes neither comparison.
+
+**Affected blocks.** Only the composition (item 893) and the assemblies that
+prove `Describes` read `Untouched`. The statements of the other pieces are
+unchanged.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
@@ -2081,21 +2113,11 @@ any machine after it (O4721).
   joins taken. It must leave untouched what the point's state reads
   (`Untouched`, decided by `untouchedB`):
   - an ordinary root's whole place;
-  - a formal referent's captured places;
-  - the referents of the reference values that the state's facts and
-    carried forms read (`valueRefPlaces`, over `State.clauseNames`). A
-    reference value that no clause reads is left out: the first case's
-    setting has `refValid` true at every history, so the atomic
-    statement's reference stays readable after the object's root has left
-    scope. That a clause reads the store through a value only at the held
-    places of the names it reads is inferred, not proved: `stepDeref`
-    dereferences only a frame entry's own held cursor, a `.place` cursor
-    gives `none`, and a relation reaches a frame entry only by a name it
-    reads. Item 1649's proof of `UntouchedKeepsCovered` confirms it, or
-    reports the counterexample as "A fault in a shared statement or
-    definition" below says;
-  - the validity of each value;
+  - the places of a formal referent's capture, as the state gives it;
   - every named constant.
+
+  Item 1649 took the capture from the state and dropped two comparisons
+  ("What another source's step must leave (item 1649)" above).
 - Every other step of `SymRun`, `ActTaken`, `ActsTaken`, `CallReturned`
   and every header premise are unchanged. A transfer stays the step of one
   activation alone, so the statements of pieces 1 to 11 do not change, and
@@ -2109,7 +2131,7 @@ any machine after it (O4721).
   `others` refuses.
 - `Describes` now quantifies the strands `readyArrivals` reads, with
   `CoveredRuns`'s parameters, and has no free list.
-- `UntouchedKeepsCovered` (open, item 1649, `StateProof/Untouched.lean`)
+- `UntouchedKeepsCovered` (proved by item 1649, `StateProof/Untouched.lean`)
   states `others`'s case of `StepStaysCovered`: the valuation that covered
   the arrival before the step covers it after, and the carried forms still
   hold.
@@ -2154,7 +2176,7 @@ program owes two things:
 **Runs.**
 
 - `Fixtures/StateCounterexamples.lean`, section `OtherStrandWrites`, has
-  seven cases:
+  eight cases:
   - (a) another strand writes its own binding and adds its events: the
     state is untouched and still covers the arrival;
   - (b) a write to a root's place: touched, and `checkCovers` reports it;
@@ -2163,17 +2185,14 @@ program owes two things:
     own: touched, and that root's content is refused.
 
   With `coverPlaces` dropping ordinary roots, (b) and (d) fail to build
-  (run 50796928841 on `52deeaa6c`). Three more cases test the reads
-  through values:
-  - (e) a fact reads a valid reference value, and another strand writes
-    its target: touched;
-  - (f) the same write where no clause reads the value: untouched;
+  (run 50796928841 on `52deeaa6c`). Four more cases, as item 1649 left them:
+  - (e) a fact names a reference value, and another strand writes its
+    target: untouched;
+  - (f) a fact that reads through the value: its state is not well formed;
   - (g) only the history changes, and the value is no longer valid:
-    touched.
-
-  With `valueRefPlaces` always empty, (e) fails to build (run 50806920119
-  on `85690c22e`); with the validity comparison always agreeing, (g) fails
-  (run 50806923645 on `ab49302e8`).
+    untouched;
+  - (h) the reference parameter's own root has left scope, and another
+    strand writes the referent: touched.
 - The state monitor of `lake exe runs` decides `others`'s condition at
   every step of both first-case schedules (`checkUntouched`). It decides it
   for every activation it holds a witness of that is on no frame of the
@@ -2626,7 +2645,8 @@ it reads.
 Two items came before the pieces. Item 1212 corrected the three findings
 in the shared definitions. Item 1211 has given `Describes` and `SymRun`
 their form over several strands and the host's steps ("Several strands and
-the host's steps"), and the twelfth piece, item 1649, waits for it.
+the host's steps"), and the twelfth piece, item 1649, has proved
+`UntouchedKeepsCovered` over it.
 
 **A fault in a shared statement or definition.** A piece that finds a
 statement or a definition of part L8 wrong commits the counterexample to

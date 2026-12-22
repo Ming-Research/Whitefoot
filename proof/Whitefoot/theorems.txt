@@ -151,7 +151,7 @@ DescribedRunsCovered L8 proved describedRunsCovered
 
 # #1649 StateProof/Untouched.lean: another source's step that leaves what the state reads
 # untouched keeps a covered arrival covered
-UntouchedKeepsCovered L8 open
+UntouchedKeepsCovered L8 proved untouchedKeepsCovered
 
 # #902 StateProof/Call.lean proves CallContinuationCovered from these two and ReadMapMeans:
 # a call's writes keep the returned arrival covered (piece 9a), and the reads of its
