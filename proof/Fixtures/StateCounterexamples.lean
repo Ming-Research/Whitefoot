@@ -43,6 +43,8 @@ frame of the return. `ConsumedInvariant`, `ConsumedHeader`,
 premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
 `CallReturned`, `frameReads`). `OtherStrandWrites` is of what a step of
 another source must leave as it was (`SymRun.others`, `untouchedB`).
+`TruthOperand` and `BinderConstant` are of what a branch's condition and a
+counted binder's edge take from the formation of the row and of the edge.
 -/
 
 namespace StateCounter
@@ -6683,5 +6685,79 @@ def aRh : ArrivalAt cx := { aR with history := [] }
 #guard !untouchedB cx stN vR aR aRh
 
 end OtherStrandWrites
+
+/-! ## EdgeActsCovered: a truth row's operand of another type than the truth type
+
+A branch on a truth row's result states the row's combination of what its
+operands state, and an operand no row made states that it holds the variant
+`True` (`State.statedBy`). At an operand of another enumeration that is no
+relation with a truth value: `insn` has no variant `True`, though its
+variant 1 with no part is the machine value of `true`. The row's result is
+a truth value, so the edge is taken, and the relation it adds holds in no
+frame. The contents are a literal's and its negation's, so no valuation
+helps. A truth row's formation, and a well-formed state's nodes, now ask
+that each operand has the truth type, which the row's operand types give
+[OP-17]. -/
+namespace TruthOperand
+
+/-- `cx` with the truth row `not`. -/
+def withNot : StateSetting :=
+  { cx with
+    rowTruth := fun r => if r == "not" then some .bnot else none
+    apply := fun r ws => match r, ws with
+      | "not", [w] =>
+        if w = Owned.bool true then some (Owned.bool false)
+        else if w = Owned.bool false then some (Owned.bool true) else none
+      | _, _ => tApply r ws }
+
+/-- The state with the operand `c`, a value of type `ty` that holds `true`. -/
+def operand (ty : T) : State withNot := ({} : State withNot).perform (.lit "c" (Owned.bool true) ty)
+def negation : Act withNot := .row "r" "not" ["c"] T.bool
+def st (ty : T) : State withNot := (operand ty).perform negation
+def edge : Act withNot := .branch "r" false "edge"
+def a : ArrivalAt withNot :=
+  { store := storeOf [], entry := storeOf [], history := ([] : List Root), place := fun _ => none, took := fun _ => none }
+def v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun _ => none }
+def problemsOf (st : State withNot) : List String := (checkCovers withNot st a v (fun _ => "")).problems
+
+-- At either type the operand and the row's result are values of their types,
+-- and `ActTaken` holds of the edge: the condition holds `false`.
+#guard cxTyped (Owned.bool true) T.insn && cxTyped (Owned.bool true) T.bool
+#guard [T.insn, T.bool].all fun ty => (problemsOf (st ty)).isEmpty && edge.formedIn (st ty) &&
+  sameHeld (contentIn (evalAll withNot v (st ty)) "r") (some (.owned (Owned.bool false)))
+#guard (problemsOf ((st T.insn).perform edge)).any (·.startsWith "the fact edge")
+#guard !negation.formedIn (operand T.insn)
+#guard !(st T.insn).WellFormed
+-- With an operand of the truth type the edge's fact holds.
+#guard negation.formedIn (operand T.bool) && (st T.bool).WellFormed
+#guard (problemsOf ((st T.bool).perform edge)).isEmpty && ((st T.bool).perform edge).facts.any (·.id == "edge")
+
+end TruthOperand
+
+/-! ## EdgeActsCovered: a counted binder of a named constant's name
+
+The binder's edge reads the binder and the upper endpoint by `valuesFor`,
+whose statement (`ValuesForCovered`) takes that no name it reads is a named
+constant's (`State.bindingsApart`), as TYPE-6 separates the two. The edge's
+formation asked only that both names are in scope, so an edge whose binder
+is named `N` was formed where the reads it makes have no statement. It now
+asks that they are apart from the constants. -/
+namespace BinderConstant
+
+def st (x : String) : Cx := (stateAtEntry cx (sigOf [])).applyAll
+  [.lit "zero" (u 0) u64, .declare x x "zero" "x0", .lit "five" (u 5) u64, .declare "n" "n" "five" "n0"]
+def edge (x : String) : Act cx := .binder x "n" true "edge"
+def a (x : String) : ArrivalAt cx := arriveCx [(x, o 0), ("n", o 5)]
+
+#guard ["N", "i"].all fun x => (st x).WellFormed && covers (st x) (a x) (val (a x) []) &&
+  heldAt cx (st x) (a x) [x, "n"]
+#guard (cx.constant "N").isSome && !(st "N").bindingsApart ["N", "n"]
+#guard !(edge "N").formedIn (st "N")
+-- A binder of another name is formed, and its edge's fact holds.
+#guard (st "i").bindingsApart ["i", "n"] && (edge "i").formedIn (st "i")
+#guard covers ((st "i").perform (edge "i")) (a "i") (val (a "i") []) &&
+  ((st "i").perform (edge "i")).facts.any (·.source == .header)
+
+end BinderConstant
 
 end StateCounter
