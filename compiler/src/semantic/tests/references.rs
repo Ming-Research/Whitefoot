@@ -2812,3 +2812,88 @@ fn probe_stale_write_with_the_inner_local() {
 fn probe_stale_write_without_the_inner_local() {
     assert_accepts(&stale_write_program(""));
 }
+
+/// The nested loops with `q` rebound before the inner loop in source order,
+/// so that the walk first meets the inner loop with `q` already a cover.
+fn rebind_first_program(rebind: &str) -> Vec<u8> {
+    format!(
+        r#"struct Part {{
+  inner: Box<u64>;
+  tag: u64;
+}}
+
+struct Pair {{
+  left: Part;
+  right: Part;
+}}
+
+fn probe(e: &Pair, z: &Part) -> result: u64 writes(e), writes(z) {{
+  let total = 0_u64;
+  let q = &e^.left;
+  for (i in 0_u64..2_u64) {{
+    if i == 0_u64 {{
+      set q = &e^.right;
+      continue;
+    }}
+    let x = &q^.inner;
+    for (j in 0_u64..2_u64) {{
+      set x^ = box_new::<u64>(value: 5_u64);
+      set total = q^.tag;
+      set x = {rebind};
+    }}
+  }}
+  return total;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+    .into_bytes()
+}
+
+#[test]
+fn probe_rebind_first_other_root() {
+    assert_accepts(&rebind_first_program("&z^.inner"));
+}
+
+#[test]
+fn probe_rebind_first_same_root() {
+    assert_accepts(&rebind_first_program("&q^.inner"));
+}
+
+/// The inner summary names the dead local `y`; the body only uses `x` as
+/// `body` says.
+fn dead_local_program(body: &str) -> Vec<u8> {
+    format!(
+        r#"fn probe(e: &u64) -> result: u64 writes(e) {{
+  let total = 0_u64;
+  let x = &e^;
+  for (j in 0_u64..2_u64) {{
+    {body}
+    let y = 5_u64;
+    set x = &y;
+    set x = &e^;
+  }}
+  set e^ = total;
+  return total;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+    .into_bytes()
+}
+
+#[test]
+fn probe_dead_local_read() {
+    assert_accepts(&dead_local_program("set total = x^;"));
+}
+
+#[test]
+fn probe_dead_local_write() {
+    assert_accepts(&dead_local_program("set x^ = 1_u64;"));
+}
