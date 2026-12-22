@@ -1940,8 +1940,9 @@ of the state.
 
 `callReadMap` now takes `st.canon r` for each passed reference `r`, in the
 state before the call, and both calls keep the postcondition. The change is
-the owner's answer to item 1709's question `call-alias`. No statement
-changed, and no rule of the specification is at fault. The section first
+the architect's answer for the owner to item 1709's question `call-alias`.
+No statement changed, and no rule of the specification is at fault. The
+section first
 asserted the loss ([run 51080254387](https://github.com/Ming-Research/Whitefoot/actions/runs/51080254387)).
 With its last two guards asserting the corrected result and the definition
 unchanged, exactly those two failed
