@@ -3,7 +3,7 @@
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
 verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
-ledger entries below, 84 at first and 28 now, then missed their target in the ledger test
+ledger entries below, 84 at first and 21 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
 none because it accepts what its target rejects. The owner chose to merge #796
@@ -77,7 +77,10 @@ into their ledger files, each reaching its target as `ledger/<id>` (fast runs
 50802788599 and 50803552253). The two `free_empty` lines of "A window's length
 after a library call" stay: the new checker rejects them at the right site
 and cites REL-6, while their target cites OP-14, a choice of the draft's that
-the item on operation rows takes up.
+the item on operation rows takes up. Item 1654 gave the facts of a variant and
+of a routed postcondition through a join (the record's cause H): seven lines
+moved back into `t3.jsonl`, each missing its target before (fast run
+51052994307) and reaching it after (fast run 51052995691).
 
 ## What the new checker does not derive
 
@@ -110,19 +113,12 @@ A value equality over a struct [OP-16]: the requirement `left == right` over two
 | --- | --- | --- | --- |
 | `op16-pos-requires-struct` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == a value a parameter held at entry` |
 
-### A variant or payload fact across a join or a routed result (8)
+### A variant or payload fact across a join or a routed result (1)
 
 A variant or payload fact of a value joined from branches or taken from a callee's routed result: the join gives the value the branch takes with no variant fact, or the payload's bound from the callee's routed `ensures` is not carried, so a routed postcondition, a payload's requirement, an operation on a payload field, or REL-5's selection of no exit is not derived.
 
 | Case | Ledger file | Target | Under the draft's rules now |
 | --- | --- | --- | --- |
-| `ent5-pos-enum-copy-value-delivery` | `t3.jsonl` | Run(6) | reject [REL-6] UndischargedRelation: `the value the branch taken gives <= 7_u64` |
-| `ent5-pos-enum-move-value-delivery` | `t3.jsonl` | Run(7) | reject [OP-17] UnprovedObligation: `cvt.defined::<u64, u8>(value)` |
-| `fn9-neg-result-empty-forward` | `t3.jsonl` | Reject("REL-5") | reject [REL-6] UndischargedRelation: `the value the branch taken gives == 0_i32` |
-| `fn9-pos-result-conditional-joins` | `t3.jsonl` | Accept | reject [REL-6] UndischargedRelation: `payload <= 9_i32` |
-| `fn9-pos-result-value-transport` | `t3.jsonl` | Run(27) | reject [OP-17] UnprovedObligation: `shifted *defined 10_i32` |
-| `fn9-pos-routed-ok-struct-payload-match` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `width *defined 4_u32` |
-| `fn9-pos-routed-ok-struct-payload-propagate` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `columns *defined 4_u32` |
 | `op6-pos-checked-integer-evidence` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `the value the branch taken gives <= 7_u8` |
 
 ### A conversion's domain (4)

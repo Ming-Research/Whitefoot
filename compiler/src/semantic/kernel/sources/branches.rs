@@ -2,7 +2,9 @@
 //! true, the relation a comparison, domain-query or truth row states holds,
 //! and its negation on the edge it takes when it is false; on the edge a
 //! checked row's `Ok` takes, the exact row's domain, the payload's equality
-//! with the exact row's value and that row's result facts hold [OP-17]. A
+//! with the exact row's value and that row's result facts hold [OP-17]; on
+//! the edge a routed postcondition's variant takes, the postcondition holds,
+//! a joined value's inputs each giving theirs [CALL-6]. A
 //! plain `Bool` and an integer match select their scrutinee's value, which
 //! the state already holds of the edge.
 
