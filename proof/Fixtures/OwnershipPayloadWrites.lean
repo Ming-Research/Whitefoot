@@ -147,9 +147,10 @@ it. -/
 #eval expectEq "a primitive write above a held selection"
   ([[0], [0, 0]].map fun path => topWaits cells heldAtWrite.low (1, 0) (heldBelow path)) [some true, some true]
 
-/-- Cells in which the primitive `u64` lists a field of a struct type. -/
+/-- Cells in which the primitive `u64` lists fields of two struct types, the
+second with copy. -/
 def partedCells : TypeCells T :=
-  { selectionCells 0 false with fields := fun t => if t == "u64" then ["Inner"] else cells.fields t }
+  { selectionCells 0 false with fields := fun t => if t == "u64" then ["Inner", "Pair"] else cells.fields t }
 
 example : LawfulCells partedCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
@@ -207,14 +208,21 @@ def wordRow (e : Ev T) : Lowered :=
 def looseCells : TypeCells T :=
   { partedCells with primitive := fun t => t != "u64" && partedCells.primitive t }
 
-/- The check also reads a node's own write, and an update's target where no
-argument consumes it. Each field lies under the primitive entry alone and is
-refused; once the entry is structural all of `rowsCover` holds, so nothing
-else of it refuses the program. -/
+/-- Whether an event of `wordRow` writes or consumes a place itself. -/
+def writesItself (e : Ev T) : Bool :=
+  !programEvsAll partedCells (wordRow e).pr (wordRow e).prog fun _ _ c st e =>
+    (evAccesses c st 0 e).all (·.kind == .read)
+
+/- The check also reads a node's own write and an update's target. The
+update's target has a type with copy, so the event only reads it
+(`targetConsumed`) and the check of the node's own writes finds nothing. Each
+field lies under the primitive entry alone and is refused; once the entry is
+structural all of `rowsCover` holds, so nothing else of it refuses the
+program. -/
 #eval expectEq "a node's own write and an update's target below a primitive entry"
-  ([.assign (via "p" [.field 0]) (.leaf (lit (u 9))), .update (via "p" [.field 0]) 1 [] []].map fun e =>
-    (structuralWritesCovered partedCells (wordRow e).pr (wordRow e).prog,
+  ([.assign (via "p" [.field 0]) (.leaf (lit (u 9))), .update (via "p" [.field 1]) 1 [] []].map fun e =>
+    (writesItself e, structuralWritesCovered partedCells (wordRow e).pr (wordRow e).prog,
      rowsCover looseCells (wordRow e).pr (wordRow e).prog))
-  [(false, true), (false, true)]
+  [(true, false, true), (false, false, true)]
 
 end OwnershipPayloadWrites
