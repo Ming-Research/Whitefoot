@@ -23,7 +23,7 @@ does not change:
 * a stack binding's or a constant's declared type does not read the store.
   A state's does, through statement bindings. A row that reaches an entry's
   state begins no statement (`atomicSources`), and such a row writes no
-  statement binding of any frame (`RowShares.boundary_types`), so the types
+  statement binding of any frame (`RowShares.access_types`), so the types
   are the entry's at each event boundary.
 
 An argument temporary of a self-tail call has the address type
@@ -267,24 +267,33 @@ theorem inputFacts (d : RowContext C P Ty) :
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
   exact ⟨agree.1.2.1.1, agree.1.2.1.2.1, agree.1.2.2⟩
 
-/-- The declared type of an entry target's root at an event boundary is the
-one at the row's start. -/
-theorem rootTy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
-    (cut : d.boundary pre s prior) {x : String} (row : d.b.inRow x = true) {v : Held}
+/-- An access of the row keeps the declared type of an entry target's root. -/
+theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : String} (row : d.b.inRow x = true) {v : Held}
     (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
     (hz : z ∈ v.targets.getD []) :
-    d.R.rootTy d.st.frames s z.root = d.R.rootTy d.st.frames d.m.store z.root := by
+    d.R.rootTy d.st.frames a.after z.root = d.R.rootTy d.st.frames a.before z.root := by
   cases hr : z.root with
   | state o =>
     obtain ⟨e', he', hx'⟩ := List.any_eq_true.mp row
     have hx : e'.path.param = x := beq_iff_eq.mp hx'
     have noBegin := (atomicSources_noLocalState d.toRowRun.atomic_sources he'
       (by rw [hx]; exact saved) (.inl hz) hr).1
-    exact congrFun (RowShares.boundary_types d noBegin cut) _
+    exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl
   | frozen o => rfl
   | word o => rfl
+
+/-- The declared type of an entry target's root at an event boundary is the
+one at the row's start. -/
+theorem rootTy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (cut : d.boundary pre s prior) {x : String} (row : d.b.inRow x = true) {v : Held}
+    (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
+    (hz : z ∈ v.targets.getD []) :
+    d.R.rootTy d.st.frames s z.root = d.R.rootTy d.st.frames d.m.store z.root :=
+  d.toRowRun.boundary_invariant
+    (Q := fun u => d.R.rootTy d.st.frames u z.root = d.R.rootTy d.st.frames d.m.store z.root) rfl
+    (fun a before => (rootTy_step d a row saved hz).trans before) cut
 
 /-- A write the row check places under a `writes` entry replaces no proper
 ancestor of an entry target. -/
