@@ -1029,8 +1029,9 @@ theorem Stage.row (S : Stage b z v q current u w u w) {s s₂ : StrandId} {store
       x.place.root = .word o) :
     Stage b z v q current u w (ReplaySteps.rowMachine u s store evs)
       (ReplaySteps.rowMachine w s₂ store₂ evs₂) := by
-  refine ⟨?_, ⟨(evs.map RowEvent.toEvKind).map fun k => ({ strand := s, kind := k, origin :=
-    ({ u with store } : Machine P).originOf s } : Event), RowEvent.accesses evs, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨?_, ⟨(evs.map RowEvent.toEvKind).map fun k =>
+    ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } : Event),
+    RowEvent.accesses evs, ?_, ?_, ?_⟩, ?_⟩
   · unfold ReplaySteps.rowMachine
     rw [Machine.noteClaims_record, Machine.emit_record]
     exact S.record
