@@ -172,16 +172,15 @@ impl<'unit> Checker<'_, 'unit> {
                 entry_dependencies: reference.loop_dependencies().to_vec(),
                 entry_preservations: reference.preservations.clone(),
             });
-            if let Some(entering) =
-                reference.enter_loop_header(token, rebound.contains(&declaration))
-            {
+            let rebound = rebound.contains(&declaration);
+            reference.enter_loop_header(token, rebound);
+            if rebound {
                 let ty = local.ty;
-                let kind = reference.kind;
-                let described = self.enter_loop_reference_summary(
+                let entering = reference.clone();
+                let (described, anchors) = self.enter_loop_reference_summary(
                     check_context,
                     token,
                     ty,
-                    kind,
                     &entering,
                     bindings,
                 )?;
@@ -190,6 +189,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .and_then(|local| local.reference.as_mut())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 reference.paths.clone_from(&described);
+                reference.anchors = anchors;
                 self.body.record_reference_origins(token.owner, &described);
             }
         }

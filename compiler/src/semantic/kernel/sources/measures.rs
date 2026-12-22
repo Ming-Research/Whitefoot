@@ -116,10 +116,7 @@ fn measure_facts(
     measure: CheckedMeasure,
     value: ValueId,
 ) -> Result<Vec<Fact>, StateFailure> {
-    let Some((root, path)) = state.place_path(point, place, keep)? else {
-        return Ok(Vec::new());
-    };
-    let Some(ty) = state.path_type(root, &path)? else {
+    let Some(ty) = state.place_type(point, place, keep)? else {
         return Ok(Vec::new());
     };
     let fact = match fixed_measure_const(ty, measure) {

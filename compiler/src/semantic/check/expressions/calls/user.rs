@@ -348,6 +348,7 @@ impl<'unit> Checker<'_, 'unit> {
         // control-flow join gave more than one path [REF-1]; every check must
         // then hold for every member.
         let mut actual_paths: Vec<Vec<ResolvedPlace>> = Vec::with_capacity(fields.len());
+        let mut actual_anchors: Vec<ResolvedPlace> = Vec::new();
         let mut actual_captures = Vec::with_capacity(fields.len());
         let mut actual_modes = Vec::with_capacity(fields.len());
         let call = self.types.declarations.tree.path(node)?.clone();
@@ -520,6 +521,9 @@ impl<'unit> Checker<'_, 'unit> {
             )?);
             argument_nodes.push(self.types.declarations.tree.path(atom)?.clone());
             argument_atoms.push(atom);
+            if let Some(reference) = &argument.reference {
+                actual_anchors.extend(reference.anchors.iter().cloned());
+            }
 
             actual_paths.push(paths);
             if let Ok(spelling) = self.types.declarations.tree.source_spelling(atom) {
@@ -569,6 +573,7 @@ impl<'unit> Checker<'_, 'unit> {
                 function,
                 bindings,
                 &actual_paths,
+                &actual_anchors,
                 &actual_modes,
             )?;
         // [EFF-5] substitute, compare pairwise, then project the surviving

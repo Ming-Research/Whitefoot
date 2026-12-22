@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.Sources
 import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.Names

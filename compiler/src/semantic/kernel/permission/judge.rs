@@ -12,14 +12,17 @@
 //! with the facts, the places are disjoint; derived, they meet, which refutes
 //! the pair where the comparison's meeting shares storage; neither, or over
 //! a ceiling, the pair is open. Two iterations' values are named once per
-//! iteration, so a value of the loop is never the same in both.
+//! iteration, so a value of the loop is never the same in both. Nor is a
+//! value of a loop inside one of two adjacent statements that both name: that
+//! statement's accesses are every iteration's, and the other statement reads
+//! the last one's.
 
 use std::collections::{HashMap, HashSet};
 
 use super::super::derive::{self, Outcome};
 use super::super::state::compare::{SidedOverlap, compare_sides};
 use super::super::state::loops::{CountedLoop, Iterations};
-use super::super::state::values::ValueId;
+use super::super::state::values::{Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::{Access, Accessed};
 use super::super::state::facts::Fact;
@@ -29,7 +32,7 @@ use super::members::Tree;
 use super::{
     AccessSite, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
 };
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionId, IrRootId};
+use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 
 /// The permissions of one function of `program`.
 pub(crate) fn permissions(
@@ -86,7 +89,7 @@ pub(crate) fn permissions(
         let tags = accumulating(state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
-            None => pairs(state, &tree, counted.entry, Some(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
+            None => pairs(state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
         let cells = cells(&tree, &member, &own, &tags);
         let apart = super::apart::judge(
@@ -143,7 +146,12 @@ fn statements(
         ],
         Some(summaries),
     )?;
-    Ok(pairs(state, tree, at, None, &HashSet::new(), (&members[0], &members[1]), (&tags, Decide::Standard))?.verdict)
+    let regions = &state.form().analysis.regions;
+    let loops = [first, second]
+        .into_iter()
+        .flat_map(|region| state.loop_headers(regions[region.index()].blocks.clone()))
+        .collect::<Vec<_>>();
+    Ok(pairs(state, tree, at, Members::Statements(&loops), &HashSet::new(), (&members[0], &members[1]), (&tags, Decide::Standard))?.verdict)
 }
 
 /// Each access of each instruction at `points`, in order.
@@ -182,6 +190,20 @@ pub(super) fn iteration_roots(state: &State<'_>, points: &[Point]) -> HashSet<Ir
     roots
 }
 
+/// The two members whose accesses are paired.
+#[derive(Clone, Copy)]
+pub(super) enum Members<'a> {
+    /// Two adjacent statements, with the header of each loop inside one of
+    /// them.
+    Statements(&'a [IrBlockId]),
+    /// Two iterations of a counted loop.
+    Iterations(&'a CountedLoop),
+}
+
+/// Whether each value varies in a loop, by the loop's header where it is
+/// inside a statement.
+type Seen = HashMap<Option<IrBlockId>, HashMap<ValueId, bool>>;
+
 /// How a pair's conditions are decided where the comparison of paths leaves
 /// them to the derivation.
 #[derive(Clone, Copy)]
@@ -206,25 +228,24 @@ pub(super) struct Judged {
     pub(super) first: Option<Overlapping>,
 }
 
-/// The pairs of two members' accesses, judged at `at`, or over two
-/// iterations of `counted`: the members are then one iteration's accesses
-/// twice, and each unordered pair is judged once, each access with itself
-/// included. The pairs are judged in the members' order, each access with
-/// every access after it. A pair of accumulating accesses of one cell is not
-/// judged.
+/// The pairs of two members' accesses, judged at `at`. Two iterations of a
+/// loop are one iteration's accesses twice, and each unordered pair is
+/// judged once, each access with itself included. The pairs are judged in the
+/// members' order, each access with every access after it. A pair of
+/// accumulating accesses of one cell is not judged.
 pub(super) fn pairs(
     state: &mut State<'_>,
     tree: &Tree<'_>,
     at: Point,
-    counted: Option<&CountedLoop>,
+    members: Members<'_>,
     own: &HashSet<IrRootId>,
     (first, second): (&[Met], &[Met]),
     (tags, decide): (&Tags, Decide<'_>),
 ) -> Result<Judged, StateFailure> {
     let (mut first_found, mut refuted): (Option<Overlapping>, Option<Overlapping>) = (None, None);
-    let mut seen = HashMap::new();
+    let mut seen = Seen::new();
     for (position, one) in first.iter().enumerate() {
-        let others = if counted.is_some() { &second[position..] } else { second };
+        let others = if matches!(members, Members::Iterations(_)) { &second[position..] } else { second };
         for other in others {
             if !one.access.kind.writes() && !other.access.kind.writes() {
                 continue;
@@ -236,7 +257,7 @@ pub(super) fn pairs(
             if accumulating {
                 continue;
             }
-            let Some(disposition) = disposition(state, at, counted, own, (&one.access, &other.access), &mut seen, decide)?
+            let Some(disposition) = disposition(state, at, members, own, (&one.access, &other.access), &mut seen, decide)?
             else {
                 continue;
             };
@@ -272,10 +293,10 @@ fn site(tree: &Tree<'_>, met: &Met) -> AccessSite {
 fn disposition(
     state: &mut State<'_>,
     at: Point,
-    counted: Option<&CountedLoop>,
+    members: Members<'_>,
     own: &HashSet<IrRootId>,
     (one, other): (&Access, &Access),
-    seen: &mut HashMap<ValueId, bool>,
+    seen: &mut Seen,
     decide: Decide<'_>,
 ) -> Result<Option<Disposition>, StateFailure> {
     let (left, right) = match (&one.place, &other.place) {
@@ -299,23 +320,51 @@ fn disposition(
             return Ok((!apart).then_some(Disposition::Open));
         }
     };
-    let overlap = match counted {
-        Some(counted) => {
-            let varying = left
-                .iter()
-                .chain(right)
-                .flat_map(|step| step.values())
-                .filter(|value| state.varies(counted, *value, seen))
-                .collect::<HashSet<_>>();
-            compare_sides(left, right, &|value| !varying.contains(&value))
+    let named = |path: &[Step]| path.iter().flat_map(|step| step.values()).collect::<Vec<_>>();
+    let (left_values, right_values) = (named(left), named(right));
+    let mut varying = HashSet::new();
+    let counted = match members {
+        Members::Iterations(counted) => {
+            let seen = seen.entry(None).or_default();
+            varying.extend(
+                left_values
+                    .into_iter()
+                    .chain(right_values)
+                    .filter(|value| state.varies(counted, *value, seen)),
+            );
+            Some(counted)
         }
-        None => compare_sides(left, right, &|_| true),
+        Members::Statements(loops) => {
+            for header in loops {
+                let seen = seen.entry(Some(*header)).or_default();
+                let mut of_loop = |values: &[ValueId]| {
+                    values
+                        .iter()
+                        .copied()
+                        .filter(|value| state.varies_in_loop(*header, *value, seen))
+                        .collect::<Vec<_>>()
+                };
+                let (one, other) = (of_loop(&left_values), of_loop(&right_values));
+                if !one.is_empty() && !other.is_empty() {
+                    varying.extend(one.into_iter().chain(other));
+                }
+            }
+            None
+        }
     };
-    let (conditions, certain) = match overlap {
+    let overlap = compare_sides(left, right, &|value| !varying.contains(&value));
+    let (mut conditions, mut certain) = match overlap {
         SidedOverlap::Disjoint => return Ok(None),
         SidedOverlap::Possible => return Ok(Some(Disposition::Open)),
         SidedOverlap::Meet { conditions, certain } => (conditions, certain),
     };
+    if counted.is_none() {
+        // A problem at one point names a value once, so it does not decide a
+        // condition on a value that is another in each statement.
+        let posed = conditions.len();
+        conditions.retain(|sided| !sided.condition.operands().iter().any(|value| varying.contains(value)));
+        certain &= conditions.len() == posed;
+    }
     let met = if certain { Disposition::Refuted } else { Disposition::Open };
     if conditions.is_empty() {
         return Ok(Some(met));

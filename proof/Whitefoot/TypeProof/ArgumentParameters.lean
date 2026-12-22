@@ -1,7 +1,7 @@
 import Whitefoot.TypeProof.ArgumentReaders
 import Whitefoot.TypeProof.ArgumentRoots
 import Whitefoot.TypeProof.ConstApplications
-import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.ModuleVerdicts
 
 /-! # Children hidden by an atomic type-name expansion
