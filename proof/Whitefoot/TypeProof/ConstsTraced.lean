@@ -868,6 +868,7 @@ theorem parameter_shape {x : Modules.Param} (h : SourceRecord.parameter x = true
 theorem signature_shape {ps rs : List Modules.Param} (h : SourceRecord.signature ps rs = true)
     {x : Modules.Param} (hx : x ∈ ps ++ rs) : RootShape x.ty := by
   unfold SourceRecord.signature at h
+  replace h := band_right h
   rcases List.mem_append.mp hx with p | r
   · exact parameter_shape (List.all_eq_true.mp (band_left h) x p)
   · exact .inl (band_right (List.all_eq_true.mp (band_right h) x r))

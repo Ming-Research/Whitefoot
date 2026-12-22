@@ -2,12 +2,15 @@ import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.StatesApart
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.CallReplay
 
 /-!
 # Part L4, block D, part 5c4c4. Windows and covering selections
 
 The exact path of an access is read in its own store. A take's address
 and descriptor reads leave that store unchanged up to the consumption.
+The length write follows it: its place resolved after the consumption is
+the one resolved before, so it writes the length the take first read.
 For a positive separation answer, the caller's comparison covers the
 current selections, including the base of an empty range.
 -/
@@ -351,6 +354,147 @@ private theorem take_from_get {α : Type} (xs ys : List α)
       congr 1
       exact ih xs (fun i lt => same (i + 1) (by simpa using lt))
 
+/-- The slot an end take empties is one of the window's slots. -/
+theorem last_slot {tc : TypeCells Ty} {val : Valuation} {s : Store} {q a : Place} {t : Ty} {last : Sel}
+    (selected : formationStep tc val s (.one q) (.part t .last) = some last) (mem : a ∈ last.places) :
+    ∃ i, a = q.below [Layout.slots, i] := by
+  have step := (formation_ok selected).1
+  rw [ov_step_some] at step
+  cases ht : descriptor s q with
+  | none => simp [selStep, ht] at step
+  | some words =>
+    obtain ⟨len, head, cap⟩ := words
+    simp only [selStep, ht, Option.map_some, Option.some.injEq] at step
+    rw [← step] at mem
+    exact ov_slotsOf_slotPlaces _ _ _ _ _ _ mem
+
+/-- Clearing a part of an owned value leaves each reference a root holds as
+it was. -/
+private theorem references_kept {s u : Store} {a : Place} (put : s.put a none = some u)
+    (inside : a.path ≠ []) (r : Root) (q : Place) :
+    (u.root? r == some (.ref q)) = (s.root? r == some (.ref q)) := by
+  cases path : a.path with
+  | nil => exact absurd path inside
+  | cons i rest =>
+    obtain ⟨v, v', _, old, _, eq⟩ := FrameStep.put_cons path put
+    by_cases same : r = a.root
+    · have new : u.root? a.root = some (.owned v') := by rw [eq, Store.root?_setRoot_self]
+      rw [same, old, new]
+      first | rfl | simp
+    · rw [eq, Store.root?_setRoot_other _ _ same]
+
+/-- The consumption of a part, with the types of the roots in the store it
+leaves: what `CallReplay.Walk.before` reads. It binds no reference. -/
+private theorem take_clear {d : RowRun C P Ty} (k : RowAccess d) {sa : SAccess Ty} {p : RPlace Ty}
+    (operand : k.operandAt sa) (place : sa.place = some p) (kind : k.access.kind = .consume)
+    (inside : k.access.place.path ≠ []) :
+    CallReplay.Clear d.R.tc (d.R.rootTy d.st.frames k.after) k.before k.after k.access.place ∧
+      boundSoFar d.f.act (k.prior ++ k.added) = boundSoFar d.f.act k.prior := by
+  obtain ⟨put, ⟨v, get⟩, refs⟩ : k.before.put k.access.place none = some k.after ∧
+      (∃ v, k.before.get? k.access.place = some v) ∧
+      boundSoFar d.f.act (k.prior ++ k.added) = boundSoFar d.f.act k.prior := by
+    have step := k.advance
+    generalize k.added = added at step ⊢
+    generalize k.next = next at step
+    generalize k.row = row at step
+    generalize k.after = after at step ⊢
+    generalize k.before = before at step ⊢
+    generalize k.access = a at step kind ⊢
+    cases step with
+    | read h => rw [h] at kind; cases kind
+    | consume _ _ get put => exact ⟨put, ⟨_, get⟩, (boundSoFar_append _ _ _).trans rfl⟩
+    | write h => rw [h] at kind; cases kind
+    | claim h => rw [h] at kind; cases kind
+  have types : d.R.rootTy d.st.frames k.after = d.R.rootTy d.st.frames k.before := by
+    funext r
+    cases r <;> try rfl
+    unfold Realized.rootTy stackRootTy
+    simp only [references_kept put inside]
+  refine ⟨⟨put, .inr ?_⟩, refs⟩
+  obtain ⟨_, _, _, _, typed⟩ := operand p place
+  have notRead : (k.access.kind == .read) = false := by rw [kind]; rfl
+  simp only [RowEdit.editTyped, notRead, Bool.false_eq_true, ite_false] at typed
+  have addr : ∃ t, RowEdit.addressTy d.R.tc k.before (d.R.rootTy d.st.frames k.before) k.access.place = some t := by
+    split at typed
+    · simp [kind] at typed
+    · obtain ⟨t, _, addr⟩ := any_witness typed
+      exact ⟨t, beq_iff_eq.mp addr⟩
+  obtain ⟨t, addr⟩ := addr
+  suffices ∃ w, v = .owned w by
+    obtain ⟨w, rfl⟩ := this
+    exact ⟨w, t, get, by rw [types]; exact addr⟩
+  unfold Store.get? at get
+  split at get
+  · contradiction
+  · obtain ⟨w, _, eq⟩ := Option.map_eq_some_iff.mp get
+    exact ⟨w, eq.symm⟩
+  · contradiction
+
+/-- A written place that resolves after a consumption resolves to the same
+selection before it. -/
+private theorem resolved_before {tc : TypeCells Ty} {val : Valuation} {rt : Root → Option Ty}
+    {entry s u : Store} {a : Place} {b : Body Ty} {act : ActId} {refs : List (String × Option Sel)}
+    {p : RPlace Ty} {x : Sel} (law : LawfulCells tc) (take : CallReplay.Clear tc rt s u a)
+    (after : resolvePlaceWith (RowEdit.freshStep tc val u rt) b (formationStore entry u act p.root) act refs p =
+      some x) :
+    resolvePlaceWith (formationStep tc val s) b (formationStore entry s act p.root) act refs p = some x := by
+  have walk (ss : List (StepR Ty)) (o o' : Option Sel) (start : ∀ y, o = some y → o' = some y)
+      (h : ss.foldl (fun (o : Option Sel) a => o.bind fun z => RowEdit.freshStep tc val u rt z a) o = some x) :
+      ss.foldl (fun (o : Option Sel) a => o.bind fun z => formationStep tc val s z a) o' = some x := by
+    cases o with
+    | none =>
+      have absent := RowEdit.fresh_fold ss none h
+      rw [ov_formation_none] at absent
+      contradiction
+    | some y =>
+      rw [start y rfl]
+      exact ((CallReplay.Walk.of_fresh h).before law take).steps
+  have kept {r : Root} {held : Held} {ts : List Place} (h : u.root? r = some held)
+      (targets : held.targets = some ts) : s.root? r = some held := by
+    rcases reference_after_put take.put h targets with h | ⟨_, h⟩
+    · exact h
+    · cases h
+  have root : ∀ (r : SRoot) (y : Sel), rootSel (formationStore entry u act r) act r = some y →
+      rootSel (formationStore entry s act r) act r = some y := by
+    intro r y h
+    cases r with
+    | binding | constant => exact h
+    | refParam name =>
+      simp only [formationStore, rootSel, Store.root?_setRoot_self] at h ⊢
+      exact h
+    | state name =>
+      simp only [formationStore, rootSel] at h ⊢
+      split at h
+      · rename_i o held
+        rw [kept (ts := [⟨.state o, []⟩]) held rfl]
+        exact h
+      · contradiction
+  obtain ⟨r, steps⟩ := p
+  unfold resolvePlaceWith at after ⊢
+  cases r with
+  | refParam name => exact walk _ _ _ (root (.refParam name)) after
+  | constant name => exact walk _ _ _ (root (.constant name)) after
+  | state name => exact walk _ _ _ (root (.state name)) after
+  | binding name =>
+    cases steps with
+    | nil => exact walk [] _ _ (root (.binding name)) after
+    | cons step ss =>
+      cases step <;> try exact walk _ _ _ (root (.binding name)) after
+      by_cases ref : b.isRef name = true
+      · simp only [ite_eq_left ref] at after ⊢
+        refine walk ss _ _ (fun y h => ?_) after
+        cases bound : refs.lookup name with
+        | some sel => rw [bound] at h; exact h
+        | none =>
+          rw [bound] at h
+          obtain ⟨held, stored, picked⟩ := Option.bind_eq_some_iff.mp h
+          have targets : ∃ ts, held.targets = some ts := by
+            cases held <;> first | exact ⟨_, rfl⟩ | cases picked
+          obtain ⟨ts, targets⟩ := targets
+          exact Option.bind_eq_some_iff.mpr ⟨held, kept stored targets, picked⟩
+      · simp only [ite_eq_right ref] at after ⊢
+        exact walk _ _ _ (root (.binding name)) after
+
 /-- The end take's access positions and its store before the first length
 read and the slot consumption. The length write follows the consumption at
 once; the result write comes last. -/
@@ -493,13 +637,6 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   simp only [put, accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at putPlace
   have updated : u.access.place = Place.binding d.f.act dest := by
     simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using putPlace.2.1
-  obtain ⟨_, _, read, write, readAt, writeAt, samePlace⟩ := d.take_positions pre p dest post events
-  change (RowEvent.accesses d.events)[n]? = some read at readAt
-  change (RowEvent.accesses d.events)[n + 4]? = some write at writeAt
-  have lenAt : (RowEvent.accesses d.events)[n]? = some l.access := by simpa using lAt
-  have readEq := Option.some.inj (readAt.symm.trans lenAt)
-  have writeEq := Option.some.inj (writeAt.symm.trans wAt)
-  rw [readEq, writeEq] at samePlace
   have block : ((RowEvent.accesses d.events).drop n).take 6 =
       [l.access, h.access, c.access, k.access, w.access, u.access] := by
     refine take_from_get _ [l.access, h.access, c.access, k.access, w.access, u.access] ?_
@@ -549,7 +686,23 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   have takeKind := (access_marks kFacts.2.1).1
   have takeMark := (access_marks kFacts.2.1).2
   have shortenKind := (access_marks wFacts.2.1).1
-  have shortenPlace := samePlace.symm.trans lPlace
+  have shortenPlace : w.access.place = q.below [Layout.len] := by
+    obtain ⟨i, slot⟩ := last_slot lastSel lastPlace
+    obtain ⟨clear, refs⟩ := take_clear k kFacts.2.2.2 rfl takeKind (by simp [slot, Place.below])
+    have count : (RowEvent.accesses w.prior).length = (RowEvent.accesses (k.prior ++ k.added)).length := by
+      have records : RowEvent.accesses (k.prior ++ k.added) = RowEvent.accesses k.prior ++ [k.access] := by
+        rw [← k.advance.one_access]
+        exact List.filterMap_append
+      rw [records, List.length_append, List.length_singleton]
+      omega
+    obtain ⟨wStore, wPrior⟩ := w.path.same_cut d.f.point (k.path.step k.advance) count
+    obtain ⟨sel, _, mem, fresh, _⟩ := wFacts.2.2.2 (p.extend [.measure Layout.len]) rfl
+    rw [wStore, wPrior, refs, kRefs] at fresh
+    have law : LawfulCells d.R.tc := typed.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    unfold RowEdit.fresh at fresh
+    have before := resolved_before (p := p.extend [.measure Layout.len]) law clear fresh
+    rw [kStore] at before
+    exact measure_at resolved ⟨sel, before, mem⟩
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
     kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
     resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
