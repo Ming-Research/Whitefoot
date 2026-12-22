@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Selections
+import Std.Data.String.ToNat
 
 /-!
 # Piece 9b of part L8's proofs: the reads of a call's continuation (#1681)
@@ -744,7 +745,7 @@ theorem nodup_full : ∀ (l l' : List String), l.Nodup → (∀ x ∈ l, x ∈ l
     · have ha := hs a List.mem_cons_self
       have he := List.length_erase_of_mem ha
       refine List.mem_cons_of_mem _ (nodup_full l (l'.erase a) hd.2 (fun y hy => ?_) ?_ x ?_)
-      · exact (List.mem_erase_of_ne fun h => hd.1 (h ▸ hy)).2 (hs y (List.mem_cons_of_mem _ hy))
+      · exact (List.mem_erase_of_ne fun h => hd.1 (show a ∈ l from by rw [← h]; exact hy)).2 (hs y (List.mem_cons_of_mem _ hy))
       · rw [List.length_cons] at hlen
         omega
       · exact (List.mem_erase_of_ne hxa).2 hx
@@ -1217,9 +1218,15 @@ def startMap (st : State σ) (info : CallInfo σ) : ReadMap :=
     requests := some (info.returnClauses.flatMap fun p => p.1.readUses),
     shadowed := fun y => info.contract.params.contains y || info.contract.result == y }
 
-theorem callReadMap_eq (st : State σ) (info : CallInfo σ) :
+theorem callReadMap_eq {st : State σ} {info : CallInfo σ}
+    (h : ((callWritten σ st info).addValue info.result .own info.resultTy).canon = st.canon) :
     callReadMap σ st info = info.refs.foldl (refStep st info)
-      ((callWritten σ st info).addValue info.result .own info.resultTy, startMap st info) := rfl
+      ((callWritten σ st info).addValue info.result .own info.resultTy, startMap st info) := by
+  have he : startMap ((callWritten σ st info).addValue info.result .own info.resultTy) info = startMap st info := by
+    unfold startMap callNames
+    rw [h]
+  rw [← he]
+  rfl
 
 theorem entryName_prefixed (site p : String) : Prefixed site s!"{site} {p}^ at entry" :=
   prefixed_more (prefixed_append site p) "^ at entry"
@@ -1578,8 +1585,15 @@ theorem mapped_selection {u : ReadUse} {m : ReadMap} {a : Bool} {y : String} (hs
           (y = y0 ∧ u.term.belowSlot = true ∧ ∀ b, u.term ≠ .measure (.deref b) "len"))) := by
   unfold ReadUse.mapped at h
   rw [hs] at h
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨_, _, y0, h0, h1⟩ := h
+  have h' : (guard (m.requests.all fun us => us.any (ReadUse.same u)) : Option Unit).bind (fun _ =>
+      (if a then m.entryDeref u.root else m.deref u.root).bind fun y =>
+        match m.length u.root, u.term with
+        | none, _ => some y
+        | some n, .measure (.deref _) "len" => some n
+        | some _, t => if t.belowSlot then some y else none) = some y := by
+    cases a <;> exact h
+  obtain ⟨_, _, h'⟩ := Option.bind_eq_some_iff.1 h'
+  obtain ⟨y0, h0, h1⟩ := Option.bind_eq_some_iff.1 h'
   refine ⟨y0, h0, ?_⟩
   cases hz : m.length u.root with
   | none =>
@@ -1616,7 +1630,7 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
     {f : RelFrame σ.toRelSetting} {m : ReadMap} {R : List ReadUse} (hreq : m.requests = some R)
     {u : ReadUse} (hu : u ∈ R) {a : Bool} (hsel : u.selection = some a) {y : String} (hy : u.mapped m = some y)
     {h : Held} {W : Owned} {target : σ.Ty} (hW : captureContents (S a) h = some W)
-    (hmatch : match h with
+    (hmatch : match (generalizing := false) h with
        | .ref _ => typedHeld σ (.owned W) target = true
        | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ (σ.element target).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
@@ -1624,7 +1638,7 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
     (hbind : underBinders σ.toRelSetting (fun env =>
         (observePath σ (fun _ => none) (u.term.observation fun t =>
           ((evalInt σ.toRelSetting env t).map ObservationStep.index).getD .missing) [] target (some W)
-          (match h with | .range .. => true | _ => false)).all
+          (match (generalizing := false) h with | .range .. => true | _ => false)).all
             (fun p => p.support || p.typed) = true) f u.scope)
     (M : Mapped s w S m u.root h target) (entry now : Store) (history : σ.History) :
     ∃ e, (frameOf σ s (evalAll σ w s) entry now history).lookup y = some e ∧
@@ -1931,7 +1945,9 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
   have hfacts := fun p r h => refFacts_of (p := p) (r := r) Fm hargs hres.1 hsrc h
   have hnodup : (info.refs.map (·.1)).Nodup := nodup_right Fm.keys
   dsimp only
-  rw [callReadMap_eq] at hs ⊢
+  have hcanon0 : ((callWritten σ st info).addValue info.result .own info.resultTy).canon = st.canon :=
+    funext fun y => (addValue_canon _ _ _ _ y).trans (canon_of_aliases hW.aliases y)
+  rw [callReadMap_eq hcanon0] at hs ⊢
   obtain ⟨k1, k2, k3, k4, _, _, k7⟩ := refs_grow st info Fm.site info.refs
     ((callWritten σ st info).addValue info.result .own info.resultTy) (startMap st info)
   have hvalue := fun (w' : SValuation) (S : Bool → Store)
@@ -2108,7 +2124,7 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
         subst h2
         have hW1 : captureContents ((fun b : Bool => if b then a.store else a'.store) at0) e.held = some W0 := by
           cases at0 <;> exact hW0
-        obtain ⟨e', h4, h5⟩ := selection_agrees (S := fun b : Bool => if b then a.store else a'.store) hs k3 huR
+        obtain ⟨e', h4, h5⟩ := selection_agrees (S := fun b : Bool => if b then a.store else a'.store) (target := ty) hs k3 huR
           hsel hy hW1 hmatch hbind M a'.entry a'.store a'.history
         unfold ReadUse.Agrees
         rw [hsel, hy]
