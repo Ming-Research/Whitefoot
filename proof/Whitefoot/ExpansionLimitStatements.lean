@@ -94,8 +94,8 @@ change the verdict. -/
 def ExpansionWalkExact : Prop :=
   (∀ es g start,
     ((∃ s, search es g start = .ok s) ↔ WithinLimit es g start) ∧
-    (∀ s, search es g start = .ok s → (s.found.map Found.key).Nodup ∧
-      ∀ d ys, (d, ys) ∈ s.found.map Found.key ↔ Arrives es g start d ys) ∧
+    (∀ s, search es g start = .ok s → (s.found.map L3.ExpansionLimit.Found.key).Nodup ∧
+      ∀ d ys, (d, ys) ∈ s.found.map L3.ExpansionLimit.Found.key ↔ Arrives es g start d ys) ∧
     ∀ es', (∀ e, e ∈ es' ↔ e ∈ es) →
       ((∃ s, search es' g start = .ok s) ↔ ∃ s, search es g start = .ok s)) ∧
   ∀ ts judged, refusal ts judged = none ↔ Within ts judged
@@ -146,7 +146,7 @@ application at each target. So a list of the bound's length holds every
 source instance, each one an entry reaches included, with the calls made
 through function parameters. -/
 def ExpansionCoversInstances : Prop :=
-  ∀ pr l3 p cs, Formed pr l3 p → compositionRefusal pr l3 p = none →
+  ∀ pr l3 p cs, L3.Formed pr l3 p → compositionRefusal pr l3 p = none →
     ConstantApplications pr l3 p cs → argumentsFit (templates pr l3 p p.unitModules) cs = true →
     let ts := templates pr l3 p p.unitModules
     let es := applications ts
@@ -155,7 +155,7 @@ def ExpansionCoversInstances : Prop :=
       found.length ≤ (ts.length + (distinct (closedApplications ts ++ cs)).length) *
         (1 + factor * (distinct es).length * (targets es).length) ∧
       (∀ x, SourceInstance pr l3 p x → x ∈ found) ∧
-      ∀ u, Modules.boundUnit p = .ok u → ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
+      ∀ u, Modules.boundUnit p = .ok u → ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →
         ∀ m n, i.fn = .decl m n → (i.fn, i.args) ∈ found
 
 open L3 L3.WrittenGraph in
@@ -163,14 +163,14 @@ open L3 L3.WrittenGraph in
 one that a source declaration writes, at an instance of that declaration, or
 one in a constant's type. This needs no limit of its own. -/
 def ExpansionBoundsPrelude : Prop :=
-  ∀ pr l3 p ds, Formed pr l3 p → ConstantPreludes pr l3 p ds →
+  ∀ pr l3 p ds, L3.Formed pr l3 p → ConstantPreludes pr l3 p ds →
     ∀ sources : List (Modules.DeclRef × List Argument),
       (∀ x, SourceInstance pr l3 p x → x ∈ sources) →
       ∃ found : List Argument,
         found.length ≤ sources.length *
           (preludeApplications (templates pr l3 p p.unitModules)).length + ds.length ∧
         (∀ a, Generated pr l3 p a → isPrelude a = true → a ∈ found) ∧
-        ∀ u, Modules.boundUnit p = .ok u → ∀ r, Entry pr l3 p r → ∀ i, Reachable pr l3 p r i →
+        ∀ u, Modules.boundUnit p = .ok u → ∀ r, L3.Entry pr l3 p r → ∀ i, L3.Reachable pr l3 p r i →
           ∀ n, i.fn = .prel n → .function i.fn i.args ∈ found
 
 end Kernel

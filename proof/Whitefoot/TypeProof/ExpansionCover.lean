@@ -609,7 +609,7 @@ theorem expansionCoversInstances : ExpansionCoversInstances := by
     exact all o ho x tr
   refine ⟨cover, found, len, source, ?_⟩
   intro u hu r entry i reach m n eq
-  have gen := (callsCovered pr l3 p u formed hu r entry).1 i reach
+  have gen := (Kernel.callsCovered pr l3 p u formed hu r entry).1 i reach
   exact source _ ⟨m, n, eq, .inl (by rw [← eq]; exact gen)⟩
 
 theorem expansionBoundsPrelude : ExpansionBoundsPrelude := by
@@ -643,7 +643,7 @@ theorem expansionBoundsPrelude : ExpansionBoundsPrelude := by
     rw [List.length_append]
     exact Nat.add_le_add (each sources) (List.length_filterMap_le _ _)
   · intro u hu r entry i reach n eq
-    refine cover _ ((callsCovered pr l3 p u formed hu r entry).1 i reach) ?_
+    refine cover _ ((Kernel.callsCovered pr l3 p u formed hu r entry).1 i reach) ?_
     rw [eq]
     rfl
 
