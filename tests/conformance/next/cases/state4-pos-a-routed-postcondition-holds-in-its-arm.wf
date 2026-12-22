@@ -1,18 +1,20 @@
-fn compare(first: u8, second: u8) -> outcome: Result<u8, u8> pure contract {
-  ensures when Ok(value: kept): first < second;
+fn raise(low: u8, level: u8, target: &u8) -> outcome: Result<u8, u8> writes(target) contract {
+  ensures when Ok(value: kept): low < target^;
 } {
-  if first < second {
-    return Ok<u8, u8>(value: first);
+  set target^ = level;
+  if low < level {
+    return Ok<u8, u8>(value: low);
   }
-  return Err<u8, u8>(error: second);
+  return Err<u8, u8>(error: level);
 }
 
 fn gap(first: u8, second: u8) -> d: u8 pure {
-  doc "compare states first < second where its result holds Ok, so second - first is derived in the Ok arm.";
-  let outcome = compare(first: first, second: second);
+  doc "raise states first < y where its result holds Ok, so y - first is derived in the Ok arm.";
+  let y = 0_u8;
+  let outcome = raise(low: first, level: second, target: &y);
   match outcome {
     Ok(value: kept) => {
-      let d = second - first;
+      let d = y - first;
       return d;
     }
     Err(error: refused) => {
@@ -22,9 +24,9 @@ fn gap(first: u8, second: u8) -> d: u8 pure {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let apart = gap(first: 5_u8, second: 8_u8);
+  let near = gap(first: 5_u8, second: 8_u8);
   let refused = gap(first: 8_u8, second: 5_u8);
-  if apart != 3_u8 {
+  if near != 3_u8 {
     return std::process::exit_status(code: 1_u8);
   }
   if refused != 0_u8 {
