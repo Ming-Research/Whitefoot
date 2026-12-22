@@ -56,21 +56,9 @@ theorem readsOlder_suffix : ∀ (xs : List (SNode σ)) {ys : List (SNode σ)}, r
     simp only [readsOlder, Bool.and_eq_true] at h
     exact readsOlder_suffix xs h.2
 
-theorem readsOlder_mem : ∀ {ns : List (SNode σ)}, readsOlder ns = true → ∀ n ∈ ns, ∀ y ∈ n.reads,
-    ∃ m ∈ ns, m.name = y
-  | [], _, _, hn, _, _ => by cases hn
-  | m :: older, h, n, hn, y, hy => by
-    simp only [readsOlder, Bool.and_eq_true] at h
-    rcases List.mem_cons.1 hn with he | hn
-    · rw [he] at hy
-      obtain ⟨k, hk, he'⟩ := List.any_eq_true.1 (List.all_eq_true.1 h.1 y hy)
-      exact ⟨k, List.mem_cons_of_mem _ hk, beq_iff_eq.1 he'⟩
-    · obtain ⟨k, hk, he⟩ := readsOlder_mem h.2 n hn y hy
-      exact ⟨k, List.mem_cons_of_mem _ hk, he⟩
-
 theorem read_has {st : State σ} (hw : st.WellFormed = true) {n : SNode σ} (hn : n ∈ st.nodes) {y : String}
     (hy : y ∈ n.reads) : st.has y = true := by
-  obtain ⟨m, hm, he⟩ := readsOlder_mem (wf_parts hw).2.1 n hn y hy
+  obtain ⟨m, hm, he⟩ := readsOlder_mem _ (wf_parts hw).2.1 n hn y hy
   rw [← he]
   exact has_of_mem hm
 
@@ -136,7 +124,7 @@ theorem readable_within {S J : State σ} (hJ : J.WellFormed = true) (hS : Grows 
     obtain ⟨n, hn, he, hk⟩ := wf_value hJ (hsub _ hm)
     obtain ⟨xs, hxs⟩ := hS.nodes
     have hro : readsOlder S.nodes = true := readsOlder_suffix xs (by rw [hxs]; exact (wf_parts hJ).2.1)
-    obtain ⟨n', hn', he'⟩ := readsOlder_mem hro _ hm y List.mem_cons_self
+    obtain ⟨n', hn', he'⟩ := readsOlder_mem _ hro _ hm y List.mem_cons_self
     have hs : n' = n := same_node hJ (hsub _ hn') hn (he'.trans he.symm)
     rw [hs] at hn'
     exact ⟨n, hn', he, hk⟩
