@@ -1964,10 +1964,6 @@ pub(super) fn storage_taken_apart(storage: &str, fields: Option<&[(String, Strin
 /// The words of one alternative of a certificate's repair [PRF-1, PRF-2,
 /// REL-6]. A refuted step is replaced or deleted, never established; an
 /// unproved one is established before the invariant [DIAG-1].
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the walk keeps a certificate's rejection, and only the compiler's tests render its repair until the new checker reports it")
-)]
 pub(in crate::semantic) fn certificate_repair(
     alternative: &super::super::kernel::certificate::rejection::Alternative,
 ) -> String {

@@ -33,8 +33,8 @@ impl Rejection {
         }
     }
 
-    /// The rejection as the payload lines and repair a writer reads.
-    pub(crate) fn render(&self) -> String {
+    /// The rejection as the payload lines a writer reads, without its repair.
+    pub(crate) fn payload(&self) -> String {
         let mut lines = vec![format!("[{}]", self.rule())];
         match self {
             Self::Prf1(payload) => {
@@ -73,6 +73,13 @@ impl Rejection {
                 }
             }
         }
+        lines.join("\n")
+    }
+
+    /// The payload lines, then a line for each alternative of the repair.
+    #[cfg(test)]
+    pub(crate) fn render(&self) -> String {
+        let mut lines = vec![self.payload()];
         for alternative in self.repair() {
             lines.push(format!("repair: {}", alternative.words()));
         }
