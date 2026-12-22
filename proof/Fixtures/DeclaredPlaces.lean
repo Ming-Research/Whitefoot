@@ -6,7 +6,7 @@ import Whitefoot.FactsStep
 # Runs over field places, payload places and payload binders (#1678)
 
 Programs over struct and enum types they declare, beside the probes of
-`Runs.lean`: a field moved out of its owner, fields mixed with subscripts,
+`Runs.lean`: fields mixed with subscripts,
 matches in matches, arms that leave by `break`, `continue` and `return`,
 arms of different payloads, an operation's result as the scrutinee, and an
 empty arm before an invariant and at a loop's end. Each run is checked by
@@ -37,6 +37,7 @@ private def purseDecl := "nocopy struct Token {\n  number: u64;\n  mark: u64;\n}
 
 private def folderDecl := "nocopy enum Ticket {\n  Blank();\n  Issued(serial: u64, seat: u64);\n}\n\n" ++
   "nocopy struct Folder {\n  label: u64;\n  ticket: Ticket;\n}\n\n" ++
+  "fn make_ticket(first: u64) -> made: Ticket pure {\n  return Issued(serial: first, seat: 7_u64);\n}\n\n" ++
   "fn make_folder(first: u64) -> made: Folder pure {\n  if first == 0_u64 {\n" ++
   "    let none = Blank();\n    return Folder(label: 1_u64, ticket: move none);\n  }\n" ++
   "  let some = Issued(serial: first, seat: 7_u64);\n  return Folder(label: 1_u64, ticket: move some);\n}\n\n"
@@ -124,16 +125,6 @@ private def problems (what text : String) (checkedTy : Option Whitefoot.Ty := no
 
 /-! ## The runs -/
 
-/-- A field moved out of its owner is read before its place is consumed
-[OWN-1, STATE-3]. -/
-private def fieldMove := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let t = move s.token;",
-  "  let n = t.number;", "  let k = t.mark;"]
-
-/-- A match that consumes a field and binds its payloads [OWN-13]. -/
-private def fieldMatchMove (first : String) := program folderDecl [s!"  let o = make_folder(first: {first});",
-  "  let k = 0_u64;", "  match move o.ticket {", "    Blank() => {", "      set k = 1_u64;", "    }",
-  "    Issued(serial: n, seat: w) => {", "      set k = w;", "      set k = n;", "    }", "  }"]
-
 /-- An element below a field, its offset a literal, a binding and a field. -/
 private def fieldElement := program rowDecl ["  let r = make_row(first: 1_u64);", "  let j = 1_u64;",
   "  set r.cells[0_u64] = 5_u64;", "  let x = r.cells[0_u64];", "  set r.cells[j] = x;",
@@ -191,8 +182,6 @@ private def checkedSum (body : List String) := program sumDecl (["  let k = 4_u6
   "    Err(..) => {", "      set k = 0_u64;", "    }", "    Ok(value: v) => {"] ++ body ++ ["    }", "  }", "  let e = k;"])
 
 private def allProblems : List String :=
-  problems "field move" fieldMove ++
-  ["0_u64", "6_u64"].flatMap (fun n => problems s!"matched field move from {n}" (fieldMatchMove n)) ++
   problems "field and subscript" fieldElement ++
   problems "field and subscript in a loop" fieldElementLoop ++
   ["0_u64", "6_u64"].flatMap (fun n => ["c", "d.Nested.inner"].flatMap fun s =>
@@ -249,7 +238,7 @@ private def scopeEnds (text : String) : List (List String) :=
 and the value is that of the payload it gives [GIVE-1, OWN-13]. -/
 private def delivers (x : String) := program choiceDecl ["  let m = choose(count: 6_u64);", "  let x = match m {",
   "    Missing() => {", "      give 1_u64;", "    }", "    Taken(amount: a, spare: b) => {", s!"      give {x};",
-  "    }", "  };", "  let y = x;"]
+  "    }", "  }", "  let y = x;"]
 #guard (scopeEnds (delivers "b")).contains ["b", "a"]
 
 private def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
@@ -294,11 +283,25 @@ private def elementMatch := program choiceDecl ["  let m = choose(count: 6_u64);
 -- field of the referent, so a binding arm there has no edge.
 private def throughField := program (choiceDecl ++ pairDecl ++ deepDecl) ["  let d = deepen(count: 6_u64);",
   "  let r = &d;", "  match r^.Nested.inner {", "    Missing() => {", "    }", "    Taken(amount: a, ..) => {", "    }", "  }"]
-#guard (treeOf throughField).any fun tree =>
+private def edgesAt (text : String) (pos : SPos) : Option Nat := do
+  let tree ← treeOf text
   let src := readSource tree
   let d := typeDeclsOf tree
-  (src.fn? "main").any fun f =>
-    (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos := [2] }).isEmpty
+  let f ← src.fn? "main"
+  return (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos }).length
+#guard edgesAt throughField [2] == some 0
+
+-- A move out of a field ends the whole owner and releases its other parts
+-- [WIN-3], which no act makes, so it has no edge, as a `let`'s value or as a
+-- scrutinee; a move of the whole binding has its edges.
+private def moved (place : String) := program purseDecl ["  let s = make_purse(first: 6_u64);", s!"  let t = move {place};"]
+#guard edgesAt (moved "s.token") [1] == some 0
+#guard edgesAt (moved "s") [1] == some 1
+private def matchMoved (make place : String) := program folderDecl [s!"  let o = {make}(first: 6_u64);",
+  "  let k = 0_u64;", s!"  match move {place} \{", "    Blank() => {", "      set k = 1_u64;", "    }",
+  "    Issued(serial: n, seat: w) => {", "      set k = w;", "      set k = n;", "    }", "  }"]
+#guard edgesAt (matchMoved "make_folder" "o.ticket") [2] == some 0
+#guard edgesAt (matchMoved "make_ticket" "o") [2] == some 2
 
 /-- What a borrow of `place` forms: a reference to the root's place along its
 path [REF-1]. The fragment's setting has no reference type, so the atom is

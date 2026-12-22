@@ -142,8 +142,10 @@ def wildPath (steps : List Tree) : Option SPath := steps.mapM wildStep
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place;
-a `move`'s read, which then leaves its place without a value; a place's
-read. -/
+a `move`'s read, which then leaves its binding without a value; a place's
+read. A `move` out of a field or a payload has none: it ends the whole owner,
+whose other parts the edge after it releases [WIN-3, OWN-17], and no act here
+makes that release. -/
 def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Option (List (Act σ) × String)
   | 0, _ => none
   | fuel + 1, a =>
@@ -162,7 +164,9 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
     | [.leaf _, p] =>
       (placeActs rd name fuel p).bind fun (as, q) =>
         match q.root, q.through with
-        | some root, none => some (as ++ [.read name root q.path, .write root q.path .consumed (name ++ " consumed")], name)
+        | some root, none =>
+          if q.path.isEmpty then some (as ++ [.read name root [], .write root [] .consumed (name ++ " consumed")], name)
+          else none
         | _, _ => none
     | [p] => do
       let (as, q) ← placeActs rd name fuel p

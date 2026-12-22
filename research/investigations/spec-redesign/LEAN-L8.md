@@ -3024,7 +3024,7 @@ makes its steps:
   binders read their payloads from the scrutinee's own place, so that a
   binder is one value with a later read of its payload by that place; a
   scrutinee that is an operation's or a call's result is held in a root of
-  its own until they are read. A `move` consumes its place after the reads.
+  its own until they are read. A `move` consumes its binding after the reads.
   The binders of an arm with no statement leave the state on the arm's edge.
 
 A place's steps are a field, an enum's payload field, each a step of the
@@ -3036,7 +3036,9 @@ carry out as an operation, such as `std::process::exit_status`, is a call
 its own. `Act.row` is used only for the operation table's rows. A `match`
 with an arm that names a constant or that binds a payload through a
 reference, a value initializer, a delivery, a propagation, a result list, a
-destructuring, a construction with fields, a whole-statement starting call, a
+destructuring, a construction with fields, a `move` out of a field or a
+payload, which ends the whole owner and releases its other parts on the edge
+[WIN-3], a whole-statement starting call, a
 return that joins started contexts (phase 9) and an atomic
 statement whose guard calls a declared function have no edge.
 
