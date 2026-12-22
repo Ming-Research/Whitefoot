@@ -3124,12 +3124,12 @@ around the site excepted. #1166 gives both at entry, where the subtree
 has no objects. #1167 keeps them through rows, whose writes reach an
 old root only at the held state. #1168 passes them on, and #1170 does
 not read them. #1614 proves the cleanup statement on this position,
-along the route of the other findings above, but for one case.
+along the route of the other findings above, and #1679 its paired release.
 
 **What #1614 proves (`ConcurrencyProof/ReplayCleanup.lean`).**
 `memberReplayCleanup_of` proves `MemberReplayCleanup` from
 `MemberReplayRelease` (first checked complete at commit dc045f9c1, proof
-run 50834950067), which states the one case left: the child's release
+run 50834950067), which states one case: the child's release
 of a place that is no older object's cleanup, beside the starter's release
 of the place it stands for (`Pending.onStack`).
 * The starter's leading cleanup of older objects ends (`leading`). Weigh
@@ -3149,7 +3149,8 @@ of the place it stands for (`Pending.onStack`).
 
 **What #1679 proves (`ConcurrencyProof/ReplayRelease.lean`).**
 `memberReplayRelease` proves `MemberReplayRelease` with no premise, and
-`memberReplayCleanup` follows from it. The child's place and the place it
+`memberReplayCleanup` follows from it (first checked complete at commit
+901631fc3, proof run 51045965211). The child's place and the place it
 stands for hold the same value (`sameValue`), so both releases consume the
 same value, end the same handles of the subtree's objects and queue the same
 ends of life (`releasePaired`). Three facts give the value and keep the
