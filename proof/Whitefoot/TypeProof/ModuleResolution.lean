@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.Sources
 
 /-! # Name resolution from source module verdicts (L3, piece 11, part 4c)
@@ -117,41 +118,25 @@ private def SoundToken : WTok → Prop
 
 private def Sound (w : TyW) : Prop := ∀ t ∈ w, SoundToken t
 
-private theorem args_sound {w : TyW} {k : Nat} (h : arguments k w = true) : Sound w := by
-  induction w generalizing k with
-  | nil => simp [Sound]
-  | cons t w ih =>
-    cases k with
-    | zero => simp [arguments] at h
-    | succ n =>
-      rw [Sound, List.forall_mem_cons]
-      cases t <;> simp only [arguments, Bool.and_eq_true, SoundToken] at h ⊢
-      · exact ⟨trivial, ih h.2⟩
-      · exact ⟨proper (Bool.and_eq_true_iff.mp h.1).1, ih h.2⟩
-      · exact ⟨trivial, ih h.2⟩
-      · exact ⟨callable_proper h.1, ih h.2⟩
-      · contradiction
+private theorem source_sound {w : TyW} (h : ∀ t ∈ w, SourceToken t) : Sound w := by
+  intro t mem
+  have ok := h t mem
+  cases t with
+  | name a k =>
+    have path : typePath a = true := ok
+    exact proper (Bool.and_eq_true_iff.mp path).1
+  | fnArg a k n => exact callable_proper ok
+  | prim | const | run => exact True.intro
 
-private theorem type_sound {w : TyW} (h : typeTokens w = true) : Sound w := by
-  cases w with
-  | nil => contradiction
-  | cons t w =>
-    cases t <;> simp only [typeTokens, Bool.and_eq_true, List.isEmpty_iff] at h <;> try contradiction
-    · simp [h.2, Sound, SoundToken]
-    · exact List.forall_mem_cons.mpr ⟨proper (Bool.and_eq_true_iff.mp h.1).1, args_sound h.2⟩
+private theorem args_sound {w : TyW} {k : Nat} (h : arguments k w = true) : Sound w :=
+  source_sound (arguments_tokens h)
+
+private theorem type_sound {w : TyW} (h : typeTokens w = true) : Sound w :=
+  source_sound (typeTokens_tokens h)
 
 private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps rs = true)
-    {a : Modules.Param} (mem : a ∈ ps ++ rs) : Sound a.ty := by
-  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp h
-  rcases List.mem_append.mp mem with hp | hr
-  · have good := List.all_eq_true.mp pars a hp
-    unfold parameter at good
-    split at good
-    · rename_i tail eq
-      rw [eq]
-      exact List.forall_mem_cons.mpr ⟨trivial, type_sound (Bool.and_eq_true_iff.mp good).2⟩
-    · exact type_sound (Bool.and_eq_true_iff.mp good).2
-  · exact type_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results a hr)).2
+    {a : Modules.Param} (mem : a ∈ ps ++ rs) : Sound a.ty :=
+  source_sound (signature_tokens h mem)
 
 theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
     (h : genericParam g = true) (e : g.fnSig = some sig) :
