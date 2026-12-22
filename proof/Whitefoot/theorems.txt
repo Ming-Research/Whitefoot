@@ -411,9 +411,15 @@ BoundaryConstsQuiet L3 open
 # proved the decoding of equal normal forms (TypeProof/BoundaryDecode.lean)
 # and added the name classes to the source format; #1670 proved the
 # correspondence of the roots and of the items taken from them
-# (TypeProof/BoundaryRoots.lean). The agreement of the two scopes (#1671)
-# and the walk over the slots (#1672) remain.
+# (TypeProof/BoundaryRoots.lean). #1671 proved that the two scopes read
+# related tokens alike (TypeProof/BoundaryScopes.lean): a type name and a
+# const term never have one normal form, related heads have one group, one
+# parameter list and one introduction, and related const arguments ask one
+# question. The walk over the slots (#1672) remains.
 L3.InterfaceSlotsCovered L3 open
+L3.InterfaceTermsApart L3 proved L3.interfaceTermsApart
+L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
+L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
 # The const parameter types of that interface declaration and of the
 # definition, position by position, under MOD-15 (#1552). Like
