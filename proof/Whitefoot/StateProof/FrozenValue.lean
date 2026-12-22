@@ -532,6 +532,33 @@ theorem posR_plain (k : Term → Bool) (t : Term) : Plain (posR F k t) = true :=
   · cases evalInt (frz σ) F t <;> rfl
   · rfl
 
+theorem obs_steps (pos : Term → ObservationStep) (hpos : ∀ t, TermStep (pos t) = true) :
+    ∀ t : Term, ∀ s ∈ t.observation pos, TermStep s = true
+  | .deref _, s, hs => nomatch hs
+  | .field t _, s, hs => by
+    rcases List.mem_append.1 hs with hs | hs
+    · exact obs_steps pos hpos t s hs
+    · rw [List.mem_singleton.1 hs]; rfl
+  | .payload t _ _, s, hs => by
+    rcases List.mem_append.1 hs with hs | hs
+    · exact obs_steps pos hpos t s hs
+    · rw [List.mem_singleton.1 hs]; rfl
+  | .index t i, s, hs => by
+    rcases List.mem_append.1 hs with hs | hs
+    · exact obs_steps pos hpos t s hs
+    · rw [List.mem_singleton.1 hs]; exact hpos i
+  | .measure t _, s, hs => by
+    rcases List.mem_append.1 hs with hs | hs
+    · exact obs_steps pos hpos t s hs
+    · rw [List.mem_singleton.1 hs]; rfl
+  | .lit .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .name _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .entry _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .row .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .add .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .sub .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .mul .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+
 theorem obs_plain (pos : Term → ObservationStep) (hpos : ∀ t, Plain (pos t) = true) :
     ∀ t : Term, ∀ s ∈ t.observation pos, Plain s = true
   | .deref _, s, hs => nomatch hs
@@ -957,11 +984,19 @@ theorem typesOf_frz (T : String → Option σ.Ty) : ∀ ts : Terms,
   | .cons t r => by
     have h1 := typeOf_frz T t
     have h2 := typesOf_frz T r
-    show (match (typeOf (frz σ) T t : Option σ.Ty), (typesOf (frz σ) T r : Option (List σ.Ty)) with
-      | some ty, some tys => some (ty :: tys)
-      | _, _ => none) = _
-    rw [h1, h2]
-    rfl
+    cases e1 : typeOf σ.toRelSetting T t with
+    | none =>
+      have e1' : typeOf (frz σ) T t = none := h1.trans e1
+      simp only [typesOf, e1, e1'] <;> rfl
+    | some ty =>
+      have e1' : typeOf (frz σ) T t = some ty := h1.trans e1
+      cases e2 : typesOf σ.toRelSetting T r with
+      | none =>
+        have e2' : typesOf (frz σ) T r = none := h2.trans e2
+        simp only [typesOf, e1, e1', e2, e2'] <;> rfl
+      | some tys =>
+        have e2' : typesOf (frz σ) T r = some tys := h2.trans e2
+        simp only [typesOf, e1, e1', e2, e2'] <;> rfl
 end
 
 theorem types_kept (S : Stores E F) {args : Terms} (h : ∀ x ∈ Frames.occs args, NameGood E F x) :

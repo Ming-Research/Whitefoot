@@ -1939,6 +1939,52 @@ theorem setAt_shape {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
       next => cases h
   all_goals simp [Owned.setAt] at h
 
+/-- A value one of whose parts is set keeps its variant. -/
+theorem setAt_tag {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned} (h : a.setAt (i :: rest) x = some b) :
+    ∃ t, a.tag? = some t ∧ b.tag? = some t := by
+  have h1 := (setAt_shape h).1
+  cases a
+  case agg hp tg ps => exact ⟨tg, rfl, h1.symm⟩
+  all_goals simp [Owned.setAt] at h
+
+/-- The range of a type tells no two values of one variant apart. -/
+theorem inRange_tag {σ : StateSetting} (ty : σ.Ty) {a b : Owned} {t : Nat} (ha : a.tag? = some t)
+    (hb : b.tag? = some t) : inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
+  cases a
+  case agg _ ta _ =>
+    cases b
+    case agg _ tb _ =>
+      have h1 : ta = t := Option.some.inj ha
+      have h2 : tb = t := Option.some.inj hb
+      subst h1
+      subst h2
+      unfold inTypeRange
+      rcases σ.range ty with _ | ⟨lo, hi⟩ <;> rcases σ.variants ty with _ | (_ | ⟨_, _⟩) <;> rfl
+    all_goals simp [Owned.tag?] at hb
+  all_goals simp [Owned.tag?] at ha
+
+/-- What `formalAgreement` asks of the contents of a referent that is no
+range. -/
+theorem plainClause_iff {α : Type} {l : List α} {x y : Option Owned} {f : Owned → Bool} :
+    (l.isEmpty || (x.isSome == y.isSome && x.all f && y.all f)) = true ↔
+      (l ≠ [] → x.isSome = y.isSome ∧ x.all f = true ∧ y.all f = true) := by
+  cases l with
+  | nil => exact ⟨fun _ h => absurd rfl h, fun _ => rfl⟩
+  | cons a l =>
+    rw [List.isEmpty_cons, Bool.false_or, Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq]
+    exact ⟨fun h _ => ⟨h.1.1, h.1.2, h.2⟩, fun h =>
+      have h' := h (List.cons_ne_nil _ _)
+      ⟨⟨h'.1, h'.2.1⟩, h'.2.2⟩⟩
+
+/-- Whether a formal observes anything does not depend on the content. -/
+theorem observedEach_nil {σ : StateSetting} {st : State σ} {d : FormalReads} {memo : List (String × Option Held)}
+    {entry : Store} {ty : σ.Ty} {w w' : Option Owned} (h : observedEach st d memo entry ty w = []) :
+    observedEach st d memo entry ty w' = [] := by
+  unfold observedEach at h ⊢
+  dsimp only at h ⊢
+  rw [List.map_eq_nil_iff] at h ⊢
+  exact h
+
 /-- Inside a version, sibling separation is needed for the descriptor
 words as well as the final part. This also preserves failed lookups. -/
 theorem layout_setAt (laws : StateLaws σ) (ty : σ.Ty) (query : LayoutQuery)

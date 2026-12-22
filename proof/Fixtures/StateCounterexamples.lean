@@ -6986,8 +6986,8 @@ have. Where the formal of `p` observes only such a position, the version of
 store held a value. The formal observes every read of the clause, so
 `State.knownSelection` maps `p^` to the read of that version, which then has
 no content, or breaks the type's fact. `formalAgreement` now also asks that
-the version of a formal that is no range have a content exactly where the
-store does, and one in its type's range. -/
+the version of a formal that is no range and is observed have a content
+exactly where the store does, and that both lie in its type's range. -/
 
 namespace UnobservedContent
 

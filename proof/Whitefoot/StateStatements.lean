@@ -650,7 +650,10 @@ the earlier one gave them, region by region as `formalAgreement` compares
 them, through the capture the contents `memo` name. An
 observation is compared with all it depends on, the tags and descriptors
 met on its path among them, so a write inside a referent keeps it where it
-is apart from those (`StateProof.readsKept_put`). -/
+is apart from those (`StateProof.readsKept_put`). A referent that is no range
+and is observed also keeps whether it has a content and the types whose
+range it lies in, which an observation below a failing selection does not
+tell. -/
 def ReadsKept {σ : StateSetting} (st : State σ) (memo : List (String × Option Held)) (a a' : ArrivalAt σ)
     (except : String → Bool) : Prop :=
   ∀ r ∈ st.roots, except r.1 = false → ∀ p, a.place r.1 = some p →
@@ -658,7 +661,11 @@ def ReadsKept {σ : StateSetting} (st : State σ) (memo : List (String × Option
     | none => a'.store.get? p = a.store.get? p
     | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName r.1) = some ty →
         observedEach st d memo a.entry ty (captureContents a'.store h) =
-          observedEach st d memo a.entry ty (captureContents a.store h)
+          observedEach st d memo a.entry ty (captureContents a.store h) ∧
+        ((∀ b es, h ≠ .range b es) → observedEach st d memo a.entry ty (captureContents a.store h) ≠ [] →
+          (captureContents a'.store h).isSome = (captureContents a.store h).isSome ∧
+          ∀ t : σ.Ty, (captureContents a'.store h).all (fun w => inTypeRange σ (.owned w) t) =
+            (captureContents a.store h).all (fun w => inTypeRange σ (.owned w) t))
 
 /-- `CoversUnder` with the roots of `except` left out: nothing is said of
 the store at those roots' places. With none left out it is `CoversUnder`

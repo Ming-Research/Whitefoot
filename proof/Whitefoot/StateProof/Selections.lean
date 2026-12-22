@@ -813,7 +813,8 @@ def VersionOf (s : State σ) (memo : List (String × Option Held)) (entry S : St
         observedEach s d memo entry ty (captureContents S h) = observedEach s d memo entry ty (contentValue memo ver) ∧
           (∀ ps ∈ observedEach s d memo entry ty (captureContents S h), ∀ part ∈ ps, part.typed = true) ∧
           (∀ b es, h = .range b es → ∃ V, contentValue memo ver = some V ∧ V.partCount = es.length) ∧
-          ((∀ b es, h ≠ .range b es) → (contentValue memo ver).isSome = (captureContents S h).isSome ∧
+          ((∀ b es, h ≠ .range b es) → observedEach s d memo entry ty (captureContents S h) ≠ [] →
+            (contentValue memo ver).isSome = (captureContents S h).isSome ∧
             ∀ V, contentValue memo ver = some V → inTypeRange σ (.owned V) ty = true)
 
 /-- The held value a reference's path begins from: the capture a range
@@ -849,16 +850,17 @@ theorem versionOf_of_agreement (hl : StateLaws σ) {s : State σ} {memo : List (
         cases hv : contentValue memo ver with
         | none => rw [hv] at hlen; cases hlen
         | some V => rw [hv] at hlen; exact ⟨V, rfl, beq_iff_eq.1 hlen⟩
-      · intro hnr
-        have hlen' : ((contentValue memo ver).isSome == (captureContents S hc).isSome &&
-            (contentValue memo ver).all fun w => inTypeRange σ (.owned w) ty) = true := by
+      · intro hnr hne
+        have hlen' : ((observedEach s d memo entry ty (captureContents S hc)).isEmpty ||
+            ((contentValue memo ver).isSome == (captureContents S hc).isSome &&
+              (contentValue memo ver).all (fun w => inTypeRange σ (.owned w) ty) &&
+              (captureContents S hc).all (fun w => inTypeRange σ (.owned w) ty))) = true := by
           cases hc with
           | range b es => exact absurd rfl (hnr b es)
           | ref _ => exact hlen
           | owned _ => exact hlen
-        rw [Bool.and_eq_true, beq_iff_eq] at hlen'
-        refine ⟨hlen'.1, fun V hV => ?_⟩
-        have h2 := hlen'.2
+        obtain ⟨h1, h2, _⟩ := plainClause_iff.1 hlen' hne
+        refine ⟨h1, fun V hV => ?_⟩
         rw [hV] at h2
         exact h2
     · cases h

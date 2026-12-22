@@ -1625,20 +1625,19 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
       show ((projectRange a.entry es).partCount == es.length) = true
       simp [projectRange, Owned.partCount, projectSlots_length]
     | ref q' =>
-      show ((captureContents a.entry (.ref q')).isSome == (captureContents a.entry (.ref q')).isSome &&
-        (captureContents a.entry (.ref q')).all fun w => inTypeRange σ (.owned w) rty) = true
-      rw [beq_self_eq_true, Bool.true_and]
       have hct' := hct
       simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct'
       obtain ⟨⟨_, hqq⟩, hany⟩ := hct'
       subst hqq
-      show (ownedAt a.entry q).all (fun w => inTypeRange σ (.owned w) rty) = true
-      cases hq0 : ownedAt a.entry q with
-      | none => rfl
-      | some w0 =>
-        rw [hq0] at hany
-        have hany' : typedHeld σ (.owned w0) rty = true := hany
-        exact (Bool.and_eq_true_iff.1 hany').1
+      have hin : (captureContents a.entry (.ref q)).all (fun w => inTypeRange σ (.owned w) rty) = true := by
+        show (ownedAt a.entry q).all (fun w => inTypeRange σ (.owned w) rty) = true
+        cases hq0 : ownedAt a.entry q with
+        | none => rfl
+        | some w0 =>
+          rw [hq0] at hany
+          have hany' : typedHeld σ (.owned w0) rty = true := hany
+          exact (Bool.and_eq_true_iff.1 hany').1
+      exact plainClause_iff.2 fun _ => ⟨rfl, hin, hin⟩
     | owned w' => simp [captureTyped] at hct
   · first | trivial | rfl
 

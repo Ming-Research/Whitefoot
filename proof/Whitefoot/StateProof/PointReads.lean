@@ -160,7 +160,8 @@ reference has the target's type and the store holds what it selects. -/
 def OwnOk (st s : State σ) (v : SValuation) (now : Store) (R : List ReadUse) (x ver : String) (h : Held)
     (target : σ.Ty) (P : Owned → Prop) : Prop :=
   ∀ (t : State σ) (m : ReadMap) (ref tv : String) (tg : RefTarget) (p : Place) (baseTy : σ.Ty),
-    Grow st t → Grow t s → m.requests = some R → contentIn (evalAll σ v s) (t.canon ref) = some h →
+    Grow st t → Grow t s → m.requests = some R → reqs R x false ≠ [] →
+    contentIn (evalAll σ v s) (t.canon ref) = some h →
     (s.tyOf (t.canon ref)).bind σ.referent = some target → ∀ W, captureContents now h = some W →
     tg ∈ st.targetsOf st.nodes.length ver → v.place tg.root = some p → st.rootVer tg.root = some tv →
     st.tyOf tv = some baseTy →
@@ -222,8 +223,10 @@ theorem point_leg (C : AroundPoint st s v a)
     (hr0 : st.rootVer tg.root = some tv) {b : Bool} {lv name : String}
     (hlv : if b = true then lv = entryVerName tg.root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv else lv = tv) :
     LegOk t s v f a.entry m x ref tg target b true lv name h (readW (legStore a) h b) (fun W' => b = false ∧ P W') := by
+  by_cases hasked : reqs R x b = []
+  · exact Or.inl (by rw [requested_eq hreq, hasked])
   rcases F.leg b with h0 | ⟨W, hW, hin, htyped, hsel⟩
-  · exact Or.inl (by rw [requested_eq hreq, h0])
+  · exact absurd h0 hasked
   · right
     have hWW : readW (legStore a) h b = W := by
       unfold readW
@@ -290,7 +293,7 @@ theorem point_leg (C : AroundPoint st s v a)
           subst hwhole
           have hv : lv = tv' := hlv
           subst hv
-          obtain ⟨W', q1, q2⟩ := O t' _ ref lv tg' pl baseTy hst' h2 hreq (by rw [hself]; exact hcn)
+          obtain ⟨W', q1, q2⟩ := O t' _ ref lv tg' pl baseTy hst' h2 hreq hasked (by rw [hself]; exact hcn)
             (by rw [hself]; exact hrt) W hW hmem' hp hr0 hb0 hSA hpath hvr hks
           exact ⟨W', ⟨rfl, q1⟩, q2⟩ }
 
@@ -385,10 +388,9 @@ theorem tail_idle {ev : String → Option String} {t : State σ} {m : ReadMap} {
           dsimp only
           rw [ite_eq_left (by simp)]
         | some e =>
-          dsimp only
-          rw [mapLeg_unused (h1 true)]
-          dsimp only
-          rw [ite_eq_left (by simp)]
+          simp only [mapLeg_unused (h1 true)] <;> first
+            | rfl
+            | rw [ite_eq_left (by simp)]
     · rfl
   · exact mapAlternatives_facts t m x ref ev
 
@@ -456,7 +458,9 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
     dsimp only at hg hown hmg ⊢
     have hkind := kind_of_source hSA
     obtain ⟨h1, h2, h3, h4⟩ := mapSelections_value hl C.wf' (W := readW (legStore a) h)
-      (P := fun b W' => b = false ∧ P W') (store := a.entry) hr1 ht
+      (P := fun b W' => b = false ∧ P W') (store := a.entry)
+      (entry := (ev tg'.root).map fun e => (e, versionReadName e tg'.path)) (name := versionReadName tv tg'.path)
+      (activation := true) hr1 ht
       (fun t' _ => readKey_free t' tv tg'.path) (fun t' _ e _ => readKey_free t' e.1 tg'.path) hg hown
       (point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := false) (lv := tv) (by rw [ite_eq_right Bool.false_ne_true]))
       (fun e he => by

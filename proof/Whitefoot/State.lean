@@ -1013,8 +1013,9 @@ def observed {σ : StateSetting} (st : State σ) (d : FormalReads)
 /-- Whether a formal's version agrees with the store at the point: the
 snapshot is the store at entry, and the version is observed as the store is.
 An observation below a selection that fails tells no content from another, so
-the version of a range also has the range's length, and any other has a
-content where the store does, one in its type's range. -/
+the version of a range also has the range's length. Any other referent the
+formal observes has a content in the version where the store has one, and each
+lies in its type's range. -/
 def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
     (memo : List (String × Option Held)) (entry now : Store) (root ver : String) (p : Place) : Bool :=
   let e := entryVerName root
@@ -1029,7 +1030,9 @@ def formalAgreement {σ : StateSetting} (st : State σ) (d : FormalReads)
       decide (contentValue memo e = captureContents entry h) &&
       (match h with
        | .range _ es => version.any fun w => w.partCount == es.length
-       | _ => version.isSome == actual.isSome && version.all fun w => inTypeRange σ (.owned w) current) &&
+       | _ => parts.isEmpty || (version.isSome == actual.isSome &&
+           version.all (fun w => inTypeRange σ (.owned w) current) &&
+           actual.all (fun w => inTypeRange σ (.owned w) current))) &&
       parts.all (·.all (·.typed)) && decide (parts = observedEach st d memo entry ty version)
   | _, _, _ => false
 

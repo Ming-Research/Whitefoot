@@ -72,7 +72,7 @@ theorem arg_find (st : State σ) (memo : List (String × Option Held)) (x : Stri
       by_cases hx : x = p
       · subst hx
         rw [hn, beq_self_eq_true]
-        rw [if_pos List.mem_cons_self]
+        rw [ite_eq_left List.mem_cons_self]
         exact ha.symm
       · rw [hn, beq_eq_false_iff_ne.2 (fun h => hx h.symm)]
         simp only [List.mem_cons, hx, false_or]
@@ -97,10 +97,10 @@ theorem region_mem {d : FormalReads} {eval : Term → Option Int} {req : Bool} {
   dsimp only
   cases req with
   | true =>
-    rw [if_pos rfl] at hb
+    rw [ite_eq_left rfl] at hb
     exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem (hf _ hb)))
   | false =>
-    rw [if_neg Bool.false_ne_true] at hb
+    rw [ite_eq_right Bool.false_ne_true] at hb
     exact List.mem_append_right _ (List.mem_map_of_mem (hf _ hb))
 
 /-! ## Two occurrences of one read -/
@@ -313,9 +313,9 @@ theorem name_good (hc : CoversUnder σ st a v) {d : FormalReads} {dep : ReadUse}
   rw [env_lookup, arg_lookup]
   unfold DepKept at hd
   by_cases hp : dep.root ∈ d.params
-  · rw [List.contains_iff_mem.2 hp, Bool.not_true, if_neg Bool.false_ne_true, Bool.and_eq_true, beq_iff_eq] at hd
+  · rw [List.contains_iff_mem.2 hp, Bool.not_true, ite_eq_right Bool.false_ne_true, Bool.and_eq_true, beq_iff_eq] at hd
     obtain ⟨r, hx, hr⟩ := Option.bind_eq_some_iff.1 hd.1
-    rw [if_pos hp]
+    rw [ite_eq_left hp]
     rcases name_entry hc hx hr with ⟨e, h1, h2⟩ | ⟨h1, h2⟩
     · exact Or.inr ⟨e, _, pointFrame_lookup_of hx h1, h2⟩
     · exact Or.inl ⟨pointFrame_lookup_none h1, h2⟩
@@ -323,8 +323,8 @@ theorem name_good (hc : CoversUnder σ st a v) {d : FormalReads} {dep : ReadUse}
       cases h : d.params.contains dep.root with
       | false => rfl
       | true => exact absurd (List.contains_iff_mem.1 h) hp
-    rw [hno, Bool.not_false, if_pos rfl, Bool.and_eq_true] at hd
-    rw [if_neg hp]
+    rw [hno, Bool.not_false, ite_eq_left rfl, Bool.and_eq_true] at hd
+    rw [ite_eq_right hp]
     refine Or.inl ⟨pointFrame_lookup_none ?_, rfl⟩
     unfold pointEntry
     rw [Option.isNone_iff_eq_none.1 hd.1]
@@ -370,7 +370,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
   obtain ⟨_, r, ver, _, hx, hr, _, _, hcn, htv⟩ := pointEntry_spec hpe
   unfold DepKept at hd
   by_cases hp : dep.root ∈ d.params
-  · rw [List.contains_iff_mem.2 hp, Bool.not_true, if_neg Bool.false_ne_true, Bool.and_eq_true, beq_iff_eq] at hd
+  · rw [List.contains_iff_mem.2 hp, Bool.not_true, ite_eq_right Bool.false_ne_true, Bool.and_eq_true, beq_iff_eq] at hd
     obtain ⟨hver, hknown⟩ := hd
     obtain ⟨r', hx', hr'⟩ := Option.bind_eq_some_iff.1 hver
     rw [hx] at hx'
@@ -396,7 +396,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
     obtain ⟨c', ty0, hc', hty0, hcapt, hrest⟩ := hV
     rw [hcap] at hc'
     cases hc'
-    rw [if_neg Bool.false_ne_true] at hrest
+    rw [ite_eq_right Bool.false_ne_true] at hrest
     obtain ⟨hobs, htyped, _⟩ := hrest
     have h0 : ty = ty0 := by
       rw [htv] at htyp
@@ -408,9 +408,9 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
         b ∈ (if req = true then desc.requirements else desc.postconditions) ∧ dep.same b = true := by
       rcases Bool.or_eq_true_iff.1 huse with h | h
       · obtain ⟨b, hb, hs⟩ := List.any_eq_true.1 h
-        exact ⟨true, b, by rw [if_pos rfl]; exact hb, hs⟩
+        exact ⟨true, b, by rw [ite_eq_left rfl]; exact hb, hs⟩
       · obtain ⟨b, hb, hs⟩ := List.any_eq_true.1 h
-        exact ⟨false, b, by rw [if_neg Bool.false_ne_true]; exact hb, hs⟩
+        exact ⟨false, b, by rw [ite_eq_right Bool.false_ne_true]; exact hb, hs⟩
     obtain ⟨req, b, hb, hs⟩ := huse'
     obtain ⟨hs1, hs2, _⟩ := same_parts hs
     have hreg := region_mem (σ := σ) (eval := frozenIndex st a.entry (evalAll σ v st) desc) hb (hs1.symm.trans hsel)
@@ -450,7 +450,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
       cases h : d.params.contains dep.root with
       | false => rfl
       | true => exact absurd (List.contains_iff_mem.1 h) hp
-    rw [hno, Bool.not_false, if_pos rfl, Bool.and_eq_true, hx] at hd
+    rw [hno, Bool.not_false, ite_eq_left rfl, Bool.and_eq_true, hx] at hd
     cases hd.1
 
 /-- A kept position whose reads are kept has what `value_kept` asks. -/
@@ -692,33 +692,6 @@ theorem same_shell {e : ObservationPath} (hT : ∀ s ∈ e, TermStep s = true) {
     rw [h1, h2] at h3
     exact map_ofNat_inj (congrArg ObservedPart.number (List.cons.inj h3).1)
 
-theorem obs_steps (pos : Term → ObservationStep) (hpos : ∀ t, TermStep (pos t) = true) :
-    ∀ t : Term, ∀ s ∈ t.observation pos, TermStep s = true
-  | .deref _, s, hs => nomatch hs
-  | .field t _, s, hs => by
-    rcases List.mem_append.1 hs with hs | hs
-    · exact obs_steps pos hpos t s hs
-    · rw [List.mem_singleton.1 hs]; rfl
-  | .payload t _ _, s, hs => by
-    rcases List.mem_append.1 hs with hs | hs
-    · exact obs_steps pos hpos t s hs
-    · rw [List.mem_singleton.1 hs]; rfl
-  | .index t i, s, hs => by
-    rcases List.mem_append.1 hs with hs | hs
-    · exact obs_steps pos hpos t s hs
-    · rw [List.mem_singleton.1 hs]; exact hpos i
-  | .measure t _, s, hs => by
-    rcases List.mem_append.1 hs with hs | hs
-    · exact obs_steps pos hpos t s hs
-    · rw [List.mem_singleton.1 hs]; rfl
-  | .lit .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
-  | .name _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
-  | .entry _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
-  | .row .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
-  | .add .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
-  | .sub .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
-  | .mul .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
-
 /-! ## A formal's own whole selection -/
 
 /-- What the reads of a referent need of a content standing for it: each finds
@@ -756,10 +729,10 @@ theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarg
       rcases Bool.or_eq_true_iff.1 h3 with h4 | h4
       · obtain ⟨b, hb, h5⟩ := List.any_eq_true.1 h4
         obtain ⟨h6, h7⟩ := Bool.and_eq_true_iff.1 h5
-        exact ⟨true, b, by rw [if_pos rfl]; exact hb, h6, h7⟩
+        exact ⟨true, b, by rw [ite_eq_left rfl]; exact hb, h6, h7⟩
       · obtain ⟨b, hb, h5⟩ := List.any_eq_true.1 h4
         obtain ⟨h6, h7⟩ := Bool.and_eq_true_iff.1 h5
-        exact ⟨false, b, by rw [if_neg Bool.false_ne_true]; exact hb, h6, h7⟩
+        exact ⟨false, b, by rw [ite_eq_right Bool.false_ne_true]; exact hb, h6, h7⟩
 
 section Own
 
@@ -788,7 +761,7 @@ ask for finds as the store holds it. -/
 theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder σ st a v)
     (hsrc : ReadSources σ st v a us) (x ver : String) (h : Held) (target : σ.Ty) :
     OwnOk st s v a.store us x ver h target (OwnAgrees st v a us x h target) := by
-  intro t m ref tv tg p baseTy hst hts hreq hcap hrt W hW _ hp hr hb hSA hpath hvr hks
+  intro t m ref tv tg p baseTy hst hts hreq hasked hcap hrt W hW _ hp hr hb hSA hpath hvr hks
   cases hf : t.formal? tg.root with
   | none => rw [versionRead_none _ hf] at hvr; cases hvr
   | some d =>
@@ -806,7 +779,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
   cases hh'
   rw [hbs] at hty'
   cases hty'
-  rw [if_neg Bool.false_ne_true] at hrest
+  rw [ite_eq_right Bool.false_ne_true] at hrest
   obtain ⟨hobs, htyped, hrange, hplain⟩ := hrest
   have hfrozen : frozenIndex s a.entry (evalAll σ v s) d = frozenIndex st a.entry (evalAll σ v st) d :=
     frozenIndex_eq a.entry fun y _ => entry_same C C.grow (Grow.refl s) y
@@ -845,7 +818,16 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
     have hty1 : baseTy = ty1 := Option.some.inj hpt
     subst hty1
     have htb : target = baseTy := hl.same_ty _ _ hsty
-    obtain ⟨hsome, hin⟩ := hplain fun _ _ h => nomatch h
+    obtain ⟨u0, hu0⟩ := List.exists_mem_of_ne_nil _ hasked
+    obtain ⟨_, _, hb0, hs0, _⟩ := hlisted u0 hu0
+    have hreg := region_mem (σ := σ) (eval := frozenIndex s a.entry (evalAll σ v s) d) hb0
+      ((same_parts hs0).1.symm.trans (mem_reqs.1 hu0).2.2)
+    obtain ⟨hsome, hin⟩ := hplain (fun _ _ h => nomatch h) fun h0 => by
+      unfold observedEach at h0
+      dsimp only at h0
+      rw [List.map_eq_nil_iff] at h0
+      rw [h0] at hreg
+      cases hreg
     rw [hW] at hsome hsame
     cases hv : contentValue (evalAll σ v s) tv with
     | none => rw [hv] at hsome; cases hsome
@@ -873,7 +855,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
       simp only [Bool.and_eq_true] at hcapt
       exact hcapt.1.1.1
     have hproj : st.projectionOf tg.root = some d.capture := by
-      rw [projection_of_formal hf0, if_pos hmode]
+      rw [projection_of_formal hf0, ite_eq_left hmode]
     obtain ⟨hhas, hcty⟩ := C.base _ _ _ _ hr hb hproj
     have htb : target = baseTy := by
       rw [← hcapture, C.tyOf C.grow (Grow.refl s) hhas, hcty] at hrt
