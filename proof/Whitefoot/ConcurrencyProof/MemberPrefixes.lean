@@ -3,8 +3,8 @@ import Whitefoot.ConcurrencyProof.MemberDefined
 /-! # From positions at a finite prefix to defined member steps
 
 A parent needs each child's return from the launch it witnessed. The
-family supplied by the induction (#1132) keeps that launch for each
-member. Here we recover the current comparison and use it at the endpoint.
+family supplied by the induction (#1132, `MemberPrefixInduction.lean`)
+keeps that launch for each member. Here we recover the current comparison.
 -/
 
 namespace Kernel
@@ -93,14 +93,5 @@ theorem memberPrefixesMatch_of_positions (positions : MemberPrefixPositions) :
   intro C P Q _ c env J V den T m facts y k st member taken live current _
   obtain ⟨_, family⟩ := positions C P Q c env J V den T m facts live
   exact family.comparison member taken current
-
-theorem takenMemberStepsDefined_of_induction
-    (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
-    (restrict : MemberFactsRestrict) (births : MemberBirths) (other : MemberOtherSteps)
-    (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
-      MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
-    TakenMemberStepsDefined :=
-  takenMemberStepsDefined_of places ordinary join
-    (memberPrefixesMatch_of_positions (induct restrict births other places ordinary join))
 
 end Kernel

@@ -11,8 +11,9 @@
 //! target rejects with its own rule [REL-6, PAR-3]. [`form`] judges, with no
 //! state, what comes first in that order: each step's formation and
 //! multiplicity and a named step's lookups. Neither entry depends on which
-//! place owes the target; the walk's local invariant (`invariant::local`) is
-//! the one caller today.
+//! place owes the target: a local invariant's relation is judged by the
+//! walk (`invariant::local`), and a counted loop's separation obligation by
+//! the overlap permission (`permission::apart`), each through [`Owed`].
 //!
 //! A named step states the instance of the fact its name is found for, at
 //! its written values [PRF-2]. A range fact the lexical lookup finds is the
@@ -64,6 +65,79 @@ pub(crate) struct Target {
     /// [REL-6].
     pub(crate) parts: Vec<String>,
     pub(crate) goal: Relation<ValueId>,
+}
+
+/// What a certificate is written for, as its judgment asks of it [PRF-1]:
+/// a local invariant's relation, or the obligation of a counted loop's
+/// separation certificate [PAR-3].
+pub(crate) trait Owed {
+    /// The node of the place that owes the target.
+    fn node(&self) -> NodePath;
+
+    /// The target as written.
+    fn spelling(&self) -> String;
+
+    /// Whether the basis decides the target in the entering state with no
+    /// step [DER-3].
+    fn basis(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Deriving,
+        point: Point,
+    ) -> Result<bool, StateFailure>;
+
+    /// The target, derived with `added`, each step's relation, holding as
+    /// well: holding, or not derived with the steps.
+    fn derive(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Deriving,
+        point: Point,
+        added: Vec<Fact>,
+    ) -> Result<Outcome, StateFailure>;
+}
+
+/// A relation the target of a local invariant [REL-3].
+struct Relational<'t>(&'t Target);
+
+impl Owed for Relational<'_> {
+    fn node(&self) -> NodePath {
+        self.0.node.clone()
+    }
+
+    fn spelling(&self) -> String {
+        self.0.spelling.clone()
+    }
+
+    fn basis(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Deriving,
+        point: Point,
+    ) -> Result<bool, StateFailure> {
+        derivation.basis(state, point, &self.0.goal)
+    }
+
+    fn derive(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Deriving,
+        point: Point,
+        added: Vec<Fact>,
+    ) -> Result<Outcome, StateFailure> {
+        let posed = Goal {
+            claim: Claim::Relation(self.0.goal.clone()),
+            assuming: added,
+        };
+        let Some(judged) = derivation.judge(state, point, &posed)? else {
+            return Ok(Outcome::Unsupported("the derivation forms no problem of the target".to_owned()));
+        };
+        Ok(if judged.outcome == Derived::Proved {
+            Outcome::Holds
+        } else {
+            Outcome::TargetNotDerived(judged)
+        })
+    }
 }
 
 /// One written step [PRF-1].
@@ -288,6 +362,18 @@ pub(crate) fn judge(
     target: &Target,
     steps: &[Step],
 ) -> Result<Outcome, StateFailure> {
+    judge_owed(state, derivation, point, &mut Relational(target), steps)
+}
+
+/// [`judge`] for any target `owed`: the certificate's steps derived in the
+/// entering state by `derivation`, the target by `owed`.
+pub(crate) fn judge_owed(
+    state: &mut State<'_>,
+    derivation: &mut dyn Deriving,
+    point: Point,
+    owed: &mut dyn Owed,
+    steps: &[Step],
+) -> Result<Outcome, StateFailure> {
     // 1. Each step's formation and its multiplicity, in source order; a
     // named step's lookups and count are judged as it forms [PRF-2].
     let shapes = match shapes(steps) {
@@ -295,13 +381,13 @@ pub(crate) fn judge(
         Err(fault) => return Ok(fault.outcome()),
     };
     // 2. Redundancy: the basis decides the target with no step [DER-3].
-    if !steps.is_empty() && derivation.basis(state, point, &target.goal)? {
+    if !steps.is_empty() && owed.basis(state, derivation, point)? {
         return Ok(rejected(Prf1 {
-            node: target.node.clone(),
+            node: owed.node(),
             step: None,
             condition: Condition::Redundant,
             derivation: Some(Derivation {
-                goal: target.spelling.clone(),
+                goal: owed.spelling(),
                 disposition: Disposition::Redundant,
                 residual: Vec::new(),
             }),
@@ -436,18 +522,7 @@ pub(crate) fn judge(
         added.push(fact);
     }
     // 5. The target, with every step's relation added to its problem.
-    let posed = Goal {
-        claim: Claim::Relation(target.goal.clone()),
-        assuming: added,
-    };
-    let Some(judged) = derivation.judge(state, point, &posed)? else {
-        return Ok(Outcome::Unsupported("the derivation forms no problem of the target".to_owned()));
-    };
-    Ok(if judged.outcome == Derived::Proved {
-        Outcome::Holds
-    } else {
-        Outcome::TargetNotDerived(judged)
-    })
+    owed.derive(state, derivation, point, added)
 }
 
 fn rejected(payload: Prf1) -> Outcome {
