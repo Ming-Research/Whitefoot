@@ -69,9 +69,10 @@ private theorem foldl_keep {γ β : Type} {g : γ → β → γ} (I : γ → Pro
 section Evaluation
 
 mutual
-/-- `evalCV` reads the inventory only at a `known` type and at the types it
+/-- `evalCV` reads the inventory only at a `Known` type and at the types it
 descends to, where the two inventories agree. -/
-theorem evalCV_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) : ∀ (cv : CValue) (t : Ty), known p m t →
+theorem evalCV_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) :
+    ∀ (cv : CValue) (t : Ty), ModuleTables.Known (key p m) t →
     evalCV ((read p m).inventory pr l3) env cv t = evalCV (Inventory.ofProgram pr l3 p) env cv t
   | .ident x, t, kt => by
     simp only [evalCV, (h.rows t kt).1]
@@ -112,13 +113,16 @@ theorem evalCV_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) : ∀ (
   | .unitLit, t, _ => by cases t <;> simp [evalCV]
   | .unresolved _ _, t, _ => by cases t <;> simp [evalCV]
 
-theorem evalList_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) : ∀ (vs : List CValue) (e : Ty), known p m e →
+theorem evalList_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) :
+    ∀ (vs : List CValue) (e : Ty), ModuleTables.Known (key p m) e →
     evalList ((read p m).inventory pr l3) env vs e = evalList (Inventory.ofProgram pr l3 p) env vs e
   | [], _, _ => by simp only [evalList]
   | c :: cs, e, ke => by
     simp only [evalList, evalCV_agree h env c e ke, evalList_agree h env cs e ke]
 
-theorem evalFields_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) : ∀ (vs : List CValue) (ts : List Ty) (fault : CFault), (∀ t ∈ ts, known p m t) →
+theorem evalFields_agree (h : InventoryAgreement pr l3 p m) (env : ConstEnv) :
+    ∀ (vs : List CValue) (ts : List Ty) (fault : CFault),
+    (∀ t ∈ ts, ModuleTables.Known (key p m) t) →
     evalFields ((read p m).inventory pr l3) env vs ts fault =
       evalFields (Inventory.ofProgram pr l3 p) env vs ts fault
   | [], [], _, _ => by simp only [evalFields]
@@ -144,9 +148,9 @@ private theorem consts_def (inv : Inventory) (seed : ConstEnv) (items : List Con
     evalConsts inv seed items =
       (List.range items.length).foldl (fun env _ => items.foldl (passStep inv) env) seed := rfl
 
-/-- CONST-2's evaluation of consts whose types are `known`. -/
+/-- CONST-2's evaluation of consts whose types are `Known`. -/
 theorem consts_eq (h : InventoryAgreement pr l3 p m) {seed : ConstEnv} {items : List ConstItem}
-    (k : ∀ c ∈ items, known p m c.ty) :
+    (k : ∀ c ∈ items, ModuleTables.Known (key p m) c.ty) :
     evalConsts ((read p m).inventory pr l3) seed items = evalConsts (Inventory.ofProgram pr l3 p) seed items := by
   rw [consts_def, consts_def]
   have inner : ∀ env : ConstEnv,

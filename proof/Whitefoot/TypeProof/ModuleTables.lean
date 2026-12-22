@@ -167,9 +167,6 @@ end Head
 
 /-! ## Types that name only relevant identities -/
 
-/-- Every nominal a type names, at any depth, is relevant. -/
-def Known (rel : DeclId → Prop) (t : Ty) : Prop := ∀ id ∈ t.namedIn.map Prod.fst, rel id
-
 section Known
 variable {rel : DeclId → Prop}
 
@@ -752,7 +749,7 @@ end Places
 
 /-! ## The module's input -/
 
-open ModuleInput (read key known InventoryAgreement Tables)
+open ModuleInput (read key InventoryAgreement Tables)
 
 /-- Each type TYPE-2 starts from is one of the module's own declarations at
 its own parameters, so it names only that declaration. -/
@@ -806,7 +803,7 @@ structure Sources (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
   input : FieldParams ((read p m).inventory pr l3)
   whole : FieldParams (Inventory.ofProgram pr l3 p)
   items : ∀ n, (n = m ∨ n ∈ (read p m).interfaces) → ∀ other,
-    ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, known p m c.ty
+    ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, Known (key p m) c.ty
   starts : LayoutReports.starts ((read p m).inventory pr l3) (read p m).nominals m =
     LayoutReports.starts (Inventory.ofProgram pr l3 p) p.nominals m
   sites : LayoutReports.CorrespondOn
@@ -857,11 +854,11 @@ namespace Kernel
 
 open L3.ModuleInput (Checked Lookups Expansions)
 
-/-- The module's input gives `Sources` from the checks, the lookups of
-every unit module and the module's expansions. -/
+/-- The module's input gives `Sources` from the checks, the module's own
+lookups and its expansions. -/
 def ModuleTableInputs : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
-    (∀ n ∈ p.unitModules, Lookups pr l3 p n) → Expansions pr l3 p m →
+    Lookups pr l3 p m → Expansions pr l3 p m →
     L3.ModuleTables.Sources pr l3 p m
 
 /-- The tables and TYPE-2's reports of a module's input are the whole

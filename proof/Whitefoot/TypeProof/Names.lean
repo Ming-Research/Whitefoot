@@ -559,13 +559,13 @@ theorem checkedScope {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f 
 end L3.Names
 
 open L3.Names in
-theorem inventorySources : InventorySources := by
+theorem inventorySources_of (sources : ModuleReportSources) : InventorySources := by
   constructor
   · intro pr l3 p
     exact ⟨_, rows pr l3 p⟩
   intro pr l3 sel p u pass
   let inv := Inventory.ofProgram pr l3 p
-  have reports := moduleReportSources pr l3 sel p u pass
+  have reports := sources pr l3 sel p u pass
   have ok := fun m hm => (reports m hm).2.inventory
   have text := texts ok
   have ids : (inv.decls.map Prod.fst).Nodup :=

@@ -62,7 +62,7 @@ private def sources (sc : NameScope) : Bool :=
 #guard [false, true].all fun nested =>
   let sc := source true false nested
   sources sc && reads sc (entry false nested) &&
-    (bindingCycleFaults sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    (bindingCycleReports sc.pr sc.l3 sc.p sc.m).isEmpty &&
     (moduleDecls sc.p sc.m).any fun (f, d) =>
       let src := NameScope.of sc.pr sc.l3 sc.p sc.m f d
       d.name == "B" && (argumentFaults src).any fun (stage, r) =>
@@ -81,7 +81,7 @@ private def sources (sc : NameScope) : Bool :=
 private def cycleReports (nested : Bool) : Bool :=
   let sc := source true true nested
   bindingDeps sc sc.d == [.decl bundleModule "B"] &&
-    bindingCycleFaults sc.pr sc.l3 sc.p sc.m ==
+    bindingCycleReports sc.pr sc.l3 sc.p sc.m ==
       [(.semantic, condRej "FN-3" 7 (cat 40 64) ["C", "B"]),
        (.semantic, condRej "FN-3" 7 (cat 65 92) ["B", "C"])]
 
@@ -93,7 +93,7 @@ private def cycleReports (nested : Bool) : Bool :=
 private def noReturn (e : BindEntry) (condition : Nat) (payload : List String) : Bool :=
   let sc := scopeWith true e
   sources sc && !reads sc e && (bindingDeps sc sc.d).isEmpty &&
-    (bindingCycleFaults sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    (bindingCycleReports sc.pr sc.l3 sc.p sc.m).isEmpty &&
     argumentFaults sc == [(.semantic, condRej "FN-3" condition e.site payload)]
 
 private def absentMember (nested : Bool) : Bool :=

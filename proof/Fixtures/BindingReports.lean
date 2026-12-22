@@ -34,7 +34,7 @@ private def reported (localType : Bool) : Bool :=
   let bad := (Stage.semantic, condRej "FN-3" 3 (mainAt 20 30)
     ["Chosen", toString ["type"], toString ([] : List String)])
   bindingFaults src src.d == [bad] && (argumentFaults src).contains bad &&
-    (moduleStaged src.pr src.l3 src.p src.m).contains bad
+    (moduleReports src.pr src.l3 src.p src.m).contains bad
 
 #guard reported false
 #guard reported true
@@ -77,7 +77,7 @@ private def reported (advertised : Bool) : Bool :=
   let bad := nominalRejection (cat 29 38) clockId [] [.int 8 false]
   typeApplicationFault sc none (cat 29 38) (here "Clock") [tyP "u8"] == some bad &&
     applicationFaults sc sc.d == [bad] && (argumentFaults sc).contains bad &&
-    (moduleStaged sc.pr sc.l3 sc.p sc.m).contains bad
+    (moduleReports sc.pr sc.l3 sc.p sc.m).contains bad
 
 #guard reported false
 #guard reported true
@@ -103,7 +103,7 @@ private def conditionTwo (x : Staged) : Bool :=
 #guard
   let sc := bounded
   let bad := nominalRejection (cat 29 45) clockId [] [.nominal clockId []]
-  let staged := moduleStaged sc.pr sc.l3 sc.p sc.m
+  let staged := moduleReports sc.pr sc.l3 sc.p sc.m
   applicationFaults sc sc.d == [bad] && (argumentFaults sc).contains bad &&
     !(argumentFaults sc).any conditionTwo && staged.contains bad && !staged.any conditionTwo
 
