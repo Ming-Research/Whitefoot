@@ -1465,9 +1465,9 @@ value, whose arm binds both payload fields, then one that binds one of them in
 an empty arm. -/
 def payloadProbe (scrutinee first : String) : String :=
   declaredProbeMain [s!"  let m = choose(count: {first});", s!"  let o = wrap(count: {first});", "  let k = 0_u64;",
-    s!"  match {scrutinee} {{", "    Missing() => {", "      set k = 1_u64;", "    }",
+    s!"  match {scrutinee} \{", "    Missing() => {", "      set k = 1_u64;", "    }",
     "    Taken(amount: a, spare: b) => {", "      set k = a;", "      set k = b;", "    }", "  }",
-    s!"  match {scrutinee} {{", "    Missing() => {", "    }", "    Taken(amount: a, ..) => {", "    }", "  }"]
+    s!"  match {scrutinee} \{", "    Missing() => {", "    }", "    Taken(amount: a, ..) => {", "    }", "  }"]
 
 /-- A `match` in a loop: its arm reads and sets the payload of the enum it
 matches, by its place, and an empty arm binds a payload each iteration. -/
