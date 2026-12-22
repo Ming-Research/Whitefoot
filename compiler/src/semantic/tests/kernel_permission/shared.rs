@@ -52,7 +52,7 @@ fn either(steps: &str, body: &str) -> String {
 
 /// [PAR-3] a step that names the two iterations in one order separates the
 /// two places one write names in either, and the entries of one call's row:
-/// `cross(i, j)` says that the first iteration's `a` is not the second's
+/// `cross(j, i)` says that the second iteration's `a` is not the first's
 /// `b`, whichever iteration takes which.
 #[test]
 fn a_certificate_whose_steps_name_one_order_holds_through_a_two_way_reference() {
@@ -60,7 +60,7 @@ fn a_certificate_whose_steps_name_one_order_holds_through_a_two_way_reference() 
         "        set q^[m] = k;\n",
         "        if m != n {\n          put(cells: q, m: m, n: n);\n        }\n",
     ] {
-        let (apart, shown) = certified(&either("      use one_a(i, j);\n      use cross(i, j);\n", body), "scatter_either");
+        let (apart, shown) = certified(&either("      use one_a(i, j);\n      use cross(j, i);\n", body), "scatter_either");
         assert_eq!(apart, Some(Apart::Holds), "{body}: {shown}");
         let (apart, shown) = certified(&either("      use one_a(i, j);\n", body), "scatter_either");
         assert!(matches!(apart, Some(Apart::Rejects { .. })), "{body} without `cross`: {apart:?}: {shown}");

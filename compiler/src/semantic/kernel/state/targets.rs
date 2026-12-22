@@ -179,7 +179,8 @@ enum Origin {
 /// The places a construct names in the state's graph.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct Placed {
-    /// The places with a path, with what they name, one type for all of them.
+    /// The places with a path, with what the first of them names; the others
+    /// name the same to every step below ([`super::types::Types::one_referent`]).
     pub(super) node: Option<(PlaceId, Named)>,
     /// The roots of the places with none.
     pub(super) unresolved: Vec<IrRootId>,
@@ -479,7 +480,7 @@ impl State<'_> {
             let Some((node, named)) = arm.node else {
                 continue;
             };
-            if *names.get_or_insert(named) != named {
+            if !self.types.one_referent(*names.get_or_insert(named), named) {
                 return Err(StateFailure(format!(
                     "a joined reference names {names:?} in one arm and {named:?} in another"
                 )));

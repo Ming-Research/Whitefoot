@@ -1,14 +1,19 @@
 # Shared reference targets
 
-After a join a reference may name several places. The compiler lists each full
-path, and n levels of a two-way choice give 2^n paths. The question: which
+After a join a reference may name several places. Listing each full path gives
+2^n paths for n levels of a two-way choice. The question: which
 judgments can walk one shared graph of places instead, with the same answers,
 and what still grows when they do?
 
 Rejection criterion for the graph: one difference from the lists on any
 judgment, or a walk whose work is not polynomial in the graph.
 
-## What grows today (counts)
+The new checker's permission, its access lists and the writes it finds in a
+loop now walk such a graph (`compiler/src/semantic/place_graph.rs`), one
+position at a time. The active checker's structural comparison still lists
+paths.
+
+## What grew with the lists (counts)
 
 Counters in a scratch build of the compiler, on a descent of n two-way
 choices through nested structs. Runs 51121283921 (commit `86910d3e2`) and
@@ -39,8 +44,8 @@ union, and walks pairs of nodes, each pair once. It takes about 3 s.
 
 The walk judges each position on its own. That is how [OWN-7] of the draft,
 `stepJudge` in `proof/Whitefoot/Places.lean` and the structural checker judge.
-The new permission instead puts the conditions of every position of two paths
-into one problem. Over the corpus (9,270 functions of the conformance cases,
+The new permission did not when this was measured: it put the conditions of
+every position of two paths into one problem. Over the corpus (9,270 functions of the conformance cases,
 the standard library and the programs) no pair of paths was separated only by
 several positions together.
 
@@ -69,13 +74,15 @@ fn scatter_cells(row: &[u64], col: &[u64], g: &Array<Array<u64, 8>, 8>) -> resul
 }
 ```
 
-| Condition of `distinct` | Active checker | New checker today | Position by position [OWN-7] |
+| Condition of `distinct` | Active checker | New checker, positions together (`9d0f33905`) | New checker, position by position [OWN-7] |
 | --- | --- | --- | --- |
 | both equal, as above | rejects | holds | rejects |
 | the rows equal | accepts | holds | holds |
 | the columns equal | rejects | holds | holds |
 
-The last column is read from the rule, not run. Judging the positions together
+The last column is what the test
+`a_certificate_separates_by_one_position_and_not_by_two_together` holds the
+new checker to. Judging the positions together
 is sound for one pair of paths, so a later draft could admit the first program;
 over the shared graph it asks about whole paths, which is what the graph avoids
 listing.

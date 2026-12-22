@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 env:
-  BASE: 7691884ff9fa772ee4ec1be373de9c7410f6b06b
+  BASE: 60cfb41f7ecfaa60675dead632b347b35e5b1ff5
 jobs:
   verdicts:
     runs-on: ubuntu-24.04
