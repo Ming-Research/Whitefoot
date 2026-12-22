@@ -424,4 +424,103 @@ private def bothFaults (first : TyW) : List (String × Option String) :=
 #guard (bothFaults (tyP "u8")).contains ("FN-2", some "condition 2")
 #guard (bothFaults (tyN "Option" [tyN "Run" [tyP "u8"]])).contains ("FN-2", some "condition 2")
 
+/-! ## A declared type that does not read has no uses to compare [DIAG-4]
+
+The fault is reported where the type is written. What a use of the parameter,
+field or const holds is not known, so the use has nothing to disagree with. -/
+
+/-- A declared type that does not read, with the one rule that refuses it. -/
+private def unread : List (String × TyW) :=
+  [("FN-3", tagW (fnW "one" [tyP "u8"])), ("FN-3", tagW (fnW "missing")), ("TYPE-8", tyN "Option" [tyN "Run" [tyP "u8"]])]
+
+/-- Each program reports the fault of its declared type and nothing else. -/
+private def once (p : TyW → Program) : Bool :=
+  unread.all fun (rule, ty) => (reports (p ty)).map (·.1) == [rule]
+
+private def builtTag : StmtW := build "t" "Tag" "value" [fnW "one"] (one1 803) 800
+
+#guard once fun ty => program [takes ty] []
+-- `take(t: &t)`, whose parameter is written `t: &ty`.
+#guard once fun ty => program [takes ty] [builtTag, callTake "t" 830]
+-- `return t^.value;` and `return take(t: t);` of a parameter `t: &ty`.
+#guard once fun ty => program [.decl (fnView "first" { u8Sig with params := [refParam ty] }
+  [retAtom (rd "t" (cat 103 105) [.referent, .field "value"]) (cat 102 109)] (cat 100 101))] []
+#guard once fun ty => program [takes (tagW (fnW "one")), calls "mid" 100 [] [refParam ty]
+  (callW (here "take") (cat 103 108) [("t", rd "t" (cat 105 106))])] []
+-- `match o { Some(value: x) => { let y = x; } None() => {} }` of `o: ty`.
+#guard once fun ty => program [.decl (fnView "pick" { u8Sig with params := [{ name := "o", ty }] }
+  [stmt (.matchS (.atom (rd "o" (cat 103 104)))
+     [{ head := .variant "Some" [("value", "x")] false, inner := 0, site := cat 105 108 },
+      { head := .variant "None" [] false, inner := 1, site := cat 114 116 }]) (cat 102 120),
+   stmt (.letE "y" (.atom (rd "x" (cat 110 111)))) (cat 109 112) [0],
+   retAtom (one1 123) (cat 122 127)] (cat 100 101))] []
+
+/-- `struct Holder { inner: ty; }`. -/
+private def holder (ty : TyW) : ItemView := struct1 "Holder" [] [("inner", ty)] 100
+private def builtHolder : StmtW := build "h" "Holder" "inner" [] (rd "t" (cat 813 815)) 810
+
+-- `Holder(inner: t)`, then the field read, borrowed, stored and taken apart.
+#guard once fun ty => program [holder ty] [builtTag, builtHolder]
+#guard once fun ty => program [holder ty] [builtTag, builtHolder,
+  stmt (.letE "v" (.atom (rd "h" (cat 823 825) [.field "inner", .field "value"]))) (cat 820 829)]
+#guard once fun ty => program [holder ty, takes (tagW (fnW "one"))] [builtTag, builtHolder,
+  letCall "seen" (callW (here "take") (cat 821 828) [("t", .borrow (place "h" (cat 823 825) [.field "inner"]))]) (cat 820 829)]
+#guard once fun ty => program [holder ty] [builtTag, builtHolder,
+  stmt (.assign (place "h" (cat 822 823) [.field "inner"]) (.atom (one1 825)) true) (cat 820 829)]
+#guard once fun ty => program [holder ty, takes (tagW (fnW "one"))] [builtTag, builtHolder,
+  stmt (.letDestr (here "Holder") [] [("inner", "x")] false (place "h" (cat 823 824)) true) (cat 820 829), callTake "x" 830]
+
+private def tagValue (args : List TyW := [fnW "one"]) : List CVTok := [.construct (here "Tag") args none ["value"], .num 1 "u8"]
+private def item (name : String) (ty : TyW) (value : List CVTok) (a : Nat) : ItemView :=
+  .decl { kind := .constDecl, name, constTy := ty, cvalue := value, site := cat a (a + 9) }
+
+-- `const c: ty = Tag<fn one>(value: 1_u8);`, alone, named by a body and named
+-- by another const.
+#guard once fun ty => program [item "c" ty tagValue 200] []
+#guard once fun ty => program [item "c" ty tagValue 200, takes (tagW (fnW "one"))] [callTake "c" 830]
+#guard once fun ty => program [holder (tagW (fnW "one")), item "c" ty tagValue 200,
+  item "d" (tyN "Holder") [.construct (here "Holder") [] none ["inner"], .ident "c"] 220] []
+-- `const d: Holder = Holder(inner: Tag<fn one>(value: 1_u8));`.
+#guard once fun ty => program [holder ty, item "d" (tyN "Holder") (.construct (here "Holder") [] none ["inner"] :: tagValue) 220] []
+-- The list of a construction does not read, and its type does.
+#guard (reports (program [item "c" (tagW (fnW "one")) (tagValue [fnW "one" [tyP "u8"]]) 200] [])).map (·.1) == ["FN-3"]
+
+-- A fault beside an unread type is still reported: another argument, another
+-- const, and a const that is written.
+#guard (reports (program [u8Fn "two2" 100 [] [refParam (tagW (fnW "one" [tyP "u8"])) "t", { name := "n", ty := tyP "u8" }]]
+  [builtTag, letCall "r" (callW (here "two2") (cat 821 828)
+    [("t", .borrow (place "t" (cat 822 823))), ("n", lit "1" "u16" (cat 824 827))]) (cat 820 829)])).contains
+  ("TYPE-5", some "condition 4")
+#guard (reports (program [item "c" (tagW (fnW "one" [tyP "u8"])) tagValue 200, item "n" (tyP "u8") [.num 1 "u16"] 220] [])).any
+  (·.1 == "CONST-2")
+#guard (reports (program [item "c" (tagW (fnW "one" [tyP "u8"])) tagValue 200]
+  [stmt (.assign (place "c" (cat 802 803) [.field "value"]) (.atom (one1 805)) true) (cat 800 809)])).any (·.1 == "CONST-2")
+
+/-- Module `data` publishes `one`, `Tag` and `struct Holder { inner: Tag<fn
+one::<args>>; }`; the root module builds a `Holder` in a const and in `main`. -/
+private def heldElsewhere (args : List TyW) : Program :=
+  let name := fun n : String => pkgP ["data", n]
+  let at_ := fun a => (⟨dataIface, a, a + 5⟩ : Site)
+  let oneW : TyW := [.fnArg (name "one") 0]
+  let held : List CVTok := [.construct (name "Holder") [] none ["inner"], .construct (name "Tag") [oneW] none ["value"], .num 1 "u8"]
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [
+        .decl { kind := .func, name := "one", isPublic := true, doc := true, header := u8Sig, site := at_ 0 },
+        .decl { kind := .struct, name := "Tag", isPublic := true, site := at_ 10, header := { generics := [u8Formal "work"] },
+                fields := [{ name := "value", isPublic := true, ty := tyP "u8", site := at_ 16 }] },
+        .decl { kind := .struct, name := "Holder", isPublic := true, site := at_ 30,
+                fields := [{ name := "inner", isPublic := true, ty := tagW (fnW "one" args), site := at_ 36 }] }] }),
+     (dataSign, { items := [.decl (fnDef "one" dataSign 0 10 [retAtom (lit "2" "u8" (signAt 12 16)) (signAt 11 17)])] }),
+     (rootMain, { items := [exitAlias rootMain 0 4, exitFnAlias rootMain 5 9,
+        .decl { kind := .constDecl, name := "d", constTy := [.name (name "Holder") 0], cvalue := held, site := mainAt 20 40 },
+        .decl (mainDef rootMain 50 51
+          [letCall "t" { callW (name "Tag") (mainAt 61 68) [("value", lit "1" "u8" (mainAt 63 66))] with bare := [oneW] } (mainAt 60 69),
+           letCall "h" (callW (name "Holder") (mainAt 71 78) [("inner", rd "t" (mainAt 73 75))]) (mainAt 70 79),
+           exitWith "0" (mainAt 80 90)])] }),
+     (rootIface, rootInterface rootIface)]
+
+#guard Chapter6Testing.accepted (heldElsewhere [])
+#guard !Chapter6Testing.accepted (heldElsewhere [tyP "u8"])
+#guard (reports (heldElsewhere [tyP "u8"])).isEmpty
+
 end Kernel.Modules.Fixtures.NominalFunctionsTesting
