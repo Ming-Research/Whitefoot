@@ -1926,6 +1926,127 @@ static void borrowed_phase_end(void) {
         wf__shared_free(borrowed_e);
 }
 
+/* The write of a borrowed hold (bridge.c's give-back path): watcher A waits
+ * for word0 == 1, which only the borrower writes. Thread H holds X while P
+ * parks behind it and wakes P in vain twice, then, with P's driver held by a
+ * context, H unlocks, which hands X to P, borrows that hold as a statement
+ * holding earlier locks does, writes word0 = 1 and gives the hold back. That
+ * give-back alone wakes A: neither P nor H writes X anywhere else. It uses
+ * the gate and the suspension count of the borrowed rescan case. */
+static unsigned written_a_parks, written_a_done, written_p_done;
+
+static void *written_h_thread(void *arg) {
+    (void)arg;
+    unsigned spins = 0u;
+    wf__shared_take(borrowed_x, 1u);
+    atomic_store(&borrowed_h_holds, 1);
+    for (uint64_t wake = 1u; wake <= VAIN_WAKES + 1u; ++wake) {
+        while (atomic_load(&borrowed_p_suspends) != wake) {
+            borrowed_bound("P did not park behind H (suspends, wake)", atomic_load(&borrowed_p_suspends), wake);
+            relax(&spins);
+        }
+        atomic_store(&borrowed_gate, 1);
+        while (!atomic_load(&borrowed_gate_seen))
+            relax(&spins);
+        wf__shared_unlock_unwritten(borrowed_x, 1u);
+        uint64_t lent_before = atomic_load(&lent);
+        wf__shared_take(borrowed_x, 1u);
+        if (wake <= VAIN_WAKES) {
+            atomic_store(&borrowed_gate, 0);
+            continue;
+        }
+        if (atomic_load(&lent) - lent_before != 1u)
+            fail("H did not borrow the hold handed to P (lent, expected)", atomic_load(&lent) - lent_before, 1);
+        state_of(borrowed_x)[0] = 1u;
+        uint64_t ready = atomic_load(&watch_ready);
+        wf__shared_unlock(borrowed_x, 1u);
+        if (atomic_load(&watch_ready) - ready != 1u)
+            fail("a borrowed hold's release after a write did not wake the watcher of that write (woken, expected)",
+                 atomic_load(&watch_ready) - ready, 1);
+        atomic_store(&borrowed_gate, 0);
+    }
+    return NULL;
+}
+
+static void written_a_step(test_frame *f) {
+    if (wf__shared_acquire(borrowed_x, 1u, f))
+        return;
+    if (state_of(borrowed_x)[0] == 1u) {
+        written_a_done = 1u;
+        wf__shared_unlock_unwritten(borrowed_x, 1u);
+        f->done = 1;
+        return;
+    }
+    written_a_parks += 1u;
+    if (!wf__shared_watch(borrowed_x, 1u, f, &borrowed_a_test, "waits for a native shared-object guard"))
+        fail("A's park answered at once (parks, expected)", written_a_parks, 0);
+}
+
+/* P asks for X once H holds it, and counts each real park. */
+static void written_p_step(test_frame *f) {
+    unsigned looks = 0u;
+    if (!f->begun) {
+        while (!atomic_load(&borrowed_h_holds) || looks >= 32u) {
+            borrowed_bound("H never held X for P (A's parks, looks)", written_a_parks, looks);
+            looks += 1u;
+            if (borrowed_pass(f))
+                return;
+        }
+        f->begun = 1;
+    }
+    if (wf__shared_acquire(borrowed_x, 1u, f)) {
+        atomic_fetch_add(&borrowed_p_suspends, 1);
+        return;
+    }
+    if (state_of(borrowed_x)[0] != 1u)
+        fail("P took X before the borrower's write (word0, expected)", state_of(borrowed_x)[0], 1);
+    written_p_done = 1u;
+    wf__shared_unlock_unwritten(borrowed_x, 1u);
+    f->done = 1;
+}
+
+static void written_r_step(test_frame *f) {
+    if (!f->begun) {
+        if (written_a_parks != 1u)
+            fail("A had not parked before R ran (parks, expected)", written_a_parks, 1);
+        pthread_create(&borrowed_holder, NULL, written_h_thread, NULL);
+        f->begun = 1;
+    }
+    while (!written_a_done || !written_p_done) {
+        borrowed_bound("the written borrow case did not finish (A done, P done)", written_a_done, written_p_done);
+        if (borrowed_pass(f))
+            return;
+    }
+    f->done = 1;
+}
+
+static void written_phase_begin(test_frame *root) {
+    clock_gettime(CLOCK_MONOTONIC, &borrowed_started);
+    atomic_store(&guard_now, 1u);
+    atomic_store(&woken, 0);
+    atomic_store(&borrowed_gate, 0);
+    atomic_store(&borrowed_gate_seen, 0);
+    atomic_store(&borrowed_h_holds, 0);
+    atomic_store(&borrowed_p_suspends, 0);
+    written_a_parks = written_a_done = written_p_done = 0u;
+    wake_equal(&borrowed_a_test, 1u);
+    borrowed_x = wf__shared_new(sizeof(uint64_t));
+    state_of(borrowed_x)[0] = 0u;
+    launch(root, written_a_step);
+    launch(root, written_p_step);
+    launch(root, written_r_step);
+}
+
+static void written_phase_end(void) {
+    pthread_join(borrowed_holder, NULL);
+    if (!written_a_done || !written_p_done || written_a_parks != 1u
+        || atomic_load(&borrowed_p_suspends) != VAIN_WAKES + 1u)
+        fail("the written borrow case did not finish as expected (A's parks, P's suspends)", written_a_parks,
+             atomic_load(&borrowed_p_suspends));
+    if (wf__shared_release(borrowed_x))
+        wf__shared_free(borrowed_x);
+}
+
 /* The object phase's contexts and threads, then the guard and turn phases, each
  * joined before its checks; a resumed root starts here again. */
 static void root_step(test_frame *f) {
@@ -1948,7 +2069,8 @@ static void root_step(test_frame *f) {
          * group-release catches a group release that gives up a member no
          * target may write as written; rescan-borrowed catches a borrowed
          * hold's release that drops the rescan a write during its
-         * notification marked. */
+         * notification marked; written-borrowed catches a borrowed hold's
+         * release that wakes no watcher of what the borrower wrote. */
         if (selected_case != NULL) {
             if (!strcmp(selected_case, "handoff") || !strcmp(selected_case, "newcomer")) {
                 root_phase = 3;
@@ -1981,6 +2103,9 @@ static void root_step(test_frame *f) {
             } else if (!strcmp(selected_case, "rescan-borrowed")) {
                 root_phase = 15;
                 borrowed_phase_begin(f);
+            } else if (!strcmp(selected_case, "written-borrowed")) {
+                root_phase = 17;
+                written_phase_begin(f);
             } else {
                 fail("unknown SHARED_OBJECT_TEST_CASE", 0, 0);
             }
@@ -2124,6 +2249,16 @@ static void root_step(test_frame *f) {
     }
     if (root_phase == 16) {
         callback_phase_end();
+        if (selected_case != NULL) {
+            f->done = 1;
+            return;
+        }
+        root_phase = 17;
+        written_phase_begin(f);
+        if (wf__context_join_wait(f->group, f, "waits to join a native test context")) return;
+    }
+    if (root_phase == 17) {
+        written_phase_end();
         f->done = 1;
         return;
     }

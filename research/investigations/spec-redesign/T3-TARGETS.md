@@ -94,21 +94,34 @@ Each line is a ledger line; the block named moves it into `ledger/t3.jsonl`. The
 `research/investigations/spec-redesign/T3-READY-LINES.jsonl`, one per line in the ledger's own form, sorted by case.
 `cat T3-READY-LINES.jsonl >> tests/conformance/next/ledger/t3.jsonl` moves all of them; a block moves the lines it
 reaches. Their sources are in `tests/conformance/next/cases/` (the cases new to the redesigned language) or in
-`tests/conformance/cases/` (the cases of the manifest). A line reached by C4 fact sources is reached once #796 answers
-those sources (C4, #471) by the one derivation (C3, #470), and #796 moves it: C2, C3 and C4 are on main without that,
-and the draft front end reaches none of these lines.
+`tests/conformance/cases/` (the cases of the manifest).
 
-### 4.1 Cases of the manifest (59)
+#796 answered C4's sources by C3's one derivation and let the new checker decide, under the draft's rules, each
+function whose records it answers. Its temporary ready-line walk (fast run 48028590890, commit c055500a0) reached six
+lines of section 4.2, which moved into `t3.jsonl`: `ent2-pos-indexed-writable-goal-datum`,
+`ent2-pos-placement-indexed-writable-field`, `-placement-moved-owned-integer-field`, `-placement-range-writable-field`,
+`ent5-pos-element-reference-selector-alias` and `ent5-pos-element-set-rhs-selector-write`. For every other line that
+named C2, C3 and C4, the last column now gives the verdict the draft's rules give on that commit and what the line
+waits for. Twelve entries of `t3.jsonl` that the new checker did not reach moved out of the ledger, with every
+other family's, to `NEW-CHECKER-PENDING.md`; ten are there still, and `type11-neg-received-value-keeps-debt` and
+`type11-pos-call-result-sealed-at-receiver` reached their targets in #796's fourth judgment of them (fast run
+48118630365) and are back in `t3.jsonl`.
+
+#842 let the new checker decide, under the draft's rules, functions with local and loop header invariants and
+certificates. 41 lines then reached their targets and moved into `t3.jsonl`, their rows deleted below: 26 that this
+widening reaches (the `inv1-neg-l0-*` and `prf1-*` lines) and 15 that #796's later merges had already brought within
+reach (the `call4-pos-*`, `fn10-neg-*`, `fn8-neg-*`, `fn9-neg-return-*`, `rel1-*` and four `type11-*` lines).
+By class: 22 `new-case`, 7 `now-redundant`, 5 `derivation-stronger`, 5 `renumbered` and 2 `transfer-keeps-facts`.
+The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`). #842 also added the witnesses of its older
+reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cases below and the redesigned target of
+`fn9-neg-enum-generic-nondata-instance` wait here, each row saying for what.
+
+### 4.1 Cases of the manifest (41)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `fn10-neg-reference-requires` | `renumbered` | reject FN-10 | C5 and C12 (the checker that reports the new rule id) |
-| `fn10-neg-release-requires` | `renumbered` | reject FN-10 | C5 and C12 (the checker that reports the new rule id) |
 | `fn8-neg-disjunctive-guard-through-rebound-alias` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `fn8-neg-formal-requirement-place-unbounded-subscript` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
-| `fn8-neg-guard-through-rebound-local-holder` | `derivation-stronger` | accept | C2 state and C3 derivation |
-| `fn8-neg-old-holder-guard-through-original-target` | `derivation-stronger` | accept | C2 state and C3 derivation |
-| `fn8-neg-requires-non-bool-check` | `renumbered` | reject REL-5 | C5 and C12 (the checker that reports the new rule id) |
 | `fn8-neg-requires-noncopy-cvt-local` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-affine-composite-unit-coefficient` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-affine-parameter-coefficient` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
@@ -117,6 +130,7 @@ and the draft front end reaches none of these lines.
 | `fn9-neg-entry-page-selector-past-entry-pages` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-entry-place-subscript-past-entry-length` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-enum-field-without-data` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
+| `fn9-neg-enum-generic-nondata-instance` | `relation-shape-widened` | run 0 | the entry in `t3.jsonl` keeps the reached [REL-6] beside an obligation pair; the active formation refuses the routed postcondition at the Bool instance at [FN-9]; waits for the switch (item 480) [REL-3, OP-16] |
 | `fn9-neg-exit-place-subscript-past-exit-length` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
 | `fn9-neg-formal-subscript-place-unbounded` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
@@ -125,8 +139,6 @@ and the draft front end reaches none of these lines.
 | `fn9-neg-range-place-guard-after-rebinding` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-range-place-subscript-past-entry-range` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-readonly-field-below-subscript-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-return-call-result` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
-| `fn9-neg-return-subscript-element` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
 | `fn9-neg-routed-formal-subscript-selected-return` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-scaled-result-field-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-a-subscript-inside-an-invariant-owes-its-bound` | `renumbered` | reject REL-6 | C7 invariants (INV-2) with C3 |
@@ -137,51 +149,33 @@ and the draft front end reaches none of these lines.
 | `inv1-neg-head-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-header-invariant-moving-index-write` | `renumbered` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
-| `inv1-neg-l0-join-missing` | `derivation-stronger` | accept | C2 state and C3 derivation |
-| `inv1-neg-l0-scaled` | `derivation-stronger` | accept | C2 state and C3 derivation |
-| `inv1-neg-l0-three-term` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `inv1-neg-len-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-fact-killed-by-write` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
-| `prf1-neg-inexact-combination` | `renumbered` | reject REL-6 | C8 redundancy (the basis of C3) |
 | `prf1-neg-literal-factor-zero` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-wrapped-index-certificate` | `renumbered` | reject REL-6 | C8 redundancy (the basis of C3) |
 | `prf1-pos-active-scaled-header-reference` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-in-header-body` | C8 redundancy (the basis of C3) |
 | `prf1-pos-chained-weighted-certificates` | `now-redundant` | removed, replaced by `prf1-pos-chained-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
-| `prf1-pos-explicit-affine-proof` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
 | `prf1-pos-explicit-factor` | `now-redundant` | removed, replaced by `prf1-pos-explicit-factor-without-certificate` | C8 redundancy (the basis of C3) |
-| `prf1-pos-full-use-capacity` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
-| `prf1-pos-measure-named-field-factor` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
 | `prf1-pos-mixed-named-and-relation` | `now-redundant` | removed, replaced by `prf1-pos-mixed-named-and-relation-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-multiplied-relation-use` | `now-redundant` | removed, replaced by `prf1-pos-multiplied-relation-use-without-certificate` | C8 redundancy (the basis of C3) |
-| `prf1-pos-one-proof-many-consumers` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
-| `prf1-pos-proof-to-postcondition` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
-| `prf1-pos-reprove-replacement-image` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
 | `prf1-pos-scaled-certificate-after-exhaustion` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-after-exhaustion` | C8 redundancy (the basis of C3) |
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (113)
+### 4.2 New cases (98)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `call4-pos-indexed-writable-set-result` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `call4-pos-result-field-stored-in-array-element` | `new-case` | run 9 | C2 state, C3 derivation and C4 fact sources |
 | `eff5-neg-ordinary-element-contract-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
 | `eff5-neg-ordinary-element-selector-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
-| `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `eff5-pos-ordinary-element-selector-separate` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-counted-subscript-endpoint` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-indexed-aggregate-goal-datum` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-indexed-writable-goal-datum` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-placement-entries-writable-payload-field` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-placement-indexed-writable-field` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-placement-moved-owned-integer-field` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-placement-page-writable-field` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-placement-range-writable-field` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-placement-segment-writable-field` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent2-pos-writable-field-below-subscript-endpoint` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
+| `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `eff5-pos-ordinary-element-selector-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `ent2-pos-counted-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
+| `ent2-pos-indexed-aggregate-goal-datum` | `new-case` | accept | the new checker rejects at [OP-17]: `ref^.len.value +defined 254_u8` is not derived, the field read back through the reference not being the written value; waits for C4 (`NEW-CHECKER-PENDING.md` names the family of such reads) |
+| `ent2-pos-placement-entries-writable-payload-field` | `new-case` | accept | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write, so `cell^.value +defined 254_u8` is not derived; waits for C4 |
+| `ent2-pos-placement-page-writable-field` | `new-case` | accept | rejected at [OP-2] as the active checker rejects it: `probe` keeps the active verdict because the subscript of its own requirement, owed in its entry state [REL-3, REL-4], is a record the new checker does not answer; waits for C5 |
+| `ent2-pos-placement-segment-writable-field` | `new-case` | accept | rejected at [OP-2] as the active checker rejects it: `probe` keeps the active verdict because the subscript of its own requirement, owed in its entry state [REL-3, REL-4], is a record the new checker does not answer; waits for C5 |
+| `ent2-pos-writable-field-below-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
 | `ent5-neg-element-array-replacement-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-consumed-owner-reset` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-holder-reassignment-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
@@ -193,61 +187,55 @@ and the draft front end reaches none of these lines.
 | `ent5-neg-element-unproved-alias-write-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-unproved-index-write-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-loop-head-sibling-element-measure` | `new-case` | reject OP-4 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-pos-element-copy-retains-old-value` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent5-pos-element-reference-selector-alias` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `ent5-pos-element-set-rhs-selector-write` | `new-case` | run 0 | C2 state, C3 derivation and C4 fact sources |
-| `ent5-pos-element-sibling-and-distinct-writes` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn8-pos-element-aggregate-definition-selector` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn8-pos-element-computed-definition-selector` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn8-pos-element-projected-named-const-selector` | `new-case` | run 0 | C2 state, C3 derivation and C4 fact sources |
-| `fn8-pos-element-read-offset-subscripted` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn8-pos-element-requirement-call-substitution` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn8-pos-ordinary-element-offsets` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn8-pos-writable-field-below-subscript-requirement` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn9-pos-element-exit-publication-two-indices` | `new-case` | run 0 | C2 state, C3 derivation and C4 fact sources |
-| `fn9-pos-element-projected-selector-publication` | `new-case` | run 0 | C2 state, C3 derivation and C4 fact sources |
-| `fn9-pos-element-projected-selector-writeback` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn9-pos-element-selector-index-actual` | `new-case` | run 0 | C2 state, C3 derivation and C4 fact sources |
-| `fn9-pos-element-selector-reassigned` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn9-pos-owned-result-element` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn9-pos-readonly-field-below-subscript-relation` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `fn9-pos-routed-element-forwarded-error-exclusion` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
+| `ent5-pos-element-copy-retains-old-value` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `ent5-pos-element-sibling-and-distinct-writes` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn4-neg-an-actual-guaranteeing-less-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |
+| `fn4-neg-an-actual-requiring-more-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |
+| `fn4-pos-a-range-guarantee-bound-to-a-function-formal` | `new-case` | accept | the active front end refuses the formal's range clause at [RANGE-1], and the new checker stops at `Unsupported::FormalContract`; waits for the switch (item 480) |
+| `fn8-pos-element-aggregate-definition-selector` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn8-pos-element-computed-definition-selector` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn8-pos-element-projected-named-const-selector` | `new-case` | run 0 | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn8-pos-element-read-offset-subscripted` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn8-pos-element-requirement-call-substitution` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn8-pos-ordinary-element-offsets` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn8-pos-writable-field-below-subscript-requirement` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn9-pos-element-exit-publication-two-indices` | `new-case` | run 0 | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `fn9-pos-element-projected-selector-publication` | `new-case` | run 0 | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `fn9-pos-element-projected-selector-writeback` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `fn9-pos-element-selector-index-actual` | `new-case` | run 0 | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `fn9-pos-element-selector-reassigned` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `fn9-pos-owned-result-element` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `fn9-pos-readonly-field-below-subscript-relation` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `fn9-pos-routed-element-forwarded-error-exclusion` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
+| `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
+| `msr6-neg-a-const-generic-local-invariant-past-the-end` | `new-case` | reject REL-6 | the invariant's subscript records are unanswered (`NoInstruction`), so the active [OP-4] stands; waits for item 1669, which answers a read's definedness inside an invariant [REL-4] |
 | `op4-neg-indexed-exit-measure-after-shrink` | `new-case` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
-| `prf1-pos-chained-weighted-premises-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-explicit-affine-proof-without-certificate` | `new-case` | run 0 | C8 redundancy (the basis of C3) |
-| `prf1-pos-explicit-factor-without-certificate` | `new-case` | run 0 | C8 redundancy (the basis of C3) |
-| `prf1-pos-full-use-capacity-nonredundant` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-measure-named-field-factor-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-mixed-named-and-relation-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-multiplied-relation-use-without-certificate` | `new-case` | run 0 | C8 redundancy (the basis of C3) |
-| `prf1-pos-one-proof-many-consumers-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-proof-to-postcondition-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-reprove-replacement-image-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-scaled-invariant-after-exhaustion` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-scaled-invariant-in-header-body` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-three-weighted-premises-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `prf1-pos-write-after-scaled-invariant` | `new-case` | accept | C8 redundancy (the basis of C3) |
-| `rel1-neg-requirement-bool-disequality-unproved` | `new-case` | reject REL-6 | C5 relation language (formation in a range clause) with S2 grammar |
+| `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
+| `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
+| `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
+| `rel1-pos-a-variant-requirement` | `new-case` | accept | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-loop-invariant-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-postcondition-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-range-clause-bool-disequality` | `new-case` | accept | C5 relation language (formation in a range clause) with S2 grammar |
 | `rel1-pos-requirement-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-requirement-enum-disequality` | `new-case` | accept | C5 relation language |
-| `rel1-pos-requirement-struct-disequality` | `new-case` | accept | C5 relation language |
-| `rel2-pos-ensures-sum-of-two-entry-lengths` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
+| `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
+| `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
+| `rel2-pos-ensures-sum-of-two-entry-lengths` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
+| `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
+| `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
+| `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
 | `type11-neg-atomic-recursive-value` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-construction-operand-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-container-element-broken-across-iterations` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-container-element-mutated` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-give-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-neg-measure-read-keeps-debt` | `new-case` | reject OP-4 | C7 invariants (INV-2) with C3 |
 | `type11-neg-move-up-list-keeps-debt` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-option-payload-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-payload-field-check-redundant` | `new-case` | reject OP-5 | C7 invariants (INV-2) with C3 |
@@ -258,7 +246,6 @@ and the draft front end reaches none of these lines.
 | `type11-neg-shared-close-result-stored-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-swap-below-level-becomes-cover` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `type11-neg-unknown-position-whole-container` | `new-case` | reject REL-6 | C7 invariants (INV-2) with C3 |
-| `type11-pos-box-content` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-container-element` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-enum-payload-struct-field` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-generic-arena` | `new-case` | accept | C7 invariants (INV-2) with C3 |
@@ -270,9 +257,7 @@ and the draft front end reaches none of these lines.
 | `type11-pos-joined-reference-swap-write-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-loop-reference-restored` | `new-case` | run 3 | C7 invariants (INV-2) with C3 |
 | `type11-pos-measure-read-sealed` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-nested-inner-outer` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-option-payload-field` | `new-case` | accept | C7 invariants (INV-2) with C3 |
-| `type11-pos-received-value-sealed` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-reference-two-targets-restored` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-release-broken` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `type11-pos-shared-close-state-own-invariant` | `new-case` | accept | C7 invariants (INV-2) with C3 |

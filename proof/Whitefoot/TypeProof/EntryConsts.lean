@@ -105,6 +105,35 @@ private theorem symbolic {sc : NameScope} {pt : Point} {s : Site} {c : ConstW} {
         cases hx : x.closed <;> cases hy : y.closed <;>
           simp [term_symbolic left, term_symbolic right, CArg.closed, hx, hy]
 
+/-- An expression holding a parameter has no input in the empty vector. -/
+theorem inputsReady_nil {a : CArg} (h : a.closed = false) : a.inputsReady [] = false := by
+  induction a with
+  | lit | named => simp [CArg.closed] at h
+  | param => simp [CArg.inputsReady]
+  | op o x y ihx ihy =>
+    cases hx : x.closed
+    · simp [CArg.inputsReady, ihx hx]
+    · cases hy : y.closed
+      · simp [CArg.inputsReady, ihy hy]
+      · simp [CArg.closed, hx, hy] at h
+
+/-- A declaration with no generic parameters asks no const question at
+the empty vector: a symbolic slot names a parameter, which that vector
+does not supply. -/
+theorem constQuestions_nil (sc : NameScope) (h : sc.d.header.generics = []) :
+    constQuestions sc [] = [] := by
+  simp only [constQuestions, h, List.flatMap_nil, List.append_nil, localConstQuestions]
+  apply List.filterMap_eq_nil_iff.mpr
+  intro slot _
+  split
+  next sym =>
+    cases elaborated : elabConst slot.source slot.point slot.sites.argument slot.value with
+    | error => simp [Except.toOption]
+    | ok a =>
+      have ready := inputsReady_nil ((symbolic elaborated).mp sym)
+      simp [Except.toOption, ready]
+  next => rfl
+
 /-- Changing the site keeps successful elaboration and the complete
 evaluation result. Lookup failures may carry different diagnostics. -/
 theorem const_instance_site (roles : LookupByRoleOnly) (slot : ConstSlot) (σ : List CArg) :
@@ -137,7 +166,7 @@ private theorem fault_iff (slot : ConstSlot) (ty : Ty) (a : CArg) (bad : Rejecti
   | none => simp
   | some result => cases result <;> simp [condRej, eq_comm]
 
-private def Fails (σ : List CArg) (slot : ConstSlot) (ty : Ty) (bad : Rejection) : Prop :=
+def Fails (σ : List CArg) (slot : ConstSlot) (ty : Ty) (bad : Rejection) : Prop :=
   let site := slot.sites.argument
   ∃ a fault, elabConst slot.source slot.point site slot.value = .ok a ∧ a.closed = false ∧
     ConstInputs σ a ∧
@@ -146,32 +175,32 @@ private def Fails (σ : List CArg) (slot : ConstSlot) (ty : Ty) (bad : Rejection
 
 -- Look up the declared receiver before specializing coverage to a type.
 -- A zero divisor alone says nothing about the existence of a receiver.
-private theorem written_of_slot {src : NameScope} {errors : List Staged}
+theorem written_of_slot {src : NameScope} {errors : List Staged}
     (coverage : ConstCoverage src errors) (facts : ConstApplicationFacts src)
     {slot : ConstSlot} {a : CArg} (mem : slot ∈ src.d.constSlots src)
-    (elaborated : elabConst slot.source slot.point slot.sites.argument slot.value = .ok a)
-    (sym : a.closed = false) : ∃ ty, WrittenConst src slot ty := by
+    (elaborated : elabConst slot.source slot.point slot.sites.argument slot.value = .ok a) :
+    ∃ ty, WrittenConst src slot ty := by
   obtain ⟨pt, s, dom, q, items, app⟩ := constApplication_of_mem mem
   obtain ⟨agree, inputs, ⟨xs, expanded⟩, receiver⟩ :=
-    facts slot a elaborated sym (.inl mem) pt s dom q items app
+    facts slot a elaborated (.inl mem) pt s dom q items app
   obtain ⟨ty, receives⟩ := receiver mem
   obtain ⟨_, lookup, trace⟩ := coverage.2.2 _ _ _ _ _ _ _ app
   have recv := (lookup agree slot mem rfl rfl ty).mpr receives
   have typed := (trace inputs xs expanded).2.2 agree slot ty rfl rfl
   exact ⟨ty, typed.1.mp ⟨mem, recv⟩⟩
 
-private theorem slot_of_written {src : NameScope} {errors : List Staged}
+theorem slot_of_written {src : NameScope} {errors : List Staged}
     (coverage : ConstCoverage src errors) (facts : ConstApplicationFacts src)
     {slot : ConstSlot} {a : CArg} {ty : Ty} (written : WrittenConst src slot ty)
-    (elaborated : elabConst slot.source slot.point slot.sites.argument slot.value = .ok a)
-    (sym : a.closed = false) : slot ∈ src.d.constSlots src := by
+    (elaborated : elabConst slot.source slot.point slot.sites.argument slot.value = .ok a) :
+    slot ∈ src.d.constSlots src := by
   obtain ⟨pt, s, dom, q, items, app, _⟩ := written.2
   obtain ⟨agree, inputs, ⟨xs, expanded⟩, _⟩ :=
-    facts slot a elaborated sym (.inr ⟨ty, written⟩) pt s dom q items app
+    facts slot a elaborated (.inr ⟨ty, written⟩) pt s dom q items app
   have trace := (coverage.2.2 _ _ _ _ _ _ _ app).2.2 inputs xs expanded
   exact ((trace.2.2 agree slot ty rfl rfl).1.mpr written).1
 
-private theorem local_failure {src : NameScope} {errors : List Staged}
+theorem local_failure {src : NameScope} {errors : List Staged}
     (coverage : ConstCoverage src errors) (facts : ConstApplicationFacts src)
     (σ : List CArg) (bad : Rejection) :
     bad ∈ localConstQuestions src σ ↔ ∃ slot ty, WrittenConst src slot ty ∧ Fails σ slot ty bad := by
@@ -188,13 +217,13 @@ private theorem local_failure {src : NameScope} {errors : List Staged}
         split at report
         next ready =>
           have openArg := (symbolic elaborated).mp sym
-          obtain ⟨ty, written⟩ := written_of_slot coverage facts mem elaborated openArg
+          obtain ⟨ty, written⟩ := written_of_slot coverage facts mem elaborated
           obtain ⟨fault, eval, eq⟩ := (fault_iff slot ty (a.subst σ) bad written.1).mp report
           exact ⟨slot, ty, written, a, fault, elaborated, openArg, (inputsReady_iff σ a).mp ready, eval, eq⟩
         next => cases report
     next => cases report
   · rintro ⟨slot, ty, written, a, fault, elaborated, sym, inputs, eval, eq⟩
-    refine ⟨slot, slot_of_written coverage facts written elaborated sym, ?_⟩
+    refine ⟨slot, slot_of_written coverage facts written elaborated, ?_⟩
     dsimp only
     simp only [(symbolic elaborated).mpr sym, ↓reduceIte, elaborated, Except.toOption, Option.bind_some,
       (inputsReady_iff σ a).mpr inputs]
@@ -219,7 +248,7 @@ private theorem member_source {g : Generic} {r : DeclRef} {src : NameScope}
     · cases h
   · cases h
 
-private theorem context_coverage (applications : ConstApplications pr l3 p)
+theorem context_coverage (applications : ConstApplications pr l3 p)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
     {ρ src σ} (ctx : ConstContext (NameScope.of pr l3 p m f d) ρ src σ) :
     ConstApplicationFacts src ∧ ConstCoverage src (moduleStaged pr l3 p src.m) := by
@@ -246,14 +275,41 @@ private theorem context_coverage (applications : ConstApplications pr l3 p)
     exact ⟨applications src.m home src.f src.d listed,
       (constArgumentSources pr l3 p src.m home src.f src.d listed).2.2.2⟩
 
+/-- The source of a context is a declaration of the unit: the template
+itself, or the declaration of an interface it introduces (#1318). -/
+theorem context_record {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
+    {ρ src σ} (ctx : ConstContext (NameScope.of pr l3 p m f d) ρ src σ) :
+    src.m ∈ p.unitModules ∧ (src.f, src.d) ∈ moduleDecls p src.m ∧
+      src = NameScope.of pr l3 p src.m src.f src.d := by
+  rcases ctx with ⟨rfl, rfl⟩ | ⟨gi, g, r, index, _, group, rfl⟩
+  · exact ⟨hm, hd, rfl⟩
+  cases bound : Modules.boundUnit p with
+  | reject | input => simp [Modules.Program.unitModules, bound] at hm
+  | ok u =>
+    have localScope : Selection.InUnit u (NameScope.of pr l3 p m f d) := by
+      obtain ⟨file, hf, h⟩ := List.mem_flatMap.mp hd
+      obtain ⟨decl, mem, eq⟩ := List.mem_map.mp h
+      cases eq
+      simp only [Modules.Program.unitModules, bound] at hm
+      exact ⟨bound, hm, hf, mem⟩
+    have v := localScope.member (List.mem_of_getElem? index) group
+    have eq : src = NameScope.of pr l3 p src.m src.f src.d := member_source group
+    have program : src.p = p := congrArg NameScope.p eq
+    have home : src.m ∈ p.unitModules := by
+      simpa only [Modules.Program.unitModules, bound] using v.home
+    have listed : (src.f, src.d) ∈ moduleDecls p src.m := by
+      rw [← program]
+      exact List.mem_flatMap.mpr ⟨_, v.file, List.mem_map.mpr ⟨_, v.decl, rfl⟩⟩
+    exact ⟨home, listed, eq⟩
+
 /-! ## The arity of each incoming vector -/
 
-private theorem const_length {xs : List Argument} (kinds : xs.map Argument.kind = header sc) :
+theorem const_length {xs : List Argument} (kinds : xs.map Argument.kind = header sc) :
     (constants xs).length = (constBinders sc.d.header.generics).length := by
-  rw [(PartsWalk.counts xs).2, kinds, PartTypes.header_consts]
+  rw [(argument_counts xs).2, kinds, PartTypes.header_consts]
   rfl
 
-private theorem requested_source {i : Instance} {d : NominalDemand}
+theorem requested_source {i : Instance} {d : NominalDemand}
     (request : Requested pr l3 p i d) : ∃ a, Demands pr l3 p a d := by
   cases request with
   | argument _ _ _ h _ | inferred _ _ _ _ h _ | written _ _ _ _ _ _ _ _ h _
@@ -261,7 +317,7 @@ private theorem requested_source {i : Instance} {d : NominalDemand}
 
 /-- A program nominal has no omitted capacity. The inventory entry
 selected by fullArgument is the very declaration carried by the request. -/
-private theorem requested_header (once : InventoryConditionsGiveOnce) (args : ArgumentsPass pr l3 p)
+theorem requested_header (once : InventoryConditionsGiveOnce) (args : ArgumentsPass pr l3 p)
     {a : Argument} {d : NominalDemand} (source : Demands pr l3 p a d)
     (full : fullArgument d.scope [] d.term = true) :
     d.args.map Argument.kind = header d.scope := by
@@ -281,7 +337,7 @@ private theorem requested_header (once : InventoryConditionsGiveOnce) (args : Ar
         simpa only [NominalDemand.term, fullArgument] using full)).1
   have noCapacity : hasRuntimeCapacity (.program d.scope.m d.scope.d.name) = false := rfl
   have program : d.scope.p = p := congrArg NameScope.p source.2.1
-  simp only [fitsNominal, nominalHeader, inventoryScope, program, noCapacity,
+  simp only [fitsNominal, nominalHeader, constructionHeader, inventoryScope, program, noCapacity,
     Bool.and_false, Bool.or_false] at fits
   cases get : (Modules.inventory p d.scope.m).find? (fun x =>
       x.2.name == d.scope.d.name && (x.2.kind == .struct || x.2.kind == .enum)) with
@@ -341,7 +397,7 @@ theorem entryConstChecksAt (verdicts : ModuleVerdictSources)
     ConstChecksAt e := by
   intro i reach
   obtain ⟨sel, u, passed⟩ := e.modules
-  have args := (verdicts _ _ sel _ u passed).1.2
+  have args := (verdicts _ _ sel _ u passed).1.arguments
   obtain ⟨_, headers, _, full, _⟩ := e.view e.r e.entry i reach
   constructor
   · intro sc selected

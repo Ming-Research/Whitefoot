@@ -71,6 +71,10 @@ private theorem Progress.trans (h : Progress a m) (g : Progress m n) : Progress 
 private theorem Progress.store (h : Progress a m) (t : Store) : Progress a { m with store := t } :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
+private theorem Progress.dropActivation (h : Progress a m) (act : ActId) :
+    Progress a (m.dropActivation act) :=
+  ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+
 private theorem Progress.counts (h : Progress a m) (y : StrandId) (c : Counts) :
     Progress a (m.setCounts y c) :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
@@ -126,7 +130,7 @@ private theorem Progress.emitOf (h : Progress a m) (s : StrandId) (ks : List EvK
       · exact h.ended e old o r eq
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp new
         exact life k hk o r eq
-  · exact h
+  · exact ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
 private theorem Progress.emit (h : Progress a m) (s : StrandId) (ks : List EvKind)
     (quiet : ∀ k ∈ ks, Quiet k) : Progress a (m.emit s ks) := by
@@ -424,9 +428,7 @@ private theorem Progress.pending (h : Progress m m) {st : Strand P} {p : Pending
     split at ok
     · cases ok
     · cases ok
-      let b := m.emit st.id (activationEnd m.store act)
-      have g := (h.emit st.id (activationEnd m.store act) (quiet (StepWalk.quietExit _ _))).store
-        (b.store.dropActivation act)
+      have g := (h.emit st.id (activationEnd m act) (quiet (StepWalk.quietExit _ _))).dropActivation act
       exact g.install (g.keeps.queued tail)
 
 /-! ## Launches and joins -/
@@ -564,7 +566,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   set := fun h _ _ owes _ _ _ _ => h.set owes
   emit := fun h q => h.emit _ _ (quiet q)
   ended := fun h => h.finish _
-  drop := fun h => h.store _
+  drop := fun h => h.dropActivation _
   write := fun h ok => h.write ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
@@ -724,6 +726,7 @@ private theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c e
     fun n hp => h.sites.2.2 n (through path.2 hp)⟩
   stayLocal := localRows path.2 h.stayLocal
   counted := fun n hp => h.counted n (through path.2 hp)
+  firstFrame := fun n x f fs t evs ctl y k hp => h.firstFrame n x f fs t evs ctl y k (through path.2 hp)
 
 end MemberRestriction
 
@@ -757,7 +760,9 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
       facts.lawful n x f fs t evs entries cells pt cl (through path.2 hp)
     names := fun n y step => facts.names n y (taken path.2 step)
     sites := ?_
-    resources := fun n hp => facts.resources n (through path.2 hp) }
+    resources := fun n hp => facts.resources n (through path.2 hp)
+    soloHandles := fun y k start ⟨before, s, reached, step, rest, born⟩ =>
+      facts.soloHandles y k start ⟨before, s, reached, step, appendPath rest path.2, born⟩ }
   · rintro y k start ⟨before, s, reached, step, rest, born⟩
     exact facts.obligations y k start ⟨before, s, reached, step, appendPath rest path.2, born⟩
   · rintro b ⟨reached, lookup, mode, pending, frames, row, choice, step, rest⟩

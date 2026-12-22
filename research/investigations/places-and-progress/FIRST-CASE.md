@@ -102,8 +102,10 @@ while other strands step. The kernel checks the
 machines with their arrival records and witnesses. `factsClosure_covers`
 then gives `firstCaseFacts_hold`. `FirstCaseArrivalsCovered` follows by
 `covered_arrivals`, including repeated arrivals at the same point.
-This leaves to L8 the general question of how `Describes` accounts for
-writes by another strand between two arrivals.
+How `Describes` accounts for writes by another strand between two
+arrivals is part L8's
+[Several strands and the host's steps](../spec-redesign/LEAN-L8.md#several-strands-and-the-hosts-steps-item-1211).
+`FirstCaseFactsOfDescribed` gives `FirstCaseFacts` from it.
 
 Both statements fix the symbolic code. Part L8's `srcCode` reads the same
 `firstCaseSource` as the machine to give `firstCaseSym`
@@ -478,10 +480,12 @@ check that the literal bytes are the lines' and where the lines differ.
 
 Item #1201 proved `FirstCaseSafe`, `FirstCaseNoStall` and `FirstCaseEnds`
 from one walk ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean)),
-and item #1200 added the tests of `FirstCaseProgress` to the same walk, so
-the kernel follows the interleavings once for both. It follows every
-interleaving of `firstCaseCode` from its start, under the empty environment
-with every order open, to 40 steps.
+and item #1200 added the tests of `FirstCaseProgress` to the same walk.
+The theorem covers every interleaving of `firstCaseCode` from its start,
+under the empty environment with every order open, to 40 steps. The kernel
+checks the paths in four groups, using the machine and carried phase at the
+end of each 13-step prefix. The [headroom study](../test-economy/lean-headroom.md)
+records the comparison with the original single reduction.
 
 - **At each machine** it tests `checked`
   ([WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)): no strand's next
@@ -565,7 +569,7 @@ uses them on the first case and checks the same use on a second program.
   through `inFootprintB_iff` and the walk's test `bindingsApart`), and a step
   that writes the shared state makes the guard true from false. The walk of
   every interleaving runs that test at each machine (`childKeptAt`, folded
-  into `firstCaseNode`, so the kernel still follows the interleavings once).
+  into `firstCaseNode`).
   `FirstCaseWaitingChildMet` shows the situation is reached: the first
   schedule, the child's step that begins its statement, then steps of the
   root context reach its write of the state while the guard is false, and

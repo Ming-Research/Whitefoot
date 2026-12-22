@@ -1,4 +1,5 @@
-import Whitefoot
+import Whitefoot.Judgments
+import Whitefoot.LayoutSearch
 
 /-!
 # Tests of part L3 against chapter 6 of the draft and its conformance cases
@@ -33,6 +34,17 @@ def readFile : Ty := .named (.host "std::fs::ReadFile") [] []
 
 def fld (name : String) (ty : Ty) : Field := { name, ty }
 
+-- TYPE-2 and TYPE-12. Each inline form reads its element's layout
+-- even at zero capacity. The runtime forms have fixed ceiling pairs.
+-- Check layout alone, independently of where a value may be placed.
+#guard
+  let s := prog "S"
+  let cycle := fun t => decideLayoutCycle (Inventory.of [("S", { fields := [fld "items" t] })]) s
+  ["Array", "Slots", "Ring"].all fun name =>
+    let inlineTy := sized name s 0
+    cycle inlineTy == some [(inlineTy, some "items"), (s, none)] &&
+      (cycle (Ty.prelude name [s])).isNone
+
 /-! ## OP-9: the layout ceiling of a nested generic instance -/
 
 /-- `struct D1<T> { f: D2<D2<T>> }` to `struct D9<T> { f: D10<D10<T>> }`, and
@@ -57,6 +69,113 @@ def chainDecls : List (String × Decl) :=
 -- TYPE-9: the argument takes the field place at the bottom of the chain.
 #guard !decidePlacement (Inventory.of chainDecls) (prog "D1" [Ty.prelude "Slots" [u8]]) .binding
 #guard decidePlacement (Inventory.of chainDecls) (prog "D1" [box (Ty.prelude "Slots" [u8])]) .binding
+
+-- TYPE-2 condition 4. D2 takes 2^9 - 1 steps to its argument, so
+-- Root.item starts a return of length 512. The same chain ends at a
+-- byte when started at D2<u8>.
+private def cycleInventory : Inventory :=
+  Inventory.of (("Root", { fields := [fld "item" (prog "D2" [prog "Root"])] }) :: chainDecls.drop 1)
+
+#guard (decideLayoutCycle cycleInventory (prog "Root")).isSome
+#guard (decideLayoutCycle cycleInventory (prog "D2" [u8])).isNone
+
+-- Raw inventories can repeat an identity. The second B must not add
+-- a dependency back to A when the first B stores itself.
+private def shadowInventory (bs : List Ty) : Inventory :=
+  let row := fun t => ({ tparams := [.none], fields := [fld "f" t] } : Decl)
+  Inventory.of (("A", row (prog "B" [prog "B" [.param 0]])) ::
+    bs.map fun t => ("B", row t))
+
+#guard
+  let selfB := prog "B" [.param 0]
+  let back := prog "A" [u8]
+  let start := prog "A" [.param 0]
+  let child := prog "B" [selfB]
+  [shadowInventory [selfB], shadowInventory [selfB, back]].all fun inv =>
+    layoutFieldSteps inv start == [(child, some "f")] &&
+    layoutFieldSteps inv selfB == [(selfB, some "f")] &&
+    layoutFieldSteps inv child == [(child, some "f")] &&
+    layoutCycles inv child 1 [] child == [[(child, some "f")]] &&
+    (layoutCycles inv start 2 [] start).isEmpty
+
+-- Moving the returning row first changes the selected declaration.
+#guard
+  let selfB := prog "B" [.param 0]
+  let back := prog "A" [u8]
+  layoutFieldSteps (shadowInventory [back, selfB]) (prog "B" [selfB]) == [(back, some "f")]
+
+section
+open L3.LayoutSearch
+
+-- The selected B has no route to A. Adding a later row must neither
+-- exclude the nested argument nor change the return found below A.
+#guard
+  let start := prog "A" [.param 0]
+  let selfB := prog "B" [.param 0]
+  let child := prog "B" [selfB]
+  let back := prog "A" [u8]
+  let expected := Outcome.found ⟨[⟨start, 0, child⟩], [⟨child, 0, child⟩]⟩
+  [shadowInventory [selfB], shadowInventory [selfB, back]].all fun inv =>
+    (fieldBlock inv (.program bundleModule "A") (fld "f" child)).isNone &&
+    search inv .belowRoot start == expected
+
+#guard
+  let selfB := prog "B" [.param 0]
+  let back := prog "A" [u8]
+  let inv := shadowInventory [back, selfB]
+  match edges inv (prog "B" [selfB]) with
+  | [.ok e] => e.child == back
+  | _ => false
+
+-- B reaches A only through C. A shadowed C cannot supply that arc.
+-- In the reversed order the obstruction records the whole path B,C,A.
+private def viaC (targets : List Ty) :=
+  let row := fun t => ({ tparams := [.none], fields := [fld "f" t] } : Decl)
+  Inventory.of ([("A", row (prog "B" [prog "B" [.param 0]])), ("B", row (prog "C" [.param 0]))] ++
+    targets.map fun t => ("C", row t))
+
+#guard
+  let start := prog "A" [.param 0]
+  let back := prog "A" [u8]
+  let arg := prog "B" [.param 0]
+  let id := DeclId.program bundleModule
+  search (viaC [u8, back]) .belowRoot start == .done &&
+    search (viaC [back, u8]) .belowRoot start ==
+      .blocked ⟨start, 0, ⟨prog "B" [arg], .ty arg, [id "C", id "B"]⟩⟩
+
+-- A parameter inside a const operation makes both a nested type
+-- argument and an immediate const argument open. A literal reset folds.
+#guard
+  let id := DeclId.program bundleModule "R"
+  let c := CArg.op "+" (.param 0) (.lit 1)
+  let arg := Ty.prelude "Array" [u8] [c]
+  let inv := Inventory.of []
+  let nested := prog "R" [arg]
+  let direct := prog "R" [] [c]
+  fieldBlock inv id (fld "f" nested) == some ⟨nested, .ty arg, []⟩ &&
+    fieldBlock inv id (fld "f" direct) == some ⟨direct, .const c, []⟩ &&
+    (fieldBlock inv id (fld "f" (prog "R" [] [.op "+" (.lit 2) (.lit 1)]))).isNone
+
+-- Reach R through a different owner. The recorded argument is the
+-- written one, before substituting the actual capacity of two.
+#guard
+  let start := prog "Start"
+  let child := prog "R" [u8] [.lit 2]
+  let first : String × Decl := ("Start", { fields := [fld "next" child] })
+  let withR := fun next => Inventory.of
+    [first, ("R", { tparams := [.none], cparams := 1, fields := [fld "next" next] })]
+  let arg := Ty.prelude "Array" [u8] [.op "+" (.param 0) (.lit 1)]
+  let nested := prog "R" [arg] [.param 0]
+  let reset := prog "R" [.param 0] [.op "+" (.lit 2) (.lit 1)]
+  let closed := prog "R" [u8] [.lit 3]
+  let missing := Inventory.of [first]
+  (dependencies missing (.program bundleModule "R")).isEmpty &&
+    search missing .belowRoot start == .done &&
+    search (withR nested) .belowRoot start == .blocked ⟨child, 0, ⟨nested, .ty arg, []⟩⟩ &&
+    search (withR reset) .belowRoot start ==
+      .found ⟨[⟨start, 0, child⟩, ⟨child, 0, closed⟩], [⟨closed, 0, closed⟩]⟩
+
+end
 
 /-! ## OP-9: the size of segmented storage -/
 
@@ -101,6 +220,33 @@ def block8 (lengths total : Nat) : Nat := (lengths + 1) * 8 + total * 8
 -- `by bound`: work unless the bound grants copy.
 #guard !decideReleaseWorks (Inventory.of []) [.copy] (.param 0)
 #guard decideReleaseWorks (Inventory.of []) [.drop] (.param 0)
+
+-- CONST-1 and TYPE-12. Both arguments are nonzero, but the field's
+-- capacity n - 1 determines whether it can hold a box to release.
+private def releaseAt (n : Nat) : Bool :=
+  let a := Ty.prelude "Array" [box u8] [.op "-" (.param 0) (.lit 1)]
+  let inv := Inventory.of [("Buffer", { cparams := 1, fields := [fld "items" a] })]
+  decideReleaseWorks inv [] (prog "Buffer" [] [.lit n])
+
+#guard releaseAt 2
+#guard !releaseAt 1
+
+-- Exercise the property table independently of layout. The first field
+-- returns to Cycle at a closed argument. After the repeated type, the
+-- second field has a box only at 2, even though the root is Cycle<1>.
+private def releaseCycle (next : Nat) : Bool :=
+  let cycle := fun n => prog "Cycle" [] [.lit n]
+  let items := Ty.prelude "Array" [box u8] [.op "-" (.param 0) (.lit 1)]
+  let fields := [fld "again" (cycle next), fld "items" items]
+  let inv := Inventory.of [("Cycle", { cparams := 1, fields })]
+  decideReleaseWorks inv [] (cycle 1)
+
+#guard !releaseCycle 1
+#guard releaseCycle 2
+
+-- A zero capacity removes the element from release, but Drop still reads it.
+#guard !decideReleaseWorks (Inventory.of []) [] (sized "Array" readFile 0)
+#guard !decideDrop (Inventory.of []) [] (sized "Array" readFile 0)
 
 /-! ## TYPE-9 -/
 

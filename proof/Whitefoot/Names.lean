@@ -260,10 +260,12 @@ inductive Region where
   | postconditions
   /-- Through the later definitions and clauses of its contract. -/
   | contract
-  /-- After statement `i`, through the end of block `b`. -/
+  /-- After the complete statement `i`, through the end of block `b`: a
+  block that statement opens is still part of it. -/
   | afterStmt (i : Nat) (b : List Nat)
-  /-- In block `b`, a loop's or an arm's body. -/
-  | inBlock (b : List Nat)
+  /-- In block `b`, a loop's or an arm's body, after statement `i` that
+  opens it. -/
+  | inBlock (i : Nat) (b : List Nat)
   /-- Nowhere by an unqualified name. -/
   | nowhere
   deriving DecidableEq, Repr, Inhabited
@@ -308,15 +310,32 @@ def DeclSort.region (s : DeclSort) (i : Nat) (b : List Nat) (inner : Nat) : Regi
   | .result => .postconditions
   | .contractDef => .contract
   | .localBinding | .localInvariant => .afterStmt i b
-  | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock (b ++ [inner])
+  | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock i (b ++ [inner])
 
-/-- Whether a region covers statement `j` of a body. -/
+/-- The block a value initializer at statement `i` opens. Its statement
+is complete only after every statement of that block. -/
+def Region.initializerBlock (stmts : List StmtW) (i : Nat) : Option (List Nat) :=
+  match stmts[i]? with
+  | some s =>
+    match s.kind with
+    | .letValue _ inner => some (s.scope ++ [inner])
+    | _ => none
+  | none => none
+
+/-- Whether a region covers statement `j` of a body. A region that starts
+at a statement covers only later statements. A local binding is visible
+after the complete statement that declares it, so a value initializer's
+binder covers none of the block it opens, wherever the record places that
+block's statements (TYPE-6, the visibility table's row for a local
+binding). -/
 def Region.coversStmt (stmts : List StmtW) (r : Region) (j : Nat) : Bool :=
   let sc := (stmts[j]?.map (·.scope)).getD []
   match r with
   | .module | .record | .generic | .body => true
-  | .afterStmt i b => decide (i < j) && b.isPrefixOf sc
-  | .inBlock b => b.isPrefixOf sc
+  | .afterStmt i b =>
+    decide (i < j) && b.isPrefixOf sc &&
+      (Region.initializerBlock stmts i).all fun blk => (stmts.drop j).all fun s => !blk.isPrefixOf s.scope
+  | .inBlock i b => decide (i < j) && b.isPrefixOf sc
   | _ => false
 
 /-- Whether a region covers the header: a type or const parameter's
@@ -418,7 +437,8 @@ def DeclClass.hasVariantOwner (c : DeclClass) (n : String) : Bool :=
   | _ => true
 
 /-- PRE-1 fixes the nominal declarations. The reference-kind name Run
-has no inventory row. Extra classes supply constructors and bounds only,
+has no inventory row. PRE-1 declares no named const, so an advertised value
+name has no class. Extra classes supply constructors and bounds only,
 including when the same name already has a target. -/
 def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclClass :=
   (pr.prel.filter (·.1 == s)).filterMap (fun x =>
@@ -426,7 +446,7 @@ def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclCl
     | .typeName =>
       if s == "Run" || Prelude.decls.any (·.1 == .prelude s) then some DeclClass.nominalType else none
     | .callable => some .function
-    | .value => some .namedConst) ++
+    | .value => none) ++
   (l3.prelExtra.filter fun x => x.1 == s &&
     (x.2.domain == .constructor || x.2.domain == .builtinBound) &&
     x.2.hasVariantOwner x.1).map (·.2)
@@ -636,7 +656,7 @@ def type6Inventory (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
   let inv := Modules.inventory p m
   let decls := inv.map (·.2)
   let tops := (indexed decls).filterMap fun (k, d) => topCondition pr l3 (decls.take k) d
-  let owned := decls.flatMap (recordLocalFaults pr l3 decls)
+  let owned := (moduleDecls p m).flatMap fun x => recordLocalFaults pr l3 decls x.2
   tops ++ owned
 
 /-! ## Roles and events -/

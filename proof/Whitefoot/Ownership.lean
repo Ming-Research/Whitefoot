@@ -36,12 +36,14 @@ inductive Leaf (Ty : Type) where
   | lit (v : Owned)
   | use (p : RPlace Ty) (sp : Spell)
 
-/-- What a node computes and binds or stores: an operand, or an aggregate
+/-- What a node computes and binds or stores: an operand, an aggregate
 built from operands, with its tag and whether it is an allocation of the
-heap. -/
+heap, or an operation chapter 7 does not model, with its result type and
+the operands it reads, whose value the code supplies. -/
 inductive Src (Ty : Type) where
   | leaf (l : Leaf Ty)
   | agg (heap : Bool) (tag : Nat) (parts : List (Leaf Ty))
+  | op (t : Ty) (operands : List (Leaf Ty))
 
 /-- A call's argument: an owned operand, or a reference: a bare reference
 variable, written with its referent step, passes that reference, and any
@@ -193,7 +195,7 @@ structure Body (Ty : Type) where
   row : List RowEntry := []
 
 /-- A program: its functions, function 0 the entry. -/
-abbrev Program (Ty : Type) := List (Body Ty)
+abbrev OwnProgram (Ty : Type) := List (Body Ty)
 
 /-- A source rejection: the rule that forms it, the node it is at, and its
 payload. -/
@@ -210,6 +212,41 @@ structure Holder (Ty : Type) where
   name : String
   targets : List (Loc Ty)
   invalid : Option String := none
+  /-- Every incoming binding captured a range of elements. -/
+  capturedRange : Bool := false
+  deriving DecidableEq, Repr
+
+/-- The binding occurrence a row reads through, with the steps it adds. -/
+structure BoundCapture (Ty : Type) where
+  holder : String
+  generation : Nat
+  suffix : List (StepR Ty)
+  deriving DecidableEq, Repr
+
+/-- The resolved locations and proof subjects of one exchange operand. -/
+structure BoundOperand (Ty : Type) where
+  subjects : List (Loc Ty × RPlace Ty)
+  capture : Option (BoundCapture Ty)
+  deriving DecidableEq, Repr
+
+/-- The source of a captured length and the number of row writes before it
+was captured. An entry capture reads its holder at entry, before row writes. -/
+structure CapturedLength (Ty : Type) where
+  operand : BoundOperand Ty
+  writeCount : Nat
+  deriving DecidableEq, Repr
+
+/-- The subjects an in-row binding records for later proof queries. -/
+structure RefSubjects (Ty : Type) where
+  places : List (Loc Ty × RPlace Ty) := []
+  lengthOrigin : Option (CapturedLength Ty) := none
+  deriving DecidableEq, Repr
+
+/-- A write that can change a length, or an exchange that carries the
+values and their lengths to the other targets. -/
+inductive BoundWrite (Ty : Type) where
+  | write (targets : List (Loc Ty))
+  | exchange (left right : BoundOperand Ty)
   deriving DecidableEq, Repr
 
 /-- The state at a program point: the own-mode bindings in scope in
@@ -219,6 +256,11 @@ structure AState (Ty : Type) where
   scope : List String := []
   live : List String := []
   holders : List (Holder Ty) := []
+  /-- Reference bindings made in this node, newest first. Each keeps its
+  entry-relative proof subjects and advances that holder's generation. -/
+  refSubjects : List (String × RefSubjects Ty) := []
+  /-- The writes since the node's entry, newest first. -/
+  boundWrites : List (BoundWrite Ty) := []
   deriving DecidableEq, Repr
 
 /-- What a judgment reads: the type property table's cells, the state's
@@ -323,7 +365,19 @@ def wholeOf (x : String) : RPlace Ty := ⟨.binding x, []⟩
 /-- The list without its element `i`. -/
 def others {α : Type} (xs : List α) (i : Nat) : List α := xs.take i ++ xs.drop (i + 1)
 
--- spec PROV-7 32b651f49509b076
+-- spec PROV-7 5733fe8123e46bd2
+/-- Does the path consume through a declared nodrop owner? Test each
+proper prefix before resolving the next step, including the root when
+the final type is unknown. The selected value may itself be nodrop. -/
+def crossesNodrop (tc : TypeCells Ty) : Ty → List (StepR Ty) → Bool
+  | _, [] => false
+  | t, s :: rest =>
+    tc.declaredNodrop t ||
+      match stepTy tc t s with
+      | some u => crossesNodrop tc u rest
+      | none => false
+
+-- spec PROV-7 f4cdad120dbb91de
 /-- The owned parts a consumption of the place at `s` below a value of type
 `t` leaves behind, by type: at each step on the path, the other fields of the
 struct, or the other fields of the variant's payload; nothing under the
@@ -361,15 +415,13 @@ def spellingRejection (c : Ctx Ty) (p : RPlace Ty) (sp : Spell) : Option OwnReje
 -- spec WIN-3 54d83f6f4b021641
 -- spec WIN-3 e70f3806e352ab7b
 -- spec WIN-3 b05bb1afbf2a2c50
--- spec PROV-7 714820da43132487
--- spec PROV-7 c5efab30f293a8e9
+-- spec PROV-7 428f0e36bc0cbfcd
 /-- The judgments of a consumption written on a place, in the order this
 model reports them: a place rooted in no own-mode binding is [OWN-1]'s
 rejection, except a place reached through an object's state, which [SHARE-2]
 refuses; a consumption out of a slot or an element is [WIN-3]'s; the
-spelling is [OWN-16]'s; and a consumption of a proper part that leaves a part
-lacking drop is [PROV-7]'s, stated over the consumption so that it reaches
-every consuming use. The consumed target of an atomic update is no
+spelling is [OWN-16]'s. [PROV-7] checks enclosing declarations before
+the parts left behind. The consumed target of an atomic update is no
 consumption here (`Ev.update`), and a window operation that moves a boundary
 moves a value out of a slot (`Ev.pop`). -/
 def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
@@ -384,9 +436,28 @@ def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
       | none =>
         match c.body.decl? x with
         | some (t, _) =>
-          if (leftBehind c.tc t p.steps).all c.tc.drop then none
+          if crossesNodrop c.tc t p.steps then
+            some (c.reject "PROV-7" "a consumption through an owner declared nodrop")
+          else if (leftBehind c.tc t p.steps).all c.tc.drop then none
           else some (c.reject "PROV-7" "a consumption leaves behind an owned part that lacks drop")
         | none => none
+
+/-- For any path that can contribute a remaining owner to `siblingReleases`,
+successful consumption excludes a nodrop declaration on that owner. -/
+theorem consumeRejection_noDeclaredNodrop (c : Ctx Ty) (p : RPlace Ty)
+    {x : String} {t : Ty} {m : BindMode} (root : ownRoot c p = some x)
+    (decl : c.body.decl? x = some (t, m)) (proper : p.steps ≠ [])
+    (ok : consumeRejection c p = none) : c.tc.declaredNodrop t = false := by
+  cases marked : c.tc.declaredNodrop t with
+  | false => rfl
+  | true =>
+    have blocked : crossesNodrop c.tc t p.steps = true := by
+      cases path : p.steps with
+      | nil => exact (proper path).elim
+      | cons s rest => simp [crossesNodrop, marked]
+    cases slots : p.steps.any StepR.isSlot <;>
+      cases spelling : spellingRejection c p .move <;>
+      simp [consumeRejection, root, slots, spelling, decl, blocked] at ok
 
 -- spec OWN-17 5fab6edb7a21382f
 -- spec OWN-17 a4da985390ff846d
@@ -412,7 +483,7 @@ def deadUseRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnR
 
 /-- What an assignment's target is, judged after its right-hand side under
 the liveness that holds there [SET-1, LIV-1]. -/
-inductive Target where
+inductive AssignTarget where
   /-- A dead binding's reinitialization, which releases nothing. -/
   | reinit (x : String)
   /-- A live owned place, of a live binding or reached through a valid
@@ -431,7 +502,7 @@ reinitialized and releases nothing; a write of a place projected from a dead
 root is [OWN-17]'s rejection; an assignment over a live owned place releases
 the old value when its type has drop, and is [WIN-4]'s rejection when it
 lacks drop. -/
-def targetJudgment (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Target :=
+def targetJudgment (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AssignTarget :=
   let lacksDrop := match c.body.placeTy c.tc p with
     | some t => !c.tc.drop t
     | none => false
@@ -473,9 +544,10 @@ consumes an empty window [OP-14] has consumed it. -/
 def AState.exit (st : AState Ty) (names : List String) : AState Ty :=
   { st with scope := st.scope.filter (!names.contains ·),
             live := st.live.filter (!names.contains ·),
-            holders := st.holders.filter (!names.contains ·.name) }
+            holders := st.holders.filter (!names.contains ·.name),
+            boundWrites := .write (names.map fun x => .path (wholeOf x)) :: st.boundWrites }
 
--- spec WIN-3 0e127d2a5880958e
+-- spec WIN-3 628288e4f8f5ca22
 -- spec WIN-3 c1eae6724f59332c
 -- spec OWN-13 bbe6b8708509c057
 -- spec OWN-13 88c1b6f1c3122ff6

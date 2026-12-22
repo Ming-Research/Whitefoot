@@ -12,8 +12,8 @@ use super::{CompilerLimits, check};
 use crate::SourceInput;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
-    Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear, Read,
-    Refusal, Relation, Root, Step, Version,
+    Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear,
+    Read, Refusal, Relation, Root, Step, Version,
 };
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -131,7 +131,50 @@ fn unversioned(read: &Read) -> Read {
             })
             .collect(),
         version: Version::AtPoint,
-        ..read.clone()
+        domain: read.domain,
+    }
+}
+
+#[test]
+fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
+    use crate::semantic::kernel::relation::SelectedRow;
+
+    let nested = Read {
+        root: Root::Parameter(1),
+        steps: Vec::new(),
+        version: Version::Exit,
+        domain: DomainSide::ProvedBefore,
+    };
+    let linear = |read| Linear {
+        terms: vec![(read, 2)],
+        constant: 3,
+    };
+    let applied = Read {
+        root: Root::Apply(Box::new(Application {
+            row: SelectedRow {
+                family: "example",
+                types: Vec::new(),
+            },
+            operands: vec![linear(nested.clone())],
+        })),
+        steps: vec![Step::Index(linear(nested))],
+        version: Version::Entry,
+        domain: DomainSide::HoldsWhereDefined,
+    };
+    let result = unversioned(&applied);
+    assert_eq!(result.version, Version::AtPoint);
+    assert_eq!(result.domain, DomainSide::HoldsWhereDefined);
+    let Root::Apply(application) = &result.root else {
+        panic!("the application root is kept");
+    };
+    let Step::Index(offset) = &result.steps[0] else {
+        panic!("the index step is kept");
+    };
+    for sum in [&application.operands[0], offset] {
+        assert_eq!((sum.constant, sum.terms[0].1), (3, 2));
+        let read = &sum.terms[0].0;
+        assert_eq!(read.version, Version::AtPoint, "nested version cleared");
+        assert_eq!(read.domain, DomainSide::ProvedBefore, "nested domain kept");
     }
 }
 
@@ -146,19 +189,113 @@ fn at_one_version(formed: &Formed<Read>) -> Formed<Read> {
         .expect("fits")
 }
 
-/// Whether `elsewhere`, the formation of a relation under another site's
-/// environment, is the formation `here` up to versions, or a refusal that
-/// follows from the place: a root, a version or a binder that environment
-/// does not give.
-fn alike_or_unbound(
-    here: &Formed<Read>,
-    elsewhere: &Result<Formed<Read>, FormationFailure>,
-) -> bool {
-    match elsewhere {
-        Ok(formed) => at_one_version(formed) == at_one_version(here),
-        Err(FormationFailure::Refused { reason, .. }) => reason.follows_from_place(),
-        Err(_) => false,
-    }
+/// Other sites whose formation differs up to versions, or whose refusal
+/// does not follow from a root, version or binder that the site lacks.
+fn differing_sites<'a>(
+    here: &'a Formed<Read>,
+    elsewhere: &'a [(Site, Result<Formed<Read>, FormationFailure>)],
+    mut normalize_original: impl FnMut(&Formed<Read>) -> Formed<Read> + 'a,
+) -> impl Iterator<Item = &'a (Site, Result<Formed<Read>, FormationFailure>)> {
+    let mut original = None;
+    elsewhere.iter().filter(move |(_, formed)| match formed {
+        Ok(formed) => {
+            let normalized = at_one_version(formed);
+            let original = original.get_or_insert_with(|| normalize_original(here));
+            normalized != *original
+        }
+        Err(FormationFailure::Refused { reason, .. }) => !reason.follows_from_place(),
+        Err(_) => true,
+    })
+}
+
+#[test]
+fn site_comparison_normalizes_the_original_only_when_needed() {
+    use crate::semantic::kernel::relation::{DomainAtom, SelectedRow};
+
+    let formed = |version, index_domain| {
+        let row = SelectedRow {
+            family: "example",
+            types: Vec::new(),
+        };
+        let linear = |read| Linear {
+            terms: vec![(read, 1)],
+            constant: 0,
+        };
+        let read = Read {
+            root: Root::Parameter(0),
+            steps: vec![Step::Index(linear(Read {
+                root: Root::Parameter(1),
+                steps: Vec::new(),
+                version,
+                domain: index_domain,
+            }))],
+            version,
+            domain: DomainSide::ProvedBefore,
+        };
+        Formed::Plain(Relation::Atom(Atom::Domain(DomainAtom {
+            row: row.clone(),
+            operands: vec![linear(Read {
+                root: Root::Apply(Box::new(Application {
+                    row,
+                    operands: vec![linear(read)],
+                })),
+                steps: Vec::new(),
+                version,
+                domain: DomainSide::HoldsWhereDefined,
+            })],
+            positive: true,
+        })))
+    };
+    let refused = |reason| {
+        Err(FormationFailure::Refused {
+            node: crate::NodePath {
+                components: Vec::new(),
+            },
+            reason,
+        })
+    };
+    let original = formed(Version::Entry, DomainSide::HoldsWhereDefined);
+    let refusals = [
+        (Site::Requires, refused(Refusal::UnboundRoot)),
+        (Site::Ensures, refused(Refusal::NotAValue)),
+    ];
+    let mixed = [
+        refusals[0].clone(),
+        (
+            Site::Requires,
+            Ok(formed(Version::Exit, DomainSide::HoldsWhereDefined)),
+        ),
+        (
+            Site::LocalInvariant,
+            Ok(formed(Version::AtPoint, DomainSide::HoldsWhereDefined)),
+        ),
+        refusals[1].clone(),
+        (
+            Site::HeaderInvariant,
+            Ok(formed(Version::Exit, DomainSide::ProvedBefore)),
+        ),
+    ];
+    let mut conversions = 0;
+    let mut normalize = |original: &Formed<Read>| {
+        conversions += 1;
+        at_one_version(original)
+    };
+    assert_eq!(
+        differing_sites(&original, &refusals, &mut normalize)
+            .map(|(site, _)| *site)
+            .collect::<Vec<_>>(),
+        [Site::Ensures],
+    );
+    assert_eq!(
+        differing_sites(&original, &mixed, &mut normalize)
+            .map(|(site, _)| *site)
+            .collect::<Vec<_>>(),
+        [Site::Ensures, Site::HeaderInvariant],
+    );
+    assert_eq!(
+        conversions, 1,
+        "normalize once for the record with successful alternatives"
+    );
 }
 
 const SPAN: &str = "struct Trio {\n  a: u64;\n  b: u64;\n  c: u64;\n}\n";
@@ -209,11 +346,10 @@ fn one_relation_forms_alike_at_every_site() {
                 .all(|(read, _)| read.root == Root::Parameter(0)),
             "{site:?}: every read is of the one parameter: {atom:?}"
         );
-        for (other, elsewhere) in &record.elsewhere {
-            assert!(
-                alike_or_unbound(here, elsewhere),
-                "{site:?} and {other:?}: {here:?} against {elsewhere:?}"
-            );
+        if let Some((other, elsewhere)) =
+            differing_sites(here, &record.elsewhere, at_one_version).next()
+        {
+            panic!("{site:?} and {other:?}: {here:?} against {elsewhere:?}");
         }
         let version = |site| reads(plain(at_site(&record, site)))[0].version;
         assert_eq!(version(Site::Requires), Version::Entry);
@@ -664,7 +800,7 @@ fn a_derived_const_argument_forms_its_value() {
             atom.constant() == -50
                 && matches!(
                     atom.terms(),
-                    [(read, 1)] if matches!(read.root, Root::ConstGeneric(_))
+                    [(read, 1)] if matches!(read.root, Root::ConstGeneric(..))
                 )
         }),
         "the instance at n = m * 2 forms m - 50 <= 0: {atoms:?}; the check: {outcome}"
@@ -703,6 +839,7 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
         Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
         Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
+        Err(FormationFailure::Pending(_)) => "PendingSpawnResult".to_owned(),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
 }
@@ -758,51 +895,53 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
     // The one shared check of every case; a case that writes no relation
     // records none.
-    let results = super::kernel_corpus::corpus()
-        .iter()
-        .map(|case| (&case.case, &case.relations))
-        .collect::<Vec<_>>();
+    let cases = super::kernel_corpus::corpus();
+    let differences = crate::in_parallel(cases, |case| {
+        let mut unlike = Vec::new();
+        for record in &case.relations {
+            if let Ok(here) = &record.new {
+                for (site, elsewhere) in differing_sites(here, &record.elsewhere, at_one_version) {
+                    unlike.push(format!(
+                        "{}\tunder {site:?}: {}",
+                        line(&case.case, record),
+                        outcome(elsewhere)
+                    ));
+                }
+            }
+        }
+        unlike
+    });
     let mut lost = Vec::new();
     let mut widened = Vec::new();
     let mut both_refuse = Vec::new();
     let mut unsupported = Vec::new();
     let mut stopped = Vec::new();
     let mut limits_met = [false; EXPECTED_LIMITS.len()];
-    let mut unlike = Vec::new();
+    let mut unlike: Vec<_> = differences.into_iter().flatten().collect();
     let mut formed = 0_usize;
-    for &(case, records) in &results {
-        for record in records {
-            if let Ok(here) = &record.new {
-                for (site, elsewhere) in &record.elsewhere {
-                    if !alike_or_unbound(here, elsewhere) {
-                        unlike.push(format!(
-                            "{}\tunder {site:?}: {}",
-                            line(case, record),
-                            outcome(elsewhere)
-                        ));
-                    }
-                }
-            }
+    for case in cases {
+        let path = &case.case;
+        for record in &case.relations {
             match (&record.old, &record.new) {
                 (OldOutcome::Formed, Ok(_)) => formed += 1,
                 (OldOutcome::Formed, Err(FormationFailure::Unsupported { limit, .. })) => {
-                    stopped.push(line(case, record));
-                    let name = case.file_name().and_then(|name| name.to_str());
+                    stopped.push(line(path, record));
+                    let name = path.file_name().and_then(|name| name.to_str());
                     match EXPECTED_LIMITS.iter().position(|(expected, spelling, expected_limit)| {
                         name == Some(*expected)
                             && record.spelling.contains(spelling)
                             && limit == expected_limit
                     }) {
                         Some(position) => limits_met[position] = true,
-                        None => lost.push(line(case, record)),
+                        None => lost.push(line(path, record)),
                     }
                 }
-                (OldOutcome::Formed, Err(_)) => lost.push(line(case, record)),
-                (OldOutcome::Refused(_), Ok(_)) => widened.push(line(case, record)),
+                (OldOutcome::Formed, Err(_)) => lost.push(line(path, record)),
+                (OldOutcome::Refused(_), Ok(_)) => widened.push(line(path, record)),
                 (_, Err(FormationFailure::Unsupported { .. })) => {
-                    unsupported.push(line(case, record));
+                    unsupported.push(line(path, record));
                 }
-                (OldOutcome::Refused(_), Err(_)) => both_refuse.push(line(case, record)),
+                (OldOutcome::Refused(_), Err(_)) => both_refuse.push(line(path, record)),
                 _ => {}
             }
         }
@@ -1250,7 +1389,7 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAnInteger
             | Refusal::NotARelation
             | Refusal::NoSuchStep
-            | Refusal::UnboundRoot => 1,
+            | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,
             Refusal::BinderUnread => 4,
             Refusal::ManyBinders | Refusal::ConflictingVariants => 5,

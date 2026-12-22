@@ -64,10 +64,7 @@ fn referent_type(
     call: &IrAnalysisCall,
     position: usize,
 ) -> Result<Option<CheckedType>, StateFailure> {
-    match state.window(call, position)? {
-        Some((root, path)) => state.path_type(root, &path),
-        None => Ok(None),
-    }
+    state.argument_type(call, position)
 }
 
 /// The source node of the instruction at `point`.
@@ -118,7 +115,7 @@ fn fact(
         Err(unsupported) => Err(unsupported),
         Ok(FormedRelation::Plain(relation)) => binder.instance(state, &relation)?.map(Fact::Relation),
         Ok(FormedRelation::Forall(clause)) => {
-            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { clause, at, roots })
+            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { lexical: None, clause, at, roots })
         }
     })
 }
@@ -365,12 +362,11 @@ pub(crate) fn requirement_goal(
 /// is a draft-only goal before the call; after it, unless the build
 /// supplies the callee's definition, each carried postcondition holds of
 /// the call's result and of the new versions of the referents it writes.
-pub(crate) fn call(
+pub(crate) fn launch(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     point: Point,
-    result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
     let after = Point {
@@ -389,14 +385,26 @@ pub(crate) fn call(
         key: (point.block.index(), point.index),
         kind: RecordKind::CarriedRequirement,
     };
-    draft_unclaimed(walk, state, derivation, &site, &owed, &before)?;
+    draft_unclaimed(walk, state, derivation, &site, &owed, &before)
+}
+
+/// [INV-2, CALL-6] A result carries its invariants from delivery on.
+pub(crate) fn deliver(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    before: Point,
+    point: Point,
+    result: IrValueId,
+    call: &IrAnalysisCall,
+) -> Result<(), StateFailure> {
+    let after = Point { index: point.index + 1, ..point };
     if walk.context.names.supplied.contains(&call.callee) {
         return Ok(());
     }
     let value = state.class(result)?;
     let binder = Binder::Call {
         call,
-        before: point,
+        before,
         after,
         results: Some(Results {
             value,
@@ -411,7 +419,8 @@ pub(crate) fn call(
             Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
     }
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }
 
 /// The invariants the function's exits owe as postconditions: each its
