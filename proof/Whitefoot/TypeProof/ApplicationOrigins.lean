@@ -2,6 +2,7 @@ import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.SelectedItems
+import Whitefoot.TypeProof.ArgumentStream
 
 /-! # From an expanded nominal to its written arguments -/
 
@@ -148,8 +149,8 @@ theorem retake {fuel n : Nat} {ts rest : TyW} {ws : List TyW}
 private theorem nominalInput {sc pt site ws ys} (e : Expands sc pt site ws ys) :
     ∀ q n (rest : TyW) id xs, ws = [WTok.name q n :: rest] → ys = [.nominal id xs] →
       groupTarget sc pt site q = none →
-      ∃ items ts cs, takeItems (rest.length + 1) n rest = some (items, []) ∧
-        elabTy sc pt site (.name q n :: rest) = .ok (.named id ts cs) ∧
+      ∃ items ts cs fs, takeItems (rest.length + 1) n rest = some (items, []) ∧
+        shapeTy sc pt site (.name q n :: rest) = .ok (.named id ts cs fs) ∧
         Expands sc pt site items xs := by
   induction e with
   | append _ _ _ _ _ _ _ _ tail ih _ =>
@@ -163,12 +164,12 @@ private theorem nominalInput {sc pt site ws ys} (e : Expands sc pt site ws ys) :
     cases eq
     rw [typePart] at part
     cases part
-    exact (ne _ _ _ rfl).elim
-  | nominal _ _ _ _ _ _ _ _ _ _ _ _ take read args _ =>
+    exact (ne _ _ _ _ rfl).elim
+  | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ take read args _ =>
     intro q n rest id xs eq out _
     cases eq
     cases out
-    exact ⟨_, _, _, take, read, args⟩
+    exact ⟨_, _, _, _, take, read, args⟩
   | binding _ _ _ _ _ _ _ _ _ _ _ _ selected _ _ _ _ _ _ _ _ _ =>
     intro q n rest id xs eq _ plain
     cases eq
@@ -187,16 +188,16 @@ theorem nominalChildren {o : ArgumentPosition} {q items id xs}
     (token : NominalToken o q items id xs) :
     Expands o.sc o.pt o.site items xs ∧
       ∃ found, lookup o.sc (typeNameUse q o.pt o.site) = .ok found ∧
-        namedTy found [] o.sc = .named id [] [] := by
+        namedTy found [] o.sc = .named id [] [] [] := by
   obtain ⟨_, _, _, _, _, _, plain, splitItems, read⟩ := token
   rw [group_site] at plain
-  obtain ⟨children, ts, cs, take, ty, expanded⟩ :=
+  obtain ⟨children, ts, cs, fs, take, ty, expanded⟩ :=
     nominalInput read q items.length items.flatten id xs rfl rfl
       ((group_site _ _ _ _).trans plain)
   have alone := (retake splitItems).2 [] (items.flatten.length + 1) (by omega)
   rw [List.append_nil, take] at alone
   cases alone
-  obtain ⟨found, args, lookupEq, named⟩ := elabTy_name ty
+  obtain ⟨found, args, lookupEq, named⟩ := shapeTy_name ty
   refine ⟨expanded, found, lookupEq, ?_⟩
   cases found with
   | «local» => cases named
@@ -221,7 +222,8 @@ theorem localReport (encoding : ArgumentEncoding) {o : ArgumentPosition} {q item
   obtain ⟨args, actual, kinds⟩ := law.expandedKinds read
   simp only [fitsNominal, expected, Option.any_some] at wrong
   apply NominalReport.of_fault expected token
-  simp only [typeApplicationFault, lookupEq, actual, Option.bind_eq_bind, Option.bind_some, named, expected,
+  have counted := Scope.argumentKinds_of (congrArg Prod.fst actual)
+  simp only [typeApplicationFault, lookupEq, counted, Option.bind_eq_bind, Option.bind_some, named, expected,
     Option.getD_some, kinds, wrong, Bool.false_eq_true, ↓reduceIte]
   <;> rfl
 
