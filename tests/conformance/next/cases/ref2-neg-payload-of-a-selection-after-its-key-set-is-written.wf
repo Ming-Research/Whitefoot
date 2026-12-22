@@ -1,0 +1,17 @@
+const name: Array<u8, 1> =[97_u8];
+
+fn call(m: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  if 0_u64 < entries^.len {
+    match entries^[0_u64] {
+      Some(value: held) => {
+        key_set_insert(keys: keys, key: &name[0_u64..1_u64]);
+        return held^;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
