@@ -247,4 +247,133 @@ private def through (q : Path) : TyW := [.fnArg (here "g") 1, .fnArg q 0]
 #guard constant (fn (member "B")) (fn (member "N")) besideRun == constant (fn (member "B")) (fn (member "N")) []
 #guard constant (fn (member "N")) (fn (member "N")) besideRun == constant (fn (member "N")) (fn (member "N")) []
 
+/-! ## Callables, values and range names in a contract
+
+A callable and a value of one spelling do not compete [TYPE-6], so each keeps
+its own binder wherever the contract writes it: in a postcondition, in a
+definition, in a type argument, beside a range clause, or in the contract of
+a later function parameter. -/
+
+/-- `fn f<gs>(n: u64, m: u64) -> result: u8 pure contract { cs }`. -/
+private def contracted (gs : List Generic) (cs : List Clause) : Sig :=
+  { u8Sig with generics := gs, clauses := cs,
+               params := [{ name := "n", ty := tyP "u64" }, { name := "m", ty := tyP "u64" }] }
+private def callOf (a : String) : List STok := [.binder a, .lit "(", .lit ")"]
+private def over (a : List STok) (b : String) : List STok := a ++ [.lit ">", .binder b]
+
+-- `f<fn n>(..) ensures n() > n` against `f<fn a>(..) ensures a() > n`.
+private def ensured (a v : String) : Sig := contracted [fnP a] [.ensures (over (callOf a) v)]
+private def ensuredRenamed : Program := program (ensured "n" "n") (ensured "a" "n")
+#guard judged ensuredRenamed
+#guard difference ensuredRenamed == []
+-- `f<fn n>(..) ensures n() > n` against `f<fn m>(..) ensures m() > m`: the
+-- calls correspond and the values do not.
+private def ensuredValues : Program := program (ensured "n" "n") (ensured "m" "m")
+#guard judged ensuredValues
+#guard difference ensuredValues == [["contract clause 1"]]
+
+-- `f<fn n, fn m>(..) requires n > m` against `f<fn m, fn n>(..) requires n > m`:
+-- the clause names no function parameter.
+private def valuesOnly (gs : List String) : Sig := contracted (gs.map fnP) [.requires (over [.binder "n"] "m")]
+private def functionsSwapped : Program := program (valuesOnly ["n", "m"]) (valuesOnly ["m", "n"])
+#guard judged functionsSwapped
+#guard difference functionsSwapped == []
+
+-- `define v = n() + n; requires v > m;` beside `fn n`, against the same with
+-- `a()` beside `fn a`, and with `m() + m` beside `fn m`.
+private def compound (a v : String) : Sig :=
+  contracted [fnP a] [.define "v" (callOf a ++ [.lit "+", .binder v]), .requires (over [.binder "v"] "m")]
+private def compoundRenamed : Program := program (compound "n" "n") (compound "a" "n")
+#guard judged compoundRenamed
+#guard difference compoundRenamed == []
+private def compoundValues : Program := program (compound "n" "n") (compound "m" "m")
+#guard judged compoundValues
+#guard difference compoundValues == [["contract clause 1"]]
+
+-- `define v = n; requires v() > v;` beside `fn v`, against `requires a() > n;`
+-- beside `fn a`: only the value `v` is the definition.
+private def erasedBeside : Program :=
+  program (contracted [fnP "v"] [.define "v" [.binder "n"], .requires (over (callOf "v") "v")])
+    (contracted [fnP "a"] [.requires (over (callOf "a") "n")])
+#guard judged erasedBeside
+#guard difference erasedBeside == []
+
+-- `f<fn k, const k: u64>(..) requires g::<fn k, k>(n) > m` against
+-- `f<fn a, const b: u64>(..) requires g::<fn a, b>(n) > m`, and against
+-- `f<fn a, const k: u64, ..>` that passes another const parameter.
+private def argued (gs : List Generic) (a b : String) : Sig :=
+  contracted gs [.requires (over [.path (here "g"), .lit "::", .lit "<", .lit "fn", .binder a, .lit ",", .binder b,
+    .lit ">", .lit "(", .binder "n", .lit ")"] "m")]
+private def arguedRenamed : Program :=
+  program (argued [fnP "k", constP "k"] "k" "k") (argued [fnP "a", constP "b"] "a" "b") generic
+#guard judged arguedRenamed
+#guard difference arguedRenamed == []
+private def arguedOther : Program :=
+  program (argued [fnP "k", constP "k", constP "j"] "k" "k") (argued [fnP "k", constP "k", constP "j"] "k" "j") generic
+#guard judged arguedOther
+#guard difference arguedOther == [["contract clause 1"]]
+
+-- `f<fn a, fn b, fn c(n: u64) -> r: unit pure requires n() > n>`, where `n` is
+-- the called parameter: renamed, then with the two parameters swapped.
+private def laterCalls (gs : List String) (a : String) : Sig :=
+  let c : FnSigW := { callable [{ name := "n", ty := tyP "u64" }] with clauses := [.requires (over (callOf a) "n")] }
+  head (gs.map fnP ++ [{ name := "c", kind := "fn", fnSig := some c }]) []
+private def laterCallsRenamed : Program := program (laterCalls ["n"] "n") (laterCalls ["a"] "a")
+#guard judged laterCallsRenamed
+#guard difference laterCallsRenamed == []
+private def laterCallsSwapped : Program := program (laterCalls ["n", "a"] "n") (laterCalls ["a", "n"] "n")
+#guard judged laterCallsSwapped
+#guard difference laterCallsSwapped == [["generic 3"]]
+
+-- `requires B::run() > n` against a member of an alias of `B`, and against
+-- the member of `C`, beside a function `run`.
+private def memberCall (g : String) : Sig :=
+  contracted [] [.requires (over [.path (member g), .lit "(", .lit ")"] "n")]
+private def memberCallAliased : Program :=
+  program (memberCall "B") (memberCall "D") besideRun [] [pathAlias "D" true ["B"] rootMain 0 9]
+#guard judged memberCallAliased
+#guard difference memberCallAliased == []
+private def memberCallOther : Program := program (memberCall "B") (memberCall "C") besideRun
+#guard judged memberCallOther
+#guard difference memberCallOther == [["contract clause 1"]]
+
+/-- `requires forall p(x in 0..hi): x >= 0;`. -/
+private def range (hi : List STok) : Clause :=
+  .requires ([.lit "forall", .binder "p", .lit "(", .binder "x", .lit "in", .lit "0", .lit ".."] ++ hi ++
+    [.lit ")", .lit ":", .binder "x", .lit ">=", .lit "0"])
+
+-- `forall p(x in 0..p())` beside `fn p` against `forall p(x in 0..q())`
+-- beside `fn q`: the first `p` is the clause's name and the second a call.
+private def rangeCalls (a : String) : Sig := contracted [fnP a] [range (callOf a)]
+private def rangeCallsRenamed : Program := program (rangeCalls "p") (rangeCalls "q")
+#guard judged rangeCallsRenamed
+#guard difference rangeCallsRenamed == []
+
+/-! A range clause's name is an invariant name, a domain apart from the
+lexical names [TYPE-6, REL-3], so it is no use of a const parameter or of a
+contract definition of its spelling. In each pair both headers name the
+clause `p`, and only the const parameter or the definition is renamed. -/
+
+-- `f<const p: u64>(..) requires forall p(x in 0..n): x >= 0` against the same
+-- with `const q`.
+private def rangeConst (c : String) : Sig := contracted [constP c] [range [.binder "n"]]
+private def rangeBesideConst : Program := program (rangeConst "p") (rangeConst "q")
+#guard judged rangeBesideConst
+#guard difference rangeBesideConst == []
+
+-- `define p = n + 1; requires forall p(x in 0..p): x >= 0;` against the same
+-- with the definition named `v`.
+private def rangeCompound (d : String) : Sig :=
+  contracted [] [.define d [.binder "n", .lit "+", .lit "1"], range [.binder d]]
+private def rangeBesideCompound : Program := program (rangeCompound "p") (rangeCompound "v")
+#guard judged rangeBesideCompound
+#guard difference rangeBesideCompound == []
+
+-- `define p = n; requires forall p(x in 0..p): x >= 0;` against
+-- `requires forall p(x in 0..n): x >= 0;`.
+private def rangeBesideAtom : Program :=
+  program (contracted [] [.define "p" [.binder "n"], range [.binder "p"]]) (contracted [] [range [.binder "n"]])
+#guard judged rangeBesideAtom
+#guard difference rangeBesideAtom == []
+
 end Kernel.Modules.Fixtures.HeaderFunctionArgumentsTesting
