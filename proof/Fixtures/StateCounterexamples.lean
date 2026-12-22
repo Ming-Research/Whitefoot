@@ -9783,6 +9783,22 @@ def covers (rows : List (String × RowRegion)) (inputs : List (String × Option 
 #guard covers [elem, len] [("call write 0#0", some (o 9)), ("call write 1#0", some (.owned post))]
 #guard atTheCall (st [len, elem]) (info [len, elem] ty) values (arrival old) old post == some post
 #guard !compared [len, elem] && !compared [elem, len] && compared [elem] && compared [len]
+-- Two arguments that name one window. EFF-5 refuses a write of an element
+-- through the one and a read of the element at the same index through the
+-- other, and a write of the length and a read of it.
+def two (w r : RowRegion) : Bool :=
+  let env : StateSetting := { layout [("p", w)] with rowPaths := fun _ x => if x == "q" then [r] else [] }
+  let ref := T.ref ty
+  comparedApart env
+    { fn := "update", params := [("p", ref, true), ("q", ref, true), ("i", u64, false)],
+      ctx := { params := [("p", ref), ("q", ref), ("i", u64)] },
+      contract := { params := ["p", "q", "i"], result := "out", requires := [], ensures := [] } }
+    (arrival (rows := []) old).store
+    [{ name := "p", root := rootOf "p", held := .ref (pl "xs"), ty := ref },
+     { name := "q", root := rootOf "q", held := .ref (pl "xs"), ty := ref },
+     { name := "i", root := rootOf "i", held := o 1, ty := u64 }]
+
+#guard !two elem.2 elem.2 && !two len.2 len.2
 -- The row of the prelude's `take_back`.
 #guard premises [last, len] && !compared [last, len] && compared [last]
 
@@ -9889,6 +9905,55 @@ def covers (last : Int) : Bool :=
 #guard premises 7 && covers 7
 
 end Shown
+
+/-! `SymRun.continuation` asks for the premises of a return under every
+valuation the run admits. A loop's header gives a referent the loop writes a
+version with an input of its own, and `FromHeader` leaves the parts of it
+that no observation reads free: a hidden element, or how many parts there
+are. The call that follows is then covered under one admitted valuation and
+not under another. `HeaderInfo.rootValues` gives what the store holds, and
+only the first valuation has it. -/
+namespace AfterHeader
+
+def loop : HeaderInfo := { name := "H", writes := [("p^", [.index "k"])] }
+def after {σ : StateSetting} (st : State σ) : State σ := header σ (fun _ _ => false) st loop
+def content (v : SValuation) (w : Owned) : SValuation := v.supply [("H p^", some (.owned w))]
+
+/-- What `FromHeader` and the cover ask of a valuation at the entering edge. -/
+def admitted {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v w : SValuation) : Bool :=
+  loop.formedIn st [] && WriteGaps.coveredBy st a v && WriteGaps.coveredBy (after st) a w &&
+    summaryAgreement σ st loop w a &&
+    st.nodes.all fun n => sameHeld (contentIn (evalAll σ v st) n.name) (contentIn (evalAll σ w st) n.name)
+def held {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (w : SValuation) : Bool :=
+  (loop.rootValues st a).length == 1 && (loop.rootValues st a).all fun x => sameHeld (w.own x.1) x.2
+
+/-! The call of `Shown`, after the loop. -/
+def shown (w : Owned) : SValuation := content Shown.v w
+def shownCovers (w : Owned) : Bool :=
+  WriteGaps.coveredBy (callWritten Shown.env (after Shown.st) Shown.info) (Shown.a 2 7)
+    ((shown w).supply [("call write 0#0", some (.owned (projV [2, 3, 7])))])
+
+#guard [[1, 3, 7], [1, 3, 9], [1, 3]].all fun w =>
+  admitted Shown.st (Shown.a 1 7) Shown.v (shown (projV w)) &&
+    returned (after Shown.st) Shown.info (shown (projV w)) (Shown.a 1 7) (Shown.a 2 7)
+#guard held Shown.st (Shown.a 1 7) (shown (projV [1, 3, 7])) && shownCovers (projV [1, 3, 7])
+#guard [[1, 3, 9], [1, 3]].all fun w =>
+  !held Shown.st (Shown.a 1 7) (shown (projV w)) && !shownCovers (projV w)
+
+/-! The call of `Vacant`, after the loop. -/
+def vacant : Owned := WriteGaps.Vacant.vacant
+def filled (w : Owned) : SValuation := content (Vacant.v vacant) w
+def filledCovers (w : Owned) : Bool :=
+  WriteGaps.coveredBy (callWritten Vacant.env (after Vacant.st) Vacant.info) Vacant.a'
+    ((filled w).supply [("call write 0#0", some (.owned (projV [1, 2])))])
+
+#guard [vacant, projV [1]].all fun w =>
+  admitted Vacant.st Vacant.a (Vacant.v vacant) (filled w) &&
+    returned (after Vacant.st) Vacant.info (filled w) Vacant.a Vacant.a'
+#guard held Vacant.st Vacant.a (filled vacant) && filledCovers vacant
+#guard !held Vacant.st Vacant.a (filled (projV [1])) && !filledCovers (projV [1])
+
+end AfterHeader
 
 end CallWriteGaps
 
