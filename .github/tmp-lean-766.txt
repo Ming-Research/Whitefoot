@@ -1,1 +1,10 @@
 Whitefoot
+Fixtures.Lowering
+Fixtures.StateRootsHeld
+Fixtures.StateCounterexamples
+Fixtures.OwnershipHeldFit
+Fixtures.OwnershipState
+Fixtures.OwnershipCases
+Fixtures.OwnershipCounterexamples
+Fixtures.TypeInterface
+Fixtures.WrittenArguments

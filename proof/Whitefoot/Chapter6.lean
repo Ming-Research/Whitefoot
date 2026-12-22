@@ -605,9 +605,9 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : In
 
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/
-def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
+def rawArgsOf (sc : NameScope) (inv : Inventory) (d : DeclView) : List Staged :=
   ((indexed (L3.rawTokens d)).flatMap fun (ordinal, pt, site, q, k, a, rest) =>
-    rawArgFaults sc pt site q k a rest (d.rawQualifierSites.lookup ordinal) ++
+    rawArgFaults sc inv pt site q k a rest (d.rawQualifierSites.lookup ordinal) ++
     nestedArgRefinement sc pt ordinal site q k a rest) ++
   d.writtenCalls.flatMap fun (i, c) => rawArgRefinement sc i c
 
@@ -872,8 +872,8 @@ item as its site. Use the occurrence-level resolution reports once in
 both the application premise and the module judgment. -/
 def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
   let coarse := typed ++ groupFaults sc sc.d ++ (applicationFaults sc sc.d ++ applicationBoundFaults sc inv sc.d) ++
-    sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
-    rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv ++ writtenType8Faults sc inv
+    sc.d.entries.flatMap (entryArgumentFaults sc inv) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
+    rawArgsOf sc inv sc.d ++ initializerArgumentFaults sc inv ++ writtenType8Faults sc inv
   let names := constResolution sc
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names

@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.InputArgumentRoots
+import Whitefoot.TypeProof.InputArgumentApplications
 
 /-! # The argument reports of a module's input: function arguments (#1660)
 
@@ -58,6 +58,42 @@ theorem fnArgNameFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
         simp only [fnArgIntroduction, introductions_onto P.L h, introductionOf_onto P.L h]
       rw [e]
 
+/-! ## Bounds of a function argument's own list -/
+
+/-- FN-2 condition 2 at a selected function reads alike in a kept scope, in
+the inventory each program is judged with. -/
+theorem actualBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (target : FnArgTarget) (s : Site) (ps : List XParam) {xs : List XArg} (known : XKnown (key p m) xs) :
+    actualBounds (onto (read p m).program sc) ((read p m).inventory pr l3) target s ps xs =
+      actualBounds sc (Inventory.ofProgram pr l3 p) target s ps xs := by
+  have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+      (Inventory.ofProgram pr l3 p) := by
+    obtain ⟨n, f, d, ret, rfl⟩ := h
+    exact P.reads ret
+  have hb : boundsOf (onto (read p m).program sc) (onto (read p m).program sc).d = boundsOf sc sc.d :=
+    R.bounds
+  have bf : boundFaults (boundCx (onto (read p m).program sc) ((read p m).inventory pr l3)) s ps xs =
+      boundFaults (boundCx sc (Inventory.ofProgram pr l3 p)) s ps xs := by
+    have e : boundCx (onto (read p m).program sc) ((read p m).inventory pr l3) =
+        InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
+          (boundCx sc (Inventory.ofProgram pr l3 p)) := by
+      simp only [boundCx, InputTyping.lift, hb]
+    rw [e]
+    exact InputTyping.boundFaultsEq R.inv known s ps
+  simp only [boundCx] at bf
+  unfold actualBounds
+  rw [bf]
+
+/-- The items a kept scope expands name only key identities. -/
+theorem expanded_known (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
+    {site : Site} {items : List Modules.TyW}
+    (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) {xs : List XArg}
+    (hxs : (expandArgs sc pt site items).1 = some xs) : XKnown (key p m) xs := by
+  have hpe : sc.p = p := h.p_eq
+  obtain ⟨n, f, d, ret, rfl⟩ := h
+  exact covered_expanded_known P.C P.L ret
+    (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
+
 /-! ## Binding entries -/
 
 /-- Every entry of a kept declaration names its function in a covered record. -/
@@ -80,7 +116,8 @@ theorem entry_items_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 
 
 theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {e : Modules.BindEntry} (he : e ∈ sc.d.entries) :
-    entryArgumentFaults (onto (read p m).program sc) e = entryArgumentFaults sc e := by
+    entryArgumentFaults (onto (read p m).program sc) ((read p m).inventory pr l3) e =
+      entryArgumentFaults sc (Inventory.ofProgram pr l3 p) e := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have ecov := kept_entries_cov fmt h e he
@@ -95,7 +132,12 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
     exact fnArgNameFaults_onto P h ecov none e.site (e.qualifierSite.getD e.site) e.qualifier miss
   | ok target =>
     simp only [extraFnArgs, takes_onto, hx, functionParams_onto P h ecov none e.site, onto_l3, onto_d]
-    all_goals rfl
+    have known : ∀ xs, (expandArgs sc none e.site e.targs).1 = some xs → XKnown (key p m) xs :=
+      fun _ hxs => expanded_known P h tcov hxs
+    generalize (expandArgs sc none e.site e.targs).1 = o at known ⊢
+    cases o with
+    | none => rfl
+    | some xs => simp only [actualBounds_onto P h target e.site _ (known xs rfl)] <;> rfl
 
 /-! ## Raw function arguments -/
 
@@ -133,7 +175,8 @@ theorem raw_rest_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m
 theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
     {site : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
     (hx : (pt, site, q, k, a, rest) ∈ rawTokens sc.d) (qs : Option Site) :
-    rawArgFaults (onto (read p m).program sc) pt site q k a rest qs = rawArgFaults sc pt site q k a rest qs := by
+    rawArgFaults (onto (read p m).program sc) ((read p m).inventory pr l3) pt site q k a rest qs =
+      rawArgFaults sc (Inventory.ofProgram pr l3 p) pt site q k a rest qs := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have cov := raw_token_covered fmt h hx
@@ -160,6 +203,12 @@ theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
     exact fnArgNameFaults_onto P h cov pt site (qs.getD site) qualifier miss
   | ok target =>
     simp only [extraFnArgs, takes_onto, functionParams_onto P h cov pt site, onto_l3, onto_d]
-    all_goals rfl
+    have known : ∀ xs, (expandArgs sc pt site items).1 = some xs → XKnown (key p m) xs :=
+      fun _ hxs => expanded_known P h items_cov hxs
+    generalize expandArgs sc pt site items = o at known ⊢
+    obtain ⟨o, errors⟩ := o
+    cases o with
+    | none => cases target <;> rfl
+    | some xs => cases target <;> simp only [actualBounds_onto P h _ site _ (known xs rfl)] <;> rfl
 
 end Kernel.L3.ModuleInput

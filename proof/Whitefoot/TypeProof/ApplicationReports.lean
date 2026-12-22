@@ -130,8 +130,9 @@ private theorem name_fault_rule {pt s q qs qualifier miss bad}
        exact miss_not_const failed (nameRule _))
 
 private theorem additional_mem {bad : Staged}
-    (h : bad ∈ sc.d.entries.flatMap (entryArgumentFaults sc) ∨
-      bad ∈ bindingFaults sc sc.d ∨ bad ∈ entryFaults sc sc.d ∨ bad ∈ rawArgsOf sc sc.d ∨
+    (h : bad ∈ sc.d.entries.flatMap (entryArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) ∨
+      bad ∈ bindingFaults sc sc.d ∨ bad ∈ entryFaults sc sc.d ∨
+      bad ∈ rawArgsOf sc (Inventory.ofProgram sc.pr sc.l3 sc.p) sc.d ∨
       bad ∈ initializerArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
     (keep : bad.2.rule ≠ "CONST-1") : bad ∈ argumentFaults sc := by
   unfold argumentFaults argumentReports
@@ -144,14 +145,15 @@ private theorem additional_mem {bad : Staged}
 
 private theorem raw_mem {ordinal pt s q k a rest bad}
     (token : (rawTokens sc.d)[ordinal]? = some (pt, s, q, k, a, rest))
-    (h : bad ∈ rawArgFaults sc pt s q k a rest (sc.d.rawQualifierSites.lookup ordinal))
+    (h : bad ∈ rawArgFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) pt s q k a rest
+      (sc.d.rawQualifierSites.lookup ordinal))
     (keep : bad.2.rule ≠ "CONST-1") : bad ∈ argumentFaults sc := by
   refine additional_mem (.inr (.inr (.inr (.inl ?_)))) keep
   exact List.mem_append_left _ (List.mem_flatMap.mpr
     ⟨(ordinal, pt, s, q, k, a, rest), indexed_iff.mpr token, List.mem_append_left _ h⟩)
 
 private theorem entry_mem {e bad} (he : e ∈ sc.d.entries)
-    (h : bad ∈ entryArgumentFaults sc e) (keep : bad.2.rule ≠ "CONST-1") :
+    (h : bad ∈ entryArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) e) (keep : bad.2.rule ≠ "CONST-1") :
     bad ∈ argumentFaults sc :=
   additional_mem (.inl (List.mem_flatMap.mpr ⟨e, he, h⟩)) keep
 
@@ -318,7 +320,8 @@ theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders s
   dsimp only [RawChecks]
   rintro pt s qs q qualifier items ⟨ordinal, k, a, rest, tail, token, rfl, parsed⟩
   have lift : (∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈
-      rawArgFaults sc pt s q k a rest (sc.d.rawQualifierSites.lookup ordinal)) →
+      rawArgFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) pt s q k a rest
+        (sc.d.rawQualifierSites.lookup ordinal)) →
       ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈
         argumentFaults sc := by
     rintro ⟨payload, h⟩

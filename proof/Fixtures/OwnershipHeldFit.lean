@@ -1011,4 +1011,71 @@ def opWrittenAs (value : Option Owned) : Lowered :=
   [some [("BoundaryShaped", "function 0 node 1: boundary 1"), ("BoundaryShaped", "function 0 node 1: boundary 2")],
    some [("BoundaryShaped", "function 0 node 2: boundary 1"), ("BoundaryShaped", "function 0 node 2: boundary 2")]]
 
+-- A valid reference to a constant selects a place outside the activation and
+-- under no entry target, so no boundary's holes exempt it. Over a constant
+-- short of one of its type's two parts, `boundaryFindings` reports the
+-- reference at both boundaries of the row that reads it, and over a whole
+-- constant none.
+#eval expectEq "a valid reference to a short and to a whole constant: the boundaries it does not fit at"
+  [boundaryAt { prog := constLocal.prog, consts := [("C", strct [u 1])] } (0, 1), boundaryAt constLocalHeld (0, 1)]
+  [some [("BoundarySelected", "function 0 node 1: boundary 0"), ("BoundarySelected", "function 0 node 1: boundary 1")],
+   some []]
+
+-- A run's report keeps the clause (`Report.rowStatements`), here at the
+-- boundary after the formation.
+#eval expectEq "the boundary clause of a valid reference, read from the reports of the two runs"
+  ([{ prog := constLocal.prog, consts := [("C", strct [u 1])] }, constLocalHeld].map fun L =>
+    (checkRun L).rowStatements.contains ("BoundarySelected", "function 0 node 0: boundary 1"))
+  [true, false]
+
+/-! ### A reference into the destination of the node's own update (#1638)
+
+`r = &x.0`, then `x = f(move x)`, in one node: an update is its node's last
+event, and it reads `x` before it leaves the destination empty for the
+callee's result. So `x` holds its value at the boundary `r` is formed at, and
+only the boundary after the update takes the pending destination as a hole
+(`boundaryHoles`). -/
+
+/-- `x = Outer(Inner(1), 2)`; then, in one node, `r = &x.0` and an atomic
+update of `x` by a callee that returns its argument. With `emptied`, the code
+writes `x` a record of no parts instead. -/
+def formedInUpdateTarget (emptied : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Outer", .own), ("r", "Inner", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.formRef "r" (at_ "x" [.field 0]), .update (B "x") 1 [] []] [2],
+        nd [.scopeExit [["x", "r"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("v", "Outer", .own)], result := some "Outer",
+      nodes := [nd [.ret (some (.leaf (mv (B "v")))) none] []] }],
+    patch := if emptied then [((0, 0), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "x", [], .owned _ => .owned (strct [])
+      | _, _, _ => h) id)] else [] }
+
+/-- Whether the live bindings on entry to the row at point `pt` have their
+declared shapes, with no hole and with the row's pending destination as one. -/
+private def liveOnEntry (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
+  let (m, f, .ok _ _ ctl) ← stepAt L pt | none
+  let b ← L.prog[pt.1]?
+  let a ← ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id
+  return (liveFit cells m.store b f.act [] a, liveFit cells m.store b f.act ctl.pendingDest a)
+
+#eval expectEq "a reference into the update's own destination: premises, realization, exit, findings, the records judged"
+  (premisesHold (formedInUpdateTarget false), realizedThroughout (checkRun (formedInUpdateTarget false)),
+    (checkRun (formedInUpdateTarget false)).exit, (checkRun (formedInUpdateTarget false)).findings,
+    boundaryAt (formedInUpdateTarget false) (0, 1), formedThroughRow (formedInUpdateTarget false) (0, 1))
+  (true, true, some 0, ([] : List Finding), some [], some ([("r", true, true)], []))
+
+-- Over the emptied record, `r` selects a field the store does not have. The
+-- boundaries before the update report `x`'s shape; with the pending
+-- destination as a hole there, `x` would pass.
+#eval expectEq "an emptied update destination: the boundaries its shape fails at, the holes' effect, the records judged"
+  (boundaryAt (formedInUpdateTarget true) (0, 1), liveOnEntry (formedInUpdateTarget true) (0, 1),
+    formedThroughRow (formedInUpdateTarget true) (0, 1))
+  (some [("BoundaryShaped", "function 0 node 1: boundary 0"), ("BoundaryShaped", "function 0 node 1: boundary 1")],
+    some (false, true),
+    some ([("r", false, true)], [("RowFormedPlacesPresent", "function 0 node 1: r")]))
+
 end OwnCounter

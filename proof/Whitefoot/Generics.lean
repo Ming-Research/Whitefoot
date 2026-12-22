@@ -607,23 +607,24 @@ def fnArgNameFaults (sc : NameScope) (q : Modules.Path) (pt : Point) (site quali
       | _ => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
 
 /-- The enclosing declaration supplies the bounds of forwarded arguments
-for both a raw function argument and a binding entry [FN-2]. -/
-private def actualBounds (sc : NameScope) (use : NameUse) (s : Site) (ps : List XParam) (xs : List XArg) :
+for both a raw function argument and a binding entry [FN-2]. `inv` is the
+inventory the module is judged with. -/
+def actualBounds (sc : NameScope) (inv : Inventory) (target : FnArgTarget) (s : Site) (ps : List XParam) (xs : List XArg) :
     List Modules.Rejection :=
-  let window := match lookup sc use with
-    | .ok (.target (.prelude n _) _) =>
+  let window := match target with
+    | .prelude n =>
       (Prelude.function? n).bind fun f => f.windowFault (XArg.types xs) s
     | _ => none
   if let some r := window then [r] else
   if ps.any (fun p => match p with | .ty _ b => b != .none | _ => false) then
-    boundFaults (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)) s ps xs
+    boundFaults { sc, inv, bounds := boundsOf sc sc.d } s ps xs
   else []
 
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
 even when the member signature never mentions its parameters. Written
 argument lookups are judged at their own occurrences. -/
-def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
+def entryArgumentFaults (sc : NameScope) (inv : Inventory) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
   match fnArgTarget sc e.fn none e.site e.qualifier with
   | .error miss => fnArgNameFaults sc e.fn none e.site (e.qualifierSite.getD e.site) e.qualifier miss
@@ -638,7 +639,7 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
       match (expandArgs sc none e.site e.targs).1 with
       | none => []
       | some xs =>
-        if kindsAgree ps xs then (actualBounds sc use e.site ps xs).map fun r => (Modules.Stage.semantic, r)
+        if kindsAgree ps xs then (actualBounds sc inv target e.site ps xs).map fun r => (Modules.Stage.semantic, r)
         else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
           [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
 
@@ -649,14 +650,14 @@ condition 1. In a binding, lookup failures inside the argument list are
 reported at their written occurrences. Chapter6 checks an exchange's type
 argument at the exchange operand's place and reports the complete written
 argument [TYPE-9]. -/
-def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW)
+def rawArgFaults (sc : NameScope) (inv : Inventory) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW)
     (qualifierSite : Option Site := none) :
     List Staged :=
   let use := fnArgUse q pt site
   let (qualifier, items, _) := (fnArgumentItems k a targs).getD ([], [], [])
   let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
   let (xs, errors) := expandArgs sc pt site items
-  let check (ps : List XParam) : List Staged :=
+  let check (target : FnArgTarget) (ps : List XParam) : List Staged :=
     match xs with
     | none =>
       if sc.d.kind == .binding then []
@@ -666,7 +667,7 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{args.length} of {ps.length} arguments"])]
       else if !kindsAgree ps args then
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"])]
-      else (actualBounds sc use site ps args).map fun r => (Modules.Stage.semantic, r)
+      else (actualBounds sc inv target site ps args).map fun r => (Modules.Stage.semantic, r)
   match fnArgTarget sc q pt site qualifier with
   | .error miss =>
     if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then
@@ -675,7 +676,7 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
   | .ok target =>
     if let some r := extraFnArgs sc site spelling target items then [(.semantic, r)]
     else match target with
-    | .prelude _ | .source .. => check (functionParams sc use)
+    | .prelude _ | .source .. => check target (functionParams sc use)
     | .formal _ | .member .. => []
 
 /-! ## FN-4: refinement -/

@@ -43,8 +43,9 @@ jobs:
           mapfile -t targets < <(grep -v '^#' ../.github/tmp-lean-766.txt | sed 's/.*/+&:olean/')
           status=0
           timeout 3300 lake build "${targets[@]}" > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
-          grep -c '^✔\|Built' "$RUNNER_TEMP/build.log" || true
-          grep -v '^✔\|^ℹ\|^trace:' "$RUNNER_TEMP/build.log" | tail -n 1500 || true
+          grep -c 'Built' "$RUNNER_TEMP/build.log" || true
+          grep '^✖' "$RUNNER_TEMP/build.log" || true
+          awk '/^error:/ {on = 1} /^(warning:|info:|trace:|✔|ℹ|⚠|✖)/ {on = 0} on' "$RUNNER_TEMP/build.log" | cut -c1-400 | head -n 3000 || true
           exit "$status"
       - name: Pack the build
         if: ${{ !cancelled() }}

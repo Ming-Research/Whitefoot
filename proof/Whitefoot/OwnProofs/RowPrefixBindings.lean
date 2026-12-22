@@ -2003,6 +2003,42 @@ private theorem RowRun.formation_checked (d : RowRun C P Ty) {pre post : List (E
   · unfold RowEdit.fresh at fresh ⊢
     exact (resolve_lookup_congr lookup).trans fresh
 
+/-- The selecting set of an entries formation is typed where the event reads
+it, and its checked steps select what the capture resolves [PRE-1]. -/
+theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
+    {s : Store} {prior : List RowEvent} {y : String} {m keys : RPlace Ty} {i : Sym} {sel : Sel}
+    (he : d.node.evs = pre ++ .formEntries y m keys i :: post) (boundary : d.boundary pre s prior)
+    (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs keys = some sel) :
+    ∃ t, d.b.placeTy d.R.tc keys = some t ∧ d.R.tc.keySet t = true ∧
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+        (d.captures pre).refs keys = some sel ∧
+      RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true := by
+  have event : .formEntries y m keys i ∈ d.node.evs := by simp [he]
+  have hb : y ∈ (Ev.formEntries y m keys i).boundRefs := by simp [Ev.boundRefs]
+  have hs : y ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨_, event, hb⟩
+  have snapshot := (d.position_of_boundary pre s prior boundary).2.2.2.1
+  obtain ⟨t, ty⟩ := d.source_decl hs
+  have place : (Ev.formEntries y m keys i).formedPlace d.context y = some (m.extend [.keys i]) := by
+    simp [Ev.formedPlace]
+  have all : (Ev.formEntries y m keys i).boundRefs.all (fun x =>
+      match d.snapshot (d.captures pre).accesses, (Ev.formEntries y m keys i).formedPlace d.context x,
+          d.b.decl? x with
+      | some now, some q, some (t, .ref) =>
+        let typed := sourceTyped d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now) d.f.act
+          (d.captures pre).refs
+        typed q t && (d.b.placeTy d.R.tc keys).any fun tk => d.R.tc.keySet tk && typed keys tk
+      | _, _, _ => false) = true := d.event_source_checks he
+  have checked := List.all_eq_true.mp all y hb
+  simp only [snapshot, place, ty] at checked
+  obtain ⟨tk, placed, checked⟩ := any_witness (Bool.and_eq_true_iff.mp checked).2
+  obtain ⟨isSet, typed⟩ := Bool.and_eq_true_iff.mp checked
+  unfold sourceTyped at typed
+  obtain ⟨selected, fresh, typed⟩ := any_witness typed
+  have sameSel := Option.some.inj
+    ((RowEdit.fresh_resolves fresh).symm.trans (d.formation_entry_agrees boundary hs resolved))
+  subst selected
+  exact ⟨tk, placed, isSet, fresh, typed⟩
+
 end FormationSources
 
 theorem rowPrefixBindings : RowPrefixBindings := by

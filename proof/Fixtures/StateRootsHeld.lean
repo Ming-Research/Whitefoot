@@ -495,7 +495,7 @@ reads what the entry records of the programs above cannot. -/
 /-- The objects whose state the frame names: its entry records' and its saved
 destinations'. -/
 def namedStates (trace : History) (b : Body T) (f : Frame Pt) : List ObjId :=
-  entryStates trace f.act b ++ statesOf f.dests none
+  entryStates trace f.act b ++ statesOf f.dests ⟨none, []⟩
 
 /-- Whether a statement is open at the frame's point. -/
 def openedB (L : Lowered) (f : Frame Pt) : Bool :=
@@ -556,7 +556,7 @@ def calleeHeld (L : Lowered) (holding : Strand Pt → List ObjId) : Bool :=
 -- has no entry record.
 #guard atCallee updateState fun m st f _ =>
   (match st.holding with
-   | [o] => statesOf f.dests none == [o]
+   | [o] => statesOf f.dests ⟨none, []⟩ == [o]
    | _ => false) &&
   (updateState.prog[1]?).any fun b => (entryStates m.trace f.act b).isEmpty
 -- That destination needs the holding: read at the callee's frame alone.

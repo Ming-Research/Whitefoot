@@ -68,6 +68,14 @@ theorem setAt_vacant_self (o : Owned) (i : Nat) (h : o.at? [i] = none) :
       cases c with
       | none => simp [Owned.setAt, set?_get? ps i none hg]
       | some w => simp [Owned.at?, hg] at h
+  case keyed s =>
+    have vacant : s.get i = none := by
+      cases hg : s.get i with
+      | none => rfl
+      | some w => simp [Owned.at?, hg] at h
+    show (s.set? i none).getD (.keyed s) = .keyed s
+    rw [← vacant, Sparse.set_get]
+    rfl
   all_goals simp [Owned.setAt]
 
 theorem overlayWith_self (k : Owned → Owned → Owned) (hk : ∀ a, k a a = a) :

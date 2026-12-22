@@ -551,19 +551,27 @@ RowEntriesApart L4 open
 # premises are.
 RowLastBinding L4 open
 # The places a source binding records exist at its access, and the key sets it
-# records lie outside the variable's own binding. #1611's
-# OwnProofs/RowFormed.lean derives it from RowFormedStep and every event
-# boundary shaped and selected (RowFormed.rowFormedPlacesPresent_of_boundaries).
+# records are held outside the variable's own binding. #1611's
+# OwnProofs/RowFormed.lean derives it from RowFormedStep, which is proved, and
+# every event boundary shaped and selected
+# (RowFormed.rowFormedPlacesPresent_of_boundaries). The boundary clauses are
+# what remains: BoundaryShaped (#1637) and BoundarySelected (#1575).
 RowFormedPlacesPresent L4 open
 # #1611 OwnProofs/RowFormed.lean states the steps the boundary induction
 # (#1575) uses at each binding. #1637 proves the shape at each event boundary
 # (BoundaryShaped: live own-mode bindings, reached entry targets and the open
-# state), from the row's entry and from event to event.
+# state), from the row's entry and from event to event. The row's pending
+# destination is exempt only at the boundary after the node's last event
+# (boundaryHoles).
 RowShapeStart L4 open
 RowShapeStep L4 open
-# #1638 proves the formed places' conclusion at each access of an event whose
-# boundary is shaped and whose valid references are selected.
-RowFormedStep L4 open
+# #1638 OwnProofs/RowFormedStep.lean, with the walk of a formation's steps in
+# OwnProofs/FormedFit.lean: the formed places' conclusion at each access of an
+# event whose boundary is shaped and whose valid references are selected
+# (BoundarySelected, whose fit outside the activation exempts the reached entry
+# targets and the open state, and the pending destination only after the node's
+# last event). formed_present gives the fit without the pending destination.
+RowFormedStep L4 proved RowFormedStep.rowFormedStep
 # #1636 OwnProofs/EntryOccupancy.lean: a reached entry target that is a filled
 # slot on entry stays one at each boundary, and from it entryInnerFilled, the
 # narrowed RowOccupied.EntryInnerFilled at each boundary.
@@ -1036,7 +1044,7 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 # ReplayStorage.lean, over the position as #1169 corrects it (walks and older
 # roots in ReplayStorage).
 MemberReplayEntry L12 proved memberReplayEntry
-MemberReplayAccess L12 open
+MemberReplayAccess L12 proved memberReplayAccess
 MemberReplayControl L12 proved memberReplayControl
 # #1614 ConcurrencyProof/ReplayCleanup.lean proves the cleanup from the paired
 # release, which #1679 proves in ConcurrencyProof/ReplayRelease.lean.

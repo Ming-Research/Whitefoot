@@ -784,7 +784,8 @@ theorem nestedArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
       | _ => rfl
 
 theorem rawArgsOf_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
-    rawArgsOf (onto (read p m).program sc) sc.d = rawArgsOf sc sc.d := by
+    rawArgsOf (onto (read p m).program sc) ((read p m).inventory pr l3) sc.d =
+      rawArgsOf sc (Inventory.ofProgram pr l3 p) sc.d := by
   unfold rawArgsOf
   refine append_eq (flatMap_congr' fun x hx => ?_) (flatMap_congr' fun y hy => ?_)
   · obtain ⟨ordinal, pt, site, q, k, a, rest⟩ := x

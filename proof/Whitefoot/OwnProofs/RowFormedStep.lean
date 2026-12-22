@@ -1,0 +1,998 @@
+import Whitefoot.OwnProofs.FormedFit
+import Whitefoot.OwnProofs.RowFormed
+import Whitefoot.OwnProofs.RowShares
+import Whitefoot.OwnProofs.EntryOccupancy
+import Whitefoot.OwnProofs.RowHeldFit
+import Whitefoot.OwnProofs.StateLanding
+import Whitefoot.OwnProofs.OpenStateRootTyped
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+
+/-!
+# The places a formation selects exist and fit (part L4, block D, part 4c, #1638)
+
+`rowFormedStep` proves `RowFormedStep`. A formation selects its
+places by the steps of its written place, from where the place starts: an
+own-mode binding, a constant, a parameter's entry target or the selection of a
+valid reference (`start`). At the boundary before its event each start exists,
+and the steps keep that where every place they read fits its type
+(`FormedFit.walk`):
+
+* a binding of the activation is live, since a formation reads only a live
+  owner and a valid reference's own-mode roots are live, and `BoundaryShaped`
+  gives a live binding's fit;
+* outside the activation, a start fits but at the reached entry targets and
+  the open statement's state (`BoundarySelected`, or as such a target itself),
+  and at or under one of these the step reads the target's own fit
+  (`restart_outside`). `openStateRootTyped` gives the type the stack has for
+  the open state's object at the row's end, and a row that forms a reference
+  keeps that type from each of its boundaries to its end.
+
+The event's own accesses before the record write no root that has a type, so
+what holds at the boundary holds in the store before the record
+(`formed_present`). The key sets the record names are those of the reference
+or the entry target the formation, and the selecting set of an entries
+formation, start through, and that set itself [PRE-1]: the first are held at
+the boundary (`KeySetsHeld`), and the formation reads the last there
+(`captured_held`). Outside the activation the places fit but at the reached
+entry targets and the open state, without the pending destination that
+`FormedPlacesPresentAt` also exempts.
+-/
+
+namespace Kernel
+namespace RowFormedStep
+
+open RowHeldFit FormedFit
+
+/-! ## Selections -/
+
+section Selections
+
+variable {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty}
+
+/-- The type of each place a selection of a reference to `t` holds. -/
+def placeTy (tc : TypeCells Ty) (t : Ty) : Sel → Option Ty
+  | .one _ => some t
+  | .elems .. => tc.rangeElem? t
+
+theorem selFits_iff {K : List Place} {t : Ty} {sel : Sel} :
+    selFitsExcept tc s K t (some sel) = true ↔
+      ∃ v, placeTy tc t sel = some v ∧ ∀ q ∈ sel.places, holdsFitExcept tc s v q K = true := by
+  cases sel with
+  | one q => simp [selFitsExcept, placeTy, Sel.places]
+  | elems b es =>
+    cases h : tc.rangeElem? t with
+    | none => simp [selFitsExcept, placeTy, h]
+    | some e => simp [selFitsExcept, placeTy, Sel.places, h]
+
+theorem heldFits_mono {K L : List Place} (sub : ∀ z ∈ K, z ∈ L) {b : Body Ty} {x : String} {held : Held}
+    (h : heldFits tc s K b x held = true) : heldFits tc s L b x held = true := by
+  unfold heldFits at h ⊢
+  cases hd : b.decl? x with
+  | none => simp [hd] at h
+  | some tm =>
+    obtain ⟨t, m⟩ := tm
+    cases m with
+    | own => simp [hd] at h
+    | ref =>
+      simp only [hd, Bool.and_eq_true] at h ⊢
+      refine ⟨?_, h.2⟩
+      cases hs : held.sel? with
+      | none => simp [hs, selFitsExcept] at h
+      | some sel =>
+        rw [hs] at h
+        obtain ⟨v, hv, each⟩ := selFits_iff.mp h.1
+        exact selFits_iff.mpr ⟨v, hv, fun q hq => holdsFit_mono sub (each q hq)⟩
+
+theorem held_parts {held : Held} {sel : Sel} (h : held.sel? = some sel) :
+    held.targets = some sel.places ∧ held.base = sel.base? := by
+  cases held <;> simp [Held.sel?] at h
+  all_goals subst h; exact ⟨rfl, rfl⟩
+
+/-- A place that holds a value exists. -/
+theorem value_exists (roots : RootsExist s) {q : Place} {v : Owned} (hg : s.get? q = some (.owned v)) :
+    s.placeExists q = true :=
+  (rel_placeExists_of_get (fun r hr => by
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hr
+    exact roots r w (ov_root?_mem hw)) hg).1
+
+/-- Stores with the same activations that agree under a place's root agree on
+its existence. -/
+theorem exists_same {q : Place} (acts : u.acts = s.acts)
+    (same : ∀ p, u.get? ⟨q.root, p⟩ = s.get? ⟨q.root, p⟩) : u.placeExists q = s.placeExists q := by
+  have r : u.rootExists q.root = s.rootExists q.root := by
+    cases q.root <;> simp only [Store.rootExists, acts]
+  unfold Store.placeExists Store.holds
+  simp only [r, same]
+
+variable [DecidableEq Ty]
+
+theorem typed_places {t : Ty} {sel : Sel} (h : RowEdit.selectionTyped tc s rt t sel = true) :
+    ∃ v, placeTy tc t sel = some v ∧ ∀ q ∈ sel.places, RowEdit.addressTy tc s rt q = some v := by
+  cases sel with
+  | one q =>
+    simp only [RowEdit.selectionTyped, beq_iff_eq] at h
+    refine ⟨t, rfl, fun z hz => ?_⟩
+    rw [List.mem_singleton.mp hz]
+    exact h
+  | elems base es =>
+    simp only [RowEdit.selectionTyped, Bool.and_eq_true] at h
+    obtain ⟨store, ok⟩ := h
+    cases hst : RowEdit.storageAt tc s rt base with
+    | none => simp [hst] at store
+    | some ut =>
+      have both : tc.elem ut = tc.rangeElem? t ∧ tc.keyed ut = (tc.entryView t).isSome := by
+        simpa [hst] using store
+      have hel := both.1
+      obtain ⟨hbase, np, e, he⟩ := RowEdit.storage_facts hst
+      refine ⟨e, hel.symm.trans he, fun z hz => ?_⟩
+      simp only [rangeHeldOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at ok
+      rw [ok.1 z hz]
+      exact addressTy_below hbase (route_slot np he)
+
+/-- A selection's places and its base lie under one root, so they lie outside
+the activation together. -/
+theorem all_outside {t : Ty} {sel : Sel} {act : ActId} (h : RowEdit.selectionTyped tc s rt t sel = true)
+    {q : Place} (hq : q ∈ sel.places) (out : outsideAct act q = true) :
+    (sel.places.all (outsideAct act) && sel.base?.all (outsideAct act)) = true := by
+  have same : ∀ y : Place, y.root = q.root → outsideAct act y = true := by
+    intro y hy
+    unfold outsideAct at out ⊢
+    rw [hy]
+    exact out
+  cases sel with
+  | one p =>
+    have e : q = p := List.mem_singleton.mp hq
+    simp [Sel.places, Sel.base?, same p (by rw [e])]
+  | elems base es =>
+    simp only [RowEdit.selectionTyped, Bool.and_eq_true] at h
+    have ok := h.2
+    simp only [rangeHeldOk, Bool.and_eq_true, List.all_eq_true, beq_iff_eq] at ok
+    have root : ∀ y ∈ es, y.root = base.root := by
+      intro y hy
+      rw [ok.1 y hy]
+      rfl
+    have hq' : q ∈ es := hq
+    simp only [Sel.places, Sel.base?, Option.all_some, Bool.and_eq_true, List.all_eq_true]
+    exact ⟨fun y hy => same y ((root y hy).trans (root q hq').symm), same base (root q hq').symm⟩
+
+end Selections
+
+section Row
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-! ## A node with a formation begins no statement -/
+
+theorem begins_none (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}
+    (bound : name ∈ e.boundRefs) : d.node.beginsAtomic = false := by
+  cases h : d.node.beginsAtomic with
+  | false => rfl
+  | true =>
+    exfalso
+    unfold Node.beginsAtomic at h
+    obtain ⟨e', he', hm⟩ := List.any_eq_true.mp h
+    cases e' with
+    | atomicBegin x p g =>
+      have only := d.atomic_only he'
+      rw [only] at he
+      rw [List.mem_singleton.mp he] at bound
+      simp [Ev.boundRefs] at bound
+    | _ => simp at hm
+
+theorem waiting_none (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false) :
+    d.ctl.waitingBinder d.node = none := by
+  unfold Control.waitingBinder
+  split
+  · split
+    · rename_i h
+      simp [Node.beginsAtomic, h] at noBegin
+    · rfl
+  · rfl
+
+/-! ## The boundary before a formation -/
+
+/-- What the row and `BoundaryShaped` give at the boundary `pre`, in store
+`s`, before an event that binds a reference variable. -/
+structure Before (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop where
+  cut : ∃ prior, d.boundary pre s prior
+  noBegin : d.node.beginsAtomic = false
+  types : d.R.rootTy d.st.frames s = RowKept.startTy d
+  params : ∀ n, rootSel s d.f.act (.refParam n) = rootSel d.m.store d.f.act (.refParam n)
+  outside : passedRefsOutside s d.f.act = true
+  roots : RootsExist s
+  consts : ConstantsKept.ConstsSame d.m.store s
+  live : liveFit d.R.tc s d.b d.f.act [] (d.captures pre).input = true
+  entries : entryTargetsFit d.R.tc s d.b d.f.act [] = true
+  opened : ∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
+    d.b.openState d.j d.m.store d.f.act = some q → holdsFitExcept d.R.tc s t q [] = true
+  keys : ∀ x held, s.root? (.binding d.f.act (entryName x)) = some held → KeySetsHeld d s held
+
+theorem advance_roots {r : StrandReach} {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent}
+    (adv : RowAdvance r row s a added next t) (hs : RootsExist s) : RootsExist t := by
+  cases adv with
+  | read => exact hs
+  | consume _ hd _ hp => exact hs.of_access hd hp
+  | write _ hd hp => exact hs.of_access hd hp
+  | @claim _ _ _ _ _ _ value _ _ hd _ _ hp =>
+    cases value with
+    | none => simp only [Option.some.injEq] at hp; subst hp; exact hs
+    | some _ => exact hs.of_access hd hp
+
+theorem advance_consts {r : StrandReach} {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent}
+    (adv : RowAdvance r row s a added next t) : ConstantsKept.ConstsSame s t := by
+  rcases RowKept.edit_of_advance adv with eq | ⟨_, edit, nc⟩
+  · rw [eq]
+    exact ConstantsKept.ConstsSame.refl _
+  · rcases edit with eq | ⟨w, hp⟩
+    · rw [eq]
+      exact ConstantsKept.ConstsSame.refl _
+    · refine ConstantsKept.Store.put_consts hp ?_
+      cases h : a.place.root with
+      | constant c => exact absurd h (nc c)
+      | _ => rfl
+
+theorem advance_acts {r : StrandReach} {row next : Row P} {s t : Store} {a : Access} {added : List RowEvent}
+    (adv : RowAdvance r row s a added next t) : t.acts = s.acts := by
+  rcases RowKept.edit_of_advance adv with eq | ⟨_, edit, _⟩
+  · rw [eq]
+  · exact edit.acts.symm
+
+theorem access_index (d : RowRun C P Ty) (x : RowAccess d) :
+    (RowEvent.accesses x.prior).length < (RowEvent.accesses d.events).length := by
+  obtain ⟨pre, e, sa, position⟩ := x.positions.1
+  rw [d.access_count]
+  exact (List.getElem?_eq_some_iff.mp (x.static_at position)).1
+
+/-- The row keeps the store's activations. -/
+theorem acts_before (d : RowRun C P Ty) (x : RowAccess d) : x.before.acts = d.m.store.acts :=
+  d.prefix_invariant (Q := fun u => u.acts = d.m.store.acts) rfl
+    (fun y before => (advance_acts y.advance).trans before) _ (Nat.le_of_lt (access_index d x)) x.path rfl
+
+theorem acts_boundary (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (cut : d.boundary pre s prior) : s.acts = d.m.store.acts :=
+  d.boundary_invariant (Q := fun u => u.acts = d.m.store.acts) rfl
+    (fun y before => (advance_acts y.advance).trans before) cut
+
+theorem boundaryHoles_nil (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (split : d.node.evs = pre ++ e :: post) : boundaryHoles d pre = [] := by
+  unfold boundaryHoles
+  rw [if_pos (by simp [split])]
+
+theorem before_of (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+    {prior : List RowEvent} {name : String} (split : d.node.evs = pre ++ e :: post)
+    (cut : d.boundary pre s prior) (bound : name ∈ e.boundRefs) (shaped : BoundaryShaped d pre s)
+    (index : (d.captures pre).accesses < (RowEvent.accesses d.events).length) : Before d pre s := by
+  have noBegin := begins_none d.toRowRun (by simp [split]) bound
+  obtain ⟨y, hy⟩ := d.toRowRun.access_at _ index
+  have at0 : d.snapshot (d.captures pre).accesses = some s :=
+    (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1
+  have at1 : d.snapshot (RowEvent.accesses y.prior).length = some y.before := y.path.storeBefore
+  rw [hy, at0] at at1
+  have eq : s = y.before := Option.some.inj at1
+  obtain ⟨params, held⟩ := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 y
+  rw [← eq] at params held
+  obtain ⟨_, roots, _⟩ := PlaceFrame.reached d.reached.2.2.1
+  obtain ⟨live, entries, opened, keys⟩ := shaped
+  rw [boundaryHoles_nil d split] at live entries opened
+  exact {
+    cut := ⟨prior, cut⟩
+    noBegin
+    types := RowShares.boundary_types d noBegin cut
+    params
+    outside := (Bool.and_eq_true_iff.mp held).1
+    roots := d.toRowRun.boundary_invariant (Q := RootsExist) roots (fun x h => advance_roots x.advance h) cut
+    consts := d.toRowRun.boundary_invariant (Q := ConstantsKept.ConstsSame d.m.store) (ConstantsKept.ConstsSame.refl _)
+      (fun x h => h.trans (advance_consts x.advance)) cut
+    live, entries, opened, keys }
+
+section Before
+
+variable {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store}
+
+/-- A reached entry target fits its type at the boundary and keeps the typed
+position it had on entry. -/
+theorem entry_at (F : Before d pre s) {l : Place} (hl : l ∈ rowHoles d.m.store d.b d.f.act []) :
+    ∃ t, holdsFitExcept d.R.tc s t l [] = true ∧
+      typedAt d.R.tc s (d.R.rootTy d.st.frames s) t l = true := by
+  obtain ⟨p, tp, v, hp, row, saved, hz⟩ := EntryOccupancy.entry_parts d hl
+  have fit : selFitsExcept d.R.tc s [] tp (rootSel d.m.store d.f.act (.refParam p)) = true := by
+    have h := List.all_eq_true.mp F.entries _ hp
+    rw [← F.params p]
+    simpa [row] using h
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
+  have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
+    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
+  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
+  have bt := ok.1
+  have keep : ∀ t, typedAt d.R.tc d.m.store (RowKept.startTy d) t l = true →
+      typedAt d.R.tc s (d.R.rootTy d.st.frames s) t l = true := by
+    intro t h
+    obtain ⟨prior, cut⟩ := F.cut
+    rw [F.types]
+    refine d.toRowRun.boundary_invariant
+      (Q := fun u => typedAt d.R.tc u (RowKept.startTy d) t l = true) h (fun x before => ?_) cut
+    rcases RowKept.edit_of_advance x.advance with eq | ⟨wr, edit, nc⟩
+    · rw [← eq]
+      exact before
+    · exact edit.typed (EntriesTyped.protected_write d row saved hz h x wr nc) before
+  cases v with
+  | owned _ => simp [Held.targets] at hz
+  | ref q ks =>
+    simp only [Held.targets, Option.getD_some, List.mem_singleton] at hz
+    subst hz
+    have s1 : rootSel d.m.store d.f.act (.refParam p) = some (.one l) := by simp [rootSel, saved]
+    rw [s1] at fit
+    exact ⟨tp, fit, keep tp (by simpa only [bindingTyped, saved] using bt)⟩
+  | range base es ks =>
+    simp only [Held.targets, Option.getD_some] at hz
+    have s1 : rootSel d.m.store d.f.act (.refParam p) = some (.elems base es) := by simp [rootSel, saved]
+    rw [s1] at fit
+    cases he : d.R.tc.rangeElem? tp with
+    | none => simp [selFitsExcept, he] at fit
+    | some e =>
+      have el := EntriesTyped.elem_of_rangeElem he
+      refine ⟨e, ?_, keep e ?_⟩
+      · simp only [selFitsExcept, he, List.all_eq_true] at fit
+        exact fit l hz
+      · simp only [bindingTyped, saved, el, List.all_eq_true] at bt
+        exact bt l hz
+
+/-- The open statement's state fits, at the boundary, the type the stack
+gives its object there: a row that begins no statement keeps that type to its
+end, where `openStateRootTyped` gives it. -/
+theorem open_at (F : Before d pre s) {l : Place}
+    (hl : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+    ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames s l.root = some t ∧
+      holdsFitExcept d.R.tc s t l [] = true := by
+  cases hopen : d.b.openState d.j d.m.store d.f.act with
+  | none => simp [hopen] at hl
+  | some z =>
+    simp only [hopen, Option.toList_some, List.mem_singleton] at hl
+    subst hl
+    have parts := hopen
+    unfold Body.openState at parts
+    obtain ⟨y, hb, hs⟩ := Option.bind_eq_some_iff.mp parts
+    obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
+    have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
+      have h := d.stepChecks.2
+      simp only [stepLeaves, Bool.and_eq_true] at h
+      exact h.1.1.1.1.1.1.1.1.1.1.1.1
+    unfold openStateFit at ofit
+    simp only [RowRun.context, ctxAt, hb, hs] at ofit
+    cases hd : d.b.decl? y with
+    | none => simp [hd] at ofit
+    | some dm =>
+      obtain ⟨t, m⟩ := dm
+      cases m with
+      | own => simp [hd] at ofit
+      | ref =>
+        refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hopen⟩
+        have last := openStateRootTyped C P Ty d y t _ hb hd hs
+        rw [F.types]
+        exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
+
+/-- The entry target of a reached reference parameter is among the row's
+reached entry targets. -/
+theorem entry_mem {n : String} {x : Sel} (hs : rootSel d.m.store d.f.act (.refParam n) = some x)
+    {p : RPlace Ty} (slot : slotRootTyped d.b p = true) (root : p.root = .refParam n) {z : Place}
+    (hz : z ∈ x.places) : z ∈ rowHoles d.m.store d.b d.f.act [] := by
+  simp only [slotRootTyped, root, Bool.and_eq_true, beq_iff_eq] at slot
+  obtain ⟨row, found⟩ := slot
+  obtain ⟨⟨m, t, k⟩, hf, hk⟩ := Option.map_eq_some_iff.mp found
+  have mem := List.mem_of_find?_eq_some hf
+  have nm : m = n := by simpa using List.find?_some hf
+  have hk' : k = .ref := hk
+  subst nm
+  subst hk'
+  unfold rowHoles
+  rw [List.nil_append]
+  refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
+  have saved := rootSel_param hs
+  cases x <;> simpa [row, heldTargets, saved, Held.targets, Sel.places] using hz
+
+/-- At or under a reached entry target or the open statement's state, a place
+that holds a value fits its address type. -/
+theorem restart_outside (F : Before d pre s) (r : Root) :
+    Restart d.R.tc s (d.R.rootTy d.st.frames s) r (rowEntryTargets d.m.store d.b d.f.act d.j) := by
+  intro q u _ pq held tq ex
+  have law := RowEditAccess.lawful d
+  obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
+  by_cases hc : ∃ c, q.root = .constant c
+  · obtain ⟨c, hcq⟩ := hc
+    obtain ⟨T, hT⟩ := root_typed tq
+    rw [hcq] at hT
+    have ta : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) ⟨.constant c, []⟩ = some T := by
+      simp [RowEdit.addressTy, hT, RowEdit.route]
+    exact project law (constant_fit_of d F.consts hT) ta tq
+      (ov_covers_iff.mpr ⟨hcq, List.nil_prefix⟩) pq (.inl held)
+  have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
+  rcases List.mem_append.mp hl' with hE | hO
+  · obtain ⟨tl, fl, tyl⟩ := entry_at F hE
+    have nc : ∀ c, l.root ≠ .constant c := fun c eq => hc ⟨c, (ov_covers_iff.mp cov).1.trans eq⟩
+    obtain ⟨T, hT, hty⟩ := typed_parts nc tyl
+    obtain ⟨hr, ⟨p, hp⟩⟩ := ov_covers_iff.mp cov
+    have hq : q = l.below p := by
+      obtain ⟨qr, qp⟩ := q
+      simp only at hr hp
+      simp [Place.below, hr, hp]
+    have ta := typed_route (p := p) hT rfl hty (by rw [← hq]; exact tq)
+    exact project law fl ta tq cov pq (.inl held)
+  · obtain ⟨tl, o, rfl, hT, fl⟩ := open_at F hO
+    have ta : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) ⟨.state o, []⟩ = some tl := by
+      simp [RowEdit.addressTy, hT, RowEdit.route]
+    exact project law fl ta tq cov pq (.inl held)
+
+end Before
+
+/-! ## Where a formation starts -/
+
+/-- The selection a formation's written steps start from. -/
+def Origin (d : RowContext C P Ty) (s : Store) (a : AState Ty) (p : RPlace Ty) (x : Sel) : Prop :=
+  (∃ n, p.root = .refParam n ∧ rootSel d.m.store d.f.act (.refParam n) = some x) ∨
+  (∃ n, p.root = .binding n ∧ .deref ∉ p.steps ∧ x = .one (Place.binding d.f.act n)) ∨
+  (∃ c, p.root = .constant c ∧ x = .one ⟨.constant c, []⟩) ∨
+  ∃ g ∈ a.holders, g.invalid = none ∧ (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x
+
+/-- A formation's selection comes by written steps from one of the four
+starts. -/
+theorem start (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {a : AState Ty}
+    {p : RPlace Ty} {z : Sel} (cut : d.boundary pre s prior)
+    (held : ∀ g ∈ a.holders, g.invalid = none →
+      ∃ x, (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x)
+    (ready : FirstEvent.Ready d.context a p) (noPart : namesPart p = false)
+    (noState : ∀ x, p.root ≠ .state x)
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      (boundSoFar d.f.act prior) p = some z) :
+    ∃ (ss : List (StepR Ty)) (x : Sel), (∀ t w, StepR.part t w ∉ ss) ∧
+      ss.foldl (fun o b => o.bind fun y =>
+        RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) y b) (some x) = some z ∧
+      Origin d s a p x := by
+  have part : ∀ t w, StepR.part t w ∉ p.steps := by
+    intro t w mem
+    have bad : namesPart p = true := by
+      unfold namesPart
+      exact List.any_eq_true.mpr ⟨_, mem, rfl⟩
+    rw [noPart] at bad
+    cases bad
+  have nd := RowBinding.fresh_suffix fresh
+  cases ref : holderOf d.context p with
+  | none =>
+    have plain : .deref ∉ p.steps := by simpa [writtenSteps, ref] using nd
+    unfold RowEdit.fresh at fresh
+    rw [RowBinding.direct_resolution plain] at fresh
+    cases hs : rootSel (formationStore d.m.store s d.f.act p.root) d.f.act p.root with
+    | none =>
+      rw [hs] at fresh
+      exact absurd (fresh.symm.trans (fold_none p.steps)) (by simp)
+    | some x =>
+      rw [hs] at fresh
+      refine ⟨p.steps, x, part, fresh, ?_⟩
+      cases hr : p.root with
+      | refParam n =>
+        rw [hr] at hs
+        exact .inl ⟨n, hr, by simpa only [formationStore, rootSel, Store.root?_setRoot_self] using hs⟩
+      | binding n =>
+        rw [hr] at hs
+        simp only [rootSel, Option.some.injEq] at hs
+        exact .inr (.inl ⟨n, hr, plain, hs.symm⟩)
+      | constant c =>
+        rw [hr] at hs
+        simp only [rootSel, Option.some.injEq] at hs
+        exact .inr (.inr (.inl ⟨c, hr, hs.symm⟩))
+      | state n => exact absurd hr (noState n)
+  | some name =>
+    obtain ⟨g, found, valid⟩ := ready.1 name ref
+    have named : g.name = name := by simpa using List.find?_some found
+    subst name
+    obtain ⟨x, heldAt⟩ := held g (List.mem_of_find?_eq_some found) valid
+    obtain ⟨ss, rfl, isRef⟩ := RowBinding.holder_shape ref
+    refine ⟨ss, x, fun t w h => part t w (List.mem_cons_of_mem _ h), ?_,
+      .inr (.inr (.inr ⟨g, List.mem_of_find?_eq_some found, valid, heldAt⟩))⟩
+    rcases RowBinding.bound_lookup (d := d) cut heldAt with missing | captured
+    · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, missing, heldAt] using fresh
+    · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, captured] using fresh
+
+/-! ## The selected places at the boundary -/
+
+theorem holes_eq (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (split : d.node.evs = pre ++ e :: post) (noBegin : d.node.beginsAtomic = false) (name : String) :
+    boundarySelectionHoles d pre name = rowEntryTargets d.m.store d.b d.f.act d.j := by
+  unfold boundarySelectionHoles
+  rw [boundaryHoles_nil d split, waiting_none d.toRowRun noBegin]
+  rfl
+
+/-- Each place a formation selects that has an address type exists at the
+boundary before its event, and outside the activation fits that type but at
+the reached entry targets and the open statement's state. -/
+theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+    {e : Ev Ty} {s : Store} {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel}
+    (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (F : Before d pre s)
+    (selected : BoundarySelected d pre s prior) (bound : name ∈ e.boundRefs)
+    (place : e.formedPlace d.context name = some p)
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      (boundSoFar d.f.act prior) p = some sel) :
+    ∀ q ∈ sel.places, ∀ u, RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) q = some u →
+      s.placeExists q = true ∧ (outsideAct d.f.act q = true →
+        holdsFitExcept d.R.tc s u q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) := by
+  intro q hq u tq
+  have law := RowEditAccess.lawful d
+  have he : e ∈ d.node.evs := by simp [split]
+  obtain ⟨ready, noPart⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d) split) bound place
+  have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
+    (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  obtain ⟨p0, sameRoot, slot⟩ := RowOccupied.formed_root_typed (c := d.context) typed place
+  have slot' : slotRootTyped d.b p0 = true := slot
+  have noState : ∀ x, p.root ≠ .state x := by
+    intro x eq
+    simp [slotRootTyped, sameRoot.trans eq] at slot'
+  have holder : ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
+      ∃ w t x, RowSelected d.toRowRun g s prior w ∧
+        ((w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+          heldFits d.R.tc s (boundarySelectionHoles d pre g.name) d.b g.name w.held = true) ∧
+        d.b.decl? g.name = some (t, .ref) ∧ w.held.sel? = some x ∧
+        RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t x = true ∧
+        (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x := by
+    intro g gm valid
+    obtain ⟨w, chosen, _, fits⟩ := selected g gm valid
+    obtain ⟨t, x, hd, hs, ty⟩ := RowLastBinding.qualified_parts chosen.2.1
+    exact ⟨w, t, x, chosen, fits, hd, hs, ty, by rw [chosen.root]; exact hs⟩
+  obtain ⟨ss, x0, part, fold, origin⟩ := start d cut
+    (fun g gm valid => by
+      obtain ⟨_, _, x, _, _, _, _, _, hx⟩ := holder g gm valid
+      exact ⟨x, hx⟩) ready noPart noState fresh
+  -- the selection a valid reference starts a formation with
+  have through : ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
+      (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x0 →
+      ∃ w t, RowSelected d.toRowRun g s prior w ∧ w.targets = x0.places ∧ w.held.sel? = some x0 ∧
+        d.b.decl? g.name = some (t, .ref) ∧
+        RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t x0 = true ∧
+        ((x0.places.all (outsideAct d.f.act) && x0.base?.all (outsideAct d.f.act)) = true →
+          heldFits d.R.tc s (rowEntryTargets d.m.store d.b d.f.act d.j) d.b g.name w.held = true) := by
+    intro g gm valid hx0
+    obtain ⟨w, t, x, chosen, fits, hd, hs, ty, hx⟩ := holder g gm valid
+    obtain rfl : x = x0 := Option.some.inj (hx.symm.trans hx0)
+    obtain ⟨ht, hb⟩ := held_parts hs
+    have targets : w.targets = x.places := Option.some.inj (chosen.places.symm.trans ht)
+    refine ⟨w, t, chosen, targets, hs, hd, ty, fun outs => ?_⟩
+    rw [holes_eq d split F.noBegin] at fits
+    apply fits
+    rw [targets, hb]
+    exact outs
+  cases out : outsideAct d.f.act q with
+  | false =>
+    obtain ⟨n, hroot⟩ : ∃ n, q.root = .binding d.f.act n := by
+      unfold outsideAct at out
+      cases hr : q.root with
+      | binding a n =>
+        simp only [hr, bne_eq_false_iff_eq] at out
+        exact ⟨n, by rw [out]⟩
+      | _ => simp [hr] at out
+    obtain ⟨T, hT⟩ := root_typed tq
+    rw [hroot] at hT
+    have declT := own_of_typed d hT
+    have hown : d.b.isOwn n = true := by simp [Body.isOwn, declT]
+    have whole : n ∈ (d.captures pre).input.live →
+        holdsFitExcept d.R.tc s T (Place.binding d.f.act n) [] = true := by
+      intro live
+      have bf := List.all_eq_true.mp F.live n live
+      simpa only [declT] using bf
+    have ta : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) (Place.binding d.f.act n) = some T := by
+      simp [RowEdit.addressTy, Place.binding, hT, RowEdit.route]
+    have again : n ∈ (d.captures pre).input.live →
+        Restart d.R.tc s (d.R.rootTy d.st.frames s) (.binding d.f.act n) [⟨.binding d.f.act n, []⟩] :=
+      fun live q' u' hr pq held tq' _ =>
+        project law (whole live) ta tq' (ov_covers_iff.mpr ⟨hr, List.nil_prefix⟩) pq (.inl held)
+    have begin0 : ∀ z ∈ x0.places, z.root = .binding d.f.act n → n ∈ (d.captures pre).input.live ∧
+        FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) [⟨.binding d.f.act n, []⟩] z := by
+      intro z hz hr
+      have ex : ∀ v, holdsFitExcept d.R.tc s v z [⟨.binding d.f.act n, []⟩] = true := fun _ =>
+        holdsFit_of_exempt (RowKept.exempt (List.mem_singleton_self _)
+          (ov_covers_iff.mpr ⟨hr, List.nil_prefix⟩))
+      rcases origin with ⟨m, root, hs⟩ | ⟨m, root, plain, rfl⟩ | ⟨c, root, rfl⟩ | ⟨g, gm, valid, hx⟩
+      · exfalso
+        have o := entry_outside d
+          (List.mem_append_left _ (entry_mem hs slot' (sameRoot.trans root) hz))
+        simp [outsideAct, hr] at o
+      · have ez : z = Place.binding d.f.act m := List.mem_singleton.mp hz
+        have em : m = n := by
+          rw [ez] at hr
+          exact (Root.binding.inj hr).2
+        subst em
+        have noDeref : p.steps.contains .deref = false := by
+          cases h : p.steps.contains .deref with
+          | false => rfl
+          | true => exact absurd (List.contains_iff_mem.mp h) plain
+        have own : ownRoot d.context p = some m := by
+          have hown' : d.context.body.isOwn m = true := hown
+          simp only [ownRoot, root, hown', noDeref, Bool.not_false, Bool.and_self, ite_true]
+        have live := ready.2 m own
+        obtain ⟨v, hv⟩ := EntriesTyped.occupied (whole live)
+        exact ⟨live, fun v' _ => ⟨by rw [ez]; exact value_exists F.roots hv, ex v'⟩⟩
+      · rw [List.mem_singleton.mp hz] at hr
+        cases hr
+      · obtain ⟨w, _, chosen, targets, _⟩ := through g gm valid hx
+        have hz' : z ∈ w.targets := by rw [targets]; exact hz
+        have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
+        have resolved := (good.holders.paths g gm w.loc chosen.member).known
+        have lroot := local_root F.outside resolved chosen.selection hz' hr
+        have here := (d.toRowRun.capturePositions pre).2.2.1
+        have live : n ∈ (d.captures pre).input.live := by
+          have all := validRootsLiveAfterPrefix C P Ty d.R d.fn d.j d.b d.node d.input pre (e :: post)
+            d.reached.1.1 d.reached.1.2.1 d.body d.atNode d.state split
+          rw [here] at gm ⊢
+          exact all g gm valid w.loc chosen.member n lroot hown
+        exact ⟨live, fun v' _ => ⟨List.all_eq_true.mp chosen.existsAt z hz', ex v'⟩⟩
+    have fin := walk law again ss x0 fold part begin0 q hq hroot
+    exact ⟨(fin.2 u tq).1, fun h => by cases h⟩
+  | true =>
+    have begin0 : ∀ z ∈ x0.places, z.root = q.root → True ∧
+        FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) (rowEntryTargets d.m.store d.b d.f.act d.j) z := by
+      intro z hz hr
+      refine ⟨trivial, ?_⟩
+      have oz : outsideAct d.f.act z = true := by
+        unfold outsideAct at out ⊢
+        rw [hr]
+        exact out
+      rcases origin with ⟨m, root, hs⟩ | ⟨m, root, plain, rfl⟩ | ⟨c, root, rfl⟩ | ⟨g, gm, valid, hx⟩
+      · have mem := entry_mem hs slot' (sameRoot.trans root) hz
+        obtain ⟨_, fl, _⟩ := entry_at F mem
+        obtain ⟨v, hv⟩ := EntriesTyped.occupied fl
+        exact fun _ _ => ⟨value_exists F.roots hv,
+          holdsFit_of_exempt (RowKept.exempt (List.mem_append_left _ mem) (ov_covers_refl _))⟩
+      · rw [List.mem_singleton.mp hz] at oz
+        simp [outsideAct, Place.binding] at oz
+      · rw [List.mem_singleton.mp hz]
+        intro v tv
+        obtain ⟨T, hT⟩ := root_typed tv
+        have hT' : d.R.rootTy d.st.frames s (.constant c) = some T := hT
+        have eq : T = v := by simpa [RowEdit.addressTy, hT', RowEdit.route] using tv
+        subst eq
+        have fc := constant_fit_of d F.consts hT'
+        obtain ⟨w, hw⟩ := EntriesTyped.occupied fc
+        exact ⟨value_exists F.roots hw, holdsFit_mono (fun _ h => by simp at h) fc⟩
+      · obtain ⟨w, t, chosen, targets, hs, hd, ty, fits⟩ := through g gm valid hx
+        have f := fits (all_outside ty hz oz)
+        unfold heldFits at f
+        simp only [hd, hs, Bool.and_eq_true] at f
+        obtain ⟨v, hv, each⟩ := selFits_iff.mp f.1
+        obtain ⟨v', hv', addr⟩ := typed_places ty
+        obtain rfl : v = v' := Option.some.inj (hv.symm.trans hv')
+        intro v' tv
+        obtain rfl : v = v' := Option.some.inj ((addr z hz).symm.trans tv)
+        exact ⟨List.all_eq_true.mp chosen.existsAt z (by rw [targets]; exact hz), each z hz⟩
+    have fin := walk (R := True) law (fun _ => restart_outside F q.root) ss x0 fold part begin0 q hq rfl
+    exact ⟨(fin.2 u tq).1, fun _ => (fin.2 u tq).2⟩
+
+/-! ## The store before the record -/
+
+/-- The event an access falls in is the only one. -/
+theorem event_unique (d : RowRun C P Ty) {pre pre' post post' : List (Ev Ty)} {e e' : Ev Ty} {n : Nat}
+    (h : d.node.evs = pre ++ e :: post) (h' : d.node.evs = pre' ++ e' :: post')
+    (lo : (d.captures pre).accesses ≤ n) (hi : n < (d.captures (pre ++ [e])).accesses)
+    (lo' : (d.captures pre').accesses ≤ n) (hi' : n < (d.captures (pre' ++ [e'])).accesses) :
+    pre' = pre ∧ e' = e := by
+  have before : ∀ {a a' b b' : List (Ev Ty)} {c c' : Ev Ty}, d.node.evs = a ++ c :: b →
+      d.node.evs = a' ++ c' :: b' → a'.length < a.length →
+      (d.captures (a' ++ [c'])).accesses ≤ (d.captures a).accesses := by
+    intro a a' b b' c c' ha ha' lt
+    have p : a' ++ [c'] <+: a := List.prefix_of_prefix_length_le (l₃ := d.node.evs)
+      ⟨b', by rw [ha']; simp⟩ ⟨c :: b, ha.symm⟩ (by simp; omega)
+    obtain ⟨tail, ht⟩ := p
+    rw [← ht]
+    exact RowShares.accesses_le d (a' ++ [c']) tail
+  rcases Nat.lt_trichotomy pre'.length pre.length with lt | eq | gt
+  · have := before h h' lt
+    omega
+  · obtain ⟨hp, ht⟩ := List.append_inj (h'.symm.trans h) eq
+    exact ⟨hp, (List.cons.inj ht).1⟩
+  · have := before h' h gt
+    omega
+
+/-- Every binding record of a name a node binds is its event's. -/
+theorem record_event (d : RowContext C P Ty) {name : String} (mem : name ∈ d.node.evs.flatMap Ev.boundRefs)
+    (x : RowAccess d.toRowRun) {ts : List Place} {support : RefSupport}
+    (record : .refBind (.binding d.f.act name) ts support ∈ x.added) :
+    ∃ pre e post i, d.node.evs = pre ++ e :: post ∧ e.boundRefs[i]? = some name ∧
+      x.sourceAt pre e i name ts support := by
+  rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
+    transfer | atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
+  · simp [d.source_not_transfer (RowFormed.bound_user d.toRowRun mem) ts support] at transfer
+  · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
+    have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
+    rw [only] at mem
+    simp [Ev.boundRefs] at mem
+  · obtain rfl := (Root.binding.inj hroot).2
+    exact ⟨pre, e, post, i, split, slot, source⟩
+
+/-- An event that does not bind a reference variable of the node leaves the
+reference it holds: what it holds after the event it held before. -/
+theorem event_keeps (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
+    {prior later : List RowEvent} (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
+    (after : d.boundary (pre ++ [e]) u later) {r : String} (mem : r ∈ d.node.evs.flatMap Ev.boundRefs)
+    (free : r ∉ e.boundRefs) {held : Held} {ts : List Place}
+    (root : u.root? (.binding d.f.act r) = some held) (targets : held.targets = some ts) :
+    s.root? (.binding d.f.act r) = some held := by
+  have first := (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1
+  have last := (d.toRowRun.position_of_boundary _ u later after).2.2.2.1
+  have limit : (d.captures (pre ++ [e])).accesses ≤ (RowEvent.accesses d.events).length := by
+    have le := RowShares.accesses_le d.toRowRun (pre ++ [e]) post
+    have whole := (d.toRowRun.capturePositions d.node.evs).2.1
+    rw [show pre ++ [e] ++ post = d.node.evs by simp [split], whole, ← d.access_count] at le
+    exact le
+  have back : ∀ k v, k ≤ (d.captures (pre ++ [e])).accesses - (d.captures pre).accesses →
+      d.snapshot ((d.captures pre).accesses + k) = some v →
+      v.root? (.binding d.f.act r) = some held → s.root? (.binding d.f.act r) = some held := by
+    intro k
+    induction k with
+    | zero =>
+      intro v _ snap get
+      rw [Nat.add_zero, first] at snap
+      rw [Option.some.inj snap]
+      exact get
+    | succ k ih =>
+      intro v le snap get
+      obtain ⟨x, index⟩ := d.toRowRun.access_at ((d.captures pre).accesses + k) (by omega)
+      have next := x.snapshot_after
+      rw [index, Nat.add_assoc, snap] at next
+      obtain rfl := Option.some.inj next
+      have here : d.snapshot ((d.captures pre).accesses + k) = some x.before := by
+        rw [← index]
+        exact x.path.storeBefore
+      obtain ⟨tail, final⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+      have acts := d.stepChecks.1
+      simp only [stepActs, Bool.and_eq_true] at acts
+      have claims : ∀ a value, RowEvent.access a value ∈ x.added → a.claim = true →
+          (value.bind Held.targets).isNone = true := by
+        intro a value inside claim
+        have all := List.all_eq_true.mp acts.1.1.1 (.access a value) (by simp [final, inside])
+        simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
+        exact all.1
+      rcases x.advance.reference_origin claims get targets with before | bind
+      · exact ih x.before (by omega) here before
+      · exfalso
+        obtain ⟨pre', e', post', i, split', slot, source⟩ := record_event d mem x bind
+        obtain ⟨lower, position, _⟩ := RowAccess.sourceAt_parts source
+        have within : i < e'.boundRefs.length := (List.getElem?_eq_some_iff.mp slot).1
+        obtain ⟨_, rfl⟩ := event_unique d.toRowRun split split' (n := (RowEvent.accesses x.prior).length)
+          (by omega) (by omega) (by omega) (by omega)
+        exact free (List.mem_of_getElem? slot)
+  have le := RowShares.accesses_le d.toRowRun pre [e]
+  exact back ((d.captures (pre ++ [e])).accesses - (d.captures pre).accesses) u (Nat.le_refl _)
+    (by rw [Nat.add_sub_cancel' le]; exact last) root
+
+/-- At an event boundary a reference variable an earlier event of the node
+bound holds the key sets of its newest capture. -/
+theorem captured_selectors (d : RowContext C P Ty) : ∀ (n : Nat) (pre : List (Ev Ty)), pre.length = n →
+    ∀ {s : Store} {prior : List RowEvent}, d.boundary pre s prior → ∀ {r : String} {b : RefCapture Ty},
+      (d.captures pre).rev.find? (·.name == r) = some b → ∀ {held : Held} {ts : List Place},
+      s.root? (.binding d.f.act r) = some held → held.targets = some ts → held.selectors = b.selectors := by
+  intro n
+  induction n with
+  | zero =>
+    intro pre len s prior _ r b found
+    rw [List.length_eq_zero_iff.mp len] at found
+    simp [RowRun.captures, capturesThrough] at found
+  | succ n ih =>
+    intro pre len s prior cut r b found held ts root targets
+    rcases List.eq_nil_or_concat pre with rfl | ⟨before, e, rfl⟩
+    · simp at len
+    obtain ⟨post, whole⟩ := cut.1
+    have split : d.node.evs = before ++ e :: post := by rw [← whole]; simp
+    obtain ⟨s0, prior0, cut0⟩ := d.toRowRun.boundary_exists before ⟨e :: post, split.symm⟩
+    have snap := (d.toRowRun.position_of_boundary before s0 prior0 cut0).2.2.2.1
+    have named : r ∈ (before ++ [e]).flatMap Ev.boundRefs := by
+      have names := nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input (before ++ [e])
+      have eq : b.name = r := by simpa using List.find?_some found
+      rw [← names, ← eq]
+      refine List.mem_map_of_mem ?_
+      simp only [nodeCaptures, List.mem_reverse]
+      exact List.mem_of_find?_eq_some found
+    have mem : r ∈ d.node.evs.flatMap Ev.boundRefs := by
+      rw [← whole, List.flatMap_append]
+      exact List.mem_append_left _ named
+    rw [StateLanding.captures_snoc] at found
+    rcases StateLanding.event_found _ _ _ _ _ _ found with ⟨bound, _, sels, _⟩ | ⟨free, earlier⟩
+    · obtain ⟨sel, _, _, now⟩ :=
+        (RowBinding.binding_lookups split bound cut0 cut (rowPrefixBindings C P Ty d).1).2.1 r bound
+      rw [root] at now
+      rw [Option.some.inj now, sels, snap]
+      cases sel <;> rfl
+    · exact ih before (by simpa using len) cut0 earlier
+        (event_keeps d split cut0 cut mem free root targets) targets
+
+/-- The set an entries formation reads its keys from is held where it reads
+them [PRE-1]. -/
+theorem selecting_held {c : Ctx Ty} {val : Valuation} {act : ActId} {cs : CaptureState Ty} {now : Store}
+    {y : String} {m keys : RPlace Ty} {i : Sym} {name : String} {data : Store × Sel × List (Nat × Place)}
+    {q : Place} (capture : captureSelection c val act cs (some now) (.formEntries y m keys i) name = some data)
+    (set : resolveFormation c val now act cs.refs keys = some (.one q)) :
+    selectorBacked (now.get? q) = true := by
+  unfold captureSelection at capture
+  obtain ⟨now', eq, capture⟩ := Option.bind_eq_some_iff.mp capture
+  obtain rfl := Option.some.inj eq
+  obtain ⟨p, _, capture⟩ := Option.bind_eq_some_iff.mp capture
+  obtain ⟨sel, _, capture⟩ := Option.bind_eq_some_iff.mp capture
+  obtain ⟨reads, checked, _⟩ := Option.bind_eq_some_iff.mp capture
+  unfold formationReads at checked
+  obtain ⟨_, _, checked⟩ := Option.bind_eq_some_iff.mp checked
+  cases hg : now.get? q with
+  | none => simp [set, hg] at checked
+  | some held =>
+    cases held with
+    | owned v =>
+      cases ho : Prelude.KeySet.ofOwned v with
+      | none => simp [set, hg, ho] at checked
+      | some _ =>
+        unfold Prelude.KeySet.ofOwned at ho
+        split at ho
+        · rfl
+        · contradiction
+    | ref => simp [set, hg] at checked
+    | range => simp [set, hg] at checked
+
+/-- The key sets the record of a formation names are held at the boundary
+before its event. -/
+theorem captured_held (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+    {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel} {reads : List (Nat × Place)}
+    (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (F : Before d pre s)
+    (selected : BoundarySelected d pre s prior) (bound : name ∈ e.boundRefs)
+    (place : e.formedPlace d.context name = some p)
+    (capture : captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e name =
+      some (s, sel, reads))
+    (nd : .deref ∉ (writtenSteps d.context p).2) {q : Place}
+    (hq : q ∈ captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e name) :
+    selectorBacked (s.get? q) = true ∧
+      ∀ y t, d.b.decl? y = some (t, .ref) → q.root ≠ .binding d.f.act y := by
+  have clean := RowBinding.event_clean (d := d) split
+  have he : e ∈ d.node.evs := by simp [split]
+  have of {held : Held} (known : KeySetsHeld d s held) {z : Place} (hz : z ∈ held.selectors) :
+      selectorBacked (s.get? z) = true ∧
+        ∀ y t, d.b.decl? y = some (t, .ref) → z.root ≠ .binding d.f.act y :=
+    ⟨List.all_eq_true.mp known.1 z hz, known.2 z hz⟩
+  have through {p' : RPlace Ty} (nd' : .deref ∉ (writtenSteps d.context p').2)
+      (valid : ∀ r, holderOf d.context p' = some r →
+        ∃ g, (d.captures pre).input.holders.find? (·.name == r) = some g ∧ g.invalid = none)
+      (inh : q ∈ pathSelectors s d.f.act
+        (fun r => ((d.captures pre).rev.find? (·.name == r)).map (·.selectors)) p') :
+      selectorBacked (s.get? q) = true ∧
+        ∀ y t, d.b.decl? y = some (t, .ref) → q.root ≠ .binding d.f.act y := by
+    rcases StateLanding.pathSel_cases nd' inh with ⟨r, hr, source⟩ | ⟨z, _, held, root, mem⟩
+    · obtain ⟨g, found, ok⟩ := valid r hr
+      have named : g.name = r := by simpa using List.find?_some found
+      obtain ⟨w, chosen, known, _⟩ := selected g (List.mem_of_find?_eq_some found) ok
+      have root := chosen.root
+      rw [named] at root
+      apply of known
+      rcases source with ⟨keys, newest, mem⟩ | ⟨_, held, root', mem⟩
+      · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp newest
+        rw [captured_selectors d _ pre rfl cut hb root chosen.places]
+        exact mem
+      · rw [root] at root'
+        rw [Option.some.inj root']
+        exact mem
+    · exact of (F.keys z held root) mem
+  rcases StateLanding.captureSelectors_cases place hq with inh | ⟨y, m, keys, i, rfl, inh | set⟩
+  · exact through nd (fun r hr => StateLanding.formation_valid clean place hr) inh
+  · refine through ?_ (fun r hr => StateLanding.entries_valid clean hr) inh
+    have formed := (StateLanding.event_formed d.toRowRun he).1
+    simp only [Ev.referentFormed, Bool.and_eq_true, Bool.not_eq_true'] at formed
+    intro mem
+    have yes := List.contains_iff_mem.mpr mem
+    rw [formed.2] at yes
+    cases yes
+  · refine ⟨selecting_held capture set, fun z t decl eq => ?_⟩
+    obtain ⟨tk, _, _, _, typed⟩ := d.toRowRun.keys_checked split cut set
+    simp only [RowEdit.selectionTyped, beq_iff_eq] at typed
+    obtain ⟨T, hT⟩ := root_typed typed
+    rw [eq] at hT
+    rw [own_of_typed d hT] at decl
+    cases decl
+
+/-- At an access of an event before which the boundary is shaped and its
+valid references selected, the places a source binding's record selects exist
+in the store before the access, its key sets lie outside the variable's own
+binding, and outside the activation the places fit but at the reached entry
+targets and the open statement's state. -/
+theorem formed_present (d : RowContext C P Ty)
+    {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
+    (shaped : BoundaryShaped d pre s) (selected : BoundarySelected d pre s prior)
+    (x : RowAccess d.toRowRun) (lo : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length)
+    (hi : (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses)
+    {name : String} {ts : List Place} {support : RefSupport} {held : Held}
+    (mem : name ∈ d.node.evs.flatMap Ev.boundRefs)
+    (record : .refBind (.binding d.f.act name) ts support ∈ x.added)
+    (ht : held.targets = some ts) (hb : held.support = support) :
+    d.node.beginsAtomic = false ∧ ts.all x.before.placeExists = true ∧
+      (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧
+      (ts.all (outsideAct d.f.act) = true →
+        heldFits d.R.tc x.before (rowEntryTargets d.m.store d.b d.f.act d.j) d.b name held = true) := by
+  obtain ⟨pre', e', post', i, split', slot, source⟩ := record_event d mem x record
+  unfold RowAccess.sourceAt at source
+  obtain ⟨lower, index, _, s', sel, reads, snap, capture, pick, keys⟩ := source
+  have within : i < e'.boundRefs.length := (List.getElem?_eq_some_iff.mp slot).1
+  obtain ⟨rfl, rfl⟩ := event_unique d.toRowRun split split' lo hi (by omega) (by omega)
+  have bound : name ∈ e'.boundRefs := List.mem_of_getElem? slot
+  have at0 : d.snapshot (d.captures pre').accesses = some s :=
+    (d.toRowRun.position_of_boundary pre' s prior cut).2.2.2.1
+  obtain rfl : s' = s := Option.some.inj (snap.symm.trans at0)
+  have F := before_of d split cut bound shaped (Nat.lt_of_le_of_lt lo (access_index d.toRowRun x))
+  obtain ⟨p, sel', reads', place, capture', _, _, ⟨t, decl, ty⟩, _, fresh⟩ :=
+    (((rowPrefixBindings C P Ty d).2 pre' s' prior cut).2 e' post split) name bound
+  obtain rfl : sel' = sel := congrArg (fun y : Store × Sel × List (Nat × Place) => y.2.1)
+    (Option.some.inj (capture'.symm.trans capture))
+  subst hb
+  have heldEq : held = sel'.capture held.selectors := RowBinding.record_held ht pick
+  have hs : held.sel? = some sel' := by
+    rw [heldEq]
+    cases sel' <;> rfl
+  have tsEq : ts = sel'.places := Option.some.inj (ht.symm.trans (held_parts hs).1)
+  have good := selected_good d split cut F selected bound place fresh
+  obtain ⟨v, hv, addr⟩ := typed_places ty
+  obtain ⟨_, _, after⟩ := d.toRowRun.boundary_exists (pre' ++ [e']) ⟨post, by simp [split]⟩
+  have he : e' ∈ d.node.evs := by simp [split]
+  have kept := (RowBinding.binding_lookups split bound cut after (rowPrefixBindings C P Ty d).1).2.2
+    (RowEvent.accesses x.prior).length x.before lo (Nat.le_of_lt hi) x.path.storeBefore
+  have same : ∀ r, (d.R.rootTy d.st.frames s' r).isSome = true → x.before.root? r = s'.root? r := by
+    intro r hr
+    apply kept r
+    intro n hn eq
+    rw [eq, RowBinding.binding_untyped (d := d) he hn] at hr
+    simp at hr
+  have under : ∀ q ∈ sel'.places, ∀ path, x.before.get? ⟨q.root, path⟩ = s'.get? ⟨q.root, path⟩ := by
+    intro q hq path
+    obtain ⟨T, hT⟩ := root_typed (addr q hq)
+    exact RowBinding.declared_get same (q := ⟨q.root, path⟩) (by simp [hT])
+  have sets : ∀ q ∈ held.selectors, selectorBacked (x.before.get? q) = true ∧ q.root ≠ .binding d.f.act name := by
+    intro q hq
+    have hq' : q ∈ captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre') (some s') e' name := by
+      rw [← keys]
+      exact hq
+    obtain ⟨backed, apart⟩ := captured_held d split cut F selected bound place capture
+      (RowBinding.fresh_suffix fresh) hq'
+    have unbound : ∀ n ∈ e'.boundRefs, q.root ≠ .binding d.f.act n := by
+      intro n hn
+      obtain ⟨tn, decl⟩ := RowBinding.binding_declared (d := d.toRowRun) he hn
+      exact apart n tn decl
+    have root := kept q.root unbound
+    refine ⟨?_, unbound name bound⟩
+    have here : x.before.get? q = s'.get? q := by
+      unfold Store.get?
+      rw [root]
+    rw [here]
+    exact backed
+  have acts : x.before.acts = s'.acts :=
+    (acts_before d.toRowRun x).trans (acts_boundary d.toRowRun cut).symm
+  refine ⟨F.noBegin, ?_, fun q hq => (sets q hq).2, fun outs => ?_⟩
+  · rw [tsEq, List.all_eq_true]
+    intro q hq
+    rw [exists_same acts (under q hq)]
+    exact (good q hq v (addr q hq)).1
+  · rw [tsEq, List.all_eq_true] at outs
+    unfold heldFits
+    simp only [decl, hs, Bool.and_eq_true]
+    refine ⟨?_, List.all_eq_true.mpr fun q hq => (sets q hq).1⟩
+    refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
+    rw [RowLastBinding.holdsFitExcept_congr (under q hq q.path)]
+    exact (good q hq v (addr q hq)).2 (outs q hq)
+
+end Row
+
+/-- A place a formation selects exists, and fits outside the activation, at
+each access of an event before which the boundary is shaped and its valid
+references selected. -/
+theorem rowFormedStep : RowFormedStep := by
+  intro C P Ty _ _ d pre e post s prior split cut shaped selected x lo hi name ts support held mem record ht hb
+  obtain ⟨noBegin, present, apart, fits⟩ := formed_present d split cut shaped selected x lo hi mem record ht hb
+  refine ⟨present, apart, fun outs => heldFits_mono (fun z hz => ?_) (fits (Bool.and_eq_true_iff.mp outs).1)⟩
+  unfold selectionHoles
+  rw [waiting_none d.toRowRun noBegin]
+  have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hz
+  rcases List.mem_append.mp hz' with h | h
+  · refine List.mem_append_left _ ?_
+    unfold rowHoles at h ⊢
+    exact List.mem_append_right _ (by simpa using h)
+  · exact List.mem_append_right _ h
+
+end RowFormedStep
+end Kernel

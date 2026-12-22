@@ -673,7 +673,7 @@ example {sc : NameScope} (reports : ApplicationReports sc) (i : Nat) (c : Module
 
 -- A partial raw function is FN-3 condition 6 at the argument.
 private def helperErrors (xs : List TyW) : List (String × Site × Option String) :=
-  (rawArgFaults helperScope (some 0) (cat 22 31) (here "helper") xs.length 0 xs.flatten).map
+  (rawArgFaults helperScope (Inventory.ofProgram helperScope.pr helperScope.l3 helperScope.p) (some 0) (cat 22 31) (here "helper") xs.length 0 xs.flatten).map
     fun x => (x.2.rule, x.2.site, x.2.payload.head?)
 
 #guard helperErrors [] == [("FN-3", cat 22 31, some "condition 6")]
@@ -2293,18 +2293,20 @@ private def reported (nested : Bool) : Bool :=
   let sc := receiver (selected "missing" true)
   let s := cat 54 61
   let d := { sc.d with rawArgSites := [(0, s)] }
-  rawArgsOf { sc with d } d == [(.semantic, condRej "FN-3" 6 s ["B::missing", "no such member"])]
+  rawArgsOf { sc with d } (Inventory.ofProgram sc.pr sc.l3 sc.p) d == [(.semantic, condRej "FN-3" 6 s ["B::missing", "no such member"])]
 
 -- A binding cannot take a qualifier list. An interface needs a unique
 -- introduction, even when the writer leaves the qualifier list empty.
 #guard
   let s := cat 51 55
   let e := { selected "run" false with qualifier := [tyP "u8"], qualifierSite := some s }
-  entryArgumentFaults (receiver e) e ==
+  let sc := receiver e
+  entryArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) e ==
     [(.semantic, condRej "FN-3" 3 s ["B<u8>", "a binding name takes no arguments"])]
 #guard
   let e := { selected "run" false with fn := ⟨.here, ["I", "run"]⟩ }
-  entryArgumentFaults (receiver e) e ==
+  let sc := receiver e
+  entryArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p) e ==
     [(.semantic, condRej "FN-3" 3 e.site ["I", "the application names no introduction in scope"])]
 
 -- A bare IDENT cannot carry a member qualifier in a source record.
