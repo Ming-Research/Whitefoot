@@ -3787,6 +3787,25 @@ def createKeepsCallers : Bool :=
 
 #guard createKeepsCallers
 
+/-- The findings `createKeepsCallers` looks for, with `main`'s `r` moved from
+`x` to the handle's binding in the callee, a newer activation no reference of
+a waiting frame can reach: the creation's writes keep a waiting frame because
+nothing it holds reaches them. -/
+def callerNamesHandle : Option (List Finding) := do
+  let (st, f) ← rootFrame (checkRunUntil createBelowCaller (· == (1, 0))).machine
+  let _ :: callers := st.frames | none
+  let [g] := callers | none
+  let m := (checkRunUntil createBelowCaller (· == (1, 1))).machine
+  let r := Root.binding g.act "r"
+  guard (m.store.root? r == some (.ref (Place.binding g.act "x")))
+  let moved := { m with store := m.store.setRoot r (some (.ref (Place.binding f.act "h"))) }
+  return stackChecks createBelowCaller [] moved st.frames callers f.dests [] (some f)
+
+/- `main`'s own agreement refuses it at the node it waits at, and what the
+callee may write does not. -/
+#eval expectEq "a waiting reference to the new handle" callerNamesHandle
+  (some [("FrameAgrees", "function 0 node 3")])
+
 /-! ## A binder that writes a binding a reference names a place under
 
 `RowEventsAgree` and `StaticValidityIsRefValid`, as `reinit`.
