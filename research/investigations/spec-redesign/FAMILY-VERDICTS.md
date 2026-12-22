@@ -191,7 +191,7 @@ is a guarded range fact over a write one arm makes, which DER-1 step 4 does not 
 postcondition at the symbolic instance, which FN-2 judges like any other instance, as an ordinary postcondition's is.
 
 70 ready lines reached their targets and moved to the ledger, 66 of T2 and 4 of T3, `inv1-neg-false-target-with-range-fact`
-among them. The lines that wait, with the cause run 51186722350 printed:
+among them. The lines that wait, with the cause run 51188427275 printed:
 
 | Lines | Stopped by | Waits for |
 | --- | --- | --- |
