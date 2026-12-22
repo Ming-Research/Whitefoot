@@ -721,18 +721,10 @@ pub(crate) fn requirement_bounds(
         return Ok(Err(Unsupported::NoInstruction));
     };
     let binder = Binder::Body { at: point, results: None };
-    let mut measured = subscript.base.clone();
-    measured.steps.push(ReadStep::Measure(CheckedMeasure::Length));
-    let Some(length) = binder.resolve(state, &measured)? else {
-        return Ok(Err(Unsupported::NoValue(format!("{measured:?}"))));
+    let (offset, length) = match subscript_values(&binder, state, subscript)? {
+        Ok(values) => values,
+        Err(read) => return Ok(Err(Unsupported::NoValue(format!("{read:?}")))),
     };
-    let mut offset = Sum::constant(subscript.offset.constant.clone());
-    for (read, coefficient) in &subscript.offset.terms {
-        let Some(value) = binder.resolve(state, read)? else {
-            return Ok(Err(Unsupported::NoValue(format!("{read:?}"))));
-        };
-        offset.add_term(value, coefficient);
-    }
     let below = compare(&offset, Written::Less, &Sum::term(length));
     let (terms, constant) = offset.parts();
     let one_value = terms.is_empty() || (terms.len() == 1 && terms.values().all(|coefficient| *coefficient == Num::ONE));
@@ -755,6 +747,42 @@ pub(crate) fn requirement_bounds(
     }))
 }
 
+/// The values the bound of `subscript` compares: its offset and the length
+/// of what it subscripts; or the read the state forms no value of.
+fn subscript_values(
+    binder: &Binder<'_>,
+    state: &mut State<'_>,
+    subscript: &Subscript,
+) -> Result<Result<(Sum<ValueId>, ValueId), Read>, StateFailure> {
+    let mut measured = subscript.base.clone();
+    measured.steps.push(ReadStep::Measure(CheckedMeasure::Length));
+    let Some(length) = binder.resolve(state, &measured)? else {
+        return Ok(Err(measured));
+    };
+    let mut offset = Sum::constant(subscript.offset.constant.clone());
+    for (read, coefficient) in &subscript.offset.terms {
+        let Some(value) = binder.resolve(state, read)? else {
+            return Ok(Err(read.clone()));
+        };
+        offset.add_term(value, coefficient);
+    }
+    Ok(Ok((offset, length)))
+}
+
+/// Whether `read` selects through `subscript`.
+fn selects_through(read: &Read, subscript: &Subscript) -> bool {
+    let Read {
+        root,
+        steps,
+        version,
+        domain: _,
+    } = &subscript.base;
+    read.root == *root
+        && read.version == *version
+        && read.steps.starts_with(steps)
+        && matches!(read.steps.get(steps.len()), Some(ReadStep::Index(offset)) if *offset == subscript.offset)
+}
+
 /// The first of the function's requirements that reads the subscript at
 /// `site`, whose record it is, and that subscript.
 fn subscript_of<'c>(walk: &Walk<'c>, site: &NodePath) -> Option<(&'c Contract, &'c Subscript)> {
@@ -774,8 +802,10 @@ pub(crate) fn requirement_place(walk: &Walk<'_>, site: &NodePath) -> Option<Stri
 
 /// The requirement written after the one that reads the subscript at `site`
 /// that states `goal`, at `point`: moved ahead of that one, it gives the
-/// bound. A requirement with a subscript of its own may need the same bound,
-/// so it is none.
+/// bound. Its own subscripts are then judged there, so each must be one
+/// already proved there: one an earlier requirement reads, or one the
+/// subscripted place or the offset reads, which is judged before the
+/// subscript whose failure is reported.
 pub(crate) fn later_requirement(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -783,20 +813,43 @@ pub(crate) fn later_requirement(
     site: &NodePath,
     goal: &Relation<ValueId>,
 ) -> Result<Option<String>, StateFailure> {
-    let Some((owner, _)) = subscript_of(walk, site) else {
+    let Some((owner, failed)) = subscript_of(walk, site) else {
         return Ok(None);
     };
-    for contract in walk.context.contracts.requirements(walk.context.function.id) {
+    let requirements = walk.context.contracts.requirements(walk.context.function.id);
+    let binder = Binder::Body { at: point, results: None };
+    let mut reads = Vec::new();
+    read_reads(&failed.base, &mut reads);
+    linear_reads(&failed.offset, &mut reads);
+    let mut proved = Vec::new();
+    for contract in requirements {
+        let earlier = contract.node.components() < owner.node.components();
+        for subscript in &contract.subscripts {
+            if (earlier || contract.node == owner.node && reads.iter().any(|read| selects_through(read, subscript)))
+                && let Ok(values) = subscript_values(&binder, state, subscript)?
+            {
+                proved.push(values);
+            }
+        }
+    }
+    for contract in requirements {
         let Ok(FormedRelation::Plain(relation)) = &contract.formed else {
             continue;
         };
-        if contract.node.components() <= owner.node.components() || !contract.subscripts.is_empty() {
+        if contract.node.components() <= owner.node.components() {
             continue;
         }
-        let Ok(stated) = (Binder::Body { at: point, results: None }).instance(state, relation)? else {
+        let Ok(stated) = binder.instance(state, relation)? else {
             continue;
         };
-        if stated == *goal || matches!(&stated, Relation::And(parts) if parts.contains(goal)) {
+        if stated != *goal && !matches!(&stated, Relation::And(parts) if parts.contains(goal)) {
+            continue;
+        }
+        let mut movable = true;
+        for subscript in &contract.subscripts {
+            movable &= subscript_values(&binder, state, subscript)?.is_ok_and(|values| proved.contains(&values));
+        }
+        if movable {
             return Ok(Some(contract.spelling.clone()));
         }
     }

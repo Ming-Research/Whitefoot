@@ -309,6 +309,41 @@ fn main() -> status: std::process::ExitStatus pure {
 "#],
     },
     RepairPair {
+        name: "draft-source-requirement-subscript-bounded-later-below-another.wf",
+        rejected: br#"fn inspect(rows: &[Slots<Slots<u8, 8>, 4>], i: u64, k: u64) -> result: unit pure contract {
+  requires i < rows^.len;
+  requires rows^[i][k].len >= 1_u64;
+  requires k < rows^[i].len;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: k < rows^[i].len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: move `requires k < rows^[i].len;`, with any `define` it needs, ahead of the requirement that reads `rows^[i][k]`: it already gives `k < rows^[i].len`\n",
+        ],
+        repaired: &[br#"fn inspect(rows: &[Slots<Slots<u8, 8>, 4>], i: u64, k: u64) -> result: unit pure contract {
+  requires i < rows^.len;
+  requires k < rows^[i].len;
+  requires rows^[i][k].len >= 1_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
         name: "draft-source-requirement-of-a-call-result.wf",
         rejected: br#"fn caller() -> result: unit pure {
   let made = produce();
