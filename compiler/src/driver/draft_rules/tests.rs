@@ -8,6 +8,7 @@ use std::ops::Range;
 mod joined_references;
 mod refusals;
 mod sources;
+mod variants;
 
 use super::{check_under, compile_under};
 use crate::{
