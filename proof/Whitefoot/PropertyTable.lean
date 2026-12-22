@@ -433,7 +433,7 @@ def rowOf (inv : Inventory) : Ty → TypeRow
   | .param _ => Rows.param
   | .run false _ => Rows.runSlice
   | .run true _ => Rows.runPaged
-  | .named d _ cs =>
+  | .named d _ cs _ =>
     match namedRow d cs with
     | some r => r
     | none =>
@@ -446,14 +446,14 @@ def rowOf (inv : Inventory) : Ty → TypeRow
 /-- Whether a form is one of constant capacity zero, whose elements no value
 holds. -/
 def zeroCapacity : Ty → Bool
-  | .named _ _ [.lit 0] => true
+  | .named _ _ [.lit 0] _ => true
   | _ => false
 
 /-- The field types of the declaration a nominal type names, read at its
 arguments: a struct's fields, or every payload field of an enum. -/
-def declFieldTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) : List Ty :=
+def declFieldTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) (fas : List FnTy) : List Ty :=
   match inv.declOf t with
-  | some decl => decl.allFields.map fun f => f.ty.subst ts cs
+  | some decl => decl.allFields.map fun f => f.ty.subst ts cs fas
   | none => []
 
 /-- The types a Parts cell selects one step below a place of a nominal type
@@ -464,9 +464,9 @@ reaches a root of its own (`state reached`, `value reached`), and a
 reference's run or an `Entries` reaches storage it does not own, so none of
 them selects an owned part; a type parameter's parts are its argument's, in
 each instance, and none at the parameter itself. -/
-def partsStepTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) :
+def partsStepTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) (fas : List FnTy) :
     PartsCell → List Ty
-  | .fieldsOwned | .payloadFieldsOwned => declFieldTys inv t ts cs
+  | .fieldsOwned | .payloadFieldsOwned => declFieldTys inv t ts cs fas
   | .elementsOwned | .contentOwned => ts.take 1
   | .entriesOwned => (ts.take 1).map Ty.option
   | _ => []
@@ -486,7 +486,7 @@ def partsStepTys (inv : Inventory) (t : Ty) (ts : List Ty) (cs : List CArg) :
 Parts cell gives them (`partsStepTys`). -/
 def ownedStepTys (inv : Inventory) (t : Ty) : List Ty :=
   match t with
-  | .named _ ts cs => partsStepTys inv t ts cs (rowOf inv t).parts
+  | .named _ ts cs fas => partsStepTys inv t ts cs fas (rowOf inv t).parts
   | _ => []
 
 /-- A form with owned elements and constant capacity zero holds no elements. -/
@@ -501,7 +501,7 @@ def holdingStepTys (inv : Inventory) (t : Ty) : List Ty :=
 /-- From a handle whose Drop cell is `as state`, its state type. -/
 def stateStepTys (inv : Inventory) (t : Ty) : List Ty :=
   match t, (rowOf inv t).drop with
-  | .named _ ts _, .asState => ts.take 1
+  | .named _ ts _ _, .asState => ts.take 1
   | _, _ => []
 
 /-- The steps the column Drop follows: the owned parts, and from a handle whose
@@ -797,9 +797,9 @@ contiguous range reference `&[T]`, or a run reference `&Run<T>`, which may
 cross page boundaries. -/
 def rangeReference (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).origin, t with
-  | .range, .named _ (e :: _) _ => some (.run false e)
+  | .range, .named _ (e :: _) _ _ => some (.run false e)
   | .range, .run _ e => some (.run false e)
-  | .run, .named _ (e :: _) _ => some (.run true e)
+  | .run, .named _ (e :: _) _ _ => some (.run true e)
   | .run, .run _ e => some (.run true e)
   | _, _ => none
 
@@ -807,7 +807,7 @@ def rangeReference (inv : Inventory) (t : Ty) : Option Ty :=
 /-- A type's element type, the type its Parts cell names as elements. -/
 def elementType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).parts, t with
-  | .elementsOwned, .named _ (e :: _) _ => some e
+  | .elementsOwned, .named _ (e :: _) _ _ => some e
   | .elementsReached, .run _ e => some e
   | _, _ => none
 
@@ -820,7 +820,7 @@ declaration's form at its parameters, with each `by argument` cell read at the
 argument that instance gives. `cellAt` takes the instance's arguments into the
 form, and every property above reads its type through `rowOf` after this
 substitution, so each instance takes the cells its own arguments give it. -/
-def cellAt (σ : List Ty) (ρ : List CArg) (t : Ty) : Ty := t.subst σ ρ
+def cellAt (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (t : Ty) : Ty := t.subst σ ρ φ
 
 /-! ## The text of each value, as the table of values writes it -/
 

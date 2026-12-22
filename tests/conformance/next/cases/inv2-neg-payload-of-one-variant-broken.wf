@@ -14,11 +14,11 @@ fn take(side: Side) -> result: unit pure {
 
 fn spoil(side: Side) -> result: unit pure {
   match &side {
-    Left(place: held) => {
-      set held^.value = 3_u64;
+    Left(place: part) => {
+      set part^.value = 3_u64;
     }
-    Right(place: held) => {
-      set held^.value = 31_u64;
+    Right(place: part) => {
+      set part^.value = 31_u64;
     }
   }
   take(side: side);

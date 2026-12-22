@@ -143,7 +143,7 @@ def InvariantTable.ofProgram (pr : Modules.Params) (l3 : L3Params) (p : Program)
 /-- The invariants a type instance declares: its declaration's at its
 arguments. A type that is no declared struct declares none. -/
 def InvariantTable.at (tbl : InvariantTable) : Ty → List TypeInvariant
-  | .named d ts cs =>
+  | .named d ts cs _ =>
     match tbl.lookup d with
     | some e => e.invariants.map (TypeInvariant.atInstance e ts cs)
     | none => []

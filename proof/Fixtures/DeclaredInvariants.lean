@@ -54,7 +54,7 @@ def table? (s : String) : Option InvariantTable :=
 
 def table : InvariantTable := (table? src).getD []
 
-def gauge (t : Ty) (k : Nat) : Ty := .named (.program Kernel.bundleModule "Gauge") [t] [.lit k]
+def gauge (t : Ty) (k : Nat) : Ty := .named (.program Kernel.bundleModule "Gauge") [t] [.lit k] []
 
 def level : Term := .field (n "g") "level"
 
@@ -79,7 +79,7 @@ def expected (t : String) (k : Int) : List TypeInvariant :=
 
 /-! ## The carried set of a struct that holds two instances -/
 
-def rack : Ty := .named (.program Kernel.bundleModule "Rack") [] []
+def rack : Ty := .named (.program Kernel.bundleModule "Rack") [] [] []
 
 def inv : Inventory :=
   Inventory.of

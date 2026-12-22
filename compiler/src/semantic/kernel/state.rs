@@ -7,7 +7,8 @@
 //! atomic hold or a join's parameter. The state adds the layer below: the
 //! value a content holds at a path, looked up on demand from how the content
 //! was defined (`table`), every rule that asks whether two paths overlap
-//! reading one comparison (`compare`), and each instruction's accesses
+//! reading one comparison of steps (`compare`), the places several
+//! references name being nodes of one graph, and each instruction's accesses
 //! (`accesses`), which a loop header's write set and the overlap permission
 //! both read. Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
@@ -43,7 +44,7 @@ pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
 use facts::Fact;
-use values::{Node, Path, ValueId};
+use values::{Node, Path, Step, ValueId};
 
 use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
@@ -55,6 +56,7 @@ use crate::ir::{
     IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::place_graph::{PlaceGraph, PlaceId};
 
 /// Why a state cannot be formed or fails its own checks: a defect of the
 /// analysis phase or of the state, never a property of the program.
@@ -106,8 +108,14 @@ pub(crate) struct State<'f> {
     /// join's inputs, which a test holds to the number of joins.
     #[cfg(test)]
     pub(crate) joined_paths_formed: usize,
-    /// The paths each loop header's loop writes of a root.
-    loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
+    /// The places a rule compares, each shared by the references that name it
+    /// (`targets`).
+    places: PlaceGraph<IrRootId, Step>,
+    /// The places each reference value names, by how their subscripts are
+    /// given.
+    reference_nodes: HashMap<(ValueId, table::Subscripts), Option<targets::Placed>>,
+    /// The places each loop header's loop writes where it may reach a root.
+    loop_written: HashMap<(usize, IrRootId), Option<Vec<PlaceId>>>,
     /// The places each loop header's references may name, solved together
     /// once one is asked for.
     descriptions: Option<targets::Descriptions>,
@@ -168,6 +176,8 @@ impl<'f> State<'f> {
             below_joins: HashMap::new(),
             #[cfg(test)]
             joined_paths_formed: 0,
+            places: PlaceGraph::default(),
+            reference_nodes: HashMap::new(),
             loop_written: HashMap::new(),
             descriptions: None,
             #[cfg(test)]
@@ -201,6 +211,15 @@ impl<'f> State<'f> {
             }
         }
         Ok(state)
+    }
+
+    /// The places this state's rules compare.
+    pub(crate) const fn places(&self) -> &PlaceGraph<IrRootId, Step> {
+        &self.places
+    }
+
+    pub(crate) const fn places_mut(&mut self) -> &mut PlaceGraph<IrRootId, Step> {
+        &mut self.places
     }
 
     pub(crate) fn node(&self, value: ValueId) -> &Node {

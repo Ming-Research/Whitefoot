@@ -519,9 +519,9 @@ EntryRequestsEnumerated L3 proved entryRequestsEnumerated
 # #1346 TypeProof/EntryRows.lean proves entryRowsRecovered_of_viewSources
 # with ViewSources as a premise.
 EntryRowsRecovered L3 open
-# Part 14.4.7 (#1347), TypeProof/ErasedRequests.lean proves
-# erasedRequestsCovered_of from ModuleVerdictSources.
-ErasedRequestsCovered L3 open
+# Part 14.4.7 (#1347), TypeProof/RequestCoverage.lean proves
+# requestsCovered_of from ModuleVerdictSources.
+RequestsCovered L3 open
 EntryVisitsScheduled L3 proved entryVisitsScheduled
 EntryReportsExact L3 open
 EntryChecksExact L3 open

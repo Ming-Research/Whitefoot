@@ -101,6 +101,7 @@ fn a_segments_handed_on_whole_owes_its_elements_invariant() {
             "{LEAVES}fn take(parts: &Box<Segments<Leaf>>) -> r: unit pure {{\n  return unit;\n}}\n\nfn hand_on(parts: Box<Segments<Leaf>>) -> r: unit pure {{\n{body}  take(parts: &parts);\n  return unit;\n}}\n"
         );
         with_sources_of(&items, "hand_on", &mut One::new(Shortcuts::On), |_, _, sources| {
+            assert_eq!(sources.unformed, [], "every obligation has a goal");
             let role = "carried-requires:take:0:f0/i/i";
             assert_eq!(drafts(sources).iter().map(|carried| carried.key.role.as_str()).collect::<Vec<_>>(), [role]);
             let open = open(sources).iter().map(|carried| carried.key.role.as_str()).collect::<Vec<_>>();

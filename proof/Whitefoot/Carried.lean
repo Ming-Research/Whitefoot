@@ -353,14 +353,14 @@ integer offset. `StepsOfAreOwnedParts` states how their types follow from
 `ownedStepTys`'s, so the cell is stated once. -/
 def stepsOf (inv : Inventory) (t : Ty) : List (PartStep Ty) :=
   match t with
-  | .named _ ts cs =>
+  | .named _ ts cs fs =>
     match (rowOf inv t).parts with
     | .fieldsOwned | .payloadFieldsOwned =>
       match inv.declOf t with
       | some decl =>
-        decl.fields.map (fun f => PartStep.field f.name (f.ty.subst ts cs)) ++
+        decl.fields.map (fun f => PartStep.field f.name (f.ty.subst ts cs fs)) ++
           decl.variants.flatMap fun v =>
-            v.fields.map fun f => PartStep.payload v.name f.name (f.ty.subst ts cs)
+            v.fields.map fun f => PartStep.payload v.name f.name (f.ty.subst ts cs fs)
       | none => []
     | .elementsOwned =>
       (ts.take 1).map fun e =>

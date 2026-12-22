@@ -1032,20 +1032,20 @@ theorem storedPartKeepsCarried : StoredPartKeepsCarried := by
 theorem stepsOfAreOwnedParts : StepsOfAreOwnedParts := by
   intro inv t
   cases t with
-  | named d ts cs =>
-    show (stepsOf inv (.named d ts cs)).map PartStep.ty = followedStepTys inv (.named d ts cs)
+  | named d ts cs fs =>
+    show (stepsOf inv (.named d ts cs fs)).map PartStep.ty = followedStepTys inv (.named d ts cs fs)
     unfold stepsOf followedStepTys ownedStepTys
     dsimp only
-    cases (rowOf inv (Ty.named d ts cs)).parts with
+    cases (rowOf inv (Ty.named d ts cs fs)).parts with
     | elementsOwned =>
       cases ts with
-      | nil => cases (rowOf inv (Ty.named d [] cs)).subscript.contains .segmentOffset <;> rfl
+      | nil => cases (rowOf inv (Ty.named d [] cs fs)).subscript.contains .segmentOffset <;> rfl
       | cons e ts =>
-        cases h : (rowOf inv (Ty.named d (e :: ts) cs)).subscript.contains .segmentOffset <;>
+        cases h : (rowOf inv (Ty.named d (e :: ts) cs fs)).subscript.contains .segmentOffset <;>
           simp [partsStepTys, PartStep.ty, h]
     | _ =>
       simp only [partsStepTys, declFieldTys] <;>
-        (try cases inv.declOf (Ty.named d ts cs)) <;>
+        (try cases inv.declOf (Ty.named d ts cs fs)) <;>
         simp [Decl.allFields, Carry.map_flatMap, PartStep.ty, Function.comp_def]
   | _ => rfl
 

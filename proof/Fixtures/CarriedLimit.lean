@@ -292,7 +292,7 @@ def payloads : Shape :=
 
 /-! ## Repeated types of part L3 -/
 
-def nodeTy : Kernel.Ty := .named (.program Kernel.bundleModule "Node") [] []
+def nodeTy : Kernel.Ty := .named (.program Kernel.bundleModule "Node") [] [] []
 
 def nodes : Kernel.Ty := Ty.prelude "Array" [nodeTy]
 

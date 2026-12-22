@@ -28,25 +28,25 @@ inductive HasType (inv : Inventory) : Ty → Owned → Prop where
   | float (bits : Nat) (x : Nat) :
       (bits = 32 ∨ bits = 64) → x < 2 ^ bits → HasType inv (.float bits) (.float bits x)
   | unit : HasType inv .unit .unit
-  | struct_ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl) (ps : Parts) :
-      inv.find? d = some decl → (rowOf inv (.named d ts cs)).parts = .fieldsOwned →
-      PartsTyped inv (decl.fields.map fun f => f.ty.subst ts cs) ps →
-      HasType inv (.named d ts cs) (.agg false 0 ps)
-  | fieldless (d : DeclId) (ts : List Ty) (cs : List CArg) :
-      (rowOf inv (.named d ts cs)).parts = .noStep →
-      (rowOf inv (.named d ts cs)).layout ≠ .na →
-      HasType inv (.named d ts cs) (.agg false 0 .nil)
-  | enum_ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl) (tag : Nat) (v : Variant)
+  | struct_ (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (decl : Decl) (ps : Parts) :
+      inv.find? d = some decl → (rowOf inv (.named d ts cs fs)).parts = .fieldsOwned →
+      PartsTyped inv (decl.fields.map fun f => f.ty.subst ts cs fs) ps →
+      HasType inv (.named d ts cs fs) (.agg false 0 ps)
+  | fieldless (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
+      (rowOf inv (.named d ts cs fs)).parts = .noStep →
+      (rowOf inv (.named d ts cs fs)).layout ≠ .na →
+      HasType inv (.named d ts cs fs) (.agg false 0 .nil)
+  | enum_ (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (decl : Decl) (tag : Nat) (v : Variant)
       (ps : Parts) :
-      inv.find? d = some decl → (rowOf inv (.named d ts cs)).parts = .payloadFieldsOwned →
+      inv.find? d = some decl → (rowOf inv (.named d ts cs fs)).parts = .payloadFieldsOwned →
       decl.variants[tag]? = some v →
-      PartsTyped inv (v.fields.map fun f => f.ty.subst ts cs) ps →
-      HasType inv (.named d ts cs) (.agg false tag ps)
+      PartsTyped inv (v.fields.map fun f => f.ty.subst ts cs fs) ps →
+      HasType inv (.named d ts cs fs) (.agg false tag ps)
   | array (e : Ty) (n : Nat) (ps : Parts) :
       PartsTyped inv (List.replicate n e) ps →
-      HasType inv (.named (.prelude "Array") [e] [.lit n]) (.arrayParts n ps)
+      HasType inv (.named (.prelude "Array") [e] [.lit n] []) (.arrayParts n ps)
   | box (e : Ty) (v : Owned) :
-      HasType inv e v → HasType inv (.named (.prelude "Box") [e] []) (.agg true 0 (.full v .nil))
+      HasType inv e v → HasType inv (.named (.prelude "Box") [e] [] []) (.agg true 0 (.full v .nil))
   | handle (t : Ty) (o : ObjId) :
       (rowOf inv t).release = .handle → HasType inv t (.handle o)
 

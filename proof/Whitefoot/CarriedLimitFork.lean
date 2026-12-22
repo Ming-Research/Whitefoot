@@ -38,9 +38,9 @@ theorem path_next {p : List (Nat × PartStep base.Ty)} {tys : List base.Ty} {U :
 /-- A type with a step is a nominal one or a run, whose one step reaches its
 element. -/
 theorem stepsOf_shape {inv : Inventory} {t : Ty} {v : PartStep Ty} (h : v ∈ stepsOf inv t) :
-    (∃ d ts cs, t = .named d ts cs) ∨ ∃ b, t = .run b v.ty := by
+    (∃ d ts cs fs, t = .named d ts cs fs) ∨ ∃ b, t = .run b v.ty := by
   cases t with
-  | named d ts cs => exact Or.inl ⟨d, ts, cs, rfl⟩
+  | named d ts cs fs => exact Or.inl ⟨d, ts, cs, fs, rfl⟩
   | run b e =>
     have hv : v = PartStep.index e := List.mem_singleton.1 h
     exact Or.inr ⟨b, by rw [hv]; rfl⟩
