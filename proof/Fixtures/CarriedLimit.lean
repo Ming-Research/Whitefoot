@@ -138,7 +138,7 @@ def fork (n : Nat) (leaf : List TypeInvariant) : Shape :=
 #guard bounded (fork 40 [small]) 80
 -- With no invariant 40 levels are accepted and no path is begun.
 #guard accepts (fork 40 []) 80
-#guard ((decideCarryLimit (inputs (fork 40 [])) 80).cost.children) == 0
+#guard ((decideCarryLimit (inputs (fork 40 [])) (80 : Nat)).cost.children) == 0
 
 /-! ## Wide types -/
 
@@ -208,7 +208,7 @@ def blockedFork (n : Nat) : Shape :=
 #guard listed (blockedFork 6) 12 == [([2], 13, 0)]
 #guard same (blockedFork 6) 12 && accepts (blockedFork 6) 12
 -- The root keeps one step of three, so no path into the fork is begun.
-#guard (kidsC (carryGraph (inputs (blockedFork 6)) 12) (rootPrefix Nat)).val.length == 1
+#guard (kidsC (carryGraph (inputs (blockedFork 6)) (12 : Nat)) (rootPrefix Nat)).val.length == 1
 
 /-- Two types in a cycle, each with a way to the declaring type; from the
 first, the way through the second and back is stopped. -/
@@ -273,7 +273,7 @@ def l3inv : Inventory :=
 
 def l3inputs : CarryInputs (baseOf Kernel.Ty Ty.u64 fun _ _ => none) where
   steps := stepsOf l3inv
-  declares t := if t == nodeTy then [small] else []
+  declares t := if (show Kernel.Ty from t) == nodeTy then [small] else []
   instances := [Ty.u64, nodeTy, nodes]
   present _ _ := []
 

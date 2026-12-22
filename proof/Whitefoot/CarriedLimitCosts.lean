@@ -93,11 +93,13 @@ theorem restrict_sized (h : Sized g n e d) (keep : Nat → Nat → Bool) :
   size := by rw [restrict_size, h.size]
   steps := by
     refine Nat.le_trans ?_ h.steps
-    exact mapFrom_sum_le (φ := fun n : GNode Ty => n.steps.length)
+    exact mapFrom_sum_le (f := fun v (n : GNode Ty) => { n with decls := n.decls.filter fun d => keep v d.rank })
+      (φ := fun n : GNode Ty => n.steps.length)
       (ψ := fun n : GNode Ty => n.steps.length) (fun _ _ => Nat.le_refl _) g.nodes.toList 0
   decls := by
     refine Nat.le_trans ?_ h.decls
-    exact mapFrom_sum_le (φ := fun n : GNode Ty => n.decls.length)
+    exact mapFrom_sum_le (f := fun v (n : GNode Ty) => { n with decls := n.decls.filter fun d => keep v d.rank })
+      (φ := fun n : GNode Ty => n.decls.length)
       (ψ := fun n : GNode Ty => n.decls.length)
       (fun _ _ => List.length_filter_le _ _) g.nodes.toList 0
 
@@ -452,14 +454,16 @@ theorem first_costs (R : Represents base inp T g) (h : Sized g n e d)
   refine Costs.bind (Costs.mono (restrict_costs h _) ?_) (Costs.bind (start_costs h') ?_)
   · rw [List.length_map]
     exact Nat.add_le_add_left (Nat.mul_le_mul_left _ hx) _
-  · show Costs (match (startC (restrict g (keepOf xs))).val with
-      | [] => pure none
-      | p :: _ => completeC (restrict g (keepOf xs)) p.1 p.2) _
-    rcases start_spec hs h0 with ⟨he, -⟩ | ⟨m, he, hn⟩
-    · rw [he]
-      exact Costs.mono (costs_pure _) (Nat.zero_le _)
-    · rw [he]
-      exact complete_costs hs h' hn
+  · split
+    · exact Costs.mono (costs_pure _) (Nat.zero_le _)
+    · rename_i p ps heq
+      have heq' : (startC (restrict g (keepOf xs))).val = p :: ps := heq
+      rcases start_spec hs h0 with ⟨he, -⟩ | ⟨m, he, hn⟩
+      · rw [he] at heq'
+        cases heq'
+      · rw [he] at heq'
+        cases heq'
+        exact complete_costs hs h' hn
 
 theorem report_costs (R : Represents base inp T g) (hnd : (rootHits g).Nodup)
     (h : Sized g n e d) (hx : (overs g).length ≤ d) {y : Hit base.Ty} (hy : y ∈ rootHits g) :
@@ -502,28 +506,16 @@ theorem decide_costs (R : Represents base inp T g) (hnd : (rootHits g).Nodup)
       ⟨pair_costs R.sound R.pos h q.1 q.2, overs_len R hnd q hq⟩) ?_
     rw [show 1 + pairBound n e d + 1 = pairBound n e d + 2 by omega]
     exact Nat.mul_le_mul_right _ hpairs
-  have hlast : ∀ o, (firstC g (overs g)).val = o →
-      Costs (match o with
-        | none => (pure none : Counted (Option (Refusal base.Ty)))
-        | some y => reportC (overs g) y) (d + ((carryFactor * e + 1) * (n + 2) + n)) := by
-    intro o ho
-    cases o with
-    | none => exact Costs.mono (costs_pure _) (Nat.zero_le _)
-    | some y =>
-      rw [first_spec R] at ho
-      exact report_costs R hnd h hx (List.mem_of_find?_eq_some ho)
   have ht : g.size + g.declCount ≤ n + d := Nat.add_le_add (Nat.le_of_eq h.size) h.decls
   unfold carryLimitC decideBound
   refine Costs.bind (Costs.mono (costs_tick _ _) ht) (Costs.bind hall
     (Costs.bind (Costs.mono (costs_tick _ _) hx) (Costs.bind (first_costs R h hx) ?_)))
-  have hgoal := hlast _ rfl
-  revert hgoal
-  show Costs (match (firstC g (overs g)).val with
-    | none => (pure none : Counted (Option (Refusal base.Ty)))
-    | some y => reportC (overs g) y) _ → Costs (match (firstC g (overs g)).val with
-    | none => (pure none : Counted (Option (Refusal base.Ty)))
-    | some y => reportC (overs g) y) _
-  exact id
+  split
+  · exact Costs.mono (costs_pure _) (Nat.zero_le _)
+  · rename_i y heq
+    have heq' : (firstC g (overs g)).val = some y := heq
+    rw [first_spec R] at heq'
+    exact report_costs R hnd h hx (List.mem_of_find?_eq_some heq')
 
 end CarryLimit
 
