@@ -199,6 +199,18 @@ CarriedOrdered L11 proved carriedOrdered
 LiftMeansParts L11 proved liftMeansParts
 StoredPartKeepsCarried L11 proved storedPartKeepsCarried
 StepsOfAreOwnedParts L11 proved stepsOfAreOwnedParts
+# #1105 CarriedLimitProofs.lean: the limit on carried invariants. The finite
+# closed instance list that the statements take is given for a program by
+# InstancesFinite and PartTypesFinite. The bounds on positions, steps and
+# declared invariants that CarryLimitTotal takes belong to #1094.
+RepeatedPartsAreNominal L11 proved repeatedPartsAreNominal
+CarryGraphRepresents L11 proved carryGraphRepresents
+CompletionExact L11 proved completionExact
+PrunedListSame L11 proved prunedListSame
+CarryLimitDecides L11 proved carryLimitDecides
+CarryWorkBounded L11 proved carryWorkBounded
+CarryLimitTotal L11 proved carryLimitTotal
+ForkCarries L11 proved forkCarries
 TableNamesDistinct L3 proved tableNamesDistinct
 EveryTypeOneRow L3 proved everyTypeOneRow
 CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution
