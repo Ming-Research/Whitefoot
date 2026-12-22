@@ -4,8 +4,10 @@
 //!
 //! What a place holds, or what a write through a reference leaves, is folded
 //! over that value ([`State::fold`]), so it is one value per join of the
-//! reference, however many paths of the function lead there. An access lists
-//! the distinct places ([`State::targets`]).
+//! reference, however many paths of the function lead there. Where a rule
+//! compares places, a reference's are one node of the one graph this state
+//! keeps, which holds what their paths share once ([`State::named_node`]);
+//! only a header's description lists the paths themselves.
 //!
 //! A header's description is the loop-header summary of [REF-1]: for each
 //! ultimate root, the entering path shapes, or a known prefix with unknown
@@ -27,6 +29,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::place_graph::PlaceId;
 use crate::semantic::places::WindowPart;
 
 /// A subscript before it is a value of the state.
@@ -159,6 +162,27 @@ enum Selector {
 enum Head {
     Place(Target),
     Split { by: Selector, arms: Vec<Naming> },
+}
+
+/// What a reference's own value says of the place it names, one step back.
+enum Origin {
+    Storage(IrRootId),
+    /// The place it was formed from, or that of the variable it was read
+    /// from.
+    Formed(Naming),
+    /// The reference each arm of a join gives.
+    Joined { block: usize, arms: Vec<ValueId> },
+    /// A loop header's described places.
+    Described { content: IrValueId, places: Vec<Target> },
+}
+
+/// The places a construct names in the state's graph.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct Placed {
+    /// The places with a path, with what they name, one type for all of them.
+    pub(super) node: Option<(PlaceId, Named)>,
+    /// The roots of the places with none.
+    pub(super) unresolved: Vec<IrRootId>,
 }
 
 /// How the values at the places of a reference become one value.
@@ -300,36 +324,22 @@ impl State<'_> {
     /// `naming` resolved up to its first selection; `None` where its place
     /// is not known.
     fn head(&mut self, naming: &Naming) -> Result<Option<Head>, StateFailure> {
-        let form = self.form;
         let mut naming = naming.clone();
         loop {
             let value = match naming.from {
                 From::Root(root) => return Ok(Some(Head::Place((root, naming.below)))),
                 From::Reference(value) => value,
             };
-            self.parts += 1;
-            match self.values.node(value).clone() {
-                // An incoming reference names the storage its parameter root
-                // stands for.
-                Node::Entry { root, path } if path.is_empty() => {
-                    let IrRootKey::Holder(binding) = form.analysis.roots[root.index()].key else {
-                        return Ok(None);
-                    };
-                    let storage = self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)));
-                    return Ok(storage.map(|storage| Head::Place((storage, naming.below))));
-                }
-                // A formation names its place as it stood there, and a copy
-                // what the variable it reads named there.
-                Node::Opaque(formed) => {
-                    let Some(mut above) = self.formed_naming(formed)? else {
-                        return Ok(None);
-                    };
+            match self.origin(value)? {
+                None => return Ok(None),
+                Some(Origin::Storage(root)) => return Ok(Some(Head::Place((root, naming.below)))),
+                Some(Origin::Formed(mut above)) => {
                     above.below.append(&mut naming.below);
                     naming = above;
                 }
-                Node::Select { join, arms } => {
+                Some(Origin::Joined { block, arms }) => {
                     return Ok(Some(Head::Split {
-                        by: Selector::Join(join.index()),
+                        by: Selector::Join(block),
                         arms: arms
                             .into_iter()
                             .map(|arm| Naming {
@@ -339,11 +349,8 @@ impl State<'_> {
                             .collect(),
                     }));
                 }
-                Node::Header { content, path } if path.is_empty() => {
-                    let Some(described) = self.described(content)? else {
-                        return Ok(None);
-                    };
-                    let mut arms = described
+                Some(Origin::Described { content, places }) => {
+                    let mut arms = places
                         .into_iter()
                         .map(|(root, mut below)| {
                             below.extend_from_slice(&naming.below);
@@ -364,9 +371,136 @@ impl State<'_> {
                         arms,
                     }));
                 }
-                _ => return Ok(None),
             }
         }
+    }
+
+    /// Where the place the reference of value `value` names comes from;
+    /// `None` where nothing says.
+    fn origin(&mut self, value: ValueId) -> Result<Option<Origin>, StateFailure> {
+        self.parts += 1;
+        Ok(match self.values.node(value).clone() {
+            // An incoming reference names the storage its parameter root
+            // stands for.
+            Node::Entry { root, path } if path.is_empty() => {
+                let IrRootKey::Holder(binding) = self.form.analysis.roots[root.index()].key else {
+                    return Ok(None);
+                };
+                self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+                    .map(Origin::Storage)
+            }
+            // A formation names its place as it stood there, and a copy
+            // what the variable it reads named there.
+            Node::Opaque(formed) => self.formed_naming(formed)?.map(Origin::Formed),
+            Node::Select { join, arms } => Some(Origin::Joined {
+                block: join.index(),
+                arms,
+            }),
+            Node::Header { content, path } if path.is_empty() => {
+                self.described(content)?.map(|places| Origin::Described { content, places })
+            }
+            _ => None,
+        })
+    }
+
+    /// The places `naming` names as one node, its subscripts as `subscripts`
+    /// gives them; `None` where one is not known.
+    pub(super) fn named_node(&mut self, naming: &Naming, subscripts: Subscripts) -> Result<Option<Placed>, StateFailure> {
+        let from = match naming.from {
+            From::Root(root) => Some(self.root_node(root)?),
+            From::Reference(value) => self.reference_node(value, subscripts)?,
+        };
+        let Some(from) = from.filter(|from| from.node.is_some() || !from.unresolved.is_empty()) else {
+            return Ok(None);
+        };
+        self.below_node(from, &naming.below, subscripts).map(Some)
+    }
+
+    /// The storage of `root`, which has no path where the root is a
+    /// reference variable.
+    fn root_node(&mut self, root: IrRootId) -> Result<Placed, StateFailure> {
+        Ok(match self.root_named(root)? {
+            Some(named) => Placed {
+                node: Some((self.places.root(root), named)),
+                unresolved: Vec::new(),
+            },
+            None => Placed {
+                node: None,
+                unresolved: vec![root],
+            },
+        })
+    }
+
+    /// The places the reference of value `value` names: a node per value,
+    /// so the arms of a join share the node each was formed from.
+    fn reference_node(&mut self, value: ValueId, subscripts: Subscripts) -> Result<Option<Placed>, StateFailure> {
+        if let Some(known) = self.reference_nodes.get(&(value, subscripts)) {
+            return Ok(known.clone());
+        }
+        let placed = match self.origin(value)? {
+            None => None,
+            Some(Origin::Storage(root)) => Some(self.root_node(root)?),
+            Some(Origin::Formed(above)) => self.named_node(&above, subscripts)?,
+            Some(Origin::Joined { arms, .. }) => {
+                let mut placed = Vec::with_capacity(arms.len());
+                for arm in arms {
+                    placed.push(self.reference_node(arm, subscripts)?);
+                }
+                self.joined_node(placed)?
+            }
+            Some(Origin::Described { places, .. }) => {
+                let mut placed = Vec::with_capacity(places.len());
+                for (root, below) in places {
+                    let root = self.root_node(root)?;
+                    placed.push(Some(self.below_node(root, &below, subscripts)?));
+                }
+                self.joined_node(placed)?
+            }
+        };
+        self.reference_nodes.insert((value, subscripts), placed.clone());
+        Ok(placed)
+    }
+
+    /// The places of each of `arms`; `None` where one is not known. Every arm
+    /// names what the reference's one type says.
+    fn joined_node(&mut self, arms: Vec<Option<Placed>>) -> Result<Option<Placed>, StateFailure> {
+        let Some(arms) = arms.into_iter().collect::<Option<Vec<_>>>() else {
+            return Ok(None);
+        };
+        let mut nodes = Vec::with_capacity(arms.len());
+        let mut unresolved = Vec::new();
+        let mut names = None;
+        for arm in arms {
+            for root in arm.unresolved {
+                if !unresolved.contains(&root) {
+                    unresolved.push(root);
+                }
+            }
+            let Some((node, named)) = arm.node else {
+                continue;
+            };
+            if *names.get_or_insert(named) != named {
+                return Err(StateFailure(format!(
+                    "a joined reference names {names:?} in one arm and {named:?} in another"
+                )));
+            }
+            nodes.push(node);
+        }
+        Ok(Some(Placed {
+            node: self.places.join(nodes).zip(names),
+            unresolved,
+        }))
+    }
+
+    /// The places at `below` those of `from`.
+    pub(super) fn below_node(&mut self, mut from: Placed, below: &[Raw], subscripts: Subscripts) -> Result<Placed, StateFailure> {
+        if let Some((node, named)) = &mut from.node {
+            for raw in below {
+                let (step, under) = self.convert_step(*named, *raw, subscripts, None)?;
+                (*node, *named) = (self.places.step(*node, step), under);
+            }
+        }
+        Ok(from)
     }
 
     /// The place a formation or a copy of a reference variable names.
@@ -387,6 +521,7 @@ impl State<'_> {
     }
 
     /// Every distinct place `naming` may name, `None` where one is not known.
+    #[cfg(test)]
     pub(super) fn targets(&mut self, naming: &Naming) -> Result<Targets, StateFailure> {
         Ok(self
             .named_places(naming.clone(), None)?
@@ -610,13 +745,10 @@ impl State<'_> {
     /// The checked type of the value at the place `naming` names, the same
     /// at each place a reference may name.
     pub(super) fn naming_type(&mut self, naming: &Naming) -> Result<Option<CheckedType>, StateFailure> {
-        let Some(target) = self.targets(naming)?.and_then(|targets| targets.into_iter().next()) else {
-            return Ok(None);
-        };
-        match self.target_path(&target)? {
-            Some(path) => self.path_type(target.0, &path),
-            None => Ok(None),
-        }
+        Ok(self
+            .named_node(naming, Subscripts::Unspecified)?
+            .and_then(|placed| placed.node)
+            .and_then(|(_, named)| named.ty()))
     }
 
     /// The places the reference whose loop-header content is `content` may

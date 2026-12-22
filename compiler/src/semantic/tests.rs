@@ -73,6 +73,7 @@ mod ordinary_effects;
 mod originating_acceptance;
 mod owned_places;
 mod permission;
+mod place_graph;
 mod postcondition_places;
 mod postconditions;
 mod range_facts;

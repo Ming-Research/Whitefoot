@@ -3,7 +3,7 @@
 //! grows with the graph of places and not with the paths through it.
 
 use super::{Apart, Disposition, certified, concrete, function, kind, only_loop, report};
-use crate::semantic::kernel::state::compare::counted;
+use crate::semantic::place_graph::counted;
 
 /// A loop that writes the cell at the row and the column its binder names,
 /// where `distinct` holds for two binders under `when`.

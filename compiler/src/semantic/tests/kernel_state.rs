@@ -19,13 +19,14 @@ use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
-use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
-use crate::semantic::kernel::state::compare::{Meet, Overlap, SidedOverlap, compare, compare_sides, counted};
+use crate::semantic::kernel::state::accesses::{Access, AccessKind};
+use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
+use crate::semantic::place_graph::{Position, counted};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
     SeparationOracle, WindowPart, places_overlap,
@@ -617,8 +618,12 @@ fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
     assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
     assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
     assert_eq!(
-        compare_sides(&below(0, one, 0), &below(0, one, 1), &|_| false),
-        SidedOverlap::Possible,
+        position(Step::Tail(one), Step::Tail(one), &|_| false, |_, _| Err("no condition is asked")),
+        Ok(Position::Meet {
+            surely: false,
+            on: false,
+            over: false
+        }),
         "two iterations' unknown steps are not one place"
     );
 }
@@ -802,18 +807,12 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
             vec![
                 Access {
                     kind: AccessKind::Read,
-                    place: Accessed::Path {
-                        root: s,
-                        path: vec![Step::Field(1)],
-                    },
+                    place: state.accessed(s, &[Step::Field(1)]),
                     argument: Some(0),
                 },
                 Access {
                     kind: AccessKind::Write,
-                    place: Accessed::Path {
-                        root: t,
-                        path: vec![Step::Field(0)],
-                    },
+                    place: state.accessed(t, &[Step::Field(0)]),
                     argument: Some(1),
                 },
             ],
