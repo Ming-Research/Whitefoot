@@ -1041,7 +1041,8 @@ class Tests(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(text(environment), f"BUILD_BUDGET_RECORD={directory}/time-budget-overruns.txt\n"
                                  if expected else "")
-            os.unlink(environment) if os.path.exists(environment) else None
+            if os.path.exists(environment):
+                os.unlink(environment)
             done = execute(recorder, root, RUNNER_TEMP=directory, GITHUB_ENV=environment)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("BUILD_BUDGET_RECORD=", text(environment), "the repository's table has no row for the build")
