@@ -988,8 +988,11 @@ def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : S
 `st` runs at machine `m` (`RowRun.boundary`), of the boundary clauses of
 block D's part 4c: `BoundaryShaped` where a live own-mode binding of the
 analysis's state there, an entry target the row reaches or the state of the
-statement open on entry does not have its declared shape but at the row's
-pending destination (`BoundaryShaped`), `EntryInnerFilled` where a place
+statement open on entry does not have its declared shape but, after the
+node's last event, at the row's pending destination (`boundaryHoles`),
+`BoundarySelected` where the reference a valid reference variable of that state
+holds does not fit outside the activation but at the same boundary's holes
+(`boundarySelectionHoles`), `EntryInnerFilled` where a place
 of the entry target of a parameter the row reaches, strictly under a reached
 entry target or in the activation, is not a filled slot
 (`RowOccupied.EntryInnerFilled`), and `EntryOccupancyKept` where a reached
@@ -1010,11 +1013,11 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
       let node := b.nodes.getD j {}
       let total := (RowEvent.accesses evs).length
       let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store total
-      let holes := ctl.pendingDest
       let here := s!"function {fn} node {j}"
       let entered := rowEntryTargets m.store b f.act j
       (List.range (node.evs.length + 1)).flatMap fun n =>
         let pre := node.evs.take n
+        let holes := if n == node.evs.length then ctl.pendingDest else []
         let k := (nodeAccesses c input pre).length
         let cut : Option Store := if k == total then some store else (steps[k]?).map (·.before)
         match cut with
@@ -1036,11 +1039,19 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
               x.places.all fun q =>
                 !(!outsideAct f.act q || entered.any fun t => t.covers q && t != q) || slotFilled cells s rt q
             | none => true
+          let selectedFits := a.holders.all fun h => h.invalid.isSome ||
+            match s.root? (.binding f.act h.name) with
+            | some v =>
+              !((v.targets.getD []).all (outsideAct f.act) && v.base.all (outsideAct f.act)) ||
+                heldFits cells s (rowHoles m.store b f.act holes ++
+                  referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v
+            | none => false
           let kept := entered.all fun t =>
             !(outsideAct f.act t &&
               slotFilled cells m.store (stackRootTy L.prog (fun p => some p) st.frames m.store) t) ||
               slotFilled cells s rt t
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
+            (if selectedFits then [] else [("BoundarySelected", s!"{here}: boundary {n}")]) ++
             (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")]) ++
             (if kept then [] else [("EntryOccupancyKept", s!"{here}: boundary {n}")])
     | _, _ => []
@@ -1686,8 +1697,9 @@ boundaries, those of `rowFindings` but part 4's on what the row leaves
 (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["BoundaryShaped", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding", "RowBindingOccupied",
-      "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept", "RowBoundarySelected"].contains k
+    ["BoundaryShaped", "BoundarySelected", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding",
+      "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
+      "RowBoundarySelected"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status

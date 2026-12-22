@@ -1,7 +1,9 @@
 # The fast workflow of the wf-agents engine (`ci.fast` of wf-agents.toml):
 # what an agent waits for when it asks the engine to run tests while it
 # writes, and what the engine's check before a merge runs again of the tests
-# the full workflows failed. It runs only when the engine asks, by hand, and
+# the full workflows failed. That check also runs here, beside the full
+# workflows, the checks `[ci.full]` lists in `first_checks` (`static`). This
+# workflow runs only when the engine asks, by hand, and
 # runs only what it is asked for: the Rust tests it is given by name, the
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean models' check `proof`, the stages proof.yml runs

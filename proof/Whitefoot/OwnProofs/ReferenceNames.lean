@@ -366,19 +366,19 @@ def nameTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
-  reheld _ _ k := k
+  reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := by
     rintro fn j b pt hb x r ⟨held, ts, get, ht, _⟩
     obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
     cases ht
-  landing reach run _ res input := by
+  landing reach run _ res _ input := by
     obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
     exact lands_of body names stays
-  call reach run _ res _ _ hN := by
+  call reach run _ res _ _ hN _ := by
     rw [hN]
     exact call_names reach run res
-  start reach run _ res _ _ hN := by
+  start reach run _ res _ _ hN _ := by
     rw [hN]
     exact start_names reach run res
 
