@@ -108,19 +108,27 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     cases he
     exact .group _ _ _ _ _ _ _ _ hr hw hi
 
--- At a named type the type projection would forget function arguments.
-def atomOf : Ty → Option Argument
-  | .param j => some (.typeParam j)
-  | .int n signed => some (.int n signed)
-  | .float n => some (.float n)
-  | .unit => some .unit
-  | _ => none
-
 theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs, t ≠ .named d ts cs)
     (ha : typePart a = some t) : atomOf t = some a := by
   cases a <;> simp [typePart] at ha
   all_goals subst t
   all_goals first | rfl | exact (ht _ _ _ rfl).elim
+
+/-- A complete argument that starts with a name either selects a
+group or has an elaborated type other than a reference wrapper. -/
+theorem Expands.name_type {sc : NameScope} {pt : Point} {s : Site}
+    {q : Modules.Path} {k : Nat} {rest : TyW} {xs : List Argument}
+    (ex : Expands sc pt s [.name q k :: rest] xs) (plain : groupTarget sc pt s q = none) :
+    ∃ t, elabTy sc pt s (.name q k :: rest) = .ok t ∧ ∀ b u, t ≠ .run b u := by
+  cases headExpansion ex with
+  | atom _ t a _ read atom part =>
+    refine ⟨t, read, ?_⟩
+    have value := atom_readback atom part
+    rintro b u rfl
+    cases value
+  | nominal _ _ _ _ _ _ _ _ _ _ read _ => exact ⟨_, read, by simp⟩
+  | binding _ _ _ _ _ _ _ _ group _ _ _ _ => rw [plain] at group; contradiction
+  | group _ _ _ _ _ _ _ _ group _ _ => rw [plain] at group; contradiction
 
 /-- Each written list has at most one expansion, even before inventory
 and binding-cycle checks. -/
@@ -263,7 +271,7 @@ private theorem Cover.atSite {P : Argument → Prop} (h : Cover P) (site : Site)
 
 private theorem itemsCovered (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
     Cover (ItemAt sc pt s w) := by
-  by_cases h : ∃ xs, Expands sc pt s [referentBody sc pt s w] xs
+  by_cases h : ∃ xs, Expands sc pt s (referentItems sc pt s w) xs
   · obtain ⟨xs, hx⟩ := h
     refine ⟨xs, ?_⟩
     rintro a ⟨ys, hy, ha⟩

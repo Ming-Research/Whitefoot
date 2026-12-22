@@ -25,7 +25,7 @@ private theorem fold_eq {α β : Type} {f g : α → β → α} (xs : List β)
     rw [List.foldl_cons, List.foldl_cons, h x (by simp)]
     exact ih (fun y hy => h y (List.mem_cons_of_mem _ hy)) _
 
-private theorem get_old (t : History) (e : Event) {i : Nat} (hi : i < t.size) :
+theorem get_old (t : History) (e : Event) {i : Nat} (hi : i < t.size) :
     (t.push e)[i]? = t[i]? := by
   rw [← Array.getElem?_toList, Array.toList_push, List.getElem?_append_left (by simpa using hi),
     Array.getElem?_toList]
@@ -305,31 +305,13 @@ theorem Tracked.row {reach : StrandReach} {row : Row P} {es : List RowEvent} {ct
   exact hr e (by rw [he]; simp [hm])
 
 theorem Tracked.drop (h : Tracked o u t) (act : ActId) : Tracked o (u.dropActivation act) t := by
-  apply h.restrict
-  intro r x hx
-  let keep := fun (p : Root × Held) =>
-    match p.1 with
-    | .binding a _ => a != act
-    | _ => true
-  change ((u.roots.filter keep).find? (·.1 == r)).map Prod.snd = some x at hx
-  by_cases hk : keep (r, x) = true
-  · have keep_all : ∀ p : Root × Held, (p.1 == r) = true → keep p = true := by
-      rintro ⟨q, w⟩ he
-      have eq : q = r := beq_iff_eq.mp he
-      subst q
-      exact hk
-    rw [own_find?_filter_of_keeps keep (fun p => p.1 == r) keep_all] at hx
-    exact hx
-  obtain ⟨⟨q, w⟩, he, rfl⟩ := Option.map_eq_some_iff.mp hx
-  have eq : q = r := by simpa using List.find?_some he
-  subst q
-  exact (hk (List.mem_filter.mp (List.mem_of_find?_eq_some he)).2).elim
+  exact h.restrict (fun _ _ hx => Store.root?_of_dropActivation hx)
 
 /-! ## From the row to the next node -/
 
 variable {C Ty : Type} [Code C P] [DecidableEq Ty]
 
-theorem next_of_create {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem next_of_create {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {act : ActId} {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
     (hn : c.body.nodes[c.node]? = some node)
@@ -356,7 +338,7 @@ theorem next_of_create {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
       simp [hp] at hx
       exact ⟨k, by simp [hx.1], hx.2⟩
 
-theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {b : Body Ty} {input : AState Ty} {node : Node Ty}
     (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some input))
@@ -736,6 +718,10 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
         | (rename_i write; have saved := h.write write; cases he
            exact saved.install hw (by simp [Jobs, NoReceiver]))
         | (cases he; exact h.install hw hj)
+        | (cases he
+           rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+           · exact h.install hw hj
+           · exact hd.install hw hj)
     | cons g rest =>
       have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
                     else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by
@@ -874,7 +860,7 @@ theorem at_creation (wf : ReachableWellFormed) {R : Realized C P Ty} (hseq : R.p
 
 open Joins
 
-variable {tc : TypeCells Ty} {val : Valuation} {act : ActId} {b : Body Ty} {prog : Program Ty}
+variable {tc : TypeCells Ty} {val : Valuation} {act : ActId} {b : Body Ty} {prog : OwnProgram Ty}
   {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {node : Node Ty} {c : Ctx Ty}
   {input : AState Ty} {ts : List Place} {base : Option Place}
 
@@ -896,7 +882,7 @@ theorem formation_roots (hseq : prog.sequential = true) (ht : callsTyped tc prog
   have h := typed_event ht hb nd hn e he
   cases e <;> try exact True.intro
   case atomicBegin =>
-    exact absurd (Program.sequential_mem hseq (List.mem_of_getElem? hb) hn he) (by simp [Ev.concurrent])
+    exact absurd (OwnProgram.sequential_mem hseq (List.mem_of_getElem? hb) hn he) (by simp [Ev.concurrent])
   case selectRef =>
     simp only [evTyped, Bool.and_eq_true] at h
     obtain ⟨_, h⟩ := h
@@ -1308,11 +1294,11 @@ theorem origins_at {R : Realized C P Ty} (hseq : R.prog.sequential = true)
   suffices records : Records o es by
     have hw := (safe.strands st (List.mem_of_find?_eq_some run.2.2.1)).1
     have after := h.row (s := s) (a := m.originOf s) hw res records
-    exact ⟨records, after.passes check hg acts.2 hl.2.2.1⟩
+    exact ⟨records, after.passes check hg acts.2 hl.callArgsMatch⟩
   intro e he
   cases e with
   | refBind r qs b =>
-    have hr := hl.1
+    have hr := hl.refBindsMatch
     unfold refBindsMatch at hr
     rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hr).2 he with ⟨cap, hb, _, hm⟩ | ht
     · unfold RefCapture.matchesRecord at hm
@@ -1325,7 +1311,7 @@ theorem origins_at {R : Realized C P Ty} (hseq : R.prog.sequential = true)
       · exact h.transferBind check hg ht
       · exfalso
         obtain ⟨x, q, g, hlast, _⟩ := atomicBindMatches_root ht
-        have := Program.sequential_mem hseq (List.mem_of_getElem? hb) (List.mem_of_getElem? hn)
+        have := OwnProgram.sequential_mem hseq (List.mem_of_getElem? hb) (List.mem_of_getElem? hn)
           (Ev.mem_of_getLast? hlast)
         simp [Ev.concurrent] at this
   | access acc x =>

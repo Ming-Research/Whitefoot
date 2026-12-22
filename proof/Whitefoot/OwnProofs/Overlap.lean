@@ -435,32 +435,39 @@ theorem ov_get_deep {st : Store} {q : Place} (hq : q.path ≠ []) {h : Held} (hg
           simp [hv] at hg
           exact ⟨w, by subst hg; rfl⟩
 
-theorem ov_get_below {st : Store} {q : Place} {v : Owned} (hg : st.get? q = some (.owned v)) (i : Nat) :
-    st.get? (q.below [i]) = (v.at? [i]).map Held.owned := by
-  obtain ⟨r, path⟩ := q
-  cases path with
+/-- The value below a held place, along a whole path. -/
+theorem ov_get_path {s : Store} {c : Place} {v : Owned} (hg : s.get? c = some (.owned v)) (p : Path) :
+    s.get? (c.below p) = (v.at? p).map Held.owned := by
+  obtain ⟨r, cp⟩ := c
+  cases cp with
   | nil =>
-    have hr : st.root? r = some (.owned v) := hg
-    simp [Place.below, Store.get?, hr]
-  | cons x rest =>
-    cases hr : st.root? r with
+    have hr : s.root? r = some (.owned v) := hg
+    cases p with
+    | nil => simpa [Place.below, Store.get?, Owned.at?] using hr
+    | cons i rest => simp [Place.below, Store.get?, hr]
+  | cons x xs =>
+    cases hr : s.root? r with
     | none => simp [Store.get?, hr] at hg
     | some hd =>
       cases hd with
-      | ref p => simp [Store.get?, hr] at hg
-      | range b es => simp [Store.get?, hr] at hg
-      | owned v₀ =>
-        have h₀ : v₀.at? (x :: rest) = some v := by
+      | ref _ => simp [Store.get?, hr] at hg
+      | range _ _ => simp [Store.get?, hr] at hg
+      | owned v0 =>
+        have h0 : v0.at? (x :: xs) = some v := by
           simp only [Store.get?, hr] at hg
-          cases hv : v₀.at? (x :: rest) with
+          cases hv : v0.at? (x :: xs) with
           | none => simp [hv] at hg
           | some w =>
             simp [hv] at hg
-            rw [hg]
-        have e : Place.below ⟨r, x :: rest⟩ [i] = ⟨r, x :: (rest ++ [i])⟩ := rfl
-        rw [e]
-        simp only [Store.get?, hr]
-        rw [show x :: (rest ++ [i]) = (x :: rest) ++ [i] from rfl, ov_at?_append, h₀] <;> rfl
+            simp [hg]
+        show s.get? ⟨r, (x :: xs) ++ p⟩ = _
+        simp only [List.cons_append, Store.get?, hr]
+        rw [← List.cons_append, ov_at?_append, h0]
+        rfl
+
+theorem ov_get_below {st : Store} {q : Place} {v : Owned} (hg : st.get? q = some (.owned v)) (i : Nat) :
+    st.get? (q.below [i]) = (v.at? [i]).map Held.owned :=
+  ov_get_path hg [i]
 
 theorem ov_desc_words {st : Store} {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) :
     wordAt st q Layout.len = some n ∧ wordAt st q Layout.cap = some c := by
@@ -856,29 +863,60 @@ theorem resolve_final_step (step : Sel → StepR Ty → Option Sel) (b : Body Ty
       cases x <;> simp [resolvePlaceWith, RPlace.extend, List.foldl_append]
       split <;> rfl
 
+omit [DecidableEq Ty] in
+theorem ovStep_rowStep (o : Option Sel) (s : RowStep) :
+    ovStep tc val st o (RowStep.toStepR s) = rowSel o s := by
+  cases o with
+  | none => rfl
+  | some sel => cases sel <;> cases s <;> rfl
+
+omit [DecidableEq Ty] in
+theorem fold_rowSteps (steps : List RowStep) (o : Option Sel) :
+    (steps.map RowStep.toStepR).foldl (ovStep tc val st) o = rowSels steps o := by
+  induction steps generalizing o with
+  | nil => rfl
+  | cons s ss ih =>
+    simp only [List.map_cons, List.foldl_cons, ovStep_rowStep]
+    exact ih _
+
+/-- A substituted row path selects what its steps select from what the
+argument's place selects. -/
+theorem concretize_subst (path : RowPath) (p : RPlace Ty) :
+    concretize tc val st act (path.subst p) = rowSels path.steps (concretize tc val st act p) :=
+  (ov_conc_append p.root p.steps (path.steps.map RowStep.toStepR)).trans (fold_rowSteps _ _)
+
+/-- A row path selects what its steps select from what its parameter's
+entry binding holds. -/
+theorem concretize_entry (path : RowPath) :
+    concretize tc val st act path.place =
+      rowSels path.steps ((st.root? (.binding act (entryName path.param))).bind Held.sel?) := by
+  rw [ov_conc_fold]
+  show (path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param)) = _
+  rw [fold_rowSteps]
+  congr 1
+  simp only [rootSel]
+  cases st.root? (.binding act (entryName path.param)) with
+  | none => rfl
+  | some h => cases h <;> rfl
+
+theorem selPlaces_entry (path : RowPath) :
+    selPlaces tc val st act path.place =
+      heldRowPlaces path (st.root? (.binding act (entryName path.param))) := by
+  rw [selPlaces, concretize_entry]
+  rfl
+
+theorem selPlaces_subst (path : RowPath) (p : RPlace Ty) {v : Held}
+    (h : concretize tc val st act p = v.sel?) :
+    selPlaces tc val st act (path.subst p) = heldRowPlaces path (some v) := by
+  rw [selPlaces, concretize_subst, h]
+  rfl
+
 /-- A row path's selection reads the store only at its parameter's entry
 binding: each of its steps selects a part of one place. -/
 theorem row_path_selection_eq {st' : Store} (path : RowPath)
     (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
     concretize tc val st act path.place = concretize tc val st' act path.place := by
-  have hs : ∀ (o : Option Sel) (s : RowStep), ovStep tc val st o s.toStepR = ovStep tc val st' o s.toStepR := by
-    intro o s
-    cases o with
-    | none => rfl
-    | some sel => cases sel <;> cases s <;> rfl
-  have hf : ∀ (steps : List RowStep) (o : Option Sel),
-      (steps.map RowStep.toStepR).foldl (ovStep tc val st) o =
-        (steps.map RowStep.toStepR).foldl (ovStep tc val st') o := by
-    intro steps
-    induction steps with
-    | nil => intro o; rfl
-    | cons s ss ih => intro o; simp only [List.map_cons, List.foldl_cons, hs o s, ih]
-  have hr : rootSel st act (.refParam path.param) = rootSel st' act (.refParam path.param) := by
-    simp only [rootSel, h]
-  rw [ov_conc_fold, ov_conc_fold]
-  change (path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param)) =
-    (path.steps.map RowStep.toStepR).foldl (ovStep tc val st') (rootSel st' act (.refParam path.param))
-  rw [hr, hf]
+  rw [concretize_entry, concretize_entry, h]
 
 theorem ov_isSlot_of_baseTy {Ty : Type} [DecidableEq Ty]
     {s : StepR Ty} {t : Ty} (h : s.baseTy? = some t) : s.isSlot = true := by
@@ -2453,9 +2491,66 @@ theorem ov_beside_tails {o : Option Sel} (hs : SibsO o) {a b : StepR Ty} (ha : a
   obtain ⟨hxy, hyx⟩ := Bool.or_eq_false_iff.mp (hap x hx y hy)
   exact Bool.or_eq_false_iff.mpr ⟨hyx, hxy⟩
 
-/-- An identical or transparent pair either keeps a common selection or
-already separates two subtrees. The judgment extends its base on the left.
-Both base protections follow from this one ordered comparison. -/
+/-- Stop the right walk before the extra steps used by the comparison.
+Either the walks have separated in both directions, or they reach a common
+selection and the remaining comparison starts there. -/
+theorem ov_besidePrefix {entry : Store} (hL : LawfulCells tc)
+    (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
+    (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
+    {as bs tail : List (StepR Ty)} {same : Bool}
+    (hj : judgeSteps tc pr base as (bs ++ tail) same = .disjoint)
+    (hsib : SibsO o) (hnd : base.elemsDistinct tc = true → NodupO o)
+    (ha : OkFrom tc val st o as) (hb : OkFrom tc val st o bs) :
+    let x := as.foldl (ovStep tc val st) o
+    let y := bs.foldl (ovStep tc val st) o
+    let rest := as.drop bs.length
+    (ApartBaseO x y ∧ ApartBaseO y x) ∨
+      (x = rest.foldl (ovStep tc val st) y ∧
+        ∃ p same', judgeSteps tc pr p rest tail same' = .disjoint) := by
+  induction as generalizing bs o base same with
+  | nil =>
+    cases h : bs ++ tail <;> cases same <;> simp [judgeSteps, h] at hj
+  | cons a as ih =>
+    cases bs with
+    | nil => exact .inr ⟨rfl, base, same, hj⟩
+    | cons b bs =>
+      obtain ⟨hoa, hoka⟩ := ha
+      obtain ⟨hob, hokb⟩ := hb
+      simp only [List.foldl_cons, List.length_cons, List.drop_succ_cons]
+      have continueWalk (eq : ovStep tc val st o a = ovStep tc val st o b) (same' : Bool)
+          (hj' : judgeSteps tc pr (base.extend [a]) as (bs ++ tail) same' = .disjoint) :
+          let x := as.foldl (ovStep tc val st) (ovStep tc val st o a)
+          let y := bs.foldl (ovStep tc val st) (ovStep tc val st o b)
+          let rest := as.drop bs.length
+          (ApartBaseO x y ∧ ApartBaseO y x) ∨
+            (x = rest.foldl (ovStep tc val st) y ∧
+              ∃ p same'', judgeSteps tc pr p rest tail same'' = .disjoint) := by
+        rw [← eq] at hokb ⊢
+        refine ih hj' (ov_sibs_step hwf hsib a) ?_ hoka hokb
+        intro he
+        obtain ⟨he₀, hinj⟩ := ov_elemsDistinct_snoc (r := base.root) (pa := base.steps) (a := a) he
+        exact ov_nodup_step hL hwf (hnd he₀) hinj hoa
+      cases hsj : stepJudge tc pr base a b with
+      | identical =>
+        simp only [List.cons_append, judgeSteps, hsj] at hj
+        exact continueWalk (by rw [ov_identical hsj]) same hj
+      | transparent =>
+        obtain ⟨t, i, j, hshape, hinj, hed⟩ := ov_transparent hsj
+        simp only [List.cons_append, judgeSteps, hsj] at hj
+        rcases hshape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · by_cases hv : val i = val j
+          · exact continueWalk (ov_step_index_val hv o t) false hj
+          · exact .inl (ov_beside_tails hsib (by intro e; cases e) (by intro e; cases e)
+              (ov_apart_ii hL.1 hoa hob hinj hv hsib (hnd hed)) as bs)
+        · by_cases hv : val i = val j
+          · exact continueWalk (ov_step_segment_val hv o t) false hj
+          · exact .inl (ov_beside_tails hsib (by intro e; cases e) (by intro e; cases e)
+              (ov_apart_segments hL hoa hob hv) as bs)
+      | separates =>
+        obtain ⟨hna, hnb⟩ := ov_sep_ne_deref hsj
+        exact .inl (ov_beside_tails hsib hna hnb (ov_sep hL hf hsib hnd hoa hob hsj) as bs)
+      | overlaps => simp [List.cons_append, judgeSteps, hsj] at hj
+
 theorem ov_besideFrom {entry : Store} (hL : LawfulCells tc)
     (hf : ∀ x, pr x = true → x.holds tc val entry act = true)
     (hwf : rangesWellFormed st = true) {base : RPlace Ty} {o : Option Sel}
@@ -2464,45 +2559,10 @@ theorem ov_besideFrom {entry : Store} (hL : LawfulCells tc)
     (ha : OkFrom tc val st o as) (hb : OkFrom tc val st o bs) :
     ApartBaseO (as.foldl (ovStep tc val st) o) (bs.foldl (ovStep tc val st) o) ∧
     ApartBaseO (bs.foldl (ovStep tc val st) o) (as.foldl (ovStep tc val st) o) := by
-  induction as generalizing bs o base same with
-  | nil => cases bs <;> cases same <;> simp [judgeSteps] at hj
-  | cons a as ih =>
-    cases bs with
-    | nil => simp [judgeSteps] at hj
-    | cons b bs =>
-      obtain ⟨hoa, hoka⟩ := ha
-      obtain ⟨hob, hokb⟩ := hb
-      have continueWalk (eq : ovStep tc val st o a = ovStep tc val st o b) (same' : Bool)
-          (hj' : judgeSteps tc pr (base.extend [a]) as bs same' = .disjoint) :
-          ApartBaseO (as.foldl (ovStep tc val st) (ovStep tc val st o a))
-            (bs.foldl (ovStep tc val st) (ovStep tc val st o b)) ∧
-          ApartBaseO (bs.foldl (ovStep tc val st) (ovStep tc val st o b))
-            (as.foldl (ovStep tc val st) (ovStep tc val st o a)) := by
-        rw [← eq] at hokb ⊢
-        refine ih hj' (ov_sibs_step hwf hsib a) ?_ hoka hokb
-        intro he
-        obtain ⟨he₀, hinj⟩ := ov_elemsDistinct_snoc (r := base.root) (pa := base.steps) (a := a) he
-        exact ov_nodup_step hL hwf (hnd he₀) hinj hoa
-      cases hsj : stepJudge tc pr base a b with
-      | identical =>
-        simp only [judgeSteps, hsj] at hj
-        exact continueWalk (by rw [ov_identical hsj]) same hj
-      | transparent =>
-        obtain ⟨t, i, j, hshape, hinj, hed⟩ := ov_transparent hsj
-        simp only [judgeSteps, hsj] at hj
-        rcases hshape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-        · by_cases hv : val i = val j
-          · exact continueWalk (ov_step_index_val hv o t) false hj
-          · exact ov_beside_tails hsib (by intro e; cases e) (by intro e; cases e)
-              (ov_apart_ii hL.1 hoa hob hinj hv hsib (hnd hed)) as bs
-        · by_cases hv : val i = val j
-          · exact continueWalk (ov_step_segment_val hv o t) false hj
-          · exact ov_beside_tails hsib (by intro e; cases e) (by intro e; cases e)
-              (ov_apart_segments hL hoa hob hv) as bs
-      | separates =>
-        obtain ⟨hna, hnb⟩ := ov_sep_ne_deref hsj
-        exact ov_beside_tails hsib hna hnb (ov_sep hL hf hsib hnd hoa hob hsj) as bs
-      | overlaps => simp [judgeSteps, hsj] at hj
+  rcases ov_besidePrefix (tail := []) hL hf hwf (by simpa using hj) hsib hnd ha hb with
+    apart | ⟨_, p, same', rest⟩
+  · exact apart
+  · cases h : as.drop bs.length <;> cases same' <;> simp [judgeSteps, h] at rest
 
 theorem ov_walkFrom {entry : Store} (hL : LawfulCells tc)
     (hf : ∀ x, pr x = true → x.holds tc val entry act = true)

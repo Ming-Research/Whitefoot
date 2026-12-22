@@ -31,11 +31,12 @@ use crate::{
 use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
+use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::relation::{
-    CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
-    Operand, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    WrittenComparison, form, form_atoms, written_comparison,
+    Bound, CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
+    WrittenComparison, form, form_atoms, form_with_bound, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -45,7 +46,7 @@ use super::super::model::{
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::GenericParameter;
-use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
+use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
     PreludeType, TypeContext,
@@ -98,6 +99,7 @@ struct Recorded {
     spelling: String,
     node: Option<crate::NodePath>,
     new: Result<Formed<Read>, FormationFailure>,
+    type_bound: Option<Box<Bound<Read>>>,
     elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
 
@@ -116,6 +118,7 @@ impl Shadow {
                 node: recorded.node,
                 old,
                 new: recorded.new,
+                type_bound: recorded.type_bound,
                 elsewhere: recorded.elsewhere,
             });
         }
@@ -172,6 +175,9 @@ pub(super) struct RelationSite<'site> {
     /// A type invariant's binder and what it selects: the invariant is a
     /// requirement of a function whose one parameter is the binder.
     pub(super) binder: Option<(DeclarationId, Selected)>,
+    /// The two iteration names of a counted loop's separation certificate,
+    /// `i` and `j` in order [PAR-3]: each reads as one iteration's binder.
+    pub(super) iterations: Option<[DeclarationId; 2]>,
 }
 
 impl Checker<'_, '_> {
@@ -182,31 +188,25 @@ impl Checker<'_, '_> {
     }
 
     /// [`Self::shadow_relation`], where a contract's relation is kept in the
-    /// unit's contract table for the new checker's sources: keyed by `key`,
-    /// a postcondition's block, route and result ordinal, or else by the
-    /// node it is formed at.
-    fn shadow_contract(
+    /// unit's contract table for the new checker's sources. Every
+    /// postcondition keeps its selector, including a range postcondition.
+    pub(super) fn shadow_contract(
         &self,
         site: RelationSite<'_>,
         node: NodeId,
-        key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
+        selector: Option<&CheckedPostconditionSelector>,
     ) -> Option<Shadow> {
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
-        let recording = recording::active();
-        if !draft && !recording {
+        let recording = recording::records();
+        if !draft && !recording::active() {
             return None;
         }
-        let formed_at = |site: &RelationSite<'_>| {
-            form(
-                node,
-                &Environment {
-                    types: &*self.types,
-                    site,
-                },
-            )
+        let formed_at = |site: &RelationSite<'_>, bound: &mut _| {
+            form_with_bound(node, &Environment { types: &*self.types, site }, bound)
         };
-        let new = formed_at(&site);
-        self.keep_contract(&site, node, key, &new);
+        let mut type_bound = None;
+        let new = formed_at(&site, &mut type_bound);
+        self.keep_contract(&site, node, selector, &new, type_bound.as_deref());
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -218,38 +218,66 @@ impl Checker<'_, '_> {
             let elsewhere = Site::ALL
                 .into_iter()
                 .filter(|other| *other != site.site)
-                .map(|other| (other, formed_at(&RelationSite { site: other, ..site })))
+                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut None)))
                 .collect();
-            Some(self.recorded_relation(site, node, new, elsewhere))
+            Some(self.recorded_relation(site, node, new, type_bound, elsewhere))
         } else {
             None
         };
         Some(Shadow { record, draft })
     }
 
+    /// Whether the unit's contract table is filled for the new checker's
+    /// sources: under the draft's rules, or where a test records the
+    /// relation formation.
+    pub(super) fn keeps_contracts(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
+    }
+
+    /// Keeps the certificate written after a local invariant of `function`
+    /// in the unit's contract table [PRF-1].
+    pub(super) fn keep_certificate(&self, function: crate::semantic::model::FunctionId, certificate: WrittenCertificate) {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .add_certificate(function, certificate);
+    }
+
+    /// Keeps a type invariant's name in the unit's contract table, for a
+    /// named step's type lookup [PRF-2].
+    pub(super) fn keep_invariant_name(&self, name: TypeInvariantName) {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .add_invariant_name(name);
+    }
+
     /// Keeps a contract's or an invariant's relation `new`, formed at
-    /// `node`, in the unit's contract table, keyed by `key` where it is
+    /// `node`, in the unit's contract table, keyed by `selector` where it is
     /// given: a function's under its id, a type invariant's under the type
     /// its binder is a value of [REL-3].
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
         node: NodeId,
-        key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
+        selector: Option<&CheckedPostconditionSelector>,
         new: &Result<Formed<Read>, FormationFailure>,
+        type_bound: Option<&Bound<Read>>,
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(path) = tree.path(node) else {
             return;
         };
-        let (node_path, route, ordinal) = key.unwrap_or_else(|| (path.clone(), None, 0));
         let contract = |result_list: bool| Contract {
-            node: node_path.clone(),
-            route,
-            ordinal,
+            node: selector.map_or(path, |selector| &selector.block).clone(),
+            route: selector.and_then(|selector| selector.route),
+            ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
+            type_bound: type_bound.cloned().map(Box::new),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {
@@ -278,6 +306,7 @@ impl Checker<'_, '_> {
         site: RelationSite<'_>,
         node: NodeId,
         new: Result<Formed<Read>, FormationFailure>,
+        type_bound: Option<Box<Bound<Read>>>,
         elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
     ) -> Recorded {
         let tree = &self.types.declarations.tree;
@@ -306,6 +335,7 @@ impl Checker<'_, '_> {
             spelling: relation_spelling(tree, node),
             node: tree.path(node).ok().cloned(),
             new,
+            type_bound,
             elsewhere,
         }
     }
@@ -475,7 +505,7 @@ impl Checker<'_, '_> {
         &self,
         site: RelationSite<'_>,
         atoms: &[NodeId],
-    ) -> Result<Vec<Operand>, FormationFailure> {
+    ) -> Result<Arguments, FormationFailure> {
         form_atoms(
             atoms,
             &Environment {
@@ -521,10 +551,11 @@ impl Checker<'_, '_> {
                 check_context: &check_context,
                 function: Some(context.function),
                 bindings: Some(bindings),
+                iterations: None,
                 binder: None,
             },
             expression,
-            Some((selector.block.clone(), selector.route, selector.ordinal)),
+            Some(selector),
         )
     }
 }
@@ -991,6 +1022,17 @@ impl Env for Environment<'_, '_> {
             return Ok(Name::Value {
                 root: Root::Parameter(0),
                 selected,
+            });
+        }
+        if let Some(position) = self
+            .site
+            .iterations
+            .and_then(|names| names.iter().position(|name| *name == declaration))
+        {
+            // A counted loop's binder is a `u64` [LOOP-1].
+            return Ok(Name::Value {
+                root: Root::Iteration(u8::try_from(position).map_err(|_| Unanswered::Malformed)?),
+                selected: Selected::Value(CheckedType::Integer(IntegerType::U64)),
             });
         }
         match class {

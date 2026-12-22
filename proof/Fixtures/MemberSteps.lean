@@ -1,3 +1,10 @@
+import Whitefoot.ConcurrencyProof.JoinLaunch
+import Whitefoot.ConcurrencyProof.MemberJoin
+import Whitefoot.ConcurrencyProof.MemberOtherSteps
+import Whitefoot.ConcurrencyProof.MemberPlaces
+import Whitefoot.ConcurrencyProof.MemberPrefixes
+import Whitefoot.ConcurrencyProof.MemberPrefixInduction
+import Whitefoot.ConcurrencyProof.MemberRestrict
 import Fixtures.ConcurrencyLemmas
 
 /-! # Premises of the taken-member statement on the executable machine
@@ -62,12 +69,15 @@ example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFam
   family.completed member taken current done
 end
 
-example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
-    (restrict : MemberFactsRestrict) (births : MemberBirths)
-    (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
-      MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
-    TakenMemberStepsDefined :=
-  takenMemberStepsDefined_of_induction places ordinary join restrict births memberOtherSteps induct
+-- The launch implication must supply the join for every paused position.
+example (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (available : MemberJoinAvailable) (reduce : MemberJoinReduce)
+    (replay : MemberJoinReplay) (order : MemberJoinOrder) : MemberJoinTransfers :=
+  memberJoinTransfers_of (memberJoinLaunch_of restrict places) available reduce replay order
+
+-- The prefix induction is proved: no member is stuck once the two transfers hold.
+example (ordinary : MemberStepTransfers) (join : MemberJoinTransfers) : TakenMemberStepsDefined :=
+  takenMemberStepsDefined_of_transfers ordinary join
 
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
@@ -374,6 +384,16 @@ def nextAt (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (turn : Bool
     (stepBy ordered inTurnOrder.solo m [1]).any fun n =>
       heldSame (n.store.get? (v ([1], 0) "x")) (some (outcomes [1] 0))
 #guard (afterSteps ordered inTurnOrder [[], [0]]).any fun m => nextAt ordered inTurnOrder m [1] true
+
+/-- The host terminates once no host effect has taken effect. The member's
+host call is then no strand's turn, but the member run alone still takes it:
+the count the termination names also counts effects of strands that do not
+run alone, and the places of that step are the ones to protect. -/
+def terminatedOrder : Env :=
+  { inTurnOrder with inputs := { inTurnOrder.inputs with termination := some (0, .owned .unit) } }
+
+#guard (afterSteps ordered terminatedOrder [[]]).any fun m =>
+  (stepBy ordered terminatedOrder m [0]).isNone && (stepBy ordered terminatedOrder.solo m [0]).isSome
 def inputEnv : Env := { takeAll with inputs := { inputValue := byOrigin } }
 
 #guard (afterSteps memberInput inputEnv [[], []]).any fun m =>
@@ -867,5 +887,225 @@ def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
       (m.strand? [1, 0]).any fun st =>
         st.frames.head?.any (·.point == (4, 1)) &&
         soloLocations (launchOrder reads) takeAll.solo m st != reads
+
+/-! ## A ready join after the members ended their first activations -/
+
+/-- The first outer member launches a site with no cells. Each inner
+member makes a tail transfer from its first frame, whose owed drop ends
+the member's first activation before the member returns. The premise of
+members' first frames excludes this script (below, `#1613`); the machine's
+join is defined on it all the same. -/
+def tailMembers : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((3, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (3, 0) [] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailSites : Sites :=
+  { privateSites with view := fun o n =>
+      if (o.isEmpty || o == [0]) && n == 0 then .run two else .run [] }
+
+/-- Both launches, then each inner member's transfer, owed drop and return. -/
+def tailReady : List StrandId :=
+  [[], [0], [0, 0], [0, 0], [0, 0], [0, 1], [0, 1], [0, 1]]
+
+/-- The starter can join both members, and neither first activation exists. -/
+def joinsWithout (m : Machine Pt) : Bool :=
+  let ids : List StrandId := [[0, 0], [0, 1]]
+  waitingAtJoin m ids == none &&
+    ((m.strand? [0]).any fun st => st.member && !st.completed && st.pending.isEmpty &&
+      match st.mode with
+      | .joining js [] _ => js == ids
+      | _ => false) &&
+    ids.all fun z => (m.strand? z).any (·.completed) && !m.store.acts.contains (z, 0)
+
+#guard obligationsSoundB pathJudges tailSites tailMembers takeAll tailReady.length
+#guard takenMembersDefined pathJudges tailSites tailMembers takeAll tailReady.length
+-- `JoinAvailable.children` once required each `(z, 0)` to exist here.
+#guard (afterSteps tailMembers takeAll tailReady).any joinsWithout
+-- The join is defined without them and resumes the starter after the site.
+#guard (afterSteps tailMembers takeAll tailReady).any fun m =>
+  (stepBy tailMembers takeAll m [0]).any fun n =>
+    (n.strand? [0]).any fun st => st.frames.head?.any (·.point == (1, 1))
+
+/-- Whether neither inner member's replacement activation `(z, 1)`, which its
+tail transfer began, exists in the store, a binding of it included. -/
+def replacementsGone (m : Machine Pt) : Bool :=
+  ([[0, 0], [0, 1]] : List StrandId).all fun z =>
+    !m.store.acts.contains (z, 1) && !m.store.placeExists (Place.binding (z, 1) "x")
+
+-- A member's last return ends the activation its tail transfer began, as a
+-- return to a caller does, so after the actual join neither replacement
+-- activation is in the store.
+#guard (afterSteps tailMembers takeAll tailReady).any fun m =>
+  (stepBy tailMembers takeAll m [0]).any replacementsGone
+-- Run in order on the starter's stack from its own launch, each member's
+-- return to the starter's frame drops its replacement activation, and the
+-- starter resumes after the site with neither one.
+#guard (afterSteps tailMembers takeAll [[]]).any fun start =>
+  ((alone tailMembers takeAll.solo [0] 7 start).getLast?).any fun u =>
+    (u.strand? [0]).any (fun st => st.frames.head?.any (·.point == (1, 1))) && replacementsGone u
+-- Run alone from the inner launch to its return, each inner member keeps no
+-- activation of its own but possibly its first.
+#guard (afterSteps tailMembers takeAll [[], [0]]).any fun start =>
+  ([[0, 0], [0, 1]] : List StrandId).all fun z =>
+    ((alone tailMembers takeAll.solo z 3 start).getLast?).any fun u =>
+      (u.strand? z).any (·.completed) && !u.store.acts.any fun a => a.1 == z && a.2 != 0
+
+/-- The root context starts context `[0]`, whose first frame makes a tail
+transfer and then returns; the root joins it. -/
+def tailStarted : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.join (0, 2)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (2, 0) [] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+-- The started context's last return ends the activation its transfer began,
+-- and the join ends no other: after the join neither of its activations is
+-- in the store, and the root runs on after the join.
+#guard (afterSteps tailStarted takeAll [[], [0], [0], [0], [], []]).any fun m =>
+  (m.strand? [0]).any (·.completed) &&
+    (m.strand? []).any (fun st => st.frames.head?.any (·.point == (0, 2))) &&
+    !m.store.acts.contains ([0], 0) && !m.store.acts.contains ([0], 1)
+
+/-! ## A member's self-tail transfer from its first frame (#1613)
+
+A transfer from a member's first frame drops the member's first activation
+`(z, 0)` with its bindings, among them the member's copies of the cells it
+accumulates [WAIT-2, FN-10]. PAR-1 gives no permission to a member one of
+whose rows leaves it other than by its normal continuation, and a self-tail
+transfer is the sole expression of a `return` statement. The premise of
+members' first frames (`firstFrameChecks`) holds of a machine where such a
+member's view says its row leaves; the scripts below show that it fails where
+the view does not, and each other premise holds there, so the failure is the
+first frames'. -/
+
+/-- The first member writes the mark `M[0]` through its reference, then
+transfers to a new activation of itself, which returns. In order the write
+reaches `M[0]` and the entry exits with 1. Taken, the write reaches the
+member's copy, a binding of its first activation, and the transfer's drop of
+that activation removes the copy, so the join finds no mark and the entry
+exits with 0. -/
+def tailMark : Script := ⟨[
+  [ fun a => .write (v a "M") (.owned (Owned.agg false 0 (.full (Owned.bool false) .nil)))
+      (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("m", .ref ⟨.binding a "M", [0]⟩), ("x", .owned (u8 1))]), ((2, 0), [])]
+      [{ cell := ⟨.binding a "M", [0]⟩, family := .mark (Owned.bool true) }] (0, 2)),
+    fun a => .read ⟨.binding a "M", [0]⟩ fun y =>
+      match y with
+      | .owned w => .finish (.ret [(statusOwned (if w.isTrue then 1 else 0))])
+      | _ => .outside "not a mark" ],
+  [ fun a => .read (v a "x") fun x =>
+      if heldSame (some x) (some (.owned (u8 1))) then
+        .read (v a "m") fun r =>
+          match r with
+          | .ref p => .write p (.owned (Owned.bool true)) (.finish (.goto (1, 1)))
+          | _ => .outside "not a reference"
+      else .finish (.ret []),
+    fun a => .read (v a "m") fun r => .finish (.tail (1, 0) [("m", r), ("x", .owned (u8 0))] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailMarkViews : List (Member Path') :=
+  [{ accesses := [{ use := .markWrite 0 "true" true, place := some ["M", "0"] }] }, { accesses := [] }]
+
+/-- The same views, the first member's saying that a row of it leaves it. -/
+def tailMarkLeavingViews : List (Member Path') :=
+  [{ accesses := [{ use := .markWrite 0 "true" true, place := some ["M", "0"] }], leaves := true },
+   { accesses := [] }]
+
+#guard (pathJudges).runPermits tailMarkViews
+-- The two choices end differently: the machine loses the copy.
+#guard (finals tailMark {}).map (·.ended) == [some (renderHeld (status 1))]
+#guard (finals tailMark takeAll).map (·.ended) == [some (renderHeld (status 0))]
+-- Every other premise holds of both choices; the first frames' fails of both,
+-- the member in order on its starter's stack included.
+#guard premisesBesideFirstFrames pathJudges (oneSite tailMarkViews) tailMark {}
+#guard premisesBesideFirstFrames pathJudges (oneSite tailMarkViews) tailMark takeAll
+#guard !firstFramesHold (oneSite tailMarkViews) tailMark {}
+#guard !firstFramesHold (oneSite tailMarkViews) tailMark takeAll
+#guard !premisesHold pathJudges (oneSite tailMarkViews) tailMark {}
+#guard !premisesHold pathJudges (oneSite tailMarkViews) tailMark takeAll
+-- A view that says the first member leaves is accepted by the premise and
+-- refused by PAR-1: the member has no permission.
+#guard firstFramesHold (oneSite tailMarkLeavingViews) tailMark takeAll
+#guard !(pathJudges).runPermits tailMarkLeavingViews
+
+/-- The first member calls a function that makes the self-tail transfer: the
+transfer is from the callee's frame, which ends the callee's first
+activation and not the member's, so both choices end alike. -/
+def tailMarkNested : Script := ⟨[
+  [ fun a => .write (v a "M") (.owned (Owned.agg false 0 (.full (Owned.bool false) .nil)))
+      (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("m", .ref ⟨.binding a "M", [0]⟩)]), ((2, 0), [])]
+      [{ cell := ⟨.binding a "M", [0]⟩, family := .mark (Owned.bool true) }] (0, 2)),
+    fun a => .read ⟨.binding a "M", [0]⟩ fun y =>
+      match y with
+      | .owned w => .finish (.ret [(statusOwned (if w.isTrue then 1 else 0))])
+      | _ => .outside "not a mark" ],
+  [ fun a => .read (v a "m") fun r =>
+      match r with
+      | .ref p => .write p (.owned (Owned.bool true)) (.finish (.goto (1, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.call (3, 0) [] [] (1, 2)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (3, 1) [] []),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+#guard (finals tailMarkNested {}).map (·.ended) == [some (renderHeld (status 1))]
+#guard (finals tailMarkNested takeAll).map (·.ended) == [some (renderHeld (status 1))]
+#guard premisesHold pathJudges (oneSite tailMarkViews) tailMarkNested {}
+#guard premisesHold pathJudges (oneSite tailMarkViews) tailMarkNested takeAll
+
+/-- The first member only transfers, touching no cell, and the site
+accumulates the operation cell `C[0]`. The transfer's drop removes the
+member's copy of `C[0]`, so the join of the taken site reads a copy that is
+not there and is stuck, though the member never touched the cell. -/
+def tailNoTouch : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (Owned.agg false 0 (.full (u8 0) .nil))) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), []), ((2, 0), [])]
+      [{ cell := ⟨.binding a "C", [0]⟩, family := .op (u8 0) tens }] (0, 2)),
+    fun a => .read ⟨.binding a "C", [0]⟩ fun x =>
+      match x with
+      | .owned (.int _ _ c) => .finish (.ret [(statusOwned c)])
+      | _ => .outside "not a cell" ],
+  [ fun _ => .finish (.tail (1, 1) [] []),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailNoTouchViews : List (Member Path') :=
+  [{ accesses := [{ use := .cellRead 0 true, place := some ["C", "0"] },
+                  { use := .opWrite 0 "tens" true true, place := some ["C", "0"] }] },
+   { accesses := [{ use := .cellRead 0 true, place := some ["C", "0"] },
+                  { use := .opWrite 0 "tens" true true, place := some ["C", "0"] }] }]
+
+#guard (pathJudges).runPermits tailNoTouchViews
+#guard (finals tailNoTouch {}).map (·.ended) == [some (renderHeld (status 0))]
+#guard (finals tailNoTouch takeAll).map (·.ended) == [none]
+-- Both members have returned, the first one's copy is gone and the other's
+-- is there, and the starter's join is stuck.
+#guard (afterSteps tailNoTouch takeAll [[], [], [0], [0], [0], [1]]).any fun m =>
+  ([[0], [1]] : List StrandId).all (fun z => (m.strand? z).any (·.completed)) &&
+    !m.store.placeExists (copyPlace ([0], 0) 0) && m.store.placeExists (copyPlace ([1], 0) 0) &&
+    stuckB tailNoTouch takeAll m []
+#guard premisesBesideFirstFrames pathJudges (oneSite tailNoTouchViews) tailNoTouch takeAll
+#guard !firstFramesHold (oneSite tailNoTouchViews) tailNoTouch takeAll
+#guard !firstFramesHold (oneSite tailNoTouchViews) tailNoTouch {}
+
+-- The members of `tailMembers`, which transfer from their first frames too,
+-- are no more within the premise of members' first frames.
+#guard premisesBesideFirstFrames pathJudges tailSites tailMembers takeAll
+#guard !firstFramesHold tailSites tailMembers takeAll
+#guard !premisesHold pathJudges tailSites tailMembers takeAll
 
 end Probe.MemberSteps

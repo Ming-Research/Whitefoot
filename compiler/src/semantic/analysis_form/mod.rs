@@ -98,7 +98,7 @@ pub(crate) fn check_form(
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
     #[cfg(test)]
-    super::kernel::permission::recording::observe(function, &form);
+    super::kernel::permission::recording::observe(function, &form, inputs);
     Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
         super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY)
             .map(|(sources, _)| sources)
@@ -474,6 +474,7 @@ impl<'a> Builder<'a> {
             .into_iter()
             .map(|block| {
                 Ok(IrBlock {
+                    sources: Vec::new(),
                     parameters: block.parameters,
                     instructions: block.instructions,
                     terminator: block.terminator.ok_or(failure)?,

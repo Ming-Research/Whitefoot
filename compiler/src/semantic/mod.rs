@@ -51,6 +51,11 @@ pub(crate) use entry::{EntryRejection, EntryRequest};
 /// that take it to the run phase.
 pub(crate) use analysis_form::ProgramAnalysis;
 
+/// What the analysis phase's build reads beside its function, which a
+/// compiler test that visits each built function receives.
+#[cfg(test)]
+pub(crate) use analysis_form::AnalysisInputs;
+
 /// The permission table the overlap lowering reads. It is the same table the
 /// ledger renders; nothing derives a second judgment from it.
 pub(crate) use permission::FunctionPermissions;
@@ -63,18 +68,17 @@ pub(crate) use loop_permission::{
 };
 
 pub(crate) use model::{
-    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation,
-    CheckedBufferRoot, CheckedConst, CheckedContainerRoot, CheckedConversionMode, CheckedDrop,
-    CheckedEffectStep, CheckedElement, CheckedEnumType, CheckedExpression, CheckedFloatOperation,
-    CheckedFunction, CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm,
-    CheckedMatchSelection, CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind,
-    CheckedNumericType, CheckedOwnedTakeCleanup, CheckedParameter, CheckedPlaceStep,
-    CheckedProgramData, CheckedProjectedDrop, CheckedRangeElementPlace, CheckedRangeRoot,
-    CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex, CheckedSegmentSelect,
-    CheckedSegmentSource, CheckedSetTarget, CheckedShared, CheckedStatement, CheckedTarget,
-    CheckedTargetDomainObligation, CheckedTargetKind, CheckedType, CheckedValue,
-    CheckedWritablePlace, FunctionId, FunctionMentions, MeasureCell, MeasuredKind, NominalId,
-    PropagationContext, WindowShape,
+    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation, CheckedConst,
+    CheckedContainerRoot, CheckedConversionMode, CheckedEffectStep, CheckedElement,
+    CheckedEnumType, CheckedExpression, CheckedFloatOperation, CheckedFunction,
+    CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm, CheckedMatchSelection,
+    CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedOwnedTakeCleanup,
+    CheckedParameter, CheckedPlaceStep, CheckedProgramData, CheckedProjectedDrop,
+    CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex,
+    CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared,
+    CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedTargetKind,
+    CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell, MeasuredKind,
+    NominalId, WindowShape,
 };
 
 /// Numbered rule owning one post-resolution semantic rejection.

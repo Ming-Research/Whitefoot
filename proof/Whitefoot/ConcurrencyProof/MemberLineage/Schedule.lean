@@ -37,10 +37,8 @@ theorem Turn.joined (d : Turn c env last m n st) (edit : Edit m st t)
   refine d.finish upd edit.same (fun a ha => by rw [same]; exact ha) g (by rw [eq]; exact roots)
     (edit.sound.move g (fun _ => by rw [edit.same.id]; exact keep _ ⟨_, d.get, d.live⟩))
     (fun x live _ => keep x live) (.none same) ?_
-  intro x live outside
   rw [eq]
-  refine protect (m := m) (n := commit (u.setStrand t) eff) trace ?_ children done live
-    (d.state.used live.present) outside
+  refine ⟨ids, trace, ?_, children, done⟩
   intro a
   by_cases h : a.1 ∈ ids
   · exact .inr (.inr (.inl h))

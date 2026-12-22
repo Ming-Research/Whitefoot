@@ -374,7 +374,7 @@ than rebuilding every candidate pair on each miss. The implementation uses
 exact-vector lookup and lazy ordered final-family traversal as described above.
 The M5 results reopen representation, not acceptance, the full-rebuild oracle,
 the 2.5× series criterion or the obligation to retain identical proof parents.
-A1 and B remain deferred. No design/log.md or spec/log.md entry is written in
+A1 and B remain deferred. No archive/design-log.md or spec/log.md entry is written in
 this task, as the owner explicitly prohibited both.
 
 ## Prototype and required validation

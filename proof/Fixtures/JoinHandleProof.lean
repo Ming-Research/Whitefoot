@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.MemberRestrict
+import Whitefoot.PremiseWalk
 import Fixtures.MemberOrigins
 
 /-! # The frozen object at the return from an inner site, over every path (#1131)
@@ -257,10 +259,12 @@ def resourcesAt (m : Machine Pt) : Bool :=
         ob.live && ob.handles == 0 && (m.walk? o).isSome && (m.store.root? (ob.kind.root o)).isSome
     | _ => true
 
-/-- What a member's run alone needs at each of its machines. -/
+/-- What a member's run alone needs at each of its machines, its stored
+handles live and counted among them. -/
 def soloNode (y : StrandId) (m : Machine Pt) : Bool :=
   !stuckB prog takeEnv.solo m y && copyNamesAt prog m && coveredInB views m && readsNoInput prog m &&
-    (m.strand? y).all fun st => soloLocations prog takeEnv.solo m st
+    ((m.strand? y).all fun st => soloLocations prog takeEnv.solo m st) && handlesCountedAt m &&
+    Replay.storedLive m
 
 def soloFuel : Nat := 12
 
@@ -316,10 +320,11 @@ theorem node_parts {m : Machine Pt} (h : walkTest m = true) :
 theorem soloNode_parts {y : StrandId} {m : Machine Pt} (h : soloNode y m = true) :
     stuckB prog takeEnv.solo m y = false ∧ copyNamesAt prog m = true ∧ coveredInB views m = true ∧
     readsNoInput prog m = true ∧
-    (m.strand? y).all (fun st => soloLocations prog takeEnv.solo m st) = true := by
+    (m.strand? y).all (fun st => soloLocations prog takeEnv.solo m st) = true ∧
+    handlesCountedAt m = true ∧ Replay.storedLive m = true := by
   simp only [soloNode, Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩ := h
-  exact ⟨a, b, c, d, e⟩
+  obtain ⟨⟨⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩, f⟩, g⟩ := h
+  exact ⟨a, b, c, d, e, f, g⟩
 
 /-! ## Every machine on a path to the ready join -/
 
@@ -427,6 +432,17 @@ theorem execRow_noStart {r : StrandReach} (row : Row Pt) :
 theorem rows_noStart (pt : Pt) (act : ActId) : NoStart (Code.rowAt prog pt act) := by
   obtain ⟨i, j⟩ := pt
   show NoStart (Script.rowOf JoinHandle.script (i, j) act)
+  rcases i with _ | _ | _ | _ | i <;> rcases j with _ | _ | _ | _ | j
+  all_goals first
+    | exact rfl
+    | trivial
+    | (intro h
+       rcases h with ⟨_ | _ | _ | _ | _⟩ | _ | _
+       all_goals first | exact rfl | trivial)
+
+theorem rows_noTail (pt : Pt) (act : ActId) : Row.NoTail (Code.rowAt prog pt act) := by
+  obtain ⟨i, j⟩ := pt
+  show Row.NoTail (Script.rowOf JoinHandle.script (i, j) act)
   rcases i with _ | _ | _ | _ | i <;> rcases j with _ | _ | _ | _ | j
   all_goals first
     | exact rfl
@@ -553,7 +569,7 @@ theorem obligations : ObligationsSound prog judges caseViews casePlaces takeEnv 
   have parts := node_parts (passes ⟨hbefore, .step _ _ _ (.strand s) hstep hrest⟩)
   have solo := launch_solo parts.2.2.2.2.2.2.2.2.1 hstep hmem hfresh
   have hnode := soloWalk_alone hn solo
-  obtain ⟨hstuck, hnames, hcov, hinput, hrow⟩ := soloNode_parts hnode
+  obtain ⟨hstuck, hnames, hcov, hinput, hrow, _, _⟩ := soloNode_parts hnode
   refine ⟨not_stuck_of_stuckB hstuck, ?_, copyNamesApart_of_copyNamesAt hnames y, ?_⟩
   · cases hs : n.strand? y with
     | none =>
@@ -575,6 +591,18 @@ theorem obligations : ObligationsSound prog judges caseViews casePlaces takeEnv 
       exact row
   · intro i e a hi hpre hkind hrel z k' hmem' _ hz
     exact coveredIn_of_coveredInB hcov i e a z k' hi hkind hrel hmem' (prefix_trans hz hpre)
+
+/-- Each machine of a member's run alone from its launch, as the walk
+tested it, keeps its stored handles live and counted. -/
+theorem soloRunsCounted (y : StrandId) (k : MemberKey) (start : Machine Pt)
+    (hstart : MemberStart prog takeEnv (mach readyS) y k start) (n : Machine Pt)
+    (hn : StepsAlone prog takeEnv.solo y (fun _ => True) start n) :
+    StoredHandlesLive n ∧ HandlesCountedIn n := by
+  obtain ⟨before, s, hbefore, hstep, hrest, hfresh, hmem, _⟩ := hstart
+  have parts := node_parts (passes ⟨hbefore, .step _ _ _ (.strand s) hstep hrest⟩)
+  have solo := launch_solo parts.2.2.2.2.2.2.2.2.1 hstep hmem hfresh
+  obtain ⟨_, _, _, _, _, hcount, hlive⟩ := soloNode_parts (soloWalk_alone hn solo)
+  exact ⟨(Replay.storedLive_iff n).mp hlive, handlesCounted_of_handlesCountedAt hcount⟩
 
 theorem siteFacts (b : MemberSite Pt) (hocc : b.Occurs prog takeEnv (mach readyS)) :
     b.Targets caseViews casePlaces anyValue ∧ b.Contributions prog takeEnv anyValue := by
@@ -618,7 +646,8 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
   reached := ready_reached
   faithful :=
     ⟨coveredIn_of_coveredInB (S := views) (by decide +kernel), sitesHold, stayLocal,
-      fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1⟩
+      fun _ pass => handlesCounted_of_handlesCountedAt (node_parts (passes pass)).2.2.1,
+      FirstFrameTailsIn.of_noTail rows_noTail⟩
   lawful := by
     intro m₀ st f callers s' accs members cells next cl pass hst hmode hpend hf hrow hcl
     rw [cells_nil_of_noCellsAt (node_parts (passes pass)).2.2.2.1 hst hmode hpend hf hrow] at hcl
@@ -630,6 +659,7 @@ theorem readyFacts : MemberFacts prog takeEnv judges caseViews casePlaces anyVal
       (node_parts (passes ⟨reach, .step _ _ _ (.strand y) step rest⟩)).2.2.2.2.1 y
   sites := siteFacts
   resources := fun _ pass _ hst _ => resources_of (node_parts (passes pass)).2.2.2.2.2.2.2.1 hst
+  soloHandles := soloRunsCounted
 
 #print axioms walked
 #print axioms readyFacts

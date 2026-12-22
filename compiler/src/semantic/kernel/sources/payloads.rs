@@ -88,9 +88,9 @@ pub(crate) struct Payload {
     /// The instance a contract's goal is judged of [REL-6, DIAG-1]: the
     /// callee of a call's requirement, the function itself at its exits.
     pub(crate) instance: Option<String>,
-    /// A contract's first atom not derived, spelled [REL-6]: the first
-    /// relation of the judgment's residual, or the obligation where the
-    /// residual names none.
+    /// A contract's first atom not derived, spelled [REL-6]: the failed
+    /// endpoint condition, the first residual relation or the obligation
+    /// where the judgment has no finer residual.
     pub(crate) first_not_derived: Option<String>,
     /// The repair's alternatives [DIAG-5].
     pub(crate) repairs: Vec<String>,
@@ -131,15 +131,17 @@ pub(crate) fn payload(
         .unwrap_or_else(|| described("the construct that owes the goal"));
     let obligation = match &formed.goal.claim {
         Claim::Relation(relation) => spell_relation(walk, state, point, relation)?,
-        Claim::Clause { .. } => formed
+        Claim::Defined(check) => check.spelling.clone(),
+        Claim::Clause { .. } | Claim::Instance(_) => formed
             .clause
             .clone()
             .unwrap_or_else(|| described("the range clause of the contract")),
     };
-    let first_not_derived = match (contract, judged.residual.first()) {
-        (false, _) => None,
-        (true, Some(first)) => Some(spell_relation(walk, state, point, first)?),
-        (true, None) => Some(obligation.clone()),
+    let first_not_derived = match (contract, &judged.endpoint, judged.residual.first()) {
+        (false, _, _) => None,
+        (true, Some(atom), _) => Some(atom.clone()),
+        (true, None, Some(first)) => Some(spell_relation(walk, state, point, first)?),
+        (true, None, None) => Some(obligation.clone()),
     };
     let repairs = match disposition {
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],
@@ -202,6 +204,8 @@ fn routes(
             values
         }
         Claim::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
+        Claim::Instance(instance) => instance.named(),
+        Claim::Defined(_) => Vec::new(),
     };
     if !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0)) {
         routes.push(words::add_requirement(obligation));
@@ -418,6 +422,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::Construct { .. } => "a value the program builds".to_owned(),
         Node::Sub { .. } => "a part of a value the program computes".to_owned(),
         Node::Unspecified => "a subscript of unknown value".to_owned(),
+        Node::Iteration(_) => "an iteration's binder".to_owned(),
         #[cfg(test)]
         Node::WaitParameter(index) => format!("wait parameter {index}"),
     }

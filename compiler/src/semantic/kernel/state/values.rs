@@ -1,9 +1,10 @@
 //! State values: each interned once, so two values the rules make one are
-//! one [`ValueId`], with the checked type each was read at.
+//! one [`ValueId`], with the value type or run each was read at.
 
 use std::collections::HashMap;
 
 use super::StateFailure;
+use super::types::Named;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::semantic::model::{CheckedMeasure, CheckedType, NominalId};
@@ -150,6 +151,11 @@ pub(crate) enum Node {
     /// A subscript of unknown value: only a loop header's comparison of the
     /// paths a loop writes reads it.
     Unspecified,
+    /// The binder of a counted loop in its first or second iteration, 1 or
+    /// 2: the value a separation certificate's `i` or `j` names [PAR-3]. A
+    /// problem over two iterations reads it as the loop's binder in that
+    /// iteration.
+    Iteration(u8),
 }
 
 /// The interned values of one state.
@@ -157,7 +163,7 @@ pub(crate) enum Node {
 pub(super) struct Values {
     nodes: Vec<Node>,
     ids: HashMap<Node, ValueId>,
-    types: Vec<Option<CheckedType>>,
+    types: Vec<Option<Named>>,
     /// The function's shared operation rows, each with its operands cleared:
     /// `IrOperation` has no hash.
     rows: Vec<IrOperation>,
@@ -184,14 +190,22 @@ impl Values {
         &self.nodes
     }
 
-    pub(super) fn ty(&self, id: ValueId) -> Option<CheckedType> {
+    pub(super) fn named(&self, id: ValueId) -> Option<Named> {
         self.types.get(id.index()).copied().flatten()
+    }
+
+    pub(super) fn ty(&self, id: ValueId) -> Option<CheckedType> {
+        self.named(id).and_then(Named::ty)
     }
 
     /// Records the checked type `id` has as an IR value or as the value of a
     /// place [validator rule 2]: a value of two types is a defect of the
     /// table.
     pub(super) fn note_type(&mut self, id: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
+        self.note_named(id, Named::Value(ty))
+    }
+
+    pub(super) fn note_named(&mut self, id: ValueId, ty: Named) -> Result<(), StateFailure> {
         let slot = &mut self.types[id.index()];
         match *slot {
             None => {
