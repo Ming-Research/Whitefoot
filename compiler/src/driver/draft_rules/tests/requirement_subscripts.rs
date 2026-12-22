@@ -297,3 +297,40 @@ fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_
         }
     }
 }
+
+/// [REL-3, REL-4, OP-17] whether the draft accepts a body does not depend on
+/// which parameter a requirement's subscript is read from, nor on the body
+/// reading it: `inot`'s clause gives `x + inot(x) == 2^64 - 1`, as the case
+/// `op17-pos-bitwise-not-mirrors-its-operand` pins, and a defined requirement
+/// over `rows` beside it takes nothing away.
+#[test]
+fn a_requirement_s_subscript_by_a_parameter_s_field_leaves_the_body_to_the_draft_rules() {
+    let mut refused = Vec::new();
+    for (parameter, offset) in [("at: u64", "at"), ("c: Cursor", "c.index"), ("c: &Cursor", "c^.index")] {
+        let source = format!(
+            "struct Cursor {{
+  index: u64;
+}}
+
+fn mirrored(value: u64, other: u64) -> result: unit pure contract {{
+  requires value + other == 18446744073709551615_u64;
+}} {{
+  return unit;
+}}
+
+fn probe(rows: &[Slots<u8, 8>], {parameter}, x: u64) -> result: unit pure contract {{
+  requires {offset} < rows^.len;
+  requires rows^[{offset}].len >= 1_u64;
+}} {{
+  let flipped = inot(x);
+  mirrored(value: x, other: flipped);
+  return unit;
+}}
+{MAIN}"
+        );
+        if let Err(failure) = judge(&source, RuleSet::Draft) {
+            refused.push(format!("rows^[{offset}]: {failure}"));
+        }
+    }
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
