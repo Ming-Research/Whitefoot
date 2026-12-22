@@ -4446,7 +4446,7 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 source format `ModulesPass` carries. An example in the same file composes
 it with `rootArgumentsLiteral_of`, so `RootArgumentsLiteral` now rests on
 `ConstApplicationSources`, whose expansions (#1383) and receivers (#1385)
-are open, `BoundaryConstsQuiet` (#1658, after the slot cover of #1659; see the #1607 section) and `ModuleVerdictSources`. The example is
+are open, `BoundaryConstsQuiet` (#1658, after the slot cover of #1672; see the #1607 section) and `ModuleVerdictSources`. The example is
 not in `TypeProof/RootArguments.lean`, which `ConstsTraced.lean` imports.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
@@ -4657,7 +4657,7 @@ The pieces `position_aligned`, `resolve_agree`, `lookupIn_unique`,
 `constBinders_nodup` and `constParamIndex_at` are what (f) and
 `BoundaryConstTypes` reuse.
 
-**Open: (b), (c), (d), (f) and the two statements that need them (#1659 proves the slot cover, #1658 the other two).**
+**Open at the end of #1607: (b), (c), (d), (f) and the two statements that need them.** #1659 has since proved (d) and #1670 (b); (c) is #1671, (f) #1672 and the two statements #1658.
 `InterfaceSlotsCovered`, `BoundaryConstsQuiet` (derived by
 `boundaryConstsQuiet_of` once the cover is proved) and `BoundaryConstTypes`
 stay open. The (g) work used none of the pieces the estimates above name
@@ -4732,8 +4732,8 @@ the exclusion of the cross pair below.
   facts about the spellings of the primitive table and the `infix_op`
   atoms (a numeral, `fn`, `[]` and `<k>` are none of them). `Valid` is a
   predicate on one token (a primitive keyword is in `primTy`, an operator
-  is spelled as `infix_op`); that `SourceRecord.shape` gives it is part of
-  stage (1) below.
+  is spelled as `infix_op`). #1670 proves that `SourceRecord.shape` gives it
+  (`SourceToken.valid`).
 - The name classes (`SourceRecord.nameClass`, `aliasClass`, in
   `TypeProof/Domains.lean`). `kindShape` now requires a struct, enum,
   interface and binding to be named by a TYPEID and a function and a const by
@@ -4781,14 +4781,47 @@ the exclusion of the cross pair below.
   prefix free and a case split over the four `Target` forms; it is not
   written.
 
-**Remaining stages, in order.** (1) The roots of `dI` and `d`: for an
-`InterfacePair` the interface declaration's `constRoots` are its header and
-const-generic roots (`kindShape` empties its other parts), each with a root of
-`d` whose written type has the same images under `decode_images`. (2) The
-`takeItems` correspondence of two related streams, and the six agreement
-families above, as lemmas of a pair `(sb, sc)`. (3) The congruence of the
-slot walk, `L3.interfaceSlotsCovered`, and its entry in the table.
+**Remaining stages, in order.** The roots of `dI` and `d` and the
+`takeItems` correspondence are proved (#1670, the next section). (1) The six
+agreement families above, as lemmas of a pair `(sb, sc)`, and the exclusion
+of the cross pair (#1671). (2) The congruence of the slot walk,
+`L3.interfaceSlotsCovered`, and its entry in the table (#1672).
 `boundaryConstsQuiet_of` is unchanged, so `BoundaryConstsQuiet` waits for it.
+
+### The slot cover of the interface pair: roots and items (#1670)
+
+`TypeProof/BoundaryRoots.lean` (877 lines; the estimate was 400 to 800) reads
+MOD-15's equal normal forms back to what the two headers write. The model's
+definitions are unchanged.
+
+- `TokRel` relates two written tokens that name the same things, each read
+  with its own identities and its own `typeGens`: equal keywords; names with
+  one argument count that are binders at one position or paths of one
+  identity; const arguments with related terms and one operator and mode;
+  function arguments of one identity and equal counts; `.run`. The cross pair
+  of a type name written alone and a const argument that is one name has two
+  constructors of its own, because their images can be equal. #1671 excludes
+  it from the name classes. `tokRel_of_images` derives the relation from
+  equal images, with `SourceToken` on both sides.
+- `SourceToken` is what `SourceRecord.arguments` requires of one token. It
+  gives the `Valid` that `decode_images` needs, so no validity premise is left.
+  It is in `TypeProof/SourceTokens.lean`, which `ModuleResolution.lean` and
+  `ForwardedTokens.lean` read too, in place of a token walk of their own.
+- `rootsCorrespond`: for an `InterfacePair`, the root of `dI` at `root` is
+  written at no statement, and `d` has a root related to it by
+  `Pointwise TokRel`, at `root` for a header type and at
+  `root + d.applicationRoots.length` for a const parameter's type. It also
+  gives `SourceToken` for every token of both roots, which the exclusion of
+  the cross pair reads.
+- `takeItems_rel`: at one fuel and count, `takeItems` on two related streams
+  is `none` on both, or gives items and a rest related token by token. It
+  holds for every relation that keeps the child count (`TokRel.inner_eq`), so
+  a relation without the cross pair can use it too. `takeItems_rel_length`
+  is the form at the fuel `ts.length + 1` the slot walk uses.
+
+The proof check passes on `5ca238644` (run 51037218489). The two runs before
+it (51035948196 and 51036786434) failed on names already taken and on one
+step of `function_parts`; no statement had to change.
 
 ### Layout cycles (#1064)
 
@@ -5843,7 +5876,7 @@ modules premise of either statement.
 **Remaining premises for #1043.** These remain open:
 - `ConstsTraced`, which #1553's `constsTraced_of` derives from
   `ConstApplicationSources` below;
-- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both #1658, after the slot cover of #1659 (the #1607 section);
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both #1658, after the slot cover of #1672 (the #1607 section);
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
   joins from `ConstApplicationExpansions` (#1383),
   `ConstApplicationPositions` (proved by #1384) and
