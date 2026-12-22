@@ -241,6 +241,8 @@ import Whitefoot.ConcurrencyProof.ReplaySteps
 import Whitefoot.ConcurrencyProof.ReplayEffects
 import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
+import Whitefoot.ConcurrencyProof.ReplayEdits
+import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.ReplayAdvance
 import Whitefoot.ConcurrencyProof.SoloHeld
 import Whitefoot.ConcurrencyProof.ReplayCleanup
@@ -420,6 +422,7 @@ import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
 import Whitefoot.OwnProofs.ConsumeKeeps
+import Whitefoot.OwnProofs.OwedBinding
 import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
@@ -657,8 +660,13 @@ import Whitefoot.TypeProof.InputExpand
 import Whitefoot.TypeProof.InputHeaders
 import Whitefoot.TypeProof.InputDecl
 import Whitefoot.TypeProof.InputCalls
+import Whitefoot.TypeProof.RecursionGraph
+import Whitefoot.TypeProof.RecursionReads
+import Whitefoot.TypeProof.RecursionSources
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
+import Whitefoot.TypeProof.InputConstants
+import Whitefoot.TypeProof.InputConstSlots
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
@@ -700,6 +708,7 @@ import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
 import Whitefoot.TypeProof.CycleSearch
 import Whitefoot.TypeProof.BoundaryConsts
+import Whitefoot.TypeProof.BoundaryDecode
 import Whitefoot.TypeProof.BoundaryGroups
 import Whitefoot.TypeProof.ConstNames
 

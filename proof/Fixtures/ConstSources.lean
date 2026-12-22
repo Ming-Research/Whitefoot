@@ -973,6 +973,15 @@ private def scope (d : DeclView) :=
 #guard argumentsPass fixtureParams l3Fixture program
 #guard (mod4 fixtureParams program Kernel.bundleModule).any fun r =>
   r.rule == "MOD-4" && r.site == cat 0 5
+-- The reason is the type binder `A` of `Holder`: the record's locals hold a
+-- header's generic binder in the type domain, which `aliasCollision` reads.
+-- So an uppercase alias of a module-level interface or binding cannot stand
+-- beside a type binder of its spelling in one record, and the alias form of
+-- that competition is excluded by MOD-4.
+#guard (Kernel.Modules.RecordView.locals (program.view constructedFile)).any fun (n, dom) =>
+  n == "A" && dom == .typeName
+#guard (mod4 fixtureParams program Kernel.bundleModule).all fun r =>
+  r.rule == "MOD-4" && r.site == cat 0 5 && r.payload.contains "a local declaration would shadow the alias"
 #guard ((scope owner).candidates (constNominalUse (here "A") none)).length == 2
 #guard (slotsOf fixtureParams l3Fixture program "Holder").map
   (fun a => (a.root, a.head, a.position, a.token, a.value, a.receiver)) == [(0, 0, 0, 1, arg, none)]
