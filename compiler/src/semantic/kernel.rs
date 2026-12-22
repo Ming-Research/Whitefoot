@@ -4,8 +4,9 @@
 //!
 //! Under [`crate::RuleSet::Draft`] the new relation formation judges the
 //! unit. The front end uses only some of the walk's answers to decide
-//! functions. It keeps the active verdict for functions with invariants
-//! or range clauses even when the walk answers all their records.
+//! functions. For functions with invariants or range clauses it uses only
+//! the answer that no exit selects a postcondition [REL-5], and otherwise
+//! keeps the active verdict even when the walk answers all their records.
 
 #[cfg_attr(
     not(test),

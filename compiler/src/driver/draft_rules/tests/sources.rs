@@ -1,7 +1,8 @@
 //! [OP-17, REL-6] The draft front end can use the new checker's answers for
 //! operation domains, subscript bounds, range formations, written call
 //! requirements and postconditions. Functions with invariant records or
-//! range clauses keep the active verdict even when the walk answers them.
+//! range clauses keep the active verdict even when the walk answers them,
+//! unless no exit selects a postcondition [REL-5], which `variants` judges.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected};
 use crate::RuleSet;

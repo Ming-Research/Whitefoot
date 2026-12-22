@@ -2,17 +2,18 @@
 //! answers may decide a function. These cover subscript bounds [OP-4],
 //! operation and conversion domains [OP-17], range formation [REF-4],
 //! written call requirements and postconditions [REL-6]. The walk also
-//! judges invariants, local certificates and range clauses. A function
-//! with any of these keeps the active verdict even when the walk answers
-//! every record (decision `draft-shared-state-rules-run-beside-the-active-ones`).
+//! judges invariants, local certificates and range clauses. These answers do
+//! not decide a function with any of these, even when the walk answers every
+//! record (decision `draft-shared-state-rules-run-beside-the-active-ones`).
 //!
 //! The front end uses the selected answers only when the walk formed its
 //! fact sources, answered its records and found an exit for each
 //! postcondition [REL-5]. A postcondition no exit selects rejects a function
-//! the active checker accepts: that checker counts an exit whose value it
-//! does not know to hold another variant. The active checker must have discharged every
-//! remaining condition or source record. A certified loop or an inconclusive
-//! range check also keeps the active verdict.
+//! the active checker accepts, one with invariants or range clauses too:
+//! that checker counts an exit whose value it does not know to hold another
+//! variant. The active checker must have discharged every remaining condition
+//! or source record. Where every postcondition has its exit, a certified loop
+//! or an inconclusive range check also keeps the active verdict.
 //!
 //! The callee's own records check reads in its requirements at entry after
 //! the earlier requirements [REL-3, REL-4]. The walk's draft-only goals
@@ -342,7 +343,8 @@ impl TypeContext<'_> {
 /// the draft's rules: an operation's domain, a subscript's bounds, a range
 /// formation, a call's written requirement and a written postcondition. A
 /// record of an invariant [INV-1, INV-2, STATE-5], which the walk answers
-/// too, keeps its function's whole active verdict.
+/// too, keeps its function's active verdict unless a postcondition has no
+/// exit that selects it [REL-5].
 const fn decides(kind: RecordKind) -> bool {
     match kind {
         RecordKind::Bounds

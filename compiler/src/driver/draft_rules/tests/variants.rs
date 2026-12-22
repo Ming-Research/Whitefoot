@@ -658,6 +658,51 @@ fn a_postcondition_no_exit_selects_is_cited_at_its_route() {
     assert!(text.contains("return such a value on some path, or delete the clause"), "{text}");
 }
 
+/// [REL-5] condition 7 is judged of a function with a local invariant, a
+/// parameter's type invariant or a range clause too, though the new checker's
+/// other answers do not decide it: the active checker accepts each, and the
+/// draft's rules reject it. With an exit that returns a `Full`, each keeps
+/// the active verdict.
+#[test]
+fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
+    let index = "struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+";
+    let local = "  let limit = 7_u64;\n  invariant small: limit <= 9_u64;\n";
+    let range = "  requires forall small(k in 0_u64..cells^.len): cells^[k] < 10_u64;\n";
+    let mut wrong = Vec::new();
+    for (name, parameters, requirement, before) in [
+        ("a-local-invariant", "", "", local),
+        ("a-type-invariant", "index: Index", "", ""),
+        ("a-range-clause", "cells: &[u64]", range, ""),
+    ] {
+        let items = |body: &str| {
+            let probe = at_most_seven(parameters, "pure", &format!("{before}{body}"));
+            let (calls, probe) = probe.split_once("fn probe(").expect("the function");
+            let probe = probe.replacen("  ensures", &format!("{requirement}  ensures"), 1);
+            format!("{index}{calls}fn probe({probe}")
+        };
+        let none = items(NO_FULL);
+        if let Err(failure) = judge(&format!("{none}{MAIN}"), RuleSet::Active) {
+            wrong.push(format!("{name}: the active checker rejects it: {failure}"));
+        }
+        wrong.extend(unselected(name, &none));
+        let source = format!("{}{MAIN}", items("  return seven(n: 7_u64);\n"));
+        let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
+        let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
+        let kept = matches!(
+            probe.as_slice(),
+            [(_, Decision::Kept { why: Kept::NotJudged(_) | Kept::TypeInvariant(_) | Kept::Range, .. })]
+        );
+        if verdict.is_err() || !kept {
+            wrong.push(format!("{name}, with an exit that selects it: {verdict:?}; probe: {probe:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// [REL-5, STATE-1] condition 7 asks no exit of an instance whose entry
 /// state is contradictory: two bodies it rejects otherwise, one whose exits
 /// select nothing and one with no exit, are accepted under two requirements
