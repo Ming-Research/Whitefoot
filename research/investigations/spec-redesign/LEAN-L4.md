@@ -195,7 +195,7 @@ and takes a parallel part's statement as a premise.
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
 | 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement | 4b's proved `rowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
 | 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/RowOuterEntry.lean` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, F's `WritesUnderRow` and the prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
-| 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and the open statement `OpenStateRootTyped` ("Proof obligations after that choice", item 3); `RowOwners.dest_holds` keeps the holes clear of a storage's slots component (#1647) |
+| 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and `OpenStateRootTyped` (proved by item #1620); `RowOwners.dest_holds` keeps the holes clear of a storage's slots component (#1647) |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -1022,7 +1022,8 @@ by `RowOuterEntryOccupied`. #1577 added two open statements to
   follows option 1 of question `open-state-type`: the statement is a
   premise, for a later item to prove by these two lemmas (item #1648 did
   the second and the combination, and found the first false in general;
-  see "Result for item #1648" below).
+  item #1620 proved the statement from a run invariant instead; see
+  "Result for item #1648" and "Result for item #1620" below).
 * `RowDestsNoSlots`: no pending destination is a storage's slots
   component. `fitsF` exempts a storage's slots one offset at a time, so a
   hole at the component itself exempts no slot, while `holdsFitExcept`
@@ -1134,7 +1135,9 @@ statement. The rest of the first lemma, for a body
 with no such predecessor, is an induction over the analysis (events that
 leave the binding valid, the join, the rounds of the loop headers'
 summaries, and the label's correspondence to the analysis); the size is
-guessed at 1,500 to 3,000 lines. `OpenStateRootTyped` stays open.
+guessed at 1,500 to 3,000 lines. Item #1620 proved `OpenStateRootTyped`
+by another route and removed `open_state_type_of_valid_entry`, `entry_type`,
+`no_begin` and `rootTy_of_typedAt`, which nothing else used.
 
 **Result for item #1666.** The statement the item asked for, that the binding of
 the statement open on entry to a node is a valid reference variable of the
@@ -1160,8 +1163,8 @@ prefix and overlap are "judged by [OWN-7], conservatively"
 (`spec/next/kernel-spec.md:1376`), and `rootsApart` (`Places.lean`) follows
 them. Letting the binding stay valid would therefore change the draft.
 
-The row `OpenStateRootTyped` stays open. `OpenStateRootTyped.open_state_type_of_valid_entry`
-types the open state only where the entry state holds the binding valid, which
+#1648's `open_state_type_of_valid_entry` types the open state only where the
+entry state holds the binding valid, which
 the analysis does not give for every accepted, formed body: the dead-predecessor
 body of #1648 is one reason, a write through another reference parameter the
 other. The entry agreement (`frameAgrees`) types only the reference variables
@@ -1185,19 +1188,57 @@ compiler's own check refuses such a statement inside an atomic block before the
 analysis runs, and the dead-predecessor shape does not reach it from source.
 The compiler is unchanged.
 
-A route that does not read the analysis's validity, for a later item (inferred,
-not tried): state, as a conjunct of `SharedStates`, that at every reached machine
-any two statement bindings of a strand's frames that name one object's state
-have one declared type, which `beginAtType` already checks at each begin for
-the bindings then present. A node labelled with an open statement holds no begin
-(`Ev.openAfter` refuses a begin while one is open and `atomicsClosed` needs the
-labelled node's output), so `state_type_kept` carries the stack's type of the
-state over the row, and the pairwise agreement equates the stack's binding with
-the open one. Its general derivation needs the run induction that only a begin
-writes a statement binding's record; a version of it that reads `RowContext`'s
-agreements would be circular with the frame invariant unless joined to it.
-`SharedStates` appears only in `RealizesProgram` and
-`Fixtures/SecondCaseRealizes.lean`, so adding a conjunct touches few places.
+Item #1620 proved `OpenStateRootTyped` by a route that does not read the
+analysis's validity (below).
+
+**Result for item #1620.** `OpenStateRootTyped` is proved: the theorem
+`openStateRootTyped` in `OwnProofs/OpenStateRootTyped.lean`
+([proof run 50843972277](https://github.com/Ming-Research/Whitefoot/actions/runs/50843972277)
+on `3550eed6d`, every stage passing, the theorem table and Lean's three
+standard axioms included). Because of the fixtures of #1648 and #1666, the
+route takes the type at the row's start from a fact of the whole run rather
+than from the entry agreement. `OwnProofs/StatementBindingsTyped.lean` proves
+`StatementBindings.bindersTyped_reached`: at every machine a realized run
+reaches, each statement binding of a frame (`BinderSet.Binder`, from which
+`BR` is now built) that holds a reference to the whole state of an object is
+declared a reference to a type the object was created at (`CreatedAs`), and
+two such bindings that name one object are declared alike. The induction is
+over the run's steps (`reaches_invariant`), following the step cases of
+`hold_step`:
+
+* the start's store holds only constants;
+* a step leaves each frame's activation at a node of the same function, or
+  pushes a frame whose activation no store root had (a call's next count, by
+  `PlaceFrame.Bounds.number`; a start's child, by `Bounds.child`) and whose
+  statement bindings are no argument names (`Body.boundNames` is the
+  parameters and their entry names, which `Guards.binder_not_param` and
+  `binder_not_machine` exclude);
+* a row keeps the root of every statement binding but the one its node's
+  last event begins (`BinderSet.row_keeps`, with a begin only last by
+  `RowFacts.steps`);
+* the controls and owed steps other than a begin write only values that hold
+  no reference (`StackOrder.Plain`: a return, creation, further handle,
+  release, end of life or join), keep the store, or bind arguments only in
+  the new activation;
+* at a begin, `SharedStates` checks every binding of the strand that names
+  the object, in the store the row leaves, against each type the object was
+  created at (`beginAtType`). The type is the one an older binding naming
+  the object has, or else the creation that `WalkOrder.objects` recovers
+  from the machine's walks.
+
+The invariant's hypotheses are `R.Reached m` and machine facts only, with no
+frame agreement or open statement. `openStateRootTyped` combines it with
+#1648's `state_type_kept`: the node is inside the statement, so by
+`Guards.open_label` it begins none, and the stack's type at the row's end is
+its type at the row's start. There the search stops at the running frame,
+whose open binding names the object, at the first binding naming it, which
+the invariant declares as the open binding.
+
+The change is 708 lines of new module, with the `OpenStateRootTyped.lean`
+rewrite removing the conditional theorem. Stage times on that run were all
+within budget: `proof-build-cached` 15.0 s of 86 s, `proof-runs` 22.4 s of
+30 s, and the others under 4 s each of 10 s. `RowHeldFit` stays open while
+`RowSelectedOccupied` and `RowEntriesTyped` are.
 
 #### What the atomic source check already supplies (#1517 and #1518)
 
@@ -9260,8 +9301,9 @@ groups under `OwnProofs/` share the following interface.
    `ExitStackOrigins`, `ScopeExitRecords`, `RowEventsAgreeShared`,
    `EdgeKeepsAgreement`, `SuspendedFramesAgree` and the result for
    the other strands.
-4. #1072 in `Owed.lean` is to prove `OwedStepAgrees` from
-   `ExitStackOrigins` and `PendingHeadOrigin`.
+4. `Owed.lean` gives `OwedStepAgrees` from `StateRootsHeld`, with
+   `ExitStackOrigins` and `PendingHeadOrigin` used as proved
+   ([the assembly](#the-steps-a-strand-owes-assembled-1630)).
 
 Parts 2 to 4 may also use B's and C's statements and can proceed
 independently after part 1. Each reads a
@@ -9842,8 +9884,8 @@ reads the root. Main had no such lemma. #1586 (`StrandLocal.frameAgrees_local`)
 and #1587 (`Exits.lean`) prove two other things: a step that changes no root a
 strand reads, and the event that ends the bindings of a scope. #1605 queues
 the releases and ends of life these statements are about
-(`PendingObjectsEnded.lean`). `OwedStepAgrees` is still open, and the four
-statements below are what it needs for its release and end-of-life steps.
+(`PendingObjectsEnded.lean`). The four statements below are what
+`OwedStepAgrees` needs for its release and end-of-life steps.
 
 **The four closed statements** (`proof/Whitefoot/theorems.txt`, all proved):
 
@@ -9899,11 +9941,10 @@ consumes the object's root: it is outside these statements, and
   (`releaseOfObjectKeepsFrames`), of a binding of the head frame
   (`releaseOfBindingKeepsFrames`), or of the discarded result of a context
   with no frame left, and an end of life with no receiver
-  (`endOfLifeKeepsFrames`). The discarded result's release has no frame in
-  its own strand; its other strands' frames read a root `discardedResultPlace`
-  names, which no statement says yet, so that case is `consumeKeepsFrames`
-  with `RootUnheld` to be shown. The `drop` of an activation is not a
-  release.
+  (`endOfLifeKeepsFrames`). The discarded result's release and the `drop` of
+  an activation run with no frame in their own strand and do not use these
+  statements: `OwedRetire.lean` (#1630) keeps the other strands' stacks by
+  what those strands can read.
 * #1586 (merged, `otherExitStacksAgree_of_holding`): it did not need this
   lemma. A consumption by the acting row at a root the other strand does not
   read is an event apart from what that strand reads (`EvApart`), and the
@@ -9923,14 +9964,14 @@ consumes the object's root: it is outside these statements, and
   gives the binding is not live and no valid holder or reference selects it,
   but not that it holds an owned value. For a release of a part the premise
   follows from the put (it needs an owned value at the root); for a whole
-  binding it does not follow from any statement on main.
+  binding it is `WholeBindingReleaseHoldsNoRef`, proved by #1630.
 * `ReleaseOfObjectKeepsFrames` for the state of a shared object reads that no
   strand holds the object. That follows from `pendingObjectsEnded` and the
   realization's `StatementObjectsLive` (a strand holding it keeps it alive).
   For a frozen object's value and a one-word cell's word, no frame reads
   them: neither root is `accessible`.
 * The third case of `PendingHeadOrigin` (the discarded result) is not covered
-  by a corollary.
+  by a corollary; `OwedDiscardAgrees` (#1630) proves it.
 
 **Two counterexamples** (`Fixtures/OwnershipCounterexamples.lean`, end of
 the file). A reference to a place bound and the place then consumed is
@@ -9984,8 +10025,8 @@ in place of a lemma of the same statement this work wrote first.
 `OwnProofs/OwedBinding.lean` proves the case of `OwedStepAgrees` whose
 pending head is a release at a place under a binding root
 (`OwedBindingStepAgrees`, theorem `owedBindingStepAgrees`). It reads
-`ExitStackOrigins` and the open statement `WholeBindingReleaseHoldsNoRef`
-below, and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
+`ExitStackOrigins` and the statement `WholeBindingReleaseHoldsNoRef` below,
+and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
 
 * **Which case.** `PendingHeadOrigin` lists four heads of a nonempty queue.
   The release of an object's root and the release of a binding of the running
@@ -10003,17 +10044,12 @@ below, and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
 * **`NoRef`.** The release of a part of a binding is defined only where the
   binding holds an owned value, so it holds no reference (`noRef_of_part`).
   The release of a whole binding is defined for a reference too
-  (`release` in `Objects.lean`), and no statement on main says that the binding a
-  scope exit queued holds none: `ExitFacts.bindingRelease` constrains the valid
-  holders and the places references select, not the binding's value, and
-  `ownersLive` constrains only the values whose release does work. The store
-  level instance in `Fixtures/OwnershipCounterexamples.lean` is not a reachable
-  run. `WholeBindingReleaseHoldsNoRef`, the premise for a whole binding, is open.
-  A proof would show that a binding declared `own` holds no reference on any
-  reached machine, for which `ExitTrace.recordedAt` (every stored reference has
-  a `refBind` record) leaves the part to show: that no `refBind` event names a
-  binding of an own-mode declaration. That is an induction over the events of a
-  run and is not part of this item.
+  (`release` in `Objects.lean`), and `ExitFacts.bindingRelease` constrains the
+  valid holders and the places references select, not the binding's value;
+  `ownersLive` constrains only the values whose release does work. That the
+  binding a scope exit queued holds none is `WholeBindingReleaseHoldsNoRef`,
+  the premise for a whole binding, which #1630 proves
+  ([below](#the-steps-a-strand-owes-assembled-1630)).
 
 ### The owed step that changes no store (#1632): `OwedEndOfLifeAgrees`
 
@@ -10038,15 +10074,8 @@ and the conversion; the strand's frames are as before because the step
 replaces the strand by itself with a longer queue and one more step
 (`ConsumeKeeps.strand?_replace`).
 
-**Not covered.** A release changes the store (a place or a root is consumed).
-The discarded result's release needs `RootUnheld` for the root
-`discardedResultPlace` names, which no statement of #1631 gives. A whole
-binding's release needs `NoRef`, which `bindingRelease` does not give. The
-`drop` of an activation changes the store (`dropActivation`) and is a
-retirement, not a release; its strand has no frame, and whether the other
-strands' frames read the activation's bindings is not shown by any statement
-on main. Those belong to the items for the releases and to the assembly of
-`OwedStepAgrees`, which stays open.
+**Not covered.** A release and the `drop` of an activation change the store:
+the items of the releases (#1633, #1634) and #1630 prove those steps.
 
 ### Origins (#1585): the executable reading of `StateRootsHeld`
 
@@ -10195,29 +10224,60 @@ That step is the same for every release, whatever the place:
 * `release_keeps_frames`: a release replaces the acting strand by itself with a
   longer queue and one more step (`release_step_shape`, `strand?_replace`), so
   every strand of the machine after has the frames it had before;
-* `allAgree_release_now`: with the conversion at that step, `allAgree_release`
-  gives `R.AllAgree m'` from the three premises of #1631's lemma (`NoRef`, the
-  part's other release, `RootUnheld`).
+* `allAgree_of_valuedAt_kept` (#1632) then moves the agreement to the
+  valuation of the machine after.
 
 The release of a binding (#1634) reads the same two lemmas.
-`rootUnheld_of_object` is the case analysis of `releaseOfObjectKeepsFrames` for
-the three kinds of object root, the one thing the object case adds.
 
-**The conversion is a premise.** #1632's `allAgree_of_valuedAt_kept` is the
-conversion for a step that leaves every frame list as it was. It is not on main
-when this item merges, so `OwedObjectReleaseAgrees` takes it as its first
-premise, with the shape of that lemma's conclusion (the step, the frame-list
-hypothesis, the agreement under the earlier valuation); `allAgree_release_now`
-takes the instance at the step. The assembly (#1630) instantiates the premise
-with #1632's lemma. No conversion is proved here.
-
-**Premises of the statement:** the conversion, `ExitStackOrigins` (proved) and
+**Premises of the statement:** `ExitStackOrigins` (proved) and
 `StateRootsHeld` (open).
 
-**Not covered.** The release of a binding and its `NoRef` (#1634), the end of
-life, whose queue has no store change (#1632), the discarded result's release
-(`RootUnheld` for the root `discardedResultPlace` names), the `drop` of an
-activation, and the assembly of `OwedStepAgrees`, which stays open (#1630).
+### The steps a strand owes, assembled (#1630)
+
+`owedStepAgrees_of_stateRootsHeld` (`OwnProofs/Owed.lean`) gives
+`OwedStepAgrees` for every program from `StateRootsHeld` alone. The statement
+of `OwedStepAgrees` is unchanged. `PendingHeadOrigin` splits the head of the
+queue into the end of an object's life (#1632), the release of an object's
+root (#1633), the release of a binding of the running frame (#1634) and the two
+steps with no frame left below. Three things were missing.
+
+**A binding queued for a whole release holds no reference**
+(`OwnProofs/ReferenceNames.lean`, `wholeBindingReleaseHoldsNoRef`). The
+invariant is about names: a binding of a frame's activation holds a reference
+only where the function declares it a reference variable, it is the entry copy
+of a reference parameter, or it is an argument temporary (`MayHoldRef`).
+
+* A row records every reference it writes. By `RowRun.source_records` the
+  record names a formation's or a selection's binder, an atomic statement's
+  binding, both declared as reference variables (`evTyped`), or an argument
+  temporary of a tail call.
+* A self transfer writes its parameters and their entry copies
+  (`TransferRow.refs`); a value parameter takes an owned value
+  (`transferLeaves`).
+* A call's values are matched with its arguments (`argsMatch`) and those with
+  the parameters' modes (`argsTyped`), so a reference goes to a reference
+  parameter or its entry copy. An update's first value is its target's, an
+  owned one. A start passes no reference (`StackOrder.Passed`).
+
+The induction over a run is `FrameSteps.lean`'s, with `nameTracking` as its
+instance. `ExitHistory.DueBinding` now also says that the binding queued is no
+reference variable of the function, which holds because the static releases name
+own bindings and temporaries that hold values.
+
+**The release of a result no binding receives** (`OwedDiscardAgrees`) **and the
+retirement of the last activation** (`OwedDropAgrees`), both in
+`OwnProofs/OwedRetire.lean`. The strand has no frame before or after the step,
+so its own stack agrees. Both steps change only bindings of the strand's own
+activations and record only a consumption of one of them or the end of their
+scope. No other strand reads such a binding (`StrandLocal.Readable`), so the
+other stacks keep their agreement by the lemmas a scope exit uses for them
+(#1586), `ExitOthers.stackAgrees_of_unread`. `frameless_step_agrees` states
+the case of a strand with no frame once for both. The premise is
+`StateRootsHeld`, as for a scope exit. Whether the discarded result holds a
+reference does not matter here.
+
+**Open.** `StateRootsHeld` (#1625). `OwedStepAgrees` stays `open` in
+`theorems.txt` until it is proved.
 
 ### Where a frame's state selections come from (#1628): research
 

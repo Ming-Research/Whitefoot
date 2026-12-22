@@ -271,7 +271,7 @@ def resultTemplates (cx : TCtx) (callee : Option CalleeIs) : List Ty :=
 /-- Follow a result's formal parameter, including through a nested type.
 The placement summary names each parameter together with its destination.
 A refusal already present in the template has no supplying actual. -/
-private def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
+def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
     (part u : Ty) (s : ValuePlace) : Option Site := do
   if let .param k := part then return (← args[k]?).2
   guard (!part.paramsIn.isEmpty)
@@ -284,7 +284,7 @@ private def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
     guard ((placeSumAt inv actual dest).refused == some fault)
     return atSite
 
-private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
+def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
     (template : Option Ty) (j : Nat) (u : Ty) (s : ValuePlace) : Type9At × Site :=
   let origin : Option Site := do
     let t ← template
@@ -298,7 +298,7 @@ private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site)
 /-- Project the open result in the order in which typing adds locals.
 When one formal supplies the whole enum, all its payloads come from
 that same argument. Otherwise each arm selects its own named fields. -/
-private def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
+def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
     (count : Nat) : List Ty :=
   match kind, results with
   | .matchS .., [.param k] => List.replicate count (.param k)
@@ -345,7 +345,7 @@ def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
 
 /-- An assignment selects the place it stores into. A return supplies a
 result, and the other direct deliveries bind a value. -/
-private def moveDestination : StmtKind → ValuePlace
+def moveDestination : StmtKind → ValuePlace
   | .ret _ => .result
   | .assign p .. =>
     match p.steps.getLast? with

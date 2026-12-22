@@ -20,12 +20,14 @@ open ExitFacts ReleaseOwners
 variable {C P Ty : Type} {b : Body Ty} {a : AState Ty}
 
 /-- A local release can affect neither a surviving holder nor any of its
-possible local targets. A release below the root leaves the root due. -/
+possible local targets. A release below the root leaves the root due. The
+binding is no reference variable of the frame's function. -/
 def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
     (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
     (∀ y, x ≠ entryName y) ∧ (∀ i, x ≠ tempName "arg" i) ∧
     (p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root) ∧
+    (∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ ∀ t, b.decl? x ≠ some (t, .ref)) ∧
     atFrame R f fun _ a =>
       x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
         ∀ l ∈ h.targets, l.root ≠ .binding x
@@ -270,13 +272,18 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
         obtain ⟨x, eligible, root, whole⟩ :=
           groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self)
         obtain ⟨entry, arg⟩ := Eligible.apart written eligible
-        refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, arg, ?_, ?_⟩)
+        refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, arg, ?_, ⟨_, _, _, point, hb, ?_⟩, ?_⟩)
         · intro proper
           rw [rest, List.map_cons, List.mem_cons] at whole
           refine ⟨⟨p.root, []⟩, ?_, rfl⟩
           change (⟨p.root, []⟩ : Place) ∈ pendingPlaces (queued qs)
           rw [queued_places]
           exact whole.resolve_left fun eq => proper (congrArg Place.path eq.symm)
+        · intro t decl
+          have own : (b.decl? x).map (·.2) = some BindMode.own :=
+            beq_iff_eq.mp (eligible.declared written (by rw [decl]; rfl)).1
+          rw [decl] at own
+          exact nomatch (Option.some.inj own : BindMode.ref = BindMode.own)
         · intro fn' k' b' a pt body state
           change R.nodeOf n = _ at pt
           obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))

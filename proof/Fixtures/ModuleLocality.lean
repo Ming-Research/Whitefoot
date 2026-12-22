@@ -640,6 +640,63 @@ private def importedAt (ty : String) (hidden : Bool) : Program :=
   envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod &&
     ((originalChecks p rootMod).constants.map (·.2.rule)).contains "CONST-2"
 
+/-- Whether a declaration of `m`, typed in the module's input, asks TYPE-9
+about a value of type `t` at `place`, reported at `at_`. -/
+private def asks (p : Program) (m : ModId) (t : Kernel.Ty) (place : Kernel.ValuePlace)
+    (at_ : Kernel.Type9At) : Bool :=
+  let i := L3.ModuleInput.read p m
+  (moduleDecls i.program m).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture i.program m f d
+    (Kernel.type9Questions sc (Kernel.typeDeclState sc (invOf p m)).2).any fun (q, _) =>
+      q.site == place && q.at_ == at_ && match q.placed with
+        | .value u => u == t
+        | .reference _ => false
+
+private def plainTy : Kernel.Ty := .named (.program dataMod "Plain") [] []
+
+/-- The root module's items beside `typingItems` and `make`'s header, which
+returns a `Plain`. `data`'s implementation holds a private type or not. -/
+private def askedAt (rootItems : List ItemView) (hidden : Bool) : Program :=
+  let make : DeclView :=
+    { kind := .func, name := "make", isPublic := true, doc := true, site := ⟨dataIface, 220, 260⟩,
+      header := { results := [{ name := "result", ty := tyN "Plain" }], row := [.lit "pure"] } }
+  let spare : DeclView :=
+    { kind := .struct, name := "Spare", site := ⟨dataSign, 30, 45⟩,
+      fields := [{ name := "value", ty := tyP "u8", site := ⟨dataSign, 48, 57⟩ }] }
+  twoModules (typingItems ++ [.decl make]) (if hidden then [.decl spare] else []) rootItems
+
+/-- `fn caller() -> result: u8 pure { let v = pkg::data::make(); return 1_u8; }`. -/
+private def boundResult (hidden : Bool) : Program :=
+  askedAt
+    [.decl (fnDef "caller" rootMain 0 30
+      [letCall "v" (callW (pkgP ["data", "make"]) (mainAt 41 60)) (mainAt 33 61),
+       retAtom (lit "1" "u8" (mainAt 71 75)) (mainAt 64 76)])] hidden
+
+-- The binding places the callee's result type, and the call places its
+-- field, alike in both programs.
+#guard [false, true].all fun hidden =>
+  let p := boundResult hidden
+  input p rootMod == input (boundResult false) rootMod && typingAgrees p rootMod
+#guard asks (boundResult true) rootMod plainTy .binding .type
+#guard asks (boundResult true) rootMod (.int 64 false) .field .call
+
+/-- `fn trade(first: &pkg::data::Plain, second: &pkg::data::Plain) -> result:
+u8 pure { swap(first: first, second: second); return 1_u8; }`. -/
+private def exchanged (hidden : Bool) : Program :=
+  let operand (x : String) : Param := { name := x, kind := "&", ty := [.name (pkgP ["data", "Plain"]) 0] }
+  askedAt
+    [.decl (fnDef "trade" rootMain 0 80
+      [stmt (.call (callW (here "swap") (mainAt 83 120)
+        [("first", rd "first" (mainAt 95 100)), ("second", rd "second" (mainAt 110 116))])) (mainAt 83 121),
+       retAtom (lit "1" "u8" (mainAt 131 135)) (mainAt 124 136)]
+      { u8Sig with params := [operand "first", operand "second"] })] hidden
+
+-- An exchange's operand places the type its reference names.
+#guard [false, true].all fun hidden =>
+  let p := exchanged hidden
+  input p rootMod == input (exchanged false) rootMod && typingAgrees p rootMod
+#guard asks (exchanged true) rootMod plainTy .exchangeOperand .call
+
 /-- `leaf` declares `base`; `data` reads it through an alias as `limit`;
 the root module reads `limit` through an alias as `total`. -/
 private def aliasChain (v : Int := 3) : Program :=
