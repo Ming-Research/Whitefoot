@@ -11,14 +11,16 @@ use crate::semantic::{
 };
 
 use super::LoweringFailure;
+use crate::NominalId;
 
 /// The first map among `nominals` and `functions` placed where this lowering
 /// builds none, named by its shape.
 pub(super) fn refuse_map_values(
     data: &CheckedProgramData,
+    nominals: &[NominalId],
     functions: impl Iterator<Item = FunctionId>,
 ) -> Result<(), LoweringFailure> {
-    for nominal in &data.executable_nominals {
+    for nominal in nominals {
         let kind = &data
             .nominals
             .get(nominal.0 as usize)

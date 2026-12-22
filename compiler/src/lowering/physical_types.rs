@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::NominalId;
-use crate::semantic::{CheckedNominalKind, CheckedProgramData, CheckedShared};
+use crate::semantic::{CheckedNominalKind, CheckedProgramData, CheckedShared, FunctionId};
 
 use super::*;
 
@@ -16,88 +16,122 @@ pub(super) struct PhysicalTypeMap {
     pub(super) elements: Vec<Option<IrElement>>,
 }
 
-/// Lower only elements reached by executable types. Symbolic checking retains
-/// entries outside the ordinary view; they have no physical type.
+/// The checked nominals and elements an emitted program's storage is made of:
+/// what its functions and constants mention, closed over fields, payloads,
+/// referents, shared states and elements. [STOR-6] asks a target to lay out
+/// what a build materializes, so a type that is only declared, or that only a
+/// function this build leaves out names, has no physical type.
+pub(super) struct ReachedTypes {
+    /// In the ordinary view's order.
+    pub(super) nominals: Vec<NominalId>,
+    elements: BTreeSet<usize>,
+}
+
+impl ReachedTypes {
+    pub(super) fn of(
+        data: &CheckedProgramData,
+        functions: impl Iterator<Item = FunctionId>,
+    ) -> Result<Self, LoweringFailure> {
+        let element = |index: usize| {
+            data.elements
+                .get(index)
+                .copied()
+                .ok_or(LoweringFailure::InvalidCheckedProgram)
+        };
+        let mut pending = data
+            .constants
+            .iter()
+            .map(|constant| constant.ty)
+            .collect::<Vec<_>>();
+        let mut elements = BTreeSet::new();
+        for source in functions {
+            let function = data
+                .functions
+                .get(source.0 as usize)
+                .ok_or(LoweringFailure::InvalidCheckedProgram)?;
+            let (types, mentioned) = specialize::executable_storage(function);
+            pending.extend(types);
+            // [REF-4, TYPE-8] a range parameter or value-if result carries its
+            // element kind separately from `CheckedType`: the written type is
+            // the element type, so the walk of types cannot discover the
+            // interned handle.
+            elements.extend(mentioned.into_iter().map(CheckedElement::index));
+            elements.extend(
+                function
+                    .parameters
+                    .iter()
+                    .filter_map(|parameter| parameter.range_element)
+                    .map(CheckedElement::index),
+            );
+        }
+        for index in elements.iter().copied() {
+            pending.push(element(index)?);
+        }
+        let mut nominals = HashSet::new();
+        while let Some(ty) = pending.pop() {
+            match ty {
+                CheckedType::Array { element: of, .. }
+                | CheckedType::Window { element: of, .. }
+                | CheckedType::Buffer { element: of }
+                | CheckedType::Segments { element: of }
+                | CheckedType::Entries { element: of } => {
+                    if elements.insert(of.index()) {
+                        pending.push(element(of.index())?);
+                    }
+                }
+                CheckedType::Nominal(id) if nominals.insert(id) => {
+                    let nominal = data
+                        .nominals
+                        .get(id.0 as usize)
+                        .ok_or(LoweringFailure::InvalidCheckedProgram)?;
+                    match &nominal.kind {
+                        CheckedNominalKind::Struct { fields } => {
+                            pending.extend(fields.iter().map(|field| field.ty))
+                        }
+                        CheckedNominalKind::Enum { variants } => pending.extend(
+                            variants
+                                .iter()
+                                .flat_map(|variant| &variant.fields)
+                                .map(|field| field.ty),
+                        ),
+                        CheckedNominalKind::Box { referent, .. } => pending.push(*referent),
+                        CheckedNominalKind::Shared { state, shape } => {
+                            pending.push(*state);
+                            if let CheckedShared::Map { entry } = shape {
+                                pending.push(*entry);
+                            }
+                        }
+                        CheckedNominalKind::Opaque => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(Self {
+            nominals: data
+                .executable_nominals
+                .iter()
+                .copied()
+                .filter(|id| nominals.contains(id))
+                .collect(),
+            elements,
+        })
+    }
+}
+
+/// Lower only the elements `reached` names. Symbolic checking retains entries
+/// outside the ordinary view; they have no physical type.
 /// Structural children are interned before parents, so ascending handle order
 /// is a topological order even when nominal references close an owning graph.
 pub(super) fn base_elements(
     data: &CheckedProgramData,
+    reached: &ReachedTypes,
     nominals: &[Option<IrNominalId>],
 ) -> Result<(Vec<IrType>, Vec<Option<IrElement>>), LoweringFailure> {
-    let mut pending = Vec::new();
-    let mut needed = BTreeSet::new();
-    for function in data.executable_functions() {
-        let (types, elements) = specialize::executable_storage(function);
-        pending.extend(types);
-        needed.extend(elements.into_iter().map(CheckedElement::index));
-        needed.extend(
-            function
-                .parameters
-                .iter()
-                .filter_map(|parameter| parameter.range_element)
-                .map(CheckedElement::index),
-        );
-    }
-    pending.extend(data.constants.iter().map(|constant| constant.ty));
-    // [REF-4, TYPE-8] a range parameter or value-if result carries its element
-    // kind separately from `CheckedType`: the written type is the element
-    // type, so the ordinary executable-type walk cannot discover the interned
-    // handle. Seed those handles explicitly before building the physical map;
-    // otherwise a range reaches lowering with a `None` element even when the
-    // element itself is concrete.
-    for index in needed.iter().copied() {
-        pending.push(
-            *data
-                .elements
-                .get(index)
-                .ok_or(LoweringFailure::InvalidCheckedProgram)?,
-        );
-    }
-    for id in &data.executable_nominals {
-        let nominal = data
-            .nominals
-            .get(id.0 as usize)
-            .ok_or(LoweringFailure::InvalidCheckedProgram)?;
-        match &nominal.kind {
-            CheckedNominalKind::Struct { fields } => {
-                pending.extend(fields.iter().map(|field| field.ty))
-            }
-            CheckedNominalKind::Enum { variants } => pending.extend(
-                variants
-                    .iter()
-                    .flat_map(|variant| &variant.fields)
-                    .map(|field| field.ty),
-            ),
-            CheckedNominalKind::Box { referent, .. } => pending.push(*referent),
-            CheckedNominalKind::Shared { state, shape } => {
-                pending.push(*state);
-                if let CheckedShared::Map { entry } = shape {
-                    pending.push(*entry);
-                }
-            }
-            CheckedNominalKind::Opaque => {}
-        }
-    }
-    while let Some(ty) = pending.pop() {
-        if let CheckedType::Array { element, .. }
-        | CheckedType::Window { element, .. }
-        | CheckedType::Buffer { element }
-        | CheckedType::Segments { element }
-        | CheckedType::Entries { element } = ty
-            && needed.insert(element.index())
-        {
-            pending.push(
-                *data
-                    .elements
-                    .get(element.index())
-                    .ok_or(LoweringFailure::InvalidCheckedProgram)?,
-            );
-        }
-    }
     let mut map = vec![None; data.elements.len()];
     let mut elements = Vec::new();
     let mut interned = HashMap::new();
-    for index in needed {
+    for index in reached.elements.iter().copied() {
         let ty = lower_type(
             TypeLowering {
                 nominals,
@@ -132,6 +166,7 @@ struct Instance {
 
 pub(super) struct PhysicalTypes<'a> {
     data: &'a CheckedProgramData,
+    reached: &'a ReachedTypes,
     pub(super) nominals: Vec<IrNominal>,
     pub(super) elements: Vec<IrType>,
     base_elements: Vec<Option<IrElement>>,
@@ -144,13 +179,14 @@ pub(super) struct PhysicalTypes<'a> {
 impl<'a> PhysicalTypes<'a> {
     pub(super) fn new(
         data: &'a CheckedProgramData,
+        reached: &'a ReachedTypes,
         nominals: Vec<IrNominal>,
         elements: Vec<IrType>,
         base_elements: Vec<Option<IrElement>>,
         base_nominals: Vec<Option<IrNominalId>>,
     ) -> Self {
-        let instances = data
-            .executable_nominals
+        let instances = reached
+            .nominals
             .iter()
             .enumerate()
             .filter(|(ordinal, source)| {
@@ -163,6 +199,7 @@ impl<'a> PhysicalTypes<'a> {
             .collect();
         Self {
             data,
+            reached,
             nominals,
             interned_elements: elements
                 .iter()
@@ -179,7 +216,7 @@ impl<'a> PhysicalTypes<'a> {
 
     pub(super) fn map(&mut self) -> Result<PhysicalTypeMap, LoweringFailure> {
         let mut nominals = vec![None; self.data.nominals.len()];
-        for source in &self.data.executable_nominals {
+        for source in &self.reached.nominals {
             nominals[source.0 as usize] = Some(self.nominal(*source)?);
         }
         let mut elements = vec![None; self.data.elements.len()];
