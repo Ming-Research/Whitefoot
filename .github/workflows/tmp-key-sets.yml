@@ -1,0 +1,19 @@
+# research-boundary: manual-only
+name: tmp-key-sets
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['--lib driver::pinned_repairs::each_pinned']
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.part }}
