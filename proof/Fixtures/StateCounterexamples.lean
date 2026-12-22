@@ -6928,4 +6928,46 @@ def spoken (excluded : List CxI) : List Fact := joined.facts.filter fun f =>
 
 end UnclaimedBound
 
+/-! ## JoinKeepsCovered: a measure whose value has another type in an input
+
+A join gives a joined measure the type `u64` and its type's facts with no
+condition, and takes it where each input has a value of that measure whose
+type's facts it holds. An input's node of the measure can have any type: at
+`i64` it holds a measure of -1, which `u64` does not. `measureRead` gives
+each measure the type `u64`, which `State.WellFormed` now asks
+(`State.nodeKinds`), so these inputs are not well formed. -/
+
+namespace WideMeasure
+
+def cxM : StateSetting :=
+  { cx with toRelSetting := { RelProbe.setting with measure := fun _ _ _ => some (-1) } }
+abbrev CxM := State cxM
+def i64 : cxM.Ty := T.int 64 true
+
+def sigM : EntrySig cxM :=
+  { fn := "f", params := ([("s", T.arr u64, false)] : List (String × T × Bool)),
+    contract := { params := ["s"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork : CxM := stateAtEntry cxM sigM
+def input (x ver : String) (xs : List Int) (ty : cxM.Ty) : CxM :=
+  (fork.applyAll [.lit x (arrV xs) (T.arr u64), .write "s" [] (.value x) ver]).addValue
+    ("len" ++ x) (.measure x "len") ty
+def inputs (ty : cxM.Ty) : List CxM := [input "A" "s1" [1] ty, input "B" "s2" [2, 3] ty]
+def joined (ty : cxM.Ty) : CxM := join cxM "J" fork (inputs ty)
+
+def a : ArrivalAt cxM :=
+  { store := storeOf [("s", .owned (arrV [1]))], entry := storeOf [("s", .owned (arrV []))],
+    history := ([] : List Root), place := fun r => some (pl r), took := fun j => if j == "J" then some 0 else none }
+def v : SValuation :=
+  { base := fun x => [("entry s", arrV [])].lookup x, own := fun _ => none, took := a.took, place := a.place }
+def probsM (st : CxM) : List String := (checkCovers cxM st a v (fun _ => "")).problems
+
+#guard (inputs i64).all (!·.WellFormed) && joinFormed "J" fork (inputs i64)
+#guard (inputs u64).all (·.WellFormed) && joinFormed "J" fork (inputs u64)
+#guard (probsM (input "A" "s1" [1] i64)).isEmpty
+#guard (joined i64).has "J s value.len"
+#guard (probsM (joined i64)).any (·.startsWith "the fact")
+
+end WideMeasure
+
 end StateCounter
