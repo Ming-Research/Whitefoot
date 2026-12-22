@@ -3480,3 +3480,105 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
         assert_eq!(planned.before, None);
     });
 }
+
+/// Statements beside a write of the key set or key bytes their references
+/// were formed under [SHARE-2], and the pairs that stay apart.
+pub(super) const KEY_SET_STATEMENTS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+fn size(keys: &KeySet) -> result: u64 reads(keys) {
+  return keys^.len;
+}
+
+fn seen_byte(slot: &Option<u8>) -> result: u64 reads(slot) {
+  match slot^ {
+    Some(value: byte) => {
+      return 1_u64;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn through_alias(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let other = entries;
+  let count = total(entries: other);
+  fill(keys: keys);
+  return count;
+}
+
+fn read_then_write(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  fill(keys: keys);
+  return count;
+}
+
+fn write_then_form(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  fill(keys: keys);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+
+fn key_bytes(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  spell(out: name);
+  let count = seen_byte(slot: &m^[&name^[0_u64..1_u64]]);
+  return count;
+}
+
+fn both_read(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), reads(keys) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  let length = size(keys: keys);
+  return count +wrap length;
+}
+
+fn other_set(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+"#;
+
+/// Each function of [`KEY_SET_STATEMENTS`]: what its two calls spell, their
+/// callees, and whether the two may overlap.
+pub(super) const KEY_SET_PAIRS: [(&str, &str, &str, &str, &str, bool); 6] = [
+    ("through_alias", "total(", "fill(", "total", "fill", false),
+    ("read_then_write", "total(", "fill(", "total", "fill", false),
+    ("write_then_form", "fill(", "total(", "fill", "total", false),
+    ("key_bytes", "spell(", "seen_byte(", "spell", "seen_byte", false),
+    ("both_read", "total(", "size(", "total", "size", true),
+    ("other_set", "total(", "fill(", "total", "fill", true),
+];
+
+/// [PAR-1, SHARE-2] an entries reference names keys its key set holds, and a
+/// map key's bytes are read where its entry is selected: a statement that
+/// uses either conflicts with a neighbour that writes them.
+#[test]
+fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
+    let table = permission_of(KEY_SET_STATEMENTS.as_bytes());
+    for (function, _, _, first, second, eligible) in KEY_SET_PAIRS {
+        let pair = pair_of(&table, function, first, second);
+        if eligible {
+            assert_eq!(pair.verdict, PermissionVerdict::PermittedEligible, "{function}");
+        } else {
+            assert!(matches!(denial(pair, 1), Denial::Footprint { .. }), "{function}");
+        }
+    }
+}

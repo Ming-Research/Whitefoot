@@ -19,7 +19,7 @@ jobs:
         run: |
           bin="$PWD/compiler/target/gate/whitefootc"
           out="$RUNNER_TEMP/out"; mkdir -p "$out"
-          for f in research/investigations/key-set-overlap/programs/{slot,length,loop,key-bytes.}*.wf; do
+          for f in research/investigations/key-set-overlap/programs/*.wf; do
             n=$(basename "$f" .wf)
             echo "=== $n"
             if ! "$bin" --par --par-call-grain off --par-ledger "$f" -o "$out/$n" > "$out/$n.ledger" 2>&1; then
@@ -33,6 +33,3 @@ jobs:
             echo "wrong exits: $wrong of 200 with 4 workers, $one of 20 with 1; race reports: $races of 40"
             if [ "$races" -gt 0 ]; then grep -v "^$" "$last" | head -24; fi
           done
-      - name: New checker
-        if: always()
-        run: perl .github/run-check.pl key-set-new cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib key_set_overlap_probe -- --nocapture

@@ -1288,112 +1288,20 @@ fn a_write_before_the_loop_leaves_the_steps_unable_to_separate_what_it_reads() {
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 
-/// Temporary probe of #1755: the active checker's loop verdicts of the loop
-/// programs of `research/investigations/key-set-overlap/programs`.
+/// [PAR-1, SHARE-2] a statement reads the key sets the references it names
+/// depend on and the bytes of a map key it evaluates, so a neighbour that
+/// writes them is not apart from it; readers of one set and a writer of
+/// another set are.
 #[test]
-fn key_set_overlap_probe() {
-    for (name, items) in [
-        ("loop-own-set", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) {
-  let sum = 0_u64;
-  for (at in 0_u64..sets^.len) {
-    fill(keys: &sets^[at]);
-    let own = &sets^[at];
-    let count = total(entries: &m^[own^]);
-    set sum = sum +wrap count;
-  }
-  return sum;
-}
-"#),
-        ("loop-last-set", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) {
-  let sum = 0_u64;
-  if 0_u64 < sets^.len {
-    for (at in 0_u64..sets^.len) {
-      fill(keys: &sets^[at]);
-      let first = &sets^[0_u64];
-      let count = total(entries: &m^[first^]);
-      set sum = sum +wrap count;
-    }
-  }
-  return sum;
-}
-"#),
-        ("loop-read-own-set", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), reads(sets) {
-  let sum = 0_u64;
-  for (at in 0_u64..sets^.len) {
-    let own = &sets^[at];
-    let count = total(entries: &m^[own^]);
-    set sum = sum +wrap count;
-  }
-  return sum;
-}
-"#),
-    ] {
-        with_semantics(format!("{items}{MAIN}").as_bytes(), |outcome| {
-            let SemanticOutcome::Complete(program) = outcome else {
-                panic!("{name}: {outcome:?}");
-            };
-            let spread = program.data.permission.named("spread").expect("spread is judged");
-            println!("=== active checker: {name}");
-            for judged in &spread.loops {
-                println!("{:?}", judged.verdict);
-            }
-        });
+fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
+    let functions = concrete(super::permission::KEY_SET_STATEMENTS);
+    for (name, first, second, _, _, granted) in super::permission::KEY_SET_PAIRS {
+        let (record, permissions) = function(&functions, name);
+        let pair = permissions
+            .pairs
+            .iter()
+            .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
+            .unwrap_or_else(|| panic!("{name}: the two calls are a pair: {}", report(&functions, name)));
+        assert_eq!(kind(&pair.verdict) == "granted", granted, "{}", report(&functions, name));
     }
 }
