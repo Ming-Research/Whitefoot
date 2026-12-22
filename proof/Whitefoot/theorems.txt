@@ -679,9 +679,7 @@ RowHeldFit L4 open
 # OwnProofs/StatementBindingsTyped.lean): every statement binding that names an
 # object is declared alike. The row's entry state need not hold the binding
 # valid: Fixtures/OpenBinderDeadPredecessor.lean has a forward predecessor no
-# label reaches whose join makes it invalid, and with every node forward
-# reachable Fixtures/OpenBinderWriteThroughParam.lean has a write through
-# another reference parameter that ends it (LEAN-L4.md, the results for items
+# label reaches whose join makes it invalid (LEAN-L4.md, the results for items
 # #1648, #1666 and #1620).
 OpenStateRootTyped L4 proved openStateRootTyped
 

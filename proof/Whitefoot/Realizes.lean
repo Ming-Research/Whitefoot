@@ -1278,7 +1278,10 @@ them. No place an event names or a guard reads is rooted at an object's state:
 a source reaches the state only through the statement's binding, whose path
 it is [SHARE-2]. Each binding is one statement's, no parameter, and no event
 but its begin binds it, so it names the state of the object the statement
-read its handle for from its begin to its scope's end. The statement's end
+read its handle for from its begin to its scope's end. A block that rebinds
+the source's name for the state keeps this binding beside a reference
+variable formed from it at the block's start, which carries the name and may
+be rebound as any other [REF-1]. The statement's end
 stands in a node of its own, on no backedge, each of whose successors is a
 node of the one scope exit that ends the binding; and a scope exit that ends
 the binding stands alone in a node reached only from the statement's end: the
