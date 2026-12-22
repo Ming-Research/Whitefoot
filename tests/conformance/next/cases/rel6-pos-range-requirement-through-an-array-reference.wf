@@ -1,0 +1,12 @@
+fn need(value: &Array<u64, 2>) -> result: unit pure contract {
+  requires forall small(k in 0_u64..2_u64): value^[k] < 4_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Every element is 0 when the call reads it through a reference to a whole array formed in the argument, so the range requirement is derived.";
+  let v = array_filled::<u64, 2>(value: 0_u64);
+  need(value: &v);
+  return std::process::exit_status(code: 0_u8);
+}

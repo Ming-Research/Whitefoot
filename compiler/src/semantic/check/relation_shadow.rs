@@ -278,12 +278,14 @@ impl Checker<'_, '_> {
         if matches!(new, Err(FormationFailure::Refused { .. })) && self.is_range(node) && !self.at_symbolic_instance(site) {
             return;
         }
+        let definitions = site.function.map_or_else(Vec::new, |function| self.written_definitions(function.node));
         let contract = |result_list: bool| Contract {
             node: selector.map_or(path, |selector| &selector.block).clone(),
             route: selector.and_then(|selector| selector.route),
             ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
+            definitions: definitions.clone(),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: type_bound.cloned().map(Box::new),
             reads: reads.to_vec(),
@@ -306,6 +308,24 @@ impl Checker<'_, '_> {
         if let Some(function) = site.function {
             contracts.add(function.id, clause, contract(function.result_list.is_some()));
         }
+    }
+
+    /// Each name the contract of the function at `function` defines, with
+    /// its expression as written.
+    fn written_definitions(&self, function: NodeId) -> Vec<(String, String)> {
+        let tree = &self.types.declarations.tree;
+        let Ok(Some(block)) = tree.first_child_with(function, Production::ContractBlock) else {
+            return Vec::new();
+        };
+        tree.children_with(block, Production::ContractDefine)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|definition| {
+                let name = self.types.declarations.identifier(definition).ok()?;
+                let expression = tree.first_child_with(definition, Production::Expr).ok()??;
+                Some((name, tree.source_spelling(expression).ok()?))
+            })
+            .collect()
     }
 
     /// What a test's recording keeps of the relation at `node`, formed `new`

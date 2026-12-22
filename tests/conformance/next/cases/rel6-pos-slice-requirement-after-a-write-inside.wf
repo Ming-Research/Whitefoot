@@ -1,0 +1,13 @@
+fn need(value: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..value^.len): value^[k] < 4_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "The write inside the slice leaves 2, which the requirement admits, and the other elements stay 0.";
+  let v = array_filled::<u64, 3>(value: 0_u64);
+  set v[1_u64] = 2_u64;
+  need(value: &v[0_u64..3_u64]);
+  return std::process::exit_status(code: 0_u8);
+}

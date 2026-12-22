@@ -1,0 +1,316 @@
+//! The text of a range clause where an instance of it is owed [REL-3,
+//! REL-6]. A range clause's goal is over bound variables, which no value of
+//! the state stands for, so its text is the written clause's: at a call each
+//! parameter of the callee is replaced by the argument passed for it, and
+//! each name the callee's contract defines by what it is defined as [REL-1].
+
+use crate::diagnostic_repairs::described;
+
+/// The words of a relation that name nothing.
+const WORDS: &[&str] = &["forall", "in", "when", "is", "not", "band", "bor", "bxor", "bnot", "entry", "unchanged", "move"];
+
+/// One name written in a relation's text, with its bytes there.
+struct Name<'t> {
+    start: usize,
+    end: usize,
+    text: &'t str,
+}
+
+/// The names in `text` a value or a place can begin with, in order: no
+/// member after a `.`, no label of a call's argument, no name of a function,
+/// of a variant or of the clause itself.
+fn names(text: &str) -> Vec<Name<'_>> {
+    let bytes = text.as_bytes();
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let mut found = Vec::new();
+    let mut depth = 0_usize;
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth = depth.saturating_sub(1),
+            byte if word(byte) => {
+                let start = at;
+                while at < bytes.len() && word(bytes[at]) {
+                    at += 1;
+                }
+                let before = text[..start].trim_end();
+                let after = text[at..].trim_start();
+                let member = text[..start].ends_with('.') && !text[..start].ends_with("..");
+                let label = depth > 0
+                    && before.ends_with(['(', ','])
+                    && after.starts_with(':')
+                    && !after.starts_with("::");
+                let named = &text[start..at];
+                if !byte.is_ascii_digit()
+                    && !byte.is_ascii_uppercase()
+                    && !member
+                    && !label
+                    && !before.ends_with("::")
+                    && !after.starts_with(['(', '{'])
+                    && !after.starts_with("::")
+                    && !WORDS.contains(&named)
+                {
+                    found.push(Name { start, end: at, text: named });
+                }
+                continue;
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    found
+}
+
+/// The variables the range clause `text` binds.
+pub(super) fn bound_names(text: &str) -> Vec<&str> {
+    let bound = names(text).into_iter().filter(|name| text[name.end..].starts_with(" in "));
+    bound.map(|name| name.text).collect()
+}
+
+/// The names `text` reads that its own binders do not bind.
+pub(super) fn free_names(text: &str) -> Vec<&str> {
+    let bound = bound_names(text);
+    names(text).into_iter().map(|name| name.text).filter(|name| !bound.contains(name)).collect()
+}
+
+/// The name of the range clause `text`.
+pub(super) fn clause_name(text: &str) -> Option<&str> {
+    text.trim_start().strip_prefix("forall ")?.split_once('(').map(|(name, _)| name.trim())
+}
+
+/// The parts of `text` between its separators `separator` outside every
+/// bracket, string and description.
+fn parts(text: &str, separator: char) -> Vec<&str> {
+    let mut depth = 0_usize;
+    let mut quoted = false;
+    let mut start = 0;
+    let mut parts = Vec::new();
+    let mut previous = ' ';
+    for (at, character) in text.char_indices() {
+        match character {
+            '"' if previous != '\\' => quoted = !quoted,
+            _ if quoted => {}
+            '(' | '[' | '{' | '\u{2039}' => depth += 1,
+            '<' if previous == ':' => depth += 1,
+            '>' if previous != ' ' && depth > 0 && text[..at].rfind("::<").is_some_and(|open| !text[open..at].contains('>')) => {
+                depth -= 1;
+            }
+            ')' | ']' | '}' | '\u{203a}' => depth = depth.saturating_sub(1),
+            ':' if separator == ':' && (previous == ':' || text[at + 1..].starts_with(':')) => {}
+            _ if character == separator && depth == 0 => {
+                parts.push(text[start..at].trim());
+                start = at + character.len_utf8();
+            }
+            _ => {}
+        }
+        previous = character;
+    }
+    parts.push(text[start..].trim());
+    parts
+}
+
+/// The label and the text of each argument of the call written `call`
+/// [GRAM-2]: a label is the name of the parameter it is passed for.
+fn arguments(call: &str) -> Option<Vec<(&str, &str)>> {
+    let inside = call.trim_end().strip_suffix(')')?;
+    let open = parts_open(inside)?;
+    let list = inside[open + 1..].trim();
+    if list.is_empty() {
+        return Some(Vec::new());
+    }
+    parts(list, ',')
+        .into_iter()
+        .map(|argument| argument.split_once(':').map(|(label, text)| (label.trim(), text.trim())))
+        .collect()
+}
+
+/// Where the parenthesis opens that a call's last one closes, `inside` being
+/// the call's text before that one.
+fn parts_open(inside: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut quoted = false;
+    let mut open = None;
+    let mut previous = ' ';
+    for (at, character) in inside.char_indices() {
+        match character {
+            '"' if previous != '\\' => quoted = !quoted,
+            _ if quoted => {}
+            '(' => {
+                if depth == 0 {
+                    open = Some(at);
+                }
+                depth += 1;
+            }
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        previous = character;
+    }
+    (depth > 0).then_some(open).flatten()
+}
+
+/// Whether a selection can be written after `text`: it is a path.
+fn is_path(text: &str) -> bool {
+    text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
+}
+
+/// What `text`, a relation of a callee's contract, reads at a call written
+/// `call`: `definitions` are the names the contract defines, each with the
+/// expression it abbreviates. A bound variable an argument also names gets
+/// a name of its own, so that the argument keeps its meaning.
+pub(super) fn at_call(text: &str, definitions: &[(String, String)], call: &str) -> String {
+    let Some(arguments) = arguments(call) else {
+        return described("the callee's range clause");
+    };
+    let taken = arguments.iter().flat_map(|&(_, argument)| names(argument)).map(|name| name.text).collect::<Vec<_>>();
+    let renamed = bound_names(text)
+        .into_iter()
+        .filter(|bound| taken.contains(bound))
+        .map(|bound| {
+            let mut fresh = format!("{bound}_inner");
+            while taken.contains(&fresh.as_str()) {
+                fresh.push_str("_inner");
+            }
+            (bound, fresh)
+        })
+        .collect::<Vec<_>>();
+    let arguments = renamed
+        .iter()
+        .map(|(bound, fresh)| (*bound, fresh.as_str()))
+        .chain(arguments)
+        .collect::<Vec<_>>();
+    substituted(text, definitions, &arguments, definitions.len())
+}
+
+fn substituted(text: &str, definitions: &[(String, String)], arguments: &[(&str, &str)], depth: usize) -> String {
+    let mut written = String::with_capacity(text.len());
+    let mut from = 0;
+    for name in names(text) {
+        let rest = &text[name.end..];
+        let mut end = name.end;
+        let value = if let Some((_, argument)) = arguments.iter().find(|(label, _)| *label == name.text) {
+            match argument.strip_prefix('&') {
+                Some(place) => {
+                    // The parameter's referent is the place the argument
+                    // names. A slice's is a run of elements no path names.
+                    if rest.starts_with('^') {
+                        end += 1;
+                    }
+                    if is_slice(place) { described(&format!("the slice {place}")) } else { place.to_owned() }
+                }
+                None => {
+                    let argument = argument.strip_prefix("move ").unwrap_or(argument);
+                    if is_path(argument) || !rest.starts_with(['^', '.', '[']) || rest.starts_with("..") {
+                        super::payloads::grouped(argument.to_owned())
+                    } else {
+                        described(&format!("the argument {argument}"))
+                    }
+                }
+            }
+        } else if let Some((_, definition)) = definitions.iter().find(|(defined, _)| defined == name.text)
+            && depth > 0
+        {
+            super::payloads::grouped(substituted(definition, definitions, arguments, depth - 1))
+        } else {
+            continue;
+        };
+        written.push_str(&text[from..name.start]);
+        written.push_str(&value);
+        from = end;
+    }
+    written.push_str(&text[from..]);
+    written
+}
+
+/// Whether the last selection of `place` is a range [REF-4].
+fn is_slice(place: &str) -> bool {
+    let mut depth = 0_usize;
+    let mut last = None;
+    for (at, character) in place.char_indices() {
+        match character {
+            '[' => {
+                if depth == 0 {
+                    last = Some(at);
+                }
+                depth += 1;
+            }
+            ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    place.ends_with(']') && last.is_some_and(|open| place[open..].contains(".."))
+}
+
+/// The conclusion numbered `ordinal` of the range clause `clause`, which has
+/// `count`; `None` where the text does not write that many, as where one
+/// written equality is formed as the equalities of its parts.
+pub(super) fn conclusion(clause: &str, ordinal: usize, count: usize) -> Option<String> {
+    let [_, conclusions] = parts(clause, ':').try_into().ok()?;
+    let conclusions = parts(conclusions, ',');
+    (conclusions.len() == count).then(|| conclusions.get(ordinal).map(|text| (*text).to_owned())).flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{at_call, conclusion, free_names};
+
+    #[test]
+    fn a_clause_reads_the_arguments_of_the_call() {
+        let small = "forall small(k in 0_u64..value^.len): value^[k] < limit";
+        let at = |call: &str| at_call(small, &[], call);
+        assert_eq!(
+            at("need(value: &v, limit: 4_u64)"),
+            "forall small(k in 0_u64..v.len): v[k] < 4_u64"
+        );
+        assert_eq!(
+            at("need(value: r, limit: a + b)"),
+            "forall small(k in 0_u64..r^.len): r^[k] < (a + b)"
+        );
+        assert_eq!(
+            at("need::<u8, 3>(value: &w^.rows[i], limit: value)"),
+            "forall small(k in 0_u64..w^.rows[i].len): w^.rows[i][k] < value"
+        );
+        assert_eq!(
+            at("need(value: &v[1_u64..3_u64], limit: n)"),
+            "forall small(k in 0_u64..\u{2039}the slice v[1_u64..3_u64]\u{203a}.len): \u{2039}the slice v[1_u64..3_u64]\u{203a}[k] < n"
+        );
+    }
+
+    #[test]
+    fn a_bound_variable_keeps_clear_of_the_arguments() {
+        assert_eq!(
+            at_call("forall small(k in 0_u64..n): value^[k] < n", &[], "need(value: &v[k], n: k)"),
+            "forall small(k_inner in 0_u64..k): v[k][k_inner] < k"
+        );
+    }
+
+    #[test]
+    fn a_definition_is_what_it_abbreviates() {
+        let definitions = [("cells", "rows.items"), ("total", "first + second")].map(|(name, text)| (name.to_owned(), text.to_owned()));
+        assert_eq!(
+            at_call(
+                "forall zero(k in 0_u64..total) when k != items: cells[k] == 0_u64, total <= 4_u64",
+                &definitions,
+                "needs(rows: move mine, first: n, second: 1_u64, items: m)"
+            ),
+            "forall zero(k in 0_u64..(n + 1_u64)) when k != m: mine.items[k] == 0_u64, (n + 1_u64) <= 4_u64"
+        );
+    }
+
+    #[test]
+    fn a_member_a_label_and_a_variant_are_no_names() {
+        assert_eq!(
+            free_names("forall ends(j in 0_u64..steps^.len) when steps^[j] is Halt: top(value: steps^[j].next) <= limit"),
+            ["steps", "steps", "steps", "limit"]
+        );
+    }
+
+    #[test]
+    fn a_conclusion_is_found_past_the_guards() {
+        let clause = "forall both(a in 0_u64..n, b in a..n) when a != b, x[a] is Some: x[a] < y[b], min::<u64>(left: a, right: b) == 0_u64";
+        assert_eq!(conclusion(clause, 0, 2).as_deref(), Some("x[a] < y[b]"));
+        assert_eq!(conclusion(clause, 1, 2).as_deref(), Some("min::<u64>(left: a, right: b) == 0_u64"));
+        assert_eq!(conclusion(clause, 0, 3), None);
+    }
+}

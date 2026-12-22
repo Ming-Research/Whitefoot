@@ -44,6 +44,9 @@ pub(crate) struct Contract {
     pub(crate) result_list: bool,
     /// The clause as written.
     pub(crate) spelling: String,
+    /// Each name the contract defines, with the expression it abbreviates
+    /// [REL-1].
+    pub(crate) definitions: Vec<(String, String)>,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,

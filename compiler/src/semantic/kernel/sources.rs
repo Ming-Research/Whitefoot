@@ -27,6 +27,7 @@ pub(crate) mod measures;
 pub(crate) mod obligations;
 pub(crate) mod operations;
 pub(crate) mod payloads;
+mod range_text;
 #[cfg(test)]
 mod tests;
 

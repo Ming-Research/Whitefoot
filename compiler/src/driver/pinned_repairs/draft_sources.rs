@@ -318,6 +318,141 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // [REL-6] a callee's range requirement, spelled over the caller's
+    // argument, with its first conclusion not derived.
+    RepairPair {
+        name: "draft-source-range-requirement-unproved.wf",
+        rejected: br#"fn need(value: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..value^.len): value^[k] < 4_u64, value^[k] != 2_u64;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64]) -> result: unit pure contract {
+  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;
+} {
+  need(value: v);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Requirement\n",
+            "\n  instance: forall small(k in 0_u64..v^.len): v^[k] < 4_u64, v^[k] != 2_u64\n",
+            "\n  atom: v^[k] != 2_u64\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64, v^[k] != 2_u64;` to the function, so that each caller establishes it\n",
+        ],
+        repaired: &[
+            br#"fn need(value: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..value^.len): value^[k] < 4_u64, value^[k] != 2_u64;
+} {
+  return unit;
+}
+
+fn relay(v: &[u64]) -> result: unit pure contract {
+  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;
+  requires forall small(k in 0_u64..v^.len): v^[k] < 4_u64, v^[k] != 2_u64;
+} {
+  need(value: v);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REL-6] the function's own range postcondition at an exit.
+    RepairPair {
+        name: "draft-source-range-postcondition-unproved.wf",
+        rejected: br#"fn made(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+  ensures forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64;
+} {
+  let cells = box_array_filled::<u64>(count: n, value: v);
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: Postcondition\n",
+            "\n  instance: forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: change what reaches `return move cells;`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64` holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[
+            br#"fn made(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+  requires v <= 9_u64;
+  ensures forall small(k in 0_u64..result.inner.len): result.inner[k] <= 9_u64;
+} {
+  let cells = box_array_filled::<u64>(count: n, value: v);
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REL-6] a loop's range invariant at an input of its header.
+    RepairPair {
+        name: "draft-source-range-invariant-unproved.wf",
+        rejected: br#"fn fill(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+} {
+  let cells = box_array_filled::<u64>(count: n, value: 0_u64);
+  for (
+    k in 0_u64..n,
+    invariant forall built(q in 0_u64..k): cells.inner[q] == v
+  ) {
+    set cells.inner[k] = n;
+  }
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "\n  place: LoopHeaderInvariant\n",
+            "\n  instance: forall built(q in 0_u64..k): cells.inner[q] == v\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: change what reaches `invariant forall built(q in 0_u64..k): cells.inner[q] == v`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `forall built(q in 0_u64..k): cells.inner[q] == v` holds there, or change the operation or clause that poses it\n",
+        ],
+        repaired: &[
+            br#"fn fill(n: u64, v: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+} {
+  let cells = box_array_filled::<u64>(count: n, value: 0_u64);
+  for (
+    k in 0_u64..n,
+    invariant forall built(q in 0_u64..k): cells.inner[q] == v
+  ) {
+    set cells.inner[k] = v;
+  }
+  return move cells;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
     RepairPair {
         name: "draft-source-postcondition-refuted.wf",
         rejected: br#"fn small() -> result: u64 pure contract {

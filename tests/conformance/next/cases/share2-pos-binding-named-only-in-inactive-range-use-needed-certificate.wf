@@ -1,0 +1,27 @@
+fn certify<T: copy>(value: T, p: u64, k: u64, j: u64, n: u64) -> result: u8 pure waits contract {
+  requires n <= 1000_u64;
+  requires k <= 1000_u64;
+  requires p < k;
+  requires j < n;
+  requires forall reflexive(q in 0_u64..1_u64): value <= value;
+} {
+  doc "The target needs the product step: n times (p < k) gives n * p + n <= n * k, and j < n closes it. The atomic binding is named only in the use of the range requirement, which is inactive at Bool.";
+  let span = n * k;
+  let base = n * p;
+  let keys = key_set_new(capacity: 1_u64);
+  let store = shared_new::<KeySet>(value: move keys);
+  atomic t = &store {
+    invariant combined: base + j < span {
+      use n times (p < k);
+      use (j < n);
+      use reflexive(t^.len);
+    }
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let value = True();
+  let code = certify::<Bool>(value: value, p: 1_u64, k: 2_u64, j: 3_u64, n: 4_u64);
+  return std::process::exit_status(code: code);
+}

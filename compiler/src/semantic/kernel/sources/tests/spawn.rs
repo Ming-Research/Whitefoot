@@ -46,7 +46,7 @@ impl Derivation for Relations {
         Ok(Some(Judged {
             outcome: judgment.outcome,
             residual: judgment.residual,
-            endpoint: None,
+            endpoint: None, conclusion: None,
         }))
     }
 

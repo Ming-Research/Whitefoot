@@ -1,0 +1,17 @@
+struct Rows {
+  items: Array<u64, 4>;
+}
+
+fn needs(rows: Rows) -> result: unit pure contract {
+  requires forall zero(k in 0_u64..4_u64): rows.items[k] == 0_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Every element is 0. The requirement reads the parameter's field directly.";
+  let items = array_filled::<u64, 4>(value: 0_u64);
+  let rows = Rows(items: items);
+  needs(rows: rows);
+  return std::process::exit_status(code: 0_u8);
+}
