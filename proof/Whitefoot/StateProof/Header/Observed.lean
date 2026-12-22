@@ -407,6 +407,10 @@ def slotOf (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (w : Option Owned
       if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
     else σ.slot ty a z
 
+/-- The slot a selector names, where a projection has it. -/
+def storedOf (projected : Bool) (w : Option Owned) (k : Nat) : Option Nat :=
+  w.bind fun a => if projected then (if k < a.partCount then some k else none) else some k
+
 /-- The path of a slot. -/
 def slotAt (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (k : Nat) : Path :=
   if projected then [k] else σ.toRelSetting.slotPath ty k
@@ -415,22 +419,23 @@ def slotAt (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (k : Nat) : Path 
 def countOf (σ : StateSetting) (projected : Bool) (ty : σ.Ty) (w : Option Owned) : Option Int :=
   w.bind fun a => if projected then some (Int.ofNat a.partCount) else σ.measure ty "len" a
 
-/-- The positions a selector gives. -/
-def offsetsOf (σ : StateSetting) (idx : String → Option Int) (projected : Bool) (ty : σ.Ty) (w : Option Owned)
+/-- The positions a selector gives: an interval's offsets, any other
+selector's slots. -/
+def positionsOf (σ : StateSetting) (idx : String → Option Int) (projected : Bool) (ty : σ.Ty) (w : Option Owned)
     (sel : SRowSelection) : Option (List Nat) :=
   w.bind fun a => match sel with
     | .interval lo hi => do
       let l ← idx lo
       let h ← idx hi
       if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-    | _ => σ.rowOffsets (if projected then σ.projectionTy ty else ty) a sel idx
+    | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
 
 /-- The layout words a selector reads: an interval's positions read none. -/
-def offsetWords (σ : StateSetting) (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
+def positionWords (σ : StateSetting) (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
     (sel : SRowSelection) : List ObservedPart :=
   match sel with
   | .interval .. => []
-  | _ => layoutWords σ projected base ty w (.offsets sel)
+  | _ => layoutWords σ projected base ty w (.rowSlots sel)
 
 /-- What follows the layout words of an index: the slot's mark and what lies
 below it, or the mark of no slot. -/
@@ -535,14 +540,18 @@ theorem step_every (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option 
 theorem step_group (sel : SRowSelection) (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned)
     (projected : Bool) :
     observePath σ idx (.group sel :: o) base ty w projected =
-      offsetWords σ projected base ty w sel ++
-        (match offsetsOf σ idx projected ty w sel with
+      positionWords σ projected base ty w sel ++
+        (match positionsOf σ idx projected ty w sel with
           | none => [{ absentPart base with typed := false }]
-          | some ks => absentPart base :: ks.flatMap fun k =>
-              observePath σ idx (.index (Int.ofNat k) :: o) base ty w projected) := by
+          | some ks => absentPart base :: ks.flatMap fun k => selectedParts σ idx o base ty w projected sel k) := by
   first
     | rfl
-    | (cases sel <;> first | rfl | (simp only [observePath]; rfl))
+    | (cases sel <;> first
+        | rfl
+        | (simp only [observePath]; rfl)
+        | (rw [observePath]
+           simp only [positionWords, positionsOf, selectedParts, storedParts, absentPart]
+           rfl))
 
 /-! ## Dividing equal observations -/
 
@@ -571,14 +580,14 @@ theorem layoutWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Opt
       rw [← he]
       exact List.prefix_append base r
 
-theorem offsetWords_descriptor (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (sel : SRowSelection) : ∀ p ∈ offsetWords σ projected base ty w sel, p.descriptor = true := by
+theorem positionWords_descriptor (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
+    (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, p.descriptor = true := by
   cases sel with
   | interval => exact fun _ h => nomatch h
   | _ => exact layoutWords_descriptor projected base ty w _
 
-theorem offsetWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (sel : SRowSelection) : ∀ p ∈ offsetWords σ projected base ty w sel, base <+: p.path := by
+theorem positionWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
+    (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, base <+: p.path := by
   cases sel with
   | interval => exact fun _ h => nomatch h
   | _ => exact layoutWords_below projected base ty w _
@@ -658,9 +667,9 @@ theorem observe_first : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w 
       exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_refl _)
     | group sel =>
       rw [step_group]
-      cases offsetsOf σ idx false ty w sel with
-      | none => exact words base _ _ _ (offsetWords_below false base ty w sel) (List.prefix_refl _)
-      | some ks => exact words base _ _ _ (offsetWords_below false base ty w sel) (List.prefix_refl _)
+      cases positionsOf σ idx false ty w sel with
+      | none => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
+      | some ks => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
     | measure m =>
       rw [step_measure]
       exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_append _ _)
@@ -731,6 +740,70 @@ theorem index_divides {o : ObservationPath}
     | some k =>
       simp only [slotTail]
       rw [ih _ _ _ _ _ _ (h3 k hs)]
+
+theorem stored_some (o : ObservationPath) (base : Path) (ty el : σ.Ty) (w : Option Owned) (projected : Bool) (k : Nat)
+    (h : σ.element ty = some el) :
+    storedParts σ idx o base ty w projected k =
+      slotTail base (storedOf projected w k) fun k =>
+        observePath σ idx o (base ++ slotAt σ projected ty k) el (w.bind fun a => a.at? (slotAt σ projected ty k))
+          false := by
+  unfold storedParts
+  rw [h]
+  rfl
+
+/-- `slotTail_divide` where no layout words come first. -/
+theorem tail_divide {base : Path} {R R' : List ObservedPart} {s s' : Option Nat} {c c' : Nat → List ObservedPart}
+    (h : slotTail base s c ++ R = slotTail base s' c' ++ R') : s = s' ∧ ∀ k, s = some k → c k ++ R = c' k ++ R' :=
+  (slotTail_divide (D := []) (D' := []) (fun _ h => nomatch h) (fun _ h => nomatch h)
+    (by simpa only [List.nil_append] using h)).2
+
+/-- `index_divides` for elements a selector names by their slots. -/
+theorem stored_divides {o : ObservationPath}
+    (ih : ∀ (base : Path) (ty : σ.Ty) (a b : Option Owned) (R R' : List ObservedPart),
+      observePath σ idx o base ty a false ++ R = observePath σ idx o base ty b false ++ R' →
+        observePath σ idx o base ty a false = observePath σ idx o base ty b false)
+    (projected : Bool) (base : Path) (ty : σ.Ty) (a b : Option Owned) (i j : Nat) (R R' : List ObservedPart)
+    (h : storedParts σ idx o base ty a projected i ++ R = storedParts σ idx o base ty b projected j ++ R') :
+    storedParts σ idx o base ty a projected i = storedParts σ idx o base ty b projected j := by
+  cases he : σ.element ty with
+  | none => rw [stored_none idx o base ty a projected i he, stored_none idx o base ty b projected j he]
+  | some el =>
+    rw [stored_some idx o base ty el a projected i he, stored_some idx o base ty el b projected j he] at h ⊢
+    obtain ⟨h2, h3⟩ := tail_divide h
+    rw [← h2]
+    cases hs : storedOf projected a i with
+    | none => rfl
+    | some k =>
+      simp only [slotTail]
+      rw [ih _ _ _ _ _ _ (h3 k hs)]
+
+theorem selected_divides {o : ObservationPath}
+    (ih : ∀ (base : Path) (ty : σ.Ty) (a b : Option Owned) (R R' : List ObservedPart),
+      observePath σ idx o base ty a false ++ R = observePath σ idx o base ty b false ++ R' →
+        observePath σ idx o base ty a false = observePath σ idx o base ty b false)
+    (projected : Bool) (base : Path) (ty : σ.Ty) (a b : Option Owned) (sel : SRowSelection) (i j : Nat)
+    (R R' : List ObservedPart)
+    (h : selectedParts σ idx o base ty a projected sel i ++ R = selectedParts σ idx o base ty b projected sel j ++ R') :
+    selectedParts σ idx o base ty a projected sel i = selectedParts σ idx o base ty b projected sel j := by
+  cases sel with
+  | interval => exact index_divides idx ih projected base ty a b _ _ R R' h
+  | _ => exact stored_divides idx ih projected base ty a b i j R R' h
+
+theorem selected_nonempty (sel : SRowSelection) (k : Nat) (o : ObservationPath) (base : Path) (ty : σ.Ty)
+    (w : Option Owned) (projected : Bool) : selectedParts σ idx o base ty w projected sel k ≠ [] := by
+  have stored : storedParts σ idx o base ty w projected k ≠ [] := by
+    cases he : σ.element ty with
+    | none =>
+      rw [stored_none idx o base ty w projected k he]
+      exact fun h => nomatch h
+    | some el =>
+      rw [stored_some idx o base ty el w projected k he]
+      cases storedOf projected w k with
+      | none => exact fun h => nomatch h
+      | some k => exact fun h => nomatch h
+  cases sel with
+  | interval => exact index_nonempty idx _ o base ty w projected
+  | _ => exact stored
 
 theorem flatMap_eq {f g : Nat → List ObservedPart} : ∀ {l : List Nat}, (∀ k ∈ l, f k = g k) →
     l.flatMap f = l.flatMap g
@@ -929,6 +1002,39 @@ theorem index_mix (laws : StateLaws σ) {o : ObservationPath} (ih : Keeps σ idx
       simp only [slotTail, Option.bind_some]
       rw [ih _ _ _ _ _ (hm.at (slotAt σ projected ty k)) hc]
 
+/-- `index_mix` for elements a selector names by their slots. -/
+theorem stored_mix {o : ObservationPath} (ih : Keeps σ idx o) (projected : Bool) (base : Path) (ty : σ.Ty)
+    {a b c : Owned} (hm : Mix a b c) (hh : SameHeader a c) (i j : Nat)
+    (h : storedParts σ idx o base ty (some a) projected i = storedParts σ idx o base ty (some b) projected j) :
+    storedParts σ idx o base ty (some c) projected i = storedParts σ idx o base ty (some a) projected i := by
+  cases he : σ.element ty with
+  | none => rw [stored_none idx o base ty _ projected i he, stored_none idx o base ty _ projected i he]
+  | some el =>
+    rw [stored_some idx o base ty el (some a) projected i he, stored_some idx o base ty el (some b) projected j he] at h
+    rw [stored_some idx o base ty el (some c) projected i he, stored_some idx o base ty el (some a) projected i he]
+    have h := congrArg (fun l => l ++ ([] : List ObservedPart)) h
+    obtain ⟨_, h3⟩ := tail_divide h
+    have hc : storedOf projected (some c) i = storedOf projected (some a) i := by
+      unfold storedOf
+      simp only [Option.bind_some, hh.2]
+    rw [hc]
+    cases hs : storedOf projected (some a) i with
+    | none => rfl
+    | some k =>
+      have hk := h3 k hs
+      rw [List.append_nil, List.append_nil] at hk
+      simp only [slotTail, Option.bind_some]
+      rw [ih _ _ _ _ _ (hm.at (slotAt σ projected ty k)) hk]
+
+theorem selected_mix (laws : StateLaws σ) {o : ObservationPath} (ih : Keeps σ idx o) (projected : Bool)
+    (base : Path) (ty : σ.Ty) {a b c : Owned} (hm : Mix a b c) (hh : SameHeader a c) (sel : SRowSelection) (i j : Nat)
+    (h : selectedParts σ idx o base ty (some a) projected sel i =
+      selectedParts σ idx o base ty (some b) projected sel j) :
+    selectedParts σ idx o base ty (some c) projected sel i = selectedParts σ idx o base ty (some a) projected sel i := by
+  cases sel with
+  | interval => exact index_mix idx laws ih projected base ty hm hh _ _ h
+  | _ => exact stored_mix idx ih projected base ty hm hh i j h
+
 /-- Where two contents are observed alike, so is every mix of them. -/
 theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o →
     ∀ (projected : Bool) (base : Path) (ty : σ.Ty) (a b c : Option Owned),
@@ -1044,9 +1150,9 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
       have hdiv := observe_divides (σ := σ) idx o hd
       have hk := below (noGroup_divides hd)
       rw [step_group, step_group] at h ⊢
-      have hw : offsetWords σ projected base ty (some a) sel = offsetWords σ projected base ty (some b) sel →
-          offsetWords σ projected base ty (some c) sel = offsetWords σ projected base ty (some a) sel ∧
-          offsetsOf σ idx projected ty (some c) sel = offsetsOf σ idx projected ty (some a) sel := by
+      have hw : positionWords σ projected base ty (some a) sel = positionWords σ projected base ty (some b) sel →
+          positionWords σ projected base ty (some c) sel = positionWords σ projected base ty (some a) sel ∧
+          positionsOf σ idx projected ty (some c) sel = positionsOf σ idx projected ty (some a) sel := by
         intro h1
         cases projected with
         | true =>
@@ -1054,19 +1160,19 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
           obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 he
           cases sel with
           | interval => exact ⟨rfl, rfl⟩
-          | _ => exact ⟨rfl, (laws.projection_offsets ty el a c _ idx he hh.2).symm⟩
+          | _ => exact ⟨rfl, (laws.projection_row_slots ty el a c _ idx he hh.2).symm⟩
         | false =>
           cases sel with
           | interval => exact ⟨rfl, rfl⟩
           | _ =>
             obtain ⟨hs, hw⟩ := layout_mix laws hm hh base ty _ _ h1
             exact ⟨hw, (hs.2 idx).symm⟩
-      have ha := offsetWords_descriptor (σ := σ) projected base ty (some a) sel
-      have hb := offsetWords_descriptor (σ := σ) projected base ty (some b) sel
-      cases hka : offsetsOf σ idx projected ty (some a) sel with
+      have ha := positionWords_descriptor (σ := σ) projected base ty (some a) sel
+      have hb := positionWords_descriptor (σ := σ) projected base ty (some b) sel
+      cases hka : positionsOf σ idx projected ty (some a) sel with
       | none =>
         rw [hka] at h hw
-        cases hkb : offsetsOf σ idx projected ty (some b) sel with
+        cases hkb : positionsOf σ idx projected ty (some b) sel with
         | none =>
           rw [hkb] at h
           obtain ⟨h1, _, _⟩ := words_divide ha hb rfl rfl h
@@ -1077,7 +1183,7 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
           exact nomatch congrArg ObservedPart.typed h2
       | some l =>
         rw [hka] at h hw
-        cases hkb : offsetsOf σ idx projected ty (some b) sel with
+        cases hkb : positionsOf σ idx projected ty (some b) sel with
         | none =>
           rw [hkb] at h
           obtain ⟨_, h2, _⟩ := words_divide ha hb rfl rfl h
@@ -1088,11 +1194,11 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
           rw [(hw h1).1, (hw h1).2]
           dsimp only
           have he := group_divides
-            (fun i j => index_divides idx hdiv projected base ty (some a) (some b) (Int.ofNat i) (Int.ofNat j))
-            (fun i => index_nonempty idx (Int.ofNat i) o base ty (some a) projected) l l' h3
+            (fun i j => selected_divides idx hdiv projected base ty (some a) (some b) sel i j)
+            (fun i => selected_nonempty idx sel i o base ty (some a) projected) l l' h3
           rw [flatMap_eq fun i hi => by
             obtain ⟨j, hj⟩ := he i hi
-            exact index_mix idx laws hk projected base ty hm hh _ _ hj]
+            exact selected_mix idx laws hk projected base ty hm hh sel _ _ hj]
     | measure m =>
       cases projected with
       | true =>

@@ -1437,10 +1437,10 @@ structure StateLaws (σ : StateSetting) : Prop where
     a.tag? = b.tag? → a.partCount = b.partCount →
     (∀ p ∈ layoutPaths σ ty a q, a.at? p = b.at? p) → SameLayout σ ty a b q
   /-- A selector admitted on a range uses the ordered capture and
-  positions. Its logical offsets cannot depend on the selected values. -/
-  projection_offsets : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
+  positions. The elements it names cannot depend on the selected values. -/
+  projection_row_slots : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
     σ.element ty = some el → a.partCount = b.partCount →
-    σ.rowOffsets (σ.projectionTy ty) a sel idx = σ.rowOffsets (σ.projectionTy ty) b sel idx
+    σ.rowSlots (σ.projectionTy ty) a sel idx = σ.rowSlots (σ.projectionTy ty) b sel idx
   /-- L3 supplies a logical slot map for the private projection of
   an element sequence. No fact about the base's layout follows. -/
   projection_slots : ∀ (ty el : σ.Ty), σ.element ty = some el →
@@ -1455,9 +1455,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
-  /-- A value's slots lie below its measure `len`, and finding that a
-  position lies outside reads what the measure reads (L3). A position a
-  formal widens is compared at the offsets below the length alone. -/
+  /-- A subscript outside the measure `len` selects no slot, and finding
+  that reads what the measure reads (L3). A position a formal widens is
+  compared at the offsets below the length alone. The value may have slots
+  past its length, which only a row names (`rowSlots`). -/
   slot_outside : ∀ (ty el : σ.Ty) (a : Owned) (z : Int), σ.element ty = some el →
     (∀ n, σ.measure ty "len" a = some n → ¬ (0 ≤ z ∧ z < n)) →
     σ.slot ty a z = none ∧ σ.layoutSupport ty a (.slot z) = σ.layoutSupport ty a (.measure "len")

@@ -2591,7 +2591,7 @@ def gConstant : String → Option (T × Option Int)
   | _ => none
 
 def cxGroup : StateSetting :=
-  { cx with element := gElement, slotsPath := gSlotsPath, slot := gSlot, rowOffsets := gOffsets,
+  { cx with element := gElement, slotsPath := gSlotsPath, slot := gSlot, rowSlots := gOffsets,
             constant := gConstant, measurePath := fun _ _ _ => none }
 
 def ty : cxGroup.Ty := T.projection T.pair
@@ -8429,7 +8429,7 @@ def lastHi : RowRegion := { path := [], selection := .window "last", suffix := [
 def env (row : RowRegion) : StateSetting :=
   { cx with
     rowWrites := fun _ => [("p", row)]
-    rowOffsets := fun _ _ sel _ => if sel == .window "last" then some [1] else none }
+    rowSlots := fun _ _ sel _ => if sel == .window "last" then some [1] else none }
 def refTy := T.ref (T.arr T.pair)
 def caller (row : RowRegion) : State (env row) := ({} : State (env row)).applyAll
   [.lit "pairs" OverlappingActuals.pairArray (T.arr T.pair), .declare "xs" "xs" "pairs" "xs0",
@@ -8461,14 +8461,14 @@ end SelectorSuffix
 A subscript selects a slot below `len`, as `StateLaws.slot_outside` states. A
 row's window part `next` is the slot at `len`, and a run of segments holds
 more elements than its `len`, which counts its segments. The setting `env`
-meets that law on both contents, and `RowRegion.places` resolves a row's
-offsets by the same map `slot`. So a write of `next` names no slot, a write of
-the second of two segments of two elements names none, and one of `all` names
-the first two of the four elements. With a map that is not bounded, which the
-law excludes, `next` names its slot. -/
+meets that law on both contents. While `RowRegion.places` resolved a row's
+positions by the subscript's map, a write of `next` named no slot, a write of
+the second of two segments of two elements named none, and one of `all` named
+the first two of the four elements. The setting's `rowSlots` now names the
+slots themselves, the start of a circular buffer applied. -/
 namespace RowStorage
 
-def offsets : T → Owned → SRowSelection → (String → Option Int) → Option (List Nat) := fun _ w sel idx =>
+def slotsOf : T → Owned → SRowSelection → (String → Option Int) → Option (List Nat) := fun _ w sel idx =>
   match sel with
   | .window "next" => match w.at? [Layout.len], w.at? [Layout.cap], w.at? [Layout.head] with
     | some (.int _ _ n), some (.int _ _ c), some (.int _ _ h) => some [(h.toNat + n.toNat) % c.toNat]
@@ -8480,12 +8480,10 @@ def offsets : T → Owned → SRowSelection → (String → Option Int) → Opti
   | _ => none
 def env : StateSetting :=
   { cx with
-    rowOffsets := offsets
+    rowSlots := slotsOf
     layoutSupport := fun _ _ q => match q with
-      | .offsets _ => [[Layout.cap], [Layout.head]]
+      | .rowSlots _ => [[Layout.cap], [Layout.head]]
       | _ => [] }
-def unbounded : StateSetting :=
-  { env with toRelSetting := { env.toRelSetting with slot := fun _ _ z => if 0 ≤ z then some z.toNat else none } }
 /-- One filled slot of two. -/
 def window : Owned := .agg false 0 (Parts.ofList
   [some (u 1), some (u 2), some (u 0), some (.agg false 0 (Parts.ofList [some (u 5), none]))])
@@ -8506,8 +8504,6 @@ def at' (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
 #guard places env ring T.wordStorage (.window "next") == some [at' 0]
 #guard places env segments T.wordStorage (.segment "k") == some [at' 2, at' 3]
 #guard places env segments T.wordStorage .all == some [at' 0, at' 1, at' 2, at' 3]
-#guard places unbounded window T.wordStorage (.window "next") == some [at' 1]
-#guard places unbounded segments T.wordStorage (.segment "k") == some [at' 2, at' 3]
 
 end RowStorage
 

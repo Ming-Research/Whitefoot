@@ -536,7 +536,6 @@ def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationP
   steps r.path ++ (match r.selection with
     | .whole => []
     | .measure m => [.measure m]
-    | .all => [.every]
     | sel => [.group sel]) ++ steps r.suffix
 
 /-- A terminal content or measure, or the support of a selection.
@@ -569,7 +568,7 @@ def SameLayout (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) 
   layoutPaths σ ty a q = layoutPaths σ ty b q ∧
     match q with
     | .slot z => σ.slot ty a z = σ.slot ty b z
-    | .offsets sel => ∀ idx, σ.rowOffsets ty a sel idx = σ.rowOffsets ty b sel idx
+    | .rowSlots sel => ∀ idx, σ.rowSlots ty a sel idx = σ.rowSlots ty b sel idx
     | .measure m => σ.measurePath ty a m = σ.measurePath ty b m ∧ σ.measure ty m a = σ.measure ty m b
 
 def observePath (σ : StateSetting) (idx : String → Option Int) :
@@ -594,17 +593,24 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         if projected then [] else
           (layoutPaths σ ty a q).map fun p =>
             ({ path := path ++ p, value := a.at? p, support := true, descriptor := true } : ObservedPart)
+    let atSlot := fun (slot : Option Nat) (el : σ.Ty) =>
+      match slot with
+      | some i => { absent with number := some (Int.ofNat i) } ::
+          under (if projected then [i] else σ.toRelSetting.slotPath ty i) el
+      | none => [absent]
     let atIndex := fun (z : Int) =>
       match w, σ.element ty with
       | some a, some el =>
         let slot := if projected then
             if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none
           else σ.slot ty a z
-        dependencies (.slot z) ++ (match slot with
-        | some i => { absent with number := some (Int.ofNat i) } ::
-            under (if projected then [i] else σ.toRelSetting.slotPath ty i) el
-        | none => [absent])
+        dependencies (.slot z) ++ atSlot slot el
       | _, _ => [absent]
+    let atStored := fun (i : Nat) =>
+      match σ.element ty with
+      | none => [absent]
+      | some el =>
+        atSlot (w.bind fun a => if projected then (if i < a.partCount then some i else none) else some i) el
     match step with
     | .missing => [{ absent with typed := false }]
     | .field f =>
@@ -638,13 +644,15 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
           let l ← idx lo
           let h ← idx hi
           if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
-        | _ => σ.rowOffsets (if projected then σ.projectionTy ty else ty) a sel idx
+        | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
       let deps := match sel with
         | .interval .. => []
-        | _ => dependencies (.offsets sel)
+        | _ => dependencies (.rowSlots sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
-      | some offsets => absent :: offsets.flatMap fun i => atIndex (Int.ofNat i))
+      | some positions => absent :: positions.flatMap fun i => match sel with
+        | .interval .. => atIndex (Int.ofNat i)
+        | _ => atStored i)
 
 /-- Resolve the logical slot before appending its physical suffix.
 A range's own length and offset bounds depend only on its capture. -/

@@ -83,7 +83,7 @@ needs one takes `StateLaws` whole.
 | `variants` | a value of a type with variants holds one of them | L3 |
 | `variants_distinct` | each variant name occurs once in the type's list, by TYPE-6 | L3, from L13's inventory |
 | `layout_stable` | Preserving the tag, part count and each descriptor at its old path preserves the support paths and lookup result, including failure, for a slot, group or measure. | L3, with L6's selector interpretation |
-| `projection_offsets` | Group offsets on the private projection depend only on its length and supplied arguments. | L3 and L6 |
+| `projection_row_slots` | The elements a row's selector names on the private projection depend only on its length and supplied arguments. | L3 and L6 |
 | `projection_slots` | The private type keeps the element type, has no range or variants and uses logical offsets within the projection. | L3 |
 | `row_facts_stable`, `measure_facts_stable` | Stable operands and results give stable facts. | L5 for rows, L3 for measures |
 | `parts` | a part of a value of a type, along `walkPath`, is a value of the part's type | L3 |
@@ -93,7 +93,7 @@ needs one takes `StateLaws` whole.
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
 | `int_no_referent` | an integer type has no referent, so formation refuses a referent selection of a range clause's bound variable | L3 |
 | `element_len` | a type with elements has the measure `len`, so a range's length read has a type wherever its elements do | L3 |
-| `slot_outside` | a position outside the measure `len` selects no slot, and that lookup reads only what the measure reads, so the offsets below the length are all a widened position can select | L3 |
+| `slot_outside` | a subscript outside the measure `len` selects no slot, and that lookup reads only what the measure reads, so the offsets below the length are all a widened position can select. A storage may have slots past `len`, which only a row names (`rowSlots`) | L3 |
 
 The three naming laws (`row_facts_names`, `measure_facts_names`,
 `const_names`) are what the transfers need to keep a state well formed:
@@ -1316,9 +1316,12 @@ and end the path. An interval, page, segment, window part or all
 elements takes the suffix at the element type. `rowPlaces` checks
 that the selected physical places agree with the version addresses.
 L3 supplies the type and slot layout, the measure's supporting word
-(`measurePath`) and the meaning of page, segment and window
-positions (`rowOffsets` with L6). An interval takes its two frozen
-arguments. For a group, `Ver.region` reads one input in version
+(`measurePath`) and the storage slots that a page, a segment, a window
+part or all elements name (`rowSlots` with L6). These are slots, not
+offsets: `next` of a window and most elements of a run of segments lie
+past what a subscript can select. L3 applies the start of a circular
+buffer there and lists it in `layoutSupport`. An interval takes its two
+frozen arguments as offsets, which REF-4 bounds by `len`. For a group, `Ver.region` reads one input in version
 coordinates. `RangeSource.applyRegion` copies only the selected
 descendants from it. The callee's return store supplies this input.
 
@@ -1512,7 +1515,7 @@ place and requires full separation. Apply `layout_stable` at the old
 support paths to get the same support and result, including failure.
 Iterate down the path, then apply the ordinary or projected update
 lemma at the leaf. On a private projection the capture fixes the count
-and slot order, and `projection_offsets` fixes group offsets. After the
+and slot order, and `projection_row_slots` fixes what a group names. After the
 slot, use the ordinary layout again. `RowRegion.places` excludes support
 words from the actual write. The comparison protects those words as
 reads. This lets a write to an unrelated sibling proceed.
@@ -1721,9 +1724,10 @@ element of the private vector. No further counterexample was found.
 ### The values a point reads (item 1689)
 
 `valuesForCovered` (`StateProof/ValuesFor.lean`) proves `ValuesForCovered`
-with no premise. Instances found seven faults on the way, each in a statement,
-a definition or a law of the model and none in a rule of the specification.
-Each has a section in `Fixtures/StateCounterexamples.lean`.
+with no premise. Eight instances on the way led to seven corrections, each of
+a statement, a definition or a law of the model and none of a rule of the
+specification. `UnobservedPosition` and `ForeignParameters` share one
+correction. Each instance has a section in `Fixtures/StateCounterexamples.lean`.
 
 | Section | What failed | The correction |
 | --- | --- | --- |
@@ -1731,9 +1735,10 @@ Each has a section in `Fixtures/StateCounterexamples.lean`.
 | `UnobservedPosition` | A kept position may read another referent, whose entry version agrees with the store only at what its own formal observes. That formal observed nothing, the referent moved from 0 to 1, and the read gave 7 for 9. | `positionsKept` asks that the formal of each referent the position reads observe that read. |
 | `ForeignParameters` | That formal lists the read but freezes a name in it by a parameter the other formal does not have, so it compares another position. | `positionsKept` asks that both formals have one parameter list. |
 | `ForeignReferent` | That formal lists the read but observes its referent at another type than the reference's, where the read observes nothing. | `positionsKept` asks that the two types be the same. |
-| `SlotPastLength` | A position a formal does not freeze is compared at the offsets below the measure `len`, and no law said that a value has no slot past it. | The law `StateLaws.slot_outside`. |
+| `SlotPastLength` | A position a formal does not freeze is compared at the offsets below the measure `len`, and no law said that a subscript selects no slot past it. | The law `StateLaws.slot_outside`. |
 | `EntryRetyped` | An entry version `valuesFor` is given could have another type than its root's current version, at which the reference's path is resolved. | The statement asks that the two types be the same. Every caller passes versions that have it: `entryRoots` gives a root one version. |
 | `UnobservedContent` | A formal's observation below a selection that fails is the same of every content and of none, so a version with no content, or with one outside its type's range, agreed with a store that holds a value. | `formalAgreement` asks of an observed referent that is no range that the version have a content exactly where the store does, and that both lie in their type's range. |
+| `RowStorage` | A row's positions were resolved by the subscript's slot map, which `slot_outside` bounds by `len`. A write of a window's `next`, or of the second of two segments of two elements, named no slot, and one of all elements of that run named two of the four. The last was so before the law too. | The setting's `rowSlots` names storage slots, for all elements as for the other selectors, and `observePath` goes straight to them. |
 
 `MovingIndex` is unchanged and passes: `positionsKept` refused its position by
 the version of the referent, and still does.
@@ -1768,7 +1773,7 @@ on `e2661d301`, a
 commit made for that run), and three of `UnobservedContent` alone before its
 correction
 ([run 51153197611](https://github.com/Ming-Research/Whitefoot/actions/runs/51153197611)
-on `8c9044402`). With all seven corrections the fixture builds, every guard
+on `8c9044402`). With the corrections of these seven sections the fixture builds, every guard
 passing
 ([run 51165715735](https://github.com/Ming-Research/Whitefoot/actions/runs/51165715735)
 on `ddebaa20b`, whose check failed at one step of the proof in

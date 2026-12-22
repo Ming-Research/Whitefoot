@@ -108,6 +108,55 @@ theorem observe_slot (i : String → Option Int) (z : Int) (o : ObservationPath)
   simp only [h]
   rfl
 
+/-- What a row's selector lists of the element at the slot `k` it names. -/
+def storedParts (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path)
+    (ty : σ.Ty) (w : Option Owned) (projected : Bool) (k : Nat) : List ObservedPart :=
+  match σ.element ty with
+  | none => [absentPart base]
+  | some el =>
+    match (w.bind fun a => if projected then (if k < a.partCount then some k else none) else some k) with
+    | some k => { absentPart base with number := some (Int.ofNat k) } ::
+        observePath σ i o (base ++ (if projected then [k] else σ.toRelSetting.slotPath ty k)) el
+          (w.bind fun a => a.at? (if projected then [k] else σ.toRelSetting.slotPath ty k)) false
+    | none => [absentPart base]
+
+/-- What a group lists of the element at one of its positions: an interval's
+is a subscript, any other selector's a slot. -/
+def selectedParts (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path)
+    (ty : σ.Ty) (w : Option Owned) (projected : Bool) (sel : SRowSelection) (k : Nat) : List ObservedPart :=
+  match sel with
+  | .interval .. => observePath σ i (.index (Int.ofNat k) :: o) base ty w projected
+  | _ => storedParts σ i o base ty w projected k
+
+theorem stored_none (i : String → Option Int) (o : ObservationPath) (base : Path) (ty : σ.Ty)
+    (w : Option Owned) (projected : Bool) (k : Nat) (h : σ.element ty = none) :
+    storedParts σ i o base ty w projected k = [absentPart base] := by
+  unfold storedParts
+  rw [h]
+
+theorem stored_whole (i : String → Option Int) (o : ObservationPath) (base : Path) (ty el : σ.Ty)
+    (a : Owned) (k : Nat) (h : σ.element ty = some el) :
+    storedParts σ i o base ty (some a) false k =
+      { absentPart base with number := some (Int.ofNat k) } ::
+        observePath σ i o (base ++ σ.toRelSetting.slotPath ty k) el (a.at? (σ.toRelSetting.slotPath ty k)) false := by
+  unfold storedParts
+  rw [h]
+  rfl
+
+theorem stored_range (i : String → Option Int) (o : ObservationPath) (ty el : σ.Ty) (a : Owned) (k : Nat)
+    (h : σ.element ty = some el) :
+    storedParts σ i o [] ty (some a) true k =
+      if k < a.partCount then
+        { absentPart [] with number := some (Int.ofNat k) } :: observePath σ i o [k] el (a.at? [k]) false
+      else [absentPart []] := by
+  unfold storedParts
+  rw [h]
+  by_cases hc : k < a.partCount
+  · rw [ite_eq_left hc]
+    simp only [Option.bind_some, ite_eq_left hc, ↓reduceIte] <;> rfl
+  · rw [ite_eq_right hc]
+    simp only [Option.bind_some, ite_eq_right hc, ↓reduceIte] <;> rfl
+
 theorem observe_missing (i : String → Option Int) (o : ObservationPath) (base : Path)
     (ty : σ.Ty) (w : Option Owned) (projected : Bool) :
     observePath σ i (.missing :: o) base ty w projected = [{ absentPart base with typed := false }] := by
