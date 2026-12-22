@@ -1369,7 +1369,7 @@ private theorem covered_type {c : Ctx Ty} {l : Leaf Ty} {v : Option Nat}
         · simp only [armFieldsTyped, ty, Option.bind_some, ite_eq_right struct, Bool.false_eq_true] at typed
       | some v =>
         cases el : (c.tc.elem t).isNone with
-        | false => simp [armFieldsTyped, ty, el] at typed
+        | false => simp only [armFieldsTyped, ty, Option.bind_some, el, Bool.false_eq_true, ite_false] at typed
         | true =>
         cases fields : (c.tc.variants t)[v]? with
         | none => simp [armFieldsTyped, ty, fields] at typed
