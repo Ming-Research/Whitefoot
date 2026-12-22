@@ -155,11 +155,13 @@ theorem selFacts_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} {us : Li
 /-! ## The premise on a formal's own whole selection -/
 
 /-- What a formal's own whole selection gives, as `LegSource.own` asks it of
-each state the reads pass: a content of the version that `P` holds of. -/
+each state the reads pass: a content of the version that `P` holds of, where the
+reference has the target's type and the store holds what it selects. -/
 def OwnOk (st s : State σ) (v : SValuation) (now : Store) (R : List ReadUse) (x ver : String) (h : Held)
     (target : σ.Ty) (P : Owned → Prop) : Prop :=
   ∀ (t : State σ) (m : ReadMap) (ref tv : String) (tg : RefTarget) (p : Place) (baseTy : σ.Ty),
     Grow st t → Grow t s → m.requests = some R → contentIn (evalAll σ v s) (t.canon ref) = some h →
+    (s.tyOf (t.canon ref)).bind σ.referent = some target → ∀ W, captureContents now h = some W →
     tg ∈ st.targetsOf st.nodes.length ver → v.place tg.root = some p → st.rootVer tg.root = some tv →
     st.tyOf tv = some baseTy →
     SourceAt (evalAll σ v s) now (s.projectionOf tg.root) p baseTy target tg h → tg.path = [] →
@@ -215,9 +217,9 @@ theorem point_leg (C : AroundPoint st s v a)
       RootAgreement s (evalAll σ v s) a.entry a.store r ver p)
     (F : SelFacts st v f (legStore a) R x ver h target) (O : OwnOk st s v a.store R x ver h target P)
     {t : State σ} (hst : Grow st t) {ref : String} (href : t.has ref = true)
-    (hcn : contentIn (evalAll σ v s) ref = some h) {m : ReadMap} (hreq : m.requests = some R)
-    {tg : RefTarget} (hs : st.singleTarget ver = some tg) {tv : String} (hr0 : st.rootVer tg.root = some tv)
-    {b : Bool} {lv name : String}
+    (hcn : contentIn (evalAll σ v s) ref = some h) (hrt : (s.tyOf ref).bind σ.referent = some target)
+    {m : ReadMap} (hreq : m.requests = some R) {tg : RefTarget} (hs : st.singleTarget ver = some tg) {tv : String}
+    (hr0 : st.rootVer tg.root = some tv) {b : Bool} {lv name : String}
     (hlv : if b = true then lv = entryVerName tg.root ∧ st.isVer lv = true ∧ st.tyOf lv = st.tyOf tv else lv = tv) :
     LegOk t s v f a.entry m x ref tg target b true lv name h (readW (legStore a) h b) (fun W' => b = false ∧ P W') := by
   rcases F.leg b with h0 | ⟨W, hW, hin, htyped, hsel⟩
@@ -288,8 +290,8 @@ theorem point_leg (C : AroundPoint st s v a)
           subst hwhole
           have hv : lv = tv' := hlv
           subst hv
-          obtain ⟨W', q1, q2⟩ := O t' _ ref lv tg' pl baseTy hst' h2 hreq (by rw [hself]; exact hcn) hmem' hp hr0 hb0
-            hSA hpath hvr hks
+          obtain ⟨W', q1, q2⟩ := O t' _ ref lv tg' pl baseTy hst' h2 hreq (by rw [hself]; exact hcn)
+            (by rw [hself]; exact hrt) W hW hmem' hp hr0 hb0 hSA hpath hvr hks
           exact ⟨W', ⟨rfl, q1⟩, q2⟩ }
 
 /-! ## The referent of one name -/
@@ -410,6 +412,7 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
   have hts : Grow t s := (tail_grow ev t m x ref).1.trans hg
   have hself : t.canon ref = ref := hts.canon_self C.wf' href
   have ht : (t.tyOf (t.canon ref)).bind σ.referent = some target := by rw [hself]; exact hrt
+  have hrs : (s.tyOf ref).bind σ.referent = some target := by rw [hts.tyOf C.wf' href]; exact hrt
   have hcap : contentIn (evalAll σ v s) (t.canon ref) = some h := by rw [hself]; exact hcn
   have hsource : st.readsTarget ver = true → ∃ T tg,
       (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) = [tg] ∧
@@ -455,11 +458,11 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
     obtain ⟨h1, h2, h3, h4⟩ := mapSelections_value hl C.wf' (W := readW (legStore a) h)
       (P := fun b W' => b = false ∧ P W') (store := a.entry) hr1 ht
       (fun t' _ => readKey_free t' tv tg'.path) (fun t' _ e _ => readKey_free t' e.1 tg'.path) hg hown
-      (point_leg C hroots F O hst href hcn hreq hs1 hr0 (b := false) (lv := tv) (by rw [ite_eq_right Bool.false_ne_true]))
+      (point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := false) (lv := tv) (by rw [ite_eq_right Bool.false_ne_true]))
       (fun e he => by
         obtain ⟨lv, hlv, rfl⟩ := Option.map_eq_some_iff.1 he
         obtain ⟨q1, q2, q3⟩ := hev _ _ hlv
-        exact point_leg C hroots F O hst href hcn hreq hs1 hr0 (b := true) (lv := lv)
+        exact point_leg C hroots F O hst href hcn hrs hreq hs1 hr0 (b := true) (lv := lv)
           (by rw [ite_eq_left rfl]; exact ⟨q1, q2, q3 _ hr0⟩))
       ((C.selected hmem).trans hselv) hcap (Or.inl href) hkind (fun b es he => (F.range b es he).2)
     exact ⟨h1, tg'.capture != .plain, bne_iff_ne.trans hkind, legHolds_requests hmg.requests h2,
