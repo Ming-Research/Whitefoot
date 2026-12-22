@@ -653,6 +653,28 @@ fn a_conversion_is_judged_at_its_constant_and_at_every_admitted_pair() {
 }
 "#,
         ),
+        // A const generic is constant where the state holds it as one value: f32 holds 2^24 + 2.
+        (
+            "const generic fixed to float",
+            None,
+            r#"fn probe<const n: u32>() -> result: f32 pure contract {
+  requires n == 16777218_u32;
+} {
+  return cvt::<u32, f32>(n);
+}
+"#,
+        ),
+        // The control of "const generic fixed to float": f32 does not hold 2^24 + 1.
+        (
+            "const generic fixed to float odd",
+            Some(RecordKind::ConversionDomain),
+            r#"fn probe<const n: u32>() -> result: f32 pure contract {
+  requires n == 16777217_u32;
+} {
+  return cvt::<u32, f32>(n);
+}
+"#,
+        ),
     ]);
 }
 
