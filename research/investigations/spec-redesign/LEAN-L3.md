@@ -3286,8 +3286,8 @@ in the restricted program (`SlotsOf`), each source a kept scope, and
   `FnHead` closes it: a path the record lists reads nothing beyond the
   record and a request's interface, so its function-role lookup agrees
   (`RecordReads.lookupEq` with `group_reads`) and finds only kept
-  declarations (`lookup_reached_ref`, the proofs of `found_reached` and
-  `found_kept` stated for a path the record lists in any role). A member
+  declarations (`lookup_reached_ref`, from `found_reached_ref`, which places what a
+  path the record lists finds, in any role). A member
   path that is not written alone resolves to nothing
   (`member_unresolved`), because no registered module's path holds a TYPEID.
 
