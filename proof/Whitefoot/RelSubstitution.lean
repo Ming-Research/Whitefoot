@@ -4234,15 +4234,15 @@ theorem lookup_bind_ne {g : RelFrame σ} {x y : String} {z : Int} (h : y ≠ x) 
 
 theorem evalVal_bind (g : RelFrame σ) (x : String) (z : Int) (t : Term) (hx : x ∉ Frames.occ t) :
     evalVal σ (g.bind x z) t = evalVal σ g t :=
-  Frames.evalVal_agree (g.bind x z) g.bound t fun y hy => lookup_bind_ne (fun he => hx (he ▸ hy))
+  Frames.evalVal_agree (g.bind x z) g.bound t fun _ hy => lookup_bind_ne (fun he => hx (he ▸ hy))
 
 theorem evalVal_entry_bind (g : RelFrame σ) (x : String) (z : Int) (t : Term) (hx : x ∉ Frames.occ t) :
     evalVal σ (g.bind x z) (.entry t) = evalVal σ g (.entry t) :=
-  Frames.evalVal_entry_agree (g.bind x z) g.bound t fun y hy => lookup_bind_ne (fun he => hx (he ▸ hy))
+  Frames.evalVal_entry_agree (g.bind x z) g.bound t fun _ hy => lookup_bind_ne (fun he => hx (he ▸ hy))
 
 theorem typeOf_bind (g : RelFrame σ) (x : String) (z : Int) (t : Term) (hx : x ∉ Frames.occ t) :
     typeOf σ (g.bind x z).tyOf t = typeOf σ g.tyOf t :=
-  Frames.typeOf_agree (g.bind x z) g.bound t fun y hy => lookup_bind_ne (fun he => hx (he ▸ hy))
+  Frames.typeOf_agree (g.bind x z) g.bound t fun _ hy => lookup_bind_ne (fun he => hx (he ▸ hy))
 
 theorem not_occ_norm {x : String} {u : Term}
     (hs : (∃ w, u = .name w) ∨ (∃ w v fl, u = .payload (.name w) v fl)) (h : x ∉ Frames.occ u) (e : Bool) :

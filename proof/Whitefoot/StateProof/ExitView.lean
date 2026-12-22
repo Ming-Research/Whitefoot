@@ -1017,7 +1017,8 @@ theorem not_mem_of_noRepeat_append : ∀ {N L : List (SNode σ)}, noRepeat ((N +
     ∀ m ∈ L, m.name ∉ N.map (·.name)
   | [], _, _, _, _ => fun h => by cases h
   | n :: N, L, h, m, hm => fun hmem => by
-    obtain ⟨h1, h2⟩ := noRepeat_cons (x := n.name) (xs := (N ++ L).map (·.name)) h
+    have h' : noRepeat (n.name :: (N ++ L).map (·.name)) = true := h
+    obtain ⟨h1, h2⟩ := noRepeat_cons h'
     rcases List.mem_cons.1 hmem with he | hmem
     · exact h1 (List.mem_map.2 ⟨m, List.mem_append_right _ hm, he⟩)
     · exact not_mem_of_noRepeat_append h2 m hm hmem
@@ -1244,7 +1245,7 @@ theorem view_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ}
   · intro fact hf hcond
     rw [hM]
     rcases hT.facts fact hf with hf | ⟨hp, _, hsrc, hst⟩ | ⟨_, _, nm, fl, t, hn, hst⟩
-    · have h1 := oldFacts_view (T := T) (v' := viewValuation st T v) hw hT.nr hsub hcnT (by rw [hM]; exact hcont)
+    · have h1 := oldFacts_view (T := T) (v := v) (v' := viewValuation st T v) hw hT.nr hsub hcnT (by rw [hM]; exact hcont)
         (fun _ => rfl) hcov.2.2.2.2 fact hf hcond
       rw [hM] at h1
       exact h1
@@ -1428,8 +1429,7 @@ theorem nodeRoots_mono {s t : State σ} (h : ∀ n ∈ s.nodes, n ∈ t.nodes) {
 /-- What one field binder's step adds: the read of the field, a value version
 of it, and a root of the binder's own at that version. -/
 theorem routeStep_spec {site W variant : String} (hsite : ExitName site) {s : State σ} {b : FieldBind}
-    {ty t : σ.Ty} {i : Nat} (hnr : noRepeat (s.nodes.map (·.name)) = true)
-    (hty : s.tyOf W = some ty) (hpf : σ.payloadField ty variant b.field = some (i, t))
+    {ty t : σ.Ty} {i : Nat} (hty : s.tyOf W = some ty) (hpf : σ.payloadField ty variant b.field = some (i, t))
     (hno : ∀ n ∈ s.nodes, n.kind ≠ .val (.read W [.payload variant b.field])) :
     ∃ nm ver R, ExitName nm ∧ ExitName ver ∧ nm ∉ s.nodes.map (·.name) ∧
       ver ∉ nm :: s.nodes.map (·.name) ∧ s.rootVer R = none ∧ R ∉ s.nodeRoots ∧
@@ -1631,7 +1631,7 @@ theorem ViewInv.step {st V s : State σ} {site x W variant : String} {ty t : σ.
     have hbf : b.field = b'.field := (SStep.payload.inj (List.cons.inj hq).1).2
     exact hf (List.mem_map.2 ⟨b', hb', hbf.symm⟩)
   obtain ⟨nm, ver, R, hxn, hxv, hnm, hver, hsR, hRn, hn, hm, hrne, hrs, hrr, ha, hj, hk, hfacts⟩ :=
-    routeStep_spec (b := b) hsite h.nr hty hpf hno
+    routeStep_spec (b := b) hsite hty hpf hno
   generalize routeStep site W variant s b = s' at hn hm hrne hrs hrr ha hj hk hfacts ⊢
   have hsub : ∀ n ∈ s.nodes, n ∈ s'.nodes := by
     intro n hn'
@@ -1851,7 +1851,7 @@ theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
       (V.onRoute r rt.variant rt.binds site) N ∧ ∀ b, b ∈ done ↔ b ∈ rt.binds := by
     cases hb : rt.binds with
     | nil =>
-      refine ⟨V0, [], _, ?_, fun b => Iff.rfl⟩
+      refine ⟨V0, [], [⟨V0, .ver (.value (st.canon r)), result.ty⟩], ?_, fun b => Iff.rfl⟩
       have hnil : V.onRoute r rt.variant [] site =
           V.addFact (V.unused site) [] (.rel (.isV (.name (V.canon r)) false rt.variant)) .call := rfl
       rw [hnil, hcanon]

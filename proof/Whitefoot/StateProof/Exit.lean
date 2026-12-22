@@ -13,8 +13,9 @@ exit selects is derived in the view on its route, which describes the frame
 of the route's fields wherever the returned value holds the variant; it
 holds there, and so in the frame of the return with each field binder read
 as its payload field of the result (`RelSubst.holds_subst` of part L7's
-`RelSubstitution.lean`), which is the clause `Ensures.atResult` gives. A routed one the exit does not select holds
-because the returned value holds another variant.
+`RelSubstitution.lean`), which is the clause `Ensures.atResult` gives. A
+routed one the exit does not select holds because the returned value holds
+another variant.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what this piece proves.
 -/
