@@ -134,7 +134,7 @@ ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
 # #902, #904 and #1689 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
-WriteKeepsCovered L8 open
+WriteKeepsCovered L8 proved writeKeepsCovered
 EntryCovered L8 open
 SourceFactsHold L8 open
 LocalInvariantHolds L8 open

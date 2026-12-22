@@ -150,8 +150,7 @@ theorem relative_spec {src : RangeSource} {base : Option Place} {parent : Option
             simpa [RangeSource.relative, hs, hi, hm, guard] using h
           refine ⟨b, es, es.idxOf p, rfl, ?_, (Option.some.inj h').symm⟩
           rw [List.getElem?_eq_getElem hi, List.getElem_idxOf hi]
-        · have hm : p ∉ es := fun hm => hi (List.idxOf_lt_length_iff.2 hm)
-          simp [RangeSource.relative, hs, hi, hm, guard, option_failure] at h
+        · simp [RangeSource.relative, hs, hi, guard, option_failure] at h
 
 /-- The parts of an address a range's source gives. -/
 theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : Option Place} {parent cap : Option Held}
@@ -172,7 +171,7 @@ theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : 
       | some z =>
         by_cases h0 : 0 ≤ z
         · cases cap with
-          | none => simp [RangeSource.address, hz, h0, guard] at h
+          | none => simp [RangeSource.address, hz, guard] at h
           | some c =>
             cases hd : derefStep c (.index z.toNat) with
             | none => simp [RangeSource.address, hz, h0, guard, hd] at h
@@ -184,10 +183,10 @@ theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : 
                 | none => simp [RangeSource.address, hz, h0, guard, hd, hr] at h
                 | some q0 =>
                   cases he : (ty.bind σ.referent).bind σ.element with
-                  | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he] at h
+                  | none => simp [RangeSource.address, hz, h0, guard, hd, he] at h
                   | some el =>
                     cases version with
-                    | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he] at h
+                    | none => simp [RangeSource.address, hz, h0, guard, hd, he] at h
                     | some w =>
                       cases rest with
                       | nil =>
@@ -198,7 +197,7 @@ theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : 
                           have h' : some (p0, q0) = some (p, q) := by
                             simpa [RangeSource.address, hz, h0, guard, hd, hr, he, hg] using h
                           cases h'
-                          exact ⟨p0, q0, [], w, hr, rfl, by rw [List.append_nil], by rw [List.append_nil],
+                          exact ⟨_, _, [], w, hr, rfl, by rw [List.append_nil], by rw [List.append_nil],
                             setAt_any hg⟩
                       | cons s' rest =>
                         cases hc : w.at? q0 with
@@ -238,8 +237,7 @@ theorem rangeAddress_lands {st : State σ} {v : SValuation} {root ref old : Stri
     | some c =>
       rw [hc] at hs
       obtain ⟨b, es, i, hpar, hi, rfl⟩ := hs
-      have hpar' : (st.projectionOf root).bind (contentIn (evalAll σ v st)) = some (.range b es) := hpar
-      rw [hc] at hpar'
+      have hpar' : (some c).bind (contentIn (evalAll σ v st)) = some (.range b es) := hpar
       exact ⟨b, es, i, z, tail, hpar', hi, rfl, rfl⟩
   · have hw' : (st.rootVer root).bind (contentValue (evalAll σ v st)) = some w := hw
     rw [hr] at hw'
@@ -451,8 +449,13 @@ theorem region_unmeasured {r : RowRegion} (h : r.measured = false) (eval : Term 
       cases r.selection <;> intro h h2 <;> first
         | exact absurd h2 List.not_mem_nil
         | exact nomatch h
-        | exact nomatch List.mem_singleton.1 h2
+        | (simp at h2; done)
   · exact hsteps _ m h1
+
+/-- Whether a captured reference's value is a range. -/
+def isRange : Held → Bool
+  | .range .. => true
+  | _ => false
 
 /-- A step's write below a formal lies at or below a part that one of the
 formal's observations ends at. -/
@@ -460,7 +463,7 @@ theorem attributed_part {st : State σ} {a : ArrivalAt σ} {memo : List (String 
     {d : FormalReads} {c : Held} {ty : σ.Ty} {p : Place} (hf : st.formal? root = some d)
     (hcap : a.capture d = some c) (hr : st.rootVer root = some old) (ht : st.tyOf old = some ty)
     (hidx : frozenIndex st a.entry (a.inputs d) d = frozenIndex st a.entry memo d)
-    (hmode : (match c with | .range .. => true | _ => false) = d.mode.isSome)
+    (hmode : isRange c = d.mode.isSome)
     (h : attributedWrite st a root p true = true) :
     ∃ o ∈ d.regions σ (frozenIndex st a.entry memo d) false, (∀ m, ObservationStep.measure m ∉ o) ∧
       ∃ part ∈ observePath σ (fun x => frozenIndex st a.entry memo d (.name x)) o [] ty
@@ -565,7 +568,7 @@ theorem parameters_held {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hc 
 
 theorem capture_mode {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Place} {c : Held}
     (h : captureTyped σ ty mode s p c = true) :
-    (match c with | .range .. => true | _ => false) = mode.isSome := by
+    isRange c = mode.isSome := by
   cases c with
   | owned _ => cases h
   | ref _ =>
