@@ -902,7 +902,8 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its
 callee's signature says: a call's arguments (`argsTyped`), a call's
 destination of the callee's result type, a self-tail call and its transfer
-naming the function itself, a transfer moving every parameter, an update's
+naming the function itself, and the call no destination, since nothing
+returns to it [FN-10], a transfer moving every parameter, an update's
 target of the type of the callee's result and first parameter, and a return
 of a value wherever the function declares a result; and as the reference
 variables it binds are declared: a formation's place of the variable's type,
@@ -951,7 +952,7 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
          | some d =>
            (match b.decl? d, cb.result with
             | some (t, .own), some r => t == r
-            | _, _ => false)
+            | _, _ => false) && !tail
          | none => true)
     | none => false
   | .update p f args _ =>

@@ -7925,7 +7925,11 @@ def entryIndex (tag : T) : RPlace T := ⟨.refParam "r", [.index tag 0]⟩
 /-! ## A result destination on a self-tail transfer
 
 The call captures its arguments and never returns into x. Its successor
-is the transfer. The exit is in the row of the call. -/
+is the transfer. The exit is in the row of the call. Nothing writes x, so
+after the call x is live without a value, and typing refuses the call: a
+self-tail call returns to its function's caller and names no destination
+[FN-10]. Realization alone does not see it, and the exit releases an empty
+place. -/
 
 def tailDestination : Lowered :=
   { prog := [{
@@ -7934,7 +7938,8 @@ def tailDestination : Lowered :=
         nd [.call 0 [] [] (some "x") true, .scopeExit [["x"]]] [1],
         nd [.transfer 0 0] []] }] }
 
-#guard premisesHold tailDestination
+#guard !premisesHold tailDestination
+#guard !callsTyped cells tailDestination.prog
 #guard tailCallsTransfer tailDestination.prog
 #guard realizedThroughout (checkRun tailDestination)
 #guard releasedAt tailDestination (0, 0) == [Place.binding oneAct "x"]
