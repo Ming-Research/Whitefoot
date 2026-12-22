@@ -203,6 +203,37 @@ fn two_iterations_of_a_loop_that_moves_its_cursor_are_not_apart() {
     );
 }
 
+/// [PAR-2, REF-1] two iterations are apart where every place each may name
+/// is: at the binder in both of two arrays, and not where one arm names a
+/// place both iterations share, nor where the writes through the reference
+/// accumulate in one of two places.
+#[test]
+fn two_iterations_through_a_joined_reference_need_every_place_apart() {
+    let functions = concrete("fn own_either(flags: &[Bool]) -> result: u64 reads(flags) {\n  let a = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  let b = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &a.inner[i];\n      if flags^[i] {\n        set q = &b.inner[i];\n      }\n      set q^ = i;\n    }\n  }\n  return a.inner[0_u64];\n}\n\nfn own_or_first(flags: &[Bool]) -> result: u64 reads(flags) {\n  let a = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  let b = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &a.inner[i];\n      if flags^[i] {\n        set q = &a.inner[0_u64];\n      }\n      set q^ = i;\n    }\n  }\n  return a.inner[0_u64];\n}\n\nfn own_or_other_first(flags: &[Bool]) -> result: u64 reads(flags) {\n  let a = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  let b = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &a.inner[i];\n      if flags^[i] {\n        set q = &b.inner[0_u64];\n      }\n      set q^ = i;\n    }\n  }\n  return a.inner[0_u64];\n}\n\nfn sum_either(flags: &[Bool]) -> result: u64 reads(flags) {\n  let a = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  let b = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &a.inner[0_u64];\n      if flags^[i] {\n        set q = &a.inner[1_u64];\n      }\n      set q^ = q^ +wrap 1_u64;\n    }\n  }\n  return a.inner[0_u64];\n}\n");
+    for (name, expected) in [
+        ("own_either", true),
+        ("own_or_first", false),
+        ("own_or_other_first", false),
+        ("sum_either", false),
+    ] {
+        let granted = kind(&only_loop(&functions, name).verdict) == "granted";
+        assert_eq!(granted, expected, "{}", report(&functions, name));
+    }
+}
+
+/// [PAR-2, REF-1, OWN-7] an inner loop that forms its reference again at the
+/// outer binder, which it never writes, keeps it at or below that element, so
+/// two outer iterations are apart; one that names the first element does not.
+#[test]
+fn an_inner_loop_that_keeps_the_outer_index_keeps_iterations_apart() {
+    for (at, expected) in [("0_u64", false), ("i", true)] {
+        let functions = concrete(&"struct Row {\n  first: u64;\n  second: u64;\n}\n\nfn rows(rows: &[Row]) -> result: unit writes(rows) {\n  if rows^.len > 3_u64 {\n    for (i in 0_u64..4_u64) {\n      let q = &rows^[i].first;\n      for (j in 0_u64..2_u64) {\n        set q = &rows^[AT].second;\n      }\n      set q^ = i;\n    }\n  }\n  return unit;\n}\n".replace("AT", at));
+        let (_, permissions) = function(&functions, "rows");
+        let granted = kind(&permissions.loops[0].verdict) == "granted";
+        assert_eq!(granted, expected, "{at}: {}", report(&functions, "rows"));
+    }
+}
+
 /// [PAR-1] a member that may wait, one whose call's declared boundary
 /// reaches a one-word cell, and one with an edge that leaves it have no
 /// permission; a `continue` of the loop whose iteration the member is ends

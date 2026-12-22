@@ -1,0 +1,23 @@
+fn probe(n: u64, items: &[u64]) -> result: u64 writes(items) {
+  if items^.len > 4_u64 {
+    let q = &items^[0_u64];
+    for (i in 0_u64..n) {
+      let at = 0_u64;
+      for (j in 0_u64..4_u64) {
+        set at = j;
+      }
+      if at < items^.len {
+        set q = &items^[at];
+      }
+    }
+    if items^[3_u64] != 0_u64 {
+      set q^ = 0_u64;
+      return 10_u64 / items^[3_u64];
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,48 @@
+fn same_shape(flag: Bool, i: u64, k: u64, items: &[u64]) -> result: u64 writes(items) {
+  if i < items^.len {
+    if k < items^.len {
+      if k != i {
+        let q = &items^[i];
+        for (j in 0_u64..4_u64) {
+          if flag {
+            set q = &items^[i];
+          }
+        }
+        if items^[k] != 0_u64 {
+          set q^ = 0_u64;
+          return 10_u64 / items^[k];
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+
+struct Point {
+  x: u64;
+  y: u64;
+}
+
+fn other_field(flag: Bool, i: u64, k: u64, items: &[Point]) -> result: u64 writes(items) {
+  if i < items^.len {
+    if k < items^.len {
+      if k != i {
+        let q = &items^[i].x;
+        for (j in 0_u64..4_u64) {
+          if flag {
+            set q = &items^[i].y;
+          }
+        }
+        if items^[k].x != 0_u64 {
+          set q^ = 0_u64;
+          return 10_u64 / items^[k].x;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
