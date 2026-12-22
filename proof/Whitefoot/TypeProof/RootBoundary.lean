@@ -56,7 +56,7 @@ private theorem firstInterface (graph : p.isBundleModule m = false)
     · rename_i absent
       exact absurd (List.elem_eq_true_of_mem listed) absent
 
-private theorem lexicalClass {u : NameUse} {r : DeclRef} {cls : DeclClass}
+theorem lexicalClass {u : NameUse} {r : DeclRef} {cls : DeclClass}
     (lex : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
     (get : lookup sc u = .ok (.target (.decl r d) cls)) : d.kind = .func := by
   suffices cls ∈ kindClasses d.kind ∧ cls ∈ u.admits by

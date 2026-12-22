@@ -18,9 +18,8 @@ strand goes on in is labelled with an open statement `x`, whose binding names
 the held object's state, and no frame below it is open; where the statement
 ends, the frame that ends it was labelled with the open statement, whose
 binding names the object, and the frame it goes on in is labelled closed. The
-statement is stated with `AtomicStackHolds` as a premise, which is a statement
-of its own (still open), so it needs no change once that is proved. Holding
-is read from the open label and its statement's binding at the machine each
+statement is stated with `AtomicStackHolds` as a premise, which
+`OwnProofs/ExitHolding.lean` proves. Holding is read from the open label and its statement's binding at the machine each
 point leaves and reaches, never from a binding the store still keeps after a
 statement has ended.
 -/

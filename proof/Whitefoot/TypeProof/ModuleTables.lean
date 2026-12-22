@@ -516,7 +516,7 @@ theorem stable_iter {α : Type} [BEq α] {step : α → α} {seed : α} {bound N
   rw [Nat.add_sub_of_le (Nat.le_trans hj hN)] at this
   exact this.symm
 
-private theorem foldl_congr {α β : Type} {f g : α → β → α} {l : List β} (x : α)
+theorem foldl_congr {α β : Type} {f g : α → β → α} {l : List β} (x : α)
     (h : ∀ acc, ∀ u ∈ l, f acc u = g acc u) : l.foldl f x = l.foldl g x := by
   induction l generalizing x with
   | nil => rfl

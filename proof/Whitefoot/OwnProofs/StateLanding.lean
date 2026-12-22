@@ -1596,18 +1596,20 @@ theorem arg_valid (d : RowRun C P Ty) {pre : List (Ev Ty)} {args : List (Arg Ty)
     rw [hh] at valid
     exact RowTail.steps_valid steps r valid
 
-/-- A reference argument's place, resolved in the store the row leaves,
-selects only states with an origin, when no later event of the node binds a
-reference. -/
-theorem ref_origin (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+/-- A place an event names, resolved in the store the row leaves by steps
+that select what `selStep` does, selects only states with an origin, when no
+later event of the node binds a reference. -/
+theorem place_origin (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
+    {step : Sel → StepR Ty → Option Sel}
+    (as : ∀ z a y, step z a = some y → selStep d.R.tc (d.R.val d.m d.f) d.store z a = some y)
     {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2) (hp : p ∈ e.places)
     (valid : (holderOf d.context p).all (fun r =>
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
-    {sel : Sel} (res : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel)
+    {sel : Sel} (res : resolvePlaceWith step d.b d.store d.f.act [] p = some sel)
     {o : ObjId} (u : SelUses sel o) : stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
-  rcases RowTail.resolved_states nd res u with ⟨r, s', hh, look, _⟩ | ⟨r, hh, _, sst⟩ |
+  rcases RowTail.resolved_with (c := d.context) as nd res u with ⟨r, s', hh, look, _⟩ | ⟨r, hh, _, sst⟩ |
       ⟨z, _, _, sst⟩ | ⟨z, _, root, _⟩
   · simp [List.lookup] at look
   · rw [hh] at valid
@@ -1631,6 +1633,18 @@ theorem ref_origin (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev 
     · exact Or.inl ⟨x, hl, ho⟩
   · exact Or.inr (entry_logged d sst)
   · exact absurd root (RowTail.place_not_state d emem hp z)
+
+/-- A reference argument's place, resolved in the store the row leaves,
+selects only states with an origin. -/
+theorem ref_origin (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+    (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
+    {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2) (hp : p ∈ e.places)
+    (valid : (holderOf d.context p).all (fun r =>
+      ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
+    {sel : Sel} (res : resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel)
+    {o : ObjId} (u : SelUses sel o) : stateOrigin d.st.holding (after d) d.f.act d.b d.j o :=
+  place_origin d tin he quiet (step := formationStep d.R.tc (d.R.val d.m d.f) d.store)
+    (fun _ _ _ h => RowTail.formation_sel h) nd hp valid res u
 
 /-- The values a call or an update passes, read through what its arguments
 match, select only states with an origin. -/
