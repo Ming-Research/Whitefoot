@@ -1,0 +1,34 @@
+struct Pair<T> {
+  value: T;
+  code: u8;
+}
+
+fn need<T: Eq>(left: T, right: T) -> r: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn need_pair<T: Eq>(left: Pair<T>, right: Pair<T>) -> r: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn values<T: Eq>(a: T, b: T) -> r: unit pure {
+  if a == b {
+    need::<T>(left: a, right: b);
+  }
+  return unit;
+}
+
+fn pairs<T: Eq>(a: Pair<T>, b: Pair<T>) -> r: unit pure {
+  if a == b {
+    need_pair::<T>(left: a, right: b);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

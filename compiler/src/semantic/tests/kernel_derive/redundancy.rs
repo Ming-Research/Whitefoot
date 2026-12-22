@@ -19,7 +19,8 @@ use crate::semantic::kernel::redundancy::{
     self, Decided, Deletion, Instance, NotPosed, Posed, Redundant, entry_deletion,
 };
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
-use crate::semantic::kernel::relation::{Exact, Relation, Sum, Written, compare};
+use crate::semantic::kernel::number::Num;
+use crate::semantic::kernel::relation::{Relation, Sum, Written, compare};
 use crate::semantic::kernel::stand_in::{Edges, Mode, Sources, relation_at, try_walk_with, walk};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
@@ -346,9 +347,9 @@ fn deciding_facts_are_spelled_as_source() {
     }
     let x = requirement.expect("the requirement over x");
     let at_most = |bound: i128| {
-        compare(&Sum::term(x), Written::LessEqual, &Sum::constant(Exact::from(bound))).expect("a comparison")
+        compare(&Sum::term(x), Written::LessEqual, &Sum::constant(Num::from(bound)))
     };
-    let at_least = compare(&Sum::term(x), Written::GreaterEqual, &Sum::constant(Exact::from(2_i128))).expect("a comparison");
+    let at_least = compare(&Sum::term(x), Written::GreaterEqual, &Sum::constant(Num::from(2_i128)));
     let combined = Relation::And(vec![
         Relation::Or(vec![at_most(1), at_least]),
         Relation::Not(Box::new(at_most(6))),
