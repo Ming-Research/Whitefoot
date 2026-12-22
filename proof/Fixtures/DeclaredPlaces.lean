@@ -1,0 +1,344 @@
+import Fixtures.FirstCaseExecution
+import Fixtures.SourceStates
+import Whitefoot.FactsStep
+
+/-!
+# Runs over field places, payload places and payload binders (#1678)
+
+Programs over struct and enum types they declare, beside the probes of
+`Runs.lean`: a field moved out of its owner, fields mixed with subscripts,
+matches in matches, arms that leave by `break`, `continue` and `return`,
+arms of different payloads, an operation's result as the scrutinee, and an
+empty arm before an invariant and at a loop's end. Each run is checked by
+the library's own check of an execution against a symbolic code
+(`factsFrom`), which decides STATE-1 with `checkCovers` at every machine and
+reports an arrival over no edge. The orders in which bindings leave scope are
+those STOR-3 states: innermost scope first, and in reverse declaration order
+within each scope.
+-/
+
+namespace DeclaredPlaces
+
+open Kernel Fixture
+
+/-! ## Programs -/
+
+private def choiceDecl := "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
+  "fn choose(count: u64) -> made: Choice pure {\n  if count == 0_u64 {\n    return Missing();\n  }\n" ++
+  "  return Taken(amount: count, spare: 2_u64);\n}\n\n"
+
+private def pairDecl := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
+  "fn make_pair(first: u64) -> made: Pair pure {\n  return Pair(left: first, right: 3_u64);\n}\n\n"
+
+private def purseDecl := "nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
+  "nocopy struct Purse {\n  count: u64;\n  token: Token;\n}\n\n" ++
+  "fn make_purse(first: u64) -> made: Purse pure {\n" ++
+  "  let made_token = Token(number: first, mark: 4_u64);\n  return Purse(count: 8_u64, token: move made_token);\n}\n\n"
+
+private def folderDecl := "nocopy enum Ticket {\n  Blank();\n  Issued(serial: u64, seat: u64);\n}\n\n" ++
+  "nocopy struct Folder {\n  label: u64;\n  ticket: Ticket;\n}\n\n" ++
+  "fn make_folder(first: u64) -> made: Folder pure {\n  if first == 0_u64 {\n" ++
+  "    let none = Blank();\n    return Folder(label: 1_u64, ticket: move none);\n  }\n" ++
+  "  let some = Issued(serial: first, seat: 7_u64);\n  return Folder(label: 1_u64, ticket: move some);\n}\n\n"
+
+private def rowDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n" ++
+  "fn make_row(first: u64) -> made: Row pure {\n  let zeros = array_filled::<u64, 3>(value: first);\n" ++
+  "  return Row(used: 2_u64, cells: zeros);\n}\n\n"
+
+private def deepDecl := "enum Deep {\n  Flat();\n  Nested(inner: Choice, pair: Pair);\n}\n\n" ++
+  "fn deepen(count: u64) -> made: Deep pure {\n  let c = choose(count: count);\n" ++
+  "  let p = make_pair(first: 5_u64);\n  return Nested(inner: c, pair: p);\n}\n\n"
+
+private def sideDecl := "enum Side {\n  Near(gap: u64, dist: u64);\n  Far(span: u64);\n}\n\n" ++
+  "fn side(count: u64) -> made: Side pure {\n  if count == 0_u64 {\n    return Near(gap: 1_u64, dist: 2_u64);\n  }\n" ++
+  "  return Far(span: count);\n}\n\n"
+
+-- What the prelude's `Result` is to an operation on `u64`, not generic.
+private def sumDecl := "enum Overflowed {\n  Overflow();\n}\n\n" ++
+  "enum Sum {\n  Ok(value: u64);\n  Err(error: Overflowed);\n}\n\n"
+
+/-- A program with these declarations whose `main` runs `body` and returns. -/
+private def program (decls : String) (body : List String) : String :=
+  decls ++ "fn main() -> status: std::process::ExitStatus pure {\n" ++ "".intercalate (body.map (· ++ "\n")) ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+private def treeOf (text : String) : Option Tree :=
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ => some tree
+  | _ => none
+
+/-! ## The check of a run -/
+
+/-- The setting's code of a tree. `checkedTy` types an infix expression of a
+checked row, whose result is an enum the fixture's typing has no name for. -/
+private def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) :
+    SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let sp := sourceParams src (fnInfos tree src d) d
+  Kernel.srcCode params { sp with
+    exprTy := fun f pos e =>
+      if e.tokens.any (·.text == "+checked") then checkedTy else sp.exprTy f pos e } src
+
+/-- The run's machines, from its start. -/
+private def machines (code : SourceCode) : List (Machine SourcePt) :=
+  FirstCaseProbe.picked code {} 900 (Machine.start code)
+
+/-- A call's result is a value of its own [CALL-6]: read it from the
+returning row, as `SecondCaseWalk.advance` does. -/
+private def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : FactsCarry)
+    (sa : StepArrival SourcePt) : Option (ActId × Wit) := do
+  let .back := sa.how | none
+  let act := sa.frame.act
+  let w ← k.wits.lookup act
+  let [edge] := c.arrive w.last sa.frame.point | none
+  let name ← edge.result
+  let f ← sa.stepped
+  let st ← k.prev.strand? sa.strand
+  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+  return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
+
+/-- What fails of STATE-1 along the run of `main` under a symbolic code. -/
+private def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) : List String :=
+  let src := readSource tree
+  let code := codeOf src
+  let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
+    { src, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
+  let ms := machines code
+  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf (.owned v) == some 0) then []
+    else ["the run does not end with status 0"]
+  match ms with
+  | [] => ["no starting machine"]
+  | m :: rest =>
+    let last := rest.foldl (init := factsStart F m) fun k next =>
+      let arrivals := stepArrivals k.prev next
+      let results := arrivals.filterMap (returnedWitness code c k)
+      let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
+      factsFrom F k.records wits k.problems arrivals next
+    ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
+
+private def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) : List String :=
+  match treeOf text with
+  | some tree => (runProblems tree (symOf tree checkedTy)).map (s!"{what}: " ++ ·)
+  | none => [s!"{what}: part L2's syntactic stages reject its source"]
+
+/-! ## The runs -/
+
+/-- A field moved out of its owner is read before its place is consumed
+[OWN-1, STATE-3]. -/
+private def fieldMove := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let t = move s.token;",
+  "  let n = t.number;", "  let k = t.mark;"]
+
+/-- A match that consumes a field and binds its payloads [OWN-13]. -/
+private def fieldMatchMove (first : String) := program folderDecl [s!"  let o = make_folder(first: {first});",
+  "  let k = 0_u64;", "  match move o.ticket {", "    Blank() => {", "      set k = 1_u64;", "    }",
+  "    Issued(serial: n, seat: w) => {", "      set k = w;", "      set k = n;", "    }", "  }"]
+
+/-- An element below a field, its offset a literal, a binding and a field. -/
+private def fieldElement := program rowDecl ["  let r = make_row(first: 1_u64);", "  let j = 1_u64;",
+  "  set r.cells[0_u64] = 5_u64;", "  let x = r.cells[0_u64];", "  set r.cells[j] = x;",
+  "  set r.cells[r.used] = 9_u64;", "  let y = r.cells[r.used];", "  let z = r.cells[j];", "  let u = r.used;"]
+
+/-- The same place set by a counted loop's binder, and read after it. -/
+private def fieldElementLoop := program rowDecl ["  let r = make_row(first: 1_u64);", "  for (i in 0_u64..3_u64) {",
+  "    set r.cells[i] = i;", "    let x = r.cells[i];", "  }", "  let u = r.used;", "  let y = r.cells[1_u64];"]
+
+/-- A match on a payload binder in an arm, its binding arm empty and last, and
+one on the same payload by its place [OWN-13, STOR-3]. -/
+private def nested (first scrutinee : String) := program (choiceDecl ++ pairDecl ++ deepDecl)
+  [s!"  let d = deepen(count: {first});", "  let k = 0_u64;", "  match d {", "    Flat() => {", "      set k = 1_u64;",
+   "    }", "    Nested(inner: c, pair: q) => {", "      let z = q.left;", s!"      match {scrutinee} \{",
+   "        Missing() => {", "          set k = d.Nested.pair.right;", "        }",
+   "        Taken(amount: a, spare: b) => {", "        }", "      }", "    }", "  }", "  set k = 3_u64;"]
+
+/-- Arms that bind and leave by `continue`, by falling through and, in the
+other arm, by `break`: the run takes each once. -/
+private def exits := program choiceDecl ["  let m = choose(count: 6_u64);", "  loop {", "    let h = 1_u64;",
+  "    match m {", "      Missing() => {", "        break;", "      }", "      Taken(amount: a, spare: b) => {",
+  "        if a == 0_u64 {", "          set m = choose(count: a);", "          continue;", "        }",
+  "        set m.Taken.amount = 0_u64;", "      }", "    }", "  }"]
+
+/-- A binding arm that leaves the loop, with a binding of its own. -/
+private def breaks := program choiceDecl ["  let m = choose(count: 6_u64);", "  let k = 0_u64;", "  loop {",
+  "    let h = 1_u64;", "    match m {", "      Missing() => {", "        set k = h;", "      }",
+  "      Taken(amount: a, spare: b) => {", "        let w = b;", "        break;", "      }", "    }", "  }",
+  "  set k = 2_u64;"]
+
+/-- A binding arm that returns. -/
+private def returns := program choiceDecl ["  let m = choose(count: 6_u64);", "  let k = 0_u64;", "  match m {",
+  "    Missing() => {", "      set k = 1_u64;", "    }", "    Taken(amount: a, spare: b) => {", "      set k = b;",
+  "      return std::process::exit_status(code: 0_u8);", "    }", "  }"]
+
+/-- Two arms that bind different payloads to one name, and a join after. -/
+private def sides (first : String) := program sideDecl [s!"  let s = side(count: {first});", "  let k = 0_u64;",
+  "  match s {", "    Near(gap: g, dist: v) => {", "      set k = v;", "    }", "    Far(span: v) => {", "      set k = v;",
+  "    }", "  }", "  let e = k;"]
+
+/-- An empty binding arm before an invariant. -/
+private def beforeInvariant := program choiceDecl ["  let m = choose(count: 6_u64);", "  let k = 0_u64;", "  match m {",
+  "    Missing() => {", "      set k = 1_u64;", "    }", "    Taken(amount: a, spare: b) => {", "    }", "  }",
+  "  invariant bounded: k <= 1_u64;", "  set k = 2_u64;"]
+
+/-- An empty binding arm at the end of a counted loop and of a loop. -/
+private def lastInLoops := program choiceDecl ["  let m = choose(count: 6_u64);", "  let k = 0_u64;",
+  "  for (j in 0_u64..2_u64) {", "    match m {", "      Missing() => {", "        set k = 9_u64;", "      }",
+  "      Taken(amount: a, spare: b) => {", "      }", "    }", "  }", "  loop {", "    if k == 1_u64 {", "      break;",
+  "    }", "    set k = 1_u64;", "    match m {", "      Missing() => {", "        set k = 9_u64;", "      }",
+  "      Taken(amount: a, spare: b) => {", "      }", "    }", "  }"]
+
+/-- An operation's result as the scrutinee: an owned temporary [OWN-13]. -/
+private def checkedSum (body : List String) := program sumDecl (["  let k = 4_u64;", "  match k +checked 3_u64 {",
+  "    Err(..) => {", "      set k = 0_u64;", "    }", "    Ok(value: v) => {"] ++ body ++ ["    }", "  }", "  let e = k;"])
+
+private def allProblems : List String :=
+  problems "field move" fieldMove ++
+  ["0_u64", "6_u64"].flatMap (fun n => problems s!"matched field move from {n}" (fieldMatchMove n)) ++
+  problems "field and subscript" fieldElement ++
+  problems "field and subscript in a loop" fieldElementLoop ++
+  ["0_u64", "6_u64"].flatMap (fun n => ["c", "d.Nested.inner"].flatMap fun s =>
+    problems s!"nested match of {s} from {n}" (nested n s)) ++
+  problems "continue from a binding arm" exits ++
+  problems "break from a binding arm" breaks ++
+  problems "return from a binding arm" returns ++
+  ["0_u64", "6_u64"].flatMap (fun n => problems s!"one name in two arms from {n}" (sides n)) ++
+  problems "empty arm before an invariant" beforeInvariant ++
+  problems "empty arm last in loops" lastInLoops ++
+  problems "checked operation" (checkedSum ["      set k = v;"]) (some (.named ["Sum"])) ++
+  problems "checked operation, empty arm" (checkedSum []) (some (.named ["Sum"]))
+
+#eval show IO Unit from do
+  let bad := allProblems
+  unless bad.isEmpty do throw (IO.userError ("declared places: " ++ " | ".intercalate (bad.take 40)))
+
+-- The check sees a wrong read: with the payloads of `Far` and `Near` read
+-- at the other field of `Near`, the run through `Near` is not covered.
+#guard (treeOf (sides "0_u64")).any fun tree =>
+  let c := symOf tree
+  let wrong := fun (a : Act (sourceStateSettingOf (typeDeclsOf tree))) => match a with
+    | .read n r [.payload "Near" "dist"] => Act.read n r [.payload "Near" "gap"]
+    | a => a
+  let c' := { c with table := c.table.map fun (q, i) => (q, match i with
+    | .step p acts => .step p (acts.map wrong)
+    | i => i) }
+  !(runProblems tree c').isEmpty
+
+/-! ## The order in which bindings leave scope [STOR-3] -/
+
+/-- The lists of source names that leave scope together in `main`'s run. -/
+private def scopeEnds (text : String) : List (List String) :=
+  match treeOf text with
+  | none => []
+  | some tree =>
+    match (machines (codeOf (readSource tree))).getLast? with
+    | none => []
+    | some m => m.trace.toList.filterMap fun e =>
+        match e.kind with
+        | .scopeEnd roots => some (roots.map fun r => match r with
+            | .binding _ x => (x.takeWhile (· != '@')).toString
+            | _ => "?")
+        | _ => none
+
+-- An inner empty arm at the end of an outer one leaves both scopes on one edge.
+#guard (scopeEnds (nested "6_u64" "c")).contains ["b", "a", "z", "q", "c"]
+-- With a statement in the inner arm, the same holds where it ends.
+#guard (scopeEnds (nested "0_u64" "c")).contains ["z", "q", "c"]
+#guard (scopeEnds breaks).contains ["w", "b", "a", "h"]
+#guard (scopeEnds exits).contains ["b", "a", "h"]
+
+/-- A value selection whose arm binds and delivers: a delivery leaves the arm,
+and the value is that of the payload it gives [GIVE-1, OWN-13]. -/
+private def delivers (given : String) := program choiceDecl ["  let m = choose(count: 6_u64);", "  let x = match m {",
+  "    Missing() => {", "      give 1_u64;", "    }", "    Taken(amount: a, spare: b) => {", s!"      give {given};",
+  "    }", "  };", "  let y = x;"]
+#guard (scopeEnds (delivers "b")).contains ["b", "a"]
+
+private def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
+  (treeOf text).any fun tree =>
+    (machines (codeOf (readSource tree))).any fun m =>
+      match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
+      | some (.owned (.int 64 false z)) => z == n
+      | _ => false
+#guard endHolds (delivers "a") "y" [2] 6
+#guard endHolds (delivers "b") "y" [2] 2
+
+/-! ## Acts read off the edges -/
+
+private def pathText (p : SPath) : List String := p.map fun
+  | .field f => "." ++ f
+  | .payload v f => s!".{v}.{f}"
+  | .index i => s!"[{i}]"
+
+/-- The places the edge into a point reads, by root and path. -/
+private def readsInto (text : String) (pos : SPos) : List (String × List String) :=
+  match treeOf text with
+  | none => []
+  | some tree =>
+    match SymCode.into (symOf tree) { fn := "main", pos } with
+    | .step _ acts => acts.filterMap fun
+        | .read _ r p => some (r, pathText p)
+        | _ => none
+    | _ => []
+
+-- A scrutinee below a subscript: the binder's read is at the scrutinee's own
+-- offset value, which the edge evaluates once, followed by the arm's payload
+-- step [OWN-13, STATE-3]. The setting's arrays hold integers alone, so this
+-- reads the edge of a program that would not type.
+private def elementMatch := program choiceDecl ["  let m = choose(count: 6_u64);", "  let j = 0_u64;", "  match m[j] {",
+  "    Missing() => {", "      set j = 1_u64;", "    }", "    Taken(amount: a, ..) => {", "      set j = a;", "    }", "  }"]
+#guard match readsInto elementMatch [2, 1, 0] with
+  | [(j, []), (m, [i]), (m', [i', ".Taken.amount"])] =>
+    j == binderName "j" [1] && m == binderName "m" [0] && m' == m && i == i' && i != "[*]"
+  | _ => false
+
+-- A selection through a reference binds references [OWN-13], also below a
+-- field of the referent, so a binding arm there has no edge.
+private def throughField := program (choiceDecl ++ pairDecl ++ deepDecl) ["  let d = deepen(count: 6_u64);",
+  "  let r = &d;", "  match r^.Nested.inner {", "    Missing() => {", "    }", "    Taken(amount: a, ..) => {", "    }", "  }"]
+#guard (treeOf throughField).any fun tree =>
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  (src.fn? "main").any fun f =>
+    (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos := [2] }).isEmpty
+
+/-- What a borrow of `place` forms: a reference to the root's place along its
+path [REF-1]. The fragment's setting has no reference type, so the atom is
+read under a typing that gives one. -/
+private def borrowOf (place : String) : Option (List String × String × List String) := do
+  let tree ← treeOf (program (pairDecl ++ rowDecl) ["  let p = make_pair(first: 1_u64);",
+    "  let r = make_row(first: 1_u64);", "  let j = 1_u64;", s!"  let q = &{place};"])
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let s ← stmtAt f.body [3]
+  let atom ← ((s.stmt.kids.find? (·.prod == "ordinary_let_rhs")).bind fun r =>
+    r.kids.find? (·.prod == "expr")).bind (·.kids.head?)
+  let rd : ActReads sourceStateSetting := { names := scopeAt f [3], litTy, exprTy := fun _ => some .unit }
+  let (acts, _) ← atomActs rd "q" 60 atom
+  let reads := acts.filterMap fun
+    | .read n _ _ => some s!"[{n}]"
+    | _ => none
+  acts.findSome? fun
+    | .form _ root path _ _ => some (reads, root, pathText path)
+    | _ => none
+#guard borrowOf "p.right" == some ([], binderName "p" [0], [".right"])
+#guard match borrowOf "r.cells[j]" with
+  | some ([i], r, [c, i']) => r == binderName "r" [1] && c == ".cells" && i == i'
+  | _ => false
+
+/-! ## Loop headers -/
+
+private def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
+  (treeOf text).bind fun tree =>
+    match SymCode.into (symOf tree) { fn := "main", pos := q, tag := "header" } with
+    | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p))
+    | _ => none
+
+-- An element below a field is written at any subscript [STATE-5].
+#guard headerWrites fieldElementLoop [1] == some [(binderName "r" [0], [".cells", "[*]"])]
+-- A payload set in an arm reaches the header; so does the arm that continues.
+#guard (headerWrites exits [1]).any fun ws =>
+  ws.length == 2 && ws.contains (binderName "m" [0], [".Taken.amount"]) && ws.contains (binderName "m" [0], [])
+-- A binding arm that leaves the loop writes nothing at its header, and its
+-- binders are no roots there.
+#guard headerWrites breaks [2] == some [(binderName "k" [1], [])]
+
+end DeclaredPlaces
