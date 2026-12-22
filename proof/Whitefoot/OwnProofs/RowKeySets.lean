@@ -463,12 +463,12 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
       ⟨y, own⟩ | ⟨c, fixed⟩ | ⟨e, he, cat, p, hp, covers⟩ | ⟨⟨o, inState⟩, c, st0, node, hat, sa, hsa, l, hl, y, hy⟩
     · rw [own] at root
       simp [outsideAct, root] at outside
-    · have admits : x.access.admitted = true := by
+    · have admits : ∃ holding, x.access.admitted holding = true := by
         cases x.advance with
-        | read _ hd _ => exact (Bool.and_eq_true_iff.mp hd).2
-        | consume _ hd _ _ => exact (Bool.and_eq_true_iff.mp hd).2
-        | write _ hd _ => exact (Bool.and_eq_true_iff.mp hd).2
-        | claim _ hd _ _ _ => exact (Bool.and_eq_true_iff.mp hd).2
+        | read _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
+        | consume _ hd _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
+        | write _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
+        | claim _ hd _ _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
       simp [Access.admitted, fixed] at admits
       simp [Access.writes, admits] at writes
     · have miss := rows e he cat p hp
