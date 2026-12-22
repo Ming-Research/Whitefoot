@@ -8,11 +8,8 @@ import Whitefoot.ConcurrencyProof.JoinSegments
 
 The shared statement is `MemberReplayCleanup` in `ConcurrencyLemmas.lean`.
 Its three parts are `leading`, `alone` and `matched` below;
-`memberReplayCleanup_of` proves it from the open `MemberReplayRelease`, which
-gives the paired release `matched` needs. That pairing still needs the
-creation's write of a new object's root in the child's trace, that the
-child's consumption of held state is no object release, and how a release
-under a copy and one under its target agree.
+`memberReplayCleanup_of` proves it from `MemberReplayRelease`, which gives the
+paired release `matched` needs and is proved in `ReplayRelease.lean`.
 
 The starter's leading cleanup of objects older than the replay ends: each
 of its steps either ends the life of an object that lived or releases the
