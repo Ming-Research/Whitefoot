@@ -3,7 +3,7 @@
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
 verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
-ledger entries below, 84 at first and 8 now, then missed their target in the ledger test
+ledger entries below, 84 at first and 2 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
 none then because it accepts what its target rejects. The owner chose to merge #796
@@ -90,6 +90,10 @@ checked conversion (its
 lines they missed moved back into their ledger files. The whole ledger walk
 with those lines passed on commit 684f4e23d, a prototype of that change
 (run 51050608550).
+Item 1654 gave the facts of a variant and of a routed postcondition through a
+join (the record's cause H): the last six lines of that group moved back into
+`t3.jsonl`, each missing its target before (fast run 51052994307) and reaching
+it after (fast run 51052995691).
 
 ## What the new checker does not derive
 
@@ -102,15 +106,3 @@ Releasing a window with `free_empty` whose length is not proved zero: the new ch
 | `op14-neg-free-empty-nonempty-window` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage == 0_u64` |
 | `prov6-neg-an-empty-run-release-needs-a-proof` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == 0_u64` |
 
-### A variant or payload fact across a join or a routed result (6)
-
-A variant or payload fact of a value joined from branches or taken from a callee's routed result: the join gives the value the branch takes with no variant fact, or the payload's bound from the callee's routed `ensures` is not carried, so a routed postcondition, a payload's requirement, an operation on a payload field, or REL-5's selection of no exit is not derived.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-| `ent5-pos-enum-copy-value-delivery` | `t3.jsonl` | Run(6) | reject [REL-6] UndischargedRelation: `the value the branch taken gives <= 7_u64` |
-| `ent5-pos-enum-move-value-delivery` | `t3.jsonl` | Run(7) | reject [OP-17] UnprovedObligation: `cvt.defined::<u64, u8>(value)` |
-| `fn9-neg-result-empty-forward` | `t3.jsonl` | Reject("REL-5") | accept: every input of the join is an `Err`, so the postcondition's `Ok` route is contradictory and its goal is derived; REL-5's question, whether the route selects an exit, reads only a construction or a selection of the returned value itself (`may_hold` in `compiler/src/semantic/kernel/sources/contracts.rs`) |
-| `fn9-pos-result-value-transport` | `t3.jsonl` | Run(27) | reject [OP-17] UnprovedObligation: `shifted *defined 10_i32` |
-| `fn9-pos-routed-ok-struct-payload-match` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `width *defined 4_u32` |
-| `fn9-pos-routed-ok-struct-payload-propagate` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `columns *defined 4_u32` |

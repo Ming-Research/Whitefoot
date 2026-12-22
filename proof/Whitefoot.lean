@@ -121,6 +121,11 @@ import Whitefoot.StateProof.Extend.Call
 import Whitefoot.StateProof.Extend.Entry
 import Whitefoot.StateProof.Extend.JoinForms
 import Whitefoot.StateProof.Extend.Join
+import Whitefoot.StateProof.ReadMap.Steps
+import Whitefoot.StateProof.ReadMap.Source
+import Whitefoot.StateProof.ReadMap.Norm
+import Whitefoot.StateProof.ReadMap.Read
+import Whitefoot.StateProof.ReadMap.Clause
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Frozen
 import Whitefoot.StateProof.FrozenValue
@@ -136,6 +141,8 @@ import Whitefoot.StateProof.Bounds.Fold
 import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
+import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
 import Whitefoot.StateProof.ExitView

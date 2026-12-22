@@ -2134,3 +2134,91 @@ fn a_length_has_a_capacity_beside_it_only_in_a_window() {
         assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
     });
 }
+
+/// How many parts the state of `chain` resolves for the value it returns,
+/// `length` joins long.
+fn parts_of_a_chain(length: usize, chain: impl Fn(usize) -> String) -> usize {
+    let mut parts = 0;
+    with_state_of(&chain(length), "chain", |kept, state| {
+        let points = instructions(&kept.form)
+            .into_iter()
+            .filter_map(|(_, instruction)| match instruction {
+                IrAnalysisInstruction::Read { result, .. } => Some(*result),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        for value in points {
+            state.class(value).expect("the read has a value");
+        }
+        parts = state.parts_resolved();
+    });
+    parts
+}
+
+/// Each joined value of a chain has the two before it as its inputs, so the
+/// paths through the inputs follow the Fibonacci numbers; the parts resolved
+/// for one read of the last grow with the joins [decision
+/// `checking-work-never-grows-exponentially`].
+#[test]
+fn a_part_of_a_chain_of_joins_resolves_each_joined_value_once() {
+    let chain = |length: usize| {
+        let mut text = "fn chain(flag: Bool, a: Slot, b: Slot) -> result: u64 pure {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
+        for join in 2..=length {
+            text.push_str(&format!(
+                "  let r{join} = if flag {{\n    give r{};\n  }} else {{\n    give r{};\n  }}\n",
+                join - 1,
+                join - 2
+            ));
+        }
+        text.push_str(&format!(
+            "  match r{length} {{\n    Empty() => {{\n      return 0_u64;\n    }}\n    Full(value: got) => {{\n      return got;\n    }}\n  }}\n}}\n"
+        ));
+        text
+    };
+    let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
+    assert!(short >= 12, "the chain's payload is read through its joins: {short}");
+    assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
+}
+
+/// The same chain of reference variables, whose last one's length is read.
+#[test]
+fn a_measure_of_a_chain_of_joined_references_resolves_each_reference_once() {
+    let chain = |length: usize| {
+        let mut text =
+            "fn chain(flag: Bool, a: &[u64], b: &[u64]) -> result: u64 reads(a), reads(b) {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
+        for join in 2..=length {
+            text.push_str(&format!(
+                "  let r{join} = r{};\n  if flag {{\n    set r{join} = r{};\n  }}\n",
+                join - 2,
+                join - 1
+            ));
+        }
+        text.push_str(&format!("  let length = r{length}^.len;\n  return length;\n}}\n"));
+        text
+    };
+    let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
+    assert!(short >= 12, "the chain's length is read through its joins: {short}");
+    assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
+}
+
+/// The same chain of reference variables, whose last one's referent is read:
+/// the read's place is each place the reference may name.
+#[test]
+fn the_places_of_a_chain_of_joined_references_resolve_each_reference_once() {
+    let chain = |length: usize| {
+        let mut text =
+            "fn chain(flag: Bool, a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let r0 = a;\n  let r1 = b;\n".to_owned();
+        for join in 2..=length {
+            text.push_str(&format!(
+                "  let r{join} = r{};\n  if flag {{\n    set r{join} = r{};\n  }}\n",
+                join - 2,
+                join - 1
+            ));
+        }
+        text.push_str(&format!("  let read = r{length}^;\n  return read;\n}}\n"));
+        text
+    };
+    let (short, long) = (parts_of_a_chain(12, chain), parts_of_a_chain(24, chain));
+    assert!(short >= 12, "the places are read through the joins: {short}");
+    assert!(long <= 5 * short, "{short} parts at 12 joins, {long} at 24");
+}
