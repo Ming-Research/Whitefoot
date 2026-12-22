@@ -397,6 +397,33 @@ fn a_constant_conversion_is_refuted_only_where_every_pair_fails() {
     }
 }
 
+/// [REL-6, DIAG-1] a requirement whose domain query is over constants names
+/// its first conjunct not derived, as it is written: not the whole
+/// conjunction, and not a conjunct the constants prove.
+#[test]
+fn a_constant_domain_conjunct_leaves_the_first_conjunct_not_derived() {
+    let cases = [
+        ("band(fits, low)", "2.0_f64", Outcome::Open { undecided: Vec::new() }, "x <= 9_u64"),
+        ("band(low, fits)", "2.5_f64", Outcome::Refuted, "x <= 9_u64"),
+        ("band(fits, low)", "2.5_f64", Outcome::Refuted, "cvt.defined::<f64, u8>(2.5_f64)"),
+    ];
+    for (clause, constant, expected, first) in cases {
+        let items = format!(
+            "fn need(f: f64, x: u64) -> r: unit pure contract {{\n  define fits = cvt.defined::<f64, u8>(f);\n  define low = x <= 9_u64;\n  requires {clause};\n}} {{\n  return unit;\n}}\n\nfn probe(x: u64) -> r: unit pure {{\n  need(f: {constant}, x: x);\n  return unit;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+            assert_eq!(
+                std::mem::discriminant(&answer.outcome),
+                std::mem::discriminant(&expected),
+                "{clause} at {constant}: {answer:?}"
+            );
+            let payload = answer.payload.as_ref().expect("a goal not proved has a payload");
+            assert_eq!(payload.first_not_derived.as_deref(), Some(first), "{clause} at {constant}");
+        });
+    }
+}
+
 /// [DER-1] joins that share their inputs have many more paths than values;
 /// the facts a routed exit takes from the checked results they reach grow
 /// with the values.

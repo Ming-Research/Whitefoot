@@ -241,6 +241,57 @@ impl One {
     }
 }
 
+impl One {
+    /// The judgment of `form`, which is `relation` or has some of its atoms
+    /// as their values, under what `goal` assumes. What remains is spelled as
+    /// `relation` is, conjunct by conjunct.
+    fn judge_as(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        goal: &Goal,
+        relation: &Relation<ValueId>,
+        form: &Relation<ValueId>,
+    ) -> Result<Option<Judged>, StateFailure> {
+        let conjuncts = |relation: &Relation<ValueId>| match relation {
+            Relation::And(parts) => parts.clone(),
+            other => vec![other.clone()],
+        };
+        let parts = conjuncts(relation);
+        let mut derived = Vec::with_capacity(parts.len());
+        for part in conjuncts(form) {
+            derived.push(self.with_cells(state, point, &part)?);
+        }
+        let posed = match relation {
+            Relation::And(_) => Relation::And(derived.clone()),
+            _ => derived[0].clone(),
+        };
+        let Some(judgment) = derive::try_judge_in(state, point, self.iterations.as_ref(), &goal.assuming, &posed, self.shortcuts)? else {
+            return Ok(None);
+        };
+        self.work = derive::add(self.work, judgment.work);
+        // The conjuncts left are in the goal's order, and two may have one
+        // derived form, so each is looked for after the one before it.
+        let mut from = 0;
+        let residual = judgment
+            .residual
+            .into_iter()
+            .map(|left| match derived.iter().skip(from).position(|part| *part == left) {
+                Some(offset) => {
+                    from += offset + 1;
+                    parts[from - 1].clone()
+                }
+                None => relation.clone(),
+            })
+            .collect();
+        Ok(Some(Judged {
+            outcome: judgment.outcome,
+            residual,
+            endpoint: None,
+        }))
+    }
+}
+
 impl Derivation for One {
     /// The interval [OP-18] the one derivation gives the value, each side
     /// within the range of its integer type.
@@ -289,47 +340,15 @@ impl Derivation for One {
             Claim::Instance(instance) => return range(derive::Posed::Instance(instance)),
             Claim::Clause { clause, at, roots } => return range(derive::Posed::Clause(clause, *at, roots)),
         };
-        let parts = match relation {
-            Relation::And(parts) => parts.clone(),
-            other => vec![other.clone()],
-        };
-        let mut derived = Vec::with_capacity(parts.len());
-        for part in &parts {
-            derived.push(self.with_cells(state, point, part)?);
+        let judged = self.judge_as(state, point, goal, relation, relation)?;
+        if judged.as_ref().is_none_or(|judged| judged.outcome == Outcome::Proved) {
+            return Ok(judged);
         }
-        let posed = match relation {
-            Relation::And(_) => Relation::And(derived.clone()),
-            _ => derived[0].clone(),
-        };
-        let Some(judgment) = derive::try_judge_in(state, point, self.iterations.as_ref(), &goal.assuming, &posed, self.shortcuts)? else {
-            return Ok(None);
-        };
-        self.work = derive::add(self.work, judgment.work);
-        if judgment.outcome != Outcome::Proved {
-            let folded = self.with_constants(state, point, relation)?;
-            if folded != *relation {
-                let folded_goal = Goal {
-                    claim: Claim::Relation(folded),
-                    assuming: goal.assuming.clone(),
-                };
-                let judged = self.judge(state, point, &folded_goal)?;
-                return Ok(judged.map(|judged| Judged::whole(judged.outcome, goal)));
-            }
+        let folded = self.with_constants(state, point, relation)?;
+        if folded == *relation {
+            return Ok(judged);
         }
-        let residual = judgment
-            .residual
-            .into_iter()
-            .map(|left| match derived.iter().position(|part| *part == left) {
-                Some(index) => parts[index].clone(),
-                None if left == posed => relation.clone(),
-                None => left,
-            })
-            .collect();
-        Ok(Some(Judged {
-            outcome: judgment.outcome,
-            residual,
-            endpoint: None,
-        }))
+        self.judge_as(state, point, goal, relation, &folded)
     }
 
     fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {

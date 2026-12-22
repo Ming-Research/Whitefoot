@@ -149,3 +149,8 @@ What the runs showed beyond the causes above:
 - Joins that share inputs have exponentially many paths. Each checked result
   below a second join gives its facts once: a chain of 6 to 30 joins gives the
   exit 3 facts each time. `State::sub` walked such paths too, with no memory.
+- Those facts hold wherever the row at those operands is `Ok`, so they read no
+  interval of the step: a later step of the same row at the same operands has
+  the same value, and a bound read inside a branch need not hold there
+  (`op17-neg-checked-nested-join-interval`). A constant operand is one value
+  at every step and keeps its facts.
