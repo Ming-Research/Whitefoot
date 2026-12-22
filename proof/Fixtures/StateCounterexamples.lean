@@ -6851,4 +6851,46 @@ def carriedTrueP (k y : Int) : List Bool := joinedP.carried.map fun c =>
 
 end FoldedConst
 
+/-! ## JoinBoundsHold: a fork whose alias names a version of an input
+
+The value of `x` at the fork is `one`, which the fork reads through its
+aliases. Nothing asked that the fork's state is well formed, and here its
+alias of `one`, a node of it, is `x1`, a version both inputs have. The join
+takes `x1` for the place's value at the fork, and each input gives the form
+`v - x1` a supremum from the range of the type of `x1`; but a version is no
+value, so the bound the join records reads a name no frame gives a value. The
+state of a point is well formed, and no node of a well-formed state is an
+alias. `JoinBoundsHold` and `JoinKeepsCovered` now take
+`fork.WellFormed`. -/
+
+namespace ForkAlias
+
+open UntakenValue (cxI CxI)
+
+def sigA : EntrySig cxI :=
+  { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def plain : CxI := (stateAtEntry cxI sigA).applyAll [.lit "one" (u 1) u64, .write "x" [] (.value "one") "x0"]
+def renamed : CxI := { plain with aliases := [("one", "x1")] }
+def first : CxI := plain.applyAll [.lit "two" (u 2) u64, .write "x" [] (.value "two") "x1"]
+def second : CxI := first.applyAll [.lit "three" (u 3) u64, .write "x" [] (.value "three") "x2"]
+def joined (fork : CxI) : CxI := join cxI "J" fork [first, second]
+
+/-- An arrival that took the first input. -/
+def a : ArrivalAt cxI :=
+  { store := storeOf [("x", o 2)], entry := storeOf [("x", o 0)], history := ([] : List Root),
+    place := fun r => some (pl r), took := fun j => if j == "J" then some 0 else none }
+def v : SValuation :=
+  { base := fun x => [("entry x", u 0)].lookup x, own := fun _ => none, took := a.took, place := a.place }
+def probsA (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).problems
+
+#guard plain.WellFormed && !renamed.WellFormed && first.WellFormed && second.WellFormed
+#guard joinFormed "J" renamed [first, second] && joinFormed "J" plain [first, second]
+#guard (probsA first).isEmpty
+#guard (probsA (joined renamed)).any (·.startsWith "the fact J bound")
+#guard (joined plain).facts.any (·.source == .join) && (probsA (joined plain)).isEmpty
+
+end ForkAlias
+
 end StateCounter
