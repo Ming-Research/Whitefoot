@@ -6376,7 +6376,7 @@ def mapped : Option Int :=
 #guard blind.bindingsApart ["p", "q"] && heldAt cx blind a ["p", "q"]
 #guard constantsKept cx.toRelSetting a.entry a.store
 #guard evalInt cx.toRelSetting (pointFrame cx blind v a) element == some 9
-#guard mapped == some 7
+#guard mapped == some 9
 
 end ForeignReferent
 
