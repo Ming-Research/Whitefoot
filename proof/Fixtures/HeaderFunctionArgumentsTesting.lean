@@ -252,7 +252,8 @@ private def through (q : Path) : TyW := [.fnArg (here "g") 1, .fnArg q 0]
 A callable and a value of one spelling do not compete [TYPE-6], so each keeps
 its own binder wherever the contract writes it: in a postcondition, in a
 definition, in a type argument, beside a range clause, or in the contract of
-a later function parameter. -/
+a later function parameter. MOD-15 is judged before the types of a clause, so
+the called functions return `unit` as the others of this file do. -/
 
 /-- `fn f<gs>(n: u64, m: u64) -> result: u8 pure contract { cs }`. -/
 private def contracted (gs : List Generic) (cs : List Clause) : Sig :=
@@ -300,16 +301,17 @@ private def erasedBeside : Program :=
 
 -- `f<fn k, const k: u64>(..) requires g::<fn k, k>(n) > m` against
 -- `f<fn a, const b: u64>(..) requires g::<fn a, b>(n) > m`, and against
--- `f<fn a, const k: u64, ..>` that passes another const parameter.
+-- `f<fn k, const k: u64, const j: u64>` that passes `j` for `k`.
+private def picking : List DeclView := [helper "g" (at' 180 189) [fnP "w", constP "c"]]
 private def argued (gs : List Generic) (a b : String) : Sig :=
   contracted gs [.requires (over [.path (here "g"), .lit "::", .lit "<", .lit "fn", .binder a, .lit ",", .binder b,
     .lit ">", .lit "(", .binder "n", .lit ")"] "m")]
 private def arguedRenamed : Program :=
-  program (argued [fnP "k", constP "k"] "k" "k") (argued [fnP "a", constP "b"] "a" "b") generic
+  program (argued [fnP "k", constP "k"] "k" "k") (argued [fnP "a", constP "b"] "a" "b") picking
 #guard judged arguedRenamed
 #guard difference arguedRenamed == []
 private def arguedOther : Program :=
-  program (argued [fnP "k", constP "k", constP "j"] "k" "k") (argued [fnP "k", constP "k", constP "j"] "k" "j") generic
+  program (argued [fnP "k", constP "k", constP "j"] "k" "k") (argued [fnP "k", constP "k", constP "j"] "k" "j") picking
 #guard judged arguedOther
 #guard difference arguedOther == [["contract clause 1"]]
 
