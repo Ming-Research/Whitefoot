@@ -2,12 +2,14 @@
 //! parameter's storage, the place a formation borrows, a join's arms, each
 //! under the arm it comes from, and a loop header's described places.
 //!
-//! What a place holds, or what a write through a reference leaves, is folded
-//! over that value ([`State::fold`]), so it is one value per join of the
-//! reference, however many paths of the function lead there. Where a rule
-//! compares places, a reference's are one node of the one graph this state
-//! keeps, which holds what their paths share once ([`State::named_node`]);
-//! only a header's description lists the paths themselves.
+//! What a write through a reference leaves is folded over that value
+//! ([`State::fold`]), so it is one value per join of the reference, however
+//! many paths of the function lead there, and the arms that cannot meet the
+//! path asked for are left out. What a place holds is read the same way
+//! (`reading`). Where a rule compares places, a reference's are one node of
+//! the one graph this state keeps, which holds what their paths share once
+//! ([`State::named_node`]); only a header's description lists the paths
+//! themselves.
 //!
 //! A header's description is the loop-header summary of [REF-1]: for each
 //! ultimate root, the entering path shapes, or a known prefix with unknown
@@ -36,9 +38,10 @@ use crate::semantic::places::WindowPart;
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Offset {
     Ir(IrValueId),
-    /// The subscript a loop-carried reference names in one iteration, a
-    /// [`TargetPart::Offset`] of its header.
-    Carried(ValueId),
+    /// A subscript that is a value already: the one a loop-carried reference
+    /// names in one iteration, a [`TargetPart::Offset`] of its header, or one
+    /// given as its class ([`State::settled`]).
+    Value(ValueId),
 }
 
 /// One step of a path before its subscripts are values of the state.
@@ -53,6 +56,8 @@ pub(super) enum Raw {
     All,
     Measure(CheckedMeasure),
     Part(WindowPart),
+    /// The number of the variant a value holds, which only a read names.
+    Tag,
     /// The unknown steps of a described place, by their identity.
     Tail(ValueId),
 }
@@ -77,6 +82,26 @@ impl Raw {
         })
     }
 
+    /// The step a read takes, its subscripts values.
+    const fn given(step: Step) -> Self {
+        match step {
+            Step::Field(field) => Self::Field(field),
+            Step::Payload { variant, field } => Self::Payload { variant, field },
+            Step::Deref => Self::Deref,
+            Step::Index(value) | Step::Key(value) => Self::Index(Offset::Value(value)),
+            Step::Page(value) => Self::Page(Offset::Value(value)),
+            Step::Range { start, end } => Self::Range {
+                start: Offset::Value(start),
+                end: Offset::Value(end),
+            },
+            Step::All => Self::All,
+            Step::Measure(measure) => Self::Measure(measure),
+            Step::Part { part, .. } => Self::Part(part),
+            Step::Tag => Self::Tag,
+            Step::Tail(identity) => Self::Tail(identity),
+        }
+    }
+
     const fn kind(self) -> StepKind {
         match self {
             Self::Field(field) => StepKind::Field(field),
@@ -88,6 +113,7 @@ impl Raw {
             Self::All => StepKind::All,
             Self::Measure(measure) => StepKind::Measure(measure),
             Self::Part(part) => StepKind::Part(part),
+            Self::Tag => StepKind::Tag,
             Self::Tail(_) => StepKind::Tail,
         }
     }
@@ -103,6 +129,7 @@ impl Raw {
             | Self::All
             | Self::Measure(_)
             | Self::Part(_)
+            | Self::Tag
             | Self::Tail(_) => Vec::new(),
         }
     }
@@ -123,6 +150,7 @@ impl Raw {
             StepKind::All => Self::All,
             StepKind::Measure(measure) => Self::Measure(measure),
             StepKind::Part(part) => Self::Part(part),
+            StepKind::Tag => Self::Tag,
             StepKind::Tail => return None,
         })
     }
@@ -135,7 +163,7 @@ pub(super) type Target = (IrRootId, RawPath);
 
 /// Where a named place begins.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-enum From {
+pub(super) enum From {
     Root(IrRootId),
     /// The place the reference of this value names.
     Reference(ValueId),
@@ -145,13 +173,52 @@ enum From {
 /// `below` where it begins.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct Naming {
-    from: From,
-    below: RawPath,
+    pub(super) from: From,
+    pub(super) below: RawPath,
+}
+
+impl Naming {
+    /// The place the reference of value `reference` names, the steps `path`
+    /// below it.
+    pub(super) fn below_reference<'p>(reference: ValueId, path: impl IntoIterator<Item = &'p Step>) -> Self {
+        let mut naming = Self {
+            from: From::Reference(reference),
+            below: Vec::new(),
+        };
+        naming.extend(path);
+        naming
+    }
+
+    /// Adds the steps `path` below the place.
+    pub(super) fn extend<'p>(&mut self, path: impl IntoIterator<Item = &'p Step>) {
+        self.below.extend(path.into_iter().map(|step| Raw::given(*step)));
+    }
+}
+
+/// What a naming names once its formations are followed.
+pub(super) enum Sought {
+    Place(Target),
+    Several(Asked),
+}
+
+/// The places a naming selects one of, below the reference whose value makes
+/// the selection.
+#[derive(Clone, Debug)]
+pub(super) struct Asked {
+    /// The selecting reference, and the steps below it as `path` gives them.
+    pub(super) naming: Naming,
+    pub(super) reference: ValueId,
+    /// What the reference names.
+    pub(super) start: Named,
+    pub(super) path: Path,
+    /// The places, and what each of them names.
+    pub(super) node: PlaceId,
+    pub(super) named: Named,
 }
 
 /// What selects one of several places.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Selector {
+pub(super) enum Selector {
     /// The arm the join at this block was reached by.
     Join(usize),
     /// Which described place the header content names.
@@ -159,7 +226,7 @@ enum Selector {
 }
 
 /// A naming resolved up to its first selection.
-enum Head {
+pub(super) enum Head {
     Place(Target),
     Split { by: Selector, arms: Vec<Naming> },
 }
@@ -186,20 +253,33 @@ pub(super) struct Placed {
     pub(super) unresolved: Vec<IrRootId>,
 }
 
-/// How the values at the places of a reference become one value.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Folded {
-    /// What the place a join's arm names holds: a selection by arm.
-    Read,
-    /// What a write leaves at a path: a value under the condition that the
-    /// write's place is the one that arm names [STATE-3]. Where some arm
-    /// gives this value, the new content's own aggregate, it is the whole
-    /// write's, since each part below it is looked up on its own.
-    Write(ValueId),
+/// What a write through references leaves at one path of its new content,
+/// folded over the places the references name [STATE-3].
+pub(super) struct WriteFold<'e> {
+    /// The path, as a place.
+    pub(super) path: PlaceId,
+    /// The new content's own aggregate at the path. Where some arm gives it,
+    /// it is the whole write's, since each part below it is looked up on its
+    /// own.
+    pub(super) aggregate: ValueId,
+    /// Whether the path lies above a place the write may write. An arm is
+    /// then left out only where no value of its subscripts makes it meet the
+    /// path, since the aggregate is named where one does.
+    pub(super) above: bool,
+    /// The paths written below each place, or none for the place itself.
+    pub(super) entries: &'e [RawPath],
 }
 
-/// What a reader does with the places of one arm, one for each naming.
-type Each<'e, S> = &'e mut dyn FnMut(&mut S, &[Target]) -> Result<Option<ValueId>, StateFailure>;
+/// The places of one choice of arms.
+pub(super) enum Arm<'a> {
+    /// None of them can meet the path.
+    Apart,
+    /// One for each naming.
+    Places(&'a [Target]),
+}
+
+/// What a write does with the places of one arm.
+type Each<'e, S> = &'e mut dyn FnMut(&mut S, Arm<'_>) -> Result<Option<ValueId>, StateFailure>;
 
 /// Every loop header's described places, by its content; `None` for one
 /// whose places are not known.
@@ -324,7 +404,7 @@ impl State<'_> {
 
     /// `naming` resolved up to its first selection; `None` where its place
     /// is not known.
-    fn head(&mut self, naming: &Naming) -> Result<Option<Head>, StateFailure> {
+    pub(super) fn head(&mut self, naming: &Naming) -> Result<Option<Head>, StateFailure> {
         let mut naming = naming.clone();
         loop {
             let value = match naming.from {
@@ -584,31 +664,182 @@ impl State<'_> {
         Ok(Some(targets))
     }
 
+    /// `naming` followed back to the first value that selects among several
+    /// places, or to its one place, every subscript given as its class: two
+    /// namings of one place through one selection are then alike. `None`
+    /// where its place is not known.
+    pub(super) fn settled(&mut self, naming: &Naming) -> Result<Option<Naming>, StateFailure> {
+        let mut from = naming.from;
+        let mut below = self.by_classes(&naming.below)?;
+        loop {
+            let From::Reference(value) = from else {
+                return Ok(Some(Naming { from, below }));
+            };
+            let (above, mut steps) = match self.origin(value)? {
+                None => return Ok(None),
+                Some(Origin::Storage(root)) => (From::Root(root), Vec::new()),
+                Some(Origin::Formed(above)) => (above.from, self.by_classes(&above.below)?),
+                Some(Origin::Described { mut places, .. }) if places.len() == 1 => match places.pop() {
+                    Some((root, steps)) => (From::Root(root), self.by_classes(&steps)?),
+                    None => return Ok(None),
+                },
+                Some(Origin::Joined { .. } | Origin::Described { .. }) => return Ok(Some(Naming { from, below })),
+            };
+            steps.append(&mut below);
+            from = above;
+            below = steps;
+        }
+    }
+
+    /// `steps` with each subscript its class.
+    fn by_classes(&mut self, steps: &[Raw]) -> Result<RawPath, StateFailure> {
+        let mut class = |offset| match offset {
+            Offset::Ir(value) => self.class(value).map(Offset::Value),
+            Offset::Value(_) => Ok(offset),
+        };
+        steps
+            .iter()
+            .map(|step| -> Result<Raw, StateFailure> {
+                Ok(match *step {
+                    Raw::Index(offset) => Raw::Index(class(offset)?),
+                    Raw::Page(offset) => Raw::Page(class(offset)?),
+                    Raw::Range { start, end } => Raw::Range {
+                        start: class(start)?,
+                        end: class(end)?,
+                    },
+                    other => other,
+                })
+            })
+            .collect()
+    }
+
+    /// The place, or the places one of which, `naming` names; `None` where
+    /// one is not known.
+    pub(super) fn sought(&mut self, naming: &Naming) -> Result<Option<Sought>, StateFailure> {
+        let Some(naming) = self.settled(naming)? else {
+            return Ok(None);
+        };
+        let reference = match naming.from {
+            From::Root(root) => return Ok(Some(Sought::Place((root, naming.below)))),
+            From::Reference(value) => value,
+        };
+        let Some(top) = self.reference_node(reference, Subscripts::Classes)? else {
+            return Ok(None);
+        };
+        let Some((_, start)) = top.node.filter(|_| top.unresolved.is_empty()) else {
+            return Ok(None);
+        };
+        let Some(path) = self.convert(Some(start), &naming.below, None)? else {
+            return Ok(None);
+        };
+        let placed = self.below_node(top, &naming.below, Subscripts::Classes)?;
+        Ok(placed.node.map(|(node, named)| {
+            Sought::Several(Asked {
+                naming,
+                reference,
+                start,
+                path,
+                node,
+                named,
+            })
+        }))
+    }
+
+    /// The places a write at `entries` below each place of `namings` writes,
+    /// or at those places where there is no entry; `None` where one of them
+    /// may lie in `root` and is not known, or none lies there.
+    pub(super) fn written_nodes(
+        &mut self,
+        root: IrRootId,
+        namings: &[Naming],
+        entries: &[RawPath],
+    ) -> Result<Option<Vec<PlaceId>>, StateFailure> {
+        let mut nodes = Vec::with_capacity(namings.len());
+        let mut reached = false;
+        for naming in namings {
+            let Some(placed) = self.named_node(naming, Subscripts::Classes)? else {
+                return Ok(None);
+            };
+            if placed.unresolved.contains(&root) {
+                return Ok(None);
+            }
+            let Some((node, _)) = placed.node else {
+                continue;
+            };
+            reached |= self.places.roots(node).contains(&root);
+            nodes.extend(self.entry_nodes(placed, entries)?);
+        }
+        Ok(reached.then_some(nodes))
+    }
+
+    /// The places at each of `entries` below those of `placed`, or its own
+    /// where there is no entry.
+    fn entry_nodes(&mut self, placed: Placed, entries: &[RawPath]) -> Result<Vec<PlaceId>, StateFailure> {
+        if entries.is_empty() {
+            return Ok(placed.node.map(|(node, _)| node).into_iter().collect());
+        }
+        let mut nodes = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let below = self.below_node(placed.clone(), entry, Subscripts::Classes)?;
+            nodes.extend(below.node.map(|(node, _)| node));
+        }
+        Ok(nodes)
+    }
+
     /// The value `each` gives at the places `namings` name, by what selects
     /// them: two namings a join or a header selects among name the places of
-    /// one arm. `None` where `each` gives none at one of them, or one is not
-    /// known.
+    /// one arm. `None` where `each` gives none at one of them, one is not
+    /// known, or more conditional values are formed than a problem holds
+    /// atoms ([`State::over`]).
+    ///
+    /// A selection none of whose arms can meet the path is decided whole, so
+    /// the work grows with the arms that can.
     pub(super) fn fold(
         &mut self,
         namings: Vec<Naming>,
-        folded: Folded,
+        fold: &WriteFold<'_>,
         each: Each<'_, Self>,
     ) -> Result<Option<ValueId>, StateFailure> {
-        self.fold_within(namings, folded, each, &mut HashMap::new())
+        let mut settled = Vec::with_capacity(namings.len());
+        for naming in &namings {
+            match self.settled(naming)? {
+                Some(naming) => settled.push(naming),
+                None => return Ok(None),
+            }
+        }
+        self.fold_within(settled, fold, each, &mut HashMap::new())
     }
 
     fn fold_within(
         &mut self,
         namings: Vec<Naming>,
-        folded: Folded,
+        fold: &WriteFold<'_>,
         each: Each<'_, Self>,
         known: &mut HashMap<Vec<Naming>, Option<ValueId>>,
     ) -> Result<Option<ValueId>, StateFailure> {
         if let Some(value) = known.get(&namings) {
             return Ok(*value);
         }
+        let value = if self.apart(&namings, fold)? {
+            each(self, Arm::Apart)?
+        } else {
+            self.fold_arms(&namings, fold, each, known)?
+        };
+        if !self.over() {
+            known.insert(namings, value);
+        }
+        Ok(value)
+    }
+
+    fn fold_arms(
+        &mut self,
+        namings: &[Naming],
+        fold: &WriteFold<'_>,
+        each: Each<'_, Self>,
+        known: &mut HashMap<Vec<Naming>, Option<ValueId>>,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let mut heads = Vec::with_capacity(namings.len());
-        for naming in &namings {
+        for naming in namings {
             match self.head(naming)? {
                 Some(head) => heads.push(head),
                 None => return Ok(None),
@@ -623,42 +854,61 @@ impl State<'_> {
                 Head::Place(_) => None,
             })
             .max_by_key(|(by, _)| self.selected_at(*by));
-        let value = match latest {
-            None => {
-                let targets = heads
-                    .into_iter()
-                    .filter_map(|head| match head {
-                        Head::Place(target) => Some(target),
-                        Head::Split { .. } => None,
-                    })
-                    .collect::<Vec<_>>();
-                each(self, &targets)?
-            }
-            Some((selector, arms)) => {
-                let mut values = Vec::with_capacity(arms);
-                for arm in 0..arms {
-                    let chosen = namings
-                        .iter()
-                        .zip(&heads)
-                        .map(|(naming, head)| match head {
-                            Head::Split { by, arms } if *by == selector => arms[arm].clone(),
-                            _ => naming.clone(),
-                        })
-                        .collect();
-                    match self.fold_within(chosen, folded, &mut *each, known)? {
-                        Some(value) => values.push(value),
-                        None => break,
-                    }
-                }
-                if values.len() == arms && arms != 0 {
-                    Some(self.chosen(selector, values, folded)?)
-                } else {
-                    None
-                }
-            }
+        let Some((selector, arms)) = latest else {
+            let targets = heads
+                .into_iter()
+                .filter_map(|head| match head {
+                    Head::Place(target) => Some(target),
+                    Head::Split { .. } => None,
+                })
+                .collect::<Vec<_>>();
+            return each(self, Arm::Places(&targets));
         };
-        known.insert(namings, value);
-        Ok(value)
+        let mut values = Vec::with_capacity(arms);
+        for arm in 0..arms {
+            let mut chosen = Vec::with_capacity(namings.len());
+            for (naming, head) in namings.iter().zip(&heads) {
+                let naming = match head {
+                    Head::Split { by, arms } if *by == selector => &arms[arm],
+                    _ => naming,
+                };
+                match self.settled(naming)? {
+                    Some(naming) => chosen.push(naming),
+                    None => return Ok(None),
+                }
+            }
+            match self.fold_within(chosen, fold, &mut *each, known)? {
+                Some(value) if value == fold.aggregate => return Ok(Some(value)),
+                Some(value) => values.push(value),
+                None => return Ok(None),
+            }
+            if self.over() {
+                return Ok(None);
+            }
+        }
+        if values.is_empty() {
+            return Ok(None);
+        }
+        self.by_conditions(selector, &values, true).map(Some)
+    }
+
+    /// Whether no place of `namings` can meet the path of `fold`.
+    fn apart(&mut self, namings: &[Naming], fold: &WriteFold<'_>) -> Result<bool, StateFailure> {
+        if self.lists() {
+            return Ok(false);
+        }
+        let conditions = self.pruned_by(fold.above);
+        for naming in namings {
+            let Some(placed) = self.named_node(naming, Subscripts::Classes)? else {
+                return Ok(false);
+            };
+            for node in self.entry_nodes(placed, fold.entries)? {
+                if self.meets(fold.path, node, conditions) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// Where a selection is made, a later one greater.
@@ -673,19 +923,22 @@ impl State<'_> {
         (block.and_then(|block| self.graph.rank(block)).unwrap_or(0), content)
     }
 
-    /// The value of the arm `selector` selects.
-    fn chosen(&mut self, selector: Selector, values: Vec<ValueId>, folded: Folded) -> Result<ValueId, StateFailure> {
-        if let Folded::Write(aggregate) = folded
-            && values.contains(&aggregate)
-        {
-            return Ok(aggregate);
-        }
+    /// The value the place of the arm `selector` selects holds.
+    pub(super) fn chosen(&mut self, selector: Selector, values: &[ValueId]) -> Result<ValueId, StateFailure> {
+        let Selector::Join(block) = selector else {
+            return self.by_conditions(selector, values, false);
+        };
         let named = values.iter().find_map(|value| self.values.named(*value));
-        if let (Selector::Join(block), Folded::Read) = (selector, folded) {
-            let value = self.select(block, values.clone())?;
-            self.note_chosen(value, &values, named)?;
-            return Ok(value);
-        }
+        let value = self.select(block, values.to_vec())?;
+        self.note_chosen(value, values, named)?;
+        Ok(value)
+    }
+
+    /// Each value under the condition that `selector` selects its arm;
+    /// `counted` for a write's, which count against the ceiling of the value
+    /// they are formed for.
+    fn by_conditions(&mut self, selector: Selector, values: &[ValueId], counted: bool) -> Result<ValueId, StateFailure> {
+        let named = values.iter().find_map(|value| self.values.named(*value));
         let mut arms = values.iter().copied().enumerate().rev();
         let Some((_, mut value)) = arms.next() else {
             return Err(StateFailure("a selection has no arm".to_owned()));
@@ -708,8 +961,12 @@ impl State<'_> {
                     Condition::Equal(choice, number)
                 }
             };
-            value = self.cond(vec![condition], then, value);
-            self.note_chosen(value, &values, named)?;
+            value = if counted {
+                self.conditional(vec![condition], then, value)
+            } else {
+                self.cond(vec![condition], then, value)
+            };
+            self.note_chosen(value, values, named)?;
         }
         Ok(value)
     }
@@ -726,21 +983,6 @@ impl State<'_> {
     pub(super) fn target_path(&mut self, (root, raw): &Target) -> Result<Option<Path>, StateFailure> {
         let start = self.root_named(*root)?;
         self.convert(start, raw, None)
-    }
-
-    /// The value at `below` the place `naming` names, as the place's root
-    /// stands at `at`.
-    pub(super) fn held(&mut self, naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
-        self.fold(vec![naming], Folded::Read, &mut |state, targets| {
-            let [target] = targets else {
-                return Ok(None);
-            };
-            let Some(mut path) = state.target_path(target)? else {
-                return Ok(None);
-            };
-            path.extend_from_slice(below);
-            state.value_at(at, target.0, &path)
-        })
     }
 
     /// The checked type of the value at the place `naming` names, the same
@@ -912,7 +1154,7 @@ impl State<'_> {
                 offset: (!self.offset_varies(header, offset)).then_some(offset),
                 named: match offset {
                     Offset::Ir(value) => self.value_type(value).map(Named::Value),
-                    Offset::Carried(value) => self.values.named(value),
+                    Offset::Value(value) => self.values.named(value),
                 },
             })
             .collect::<Vec<_>>();
@@ -996,7 +1238,7 @@ impl State<'_> {
                 }
                 value
             }
-            Offset::Carried(identity) => match self.values.node(identity) {
+            Offset::Value(identity) => match self.values.node(identity) {
                 Node::Target { content, .. } => *content,
                 _ => return true,
             },
@@ -1070,7 +1312,7 @@ impl State<'_> {
                             if let Some(named) = slot.named {
                                 self.values.note_named(identity, named)?;
                             }
-                            Offset::Carried(identity)
+                            Offset::Value(identity)
                         }
                     });
                 }
@@ -1126,6 +1368,7 @@ const fn endpoints(kind: StepKind) -> usize {
         | StepKind::All
         | StepKind::Measure(_)
         | StepKind::Part(_)
+        | StepKind::Tag
         | StepKind::Tail => 0,
     }
 }

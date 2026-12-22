@@ -8,7 +8,9 @@
 //! new content's own aggregate, whose parts are each looked up. A write
 //! through a reference that names one of several places leaves, at each, what
 //! a write there leaves under the condition that selects that place, and the
-//! value before it elsewhere (`targets`). A call writes its row's substituted
+//! value before it elsewhere (`targets`). Where such writes leave more
+//! conditional values at a path than a problem holds atoms, the content
+//! holds a value over that ceiling there (`reading`). A call writes its row's substituted
 //! paths with new values, or does what its storage row's Result value cell
 //! says. A rebinding changes only the reference variable; a hold renews its
 //! root. A join keeps a value every arm gives and selects by arm otherwise,
@@ -19,9 +21,10 @@ use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, may_overlap};
 use super::graph::Def;
 use super::rows::StorageRow;
-use super::targets::{Folded, Naming, Offset, Placed, Raw, Target};
+use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
+use super::reading::Tally;
 use super::types::Named;
-use super::values::{Condition, Node, Path, Step, ValueId};
+use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::{Point, State, StateFailure};
 use crate::IrOperation;
 use crate::ir::{
@@ -52,6 +55,8 @@ pub(super) enum Looked {
     Value(ValueId),
     /// Whatever the previous content holds there.
     Through(IrValueId),
+    /// More conditional values than a problem holds atoms [DER-2].
+    Over,
 }
 
 /// The paths a write writes, each with the value it leaves there, or none
@@ -272,32 +277,15 @@ impl State<'_> {
         let Some(naming) = self.argument_naming(call, 0)? else {
             return Ok(None);
         };
-        let at = match row {
+        let taken = match row {
+            Some(StorageRow::TakeBack) => Taken::Last,
             Some(StorageRow::RemoveAt) => match call.arguments.get(1) {
-                Some(index) => Some(self.class(index.value)?),
+                Some(index) => Taken::At(self.class(index.value)?),
                 None => return Ok(None),
             },
-            _ => None,
+            _ => Taken::First,
         };
-        self.fold(vec![naming], Folded::Read, &mut |state, targets| {
-            let [target] = targets else {
-                return Ok(None);
-            };
-            let (Some(old), Some(window)) = (state.content_at(target.0, point), state.target_path(target)?) else {
-                return Ok(None);
-            };
-            let index = match (row, at) {
-                (Some(StorageRow::TakeBack), _) => {
-                    let length = state.length(old, &window)?;
-                    state.offset(length, -1)?
-                }
-                (_, Some(at)) => at,
-                _ => state.zero(),
-            };
-            let mut path = window;
-            path.push(Step::Index(index));
-            state.leaf(old, path).map(Some)
-        })
+        self.taken(&naming, point, taken)
     }
 
     /// The storage row a call's callee is, for a direct call.
@@ -324,10 +312,10 @@ impl State<'_> {
         }
         let mut passed = Vec::new();
         let mut current = content;
-        let value = loop {
+        let (value, tally) = loop {
             let key = (current, path.clone());
             if let Some(value) = self.leaves.get(&key) {
-                break *value;
+                break (*value, self.tallies.get(&key).cloned().unwrap_or_default());
             }
             if !self.looking.insert(key.clone()) {
                 for content in &passed {
@@ -339,9 +327,13 @@ impl State<'_> {
                 )));
             }
             passed.push(current);
-            match self.look(current, &path) {
+            self.begin_counting();
+            let looked = self.look(current, &path);
+            let tally = self.end_counting();
+            match looked {
                 Ok(Looked::Through(previous)) => current = previous,
-                Ok(Looked::Value(value)) => break value,
+                Ok(Looked::Value(value)) => break self.settle_leaf(current, &path, Some(value), tally),
+                Ok(Looked::Over) => break self.settle_leaf(current, &path, None, tally),
                 Err(failure) => {
                     for content in &passed {
                         self.looking.remove(&(*content, path.clone()));
@@ -353,6 +345,9 @@ impl State<'_> {
         for content in passed {
             let key = (content, path.clone());
             self.looking.remove(&key);
+            if !tally.is_empty() {
+                self.tallies.insert(key.clone(), tally.clone());
+            }
             self.leaves.insert(key, value);
         }
         if let Some(named) = self.place_named(content, &path)? {
@@ -442,7 +437,7 @@ impl State<'_> {
                         let argument = *edge.arguments.get(slot).ok_or_else(|| {
                             StateFailure(format!("a jump to block {block} lacks an argument"))
                         })?;
-                        arms.push(self.leaf(argument, path.to_vec())?);
+                        arms.push(self.counted_leaf(argument, path.to_vec())?);
                     }
                     Ok(Looked::Value(self.select(block, arms)?))
                 }
@@ -498,22 +493,61 @@ impl State<'_> {
                 None => Ok(Looked::Value(self.fresh(content, path))),
             };
         }
-        let aggregate = self.aggregate(content, path);
-        let mut reached = false;
-        let left = self.fold(vec![naming], Folded::Write(aggregate), &mut |state, targets| {
-            if targets.iter().all(|(target, _)| *target != root) {
-                return state.kept(content, previous, path).map(Some);
+        let namings = vec![naming];
+        let Some(nodes) = self.written_nodes(root, &namings, &[])? else {
+            return Ok(Looked::Value(self.fresh(content, path)));
+        };
+        let fold = self.write_fold(content, root, path, &nodes, &[]);
+        if fold.above {
+            return Ok(Looked::Value(fold.aggregate));
+        }
+        let left = self.fold(namings, &fold, &mut |state, arm| match arm {
+            Arm::Places(targets) if targets.iter().any(|(target, _)| *target == root) => {
+                match state.written_at(content, root, previous, targets, value, path)? {
+                    Some(looked) => state.looked(looked, path).map(Some),
+                    None => Ok(None),
+                }
             }
-            reached = true;
-            match state.written_at(content, root, previous, targets, value, path)? {
-                Some(looked) => state.looked(looked, path).map(Some),
-                None => Ok(None),
-            }
+            _ => state.kept(content, previous, path).map(Some),
         })?;
-        Ok(Looked::Value(match left.filter(|_| reached) {
-            Some(left) => left,
-            None => self.fresh(content, path),
-        }))
+        Ok(match self.folded(left, &fold) {
+            Some(looked) => looked,
+            None => Looked::Value(self.fresh(content, path)),
+        })
+    }
+
+    /// The fold of a write that gives `root` the content `content`, at
+    /// `path`, through references to the places of `nodes`, whose conditional
+    /// values count from now on.
+    fn write_fold<'e>(
+        &mut self,
+        content: IrValueId,
+        root: IrRootId,
+        path: &[Step],
+        nodes: &[PlaceId],
+        entries: &'e [RawPath],
+    ) -> WriteFold<'e> {
+        self.count_conditions();
+        WriteFold {
+            path: self.places.path(root, path),
+            aggregate: self.aggregate(content, path),
+            above: self.lies_above(root, path, nodes),
+            entries,
+        }
+    }
+
+    /// What a fold that gave `left` says of its path; `None` where it gave no
+    /// value. Past the ceiling, a path above a written place is still the
+    /// content's own aggregate.
+    fn folded(&self, left: Option<ValueId>, fold: &WriteFold<'_>) -> Option<Looked> {
+        if left != Some(fold.aggregate) && self.over() {
+            return Some(if fold.above {
+                Looked::Value(fold.aggregate)
+            } else {
+                Looked::Over
+            });
+        }
+        left.map(Looked::Value)
     }
 
     /// A write of `value` at the one place of `targets`; `None` where it is
@@ -554,7 +588,8 @@ impl State<'_> {
     fn looked(&mut self, looked: Looked, path: &[Step]) -> Result<ValueId, StateFailure> {
         match looked {
             Looked::Value(value) => Ok(value),
-            Looked::Through(previous) => self.leaf(previous, path.to_vec()),
+            Looked::Through(previous) => self.counted_leaf(previous, path.to_vec()),
+            Looked::Over => Err(StateFailure("a write at one place forms no value past the ceiling".to_owned())),
         }
     }
 
@@ -598,11 +633,16 @@ impl State<'_> {
         }) {
             return Ok(Looked::Value(self.aggregate(content, path)));
         }
-        let mut value = match before {
-            Some(before) => before,
-            None => self.kept(content, previous, path)?,
+        // What the path held before is read only where no write replaces it.
+        let replaced = outcomes
+            .iter()
+            .rposition(|outcome| matches!(outcome, Overlap::Meet { conditions, .. } if conditions.is_empty()));
+        let mut value = match (replaced, before) {
+            (Some(_), _) => None,
+            (None, Some(before)) => Some(before),
+            (None, None) => Some(self.kept(content, previous, path)?),
         };
-        for ((_, written), outcome) in writes.into_iter().zip(outcomes) {
+        for ((_, written), outcome) in writes.into_iter().zip(outcomes).skip(replaced.unwrap_or(0)) {
             let Overlap::Meet { conditions, meet } = outcome else {
                 continue;
             };
@@ -611,9 +651,15 @@ impl State<'_> {
                 (Meet::Below(position), Some(written)) => self.sub(written, path[position..].to_vec())?,
                 _ => self.fresh(content, path),
             };
-            value = self.cond(conditions, then, value);
+            value = Some(match value {
+                Some(otherwise) => self.conditional(conditions, then, otherwise),
+                None => then,
+            });
         }
-        Ok(Looked::Value(value))
+        Ok(Looked::Value(match value {
+            Some(value) => value,
+            None => self.fresh(content, path),
+        }))
     }
 
     /// A call's new content at `path`.
@@ -648,33 +694,43 @@ impl State<'_> {
         // Each written argument names its place on its own, and every row
         // path is written with a new value, so one argument's writes follow
         // another's.
-        let aggregate = self.aggregate(content, path);
-        let mut value = self.kept(content, previous, path)?;
+        let mut value = None;
         for (position, naming) in written {
             let before = value;
-            let mut reached = false;
-            let left = self.fold(vec![naming], Folded::Write(aggregate), &mut |state, targets| {
-                let [target] = targets else {
-                    return Ok(None);
-                };
-                if target.0 != root {
-                    return Ok(Some(before));
-                }
-                reached = true;
-                match state.row_writes(call, position, root, target, previous)? {
-                    Some(writes) => {
-                        let looked = state.apply(content, (previous, Some(before)), path, writes)?;
-                        state.looked(looked, path).map(Some)
+            let namings = vec![naming];
+            let nodes = match self.row_entries(call, position)? {
+                Some(entries) => self
+                    .written_nodes(root, &namings, &entries)?
+                    .map(|nodes| (nodes, entries)),
+                None => None,
+            };
+            let Some((nodes, entries)) = nodes else {
+                return Ok(Looked::Value(self.fresh(content, path)));
+            };
+            let fold = self.write_fold(content, root, path, &nodes, &entries);
+            let left = self.fold(namings, &fold, &mut |state, arm| match (arm, before) {
+                (Arm::Places([target]), _) if target.0 == root => {
+                    match state.row_writes(call, position, root, target, previous)? {
+                        Some(writes) => {
+                            let looked = state.apply(content, (previous, before), path, writes)?;
+                            state.looked(looked, path).map(Some)
+                        }
+                        None => Ok(None),
                     }
-                    None => Ok(None),
                 }
+                (_, Some(before)) => Ok(Some(before)),
+                (_, None) => state.kept(content, previous, path).map(Some),
             })?;
-            match left.filter(|_| reached) {
-                Some(left) => value = left,
+            match self.folded(left, &fold) {
+                Some(Looked::Value(left)) => value = Some(left),
+                Some(looked) => return Ok(looked),
                 None => return Ok(Looked::Value(self.fresh(content, path))),
             }
         }
-        Ok(Looked::Value(value))
+        Ok(Looked::Value(match value {
+            Some(value) => value,
+            None => self.fresh(content, path),
+        }))
     }
 
     /// The arguments a call's row may write `root` through, each with the
@@ -742,13 +798,13 @@ impl State<'_> {
     }
 
     /// The `len` a content holds for the window at `window`.
-    fn length(&mut self, content: IrValueId, window: &[Step]) -> Result<ValueId, StateFailure> {
+    pub(super) fn length(&mut self, content: IrValueId, window: &[Step]) -> Result<ValueId, StateFailure> {
         let mut path = window.to_vec();
         path.push(Step::Measure(CheckedMeasure::Length));
         self.leaf(content, path)
     }
 
-    fn zero(&mut self) -> ValueId {
+    pub(super) fn zero(&mut self) -> ValueId {
         let zero = self.values.intern(Node::Constant(0));
         let _ = self
             .values
@@ -756,7 +812,7 @@ impl State<'_> {
         zero
     }
 
-    fn offset(&mut self, value: ValueId, by: i64) -> Result<ValueId, StateFailure> {
+    pub(super) fn offset(&mut self, value: ValueId, by: i64) -> Result<ValueId, StateFailure> {
         let (value, by) = match self.values.node(value) {
             Node::Offset { value: inner, by: first } => (*inner, first.saturating_add(by)),
             _ => (value, by),
@@ -798,19 +854,24 @@ impl State<'_> {
         if let Some(targets) = self.placed(&namings)? {
             return self.stored_at(row, (content, root, previous), point, (call, &targets), path);
         }
-        let aggregate = self.aggregate(content, path);
-        let mut reached = false;
-        let left = self.fold(namings, Folded::Write(aggregate), &mut |state, targets| {
-            if targets.iter().all(|(target, _)| *target != root) {
-                return state.kept(content, previous, path).map(Some);
+        // A row over one window reads it as it was before the call.
+        if row != StorageRow::Exchange && previous.is_none() {
+            return Ok(None);
+        }
+        let Some(nodes) = self.written_nodes(root, &namings, &[])? else {
+            return Ok(None);
+        };
+        let fold = self.write_fold(content, root, path, &nodes, &[]);
+        let left = self.fold(namings, &fold, &mut |state, arm| match arm {
+            Arm::Places(targets) if targets.iter().any(|(target, _)| *target == root) => {
+                match state.stored_at(row, (content, root, previous), point, (call, targets), path)? {
+                    Some(looked) => state.looked(looked, path).map(Some),
+                    None => Ok(None),
+                }
             }
-            reached = true;
-            match state.stored_at(row, (content, root, previous), point, (call, targets), path)? {
-                Some(looked) => state.looked(looked, path).map(Some),
-                None => Ok(None),
-            }
+            _ => state.kept(content, previous, path).map(Some),
         })?;
-        Ok(left.filter(|_| reached).map(Looked::Value))
+        Ok(self.folded(left, &fold))
     }
 
     /// [`Self::stored`] where the call's windows are the places `targets`.
@@ -843,14 +904,14 @@ impl State<'_> {
                 let mut writes = Vec::new();
                 if first_root == root {
                     let old = match self.content_at(second_root, point) {
-                        Some(old) => Some(self.leaf(old, second.clone())?),
+                        Some(old) => Some(self.counted_leaf(old, second.clone())?),
                         None => None,
                     };
                     writes.push((first.clone(), old));
                 }
                 if second_root == root {
                     let old = match self.content_at(first_root, point) {
-                        Some(old) => Some(self.leaf(old, first)?),
+                        Some(old) => Some(self.counted_leaf(old, first)?),
                         None => None,
                     };
                     writes.push((second, old));
@@ -911,8 +972,8 @@ impl State<'_> {
                         if conditions.is_empty() {
                             Looked::Value(then)
                         } else {
-                            let otherwise = self.leaf(old, path.to_vec())?;
-                            Looked::Value(self.cond(conditions, then, otherwise))
+                            let otherwise = self.counted_leaf(old, path.to_vec())?;
+                            Looked::Value(self.conditional(conditions, then, otherwise))
                         }
                     }
                 };
@@ -940,7 +1001,7 @@ impl State<'_> {
                 return if renewed {
                     Ok(self.fresh(content, &full))
                 } else {
-                    self.leaf(old, full)
+                    self.counted_leaf(old, full)
                 };
             }
             Some(Step::Index(index)) => *index,
@@ -966,19 +1027,19 @@ impl State<'_> {
                 let placed = argument(2)?;
                 let placed = self.class(placed)?;
                 let placed = self.sub(placed, below.clone())?;
-                let kept = self.leaf(old, at(index))?;
+                let kept = self.counted_leaf(old, at(index))?;
                 let before = self.offset(index, -1)?;
-                let moved = self.leaf(old, at(before))?;
-                let above = self.cond(vec![Condition::Equal(index, position)], placed, moved);
-                Ok(self.cond(vec![Condition::Less(index, position)], kept, above))
+                let moved = self.counted_leaf(old, at(before))?;
+                let above = self.conditional(vec![Condition::Equal(index, position)], placed, moved);
+                Ok(self.conditional(vec![Condition::Less(index, position)], kept, above))
             }
             StorageRow::RemoveAt => {
                 let position = argument(1)?;
                 let position = self.class(position)?;
-                let kept = self.leaf(old, at(index))?;
+                let kept = self.counted_leaf(old, at(index))?;
                 let after = self.offset(index, 1)?;
-                let moved = self.leaf(old, at(after))?;
-                Ok(self.cond(vec![Condition::Less(index, position)], kept, moved))
+                let moved = self.counted_leaf(old, at(after))?;
+                Ok(self.conditional(vec![Condition::Less(index, position)], kept, moved))
             }
             StorageRow::PlaceFront => {
                 let placed = argument(1)?;
@@ -986,12 +1047,12 @@ impl State<'_> {
                 let placed = self.sub(placed, below.clone())?;
                 let zero = self.zero();
                 let before = self.offset(index, -1)?;
-                let moved = self.leaf(old, at(before))?;
-                Ok(self.cond(vec![Condition::Equal(index, zero)], placed, moved))
+                let moved = self.counted_leaf(old, at(before))?;
+                Ok(self.conditional(vec![Condition::Equal(index, zero)], placed, moved))
             }
             _ => {
                 let after = self.offset(index, 1)?;
-                self.leaf(old, at(after))
+                self.counted_leaf(old, at(after))
             }
         }
     }
@@ -1022,7 +1083,7 @@ impl State<'_> {
                 let argument = *edge.arguments.get(slot).ok_or_else(|| {
                     StateFailure(format!("a jump to block {block} lacks an argument"))
                 })?;
-                entries.push(self.leaf(argument, path.to_vec())?);
+                entries.push(self.counted_leaf(argument, path.to_vec())?);
             }
             if let Some(first) = entries.first().copied()
                 && entries.iter().all(|entry| *entry == first)
@@ -1039,7 +1100,7 @@ impl State<'_> {
     /// The places an instruction of `header`'s loop writes through an access
     /// that may reach `root`, their subscripts unspecified; `None` where one
     /// is not known.
-    fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
+    pub(super) fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         if let Some(writes) = self.loop_written.get(&(header, root)) {
             return Ok(writes.clone());
         }
@@ -1156,7 +1217,7 @@ impl State<'_> {
                 if self.types.is_map(at) {
                     named = match offset {
                         Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
-                        Offset::Carried(offset) => self.values.named(offset),
+                        Offset::Value(offset) => self.values.named(offset),
                     };
                     Step::Key(value)
                 } else {
@@ -1171,9 +1232,10 @@ impl State<'_> {
             Raw::All => Step::All,
             Raw::Measure(measure) => Step::Measure(measure),
             Raw::Part(part) => Step::Part { part, length },
+            Raw::Tag => Step::Tag,
             Raw::Tail(identity) => {
                 named = self.values.named(identity);
-                Step::Tail(self.subscript(Offset::Carried(identity), subscripts)?)
+                Step::Tail(self.subscript(Offset::Value(identity), subscripts)?)
             }
         };
         let below = self.types.step(at, &step, |_| named)?;
@@ -1183,7 +1245,7 @@ impl State<'_> {
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
             (Subscripts::Classes, Offset::Ir(value)) => self.class(value),
-            (Subscripts::Classes, Offset::Carried(value)) => Ok(value),
+            (Subscripts::Classes, Offset::Value(value)) => Ok(value),
             (Subscripts::Unspecified, _) => Ok(self.values.intern(Node::Unspecified)),
         }
     }
@@ -1200,8 +1262,11 @@ impl State<'_> {
         }
         // Joins share their inputs, so the paths to one value can outnumber
         // the values exponentially: each path below a join is read once.
-        let joined = matches!(self.values.node(value), Node::Select { .. } | Node::Cond { .. })
-            .then(|| (value, path.clone()));
+        let joined = matches!(
+            self.values.node(value),
+            Node::Select { .. } | Node::Cond { .. } | Node::ReadBack { .. } | Node::OverCeiling(_)
+        )
+        .then(|| (value, path.clone()));
         if let Some(below) = joined.as_ref().and_then(|key| self.below_joins.get(key)) {
             return Ok(*below);
         }
@@ -1240,7 +1305,7 @@ impl State<'_> {
 
     /// The constant the measure `step` is where the type of what it measures,
     /// `measured`, fixes it [MSR-1, TYPE-12], below a root or a value alike.
-    fn fixed_constant(&mut self, measured: Option<Named>, step: &Step) -> Result<Option<ValueId>, StateFailure> {
+    pub(super) fn fixed_constant(&mut self, measured: Option<Named>, step: &Step) -> Result<Option<ValueId>, StateFailure> {
         let (Some(Named::Value(ty)), Step::Measure(measure)) = (measured, step) else {
             return Ok(None);
         };
@@ -1306,6 +1371,15 @@ impl State<'_> {
                 }
                 self.select(join.index(), below)
             }
+            Node::ReadBack { read, .. } | Node::OverCeiling(Unread::Place(read)) => self.read_below(read, &path),
+            Node::OverCeiling(Unread::Leaf { content, path: base }) => self.leaf(content, joined(&base)),
+            Node::OverCeiling(Unread::Element { window, taken, below }) => {
+                Ok(self.values.intern(Node::OverCeiling(Unread::Element {
+                    window,
+                    taken,
+                    below: joined(&below),
+                })))
+            }
             Node::Construct {
                 variant, fields, ..
             } => {
@@ -1338,10 +1412,10 @@ impl State<'_> {
     /// `then` where every condition holds, and `otherwise` elsewhere: where a
     /// condition never holds, `otherwise`.
     pub(super) fn cond(&mut self, conditions: Vec<Condition>, then: ValueId, otherwise: ValueId) -> ValueId {
-        if conditions.is_empty() || then == otherwise {
+        if conditions.is_empty() || (then == otherwise && self.merges()) {
             return then;
         }
-        if conditions.iter().any(|condition| self.never_holds(condition)) {
+        if conditions.iter().any(|condition| never_holds(&self.values, condition)) {
             return otherwise;
         }
         self.values.intern(Node::Cond {
@@ -1351,30 +1425,11 @@ impl State<'_> {
         })
     }
 
-    /// Whether `condition` holds in no state: two integer constants that
-    /// differ are equal.
-    fn never_holds(&self, condition: &Condition) -> bool {
-        let Condition::Equal(left, right) = condition else {
-            return false;
-        };
-        let constant = |value: ValueId| match self.values.node(value) {
-            Node::Operation { row, operands } if operands.is_empty() => match self.values.row_at(*row) {
-                Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), i128::from(*bits))),
-                _ => None,
-            },
-            Node::Constant(value) => Some((None, *value)),
-            _ => None,
-        };
-        match (constant(*left), constant(*right)) {
-            (Some((left_type, left)), Some((right_type, right))) => left_type == right_type && left != right,
-            _ => false,
-        }
-    }
-
     /// The value of the arm the join at `block` was reached by: the one value
     /// where every arm gives it.
     pub(super) fn select(&mut self, block: usize, arms: Vec<ValueId>) -> Result<ValueId, StateFailure> {
         if let Some(first) = arms.first().copied()
+            && self.merges()
             && arms.iter().all(|arm| *arm == first)
         {
             return Ok(first);
@@ -1401,6 +1456,26 @@ impl State<'_> {
     pub(crate) fn content_at(&self, root: IrRootId, point: Point) -> Option<IrValueId> {
         self.graph
             .content_at(self.form, root, point.block.index(), point.index)
+    }
+}
+
+/// Whether `condition` holds in no state: two integer constants that differ
+/// are equal.
+pub(super) fn never_holds(values: &Values, condition: &Condition) -> bool {
+    let Condition::Equal(left, right) = condition else {
+        return false;
+    };
+    let constant = |value: ValueId| match values.node(value) {
+        Node::Operation { row, operands } if operands.is_empty() => match values.row_at(*row) {
+            Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), i128::from(*bits))),
+            _ => None,
+        },
+        Node::Constant(value) => Some((None, *value)),
+        _ => None,
+    };
+    match (constant(*left), constant(*right)) {
+        (Some((left_type, left)), Some((right_type, right))) => left_type == right_type && left != right,
+        _ => false,
     }
 }
 

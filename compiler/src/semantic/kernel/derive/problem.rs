@@ -185,6 +185,9 @@ pub(crate) struct Former<'s, 'f> {
     /// Whether step 1 formed more than [`INSTANCES`] instances of one
     /// family [DER-2].
     pub(crate) over_instances: bool,
+    /// Whether step 2 opened a value whose own definition names more values
+    /// than a problem holds atoms [DER-2].
+    pub(crate) over_atoms: bool,
     /// Each range clause of the state's facts, with the joins whose
     /// conditions guard it, for step 1 to instantiate once the problem's
     /// reads are known ([`Self::range_clauses`]).
@@ -223,6 +226,7 @@ impl<'s, 'f> Former<'s, 'f> {
             joins: BTreeMap::new(),
             families: Vec::new(),
             over_instances: false,
+            over_atoms: false,
             range_facts: Vec::new(),
             instances: Vec::new(),
             opened: 0,
@@ -1046,6 +1050,16 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.join_names.entry((selected, join)).or_default().push(atom);
                 self.joins.entry((selected, join.0)).or_default().values.push((this, inputs));
             }
+            // One case, which holds: a definition the full derivation has at
+            // once and a judgment that opens none leaves out.
+            Node::ReadBack { written, .. } if cases => {
+                let written = self.lin_at(copy, AtomKey::Value(written))?;
+                self.problem.choices.push(Choice {
+                    alternatives: vec![vec![Literal::equal(&this, &written)]],
+                    join: None,
+                });
+            }
+            Node::OverCeiling(_) if cases => self.over_atoms = true,
             // In a problem over two iterations, every header value but the
             // binder's is the value its root entered the loop with [PAR-2].
             Node::Header { content, path } if copy != 0 => {

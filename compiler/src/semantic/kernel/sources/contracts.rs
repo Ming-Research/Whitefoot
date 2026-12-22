@@ -1091,6 +1091,7 @@ fn may_hold_in(
             }
             Ok(false)
         }
+        Node::ReadBack { written, .. } => may_hold_in(state, point, written, tag, seen),
         Node::Cond { then, otherwise, .. } => {
             Ok(may_hold_in(state, point, then, tag, seen)? || may_hold_in(state, point, otherwise, tag, seen)?)
         }

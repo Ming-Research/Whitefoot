@@ -444,6 +444,12 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
         Node::Offset { value, .. } => operands.push(*value),
+        Node::ReadBack { read, written } => {
+            operands.extend([*written, read.reference]);
+            operands.extend(read.path.iter().flat_map(|step| step.values()));
+        }
+        // Nothing says which values it may be.
+        Node::OverCeiling(_) => operands.push(target),
         Node::Opaque(_)
         | Node::Constant(_)
         | Node::ConstGeneric(_)

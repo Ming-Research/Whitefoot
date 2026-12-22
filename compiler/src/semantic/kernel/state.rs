@@ -8,8 +8,9 @@
 //! value a content holds at a path, looked up on demand from how the content
 //! was defined (`table`), every rule that asks whether two paths overlap
 //! reading one comparison of steps (`compare`), the places several
-//! references name being nodes of one graph, and each instruction's accesses
-//! (`accesses`), which a loop header's write set and the overlap permission
+//! references name being nodes of one graph, what a read through a reference
+//! that may name several places gives (`reading`), and each instruction's
+//! accesses (`accesses`), which a loop header's write set and the overlap permission
 //! both read. Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
 //! another is a new value, which is always sound, so the state answers every
@@ -26,6 +27,7 @@ pub(crate) mod loops;
 mod point;
 #[cfg(test)]
 pub(crate) mod recording;
+mod reading;
 mod references;
 pub(crate) mod rows;
 mod table;
@@ -40,6 +42,8 @@ use std::rc::Rc;
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
+#[cfg(test)]
+pub(crate) use reading::Trial;
 pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
@@ -114,6 +118,25 @@ pub(crate) struct State<'f> {
     /// The places each reference value names, by how their subscripts are
     /// given.
     reference_nodes: HashMap<(ValueId, table::Subscripts), Option<targets::Placed>>,
+    /// The most atoms a problem holds [DER-2], which the values one definition
+    /// names may not pass (`reading`); the state's tests lower it.
+    ceiling: usize,
+    /// The values the definition of each leaf names, where writes through
+    /// references formed some.
+    tallies: HashMap<(IrValueId, Path), reading::Tally>,
+    /// Those of each definition under way, the innermost last.
+    collecting: Vec<reading::Collector>,
+    /// What each read through a reference that may name several places gives,
+    /// and where the newest definition that may meet it is.
+    reads: HashMap<(values::Reading, Option<values::Taken>), reading::Held>,
+    traces: HashMap<values::Reading, reading::Traced>,
+    /// The distinct places of each node asked for, `None` where they pass the
+    /// ceiling.
+    distinct: HashMap<PlaceId, Option<Rc<Vec<PlaceId>>>>,
+    /// Whether each two nodes asked for may meet.
+    met: HashMap<(PlaceId, PlaceId, reading::Conditions), bool>,
+    #[cfg(test)]
+    trial: reading::Trial,
     /// The places each loop header's loop writes where it may reach a root.
     loop_written: HashMap<(usize, IrRootId), Option<Vec<PlaceId>>>,
     /// The places each loop header's references may name, solved together
@@ -178,6 +201,15 @@ impl<'f> State<'f> {
             joined_paths_formed: 0,
             places: PlaceGraph::default(),
             reference_nodes: HashMap::new(),
+            ceiling: super::derive::instances::ATOMS,
+            tallies: HashMap::new(),
+            collecting: Vec::new(),
+            reads: HashMap::new(),
+            traces: HashMap::new(),
+            distinct: HashMap::new(),
+            met: HashMap::new(),
+            #[cfg(test)]
+            trial: reading::Trial::default(),
             loop_written: HashMap::new(),
             descriptions: None,
             #[cfg(test)]
@@ -211,6 +243,20 @@ impl<'f> State<'f> {
             }
         }
         Ok(state)
+    }
+
+    /// The most atoms a problem formed over this state holds [DER-2].
+    pub(crate) const fn ceiling(&self) -> usize {
+        self.ceiling
+    }
+
+    /// The state with another ceiling, or another way to read, before it
+    /// forms any value.
+    #[cfg(test)]
+    pub(crate) fn tried(mut self, ceiling: usize, trial: Trial) -> Self {
+        self.ceiling = ceiling;
+        self.trial = trial;
+        self
     }
 
     /// The places this state's rules compare.

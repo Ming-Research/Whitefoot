@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use super::values::{Condition, Node, Step, ValueId};
+use super::values::{Condition, Node, Reading, Step, Taken, Unread, ValueId};
 use super::{Point, State, StateFailure};
 use crate::IrOperation;
 use crate::ir::{
@@ -327,6 +327,18 @@ impl State<'_> {
                 inside(*join) || arms.iter().any(|arm| self.varies_within(inside, *arm, seen))
             }
             Node::Target { content, .. } => defined(*content),
+            Node::ReadBack { read, written } => {
+                self.varies_within(inside, *written, seen) || self.reading_varies(inside, read, seen)
+            }
+            Node::OverCeiling(Unread::Place(read)) => self.reading_varies(inside, read, seen),
+            Node::OverCeiling(Unread::Element { window, taken, below }) => {
+                self.reading_varies(inside, window, seen)
+                    || self.path_varies_within(inside, below, seen)
+                    || matches!(taken, Taken::At(index) if self.varies_within(inside, *index, seen))
+            }
+            Node::OverCeiling(Unread::Leaf { content, path }) => {
+                defined(*content) || self.path_varies_within(inside, path, seen)
+            }
             Node::Offset { value, .. } => self.varies_within(inside, *value, seen),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,
@@ -336,6 +348,20 @@ impl State<'_> {
         };
         seen.insert(value, varies);
         varies
+    }
+
+    fn reading_varies(
+        &self,
+        inside: &dyn Fn(IrBlockId) -> bool,
+        read: &Reading,
+        seen: &mut HashMap<ValueId, bool>,
+    ) -> bool {
+        self.varies_within(inside, read.reference, seen)
+            || self.path_varies_within(inside, &read.path, seen)
+            || read
+                .contents
+                .iter()
+                .any(|(_, content)| self.definition_block(*content).is_some_and(inside))
     }
 
     /// Whether a value a step of `path` names may differ between two

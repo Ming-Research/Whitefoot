@@ -21,6 +21,7 @@
 //! places (`semantic::place_graph`), each position judged on its own by the
 //! same table of steps ([`position`]) [OWN-7].
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 
 use super::values::{Condition, Step, ValueId};
@@ -345,7 +346,21 @@ pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> O
 /// values of their subscripts: where [`compare`] finds not every pair of
 /// their paths disjoint.
 pub(crate) fn may_overlap(graph: &mut PlaceGraph<IrRootId, Step>, left: PlaceId, right: PlaceId) -> bool {
-    struct Unasked<'g>(&'g PlaceGraph<IrRootId, Step>);
+    may_meet(graph, left, right, &|_| false)
+}
+
+/// [`may_overlap`], where a condition `never` names is known to hold in no
+/// state.
+pub(crate) fn may_meet(
+    graph: &mut PlaceGraph<IrRootId, Step>,
+    left: PlaceId,
+    right: PlaceId,
+    never: &dyn Fn(&Condition) -> bool,
+) -> bool {
+    struct Unasked<'g> {
+        graph: &'g PlaceGraph<IrRootId, Step>,
+        never: &'g dyn Fn(&Condition) -> bool,
+    }
 
     impl Judge for Unasked<'_> {
         type Root = IrRootId;
@@ -353,7 +368,7 @@ pub(crate) fn may_overlap(graph: &mut PlaceGraph<IrRootId, Step>, left: PlaceId,
         type Failure = Infallible;
 
         fn graph(&self) -> &PlaceGraph<IrRootId, Step> {
-            self.0
+            self.graph
         }
 
         fn shares(&self, _: IrRootId) -> bool {
@@ -361,12 +376,75 @@ pub(crate) fn may_overlap(graph: &mut PlaceGraph<IrRootId, Step>, left: PlaceId,
         }
 
         fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
-            position(left, right, &|_| true, |_, _| Ok(Answer::Open))
+            position(left, right, &|_| true, |condition, _| {
+                Ok(if (self.never)(&condition) { Answer::Fails } else { Answer::Open })
+            })
         }
     }
 
     let (Some(left), Some(right)) = (stored(graph, left), stored(graph, right)) else {
         return false;
     };
-    place_graph::stands(&mut Unasked(graph), left, right).map_or_else(|never| match never {}, |stands| stands.overlap)
+    place_graph::stands(&mut Unasked { graph, never }, left, right).map_or_else(|never| match never {}, |stands| stands.overlap)
+}
+
+/// Whether the path `read` below `root` lies above some place of `written`:
+/// where [`compare`] says so of it and some path of theirs, whatever the
+/// values of their subscripts.
+pub(crate) fn above(graph: &mut PlaceGraph<IrRootId, Step>, root: IrRootId, read: &[Step], written: PlaceId) -> bool {
+    if range_length(read) {
+        return false;
+    }
+    let Some(written) = stored(graph, written) else {
+        return false;
+    };
+    let mut aligned = Aligned {
+        graph,
+        root,
+        read,
+        known: HashMap::new(),
+    };
+    aligned.graph.along(written).into_iter().any(|one| {
+        let Some((parent, step)) = aligned.graph.last(one) else {
+            return false;
+        };
+        aligned.some(parent, read.len())
+            || (1..=read.len()).any(|depth| {
+                matches!(pair(read[depth - 1], step, &|_| true).0, Pair::Contains) && aligned.some(parent, depth - 1)
+            })
+    })
+}
+
+/// The paths of a graph that agree with the first steps of a read path.
+struct Aligned<'g> {
+    graph: &'g PlaceGraph<IrRootId, Step>,
+    root: IrRootId,
+    read: &'g [Step],
+    known: HashMap<(PlaceId, usize), bool>,
+}
+
+impl Aligned<'_> {
+    /// Whether some path of `node` has `depth` steps, each selecting the
+    /// storage the read path's does, or doing so under a condition.
+    fn some(&mut self, node: PlaceId, depth: usize) -> bool {
+        self.graph.fits(node, depth) && self.graph.arms(node).into_iter().any(|one| self.one(one, depth))
+    }
+
+    fn one(&mut self, one: PlaceId, depth: usize) -> bool {
+        if !self.graph.fits(one, depth) {
+            return false;
+        }
+        if let Some(known) = self.known.get(&(one, depth)) {
+            return *known;
+        }
+        let agrees = match (self.graph.last(one), depth.checked_sub(1)) {
+            (Some((parent, step)), Some(above)) => {
+                matches!(pair(self.read[above], step, &|_| true).0, Pair::Same | Pair::If(_)) && self.some(parent, above)
+            }
+            (None, None) => self.graph.roots(one).contains(&self.root),
+            _ => false,
+        };
+        self.known.insert((one, depth), agrees);
+        agrees
+    }
 }
