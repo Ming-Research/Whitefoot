@@ -5140,6 +5140,55 @@ def setSliceInfo : CallInfo stSetting :=
 
 end OverlappingActuals
 
+/-! ## CallExtends: a call passes an alias of a range reference
+
+A read of a whole version that holds a written value gives that value a
+second name, an alias, so the reference a call passes may be one. Here
+`other` is an alias of `chosen`, a range reference whose one target is
+guarded by an input of the join `J`, and the postcondition reads only the
+range's length. `callReadMap` gives `mapSelections` the name the call
+passes: with the alias that name is no node, the guard of the selection
+finds no type for it, and the postcondition is lost. The same call with
+`chosen` keeps it. Without the guard the map gives `arg^` the alias itself,
+which names no value of the state. -/
+
+namespace AliasedCallRange
+
+open OverlappingActuals
+
+def lengthCall (ref : String) : CallInfo stSetting :=
+  { forwarded with
+    refs := [("arg", ref)]
+    contract := { forwarded.contract with
+      ensures := [{ route := none, body := .rel (.cmp .le (lit 0) (.measure (deref "arg") "len")) }] } }
+
+/-- The state with a second name for a copy of the capture `&p`, each target
+under the condition `c`. -/
+def passing (c : Cond) : St :=
+  let st := after true
+  let ts := (st.targetsOf st.nodes.length "&p").map fun t => { t with cond := c }
+  (st.addNode "chosen" (.val (.ref ts)) (T.ref (T.arr u64))).alias "other" "chosen"
+
+def guarded : St := passing [⟨"J", 0⟩]
+def plain : St := passing []
+
+def keepsPost (st : St) (ref : String) : Bool :=
+  (callContinuation stSetting st (lengthCall ref)).facts.any (·.id == "forward postcondition 0")
+
+def derefNamesValue (st : St) (ref : String) : Bool :=
+  let (t, m) := callReadMap stSetting st (lengthCall ref)
+  (m.deref "arg").any t.isVal
+
+#guard guarded.WellFormed && plain.WellFormed
+#guard ["chosen", "other"].all fun ref =>
+  (lengthCall ref).formedIn guarded && (lengthCall ref).formedIn plain
+#guard keepsPost guarded "chosen" && keepsPost plain "chosen" && keepsPost plain "other"
+#guard derefNamesValue plain "chosen"
+#guard !keepsPost guarded "other"
+#guard !derefNamesValue plain "other"
+
+end AliasedCallRange
+
 /-! ## An entry selection whose index depends on a returned field
 
 The entry array has one slot, the exit array two. The returned field bt
