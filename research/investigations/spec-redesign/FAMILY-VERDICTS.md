@@ -134,7 +134,7 @@ fixes, `call4-neg-result-field-stored-in-array-element`, `rel2-pos-cancelling-pr
 
 `const2-neg-enum-const-with-a-window-payload` (T4) passes but stays a ready line: it reaches its target only because
 the draft front end refuses every enum const (`T4-TARGETS.md`). The five passing pending type11 lines are left to item
-891. `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` is still not reached.
+891. `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` was not reached then and is in `t1.jsonl` since #1656.
 
 ## Stage II: type invariants
 
@@ -204,7 +204,7 @@ case.
 
 | Report | Cases | Verdict on the head | Reading |
 | --- | --- | --- | --- |
-| O373 | `msr6-pos-a-const-generic-in-a-local-invariant` (index within) and `msr6-neg-a-const-generic-local-invariant-past-the-end` (index 4) | accept; the index-4 case is a ready line: the invariant's two subscript records are unanswered (`NoInstruction`), so the active OP-4 stands (run 50807669810) | no "unsupported" stop; a const generic is a value (kernel tests, run 50809124227 red before); the definedness of a read inside an invariant [REL-4] is the gap that remains, which item 1669 takes. `msr6-pos-a-const-generic-is-an-affine-atom` and `msr6-neg-a-const-generic-affine-atom-is-unproved` already show a proved and a refused invariant naming a const generic |
+| O373 | `msr6-pos-a-const-generic-in-a-local-invariant` (index within) and `msr6-neg-a-const-generic-local-invariant-past-the-end` (index 4) | accept; the index-4 case rejects at REL-6 since #1656: the invariant's two subscript records are still unanswered, so the active rejection stands, cited as REL-6 | no "unsupported" stop; a const generic is a value (kernel tests, run 50809124227 red before); the definedness of a read inside an invariant [REL-4] is the gap that remains, which item 1669 takes. `msr6-pos-a-const-generic-is-an-affine-atom` and `msr6-neg-a-const-generic-affine-atom-is-unproved` already show a proved and a refused invariant naming a const generic |
 | O402 (1) | the ready line `rel2-pos-ensures-sum-of-two-entry-lengths` | waits for the switch | REL-2 admits the sum; the active formation refuses FN-9 |
 | O402 (2) | `rel1-pos-a-variant-requirement`, `rel1-neg-a-variant-requirement-unproved` | ready lines: GRAM-2 | REL-1 admits `p is Some` |
 | O402 (3) | `rel2-pos-a-routed-postcondition-reads-one-element`, `-unguarded` | ready lines: GRAM-5 | a one-element range `forall at(k in index..index + 1)` states the element's fact; the draft's `range_binder` takes affine bounds, the active one atoms |
