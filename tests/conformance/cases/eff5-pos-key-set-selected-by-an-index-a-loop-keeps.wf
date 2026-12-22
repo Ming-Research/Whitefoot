@@ -9,7 +9,8 @@ fn call(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 2>, i: u64, j: u64) -> r
   requires i < sets^.len;
   requires j < sets^.len;
 } {
-  let entries = &m^[sets^[i]];
+  let chosen = &sets^[i];
+  let entries = &m^[chosen^];
   let n = 0_u64;
   loop {
     if 2_u64 <= n {
