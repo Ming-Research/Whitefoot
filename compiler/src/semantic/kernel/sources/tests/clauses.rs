@@ -463,7 +463,7 @@ fn a_range_ends_at_a_derived_const_argument() {
   return unit;
 }
 
-fn give<const n: u64>(a: &[u64]) -> r: unit pure contract {
+fn hand<const n: u64>(a: &[u64]) -> r: unit pure contract {
   ensures n <= a^.len;
   ensures forall small(k in 0_u64..n): a^[k] <= 10_u64;
 } {
@@ -472,12 +472,12 @@ fn give<const n: u64>(a: &[u64]) -> r: unit pure contract {
 }
 
 fn inner<const m: u64>(a: &[u64]) -> r: unit pure {
-  give::<m / 2>(a: a);
+  hand::<m / 2>(a: a);
   need::<m / 2>(a: a);
   return unit;
 }
 ";
-    for (source, valid) in [(items.to_owned(), true), (items.replace("give::<m / 2>", "give::<m / 3>"), false)] {
+    for (source, valid) in [(items.to_owned(), true), (items.replace("hand::<m / 2>", "hand::<m / 3>"), false)] {
         with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
             assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
             let goal = sources.draft_only.iter()

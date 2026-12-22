@@ -7,7 +7,7 @@ use super::refusals::{assert_refused, verdict_of};
 
 const TABLE: &str = "const table: Array<u64, 3> =[9_u64, 5_u64, 2_u64];\n\n";
 
-const ROWS: &str = "struct Row {\n  readonly small: u64;\n}\n\nconst rows: Array<Row, 2> =[Row(small: 1_u64), Row(small: 4_u64)];\n\n";
+const ROWS: &str = "struct Row {\n  small: u64;\n}\n\nconst rows: Array<Row, 2> =[Row(small: 1_u64), Row(small: 4_u64)];\n\n";
 
 fn assert_accepted(cases: &[(&str, String)]) {
     let missed = cases
@@ -69,10 +69,10 @@ fn a_requirement_reads_a_constants_length() {
     assert_refused(&[("at entry", entry("i <= table.len")), ("at a call", call(4))]);
 }
 
-/// [REL-2] a relation reads an element's `readonly` field, at entry as a
+/// [REL-2] a relation reads an element's field, at entry as a
 /// fact and at a call as a goal.
 #[test]
-fn a_relation_reads_an_elements_readonly_field() {
+fn a_relation_reads_an_elements_field() {
     let entry = |limit: u64| {
         format!(
             "{ROWS}fn probe(i: u64, x: u64) -> result: unit pure contract {{\n  requires i < 2_u64;\n  requires x <= rows[i].small;\n}} {{\n  at_most_u(value: x, limit: {limit}_u64);\n  return unit;\n}}\n"

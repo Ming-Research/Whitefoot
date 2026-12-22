@@ -46,13 +46,13 @@ pub(super) fn verdict_of(items: &str) -> (bool, String) {
 }
 
 /// The draft's verdict of `items` with `BOUNDS`, and every decision made of
-/// `probe`.
+/// `probe`, whose name carries its const generics at the symbolic instance.
 fn judged(items: &str) -> (String, Vec<Decision>) {
     let source = format!("{items}{BOUNDS}{MAIN}");
     let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
     let probe = decisions
         .into_iter()
-        .filter(|(function, _)| function == "probe")
+        .filter(|(function, _)| function.split(['<', ':']).next() == Some("probe"))
         .map(|(_, decision)| decision)
         .collect();
     let verdict = match verdict {
