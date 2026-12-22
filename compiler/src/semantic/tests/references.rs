@@ -2769,8 +2769,8 @@ fn an_entering_projection_belongs_to_the_receiving_header_holder() {
 /// Two nested loops whose inner header takes `x` from two covers of `e` with
 /// different prefixes, `e.left.**` and `e.right.**`, and from `z`, which the
 /// inner body rebinds it to, so no rebinding changes that header's
-/// description [REF-1]. The inner body writes through `x` and reads `n`, a field of `e` in neither cover. With
-/// `replay`, the loops are followed by one whose rebinding changes another
+/// description [REF-1]. The inner body writes through `x` and reads `n`, a
+/// field of `e` in neither cover. With `replay`, the loops are followed by one whose rebinding changes another
 /// header's description, so the walk visits the inner header again.
 fn two_entering_covers_program(replay: bool) -> Vec<u8> {
     let tail = if replay {
