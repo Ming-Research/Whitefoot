@@ -1987,7 +1987,7 @@ theorem entry_transfer (hn : 0 < b.nodes.length)
   simp [input, passInput, ctxAt]
   refine ⟨fun _ => Iff.rfl, fun x hx hv => ?_⟩
   apply from_covers (rb := reboundAt b 0)
-  simpa only [List.map_map] using (from_entry hx hv).1
+  simpa only [AState.atHeader, List.map_map] using (from_entry hx hv).1
 
 theorem closed_at {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b) (hk : k < b.nodes.length)

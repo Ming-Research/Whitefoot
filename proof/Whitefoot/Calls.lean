@@ -200,7 +200,7 @@ validity relations, which read the state through `Ctx.proves`, and part
 L12's permission judgment take their answers as a parameter with no boundary
 in reach, and read this answer once their answer at a node is built from the
 same row; until then they answer that such places overlap, which refuses more
-and admits no pair this answer refuses. Two cases are apart.
+and admits no pair this answer refuses. Three cases are apart.
 - The places are rooted at different reference parameters, each lies under a
   path a caller compares at its parameter (`comparedCovers`: an entry of the
   row, or a read of `self`'s own requirements), and at least one of the two
@@ -218,9 +218,12 @@ and admits no pair this answer refuses. Two cases are apart.
 - One is rooted at a reference parameter under a `writes` entry and the other
   at a named constant: no declared row may write a path rooted at a const
   item [CONST-2], so no call passes a constant to a parameter written there.
+- One is rooted at a reference parameter and the other at the state an atomic
+  statement of the body opens: a statement begins only where its strand holds
+  no state, so nothing passed to the function names the state it opens
+  [WAIT-1]. No row entry is needed.
 
-A reference parameter's referent beside an object's state is not apart: the
-referent may be that state, which is writable-rooted [SET-1]. Part L6's
+Part L6's
 statement `RowApartSound` says this answer is true where each cover selects
 within the places its caller compared for it (`CoversSelectCallPlaces`), with
 that premise's limit: it says nothing of a program that reaches an activation
@@ -234,6 +237,7 @@ def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : Overla
     x != y && ((under p true && under q false) || (under p false && under q true))
   | .refParam _, .constant _ => under p true
   | .constant _, .refParam _ => under q true
+  | .refParam _, .state _ | .state _, .refParam _ => true
   | _, _ => false
 
 /-- The state at a node of `self`'s body with its answer to `Query.apart` the

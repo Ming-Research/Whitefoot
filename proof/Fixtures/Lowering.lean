@@ -1222,7 +1222,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       if joinsTakeUnboundStarts m f res then [] else [("JoinsTakeUnboundStarts", here)]
     let grounded := L.facts.all fun (g, query) =>
       match query with
-      | .apart p q => g != fn || apartGround cells (L.pr fn j) b.row (valOf vals f.act) m.store f.act p q
+      | .apart p q => g != fn || apartGround cells (L.pr fn j) b (valOf vals f.act) m.store f.act p q
       | _ => true
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++

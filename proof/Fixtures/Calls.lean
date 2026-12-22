@@ -414,6 +414,12 @@ def calleesOf (fs : List (String × Boundary FTy Clause)) : Prog FTy Clause :=
 -- read at another parameter.
 example : rowApart (bnd [refP "a", refP "b"] [ent .reads "b" [], ent .writes "a" []]) (overlapAt [])
     ⟨.refParam "a", []⟩ ⟨.refParam "b", []⟩ = true := by decide
+-- OWN-7, SHARE-2 and WAIT-1: a reference parameter beside the state a
+-- statement of the function opens is apart in either order with no entry of
+-- the row, and two states are not.
+example : (rowApart (bnd [refP "a"] []) (overlapAt []) ⟨.refParam "a", []⟩ ⟨.state "s", []⟩ &&
+    rowApart (bnd [refP "a"] []) (overlapAt []) ⟨.state "s", []⟩ ⟨.refParam "a", []⟩ &&
+    !rowApart (bnd [refP "a"] []) (overlapAt []) ⟨.state "s", []⟩ ⟨.state "t", []⟩) = true := by decide
 -- EFF-5 clause 1 and CONST-2 (draft line 1090), no conformance case: a
 -- reference parameter the enclosing row writes beside a named constant, which
 -- no call passes to a written parameter, is apart from it.

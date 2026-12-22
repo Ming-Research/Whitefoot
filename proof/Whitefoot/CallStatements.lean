@@ -113,7 +113,9 @@ statement at the caller for the caller's own row. A kept position of a
 footprint read is `.same` at the node only where the state proves it equal
 to its value at the call. A reference parameter written beside a named
 constant is apart since no call passes a constant to a parameter its callee
-writes (`ConstArgsUnwritten`, CONST-2). Each cover selects, at every frame
+writes (`ConstArgsUnwritten`, CONST-2). One beside the state an atomic
+statement of the function opens is apart since the statement begins only
+where its strand holds no state (`ParametersMissOpenedStates`). Each cover selects, at every frame
 of an activation, within the places its caller compared for it
 (`CoversSelectCallPlaces`). The entry's first activation is the base: at its
 entry node by `EntryReferentsApart`, at its other nodes by the second clause
@@ -142,7 +144,8 @@ def RowApartSound : Prop :=
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r → ResolvedOverlapSound c env r → ConstArgsUnwritten prog →
-    CoversSelectCallPlaces c env prog r → EntryReferentsApart c env prog r → RowApartHolds c env prog r
+    CoversSelectCallPlaces c env prog r → EntryReferentsApart c env prog r →
+    ParametersMissOpenedStates c env r → RowApartHolds c env prog r
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere.
 Given that OWN-7's `disjoint` verdicts over the state's answers are true

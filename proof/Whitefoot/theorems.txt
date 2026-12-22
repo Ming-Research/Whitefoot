@@ -617,6 +617,8 @@ SharedTargetsApart L4 proved sharedTargetsApart
 RowPrefixPositions L4 proved rowPrefixPositions
 RowPrefixBindings L4 proved rowPrefixBindings
 RowPrefixReferences L4 proved rowPrefixReferences
+# OwnProofs/StatesApart.lean: a reference parameter beside a state the function opens
+ParameterStateApart L4 proved parameterStateApart
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 proved rowPrefixCorrespondence
 # Part 5c4d: binding, walk and access proofs in OwnProofs/.

@@ -642,6 +642,19 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     prog.fn? fn = some f → f.body = some b → rowApart f.boundary (r.states fn b.entry) p q = true →
     ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.overlaps y = false
 
+/-- Owed by the reading of a body (#762) and part L4 [SHARE-2, WAIT-1]: at a
+running frame no path rooted at a reference parameter selects a place that a
+path rooted at the state an atomic statement of the function opens selects.
+Part L4's `ParameterStateApart` proves it of the steps of chapter 7's view of
+the same program. `RowApartSound` takes it for the case of a reference
+parameter beside an opened state, which no call compared. -/
+def ParametersMissOpenedStates [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
+    (p q : RPlace T) (x binder : String),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
+    p.root = .refParam x → q.root = .state binder →
+    ∀ a ∈ r.selAt m fr fn i p, ∀ b ∈ r.selAt m fr fn i q, a.overlaps b = false
+
 /-- The paths of a call's arguments that EFF-5 compared for the callee's
 cover `cv` (`comparedCovers`): the effects the call's substituted row and
 footprint give at the argument of the cover's parameter (`Boundary.substRow`,

@@ -77,6 +77,23 @@ theorem query_beside (h : (Query.apart p q).holds tc val entry act = true)
     have eq : u.base? = some b := hb
     simpa [eq] using h.2 w hw
 
+omit [DecidableEq Ty] in
+theorem apart_of_beside (hu : concretize tc val entry act p = some u)
+    (hv : concretize tc val entry act q = some v) (beside : u.beside v) :
+    (Query.apart p q).holds tc val entry act = true := by
+  have neg (b : Bool) : (!b) = true ↔ b = false := by cases b <;> decide
+  simp only [Query.holds, hu, hv, Option.map_some, Option.getD_some, Option.bind_some,
+    Bool.and_eq_true, List.all_eq_true, neg]
+  refine ⟨⟨beside.1, ?_⟩, ?_⟩
+  · intro w hw
+    cases h : v.base? with
+    | none => rfl
+    | some b => exact beside.2.1 w hw b h
+  · intro w hw
+    cases h : u.base? with
+    | none => rfl
+    | some b => exact beside.2.2 w hw b h
+
 theorem covering_encloses {a : Bool} (h : CoveringSelection c val entry now act p x q a u) :
     Encloses (some u) x.places x.base? := by
   refine ⟨h.2.2.2.1, ?_⟩
@@ -87,10 +104,48 @@ theorem covering_encloses {a : Bool} (h : CoveringSelection c val entry now act 
     | elems z es => cases he; exact .inr ⟨es, rfl⟩
   · exact .inl hu
 
+/-- What the root of a compared path selects encloses the comparison's
+selection. -/
+theorem root_encloses (cut : AtComparedCut tc val entry now act p x) :
+    ∃ u, rootSel (formationStore entry now act p.root) act p.root = some u ∧
+      Encloses (some u) x.places x.base? := by
+  obtain ⟨l, resolved, holds, choice⟩ := cut
+  have root : p.root = l.known.root := by
+    rcases choice with h | ⟨_, h⟩
+    · exact h.1
+    · rw [h]
+      rfl
+  have nd : ∀ a ∈ l.known.steps, a ≠ .deref := by
+    intro a ha eq
+    subst a
+    simp [RPlace.hasDeref, ha] at resolved
+  have enclosed := encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
+  rw [ov_conc_fold] at enclosed
+  have outer := enclose_prefix _ _ nd enclosed
+  obtain ⟨u, hu⟩ := present outer
+  rw [hu] at outer
+  rw [root]
+  exact ⟨u, hu, outer⟩
+
+/-- Two paths whose roots select different storage select nothing in common
+below them. -/
+theorem rootsBeside_beside (h : RootsBeside entry now act p.root q.root)
+    (hx : AtComparedCut tc val entry now act p x) (hy : AtComparedCut tc val entry now act q y) :
+    x.beside y := by
+  obtain ⟨u, hu, ux⟩ := root_encloses hx
+  obtain ⟨v, hv, vy⟩ := root_encloses hy
+  have ne := h u v hu hv
+  refine beside_under ⟨?_, ?_, ?_⟩ ux vy
+  · exact fun a ha b hb => ov_overlaps_of_root (ne a (.inl ha) b (.inl hb))
+  · exact fun a ha b hb => (ov_no_prefix_of_apart (ov_overlaps_of_root (ne a (.inl ha) b (.inr hb)))).2
+  · exact fun b hb a ha =>
+      (ov_no_prefix_of_apart (ov_overlaps_of_root (Ne.symm (ne a (.inr ha) b (.inl hb))))).2
+
 theorem compared (h : RowComparisons c val entry now act) (ha : c.proves (.apart p q) = true)
     (hx : AtComparedCut c.tc val entry now act p x) (hy : AtComparedCut c.tc val entry now act q y) :
     x.beside y := by
-  obtain ⟨_, _, _, _, _, _, _, hu, hv, _, hab⟩ := h p q x y ha hx hy
+  rcases (h p q x y ha hx hy).2 with ⟨_, _, _, _, _, _, hu, hv, _, hab⟩ | ⟨_, apart⟩
+  case inr => exact rootsBeside_beside apart hx hy
   exact beside_under (query_beside hab hu.2.1 hv.2.1) (covering_encloses hu) (covering_encloses hv)
 
 /-- A cut of a known path, before any unknown tail. -/

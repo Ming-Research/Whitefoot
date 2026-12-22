@@ -4,7 +4,8 @@ import Fixtures.OpFactTesting
 
 /-!
 # What the draft gives a write through a loop's cursor, a loop entered with
-# two covers of one root, a rebound statement binding and a row at single values
+# two covers of one root, a rebound statement binding, a parameter beside an
+# opened state and a row at single values
 
 Each check states what a sentence of `spec/next/kernel-spec.md` gives.
 -/
@@ -124,6 +125,61 @@ def reboundAlias : Lowered := { prog := [
   (accepted cells reboundAlias.pr reboundAlias.prog &&
     programFormed cells reboundAlias.pr reboundAlias.prog && callsTyped cells reboundAlias.prog) true
 #eval expectNone "a run of the rebound reference variable" (walksClean "rebound alias" reboundAlias)
+
+/-! ## A reference parameter beside the state a statement opens [OWN-7, WAIT-1]
+
+Node 1 of `f` writes the state whole, and node 2 passes on `q`, which the row
+of `f` does not name, to a function with an empty row. `kept` also forms a
+reference below the binding before the write and reads it after. -/
+
+def stateWrittenWhole (answered kept : Bool) : Lowered := {
+  prog := [
+    { locals := [("h", "Shared<Outer>", .own), ("n", "u64", .own)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+        nd [.init "n" (.leaf (lit (u 0)))] [2],
+        nd [.call 1 [.ref (B "h"), .ref (B "n")] [] none false] [3],
+        nd [.scopeExit [["h", "n"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "Shared<Outer>", .ref), ("q", "u64", .ref)],
+      locals := [("v", "Outer", .ref), ("r", "u64", .ref)], row := [rowReads "p"],
+      nodes := [
+        nd [.atomicBegin "v" (via "p") []] [1],
+        nd ((if kept then [.formRef "r" (via "v" [.field 1])] else []) ++
+          [.assign (via "v") (.leaf (lit (strct [strct [u 3], u 4]))), .scopeExit []]) [2],
+        nd (if kept then [.read (via "r")] else [.call 2 [.ref (via "q")] [] none false]) [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v", "r"]]] [5],
+        nd [retUnit] []] },
+    { params := [("r", "u64", .ref)], nodes := [nd [retUnit] []] }],
+  facts := if answered then
+      apartBoth 1 ⟨.refParam "p", []⟩ ⟨.state "v", []⟩ ++ apartBoth 1 ⟨.refParam "q", []⟩ ⟨.state "v", []⟩
+    else [] }
+
+#eval expectEq "without the answer the whole write ends the parameter"
+  ((rejectionsOf (stateWrittenWhole false false)).isEmpty) false
+#eval expectEq "a parameter the row does not name outlives a whole write of the opened state"
+  (rejectionsOf (stateWrittenWhole true false)) []
+#eval expectNone "a run of the whole write beside the parameter"
+  (walksClean "state written whole" (stateWrittenWhole true false))
+#eval expectEq "the whole write ends a reference below the binding"
+  (rejectionsOf (stateWrittenWhole true true)) ["REF-2 at node 2"]
+
+/-- The step's own stores, and the same with `q` passed the opened state: the
+state check of the step and the answer the judgment takes. -/
+def parameterAtState : Option (List Bool) := do
+  let l := stateWrittenWhole true false
+  let (m, f, .ok s _ _) ← stepAt l (1, 1) | none
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 1
+  let .ref opened ← m.store.root? (.binding f.act "v") | none
+  let passed := fun (st : Store) => st.setRoot (.binding f.act (entryName "q")) (some (.ref opened))
+  let holds := fun (st : Store) =>
+    (Query.apart (Ty := T) ⟨.refParam "q", []⟩ ⟨.state "v", []⟩).holds cells (valOf [] f.act) st f.act
+  return [atomicSources c m.store s f.act a node true, holds m.store,
+    atomicSources c (passed m.store) (passed s) f.act a node true, holds (passed m.store)]
+
+#eval expectEq "a parameter that names the opened state fails the check and the answer"
+  parameterAtState (some [true, true, false, false])
 
 /-! ## A row at operands of one value gives its value [OP-17] -/
 
