@@ -1722,14 +1722,21 @@ const TRAILING_GUARDED: &str = "fn trail(count: u64, order: &[u64], out: &[u64])
 /// and with it two distinct elements. In the guarded form `order` may be
 /// `[0, 7, 7]`, and the iterations at 1 and 2 both write `out[7]` in their
 /// second round, where `y == 0` would contradict the branch they are in; the
-/// nested form does the same one loop further in. Each loop without its certificate is accepted, so its invariants hold in order.
+/// nested form does the same one loop further in, and the last two write the
+/// inner loop as a plain one and its invariant as a range clause. Each loop
+/// without its certificate is accepted, so its invariants hold in order.
 #[test]
 fn an_inner_invariant_resting_on_the_loops_header_separates_no_iterations() {
-    for source in [TRAILING, TRAILING_GUARDED, TRAILING_NESTED] {
+    let plain_loop = TRAILING_GUARDED
+        .replace("    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n", "    let y = 0_u64;\n    let turns = 0_u64;\n    loop @again (\n")
+        .replace("      if 0_u64 < y {\n", "      if 2_u64 <= turns {\n        break @again;\n      }\n      set turns = turns +wrap 1_u64;\n      if 0_u64 < y {\n");
+    let ranged = TRAILING_GUARDED.replace("invariant behind: y <= done", "invariant forall behind(q in 0_u64..2_u64): y <= done");
+    assert!(plain_loop.contains("loop @again") && plain_loop.contains("break @again") && ranged != TRAILING_GUARDED);
+    for source in [TRAILING, TRAILING_GUARDED, TRAILING_NESTED, &plain_loop, &ranged] {
         let plain = source.replace("    invariant counted: done == k,\n    apart(i, j) {\n    }\n", "    invariant counted: done == k\n");
         assert_ne!(plain, source);
         let (outcome, _) = judged(&format!("{plain}{MAIN}"));
-        assert_eq!(outcome, "accepted", "the invariants hold in order");
+        assert_eq!(outcome, "accepted", "the invariants hold in order: {plain}");
         assert_overlaps(source, "trail");
     }
 }
@@ -1959,10 +1966,7 @@ fn no_kind_of_fact_resting_on_the_loops_header_separates_its_iterations() {
     let small = "struct Small {\n  amount: u64;\n  invariant low(small): small.amount == 0_u64;\n}\n\n";
     let read = format!("{small}fn amount_of(small: &Small) -> slot: u64 reads(small.amount) contract {{\n  ensures slot == small^.amount;\n  ensures slot == 0_u64;\n}} {{\n  return small^.amount;\n}}\n\n");
     let make = format!("{small}fn make(value: u64) -> made: Small pure contract {{\n  requires value == 0_u64;\n  ensures made.amount == value;\n}} {{\n  return Small(amount: value);\n}}\n\n");
-    let rounds = |header: &str| {
-        format!("    let y = 0_u64;\n    let turns = 0_u64;\n    loop @again (\n      invariant still: {header}\n    ) {{\n      if 2_u64 <= turns {{\n        break @again;\n      }}\n      if 0_u64 < y {{\n        let at = order^[k];\n        if at < out^.len {{\n          set out^[at] = k;\n        }}\n      }}\n      set y = k;\n      set turns = turns +wrap 1_u64;\n    }}\n")
-    };
-    let cells = "    let own = array_filled::<u64, 2>(value: 0_u64);\n    for (\n      r in 0_u64..2_u64,\n      invariant forall zeros(q in 0_u64..2_u64): own[q] == 0_u64\n    ) {\n      let seen = own[1_u64];\n      if 0_u64 < seen {\n        let at = order^[k];\n        if at < out^.len {\n          set out^[at] = k;\n        }\n      }\n      set own[1_u64] = k;\n    }\n";
+    let cells = "    let own = box_array_filled::<u64>(count: 2_u64, value: 0_u64);\n    for (\n      r in 0_u64..2_u64,\n      invariant forall zeros(q in 0_u64..2_u64): own.inner[q] == 0_u64\n    ) {\n      let seen = own.inner[1_u64];\n      if 0_u64 < seen {\n        let at = order^[k];\n        if at < out^.len {\n          set out^[at] = k;\n        }\n      }\n      set own.inner[1_u64] = k;\n    }\n";
     let failures = [
         ("an exact operation", "", "    let room = 0_u64 - k;\n    WRITE\n".to_owned()),
         ("an exact conversion", "", "    let wide = k + 255_u64;\n    let tight = cvt::<u64, u8>(wide);\n    WRITE\n".to_owned()),
@@ -1970,7 +1974,6 @@ fn no_kind_of_fact_resting_on_the_loops_header_separates_its_iterations() {
         ("a local invariant", "", "    invariant none: k == 0_u64;\n    WRITE\n".to_owned()),
         ("a call whose argument's type carries its requirement", read.as_str(), "    let small = Small(amount: k);\n    let got = amount_of(small: &small);\n    WRITE\n".to_owned()),
         ("the invariant a call's result carries", make.as_str(), "    let small = make(value: k);\n    let got = small.amount;\n    WRITE\n".to_owned()),
-        ("the invariant of a plain loop", "", rounds("y == 0_u64")),
         ("a range invariant of an inner loop", "", cells.to_owned()),
     ]
     .into_iter()
