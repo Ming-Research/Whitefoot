@@ -28,13 +28,14 @@ jobs:
               python3 .github/probe/shapes.py $shape $n > /tmp/s/$shape-$n.wf
               for probe in list hash; do
                 if [ $probe = hash ]; then export WF_PROBE_HASH=1; else unset WF_PROBE_HASH; fi
+                code=0
                 s=$(date +%s.%N)
-                timeout 60 $bin --check /tmp/s/$shape-$n.wf > /tmp/out.txt 2>&1; code=$?
+                timeout 60 $bin --check /tmp/s/$shape-$n.wf > /tmp/out.txt 2>&1 || code=$?
                 e=$(date +%s.%N)
                 echo "$shape n=$n $probe exit=$code $(echo "$e - $s" | bc) $(head -c 160 /tmp/out.txt | tr '\n' ' ')"
-                [ $code = 124 ] && touch /tmp/s/slow-$shape-$probe
+                if [ $code = 124 ]; then touch /tmp/s/slow-$shape-$probe; fi
               done
-              [ -e /tmp/s/slow-$shape-list ] && [ -e /tmp/s/slow-$shape-hash ] && break
+              if [ -e /tmp/s/slow-$shape-list ] && [ -e /tmp/s/slow-$shape-hash ]; then break; fi
             done
           done
       - name: Profiles
