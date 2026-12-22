@@ -39,6 +39,7 @@ theorem formalAgreement_agree (st : State σ) (d : FormalReads) (memo : List (St
     (hc : ∀ h, contentIn memo d.capture = some h → captureContents now h = captureContents now' h) :
     formalAgreement st d memo entry now root ver p = formalAgreement st d memo entry now' root ver p := by
   unfold formalAgreement
+  dsimp only
   cases hm : contentIn memo d.capture with
   | none => rfl
   | some h =>
