@@ -3,6 +3,8 @@ import Whitefoot.OwnProofs.RowEstablished
 import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.RowEntriesApart
+import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.RowSteps
@@ -108,10 +110,6 @@ theorem covers_of_exempt {L : List Place} {x : Place} (h : (exemptUnder x L).con
   · by_cases hl' : l.covers x = true
     · exact hl'
     · simp [hx, hl'] at hf
-
-theorem exempt_iff {L : List Place} {x : Place} :
-    (exemptUnder x L).contains [] = true ↔ ∃ l ∈ L, l.covers x = true :=
-  ⟨covers_of_exempt, fun ⟨_, hl, h⟩ => RowKept.exempt hl h⟩
 
 /-- A place covered by a hole of a list is exempt below anything above it. -/
 theorem exempt_down {L : List Place} {c : Place} (p : Path) (h : (exemptUnder c L).contains [] = true) :
@@ -267,12 +265,6 @@ theorem slot_of_holds {j : Nat}
     cases o with
     | none => simp [Owned.at?, Parts.get?, Layout.slots, hx] at h
     | some w => exact ⟨w, rfl⟩
-
-theorem slot_vacant {j : Nat}
-    (hg : s.get? c = some (.owned (.agg hp tag (.full a (.full b (.full cc (.full (.agg sh st xs) rest)))))))
-    (hw : xs.get? j = some none) : s.get? (c.below [Layout.slots, j]) = none := by
-  rw [ov_get_path hg]
-  simp [Owned.at?, Parts.get?, Layout.slots, hw]
 
 end Storage
 
@@ -1656,13 +1648,13 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
 
 /-- The obligations of `RowEventsAgreeShared` with the merged proofs and
 `rowHeldFit_of_occupied` in place of `RowHeldFit`. -/
-theorem rowEventsAgreeShared_of_open (apart : RowEntriesApart) (typed : RowEntriesTyped)
-    (bound : RowLastBinding) (sound : RowInvalidationSound) (kept : RowSelectionKept)
-    (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped) :
+theorem rowEventsAgreeShared_of_open (bound : RowLastBinding) (sound : RowInvalidationSound)
+    (kept : RowSelectionKept) (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied)
+    (openTyped : OpenStateRootTyped) :
     RowEventsAgreeShared :=
-  rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive apart typed
-    rowHeldWellFormed rowEntryHolder bound sound kept
-    (rowHeldFit_of_occupied selected outer typed openTyped)
+  rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive rowEntriesApart
+    rowEntriesTyped rowHeldWellFormed rowEntryHolder bound sound kept
+    (rowHeldFit_of_occupied selected outer rowEntriesTyped openTyped)
 
 /-- `rowHeldFit_of_occupied` takes exactly these four statements. -/
 example : RowSelectedOccupied → RowOuterEntryOccupied → RowEntriesTyped → OpenStateRootTyped → RowHeldFit :=

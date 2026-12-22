@@ -6974,7 +6974,7 @@ private theorem Realized.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
   obtain ⟨u, ho, hu, tr⟩ := h.1.edgeStates hb hn ha he hed
   have row := hrow C P Ty R m s st f fn j b node a o store evs (.call entry args dests resume)
     h.1 (h.running hp hm hs) hfn hb hn hnt ha ho hag
-    (Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha) hr
+    (Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha) h.2.2.2.2.2 hr
   simp only [Control.pendingDest, Control.releasedPlaces] at row
   refine ⟨u, ho, hu, tr, ?_⟩
   rw [h.strandId]
@@ -7442,7 +7442,8 @@ private def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
       ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
       point := hfn, body := hb, atNode := hn, ordinary, state := ha,
       out := ho, result := hr, agrees := entryAgrees,
-      shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
+      shares := Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha
+      history := h.2.2.2.2.2 }
 
 section
 
@@ -7722,7 +7723,7 @@ private theorem RowContext.copyEntry (row : RowEventsAgreeShared)
   subst t
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-    d.state d.out d.agrees d.shares d.result
+    d.state d.out d.agrees d.shares d.history d.result
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at ag
   exact CopyAt.of_entry ag.1.2.1.2.1 hm (List.any_eq_true.mpr ⟨entry, mem, by simp⟩) point.selection
 
@@ -8357,7 +8358,7 @@ private theorem CheckedCall.localArgument
   have after : holdsFitExcept d.R.tc d.store a (Place.binding d.f.act x) d.ctl.pendingDest = true := by
     have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
       d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-      d.state d.out d.agrees d.shares d.result
+      d.state d.out d.agrees d.shares d.history d.result
     simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at ag
     have fit := ag.1.1.1.1.1 x survives
     rw [decl] at fit
@@ -9077,7 +9078,7 @@ private theorem RowContext.entryTargetAt (d : RowContext C P Ty) (row : RowEvent
       holdsFitExcept d.R.tc d.store t E d.ctl.pendingDest = true := by
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-    d.state d.out d.agrees d.shares d.result
+    d.state d.out d.agrees d.shares d.history d.result
   simp only [frameAgrees, fitsIn, refsTyped, Bool.and_eq_true] at ag
   have fit := ag.1.1.1.1.2
   have typed := ag.1.2.1.2.1

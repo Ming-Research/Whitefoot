@@ -2238,7 +2238,8 @@ theorem createStepAgrees_of_obligations
   subst b'
   subst a'
   have after := row C P Ty R m s st f fn j b node input _ store es _ hf.1 run point hb hn
-    (ordinary form last) state out hag (Realized.shares_of_running hf.2.2.2.2 run point hb state) res
+    (ordinary form last) state out hag (Realized.shares_of_running hf.2.2.2.2.1 run point hb state)
+    hf.2.2.2.2.2 res
   obtain ⟨ty', dest⟩ := destination (R := R) (callers := callers) (store := store) hseq real point hb hn form last state out
   rw [← hfr] at dest
   have outside : passedRefsOutside store f.act = true := by

@@ -580,14 +580,11 @@ RowEntryHolder L4 proved rowEntryHolder
 
 # #1517, part 4d. RowEntries.lean checks both uses of the statement, which #1572 proves in OwnProofs/RowTailSelections.lean.
 RowTailSelections L4 proved rowTailSelections
-# #1573 proves typing and #1574 proves separation, independently.
-# OwnProofs/RowEntriesTyped.lean proves rowEntriesTyped_of_tails :
-# RowTailSelections → RowEntriesTyped; #1572's statement is its only premise.
-RowEntriesTyped L4 open
-# #1574 OwnProofs/RowEntriesApart.lean: rowEntriesApart_of gives it from
-# RowTailSelections (#1572) and RowBoundaryWitnesses (RowSharingInduction via
-# rowBoundaries_of_induction).
-RowEntriesApart L4 open
+# #1573 proves typing (OwnProofs/RowEntriesTyped.lean) from it and #1574
+# proves separation (OwnProofs/RowEntriesApart.lean) from it and from
+# RowBoundaryWitnesses, independently.
+RowEntriesTyped L4 proved rowEntriesTyped
+RowEntriesApart L4 proved rowEntriesApart
 
 # Block D, part 4c. The two statements below concern one realized row.
 # #1516 covers their shared premises and both program instances.
@@ -718,8 +715,8 @@ RowSelectedOccupied L4 open
 # #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
 # from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the
 # statement below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
-# rowEventsAgree_of_obligations. It stays open while RowSelectedOccupied and
-# RowEntriesTyped are. What a pending destination holds
+# rowEventsAgree_of_obligations. It stays open while RowSelectedOccupied is.
+# What a pending destination holds
 # (RowOwners.dest_holds, #1647) keeps it clear of a storage's slots component.
 RowHeldFit L4 open
 # #930 states, and #1575 proves, the selection and occupancy of every holder
