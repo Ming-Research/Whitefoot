@@ -2200,9 +2200,12 @@ end VacatedRoot
 `typedHeld` holds of a reference at every type with neither a range nor
 variants, so a state may cover an arrival at which a root of a struct type
 holds a reference. The loop writes `x.hi`. The entering state covers the
-arrival on entering the loop, and the header version's content is an overlay
-of owned values only, so it is no content or an owned one whatever own value
-the valuation gives it, while the store holds the reference. -/
+arrival on entering the loop. A header version's content was an overlay of
+owned values only, so it was no content or an owned one whatever own value
+the valuation gave it, while the store holds the reference. Where the
+entering content or the header's own value is no owned value, the version
+now holds the own value, and the valuation that gives the reference covers
+the arrival. -/
 
 namespace StoredReference
 
@@ -2216,7 +2219,8 @@ def v (own : Option Held) : SValuation :=
 
 #guard entering.WellFormed && h.formedIn entering [entering]
 #guard covers entering a (v none)
-#guard [none, some held, some (.owned (pairV 1 2 3))].all fun own => contentBad hdr a (v own)
+#guard covers hdr a (v (some held))
+#guard [none, some (.owned (pairV 1 2 3))].all fun own => contentBad hdr a (v own)
 
 end StoredReference
 

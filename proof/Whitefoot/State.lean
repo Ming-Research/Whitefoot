@@ -726,7 +726,8 @@ written value, a value of its own for an effect write, or no value for a
 consumption; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may write holding the header's
-own content. -/
+own content, or that own content itself where either is no owned value, a
+reference having no part a write below it could replace. -/
 def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
     (tyOf : String → Option σ.Ty) (n : SNode σ) : Option Held :=
   match n.kind with
@@ -832,7 +833,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       match contentValue memo entering, tyOf entering, v.own n.name with
       | some o, some ty, some (.owned h) =>
         some (.owned (headerOverlay σ projected o h ty pats))
-      | _, _, _ => none
+      | _, _, own => own
 
 -- spec STATE-2 6cf37f4ca4a68aec
 /-- A node's content under a valuation: a version's is what its definition
