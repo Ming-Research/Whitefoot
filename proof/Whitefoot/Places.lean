@@ -59,9 +59,9 @@ inductive StepTag where
 /-- A captured value: an index offset, a range endpoint or a page index, fixed
 at the formation that captured it [REF-1]. `at n` is the value the source's
 occurrence `n` captured. `header` is the opaque identity a loop header gives a
-captured value of a reference variable its body may rebind, distinguished by
-the loop's head, the variable, the path of the step that holds the value (its
-root and the kinds of the steps down to that step) and the endpoint [REF-1]. -/
+captured value of a reference variable its body may rebind, one for each loop
+head, variable, root, endpoint and sequence of step kinds from the root down to
+the step that holds the value [REF-1]. -/
 inductive Sym where
   | at (n : Nat)
   | header (loop : Nat) (holder : String) (root : SRoot) (path : List StepTag) (endpoint : Nat)
