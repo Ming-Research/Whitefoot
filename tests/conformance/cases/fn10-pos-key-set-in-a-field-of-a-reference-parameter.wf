@@ -1,0 +1,11 @@
+struct Holder {
+  keys: KeySet;
+}
+
+fn walk(m: &ConcurrentHashMap<u8>, holder: &Holder, entries: &Entries<u8>) -> result: unit reads(m), reads(holder.keys) {
+  return musttail walk(m: m, holder: holder, entries: &m^[holder^.keys]);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

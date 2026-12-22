@@ -1,0 +1,30 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Group {
+  keys: KeySet;
+}
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(groups: &ConcurrentHashMap<Group>, m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(groups), reads(m), writes(keys) {
+  let outer = &groups^[keys^];
+  if 0_u64 < outer^.len {
+    match outer^[0_u64] {
+      Some(value: group) => {
+        let inner = &m^[group^.keys];
+        return fill(entries: inner, keys: keys);
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
