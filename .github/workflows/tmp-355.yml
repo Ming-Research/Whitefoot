@@ -1,0 +1,40 @@
+name: tmp-355
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  arms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tools
+        run: |
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          sudo apt-get install -y -q redis-tools > /dev/null
+          clang --version | head -1; lscpu | grep -E 'Model name|L2|L3'; cat /sys/kernel/mm/transparent_hugepage/enabled
+      - name: Arms
+        run: |
+          export MEASURE_CANDIDATE=$PWD MEASURE_ARGUMENTS="arms=B,C,D,M cpus=1" SHOW=1 REQUESTS=4000000 CLIENTS=2
+          s=research/experiments/firn-hash-release/measure.sh
+          MEASURE_PHASE=pieces MEASURE_ROWS=/tmp/pieces bash $s; wc -l /tmp/pieces
+          for side in base candidate; do
+            mkdir -p /tmp/s/$side
+            MEASURE_PHASE=prepare MEASURE_SIDE=$side MEASURE_SCRATCH=/tmp/s/$side bash $s > /tmp/s/$side.log 2>&1 || { tail -60 /tmp/s/$side.log; exit 1; }
+            grep -E '^image|built' /tmp/s/$side.log
+          done
+          for r in 1 2 3; do for t in hset hget; do for a in B C D M; do for side in base candidate; do
+            [ $side$a = baseC ] || [ $side$a = baseD ] || [ $side$a = baseM ] && continue
+            echo "== round $r $side $t-$a"
+            MEASURE_PHASE=time MEASURE_ROUND=$r MEASURE_PIECE=$t-$a-c1 MEASURE_ROWS=/tmp/rows MEASURE_SIDE=$side MEASURE_SCRATCH=/tmp/s/$side bash $s
+          done; done; done; done
+      - name: Listings
+        if: ${{ !cancelled() }}
+        run: |
+          for i in /tmp/s/base/images/A /tmp/s/candidate/images/B /tmp/s/candidate/images/C /tmp/s/candidate/images/D; do
+            echo "=== $i"; llvm-objdump-22 --version > /dev/null 2>&1 && o=llvm-objdump-22 || o=objdump
+            $o -d --no-show-raw-insn "$i" | awk '/^[0-9a-f]+ <.*hash_map_lookup/ {on=1; n=0} on {print; n++} on && /^$/ {on=0} n > 130 {on=0}' | head -260
+          done
