@@ -40,7 +40,11 @@ pub(crate) fn read(
         && let IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) = root.key
         && let Some(constant) = walk.context.constants.get(constant.0 as usize)
     {
-        facts.extend(constant_facts(constant, &ir_place.steps, value));
+        let held = held_values(constant, &ir_place.steps);
+        if let [constant @ CheckedValue::Float { .. }] = held.as_slice() {
+            state.note_constant(value, (*constant).clone());
+        }
+        facts.extend(constant_facts(&held, value));
     }
     if let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() {
         facts.extend(measure_facts(state, point, place, prefix.len(), *measure, value)?);
@@ -53,25 +57,30 @@ pub(crate) fn read(
     Ok(())
 }
 
-/// [CONST-2] a read of a named constant at `steps` lies between the least
-/// and greatest integer the constant holds there: each subscript selects
-/// any element.
-fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) -> Vec<Fact> {
+/// The values the constant holds at `steps`, each subscript selecting any
+/// element.
+fn held_values<'c>(constant: &'c CheckedConstant, steps: &[IrStep]) -> Vec<&'c CheckedValue> {
     let mut held = vec![&constant.value];
     for step in steps {
-        held = match step {
-            IrStep::Index { .. } => held
-                .into_iter()
-                .flat_map(|value| match value {
-                    CheckedValue::Array { elements, .. } => elements.iter().collect(),
-                    _ => Vec::new(),
-                })
-                .collect(),
-            _ => return Vec::new(),
-        };
+        held = held
+            .into_iter()
+            .flat_map(|value| match (step, value) {
+                (IrStep::Index { .. }, CheckedValue::Array { elements, .. }) => elements.iter().collect(),
+                (IrStep::Field(field), CheckedValue::Struct { fields, .. }) => {
+                    fields.get(*field as usize).into_iter().collect()
+                }
+                _ => Vec::new(),
+            })
+            .collect();
     }
+    held
+}
+
+/// [CONST-2] a read of a named constant that may select any of `held` lies
+/// between their least and greatest integer.
+fn constant_facts(held: &[&CheckedValue], value: ValueId) -> Vec<Fact> {
     let integers = held
-        .into_iter()
+        .iter()
         .map(|value| match value {
             CheckedValue::Integer { ty, bits } => Some(integer_value(*ty, *bits)),
             _ => None,

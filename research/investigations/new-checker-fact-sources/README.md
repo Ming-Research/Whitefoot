@@ -102,8 +102,9 @@ and the constant 1 has the one value 1.
 ## Causes E and F and the checked conversion (item 1652)
 
 Item 1652 takes the 9 lines of cause E, the 3 of cause F and
-`op6-pos-checked-integer-evidence` of cause H. A prototype on no branch
-confirmed each cause by removing it. The verdicts are measurements of
+`op6-pos-checked-integer-evidence` of cause H. Prototypes on no branch
+confirmed each cause by removing it, and the compiler now does what the third
+one did. The verdicts are measurements of
 2026-12-22 on `720b34b06`.
 
 | Commit | Holds | Run | Result |
@@ -113,8 +114,8 @@ confirmed each cause by removing it. The verdicts are measurements of
 | `733f43971` | the second prototype, 36 probes | 51047603709 | the whole ledger walk passes, the 13 lines and the 36 probes among them; `--lib semantic::` 2337 of 2337; the corpus recordings of the new checker 36 of 36 |
 | `684f4e23d` | the third prototype, 39 probes and three unit tests, after review | 51050608550 | the whole ledger walk passes (2412 entries); `--lib semantic::` 2340 of 2340; the corpus recordings 36 of 36 |
 
-The probes are the cases `op17-*` this record's commit adds to
-`tests/conformance/next/cases/`.
+The probes are 39 of the `op17-*` cases of `tests/conformance/next/cases/`,
+each with a control beside it.
 
 What the runs showed beyond the causes above:
 
@@ -131,6 +132,10 @@ What the runs showed beyond the causes above:
   input of the joined value under that input's condition do, at the match's
   edge and at the exit alike. Integer checked rows have the same gap at an
   exit, joined or not.
+- An `else if` chain of checked results is one join and reaches its bound at
+  the exit. A joined result bound to a name and given into a second join does
+  not (`7bdeacd5b`, run 51051664706): a probe of the outer join asserts no
+  fact that depends on the inner one. No ledger line needs it.
 - A struct constant's field had no value, since the read of a named constant
   followed subscripts only.
 - Two rows still had no exact value in the second prototype: a signed `%`,

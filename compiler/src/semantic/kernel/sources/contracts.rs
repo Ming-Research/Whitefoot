@@ -957,10 +957,12 @@ pub(crate) fn exit_goal(
             if !may_hold(state, point, result, route.tag)? {
                 return Ok(Ok(None));
             }
-            vec![Fact::Selection {
+            let mut assuming = vec![Fact::Selection {
                 value: result,
                 selected: Selected::Tag(route.tag),
-            }]
+            }];
+            assuming.extend(super::branches::checked_ok(walk, state, result, route.tag)?);
+            assuming
         }
         None => Vec::new(),
     };

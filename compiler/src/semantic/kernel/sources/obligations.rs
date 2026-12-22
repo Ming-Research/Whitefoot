@@ -4,18 +4,18 @@
 //! the one table of draft obligations the walk forms with no record (decision
 //! `draft-only-obligations-come-from-one-table`).
 
-use super::operations::{conversion_domain, float_constant_converts, integer_domain, relation, sum};
+use super::operations::{conversion_domain, integer_domain, relation, sum};
 use super::{Context, Goal, Unsupported, Walk};
 use crate::NodePath;
 use crate::diagnostic_repairs::described;
 use crate::ir::{
-    IrAnalysisInstruction, IrConstant, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrStep, IrValueId,
+    IrAnalysisInstruction, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrStep, IrValueId,
 };
 use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::values::Step;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
-use crate::semantic::model::{CheckedFunction, CheckedMeasure, CheckedType};
+use crate::semantic::model::{CheckedFunction, CheckedMeasure};
 use crate::semantic::SemanticRule;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 
@@ -347,16 +347,9 @@ fn domain_goal(
                 else {
                     return Ok(Err(Unsupported::NoValue(described("the conversion's types"))));
                 };
-                Some(match (source, destination, operands.first()) {
-                    (CheckedType::Float(from), CheckedType::Integer(to), Some(operand)) => {
-                        match float_constant(state, *operand) {
-                            Some(bits) => decided(float_constant_converts(from, bits, to)),
-                            None => conversion_domain(source, destination, *operand),
-                        }
-                    }
-                    (_, _, Some(operand)) => conversion_domain(source, destination, *operand),
-                    _ => return Ok(Err(Unsupported::NoInstruction)),
-                })
+                operands
+                    .first()
+                    .map(|operand| conversion_domain(source, destination, *operand))
             }
             _ => None,
         };
@@ -373,23 +366,6 @@ fn domain_goal(
         }));
     }
     Ok(Err(Unsupported::NoInstruction))
-}
-
-/// The bits of a float constant of the program's, where `value` is one.
-fn float_constant(state: &State<'_>, value: crate::semantic::kernel::state::values::ValueId) -> Option<u64> {
-    match state.row(value)? {
-        IrOperation::Constant(IrConstant::Float { bits, .. }) => Some(*bits),
-        _ => None,
-    }
-}
-
-/// The relation that holds exactly when `holds`.
-const fn decided(holds: bool) -> crate::semantic::kernel::relation::Relation<crate::semantic::kernel::state::values::ValueId> {
-    if holds {
-        crate::semantic::kernel::relation::Relation::True
-    } else {
-        crate::semantic::kernel::relation::Relation::False
-    }
 }
 
 /// The first place after `point` with an unclaimed step `select` picks,

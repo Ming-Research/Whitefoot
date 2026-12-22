@@ -128,7 +128,7 @@ fn quotient_of(state: &mut State<'_>, a: ValueId, b: ValueId, unsigned: IrType) 
             arguments: vec![IrValueId(0); 2],
         },
         vec![a, b],
-    );
+    ).expect("the row applies");
     state
         .note_type(r, CheckedType::Integer(IntegerType::U64))
         .expect("the quotient is typed");
@@ -367,4 +367,55 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
             assert_eq!(facts.contains(&sum), published, "under {requirements}: {facts:?}");
         });
     }
+}
+
+/// [OP-17] a conversion's atom over a constant is refuted where it fails at
+/// every admitted pair, and unproved where the pairs differ: the cell of all
+/// pairs together suffices for the atom and does not equal it.
+#[test]
+fn a_constant_conversion_is_refuted_only_where_every_pair_fails() {
+    let cases = [
+        ("<D: Int>", "D", "cvt::<u32, D>(100_u32)", "proved"),
+        ("<D: Int>", "D", "cvt::<u32, D>(200_u32)", "open"),
+        ("<D: Int>", "D", "cvt::<f64, D>(2.5_f64)", "refuted"),
+        ("", "u8", "cvt::<u32, u8>(300_u32)", "refuted"),
+        ("", "f32", "cvt::<u32, f32>(16777217_u32)", "refuted"),
+        ("", "f32", "cvt::<u32, f32>(16777218_u32)", "proved"),
+    ];
+    for (generics, result, expression, expected) in cases {
+        let items = format!("fn row{generics}() -> r: {result} pure {{\n  return {expression};\n}}\n");
+        with_sources_of(&items, "row", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::ConversionDomain);
+            let reached = match answer.outcome {
+                Outcome::Proved => "proved",
+                Outcome::Refuted => "refuted",
+                Outcome::Open { .. } => "open",
+                _ => "over a ceiling",
+            };
+            assert_eq!(reached, expected, "{expression}: {answer:?}");
+        });
+    }
+}
+
+/// [DER-1] joins that share their inputs have many more paths than values;
+/// the facts a routed exit takes from the checked results they reach grow
+/// with the values.
+#[test]
+fn checked_facts_of_shared_joins_grow_with_the_values() {
+    let count = |joins: usize| {
+        let mut body = String::from("fn chain(value: u64, c: Bool) -> result: Result<u8, NarrowError> pure contract {\n  ensures when Ok(value: payload): payload < 8_u8;\n} {\n  let r0 = cvt.checked::<u64, u8>(value);\n  let low = iand(value, 3_u64);\n  let r1 = cvt.checked::<u64, u8>(low);\n");
+        for step in 2..joins + 2 {
+            body.push_str(&format!("  let r{step} = if c {{\n    give r{};\n  }} else {{\n    give r{};\n  }}\n", step - 1, step - 2));
+        }
+        body.push_str(&format!("  return r{};\n}}\n", joins + 1));
+        let forms = forms_of(&body, &["chain"]);
+        let form = kept(&forms, "chain");
+        let mut state = form.state().expect("the state forms");
+        let mut derivation = super::Scripted::all(Outcome::Proved);
+        form.sources(&mut state, &mut derivation).expect("the sources form");
+        derivation.judged.iter().map(|(_, goal)| goal.assuming.len()).max().unwrap_or(0)
+    };
+    let counts = [6, 12, 18, 24, 30].map(count);
+    assert!(counts[0] > 1, "the exit takes facts: {counts:?}");
+    assert!(counts.iter().all(|facts| *facts <= counts[0] + 30), "{counts:?}");
 }

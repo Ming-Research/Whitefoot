@@ -44,9 +44,9 @@ use facts::Fact;
 use values::{Node, Path, ValueId};
 
 use super::super::entailment::EntailmentCallee;
-use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
+use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, FunctionId, IntegerType};
 use crate::ir::{
-    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
+    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 
@@ -94,6 +94,8 @@ pub(crate) struct State<'f> {
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// The value at a path below each joined value asked for.
+    below_joins: HashMap<(ValueId, Path), ValueId>,
     /// The paths each loop header's loop writes of a root.
     loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
     /// Classes and lookups under way, to stop a cycle.
@@ -114,6 +116,9 @@ pub(crate) struct State<'f> {
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
     iteration_names: Option<[ValueId; 2]>,
+    /// The one constant each value a declaration or a literal gives is,
+    /// where no operation row states it [CONST-2, FORM-5].
+    constants: HashMap<ValueId, CheckedValue>,
 }
 
 impl<'f> State<'f> {
@@ -137,6 +142,7 @@ impl<'f> State<'f> {
             values: values::Values::default(),
             classes: HashMap::new(),
             leaves: HashMap::new(),
+            below_joins: HashMap::new(),
             loop_written: HashMap::new(),
             classing: HashSet::new(),
             looking: HashSet::new(),
@@ -145,6 +151,7 @@ impl<'f> State<'f> {
             edge_added: HashMap::new(),
             freed_binder: None,
             iteration_names: None,
+            constants: HashMap::new(),
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -333,7 +340,45 @@ impl<'f> State<'f> {
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
     /// program applies it.
-    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        if let IrOperation::Integer {
+            operation: IrIntegerOperation::ShiftRightExact,
+            operand_type,
+            ..
+        } = row
+            && let [value, amount] = operands.as_slice()
+            && let Some(CheckedType::Integer(ty)) = self.checked(*operand_type)
+            && !ty.signed()
+        {
+            return self.shifted_quotient(ty, *operand_type, *value, *amount);
+        }
+        Ok(self.interned_row(row, operands))
+    }
+
+    /// [OP-17] the value of an unsigned `ishr` at `(value, amount)`: that of
+    /// `/` at `(value, P)`, `P` the value of `ishl` at `(1, amount)`.
+    fn shifted_quotient(
+        &mut self,
+        ty: IntegerType,
+        operand_type: IrType,
+        value: ValueId,
+        amount: ValueId,
+    ) -> Result<ValueId, StateFailure> {
+        let unit = self
+            .constant(ty, 1)?
+            .ok_or_else(|| StateFailure(format!("the phase names no {ty:?} of a shift")))?;
+        let applied = |operation| IrOperation::Integer {
+            operation,
+            operand_type,
+            arguments: vec![IrValueId(0); 2],
+        };
+        let power = self.interned_row(&applied(IrIntegerOperation::ShiftLeftExact), vec![unit, amount]);
+        self.values.note_type(power, CheckedType::Integer(ty))?;
+        Ok(self.interned_row(&applied(IrIntegerOperation::DivideExact), vec![value, power]))
+    }
+
+    /// The node of `row` applied to `operands`.
+    fn interned_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
         let mut cleared = row.clone();
         for operand in cleared.operands_mut() {
             *operand = IrValueId(0);
@@ -380,9 +425,28 @@ impl<'f> State<'f> {
         let width = u32::from(ty.width());
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
-        let constant = self.apply_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
+    }
+
+    /// Records that `value` is the constant `constant`.
+    pub(crate) fn note_constant(&mut self, value: ValueId, constant: CheckedValue) {
+        self.constants.insert(value, constant);
+    }
+
+    /// The one constant `value` is by the row or the declaration that gives
+    /// it.
+    pub(crate) fn constant_value(&self, value: ValueId) -> Option<CheckedValue> {
+        match (self.row(value), self.type_of(value)) {
+            (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
+                Some(CheckedValue::Integer { ty, bits: *bits })
+            }
+            (Some(IrOperation::Constant(IrConstant::Float { bits, .. })), Some(CheckedType::Float(ty))) => {
+                Some(CheckedValue::Float { ty, bits: *bits })
+            }
+            _ => self.constants.get(&value).cloned(),
+        }
     }
 
     /// The number of the variant named `name` of the enum `ty`.

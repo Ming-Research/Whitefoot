@@ -7,6 +7,7 @@
 
 mod analysis_form;
 mod check;
+mod constant_conversion;
 mod entailment;
 mod entry;
 mod goal;

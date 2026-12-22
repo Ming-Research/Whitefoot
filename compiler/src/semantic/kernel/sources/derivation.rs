@@ -14,13 +14,13 @@ use super::super::derive::number::Num;
 use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};
-use super::super::relation::{Atom, Relation};
+use super::super::relation::{Atom, DomainAtom, Relation};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
-use super::operations::{DomainCell, domain_cell};
+use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked, one};
 use super::{Claim, Goal};
-use crate::semantic::model::CheckedType;
+use crate::semantic::model::{CheckedType, IntegerType};
 
 /// One goal judged: its outcome and what remains of it [DIAG-1], as the one
 /// derivation's judgment holds them.
@@ -111,7 +111,8 @@ impl One {
     /// `relation` with each positive domain atom it states in a positive
     /// place derived by its row's Domain cell as well as by a fact [OP-17]:
     /// the atom or the cell's relation, or the cell alone where every operand
-    /// is constant, the atom then having the cell's value. A multiplication
+    /// is constant and the cell equals the domain, the atom then having the
+    /// cell's value. A multiplication
     /// of two values is derived where the products of their intervals'
     /// endpoints lie in the type's range.
     fn with_cells(
@@ -145,7 +146,7 @@ impl One {
                     DomainCell::None => None,
                 };
                 match cell {
-                    Some(cell) if constant => cell,
+                    Some(cell) if constant && cell_decides(atom) => cell,
                     Some(cell) => Relation::Or(vec![relation.clone(), cell]),
                     None => relation.clone(),
                 }
@@ -164,6 +165,79 @@ impl One {
             ),
             other => other.clone(),
         })
+    }
+}
+
+impl One {
+    /// `relation` with each domain atom over constant operands as its value,
+    /// of either sign [OP-17]: an operand is constant where the state holds
+    /// it as one value.
+    fn with_constants(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        relation: &Relation<ValueId>,
+    ) -> Result<Relation<ValueId>, StateFailure> {
+        Ok(match relation {
+            Relation::Atom(Atom::Domain(atom)) => match self.constant_atom(state, point, atom)? {
+                Some(holds) if holds == atom.positive => Relation::True,
+                Some(_) => Relation::False,
+                None => relation.clone(),
+            },
+            Relation::Not(inner) => Relation::Not(Box::new(self.with_constants(state, point, inner)?)),
+            Relation::And(parts) => Relation::And(
+                parts
+                    .iter()
+                    .map(|part| self.with_constants(state, point, part))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Relation::Or(parts) => Relation::Or(
+                parts
+                    .iter()
+                    .map(|part| self.with_constants(state, point, part))
+                    .collect::<Result<_, _>>()?,
+            ),
+            other => other.clone(),
+        })
+    }
+
+    fn constant_atom(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        atom: &DomainAtom<ValueId>,
+    ) -> Result<Option<bool>, StateFailure> {
+        let mut values = Vec::with_capacity(atom.operands.len());
+        for operand in &atom.operands {
+            if let ([(value, 1)], 0) = (operand.terms.as_slice(), operand.constant)
+                && let Some(constant) = state.constant_value(*value)
+            {
+                values.push(constant);
+                continue;
+            }
+            let mut total = operand.constant;
+            for (value, coefficient) in &operand.terms {
+                let Some(part) = one(self.interval(state, point, *value)?).and_then(|part| part.checked_mul(*coefficient)) else {
+                    return Ok(None);
+                };
+                let Some(sum) = total.checked_add(part) else {
+                    return Ok(None);
+                };
+                total = sum;
+            }
+            let Some(CheckedType::Integer(ty)) = atom.row.types.first() else {
+                return Ok(None);
+            };
+            // An amount is of `u32`, and any other operand of the row's type.
+            let shift = matches!(atom.row.family, "ishl.defined" | "ishr.defined") && values.len() == 1;
+            let ty = if shift { IntegerType::U32 } else { *ty };
+            let (least, greatest) = super::super::state::integer_range(ty);
+            if !(least..=greatest).contains(&total) {
+                return Ok(None);
+            }
+            values.push(integer_checked(ty, total));
+        }
+        Ok(constant_domain_value(atom, &values))
     }
 }
 
@@ -231,6 +305,17 @@ impl Derivation for One {
             return Ok(None);
         };
         self.work = derive::add(self.work, judgment.work);
+        if judgment.outcome != Outcome::Proved {
+            let folded = self.with_constants(state, point, relation)?;
+            if folded != *relation {
+                let folded_goal = Goal {
+                    claim: Claim::Relation(folded),
+                    assuming: goal.assuming.clone(),
+                };
+                let judged = self.judge(state, point, &folded_goal)?;
+                return Ok(judged.map(|judged| Judged::whole(judged.outcome, goal)));
+            }
+        }
         let residual = judgment
             .residual
             .into_iter()

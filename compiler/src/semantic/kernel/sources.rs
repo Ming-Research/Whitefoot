@@ -575,6 +575,11 @@ impl<'c> Walk<'c> {
                 }
                 measures::read(self, state, point, *result, *place)
             }
+            IrAnalysisInstruction::Literal { result, value: literal } => {
+                let value = state.class(*result)?;
+                state.note_constant(value, literal.clone());
+                Ok(())
+            }
             IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::launch(self, state, derivation, point, call)?;
@@ -953,6 +958,24 @@ impl<'c> Walk<'c> {
                 let interval = derivation.interval(state, point, operand)?;
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
+            }
+            IrOperation::NumericConversion {
+                mode: IrConversionMode::Wrap,
+                source_type,
+                destination_type,
+                value,
+            } => {
+                let (Some(CheckedType::Integer(_)), Some(CheckedType::Integer(destination))) =
+                    (state.checked(*source_type), state.checked(*destination_type))
+                else {
+                    return Ok(());
+                };
+                let operand = state.class(*value)?;
+                let result = state.class(result)?;
+                let Some(constant) = operations::one(derivation.interval(state, point, operand)?) else {
+                    return Ok(());
+                };
+                operations::equal(&operations::sum(&[(result, 1)], 0), operations::wrapped(destination, constant))
             }
             _ => return Ok(()),
         };
