@@ -164,6 +164,32 @@ private def reported (p : Program) : List (String × Option String) :=
 -- A function argument that names nothing keeps its one report [FN-3].
 #guard reported (withMain [tag, takes "take" [] (tyN "Tag" [fnW "missing"])]) == [("FN-3", some "condition 1")]
 
+/-- The reports of `struct Holder { value: ty; }`, whose field is written at
+`cat 156 158`, each with its site. -/
+private def holding (ty : TyW) : List (String × Site × List String) :=
+  let p := withMain [tag, cover, structOf "Holder" [("value", ty)] 150]
+  (moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map fun (_, r) =>
+    (r.rule, r.site, r.payload)
+
+/-- Exactly one report of FN-3 condition 1 at the field, which names the
+function, and one that `other` admits. -/
+private def besideMissing (ty : TyW) (other : String × Site × List String → Bool) : Bool :=
+  let rs := holding ty
+  let lost := fun (rule, site, payload) =>
+    rule == "FN-3" && site == cat 156 158 && payload.take 2 == ["condition 1", "missing"]
+  rs.length == 2 && rs.countP lost == 1 && rs.countP other == 1
+
+-- A type that does not read in full, because a function argument names
+-- nothing, is still a form with no place [TYPE-8].
+#guard besideMissing (tyN "Run" [tyN "Tag" [fnW "missing"]]) fun (rule, site, payload) =>
+  rule == "TYPE-8" && site == cat 156 158 && payload.getLast? == some "field" &&
+    (payload.head?.map (·.startsWith "Run<")).getD false
+
+-- Such a type still fills one type position [FN-2 condition 1].
+#guard besideMissing (tyN "Cover" [tyN "Tag" [fnW "missing"], tyP "u8"]) fun (rule, site, payload) =>
+  rule == "FN-2" && site == cat 156 158 &&
+    payload == ["condition 1", (DeclId.program bundleModule "Cover").text, "[type]", "[type, type]"]
+
 /-- `fn count<const n: ty>() -> result: u8`. -/
 private def counted (ty : TyW) : Program :=
   withMain [code "one" "1" 10, tag,

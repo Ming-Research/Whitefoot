@@ -7656,11 +7656,13 @@ binding recursion and its proofs and leave two resolutions to prove equal.
 A type whose shape reads and whose
 argument list does not is unreadable without a report of its own, because
 FN-3 and FN-2 report at the argument.
-Two judgments use the shape of such a type. TYPE-8 judges the written
-form of a reference's or a value's type (`TCtx.form`), which does not
-depend on what a function argument names, and FN-2's count of positions
-(`itemKinds`) does not either. Without the fallback a program with an
-unresolved function lost its TYPE-8 or FN-2 report.
+Two judgments read the shape where the full type does not read. TYPE-8
+judges the written form of a type (`formTy`), and FN-2 counts the type
+positions an item fills (`itemKinds`). Neither depends on what a function
+argument names. Without the shape a field `Run<Tag<fn missing>>` would lose
+its TYPE-8 report and `Cover<Tag<fn missing>, u8>` its FN-2 report; two
+guards of `Fixtures/NominalFunctions.lean` hold both. No typed record,
+substitution, key, layout or instance check takes a type from a shape.
 
 **Keys.** `Argument.erase` and what was defined through it are gone.
 `EncodingFaithful` states `enc.pack i = enc.pack j ↔ i = j` for closed
