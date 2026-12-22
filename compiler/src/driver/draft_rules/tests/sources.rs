@@ -657,37 +657,28 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
 /// does, where only a later one does, and where the entry state refutes it.
 #[test]
 fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
-    let probe = |parameters: &str, requirements: &str| {
-        format!("fn probe({parameters}) -> result: unit pure contract {{\n{requirements}}} {{\n  return unit;\n}}\n{MAIN}")
+    let probe = |requirements: &str| {
+        format!(
+            "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{\n{requirements}}} {{\n  return unit;\n}}\n{MAIN}"
+        )
     };
-    let rows = "rows: &[Slots<u8, 8>], at: u64";
     let bound = "  requires at < rows^.len;\n";
     let read = "  requires rows^[at].len >= 1_u64;\n";
-    for (parameters, requirements) in [
-        (rows, format!("{bound}{read}")),
-        (
-            rows,
-            "  define last = at;\n  requires last < rows^.len;\n  requires rows^[last].len >= 1_u64;\n".to_owned(),
-        ),
+    for requirements in [
+        format!("{bound}{read}"),
+        "  define last = at;\n  requires last < rows^.len;\n  requires rows^[last].len >= 1_u64;\n".to_owned(),
     ] {
-        let source = probe(parameters, &requirements);
+        let source = probe(&requirements);
         let (verdict, decisions) = decided(&source);
         assert!(verdict.is_ok(), "{requirements}: {}", verdict.map_or_else(|failure| failure.to_string(), |()| String::new()));
         assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{requirements}: {decisions:?}");
     }
-    let constant = "rows: &Array<Slots<u8, 8>, 4>";
-    for (parameters, requirements, cited, disposition, repair) in [
-        (rows, read.to_owned(), "[at]", "Unproved", "add `requires at < rows^.len;` to the contract ahead of"),
-        (rows, format!("{read}{bound}"), "[at]", "Unproved", "move `requires at < rows^.len;`"),
-        (
-            constant,
-            "  requires rows^[4_u64].len >= 1_u64;\n".to_owned(),
-            "[4_u64]",
-            "Refuted",
-            "change what reaches `rows^[4_u64]`",
-        ),
+    for (requirements, disposition, repair) in [
+        (read.to_owned(), "Unproved", "add `requires at < rows^.len;` to the contract ahead of"),
+        (format!("{read}{bound}"), "Unproved", "move `requires at < rows^.len;`"),
+        (format!("  requires rows^.len <= at;\n{read}"), "Refuted", "change what reaches `rows^[at]`"),
     ] {
-        let source = probe(parameters, &requirements);
+        let source = probe(&requirements);
         let (verdict, decisions) = decided(&source);
         let failure = verdict.expect_err("the subscript is not bounded where it is read");
         assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{requirements}: {decisions:?}");
@@ -698,7 +689,7 @@ fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
         assert!(text.contains(&format!("\n  disposition: {disposition}\n")), "{text}");
         assert!(text.contains(&format!("\n  mechanical_fix: {repair}")) && !text.contains("if at"), "{text}");
         let (_, span) = cited_span(&source, RuleSet::Draft);
-        assert_eq!(&source[span], cited, "{text}");
+        assert_eq!(&source[span], "[at]", "{text}");
     }
 }
 
