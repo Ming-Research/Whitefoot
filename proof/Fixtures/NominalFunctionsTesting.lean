@@ -491,7 +491,7 @@ private def item (name : String) (ty : TyW) (value : List CVTok) (a : Nat) : Ite
   [builtTag, letCall "r" (callW (here "two2") (cat 821 828)
     [("t", .borrow (place "t" (cat 822 823))), ("n", lit "1" "u16" (cat 824 827))]) (cat 820 829)])).contains
   ("TYPE-5", some "condition 4")
-#guard (reports (program [item "c" (tagW (fnW "one" [tyP "u8"])) tagValue 200, item "n" (tyP "u8") [.num 1 "u16"] 220] [])).any
+#guard (reports (program [item "c" (tagW (fnW "one" [tyP "u8"])) tagValue 200, item "other" (tyP "u8") [.num 1 "u16"] 220] [])).any
   (·.1 == "CONST-2")
 #guard (reports (program [item "c" (tagW (fnW "one" [tyP "u8"])) tagValue 200]
   [stmt (.assign (place "c" (cat 802 803) [.field "value"]) (.atom (one1 805)) true) (cat 800 809)])).any (·.1 == "CONST-2")
@@ -519,7 +519,7 @@ private def cycleReport : String × Option String := ("FN-3", some "condition 7"
 #guard onCycle ["B"] [holder (tagW (fnW "one")), item "c" (tagW (memberW "B" "run")) tagValue 200,
   item "d" (tyN "Holder") [.construct (here "Holder") [] none ["inner"], .ident "c"] 220] == [cycleReport]
 -- Another const's fault is still reported beside the cycle.
-#guard (onCycle ["B"] [item "c" (tagW (memberW "B" "run")) tagValue 200, item "n" (tyP "u8") [.num 1 "u16"] 220]).map (·.1) ==
+#guard (onCycle ["B"] [item "c" (tagW (memberW "B" "run")) tagValue 200, item "other" (tyP "u8") [.num 1 "u16"] 220]).map (·.1) ==
   ["FN-3", "CONST-2"]
 
 /-- Module `data` publishes `one`, `Tag` and `struct Holder { inner: Tag<fn
