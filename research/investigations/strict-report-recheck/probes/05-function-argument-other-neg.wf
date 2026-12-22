@@ -22,13 +22,13 @@ binding Right : Pick<u64> {
   pick = right;
 }
 
-fn open(held: Holder<Left>) -> result: u64 pure {
-  return held.value;
+fn open(holder: Holder<Left>) -> result: u64 pure {
+  return holder.value;
 }
 
 fn probe() -> result: u64 pure {
-  let held = Holder<Right>(value: 1_u64);
-  return open(held: held);
+  let kept = Holder<Right>(value: 1_u64);
+  return open(holder: kept);
 }
 
 fn main() -> status: std::process::ExitStatus pure {

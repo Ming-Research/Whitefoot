@@ -4,7 +4,8 @@ fn probe(source: &Slots<u64, 8>) -> result: u64 writes(source) {
     place_back(window: source, value: 1_u64);
   }
   if 0_u64 < source^.len {
-    return buf.inner[source^.len - 1_u64];
+    let last = source^.len - 1_u64;
+    return buf.inner[last];
   }
   return 0_u64;
 }

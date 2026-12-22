@@ -5,7 +5,7 @@ fn page_width(p: &Paged<u64>, k: u64) -> r: u64 pure contract {
   return 0_u64;
 }
 
-fn use(p: &Paged<u64>, k: u64) -> result: u64 reads(p) contract {
+fn consume_page(p: &Paged<u64>, k: u64) -> result: u64 reads(p) contract {
   requires k < p^.pages.len;
 } {
   let r = page_width(p: p, k: k);

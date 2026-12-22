@@ -5,7 +5,7 @@ fn write_both(first: &[u64], second: &u64) -> result: unit reads(first), writes(
   return unit;
 }
 
-fn probe(a: &[u64], b: &[u64]) -> result: unit reads(a), writes(b) contract {
+fn probe(a: &[u64], b: &[u64]) -> result: unit writes(b) contract {
   requires 1_u64 <= a^.len;
   requires 2_u64 <= b^.len;
 } {

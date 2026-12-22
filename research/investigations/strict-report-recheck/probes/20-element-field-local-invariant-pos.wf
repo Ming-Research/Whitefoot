@@ -1,6 +1,6 @@
 struct Node {
-  public readonly first: u64;
-  public readonly count: u64;
+  first: u64;
+  count: u64;
 }
 
 fn probe(nodes: &Array<Node, 4>, i: u64) -> result: unit pure contract {

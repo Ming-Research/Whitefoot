@@ -1,6 +1,6 @@
 struct Node {
-  public readonly first: u64;
-  public readonly count: u64;
+  first: u64;
+  count: u64;
 }
 
 fn pick(nodes: &Array<Node, 4>, kids: &[u64], i: u64, j: u64) -> result: u64 reads(nodes), reads(kids) contract {
@@ -9,7 +9,8 @@ fn pick(nodes: &Array<Node, 4>, kids: &[u64], i: u64, j: u64) -> result: u64 rea
   requires j < nodes^[i].count;
 } {
   set i = 3_u64;
-  return kids^[nodes^[i].first +wrap j];
+  let at = nodes^[i].first +wrap j;
+  return kids^[at];
 }
 
 fn main() -> status: std::process::ExitStatus pure {

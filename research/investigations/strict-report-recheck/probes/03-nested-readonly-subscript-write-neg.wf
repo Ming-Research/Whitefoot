@@ -1,6 +1,6 @@
 struct Node {
-  public readonly parent: u64;
-  public readonly count: u64;
+  parent: u64;
+  count: u64;
 }
 
 fn probe(nodes: &Slots<Node, 8>, cells: &[u64], i: u64, w: u64, fresh: Node) -> result: u64 reads(cells), writes(nodes) contract {

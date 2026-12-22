@@ -6,7 +6,8 @@ fn probe(xs: &[u64], start: u64) -> result: u64 reads(xs) contract {
   requires start <= xs^.len;
 } {
   let index = start;
-  let kept = Holder(outcome: cvt.checked::<u64, u8>(index));
+  let outcome = cvt.checked::<u64, u8>(index);
+  let kept = Holder(outcome: outcome);
   set index = 0_u64;
   match kept.outcome {
     Ok(value: small) => {

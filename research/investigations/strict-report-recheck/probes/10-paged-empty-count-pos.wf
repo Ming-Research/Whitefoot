@@ -4,10 +4,11 @@ fn none(pages: u64) -> result: unit pure contract {
   return unit;
 }
 
-fn probe(p: &Paged<u64>) -> result: unit reads(p.len) contract {
+fn probe(p: &Paged<u64>) -> result: unit reads(p) contract {
   requires p^.len == 0_u64;
 } {
-  none(pages: p^.pages.len);
+  let pages = p^.pages.len;
+  none(pages: pages);
   return unit;
 }
 

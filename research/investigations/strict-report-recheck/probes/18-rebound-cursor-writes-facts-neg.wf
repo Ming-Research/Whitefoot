@@ -4,7 +4,7 @@ fn need(cells: &[u64]) -> result: unit pure contract {
   return unit;
 }
 
-fn probe(cells: &[u64], a: &[u64], b: &[u64], n: u64) -> result: unit writes(cells), writes(a), writes(b) contract {
+fn probe(cells: &[u64], a: &[u64], b: &[u64], n: u64) -> result: unit writes(cells), writes(a) contract {
   requires 1_u64 <= a^.len;
   requires 1_u64 <= b^.len;
   requires 1_u64 <= cells^.len;

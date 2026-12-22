@@ -6,7 +6,8 @@ fn takes(product: u64, a: u64) -> result: unit pure contract {
 
 fn probe(p: u8) -> result: unit pure {
   let a = cvt::<u8, u64>(p);
-  takes(product: a *wrap 3_u64, a: a);
+  let product = a *wrap 3_u64;
+  takes(product: product, a: a);
   return unit;
 }
 

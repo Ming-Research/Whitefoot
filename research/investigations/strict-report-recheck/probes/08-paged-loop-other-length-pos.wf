@@ -2,7 +2,7 @@ struct Item {
   field: u64;
 }
 
-fn probe(p: &Paged<Item>, q: &Paged<Item>) -> result: unit writes(p), reads(q) {
+fn probe(p: &Paged<Item>, q: &Paged<Item>) -> result: unit reads(q), writes(p) {
   let count = p^.len;
   for (i in 0_u64..count) {
     if i < q^.len {

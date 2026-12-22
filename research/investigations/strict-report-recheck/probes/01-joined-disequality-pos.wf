@@ -9,10 +9,8 @@ fn probe(x: u64, c: Bool) -> result: unit pure {
     if x > 3_u64 {
       return unit;
     }
-  } else {
-    if x < 5_u64 {
-      return unit;
-    }
+  } else if x < 5_u64 {
+    return unit;
   }
   need(x: x);
   return unit;

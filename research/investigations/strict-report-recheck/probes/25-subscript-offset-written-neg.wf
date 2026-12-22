@@ -1,4 +1,4 @@
-fn probe(source: &Slots<u64, 8>, table: &[u64]) -> result: u64 writes(source), reads(table) contract {
+fn probe(source: &Slots<u64, 8>, table: &[u64]) -> result: u64 reads(table), writes(source) contract {
   requires source^.len < table^.len;
 } {
   if source^.len < source^.cap {

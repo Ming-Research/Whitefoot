@@ -5,7 +5,8 @@ fn takes(sum: u8, a: u8, b: u8) -> result: unit pure contract {
 }
 
 fn probe(a: u8, b: u8) -> result: unit pure {
-  takes(sum: a +wrap b, a: a, b: b);
+  let total = a +wrap b;
+  takes(sum: total, a: a, b: b);
   return unit;
 }
 
