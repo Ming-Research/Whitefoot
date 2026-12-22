@@ -50,7 +50,8 @@ counted binder's edge take from the formation of the row and of the edge.
 `StoreFrame` shows what `StoreChangeKeepsCovered` says of a write and of a
 new binding, and `WriteGaps` what `WriteKeepsCovered` takes: the parameters
 of the referents still roots, a layout whose parts lie apart, a declared
-write of contents, and captured elements that lie apart.
+write of contents, and captured elements that lie apart; and that a range's
+written version has the part and the content the store has.
 -/
 
 namespace StateCounter

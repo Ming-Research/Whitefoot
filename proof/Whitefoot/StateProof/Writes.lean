@@ -596,8 +596,9 @@ theorem throughVersion_old {st : State σ} {u : SValuation} {memo : List (String
 /-- The versions after a write through a reference that selects one of its
 targets, whatever the store holds: every version of the selected root has the
 content its new version's definition gives from the state before the write,
-and each other root keeps a content and a type it had. The new version is a
-step's write, a range's slot or a call's effect region (`throughVersion`). -/
+and each other root keeps a content and a type it had. Each node of the state
+before keeps its content (`Same`). The new version is a step's write, a
+range's slot or a call's effect region (`throughVersion`). -/
 theorem writeThrough_contents {st : State σ} (w : WF st) {ref : String} {targets : List RefTarget} {place : SPath}
     {wk : WriteKind} {ver : String} {region : Option RowRegion} (F : ThroughFormed st ref targets place wk ver region)
     {pre post : List RefTarget} {t : RefTarget} (hts : targets = pre ++ t :: post) {u : SValuation}
@@ -605,7 +606,7 @@ theorem writeThrough_contents {st : State σ} (w : WF st) {ref : String} {target
     (hno : ∀ x ∈ pre ++ post, x.selected u (evalAll σ u st) = false) {old : String} {ty : σ.Ty}
     (hr : st.rootVer t.root = some old) (hty : st.tyOf old = some ty) {S : State σ}
     (hSe : S = st.writeThrough ref targets place wk ver region) :
-    Stage st S ver targets.length ∧ (S.rootVer t.root).isSome = true ∧
+    Stage st S ver targets.length ∧ Same st S u u ∧ (S.rootVer t.root).isSome = true ∧
       (∀ rv ∈ S.roots, rv.1 = t.root → S.tyOf rv.2 = some ty ∧ contentIn (evalAll σ u S) rv.2 =
         nodeContent σ u (evalAll σ u S) S.tyOf ⟨State.writtenVersion ver pre.length,
           .ver (throughVersion ref place wk region st t old), ty⟩) ∧
@@ -662,7 +663,7 @@ theorem writeThrough_contents {st : State σ} (w : WF st) {ref : String} {target
     have h1 := k0.tyOf _ P.oldTy
     rw [hto, hold] at h1
     exact (Option.some.inj h1).symm
-  refine ⟨A2.1, A2.1.rooted _ hsome, fun rv hrv hrr => ?_, fun rv hrv hne => ?_⟩
+  refine ⟨A2.1, C, A2.1.rooted _ hsome, fun rv hrv hrr => ?_, fun rv hrv hne => ?_⟩
   · obtain ⟨n, hm, hcn, htn⟩ := K2.mem rv hrv fun h => h
     have hn : n = chosenVersion ver pre.length := by
       rcases P.roots _ hm with h1 | h1
@@ -693,7 +694,7 @@ theorem writeThrough_covers {st : State σ} (hw : st.WellFormed = true) {ref : S
     (hSe : S = st.writeThrough ref targets place wk ver region)
     (agrees : ∀ rv ∈ S.roots, rv.1 = t.root → ∃ p0, a'.place t.root = some p0 ∧
       RootAgreement S (evalAll σ u S) a'.entry a'.store t.root rv.2 p0) : CoversUnder σ S a' u := by
-  obtain ⟨I, _, _, hothers⟩ := writeThrough_contents (wellFormed_iff.1 hw) F hts hsel hno hr hty hSe
+  obtain ⟨I, _, _, _, hothers⟩ := writeThrough_contents (wellFormed_iff.1 hw) F hts hsel hno hr hty hSe
   refine covers_version hw I.inv.rooted I.inv.wf I.facts (fun x hx => ?_) hc hsame hread hothers agrees
   rcases I.names _ hx with h | ⟨j, hj, h | h⟩
   · exact h
@@ -818,8 +819,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
   obtain ⟨S, hSe⟩ : ∃ S, S = st.perform (.through ref place w ver) := ⟨_, rfl⟩
   have hSe' : S = st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon)
       (st.canonWrite w) ver none := hSe
-  obtain ⟨I, _, hmine, _⟩ := writeThrough_contents wf F hts ((hselv t).trans hsel) hno hr hty hSe'
-  have C := Same.of_kept hw I.inv.wf.wellFormed I.inv.rooted.adds.nodes u
+  obtain ⟨I, C, _, hmine, _⟩ := writeThrough_contents wf F hts ((hselv t).trans hsel) hno hr hty hSe'
   have hout : ActOutput st (.through ref place w ver) v (v.supply [(State.writtenVersion ver pre.length, c)]) :=
     output_of hw (by rw [← hSe]; exact I.inv.wf) (by rw [← hSe]; exact I.inv.rooted.adds.nodes) hn.new
       (by rw [← hSe]; exact I.inv.new)

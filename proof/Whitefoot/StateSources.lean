@@ -1340,8 +1340,9 @@ subscript) stands for a value of the state, each root it reads or writes is
 a root of the state and each name in scope it reads is one; each term it
 carries (an arm's literal, a formation's extent) reads only values of the
 state; each operand of a truth row has the truth type; the names a counted
-binder's edge reads are no named constant's [TYPE-6]; and a binding's root
-is no root of the state. No transfer checks the
+binder's edge reads are no named constant's [TYPE-6]; a binding's root
+is no root of the state; and a write's state still has the parameters its
+referents' observations read (`State.formalsRooted`). No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
