@@ -7485,7 +7485,7 @@ def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
     segmented := fun _ => false }
 
 private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCells 0 words) := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7600,11 +7600,14 @@ def unusedSlotsArg : Lowered :=
 measuresKept excludes a reference to that word even for a reader. Main's
 check of each reference argument's fresh selection against its parameter's
 type where the call forms it (`rowSources`, `argumentSources`, 4e875a83a)
-refuses the call's step, and in each program below. -/
+refuses the call's step, and in each program below. The callee's read of the
+word through the parameter is refused too: a read's place has the type of the
+written place, and a stored length has no address type unless the place's last
+step names it (`RowEdit.editTyped`). -/
 #guard judgedPremisesHold ringLenArg
 #eval expectEq "ringLenArg's missing premises" (premisesMissed ringLenArg) ["measuresKept"]
 #eval expectEq "ringLenArg's unrealized steps" ((checkRun ringLenArg).of "realizes")
-  ["function 0 node 1: what it forms"]
+  ["function 0 node 1: what it forms", "function 1 node 0"]
 #eval expectEq "ringLenArg's frame disagreements" ((checkRun ringLenArg).of "FrameAgrees")
   ["function 1 node 0", "function 1 node 1"]
 #eval expectEq "ringLenArg's exit" (checkRun ringLenArg).exit (some 0)
@@ -7762,7 +7765,7 @@ def pairStorageCells : TypeCells T :=
     elem := fun t => if t == "Pair" then some "u64" else (selectionCells 0 false).elem t }
 
 example : LawfulCells pairStorageCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7798,7 +7801,7 @@ def primitivePartCells : TypeCells T :=
     fields := fun t => if t == "u64" then ["u64"] else (selectionCells 0 false).fields t }
 
 example : LawfulCells primitivePartCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7813,7 +7816,7 @@ def handleElementCells : TypeCells T :=
     handle := fun t => t == "Shared" }
 
 example : LawfulCells handleElementCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7852,7 +7855,7 @@ def primitivePayloadCells : TypeCells T :=
     variants := fun t => if t == "u64" then [["u64"]] else (selectionCells 0 false).variants t }
 
 example : LawfulCells primitivePayloadCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi

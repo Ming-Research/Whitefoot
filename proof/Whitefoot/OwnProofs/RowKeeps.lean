@@ -107,7 +107,6 @@ theorem Here.held (H : Here d pre e post s prior) :
       (evWrites d.context (d.captures pre).input d.snapshot (RowEvent.accesses d.events) pre.length
         (d.captures pre).accesses e) = true := by
   have h := (d.toRowRun.event_writes H.split).2
-  dsimp only at h
   rw [(d.capturePositions pre).1] at h
   exact h
 
@@ -322,9 +321,10 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
         · exact h
       simp only [bindingTyped, saved, el, List.all_eq_true] at bt
       exact bt l hl
-  have target : l ∈ (match sel with
-      | .one q => Held.ref q
-      | .elems b es => Held.range b es).targets.getD [] := by
+  have target : ∀ w, d.m.store.root? (.binding d.f.act (entryName p)) = some w → l ∈ w.targets.getD [] := by
+    intro w hw
+    rw [saved] at hw
+    obtain rfl := Option.some.inj hw
     cases sel with
     | one q => simpa [Held.targets, Sel.places] using hl
     | elems b es => simpa [Held.targets, Sel.places] using hl
@@ -333,7 +333,7 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
   rcases RowKept.edit_of_advance x.advance with eq | ⟨wr, edit, nc'⟩
   · rw [← eq]
     exact before
-  · exact edit.typed (EntriesTyped.protected_write d row saved target start x wr nc') before
+  · exact edit.typed (EntriesTyped.protected_write d row saved (target _ saved) start x wr nc') before
 
 /-- The boundary after an event that is not the node's last is shaped where
 each binding live there fits or was whole before, and the event keeps the
