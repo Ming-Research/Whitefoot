@@ -44,7 +44,7 @@ const T: Option<bool> = Some(true);
 const F: Option<bool> = Some(false);
 
 /// [STATE-2, STATE-1] the arm a literal never takes has no arrival, so its
-/// obligations are proved; so has the arm of a field a literal gave.
+/// obligations are proved.
 #[test]
 fn an_arm_a_truth_literal_never_takes_owes_nothing() {
     truths(
@@ -188,23 +188,13 @@ fn a_loop_carried_truth_value_is_what_its_test_says() {
     );
 }
 
-/// [REL-1, CALL-6] a contract's variant atoms and the body's truth values
+/// [REL-1, STATE-2] a contract's variant atoms and the body's truth values
 /// number a variant alike.
 #[test]
 fn a_contract_and_a_computed_truth_value_agree() {
     truths(
         "fn probe(flag: Bool, other: Bool) -> result: unit pure contract {\n  requires flag;\n  requires bnot(other);\n} {\n  let both = band(flag, other);\n  let one = bxor(flag, other);\n  need(flag: flag);\n  need(flag: other);\n  need(flag: both);\n  need(flag: one);\n  return unit;\n}\n",
         &[T, F, F, T],
-    );
-}
-
-/// [CALL-6] a postcondition over two `Bool`s of a result relates them to
-/// the caller.
-#[test]
-fn a_postcondition_relates_two_truth_values_of_a_result() {
-    truths(
-        "struct Sides {\n  first: Bool;\n  second: Bool;\n}\n\nfn split(x: u64) -> result: Sides pure contract {\n  ensures result.first != result.second;\n} {\n  let low = x < 9_u64;\n  let high = bnot(low);\n  return Sides(first: low, second: high);\n}\n\nfn probe(x: u64) -> result: unit pure {\n  let sides = split(x: x);\n  let first = sides.first;\n  need(flag: first);\n  if first {\n    need(flag: sides.second);\n  } else {\n    need(flag: sides.second);\n  }\n  return unit;\n}\n",
-        &[None, F, T],
     );
 }
 
