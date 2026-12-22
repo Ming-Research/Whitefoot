@@ -237,6 +237,7 @@ theorem carryWorkBounded : CarryWorkBounded := by
     rw [List.length_map] at hle'
     refine Nat.le_trans hle' (Nat.le_trans (List.length_filterMap_le _ _) ?_)
     rw [List.length_zipIdx]
+    show (inp.declares T).length ≤ d
     obtain ⟨m, hm, ht⟩ := Option.map_eq_some_iff.1 R.root
     have h4 := declsAt_le (g := carryGraph inp T) 0
     rw [declsAt_some hm, R.decls m (node_mem hm), declsOf_length, ht] at h4
