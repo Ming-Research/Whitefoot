@@ -41,12 +41,12 @@ theorem expand_shared (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m �
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) (pt : Point) (site : Site)
     {items : List Modules.TyW} (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov f (p.view f) t)
     {memo : BindingMemo} (hg : SharedMemo pr l3 p m memo) :
-    (expandArgsAt (FullArguments.bound (read p m).program + 1)
+    (expandArgsAt (FullArguments.bound (NameScope.of pr l3 (read p m).program n f d).p + 1)
         (NameScope.of pr l3 (read p m).program n f d) pt site items).run memo =
-      (expandArgsAt (FullArguments.bound p + 1) (NameScope.of pr l3 p n f d) pt site items).run memo ∧
+      (expandArgsAt (FullArguments.bound (NameScope.of pr l3 p n f d).p + 1) (NameScope.of pr l3 p n f d) pt site items).run memo ∧
     SharedMemo pr l3 p m
-      ((expandArgsAt (FullArguments.bound p + 1) (NameScope.of pr l3 p n f d) pt site items).run memo).2 ∧
-    ∀ xs, ((expandArgsAt (FullArguments.bound p + 1) (NameScope.of pr l3 p n f d) pt site
+      ((expandArgsAt (FullArguments.bound (NameScope.of pr l3 p n f d).p + 1) (NameScope.of pr l3 p n f d) pt site items).run memo).2 ∧
+    ∀ xs, ((expandArgsAt (FullArguments.bound (NameScope.of pr l3 p n f d).p + 1) (NameScope.of pr l3 p n f d) pt site
         items).run memo).1.1 = some xs → XKnown (key p m) xs := by
   have K : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
   have pQ : ExpansionMemo.Path (onto (read p m).program (NameScope.of pr l3 p n f d)) []
@@ -97,6 +97,11 @@ theorem rawExchanges_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm 
       rawExchanges (NameScope.of pr l3 p n f d) sub := by
   have K : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
   have fmt := C.source
+  have dq : (NameScope.of pr l3 (read p m).program n f d).d = d := rfl
+  have dp : (NameScope.of pr l3 p n f d).d = d := rfl
+  have lq : (NameScope.of pr l3 (read p m).program n f d).l3 = l3 := rfl
+  have lp : (NameScope.of pr l3 p n f d).l3 = l3 := rfl
+  simp only [rawExchanges, dq, dp, lq, lp]
   refine filterMap_congr_mem fun x hx => ?_
   obtain ⟨j, pt, site, q, k, a, rest⟩ := x
   have hr : (pt, site, q, k, a, rest) ∈ rawTokens d := (List.of_mem_zip hx).2
@@ -106,7 +111,7 @@ theorem rawExchanges_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm 
   dsimp only
   simp only [lk]
   cases hf : fnArgumentItems k a rest with
-  | none => rfl
+  | none => simp only [Option.bind_eq_bind, Option.bind_none]
   | some y =>
     obtain ⟨qualifier, items, tail⟩ := y
     have ex : expandArgs (NameScope.of pr l3 (read p m).program n f d) pt site items =
@@ -114,7 +119,6 @@ theorem rawExchanges_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm 
       (args_agree L fmt (supply fmt hm) K pt site fun w hw t ht =>
         raw_tail_covered fmt K hr t (fnArgument_sub hf w hw t ht)).1
     simp only [Option.bind_eq_bind, Option.bind_some, ex]
-    rfl
 
 theorem rawExchanges_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
@@ -161,6 +165,19 @@ theorem idLoop {α β : Type} {xs : List α} {f g : α → β → Id (ForInStep 
     | yield s =>
       exact ih (fun y hy => step y (List.mem_cons_of_mem _ hy)) s (more s rfl)
 
+/-- `idLoop` for the loop's result read by `k`. -/
+theorem idLoopRun {α β ρ : Type} {xs : List α} {f g : α → β → Id (ForInStep β)} {init : β}
+    {k : β → Id ρ} {I J : β → Prop} {Q : ρ → Prop} (last : ∀ s, I s → J s)
+    (step : ∀ x ∈ xs, ∀ s, I s → f x s = g x s ∧
+      (∀ s', g x s = ForInStep.yield s' → I s') ∧ ∀ s', g x s = ForInStep.done s' → J s')
+    (start : I init) (out : ∀ s, J s → Q (k s)) :
+    Id.run (forIn xs init f >>= k) = Id.run (forIn xs init g >>= k) ∧
+      Q (Id.run (forIn xs init g >>= k)) :=
+  have loop := idLoop last step init start
+  ⟨congrArg k loop.1, out _ loop.2⟩
+
+/-- A written call's type arguments keep their types and sites, and the types
+are known. -/
 theorem callTypeSites_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m ∈ p.unitModules)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {i : Nat} {c : Modules.CallW}
     (hc : (i, c) ∈ d.writtenCalls) {x y : TCtx}
@@ -178,9 +195,47 @@ theorem callTypeSites_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm
       (memo : BindingMemo) (hg : SharedMemo pr l3 p m memo) =>
     expand_shared C L hm h (some i) c.site (items := [w])
       (fun v hv => by rw [List.mem_singleton.mp hv]; exact cov w hw) hg
+  have dq : (NameScope.of pr l3 (read p m).program n f d).d = d := rfl
+  have dp : (NameScope.of pr l3 p n f d).d = d := rfl
   unfold callTypeSites
-  simp only [hx, hy]
-  trace_state
-  exact ⟨rfl, fun _ h => nomatch h⟩
+  simp only [hx, hy, dq, dp]
+  refine idLoopRun
+    (I := fun s : Option (List (Ty × Site)) × BindingMemo × Nat × List (Ty × Site) =>
+      s.1 = none ∧ SharedMemo pr l3 p m s.2.1 ∧ ∀ z ∈ s.2.2.2, Known (key p m) z.1)
+    (J := fun s => ∀ z ∈ s.1.getD s.2.2.2, Known (key p m) z.1)
+    (Q := fun r => ∀ z ∈ r, Known (key p m) z.1) ?_ ?_ ?_ ?_
+  · rintro ⟨ret, memo, tok, out⟩ ⟨open_, _, known⟩
+    have e : ret = none := open_
+    subst e
+    exact known
+  · rintro w hw ⟨ret, memo, tok, out⟩ ⟨_, shared, known⟩
+    obtain ⟨e, shared', types⟩ := step w hw memo shared
+    dsimp only
+    rw [e]
+    generalize (expandArgsAt (FullArguments.bound (NameScope.of pr l3 p n f d).p + 1)
+      (NameScope.of pr l3 p n f d) (some i) c.site [w]).run memo = r at shared' types ⊢
+    obtain ⟨⟨o, faults⟩, next⟩ := r
+    cases o with
+    | none =>
+      refine ⟨rfl, fun s' h => ?_, fun s' h => ?_⟩
+      · have h' : ForInStep.done _ = ForInStep.yield s' := h
+        cases h'
+      · have h' : ForInStep.done _ = ForInStep.done s' := h
+        cases h'
+        exact fun _ hz => nomatch hz
+    | some xs =>
+      refine ⟨rfl, fun s' h => ?_, fun s' h => ?_⟩
+      · have h' : ForInStep.yield _ = ForInStep.yield s' := h
+        cases h'
+        refine ⟨rfl, shared', fun z hz => ?_⟩
+        rcases List.mem_append.mp hz with hz | hz
+        · exact known z hz
+        · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hz
+          exact types xs rfl t ht
+      · have h' : ForInStep.yield _ = ForInStep.done s' := h
+        cases h'
+  · exact ⟨rfl, sharedMemo_empty, fun _ hz => nomatch hz⟩
+  · rintro ⟨ret, memo, tok, out⟩ known
+    cases ret <;> exact known
 
 end Kernel.L3.ModuleInput

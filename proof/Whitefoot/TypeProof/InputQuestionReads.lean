@@ -225,7 +225,7 @@ theorem supplySite_eq (A : Agree key ia cx.inv) {args : List (Ty × Site)}
   | reference r => rfl
   | value u =>
     cases part with
-    | none => rfl
+    | none => simp only [supplySite, Option.bind_eq_bind, Option.bind_none]
     | some t =>
       simp only [supplySite, Option.bind_eq_bind, Option.bind_some,
         supplyingArgument_eq A hargs (hp t rfl) (hu u rfl) .binding]

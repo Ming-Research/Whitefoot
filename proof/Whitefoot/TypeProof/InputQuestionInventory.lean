@@ -118,11 +118,11 @@ theorem needsSearch_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known
   apply findSome?_congr'
   intro n _
   cases hn : args[n / siteCount]? with
-  | none => rfl
+  | none => simp only [Option.bind_eq_bind, Option.bind_none]
   | some x =>
     obtain ⟨actual, atSite⟩ := x
     have ka : Known key actual := hargs _ (List.mem_of_getElem? hn)
-    simp only [Option.bind_some, placeSumAt_eq A ka]
+    simp only [Option.bind_eq_bind, Option.bind_some, placeSumAt_eq A ka]
 
 theorem supplyingArgument_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     {part u : Ty} (hp : Known key part) (hu : Known key u) (s : ValuePlace) :
@@ -135,18 +135,13 @@ theorem supplyingArgument_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args,
 
 theorem partSupply_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     {t u : Ty} (kt : Known key t) (hu : Known key u) (j : Nat) (s : ValuePlace) :
-    (do
-      let (part, _) ← (placeStepTys ia t)[j]?
-      supplyingArgument ia args part u s) =
-    (do
-      let (part, _) ← (placeStepTys ib t)[j]?
-      supplyingArgument ib args part u s) := by
+    ((placeStepTys ia t)[j]?.bind fun x => supplyingArgument ia args x.1 u s) =
+      (placeStepTys ib t)[j]?.bind fun x => supplyingArgument ib args x.1 u s := by
   rw [placeStepTys_eq A kt]
   cases hj : (placeStepTys ib t)[j]? with
-  | none => rfl
+  | none => simp only [Option.bind_none]
   | some x =>
-    obtain ⟨part, s'⟩ := x
-    have kp : Known key part := placeStep_known A kt (List.mem_of_getElem? hj)
+    have kp : Known key x.1 := placeStep_known A kt (s := x.2) (List.mem_of_getElem? hj)
     simp only [Option.bind_some, supplyingArgument_eq A hargs kp hu s]
 
 theorem resultSite_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
@@ -154,14 +149,13 @@ theorem resultSite_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known 
     (j : Nat) {u : Ty} (hu : Known key u) (s : ValuePlace) :
     resultSite ia site args template j u s = resultSite ib site args template j u s := by
   cases template with
-  | none => rfl
+  | none => simp only [resultSite, Option.bind_eq_bind, Option.bind_none]
   | some t =>
     have kt := ht t rfl
     cases t with
-    | param k => rfl
+    | param k => simp only [resultSite, Option.bind_eq_bind, Option.bind_some]
     | _ =>
-      unfold resultSite
-      simp only [partSupply_eq A hargs kt hu j s]
+      simp only [resultSite, Option.bind_eq_bind, Option.bind_some, partSupply_eq A hargs kt hu j s]
 
 /-! ## The templates of a binding -/
 
@@ -178,7 +172,16 @@ theorem bindingTemplates_eq (kind : Modules.StmtKind) {results : List Ty}
         have hd := A.find d (known_named.mp hk).1
         simp only [bindingTemplates, hd, fieldOf_eq A hk]
       | _ => rfl
+    · cases r <;> rfl
+  | letProp x e =>
+    rcases results with _ | ⟨r, _ | ⟨r2, rs⟩⟩
     · rfl
+    · cases r with
+      | named d ts cs => cases ts <;> rfl
+      | _ => rfl
+    · cases r with
+      | named d ts cs => cases ts <;> rfl
+      | _ => rfl
   | _ => rfl
 
 /-! ## Placement -/
