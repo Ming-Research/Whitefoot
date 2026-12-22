@@ -12,7 +12,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
   {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
   {G : TargetMap} {h : Holder Ty} {y : Sel}
 
-private theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
+/-- The length read of an end take resolves the operand to the window, which
+is a storage at the event's boundary. -/
+theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
     (operand : k.len.operandAt (wordRead (resolve (d.captures pre).input p) p Layout.len)) :
     RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (boundSoFar d.f.act prior) p = some (.one k.window) ∧
@@ -118,7 +120,8 @@ private theorem adjacent_store {x prev : RowAccess d.toRowRun}
   rw [adjacent] at after
   exact Option.some.inj (x.path.storeBefore.symm.trans after)
 
-private theorem matching_access {x z : RowAccess d.toRowRun}
+/-- Accesses at one index of the row are one access. -/
+theorem matching_access {x z : RowAccess d.toRowRun}
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
     x.before = z.before ∧ x.access = z.access := by
   have access := x.traceAccess
@@ -140,44 +143,26 @@ private theorem take_below (k : d.toRowRun.TakeAccesses pre p dest s prior) :
     exact ov_slotsOf_slotPlaces _ _ _ _ _ _ mem
 
 private theorem root_before_edit (k : d.toRowRun.TakeAccesses pre p dest s prior)
-    (events : d.node.evs = pre ++ .pop p dest :: post)
     {x : RowAccess d.toRowRun} {w : RowSelection Ty}
     (indices : (RowEvent.accesses x.prior).length = k.start + 3 ∨
-      (RowEvent.accesses x.prior).length = k.start + 5)
+      (RowEvent.accesses x.prior).length = k.start + 4)
     (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h) :
     s.root? (.binding d.f.act h.name) = some w.held := by
   rcases indices with take | shorten
   · have same := (matching_access (take.trans k.takeIndex.symm)).1.trans k.takeStore
     exact same ▸ known.1
-  have beforePut : k.put.before = k.take.after := adjacent_store (by rw [k.takeIndex, k.putIndex])
-  have beforeShorten : x.before = k.put.after := adjacent_store (by rw [k.putIndex, shorten])
-  obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-  have own := (RowEditEvents.ev_facts d events).own dest (by simp [Ev.valueWrites])
-  have different : dest ≠ h.name := by
-    intro eq
-    rw [eq] at own
-    change d.b.isOwn h.name = true at own
-    simp [Body.isOwn, decl] at own
-  have through (a : RowAccess d.toRowRun)
-      (away : a.access.place ≠ Place.binding d.f.act h.name)
-      (root : a.after.root? (.binding d.f.act h.name) = some w.held) :
-      a.before.root? (.binding d.f.act h.name) = some w.held := by
-    rcases a.advance.storeEffect with ⟨same, _⟩ | ⟨v, put, _, _⟩
-    · rwa [same] at root
-    · exact (reference_after_put put root known.2.1).elim id (fun hit => (away hit.1).elim)
-  have putAway : k.put.access.place ≠ Place.binding d.f.act h.name := by
-    rw [k.putPlace]
-    intro eq
-    exact different (Root.binding.inj (congrArg Place.root eq)).2
+  have beforeShorten : x.before = k.take.after := adjacent_store (by rw [k.takeIndex, shorten])
   have takeAway : k.take.access.place ≠ Place.binding d.f.act h.name := by
     obtain ⟨i, eq⟩ := take_below k
     intro hit
     have path := congrArg Place.path (eq.symm.trans hit)
     simp [Place.below, Place.binding] at path
-  have afterPut : k.put.after.root? (.binding d.f.act h.name) = some w.held := beforeShorten ▸ known.1
-  have afterTake : k.take.after.root? (.binding d.f.act h.name) = some w.held :=
-    beforePut ▸ through k.put putAway afterPut
-  exact k.takeStore ▸ through k.take takeAway afterTake
+  have afterTake : k.take.after.root? (.binding d.f.act h.name) = some w.held := beforeShorten ▸ known.1
+  have beforeTake : k.take.before.root? (.binding d.f.act h.name) = some w.held := by
+    rcases k.take.advance.storeEffect with ⟨same, _⟩ | ⟨v, put, _, _⟩
+    · rwa [same] at afterTake
+    · exact ((reference_after_put put afterTake known.2.1).elim id (fun hit => (takeAway hit.1).elim))
+  exact k.takeStore ▸ beforeTake
 
 private theorem window_noProper_known (k : d.toRowRun.TakeAccesses pre p dest s prior)
     (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
@@ -188,10 +173,10 @@ private theorem window_noProper_known (k : d.toRowRun.TakeAccesses pre p dest s 
     (valid : h.invalid = none)
     {x : RowAccess d.toRowRun} {w : RowSelection Ty}
     (indices : (RowEvent.accesses x.prior).length = k.start + 3 ∨
-      (RowEvent.accesses x.prior).length = k.start + 5)
+      (RowEvent.accesses x.prior).length = k.start + 4)
     (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h) :
     ∃ y, y.places = w.targets ∧ y.base? = w.held.base ∧ RowComparison.NoProper (.one k.window) y := by
-  have stored := root_before_edit k events indices known
+  have stored := root_before_edit k indices known
   obtain ⟨y, hy, places, base⟩ := RowEdit.held_selection known.2.1
   exact ⟨y, places, base, window_noProper k events boundary shared member survives valid (by rw [stored]; exact hy)⟩
 

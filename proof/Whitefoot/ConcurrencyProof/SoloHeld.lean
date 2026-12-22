@@ -470,13 +470,16 @@ theorem Kept.step [Code C P] {c : C} {env : Env} {y : StrandId} {w : List ObjId}
     exact ⟨keepHeld inv counted stepAt' al (List.mem_of_find?_eq_some lz) (Or.inl oz), z,
       kept.trans lz, nz, oz⟩
 
-end SoloHeld
-
-open SoloHeld in
-/-- #1629. Run alone from its actual launch, a member that has not completed
-reaches only live objects through a statement. -/
-theorem soloHeldObjectsLive : SoloHeldObjectsLive := by
-  intro C P Q _ c env J V den T m facts live y k start birth n solo st look active o held
+/-- Along a member's run alone from its actual launch, the objects it
+inherited there stay the same, and each of them and each object it holds or
+has begun on lives (`Kept`), also once it has completed. It holds no object
+of its own at the launch. -/
+theorem keptAlong {Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+    (facts : MemberFacts c env J V den T m) (live : m.ended = none) {y : StrandId} {k : MemberKey}
+    {start : Machine P} (birth : MemberStart c env m y k start) :
+    ∃ t₀ : Strand P, start.strand? y = some t₀ ∧ t₀.holding = [] ∧
+      ∀ n, StepsAlone c env.solo y (fun _ => True) start n → Kept y t₀.within n := by
   obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := id birth
   have toStart : Reaches c env (Machine.start c) start :=
     Lineage.append reached (.step _ _ _ (.strand s) step (.refl _))
@@ -486,7 +489,7 @@ theorem soloHeldObjectsLive : SoloHeldObjectsLive := by
   have mem₀ : t₀ ∈ start.strands := List.mem_of_find?_eq_some look₀
   have reach₀ : t₀.reach.holding = t₀.within := by simp [Strand.reach, empty₀]
   have nodup := strandIds_nodup toStart
-  have base : SoloHeld.Kept y t₀.within start := by
+  have base : Kept y t₀.within start := by
     refine ⟨fun t lt => ?_, fun o' ho => ⟨point.live t₀ mem₀ done₀ o' (by rw [reach₀]; exact ho), ?_⟩⟩
     · obtain rfl := Option.some.inj (look₀.symm.trans lt)
       refine ⟨rfl, fun o' h => ?_⟩
@@ -503,8 +506,8 @@ theorem soloHeldObjectsLive : SoloHeldObjectsLive := by
       obtain rfl := Option.some.inj (lr.symm.trans look₀)
       rw [empty₀] at own
       simp at own
-  have key : ∀ a, StepsAlone c env.solo y (fun _ => True) start a → SoloHeld.Kept y t₀.within a →
-      ∀ b, StepsAlone c env.solo y (fun _ => True) a b → SoloHeld.Kept y t₀.within b := by
+  have key : ∀ a, StepsAlone c env.solo y (fun _ => True) start a → Kept y t₀.within a →
+      ∀ b, StepsAlone c env.solo y (fun _ => True) a b → Kept y t₀.within b := by
     intro a pre ha b path
     revert pre ha
     induction path with
@@ -513,8 +516,18 @@ theorem soloHeldObjectsLive : SoloHeldObjectsLive := by
       intro pre ha
       have sf := ReplaySides.soloFacts facts birth live pre
       exact ih (pre.trans (.step _ _ _ trivial move (.refl _)))
-        (SoloHeld.Kept.step sf.inv sf.frame sf.counted move ha)
-  have final := key start (.refl _) base n solo
+        (Kept.step sf.inv sf.frame sf.counted move ha)
+  exact ⟨t₀, look₀, empty₀, key start (.refl _) base⟩
+
+end SoloHeld
+
+open SoloHeld in
+/-- #1629. Run alone from its actual launch, a member that has not completed
+reaches only live objects through a statement. -/
+theorem soloHeldObjectsLive : SoloHeldObjectsLive := by
+  intro C P Q _ c env J V den T m facts live y k start birth n solo st look active o held
+  obtain ⟨t₀, _, _, kept⟩ := keptAlong facts live birth
+  have final := kept n solo
   obtain ⟨wn, holdsN⟩ := final.own st look
   unfold Strand.reach at held
   split at held

@@ -3840,6 +3840,100 @@ and narrows what each gate run checks, which is the owner's choice. Splitting
 the stage into stages of their own would show each one's growth and shorten
 nothing.
 
+### Self-test CPU cut and stage timing of the fast checks (item 1668)
+
+**Where the CPU of `repository-invariants` went.** Per command, user plus
+system seconds, from a temporary workflow that ran each command under `time`
+and counted the processes it started with `strace -f -e trace=execve` (run
+50833362522, commit `4bbcfe1ba`, EPYC 9V45; the processes are the commands'
+own children):
+
+| command | CPU s | processes | what most of them were |
+|---|---:|---:|---|
+| `junit.py --self-test` | 11.8 | 1,630 | 426 `python3`, 328 fake `gh` (a Python script; 133 serving a ZIP) |
+| `test-proof-check.sh` | 11.5 | 2,937 | 525 `perl` (six `run-check.pl` stages in each of about 50 runs), 302 `mkdir`, 289 `grep`, 247 `dirname` |
+| `test-measure-build-cache.sh` | 11.2 | 1,769 | 514 `git`, 164 `rustc -vV` (a rustup shim), 74 clang stand-ins |
+| `test-run-check.sh` | 5.3 | 1,169 | 200 `perl` |
+| `test-measure-lock.py` | 4.8 | 532 | 51 `systemd-run`; 14 s of wall clock waiting |
+| `test-gate-scope.sh` | 3.5 | 1,654 | 692 `jq` |
+
+`check-research-inputs.py` was 5.3 s in #1665's table; `cProfile` on one
+core attributed 2.4 of 8.5 profiled seconds to 25,410 `within_forbidden`
+calls (50,821 `Path.resolve`) and 1.7 s to the two token expressions on 536,000
+lines.
+
+**What changed, and what each change leaves in place.**
+
+- `check-research-inputs.py` shares one resolution of each candidate path and
+  of `research/` for the whole scan, and skips a line that has no `/`, no quote
+  and no manual Make target name in the file, since neither token expression
+  can match it. Two cases the shortcut must not skip (a manual target named on
+  a line with no `/`, and a quoted `fixture.wf` that a symbolic link sends into
+  `research/`) fail when the skip is made on `/` alone, and a comparison of a
+  shared resolution with a fresh one covers the cache. 5.07 s to 1.84 s of user
+  time on one core of the author's machine.
+- `test-measure-build-cache.sh` reads shell functions as the host's clang and
+  `rustc`, exported so that the child bash of the host-lock case reads the same
+  ones. It had run the real `rustc -vV` through rustup in every key, 164 times.
+  The key now has a check that it follows the Rust toolchain (`rustc-out-of-key`
+  among eight mutants; it had no check of that input).
+- The fake `gh` of `junit.py`'s self-test is a shell script that prints files
+  written beforehand and counts its calls, where it was a Python program that
+  loaded the whole state for each call; the 335 calls of the self-test spent
+  most of the 11.8 s on interpreter starts.
+- `test-proof-check.sh` writes its model modules with expansions instead of
+  `dirname`, `basename` and `mkdir` processes (a local variable named `name`
+  in a helper overwrote the caller's local one in the first version, and the
+  case that read it failed).
+
+**Result, same runner, same run.** The stage on the base commit `877d39b00` and
+on the candidate, two rounds, `make repository-invariants` under `run-check.pl`
+(run 50838067589, Xeon 6975P-C, candidate commit `5a088acf8`):
+
+| side | wall s | user s | sys s | user plus sys s |
+|---|---:|---:|---:|---:|
+| base, round 1 | 31.45 | 50.05 | 15.86 | 65.9 |
+| candidate, round 1 | 21.04 | 33.20 | 12.27 | 45.5 |
+| base, round 2 | 29.00 | 42.45 | 14.06 | 56.5 |
+| candidate, round 2 | 20.83 | 32.70 | 11.88 | 44.6 |
+
+The wall clock fell by 31% and user plus system by 26% (the base's two rounds
+are 9 s apart in CPU; the candidate's differ by 1). The commands on the
+candidate, user plus system (the same run): `test-proof-check.sh` 10.0,
+`test-run-check.sh` 5.1, `test-measure-lock.py` 5.0, `junit.py` tests 4.7,
+`test-gate-scope.sh` 3.4, `test-measure-build-cache.sh` 2.2. Those of the
+base are the first table's, from a different CPU model. `test-proof-check.sh`
+still starts 50 times the six stages' `run-check.pl` (a `perl` that loads
+`POSIX`), and its timing cases need each of them.
+
+**Running them only when the tools change was not done.** The owner was asked
+whether the self-tests should become a gate group chosen by the changed paths
+(a merge that changes only Lean proofs would then skip them, 45 to 69 CPU
+seconds, and the group would run in a job of its own beside static when
+selected, at the cost of the job's set-up, a row of budgets for it, and a
+narrower range of self-tests between weekly runs) and answered that they stay in
+every static group, so the cut above is made in the tests.
+
+**The budgets are unchanged.** The row keeps its cells until each class has 20
+readings of the faster stage (decision `new-budget-rows-are-set-from-the-runs-they-have`).
+
+**Why the fast check never reported stage seconds for static.** The `static`
+and `runtime` jobs of `fast.yml` set no `WHITEFOOT_TIME_BUDGET_RECORD`, so
+`run-check.pl` wrote no `.stages` file, and ran no `junit.py stages`, so no
+`<job>/<name>.seconds.csv` reached the engine; only the `proof` job did. The
+fault is in the workflow, not in the engine's reading. Both jobs now take the
+record from the workflow's `junit.py` (`stages --when-supported`), as the
+`proof` job did with a copy of the same shell. The `tests` job still reports
+none: its stage labels (`fast/test-build`, `fast/tests`) have no row in the
+table, and a recorded stage without a row fails the job.
+
+**Why `collect` could not gather 20 readings of a sanitizer job.** It listed the
+newest 1,000 runs of a workflow (GitHub's limit for one query) and kept the
+newest `--limit` of them, while most `sanitizers.yml` runs hold only skipped
+jobs: the newest 150 gave 24 jobs. `--jobs N` goes on until N jobs whose names
+start with a `--job` prefix are kept, and asks for the runs created no later
+than the last one a full listing held.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
@@ -3875,3 +3969,27 @@ full local gate, warm, in about three.
 - The unit job's two builds of one 243,000-line crate remain the largest
   cost and grow with the compiler; the budget makes that growth visible and
   forces the decision when it arrives.
+
+## The fast check's test build, and readings of 2026-12-22
+
+### The fast check's test build
+
+The job `tests` of `fast.yml` runs four stages under `run-check.pl`: the build of the test programs that hold the named tests, a listing of the named tests, and one run each for the named tests and the named conformance cases. It reported no stage seconds and no `fast/` row existed. [fast-tests-stages-2026-12-22.tsv](fast-tests-stages-2026-12-22.tsv) holds the stage lines of 323 `tests` jobs that ended from 2026-12-16 13:36 to 2026-12-22 10:40 UTC, read from their logs (run 51040733481).
+
+The rule over the builds that ended with exit 0, the latest 50 of each class, gives the row `fast/test-build`: 305 s on EPYC 7763 (61 builds in the sample), 365 s on EPYC 9V74 (68), 225 s on EPYC 9V45 (45), 315 s on Xeon 8573C (31) and 250 s on Xeon 6975P (98).
+
+The other three stages have no row and report no seconds. What they take follows the names a request gives: with exit 0 the named tests took from 0.04 to 19.35 s (median 1.15) and the cases at most 18.99 s, and a run with another status took up to 610 s. The engine compares the seconds of one step and unit between runs, and its store asks for steps whose seconds do not depend on the tests named; it also judges each test by its own time and limits the time of all of them. Holding all four to rows would check each stage's total, and would report a request that names many tests as over budget.
+
+The build follows the change's size and the programs built. Where the job then ran only cases, the builds with exit 0 had a median of 8.0 s (65 builds, at most 74.4 s); only tests, 94.3 s (180, at most 162.1 s); both, 116.9 s (72, at most 209.8 s). The unit of the reported seconds is therefore the programs built (for example `--lib --test=corpus`), so that builds of different programs are not compared, and the one row is loose for a build of the corpus program alone.
+
+### repository-invariants after the self-test CPU cut
+
+The rule asks for 20 readings of a class since the stage changed (`b590d9c47`). The engine's `timed_steps` on 2026-12-22, counting once each run whose `static` job passed and whose commit holds `b590d9c47`, has: EPYC 7763 10 readings (33.2 to 38.0 s), EPYC 9V74 8 (27.8 to 36.1), EPYC 9V45 5 (24.3 to 28.5), Xeon 8573C 4 (30.7 to 41.6), Xeon 6975P 10 (21.0 to 22.2), and, with no column, Xeon 6973P 2 and Xeon 8370C 1. No column has 20, so the cells stay; the row is to be recomputed when each column has 20. The stage is not clearly faster on every class: EPYC 7763 still exceeds its 35 s cell in some runs.
+
+### The proof stages of about 31 s
+
+In run 50843827823 `lake build` failed, and the log shows `lake exe theorems` elaborating the same modules (`ExitWholeNames`, `Fixtures/OwnershipCounterexamples`) again and failing again; run 51036353971 shows four later stages of about 141 s each after a failed build. Lake keeps no record of a failed module. In `timed_steps` over the readings after 22862, `proof-theorems` took at most 4.229 s in the 612 jobs that passed, and all 85 readings over 10 s were in jobs that failed. So the rows are not changed. `proof-check.sh` now runs the stages after a build that exits 1 as `lake --no-build exe`, which in a small project on Lean 4.35.0 with `precompileModules` (run 51043849146) exits 3 at once when a module it needs failed and runs an executable that is up to date, with the same pass or fail as `lake exe`. After a build with another status, or one that never ran, the later stages build as before.
+
+### test-proof-check.sh
+
+It was not shortened: without removing cases, the remaining way was to replace the POSIX calls of `run-check.pl`, which every CI stage runs, Windows ones included, for a gain that the stage's own times, which vary by up to a third between runs of one class, would not show.

@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.JoinSegments
+import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-! # The position at the child's turn on the starter's stack (#1166)
@@ -133,45 +134,6 @@ theorem only_first (inv : FrameStep.Inv m) {z : StrandId} (blank : m.counts z = 
 
 /-! ## Stores -/
 
-/-- What a place holds at a path below a place holding `h`. -/
-def descend (h : Option Held) : Path → Option Held
-  | [] => h
-  | i :: d => h.bind fun x => match x with
-    | .owned w => (w.at? (i :: d)).map Held.owned
-    | _ => none
-
-/-- What a store holds below a place is a function of what the place holds. -/
-theorem get?_append (s : Store) (r : Root) (l d : Path) :
-    s.get? ⟨r, l ++ d⟩ = descend (s.get? ⟨r, l⟩) d := by
-  cases d with
-  | nil => simp [descend]
-  | cons j d =>
-    cases l with
-    | nil =>
-      cases h : s.root? r with
-      | none => simp [Store.get?, h, descend]
-      | some x =>
-        cases x with
-        | owned w => simp [Store.get?, h, descend]
-        | ref | range => simp [Store.get?, h, descend]
-    | cons i l =>
-      cases h : s.root? r with
-      | none => simp [Store.get?, h, descend]
-      | some x =>
-        cases x with
-        | owned w =>
-          simp only [Store.get?, h, descend]
-          change (w.at? ((i :: l) ++ j :: d)).map Held.owned = _
-          rw [rel_at?_append]
-          cases w.at? (i :: l) <;> rfl
-        | ref | range => simp [Store.get?, h, descend]
-
-/-- Two places that hold the same hold the same down their subtrees. -/
-theorem below_of {s t : Store} {p p' : Place} (same : s.get? p = t.get? p') (d : Path) :
-    s.get? ⟨p.root, p.path ++ d⟩ = t.get? ⟨p'.root, p'.path ++ d⟩ := by
-  rw [get?_append, get?_append]
-  exact congrArg (descend · d) same
-
 /-- No root of an object holds a handle of an object that does not exist,
 where the store's object roots are a machine's whose stored handles live. -/
 theorem older_of {z : StrandId} {holding : List ObjId} {s : Store}
@@ -185,6 +147,37 @@ theorem older_of {z : StrandId} {holding : List ObjId} {s : Store}
   obtain ⟨ob, hob, _⟩ := live e (List.mem_of_find?_eq_some he) x hx
   rw [absent x zx] at hob
   cases hob
+
+/-- The child's actual launch has no object of the child's subtree: none was
+recorded before the launch, whose step creates only under the starter's
+origin. -/
+theorem startUnborn {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey}
+    {st : Strand P} {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
+    {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
+    (g : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {o : ObjId} (zo : z <+: o.1) : b.start.obj? o = none := by
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp g.input.child
+  have lt : j < b.entries.length := by
+    rw [← g.launch.size]
+    exact (List.getElem?_eq_some_iff.mp hj).1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, indexed⟩ := g.launch.stack
+  obtain ⟨zeq, _⟩ := indexed j z b.entries[j].1 b.entries[j].2 hj (List.getElem?_eq_getElem lt)
+  obtain ⟨reached, _, _, _, _, _, _, launchStep, _⟩ := g.ready.wait.launch
+  have eBefore : Entered b.before := (Entered.start c).reaches reached
+  have oBefore := origin_reserved (src := .strand b.starter.id) eBefore.inv launchStep
+  have preZ : b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] <+: z :=
+    ⟨[], by rw [List.append_nil, zeq]⟩
+  have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
+  obtain ⟨_, okB, resB⟩ := ObjectPlaces.reachedRes law (o := o) reached
+  have lifeB := ObjectPlaces.noneOfUnreserved resB (preZ.trans zo) (Nat.le_add_right _ _)
+  refine (ObjectPlaces.life_none _ _).mp (Classical.byContradiction fun h => ?_)
+  have born := (law okB launchStep).born lifeB h
+  have res : Lineage.Reserved b.before o.1 := by
+    rw [born]
+    exact oBefore
+  have below := (res.above zo) _ _ preZ
+  omega
 
 end ReplayEntry
 
@@ -298,12 +291,6 @@ theorem memberReplayEntry : MemberReplayEntry := by
     intro o zo
     have opre : b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] <+: o.1 :=
       preZ.trans zo
-    obtain ⟨_, okB, resB⟩ := ObjectPlaces.reachedRes law (o := o) reached
-    have lifeB := ObjectPlaces.noneOfUnreserved resB opre (Nat.le_add_right _ _)
-    have startNone : ObjectPlaces.life b.start o = none := by
-      refine Classical.byContradiction fun h => ?_
-      have born := (law okB launchStep).born lifeB h
-      exact freeBefore o.1 zo (by rw [born]; exact oBefore)
     obtain ⟨inv1, ok1, res1⟩ := ObjectPlaces.reachedRes law (o := o) toStart
     obtain ⟨_, okN, resN⟩ := ObjectPlaces.resAlong law inv1 ok1 res1 g.paused.alone.reaches
     have lifeN := ObjectPlaces.noneOfUnreserved resN opre (by rw [countN]; exact Nat.le_add_right _ _)
@@ -314,7 +301,7 @@ theorem memberReplayEntry : MemberReplayEntry := by
     have okA := (ObjectPlaces.along law okN (.step _ _ _ (.strand y) g.first (.refl _))).1
     have lifeQ := ObjectPlaces.aloneNone law okA lifeAfter
       (fun w here e => here (by rw [← e]; exact zo)) g.input.earlier
-    exact ⟨(ObjectPlaces.life_none _ _).mp startNone, (ObjectPlaces.life_none _ _).mp lifeQ⟩
+    exact ⟨startUnborn g zo, (ObjectPlaces.life_none _ _).mp lifeQ⟩
   -- No older root holds a handle of the subtree's objects.
   have olderQ : OlderRootsApart z current.reach.holding q.store :=
     older_of soloQ.handlesLive (fun x zx => (objs x zx).2) (fun _ _ _ => rfl)
@@ -355,7 +342,7 @@ theorem memberReplayEntry : MemberReplayEntry := by
   · exact
       { copies := fun i cl hi => by
           obtain ⟨present, same⟩ := g.input.copies i cl hi
-          exact ⟨present.trans (Segments.copyExists zVaried i).symm, fun d => below_of same d⟩
+          exact ⟨present.trans (Segments.copyExists zVaried i).symm, StorePut.below_of same⟩
         ahead := fun i e a le he k hr away cmp => g.input.places i e a le he k hr away
           fun o fr present => absurd (objs o (by rw [fr] at cmp; exact cmp)).1 present
         untouched := fun _ _ _ _ _ => ⟨rfl, fun _ _ => rfl⟩

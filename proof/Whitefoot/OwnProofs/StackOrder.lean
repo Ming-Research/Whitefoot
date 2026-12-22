@@ -985,6 +985,16 @@ private theorem Frames.order {fs : List (Frame P)} (h : Frames fs) :
     obtain ⟨_, _, older, rest⟩ := h
     exact List.pairwise_cons.mpr ⟨older, ih rest⟩
 
+private theorem Frames.origins {fs : List (Frame P)} (h : Frames fs) : ∀ g ∈ fs, g.origin = g.act.1 := by
+  induction fs with
+  | nil => intro g hg; cases hg
+  | cons x xs ih =>
+    intro g hg
+    obtain ⟨origin, _, _, rest⟩ := h
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact origin
+    · exact ih rest g hg
+
 private theorem Frames.dests {fs : List (Frame P)} (h : Frames fs) :
     ∀ g ∈ fs, ∀ d ∈ g.dests, Below g.act d.root := by
   induction fs with
@@ -1692,6 +1702,11 @@ theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
 
+/-- A frame's origin is its activation's. -/
+theorem frameOrigin {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, g.origin = g.act.1 :=
+  ((reached h).2 st mem).frames.origins
+
 /-- The places a frame saves for its return lie strictly below its
 activation: they are reachable from it and no binding of it. -/
 theorem destsBelow {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
@@ -1760,7 +1775,7 @@ def ArgumentsOutside (a : ActId) (args : List (String × Held)) : Prop :=
 
 def Passed (cnt : StrandId → Counts) (origin : StrandId) : Control P → Prop
   | .call _ args _ _ => ArgumentsOutside (origin, (cnt origin).acts) args
-  | .start _ args _ _ _ => ∀ a, ArgumentsOutside a args
+  | .start _ args _ _ _ => ∀ z ∈ args, z.2.targets = none
   | _ => True
 
 theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
@@ -1780,10 +1795,7 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   case call =>
     intro z hz ts ht
     exact ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz)).outside orig.symm lt
-  case start =>
-    intro a z hz ts ht
-    rw [pushed z hz] at ht
-    cases ht
+  case start => exact fun z hz => pushed z hz
 
 /-- A call allocates the current count of its origin, above all frames
 that already have this origin, including frames on other strands. -/

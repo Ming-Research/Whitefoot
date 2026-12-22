@@ -160,7 +160,9 @@ def rows : List TRow := [
   { name := "PairEB", fields := ["EB", "EB"] },
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
   { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" }]
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "WinNode", fields := ["Slots<WinNode>"] },
+  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -517,7 +519,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
         withWords q [Layout.len, Layout.head, Layout.cap] fun vs =>
           let n := vs.getD 0 0
           let slot := q.below [Layout.slots, (subscriptOf t).slot (vs.getD 1 0) (vs.getD 2 0) (n - 1)]
-          .consume slot fun v => .write (Place.binding act x) v (.write (q.below [Layout.len]) (.owned (u (n - 1))) next)
+          .consume slot fun v => .write (q.below [Layout.len]) (.owned (u (n - 1))) (.write (Place.binding act x) v next)
     | none => .outside "a window operation on a base of no known type"
   | _ => .outside "an event this lowering does not lower"
 
@@ -974,10 +976,12 @@ def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : S
 block D's part 4c: `BoundaryShaped` where a live own-mode binding of the
 analysis's state there, an entry target the row reaches or the state of the
 statement open on entry does not have its declared shape but at the row's
-pending destination (`BoundaryShaped`), and `EntryInnerFilled` where a place
+pending destination (`BoundaryShaped`), `EntryInnerFilled` where a place
 of the entry target of a parameter the row reaches, strictly under a reached
 entry target or in the activation, is not a filled slot
-(`RowOccupied.EntryInnerFilled`). The store at the boundary after `n` events
+(`RowOccupied.EntryInnerFilled`), and `EntryOccupancyKept` where a reached
+entry target outside the activation is a filled slot in the row's entry store
+and is not one there. The store at the boundary after `n` events
 is the one before the access those events end at (`rowAccesses`), or the
 row's last store after its last access. -/
 def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
@@ -1019,8 +1023,13 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
               x.places.all fun q =>
                 !(!outsideAct f.act q || entered.any fun t => t.covers q && t != q) || slotFilled cells s rt q
             | none => true
+          let kept := entered.all fun t =>
+            !(outsideAct f.act t &&
+              slotFilled cells m.store (stackRootTy L.prog (fun p => some p) st.frames m.store) t) ||
+              slotFilled cells s rt t
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
-            (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")])
+            (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")]) ++
+            (if kept then [] else [("EntryOccupancyKept", s!"{here}: boundary {n}")])
     | _, _ => []
 
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
@@ -1620,8 +1629,8 @@ def Report.of (r : Report) (kind : String) : List String :=
 `rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["BoundaryShaped", "EntryInnerFilled", "RowLastBinding", "RowBindingOccupied", "RowFormedPlacesPresent",
-      "RowInvalidationSound", "RowSelectionKept"].contains k
+    ["BoundaryShaped", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding", "RowBindingOccupied",
+      "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status

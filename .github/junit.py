@@ -55,7 +55,7 @@ JUnit; this script reads what libtest and cargo print and writes it.
     the binaries the stop ended or kept from running are then not said to
     be not built.
 
-  junit.py stages --command NAME --job JOB --unit UNIT --out-dir DIR --record FILE... [--require-records]
+  junit.py stages --command NAME --job JOB --unit UNIT --out-dir DIR --record FILE... [--require-records] [--when-supported]
 
     The seconds each stage of one job took and the budget it was held to, as the
     two files the engine reads from the artifact: `<JOB>/<NAME>.seconds.csv`
@@ -73,6 +73,14 @@ JUnit; this script reads what libtest and cargo print and writes it.
     every FILE. After a failed job, the available stage data is still written.
     A record with no stage file gives no row, and no budget row means no
     budgets file.
+
+    --when-supported is for a job that checks a commit older than this script:
+    when no FILE has a stage file or a pending write, and the `.github/run-check.pl`
+    of the working directory does not record stages, nothing is written and
+    the command succeeds; otherwise it appends `recorded=true` to the file
+    named by GITHUB_OUTPUT before it reads the records, so that a job's later
+    step holds its stages to their budgets exactly when the stages were
+    recorded.
 
     A GitHub-hosted job with stage rows also writes `<JOB>/machine.csv` with
     `cpu,architecture,vcpus,image,version` and one row for its runner. A
@@ -442,6 +450,18 @@ def stage_rows(records, require_records):
     return rows
 
 
+def records_supported(records, wrapper=os.path.join(".github", "run-check.pl")):
+    """Whether the stages can be read from the records: a stage file or a pending
+    write exists, or the wrapper of the checked-out commit records stages."""
+    if any(os.path.exists(record + suffix) for record in records for suffix in (".stages", ".pending")):
+        return True
+    try:
+        with open(wrapper, encoding="utf-8") as handle:
+            return ".stages" in handle.read()
+    except FileNotFoundError:
+        return False
+
+
 def write_stages(command, job, unit, out_dir, records, require_records=False):
     """Write the timing files and return their directory if there are stage rows."""
     rows = stage_rows(records, require_records)
@@ -533,6 +553,7 @@ def main(argv):
     stages.add_argument("--out-dir", required=True)
     stages.add_argument("--record", action="append", default=[], required=True)
     stages.add_argument("--require-records", action="store_true")
+    stages.add_argument("--when-supported", action="store_true")
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -547,6 +568,13 @@ def main(argv):
     job.add_argument("--budget-out", type=int)
     args = parser.parse_args(argv)
     if args.command == "stages":
+        if args.when_supported:
+            if not records_supported(args.record):
+                return 0
+            output = os.environ.get("GITHUB_OUTPUT")
+            if output:
+                with open(output, "a", encoding="utf-8") as handle:
+                    handle.write("recorded=true\n")
         try:
             directory = write_stages(args.stage_command, args.job, args.unit, args.out_dir, args.record,
                                      args.require_records)
@@ -600,72 +628,61 @@ WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows"
 
 # The `gh` that tests of the workflows' steps put first on PATH
 # (Tests.stage_tools). It answers only the calls the steps make and fails on
-# any other, so a step that asked for something else shows.
-FAKE_GH = """#!/usr/bin/env python3
-import io, json, os, sys, zipfile
-
-state = os.environ["FAKE_STATE"]
-args = sys.argv[1:]
-data = json.load(open(os.path.join(state, "state.json")))
-
-
-def call_number(kind):
-    path = os.path.join(state, kind)
-    number = int(open(path).read()) if os.path.exists(path) else 0
-    with open(path, "w") as handle:
-        handle.write(str(number + 1))
-    return number
-
-
-def listing(number):
-    listings = data["listings"]
-    return listings[min(number, len(listings) - 1)] if listings else []
-
-
-def entry(key):
-    return data["artifacts"].get(key, {"name": key, "id": 0, "created_at": "", "expired": False})
-
-
-if args[:3] == ["api", "--paginate", "--slurp"] and "/artifacts?" in args[3]:
-    assert args[3] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
-    # One artifact to a page, as the real listing pages, so a step must join the pages.
-    keys = listing(call_number("listings"))
-    if keys is None:
-        print("gh: HTTP 502", file=sys.stderr)
-        sys.exit(1)
-    pages = [{"artifacts": [{name: value for name, value in entry(key).items() if name != "files"}]}
-             for key in keys]
-    print(json.dumps(pages))
-elif args[:3] == ["api", "--paginate", "--slurp"]:
-    assert args[3] == "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100", args
-    if os.path.exists(os.path.join(state, "job-listings.json")):
-        # The run's jobs at the n-th call (the last repeats; null is a call that fails with HTTP 502).
-        job_listings = json.load(open(os.path.join(state, "job-listings.json")))
-        jobs = job_listings[min(call_number("job-listings"), len(job_listings) - 1)]
-        if jobs is None:
-            print("gh: HTTP 502", file=sys.stderr)
-            sys.exit(1)
-        print(json.dumps([{"total_count": len(jobs), "jobs": jobs}]))
-    else:
-        sys.stdout.write(open(os.path.join(state, "jobs.json")).read())
-elif len(args) == 2 and args[0] == "api" and args[1].startswith("repos/test/repo/actions/artifacts/") \\
-        and args[1].endswith("/zip"):
-    wanted = int(args[1].split("/")[-2])
-    found = [spec for spec in data["artifacts"].values() if spec["id"] == wanted and not spec.get("gone")]
-    if not found:
-        print("gh: HTTP 404", file=sys.stderr)
-        sys.exit(1)
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        for path, content in found[0]["files"].items():
-            archive.writestr(path, content)
-    sys.stdout.buffer.write(buffer.getvalue())
-elif args[:2] == ["api", "--paginate"] and args[3:] == ["--jq", ".artifacts[].name"]:
-    assert args[2] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
-    print("\\n".join(entry(key)["name"] for key in listing(call_number("listings"))))
-else:
-    print("unexpected gh call", args, file=sys.stderr)
-    sys.exit(2)
+# any other, so a step that asked for something else shows. Each answer is
+# written beforehand by stage_tools, so the script only counts the calls and
+# prints a file: a step calls it hundreds of times in the self-test, and a
+# program that started Python and read the whole state for each call took
+# most of the self-test's processor time.
+FAKE_GH = """#!/bin/sh
+state=$FAKE_STATE
+# The n-th call of a kind (counting from 0) takes the n-th answer, the last one repeating.
+choose() {
+    n=0
+    [ ! -f "$state/$1-calls" ] || read -r n < "$state/$1-calls"
+    echo $((n + 1)) > "$state/$1-calls"
+    read -r total < "$state/$2-count"
+    [ "$n" -lt "$total" ] || n=$((total - 1))
+}
+failing() {
+    if [ -f "$state/$1-$n.fail" ]; then
+        echo "gh: HTTP 502" >&2
+        exit 1
+    fi
+}
+case "$*" in
+"api --paginate --slurp repos/test/repo/actions/runs/1/artifacts?per_page=100")
+    choose listings listing
+    failing listing
+    cat "$state/listing-$n.json"
+    ;;
+"api --paginate --slurp repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100")
+    if [ -f "$state/jobs-count" ]; then
+        choose job-listings jobs
+        failing jobs
+        cat "$state/jobs-$n.json"
+    else
+        cat "$state/jobs.json"
+    fi
+    ;;
+"api repos/test/repo/actions/artifacts/"*/zip)
+    id=${2#repos/test/repo/actions/artifacts/}
+    id=${id%/zip}
+    if [ ! -f "$state/zip-$id" ]; then
+        echo "gh: HTTP 404" >&2
+        exit 1
+    fi
+    cat "$state/zip-$id"
+    ;;
+"api --paginate repos/test/repo/actions/runs/1/artifacts?per_page=100 --jq .artifacts[].name")
+    choose listings listing
+    [ ! -f "$state/listing-$n.fail" ] || exit 1
+    cat "$state/names-$n"
+    ;;
+*)
+    echo "unexpected gh call $*" >&2
+    exit 2
+    ;;
+esac
 """
 
 NEEDS_XML = """\
@@ -955,10 +972,203 @@ class Tests(unittest.TestCase):
             with open(record, "w", encoding="utf-8") as handle:
                 handle.write("  ENFORCED: proof-build-cached exceeded its budget\n")
             legacy = os.path.join(directory, "legacy")
-            skipped = run(publishers[0], checkout=legacy_checkout, RUNNER_TEMP=legacy, GITHUB_SHA="")
+            # The step reads the script of the workflow revision from the repository, whichever
+            # directory the checked commit is in.
+            git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], capture_output=True, text=True,
+                                     check=True, cwd=os.path.dirname(os.path.dirname(WORKFLOWS))).stdout.strip()
+            skipped = run(publishers[0], checkout=legacy_checkout, RUNNER_TEMP=legacy, GIT_DIR=git_dir)
             self.assertEqual(skipped.returncode, 0, skipped.stderr)
             self.assertFalse(os.path.exists(legacy))
             self.assertIsNone(report("success", "success", "skipped"))
+
+    def test_fast_tests_job_records_its_build_stage_alone(self):
+        # The engine compares the seconds of one step and unit across runs, so the tests job
+        # reports only its build, under the programs it built: what the list and the runs
+        # take follows the names a request gives.
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        root = os.path.dirname(os.path.dirname(WORKFLOWS))
+        [steps] = results_job_steps(workflow, "tests")
+
+        def named(name):
+            [step] = [step for step in steps if step[0].strip() == f"- name: {name}"]
+            return step
+
+        recorder, build, run = (named(name) for name in
+                                ("Name the time-budget record", "Build the tests", "Run the named tests"))
+        publisher, budget = named("Write the stage seconds"), named("Hold the tests stages to their budgets")
+        report = named("Name the results")
+        self.assertEqual([steps.index(step) for step in (recorder, build, run, publisher, budget, report)],
+                         sorted(steps.index(step) for step in (recorder, build, run, publisher, budget, report)))
+        # run-check.pl writes a stage line wherever it is given the record: the build step alone.
+        self.assertEqual([step[0].strip() for step in steps
+                          if any("WHITEFOOT_TIME_BUDGET_RECORD" in line for line in step)],
+                         ["- name: Build the tests"])
+        self.assertIn("          WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}", build)
+        condition = "\n".join(publisher)
+        for part in ("!cancelled()", "env.BUILD_BUDGET_RECORD != ''", "steps.build.outputs.timed == 'true'"):
+            self.assertIn(part, condition)
+        self.assertIn("steps.timing.outputs.recorded == 'true'", "\n".join(budget))
+        self.assertIn("          TIMING: ${{ steps.timing.outcome }}", report)
+        self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report)
+        # bash 3.2, macOS's, has no `mapfile`; the steps run on Linux.
+        shim = ('type mapfile >/dev/null 2>&1 || mapfile() { local line; eval "$2=()"; '
+                'while IFS= read -r line; do eval "$2+=(\\"\\$line\\")"; done; }\n')
+
+        def execute(step, checkout, **env):
+            return subprocess.run(["bash", "-ec", shim + step_run(step)], capture_output=True, text=True,
+                                  cwd=checkout, env={**os.environ, **env})
+
+        def text(path):
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    return handle.read()
+            except FileNotFoundError:
+                return ""
+
+        with tempfile.TemporaryDirectory() as directory:
+            os.mkdir(os.path.join(directory, ".github"))
+            table = os.path.join(directory, ".github", "time-budgets.txt")
+            environment = os.path.join(directory, "environment")
+            # A commit whose table has no row for the build names no record; its job would
+            # otherwise fail on the missing budget.
+            for row, expected in (("fast/test-build 1 1 1\n", True), ("check/unit 1 1 1\n", False)):
+                with open(table, "w", encoding="utf-8") as handle:
+                    handle.write(row)
+                if os.path.exists(environment):
+                    os.unlink(environment)
+                done = execute(recorder, directory, RUNNER_TEMP=directory, GITHUB_ENV=environment)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(text(environment), f"BUILD_BUDGET_RECORD={directory}/time-budget-overruns.txt\n"
+                                 if expected else "")
+            if os.path.exists(environment):
+                os.unlink(environment)
+            done = execute(recorder, root, RUNNER_TEMP=directory, GITHUB_ENV=environment)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("BUILD_BUDGET_RECORD=", text(environment), "the repository's table has no row for the build")
+
+            with open(os.path.join(directory, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                handle.write("print \"@ARGV\\n\";\n")
+            script = os.path.join(directory, "selector.sh")
+            with open(script, "w", encoding="utf-8") as handle:
+                handle.write('case $1 in\n'
+                             '    select) [ "$SELECTION" != broken ] || exit 1; printf "%b" "$SELECTION" ;;\n'
+                             '    cargo-args) echo --profile=gate ;;\n'
+                             'esac\n')
+            outputs = os.path.join(directory, "outputs")
+            for selection, status, expected in (
+                    ("--lib\\n--test=corpus\\n", 0, "unit=--lib --test=corpus\ntimed=true\n"),
+                    ("", 0, ""),
+                    ("broken", 1, "")):
+                with self.subTest(selection=selection):
+                    if os.path.exists(outputs):
+                        os.unlink(outputs)
+                    done = execute(build, directory, RUNNER_TEMP=directory, FAST_SCRIPT=script,
+                                   SELECTION=selection, GITHUB_OUTPUT=outputs)
+                    self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+                    self.assertEqual(text(outputs), expected)
+                    self.assertEqual("fast/test-build cargo test" in done.stdout, bool(expected))
+
+            record = os.path.join(directory, "time-budget-overruns.txt")
+            with open(record + ".stages", "w", encoding="utf-8") as handle:
+                handle.write("fast/test-build\t93.500\t305\n")
+            done = execute(publisher, root, RUNNER_TEMP=directory, BUILD_BUDGET_RECORD=record,
+                           FAST_JUNIT=os.path.join(root, ".github", "junit.py"), STAGE="success",
+                           UNIT="--lib --test=corpus", GITHUB_OUTPUT=outputs, RUNNER_ENVIRONMENT="")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            for kind, column, value in (("seconds", "seconds", "93.500"), ("budgets", "budget", "305")):
+                with open(os.path.join(directory, "junit", "tests", f"tests.{kind}.csv"), encoding="utf-8") as handle:
+                    self.assertEqual(list(csv.reader(handle)), [
+                        ["command", "step", "unit", column],
+                        ["tests", "fast/test-build", "--lib --test=corpus", value]])
+
+    def test_fast_static_and_runtime_upload_their_stage_times_with_junit(self):
+        # The engine reads the seconds of a fast check's stages from the CSV files its job
+        # uploads; static and runtime wrote none, so `timed_steps` had no row for them.
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        root = os.path.dirname(os.path.dirname(WORKFLOWS))
+        git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], capture_output=True, text=True,
+                                 check=True, cwd=root).stdout.strip()
+        for job in ("static", "runtime", "proof"):
+            with self.subTest(job=job):
+                [steps] = results_job_steps(workflow, job)
+                heads = [step[0].strip() for step in steps]
+                [publisher] = [step for step in steps if step[0].strip() == "- name: Write the stage seconds"]
+                [budget_step] = [step for step in steps
+                                 if step[0].strip() == f"- name: Hold the {job} stages to their budgets"]
+                [report_step] = [step for step in steps if step[0].strip() == "- name: Name the results"]
+                self.assertLess(steps.index(publisher), steps.index(budget_step))
+                self.assertLess(steps.index(budget_step), steps.index(report_step))
+                self.assertIn("          TIMING: ${{ steps.timing.outcome }}", report_step)
+                self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report_step)
+                self.assertIn("steps.timing.outputs.recorded == 'true'", "\n".join(budget_step))
+                # The record is named before the stage runs, or run-check.pl writes no stage line.
+                [recorder] = [step for step in steps if step[0].strip() == "- name: Name the time-budget record"]
+                self.assertLess(steps.index(recorder),
+                                steps.index(next(step for step in steps if "        id: stage" in step)))
+                # The reading of the records, and the choice to skip a commit that cannot record,
+                # are written once, in junit.py: the step only names the stage.
+                script = step_run(publisher)
+                self.assertIn(f"stages --when-supported --command {job} --job {job} --unit {job}", script)
+                self.assertNotIn(".stages", script)
+                self.assertTrue([step for step in steps if f"          name: junit-{job}" in step], heads)
+
+                if job == "proof":
+                    # Its step runs in test_fast_proof_uploads_its_stage_times_with_junit.
+                    continue
+                with tempfile.TemporaryDirectory() as directory:
+                    record = os.path.join(directory, "time-budget-overruns.txt")
+                    with open(record + ".stages", "w", encoding="utf-8") as handle:
+                        handle.write("repository-invariants\t31.250\t35\ncompiler/lint\t40.000\t80\n")
+                    done = subprocess.run(
+                        ["bash", "-ec", script], capture_output=True, text=True, cwd=root,
+                        env={**os.environ, "RUNNER_TEMP": directory, "GITHUB_SHA": "HEAD", "GIT_DIR": git_dir,
+                             "GITHUB_OUTPUT": os.path.join(directory, "outputs"), "STAGE": "success",
+                             "WHITEFOOT_TIME_BUDGET_RECORD": record})
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    with open(os.path.join(directory, "junit", job, f"{job}.seconds.csv"), encoding="utf-8") as handle:
+                        self.assertEqual(list(csv.reader(handle)), [
+                            ["command", "step", "unit", "seconds"],
+                            [job, "repository-invariants", job, "31.250"],
+                            [job, "compiler/lint", job, "40.000"]])
+                    with open(os.path.join(directory, "junit", job, f"{job}.budgets.csv"), encoding="utf-8") as handle:
+                        self.assertEqual([row[1:] for row in csv.reader(handle)][1:],
+                                         [["repository-invariants", job, "35"], ["compiler/lint", job, "80"]])
+                    with open(os.path.join(directory, "outputs"), encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), "recorded=true\n")
+
+    def test_stages_when_supported_reads_no_record_of_a_commit_that_writes_none(self):
+        # The same decision, on `main` itself, for the three records a job can name.
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"GITHUB_OUTPUT": os.path.join(directory, "out")}):
+            record = os.path.join(directory, "record")
+            out = os.path.join(directory, "junit")
+            command = ["stages", "--when-supported", "--command", "c", "--job", "j", "--unit", "u",
+                       "--out-dir", out, "--record", record, "--require-records"]
+            here = os.getcwd()
+            try:
+                os.chdir(directory)
+                self.assertFalse(records_supported([record]))
+                self.assertEqual(main(command), 0)
+                self.assertFalse(os.path.exists(out) or os.path.exists(os.path.join(directory, "out")))
+                os.makedirs(".github")
+                with open(os.path.join(".github", "run-check.pl"), "w", encoding="utf-8") as handle:
+                    handle.write("print $stages; # appends .stages\n")
+                self.assertTrue(records_supported([record]))
+                with redirect_stderr(io.StringIO()) as shown:
+                    self.assertEqual(main(command), 1)
+                self.assertIn("stage timing collection failed", shown.getvalue())
+                os.unlink(os.path.join(".github", "run-check.pl"))
+                os.mkdir(record + ".pending")
+                self.assertTrue(records_supported([record]))
+                os.rmdir(record + ".pending")
+                with open(record + ".stages", "w", encoding="utf-8") as handle:
+                    handle.write("repository-invariants\t31.250\t35\n")
+                self.assertEqual(main(command), 0)
+                with open(os.path.join(out, "j", "c.seconds.csv"), encoding="utf-8") as handle:
+                    self.assertEqual(list(csv.reader(handle))[1:], [["c", "repository-invariants", "u", "31.250"]])
+            finally:
+                os.chdir(here)
 
     def test_every_results_job_writes_its_xml_without_fetching_the_repository(self):
         # The job `Test results` of a workflow says how each other job ended.
@@ -1201,15 +1411,49 @@ class Tests(unittest.TestCase):
                          for kind in ("seconds", "budgets")}
                 specs[key] = {"name": key, "id": 1000 + index, "created_at": "2026-12-16T12:00:00Z",
                               "expired": False, "files": files}
-        with open(os.path.join(state, "state.json"), "w", encoding="utf-8") as handle:
-            json.dump({"listings": [None if listing is None else list(listing) for listing in listings],
-                       "artifacts": specs}, handle)
+        def entry(key):
+            return specs.get(key, {"name": key, "id": 0, "created_at": "", "expired": False})
+
+        def count(prefix, total):
+            with open(os.path.join(state, prefix + "-count"), "w", encoding="utf-8") as handle:
+                handle.write(f"{total}\n")
+
+        # The run's artifact list at the n-th call, one artifact to a page as the
+        # real listing pages, so a step must join the pages; None is a call that
+        # fails with HTTP 502. No listing at all lists nothing.
+        for number, keys in enumerate(listings or [[]]):
+            if keys is None:
+                open(os.path.join(state, f"listing-{number}.fail"), "w").close()
+                continue
+            pages = [{"artifacts": [{name: value for name, value in entry(key).items() if name != "files"}]}
+                     for key in keys]
+            with open(os.path.join(state, f"listing-{number}.json"), "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(pages) + "\n")
+            with open(os.path.join(state, f"names-{number}"), "w", encoding="utf-8") as handle:
+                handle.write("\n".join(entry(key)["name"] for key in keys) + "\n")
+        count("listing", len(listings) or 1)
+        # An artifact's files as the ZIP `gh api .../zip` serves; the first artifact
+        # of an ID serves it, and one marked gone or with no files is a 404.
+        import zipfile
+        for spec in specs.values():
+            path = os.path.join(state, f"zip-{spec['id']}")
+            if spec.get("gone") or "files" not in spec or os.path.exists(path):
+                continue
+            with zipfile.ZipFile(path, "w") as archive:
+                for member, content in spec["files"].items():
+                    archive.writestr(member, content)
         if jobs is not None:
             with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
                 json.dump(jobs, handle)
         if job_listings is not None:
-            with open(os.path.join(state, "job-listings.json"), "w", encoding="utf-8") as handle:
-                json.dump(job_listings, handle)
+            # The run's jobs at the n-th call (the last repeats; None fails with HTTP 502).
+            for number, listed in enumerate(job_listings):
+                if listed is None:
+                    open(os.path.join(state, f"jobs-{number}.fail"), "w").close()
+                    continue
+                with open(os.path.join(state, f"jobs-{number}.json"), "w", encoding="utf-8") as handle:
+                    handle.write(json.dumps([{"total_count": len(listed), "jobs": listed}]) + "\n")
+            count("jobs", len(job_listings))
         gh = os.path.join(tools, "gh")
         with open(gh, "w", encoding="utf-8") as handle:
             handle.write(FAKE_GH)

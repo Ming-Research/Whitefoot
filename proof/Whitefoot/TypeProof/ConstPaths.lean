@@ -211,11 +211,7 @@ private theorem binding {q target : Modules.Path} {r : DeclRef} {b : DeclView}
     cases read
     exact acc
   · intro records _ ds avail
-    have selectedHere : SelectsBinding sc pt default [[.name q 0]] r b src :=
-      ⟨_, List.mem_cons_self, q, List.mem_cons_self, group, scope⟩
-    have closed : src.d.header.generics = [] := by
-      rw [decl]
-      exact records.closedBindings (sc := sc) pt default _ b (.here _ _ _ _ _ _ _ selectedHere)
+    have closed : src.d.header.generics = [] := records.bindingHeaders.target group scope
     have noForward : Forwarding src none args := by
       intro path items ref i g _ found
       simp [introductionOf, introductions, closed, Modules.indexed] at found
@@ -227,7 +223,7 @@ private theorem binding {q target : Modules.Path} {r : DeclRef} {b : DeclView}
     have keep := avail (key src) ⟨q, r, b, src, List.mem_cons_self, group, scope, rfl⟩
     refine .binding group scope written
       ⟨ir, iface, .interface, named, interface_lookup localScope closed named⟩ (keep _ .refl) ?_ .nil
-    exact nested.2 (by rw [(binding_source selectedHere).1]; exact records) noForward _
+    exact nested.2 (by rw [(binding_source group scope).1]; exact records) noForward _
       (descend same body acc keep)
 
 private theorem ready (e : Expands sc pt s ws xs) : Ready sc pt ws := by
