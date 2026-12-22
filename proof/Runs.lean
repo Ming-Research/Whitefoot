@@ -1551,13 +1551,23 @@ def referenceMatchEdges (scrutinee arm : String) : Option Nat :=
         { fn := "main", pos := [2] }).length
   | _ => none
 
+/-- A `match` of two empty arms on `scrutinee`, over a reference `r` to `m`,
+so that the arm the run took is the only thing that tells its edges apart. -/
+def referenceMatchEmptyProbe (scrutinee first : String) : String :=
+  declaredProbeMain [s!"  let m = choose(count: {first});", "  let r = &m;", s!"  match {scrutinee} \{",
+    "    Missing() => {", "    }", "    Taken(..) => {", "    }", "  }"]
+
 /-- A `match` gives an edge for each arm, through a reference as by the own
-place, whether or not an arm binds a payload [OWN-13]. -/
+place, whether or not an arm binds a payload [OWN-13], and a run takes the
+edge of the arm its scrutinee's value selects. -/
 def referenceMatchProblems : List String :=
   let got := [referenceMatchEdges "r^" "Taken(..)", referenceMatchEdges "r^" "Taken(amount: a, ..)",
-    referenceMatchEdges "m" "Taken(amount: a, ..)"]
-  if got == [some 2, some 2, some 2] then []
-  else [s!"the reference match probe: the matches give {got} edges, expected 2 each"]
+    referenceMatchEdges "&m" "Taken(amount: a, ..)", referenceMatchEdges "m" "Taken(amount: a, ..)"]
+  (["0_u64", "6_u64"].flatMap fun first => ["r^", "&m", "&r^"].flatMap fun scrutinee =>
+    monitoredRunProblems s!"match of empty arms on {scrutinee} from {first}"
+      (referenceMatchEmptyProbe scrutinee first)) ++
+  (if got == [some 2, some 2, some 2, some 2] then []
+    else [s!"the reference match probe: the matches give {got} edges, expected 2 each"])
 
 /-- What the machine does with the payload binders `a` and `b`, written in
 that order, where the arm that binds them ends, `body` its statements: they
