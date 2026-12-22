@@ -546,18 +546,6 @@ def ReadUse.Agrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSet
 def ReadMapAgrees (σ : StateSetting) (m : ReadMap) (s : Stated) (f g : RelFrame σ.toRelSetting) : Prop :=
   f.bound = [] ∧ g.bound = [] ∧ ∀ u ∈ s.readUses, u.Agrees σ m f g
 
-/-- Whether a clause has a relation `P unchanged`. -/
-def Rel.hasUnchanged : Rel → Bool
-  | .truth1 _ a => a.hasUnchanged
-  | .truth2 _ a b => a.hasUnchanged || b.hasUnchanged
-  | .unchanged _ => true
-  | _ => false
-
-/-- Whether a clause has a relation `P unchanged`. -/
-def Stated.hasUnchanged : Stated → Bool
-  | .rel r => r.hasUnchanged
-  | .range c => c.guards.any Rel.hasUnchanged || c.concl.any Rel.hasUnchanged
-
 /-- Formation evidence for the clause fed to the checked rewrite.
 A selected postcondition has already undergone L7's simultaneous
 substitution. Its source is the formed clause under the route binders. A type

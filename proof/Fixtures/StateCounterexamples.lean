@@ -3610,7 +3610,7 @@ def frameAt (r : String) : RelFrame cx.toRelSetting :=
 def m : ReadMap := { name := fun x => if x == "p" then some "p" else none }
 def clause : Stated := .rel (.cmp .eq (deref "p") (lit 3))
 
-#guard !clause.hasUnchanged && clause.names == ["p"] && (clause.toValues m).names == ["p"]
+#guard clause.names == ["p"] && (clause.toValues m).names == ["p"]
 #guard m.name "p" == some "p" && (m.deref "p").isNone
 #guard decideStated cx.toRelSetting (frameAt "p") clause
 #guard !decideStated cx.toRelSetting (frameAt "slot") (clause.toValues m)
@@ -3637,7 +3637,7 @@ def clause : Stated :=
   .range { name := "fixed", binders := [{ var := "i", lo := lit 0, hi := lit 1 }],
            guards := [], concl := [.cmp .eq (n "x") (lit 3)] }
 
-#guard !clause.hasUnchanged && clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
+#guard clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
 #guard decideStated cx.toRelSetting (frameFor "x") clause
 #guard decideStated cx.toRelSetting (frameFor "i") (clause.toValues (renameTo "i"))
 #guard decideStated cx.toRelSetting (frameFor "j") (clause.toValues (renameTo "j"))
