@@ -1532,8 +1532,7 @@ def payloadValueProblems : List String :=
   | _ => ["the payload value probe: part L2's syntactic stages reject its source"]
 
 /-- A `match` on `scrutinee`, over a reference `r`, gives its point these
-many edges, its second arm written `arm`. The fragment's setting forms no
-reference, so the edges are read at the point itself. -/
+many edges, its second arm written `arm`. -/
 def referenceMatchEdges (scrutinee arm : String) : Option Nat :=
   let text := declaredProbeMain ["  let m = choose(count: 6_u64);", "  let r = &m;", s!"  match {scrutinee} \{",
     "    Missing() => {", "    }", s!"    {arm} => \{", "    }", "  }"]
@@ -1546,14 +1545,13 @@ def referenceMatchEdges (scrutinee arm : String) : Option Nat :=
         { fn := "main", pos := [2] }).length
   | _ => none
 
-/-- A `match` through a reference gives an edge for each arm where no arm
-binds a payload, and none where one does: its binders are references to the
-payloads [OWN-13]. By the own place it gives both. -/
+/-- A `match` gives an edge for each arm, through a reference as by the own
+place, whether or not an arm binds a payload [OWN-13]. -/
 def referenceMatchProblems : List String :=
   let got := [referenceMatchEdges "r^" "Taken(..)", referenceMatchEdges "r^" "Taken(amount: a, ..)",
     referenceMatchEdges "m" "Taken(amount: a, ..)"]
-  if got == [some 2, some 0, some 2] then []
-  else [s!"the reference match probe: the matches give {got} edges, expected 2, 0 and 2"]
+  if got == [some 2, some 2, some 2] then []
+  else [s!"the reference match probe: the matches give {got} edges, expected 2 each"]
 
 /-- What the machine does with the payload binders `a` and `b`, written in
 that order, where the arm that binds them ends, `body` its statements: they

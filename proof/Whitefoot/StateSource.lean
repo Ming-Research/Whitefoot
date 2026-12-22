@@ -115,13 +115,6 @@ structure PlaceAt where
   path : SPath
   through : Option String := none
 
-/-- Whether a place step selects a reference's referent: a step of one
-token [GRAM-13], as `withSteps` reads it. -/
-def isReferentStep (s : Tree) : Bool :=
-  match s.kids with
-  | [.leaf _] => true
-  | _ => false
-
 /-- A place step as a step of a symbolic path, a subscript or a range
 standing for any value [STATE-5]: a field step `. IDENT`, an enum payload
 step `. TYPEID . IDENT` or a subscript `[ atom ]`. A reference's referent step
@@ -320,16 +313,16 @@ def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ)
         | _ => none
     | _ => none
 
-/-- What a declared call is given, its arguments' acts named by `nm`, its
-result named `result` and its site `site`. The formal's type determines
-the argument mode. Both a borrow and a bare reference variable pass a
-reference [REF-1, CALL-6]. -/
-def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : DeclaredCall σ) (nm : String → String)
-    (result site : String) : Option (List (Act σ) × CallInfo σ) :=
+/-- What a declared call is given, each argument evaluated by `value` under
+the name `nm` gives it, its result named `result` and its site `site`. The
+formal's type determines the argument mode. Both a borrow and a bare
+reference variable pass a reference [REF-1, CALL-6]. -/
+def callInfoBy {σ : StateSetting} (value : String → Tree → Option (List (Act σ) × String)) (dc : DeclaredCall σ)
+    (nm : String → String) (result site : String) : Option (List (Act σ) × CallInfo σ) :=
   let parts? : Option (List (String × List (Act σ) × String × Bool)) :=
     dc.args.mapM fun (n, a) => do
       let ty ← dc.decl.ctx.params.lookup n
-      let (acts, v) ← atomActs rd (nm s!"argument {n}") fuel a
+      let (acts, v) ← value (nm s!"argument {n}") a
       return (n, acts, v, (σ.referent ty).isSome)
   parts?.map fun parts =>
     (parts.flatMap (·.2.1),
@@ -337,6 +330,26 @@ def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : Declare
         values := parts.filterMap fun (n, _, v, b) => if b then none else some (n, v),
         refs := parts.filterMap fun (n, _, v, b) => if b then some (n, v) else none,
         result, resultTy := dc.decl.resultTy, ctx := dc.decl.ctx, site } : CallInfo σ))
+
+/-- What a declared call is given, its arguments evaluated as atoms. -/
+def callInfoOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : DeclaredCall σ) (nm : String → String)
+    (result site : String) : Option (List (Act σ) × CallInfo σ) :=
+  callInfoBy (fun name a => atomActs rd name fuel a) dc nm result site
+
+/-- What an in-place update's call is given, and the write of its result. The
+first argument is a read of the target, which keeps its version until the
+result replaces it: no point lies between the taking of the value and the
+write [OP-12]. The write goes to the place that read located. -/
+def updateActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (dc : DeclaredCall σ) (u : UpdateCall)
+    (nm : String → String) (result site ver : String) : Option (List (Act σ) × CallInfo σ × Act σ) := do
+  let old := nm s!"argument {u.param}"
+  let (as, q) ← placeActs rd old fuel u.place
+  let root ← q.root
+  let (acts, info) ← callInfoBy (fun name a =>
+    if name == old then some (as ++ [.read old root q.path], old) else atomActs rd name fuel a) dc nm result site
+  return (acts, info, match q.through with
+    | some r => .through r q.path (.value result) ver
+    | none => .write root q.path (.value result) ver)
 
 /-! ## Roots the code knows -/
 

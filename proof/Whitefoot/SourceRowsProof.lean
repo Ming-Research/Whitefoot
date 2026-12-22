@@ -295,7 +295,7 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt â†’ List Passed â†
       simp only [sourceRowWith, ordinary, hf, hi]
       exact .outside _
     | some pi =>
-      simp only [sourceRowWith, ordinary, hf, hi, callRow]
+      simp only [sourceRowWith, ordinary, hf, hi, callRow, updateRow]
       -- Follow the row constructors. At a start, splitting the ownedAll
       -- test gives its success equation. Reduce a value initializer's
       -- selected continuation at the value read before splitting its match.

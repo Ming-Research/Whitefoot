@@ -19,8 +19,8 @@ The setting extends part L7's `fragmentSetting` with what chapter 11 reads:
 the ranges of the fragment's integer types, the provisional rows'
 (`Provisional.lean`) values as the rows' Result values, the exact `+` and
 `-` rows' result facts, the comparison rows, the truth rows, and the stand-in
-theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment has one
-strand and no references, so no version here is written through a reference
+theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment's cases have
+one strand and no references, so no version here is written through a reference
 or by a call's effect row, and no header has a binder; `Runs.lean` reports
 such kinds as zero.
 -/
@@ -97,7 +97,7 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
     rowPaths := fun _ _ => []
-    rowWrites := fun _ => []
+    rowWrites := fun f => ((d.writes.lookup f).getD []).map fun x => (x, { path := [] })
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra (fragmentSettingOf d)
@@ -153,13 +153,13 @@ def localInv (rels : List Written) (pos : SPos) : Option LocalInvariant :=
 /-- What the library's symbolic code reads of a fragment source, each
 function's relations read once: its entry, its declared functions, typing
 by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment has
-no references and no shared objects. -/
+no shared objects, and its cases no references. -/
 def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     SourceStateParams (sourceStateSettingOf d) :=
   let rels : List (String × FnInfo × List Written) := fis.map fun fi => (fi.fn.name, fi, fnRelations fi)
   let relsOf := fun (f : SourceFn) => ((rels.lookup f.name).map (·.2)).getD []
   let entry := fun (f : SourceFn) => (rels.lookup f.name).map fun (fi, ws) =>
-    ({ fn := fi.fn.name, params := fi.params.map (fun (x, ty) => (x, ty, false)), contract := contractOf fi ws,
+    ({ fn := fi.fn.name, params := fi.params.map (fun (x, ty) => (x, ty, (referentTy ty).isSome)), contract := contractOf fi ws,
        ctx := {} } : EntrySig (sourceStateSettingOf d))
   let statusTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"]
   let exitStatus : DeclaredFn (sourceStateSettingOf d) :=
@@ -176,7 +176,7 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
         | _ => none
   { entry, declared, litTy,
     exprTy := fun f pos e => (rels.lookup f.name).bind fun (fi, _) => exprTy src (resultsOf fis) (fi.scopeTys pos) e d,
-    refOf := fun _ => none,
+    refOf := refTy,
     stateOf := fun _ => none,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
     localInvariant := fun f pos => localInv (relsOf f) pos }

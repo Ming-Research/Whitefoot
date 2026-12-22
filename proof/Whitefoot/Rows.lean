@@ -1133,6 +1133,58 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
       .finish (.call (mk e passed) args dest.toList r)
     | none => .outside whyNormalExit
 
+/-- Whether a place step selects a reference's referent: a step of one
+token [GRAM-13], as `withSteps` reads it. -/
+def isReferentStep (s : Tree) : Bool :=
+  match s.kids with
+  | [.leaf _] => true
+  | _ => false
+
+/-- The place a scrutinee selects through a reference: a match on it binds
+references to the payloads and leaves the value where it is [OWN-13]. -/
+def scrutineeThrough? (e : Tree) : Option Tree :=
+  match e.kids with
+  | [.node "atom" [p]] => if p.prod == "place" && p.kids.any isReferentStep then some p else none
+  | _ => none
+
+/-- An in-place update by a function of the source [OP-12]: the function, its
+first parameter, the updated place, whether the first argument moves the
+place's value or reads it, and the other arguments. -/
+structure UpdateCall where
+  fn : SourceFn
+  param : String
+  place : Tree
+  moves : Bool
+  rest : List (String × Tree)
+
+/-- The in-place update a `set` statement makes, when its right side calls a
+function of the source with the target as its first argument. -/
+def updateOf (prm : Params) (src : Source) (s : Tree) : Option UpdateCall :=
+  match (s.kids.find? (·.prod == "expr")).bind (callOf prm src) with
+  | some (g, (x, a) :: rest) =>
+    if isInPlaceUpdate s.kids then
+      match a.kids with
+      | [.leaf _, p] => some { fn := g, param := x, place := p, moves := true, rest }
+      | [p] => some { fn := g, param := x, place := p, moves := false, rest }
+      | _ => none
+    else none
+  | _ => none
+
+/-- Locate the updated place once, take its value and evaluate the other
+arguments, then enter the callee, whose return writes its result at that
+place [OP-12]. -/
+def updateRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source)
+    (act : ActId) (scope : List (String × String)) (fuel : Nat) (u : UpdateCall) (resume : Option Q) : Row Q :=
+  withPlace prm src act scope fuel u.place fun q =>
+    let enter : Held → Row Q := fun v =>
+      withArgs prm src act scope fuel u.rest fun args =>
+        match resume with
+        | some r =>
+          let (e, passed) := entryWith u.fn
+          .finish (.call (mk e passed) ((u.param, v) :: args) [q] r)
+        | none => .outside whyNormalExit
+    if u.moves then .consume q enter true else .read q enter
+
 /-- Where to resume after a call, a run of calls, a whole-statement start or
 an object operation. When the edge ends bindings, phase 1 takes it after
 the operation has finished writing any result. -/
@@ -1282,13 +1334,17 @@ def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Exc
 and redirect the successor. A call to a source function enters the
 callee with its named arguments and
 goes on at phase 1 to use a result or to take the statement's scope exit.
+An in-place update's call writes its result at the target as it returns, so
+its phase 1 only takes the scope exit [OP-12].
 A counted loop evaluates both endpoints into hidden captures and
 sets its binder in its preheader, compares at its header (phase 2) and adds
 one at its update (phase 3). A delivery evaluates its operand, consuming a moved
 place and copying a read one, writes the binding of its nearest enclosing
 value initializer and takes that binding's successor [GIVE-1]. A statement
 conditional or match produces no value. A match evaluates its scrutinee
-once and enters the arm `selectArm` gives [GRAM-12]. A starting call
+once and enters the arm `selectArm` gives [GRAM-12]; through a reference it
+reads the value where it is and binds references to its payloads [OWN-13].
+A starting call
 evaluates its arguments and moves or copies each into the call [WAIT-3].
 A reference argument leaves that row undefined. The call starts a context
 at its callee's entry and takes its statement's edge to the successor.
@@ -1333,7 +1389,10 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         | .owned (.agg false 1 .nil) => jump (enterWith f.body pt.pos 0)
         | .owned (.agg false 0 .nil) => if blocks ≥ 2 then jump (enterWith f.body pt.pos 1) else jump next
         | _ => .outside "a condition that is no Bool"
-      let dispatch : Held → Row Q := fun h =>
+      -- The value of a match enters its arm, which binds each payload it
+      -- names: its value, or a reference to its place where the value
+      -- stays at `through`, selected through a reference [OWN-13].
+      let dispatch : Option Place → Held → Row Q := fun through h =>
         match h with
         | .owned v =>
           let arms := armsOf s
@@ -1347,12 +1406,18 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
                   (armBinders a).filterMap fun (fld, b) =>
                     (fields.findIdx? (· == fld)).bind fun i =>
                       ((partsOf v)[i]?.bind id).map fun pv =>
-                        (Place.binding act (binderName b (pt.pos ++ [k])), Held.owned pv)
+                        (Place.binding act (binderName b (pt.pos ++ [k])), match through with
+                          | some q => Held.ref { q with path := q.path ++ [i] }
+                          | none => Held.owned pv)
                 | _ => []
               | _, _ => []
             writeAll binders (edge mk prm info f act pt.pos pt.phase ((boundIn s k (pt.pos ++ [k])).map (·.2))
               (enterWith f.body pt.pos k))
         | _ => .outside "a scrutinee that is a reference waits for part L4"
+      let matchOn : Tree → Row Q := fun e =>
+        match scrutineeThrough? e with
+        | some p => withPlace prm src act scope fuel p fun q => .read q (dispatch (some q))
+        | none => evalThen e (dispatch none)
       -- A return releases the values of the bindings in scope; they leave
       -- scope at the return itself, which records it [REF-2].
       let returnRest : Held → Row Q := fun h =>
@@ -1480,9 +1545,9 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
         | _, some v =>
           if ph == 0 then
             match expr? v with
-            | some c => evalThen c (if v.prod == "value_if" then branch 2 else dispatch)
+            | some c => if v.prod == "value_if" then evalThen c (branch 2) else matchOn c
             | none => .outside "a value form with no condition"
-          else resumed (if v.prod == "value_if" then branch 2 else dispatch)
+          else resumed (if v.prod == "value_if" then branch 2 else dispatch none)
         | _, none =>
           let x : String := match s.kids with
             | _ :: .leaf t :: _ => t.text
@@ -1521,11 +1586,15 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
           match target with
           | some p => withPlace prm src act scope fuel p fun q => .write q h (jump next)
           | none => .outside "an assignment with no target"
-        if ph == 0 then
-          match expr? s with
-          | some e => evalThen e store
-          | none => .outside "an assignment with no right side"
-        else resumed store
+        match updateOf prm src s with
+        | some u =>
+          if ph == 0 then updateRow mk prm src act scope fuel u (next.map resumePoint) else jump next
+        | none =>
+          if ph == 0 then
+            match expr? s with
+            | some e => evalThen e store
+            | none => .outside "an assignment with no right side"
+          else resumed store
       | "expr_stmt", 1 => jump next
       | "expr_stmt", _ =>
         match s.kids with
@@ -1575,9 +1644,9 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
       | "match_stmt", ph =>
         if ph == 0 then
           match expr? s with
-          | some c => evalThen c dispatch
+          | some c => matchOn c
           | none => .outside "a match with no scrutinee"
-        else resumed dispatch
+        else resumed (dispatch none)
       | "loop_stmt", _ => jump (enterWith f.body pt.pos 0)
       | "for_stmt", ph =>
         let binder := Place.binding act (binderName ((bindsIn s 0).headD "") (pt.pos ++ [0]))
