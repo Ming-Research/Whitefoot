@@ -73,6 +73,7 @@ import Fixtures.ConstSources
 import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
 import Fixtures.LayoutCycles
+import Fixtures.RecursionInputs
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
@@ -114,6 +115,7 @@ import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
+import Fixtures.OpenBinderWriteThroughParam
 import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution

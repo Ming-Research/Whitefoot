@@ -110,6 +110,10 @@ A hosted gate requires its path-selected groups on the exact head and base for e
 - rejected: an agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
 
+### decision tool-self-tests-run-in-every-static-group
+The self-tests of the CI tools run in `repository-invariants` of every static group, and their processor time is cut in the tests, not by running them only when the tools change.
+- rejected: an agent proposed a gate group of its own, chosen by paths changed; the architect rejected it for the owner, because it saves 45 to 69 CPU s only on merges touching no tool and costs a job, budget rows, weekly-only detection (data: `research/investigations/test-economy/time-budgets.md`).
+
 ### decision design-log-is-archived
 The design tree's older change log is frozen in `archive/design-log.md`, and `make design-ready` fails while `design/log.md` exists.
 - replaced: Keeping the frozen log beside the tree as `design/log.md`, with no check on it and its header and workflows still saying new entries go first, was on main; the architect changed it for the owner, because agents kept adding entries to it, about 26 in December.
@@ -282,12 +286,13 @@ An ordinary Gate accepts its own green matrix and otherwise reads the revision's
 - rejected: an agent proposed dropping the listing and judging only by the run's own groups, deleting the summary script, its self-test and the Makefile line; the owner rejected it, because the listing still decides where a later success of another run settles a run whose groups did not succeed.
 
 ### decision result-artifacts-are-awaited-before-they-are-collected
-Results jobs fetch each name's latest-created artifact by ID and wait up to 75 s, Gate and fast.yml taking only one made since its job's latest start; fast.yml fails if a successful job's is missing.
+Results jobs wait up to 75 s for each artifact made since its job's latest start (found by name in Gate and fast.yml, by job directory in the stage workflows) and fail if a successful job's lacks one.
 - replaced: Downloading the run's `stages-*` artifacts with `actions/download-artifact` and a pattern, which lists once and never retries, was on main; the architect changed it for the owner, because a listing can lag the upload (data: `research/investigations/test-economy/gate-result-download.md`).
 - replaced: Merging `junit-*` in fast.yml with no check of which jobs were merged was on main; the architect changed it for the owner, because a lagging listing drops a job's results with no failed step, and a merge cannot be redone.
 - rejected: an agent proposed only a warning in fast.yml when a successful job's results are never listed; the architect rejected it for the owner, because a result missing only from a warning stays unseen unless someone reads the log.
 - replaced: Merging `junit-*` in gate.yml and fast.yml by `upload-artifact/merge`, the highest ID of a name, was on main; the architect changed it for the owner, because IDs do not follow creation in 2 of 4 readable reruns (data: `research/investigations/test-economy/gate-result-download.md`).
 - replaced: Taking each `junit-*` name's latest-created artifact was on main; the architect changed it for the owner, because a rerun's unlisted new artifact left the old one as latest, and fast.yml's wait passed on its name (data: `research/investigations/test-economy/gate-result-download.md`).
+- replaced: Taking each `stages-*` name's latest-created artifact was on main; the architect changed it for the owner, because a rerun's unlisted new artifact left the old one as latest and the stage check passed on it (data: `research/investigations/test-economy/gate-result-download.md`).
 
 ### decision ready-event-reuses-a-manual-run
 Marking a pull request ready skips the I/O host checks when its head has a successful manual run, and the gate only when that run reviewed this head and base and ran every job of a full gate.
