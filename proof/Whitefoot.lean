@@ -449,6 +449,7 @@ import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
+import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.RowOuterEntry
@@ -457,6 +458,7 @@ import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.OpenStateRootTyped
+import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
