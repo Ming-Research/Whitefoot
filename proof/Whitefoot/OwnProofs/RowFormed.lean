@@ -26,19 +26,28 @@ section Boundaries
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+/-- What a value need not fill at the event boundary `pre`: the destination
+the row's control writes later, once the node's events have ended. A call and
+an update are their node's last event, and the event reads its operands before
+it empties the destination, so before it the destination holds its value
+[EXEC-2, OWN-17]. -/
+def boundaryHoles (d : RowContext C P Ty) (pre : List (Ev Ty)) : List Place :=
+  if pre.length < d.node.evs.length then [] else d.ctl.pendingDest
+
 /-- At the event boundary `pre`, in store `s`, apart from the row's pending
-destination: each live own-mode binding of the state there has its declared
-shape (`liveFit`), each entry target the row reaches has its parameter's
-(`entryTargetsFit`), and the state of the statement open on entry has the
-shape of its binding's type (`holdsFitExcept`) [OWN-17, EFF-1, SHARE-2,
-WIN-1]. These are what a read at the boundary reaches outside a valid
-reference's own fit, which `selectionHoles` exempts at an intermediate cut. -/
+destination after the node's last event (`boundaryHoles`): each live own-mode
+binding of the state there has its declared shape (`liveFit`), each entry
+target the row reaches has its parameter's (`entryTargetsFit`), and the state
+of the statement open on entry has the shape of its binding's type
+(`holdsFitExcept`) [OWN-17, EFF-1, SHARE-2, WIN-1]. These are what a read at
+the boundary reaches outside a valid reference's own fit, which
+`selectionHoles` exempts at an intermediate cut. -/
 def BoundaryShaped (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop :=
-  liveFit d.R.tc s d.b d.f.act d.ctl.pendingDest (d.captures pre).input = true ∧
-  entryTargetsFit d.R.tc s d.b d.f.act d.ctl.pendingDest = true ∧
+  liveFit d.R.tc s d.b d.f.act (boundaryHoles d pre) (d.captures pre).input = true ∧
+  entryTargetsFit d.R.tc s d.b d.f.act (boundaryHoles d pre) = true ∧
   ∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
     d.b.openState d.j d.m.store d.f.act = some q →
-    holdsFitExcept d.R.tc s t q d.ctl.pendingDest = true
+    holdsFitExcept d.R.tc s t q (boundaryHoles d pre) = true
 
 /-- At the event boundary `pre`, in store `s` after the records `prior`, each
 reference variable the state there holds valid has a selection (`RowSelected`)
