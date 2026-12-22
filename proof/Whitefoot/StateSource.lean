@@ -143,9 +143,13 @@ mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place;
 a `move`'s read, which then leaves its binding without a value; a place's
-read. A `move` out of a field or a payload has none: it ends the whole owner,
-whose other parts the edge after it releases [WIN-3, OWN-17], and no act here
-makes that release. -/
+read. A `move` out of a proper part of a binding, a field, a payload field or
+an element, has none: a read and a consumption of the part leave the root, at
+the next arrival, a value with a part missing, which is no value of its
+version's type (`storeTyped`). In an in-place update the owner stays and the
+call's result fills the part [OP-12]; elsewhere a move out of a field ends the
+whole owner and releases its other parts [WIN-3, OWN-17]. No act here says
+either. -/
 def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Option (List (Act σ) × String)
   | 0, _ => none
   | fuel + 1, a =>

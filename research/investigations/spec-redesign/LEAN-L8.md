@@ -3159,11 +3159,19 @@ carry out as an operation, such as `std::process::exit_status`, is a call
 its own. `Act.row` is used only for the operation table's rows. A `match`
 with an arm that names a constant or that binds a payload through a
 reference, a value initializer, a delivery, a propagation, a result list, a
-destructuring, a construction with fields, a `move` out of a field or a
-payload, which ends the whole owner and releases its other parts on the edge
-[WIN-3], a whole-statement starting call, a
+destructuring, a construction with fields, a `move` out of a proper part of
+a binding, a whole-statement starting call, a
 return that joins started contexts (phase 9) and an atomic
 statement whose guard calls a declared function have no edge.
+
+A `move` out of a field, a payload field or an element, an in-place update's
+among them, has no edge because reading and consuming the part alone leave
+the root a value with a part missing at the next arrival, and `StoreTyped`
+asks for a value of its version's type. The two cases need different acts. In
+an in-place update, `set s.f = g(old: move s.f);`, the owner stays, nothing is
+released, and the call's result fills the part [OP-12]. Elsewhere a move out
+of a field ends the whole owner, whose other parts are released [WIN-3,
+OWN-17].
 
 After an edge's other acts, each root that leaves scope on it leaves the
 state (`Act.leave`), by STATE-3's line "A root that leaves scope [REF-2] has

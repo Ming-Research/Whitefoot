@@ -291,12 +291,17 @@ private def edgesAt (text : String) (pos : SPos) : Option Nat := do
   return (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos }).length
 #guard edgesAt throughField [2] == some 0
 
--- A move out of a field ends the whole owner and releases its other parts
--- [WIN-3], which no act makes, so it has no edge, as a `let`'s value or as a
--- scrutinee; a move of the whole binding has its edges.
+-- A move out of a field has no edge (`atomActs`), as a `let`'s value, as a
+-- scrutinee, where it ends the owner [WIN-3], or in an in-place update, where
+-- the owner stays [OP-12]; the same with the whole binding has its edges.
 private def moved (place : String) := program purseDecl ["  let s = make_purse(first: 6_u64);", s!"  let t = move {place};"]
 #guard edgesAt (moved "s.token") [1] == some 0
 #guard edgesAt (moved "s") [1] == some 1
+private def updated (type place : String) := program (purseDecl ++
+    s!"fn renew(old: {type}) -> made: {type} pure \{\n  return move old;\n}\n\n")
+  ["  let s = make_purse(first: 6_u64);", s!"  set {place} = renew(old: move {place});"]
+#guard edgesAt (updated "Token" "s.token") [1] == some 0
+#guard edgesAt (updated "Purse" "s") [1] == some 1
 private def matchMoved (make place : String) := program folderDecl [s!"  let o = {make}(first: 6_u64);",
   "  let k = 0_u64;", s!"  match move {place} \{", "    Blank() => {", "      set k = 1_u64;", "    }",
   "    Issued(serial: n, seat: w) => {", "      set k = w;", "      set k = n;", "    }", "  }"]
