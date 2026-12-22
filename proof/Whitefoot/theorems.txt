@@ -702,7 +702,7 @@ HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 # the waiting frames). The local-root history above is their instance
 # (tracked_row, aligned_pending). They have declaration parameters, so they
 # are not rows of this table.
-StateRootsHeld L4 open
+StateRootsHeld L4 proved stateRootsHeld
 # #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
 # selections as two statements under the premise AtomicStackHolds:
 # FrameStateOrigins, which the induction over the run gives of every reached
