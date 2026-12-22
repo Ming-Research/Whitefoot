@@ -517,7 +517,7 @@ theorem mstep_ok (hl : StateLaws σ) {j : String} (hj : Plain (j ++ " ").toList)
       rfl)
     have hm := plain_unused (st.readInto (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")) r p) []
       (plain_pre (plain_pre hn ".") m)
-    have hu := unused_apart (st.readInto (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")) r p)
+    have hu := ValueActs.unused_apart (st.readInto (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")) r p)
       (st.unused (j ++ " " ++ r ++ SPath.key p ++ " value") ++ "." ++ m) []
     have hms := measureRead_wf hl hrd.wf m hval hu.2.2 (noConst_of_space hl hm.1) (not_v_of_plain hm)
       (fun hh => by rw [hu.2.1] at hh; cases hh)
@@ -583,7 +583,7 @@ theorem join_eq_none {j : String} {fork : State σ} {inputs : List (State σ)} {
     show (if (Bounds.remOf σ inputs).isEmpty = true then (Bounds.placed σ j fork inputs first).1
       else joinBounds σ j fork (Bounds.remOf σ inputs) (Bounds.placed σ j fork inputs first).2.1
         (Bounds.placed σ j fork inputs first).2.2 (Bounds.placed σ j fork inputs first).1) = _
-    rw [if_pos hne]
+    rw [ite_eq_left hne]
 
 /-- A join adds to what it takes from its inputs and is well formed. -/
 theorem join_adds (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
