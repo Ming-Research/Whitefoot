@@ -1009,10 +1009,10 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 MemberReplayEntry L12 proved memberReplayEntry
 MemberReplayAccess L12 open
 MemberReplayControl L12 proved memberReplayControl
-# #1614 ConcurrencyProof/ReplayCleanup.lean proves memberReplayCleanup_of from
-# the open MemberReplayRelease.
-MemberReplayCleanup L12 open
-MemberReplayRelease L12 open
+# #1614 ConcurrencyProof/ReplayCleanup.lean proves the cleanup from the paired
+# release, which #1679 proves in ConcurrencyProof/ReplayRelease.lean.
+MemberReplayCleanup L12 proved memberReplayCleanup
+MemberReplayRelease L12 proved memberReplayRelease
 MemberReplayStorage L12 proved memberReplayStorage
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements
