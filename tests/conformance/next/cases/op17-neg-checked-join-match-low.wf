@@ -1,0 +1,28 @@
+fn bounded(value: u8) -> result: unit pure contract {
+  requires value < 7_u8;
+} {
+  return unit;
+}
+
+fn probe(value: u64, narrow: Bool) -> result: unit pure contract {
+  requires value < 8_u64;
+} {
+  let outcome = if narrow {
+    let low = iand(value, 3_u64);
+    give cvt.checked::<u64, u8>(low);
+  } else {
+    give cvt.checked::<u64, u8>(value);
+  }
+  match outcome {
+    Ok(value: small) => {
+      bounded(value: small);
+    }
+    Err(error: refused) => {
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -40,19 +40,16 @@ def TargetOf (sc : NameScope) (i : Nat) (c : Modules.CallW) (target : Argument) 
 def Call (sc : NameScope) (site : Site) (target : Argument) : Prop :=
   ∃ i c, (i, c) ∈ sc.d.writtenCalls ∧ site = c.site ∧ TargetOf sc i c target
 
-/-- A reference contributes the applications in its referent. Resolve
-the prelude Run before stripping its wrapper. -/
-def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Modules.TyW :=
-  match w with
-  | .run :: rest => rest
-  | .name q 1 :: rest =>
-    match lookup sc (typeNameUse q pt s) with
-    | .ok (.target (.prelude "Run" _) _) => rest
-    | _ => w
-  | _ => w
-
 def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argument) : Prop :=
-  ∃ xs, Expands sc pt s [referentBody sc pt s w] xs ∧ a ∈ xs
+  ∃ xs, Expands sc pt s (referentItems sc pt s w) xs ∧ a ∈ xs
+
+theorem ItemAt.entryIntact {sc pt s a} {e : Modules.BindEntry}
+    (h : ItemAt sc pt s (entryItem e) a) : EntryIntact e := by
+  obtain ⟨xs, read, _⟩ := h
+  by_cases ok : EntryIntact e
+  · exact ok
+  · simp only [entryItem, ok, ↓reduceIte] at read
+    exact False.elim (read.noEmptyItem (List.mem_cons_self ..))
 
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=
   (pt, w, s) ∈ expansionItems sc.d ∨
@@ -83,27 +80,29 @@ def Use (sc : NameScope) (s : Site) (a : Argument) : Prop :=
 
 /-- The argument's own prefix determines its arity. A sibling in the
 surrounding type or call cannot supply a missing argument. -/
-def RawFunction (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path)
-    (items : List Modules.TyW) : Prop :=
-  ∃ k rest tail, (pt, s, q, k, rest) ∈ rawTokens sc.d ∧
-    takeItems (rest.length + 1) k rest = some (items, tail)
+def RawFunction (sc : NameScope) (pt : Point) (s qualifierSite : Site) (q : Modules.Path)
+    (qualifier items : List Modules.TyW) : Prop :=
+  ∃ ordinal k a rest tail, (rawTokens sc.d)[ordinal]? = some (pt, s, q, k, a, rest) ∧
+    qualifierSite = (sc.d.rawQualifierSites.lookup ordinal).getD s ∧
+    fnArgumentItems k a rest = some (qualifier, items, tail)
 
-/-- FN-3 condition 6 concerns the raw argument itself. Keep its spelling
-at the written site even when it is nested in another application. -/
+/-- FN-3 condition 6 concerns a generic actual's complete list. Condition 9
+reads the written items of a callable with no further parameters, before
+group expansion. Both name the raw argument's own site. -/
 def RawChecks (sc : NameScope) (errors : List Staged) : Prop :=
-  ∀ pt s q items, RawFunction sc pt s q items →
-    let form := q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)
-    let use := fnArgUse q pt s
+  ∀ pt s qualifierSite q qualifier items, RawFunction sc pt s qualifierSite q qualifier items →
     let partialArg := ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈ errors
-    match lookup sc use with
-    | .error _ =>
+    match fnArgTarget sc q pt s qualifier with
+    | .error miss =>
       if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then partialArg
-      else ∀ bad ∈ lookupFault sc use, bad ∈ errors
-    | .ok _ =>
-      (form.isSome = true ∧ items ≠ [] ∨
-        form = none ∧ ∃ r xs ks, fnTarget sc q pt s = some r ∧
-          Expands sc pt s items xs ∧ functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) →
-      partialArg
+      else ∀ r ∈ fnArgNameFaults sc q pt s qualifierSite qualifier miss, r ∈ errors
+    | .ok target =>
+      (target.takesArguments sc = false → items ≠ [] →
+        (Modules.Stage.semantic, condRej "FN-3" 9 s
+          (qualifiedCalleeSpelling q (qualifier.map argumentSpelling) :: items.map argumentSpelling)) ∈ errors) ∧
+      (target.takesArguments sc = true →
+        (∃ r xs ks, target.ordinaryRef = some r ∧ Expands sc pt s items xs ∧
+          functionHeader sc r = some ks ∧ xs.map Argument.kind ≠ ks) → partialArg)
 
 /-- A binding contributes a fixed argument list. Inspect each written
 use before expansion, since an applied binding has no Expands derivation.
@@ -120,25 +119,44 @@ def BindingUses (sc : NameScope) (errors : List Staged) : Prop :=
 FN-3 table and FN-4 refinement checks stay at the declaration, even if
 no client ever expands the binding. -/
 def BindingEntries (sc : NameScope) (errors : List Staged) : Prop :=
-  (∀ e ∈ sc.d.entries, ∀ bad ∈ lookupFault sc (fnArgUse e.fn none e.site), bad ∈ errors) ∧
-  (∀ e ∈ sc.d.entries, ∀ r xs ks,
-    Expands sc none e.site [entryItem e] [.function r xs] →
-    functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors e.site "FN-2" 1) ∧
+  (∀ e ∈ sc.d.entries,
+    match fnArgTarget sc e.fn none e.site e.qualifier with
+    | .error miss =>
+      ∀ r ∈ fnArgNameFaults sc e.fn none e.site (e.qualifierSite.getD e.site) e.qualifier miss, r ∈ errors
+    | .ok target =>
+      (target.takesArguments sc = false → e.targs ≠ [] →
+        (Modules.Stage.semantic, condRej "FN-3" 9 e.site
+          (qualifiedCalleeSpelling e.fn (e.qualifier.map argumentSpelling) :: e.targs.map argumentSpelling)) ∈ errors) ∧
+      (target.takesArguments sc = true →
+        ∀ r xs ks, target.ordinaryRef = some r →
+          Expands sc none e.site e.targs xs →
+          functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors e.site "FN-2" 1)) ∧
   ∀ bad ∈ entryFaults sc sc.d, bad ∈ errors ∧ ∃ e ∈ sc.d.entries, bad.2.site = e.site
 
 def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
-  ∀ s r xs ks, Call sc s (.function r xs) → directHeader sc r = some ks →
-    xs.map Argument.kind ≠ ks →
-      match r with
-      | .prel n =>
-        if sc.l3.exchange n then
-          ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = s
-        else Cites errors s "FN-2" 1
-      | _ => Cites errors s "FN-2" 1
-
-inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop where
-  | refl (x : α) : Walk step x x
-  | next (x y z : α) : step x y → Walk step y z → Walk step x z
+  let cx := TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p)
+  ∀ i c, (i, c) ∈ sc.d.writtenCalls →
+    let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
+    let generics := match callee with
+      | some (.source _ _ d) => some d.header.generics
+      | some (.prelude n) => if sc.l3.exchange n then none else (sc.l3.prelSig n).map (·.generics)
+      | _ => none
+    (∀ n, callee = some (.prelude n) → sc.l3.exchange n = true → c.targs ≠ [] →
+      (Modules.Stage.semantic, {
+        rule := "OP-10", site := c.site,
+        payload := n :: (c.targs.map argumentSpelling ++ ["no written arguments"]),
+        repair := some "remove the written generic arguments" }) ∈ errors) ∧
+    (generics = some [] → c.targs ≠ [] →
+      (Modules.Stage.semantic, condRej "FN-2" 4 (boundCalleeSite sc.d (some i) c)
+        (c.callee.text :: c.targs.map argumentSpelling)) ∈ errors) ∧
+    ∀ r xs ks, TargetOf sc i c (.function r xs) → directHeader sc r = some ks →
+      xs.map Argument.kind ≠ ks → generics ≠ some [] →
+        match r with
+        | .prel n =>
+          if sc.l3.exchange n then
+            ∃ bad, (Modules.Stage.semantic, bad) ∈ errors ∧ bad.rule = "OP-10" ∧ bad.site = c.site
+          else Cites errors c.site "FN-2" 1
+        | _ => Cites errors c.site "FN-2" 1
 
 /-- A written slice starts at a particular token of one root. -/
 def SliceAt (o : ArgumentPosition) (w : Modules.TyW) : Prop :=
@@ -146,7 +164,7 @@ def SliceAt (o : ArgumentPosition) (w : Modules.TyW) : Prop :=
     o.sc.d.constRoots[o.root]? = some (o.pt, pre ++ w ++ tail, o.parent)
 
 def bodyStart (o : ArgumentPosition) (w : Modules.TyW) : ArgumentPosition :=
-  o.atToken (o.tok + (w.length - (referentBody o.sc o.pt o.parent w).length))
+  o.atToken (o.tok + (w.length - (referentItems o.sc o.pt o.parent w).flatten.length))
 
 /-- The exact position to trace, fixed before asking for a supplier.
 For a member, keep its introduction, member and signature ordinals
@@ -159,33 +177,29 @@ structure Selection where
   original : Argument
   via : Option (Nat × Nat × Nat × List Argument) := none
 
-def memberRoot (d : Modules.DeclView) (mi pi : Nat) : Nat :=
-  d.constHeaderPrefix.length + (formalTypes d).length +
-    ((d.members.take mi).flatMap fun mem => signatureTypes mem.sig).length + pi
-
 /-- A call or construction enters its written argument list below the
 callee. A member begins at its own signature, before substitution. -/
 inductive SelectedUse (sc : NameScope) (s : Site) (a : Argument) (id : DeclId) (xs : List Argument) :
     Selection → Prop where
   | written (o : ArgumentPosition) (w ys j path) :
       o.sc = sc → o.parent = s → WrittenItem sc o.pt s w → SliceAt o w →
-      (o.tok ≠ 0 ∨ (o.root < sc.d.constHeader.length ∧ (o.root ≠ 0 ∨ sc.d.bindsTo = none)) ∨
+      (o.tok ≠ 0 ∨ (sc.d.isTypeRoot o.root = true ∧ (o.root ≠ 0 ∨ sc.d.bindsTo = none)) ∨
         ∃ i e, sc.d.entries[i]? = some e ∧ o.root = entryRoot sc.d i ∧ w = entryItem e) →
-      Expands sc o.pt s [referentBody sc o.pt s w] ys → ys[j]? = some a →
+      Expands sc o.pt s (referentItems sc o.pt s w) ys → ys[j]? = some a →
       ChildPath a path (.nominal id xs) →
-      SelectedUse sc s a id xs ⟨bodyStart o w, [referentBody sc o.pt s w], j, path, a, none⟩
+      SelectedUse sc s a id xs ⟨bodyStart o w, referentItems sc o.pt s w, j, path, a, none⟩
   | member (gi : Nat) (g r) (src : NameScope) (mi pi : Nat) (mem : Modules.MemberView)
       (w ys j b path) :
       s = sc.d.site → sc.d.header.generics[gi]? = some g → groupScope sc g = some (r, src) →
       src.d.members[mi]? = some mem → (signatureTypes mem.sig)[pi]? = some w →
-      Expands src none mem.site [referentBody src none mem.site w] ys → ys[j]? = some b →
+      Expands src none mem.site (referentItems src none mem.site w) ys → ys[j]? = some b →
       substitute (forwards sc gi g) b = some a → ChildPath a path (.nominal id xs) →
       SelectedUse sc s a id xs
         ⟨bodyStart ⟨src, none, mem.site, memberRoot src.d mi pi, 0⟩ w,
-          [referentBody src none mem.site w], j, path, b, some (gi, mi, pi, forwards sc gi g)⟩
+          referentItems src none mem.site w, j, path, b, some (gi, mi, pi, forwards sc gi g)⟩
   | call (i) (c : Modules.CallW) (r ys root j b path) :
       (i, c) ∈ sc.d.writtenCalls → s = c.site → TargetOf sc i c a → a = .function r ys →
-      sc.d.constRoots[root]? = some (appRoot (some i) s (Modules.WTok.fnArg c.callee) c.targs) →
+      sc.d.constRoots[root]? = some (appRoot (some i) s (fun n => Modules.WTok.fnArg c.callee n) c.targs) →
       Expands sc (some i) s c.targs ys → ys[j]? = some b → ChildPath b path (.nominal id xs) →
       SelectedUse sc s a id xs ⟨⟨sc, some i, s, root, 1⟩, c.targs, j, path, b, none⟩
   | construct (pt) (c : Modules.CallW) (d ys v root j b path) :
@@ -237,44 +251,28 @@ structure NominalReports (sc : NameScope) : Prop where
   origins : ∀ s a id xs sel ks, SelectedUse sc s a id xs sel →
     nominalHeader sc id = some ks → fitsNominal sc id xs = false → sel.report id ks xs
 
-/-- Follow only bindings read by this use. For a forwarded member the
-receiver must introduce the group whose binders it forwards. -/
+/-- The program's modules' interface records are listed and its records
+have the source shape, which splits each function argument as the raw
+FN-3 check reads it and gives its bindings no parameters, and a forwarded
+member's receiver introduces the group whose binders it forwards. -/
 structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
-  written : ∀ pt w, WrittenItem sc pt s w → ItemAt sc pt s w a →
-    ClosedBindings sc pt s [referentBody sc pt s w]
+  interfaces : InterfacesRecorded sc.p
+  records : CompleteRecords sc.p
   member : s = sc.d.site → ∀ (gi : Nat) g r (src : NameScope), sc.d.header.generics[gi]? = some g →
     groupScope sc g = some (r, src) → ∀ mem ∈ src.d.members, ∀ w ∈ signatureTypes mem.sig,
     ∀ b, ItemAt src none mem.site w b → substitute (forwards sc gi g) b = some a →
-    g.kind = "interface" ∧ ClosedBindings src none mem.site [referentBody src none mem.site w]
-  call : ∀ i c, (i, c) ∈ sc.d.writtenCalls → s = c.site → TargetOf sc i c a →
-    ClosedBindings sc (some i) s c.targs
-  construction : ∀ pt (c : Modules.CallW),
-    ((∃ i, pt = some i ∧ (i, c) ∈ sc.d.writtenCalls) ∨ (pt = none ∧ c ∈ sc.d.initializerCalls)) →
-    s = c.site → ∀ id xs, a = .nominal id xs → Expands sc pt s c.bare xs →
-    ClosedBindings sc pt s c.bare
+    g.kind = "interface"
 
 theorem SourceFormat.useBindings {sc : NameScope} (source : SourceFormat sc.p)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) (s : Site)
-    (a : Argument) : UseBindings sc s a := by
-  constructor
-  · intro pt w _ _
-    exact source.closedBindings (sc := sc) _ _ _
-  · intro _ gi g r src hg group mem _ w _ b _ _
-    refine ⟨introduction_kind (valid g (List.mem_of_getElem? hg)) group, ?_⟩
-    have same : src.p = sc.p := by
-      unfold groupScope at group
-      split at group <;> try contradiction
-      split at group <;> try contradiction
-      split at group <;> try contradiction
-      obtain ⟨u, scope, eq⟩ := Option.map_eq_some_iff.mp group
-      cases eq
-      obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp scope
-      rfl
-    exact SourceFormat.closedBindings (sc := src) (same.symm ▸ source) _ _ _
-  · intro i c _ _ _
-    exact source.closedBindings (sc := sc) _ _ _
-  · intro pt c _ _ id xs _ _
-    exact source.closedBindings (sc := sc) _ _ _
+    (a : Argument) : UseBindings sc s a :=
+  ⟨source.interfacesRecorded, source.shape, fun _ gi g _ _ hg group _ _ _ _ _ _ _ =>
+    introduction_kind (valid g (List.mem_of_getElem? hg)) group⟩
+
+/-- No binding a use can enter declares a parameter. -/
+theorem UseBindings.headers {sc : NameScope} {s : Site} {a : Argument} (u : UseBindings sc s a) :
+    BindingHeadersEmpty sc.p :=
+  u.records.bindingHeaders
 
 /-- Projection to a field needs the scope of every parameter and the
 kind list of every nominal. Function nodes contribute their children. -/
@@ -311,14 +309,25 @@ def InitializerRefusal (sc : NameScope) (errors : List Staged) : Prop :=
     ∀ id xs ks, InitializerResult sc c id xs →
       nominalHeader sc id = some ks → xs.map Argument.kind ≠ ks → Cites errors c.site "TYPE-5" 6
 
+/-- Inspect the token even if no expansion of the containing item exists.
+The head of a binding is the interface being implemented. -/
+def IntroductionReports (sc : NameScope) : Prop :=
+  ∀ (root : Nat) pt parent (pre : Modules.TyW) q k rest,
+    sc.d.constRoots[root]? = some (pt, pre ++ (.name q k :: rest), parent) →
+    (root ≠ 0 ∨ pre ≠ [] ∨ sc.d.bindsTo = none) →
+    ∀ r d, groupTarget sc pt parent q = some (.iface r d) →
+    ∀ items tail, takeItems (rest.length + 1) k rest = some (items, tail) →
+    introductionOf sc r items = none →
+    let site := (sc.d.sitesAt root pre.length parent).argument
+    let bad := (Modules.Stage.semantic, condRej "FN-3" 3 site
+      [q.text, "the application names no introduction in scope"])
+    introductionFault sc site r q k rest = some bad ∧
+      bad ∈ applicationFaults sc sc.d ∧ bad ∈ argumentFaults sc
+
 /-- No successful parent expansion or source format is required for
 an independently readable report. -/
 structure ApplicationReports (sc : NameScope) : Prop where
-  introductions : ∀ pt s w, WrittenItem sc pt s w →
-    ∀ left q k rest, w = left ++ (Modules.WTok.name q k :: rest) →
-    ∀ r d, groupTarget sc pt s q = some (.iface r d) →
-    ∀ items tail, takeItems (rest.length + 1) k rest = some (items, tail) →
-      introductionOf sc r items = none → Cites (applicationFaults sc sc.d) s "FN-3" 3
+  introductions : IntroductionReports sc
   direct : DirectChecks sc (argumentFaults sc)
   raw : RawChecks sc (argumentFaults sc)
   binding : BindingRefusal sc (argumentFaults sc)
@@ -328,28 +337,65 @@ structure ApplicationReports (sc : NameScope) : Prop where
   staged : ∀ bad ∈ argumentFaults sc, bad ∈ moduleStaged sc.pr sc.l3 sc.p sc.m
   nominal : NominalReports sc
 
+namespace ArgumentExpansion
+open Modules (TyW WTok)
+
+/-- The recursive proof for one argument list keeps a path from an
+output of that list to a callback with the given trailing arguments. -/
+def Callback (sc : NameScope) (pt : Point) (site : Site) (ws : List TyW)
+    (xs : List Argument) (start : Nat) (r : DeclRef) (args : List Argument) : Prop :=
+  ∃ i tok w k x path, Picks sc pt site start ws i tok w k ∧ xs[i]? = some x ∧
+    ChildPath x path (.function r args)
+
+/-- Each callback that has actuals gives the same list after the qualifier
+at the raw occurrence and in the function node of its enclosing expansion. -/
+def Tracks (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) (xs : List Argument) : Prop :=
+  ∀ (pre : TyW) q k a rest, ws.flatten = pre ++ WTok.fnArg q k a :: rest →
+    ∀ (suffix : TyW) qualifier items tail, fnArgumentItems k a (rest ++ suffix) = some (qualifier, items, tail) →
+    items ≠ [] → ∀ start, ∃ r args, Expands sc pt s items args ∧ Callback sc pt s ws xs start r args
+
+end ArgumentExpansion
+
+/-- Recover the entire source list. The paged wrapper projects just
+one type, so identify the argument that supplied that element. Keep
+the callback paths proved for each source row. An entry's synthetic
+callee is outside the raw token stream. -/
 def WrittenExpansions (sc : NameScope) : Prop :=
-  ∀ pt s w, WrittenItem sc pt s w → ∃ xs, Expands sc pt s [referentBody sc pt s w] xs
+  ∀ pt s w, WrittenItem sc pt s w →
+    ∃ xs, Expands sc pt s (referentItems sc pt s w) xs ∧
+      (∀ u, elabTy sc pt s w = .ok (.run true u) → ∃ a, xs = [a] ∧ typePart a = some u) ∧
+      ((pt, w, s) ∈ expansionItems sc.d →
+        ArgumentExpansion.Tracks sc pt s (referentItems sc pt s w) xs)
 
 /-- Each producer returns its entire ordered list. -/
 structure ExpansionWitnesses (sc : NameScope) : Prop where
   written : WrittenExpansions sc
   binding : ∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst xs, BindingResult sc q items dst xs
   initializer : ∀ c ∈ sc.d.initializerCalls, ∃ id xs, InitializerResult sc c id xs
+  /-- A call consumes whole arguments. In particular its type positions
+  do not strip a reference wrapper as a signature can. -/
+  call : ∀ i c, (i, c) ∈ sc.d.writtenCalls →
+    (∃ xs, Expands sc (some i) c.site c.targs xs) ∧
+    (∃ ys, Expands sc (some i) c.site c.bare ys)
 
-def ListScope (sc : NameScope) (s : Site) (ws : List Modules.TyW) (xs : List Argument) : Prop :=
-  ClosedBindings sc none s ws → ListHeaders sc xs → fullList sc (header sc) xs = true
+def ListScope (sc : NameScope) (xs : List Argument) : Prop :=
+  InterfacesRecorded sc.p → CompleteRecords sc.p → ListHeaders sc xs →
+    fullList sc (header sc) xs = true
 
 /-- Existing applications are compared before asking about the scope
 of the parameters in them. A missing callable signature supplies no
-evidence of an empty generic list. -/
+evidence of an empty generic list. A nominal's header is its module's
+inventory's, which holds a type another module's interface declares once
+that interface record is listed. A function argument's kinds are judged
+by FN-3 at its raw token, which the record's shape relates to its
+expansion. -/
 structure UseChecks (sc : NameScope) : Prop where
-  nominalKinds : ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
+  nominalKinds : InterfacesRecorded sc.p → ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
     fitsNominal sc id xs = true
   directKinds : ∀ s r xs ks, Call sc s (.function r xs) → directHeader sc r = some ks →
     xs.map Argument.kind = ks
-  argumentKinds : ∀ s a, ArgumentUse sc s a → ∀ r xs ks, Subterm a (.function r xs) →
-    functionHeader sc r = some ks → xs.map Argument.kind = ks
+  argumentKinds : CompleteRecords sc.p → ∀ s a, ArgumentUse sc s a → ∀ r xs ks,
+    Subterm a (.function r xs) → functionHeader sc r = some ks → xs.map Argument.kind = ks
   call : ∀ s a, Call sc s a → UseBindings sc s a → FunctionHeaders sc a → fullCall sc a = true
   argument : ∀ s a, ArgumentUse sc s a → UseBindings sc s a → FunctionHeaders sc a →
     fullArgument sc (header sc) a = true
@@ -362,18 +408,18 @@ structure UseChecks (sc : NameScope) : Prop where
 structure KindChecks (sc : NameScope) : Prop where
   binding : ∀ q items, sc.d.bindsTo = some (q, items) →
     ∀ dst xs, BindingResult sc q items dst xs → xs.map Argument.kind = header dst ∧
-      ListScope sc (sc.d.sitesAt 0 0 sc.d.site).argument items xs
+      ListScope sc xs
   initializer : ∀ c ∈ sc.d.initializerCalls, ∀ id xs, InitializerResult sc c id xs →
-    nominalHeader sc id = some (xs.map Argument.kind) ∧ ListScope sc c.site c.bare xs
+    (InterfacesRecorded sc.p → nominalHeader sc id = some (xs.map Argument.kind)) ∧ ListScope sc xs
   uses : UseChecks sc
 
 def BindingApplication (sc : NameScope) : Prop :=
   ∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst xs, BindingResult sc q items dst xs ∧
-    xs.map Argument.kind = header dst ∧ ListScope sc (sc.d.sitesAt 0 0 sc.d.site).argument items xs
+    xs.map Argument.kind = header dst ∧ ListScope sc xs
 
 def InitializerChecks (sc : NameScope) : Prop :=
   ∀ c ∈ sc.d.initializerCalls, ∃ id xs, InitializerResult sc c id xs ∧
-    nominalHeader sc id = some (xs.map Argument.kind) ∧ ListScope sc c.site c.bare xs
+    (InterfacesRecorded sc.p → nominalHeader sc id = some (xs.map Argument.kind)) ∧ ListScope sc xs
 
 structure ApplicationChecks (sc : NameScope) : Prop where
   reports : ApplicationReports sc
@@ -385,32 +431,82 @@ def Written (sc : NameScope) (s : Site) (dst : DeclRef) (args : List Argument) :
   ∃ a, Use sc s a ∧ (Subterm a (.function dst args) ∨
     ∃ m n, dst = .decl m n ∧ Subterm a (.nominal (.program m n) args))
 
+/-- A nominal head in a particular written root. The enclosing site alone
+does not distinguish parameters of a signature, or siblings in a type. -/
+def TypeAtRoot (sc : NameScope) (root : Nat) (s : Site) (a : Argument) (o : Site) : Prop :=
+  ∃ pt tok q items id xs,
+    let pos : ArgumentPosition := ⟨sc, pt, s, root, tok⟩
+    pos.site = o ∧ NominalToken pos q items id xs ∧ a = .nominal id xs
+
+/-- Read member positions in the original signature. Only the argument
+is renamed into the scope of the introduction. -/
+def MemberTypeAt (sc : NameScope) (s : Site) (a : Argument) (o : Site) : Prop :=
+  s = sc.d.site ∧ ∃ gi : Nat, ∃ g, sc.d.header.generics[gi]? = some g ∧
+    ∃ r src, groupScope sc g = some (r, src) ∧
+    ∃ mi : Nat, ∃ mem, src.d.members[mi]? = some mem ∧
+    ∃ pi : Nat, ∃ w, (signatureTypes mem.sig)[pi]? = some w ∧
+    ∃ parent b, TypeAtRoot src (memberRoot src.d mi pi) parent b o ∧
+      substitute (forwards sc gi g) b = some a
+
+def ApplicationSite (sc : NameScope) (s : Site) (a : Argument) (o : Site) : Prop :=
+  (∃ root, TypeAtRoot sc root s a o) ∨ MemberTypeAt sc s a o ∨
+  (o = s ∧ (Call sc s a ∨ ∃ id xs, Construction sc s id xs ∧ a = .nominal id xs))
+
+/-- A function argument inherits its supplying call or type. Crossing
+a nominal child starts another supplying type at its own span. -/
+def SuppliedHere (sc : NameScope) (s : Site) (a : Argument) (o : Site) : Prop :=
+  ∃ top, ApplicationSite sc s top o ∧
+    Walk (fun x y : Argument => y ∈ x.children ∧ y.kind = .fn) top a
+
+/-- An expanded item without its own written application in this scope
+retains the use site. A separate occurrence always takes precedence. -/
+def OriginFor (sc : NameScope) (s : Site) (a : Argument) (o : Site) : Prop :=
+  SuppliedHere sc s a o ∨ (o = s ∧ ¬ ∃ t, SuppliedHere sc s a t)
+
+def WrittenAt (sc : NameScope) (s o : Site) (dst : DeclRef) (args : List Argument) : Prop :=
+  ∃ a, Use sc s a ∧
+    ((Subterm a (.function dst args) ∧ OriginFor sc s (.function dst args) o) ∨
+      ∃ m n, dst = .decl m n ∧ Subterm a (.nominal (.program m n) args) ∧
+        OriginFor sc s (.nominal (.program m n) args) o)
+
+theorem written_iff_located {sc s dst args} :
+    Written sc s dst args ↔ ∃ o, WrittenAt sc s o dst args := by
+  have locate (a : Argument) : ∃ o, OriginFor sc s a o := by
+    by_cases h : ∃ o, SuppliedHere sc s a o
+    · obtain ⟨o, ho⟩ := h
+      exact ⟨o, .inl ho⟩
+    · exact ⟨s, .inr ⟨rfl, h⟩⟩
+  constructor
+  · rintro ⟨a, use, h | ⟨m, n, rfl, h⟩⟩
+    · obtain ⟨o, ho⟩ := locate (.function dst args)
+      exact ⟨o, a, use, .inl ⟨h, ho⟩⟩
+    · obtain ⟨o, ho⟩ := locate (.nominal (.program m n) args)
+      exact ⟨o, a, use, .inr ⟨m, n, rfl, h, ho⟩⟩
+  · rintro ⟨_, a, use, ⟨h, _⟩ | ⟨m, n, eq, h, _⟩⟩
+    · exact ⟨a, use, .inl h⟩
+    · exact ⟨a, use, .inr ⟨m, n, eq, h⟩⟩
+
+theorem Call.writtenAt {sc s dst args} (h : Call sc s (.function dst args)) :
+    WrittenAt sc s s dst args :=
+  ⟨_, .inl h, .inl ⟨.self _, .inl ⟨_, .inr (.inr ⟨rfl, .inl h⟩), .refl _⟩⟩⟩
+
 /-- Resolve forwarding by a finite derivation over supplies. Keep the
 supplier's scope for the variables in the term it wrote. -/
 inductive Supplies (pr : Params) (l3 : L3Params) (p : Program) (ms : List Modules.ModId) :
     DeclRef → Nat → NameScope → Site → Argument → Prop where
   | binds (r sc site dst xs j f ys) :
-      ScopeOf pr l3 p r sc → sc.m ∈ ms → Written sc site dst xs →
+      ScopeOf pr l3 p r sc → sc.m ∈ ms → (∃ parent, WrittenAt sc parent site dst xs) →
       actual xs .fn j = some (.function f ys) → Supplies pr l3 p ms dst j sc site (.function f ys)
   | forward (r sc site dst xs j k owner origin a) :
       ScopeOf pr l3 p r sc → sc.m ∈ ms → Written sc site dst xs →
       actual xs .fn j = some (.fnParam k) → Supplies pr l3 p ms r k owner origin a →
       Supplies pr l3 p ms dst j owner origin a
 
-structure Dependency where
-  src : DeclRef
-  dst : DeclRef
-  site : Site
-  origin : Site
-  args : List Argument
-  scope : NameScope
-  receiver : NameScope
-
 def DependencyIn (pr : Params) (l3 : L3Params) (p : Program) (ms : List Modules.ModId)
     (e : Dependency) : Prop :=
   ∃ src, ScopeOf pr l3 p e.src src ∧ ScopeOf pr l3 p e.dst e.receiver ∧
     src.m ∈ ms ∧ e.receiver.m ∈ ms ∧
-    ((e.scope = src ∧ e.origin = e.site ∧ Written src e.site e.dst e.args) ∨
+    ((e.scope = src ∧ WrittenAt src e.site e.origin e.dst e.args) ∨
       ∃ j, Call src e.site (.fnParam j) ∧
         Supplies pr l3 p ms e.src j e.scope e.origin (.function e.dst e.args))
 
@@ -454,7 +550,7 @@ def ReportsChange (pr : Params) (l3 : L3Params) (p : Program) (e : Dependency)
     (k : Nat) (r : Modules.Rejection) : Prop :=
   r.rule = "FN-6" ∧ r.site = e.origin ∧ r.repair.isSome = true ∧
   ∃ path a, Route (Arc pr l3 p e.scope.m) e.src e.dst path ∧ e.args[k]? = some a ∧
-    r.payload = (e.src :: e.dst :: path).map Modules.DeclRef.text ++ [reprStr a]
+    r.payload = (e.src :: e.dst :: path).map Modules.DeclRef.text ++ [ArgumentTable.render a]
 
 /-- The decision takes the finite written graph alone. The equality
 below connects its result to the module that reports the error. -/
@@ -539,7 +635,7 @@ def constantSources (sc : NameScope) : List (Site × NameScope) :=
     roots.filterMap fun pl =>
       match lookup sc (placeBaseUse pl (some i)) with
       | .ok (.target (.decl (.decl m n) _) .namedConst) =>
-        (inventoryScope sc.pr sc.l3 sc.p m n (· == .constDecl)).map fun source => (pl.site, source)
+        (constantScope sc m n).map fun source => (pl.site, source)
       | _ => none
 
 /-- The applications in the type of a constant a declaration reads,
@@ -565,12 +661,15 @@ def CallTargetsSelected (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
     Subterm a (.function (.decl n name) xs) → n ∈ p.unitModules
 
 /-- Types supplied by other records. Expand the written term before
-projecting any Ty. A constant is closed, whereas a function boundary
-uses the callee's entire actual vector, including function bindings. -/
+projecting any Ty. A constant's scope has no parameters, so its instance
+is the empty substitution, which evaluates its const operations, whereas
+a function boundary uses the callee's entire actual vector, including
+function bindings. -/
 inductive Inferred (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) :
     Site → Argument → Prop where
-  | constant (sc s source a) : Defined pr l3 p i.fn sc → (s, source) ∈ constantSources sc →
-      ItemAt source none source.d.site source.d.constTy a → Inferred pr l3 p i s a
+  | constant (sc s source a b) : Defined pr l3 p i.fn sc → (s, source) ∈ constantSources sc →
+      ItemAt source none source.d.site source.d.constTy a → substitute [] a = some b →
+      Inferred pr l3 p i s b
   | signature (sc a b) : boundaryScope pr l3 p i.fn = some sc →
       (MemberUse sc sc.d.site a ∨
         ∃ w ∈ (sc.d.header.params ++ sc.d.header.results).map (·.ty) ++ formalTypes sc.d,
@@ -636,6 +735,13 @@ def FiniteInstances (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
       (∀ sc, Defined pr l3 p j.fn sc →
         ∃ e, DependencyOf pr l3 p e ∧ e.src = i.fn ∧ e.dst = j.fn ∧ e.site = s)
 
+/-- Each construction of the declaration names an identity with a header.
+The draft states no rejection of a member callee whose type name names
+neither an enum nor an interface, such as the prelude's `Run`, and the
+model constructs that name without comparing kinds or reporting. -/
+def ConstructionKnown (sc : NameScope) : Prop :=
+  ∀ s id xs, Construction sc s id xs → (nominalHeader sc id).isSome = true
+
 end L3
 
 /-- Quantify over the declarations of the module being checked.
@@ -656,6 +762,11 @@ def ArgumentExpansionExists : Prop :=
 
 def ArgumentKindsAndScope : Prop :=
   OnArgumentScopes fun sc => L3.ArgumentsPass sc.pr sc.l3 sc.p → L3.KindChecks sc
+
+/-- Under the argument checks, every construction names an identity with
+a header (`L3.ConstructionKnown`); no checked condition gives it yet. -/
+def ConstructionHeaders : Prop :=
+  OnArgumentScopes fun sc => L3.ArgumentsPass sc.pr sc.l3 sc.p → L3.ConstructionKnown sc
 
 def ArgumentNumbering : Prop :=
   (∀ ks, L3.Numbering ks)

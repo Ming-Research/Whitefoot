@@ -4,6 +4,7 @@ mod cleanup;
 mod contract_reads;
 mod control;
 mod decision_cell;
+mod draft_acceptance;
 mod effect_repairs;
 mod ensures;
 pub(in crate::semantic::check) mod expressions;
@@ -41,6 +42,10 @@ mod type_invariants;
 mod type_regions;
 mod types;
 mod wait_report_sources;
+
+/// What the draft's acceptance did with each function, for a test.
+#[cfg(test)]
+pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
 
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
@@ -663,6 +668,18 @@ struct TypeContext<'unit> {
     exhibited_rows: HashMap<FunctionId, String>,
     /// Diagnostic replay is entered only after an ordinary EFF-2 rejection.
     effect_repairs: effect_repairs::RepairMode,
+    /// The relations the new formation formed for each function's contract,
+    /// where it forms them: under the draft's rules, or while a test records
+    /// (`relation_shadow`). The new checker's sources read them.
+    contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
+    /// Under the draft's rules, what the new checker gave of each function
+    /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
+    draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
+    /// Under the draft's rules, each goal the new checker proved only because
+    /// the state at its point is contradictory [STATE-1], described, in the
+    /// functions it decided, for a test that shows a repair is not dead code.
+    #[cfg(test)]
+    draft_contradictions: std::sync::Mutex<Vec<(FunctionId, String)>>,
 }
 
 /// Scratch of one structural body attempt. Only finite loop summaries survive
@@ -691,6 +708,9 @@ struct BodyChecker {
     deferred_loop_reference_uses: Vec<references::DeferredLoopReferenceUse>,
     loop_reference_summaries:
         HashMap<references::LoopReferenceToken, references::LoopReferenceSummary>,
+    /// [REF-1] the positions the captured values of `loop_reference_summaries`
+    /// are identified by, kept with them across the function's retries.
+    loop_header_positions: super::places::HeaderPositions,
     /// [REF-1, EFF-1] for each loop, the bindings a write reaches its
     /// backedge with where its header depends on them: a reference live at
     /// the header captured an index from the binding, or the binding is a
@@ -931,10 +951,6 @@ fn check_semantics_attempt(
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
-    // The new checker's contract table a compiler test forms reads only the
-    // relations this attempt forms: its function ids are this unit's.
-    #[cfg(test)]
-    super::kernel::relation::recording::begin_check();
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
         let mut types = TypeContext::new(&declarations);
@@ -1666,6 +1682,13 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             lock_ledger_sources,
             target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
             wait_report_sources,
+            #[cfg(test)]
+            draft_contradictions: self
+                .types
+                .draft_contradictions
+                .lock()
+                .map(|mut found| std::mem::take(&mut *found))
+                .unwrap_or_default(),
         })
     }
 
@@ -1918,6 +1941,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                         loop_reference_summaries: std::mem::take(
                             &mut body.loop_reference_summaries,
                         ),
+                        loop_header_positions: std::mem::take(&mut body.loop_header_positions),
                         loop_superseded_bindings: std::mem::take(
                             &mut body.loop_superseded_bindings,
                         ),
@@ -3623,6 +3647,32 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(false)
     }
+    /// Keeps what the new checker gave of `function`, or that it gave
+    /// nothing, as for a function settled from a receipt.
+    fn keep_draft_run(&mut self, function: FunctionId, run: Option<super::analysis_form::DraftRun>) {
+        match run {
+            Some(run) => {
+                self.draft_runs.insert(function, std::sync::Arc::new(run));
+            }
+            None => {
+                self.draft_runs.remove(&function);
+            }
+        }
+    }
+
+    /// Gives `copy`, whose analysis is `source`'s, what the new checker gave
+    /// of `source`.
+    fn copy_draft_run(&mut self, copy: FunctionId, source: FunctionId) {
+        match self.draft_runs.get(&source).cloned() {
+            Some(run) => {
+                self.draft_runs.insert(copy, run);
+            }
+            None => {
+                self.draft_runs.remove(&copy);
+            }
+        }
+    }
+
     fn new(declarations: &'unit DeclarationInventory<'unit>) -> Self {
         Self {
             declarations,
@@ -3659,6 +3709,10 @@ impl<'unit> TypeContext<'unit> {
             exhibited_writes: Default::default(),
             exhibited_rows: Default::default(),
             effect_repairs: effect_repairs::RepairMode::Ordinary,
+            contracts: Default::default(),
+            draft_runs: Default::default(),
+            #[cfg(test)]
+            draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),

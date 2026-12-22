@@ -33,7 +33,8 @@ pub(in crate::semantic::check) struct LoopContext {
     preserved: HashSet<DeclarationId>,
 }
 
-#[derive(Default)]
+/// The holders a loop's continuing paths may rebind, and the rebindings whose
+/// value reaches its next header.
 struct ReferenceRebindings {
     holders: HashSet<DeclarationId>,
     sites: HashSet<NodeId>,
@@ -51,7 +52,6 @@ struct ReferenceLoopTarget {
     label: Option<DeclarationId>,
     header: ReferenceFlowPoint,
     exit: Option<ReferenceFlowPoint>,
-    has_break: bool,
 }
 
 #[derive(Default)]
@@ -67,6 +67,23 @@ impl ReferenceRebindingGraph {
         if let Some(to) = to {
             self.predecessors.entry(to).or_default().push(from);
         }
+    }
+
+    /// The points with a path to `header` that passes no point `stops` holds
+    /// of; a point it holds of is reached itself.
+    fn reaching(
+        &self,
+        header: ReferenceFlowPoint,
+        stops: impl Fn(&ReferenceFlowPoint) -> bool,
+    ) -> HashSet<ReferenceFlowPoint> {
+        let mut reaching = HashSet::new();
+        let mut pending = vec![header];
+        while let Some(point) = pending.pop() {
+            if reaching.insert(point) && !stops(&point) {
+                pending.extend(self.predecessors.get(&point).into_iter().flatten());
+            }
+        }
+        reaching
     }
 }
 
@@ -155,25 +172,25 @@ impl<'unit> Checker<'_, 'unit> {
                 entry_dependencies: reference.loop_dependencies().to_vec(),
                 entry_preservations: reference.preservations.clone(),
             });
-            if let Some(paths) =
-                reference.enter_loop_header(token, rebound.contains(&declaration))?
+            if let Some(entering) =
+                reference.enter_loop_header(token, rebound.contains(&declaration))
             {
                 let ty = local.ty;
                 let kind = reference.kind;
-                self.join_loop_reference_summary(check_context, token, ty, kind, &paths, bindings)?;
-                let summary = self
-                    .body
-                    .loop_reference_summaries
-                    .get(&token)
-                    .cloned()
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                let described = self.enter_loop_reference_summary(
+                    check_context,
+                    token,
+                    ty,
+                    kind,
+                    &entering,
+                    bindings,
+                )?;
                 let reference = bindings
                     .get_mut(&declaration)
                     .and_then(|local| local.reference.as_mut())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                reference.paths.clone_from(&summary.paths);
-                self.body
-                    .record_reference_origins(token.owner, &summary.paths);
+                reference.paths.clone_from(&described);
+                self.body.record_reference_origins(token.owner, &described);
             }
         }
         // [REF-1] a write the backedge carries reaches this header again, so
@@ -489,6 +506,7 @@ impl<'unit> Checker<'_, 'unit> {
                             check_context: context.check_context,
                             function: Some(context.function),
                             bindings: Some(bindings),
+                            iterations: None,
                             binder: None,
                         },
                         clause,
@@ -520,6 +538,7 @@ impl<'unit> Checker<'_, 'unit> {
                     check_context: context.check_context,
                     function: Some(context.function),
                     bindings: Some(bindings),
+                    iterations: None,
                     binder: None,
                 },
                 node,
@@ -681,6 +700,11 @@ impl<'unit> Checker<'_, 'unit> {
                             facts.insert(clause.declaration, clause.binders.len());
                         }
                     }
+                }
+                // Every step is kept before the active checker judges any,
+                // since it stops at the first that fails.
+                if self.keeps_contracts() || crate::semantic::kernel::certificate::recording::active() {
+                    self.shadow_apart_certificate(context, apart, &body_bindings);
                 }
                 Some(self.check_apart_clause(context, apart, &body_bindings, &facts)?)
             }
@@ -1311,13 +1335,13 @@ impl BodyChecker {
 }
 
 impl<'unit> DeclarationInventory<'unit> {
-    fn record_reference_rebinding_target(
+    /// The reference holder in scope at the loop that one `set` rebinds.
+    fn reference_rebinding_target(
         &self,
         check_context: &CheckContext<'_>,
         set: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-        rebound: &mut ReferenceRebindings,
-    ) -> Result<(), CheckStop> {
+    ) -> Result<Option<DeclarationId>, CheckStop> {
         let [target] = self.tree.children_with(set, Production::Place)?[..] else {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         };
@@ -1326,24 +1350,24 @@ impl<'unit> DeclarationInventory<'unit> {
             .children_with(target, Production::Psuffix)?
             .is_empty()
         {
-            return Ok(());
+            return Ok(None);
         }
-        let Some(declaration) = self.complete_binding_target(check_context, target)? else {
-            return Ok(());
-        };
-        if bindings
-            .get(&declaration)
-            .is_some_and(|binding| binding.reference.is_some())
-        {
-            rebound.holders.insert(declaration);
-            rebound.sites.insert(set);
-        }
-        Ok(())
+        Ok(self
+            .complete_binding_target(check_context, target)?
+            .filter(|declaration| {
+                bindings
+                    .get(declaration)
+                    .is_some_and(|binding| binding.reference.is_some())
+            }))
     }
-    /// Finds exactly the source rebindings that can reach this loop's next
-    /// header. This pre-scan allocates no checked bindings or loop identities.
-    /// One finite graph and one reverse traversal also cover escapes from
-    /// nested loops and value initializers without recursive path expansion.
+    /// Finds the holders a path to this loop's next header may rebind, and
+    /// exactly the source rebindings whose value can reach that header: those
+    /// with a path there that rebinds the same holder no further, since a
+    /// later rebinding replaces the earlier value [REF-1]. This pre-scan
+    /// allocates no checked bindings or loop identities. One finite graph also
+    /// covers escapes from nested loops and value initializers without
+    /// recursive path expansion. It is walked back from the header once for
+    /// the holders, and once for each holder's rebindings.
     fn continuing_reference_rebindings(
         &self,
         check_context: &CheckContext<'_>,
@@ -1360,23 +1384,39 @@ impl<'unit> DeclarationInventory<'unit> {
             label,
             header,
             exit: None,
-            has_break: false,
         });
         self.reference_rebinding_block(check_context, statements, Some(header), &mut graph)?;
-        let mut reaching = HashSet::new();
-        let mut pending = vec![header];
-        while let Some(node) = pending.pop() {
-            if reaching.insert(node) {
-                pending.extend(graph.predecessors.get(&node).into_iter().flatten().copied());
+        let reaching = graph.reaching(header, |_| false);
+        let mut targets = HashMap::new();
+        for set in &graph.sets {
+            let point = ReferenceFlowPoint::Statement(*set);
+            if reaching.contains(&point)
+                && let Some(holder) =
+                    self.reference_rebinding_target(check_context, *set, bindings)?
+            {
+                targets.insert(point, (*set, holder));
             }
         }
-        let mut rebound = ReferenceRebindings::default();
-        for set in graph.sets {
-            if reaching.contains(&ReferenceFlowPoint::Statement(set)) {
-                self.record_reference_rebinding_target(check_context, set, bindings, &mut rebound)?;
-            }
+        let holders = targets
+            .values()
+            .map(|(_, holder)| *holder)
+            .collect::<HashSet<_>>();
+        let mut sites = HashSet::new();
+        for holder in &holders {
+            let rebinds = |point: &ReferenceFlowPoint| {
+                targets
+                    .get(point)
+                    .is_some_and(|(_, target)| target == holder)
+            };
+            sites.extend(
+                graph
+                    .reaching(header, rebinds)
+                    .iter()
+                    .filter(|point| rebinds(point))
+                    .filter_map(|point| targets.get(point).map(|(set, _)| *set)),
+            );
         }
-        Ok(rebound)
+        Ok(ReferenceRebindings { holders, sites })
     }
 
     fn reference_rebinding_block(
@@ -1416,7 +1456,7 @@ impl<'unit> DeclarationInventory<'unit> {
             Production::BreakStmt | Production::ContinueStmt => {
                 let uses = self.uses_at_ordered(context, statement, LexicalUseRole::BreakLabel)?;
                 let target = match uses.as_slice() {
-                    [] => graph.loops.last_mut(),
+                    [] => graph.loops.last(),
                     [usage] => {
                         let ResolvedTarget::Source {
                             declaration,
@@ -1427,7 +1467,7 @@ impl<'unit> DeclarationInventory<'unit> {
                         };
                         graph
                             .loops
-                            .iter_mut()
+                            .iter()
                             .rev()
                             .find(|target| target.label == Some(declaration))
                     }
@@ -1438,7 +1478,6 @@ impl<'unit> DeclarationInventory<'unit> {
                     if production == Production::ContinueStmt {
                         Some(target.header)
                     } else {
-                        target.has_break = true;
                         target.exit
                     }
                 });
@@ -1481,19 +1520,17 @@ impl<'unit> DeclarationInventory<'unit> {
                     label,
                     header,
                     exit: normal,
-                    has_break: false,
                 });
                 let body = self.tree.children_with(statement, Production::Stmt)?;
                 let entry = self.reference_rebinding_block(context, &body, Some(header), graph)?;
-                let has_break = graph.loops.pop().is_some_and(|target| target.has_break);
+                graph.loops.pop();
                 graph.edge(ReferenceFlowPoint::Statement(statement), Some(header));
                 graph.edge(header, entry);
+                // An ordinary loop has no edge past its body here. FN-1's edge
+                // to its successor stands for its `break`s, whose own edges
+                // carry what the body rebound before them.
                 if production == Production::ForStmt {
                     graph.edge(header, normal);
-                } else if has_break {
-                    // [FN-1] the direct edge belongs only to loop entry;
-                    // fallthrough and continue still return to the header.
-                    graph.edge(ReferenceFlowPoint::Statement(statement), normal);
                 }
             }
             Production::AtomicStmt => {

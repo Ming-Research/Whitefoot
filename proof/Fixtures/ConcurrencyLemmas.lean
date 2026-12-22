@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyLemmas
+import Whitefoot.Realizes
 import Fixtures.ConcurrencyCounterexamples
 
 /-!
@@ -221,22 +223,14 @@ def referencesStayB (m : Machine P) : Bool :=
         | .binding a' _ => x.id.isPrefixOf f.origin == x.id.isPrefixOf a'.1
         | _ => true
 
-/-- `HeldObjectsLive` at one machine. -/
-def heldLiveB (m : Machine P) : Bool :=
-  m.strands.all fun st =>
-    (st.holding ++ (match st.mode with
-                    | .atomic o _ _ _ => [o]
-                    | _ => [])).all fun o =>
-      match m.obj? o with
-      | some ob => ob.live
-      | none => false
-
 /-- The frame statements and the invariants at every machine an execution of
-`c` under `env` passes through, and the premises the invariants take. -/
+`c` under `env` passes through, and the premises the invariants take;
+`HeldObjectsLive`'s conclusion at one machine is `statementObjectsLiveB`,
+which `Realizes.lean` proves equal to it (`statementObjectsLiveB_iff`). -/
 def framesAndInvariants (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
   (machinesOf c env fuel).all fun m =>
     frameWritesAt c env m && frameRecordsAt c env m && membersJoinedB m && holderPrefixesB m &&
-      rowsStayLocalAt c env m && referencesStayB m && handlesCountedAt m && heldLiveB m
+      rowsStayLocalAt c env m && referencesStayB m && handlesCountedAt m && statementObjectsLiveB m
 
 #guard framesAndInvariants localWrite {}
 #guard framesAndInvariants localWrite takeAll

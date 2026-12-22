@@ -4,18 +4,18 @@
 //! the one table of draft obligations the walk forms with no record (decision
 //! `draft-only-obligations-come-from-one-table`).
 
-use super::operations::{conversion_domain, float_constant_converts, integer_domain, relation, sum};
-use super::{Context, Goal, Unsupported, Walk};
+use super::operations::{conversion_domain, integer_domain, relation, sum};
+use super::{Context, Goal, Unsupported, Walk, payloads};
 use crate::NodePath;
 use crate::diagnostic_repairs::described;
 use crate::ir::{
-    IrAnalysisInstruction, IrConstant, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrStep, IrValueId,
+    IrAnalysisInstruction, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrStep, IrValueId,
 };
 use crate::semantic::entailment::ObligationFamily;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::values::Step;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
-use crate::semantic::model::{CheckedFunction, CheckedMeasure, CheckedType};
+use crate::semantic::model::{CheckedFunction, CheckedMeasure};
 use crate::semantic::SemanticRule;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 
@@ -347,16 +347,9 @@ fn domain_goal(
                 else {
                     return Ok(Err(Unsupported::NoValue(described("the conversion's types"))));
                 };
-                Some(match (source, destination, operands.first()) {
-                    (CheckedType::Float(from), CheckedType::Integer(to), Some(operand)) => {
-                        match float_constant(state, *operand) {
-                            Some(bits) => decided(float_constant_converts(from, bits, to)),
-                            None => conversion_domain(source, destination, *operand),
-                        }
-                    }
-                    (_, _, Some(operand)) => conversion_domain(source, destination, *operand),
-                    _ => return Ok(Err(Unsupported::NoInstruction)),
-                })
+                operands
+                    .first()
+                    .map(|operand| conversion_domain(source, destination, *operand))
             }
             _ => None,
         };
@@ -373,23 +366,6 @@ fn domain_goal(
         }));
     }
     Ok(Err(Unsupported::NoInstruction))
-}
-
-/// The bits of a float constant of the program's, where `value` is one.
-fn float_constant(state: &State<'_>, value: crate::semantic::kernel::state::values::ValueId) -> Option<u64> {
-    match state.row(value)? {
-        IrOperation::Constant(IrConstant::Float { bits, .. }) => Some(*bits),
-        _ => None,
-    }
-}
-
-/// The relation that holds exactly when `holds`.
-const fn decided(holds: bool) -> crate::semantic::kernel::relation::Relation<crate::semantic::kernel::state::values::ValueId> {
-    if holds {
-        crate::semantic::kernel::relation::Relation::True
-    } else {
-        crate::semantic::kernel::relation::Relation::False
-    }
 }
 
 /// The first place after `point` with an unclaimed step `select` picks,
@@ -442,7 +418,7 @@ fn claim_step(
 }
 
 /// The value of the measure `measure` of the place's first `keep` steps at
-/// `point`.
+/// `point`: a run reference's own where those steps are its referent.
 fn prefix_measure(
     state: &mut State<'_>,
     point: Point,
@@ -450,6 +426,9 @@ fn prefix_measure(
     keep: usize,
     measure: CheckedMeasure,
 ) -> Result<Option<crate::semantic::kernel::state::values::ValueId>, StateFailure> {
+    if let Some(value) = state.referent_measure(point, place, keep, measure)? {
+        return Ok(Some(value));
+    }
     let Some((root, mut path)) = state.place_path(point, place, keep)? else {
         return Ok(None);
     };
@@ -484,6 +463,24 @@ fn bounds_goal(
     let Some(goal) = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0)) else {
         return Ok(Err(Unsupported::OverI128));
     };
+    let site = match subscripted_read(walk, state, point, index, &site) {
+        Some((read, base)) => {
+            if measure == CheckedMeasure::Length {
+                let text = format!("{base}.{}", measure.spelling());
+                // A requirement writes the same text where the entry names
+                // the same length by it.
+                if let Some(entry) = payloads::entry_point(state)
+                    && prefix_measure(state, entry, place, position, measure)? == Some(length)
+                    && payloads::place_named(walk, state, entry, place, position, 0)?
+                {
+                    walk.spelled.entry((length, entry)).or_insert_with(|| text.clone());
+                }
+                walk.spelled.entry((length, point)).or_insert(text);
+            }
+            read
+        }
+        None => site,
+    };
     Ok(Ok(Formed {
         kind: RecordKind::Bounds,
         goal: Goal::relation(goal),
@@ -492,6 +489,30 @@ fn bounds_goal(
         clause: None,
         drafts: Vec::new(),
     }))
+}
+
+/// The read the subscript at `site` belongs to, as the writer wrote it, and
+/// the subscripted place's spelling before the subscript: the node of the
+/// instruction `index` of `point`'s block where its source text ends with the
+/// subscript's own. Its measure at `point` is the length the subscript is
+/// bounded by, which no read of the body need give.
+fn subscripted_read(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    point: Point,
+    index: usize,
+    site: &NodePath,
+) -> Option<(NodePath, String)> {
+    let form = state.form();
+    let text = |path: &NodePath| {
+        let node = form.analysis.nodes.iter().position(|node| node == path)?;
+        walk.context.names.nodes.get(node).cloned().flatten()
+    };
+    let node = form.blocks.get(point.block.index())?.origins.get(index)?.node;
+    let read = form.analysis.nodes.get(node.index())?.clone();
+    let (whole, subscript) = (text(&read)?, text(site)?);
+    let base = whole.strip_suffix(subscript.as_str())?.trim_end();
+    (!base.is_empty() && read != *site).then(|| (read, base.to_owned()))
 }
 
 /// [REF-4] one conjunct of the range formation the record guards: `lo <=

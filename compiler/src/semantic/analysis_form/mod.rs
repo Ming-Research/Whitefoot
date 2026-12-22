@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use super::SemanticCompilerFailure;
 use super::entailment::EntailmentCallee;
-use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType};
+use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrAnalysisTables, IrBlock, IrBlockId, IrCheckedType, IrFunction,
@@ -33,6 +33,12 @@ use crate::ir::{
 pub(crate) struct AnalysisInputs<'a> {
     /// Each function's parameter modes and declared writes, by function id.
     pub(crate) callees: &'a [EntailmentCallee],
+    /// The relations the new formation formed for each function's contract,
+    /// which the new checker's sources read.
+    pub(crate) contracts: &'a super::kernel::sources::contracts::ContractTable,
+    /// The rules the unit is judged under: under the draft's, the new
+    /// checker judges each function's records [`crate::RuleSet::Draft`].
+    pub(crate) rule_set: crate::RuleSet,
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
     /// The resolved state of the standard cancellation source, for the
@@ -40,33 +46,19 @@ pub(crate) struct AnalysisInputs<'a> {
     #[cfg(test)]
     pub(crate) cancel_state: Option<CheckedType>,
     /// The program's nominal declarations, by nominal id, and element types,
-    /// by element id, which the state a compiler test forms walks its paths
-    /// through.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the new checker's state reads them, and only compiler tests form it")
-    )]
+    /// by element id, which the new checker's state walks its paths through.
     pub(crate) nominals: &'a [CheckedNominal],
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the new checker's state reads them, and only compiler tests form it")
-    )]
     pub(crate) elements: &'a [CheckedType],
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "only the new checker's keys and payloads read it, and only compiler tests form them")
-    )]
+    /// The const expressions over const generics, by their id.
+    pub(crate) derived_consts: &'a [DerivedConst],
     pub(crate) names: SourceNames<'a>,
 }
 
 /// The source text the new checker's obligation keys and payloads name a
 /// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
-/// definitions the build supplies [SCOPE-3].
+/// definitions the build supplies [SCOPE-3] and which
+/// instances have their written bodies judged at another.
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the new checker's keys and payloads read it, and only compiler tests form them")
-)]
 pub(crate) struct SourceNames<'a> {
     /// The source text of the node at a path.
     pub(crate) node: &'a (dyn Fn(&NodePath) -> Option<String> + Sync),
@@ -78,19 +70,27 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) module: &'a (dyn Fn(crate::ModuleId) -> Option<String> + Sync),
     /// Whether the build supplies a function instance's definition.
     pub(crate) supplied: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
+    /// Whether the judgments a rule makes of the written body are made at
+    /// another instance of a function's declaration and not at it [FN-2].
+    pub(crate) judged_at_template: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
 }
 
+/// What the new checker gave of one function under the draft's rules: its
+/// fact sources judged by the one derivation, or the state failure that
+/// stopped them.
+pub(crate) type DraftRun = Result<super::kernel::sources::Sources, super::kernel::state::StateFailure>;
+
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
-/// checks it against the phase's invariants. The form is dropped here: until
-/// the analysis reads it, building and checking it is all this does, and,
-/// where a compiler test records, forming its state and keeping it for the
-/// overlap permission.
+/// checks it against the phase's invariants; under the draft's rules the new
+/// checker judges its records over it, and where a compiler test records,
+/// its state is formed and kept for the overlap permission. The form is
+/// dropped here.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
-) -> Result<(), SemanticCompilerFailure> {
+) -> Result<Option<DraftRun>, SemanticCompilerFailure> {
     if function.body.is_none() {
-        return Ok(());
+        return Ok(None);
     }
     let form = build(function, inputs)?;
     if cfg!(debug_assertions) {
@@ -104,9 +104,21 @@ pub(crate) fn check_form(
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
     #[cfg(test)]
-    super::kernel::permission::recording::observe(function, &form);
-    Ok(())
+    super::kernel::permission::recording::observe(function, &form, inputs);
+    Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
+        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY)
+            .map(|(sources, _)| sources)
+    }))
 }
+
+/// Whether the draft check asks, of each goal the new checker proves,
+/// whether its state is contradictory: only a test build keeps the report
+/// of goals that succeed only there, which the pinned repairs are checked
+/// against.
+#[cfg(test)]
+const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Asked;
+#[cfg(not(test))]
+const DRAFT_VACUITY: super::kernel::sources::Vacuity = super::kernel::sources::Vacuity::Unasked;
 
 /// The program tables a build reads, made once from a checked program for
 /// the rewrites that take each function's analysis phase to the run phase.
@@ -115,6 +127,7 @@ pub(crate) struct ProgramAnalysis<'a> {
     constants: &'a [CheckedConstant],
     nominals: &'a [CheckedNominal],
     elements: &'a [CheckedType],
+    derived_consts: &'a [DerivedConst],
 }
 
 impl<'a> ProgramAnalysis<'a> {
@@ -141,23 +154,27 @@ impl<'a> ProgramAnalysis<'a> {
             constants: &data.constants,
             nominals: &data.nominals,
             elements: &data.elements,
+            derived_consts: &data.derived_consts,
         }
     }
 
     /// Builds `function`'s analysis phase, as the checker built it before
-    /// its proof analysis. The build names no source text and no supplied
-    /// definition: only the new checker's keys, payloads and recorded states
-    /// read them, so none is given.
+    /// its proof analysis. The build names no source text, no supplied
+    /// definition, no contract and no rule set: only the new checker's keys,
+    /// payloads, recorded states and judgments read them, so none is given.
     pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
         build(
             function,
             &AnalysisInputs {
                 callees: &self.callees,
+                contracts: &super::kernel::sources::contracts::ContractTable::default(),
+                rule_set: crate::RuleSet::Active,
                 constants: self.constants,
                 #[cfg(test)]
                 cancel_state: None,
                 nominals: self.nominals,
                 elements: self.elements,
+                derived_consts: self.derived_consts,
                 names: SourceNames {
                     node: &|_: &NodePath| -> Option<String> { None },
                     #[cfg(test)]
@@ -165,6 +182,7 @@ impl<'a> ProgramAnalysis<'a> {
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,
+                    judged_at_template: &|_: super::model::FunctionId| false,
                 },
             },
         )
@@ -466,6 +484,7 @@ impl<'a> Builder<'a> {
             .into_iter()
             .map(|block| {
                 Ok(IrBlock {
+                    sources: Vec::new(),
                     parameters: block.parameters,
                     instructions: block.instructions,
                     terminator: block.terminator.ok_or(failure)?,

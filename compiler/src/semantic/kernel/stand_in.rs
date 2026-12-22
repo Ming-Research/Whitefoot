@@ -1,7 +1,7 @@
-//! A stand-in, for the compiler's tests alone, for the fact sources the
-//! derivation's probes and the certificate comparison need. The fact
-//! sources, once #796 answers them by the one derivation, and #474's local
-//! invariant facts replace it, and it is deleted when both have merged.
+//! The compiler's redundancy tests use this stand-in for the facts at
+//! branch conditions. They take certificate verdicts from the fact sources'
+//! walk (`sources`). The stand-in can go once that walk also supplies the
+//! facts and edge relations for the condition checks.
 //!
 //! It walks one function in program order and gives four kinds of fact:
 //! each requirement of the function at its entry, over the parameters'
@@ -11,11 +11,11 @@
 //! the sum or difference of its operands; and after each local invariant
 //! that holds at its point, its relation. A local invariant with no
 //! certificate holds where the derivation proves it, and one with a
-//! certificate where the certificate holds [PRF-1]. Nothing else is a fact.
+//! certificate where the fact sources' walk found its certificate holds
+//! [PRF-1]. Nothing else is a fact.
 //!
 //! Each obligation the walk poses itself is judged with the shortcut on or
-//! off, as the walk is asked; a certificate is judged as the certificate
-//! block judges it, with the shortcut on, which changes no outcome.
+//! off, as the walk is asked.
 //!
 //! In its strict mode, for a fixture, a relation the new formation did not
 //! form or a read the state names no value for is a test failure. In its
@@ -25,13 +25,12 @@
 //! relation each edge of a branch on a comparison row publishes [STATE-2]:
 //! the same comparison the walk adds there.
 
-use super::certificate::recording::{NotPosed, Records};
-use super::certificate::{self, Target};
+use super::certificate;
 use super::derive::problem::integer_range;
-use super::derive::search::Work;
-use super::derive::{Outcome, Shortcuts, add, judge_with};
+use super::derive::{Outcome, Shortcuts, judge_with};
 use super::redundancy::EdgeRelations;
 use super::relation::recording::{FormationRecord, Site};
+use super::sources::Certified;
 use super::relation::{Exact, Formed, Read, Relation, Sum, Written, compare};
 use super::state::facts::Fact;
 use super::state::values::ValueId;
@@ -50,19 +49,12 @@ pub(crate) enum Mode {
     Lenient,
 }
 
-/// What the stand-in reads the written relations and certificates from.
+/// What the stand-in reads the written relations from, and each
+/// certificate's verdict as the fact sources' walk judged it.
 #[derive(Clone, Copy)]
 pub(crate) struct Sources<'r> {
     pub(crate) relations: &'r [FormationRecord],
-    pub(crate) certificates: &'r Records,
-}
-
-/// One local invariant with a certificate, as the walk judged it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Certified {
-    pub(crate) name: String,
-    pub(crate) node: NodePath,
-    pub(crate) verdict: Result<certificate::Outcome, NotPosed>,
+    pub(crate) certified: &'r [Certified],
 }
 
 /// What one walk found.
@@ -70,14 +62,8 @@ pub(crate) struct Walked {
     /// Each local invariant with no certificate, with its outcome at its
     /// point, in program order.
     pub(crate) invariants: Vec<(String, Outcome)>,
-    /// Each local invariant with a certificate, in program order.
-    pub(crate) certified: Vec<Certified>,
     /// The facts the lenient mode skipped.
     pub(crate) skipped: usize,
-    /// The derivation's work over the walk, the joins' bounds included.
-    pub(crate) work: Work,
-    /// The joins' share of it.
-    pub(crate) joins: Work,
 }
 
 /// Walks `form`, the analysis phase of `function`, in the strict mode with
@@ -94,7 +80,7 @@ pub(crate) fn walk(
         function,
         Sources {
             relations: records,
-            certificates: &Records::default(),
+            certified: &[],
         },
         state,
         Mode::Strict,
@@ -133,10 +119,7 @@ pub(crate) fn try_walk_with(
     blocks.sort_by_key(|block| state.rank(*block));
     let mut walked = Walked {
         invariants: Vec::new(),
-        certified: Vec::new(),
         skipped: 0,
-        work: Work::default(),
-        joins: Work::default(),
     };
     let entry = Point {
         block: blocks[0],
@@ -180,7 +163,6 @@ pub(crate) fn try_walk_with(
                         relation(&sum, Written::GreaterEqual, &Sum::constant(low.exact()))?,
                     ]);
                     let judgment = judge_with(state, point, &[], &domain, shortcuts)?;
-                    walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
                         let fact = relation(&Sum::term(result), Written::Equal, &sum)?;
                         state.add(after, Fact::Relation(fact));
@@ -192,31 +174,17 @@ pub(crate) fn try_walk_with(
                         walked.skipped += 1;
                         continue;
                     };
-                    let steps = sources.certificates.steps(&proof.node_path, sources.relations);
-                    if matches!(&steps, Ok(steps) if steps.is_empty()) {
-                        let judgment = judge_with(state, point, &[], &goal, shortcuts)?;
-                        walked.work = add(walked.work, judgment.work);
-                        if judgment.outcome == Outcome::Proved {
+                    if let Some(certified) = sources.certified.iter().find(|certified| certified.node == proof.node_path) {
+                        if matches!(certified.verdict, Ok(certificate::Outcome::Holds)) {
                             state.add(after, Fact::Relation(goal));
                         }
-                        walked.invariants.push((proof.name.clone(), judgment.outcome));
                         continue;
                     }
-                    let verdict = match steps {
-                        Ok(steps) => {
-                            let target = target(sources.relations, &proof.node_path, goal.clone());
-                            Ok(certificate::judge(state, point, &target, &steps)?)
-                        }
-                        Err(not_posed) => Err(not_posed),
-                    };
-                    if verdict == Ok(certificate::Outcome::Holds) {
+                    let judgment = judge_with(state, point, &[], &goal, shortcuts)?;
+                    if judgment.outcome == Outcome::Proved {
                         state.add(after, Fact::Relation(goal));
                     }
-                    walked.certified.push(Certified {
-                        name: proof.name.clone(),
-                        node: proof.node_path.clone(),
-                        verdict,
-                    });
+                    walked.invariants.push((proof.name.clone(), judgment.outcome));
                 }
                 _ => {}
             }
@@ -239,8 +207,6 @@ pub(crate) fn try_walk_with(
             }
         }
     }
-    walked.joins = state.join_work();
-    walked.work = add(walked.work, walked.joins);
     Ok(walked)
 }
 
@@ -279,36 +245,6 @@ pub(crate) fn relation_at(
         "the state names every read of the {site:?} relation at {node:?}"
     );
     Ok(over)
-}
-
-/// The target of the local invariant at `node`, as the stand-in spells it:
-/// the written relation, and each part of a conjunction described in words
-/// between marks, since the stand-in renders no value; the place that owes
-/// the target spells each part with the one renderer of relations.
-pub(crate) fn target(records: &[FormationRecord], node: &NodePath, goal: Relation<ValueId>) -> Target {
-    let spelling = spelling(records, node);
-    let parts = match &goal {
-        Relation::And(parts) => (1..=parts.len())
-            .map(|ordinal| format!("\u{ab}part {ordinal} of `{spelling}`\u{bb}"))
-            .collect(),
-        _ => vec![spelling.clone()],
-    };
-    Target {
-        node: node.clone(),
-        spelling,
-        parts,
-        goal,
-    }
-}
-
-/// The local invariant at `node` as written.
-fn spelling(records: &[FormationRecord], node: &NodePath) -> String {
-    records
-        .iter()
-        .rev()
-        .find(|record| record.site == Site::LocalInvariant && record.node.as_ref() == Some(node))
-        .map(|record| record.spelling.clone())
-        .unwrap_or_default()
 }
 
 /// The stand-in's edge relations: the comparison an integer comparison

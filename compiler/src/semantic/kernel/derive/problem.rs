@@ -14,18 +14,21 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, Relation, SelectedRow};
-use super::super::state::facts::{Fact, Selected};
+use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow};
+use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::literal::{AtomId, Lin, Literal};
+use super::instances::INSTANCES;
+use super::literal::{AtomId, Lin, Literal, Rel};
 use super::number::Num;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrConstant, IrValueId};
-use crate::semantic::model::{CheckedType, IntegerType};
+use crate::semantic::model::{CheckedType, ConstOperation, DerivedConstId, IntegerType};
+
+mod clauses;
 
 /// What one atom of a formed problem stands for.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -120,6 +123,24 @@ pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reach
     }
 }
 
+/// The joins whose conditions guard a fact, each with the arms it excludes,
+/// innermost last.
+type Guards = Vec<(IrBlockId, Vec<usize>)>;
+
+/// The conditions on a range fact are deferred with the clause. Neither
+/// its joins nor the tag of a routed result enter the basis [DER-3].
+struct RangeFact {
+    guards: Guards,
+    route: Option<Fact>,
+    clause: RangeClause<Read>,
+    at: Point,
+    roots: ClauseRoots,
+}
+
+/// A fact with no condition of its own, as the alternatives that hold, and
+/// whether they make the values they name reached.
+type Plain = (Vec<Vec<Literal>>, bool);
+
 /// What a join's choice gathers: each joined value with the value each
 /// input passes, and each guarded fact with the inputs it excludes.
 #[derive(Default)]
@@ -145,6 +166,8 @@ pub(crate) struct Former<'s, 'f> {
     keys: HashMap<Key, AtomId>,
     atom_keys: Vec<Key>,
     bases: HashMap<Base, u32>,
+    /// The value with holes for each base used by a clause.
+    read_keys: HashMap<u32, AtomKey>,
     domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
@@ -152,6 +175,19 @@ pub(crate) struct Former<'s, 'f> {
     /// The cases of each join's choice, by iteration, gathered as its values
     /// are defined and its guarded facts are read.
     joins: BTreeMap<(u8, u32), JoinCases>,
+    /// Each family of the state's facts [OP-17], with the joins whose
+    /// conditions guard it, for step 1 to instantiate.
+    families: Vec<(Guards, FamilySum, FamilySum)>,
+    /// Whether step 1 formed more than [`INSTANCES`] instances of one
+    /// family [DER-2].
+    pub(crate) over_instances: bool,
+    /// Each range clause of the state's facts, with the joins whose
+    /// conditions guard it, for step 1 to instantiate once the problem's
+    /// reads are known ([`Self::range_clauses`]).
+    range_facts: Vec<RangeFact>,
+    /// Each instance a fact states at written values [PRF-2], with the joins
+    /// whose conditions guard it.
+    instances: Vec<(Guards, Instance)>,
     opened: usize,
     /// The counted loop two of whose iterations the problem judges.
     iterations: Option<CountedLoop>,
@@ -170,9 +206,14 @@ impl<'s, 'f> Former<'s, 'f> {
             keys: HashMap::new(),
             atom_keys: Vec::new(),
             bases: HashMap::new(),
+            read_keys: HashMap::new(),
             domains: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
+            families: Vec::new(),
+            over_instances: false,
+            range_facts: Vec::new(),
+            instances: Vec::new(),
             opened: 0,
             iterations: None,
             copy: 0,
@@ -242,7 +283,21 @@ impl<'s, 'f> Former<'s, 'f> {
         self.atom_at(self.copy, key)
     }
 
+    /// The binder and the iteration a value names where it is one of the two
+    /// names of a separation certificate's iterations [PAR-3].
+    fn named_iteration(&self, key: AtomKey) -> Option<(u8, AtomKey)> {
+        let iterations = self.iterations.as_ref()?;
+        let AtomKey::Value(value) = key else {
+            return None;
+        };
+        let position = iterations.names.iter().position(|name| *name == value)?;
+        Some((u8::try_from(position + 1).ok()?, AtomKey::Value(iterations.counter)))
+    }
+
     fn atom_at(&mut self, copy: u8, key: AtomKey) -> Result<AtomId, StateFailure> {
+        if let Some((named, binder)) = self.named_iteration(key) {
+            return self.atom_at(named, binder);
+        }
         let keyed = (self.copy_of(copy, key), key);
         if let Some(atom) = self.keys.get(&keyed) {
             return Ok(*atom);
@@ -261,22 +316,45 @@ impl<'s, 'f> Former<'s, 'f> {
             AtomKey::Tag(value) => (true, value),
             AtomKey::Selector(_) => return Ok(AtomKind::Plain),
         };
+        let Some((base, indexes)) = self.read_base(copy, tag, value) else {
+            return Ok(AtomKind::Plain);
+        };
+        let mut subscripts = Vec::with_capacity(indexes.len());
+        for index in indexes {
+            subscripts.push(self.lin_at(copy, AtomKey::Value(index))?);
+        }
+        Ok(AtomKind::Read {
+            base: self.base_id(base),
+            subscripts,
+        })
+    }
+
+    /// The number of a read's base, given where the problem has none.
+    fn base_id(&mut self, base: Base) -> u32 {
+        let next = u32::try_from(self.bases.len()).unwrap_or(u32::MAX);
+        *self.bases.entry(base).or_insert(next)
+    }
+
+    /// Where `value` is a read of a version along a path with integer
+    /// subscripts, its base, the subscripts left out, and the value of each
+    /// subscript in path order; `None` for any other value.
+    fn read_base(&mut self, copy: u8, tag: bool, value: ValueId) -> Option<(Base, Vec<ValueId>)> {
         let (version, path) = match self.state.node(value).clone() {
             Node::Leaf { content, path } => (Version::Content(0, content), path),
             Node::Header { content, path } => (Version::Content(1, content), path),
             Node::Fresh { content, path } => (Version::Content(2, content), path),
             Node::Entry { root, path } => (Version::Entry(root), path),
             Node::Sub { value, path } => (Version::Below(value), path),
-            _ => return Ok(AtomKind::Plain),
+            _ => return None,
         };
         if !path.iter().any(|step| matches!(step, Step::Index(_))) {
-            return Ok(AtomKind::Plain);
+            return None;
         }
         let mut subscripts = Vec::new();
         let mut holed = Vec::with_capacity(path.len());
         for step in &path {
             if let Step::Index(index) = step {
-                subscripts.push(self.lin_at(copy, AtomKey::Value(*index))?);
+                subscripts.push(*index);
                 holed.push(Step::Index(HOLE));
             } else {
                 holed.push(*step);
@@ -295,35 +373,21 @@ impl<'s, 'f> Former<'s, 'f> {
                 Version::Entry(_) => false,
                 Version::Below(value) => self.varies(value),
             } || self.path_varies(&unsubscripted));
-        let base = Base {
-            copy: if varies {
-                copy
-            } else {
-                0
+        Some((
+            Base {
+                copy: if varies { copy } else { 0 },
+                tag,
+                version,
+                path: holed,
             },
-            tag,
-            version,
-            path: holed,
-        };
-        let next = u32::try_from(self.bases.len()).unwrap_or(u32::MAX);
-        let base = *self.bases.entry(base).or_insert(next);
-        Ok(AtomKind::Read { base, subscripts })
+            subscripts,
+        ))
     }
 
     /// The integer a constant key stands for: an integer literal's value at
     /// its type, a storage row's constant, or a truth literal's tag.
     fn constant_of(&self, key: AtomKey) -> Option<Num> {
-        match key {
-            AtomKey::Value(value) => integer_constant(self.state, value),
-            AtomKey::Tag(value) => match self.state.node(value) {
-                Node::Operation { row, operands } if operands.is_empty() => match self.state.operation_row(*row) {
-                    Some(IrOperation::Constant(IrConstant::Bool(truth))) => Some(Num::from(i128::from(*truth))),
-                    _ => None,
-                },
-                _ => None,
-            },
-            AtomKey::Selector(_) => None,
-        }
+        constant_of(&*self.state, key)
     }
 
     /// What a key stands for in a literal: a constant's integer, since a
@@ -453,45 +517,43 @@ impl<'s, 'f> Former<'s, 'f> {
             guards.push((*join, excluded.clone()));
             inner = fact.as_ref();
         }
+        let (body, route) = match inner {
+            Fact::When { guard, fact } => (fact.as_ref(), Some(guard.as_ref())),
+            _ => (inner, None),
+        };
+        if let Fact::Clause { clause, at, roots, .. } = body {
+            self.range_facts.push(RangeFact {
+                guards,
+                route: route.cloned(),
+                clause: clause.clone(),
+                at: *at,
+                roots: roots.clone(),
+            });
+            return Ok(());
+        }
         let (alternatives, reaches) = match inner {
-            Fact::Selection { value, selected } => {
-                let literal = match selected {
-                    Selected::Tag(tag) => Literal::equal(
-                        &self.lin(AtomKey::Tag(*value))?,
-                        &Lin::constant(Num::from(i128::from(*tag))),
-                    ),
-                    Selected::Integer(integer) => Literal::equal(
-                        &self.lin(AtomKey::Value(*value))?,
-                        &Lin::constant(Num::from(*integer)),
-                    ),
-                    Selected::Other(set) => Literal::excluded(
-                        self.lin(AtomKey::Value(*value))?,
-                        set.iter().map(|member| Num::from(*member)),
-                    ),
-                };
-                (vec![vec![literal]], true)
+            Fact::When { guard, fact } => return self.when(&guards, guard, fact),
+            Fact::Family { when, then } => {
+                self.families.push((guards, when.clone(), then.clone()));
+                return Ok(());
             }
-            Fact::Relation(relation) => (self.alternatives(relation, true)?, true),
-            Fact::Bound { relation } => (self.alternatives(relation, true)?, false),
-            // A clause "when G:", a family and a range clause are facts step
-            // 1 instantiates [DER-1]; it forms no instance of them, so they
-            // add no literal and no rule.
-            Fact::Guarded { .. } | Fact::When { .. } | Fact::Family { .. } | Fact::Clause { .. } => return Ok(()),
+            Fact::Instance(instance) => {
+                self.instances.push((guards, instance.clone()));
+                return Ok(());
+            }
+            Fact::Guarded { .. } => return Ok(()),
+            plain => match self.plain(plain)? {
+                Some(plain) => plain,
+                None => return Ok(()),
+            },
         };
         if guards.is_empty() {
             self.hold(alternatives, reaches);
             return Ok(());
         }
-        let mut premises = Vec::new();
-        for (join, excluded) in &guards {
-            let arms = self.state.arm_sources(*join).len();
-            premises.push(self.selector_is(*join, (0..arms).filter(|arm| !excluded.contains(arm)))?);
-        }
+        let premises = self.join_premises(&guards)?;
         let named = alternatives.iter().flatten().flat_map(Literal::atoms).collect::<Vec<_>>();
-        for (join, _) in &guards {
-            let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
-            self.join_names.entry((copy, *join)).or_default().extend(named.iter().copied());
-        }
+        self.name_at_joins(&guards, &named);
         // A fact under one join's condition is a case of that join's choice
         // [DER-1]; under several, or with several alternatives, it is
         // asserted where its conditions are entailed.
@@ -527,11 +589,204 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
+    /// A fact with no condition of its own as the alternatives that hold and
+    /// whether they make the values they name reached; `None` for one with a
+    /// condition of its own.
+    fn plain(&mut self, fact: &Fact) -> Result<Option<Plain>, StateFailure> {
+        Ok(Some(match fact {
+            Fact::Selection { value, selected } => {
+                let literal = match selected {
+                    Selected::Tag(tag) => Literal::equal(
+                        &self.lin(AtomKey::Tag(*value))?,
+                        &Lin::constant(Num::from(i128::from(*tag))),
+                    ),
+                    Selected::Integer(integer) => Literal::equal(
+                        &self.lin(AtomKey::Value(*value))?,
+                        &Lin::constant(Num::from(*integer)),
+                    ),
+                    Selected::Other(set) => Literal::excluded(
+                        self.lin(AtomKey::Value(*value))?,
+                        set.iter().map(|member| Num::from(*member)),
+                    ),
+                };
+                (vec![vec![literal]], true)
+            }
+            Fact::Relation(relation) => (self.alternatives(relation, true)?, true),
+            Fact::Bound { relation, .. } => (self.alternatives(relation, true)?, false),
+            Fact::Guarded { .. }
+            | Fact::When { .. }
+            | Fact::Family { .. }
+            | Fact::Clause { .. }
+            | Fact::Instance(_) => return Ok(None),
+        }))
+    }
+
+    /// The selector literals that hold where each join in `guards` was
+    /// reached by none of the arms it excludes.
+    fn join_premises(&mut self, guards: &[(IrBlockId, Vec<usize>)]) -> Result<Vec<Literal>, StateFailure> {
+        let mut premises = Vec::with_capacity(guards.len());
+        for (join, excluded) in guards {
+            let arms = self.state.arm_sources(*join).len();
+            premises.push(self.selector_is(*join, (0..arms).filter(|arm| !excluded.contains(arm)))?);
+        }
+        Ok(premises)
+    }
+
+    /// Notes that the facts under the joins of `guards` name `named`, for the
+    /// nearness of each join's choice [DER-1].
+    fn name_at_joins(&mut self, guards: &[(IrBlockId, Vec<usize>)], named: &[AtomId]) {
+        for (join, _) in guards {
+            let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
+            self.join_names.entry((copy, *join)).or_default().extend(named.iter().copied());
+        }
+    }
+
+    /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
+    /// `guard` and the conditions of the joins in `guards` are entailed, one
+    /// instance for each alternative of `guard`. A conclusion of one
+    /// alternative is a rule, as step 4 fires an instance whose premises the
+    /// literals entail; any other is a guarded disjunction, as
+    /// [`Former::fact`] adds one: some premise fails, or some alternative of
+    /// the conclusion holds.
+    fn when(&mut self, guards: &[(IrBlockId, Vec<usize>)], guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
+        let (Some((premises, _)), Some((conclusions, _))) = (self.plain(guard)?, self.plain(fact)?) else {
+            return Ok(());
+        };
+        let joined = self.join_premises(guards)?;
+        let named = premises
+            .iter()
+            .chain(&conclusions)
+            .flatten()
+            .flat_map(Literal::atoms)
+            .collect::<Vec<_>>();
+        self.name_at_joins(guards, &named);
+        for premise in premises {
+            let mut all = joined.clone();
+            all.extend(premise);
+            if let [conclusion] = conclusions.as_slice() {
+                self.problem.rules.push(Rule {
+                    guards: all,
+                    conclusions: conclusion.clone(),
+                    reaches: guards.is_empty(),
+                });
+            } else {
+                let mut cases = all
+                    .iter()
+                    .flat_map(Literal::negation)
+                    .map(|negated| vec![negated])
+                    .collect::<Vec<_>>();
+                cases.extend(conclusions.iter().cloned());
+                self.hold(cases, guards.is_empty());
+            }
+        }
+        Ok(())
+    }
+
+    /// `sum (c0 + c1 * j) * value + k0 + k1 * j` at `j`.
+    fn family_lin(&mut self, side: &FamilySum, j: &Num) -> Result<Lin, StateFailure> {
+        let mut lin = Lin::constant(Num::from(side.constant.0).plus(&Num::from(side.constant.1).times(j)));
+        for (value, c0, c1) in &side.terms {
+            let coefficient = Num::from(*c0).plus(&Num::from(*c1).times(j));
+            lin = lin.plus(&self.lin(AtomKey::Value(*value))?.scaled(&coefficient));
+        }
+        Ok(lin)
+    }
+
+    /// Step 1 for the families [DER-1]: each family "for each integer
+    /// j >= 0, then <= 0 where when <= 0" instantiated at each j that a
+    /// literal of the problem, or of `goal`, compares the fact's value with:
+    /// the j at which the instance's conclusion is that literal, or its
+    /// negation, over the value. The fact's value is the part of `then`
+    /// whose coefficients do not vary with j; a family whose value part
+    /// varies with j, or names no atom, forms no instance. More than
+    /// [`INSTANCES`] instances of one family put the problem over that
+    /// ceiling [DER-2].
+    fn instantiate(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
+        let families = std::mem::take(&mut self.families);
+        if families.is_empty() {
+            return Ok(());
+        }
+        let literals = self
+            .problem
+            .given
+            .iter()
+            .map(|given| &given.literal)
+            .chain(self.problem.choices.iter().flat_map(|choice| choice.alternatives.iter().flatten()))
+            .chain(self.problem.rules.iter().flat_map(|rule| rule.guards.iter().chain(&rule.conclusions)))
+            .chain(goal.iter().flatten())
+            .cloned()
+            .collect::<Vec<_>>();
+        for (guards, when, then) in families {
+            if then.terms.iter().any(|(_, _, c1)| *c1 != 0) || then.constant.1 == 0 {
+                continue;
+            }
+            let value = self.family_lin(&then, &Num::ZERO)?;
+            if value.is_constant() {
+                continue;
+            }
+            // `then` at j is `value + k1 * j`.
+            let step = Num::from(then.constant.1);
+            let mut compared = std::collections::BTreeSet::new();
+            for literal in &literals {
+                for bound in compared_bounds(&value, literal) {
+                    // The instance's conclusion is `value - value.constant <=
+                    // -(value.constant + k1 * j)`: the bound at j.
+                    let offset = bound.neg().minus(&value.constant);
+                    if let Some(j) = offset.div_exact(&step)
+                        && !j.is_negative()
+                    {
+                        compared.insert(j);
+                    }
+                }
+            }
+            if compared.len() > INSTANCES {
+                self.over_instances = true;
+            }
+            let joined = self.join_premises(&guards)?;
+            for j in compared {
+                let premise = Literal::at_most(&self.family_lin(&when, &j)?, &Lin::default());
+                let conclusion = Literal::at_most(&self.family_lin(&then, &j)?, &Lin::default());
+                let named = premise.atoms().chain(conclusion.atoms()).collect::<Vec<_>>();
+                self.name_at_joins(&guards, &named);
+                let mut all = joined.clone();
+                all.push(premise);
+                self.problem.rules.push(Rule {
+                    guards: all,
+                    conclusions: vec![conclusion],
+                    reaches: guards.is_empty(),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Step 2, with each value's type range: opens the definition of every
     /// atom not yet opened, until none is left.
     pub(crate) fn open(&mut self) -> Result<(), StateFailure> {
+        self.open_with(&[])
+    }
+
+    /// Step 2, then step 1's families over the problem's literals and
+    /// `goal`'s, after every definition is added [DER-1], then step 2 for the
+    /// values the instances name.
+    pub(crate) fn open_with(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
+        self.open_values()?;
+        self.instantiate(goal)?;
         self.walk(Opening::All)?;
         self.bypasses()
+    }
+
+    /// Open the values reached so far [DER-1]. Written instances can add
+    /// read atoms between walks. Give each its base's type and definition,
+    /// keeping atom_keys in atom order as the walk adds further values.
+    pub(crate) fn open_values(&mut self) -> Result<(), StateFailure> {
+        for kind in &self.problem.atoms[self.atom_keys.len()..] {
+            let AtomKind::Read { base, .. } = kind else {
+                return Err(StateFailure("a written instance added a non-read atom".to_owned()));
+            };
+            self.atom_keys.push(self.read_key(*base)?);
+        }
+        self.walk(Opening::All)
     }
 
     /// The type range of every atom, with no definition opened [DER-3].
@@ -551,10 +806,38 @@ impl<'s, 'f> Former<'s, 'f> {
             let key = self.atom_keys[self.opened];
             self.opened += 1;
             self.range(atom, key)?;
+            self.capacity(atom, key)?;
             if opening != Opening::Ranges {
                 self.define(atom, key, opening == Opening::All)?;
             }
         }
+        Ok(())
+    }
+
+    /// Only a base accepted by read_base can occur in an instance. Its
+    /// type is independent of the subscripts and at copy 0 it is a leaf
+    /// of step 2.
+    fn read_key(&self, base: u32) -> Result<Key, StateFailure> {
+        let Some(&key) = self.read_keys.get(&base) else {
+            return Err(StateFailure("an instance read has no clause base".to_owned()));
+        };
+        Ok((0, key))
+    }
+
+    /// Open the reads step 1 added after the goal and written instances.
+    /// No new round of instantiation is needed.
+    pub(crate) fn open_reads(&mut self, problem: &mut Problem) -> Result<(), StateFailure> {
+        std::mem::swap(&mut self.problem, problem);
+        for index in self.opened..self.problem.atoms.len() {
+            let AtomKind::Read { base, .. } = &self.problem.atoms[index] else {
+                continue; // An arbitrary binder in a clause goal.
+            };
+            let key = self.read_key(*base)?;
+            let atom = AtomId::try_from(index).map_err(|_| StateFailure("too many atoms".to_owned()))?;
+            self.range(atom, key)?;
+            self.define(atom, key, true)?;
+        }
+        std::mem::swap(&mut self.problem, problem);
         Ok(())
     }
 
@@ -582,6 +865,21 @@ impl<'s, 'f> Former<'s, 'f> {
         let value = Lin::atom(atom);
         self.give(Literal::at_most(&Lin::constant(low), &value), false);
         self.give(Literal::at_most(&value, &Lin::constant(high)), false);
+        Ok(())
+    }
+
+    /// [STATE-2] a read of a window's length is at most the capacity of the
+    /// same window at the same version, wherever the length is read: a
+    /// program's read, a requirement's, a call's or an exit's.
+    fn capacity(&mut self, atom: AtomId, (copy, key): Key) -> Result<(), StateFailure> {
+        let AtomKey::Value(value) = key else {
+            return Ok(());
+        };
+        let Some(capacity) = self.state.capacity_beside(value)? else {
+            return Ok(());
+        };
+        let capacity = self.lin_at(copy, AtomKey::Value(capacity))?;
+        self.give(Literal::at_most(&Lin::atom(atom), &capacity), false);
         Ok(())
     }
 
@@ -741,6 +1039,13 @@ impl<'s, 'f> Former<'s, 'f> {
                     self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
                 }
             }
+            Node::DerivedConst(id) => {
+                if matches!(key, AtomKey::Value(_))
+                    && let Some(computed) = self.derived_const(copy, id)?
+                {
+                    self.give(Literal::equal(&this, &computed), true);
+                }
+            }
             Node::Operation { .. } => {
                 if let Some(constant) = self.constant_of(key) {
                     self.give(Literal::equal(&this, &Lin::constant(constant)), true);
@@ -749,6 +1054,31 @@ impl<'s, 'f> Former<'s, 'f> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// What a const expression over const generics computes, exactly in every
+    /// instance [CONST-1]: `+`, `-`, and `*` by a constant. A quotient, a
+    /// remainder and a product of two const generics are no affine sum, so
+    /// such an expression is one value of which nothing else is known.
+    fn derived_const(&mut self, copy: u8, id: DerivedConstId) -> Result<Option<Lin>, StateFailure> {
+        let derived = self
+            .state
+            .types()
+            .derived_consts
+            .get(id.0 as usize)
+            .copied()
+            .ok_or_else(|| StateFailure(format!("no const expression {id:?}")))?;
+        let left = self.state.const_argument(derived.left)?;
+        let left = self.lin_at(copy, AtomKey::Value(left))?;
+        let right = self.state.const_argument(derived.right)?;
+        let right = self.lin_at(copy, AtomKey::Value(right))?;
+        Ok(match derived.operation {
+            ConstOperation::Add => Some(left.plus(&right)),
+            ConstOperation::Subtract => Some(left.minus(&right)),
+            ConstOperation::Multiply if left.terms.is_empty() => Some(right.scaled(&left.constant)),
+            ConstOperation::Multiply if right.terms.is_empty() => Some(left.scaled(&right.constant)),
+            ConstOperation::Multiply | ConstOperation::Divide | ConstOperation::Remainder => None,
+        })
     }
 
     /// Each join's one choice [DER-1]: for each input, the selector at that
@@ -832,3 +1162,59 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 }
 
+/// The integer a constant key stands for in `state`: an integer literal's
+/// value at its type, a storage row's constant, or a truth literal's tag.
+pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
+    match key {
+        AtomKey::Value(value) => integer_constant(state, value),
+        AtomKey::Tag(value) => match state.node(value) {
+            Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(*row) {
+                Some(IrOperation::Constant(IrConstant::Bool(truth))) => Some(Num::from(i128::from(*truth))),
+                _ => None,
+            },
+            _ => None,
+        },
+        AtomKey::Selector(_) => None,
+    }
+}
+
+/// The bounds `B` at which `x <= B`, `x` being `value` without its constant,
+/// is `literal` or its negation, where `literal` compares that expression
+/// with a constant: a bound gives the one of its side, an equality or a
+/// disequality with `c` gives `c` and `c - 1`.
+fn compared_bounds(value: &Lin, literal: &Literal) -> Vec<Num> {
+    let (Some((first, along)), Some((literal_first, against))) = (value.terms.first(), literal.lin.terms.first())
+    else {
+        return Vec::new();
+    };
+    if *first != *literal_first || value.terms.len() != literal.lin.terms.len() {
+        return Vec::new();
+    }
+    // `literal.lin` is `(p / q) * x + k` where every term is proportional.
+    let (p, q) = (against, along);
+    if !value
+        .terms
+        .iter()
+        .zip(&literal.lin.terms)
+        .all(|((atom, a), (other, b))| atom == other && b.times(q) == a.times(p))
+    {
+        return Vec::new();
+    }
+    // Times q * q > 0: `alpha * x + beta`.
+    let alpha = p.times(q);
+    let beta = literal.lin.constant.times(q).times(q);
+    match &literal.rel {
+        Rel::Le if alpha.is_positive() => beta.neg().div_floor(&alpha).into_iter().collect(),
+        Rel::Le => beta
+            .div_ceil(&alpha.neg())
+            .map(|least| least.minus(&Num::ONE))
+            .into_iter()
+            .collect(),
+        Rel::Eq | Rel::Ne => beta
+            .neg()
+            .div_exact(&alpha)
+            .map(|c| vec![c.clone(), c.minus(&Num::ONE)])
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}

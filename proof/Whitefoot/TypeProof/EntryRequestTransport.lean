@@ -64,15 +64,17 @@ private theorem expand {pt : Point} {s : Site} {ws : List TyW} {xs : List Argume
     rw [h.group] at hg
     rw [h.keeps (fun z => elabTy z pt s (.name q n :: rest)) (fun _ => tyEq ..)] at ht
     exact .nominal _ _ _ _ _ _ _ _ _ _ _ hg hw ht (ih h)
-  | formal sc pt s q j hj =>
-    rw [h.binders] at hj
-    exact .formal _ _ _ _ _ hj
-  | function sc pt s q n rest items r args hn hr hw _ ih =>
-    rw [h.binders] at hn
-    rw [h.keeps (fun z => fnTarget z q pt s) (by
-      intro z
-      simp only [fnTarget, lookupEq])] at hr
-    exact .function _ _ _ _ _ _ _ _ _ hn hr hw (ih h)
+  | formal sc pt s q a rest qualifier j hq hj =>
+    rw [h.keeps (fun z => fnArgTarget z q pt s qualifier) (fun _ => fnArgTargetEq ..)] at hj
+    exact .formal _ _ _ _ _ _ _ _ hq hj
+  | function sc pt s q n rest items target r args ht hr valid hw _ ih =>
+    rw [h.keeps (fun z => fnArgTarget z q pt s) (fun _ => fnArgTargetEq ..)] at ht
+    rw [h.keeps (fun z => target.takesArguments z) (fun _ => takesArgumentsEq ..)] at valid
+    exact .function _ _ _ _ _ _ _ _ _ _ ht hr valid hw (ih h)
+  | boundMember sc pt s q r b j src args selected ht hs _ hp kind ih =>
+    rw [h.keeps (fun z => fnArgTarget z q pt s) (fun _ => fnArgTargetEq ..)] at ht
+    obtain ⟨src', hs', _⟩ := h.scope hs
+    exact .boundMember _ _ _ _ _ _ _ src' _ _ ht hs' (ih h) hp kind
   | binding sc pt s q r b bsc target items dst args entries hg hs hw hb _ hk hm _ ih ie =>
     obtain ⟨bsc', hs', same⟩ := h.scope hs
     obtain ⟨dst', hb', sameDst⟩ := same.binding hb
@@ -140,16 +142,13 @@ private theorem forwardsEq (sc : NameScope) (i : Nat) (g : Modules.Generic) :
   simp only [forwards, scDecl, bindersEq]
 
 private theorem bodyEq (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
-    referentBody (inScope [] sc) pt s w = referentBody sc pt s w := by
-  unfold referentBody
+    referentItems (inScope [] sc) pt s w = referentItems sc pt s w := by
+  unfold referentItems
   cases w with
   | nil => rfl
   | cons t rest =>
     cases t <;> try rfl
-    rename_i q n
-    cases n with
-    | zero => rfl
-    | succ n => cases n <;> simp only [lookupEq]
+    simp only [lookupEq]
 
 private theorem constantsEq (sc : NameScope) :
     constantSources (inScope [] sc) =
@@ -162,7 +161,7 @@ private theorem constantsEq (sc : NameScope) :
   rw [List.map_filterMap]
   congr 1
   funext pl
-  simp only [lookupEq, scProgram, scL3, show (inScope [] sc).pr = sc.pr from rfl, inventoryScopeEq]
+  simp only [lookupEq, constantScope, scProgram, scL3, scPr, inventoryScopeEq]
   split <;> simp only [Option.map_map, Function.comp_def, Option.map_none]
 
 include hr
@@ -176,7 +175,7 @@ private theorem itemsEq (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
   simp only [items, bodyEq, readerEq _ _ _ _ hr]
 
 private theorem membersEq (sc : NameScope) : members read (inScope [] sc) = members read sc := by
-  simp only [members, scDecl, groupScopeEq, through_map, itemsEq hr, forwardsEq]
+  simp only [members, memberInputs, scDecl, groupScopeEq, through_map, itemsEq hr, forwardsEq]
 
 private theorem usesEq (sc : NameScope) : uses read (inScope [] sc) = uses read sc := by
   simp only [uses, callsEq hr, membersEq hr, scDecl, written, itemsEq hr, constructions,
@@ -206,7 +205,8 @@ private theorem demandsEq (hu : (withEntries p []).unitModules = p.unitModules) 
     demands pr l3 (withEntries p []) s a =
       (demands pr l3 p s a).map (NominalDemand.inProgram (withEntries p [])) := by
   have hn : (withEntries p []).nominals = p.nominals := by
-    simp only [Modules.Program.nominals, hu, (sameData p []).recordsOfEq, viewEq]
+    simp only [Modules.Program.nominals, nominalsFrom, moduleDecls, hu,
+      (sameData p []).recordsOfEq, viewEq]
   rw [demands, demands, List.map_flatMap]
   congr 1
   funext b

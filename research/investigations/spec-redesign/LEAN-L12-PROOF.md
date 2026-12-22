@@ -394,8 +394,10 @@ view [PAR-2], even on a range with zero or one iteration. The comparison
 of different paths stays the existing judgment.
 
 The other corrections concern the member proof. `Env.inOrder` alone keeps
-the orders that `stepBy` tests. Use `env.inOrder.unordered` for the solo
-execution only, keeping the actual launch, outcomes and values [EXEC-7].
+the orders that `stepBy` tests. Use `env.inOrder.unordered` without the
+host's termination for the solo execution only (`Env.solo`), keeping the
+actual launch, outcomes and values [EXEC-7]. The termination's count of
+host effects [HOST-2] also counts strands that do not run there.
 Require the places of each successful solo step to be selected by its
 frame [REF-1, WAIT-3] and covered through the active enclosing members
 [PAR-1], including accesses from the next step after any solo prefix.
@@ -703,7 +705,8 @@ a mark can start absent or with a typed value. Both executions obey
 the name restriction. This rules out naming a copy directly. The
 field example below shows why the destination of a redirected access
 also matters. The proof that the in-order execution follows those rows,
-using protection of the other locations, belongs to #1130 and #1131.
+using protection of the other locations, belongs to the single-child
+replay (#1165) and the ordered replay (#1158) in section 7.
 
 ### The local simulation for the member statement
 
@@ -795,8 +798,8 @@ left two goals in the final slot comparison. The [second check](https://github.c
 passed after expressing that comparison through the parent's width.
 The [checked lemmas](https://github.com/Ming-Research/Whitefoot/blob/b48b927a47dedae2abba41b2b9c8972e0f4f6be8/proof/Whitefoot/ConcurrencyProof/MemberPlaces.lean)
 are in `Kernel.MemberPlaceProbe` at that revision. They prove the local
-implications below. The applications to arbitrary reachable steps are
-proof proposals. No instance here refutes `MemberPlacesStable`.
+implications below. At that revision the applications to arbitrary reachable
+steps were proposals. No instance here refutes `MemberPlacesStable`.
 
 **Two machines.** `different_runs` takes two `AccessCovered` proofs.
 Each machine must list the other direct member of the common launch.
@@ -820,33 +823,76 @@ control and `startMembers` for the destinations. Keep the inherited
 suffix through nested launches. At a waiting starter the relevant
 redirect list is the starter's, before the new children.
 
-The application still needs the actual common launch and the two
-indices. Extract `pairOk` from `runPermits` using the launch length,
-or from `loopPermits`. For a certified loop use
+**Ordinary places (#1121).** In `MemberOrdinaryPlaces.lean`, `protect`
+gets the common launch and the two indices from `MemberHistory.outside`.
+`differentRuns` compares the prospective cover with the cover of the
+actual write or consumption at that launch. `permittedPairs` extracts
+`pairOk` from `runPermits` using the launch length, or from `loopPermits`.
+For a certified loop it uses
 `steps_hold_of_certificate` and `pairOk_of_firstOverlapping_none`
 in `ConcurrencyProof/Judgments.lean`, with the same relations in
 `SeparationSound`. Obtain the cell and its denotation from
 `SitesFaithfulIn`. Specializing `PermissionSeparates` would require
 both events to occur in one trace, which a launch target need never do.
 
+An activation can start or end without a write to the observed binding.
+`advances` in `MemberOrdinaryControl.lean` accounts for each successful
+step of a strand or of the host, including a starter dropping completed
+children's activations and a discarded result's queued activation drop.
+The host's production writes only at places the waiting strand's row
+selected, which `RowsStayLocalIn` makes local to that strand. A
+termination cannot lie on the path, because the member's endpoint has not
+ended. Each changed activation's origin extends the stepping origin. In
+the sibling case this makes the binding private to the other branch,
+which the prospective cover excludes.
+
+Across contexts, `onPath` in `MemberOrdinaryPath.lean` first proves that
+member records and context identities persist. A second induction uses
+the contexts at the endpoint to classify references, saved destinations,
+queued releases and redirects along the path. A started context receives
+only values. The proof tracks the holder of shared state, uses the handle
+count at each step to keep held objects live and rules out a second
+holder at atomic entry. Thus an outside context can neither change an
+ordinary binding the member can reach nor write its held state.
+
+`pending` selects the possible write in each cell's reduction accesses
+at the launch, using the starter's redirects. It applies `protect` to
+every outside step from the launch result to the waiting position.
+This covers the old value read by an operation with no contributions
+and a mark that issues no write.
+
 **An empty slot.** The example after `put_exists` reads slot 1 of
 aggregates with two vacant slots and with just one. Both lookups give
 `none`. Only the former slot exists. This compares two stores, with
-no assertion that an outside step connects them. `put_shape` proves
-that a successful update preserves occupancy and child count wherever
+no assertion that an outside step connects them. `put_held` in
+`ConcurrencyProof/MemberPlaceFrame.lean` proves that a successful update
+preserves the shape, occupancy, heap bit, tag and child count, wherever
 the written path does not cover the observed path. This includes the
 proper ancestors of a changed field. Applying it to every prefix and
 the last index proves `put_exists` without assuming the parent value
 unchanged. It uses the single-part update lemmas in
 `OpProof/WindowFacts.lean`.
 
-For a step outside the footprint, `FrameWrites` gives equality of
-lookups below the place by downward closure of separation. To give the
-other conjunct of `PlaceAgrees`, compose `put_exists` along the actual
-updates, keeping their emitted writes. Account separately for
-`setRoot`, argument binding and activation drops. At a binding root
-compare activation membership even if no value is present. This leaves
-the three existing frame statements unchanged.
+With existence, `put_observe` keeps `Store.observe` at every path a write
+does not cover. Equal observations at every path under a place give
+`PlaceAgrees` there (`observe_agrees`), without assuming `FrameWrites`.
+
+`Progress` follows the trace suffix from the start of one step. Each
+store update keeps the observation of every path that no write or
+consumption in that suffix covers, for roots live at both ends. A place
+outside the footprint has no such write at or below it, since a write
+covering a path under it would overlap it (`ov_apart_of_covers`), so
+`Progress.finish` gives its agreement. Within a step the activation
+and child counters only grow. Each binding that a call, a tail transfer,
+a start or a member begins is therefore outside the set live on entry,
+even after an earlier drop in the same step. A return, a join or an owed
+drop removes only bindings of the activations it drops. Outside the
+footprint activation membership is unchanged, and `RootsExist` ensures
+that a binding absent at both ends holds no value at either end. The walk
+over every kind of step (`StepWalk`, `HostWalk`) carries `Progress`
+through a step of any source. This includes the host's production of an
+outcome, whose writes are recorded events marked as the host's, and its
+termination, which changes no store.
 
 **Earlier reads.** `selected_live` inducts on `SelectsHandle`. Its base
 requires agreement at the selected binding or held state. Its frozen
@@ -1051,8 +1097,9 @@ paths to this endpoint.
 uses `MemberRetained`. Under `OutsidePreserves`, frozen values agree
 while neither machine records the object's life as ended, even when
 the current frame cannot select them. This preserves agreement across
-a change of frame. Ordinary places, held state and private words keep
-their existing tests. `MemberNeeds` still uses `MemberStorage` for
+a change of frame. Ordinary places and held state keep their existing
+tests. Words were first kept by their confinement at the isolated machine;
+#1602 compares them by lifetime too (section on #1162, **What #1602 found**). `MemberNeeds` still uses `MemberStorage` for
 prospective selection. In the fixture `afterPosition` uses the same
 candidate. The separate `protectedLive` check rules out a difference
 at a protected live frozen value even without a current selection.
@@ -1068,7 +1115,7 @@ at a source gives an actual stored handle under the same root by
 `Store.handleAtRoot`. `MemberResources` gives a live object and
 `HandlesCountedIn` gives positive multiplicity. For `frozenAccess`,
 `HandleSources` supplies earlier reads and the isolated `liveRoot`.
-`FrozenRetained.of_handle` combines the two lifetime facts at each
+`ObjectRetained.of_handle` combines the two lifetime facts at each
 frozen link. For `shareSource` the selection uses the whole row's reads.
 The place proofs of section 7 supply protection against outside writes.
 
@@ -1242,10 +1289,11 @@ the target starts absent, beyond the initial `Owned` argument of
 `MarkRecombines`. Distinct reached targets and fresh activation names
 must preserve later targets and copies throughout `reduceCells`.
 
-In the other direction #1131 must supply `JoinSegments` from the
-two-start comparisons and #1130's replay. Each segment runs on the
-starter and gives a link for each cell between the same two boundary
-machines. `JoinSegments.chain` projects a column of these links.
+In the other direction #1163 supplies `JoinSegments` from the
+two-start comparisons and the single-child replay (#1165). Each
+segment runs on the starter and gives a link for each cell between
+the same two boundary machines. `JoinSegments.chain` projects a
+column of these links.
 `memberJoinFrom_of` rewrites its initial value by `JoinOrdered.initial`
 and applies `JoinReduced.endpoint` to recover the storage comparison.
 
@@ -1255,6 +1303,385 @@ storage and origin comparison after all the children. They meet at a
 single committed successor. The first ordinary step uses the restored
 position and the source premises at that successor. A successful
 join alone supplies no such premises.
+
+### Cleanup during the replay of one child (#1130)
+
+Does the storage comparison in `JoinReplayed.other` follow from
+`MemberFacts` and the launch and entry conditions at a ready join?
+Compare two runs of the same rows with a different initial value of
+one cell. Let the second child end the last handle on the starter
+while neither child ends it in isolation. Check whether the starter's
+remaining frame can select a frozen root consumed by that cleanup,
+outside the isolated footprint. A failed launch, an inadmissible
+copy start, a violation of any prefix premise or another eligible
+return that preserves the root would invalidate the example.
+
+The probe uses the quantifier over lawful families, as in the field
+example above. Its three values stand for 0, 1 and 2 under addition
+saturating at 2. Represent 2 by a handle of the frozen object. This
+tests the Lean interface. The draft's operation table does not give
+that operation. Compare 0 and 1 on entry with a contribution of 1.
+Check the handle count while the object lives and the validity of
+stored handles separately, including after the end of life.
+
+**An instance of the old premises.** In
+[`Probe.MemberOrigins.Replay`](../../../proof/Fixtures/MemberOrigins.lean)
+the root takes a one-iteration loop. Its member Y = [0] creates the
+frozen value F holding 7, moves its handle into a frozen box A and
+shares A. Y then starts two children P = [0,0] and Z = [0,1], each
+with one handle of A. P releases its handle and returns. Z releases
+its handle, reads Y's cell C through a reference, adds one and returns.
+All walks are `Owned.handles`. The actual endpoint is **before** Y
+joins. The question asks about that prefix without any premise on a
+committed successor.
+
+| At Z's turn or return, starting C at 1 | A handles | F value | C or Z's copy |
+| --- | ---: | --- | --- |
+| Actual launch | 2 | 7 | 0 |
+| Actual ready join, P ran first | 0 | absent | 1 |
+| Isolated Z after starting its copy at 1 | 1 | 7 | handle of F |
+| Y after P, just before Z | 1 | 7 | 1 |
+| Y just after Z | 0 | absent | handle of F |
+
+The [first probe](https://github.com/Ming-Research/Whitefoot/actions/runs/49019600486/job/150777798717)
+failed both assertions at input 1, preservation and stored-handle
+liveness. It also failed a separate reverse-order assertion discussed
+below. The [retained checks](https://github.com/Ming-Research/Whitefoot/actions/runs/49020408822/job/150780434656)
+passed with the exact failed comparison and dead handle required at
+1, both positive at 0, and the two reverse-order paths checked
+separately. Every prefix of Y's solo run through completion passes
+the live-object count check at both inputs. The checks exercise
+finite machine paths. The argument for the quantifiers of
+[the statement](../../../proof/Whitefoot/ConcurrencyLemmas.lean)
+and [its premises](../../../proof/Whitefoot/Concurrency.lean) is as follows.
+
+* Use `takeAll` with open orders and no exhaustion. No context starts.
+  The outer loop has no external accesses. Only Z's view lists C,
+  with the one identity row and its old read. Its partner lists
+  nothing. Interpret only the path C, as Y's binding. The path judge
+  does not separate C from itself. No other index has an accumulation.
+  Both launches fit. Each program access is private to its enclosing
+  taken member, including Z's copy, and the reduction accesses at
+  launch reach Y's own initialized binding. Both targets and copy
+  accesses meet the one-cell checks, with empty suffixes. There are
+  no waits, word effects, reserved operands or nonlocal selections.
+  The share reads the handle and Z has the reference in its frame.
+* The root takes one step and Y takes four. P and Z take three and
+  seven respectively on the displayed schedule. Each step increments
+  its strand's count. No steps of other strands or longer paths can
+  reach that endpoint. On every interleaving through it the counted
+  handles are the ones in the store. All end-of-life steps have no
+  receiver and a live object at count zero with its root and walk.
+  Releasing A's root ends F's handle. Both root consumptions follow
+  the corresponding end of life on that strand. Thus the releases
+  of the children's bindings need program cover and those of the
+  two objects do not.
+* Running Y alone from its actual birth executes both children in
+  order. Y consumes C in the continuation and can return even if C
+  holds a dead object's handle. Each child alone from the inner
+  launch returns after three steps with one A handle still present.
+  These are all births. For Y there is no copy to vary. For P and
+  Z the actual and reinstalled starts exhaust 0, 1 and the handle.
+  `lawful` proves the algebra on this set. The same release and walk,
+  points, accesses, counts, objects and non-copy values occur at
+  each corresponding prefix. At return P contributes 0, Z contributes
+  1, and the return check excludes the copy. Comparison through the
+  identity start gives every pair in `MemberSite.Contributions`.
+* Pause Y at the very same machine in both paths before the inner
+  launch. Only descendants of Y step from that launch to the ready join.
+  Each actual child has the control of its isolated return from the
+  identity start. The extra cleanup steps change only the step count
+  in that comparison of strands. The origin counts and activations
+  agree. A completed child's isolated frames select no frozen object.
+  The only binding differences are the other child's consumed handle
+  and, for P, the other child's changed copy. The other child's own
+  step witnesses failure of `OutsidePreserves` wherever such a change
+  breaks agreement. This supplies the completed positions required
+  by `MemberWaiting`.
+* The in-order launch binds the same two fresh activations with the
+  same arguments above Y's continuation. The ids, indices, counts
+  and keys are the ones from the taken launch with only the choice
+  changed. P's three steps expose Z's frame and leave its arguments
+  and counts untouched. At this point C exists and holds the varied
+  start. Z's other isolated accesses are to its handle and reference,
+  equal in the two stores. This gives `JoinReplayInput`.
+
+**The failed implication.** From this point `stepBy` on Y is a
+function. Z's frame remains until the return. The next step after
+the return would have Y's origin, outside Z's subtree. Thus the only
+candidate drops exactly Z's activation and exposes Y's continuation.
+Its target matches the varied copy and the origin counts agree.
+The whole root of F is separate from C and from Z's bindings. No
+isolated access even overlaps it. Yet Y's remaining frame selects F
+directly through C by `SelectsHandle.selected`, which checks the
+stored handle without checking liveness. So `MemberStorage` includes
+the root and the first clause of `JoinReplayed.other` requires 7 to
+equal absence. The second clause imposes nothing for F. The other
+program write outside the copy consumes Z's own binding, excluded at
+return. With initial value 0 the target holds 1 and selects no F.
+
+**The reverse order.** In `earlierEnd` one handle stays with an outer
+sibling when Y runs alone. On the actual path the sibling ends it
+before Y starts the inner site. Now the first child alone releases
+the frozen root and the starter retains it. The consumption is in
+`InFootprint` and `objectReleaseAt` excludes it from the program-write
+clause. A check of this first return must keep the second child's
+frame above the continuation. The first probe expected just the
+continuation.
+
+**The correction (#1130).** Keep the full storage conclusion and
+the same replay inputs. Apply two existing ownership facts to each
+solo prefix of an actual member, including the starter.
+`MemberFacts.soloHandles` takes each `MemberStart` at the prefix and
+follows `StepsAlone` under `env.solo` from that very launch, with no
+restriction on the executing frame's origin. At every machine it
+requires `StoredHandlesLive`, the stored-handle liveness clause of
+`MemberResources` under a name of its own, and `HandlesCountedIn`.
+These facts concern one machine each. They impose no equality of
+counts between executions. The concurrent realization in L14 still
+owes them from EXEC-2 and ownership. The live count alone misses the
+example, because the extra handle appears after F dies. The count
+also has a separate use in the proof route below. The fixture checks
+that `storedLive` decides `StoredHandlesLive`, so Y's solo path at
+input 1 leaves `MemberFacts` unsatisfiable at every machine after its
+birth, and reads both facts at an arbitrary solo prefix.
+
+Comparing frozen roots in `JoinReplayed.other` by lifetime, as
+`MemberRetained` compares member positions since #1033, would also
+remove the example without the liveness half. It was not taken. The
+fresh-object argument below needs the solo counts anyway, the
+liveness half rests on the same ownership argument that no step
+manufactures a handle, and the ordered replay (#1158), whose
+`JoinPrefix` takes `JoinReplayed` as it is, would take a different
+input.
+
+This leaves the actual ownership and pending-walk requirements in
+place. It avoids imposing ownership on every synthetic copy start,
+which can install a value without moving it out of another place.
+Restricting the cell algebra would exclude this example but would
+still leave the starter's held state and stored handles to account
+for during cleanup. Ignoring a selected root at return would lose
+the storage comparison used after a join. Requiring equal cleanup
+would lose the reverse-order execution as well as ordinary last
+releases by later children.
+
+**Proof route to check.** Extend Y's supplied birth through the
+actual inner launch to the ready join to apply the new premise.
+On the solo side append the in-order launch and earlier children
+to the supplied path. For Z use the actual copy start as the other
+start in `MemberSite.Contributions` at each varied prefix. Steps of
+Z increment its step count, so equal strand records identify the
+corresponding prefix of the unique actual-start solo path. Use that
+path for ownership, transferring trace and object facts only where
+the two-start comparison gives them.
+
+Distinguish objects present on entry from those created in Z's
+frames. For a frozen object present on entry no comparison of the
+two executions' lifetimes is needed. `FrozenRootKept`, proved in
+`MemberObjectPlaces.lean` from the step law, says that along any
+path, under any inputs and isolated or not, from a machine at which
+the object exists to one at which it has not died, its root keeps
+its value. A surviving selection of a frozen value at the return
+names a live object by stored-handle liveness, also through
+intermediate fields, so its root on the starter is the one on entry.
+On each solo path a held state keeps its holder in a paused
+ancestor. The count includes that holder even between the last
+explicit handle end and an end of life. A private word in
+`MemberStorage` already requires liveness. The replay's position
+therefore carries lifetime evidence only for objects born in Z's
+subtree. `FrozenNeverChanges` [SHARE-1] is the instance of
+`FrozenRootKept` with one environment and an empty first segment.
+
+For the clause about a program write, a creation can itself be such
+a write. Track the new objects' records and released values across
+the two paths. On the two solo paths from actual births, a release
+of an old root cannot end a handle of a new object. No such handle
+exists on entry, an old frozen value or unheld state cannot acquire
+one, a held state cannot end, and a word update cannot install one.
+Apply the live count immediately before
+and after the old root consumption. An end would decrement the new
+object's count without removing a corresponding handle, even when it
+decrements to zero, since the end of life is a later step. For the
+varied path transfer this exclusion through the equal trace, without
+assuming equality of stored walks across different starts.
+
+Match the program releases and the cleanup of new objects while
+allowing old-object steps on either side. During a stretch of pending
+work order the pair (number of live objects, number of pending
+releases) lexicographically. A successful end of life decreases the
+first component. A release decreases the second and can queue only
+ends of life. Use solo definedness to advance the starter, with no
+termination assumption on user code. The count argument, the
+freshness invariant and this simulation remain proof obligations.
+
+### Comparing an enclosing record (#1131)
+
+Can a child fill a vacant mark slot, write an ordinary field of the
+same record and leave a later reader the other field? In
+`NestedField.besideMark` in `proof/Fixtures/MemberSteps.lean`, compare
+the whole record at three boundaries. Before the actual join only the
+ordinary write should be in the record. After the join and at the
+starter's in-order continuation both writes should be there. Check that
+the reader can run from the inner launch and after the writer. Moving
+the read onto the ordinary write should lose permission [PAR-1].
+Failure at a permitted read or a difference in the final records would
+rule out composing disjoint field updates this way.
+
+The [contrary assertions](https://github.com/Ming-Research/Whitefoot/actions/runs/49020133759/job/150779525106)
+failed at the conflicting permission, equal existence bits and loss
+of the ordinary write. The [positive check](https://github.com/Ming-Research/Whitefoot/actions/runs/49020131139/job/150779516708)
+passed. The initial record has a vacant slot, 4 and 5. At readiness
+the slots contain no value, 9 and 5. Both continuations have 1, 9 and
+5. The vacant slot and the first index past the end both give `none`,
+but only the former exists. The permission check for a read of field 1
+changes the view alone. The executable reader reads field 2.
+
+**Proposed invariant.** Keep the same list of completed segments for
+all cells. At a cut after some entries retain the remaining frames and
+arguments, counts beneath each remaining origin, and the existence and
+legal optional value of each reached target. For each remaining child
+keep agreement with its launch at every non-copy program access of its
+isolated return. The two-start comparison in `MemberSite.Contributions`
+preserves the trace and object records. Changing the copy roots does
+not change those other places. This lets the proof establish the access
+condition before choosing the next vector of copy values.
+
+For ordinary places use one observation at each path. Record its
+existence separately. Retain an empty slot, a scalar or reference in
+full, or an aggregate's heap bit, tag and number of slots. Equal
+observations at every path under a place reconstruct its lookup by
+induction over the value and parts. The width alone would lose the tag
+and heap bit. A write strictly below the path preserves this observation
+by `Owned.setAt` and `Parts.set?` in `proof/Whitefoot/Value.lean`.
+The width and existence argument in the [earlier probe](https://github.com/Ming-Research/Whitefoot/blob/b48b927a47dedae2abba41b2b9c8972e0f4f6be8/proof/Whitefoot/ConcurrencyProof/MemberPlaces.lean)
+is a starting point. Binding existence also needs activation membership.
+
+At an ordinary path outside the child activations, use the agreed
+target for a path at or below a reduction. Otherwise compare the
+program writes covering the path, on both the actual interval and
+the isolated child executions. Separation must identify at most one
+child responsible for such writes. Restrict the starter's protection
+to the child interval and prove protection against its siblings there
+before applying the child's position. If only one execution writes,
+use preservation in the other one. Without a covering write the
+observation stays as it was after the launch row, including at an
+ancestor of several updated fields. Drops of the child activations
+are compared separately. This argument needs the real steps.
+`JoinReplayed.other` alone says nothing about an ancestor's tag after
+a field write. A proof must track writes on the replay path, mapping
+copy suffixes by `Cell.copyAccess`, and account separately for object
+cleanup. The finite example does not prove that frame property.
+
+### A handle selected after an inner join (#1131)
+
+Does protecting a frozen object's value from steps outside the starter
+suffice for the storage comparison in `JoinOrdered.control`? The frozen
+case of `MemberStorage` follows a handle from any frame, including through
+a reference whose target the frame never reads. `OutsidePreserves` tests
+the place being compared. The binding that holds the handle and the
+object's value are different places [EXEC-2].
+
+Compare two schedules of `JoinHandle.script` in
+`proof/Fixtures/MemberOrigins.lean`. The starter gives one handle to its
+only child. The starter and an outer sibling have references to the
+binding holding the other handle. Only the sibling uses its reference.
+In one schedule it ends that handle between the inner launch and the
+child's release. In the control it takes no step. Run the child alone
+from the inner launch and the starter alone from the outer launch.
+
+Reject the proposed comparison if the child cleans up the object, the
+starter alone still selects its value at the continuation and the outer
+sibling changed only the handle binding. A missing launch, a stuck step,
+a failed premise or a difference in the control would invalidate this
+witness. Check the finite runs separately from the argument about all
+paths to the same machine and the quantifiers of the shared statements.
+
+**Machine evidence.** In the [first check](https://github.com/Ming-Research/Whitefoot/actions/runs/49019203906/job/150776523607)
+only the assertion of equal frozen lookups after the sibling's release
+failed. The [second check](https://github.com/Ming-Research/Whitefoot/actions/runs/49019208055/job/150776537355)
+required `some false` there and passed. Neither a failed step nor a
+missing continuation counts as a difference. The guard checks the frame,
+point, return to running mode, empty queue and removal of the child
+activation. The Lean example derives the old `MemberStorage` selection
+from the reference and handle present in the isolated store.
+
+| At the inner continuation | Binding b | Frozen value |
+| --- | --- | --- |
+| Actual, sibling has not stepped | handle | 3 |
+| Actual, sibling ended b first | empty | empty |
+| Starter alone from its own launch | handle | 3 |
+
+**Argument about the statement at the time of the check.** The
+following is an analysis of the premises, not a Lean proof of their
+universal quantifiers. Take the outer launch itself as the starter's
+birth, pause and isolated position. The starter [0] moves h into
+[0,0] at the inner launch. After that launch [1] reads its own
+reference, queues the release of b and ends that handle. The child
+queues the release of h, ends the last handle, ends the object's life,
+releases its value and returns. Stop before [0] joins.
+
+* The outer run has two entries and the inner loop one. The only
+  non-private program access of a member is [1]'s consumption of b.
+  Use the single denotation in `JoinHandle.sites`. No pair needs a
+  disjointness proof. The release of the value is the child's
+  `objectReleaseAt` event. Both cell lists are empty, so each
+  `CopyStarts` store is the launch store and `Contributions` compares
+  each execution to itself. No row uses a reserved name, waits, starts
+  a context or accesses a word. The handle count follows creation,
+  share, two moves and the two ends. All walks are `Owned.handles`.
+* The trace fixes both launches and the order of the ends. In
+  particular [1]'s read follows the inner start event. Reordering a
+  step without an event cannot change the sources of either handle.
+  The isolated runs of each outer member and of the child return.
+  The child alone still has b in the store. At its completed position
+  the difference at b is unprotected because of [1]'s step. The
+  child's frames are empty, so the old frozen selection imposes no
+  comparison. The child's own binding is empty on both sides and the
+  activations still exist. The release and return change no origin
+  counts. This gives the child comparison needed at the ready join.
+* In isolation [0] launches one frame, queues the release, releases h
+  and returns from the frame. The remaining handle prevents cleanup.
+  The one-child replay here preserves the frozen value, agrees with
+  the child's isolated execution outside the dropped activation and
+  needs no copy links. The actual join drops that activation too. The
+  only isolated position matching the resumed frame is immediately
+  after the child's return. Earlier positions still have the child
+  frame and the next return completes [0].
+* On **every** path between this birth and the joined machine, the
+  outer root waits for [0] and [1] can only queue the release of b,
+  end its handle or return. The recorded handle ends and the child's
+  end of life exclude [1] ending the last handle. Thus every step
+  outside [0] preserves the frozen root, including all its subpaths.
+  In the isolated store [0]'s unused reference still selects b and
+  hence the object. The old comparison demands equality at the root
+  itself, contradicted by the table.
+
+This is a counterexample to the requested **endpoint** and to restoring
+the old position at this join. The actual step fixes the successor by
+`MemberStepResult.preserved` and `MemberResume` must work at this birth.
+`MemberJoinOrder` takes a universal theorem about replay on all code as
+an implication premise. Exhibiting the replay here does not prove that
+premise or formally negate the implication. The example exhibits no
+program read of a dead object and no defect in [PAR-1] or [EXEC-2].
+Section 7 records the Lean proof of these premises and of the
+contradiction to the old statement (`old_fails`).
+
+**Proposed comparison.** Keep a protected frozen value comparable
+while neither machine records that object's life as ended. Test
+`(m.obj? o).map Obj.live ≠ some false` on each side. Absence of a
+record is distinct from a recorded death, which matters at creation.
+Keep this condition even across temporarily inaccessible frames. A
+child can create a frozen value and hand on its handle before returning.
+Keep the selection test for prospective accesses. In particular, for
+an actual program read, the earlier handle reads in `HandleSources`
+must establish actual liveness using agreement and `MemberResources`,
+and the isolated read requires `liveRoot`. The cases `coverReads`,
+`byHandle` and `fresh` in `ConcurrencyProof/MemberObjectPlaces.lean`
+already use the corresponding liveness or absence facts. This is the
+same distinction needed by the ordinary transfer. It belongs in one
+comparison shared by positions and join results. Requiring just
+successor resource facts cannot exclude the table, since both remaining
+handle counts are correct in their respective executions.
 
 ### The active rule at the time of the investigation
 
@@ -1310,7 +1737,7 @@ statement before block A's correction; section 1 gives each correction.
 | `GuardHoldsAtEffect` | true | the events of each step (frame lemmas); only the point of `atomicStep` emits `atomicEffect`; invariant `seen.length ≤ h.words.length` | nothing | 250 |
 | `GuardChangesOnlyByWrites` | false (`guardClaimed`) | frame lemmas: another strand's step leaves this strand, the store at the test's reads and the words' claim counts | `RowsStayLocalIn` or a not-stuck premise | 400 |
 | `ReadOnlyNeverWrites` | false (`readOnlyRelease`) | every write of a step is admitted under `Strand.writes`, the creation's and the end of life's roots apart; held objects exist; fresh identities | `ReachableWellFormed` | 400 |
-| `FrozenNeverChanges` | true | root frame lemma; a frozen root admits reads only; `live` never returns to true; fresh identities | `ReachableWellFormed` | 300 |
+| `FrozenNeverChanges` | true; proved (#1130) | the instance of `FrozenRootKept`, which `MemberObjectPlaces.lean` proves from its step law: a strand's step changes a frozen root only by the object's death, a creation of an absent object or a claim of a word, and a host step keeps it | nothing | 50, as written |
 | `AtomicExclusive` | true | invariant: a member that has not completed has a starter that is joining it and whose reach it copied; a holder's id prefixes its members' | `ReachableWellFormed` | 500 |
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3 | `RowsStayLocalIn` (L4) | 700 |
 | `PermissionSeparates` | false (`coverGap`, `ownGap`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | `ReachableWellFormed` | 700 |
@@ -1520,9 +1947,9 @@ names and leaves `X` open (section 8).
 | W | 1197 | `ConcurrencyProof/StepWalk.lean`, `ConcurrencyProof/FrameStep.lean` | `FrameWrites` and `FrameRecords` whole, proved, by one walk over every kind of step that `ConcurrencyProof/MemberRestrict.lean` shares | nothing | yes, once, in `StepWalk.lean` |
 | I | 827 | `ConcurrencyProof/Invariants.lean` | `MembersJoinedByStarter`, `HolderPrefixesMembers`, `ReferencesStayInContext`, `HeldObjectsLive` | `FrameWrites`, `FrameRecords`, `FrameRepeats`; `ReachableWellFormed`, `CreationFresh` (part L1) | yes |
 | G1 | 828 | `ConcurrencyProof/Guards.lean` | `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` | the frame statements | yes |
-| G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `FrozenNeverChanges`, `AtomicExclusive` | the frame statements, the invariants, `ReachableWellFormed` | yes |
+| G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
-| R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, `FrozenNeverChanges`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` is proved | no (inferred) |
+| R2 | 831 | `ConcurrencyProof/RaceFree.lean` | `ChapterTwelveRaceFree` | `StartedStrandIsolated`, `PermissionSeparates`, `AtomicExclusive`, the invariants, `ReachableWellFormed`; `HappensBeforeStrict` and `FrozenNeverChanges` are proved | no (inferred) |
 | X | 832 | `ConcurrencyProof/Exchange.lean` | `StepsExchange`, `StepsExchangeDiamond`, `AlikeRespectsSteps`, `OrdersReadBack` | the frame statements, the invariants | no (inferred) |
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame statements, the invariants, `ReachableWellFormed` | yes |
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
@@ -1541,7 +1968,7 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | #1032 | `MemberPlaces.lean` | `memberPlacesStable_of` derives `MemberPlacesStable` from the five place statements below for a prospective solo step and a waiting starter's reduction targets. |
 | #1033 | `MemberTransfer.lean` | `memberStepTransfers_of` derives `MemberStepTransfers` from the row and pending statements below using the comparison of section 4. |
 | #1126 | `MemberJoin.lean` | #1034 composes the five join statements below into `MemberJoinTransfers`, restoring the continuation from each supplied launch with the in-order cell values. The first step follows from the place and ordinary step statements given the successor facts. |
-| #1132 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, including when an earlier member never returns. The interfaces and machine facts are divided below. |
+| #1132 | `MemberPrefixInduction.lean` | `MemberPrefixInduction` (proved) gives the family of launches at every unended finite prefix from the ordinary and join transfers, including when an earlier member never returns; `MemberPrefixes.lean` projects it to `MemberPrefixesMatch`, and `takenMemberStepsDefined_of_transfers` leaves only those two transfers as premises. |
 
 `MemberComparison` distinguishes a `MemberPosition` from a `MemberWaiting`.
 The former compares frames, program releases, counts and storage conditional
@@ -1551,7 +1978,7 @@ induction in #1132 may take the place, ordinary and join transfers as
 premises. None of these three takes the induction as a premise.
 The composition uses all four at the endpoint and the machine's
 `waitingAtJoin` for an incomplete join.
-Block Z (#822) fills the exact-type rows under section 8.
+Block Z (#822) fills the remaining exact-type rows under section 8.
 
 `MemberPosition.control` and `TargetsProtected` use `OutsidePreserves`
 over every `stepAt` source between launch and comparison. For a production
@@ -1572,11 +1999,11 @@ Section 4 records which local implications Lean has already checked.
 
 | Item | Statement and proof file (add `.lean`) | What the composition uses |
 | --- | --- | --- |
-| #1118 | `MemberPlaceFrame` | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
+| #1118 | `MemberPlaceFrame` (proved) | A reachable actual step preserves whether a place outside `InFootprint` exists and the lookup at every path it covers (`PlaceAgrees`). |
 | #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
-| #1120 | `MemberPlaceSources` | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
-| #1121 | `MemberOrdinaryPlaces` | Use the history with #1120 for binding, constant and held-state needs, and with `MemberSite.Targets` for waiting cells. Exclude each such place from each outside step's footprint, including activation changes. |
-| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
+| #1120 | `MemberPlaceSources` (proved) | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
+| #1121 | `MemberOrdinaryPlaces` (proved) | `memberOrdinaryPlaces` proves footprint exclusion, including activation changes, given the history and either the sources of ordinary needs or `MemberSite.Targets` for waiting cells. |
+| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `ObjectRetained` for each frozen or word need. |
 
 **Launches and frame lifetimes (#1119).** `memberLineage` proves
 `MemberLineage` directly. In the modules under
@@ -1632,10 +2059,18 @@ Intermediate frozen reads remain inside its handle induction.
 For a frozen need, `agrees` uses both outside protection and the lifetime
 fact from #1122. Selection alone can survive cleanup as in section 4.
 At a read, the concrete handle and the isolated `liveRoot` give
-`FrozenRetained`. At a fresh creation this requires excluding an earlier
+`ObjectRetained`. At a fresh creation this requires excluding an earlier
 end of that identity on either side, allowing absent records. For other
 roots `agrees` keeps the storage test from the need. No step of the
 actual member at the endpoint is assumed.
+
+The proof of #1120 uses the origin counters to exclude an earlier use of
+the launched strand identity and to identify a fresh creation. On the
+actual path it retains the selecting row with each call destination and
+queued program release. On the solo path a non-receiving end of life
+puts object cleanup first in the queue. Its consumption precedes any
+further program access on that strand. This supplies the trace condition
+for `ObligationsSound` at the extended prefix.
 
 In `MemberObjectPlaces.lean`, `stepLaw` covers strand steps in both
 executions. It tracks the creation event, the creating origin's count
@@ -1705,17 +2140,40 @@ owner. #1034 keeps the field witness of section 4, corrects the shared
 premise and proves the composition and first-step implication conditional
 on the statements below and, for the first step, the ordinary step and
 place statements. Each component can proceed from the
-statements in `ConcurrencyLemmas.lean`. Only the single-child statement
+statements in `ConcurrencyLemmas.lean`. Section 4 gives the
+counterexample to the single-child statement under the original
+premises and its correction. Only the single-child statement
 enters another of the five, as a premise of the ordered replay.
 The files are under `proof/Whitefoot/ConcurrencyProof/`.
 
 | Item | File and statement | Evidence to pass on |
 | --- | --- | --- |
 | #1127 | `JoinLaunch.lean`, `MemberJoinLaunch` | From the paused position and the actual launch, give the first step on the starter in isolation. Match the ordered entries, ids, keys, argument bindings, fresh activations, frames and origins. Keep the continuation below those frames, also for an empty list. |
-| #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents, and the copies still available from the completed children. Match each copy to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
+| #1128 | `JoinAvailable.lean`, `MemberJoinAvailable` (proved) | From the waiting comparison, readiness and outside protection, give the live, separate targets with their rights and initial contents. Match each copy lookup to its child's isolated return. Include an absent mark, and an operation copy even with no contribution. |
 | #1129 | `JoinReduce.lean`, `MemberJoinReduce` (proved) | Given those locations and values, produce the actual raw step with empty effects. Show that each target agrees with the endpoint of every corresponding chain of `Family.Leaves` from section 4. Preserve other storage, remove exactly the child activations and restore the starter, its continuation, membership and counts. |
-| #1130 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. Include return cleanup and origin counts. |
-| #1131 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
+| #1165 | `JoinReplay.lean`, `MemberJoinReplay` | Transfer a completed child's execution from varied legal copies to its frame on the starter, given the corresponding inputs after earlier siblings. Give a finite segment, the values it leaves, its changes outside the copies and its remaining stack. The six parts below include return cleanup and origin counts. |
+| #1158 | `JoinOrder.lean`, `MemberJoinOrder` | From the launch, available copies, reduction description and one-child transfer, compose the segments in entry order. Give their links, initial values, control, descendant counts and the protected storage comparison given agreement at the reduced targets. |
+
+The proof of `memberJoinAvailable` compares two steps at the same endpoint.
+If a target changed, outside protection puts a changing step below one
+child. That child's isolated execution keeps the target. Its comparison
+would therefore give agreement unless a step outside its branch also
+changed the target. Both steps leave events in the endpoint trace, even
+if witnessed on different paths. `JoinWrites.lean` tracks saved destinations,
+queued releases and writes through nested launches. A write to a private
+root excludes the sibling's cover. Otherwise redirection leaves only
+writes covering the target from above, which the pair judgment excludes.
+The argument also applies when the target is itself in an outer copy.
+
+The former `JoinAvailable.children` also required each child's initial
+activation to remain live. In `tailMembers` in `proof/Fixtures/MemberSteps.lean`,
+an outer member starts two children with no cells to reduce. Each transfers
+to a new activation, drops the old one and returns. The starter can join
+them with neither initial activation in the store. The corrected statement
+keeps the comparison of each indexed lookup and its type. An operation
+requires an owned value even for the identity contribution. A mark can
+be absent. Steps outside a child's branch preserve its copy bindings
+until the starter joins, including the absence of a binding.
 
 The proof of `memberJoinReduce` applies the lemma `suffix` to the whole
 list of cells at column zero. The lemma proves that `reduceCells` succeeds
@@ -1730,7 +2188,7 @@ the chain only to identify the final value.
 the paused position at the given isolated machine. Choosing a different
 start could change the interval of `OutsidePreserves`. For each supplied
 start, #1034 extends the actual birth path through the committed join
-and concatenates the old solo path, #1127's first step and #1131's
+and concatenates the old solo path, #1127's first step and #1158's
 remaining path. `JoinOrdered.control` uses `MemberRetained` on the
 committed successor and the endpoint of that path, giving the storage
 comparison of the resumed `MemberPosition`. An empty site still requires
@@ -1748,6 +2206,1461 @@ exclude a stuck first step. Neither
 the join nor the first-step proof takes the prefix induction as a premise.
 Section 8 keeps each remaining statement and the join open until its
 unconditional proof is available.
+
+**The seven parts of ordered replay (#1158).** The architect chose
+this division for the owner. It divides only the last row above.
+The goal of #1131 is to check the inner join example in section 4
+against the quantified premises, under the lifetime comparison
+`MemberRetained` that #1033 merged, and prove that the following six
+statements imply `MemberJoinOrder`. At every solo return matching the
+resumed control from the supplied pause, the example must show a
+disagreement at a protected place selected by the old comparison. A
+contradiction to the old `MemberJoinTransfers` can then use the actual
+committed step without assuming a general replay theorem. Main no
+longer has the old definitions, so that contradiction states them.
+
+Every machine on a path from the start to the committed successor has
+a trace that is a prefix of the successor's (`prefix_of_reaches` in
+`MemberRestrict.lean`). The example therefore has to classify only the
+machines whose traces are such prefixes. They differ in where the
+silent steps fall, not in the order of the steps that record events.
+By `Reaches.tail` the paths to the ready machine are among them.
+
+**Proposed interfaces.** Fix the inputs of `MemberJoinOrder` through
+`JoinReduced`. Start a prefix at `after`, the result of the isolated
+launch. Index it by the entries already run, the remaining entries and
+the current machine. An extension records the completed child's position
+from the actual launch, the two starts and returns compared by
+`MemberSite.Contributions`, the input and result of one replay, and
+the links for every cell across those same two boundaries. No extension
+requires agreement at the eventual join.
+
+| Item | Statement to supply |
+| --- | --- |
+| #1159 | Relate the two launches already given. Supply initial target agreement and existence, the continuation, the fresh child origins and the counts outside their subtrees through readiness. |
+| #1160 | Describe the effect on each path of writes, redirection, activation changes and cleanup on the actual and isolated paths. Retain the observations of section 4 at strict ancestors and give reconstruction from the observations. |
+| #1161 | At each prefix supply the next child's activation and arguments, and agreement with the actual launch store at the ordinary non-copy program accesses of the child's isolated return from that launch (`MemberPosition` from `b.start`). Include held state. |
+| #1162 | At the same prefix, against the same launch and return and given #1161's ordinary agreement, supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. Five parts (**What #1162 found**, below): #1162 the correction, the statements and their composition; #1599 the lifetime facts of objects; #1600 the inputs at a cut; #1601 the frozen values and #1602 the starter's words after the last child, corrected by #1602 and proved by #1639; #1604 proves the statement from them. |
+| #1163 | Move both input results once to a varied legal start and its return: `CopyStarts` leaves the launch store's other roots and activations unchanged, and `Contributions` gives the same trace, object records and completed strand. With them and the supplied one-child replay, build a completed prefix with legal copy starts, target existence at each boundary, one sequence of segments, descendant counts and resumed control. For no entries the endpoint is `after`. |
+| #1164 | Given that completed prefix and indexed target equality, establish agreement at all protected ordinary places, including enclosing records. Account for removed activations and protection over each child's own interval. |
+
+The composition supplies the launch and path facts to the input proofs.
+The lifetime proof then sees only actual launches and returns, never the
+varied copy values. Only the input conclusion of #1162 enters #1163,
+beside that of #1161. Apply its object
+conclusion and #1164 to the **same** completed prefix from #1163,
+splitting on `OrdinaryRoot` under the target equality hypothesis of
+`JoinOrdered.control`. This keeps the hypotheses of the column
+projection in `MemberJoin.lean` unchanged. Each proof can take the
+other statements it needs as premises. Section 8 applies to the
+composition as well as to the six statements.
+
+**What #1131 states and checks.** `ConcurrencyLemmas.lean` states the
+six parts over one context of the join, `JoinOrderInputs`, and one
+inductive prefix, `JoinPrefix`, which starts at `after` and is extended
+by a completed child's position, one replay and its links:
+`MemberJoinStart` (#1159), `MemberJoinPaths` (#1160),
+`MemberJoinInputs` (#1161), `MemberJoinObjects` (#1162),
+`MemberJoinSegments` (#1163) and `MemberJoinStorage` (#1164). #1161
+and #1162 compare the prefix's machine with the actual launch store
+`b.start.store` at the accesses of the child's isolated return from
+that launch. #1162 takes #1161's conclusion, and its completed-prefix
+part covers every frozen place `MemberRetained` keeps, a value a child
+created and left alive included, selected or not. #1163 takes both
+input conclusions. `memberJoinOrder_of` in `JoinOrder.lean` proves that
+the six give `MemberJoinOrder`, and `Fixtures/JoinOrderParts.lean` uses
+it through `memberJoinTransfers_of`. The fixture's `atOneJoin` supplies
+`memberJoinStart`, `memberJoinPaths` and `memberJoinSegments` directly.
+The other three parts and `MemberJoinOrder` remain open.
+
+**Each step and each path (#1160).** `JoinPaths.lean` proves
+`MemberJoinPaths` from two results of `MemberPlaceFrame.lean`.
+`observe_agrees` rebuilds a lookup from the observations below it, by
+mutual induction over a value and its parts (`owned_of_shapes`,
+`parts_of_shapes`); a root holding a reference or no value is compared
+whole. `Progress.observes` is a finish of the walk over every kind of
+step. Its relation now keeps observations wherever no write covers the
+path, so one walk gives both this and the footprint agreement of #1118.
+Every store edit of a step names its place in an access event: a row's
+redirected access, a lifecycle write, a creation's root, a release, a
+close and an end of life's consume and write. Binding and dropping
+activations change membership, which the statement's premise excludes.
+A machine one strand reaches alone keeps the walk's invariant
+(`JoinPaths.solo_valid`).
+
+**Launch through readiness (#1159).** `JoinStart.lean` uses the birth
+of the supplied pause. The argument protecting a pending target from
+outside steps in `MemberOrdinaryPlaces.lean` covers the interval from
+that birth, so it gives agreement before the launch row too. The paired
+row proof in `JoinLaunch.lean` carries lookup equality and transfers
+existence to the isolated store. Even a mark left vacant needs a slot.
+Only a write to a proper ancestor can change whether it exists. In that
+case both rows install the same value above the slot. Binding the
+children leaves every target root alone. `JoinAvailable.targets` relates
+the actual post-row store to the ready store.
+
+The waiting starter keeps its frames. Each indexed child extends the
+launch frame's origin, so the counts from `JoinLaunch` agree throughout
+the child's subtree at launch. Until readiness every step under the
+starter belongs to a listed branch (`JoinProtection.branchOfStep` in
+`JoinAvailable.lean`). By `FrameRecords`, the counts elsewhere under the
+starter therefore stay as they were at launch, even with no children.
+
+`Fixtures/JoinHandleProof.lean` walks, in the kernel (`decide +kernel`),
+every machine reached from the start whose trace is a prefix of the
+committed join's (`prefixWalk_reaches`), and proves `MemberFacts` at the
+ready join from that walk. The walk also tests that every step outside
+the starter from the outer launch on keeps the frozen root.
+`Fixtures/JoinHandlePositions.lean` proves at the actual machines the
+starter's paused position, the child's completed position,
+`MemberWaiting`, `JoinReady`, `JoinLaunch`, `JoinAvailable`, the
+committed `JoinReduced` (through `memberJoinReduce`), and
+`JoinReplayInput` and `JoinReplayed` for the child on the starter's
+stack. It states the four definitions as they were before #1131 in
+`Old`. Every machine of the starter's run alone after its launch that
+matches the resumed control selects the frozen object through `r` and
+holds a frozen value the committed join does not (`mismatch`), and every
+step outside the starter keeps that value (`frozen_outside`), so the old
+`MemberJoinTransfers` is contradicted (`old_fails`). Under
+`MemberRetained`, `MemberResume` holds at the same join (`resumes`).
+This refutes the old statement, not the implication `MemberJoinOrder`.
+
+**The ordinary inputs of a later child (#1161).** The architect chose five
+parts for the owner. The first states four statements in `ConcurrencyLemmas.lean` and
+proves in `JoinInputs.lean` that they give `MemberJoinInputs`
+(`memberJoinInputs_of`); the other four prove one statement each, reading
+the others only as premises:
+
+| Item | File | Statement |
+| --- | --- | --- |
+| #1595 | `JoinChildSources.lean` | `MemberChildSources`: over the whole isolated run of a child from the actual launch, the run keeps the launch's members, an ordinary access is to the child's own storage or to a place the starter's redirects reach, accessed state is held by the starter or born under the child, no cleanup releases held state, no access overlaps a target, no ordinary access is to a sibling's own storage and none outside the child's own storage is under a cell (`ChildSources`); #1644 proves the last four fields with the walk of `JoinChildWalk.lean`. |
+| #1596 | `JoinChildLocal.lean` | `MemberChildLocal`: a binding the run accesses outside the child's own storage lies on the starter's side of every context. |
+| #1597 | `JoinLaunchInputs.lean` | `MemberJoinLaunchInputs`: the isolated launch `after` agrees with the actual launch at every ordinary access of the child's return outside its copies. |
+| #1598 | `JoinSiblingsApart.lean` | `MemberJoinSiblingsApart`: neither the child's argument bindings nor those accesses are under the footprint of a sibling's run from the actual launch (`SiblingApart`). |
+
+The composition inducts over `JoinPrefix`, carrying the remaining entries'
+distinctness and the inputs of every child still to replay. At the launch,
+`JoinLaunch.stack` gives the child's activation and arguments and #1597
+its accesses. Across an earlier sibling, `JoinReplayed.other` keeps a
+place that is member storage of the starter (state through #1595's
+holding, since the record at `out` keeps `current`'s reach), is not
+rooted at the sibling's activation (#1595's sibling roots;
+`JoinAvailable.targets` for the arguments), is clear of the targets and
+is outside the footprint of the sibling's varied return. That return has
+the trace and activations of the sibling's return from the actual launch
+(`JoinContribution`), and `stepEvents` reads only the trace, so #1598's
+footprint is the one `JoinReplayed.other` asks about.
+
+The research for this division read the following from the sources; none
+of it is proved yet. `ObligationsSound` covers every access of any solo
+run of a child from `b.start` by the enclosing views, the starter's and
+its ancestors' keys included, for whatever key the child is born with.
+`MemberSite.Contributions` (`Cell.copyAccess`) keeps every such access
+off the targets, so no later child reads a place covering or under an
+earlier child's target, and the statement needs no correction; an
+accumulated cell's footprint place denotes the cell itself, which
+excludes the accumulating case of the pair judgment for an access of the
+form `b.starter.reached p` clear of the targets. The writes of a solo run
+are classified by `JoinWrites.stepMoves`, its reads not yet. Across a
+sibling, every change of activation its run makes is below the sibling
+(`PlaceSource.soloActivations` in `MemberPlaceSources.lean`), and
+`Access.admitted` admits an access to a state root only where the strand
+holds the object, so the holding of a child's accessed state comes from
+its admission. At the launch, `Launch.launch` in `JoinLaunch.lean`
+publishes, away from the children's activations, only equal lookups and
+existence from the actual store after the launch row to `after`, one way;
+its private `common` and `orderedLaunch` give the comparison of the two
+rows (`Compared`) and `PlaceAgrees` between that store and `after` away
+from the children. The isolated pause `n` agrees with `b.before` through
+`MemberPosition.control` where `OutsidePreserves` holds from the
+starter's birth, which `Ordinary.protect` in
+`MemberOrdinaryPlaces.lean` gives from a `Selected` record: its cover
+comes from `ObligationsSound` as above, its ordinary root is given and its
+holding comes from admission, while its source form and locality are
+facts of the child's whole run. #1597's section below says what the launch
+lemma needed beyond that one-way statement. What no
+lemma states is a fact of the child's whole run: where each access lies,
+and that the references the run holds stay within the starter's context.
+The second is a condition of the statement and not of the proof: another
+context may write its own bindings, and only the rule that a start passes
+only values [WAIT-3] keeps them away from the child's reads.
+
+**The launch inputs of a later child (#1597).** `JoinLaunchInputs.lean`
+proves `MemberJoinLaunchInputs` (`memberJoinLaunchInputs`) from
+`MemberChildSources` and `MemberChildLocal`. At an ordinary access of
+child `z` outside its copies the isolated launch `after` and the actual
+launch `b.start` must agree in lookup and existence, and the access is at
+one of two kinds of place.
+
+* A first binding `(z, 0)` that no copy of the site names. Both launches
+  bind the entry's arguments into a fresh activation, so the roots are
+  equal (`Launch.launchStart`, its second conclusion). A first binding of
+  another child is excluded by `ChildSources.siblings`. A name the launch
+  binds for a copy (`copies`) is the child's copy and is not compared.
+* Any other place `p`. `Launch.launchStart` reduces agreement of `after`
+  with `b.start` at `p` to agreement of the isolated pause `n` with
+  `b.before` at every place `p` covers. That agreement is what
+  `MemberPosition.control` gives where no step outside the starter's
+  subtree writes the place. For a binding the child owns, which the
+  starter, a prefix of the child, owns too, `Ordinary.privateBinding`
+  says it. Otherwise `Ordinary.protect` does, from a `Selected` record for
+  the child's isolated return `u`: the launch's members from
+  `ChildSources.members` and the starter's path, the source form from
+  `ChildSources.own`, the locality from `MemberChildLocal`, the holding from
+  `ChildSources.held`, and the cover from `ObligationsSound`. The cover
+  covers only events made inside the child, and `ChildSources.origin`
+  (#1598) says every event of the run after the launch is, so
+  `JoinSiblingsApart.childCover` gives `EnclosingCover` at `z`, and a
+  prefix carries it to the starter. A cover of a place is a cover of every
+  place under it (`outside_covered`).
+
+The launch lemma could not give `launchStart` as it stood. Its `Compared`
+relation held existence one way only, and it stated nothing of the store
+after the launch row against `b.start`. `Compared` is now an equivalence at
+a place (`Compared.put` takes the definedness of the access on the left
+too), `Installed` carries what the row leaves of the store and each
+argument root outside the names the launch adds after an entry's own
+(`Batch` and `Installed` take those names as `extra`, which is the copies
+at the actual launch and none at the isolated one), and the one-way
+`Launch.launch` is kept as a wrapper over `launchAll`. `privateBinding`,
+`Selected` and `protect` are no longer private.
+
+No field was added to `ChildSources` for this statement. The cover first
+looked like a fact of the child's whole run that `ChildSources` lacked,
+since `ObligationsSound` covers only events of origins under the child
+and the statement as written named an event with no origin. #1598's
+`origin` field supplies that, so the statement and `ChildSources` stand as
+#1161 and #1598 left them. #1595 may still extend `MemberJoinLaunchInputs`
+to objects the child's subtree creates; whichever merges second adds the
+proof that such a state root is absent at both launches.
+
+**Earlier siblings apart from a later child's inputs (#1598).**
+`JoinSiblingsApart.lean` proves `MemberJoinSiblingsApart`
+(`memberJoinSiblingsApart`) from `MemberChildSources`. A write of sibling
+`z'` that overlaps a place of child `z` is excluded by cases. An argument
+binding of `z` is `z`'s own storage, which `ChildSources.siblings` keeps
+`z'`'s accesses off; a cleanup of `z'` releases only state the starter does
+not hold (`kept`), while `z` accesses only held state (`held`); every change
+of activation `z'` makes lies below `z'` (`PlaceSource.soloActivations`
+along the run), which `z`'s activation is not. Two accesses that lie outside
+both members' own storage are covered by the views of the two members
+(`ObligationsSound`, taken at the key `JoinAvailable.children` gives, since a
+solo run from the launch does not depend on the key that names its position)
+and kept apart by `SeparationSound` under the site's pair judgment, as
+`Ordinary.differentRuns` does for an actual write; its `permittedPairs`,
+`differentRoots`, `sameView` and `notOtherRoot` are no longer private for it.
+
+The statement of `ChildSources` was not enough and gains two fields, both
+facts of the child's whole run that `MemberChildSources` has to prove anyway.
+`origin`: every event of the run after the launch has an origin under the
+child. `ObligationsSound` covers only events of such origins, and `ChildAccess`
+named an event with no origin. `cells`: no ordinary access lies under an
+original cell of the site. A pair of accumulating accesses of one cell is the
+one pair the pair judgment permits to overlap, and the view place of such an
+access denotes the cell itself (`SitesFaithfulIn`); `targets` speaks of the
+cell as the starter reaches it, which differs from the cell when the starter
+redirects it, so it could not exclude the pair. Neither field changes
+`MemberJoinSiblingsApart`, `SiblingApart` or `JoinInputs.lean`.
+
+**What #1595 found.** `ChildSources.held` as #1161 first stated it, that
+every state object a child's run accesses is held by the starter's statement,
+does not hold of a child that creates a shared object. `Objects.create`
+appends an access that writes `.state o` to the trace (`create`, `ObjKind.root`
+of a shared object), the access follows the launch and is no cleanup, and `o`
+is new, so the starter does not hold it. The model expects the case:
+`MemberRowPlace` lists the initial write of an object, `ReplayCompared`
+compares `.state o` where `z <+: o.1`, and `OwnRoot` calls such storage the
+member's own. `Fixtures/ConcurrencyCounterexamples.lean` (`memberCreates`) runs
+a site whose first member creates a shared object and returns: the child's
+return has an access at the state of an object the starter does not hold (the
+old statement is false of it), and every such access names an object the
+starter holds or one born under the child that the actual launch does not have
+(the corrected statement).
+
+The correction is `held : o ∈ b.starter.reach.holding ∨ (z <+: o.1 ∧
+b.start.obj? o = none)`, and `kept` concludes `o ∉ b.starter.reach.holding ∧
+(b.start.obj? o = none → z <+: o.1)`. The absence from the launch is what
+main's #1598 needs. Its proof read `held` as the starter's holding and `kept` as
+'a sibling releases none', so a sibling `z'` that releases an object `z`
+created would break it; with the two refinements, `z' <+: o.1` and `z <+: o.1`
+cannot both hold for distinct entries, which are equally deep, and only its
+release case changed (7 lines). #1164's `JoinStorage.releaseFree` reads only the
+first conclusion of `kept` (a write at a held state is no cleanup), so it needed
+the projection `.1` and nothing more. Both refinements follow from the solo run's
+creation step (`Inv.absent`, and an object that exists at the launch exists
+later) and from `ObjectPlaces`'s account of where an object of a run comes
+from.
+
+Two more things follow in the same change. `JoinReplayInput.places` asks for
+agreement at every access of the return outside the copies, so a later child's
+creation write at `.state o` still has to agree at a cut. The replay's `other`
+compares only storage the starter holds, so the agreement comes from the
+object's absence: `JoinChildrenFresh` (#1599) gives no object `o` at the launch
+and at every cut before the child's turn, and the new open statement
+`AbsentStateRootsEmpty`, beside `AbsentRootsEmpty` and of the same form, gives
+no state root where there is no object. `memberJoinInputs_of` and
+`MemberJoinLaunchInputs` (#1597) took both as premises (#1643 proved the
+second and #1599 the first, and both premises are gone). `MemberChildLocal`
+(#1596) reads only `¬ OwnRoot z root` and does not change.
+
+**What #1595 proved.** In `JoinChildSources.lean` (`ChildRun`): an entry's
+strand is new at the launch (`newKey`), so the key of a child's position is the
+launch's own (`starts`); the run keeps every member the launch lists
+(`members`, from `PlaceSource.soloMembers`); no access of the run overlaps a
+target (`targets`, from `MemberSite.Contributions` at the actual copies); every
+event the run appends is of the child's strand under an origin the child is a
+prefix of (`events`, `origin`, from `PlaceSource.soloEvents`, which reads the
+events a solo step appends off its row, release, end of life or drop); and no
+ordinary access is to storage another entry of the launch owns (`siblings`:
+the cover gives storage the child owns, which equally deep origins cannot
+share, or storage no member of the site owns).
+
+The cover needs no field. #1598 gave `JoinSiblingsApart.childCover`:
+`ObligationsSound` at the run's last machine applied to an access whose origin
+`ChildSources.origin` puts under the child, concluding `EnclosingCover`; its
+`coverAt` takes the child's own key from it. #1597's cover by the rows' views
+of the launch's taken members below the child is `childCover`'s conclusion
+with `members`, so `origin` is its only premise (`JoinLaunchInputs.childCovered`),
+and #1164 reads the same lemmas. `ChildRun.siblings` uses `coverAt`.
+
+Main's #1597 proof read `held` as the starter's holding in two places and so did
+not cover a child's creation write at `.state o`. It now splits on whether the
+state is held: where it is not, `held` gives `z <+: o.1`, and
+`JoinInputs.createdAgrees` shows the two launches agree there because neither
+has a root for `o`: `JoinChildrenFresh` (#1599, a premise of
+`MemberJoinLaunchInputs` and `memberJoinInputs_of` until #1643 removed it) gives no object `o` at the
+launch and `after`, and `AbsentStateRootsEmpty` gives no state root where there
+is no object. `JoinInputs.cuts` uses the same lemma at a later cut.
+
+**What #1644 proved.** `JoinChildWalk.lean` (`ChildWalk`, about 1,000
+lines) walks the child's run alone from the actual launch with the child's
+reach fixed, and `JoinChildSources.lean` proves `own`, `held`, `kept` and
+`cells` from it and composes `memberChildSources`; the theorem table marks
+`MemberChildSources` proved. The walk is its own case split over a step, in
+the form of `ReplayChildWrites.lean`'s `keepStep` (#1170), whose lifecycle and
+trace lemmas it reuses; `ChildLocal.walk` (#1596) is not extended but read at
+every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
+- each event after the launch is no access, an access at a place the child's
+  redirects give whose object state the child's reach holds (`Good`), the
+  creation write of the root of an object of the child's subtree that the
+  launch does not have, or the release of an object's root right after the
+  child ended the object's life (`Released`, which `released_at` shows is the
+  machine's cleanup, `objectReleaseAt`, through #1600's
+  `ChildEvents.objectReleaseAt_of` and `cleanup_life`);
+- the child's record keeps its reach and member flag, and owes releases `Good`
+  admits as consumptions, ends of life that receive nothing and drops, but a
+  cleanup release at the head (`Queue`);
+- each object the reach holds is alive (`liveAt` at the launch; `liveStep`:
+  `State.support` finds the statement that holds it, `State.positive` gives
+  it a handle, and `OtherStep.Life` keeps a live object with a handle alive).
+
+The child's record at the launch comes from `Launch.childRecord`
+(`JoinLaunch.lean`, beside `Launch.childMode`): it runs, owes nothing, is a
+member, holds no statement, reaches the starter's holding through `within`,
+and its redirects are the site's cells to its copies ahead of the starter's
+redirects. A control that does not wait and ends no atomic statement keeps the
+reach (`controlSourced`); a return that would discard results needing release
+stops a member; a creation's identity `(f.origin, creations)` names no object
+of the launch (`absentAt`, from `ObjectPlaces.Valid.bound`). Then `own` splits
+the redirects at the copies (`redirect_split`, `ownOf`), `held` reads `Good` or
+the creation, `kept` is `Ordinary.notCleanup` with the reach's objects alive at
+the end and `ObjectPlaces.solo` (now public) for an object the launch does not
+have, and `cells` is `Ordinary.redirectedAway` (now public, with
+`originalCell`) at the cell's own redirect.
+
+`ChildSources.cells` now requires the access to be outside the child's own
+storage, as its one reader, `JoinSiblingsApart.pairApart`, uses it only there.
+The walk does not exclude a creation write of `⟨.state o, []⟩` lying under a
+cell that names the state of an object the launch does not have.
+
+**Replay in entry order (#1163).** `JoinSegments.lean` proves
+`MemberJoinSegments` by induction over the remaining entries. At each cut
+(`ReplayCut`) the starter runs the remaining children's frames above the
+continuation, the counts are the actual ones under each replayed child and
+the launch's elsewhere, and each target exists and holds a legal start. The
+next child starts from the actual launch store with each copy set to what
+its target holds at the cut (`copyStore`), a start `CopyStarts` admits. The
+two starts differ only at the child's copies, so the agreement of #1161 and
+#1162 with `b.start.store` moves to the varied start once. It is read at
+the accesses of the varied return, whose trace and object records
+`Contributions` equates with the actual return's. `MemberJoinReplay` gives
+the stack side. Each link of `JoinPrefix.extend` follows from the
+contribution's `Leaves` by rewriting: the actual start is the identity or
+absence, the varied start the target at the cut, the actual return's copy
+the copy at the ready join, and the varied return's copy the target after
+the replay.
+
+A target's existence at the next cut needs one more conclusion of the
+replay, `JoinReplayed.present`: each target exists after the return where
+the child's copy exists at the varied return. `memberJoinReplay_of` reads
+it from the storage relation at the return (`ReplayStorage.copies`, a
+`PlaceProjects`), so `MemberReplayStorage` is unchanged. The copy exists
+because the child's first activation does. A self-tail transfer from the
+first frame would drop it, but `Contributions` excludes that for a
+completed child at a site that lists a cell (`firstKept`), and
+`StepsFaithful.firstFrame` keeps such a transfer out of every member PAR-1
+lets overlap (#1613, below). Started instead
+from a value at every copy, an operation's identity or a mark's constant,
+the child leaves a value at each copy (`Family.Leaves`). A binding holds a
+value only while its activation exists (`FrameStep.Inv.bound`, carried
+along any path by `FrameStep.inv_reaches`), and the two returns have the
+same activations. `JoinProtection.waitingRecord` and
+`Launch.launchRecord` give the member flag and the result binding of the
+waiting and the launched starter, which `MemberControl` reads.
+
+**Other protected places after the replay (#1164).** `JoinStorage.lean`
+proves `MemberJoinStorage`. Checking it first showed the machine wrong. In
+`tailMembers` (`Fixtures/MemberSteps.lean`) each inner child transfers
+from its first frame to a new activation `(z, 1)` and returns. The last
+return, having no caller, left `(z, 1)` and its bindings in the store, and
+the join drops only `(z, 0)`, while the same return on the starter's stack
+ends `(z, 1)` (`proof` run
+[50626149326](https://github.com/Ming-Research/Whitefoot/actions/runs/50626149326)
+on commit f76157282). The statement compares existence at every binding
+`MemberRetained` keeps, so it was false there. Nothing reads the
+activation again and it holds nothing to release, so no observable
+behavior differed, but EXEC-2 ends every activation other than the first in
+the step that ends it. `Machine.lastReturn` in `Interpreter.lean` now ends
+the running activation with its `activationEnd` events at a strand's last
+return with no caller, outside the discarded-result branch, when that
+activation is not the strand's first. Three guards in
+`Fixtures/MemberSteps.lean` check that no `(z, 1)` remains after the
+actual join of `tailMembers`, nor after the join of a started context that
+transfers and returns, and that each inner member of `tailMembers` run
+alone to completion holds no activation `(z, n)` with `n ≥ 1`; all three
+failed without the correction (run
+[50629887577](https://github.com/Ming-Research/Whitefoot/actions/runs/50629887577)
+on commit 4df63f043). The merged proofs that read a last return were
+repaired. The first activation's two departures from EXEC-2, its end at a
+transfer from the first frame and a last return whose result release has
+work and no destination (O5352, O5353), were left to #1613; nothing the proof
+adds depends on whether `(z, 0)` has ended. #1613 settles both (below).
+
+The replay statements gained two facts, both open statements of #1165 to
+#1170. The completed branch of `ReplayAt.child` and `JoinReplayed.isolated`
+say that the child's isolated return keeps no activation of its subtree
+other than `(z, 0)`, and `JoinReplayed.entry` that the cut holds none other
+either. `ReplayStorage.observed` and `JoinReplayed.observed` say that the
+cut and the stack side observe alike an ordinary place no target covers,
+outside the bindings of `(z, 0)`, where no program write of the child's
+isolated run covers it and that run neither begins nor ends its binding's
+activation. Without it nothing fixes the shape of a record a child writes
+only inside, as two children writing `r.0` and `r.1` do: `other` speaks
+only of places no write overlaps or some write covers. Every strict
+ancestor of a target is such a record. As `Place.overlaps p q` is
+`p.covers q || q.covers p`, the condition on the targets is that none
+covers the place.
+
+A child's isolated write and a sibling's actual write to the same record
+are separated by the permission only through the isolated write's
+`AccessCovered`, and the merged argument (`differentRuns`) takes that as a
+hypothesis of a running member. For a completed child it follows from
+`ChildSources.origin`, which #1598 added (every event of the isolated run
+after the launch is made inside the child), and `ObligationsSound`
+(`JoinSiblingsApart.coverAt`), so `MemberJoinStorage` takes
+`MemberChildSources` (#1595) as its one new premise.
+
+The proof compares observations path by path under the place
+(`PlaceFrame.observe_agrees`). A path at a binding of an activation in a
+child's subtree exists on neither side: the join drops `(z, 0)`, the
+child's position carries `isolated` to the actual join, and the replay
+ends the rest (`JoinStorage.cuts`). A path at or under a target lies under
+targets that agree and exist on both sides, at the join by the
+observations of the target's strict ancestors (`JoinReduce.observes`) and
+after the replay by `JoinReplayed.present`. Any other path the replay
+keeps across a child none of whose writes covers it (`observed`) and takes
+from the child across one that does (`other`, `JoinStorage.iso`). On the
+actual side the last such child's position compares the path, its covered
+write leaving no sibling's write overlapping it
+(`JoinProtection.outsideChild`). With no such child, either one child's
+actual write covers the path, and that child's run alone keeps the
+launch's observation there, or no write below the starter does; either way
+the launch's observation reaches the join (`keptSinceLaunch`), and the two
+launches agree there (`Launch.launchStart`).
+
+**What #1162 found.** As #1131 stated it, the second half of
+`MemberJoinObjects` could not be proved for a frozen object that a child
+creates and leaves alive at its return. The completed prefix
+`JoinPrefix … ids [] u` knows each child's replay only through
+`JoinReplayed`. For an object's root `JoinReplayed` spoke only through
+`other`, which needs `MemberStorage out t p`. For a frozen root that is a
+selection from the starter's frames. Nothing gave the record or the root at
+the return of an object born in the child's subtree that the starter does
+not select. One inferred case, not checked in Lean: the starter passes on a
+reference to a place outside its own frames, the child writes the new
+handle there, and no binding of the starter's frames still covers that
+place.
+
+The replay already holds what is missing. `memberJoinReplay_of` ends at a
+position `ReplayAt … v out` whose `ReplayStorage` keeps three relations.
+`fresh` gives the same record for each object of the child's subtree.
+`untouched` gives agreement with the cut off the child's footprint, and
+`written` agreement with the child's own return under its program writes.
+All three hold at every root `ReplayCompared` covers, and for a frozen value
+that is one of the child's subtree. #1162 therefore hands them on as
+`JoinReplayed.born`, `untouched` and `written`, for frozen values and words.
+The five statements of the replay stay as they were. This is not the
+comparison of older frozen roots by lifetime that the architect rejected
+for `JoinReplayed.other` (decision
+solo-prefixes-keep-handles-live-and-counted). The new fields compare only
+the roots the replay compares already, and an older frozen value still
+takes `FrozenRootKept`. `Fixtures/JoinHandlePositions.lean` supplies the
+three fields at the inner join of `JoinHandle`, where no object is born
+under the child.
+
+The architect chose five parts for the owner. #1162 itself makes the
+correction, states the other four parts in `ConcurrencyLemmas.lean` and
+proves in `ConcurrencyProof/JoinObjects.lean` that they give
+`MemberJoinObjects` (`memberJoinObjects_of`). The second half splits on
+the root, since a place that is not ordinary lies under a frozen value or a
+word. Each part reads the others only through their statements as premises,
+and #1604 applies `memberJoinObjects_of` to their proofs once all four have
+merged.
+
+| Part | Item | Statements | File |
+| --- | --- | --- | --- |
+| 2 | #1599 | `ObjectRootSteps`: how one step can change an object's record, frozen root and word, its creation, death and the later release of its root, and a claim. `AbsentRootsEmpty`: an object with no record has empty roots on actual paths and on a member's run alone. `JoinChildrenFresh`: no object of a child's subtree exists at the launch or at a cut before its turn | `ObjectRoots.lean` |
+| 3 | #1600 | `JoinObjectInputsHold`: the frozen and word inputs of the next child at a cut | `JoinObjectInputs.lean` |
+| 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created; reads the event facts of #1640 | `JoinFrozen.lean` |
+| 5 | #1602, #1639 | `JoinWordsAgree`: the words after the last child that neither execution has recorded dead. #1602 corrects the comparison of words and the replay's return, #1639 proves it | `JoinWords.lean` |
+
+**What #1599 proved.** The three statements stand as #1162 wrote them.
+`MemberObjectPlaces.lean` already held a one-step law of an object's record
+and its frozen and word roots (`Change`, under `Valid`) for every kind of
+step and for a path under any inputs. #1599 makes that law public and adds
+to it three conclusions the other statements need: an object with no record
+keeps empty roots, the step that gives an object its record has its creation
+among its events, and a word root that changes under a live object does so by
+a write of the step. `ObjectRootSteps` and `AbsentRootsEmpty` follow from the
+law. `JoinChildrenFresh` rests on the origin of a created object being
+reserved, which `FrameStep.Inv` and `Change.born` give. At the launch the
+starter's origin has not started the children, so no object of their subtrees
+exists. At the first cut the isolated run has the starter's counts, and the
+step that begins the launch takes place under an origin the child's id does not
+extend. Each later replay takes steps only under its own child's origin, and
+two children of one launch have origins of one length that differ.
+
+**What #1600 found and proved.** Part 3 as #1162 stated it, `JoinObjectInput`,
+asks the cut to agree with the actual launch at every frozen value the
+child's isolated return reads. For a value older than the child's subtree the
+agreement follows from `FrozenRootKept`, which needs the object to live at the
+cut. The statement's premises do not give that. The child may move a handle
+from its arguments into a binding of its own and read through the binding, and
+no premise names the source of that handle at the cut. Proving it at the cut
+would trace the origin of every handle along the child's whole run, a second
+handle-counting proof of about 1,500 to 2,500 lines that may also need a
+premise on the initial value of accumulated cells. No counterexample was
+found, and the statement is believed true. The owner chose to require the
+agreement only where the replay lives to read the object
+(`LivesInReplay`: the starter's run alone from the cut, under the child's
+origin, reaches a machine where the object lives), so that the replay's own
+handle check supplies the liveness at the step that reads it.
+
+The correction is one added hypothesis on `JoinObjectInput` (which now takes
+`c`, `env` and `z`) and on `JoinReplayInput.places`: for a frozen root of an
+object that exists at the launch, `LivesInReplay`. A frozen value born in the
+child's subtree and every word keep their unconditional agreement.
+`JoinSegments.lean` and `Fixtures/JoinHandlePositions.lean` pass the
+hypothesis through.
+
+`joinObjectInputsHold` proves the statement. The accesses of the child's run
+alone from its actual launch, other than the consumption by which an object's
+release takes its root (`Machine.objectReleaseAt`), are of an object born in
+its subtree or a read of a frozen value that lives at the machine of the run
+that reads it (`ChildEvents.childObjectEvents`, `ChildObjectEvents.lean`). A
+step of the run is a step the child owes or a row of its own whose control does
+not wait, and a row's accesses are admitted at their roots. The facts that
+carry the classification along the run are public lemmas for the later replay
+proofs: the shape of the child's queue (`Shape`, `ChildQueue.lean`: a release
+of an object's root stands at the head of the queue right after the end of
+life that queued it, and a row queues no other), and what a control and the
+steps a strand owes append (`ChildEventsFine.lean`, `ChildEventsControl.lean`).
+The composition then splits on the object's origin:
+
+- Born under the child: absent at the launch and at the cut
+  (`JoinChildrenFresh`), so both roots are empty (`AbsentRootsEmpty`).
+- Older, read where it lives: it exists at the launch, since a read at a
+  machine of the child's run where it lives of an object absent at the launch
+  would make the child's origin a prefix of it. `LivesInReplay` then gives
+  that it lives at the cut, because an object born along the replay's steps
+  has an origin under the child's. If it existed when the starter was born,
+  `FrozenRootKept` keeps its root from there to the launch and to the cut.
+  Otherwise the starter's own run made it, which gives the starter's origin as
+  a prefix, the creation counts at the pause agree, and the pause's control
+  compares the actual and the isolated roots; `FrozenRootKept` carries the
+  actual root from the pause to the launch and the isolated root from the pause
+  to the cut.
+
+`ObjectRootSteps`, `AbsentRootsEmpty` and `JoinChildrenFresh` are read as the
+premises the statement lists; #1599 has proved them on main.
+
+**What #1640 proved.** #1601 reads event facts the one-step law did not
+state. They are public lemmas in `ObjectEvents.lean`, for machines an
+execution reaches and for paths from them under any inputs, and the shared
+statements are unchanged.
+
+- `noBirth`, `life_iff_index`: `Valid` gains `unborn`, the converse of `bound`
+  (an object with no record has an index at or above its origin's creation
+  count), so an object has a record exactly when its index is below the
+  count. An origin that created nothing in a stretch gave no object its record
+  there.
+- `launchKeeps` (`launchStep`, in `MemberObjectPlaces.lean`): the step that
+  reaches an overlap site, whose row gives an overlap control, changes no
+  object's life and no origin's creation count.
+- `frozenEvents`: while an object is not dead, every access at its frozen
+  root that is not a read is the write of the whole root that creates it
+  (`Change.frozen`, from `Action.tail`, `Log` and `rowReads`), and the object
+  had no record at the start of the window. For this a trace event is
+  `NoWrite` at a root only when it is no write, and a consume only where the
+  object is dead (`Log` and `Quiet` carry that lifetime as a parameter); a row
+  only reads a frozen root (`rowReads`, from the admission rule); the creation
+  step says its events write the whole root (`Creates`, in `Action.tail`).
+- `tracePrefix` (`Change.extension`): the trace of a machine is a prefix of
+  the trace of every machine reached from it, under either inputs.
+
+**What #1601 proved.** `joinFrozenAgree` proves `JoinFrozenAgree` in
+`JoinFrozen.lean` from the premises as they stand and the lemmas of #1599
+and #1640. For a frozen value `o` that neither run has recorded dead, the
+actual machine after the join reduction (`next`) and the replayed machine
+(`u`) agree at a place `p` under `o`'s root. The proof walks one chain of
+`PlaceAgrees` at `p`, from `next` to the machine at the join (`m`), through
+the isolated machines, to `u`. `PlaceAgrees` is symmetric and transitive; a
+frozen root decides it at every place under the root (`agreesRoot`). The
+reduction's cells are not at a frozen root, since the reduction writes them
+and a frozen root admits only reads, so `JoinReduced.unchanged` gives the
+first link. The creating origin `o.1` sorts `o` into three cases:
+
+- A child `z` of the join with `z <+: o.1` (`childBorn`). The child's own
+  position carries `m` to the child's return `uz` at `p`
+  (`MemberPosition.control`), and the root of `uz` is the root of the replay's
+  machine `v` after the child (`JoinContribution`). Then the replay's relation
+  carries `v` to the machine `out` after it. If a window event of the child
+  writes the root, `frozenEvents` makes it the creation write of the whole
+  root, which is a write and not a release, so `JoinReplayed.written` gives
+  the agreement. If none does, the root is the empty root of the cut
+  (`JoinChildrenFresh` and `AbsentRootsEmpty`, with the root kept along the
+  child's window by `rootStable`, which #1601 stated as `frozenStable` for
+  frozen roots only and #1639 generalized in place) and
+  `JoinReplayed.untouched` gives the
+  agreement. Later children take no step under `o.1`, so the root stays (an
+  earlier child's object is kept by `FrozenRootKept`, a later one is absent).
+- An origin under the starter `y` and under no child (`middleCase`). The
+  creation counts of the launch (`launchKeeps`, `JoinLaunch.counts`,
+  `JoinStarted.outside`) and `noBirth` say whether `o` has a record at the
+  launch. If it has none, it has none at `m`, in `n` and on the replay, and
+  every root is empty (`AbsentRootsEmpty`). If it has one, both runs keep its
+  root (`FrozenRootKept`) and the pause's control compares the two launches.
+- An origin outside the starter (`outsideCase`). Steps outside the starter
+  preserve the place by the statement's `OutsidePreserves`, and a step inside
+  it cannot change the root of an object it did not create (`keepStep`, from
+  `ObjectRootSteps`), on the actual run and on the replay alike.
+
+No shared statement changes, and neither `ObjectEvents.lean` nor
+`MemberObjectPlaces.lean` does.
+
+A member's isolated word read or claim needs a word private to that
+member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
+the child's origin to be a prefix of the word's). So in part 3 every word a
+child reads or claims was born in its subtree. That object is absent at the
+launch and at the cut, and its root is empty on both sides. A frozen value
+the child reads is either born in its subtree, with the same two empty
+roots, or older than the child's subtree; the second needs the object to
+live at the cut (**What #1600 proved**, below).
+
+**What #1643 proved.** `AbsentStateRootsEmpty`, the state-root half #1595
+stated beside `AbsentRootsEmpty`, is `absentStateRootsEmpty` in
+`ObjectRoots.lean`: an object with no record has no state root, at every
+machine an execution passes through and on a member's run alone. An access to
+a shared object's state is admitted only under an object a strand holds
+(`Access.admitted`), a strand holds an object only from the step at which the
+guard of a statement it has begun takes effect, and it begins a statement
+only on an object that has a record (`beginStatement`); a member reaches its
+starter's object (`within`) only from the starter's holding. So while an
+object has no record no strand holds it, reaches it or has begun a statement
+on it, and the only step that writes its state root is the creation that gives
+the object its record. The proof follows #1599's for the frozen root and the
+word, and no object was found whose state root a step writes while it has no
+record, so no counterexample was built.
+
+The one-step law of `MemberObjectPlaces.lean` cannot follow the state root of
+an object that exists beside the frozen root and the word: a row writes a held
+object's state legitimately, so `StepLaw` would be false for it. The law's
+statements (`Target`, `Valid`, `Change`, `StepLaw`, `stepLaw`, `stepSplit`,
+`along`) are therefore unchanged, and the lemmas under them follow a wider root
+(`RootTarget`: the frozen root, the word, or the state) for a machine that is
+`ValidAny`, which `Valid` extends with the frozen root or word. A strand's
+facts (`Thread`) gain `HeldAway`: while the state root's object has no record
+the strand holds it nowhere (`holding`, `within`, the object of a begun
+statement). Each place that admits a write takes `Away`, that the objects it is
+admitted under exclude the object, which `HeldAway` gives at every strand
+step; the control that begins a statement, the guard that takes effect, the
+start of members and the host's production are the places `HeldAway` is kept
+rather than carried over unchanged. `stateStepLaw` is the one-step law at a state root of an
+object with no record. `ObjectRoots.stateAlong` carries the invariant
+`StateInv` along a path: the frozen root's validity, which keeps a record from
+disappearing, and, while there is no record, the state root's validity and
+emptiness.
+
+`MemberJoinLaunchInputs`, `memberJoinLaunchInputs`, `memberJoinInputs_of`,
+`JoinInputs.cuts` and `JoinInputs.createdAgrees` no longer take
+`AbsentStateRootsEmpty` and `JoinChildrenFresh`; they use the theorems, so
+`JoinInputs.lean` imports `ObjectRoots.lean`. `memberJoinObjects_of`
+(`JoinObjects.lean`) and `JoinObjectInputsHold` still take `ObjectRootSteps`,
+`AbsentRootsEmpty` and `JoinChildrenFresh`, now proved, as premises; the items
+that compose them can drop those the same way.
+
+**What #1602 found.** Part 5 had an open question: whether a word born in a
+child and handed up to the starter, or an older word private to the starter
+whose life the actual execution ends, is a counterexample to `JoinWordsAgree`.
+Reading the definitions found none, and the specification needs no change: a
+word root changes only by creation, by a claim of a step that holds the word
+private, or by the release after its object's end of life
+(`ObjectRootSteps`). No fixture of a counterexample was built. The statement
+could not be proved as written, for three reasons:
+
+- Before the children, the actual execution and the isolated one are linked
+  only at the starter's pause (`MemberPosition.control`), and there a word
+  compared needed `MemberStorage`: private to the starter in the isolated
+  machine at that moment. The statement has the word private only after the
+  last child. The step from the end back to the pause would need the starter's
+  whole history from its birth.
+- Liveness of the object on the actual side did not follow: `MemberRetained`
+  checked a word's life only on the isolated side, and the origin counts that
+  `MemberPosition` and `JoinReplayed` carry are creation counters, not handle
+  counts.
+- `JoinReplayed` did not say that the replay of one child leaves alone the
+  words it does not own. `untouched` is stated for the roots `ReplayCompared`
+  covers, which for a word include every live one, but only off the child's
+  footprint, and nothing excluded a claim by the child's steps on an older word.
+
+#1602 therefore compares a word by lifetime, as a frozen value, in
+`MemberRetained` (its lifetime predicate is now `ObjectRetained`, for both), and
+adds `words` to `ReplayStorage` and `JoinReplayed`: a word not born in the
+child's subtree that the replay has not recorded dead is as at the cut, since
+the child claims only words born in its own subtree. The proof of
+`JoinWordsAgree` (#1639) follows the frozen values' (#1601) in its chain of
+`PlaceAgrees` and its case on the creating origin, and differs where a word
+changes by a claim (**What #1639 proved**). `MemberStorage`
+still states what the isolated step needs (`MemberNeeds`), so the proofs of
+the ordinary and object needs change only in their conclusion's name and in
+one more case of `retained_back`, `agrees` and the handle induction.
+
+**What #1639 proved.** `joinWordsAgree` proves `JoinWordsAgree` in
+`JoinWords.lean` from the premises as they stand, and no shared statement
+changes. For a word `o` that neither run has recorded dead, the actual machine
+after the join reduction (`next`) and the replayed machine (`u`) agree at a
+place `p` under `o`'s root, along the same chain of `PlaceAgrees` as the frozen
+values' proof. The reduction's cells are at no frozen root and no word
+(`cellRoot`), so `JoinReduced.unchanged` gives the first link. No
+counterexample was found. A step below the starter between the launch and the
+join changes the root of a word only by creating it or by claiming it, and a
+claim is a shared access, which an unbarred member can make only of a cell
+private to it (`wordClaim`, from `SitesFaithfulIn.wordPrivate` and the
+unbarred view of the child's site; `branchOfStep` gives the child). So such a
+step changes the root only if a child of the launch is a prefix of `o.1`
+(`insideKeep`). The creating origin sorts `o` into two cases, and the
+case on the starter's own subtree that the frozen values' proof needs
+(`middleCase`) is not needed, since no count argument is made:
+
+- A child `z` of the join with `z <+: o.1` (`wordChild`). The child's own
+  position carries `m` to the child's return `uz` at `p`
+  (`MemberPosition.control`), for which the steps outside `z` between the
+  launch and the join preserve the place: those outside the starter by the
+  statement's `OutsidePreserves`, and those of a sibling by `insideKeep`, since
+  two children of one launch are not prefixes of one origin (`sameGeneration`).
+  The root of `uz` is the root of the replay's machine `v` after the child
+  (`JoinContribution`), and the replay's relation carries `v` to the machine
+  `out` after it. A frozen root admits only reads besides its creation, but a
+  claim can write a part of a word, so the events of the child's window do not
+  alone say which relation applies. `Change.word`, a new field of the one-step
+  law, says that at a word root that holds nothing, every access that is not a
+  read is the write of the whole root that creates the object (no row reads,
+  claims or consumes an empty root: `rowNone`), and `wordFrom` carries it
+  along the window. So either an event writes the whole root, which is a write
+  and not a release, and `JoinReplayed.written` gives the agreement; or no
+  event writes or consumes any part of it, the root is the empty root of the cut
+  (`JoinChildrenFresh` and `AbsentRootsEmpty`, kept along the window by
+  `rootStable`) and `JoinReplayed.untouched` gives the agreement. Each later
+  child leaves the word as it was (`JoinReplayed.words`).
+- Any other word (`wordOlder`). No step below the starter between the launch and
+  the join changes its root (`olderActual`, `insideKeep`), the pause's control
+  compares `b.before` with the isolated pause, `Launch.launchStart` carries the
+  agreement over the launch row of both runs, and each replay keeps the word
+  (`isolatedOlder`, from `JoinReplayed.words`).
+
+`RowUse.shared` (a row's access at a word is a read or a claim, `rowShared`)
+gives the shared access `wordClaim` reads. The event fact `wordFrom` is stated in
+`JoinWords.lean`, not in `ObjectEvents.lean`, because it reads `rootStable`, which
+`JoinFrozen.lean` (that imports `ObjectEvents.lean`) states for any root.
+The proofs of #1601 generalized for words are `retained_obj`, `rootStable`,
+`cellRoot`, `starterRoot`, `apart_of` and `agrees_of_root`.
+
+**One child on the starter's stack (#1165).** The architect chose
+six parts for the owner, and then a seventh, #1169's correction of the
+position, which merges before the cleanup proof. The first (#1130) keeps the counterexample
+in section 4, extends stored-handle liveness and counting to solo
+prefixes from actual births (`MemberFacts.soloHandles`), proves
+`FrozenRootKept` and states the five parts below in
+`ConcurrencyLemmas.lean`. `memberJoinReplay_of` in
+`ConcurrencyProof/JoinReplay.lean` proves `MemberJoinReplay` from
+those five statements. The implication is checked, and all five are proved,
+by #1166, #1167 (with #1615), #1168, #1614 (with #1679) and #1170, on #1130
+and on the position as #1169 corrects it. No theorem applies
+`memberJoinReplay_of` to them yet, so `MemberJoinReplay` stays open in
+`theorems.txt`.
+
+`ReplayGiven` fixes all the inputs of one application, including the
+supplied `JoinLaunch`, the varied child return, the starter's current
+machine and the exact remaining frames. A position, `ReplayAt`, pairs
+a machine `u` at a prefix of the varied execution with a machine `w`
+on the starter's path from `q`, which each statement takes apart so
+that a step extends it. It retains the prefix and the rest of the
+varied execution, so that an access by the next row can be located in
+the completed trace for `JoinReplayInput.places`, and keeps the
+following evidence.
+
+* While the child runs (`ReplayRunning`) its frames sit above the
+  fixed suffix on the starter, which keeps the rest of its record but
+  the mode, the queue, the held object and the steps. The two queues
+  agree but for the cleanup of objects older than the replay
+  (`Pending.replayed`). Once the child has returned
+  (`ReplayReturned`) the starter is at the suffix with its record on
+  entry, and the first activation and its bindings are gone. The
+  origin counts are the child's for its subtree and as on entry
+  elsewhere.
+* `ReplayStorage` projects each copy to its reached target
+  (`PlaceProjects`) and each later program access of the varied
+  execution to the starter's store. A compared place the child has
+  not changed is as on entry, and one under a program write of the
+  child agrees in both, so a changed field can leave a sibling's slot
+  available without preserving the whole record.
+* `ReplayCompared` leaves out an older frozen value, whose root
+  `FrozenRootKept` keeps, and an older object's state or word, whose
+  cleanup can come at different steps in the two executions. Only
+  objects born in the child's subtree have a lifetime record, the same
+  in both from creation through cleanup, with the same walk
+  (`ReplayStorage.fresh`). On each side no root of an older object but
+  the held state holds a handle of one (`OlderRootsApart`,
+  `ReplayStorage.older`).
+
+| Item | Statement | Evidence it supplies |
+| --- | --- | --- |
+| #1166 | `MemberReplayEntry` | Initialize the position using the two given launches and the earlier-sibling path. Supply identity, freshness, holding and birth facts. Use #1127's correspondence already in `JoinLaunch`. |
+| #1167 | `MemberReplayAccess` | For a step of the running child that owes nothing, give the starter's step beside it, the starter's row reaching each operand at the target in place of the copy, with the child's control, and keep the storage relation through the control's destinations, releases and creations. It may take `FrozenRootKept`, with `liveRoot` from `HandleSources` on the starter's side. |
+| #1168 | `MemberReplayControl` | Given `FrozenRootKept` and the access and cleanup statements, advance one varied step to a new position by a finite starter segment. Handle calls, nested in-order entries, origin-indexed effects and both kinds of return. |
+| #1614 | `MemberReplayCleanup` | Supply the pending-step transfer and the lifetime facts of objects born during the replay. Allow finite unmatched cleanup of older objects on either side: the starter's ends after finitely many steps, and the child's needs no starter step. Carry no lifetime agreement for older objects. |
+| #1170 | `MemberReplayStorage` | From the completed position recover the copy values and both other-storage clauses at that endpoint. It takes `FrozenRootKept` as a premise, liveness at the endpoint from `MemberFacts.soloHandles` on the starter's solo path from its birth, and the selection through `Store.handleAtRoot`. Proved in `ConcurrencyProof/ReplayStorage.lean` (`memberReplayStorage`). An older object's frozen value or word is compared only where no ordinary write of the child reaches it; `ChildWrites.olderWrites` (`ReplayChildWrites.lean`) proves none does, over the child's run alone: a row writes a word only by a claim of a private word, a creation names an object of the child's origin, a queued release is admitted as a consumption, and a release of an older frozen value or word comes at the head of the child's owed steps right after its object's end of life, so it is the machine's release (`Machine.objectReleaseAt`). These facts are no `StepWalk` instance, since that walk's emission obligation admits events of any kind from any strand. |
+
+`memberJoinReplay_of` initializes the position with #1166 and inducts
+over the finite `StepsAlone` derivation in
+`JoinReplayInput.isolated`. It gives #1168 `frozenRootKept` and the
+statements of #1167 and #1614 as premises. At each step it passes the
+position to #1168, appends the segment to the starter's path and
+continues at its endpoint. Cleanup owed only by the isolated child may
+correspond to an empty segment, and each starter step in a segment has
+the child's origin prefix. In the reflexive case the given completion
+selects `ReplayReturned`, which gives the continuation, activations and
+bindings, and the position gives the counts. #1170 at the same machine
+gives the targets and both storage clauses of `JoinReplayed`. This
+fixes one birth, one path for all cells and one endpoint for every
+clause.
+
+**The cleanup statement (#1169).** Reading `MemberReplayCleanup`
+against the machine, over the position as #1130 stated it, gives four
+findings. They come from the definitions; no Lean proof checks them
+yet.
+
+* Every step the starter takes in the statement is defined by
+  `ObligationsSound` for the starter. That covers each step of its
+  leading old cleanup and the step beside a step the child owes. The
+  starter is a taken member. Its machines lie on its solo path from
+  its birth: `MemberPosition.alone`, `ReplayGiven.first`,
+  `JoinReplayInput.earlier`, then the given path. A pending step is
+  either defined or stuck (`pendingStep`), so no storage fact is
+  needed. In particular the starter's `(z, 0)` holds no copies,
+  because the in-order launch binds only the arguments
+  (`inOrderMembers`).
+* The starter's old cleanup ends. An end of life ends a live object's
+  life. A release of an old object's root changes no life and queues
+  only ends of life. So the pair (live objects, releases the starter
+  owes) decreases lexicographically.
+* That position lacked two facts. (1) The end of life of an object born
+  in the child's subtree queues the release of its root, with the walk
+  its creation gave (`endOfLife`, `Machine.walk?`). Both queues keep
+  that release. So the filtered queues agree only if the two walks do,
+  but `ReplayStorage.fresh` compared only `Obj` records, which hold
+  no walk. (2) A release of an old object's root on one side alone ends
+  the handles its value holds. That keeps `ReplayStorage.fresh` only
+  if the value holds no handle of an object born in the subtree. On
+  the child's side this follows from the isolated run from the actual
+  copies. `MemberSite.Contributions` pairs that run with the varied
+  one (equal objects and trace, and equal places outside the
+  subtree's bindings), and there `SoloRow` confines claims to words of
+  the subtree. On the starter's side the position says nothing about
+  an old word that the child's own cleanup consumed: `untouched`
+  covers only places outside the child's footprint, and the starter's
+  own `SoloRow` admits claims on any word private to the starter.
+  Both facts hold of the pairs the replay builds but not of every pair
+  that position admitted. A proof of the statement as written would have
+  to rebuild the replay's history.
+* `ReplayStorage.copies` fails after the child drops `(z, 0)` while
+  the site has cells, since the copies are bindings of `(z, 0)`. The
+  pair is excluded rather than kept. The child completes at `v` and
+  its copies there hold nothing. For any cell, some copy start makes
+  `Family.Leaves` false: an operation needs a value at the end, and
+  for a mark take the start that holds its constant. So
+  `MemberSite.Contributions` fails, and with it `MemberFacts.sites`.
+  The argument needs two more facts: a dropped activation is never
+  begun again, and a root exists only for an existing activation
+  (`RootsExist`, which the private `Valid` of `JoinLaunch.lean`
+  keeps). Observation 5352 records the machine's loss of the copies.
+
+The position now holds both facts. `ReplayStorage.fresh` also
+equates `Machine.walk?` for the subtree's objects, and
+`ReplayStorage.older` requires `OlderRootsApart` of both stores: no
+root of an object older than the replay holds a handle of an object
+born in the subtree, the state of an object held by the statement
+around the site excepted. #1166 gives both at entry, where the subtree
+has no objects. #1167 keeps them through rows, whose writes reach an
+old root only at the held state. #1168 passes them on, and #1170 does
+not read them. #1614 proves the cleanup statement on this position,
+along the route of the other findings above, and #1679 its paired release.
+
+**What #1614 proves (`ConcurrencyProof/ReplayCleanup.lean`).**
+`memberReplayCleanup_of` proves `MemberReplayCleanup` from
+`MemberReplayRelease` (first checked complete at commit dc045f9c1, proof
+run 50834950067), which states one case: the child's release
+of a place that is no older object's cleanup, beside the starter's release
+of the place it stands for (`Pending.onStack`).
+* The starter's leading cleanup of older objects ends (`leading`). Weigh
+  each object by its handles plus two while it lives and zero once dead,
+  and add the length of the starter's queue. An end of life lowers the
+  object's weight by at least two and queues one release. A release lowers
+  the queue by one, and each handle it ends lowers its object's weight, by
+  at least as much as the ends of life it queues add to the queue.
+* The child's cleanup of an older object needs no step of the starter
+  (`alone`).
+* The paired drop and the paired end of life of an object born in the
+  subtree keep every `ReplayStorage` field and the filtered queues
+  (`matched`). A drop of the child's first activation happens only where
+  the site has no cell: a dropped activation is not begun again
+  (`FrameStep.Rel.numbered`), and the run from varied copies ends with
+  that activation when there is a cell.
+
+**What #1679 proves (`ConcurrencyProof/ReplayRelease.lean`).**
+`memberReplayRelease` proves `MemberReplayRelease` with no premise, and
+`memberReplayCleanup` follows from it (first checked complete at commit
+901631fc3, proof run 51045965211). The child's place and the place it
+stands for hold the same value (`sameValue`), so both releases consume the
+same value, end the same handles of the subtree's objects and queue the same
+ends of life (`releasePaired`). Three facts give the value and keep the
+storage relation:
+1. The write of the whole root of an object born in the subtree lies in the
+   child's trace after the launch (`ObjectBirths.written`, by a walk over
+   every operation of a step). It is the comparison `written` gives at such a
+   root: `ahead` leaves out the consumption, which `Machine.objectReleaseAt`
+   marks. The launch has no object of the subtree
+   (`ReplayEntry.startUnborn`).
+2. The child's consumption of the state the statement around the site holds is
+   no object release, so `ahead` applies. `Machine.objectReleaseAt` reads the
+   object at the end `v` of the child's run, and it lives there:
+   `SoloHeld.keptAlong` keeps every object the child's launch holds live along
+   its run alone (`heldAlong`, `heldAtEnd`).
+3. A release under a child's copy keeps `PlaceProjects` beside the release
+   under its target. #1615's lemmas give this (`ReplayKeep.Paired.put`, by
+   `ReplayRows.projectPut`), with the empty place as the value written.
+
+**The position at the child's turn (#1166).** `memberReplayEntry` in
+`ConcurrencyProof/ReplayEntry.lean` proves `MemberReplayEntry` with no
+premise. `JoinChildrenFresh` could not be borrowed: its premises are a
+`JoinPrefix` of the ordered replay, which `ReplayGiven` does not carry, so
+the subtree's absence is proved along the paths `ReplayGiven` does carry:
+the path to the actual launch and its step, the starter's birth and run
+alone to `n`, the in-order launch `first`, and `JoinReplayInput.earlier`.
+On each of them a step of the child's origin `z` would need `z` reserved,
+and `z` is the next unstarted child of the frame's origin at the actual
+launch, and still at `n` (`MemberPosition.counts`), so it is not.
+
+* Objects: #1599's step law (`ObjectPlaces.Change.born`, `reachedRes`,
+  `noneOfUnreserved`, `aloneNone`): an object is born only under the
+  origin of the step that creates it.
+* Walks: `FrameStep.Rel.walks` says the same of `Machine.walk?`, and the
+  invariant `ReplayEntry.Entered` (`FrameStep.Inv`, empty counts at every
+  unstarted origin, and a walk only under a started origin) carries it
+  from the start.
+* Activations: `FrameStep.Inv.acts` places each activation under a
+  started child of its origin's counts; the subtree's counts are blank but
+  for `(z, 0)`, so `(z, 0)` is its only activation at `q` and at the
+  launch (`only_first`).
+* Older roots: both stores' handles name live objects
+  (`MemberFacts.soloHandles` through `ReplaySides.soloFacts`), and no
+  object of the subtree exists, so no root holds a handle of one.
+
+The child's strand, frames, redirect, holding and queue come from the
+child clause of `JoinLaunch.stack`. #1166 adds four facts to that clause:
+the new strand runs (`child.mode = .run`), has not completed
+(`child.completed = false`), and holds the same objects and read-only
+flag in its reach as the starter (`child.reach.holding`,
+`child.reach.readOnly`). That it owes nothing (`child.pending = []`) is
+#1168's.
+
+**The starter's step beside the child's (#1167).** The starter is a
+taken member (`JoinReady.member`, `taken`). Its run alone from its own
+birth reaches every machine `w` the statement names: `MemberPosition.alone`
+to the pause `n`, the in-order launch `after`, the earlier siblings to `q`
+and the given path to `w`. `ObligationsSound` for the starter therefore
+gives, at `w`, a step that is not stuck and `SoloRow`, with `.proved`
+obtained from the starter's own launch as `pause` in `JoinLaunch.lean`
+obtains it. `Env.solo` orders nothing and never terminates, so a step
+that is not stuck is taken. The checks of a step that read no access of
+the child, the release work of the returning activation's bindings
+(`Store.held`), a share's or an atomic statement's count and a
+lifecycle write's admission, then need no comparison with the child's
+execution. `SoloRow` excludes every waiting control, a close and a start
+included (`Control.waits`), so on that run the starter's mode stays
+`.run`, and by `ReplayRunning.stack` so does the child's. What remains is
+that the two rows take the same control and that the storage comparison
+survives the step.
+
+**What #1615 proves (`ConcurrencyProof/ReplayAccess.lean`).**
+`memberReplayAccess` proves `MemberReplayAccess` as stated, from
+`FrozenRootKept` (proof run
+[51048065206](https://github.com/Ming-Research/Whitefoot/actions/runs/51048065206)).
+The starter's step exists by the paragraph above, and the storage relation
+goes through the step in three parts.
+* The two rows (`ReplayRows.lean`, `ReplayMatch.lean`). `rowPair` runs the
+  same row over the two reaches and takes from its caller that each read
+  finds one value and each write keeps the relation. `rowMatched` gives both:
+  a place under a copy reads as its target does, a compared place agrees by
+  `ReplayStorage.ahead`, a word the child reads was born in its subtree, and
+  no access of a row is an object's release, since the held object lives.
+* An older object's frozen value (`olderFrozen`). `ahead` leaves it out, so
+  the proof takes it back to the launch on the child's side and to `q` on
+  the starter's. The read's
+  handle shows the object alive at `u` and at `w`. That it had a record at
+  both starts is counted by origins and not read from the handles (O5435): a
+  step alone creates objects of its own origin only
+  (`ObjectPlaces.bornAlong`, `ObjectPlaces.solo`), and this one's origin is
+  outside the child's subtree. `FrozenRootKept` then keeps its root on both
+  paths, and `JoinReplayInput.places` compares the two ends.
+* The control (`ReplayKeep.lean`, `ReplayTurn.lean`). A stage records the
+  events since the step began and keeps the relation of the two stores
+  (`Paired`) through each write, activation, creation, share and queue. A new
+  activation of the subtree is not `(z, 0)`, is not in the store at the
+  launch, and no target is a binding of it (`youngAt`); a new object is none
+  the statement around the site holds (`outAt`). The child's last
+  return writes nothing, since its bottom frame has no destination
+  (`destsAt`), and the starter's drop of `(z, 0)` there comes at the end of
+  the child's run, where `ahead` has no later access to compare.
+
+A write through a copy puts the same value at two different places, the copy
+and its target, and `ReplayRows.projectPut` keeps the target holding what
+the copy holds. A write at a place that stands for itself is the same write
+at the same place in two stores. The lemmas for that (`deepEdit`,
+`pairedEdit`, `ownedInj`, `putOther`, `putPart`, `pairedPut`, `below`,
+`slotExists`, `pairedExists`, `Compared`, `Compared.put`,
+`Compared.observe`) are in `ConcurrencyProof/StorePut.lean`, which the launch
+proof (`JoinLaunch.lean`) also uses. The module also owns the general store
+lemmas several join and replay proofs read: what a store holds below a place
+(`get?_append`, `below_of`), and that agreement at a place is symmetric and
+transitive (`agrees_symm`, `agrees_trans`).
+`ObjectPlaces.noBirth` now follows from `noBirthValid`, which takes the object
+invariant `Valid` at both machines and no path between them.
+
+**A transfer from a child's first activation, seen from the replay
+(#1167).** After a tail transfer from its first activation the child
+returns from `(z, n)` with `n ≥ 1`. Before #1164's correction a return
+with no caller kept its activation (`Interpreter.lean`), while the
+starter, which still has the frames `rest` below, drops `(z, n)` at the
+same return. `ReplayStorage.written` then compared a binding of `(z, n)`
+the child wrote, present on the child's
+side and gone on the starter's, so `MemberReplayAccess` failed at that step,
+and `JoinReplayed.other` failed at the return for the same reason.
+`ReplayStorage.untouched` leaves `(z, n)` out, as the child's footprint
+begins it. This is the residue #1164 found at the join (its V1, run
+50626149326), seen from the replay. A probe, `tailWrites`, which is
+`tailMembers` with each inner child writing `x` in the activation it
+transfers to, checked it on the machine of commit 809f20c12
+(`Fixtures/MemberTail.lean` there, `proof` run
+[50629846404](https://github.com/Ming-Research/Whitefoot/actions/runs/50629846404)).
+With and without the transfer the decided forms `obligationsSoundB`,
+`takenMembersDefined` and `premisesHold` held. With it the first child
+alone returned with `([0, 0], 1)` and `x` holding 5 while the starter's
+replay of it had dropped both; without it both sides dropped every child
+activation. The probe was taken out again: its guards expect the machine
+before #1164's correction, which ends a replacement activation at its
+strand's last return and adds the same check on `tailMembers`. On the
+corrected machine the child's return drops `(z, n)` as the starter's does.
+The loss of the copies that the drop of `(z, 0)` owed by such a transfer
+causes is a pending step, outside this statement (O5352); #1613 excludes the
+transfer from the members the statements speak of (below).
+
+PAR-1 bars a member one of whose rows leaves it other than by its normal
+continuation, and a self-tail transfer is a return statement [FN-10]. The
+model records that bar as `Member.leaves` in `Permission.lean`, and
+`MemberSite.unbarred` gives `leaves = false` for each taken entry. Unlike
+`mayWait`, which `SitesFaithfulIn` ties to a waiting control and `SoloRow`
+excludes on a run alone, `leaves` is tied to no step of the machine. A
+premise stating on the machine that a taken member's first activation makes
+no tail transfer would hold of a source program only if the construct
+table never makes a member's first frame a function body; #1613 took it
+(below).
+
+**A member's first frame makes no tail transfer (#1613).** The machine ends
+the activation a self-tail transfer leaves in the step that follows the
+transfer (`Pending.drop`), and a member's first activation `(z, 0)` holds the
+member's copies of the cells it accumulates, which the join reads. A transfer
+from the member's first frame therefore loses the copies. `tailMark`
+(`Fixtures/MemberSteps.lean`) is the witness: its first member writes the mark
+`M[0]` and transfers, and the entry exits with 1 run in order and with 0 where
+the site is taken, the join having found no mark (its guards held on the
+machine of commit 316143a16, `proof` run 50627439207). A
+member that only transfers, touching no cell (`tailNoTouch`, O5360), loses its
+copy of an operation cell as well, and the taken site's join is stuck. So
+`MemberSite.Contributions` is false at such a site, whatever the member does
+with the cell.
+
+Three ways were open. Keep each child's first activation until the join (the
+rejected line of the decision `nested-joins-require-the-returned-copies`)
+changes the transfer's cleanup and the replay's queue clauses. Hang the copies
+on the member's strand instead of a binding of its first activation adds
+machine behaviour for a state the source cannot reach. The third adds a
+premise: `StepsFaithful.firstFrame` (`FirstFrameTailsIn`, `Concurrency.lean`)
+says that a transfer from a member's first frame, the frame of `(y, 0)` for a
+member `y` of the machine, taken or in order, happens only where the member's
+view has `leaves = true`, that is, a row that leaves it [PAR-1]. A
+self-tail transfer is the sole expression of a `return` statement [FN-10],
+whose control only reaches the function's return sink [GRAM-13], so a
+member whose view says it leaves has no permission (`Member.barred`) and
+`MemberSite.unbarred` gives `leaves = false` for each taken one. The
+premise is decided by `firstFrameChecks`, a conjunct of `premisesAt`, and
+follows from a walk like the other forms (`PremisesWalked.stepsFaithful`). It
+is used: `Turn.firstFrameKept` (`ConcurrencyProof/MemberLineage/Rows.lean`)
+shows that a taken member's transfer is never from its first frame, so the
+drop it queues is never of `(y, 0)`, by the same reading of the launch's view
+that excludes a waiting step from a member.
+
+The source-derived code has no member whose first frame is a function body: a
+member's entry is its call statement's row (`memberCallRow`, which gives a
+call), so a callee's transfer is from the callee's frame, ending that frame's
+activation and not the member's. The source rows give no transfer at all yet
+(`Rows.lean`: a `musttail` call waits for the machine's transfer), so the
+hand-written `tailMarkNested` is the positive control: the member calls a
+function that transfers, the premise holds, and the two choices end alike.
+`tailMark`, `tailNoTouch` and `tailMembers` fail it (`firstFramesHold`) while
+every other premise holds (`proof` run
+[50797057241](https://github.com/Ming-Research/Whitefoot/actions/runs/50797057241)
+on commit ebe63eab1). With the check made vacuous in the fixtures, which is
+the premises before the change, the eight guards that say it fails went red
+(run
+[50797059581](https://github.com/Ming-Research/Whitefoot/actions/runs/50797059581)
+on commit eee1de69a). A context's first activation is not a member's:
+a started context has no copies, and its first activation ends at its own
+last return or transfer, before the join of EXEC-2 (O5353, `tailStarted`,
+`SpawnResultRelease.lean`). Nothing reads it between the two points, since no
+frame or reference reaches it, so the execution differs from the sentence
+in nothing observable; the machine is left as it is.
+
+**The child's run from varied copies (#1167, #1614).** The child's facts
+`ObligationsSound` and `MemberFacts.soloHandles` give hold on its run alone
+from the actual launch `b.start`, not on the run from `varied`. For each
+machine `u` of the varied run, `MemberSite.Contributions` with `s :=
+varied` and `t := b.start.store` gives a machine `u₀` of the actual run
+with the same child record, trace, origins, objects and activations and
+the same store outside the bindings of the child's subtree. The child
+record counts the child's steps, so `u₀` is the machine of that
+deterministic run after as many steps as `u`, and the successor of `u`
+pairs with the successor of `u₀`. The row facts at `u₀` speak of `u₀`'s row,
+whose events are those `u`'s row adds to the common trace. Two consequences
+for #1167 follow (by reading). A word the child reads or claims is private
+to it at `u₀` (`SoloRow`), and `Machine.privateWord` requires, through
+`handlesConfined`, the child's origin to be a prefix of the word's
+(`Concurrency.lean`), so the word was born in the child's subtree and
+`ReplayCompared` compares it with no condition on its life. A frozen value
+older than the replay that the child reads is live at `u₀` by
+`HandleSources`, so `FrozenRootKept` from `b.start` keeps its root at `u₀`,
+which is `u`'s; on the starter's side the root at `q` is the varied one by
+`JoinReplayInput.places`, and `FrozenRootKept` keeps it from `q` to `w`,
+the object being live at `w` by the starter's own `HandleSources`. To use
+`places` at an older frozen read the access proof passes the hypothesis
+`LivesInReplay c env b z q o` that `places` now takes (#1600): the starter's
+run alone from `q` to `w`, every step of it under the child's origin, which
+is the path `FrozenRootKept` already needs, and the liveness of `o` at `w`
+that the starter's own `HandleSources` gives at the step that reads it.
+
+**What a row step keeps (#1167).** `SoloRow` at the starter leaves the
+controls goto, call, return, tail transfer, an overlap site in order,
+creation, share, scope exit, a host call that does not wait and input. In
+none of them, nor in a row, does an object's life or a handle end, so the
+condition on life in `ReplayCompared` changes only by a creation. A write of
+a row or of a lifecycle step reaches an older object's root only at the
+state the statement around the site holds: a frozen root admits reads, a
+word only claims, and every word the child claims was born in its subtree.
+The new objects get the record and walk of the one control both sides
+take. So the two facts #1169 adds to `ReplayStorage`, the walks in `fresh`
+and older roots apart from the child's objects, survive each such step on
+both sides.
+
+**The lemmas both replay proofs share (#1167, part 1).** The proof of
+`MemberReplayAccess` is split: the lemmas below come first, in
+`proof/Whitefoot/ConcurrencyProof/ReplaySides.lean` (namespace
+`Kernel.ReplaySides`), and the statement's proof follows once #1164 has
+merged (#1169's position is on main), so that it and the cleanup proof
+(#1614) use one copy. None of them reads `ReplayAt` or `ReplayStorage`,
+and they do not compare rows, so neither the copy-to-target map of #1168
+(`MemberSite.onStack`) nor a form of `rowControl` is among them; the access
+proof compares two reaches through that map and will state the form it
+needs. Lean checks them with Lean's three standard axioms only (`proof`
+run [50640586804](https://github.com/Ming-Research/Whitefoot/actions/runs/50640586804)
+on commit 985cb15c0). What they prove:
+
+- *A member's run alone.* `Launch.fromBirth` (`JoinLaunch.lean`) derives
+  `.proved` from a `MemberStart`, through the step's `StepFacts.birth` and
+  `MemberSite.unbarred`, with `Valid` and an unended execution along the
+  run; `pause` now reads it. `soloFacts` adds, at every machine of a solo
+  path from a `MemberStart`, what `ObligationsSound` and
+  `MemberFacts.soloHandles` give there and the invariants `OtherStep.Inv`
+  and `FrameStep.Inv` (the record `SoloFacts`). It serves the starter at
+  `w` and the child at the actual-copy machine alike. `starterPath` joins
+  the starter's `paused.alone`, `first`, `input.earlier` and the given
+  path, whose filters weaken to `True` (`loosen`); its `MemberStart` at
+  `b.before` holds at `m` because `b.Occurs` reaches `m` from `b.start`,
+  and `memberLineage` supplies its launch (`MemberHistory.launch`).
+  `starterStep` then gives the starter's next row step, defined, through
+  `Launch.soloStep`, with mode `.run` from `PlaceSource.soloRunning`, the
+  public form of `soloReady` in `MemberPlaceSources.lean`. `childBirth`
+  gives the child's `MemberStart` at `b.start` from
+  `MemberWaiting.children` with `b.Occurs` (`startOf`), and
+  `JoinProtection.startsAt` (`JoinAvailable.lean`) its `b.Starts`.
+- *The events of the actual-copy run.* `stepKinds` shows that a step of a
+  strand that runs rows, at a machine where its rows have `SoloRow`,
+  appends a row's accesses and quiet events only (`quiet`: no close, no
+  read, no claim): `controlAdds` takes each control that does not wait and
+  ends no atomic statement, `returnAdds` the return and `pendingAdds` the
+  steps a strand owes. The only `.close` event comes from `close`
+  (`Objects.lean` line 301), a waiting control, and a shared access is a
+  read or claim of a word (`Access.shared`, `Store.lean` line 141), so a
+  shared access is always one of a row's. `actualEvents` proves by
+  induction over the run that no event after `b.start.trace.size` is a
+  `.close`, that each shared access among them names a word born in the
+  child's subtree (`ChildEvent`, through `privateWord`), and that a frozen
+  value a row reads lives at the machine whose step reads it (`ReadLive`,
+  through `HandleSources`).
+- *What passes to the varied run.* `paired` states the pairing
+  `Contributions` gives: for each varied machine, an actual-copy machine
+  with the same child record, trace, origins, objects and activations.
+  `variedEvents` carries `ChildEvent` to the events of the varied run, with
+  no pairing of one step with one step. `variedReadLive` shows that a
+  frozen object a varied step reads lives at the varied machine before the
+  step: the actual step that made the read comes at or after that
+  machine's pair (`soloComparable`, and the trace only grows, `grows`), and
+  an object never comes back to life (`aliveBack`, from `Progress` in
+  `MemberOtherSteps.lean`). The varied row's control need not be compared
+  here: the access proof shows that the starter's row reaches it, and the
+  starter's own `SoloRow` then makes it one that does not wait.
+- *Objects another strand holds.* `heldLive` shows that an object a strand
+  other than the child holds at the launch, live there, stays live along
+  the actual-copy run: the child's steps keep that strand's record
+  (`FrameStep.Rel.strands`), so `handlesHeld` counts it (`heldCounted`),
+  `HandlesCountedIn` gives the live object a handle at each machine, and
+  `Progress` lets only an object with no handle end its life.
+  `variedHeldLive` carries it to the varied run.
+
+The definitions they read, `Launch.Valid`, `Launch.Running`,
+`Launch.soloStep` and the `OtherStep` relation and invariant among them,
+are public now; making them public changed no statement.
+
+**The replay's control (#1168).** `memberReplayControl`
+(`ConcurrencyProof/ReplayAdvance.lean`, with `ReplayControl.lean`,
+`ReplaySteps.lean`, `ReplayEffects.lean` and `ReplayPlaces.lean`) proves
+`MemberReplayControl`; Lean checks it with the three standard axioms. What
+the proof needed besides the statements of #1130:
+
+- *The queues compared through the copy's target.* `ReplayRunning.stack`
+  required the two filtered queues to be equal. A member that releases its
+  accumulated cell through the reference it was passed and writes the
+  value back is admitted by the premises, and then the child queues the
+  release of its copy where the starter queues the release of the cell, so
+  no starter position matches. `Fixtures/ReplayQueues.lean` builds that
+  member at a nested site and shows on the machine that the views are
+  permitted, that `obligationsSoundB`, `takenMembersDefined` and the
+  premise checks hold, and that the two queues differ. The clause now maps
+  each of the child's release places through `MemberSite.onStack`, copy to
+  the target it stands for with the suffix kept (`Pending.onStack`), and
+  `MemberReplayCleanup` pairs the heads of the queues through the same
+  map. No other clause changed.
+- *No waiting control in the replay.* Every starter machine lies on the
+  starter's run alone from its own launch, where `ObligationsSound` makes
+  every row's control one that does not wait and is no end of an atomic
+  statement, and #1167's step gives the child the starter's control. So
+  the child neither launches nor joins, begins no atomic statement and
+  makes no waiting host call; the third case of `ReplayRunning.frames`,
+  for a context a member launched, is never reached (O5354).
+- *Objects the statement around the site holds.* A child's tail transfer
+  or scope exit may release the whole state of an object the starter's
+  atomic statement holds, and the two filtered queues keep that release
+  only where the object is live on both sides. No premise relates an
+  older object's life across the two executions. The proof takes the
+  statement `SoloHeldObjectsLive` (a member run alone from its actual
+  launch keeps live each object its statement holds), used for the
+  starter directly and for the child through the actual-copy run that
+  `Contributions` pairs with the varied one. #1168 left it open; #1629
+  proves it without premises in `ConcurrencyProof/SoloHeld.lean`, from
+  the ordinary run's invariant at the member's launch and the member's
+  own steps, borrowing neither of #827's open `HeldObjectsLive` and
+  `HolderPrefixesMembers`.
+- *The child's launch.* The child's clause of `JoinLaunch.stack` now also
+  says that the child owes nothing at its launch, which the child's record
+  along its run starts from; it only strengthens a conclusion.
+- *Storage passes through.* Every `ReplayStorage` of the conclusion is
+  taken whole from #1167's step or from the cleanup statement, so #1169's
+  walks and older roots, and #1164's observed places, pass on unread.
+- *The last return.* The child's last return ends a replacement
+  activation (`Machine.lastReturn`), and the child's frames and queued
+  drops name only its subtree's activations, so at the completed position
+  the subtree keeps only its first activation, the clause #1164 added.
+
+**A launch selected by a read (#1127).** The question is whether the
+two invocations of `execRow` reach the same `overlap`.
+`MemberSite.Occurs` gives only the actual invocation. In
+`proof/Whitefoot/Step.lean`, a read, consumption or claim chooses the
+rest of the row from the value it sees. Equal frames alone leave that
+choice open.
+
+Consider this attempted counterexample on the machine of
+`proof/Whitefoot/Interpreter.lean`. Use empty orders, no exhaustion,
+no objects, no accumulated cells and only ordinary names. Take the
+outer two-statement run and the inner loop. All returns give no result.
+
+1. The root writes zero to its scalar binding `p` and launches `[0]`
+   and `[1]`, passing each a reference to `p`. Call this machine `start`.
+2. Strand `[1]` writes one to `p` and returns. This gives `b.before`.
+3. Strand `[0]` reads `p` and launches one iteration with that value
+   bound to `a`. Stop at `m = b.start`, with the child still running.
+   The iteration and the continuation just return.
+
+Use `n = start` for the pause of `[0]`. In `ConcurrencyLemmas.lean`,
+`MemberPosition.birth` uses step 1 and the suffix to `b.before`,
+and `alone` is reflexive. Step 2 leaves the lookup, id, frames, reach,
+pending work, completion, result destination and counts under `[0]`
+unchanged. The only changed store lookup is at `p`, where step 2 itself
+refutes `OutsidePreserves`. Thus the conditional storage comparison
+admits this pause. Step 3 supplies the launch and the same waiting
+record at both lookups of `MemberWaiting`. Its one new child owes no
+completed position. In isolation the row would bind zero instead of
+one, violating the argument clause of `JoinLaunch.stack`.
+
+The obstruction is in `MemberFacts` in `Concurrency.lean`. The references
+make the accesses local. Only a `start` control invokes the restriction
+in `StartArgsAreValues`. The names pass `CopyNamesApart`. Handle counts,
+object lifetimes, cell laws and target rights are vacuous here.
+With no cells the two copy starts in `MemberSite.Contributions` coincide.
+The isolated rows can run to return with the same access views, and a
+loop view fits one iteration. But `StepsFaithful.covered` requires the outer
+views to cover the write and read. The root binding belongs to neither
+member, and neither event is object cleanup. A covering place for this
+whole binding can only be the binding itself. In `Permission.lean`,
+`pairOk` cannot use two reads, and `SitesFaithfulIn` rules out an
+accumulation with an empty cell list. Unresolved places cannot pass
+this pair. Proving separation of the two resolved places would violate
+`SeparationSound`, so `PermittedChoice` and the remaining premises
+cannot all hold. This trace gives no counterexample to the statement.
+
+**Conditional launch correspondence.** `JoinLaunch.lean` takes two
+statements from `ConcurrencyLemmas.lean` as explicit arguments.
+
+```lean
+theorem memberJoinLaunch_of (restrict : MemberFactsRestrict)
+    (places : MemberPlacesStable) : MemberJoinLaunch
+```
+
+Restriction (#1133) is proved by `memberFactsRestrict`. Protection
+is proved by `memberPlacesStable` (#1525), which applies `memberPlacesStable_of`
+to its five proved parts. Both proofs are independent of join transfer.
+`proof/Fixtures/MemberSteps.lean` passes the implication's result to
+`memberJoinTransfers_of`. `MemberJoinLaunch` itself is proved without
+premises by `memberJoinLaunch` in `JoinStart.lean`, which applies the
+implication to the two proved inputs, and its row is proved. Proving these
+inputs again inside the launch proof would repeat the treatment of object
+cleanup in earlier prefixes and of outside writes through references and
+handles.
+The waiting-target conclusion of protection only concerns reductions.
+The proof uses the running conclusion at `b.before`.
+
+1. `launch` concatenates the actual launch and its suffix to witness
+   `PassesThrough` and restrict the endpoint facts. The committed
+   launch gives an unended machine and an incomplete starter there.
+   Keep the supplied `start`. Invert its birth step on the newly added
+   taken pair. Only `startMembers` adds such a pair. Locate it in the
+   appended suffix described in point 5. Recover its outer site, index
+   bound and nonempty id, keep membership through later steps, and apply
+   `MemberSite.unbarred` at that outer site to obtain the proved obligations.
+2. `alone` applies `ObligationsSound` along the supplied solo path. Its successful
+   rows cannot end execution by `Control.waits`, and the last return
+   of a non-root strand cannot end execution. At the pause the equal
+   filtered queues and the solo head condition force an empty queue.
+   The frames agree and the strand runs. The non-stuck guarantee,
+   absence of exhaustion, open orders and the absent termination give
+   `soloStep` a committed step before comparing controls, whatever that
+   control is. Row events are emitted before the
+   control and retained in `stepEvents` with recording on.
+3. Each solo row access is a `MemberNeeds` place. Use admission for
+   held state, `SoloRow` and `HandleSources` for frozen selections and
+   live private words, and the ordinary storage clause for bindings
+   and constants. `common` applies protection at the pause. `rowControl`
+   compares successful rows by induction, keeping equal lookups for the remaining
+   solo operands. For a paired update, a write at or above the operand
+   supplies the new subtree, a descendant write edits equal subtrees
+   identically, and a disjoint write preserves the lookup. The first different
+   operand is thus impossible even after earlier writes in this row.
+   The common control fixes the entries, arguments, cells and continuation.
+4. Both paths preserve `Valid`, a machine invariant independent of the choice
+   of overlap. Each strand id, frame origin and live activation origin
+   is empty or has the form `o ++ [i]` with `i < (counts o).started`.
+   Each frame origin extends its strand id and each populated binding
+   has a live activation. Calls keep the origin. Starts and both forms
+   of overlap allocate consecutive indices and advance the bound.
+   Check this on the actual prefix and then from the actual birth along
+   the solo path. The activation-number bound in `ReachableWellFormed`
+   alone permits activation zero even at an unused origin, since
+   `Counts.acts` defaults to one in `Strand.lean`.
+5. `started` and `ordered` describe each launch function by induction on
+   its entries, independently of the machine invariant. For an origin
+   `o` with initial started count `d` and first member index `k`, entry
+   `j` adds id `o ++ [d + j]` with key index `k + j`. Describe the entire
+   suffix added to `members`, including its length and taken bits, so
+   every new pair can also be traced back to an entry. Both descriptions
+   give the activation additions and count change used in point 4.
+   `startMembers` appends child strands with their redirects and returns
+   the ids. `inOrderMembers` returns frames in entry order. For ordinary
+   names compare `bindArgs` by its fold from the previous binding, since
+   an argument name can repeat. Only reserved names receive extra copies.
+   At the paused launch use point 4 for freshness, `MemberPosition.counts`
+   at the frame origin for equal starting counts and the waiting lookup
+   for the actual ids. Match the two descriptions at each index to obtain
+   `JoinLaunch`. With no entries the site count still advances and the
+   continuation is already on top.
+
+**The termination in the isolated run.** Point 2 needs the solo step
+before the two controls are known to agree, so the step's turn must not
+depend on its control. On main's machine the solo execution kept the
+inputs' termination. A member's host call that does not wait is defined
+in a member, and once the termination's count is reached it takes no
+turn in the solo execution either. That count includes host effects of
+strands outside the solo execution. Such a step has no `MemberNeeds`
+place, so protection names none of the places its row read. The premises
+then no longer fix the values that choose the control. This gap in the
+premises is not a counterexample to `MemberJoinLaunch`.
+`terminatedOrder` in `proof/Fixtures/MemberSteps.lean` is the witness.
+The host terminates once no host effect has taken effect. The actual
+step of member `[0]` is not in turn, and the solo step is taken. Its
+guard fails with main's definition and holds with the correction. The
+correction leaves `termination` out of `Env.solo`. `PremiseWalk.solo`
+reads the solo step as a step of that environment with open orders.
+Every other merged proof passes unchanged. The open statements over solo paths
+now also cover a member's host calls after the termination's count.
+Weakening `MemberNeeds` to a defined but untaken step is the alternative.
+It would change the proved `MemberPlaceSources` and `MemberObjectPlaces`.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by
@@ -1979,7 +3892,7 @@ None assumes the conclusion of the induction.
    whose test for object cleanup reads the object record as well as
    the trace. Extending a suffix suffices for the premises already
    quantified over paths through the endpoint.
-3. **Birth (#1134, `MemberBirths`).** Each `stepAt` on the path retains
+3. **Birth (#1134, `MemberBirths`, proved).** Each `stepAt` on the path retains
    every old member pair. A host production adds none.
    Each new taken pair has a fresh strand identity,
    an incomplete running strand and a `MemberPosition` with both
@@ -1987,7 +3900,7 @@ None assumes the conclusion of the induction.
    At a taken launch every new pair is taken. In particular this
    supplies the key's taken bit for each child of the new waiting
    starter. Entries added in order have no such strand obligation.
-4. **Other steps (#1135, `MemberOtherSteps`).** In an unended prefix,
+4. **Other steps (#1135, `MemberOtherSteps`, proved).** In an unended prefix,
    every step except the taken member's own must retain its lookup and
    carry each of its `MemberPosition` witnesses to the successor
    with the same birth and solo endpoint, including completed
@@ -1997,7 +3910,7 @@ None assumes the conclusion of the induction.
    Use the source facts at both ends of the step. A waiting
    starter needs the unchanged lookup and an extension of its launch
    path. Its children can change, so part 5 rebuilds the child clause.
-5. **Induction (#1132, `MemberPrefixPositions`).** From parts 2–4 and
+5. **Induction (#1132, `MemberPrefixInduction`, proved).** From parts 2–4 and
    `MemberPlacesStable`, `MemberStepTransfers` and `MemberJoinTransfers`,
    derive the family of positions below at each unended endpoint. Part 1 proves that
    the family gives `MemberPrefixesMatch`. The same projection
@@ -2037,10 +3950,26 @@ its children.
 The three machine facts concern the execution under consideration.
 Both step statements require unended endpoints, since an ended
 machine takes no further step and the prefix conclusion requires an
-unended endpoint. `takenMemberStepsDefined_of_induction` takes the
-induction as an explicit premise. Part 5 must discharge it and use
-the three machine proofs to leave only the original three local
-premises for `memberPrefixesMatch_of`. Section 8 applies throughout.
+unended endpoint. Section 8 applies throughout.
+
+**Induction proof (#1132).** `ConcurrencyProof/MemberPrefixInduction.lean`
+carries the family forward from the start, whose machine has no members,
+one `stepAt` at a time. The assignment keeps every old pair's launch and
+gives each pair a step adds the committed successor. The unended flags of
+both ends of a step come from `endedTakesNoStep` and `reaches_from_ended`,
+and the source facts at both from `memberFactsRestrict`. A step by another
+strand or the host keeps positions (`memberOtherSteps`) and extends a
+waiting starter's path. The member's own step uses the ordinary transfer,
+whose paused branch builds the `MemberSuspension` with `memberBirths`'s
+taken children, or the join transfer from the paused launch; a completed
+strand and a starter with an unfinished child take no step.
+`memberPrefixInduction` proves `MemberPrefixInduction`, and
+`takenMemberStepsDefined_of_transfers` leaves `MemberStepTransfers` and
+`MemberJoinTransfers` as the only premises of `TakenMemberStepsDefined`.
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/50814258821/job/156820038337)
+reported the missing theorem `memberPrefixInduction`; the
+[proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50814254450/job/156820022390)
+accepted it with the standard axiom bound.
 
 **Checked connection.** The [interface check before the change](https://github.com/Ming-Research/Whitefoot/actions/runs/49000435341/job/150715626445)
 lacked both projections and the prefix statements. In the
@@ -2080,7 +4009,71 @@ termination event. Neither step creates a cleanup event.
 The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013971251/job/150759620516)
 reported the missing theorem. The [proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015436709/job/150764349760)
 accepted the original statement and checked the standard axiom bound.
-`MemberBirths`, `MemberOtherSteps` and the induction remain open.
+
+**Birth proof (#1134).** `ConcurrencyProof/MemberBirths.lean` proves
+`MemberBirths` directly. `ReachableWellFormed` bounds each non-root
+strand id below its origin's start count, so the next id is free,
+including when the running frame's origin differs from the strand
+executing it. The walk over every kind of step (`StepWalk`) carries the
+old keys and each new taken member's record through a step of any
+source. Appending the rest of the batch preserves a new child's lookup.
+Updating the starter preserves it too because the starter was already
+present. The committed successor supplies both endpoints of the child's
+zero-step solo execution. The host's production and termination add no
+key, so each new taken key comes from a strand's step, as `MemberStart`
+requires. At the step in `MemberSite.Occurs` the overlap choice is
+taken, and that step adds only taken keys.
+
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/49013973970/job/150759624696)
+reported only the missing `Kernel.memberBirths`. The
+[proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/49015644987/job/150764999152)
+passed with the statement over strand steps and only the standard Lean
+axioms. The statement now covers steps of any source (`stepAt`), and the
+proof follows the walk instead of its own case analysis of the step
+function.
+
+**Preservation by other steps.** In `ConcurrencyProof/MemberOtherSteps.lean`,
+`memberOtherSteps` keeps the existing strand lookup before it asks for
+a position. This also covers a starter waiting for children. The step
+concerns another strand: a production for the member would need it to
+wait at a host call, and the lineage invariant's `Sound.host` says a
+strand waiting at one is not a member; the host's termination ends the
+execution. `frameRecords` then keeps the lookup. The position gives
+running mode even for a completed member. To compare counts and
+storage we need to exclude a step by any origin below that member,
+including the origin of an in-order frame.
+
+The proof reuses the lineage invariant of #1119, built from the rows
+as `memberLineage` builds it. The stepping strand is unfinished
+(`Advance.stepping`), and the owner of its running origin is the
+longest strand prefix of that origin, so a member prefixing the origin
+prefixes the strand. `State.climb` follows the waiting starters from
+that strand. A context has only contexts above it, and a starter's
+child is either the member itself or below the starter. Reaching the
+member as a starter would put it at a join, contradicting running
+mode. Thus `frameRecords` leaves the member's counts unchanged.
+Restrict the successor's `OutsidePreserves` to the earlier prefix and
+apply it to the last step itself to carry conditional storage
+agreement from the same launch to the same isolated endpoint.
+
+An unchanged queue can still be filtered against different object
+records. The proof's own instance of `StepWalk` keeps, at every
+reachable machine, that each release a strand owes is cleanup of a
+dead object with zero handles, or one admitted under the strand's
+writes while it has not completed; every owed end of life has zero
+handles. For that the walk now states both facts at the record it
+sets (`ReleasesAdmitted`) and runs an owed step from a record that has
+not completed and keeps the strand's reach (`PendingRecord`). Cleanup
+persists. An admitted state release could become cleanup only at an
+end of life with zero handles. `State.holder` finds the atomic holder
+up the starter links, and `HandlesCountedIn` counts its handle at that
+step, ruling this out. The argument covers the whole queue, including
+releases behind its head. The same object progress carries a frozen
+value's unended life back to the earlier machine.
+
+`ConcurrencyProof/MemberPrefixInduction.lean` proves the induction
+(`MemberPrefixInduction`, part 5). `MemberPrefixPositions` stays open only
+because it still needs the open `MemberStepTransfers` and `MemberJoinTransfers`.
 
 ## 8. The table
 
@@ -2090,9 +4083,11 @@ statements it rests on and leaves `X` open, as `inputsDetermineContexts_of`
 does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. Block Z
-(item 822) fills the rows that depend on part L1's `ReachableWellFormed`
-once item 777 proves it and the other premises hold. A proof that discharges
-all its own premises, such as `memberObjectPlaces` or `memberFactsRestrict`,
-fills its row directly. Block A groups the rows of part L12 by block under
-comment lines that name each block's item and file, as part L9's rows
-are grouped.
+(#822) fills the rows that depend on part L1's `ReachableWellFormed`
+once that statement (#777) and their other premises are proved.
+Proofs that discharge all their premises fill their rows directly. These
+include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
+`memberOtherSteps` and `memberPlacesStable`, which composes five proved
+statements.
+Block A groups the rows of part L12 by block under comment lines that
+name each block's item and file, as part L9's rows are grouped.

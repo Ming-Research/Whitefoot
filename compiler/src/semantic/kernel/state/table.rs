@@ -27,7 +27,7 @@ use crate::ir::{
     IrRootKey, IrStep, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, CheckedValue, IntegerType, MeasureCell};
 use crate::semantic::places::WindowPart;
 
 /// One step of a path before its subscripts are values of the state.
@@ -76,7 +76,14 @@ impl State<'_> {
         let class = class?;
         self.classes.insert(value, class);
         if let Some(ty) = self.value_type(value) {
-            self.values.note_type(class, ty)?;
+            // A range parameter's content carries its element type in the
+            // IR. The content itself names the entire run, even at a join.
+            let named = if self.graph.content_roots.get(&value).is_some_and(|root| self.runs.contains(root)) {
+                Named::Run(ty)
+            } else {
+                Named::Value(ty)
+            };
+            self.values.note_named(class, named)?;
         }
         Ok(class)
     }
@@ -135,7 +142,7 @@ impl State<'_> {
         for operand in operands {
             classes.push(self.class(operand)?);
         }
-        Ok(self.apply_row(operation, classes))
+        self.apply_row(operation, classes)
     }
 
     fn instruction_class(
@@ -164,6 +171,12 @@ impl State<'_> {
                     None => Ok(self.values.intern(Node::Opaque(value))),
                 }
             }
+            // [MSR-6] every read of a const generic is the one symbolic
+            // constant it is at the symbolic instance.
+            IrAnalysisInstruction::Literal {
+                value: CheckedValue::ConstGeneric { declaration, ty },
+                ..
+            } => self.const_generic(*declaration, *ty),
             IrAnalysisInstruction::Literal { .. } | IrAnalysisInstruction::Borrow { .. } => {
                 Ok(self.values.intern(Node::Opaque(value)))
             }
@@ -207,7 +220,7 @@ impl State<'_> {
                 value: whole, step, ..
             } => {
                 let whole = self.class(*whole)?;
-                let start = self.values.ty(whole).map(Named::Value);
+                let start = self.values.named(whole);
                 match self.convert(start, &[Raw::Ir(*step)], Subscripts::Classes, None)? {
                     Some(path) => self.sub(whole, path),
                     None => Ok(self.values.intern(Node::Opaque(value))),
@@ -293,8 +306,15 @@ impl State<'_> {
         })
     }
 
-    /// The value a content holds at a path.
+    /// The value a content holds at a path: at a measure its type's cell
+    /// fixes, that constant [MSR-1, TYPE-12].
     pub(crate) fn leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
+        if let Some((step @ Step::Measure(_), prefix)) = path.split_last() {
+            let measured = self.place_named(content, prefix)?;
+            if let Some(constant) = self.fixed_constant(measured, step)? {
+                return Ok(constant);
+            }
+        }
         let mut passed = Vec::new();
         let mut current = content;
         let value = loop {
@@ -328,23 +348,22 @@ impl State<'_> {
             self.looking.remove(&key);
             self.leaves.insert(key, value);
         }
-        if let Some(ty) = self.place_type(content, &path)? {
-            self.values.note_type(value, ty)?;
+        if let Some(named) = self.place_named(content, &path)? {
+            self.values.note_named(value, named)?;
         }
         Ok(value)
     }
 
-    /// The checked type of the place `path` names below a content of a
-    /// storage root: what the root names, walked down the path. A run, and a
-    /// path below a reference variable's content, have none.
-    fn place_type(&self, content: IrValueId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
+    /// The value or run `path` names below a storage root. A reference
+    /// variable's content names neither.
+    fn place_named(&self, content: IrValueId, path: &[Step]) -> Result<Option<Named>, StateFailure> {
         let root = self
             .graph
             .content_roots
             .get(&content)
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         match self.root_named(*root)? {
-            Some(named) => Ok(self.types.walk(named, path, |key| self.values.ty(key))?.ty()),
+            Some(named) => Ok(Some(self.types.walk(named, path, |key| self.values.ty(key))?)),
             None => Ok(None),
         }
     }
@@ -1218,18 +1237,35 @@ impl State<'_> {
         }
     }
 
-    /// The value at `path` below `value`.
+    /// The value at `path` below `value`: at a measure its type's cell
+    /// fixes, that constant, as [`Self::leaf`] gives it below a root
+    /// [MSR-1, TYPE-12].
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
-        let ty = match (self.values.ty(value), path.last()) {
-            (Some(ty), _) => self.types.walk(Named::Value(ty), &path, |key| self.values.ty(key))?.ty(),
-            (None, Some(Step::Measure(_))) => Some(CheckedType::Integer(IntegerType::U64)),
+        if let (Some(start), Some((step @ Step::Measure(_), prefix))) = (self.values.named(value), path.split_last()) {
+            let measured = self.types.walk(start, prefix, |key| self.values.ty(key))?;
+            if let Some(constant) = self.fixed_constant(Some(measured), step)? {
+                return Ok(constant);
+            }
+        }
+        let named = match (self.values.named(value), path.last()) {
+            (Some(start), _) => Some(self.types.walk(start, &path, |key| self.values.ty(key))?),
+            (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
             (None, _) => None,
         };
         let below = self.sub_of(value, path)?;
-        if let Some(ty) = ty {
-            self.values.note_type(below, ty)?;
+        if let Some(named) = named {
+            self.values.note_named(below, named)?;
         }
         Ok(below)
+    }
+
+    /// The constant the measure `step` is where the type of what it measures,
+    /// `measured`, fixes it [MSR-1, TYPE-12], below a root or a value alike.
+    fn fixed_constant(&mut self, measured: Option<Named>, step: &Step) -> Result<Option<ValueId>, StateFailure> {
+        let (Some(Named::Value(ty)), Step::Measure(measure)) = (measured, step) else {
+            return Ok(None);
+        };
+        self.fixed_measure_value(ty, *measure)
     }
 
     fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
@@ -1268,11 +1304,23 @@ impl State<'_> {
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
+                // Joins share their inputs, so the paths to one value can
+                // outnumber the values exponentially.
+                let key = (value, path);
+                if let Some(known) = self.below_joins.get(&key) {
+                    return Ok(*known);
+                }
+                #[cfg(test)]
+                {
+                    self.joined_paths_formed += 1;
+                }
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    below.push(self.sub(arm, path.clone())?);
+                    below.push(self.sub(arm, key.1.clone())?);
                 }
-                self.select(join.index(), below)
+                let selected = self.select(join.index(), below)?;
+                self.below_joins.insert(key, selected);
+                Ok(selected)
             }
             Node::Construct {
                 variant, fields, ..
@@ -1293,6 +1341,9 @@ impl State<'_> {
             | Node::Operation { .. }
             | Node::Offset { .. }
             | Node::Constant(_)
+            | Node::ConstGeneric(_)
+            | Node::DerivedConst(_)
+            | Node::Iteration(_)
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
@@ -1349,9 +1400,47 @@ impl State<'_> {
         Ok(self.values.intern(Node::Select { join, arms }))
     }
 
+    /// The value a measure of a value of `ty` is, where the type's Measures
+    /// cell fixes it [MSR-1]: the type's const argument [STATE-2].
+    pub(crate) fn fixed_measure_value(
+        &mut self,
+        ty: CheckedType,
+        measure: CheckedMeasure,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        fixed_measure_const(ty, measure)
+            .map(|constant| self.const_argument(constant))
+            .transpose()
+    }
+
     /// The content `root` holds at `point`.
     pub(crate) fn content_at(&self, root: IrRootId, point: Point) -> Option<IrValueId> {
         self.graph
             .content_at(self.form, root, point.block.index(), point.index)
     }
+}
+
+/// The constant a measure of a value of `ty` is, where the type's Measures
+/// cell fixes it [MSR-1, TYPE-12]: an exact constant, a fixed array's
+/// length or a fixed window's capacity, a const generic included [MSR-6].
+pub(crate) fn fixed_measure_const(ty: CheckedType, measure: CheckedMeasure) -> Option<CheckedConst> {
+    let measured = ty.measured()?;
+    match (measure.cell(measured), ty, measure) {
+        (MeasureCell::ExactConstant(constant), _, _) => Some(CheckedConst::Value(constant)),
+        (MeasureCell::ExactTypeConstant, CheckedType::Array { length, .. }, CheckedMeasure::Length) => Some(length),
+        (
+            MeasureCell::ExactTypeConstant,
+            CheckedType::Window {
+                capacity: Some(capacity),
+                ..
+            },
+            CheckedMeasure::Capacity,
+        ) => Some(capacity),
+        _ => None,
+    }
+}
+
+/// The integer a measure of a value of `ty` is, where its cell fixes it as
+/// a written constant [MSR-1].
+pub(crate) fn fixed_measure(ty: CheckedType, measure: CheckedMeasure) -> Option<u64> {
+    fixed_measure_const(ty, measure).and_then(CheckedConst::value)
 }

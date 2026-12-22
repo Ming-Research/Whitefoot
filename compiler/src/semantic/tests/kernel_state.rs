@@ -480,6 +480,61 @@ fn a_loop_header_renews_only_written_paths() {
     });
 }
 
+/// [EFF-5, STATE-5] a prelude storage row's writes are its declared row's:
+/// at the header of a loop that calls `place_back`, whose row writes the
+/// window's `next` and `len`, `cap` keeps its entry value and `len` does
+/// not; with `place_front`, whose row writes the window, neither does.
+#[test]
+fn a_storage_row_in_a_loop_renews_only_the_measures_its_row_writes() {
+    for (operation, keeps_capacity) in [("place_back", true), ("place_front", false)] {
+        let items = format!(
+            "fn fill(q: &Box<Ring<u8>>, limit: u64) -> result: u64 writes(q) {{\n  let entry_cap = q^.inner.cap;\n  let entry_len = q^.inner.len;\n  let i = 0_u64;\n  loop @fill {{\n    if i == limit {{\n      break @fill;\n    }}\n    if q^.inner.len < q^.inner.cap {{\n      {operation}(window: &q^.inner, value: 1_u8);\n    }}\n    set i = i +wrap 1_u64;\n  }}\n  let cap = q^.inner.cap;\n  let len = q^.inner.len;\n  return cap;\n}}\n"
+        );
+        with_state_of(&items, "fill", |kept, state| {
+            let entry_cap = bound(kept, state, 0);
+            let entry_len = bound(kept, state, 1);
+            let cap = bound(kept, state, 4);
+            let len = bound(kept, state, 5);
+            assert_eq!(cap == entry_cap, keeps_capacity, "cap with {operation}: {:?}", state.node(cap));
+            assert_ne!(len, entry_len, "len with {operation}: {:?}", state.node(len));
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
+/// [EFF-5, STATE-5, PRE-1] the other prelude rows over one window: at the
+/// header of a loop that calls one, `cap` keeps its entry value where the
+/// row's record names parts and `len`, and is renewed where it names the
+/// window; `len` is renewed by each, and so is an element a row of `last` or
+/// `filled` may take away and a later append may replace.
+#[test]
+fn every_storage_row_in_a_loop_renews_what_its_record_writes() {
+    let rows = [
+        ("0_u64 < q^.inner.len", "let out = take_back(window: &q^.inner);", true),
+        ("0_u64 < q^.inner.len", "let out = remove_at(window: &q^.inner, index: 0_u64);", true),
+        ("q^.inner.len < q^.inner.cap", "insert_at(window: &q^.inner, index: 0_u64, value: 1_u8);", true),
+        ("0_u64 < q^.inner.len", "clear(window: &q^.inner);", true),
+        ("0_u64 < q^.inner.len", "let out = take_front(window: &q^.inner);", false),
+    ];
+    for (guard, call, keeps_capacity) in rows {
+        let items = format!(
+            "fn drive(q: &Box<Ring<u8>>, limit: u64) -> result: u64 writes(q) contract {{\n  requires q^.inner.len >= 1_u64;\n}} {{\n  let entry_cap = q^.inner.cap;\n  let entry_len = q^.inner.len;\n  let entry_first = q^.inner[0_u64];\n  let i = 0_u64;\n  loop @drive {{\n    if i == limit {{\n      break @drive;\n    }}\n    if {guard} {{\n      {call}\n    }}\n    set i = i +wrap 1_u64;\n  }}\n  let cap = q^.inner.cap;\n  let len = q^.inner.len;\n  if 0_u64 < len {{\n  }} else {{\n    return cap;\n  }}\n  let first = q^.inner[0_u64];\n  return cap;\n}}\n"
+        );
+        with_state_of(&items, "drive", |kept, state| {
+            let entry_cap = bound(kept, state, 0);
+            let entry_len = bound(kept, state, 1);
+            let entry_first = bound(kept, state, 2);
+            let cap = bound(kept, state, 5);
+            let len = bound(kept, state, 6);
+            let first = bound(kept, state, 8);
+            assert_eq!(cap == entry_cap, keeps_capacity, "cap with {call}: {:?}", state.node(cap));
+            assert_ne!(len, entry_len, "len with {call}: {:?}", state.node(len));
+            assert_ne!(first, entry_first, "the first element with {call}: {:?}", state.node(first));
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
 /// [EFF-5, STATE-1] a recursive call writes only what its row names: the
 /// caller's own locals keep their values, and the written argument is
 /// renewed.
@@ -1618,5 +1673,88 @@ fn a_write_in_an_inner_loop_renews_the_field_at_the_outer_header() {
             assert_eq!(kept_other, other, "s.other at header {header}: {:?}", state.node(kept_other));
         }
         assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// The classes of the reads of a place's `len` whose base is `base`, in
+/// the order of the function's instructions.
+fn length_reads(kept: &KeptForm, state: &mut State<'_>, base: IrRootId) -> Vec<ValueId> {
+    instructions(&kept.form)
+        .into_iter()
+        .filter_map(|(_, instruction)| match instruction {
+            IrAnalysisInstruction::Read { result, place, .. } => {
+                let place = &kept.form.analysis.places[place.index()];
+                (place.base == base && place.steps.last() == Some(&IrStep::Measure(CheckedMeasure::Length)))
+                    .then_some(*result)
+            }
+            _ => None,
+        })
+        .map(|result| state.class(result).expect("a class"))
+        .collect()
+}
+
+/// [REF-4, MSR-1] a run reference's `len` is a value of the reference, no
+/// place: a call whose row writes a range parameter's elements leaves it,
+/// and so does `place_back` on the paged storage a page reference selects,
+/// while a direct read of that page's length reads the storage again.
+#[test]
+fn a_run_references_length_is_kept_across_a_write_of_its_storage() {
+    let items = "fn touch(out: &[u8]) -> result: unit writes(out) contract {\n  requires 0_u64 < out^.len;\n} {\n  set out^[0_u64] = 7_u8;\n  return unit;\n}\n\nfn ranged(out: &[u8]) -> result: u64 writes(out) contract {\n  requires 0_u64 < out^.len;\n} {\n  let before = out^.len;\n  touch(out: out);\n  let after = out^.len;\n  return after;\n}\n\nfn paged(p: &Paged<u64>) -> result: u64 writes(p) contract {\n  requires 0_u64 < p^.pages.len;\n  requires p^.len < p^.cap;\n} {\n  let captured = &p^.pages[0_u64];\n  let before = captured^.len;\n  let direct = p^.pages[0_u64].len;\n  place_back(window: p, value: 0_u64);\n  let after = captured^.len;\n  if 0_u64 < p^.pages.len {\n    let renewed = p^.pages[0_u64].len;\n    return renewed;\n  }\n  return after;\n}\n";
+    let forms = forms_of(items, &["ranged", "paged"]);
+    let ranged = kept(&forms, "ranged");
+    let mut state = ranged.state().expect("the state forms");
+    let out = root(&ranged.form, IrRootKey::Holder(parameter(&ranged.function, "out")));
+    let lengths = length_reads(ranged, &mut state, out);
+    assert_eq!(lengths.len(), 2, "out^.len is read twice");
+    assert_eq!(lengths[0], lengths[1], "out^.len across touch: {:?}", state.node(lengths[1]));
+    let paged = kept(&forms, "paged");
+    let mut state = paged.state().expect("the state forms");
+    let captured = root(&paged.form, IrRootKey::Holder(let_binding(&paged.function, 0)));
+    let p = root(&paged.form, IrRootKey::Holder(parameter(&paged.function, "p")));
+    let page = length_reads(paged, &mut state, captured);
+    assert_eq!(page.len(), 2, "captured^.len is read twice");
+    assert_eq!(page[0], page[1], "captured^.len across place_back: {:?}", state.node(page[1]));
+    let direct = length_reads(paged, &mut state, p);
+    assert_eq!(direct.len(), 2, "the two direct page lengths: {direct:?}");
+    assert_ne!(direct[0], direct[1], "p^.pages[0_u64].len across place_back: {:?}", state.node(direct[1]));
+}
+
+/// [MSR-1, TYPE-12] a measure the type fixes is its constant below any
+/// value, a call's result included, as it is below a root.
+#[test]
+fn a_fixed_measure_below_a_value_is_its_constant() {
+    let items = "struct Holder {\n  slots: Slots<u8, 4>;\n}\n\nfn pass(h: Holder) -> result: Holder pure {\n  return move h;\n}\n\nfn probe(h: Holder) -> result: Holder pure {\n  let g = pass(h: move h);\n  return move g;\n}\n";
+    with_state_of(items, "probe", |kept, state| {
+        let result = instructions(&kept.form)
+            .into_iter()
+            .find_map(|(_, instruction)| match instruction {
+                IrAnalysisInstruction::Call { result, .. } => Some(*result),
+                _ => None,
+            })
+            .expect("the call of pass");
+        let g = state.class(result).expect("a class");
+        let capacity = state
+            .sub(g, vec![Step::Field(0), Step::Measure(CheckedMeasure::Capacity)])
+            .expect("a value");
+        assert_eq!(state.node(capacity), &Node::Constant(4), "g.slots.cap");
+    });
+}
+
+/// [STATE-2] a window's length, wherever it is read, has the window's
+/// capacity at the same version beside it, which bounds it; a runtime
+/// array's length has none.
+#[test]
+fn a_length_has_a_capacity_beside_it_only_in_a_window() {
+    let items = "fn filled(row: &Slots<u64, 4>, cells: &Box<Array<u64>>) -> r: u64 reads(row), reads(cells) {\n  let n = row^.len;\n  let m = cells^.inner.len;\n  return n;\n}\n";
+    with_state_of(items, "filled", |kept, state| {
+        let n = bound(kept, state, 0);
+        let m = bound(kept, state, 1);
+        let capacity = state.capacity_beside(n).expect("a value");
+        assert_eq!(
+            capacity.map(|capacity| state.node(capacity).clone()),
+            Some(Node::Constant(4)),
+            "row^.cap beside row^.len"
+        );
+        assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
     });
 }

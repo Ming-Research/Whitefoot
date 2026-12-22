@@ -1,0 +1,9 @@
+fn find(table: &Array<u64, 8>) -> result: Result<u64, unit> reads(table) contract {
+  ensures when Ok(value: index): forall at(k in index..index + 1_u64): table^[k] > 0_u64;
+} {
+  let first = table^[0_u64];
+  if first > 0_u64 {
+    return Result<u64, unit>::Ok(value: 0_u64);
+  }
+  return Result<u64, unit>::Err(error: unit);
+}

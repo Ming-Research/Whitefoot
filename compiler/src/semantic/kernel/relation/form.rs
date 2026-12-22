@@ -18,9 +18,9 @@ use crate::{DeclarationId, NodePath, Production};
 
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::{
-    Application, Atom, DomainAtom, DomainSide, Exact, Formed, FormationFailure, Limit, Linear,
-    RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, WrittenComparison,
-    bound, compare,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Exact, Formed, FormationFailure, Limit, Linear,
+    RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
+    Written, WrittenComparison, bound, compare,
 };
 
 /// The most parts one value equality expands into; a larger equality is a
@@ -56,6 +56,9 @@ pub(crate) trait Env {
         suffix: NodeId,
         next: Option<NodeId>,
     ) -> Result<StepForm, Unanswered>;
+    /// The integer the named const `declaration` holds at the end of the
+    /// field path `fields` [CONST-2]; `None` where it holds none there.
+    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Exact>;
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
@@ -182,6 +185,20 @@ pub(crate) enum Connective {
 /// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
 /// certificate step's `use_premise` comparison [PRF-1].
 pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
+    form_with_text(node, env, &mut None, &mut Vec::new())
+}
+
+/// Also keep a type invariant's integer comparison as DER-1 writes it,
+/// before normalization, for repetition against a comparison step [PRF-1];
+/// and in `reads` each value of the present state the relation reads through
+/// a name of its scope, with its text as written, a name of its own `define`s
+/// expanded.
+pub(crate) fn form_with_text(
+    node: NodeId,
+    env: &dyn Env,
+    type_bound: &mut Option<Box<Bound<Read>>>,
+    reads: &mut Vec<(Read, String)>,
+) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
     let formed = former
         .formed(node)
@@ -191,6 +208,8 @@ pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, Formatio
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
+    *type_bound = former.written_bound.map(Box::new);
+    *reads = former.reads;
     Ok(formed)
 }
 
@@ -203,18 +222,31 @@ pub(crate) enum Operand {
     Place(Read, CheckedType),
 }
 
+/// A named step owes its arguments' reads at the step, even where the
+/// instance at their values is vacuous [REL-4, PRF-2].
+#[derive(Clone, Debug)]
+pub(crate) struct Arguments {
+    pub(crate) values: Vec<Operand>,
+    pub(crate) checks: Vec<ReadCheck<Read>>,
+}
+
 /// Forms the values `atoms` of a named certificate step, in order, each as
 /// a relation's atom forms [REL-1].
-pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Vec<Operand>, FormationFailure> {
+pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, FormationFailure> {
     let mut former = Former::new(env);
-    atoms
+    former.read_checks = Some(Vec::new());
+    let values = atoms
         .iter()
         .map(|&node| {
             former
                 .written_value(node)
                 .map_err(|failure| failure.at(env.tree(), node))
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(Arguments {
+        values,
+        checks: former.read_checks.expect("forming named arguments"),
+    })
 }
 
 /// The comparison a step writes at `node`, `affine_expr compare_op
@@ -394,6 +426,10 @@ struct Former<'env> {
     defines: Vec<NodeId>,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
+    range_reads: Vec<Read>,
+    /// Collect the obligations of a range endpoint or named arguments
+    /// while the selections and their source spellings are available.
+    read_checks: Option<Vec<ReadCheck<Read>>>,
     /// The variants the range relation being formed requires and excludes:
     /// each payload selection it writes, and a guard's variant atom.
     variants: Variants,
@@ -401,6 +437,11 @@ struct Former<'env> {
     /// begins at it [REL-5] condition 4.
     binder: Option<Root>,
     binder_read: bool,
+    /// The current integer comparison of a type invariant or a range
+    /// clause, before the common divisor is removed [PRF-1].
+    written_bound: Option<Bound<Read>>,
+    /// Each place the relation reads, with its text as written.
+    reads: Vec<(Read, String)>,
 }
 
 impl<'env> Former<'env> {
@@ -411,9 +452,13 @@ impl<'env> Former<'env> {
             domain: env.domain_side(),
             defines: Vec::new(),
             in_range_relation: false,
+            range_reads: Vec::new(),
+            read_checks: None,
             variants: Variants::default(),
             binder: env.binder(),
             binder_read: false,
+            written_bound: None,
+            reads: Vec::new(),
         }
     }
 
@@ -498,6 +543,11 @@ impl Former<'_> {
         let written = self.written(operator)?;
         let left = self.expression(*left)?;
         let right = self.expression(*right)?;
+        if (self.binder.is_some() || self.in_range_relation)
+            && let (Value::Integer(a, _), Value::Integer(b, _)) = (&left, &right)
+        {
+            self.written_bound = Some(bound(a, written, b));
+        }
         self.compared(node, left, written, right)
     }
 
@@ -660,15 +710,15 @@ impl Former<'_> {
 
     fn range_clause_body(&mut self, clause: NodeId) -> Formation<RangeClause<Read>> {
         let mut binders = Vec::new();
+        let mut endpoints = Vec::new();
         for binder in self.tree().children_with(clause, Production::RangeBinder)? {
-            let endpoints = self.tree().children_with(binder, Production::Atom)?;
-            let [start, end] = endpoints.as_slice() else {
+            let bounds = self.tree().children_with(binder, Production::Atom)?;
+            let [start, end] = bounds.as_slice() else {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
             // A binder's endpoints see the binders before it, never itself.
-            let start_value = self.atom(*start)?;
-            let (start, ty) = self.integer_value(*start, start_value)?;
-            let end = self.integer_atom(*end)?;
+            let (start, ty) = self.endpoint(*start, binders.len(), &mut endpoints)?;
+            let (end, _) = self.endpoint(*end, binders.len(), &mut endpoints)?;
             let declaration = self
                 .env
                 .binder_declaration(binder)
@@ -690,15 +740,28 @@ impl Former<'_> {
             .map_err(|_| Failure::malformed(clause))?;
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
+        let mut guard_reads = Vec::new();
+        let mut conclusion_reads = Vec::new();
+        let mut written = BTreeMap::new();
         let mut guarded = Variants::default();
         let mut concluded = Vec::new();
         for relation in self.tree().children_with(clause, Production::RangeRelation)? {
             let is_guard = self.tree().byte_range(relation)?.0 < colon_start;
             let (formed, variants) = self.range_relation(relation, is_guard)?;
+            if let Some(bound) = self.written_bound.take() {
+                let part = if is_guard {
+                    RangePart::Guard(guards.len())
+                } else {
+                    RangePart::Conclusion(conclusions.len())
+                };
+                written.insert(part, bound);
+            }
             if is_guard {
+                guard_reads.append(&mut self.range_reads);
                 guards.extend(formed);
                 guarded.extend(variants);
             } else {
+                conclusion_reads.extend(std::iter::repeat_n(std::mem::take(&mut self.range_reads), formed.len()));
                 conclusions.extend(formed);
                 concluded.push((relation, variants));
             }
@@ -716,9 +779,32 @@ impl Former<'_> {
         }
         Ok(RangeClause {
             binders,
+            endpoints,
+            path_reads: Vec::new(),
             guards,
             conclusions,
+            written: written.into(),
+            guard_reads,
+            conclusion_reads,
         })
+    }
+
+    /// Keep each endpoint separate, even when both simplify to the
+    /// same constant. A definition expands inside this capture [REL-1].
+    fn endpoint(
+        &mut self,
+        node: NodeId,
+        scope: usize,
+        endpoints: &mut Vec<Endpoint<Read>>,
+    ) -> Formation<(Sum<Read>, CheckedType)> {
+        self.read_checks = Some(Vec::new());
+        let value = self.atom(node)?;
+        let checks = self.read_checks.take().expect("an endpoint cannot contain a range clause");
+        let reads = std::mem::take(&mut self.range_reads);
+        if !reads.is_empty() {
+            endpoints.push(Endpoint { scope, reads, checks });
+        }
+        self.integer_value(node, value)
     }
 
     /// One `range_relation`: a comparison, whose value equality yields one
@@ -1290,7 +1376,11 @@ impl Former<'_> {
                     };
                     sum.add_term(read, coefficient);
                 }
-                Ok(Value::Integer(sum, CheckedType::Integer(ty)))
+                let value = Value::Integer(sum, CheckedType::Integer(ty));
+                if !entry {
+                    self.note_read(place, following, &value)?;
+                }
+                Ok(value)
             }
             Name::Define(expression) => {
                 if self.defines.contains(&expression) {
@@ -1313,9 +1403,31 @@ impl Former<'_> {
                     version,
                     domain: self.domain,
                 };
-                self.suffixes(place, read, selected, &suffixes)
+                let value = self.suffixes(place, pbase, read, selected, &suffixes)?;
+                if !entry {
+                    self.note_read(place, following, &value)?;
+                }
+                Ok(value)
             }
         }
+    }
+
+    /// Keeps the text of the place `place` where it is written whole and
+    /// reads one value; the suffixes of a `define`'s use, `following`, are
+    /// written elsewhere.
+    fn note_read(&mut self, place: NodeId, following: &[NodeId], value: &Value) -> Formation<()> {
+        let read = match value {
+            Value::Integer(sum, _) => sum.as_single_term(),
+            Value::Place(read, _) => Some(read.clone()),
+            Value::Relation(_) => None,
+        };
+        if let Some(read) = read.filter(|_| following.is_empty())
+            && !self.reads.iter().any(|(noted, _)| *noted == read)
+        {
+            let text = self.tree().source_spelling(place)?;
+            self.reads.push((read, text));
+        }
+        Ok(())
     }
 
     /// A `define`'s expression, substituted where it is named. Steps written
@@ -1410,6 +1522,7 @@ impl Former<'_> {
     fn suffixes(
         &mut self,
         place: NodeId,
+        pbase: NodeId,
         mut read: Read,
         mut selected: Selected,
         suffixes: &[NodeId],
@@ -1479,6 +1592,7 @@ impl Former<'_> {
                         return Err(Failure::refused(suffix, Refusal::NoSuchStep));
                     }
                     read.steps.push(Step::Measure(measure));
+                    self.range_read(&read);
                     return Ok(Value::Integer(
                         Sum::term(read),
                         CheckedType::Integer(IntegerType::U64),
@@ -1486,17 +1600,88 @@ impl Former<'_> {
                 }
                 _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
             }
+            if self.read_checks.is_some() {
+                self.check_selection(pbase, &suffixes[..position], suffix, &read)?;
+            }
             position += 1;
         }
+        self.range_read(&read);
         match selected {
             Selected::Value(ty) => match self.env.parts(ty) {
-                Parts::Integer => Ok(Value::Integer(Sum::term(read), ty)),
+                Parts::Integer => {
+                    let held = self.const_field(&read);
+                    Ok(Value::Integer(held.unwrap_or_else(|| Sum::term(read)), ty))
+                }
                 _ => Ok(Value::Place(read, ty)),
             },
             // [TYPE-7] a reference not followed by `^`, or a run read whole.
             Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
                 Err(Failure::preceded(place, "TYPE-7"))
             }
+        }
+    }
+
+    /// The integer a read of a named const's field is [CONST-2], as a read of
+    /// a named integer const is its value. A read below a subscript keeps
+    /// its root: which element it is depends on the state.
+    fn const_field(&self, read: &Read) -> Option<Sum<Read>> {
+        let Root::Const(declaration) = read.root else {
+            return None;
+        };
+        let fields = read
+            .steps
+            .iter()
+            .map(|step| match step {
+                Step::Field(field) => Some(*field),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        self.env.const_field(declaration, &fields).map(Sum::constant)
+    }
+
+    /// Record the domain atoms while their source names are available.
+    /// A definition can contribute the base and its use further suffixes.
+    fn check_selection(&mut self, pbase: NodeId, prefix: &[NodeId], suffix: NodeId, read: &Read) -> Formation<()> {
+        let Some(step) = read.steps.last().filter(|step| !step.conditions().is_empty()) else {
+            return Ok(());
+        };
+        let tree = self.tree();
+        let mut base = tree.source_spelling(pbase)?;
+        for &part in prefix {
+            base.push_str(&tree.source_spelling(part)?);
+        }
+        let name = match tree.place_suffix(suffix)? {
+            PlaceSuffix::Index { offset } => tree.source_spelling(offset)?,
+            PlaceSuffix::Member(member) => {
+                let token = member.variant.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+                std::str::from_utf8(tree.token_bytes(token)?)
+                    .map_err(|_| SyntaxViewFailure::InvalidCanonicalTree)?
+                    .to_owned()
+            }
+            _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
+        };
+        let checks = self.read_checks.as_mut().expect("collecting read obligations");
+        for &condition in step.conditions() {
+            let spelling = match condition {
+                ReadCondition::Nonnegative => format!("0_u64 <= {name}"),
+                ReadCondition::BelowLength => format!("{name} < {base}.len"),
+                ReadCondition::HasVariant => format!("{base} is {name}"),
+            };
+            if !checks.iter().any(|check| check.condition == condition && check.selection == *read) {
+                checks.push(ReadCheck { selection: read.clone(), condition, spelling });
+            }
+        }
+        Ok(())
+    }
+
+    /// Keep the whole path before arithmetic can cancel it. Prefixes
+    /// supply definedness, but only the complete read selects a tuple.
+    fn range_read(&mut self, read: &Read) {
+        if (self.in_range_relation || self.domain == DomainSide::HoldsWhereDefined && self.read_checks.is_some())
+            && read.steps.iter().any(|step| matches!(step, Step::Index(_) | Step::Payload { .. }))
+            && !self.range_reads.contains(read)
+        {
+            self.range_reads.push(read.clone());
         }
     }
 }
@@ -1524,7 +1709,7 @@ impl Sum<Read> {
     fn names_only_const_generics(&self) -> bool {
         self.terms
             .keys()
-            .all(|read| matches!(read.root, Root::ConstGeneric(_)) && read.steps.is_empty())
+            .all(|read| matches!(read.root, Root::ConstGeneric(..)) && read.steps.is_empty())
     }
 }
 

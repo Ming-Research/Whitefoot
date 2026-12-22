@@ -199,12 +199,23 @@ def lenObligation (σ : StateSetting) (op : Cmp) : Option Term → Option (Term 
   | some a, some (t, ty) => some (.entails [] (.rel (.cmp op a (lenTerm σ ty t))))
   | _, _ => none
 
+/-- The obligation that a page index is below a window's initialized page
+count: the measure of the type's Measures cell that `Kernel.pageCount` gives
+[OP-4, TYPE-12]. A type without that measure owes nothing here. -/
+def pageCountObligation (σ : StateSetting) : Option Term → Option (Term × σ.Ty) → Option Obligation
+  | some a, some (t, ty) =>
+    if σ.hasMeasure ty MeasureCell.pageCount.name then
+      some (.entails [] (.rel (.cmp .lt a (.measure t MeasureCell.pageCount.name))))
+    else none
+  | _, _ => none
+
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OP-4 1c0cac0e07344a56
 /-- The obligation a question of chapter 7's judgments is at a node, over
 the names its state reads: two captured values distinct [OWN-7], one below
 or at most another, and a subscript's offset below its base's `len`, or a
-range's end at most it [OP-4, REF-4]. Only a value-independent equality in
+range's end at most it, or a page's index below the base's initialized page
+count [OP-4, REF-4]. Only a value-independent equality in
 the type's Measures cell makes `len` a literal. `fixedLen` passes a fresh term
 for the result, with no sample `Owned` value. Otherwise the comparison reads
 the measure of the actual base. A variant question and `apart` have no
@@ -215,6 +226,7 @@ def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Opti
   | .le x y => cmpObligation .le (symTerm b j st x) (symTerm b j st y)
   | .ltLen i p => lenObligation σ .lt (symTerm b j st i) (placeTerm b j st p)
   | .leLen i p => lenObligation σ .le (symTerm b j st i) (placeTerm b j st p)
+  | .ltPageCount _ i p => pageCountObligation σ (symTerm b j st i) (placeTerm b j st p)
   | .variant .. => none
   | .apart .. => none
 
@@ -224,7 +236,7 @@ def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Opti
 `fn`, whose state `stAt` gives, a question is answered yes exactly where its
 obligation is derived there by the one derivation [DER-1]; a question with
 no obligation, at a node with no state or of no function, is answered no. -/
-def prOfStates (derives : State σ → Obligation → Bool) (prog : Program T)
+def prOfStates (derives : State σ → Obligation → Bool) (prog : OwnProgram T)
     (stAt : Nat → Nat → Option (State σ)) (fn j : Nat) (q : Query T) : Bool :=
   match stAt fn j, prog[fn]? with
   | some st, some b =>
@@ -268,9 +280,10 @@ def ArrivalReading.aligned {P : Type} [BEq P] (r : ArrivalReading σ P)
   return (fn, j, st, a)
 
 /-- Every running frame must have a recorded prefix. This connects
-`RunningFrame` (whose `Reaches` allows host steps) to `Execution` (strand
-steps). Every such prefix must have a state and a record for the current
-activation, covered even at nodes with no questions [STATE-1]. -/
+`RunningFrame` (whose `Reaches` takes every source's steps) to `Execution`
+(the same steps, listed), which `execution_of_reaches` gives. Every such
+prefix must have a state and a record for the current activation, covered
+even at nodes with no questions [STATE-1]. -/
 def RunningCovered {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),
@@ -298,7 +311,7 @@ state, obligation and frame implies this premise. A particular walk can
 instead establish the obligation there directly. -/
 def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
-    (prog : Program T) (pr : Nat → Nat → Query T → Bool) (derives : State σ → Obligation → Bool) : Prop :=
+    (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (derives : State σ → Obligation → Bool) : Prop :=
   AtRunningArrivals r c env nodeOf stAt fun _ _ fn j st a =>
     ∀ (b : Body T) (q : Query T) (o : Obligation),
       prog[fn]? = some b → pr fn j q = true → q.toObligation b j st = some o →
@@ -309,7 +322,7 @@ def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ 
 the ownership question in its machine store [OWN-7, OP-4]. -/
 def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
-    (prog : Program T) (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T)
+    (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T)
     (val : Machine P → Frame P → Valuation) : Prop :=
   AtRunningArrivals r c env nodeOf stAt fun m f fn j st a =>
     ∀ (b : Body T) (q : Query T) (o : Obligation),
@@ -322,7 +335,7 @@ local soundness gives the obligation and agreement gives the machine
 answer [STATE-1, OWN-7]. This also applies to `prOfStates` itself. -/
 def ProvesHoldsOfCover : Prop :=
   ∀ (C P T : Type) [Code C P] [BEq P] [DecidableEq T] (σ : StateSetting) (r : ArrivalReading σ P)
-    (c : C) (env : Env) (tc : TypeCells T) (prog : Program T) (derives : State σ → Obligation → Bool)
+    (c : C) (env : Env) (tc : TypeCells T) (prog : OwnProgram T) (derives : State σ → Obligation → Bool)
     (stAt : Nat → Nat → Option (State σ)) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) (pr : Nat → Nat → Query T → Bool),
     (∀ fn j q, pr fn j q = true → prOfStates derives prog stAt fn j q = true) →

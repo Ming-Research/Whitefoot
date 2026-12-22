@@ -109,7 +109,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 /-- The argument and row comparisons at the last event both see the
 state after all preceding events. -/
 private theorem checkedLast {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : Program Ty} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
+    {prog : OwnProgram Ty} {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool}
     (args : programArgsApart tc pr prog = true)
     (all : programEvsAll tc pr prog ok = true) (lookup : nodeAt? tc prog pr fn j = some (c, a, node))
@@ -181,6 +181,7 @@ private theorem consumedApart {c : Ctx Ty} {sa : AState Ty} {target q : RPlace T
   obtain ⟨h₀, _⟩ := List.getElem?_eq_some_iff.mp head
   obtain ⟨h₁, _⟩ := List.getElem?_eq_some_iff.mp other
   unfold argumentsApart at checked
+  replace checked := (Bool.and_eq_true_iff.mp checked).1
   have pair := List.all_eq_true.mp (List.all_eq_true.mp checked 0 (List.mem_range.mpr h₀))
     (i + 1) (List.mem_range.mpr h₁)
   dsimp only [sel, places] at head other
@@ -204,18 +205,9 @@ theorem UpdatePush.selected (u : UpdatePush R) :
   obtain ⟨c, a, node, here, _, leaves⟩ := stepRealizes_ok rz
   simp only [u.lookup, Option.some.injEq, Prod.mk.injEq] at here
   obtain ⟨rfl, rfl, rfl⟩ := here
-  have args := (stepLeaves_parts leaves).2.2.1
-  simp only [callArgsMatch, u.last, Bool.and_eq_true] at args
-  have h := args.1
-  split at h
-  · have hm := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
-    unfold updateMatches at hm
-    split at hm
-    · have hd := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hm).1
-      rw [(List.cons.inj hd).1]
-      assumption
-    · contradiction
-  · contradiction
+  obtain ⟨_, d, hd, sel⟩ := callArgsMatch_update u.last (stepLeaves_parts leaves).callArgsMatch
+  rw [(List.cons.inj hd).1]
+  exact sel
 
 /-- For a consumption the selected target of the reference argument
 covers the write. For a copy the comparison reaches the substituted
@@ -236,19 +228,19 @@ def UpdatePush.writeSelections (u : UpdatePush R) : Prop :=
   ∀ w ∈ writeEntryPlaces u.after.store u.body u.callee.act,
     updateWriteSelection u.ctx sa u.target u.body u.actuals u.dest w
 
-/-- The implication used at call entry. The selection obligation belongs
-to the call proof and is independent of the waiting-frame induction. -/
-theorem updateEntryApart_of_selections
-    (selections : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (u : UpdatePush R),
-      resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
-        some (.one u.dest) → u.writeSelections) : UpdateEntryApart := by
-  intro C P Ty _ _ R u
+/-- Strict separation at one update push, from the selections behind its
+entry writes. The selection obligation belongs to the call proof and is
+independent of the waiting-frame induction. -/
+theorem updateEntryApart_of_push (u : UpdatePush R)
+    (selections : resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act
+      u.target = some (.one u.dest) → u.writeSelections) :
+    (writeEntryPlaces u.after.store u.body u.callee.act).all (apartFromDest [u.dest]) = true := by
   obtain ⟨_, _, args, _, _, _, _, compared, _⟩ := u.step.1.1
   unfold refArgsApart at compared
   obtain ⟨ha, checked⟩ := checkedLast args compared u.lookup u.last
   simp only [Ev.calledRow, u.declared, Option.map_some, Bool.and_eq_true] at checked
   refine List.all_eq_true.mpr fun w hw => ?_
-  obtain ⟨i, path, l, entry, hl, sel⟩ := selections C P Ty R u u.selected w hw
+  obtain ⟨i, path, l, entry, hl, sel⟩ := selections u.selected w hw
   suffices sep : u.dest.overlaps w = false by simpa [apartFromDest] using sep
   split at sel
   · rename_i take
@@ -264,6 +256,13 @@ theorem updateEntryApart_of_selections
     simp only [show (RowCat.writes != .writes) = false from rfl, Bool.false_or] at cmp
     apply apart
     simpa using List.all_eq_true.mp cmp r hr
+
+/-- The implication used at call entry, for every realization. -/
+theorem updateEntryApart_of_selections
+    (selections : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (u : UpdatePush R),
+      resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
+        some (.one u.dest) → u.writeSelections) : UpdateEntryApart :=
+  fun C P Ty _ _ R u => updateEntryApart_of_push u (selections C P Ty R u)
 
 end
 
