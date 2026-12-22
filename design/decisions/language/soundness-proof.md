@@ -436,7 +436,7 @@ A step of the Lean model that forms a reference below a formal and takes its ext
 
 ### decision lean-header-identities-are-keyed-by-the-path-to-the-selector
 The Lean model keys a loop head's identity of a rebound offset by loop, variable, root, the kinds of the steps down to its selector and endpoint: one identity per position across alternatives.
-- rejected: an agent proposed keying it by the alternative's ordinal among the variable's paths and a count of the captured values along it, as the compiler does; the owner rejected it, because REF-1 names no such ordinal or order, and a verdict would turn on the order of the alternatives.
+- rejected: an agent proposed keying it by the alternative's ordinal among the variable's paths and a count of the captured values along it; the owner rejected it, because REF-1 names no such ordinal or order, and a verdict would turn on the order of the alternatives.
 
 ### decision l4-no-hole-observed-covers-every-read
 Part L4's `NoHoleObserved` speaks of every place a node reads, through a reference variable or from a named constant too, by the frame invariant's `heldFits` and the premise `constantsHeld`.

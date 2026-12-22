@@ -44,6 +44,8 @@ pub(crate) struct Member {
     site: NodePath,
     spelling: String,
     relation: FormedRelation<Read>,
+    /// The places it reads, with their text as written.
+    reads: Vec<(Read, String)>,
 }
 
 /// The inputs of one batch are the cleaned-up, unmerged predecessors
@@ -83,6 +85,7 @@ fn members(walk: &mut Walk<'_>, state: &State<'_>, header: IrBlockId, id: Checke
                     site: entry.site.clone(),
                     spelling: contract.spelling.clone(),
                     relation: relation.clone(),
+                    reads: contract.reads.clone(),
                 }),
             },
         }
@@ -98,6 +101,7 @@ fn members(walk: &mut Walk<'_>, state: &State<'_>, header: IrBlockId, id: Checke
                     site: clause.node.clone(),
                     spelling: contract.spelling.clone(),
                     relation: relation.clone(),
+                    reads: contract.reads.clone(),
                 }),
             },
         }
@@ -179,6 +183,9 @@ fn judge_input(
                 continue;
             }
         };
+        if matches!(member.relation, FormedRelation::Plain(_)) {
+            payloads::name_reads(walk, state, point, &member.reads)?;
+        }
         let formed = Formed {
             kind: RecordKind::HeaderInvariant,
             goal,
