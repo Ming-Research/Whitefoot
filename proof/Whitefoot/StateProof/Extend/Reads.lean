@@ -98,7 +98,9 @@ theorem readKey_name (hl : StateLaws σ) {st : State σ} (w : WF st) (ver : Stri
       (plain_pre (pre := "read ") ⟨by decide, by decide⟩ _)
   · next h =>
     refine ⟨?_, noConst_of_space hl ?_, fun _ => rfl, w.isVal_of_v (versionReadName_v _ _)⟩
-    · exact lookup_none_of_isNone (by simpa using h)
+    · cases hk : st.aliases.lookup (versionReadName ver (path.canonical st.canon)) with
+      | none => rfl
+      | some _ => exact absurd (by rw [hk]; rfl) h
     rw [versionReadName_toList]
     exact List.mem_cons_of_mem _ List.mem_cons_self
 
