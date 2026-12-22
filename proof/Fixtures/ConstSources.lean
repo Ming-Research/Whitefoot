@@ -1048,8 +1048,9 @@ def namedBinder : Program :=
 #guard !VerdictInputs.sourceRecords namedBinder
 -- The token alone puts Holder outside the source format, whatever the
 -- struct m is called: with a const term in its place Holder has the shape.
-#guard SourceRecord.kindShape (binderHolder (tyN "m")) && !SourceRecord.shape (binderHolder (tyN "m"))
-#guard SourceRecord.shape (binderHolder [.const { left := .name "m" }])
+#guard Kernel.L3.SourceRecord.kindShape (binderHolder (tyN "m")) &&
+  !Kernel.L3.SourceRecord.shape (binderHolder (tyN "m"))
+#guard Kernel.L3.SourceRecord.shape (binderHolder [.const { left := .name "m" }])
 #guard namedBinder.unitModules.any fun modId => (Kernel.moduleDecls namedBinder modId).any fun (f, d) =>
   let sc := Kernel.NameScope.of fixtureParams l3Fixture namedBinder modId f d
   d.name == "Holder" && (d.constSlots sc).isEmpty && match d.constRoots[0]? with
