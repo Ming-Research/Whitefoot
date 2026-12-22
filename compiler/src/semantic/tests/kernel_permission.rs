@@ -1786,16 +1786,18 @@ fn a_call_whose_requirement_cannot_be_formed_leaves_its_certificate_unproved() {
     assert_holds(&silent, "placed");
 }
 
-/// [PAR-1, PAR-3] an inner loop's invariant the walk cannot form is a fact not
-/// formed as well: the certificate that rejects without it is unproved, also
-/// where an invariant beside it is withheld and the iteration walked again.
+/// [PAR-1, PAR-3] a local invariant whose certificate the walk does not judge,
+/// here for a decimal multiplicity, which the draft's grammar does not admit,
+/// is a fact not formed as well: the certificate that rejects without the
+/// invariant is unproved with it.
 #[test]
-fn an_inner_invariant_that_cannot_be_formed_leaves_the_certificate_unproved() {
-    let source = TRAILING_GUARDED
-        .replace("fn trail(count: u64, ", "fn trail(count: u64, p: u64, q: u64, ")
-        .replace("invariant behind: y <= done", "invariant behind: y <= done,\n      invariant wide: p * q <= count");
-    assert_ne!(source, TRAILING_GUARDED);
-    let (_, apart, shown) = certified_loop(&source, "trail");
+fn a_local_invariant_not_judged_leaves_the_certificate_unproved() {
+    let source = |scaled: &str| {
+        format!("fn placed(count: u64, first: u64, first_limit: u64, second: u64, second_limit: u64, order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) contract {{\n  requires count <= order^.len;\n  requires first <= first_limit;\n  requires second <= second_limit;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n{scaled}    let at = order^[k];\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n  }}\n  return unit;\n}}\n")
+    };
+    assert_overlaps(&source(""), "placed");
+    let scaled = "    invariant scaled: 3_u64 * first + 3_u64 * second <= 3_u64 * first_limit + 3_u64 * second_limit {\n      use 3 times (first + second <= first_limit + second_limit);\n    }\n";
+    let (_, apart, shown) = certified_loop(&source(scaled), "placed");
     assert!(matches!(apart, Apart::Unproved(_)), "{apart:?}: {shown}");
 }
 
