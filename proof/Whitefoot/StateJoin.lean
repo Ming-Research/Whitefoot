@@ -965,7 +965,9 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
 its next-header inputs: the roots it writes are roots of the entering state
 or its counted binder's, the roots it summarizes are roots of the entering
 state, each summary's targets read its roots, versions and values,
-and its counted binder's endpoints are names in scope there; the binder's
+and its counted binder's endpoints are names in scope there whose roots have
+one integer type, which the root of the binder's next value, no formal's
+referent, has in each next-header input; the binder's
 value and version are new to it, and no node of it has a name the header
 gives what it makes, each of which begins with the header's name; each
 next-header input gives each root of the entering state a version of the
@@ -1002,7 +1004,11 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
           (entering.versionType r []).any fun ref => bases.referencePath t.root t.path ref)) &&
     (match h.counted with
      | some b =>
-       (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome
+       (match (entering.names.lookup b.lower).bind (entering.versionType · []),
+         (entering.names.lookup b.upper).bind (entering.versionType · []) with
+       | some lo, some hi => (σ.range lo).isSome && σ.sameTy lo hi &&
+         nexts.all fun s => (s.formal? b.next).isNone && (s.versionType b.next []).any (σ.sameTy lo)
+       | _, _ => false)
      | none => true) &&
     entering.nodes.all (fun n => !n.name.startsWith (h.name ++ " ")) &&
     nexts.all (fun s => entering.roots.all fun (r, ver) =>

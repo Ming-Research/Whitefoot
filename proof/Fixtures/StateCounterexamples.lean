@@ -2267,11 +2267,14 @@ end UnrecordedChoice
 
 /-! ## HeaderCoversEveryIteration: a counted loop's endpoints that are no integers of one type
 
-`HeaderInfo.formedIn` asks of a counted loop's endpoints only that they are
+`HeaderInfo.formedIn` asked of a counted loop's endpoints only that they are
 names in scope. Endpoints that hold pairs make the binder's fact a
 comparison with no truth value. A lower endpoint of a narrower type than the
 upper one gives the binder that narrower type, which a later value of the
-binder leaves. -/
+binder leaves. `HeaderInfo.formedIn` now asks that both endpoints' roots
+have one integer type and that the binder's next value has it in each
+next-header input. The next-header inputs below each give `i next` a value,
+so that one clause alone refuses each instance. -/
 
 namespace EndpointTypes
 
@@ -2281,9 +2284,15 @@ def p : Owned := pairV 1 2 3
 def aP : ArrivalAt cx := arriveCx [("lo", .owned p), ("hi", .owned p), ("i", .owned p)]
 def vP : SValuation := val aP [("entry lo", p), ("entry hi", p)] [("L i value", .owned p)]
 
-#guard pairs.WellFormed && h.formedIn pairs [pairs]
+/-- A next-header input whose `i next` holds `w` of type `ty`. -/
+def nextOf (st : Cx) (w : Owned) (ty : T) : Cx :=
+  st.applyAll [.lit "z" w ty, .declare "i next" "i next" "z" "n0"]
+
+#guard pairs.WellFormed
 #guard covers pairs aP vP
 #guard factBad (header cx never pairs h) aP vP
+-- The next value has the endpoints' one type, which is no integer type.
+#guard (nextOf pairs p T.pair).WellFormed && !h.formedIn pairs [nextOf pairs p T.pair]
 
 def b (z : Int) : Owned := .int 8 false z
 def mixed : Cx := stateAtEntry cx (sigOf [("lo", u8, false), ("hi", u64, false)])
@@ -2293,10 +2302,28 @@ def at_ (z : Int) : ArrivalAt cx :=
 def vM (z : Int) : SValuation :=
   val (at_ z) [("entry lo", b 255), ("entry hi", u 300)] [("L i value", .owned (b z))]
 
-#guard mixed.WellFormed && h.formedIn mixed [mixed]
+#guard mixed.WellFormed
 #guard covers mixed (at_ 255) (vM 255) && covers (header cx never mixed h) (at_ 255) (vM 255)
 #guard covers mixed (at_ 256) (vM 256) && nextBinder mixed h (at_ 255) (at_ 256)
 #guard contentBad (header cx never mixed h) (at_ 256) (vM 256)
+-- The next value has the lower endpoint's integer type, and the upper has another.
+#guard (nextOf mixed (b 255) u8).WellFormed && !h.formedIn mixed [nextOf mixed (b 255) u8]
+
+/-! With `u64` endpoints the next value alone can be refused: at another
+type, and at a formal's referent, whose place agrees with its version only
+at the paths its function's row names. -/
+
+#guard !h.formedIn Binder.entering [nextOf Binder.entering (b 5) u8]
+#guard h.formedIn Binder.entering [nextOf Binder.entering (u 5) u64]
+
+def formal : Cx :=
+  stateAtEntry cx (sigOf [("lo", u64, false), ("hi", u64, false), ("p", T.ref u64, true)])
+def hp : HeaderInfo := { h with counted := h.counted.map fun c => { c with next := referentName "p" } }
+
+#guard formal.WellFormed && (formal.formal? (referentName "p")).isSome
+#guard ((formal.versionType (referentName "p") []).map asT) == some u64
+#guard !hp.formedIn formal [formal]
+#guard h.formedIn formal [nextOf formal (u 5) u64]
 
 end EndpointTypes
 
