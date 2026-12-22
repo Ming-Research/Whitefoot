@@ -720,6 +720,11 @@ theorem startShares : StartShares := by
   have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
   have hn := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb ha)).1
   have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)
-  exact ⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl⟩
+  refine ⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl, ?_, ?_⟩
+  · intro _ member
+    cases member
+  · rintro q ⟨x, member, _⟩
+    rw [hem] at member
+    cases member
 
 end Kernel

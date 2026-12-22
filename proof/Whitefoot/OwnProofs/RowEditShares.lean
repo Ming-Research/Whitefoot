@@ -200,7 +200,8 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
 theorem loc_root_known (l : Loc Ty) : l.root = l.known.root := by
   cases l <;> rfl
 
-private theorem typed_root_apart (d : RowContext C P Ty) {s : Store} {p : Place} {t : Ty} {n : String}
+/-- A typed place is of no binding the body declares no value for. -/
+theorem typed_root_apart (d : RowContext C P Ty) {s : Store} {p : Place} {t : Ty} {n : String}
     (typed : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) p = some t)
     (nonown : ∀ t', d.b.decl? n ≠ some (t', .own)) :
     p.root ≠ Root.binding d.f.act n := by
@@ -325,6 +326,41 @@ theorem binding_write_apart {d : RowContext C P Ty} {e : Ev Ty} (mem : e ∈ d.n
   · rw [ref] at hd
     cases hd
 
+/-- A whole binding an event other than a begin writes is no parameter's entry
+binding. -/
+theorem binding_write_entry {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
+    (events : d.node.evs = pre ++ e :: post) (notBegin : ∀ y p guard, e ≠ .atomicBegin y p guard)
+    {y0 : String} (write : RowEditEvents.BindingWrite d.b e y0) (x : String) : y0 ≠ entryName x := by
+  intro eq
+  have facts := RowEditEvents.ev_facts d events
+  have nodecl : d.b.decl? (entryName x) = none := facts.machine _ (Creation.entry_machine x)
+  rcases write with m | ⟨p, g, he⟩ | ⟨t, hd⟩ | ⟨_, hn⟩
+  · obtain ⟨t, hd⟩ := facts.refs (entryName x) (eq ▸ m)
+    have hd' : d.b.decl? (entryName x) = some (t, .ref) := hd
+    rw [nodecl] at hd'
+    cases hd'
+  · exact notBegin y0 p g he
+  · rw [eq, nodecl] at hd
+    cases hd
+  · rw [eq, ov_isEntryName] at hn
+    cases hn
+
+/-- The binding a place's resolved location starts at covers the place. -/
+theorem owner_covers {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {G : TargetMap}
+    {p : RPlace Ty} {y : String} {xs : Sel} {a : Place} (root : p.root = SRoot.binding y)
+    (hx : (Loc.path p).selectsUnder tc val now act G xs) (mem : a ∈ xs.places) :
+    (Place.binding act y).covers a = true := by
+  have fs : formationStore entry now act (Loc.path p).known.root = now := by
+    have : (Loc.path p).known.root = SRoot.binding y := root
+    rw [this]
+    rfl
+  have enc := cut_enclosed (tc := tc) (val := val) (entry := entry) (now := now) (act := act)
+    (l := Loc.path p) (x := xs) (outer := Sel.one (Place.binding act y)) (r := wholeOf y)
+    hx.1 (by rw [fs]; exact hx.2.1) root.symm ⟨p.steps, rfl⟩ (by rfl)
+  obtain ⟨b, hb, covers⟩ := enc.1 _ mem
+  have eq : b = Place.binding act y := by simpa [Sel.places] using hb
+  exact eq ▸ covers
+
 /-- What an access that writes or consumes leaves of the places a selection holds: the tests of
 REF-2 in the forms the writes, the consumptions and the descriptor words read. -/
 structure Apart {d : RowContext C P Ty} (k : Case d) : Prop where
@@ -429,17 +465,7 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, Answers d.context k.
       have sel1 := RowEditClass.bindingLoc_selects d.R.tc (d.R.val d.m d.f) k.x.before d.f.act k.G y1
       have t := RowEditAccess.consume_tests k.compare sel1 hy yt yb (whole _ member)
         (p := Place.binding d.f.act y1) (by simp [Sel.places])
-      have fs : formationStore d.m.store k.x.before d.f.act (Loc.path p1).known.root = k.x.before := by
-        have : (Loc.path p1).known.root = SRoot.binding y1 := root1
-        rw [this]
-        rfl
-      have enc := cut_enclosed (tc := d.R.tc) (val := d.R.val d.m d.f) (entry := d.m.store)
-        (now := k.x.before) (act := d.f.act) (l := Loc.path p1) (x := xs)
-        (outer := Sel.one (Place.binding d.f.act y1)) (r := wholeOf y1)
-        hx.1 (by rw [fs]; exact hx.2.1) root1.symm ⟨p1.steps, rfl⟩ (by rfl)
-      obtain ⟨a1, ha1, hcov⟩ := enc.1 _ mem
-      have ha1' : a1 = Place.binding d.f.act y1 := by simpa [Sel.places] using ha1
-      subst ha1'
+      have hcov := owner_covers (entry := d.m.store) root1 hx mem
       refine ⟨fun q hq => ?_, fun b hb => ?_⟩
       · cases hc : k.x.access.place.covers q with
         | false => rfl
@@ -505,7 +531,7 @@ theorem binder_ne (k : Case d) (nonread : k.x.access.kind ≠ .read) {y0 : Strin
     · exact Or.inr other
   have atomicNo := binding_write_apart k.event_mem (fun y p g he => nonread (k.beginReads y p g he)) write
   obtain ⟨tn, hdecl⟩ := RowEditClass.qualified_ref k.witness.1.2.2.2.2.1
-  refine ⟨?_, ?_, atomicNo⟩
+  refine ⟨?_, fun x => ?_, atomicNo⟩
   · intro eq
     rcases clause with m | ⟨t, hd⟩ | ⟨hd, _⟩
     · exact k.named (eq ▸ m)
@@ -513,17 +539,8 @@ theorem binder_ne (k : Case d) (nonread : k.x.access.kind ≠ .read) {y0 : Strin
       cases hd
     · rw [eq, hdecl] at hd
       cases hd
-  · intro x eq
-    have nodecl : d.b.decl? (entryName x) = none := k.evFacts.machine _ (Creation.entry_machine x)
-    rcases clause with m | ⟨t, hd⟩ | ⟨_, hn⟩
-    · obtain ⟨t, hd⟩ := k.evFacts.refs (entryName x) (eq ▸ m)
-      have hd' : d.b.decl? (entryName x) = some (t, .ref) := hd
-      rw [nodecl] at hd'
-      cases hd'
-    · rw [eq, nodecl] at hd
-      cases hd
-    · rw [eq, ov_isEntryName] at hn
-      cases hn
+  · obtain ⟨_, _, _, events, _⟩ := k.atEvent
+    exact binding_write_entry events (fun y p g he => nonread (k.beginReads y p g he)) write x
 
 /-- A covered edit cannot touch any atomic binder of the running activation.
 This protection is available before proving equality of the stack root types. -/

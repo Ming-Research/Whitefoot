@@ -161,21 +161,27 @@ theorem renewed (h : KeyLoc k l) : ∀ p t suf, l = .cover p t suf →
   · rw [atKey_other m, atKey_other m]
     simp [renew, Nat.ne_of_lt lt]
 
+theorem stable_rooted {t : Nat × String} (h : machineName t.2 = true) {A : SRoot → Prop} :
+    StableAt t (fun l => A l.known.root ∧ l.selectsKey tc v s rt act G q = true) := by
+  intro l p hl hr hp
+  exact ⟨hr ▸ hl.1, stable_reads h hl.2 hr hp⟩
+
 /-- Every key set a dependency selects before an edge is selected by one of
-the same variable's dependencies after it. -/
+the same variable's dependencies after it, from a root of the same kind. -/
 theorem transfer {rb : List String} {o a : AState Ty} (tr : Transfer k (o.atHeader k rb) a)
     (sep : AllSeparate (k + 1) k a.holders) (hc : CapturesCarried tc rb a val val' s act)
-    {x : Holder Ty} (hx : x ∈ a.holders) (hv : x.invalid = none) :
+    (A : SRoot → Prop) {x : Holder Ty} (hx : x ∈ a.holders) (hv : x.invalid = none) :
     ∃ y ∈ o.holders, y.name = x.name ∧ y.invalid = none ∧
-      ∀ q, (∃ d ∈ y.dependencies, KeyAt tc val s rt act G q d.selector) →
-        ∃ d ∈ x.dependencies, KeyAt tc val' s rt act (renew k s act G) q d.selector := by
+      ∀ q, (∃ d ∈ y.dependencies, A d.selector.known.root ∧ KeyAt tc val s rt act G q d.selector) →
+        ∃ d ∈ x.dependencies, A d.selector.known.root ∧
+          KeyAt tc val' s rt act (renew k s act G) q d.selector := by
   obtain ⟨y', hy', hn, hvy, kept⟩ := tr.refs x hx hv
   have mem : y' ∈ o.holders.map (Holder.atHeader k rb) := hy'
   obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
   rw [Holder.atHeader_name] at hn
   rw [Holder.atHeader_invalid] at hvy
   refine ⟨y, hy, hn, hvy, ?_⟩
-  rintro q ⟨d, hd, v, vals, reads⟩
+  rintro q ⟨d, hd, rooted, v, vals, reads⟩
   have own := keys_machine x.name
   by_cases hm : x.name ∈ rb
   · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
@@ -185,18 +191,22 @@ theorem transfer {rb : List String} {o a : AState Ty} (tr : Transfer k (o.atHead
     have moved : Reads tc (rekey val' h) s rt act G q (d.selector.atHeader k ("$keys" ++ y.name)) :=
       reads_congr (fun i hi => rekey_keyed ((header_loc_syms d.selector i hi).trans (keys_machine _)))
         (fun _ _ _ _ => rfl) start
-    obtain ⟨u, hu, at'⟩ := kept.2 (stable_reads (tc := tc) (v := rekey val' h) (s := s) (rt := rt) (act := act)
-      (G := G) (q := q) own) ((hasSet_atHeader hmy).mpr ⟨d, hd, reads_iff.mpr moved⟩)
-    exact ⟨u, hu, _, rekey_vals _ _, reads_iff.mpr (reads_congr (fun _ _ => rfl)
+    have root : A (d.selector.atHeader k ("$keys" ++ y.name)).known.root := by
+      rw [known_atHeader]
+      exact rooted
+    obtain ⟨u, hu, rootU, at'⟩ := kept.2 (stable_rooted (tc := tc) (v := rekey val' h) (s := s) (rt := rt)
+      (act := act) (G := G) (q := q) own (A := A))
+      ((hasSet_atHeader hmy).mpr ⟨d, hd, root, reads_iff.mpr moved⟩)
+    exact ⟨u, hu, rootU, _, rekey_vals _ _, reads_iff.mpr (reads_congr (fun _ _ => rfl)
       (renewed ((sep x hx).selectors u hu)) (reads_iff.mp at'))⟩
   · have hmy : ¬ rb.contains y.name = true := fun e => hm (hn ▸ List.contains_iff_mem.mp e)
     have same : y.atHeader k rb = y := by
       unfold Holder.atHeader
       rw [ite_eq_right hmy]
     rw [same] at kept
-    obtain ⟨u, hu, at'⟩ := kept.2 (stable_reads (tc := tc) (v := v) (s := s) (rt := rt) (act := act)
-      (G := G) (q := q) own) ⟨d, hd, reads⟩
-    refine ⟨u, hu, rekey val' v, rekey_vals _ _, reads_iff.mpr (reads_congr ?_
+    obtain ⟨u, hu, rootU, at'⟩ := kept.2 (stable_rooted (tc := tc) (v := v) (s := s) (rt := rt) (act := act)
+      (G := G) (q := q) own (A := A)) ⟨d, hd, rooted, reads⟩
+    refine ⟨u, hu, rootU, rekey val' v, rekey_vals _ _, reads_iff.mpr (reads_congr ?_
       (renewed ((sep x hx).selectors u hu)) (reads_iff.mp at'))⟩
     intro i hi
     cases hk : i.keyed with
@@ -210,7 +220,8 @@ theorem edge_keys {rb : List String} {o a : AState Ty} {b : Body Ty} (tr : Trans
     (sep : AllSeparate (k + 1) k a.holders) (hc : CapturesCarried tc rb a val val' s act)
     (hs : keysShared tc val s rt b act G o) : keysShared tc val' s rt b act (renew k s act G) a := by
   intro x hx hv held root q hq
-  obtain ⟨y, hy, hn, hvy, kept⟩ := transfer (rt := rt) (G := G) tr sep hc hx hv
+  obtain ⟨y, hy, hn, hvy, kept⟩ := transfer (rt := rt) (G := G) tr sep hc
+    (fun r => ∀ n, r = .state n → n ∈ b.atomicBinders) hx hv
   exact (hs y hy hvy held (by rw [hn]; exact root) q hq).imp id (kept q)
 
 end KeySets

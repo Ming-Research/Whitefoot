@@ -1440,7 +1440,7 @@ end Rooted
 section Walk
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem split_at {α : Type} (l : List α) (k : Nat) (lt : k < l.length) :
+theorem split_at {α : Type} (l : List α) (k : Nat) (lt : k < l.length) :
     ∃ left a right, l = left ++ a :: right ∧ left.length = k :=
   ⟨l.take k, l[k], l.drop (k + 1), by rw [← List.drop_eq_getElem_cons lt, List.take_append_drop],
     by rw [List.length_take]; omega⟩

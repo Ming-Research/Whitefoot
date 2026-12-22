@@ -453,13 +453,37 @@ reaches: a parameter's entry binding holds it. -/
 def EntryKey (s : Store) (b : Body Ty) (act : ActId) (q : Place) : Prop :=
   ∃ x ∈ b.params, ∃ e, s.root? (.binding act (entryName x.1)) = some e ∧ q ∈ e.selectors
 
+/-- A location in the state of an object names it by the binding of an atomic
+statement of body `b` [SHARE-2]. -/
+def Loc.stateIn (b : Body Ty) (l : Loc Ty) : Prop :=
+  ∀ n, l.known.root = .state n → n ∈ b.atomicBinders
+
 /-- Every key set a valid reference variable depends on is one of the
 activation's arguments' or is selected by a dependency the analysis holds of
 the variable [PRE-1]. -/
 def keysShared (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
     (b : Body Ty) (act : ActId) (G : TargetMap) (a : AState Ty) : Prop :=
   ∀ h ∈ a.holders, h.invalid = none → ∀ held, s.root? (.binding act h.name) = some held →
-    ∀ q ∈ held.selectors, EntryKey s b act q ∨ ∃ d ∈ h.dependencies, KeyAt tc val s rt act G q d.selector
+    ∀ q ∈ held.selectors, EntryKey s b act q ∨
+      ∃ d ∈ h.dependencies, d.selector.stateIn b ∧ KeyAt tc val s rt act G q d.selector
+
+/-- A key set that selected the entries an argument reaches lies outside the
+activation, and no place a `writes` entry of the row selects covers it: the
+call that began the activation compared each such key set, as a read of the
+argument, with every write of the call [EFF-5]. -/
+def entryKeysApart (s : Store) (b : Body Ty) (act : ActId) : Prop :=
+  ∀ q, EntryKey s b act q → outsideAct act q = true ∧
+    ∀ e ∈ b.row, e.cat = .writes →
+      ∀ p ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param))), p.covers q = false
+
+/-- What the second invariant asks of a frame under one map of its target
+identities: its valid references read below their targets (`targetsShared`),
+each key set they depend on is one the analysis holds of them or an
+argument's (`keysShared`), and an argument's is apart from what the
+activation may write outside itself (`entryKeysApart`). -/
+def frameShared (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (act : ActId) (G : TargetMap) (a : AState Ty) : Prop :=
+  targetsShared tc val s rt b act G a = true ∧ keysShared tc val s rt b act G a ∧ entryKeysApart s b act
 
 /-- Shape at each bounded step of a suffix from a captured selection. -/
 def shapedFrom (tc : TypeCells Ty) (val : Valuation) (store : Store) : Sel → List (StepR Ty) → Bool
@@ -928,10 +952,12 @@ theorem reached_of_premises {R : Realized C P Ty} {m : Machine P} (h : R.premise
   exact ⟨hreal, hproves, hreach, hconst⟩
 
 /-- Frame `f` of `m` has a map of what its target identities stand for under
-which the state on entry to its node reads below them (`targetsShared`). -/
+which the state on entry to its node reads below them, and the key sets its
+references depend on are those the analysis holds of them or its arguments'
+(`frameShared`). -/
 def SharesAt (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) (f : Frame P) : Prop :=
   ∃ fn j b a G, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
-    targetsShared R.tc (R.val m f) m.store (R.rootTy frames m.store) b f.act G a = true
+    frameShared R.tc (R.val m f) m.store (R.rootTy frames m.store) b f.act G a
 
 /-- The invariant beside `AllAgree` of a machine of a realized run: while the
 execution has not ended, every frame of every strand, the frames that wait on
@@ -946,12 +972,12 @@ def StepFrom (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : Strand P
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m
 
 /-- The running frame of a machine at which `AllShare` holds has a map under
-which the state on entry to its node reads below its target identities. -/
+which it and the state on entry to its node share what they name. -/
 theorem shares_of_running {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {fn j : Nat} {a : AState Ty} (hsh : R.AllShare m)
     (hrun : RunningFrame R.code R.env m s st f) (hp : R.nodeOf f.point = some (fn, j))
     {b : Body Ty} (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
-    ∃ G, targetsShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a = true := by
+    ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a := by
   unfold RunningFrame at hrun
   obtain ⟨_, hend, hs, _, _, rest, hfr⟩ := hrun
   have hf : f ∈ st.frames := by
@@ -1135,7 +1161,7 @@ def RowEventsAgree : Prop :=
       ctl.pendingDest ctl.releasedPlaces o (ctl.waitingBinder node) = true
 
 /-- Block D: `RowEventsAgree` with the running frame's map of what its target
-identities stand for on entry to the row (`targetsShared`), which a reached
+identities stand for on entry to the row (`frameShared`), which a reached
 machine's second invariant gives (`Realized.AllShare`). Block D's parts prove
 this form (`rowEventsAgree_of_obligations`), and the derivations of the step
 obligations take it with the hypothesis from `Realized.StepFrom`;
@@ -1149,7 +1175,7 @@ def RowEventsAgreeShared : Prop :=
     R.prog[fn]? = some b → b.nodes[j]? = some node → node.transfers = false →
     R.stateAt fn j = some a → R.outAt fn j = some o →
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
-    (∃ G, targetsShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a = true) →
+    (∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a) →
     R.result m st f = .ok store evs ctl →
     frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames store) b f.act
       ctl.pendingDest ctl.releasedPlaces o (ctl.waitingBinder node) = true
@@ -1246,7 +1272,13 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
 conclusion. -/
 structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C P Ty where
   agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
-  shares : ∃ G, targetsShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input = true
+  shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
+
+/-- The part of the second invariant that speaks of the targets alone. -/
+theorem RowContext.shares {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) :
+    ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
+      d.input = true :=
+  d.shared.imp fun _ h => h.1
 
 instance {C P Ty : Type} [Code C P] [DecidableEq Ty] : Coe (RowContext C P Ty) (RowRun C P Ty) :=
   ⟨RowContext.toRowRun⟩

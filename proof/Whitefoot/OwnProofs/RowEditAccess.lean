@@ -133,26 +133,24 @@ private theorem selection_of_targets {held : Held} {ts : List Place}
   | ref p => exact ⟨.one p, rfl, Option.some.inj ht, rfl⟩
   | range b es => exact ⟨.elems b es, rfl, Option.some.inj ht, rfl⟩
 
-/-- Use the location of the typed witness for the comparison, including
-the very same mapped start for a cover. -/
-theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
-    {G : TargetMap} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
-    {h : Holder Ty} {w : RowSelection Ty}
-    (hw : w.Witness tc val act G s rt b h)
-    (known : .deref ∉ w.loc.known.steps) (suffix : w.loc.suffixResolved) :
-    ∃ y, w.held.sel? = some y ∧ y.places = w.targets ∧ y.base? = w.held.base ∧
-      w.loc.selectsUnder tc val s act G y := by
-  obtain ⟨y, hy, places, base⟩ := selection_of_targets hw.1.2.1
-  have fits : locHolds tc val s act w.loc y.places y.base? = true := by
+/-- A location that selects what `held` holds and reads below its target
+under the map selects it in the sense of the comparisons, from the very same
+mapped start for a cover. -/
+theorem selected_reads {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {G : TargetMap} {s : Store} {l : Loc Ty} {held : Held} {ts : List Place}
+    (targets : held.targets = some ts) (holds : locHolds tc val s act l ts held.base = true)
+    (below : l.readsBelow tc val s G held = true)
+    (known : .deref ∉ l.known.steps) (suffix : l.suffixResolved) :
+    ∃ y, held.sel? = some y ∧ y.places = ts ∧ y.base? = held.base ∧ l.selectsUnder tc val s act G y := by
+  obtain ⟨y, hy, places, base⟩ := selection_of_targets targets
+  have fits : locHolds tc val s act l y.places y.base? = true := by
     rw [places, base]
-    exact hw.1.2.2.2.1
-  have noDeref : w.loc.known.hasDeref = false := by simpa [RPlace.hasDeref] using known
+    exact holds
+  have noDeref : l.known.hasDeref = false := by simpa [RPlace.hasDeref] using known
   refine ⟨y, hy, places, base, noDeref, fits, ?_⟩
-  have below := hw.reads
-  cases l : w.loc with
+  cases l with
   | path => trivial
   | cover p id steps =>
-    rw [l] at below suffix
     simp only [Loc.readsBelow] at below
     cases hg : G id with
     | none => simp [hg] at below
@@ -163,12 +161,22 @@ theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
       | none => simp [hs] at run
       | some endSel =>
         rw [hs] at run
-        have hts : w.held.targets = some w.targets := hw.1.2.1
-        have run' : endSel.matchesCapture steps w.targets w.held.base = true := by
-          simpa [hts] using run
+        have run' : endSel.matchesCapture steps ts held.base = true := by
+          simpa [targets] using run
         refine ⟨suffix, start, by simp [hg], wellFormed, endSel, hs, ?_⟩
         rw [places, base]
         exact run'
+
+/-- Use the location of the typed witness for the comparison, including
+the very same mapped start for a cover. -/
+theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {G : TargetMap} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
+    {h : Holder Ty} {w : RowSelection Ty}
+    (hw : w.Witness tc val act G s rt b h)
+    (known : .deref ∉ w.loc.known.steps) (suffix : w.loc.suffixResolved) :
+    ∃ y, w.held.sel? = some y ∧ y.places = w.targets ∧ y.base? = w.held.base ∧
+      w.loc.selectsUnder tc val s act G y := by
+  exact selected_reads hw.1.2.1 hw.1.2.2.2.1 hw.reads known suffix
 
 theorem keeps_read {a : Access} (kind : a.kind = .read) (w : RowSelection Ty)
     (strand origin : StrandId) : keepsPathTests strand origin a w = true := by
