@@ -1707,20 +1707,28 @@ fn assert_overlaps(items: &str, name: &str) {
 /// loop's `done == k` alone gives.
 const TRAILING: &str = "fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) contract {\n  requires count <= 1000_u64;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done\n    ) {\n      let at = k +wrap y;\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
 
+/// The same loops, each iteration writing at `order[k]`, only once `y` is above
+/// 0, which it is from the second round on.
+const TRAILING_GUARDED: &str = "fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done\n    ) {\n      if 0_u64 < y {\n        let at = order^[k];\n        if at < out^.len {\n          set out^[at] = k;\n        }\n      }\n      set y = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+
 /// [PAR-1, PAR-2] an inner loop's invariant that is preserved only by the
 /// judged loop's header invariant is a fact earlier iterations establish.
 /// The iteration at 1 writes `out[1]` and then `out[2]`, and the one at 2
 /// writes `out[2]` and then `out[4]`, so the two overlap. Judged alone, each
 /// has `done` at its entered value 0, where `y <= done` would give `y == 0`
-/// and with it two distinct elements. The loop without its certificate is
-/// accepted, so every invariant written here holds in order.
+/// and with it two distinct elements. In the guarded form `order` may be
+/// `[0, 7, 7]`, and the iterations at 1 and 2 both write `out[7]` in their
+/// second round, where `y == 0` would contradict the branch they are in. Each
+/// loop without its certificate is accepted, so its invariants hold in order.
 #[test]
 fn an_inner_invariant_resting_on_the_loops_header_separates_no_iterations() {
-    let plain = TRAILING.replace("    invariant counted: done == k,\n    apart(i, j) {\n    }\n", "    invariant counted: done == k\n");
-    assert_ne!(plain, TRAILING);
-    let (outcome, _) = judged(&format!("{plain}{MAIN}"));
-    assert_eq!(outcome, "accepted", "the invariants hold in order");
-    assert_overlaps(TRAILING, "trail");
+    for source in [TRAILING, TRAILING_GUARDED] {
+        let plain = source.replace("    invariant counted: done == k,\n    apart(i, j) {\n    }\n", "    invariant counted: done == k\n");
+        assert_ne!(plain, source);
+        let (outcome, _) = judged(&format!("{plain}{MAIN}"));
+        assert_eq!(outcome, "accepted", "the invariants hold in order");
+        assert_overlaps(source, "trail");
+    }
 }
 
 /// [PAR-1] each access is judged with its own iteration's branch: the
@@ -1768,12 +1776,14 @@ fn the_read_a_test_needs_overlaps_the_write_the_test_guards() {
 }
 
 /// [PAR-1, STATE-4] an index a join chose is chosen in each iteration apart:
-/// `k` in one arm and `k + count` in the other never meet, while `k` and
-/// `count - 1 - k` meet for the iterations at 0 and at `count - 1`.
+/// `k` in one arm and `k + count` in the other never meet, and the test of the
+/// index tells which arm each iteration took, which may be another in each;
+/// `k` and `count - 1 - k` meet for the iterations at 0 and at `count - 1`.
+/// Without such a test no join is decided, and none is split [DER-1].
 #[test]
 fn two_iterations_choose_a_joined_index_each_by_its_own_arm() {
     let source = |other: &str| {
-        format!("fn joined(count: u64, flags: &[Bool], out: &[u64]) -> result: unit reads(flags), writes(out) contract {{\n  requires count <= 1000_u64;\n  requires count <= flags^.len;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let at = if flags^[k] {{\n      give k;\n    }} else {{\n{other}    }}\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n  }}\n  return unit;\n}}\n")
+        format!("fn joined(count: u64, flags: &[Bool], out: &[u64]) -> result: unit reads(flags), writes(out) contract {{\n  requires count <= 1000_u64;\n  requires count <= flags^.len;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let at = if flags^[k] {{\n      give k;\n    }} else {{\n{other}    }}\n    if at < out^.len {{\n      if at < count {{\n        set out^[at] = k;\n      }} else {{\n        set out^[at] = count;\n      }}\n    }}\n  }}\n  return unit;\n}}\n")
     };
     assert_holds(&source("      give k + count;\n"), "joined");
     assert_overlaps(&source("      let last = count - 1_u64;\n      give last - k;\n"), "joined");
@@ -1799,7 +1809,7 @@ fn an_inner_binder_separates_outer_iterations_only_by_its_own_test() {
 fn an_invariant_of_a_loop_around_the_certified_one_is_a_fact_of_both_iterations() {
     let source = "fn rounds(turns: u64, parents: &[u64], out: &[u64]) -> result: unit reads(parents), writes(out) {\n  let count = parents^.len;\n  let base = 0_u64;\n  for (\n    t in 0_u64..turns,\n    invariant ahead: base == t\n  ) {\n    for (\n      p in base..count,\n      apart(i, j) {\n      }\n    ) {\n      let raw = parents^[p];\n      if raw < t {\n        if raw < out^.len {\n          let value = out^[raw];\n          if p < out^.len {\n            set out^[p] = value;\n          }\n        }\n      }\n    }\n    set base = base +wrap 1_u64;\n  }\n  return unit;\n}\n";
     assert_holds(source, "rounds");
-    let without = source.replace("    t in 0_u64..turns,\n    invariant ahead: base == t\n", "    t in 0_u64..turns\n");
+    let without = source.replace("  for (\n    t in 0_u64..turns,\n    invariant ahead: base == t\n  ) {\n", "  for (t in 0_u64..turns) {\n");
     assert_ne!(without, source);
     assert_overlaps(&without, "rounds");
 }
