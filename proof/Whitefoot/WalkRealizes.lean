@@ -407,7 +407,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine 
     rw [hclean] at this
     cases this
   refine ⟨hreal env, ?_, hr, ?_, ?_, hconst⟩
-  · intro _ _ _ _ fn j _ _ q hq
+  · intro _ _ _ _ fn j _ _ _ _ q hq
     rw [hpr fn j q] at hq
     cases hq
   · rcases reaches_empty hw hfree (reaches_unordered hr) with hm | ⟨x, hx, ht⟩

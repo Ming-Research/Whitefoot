@@ -317,7 +317,7 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     simp only [evStep]
     split
     · unfold AState.bindEntries
-      apply ha.bindRef hx
+      refine ha.bindRef hx ?_ _ ?_
       · intro l hl
         obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
         exact (resolved ha hp u hu).extend step
@@ -715,7 +715,6 @@ theorem settle_plain (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) {b : B
   | succ n ih =>
     intro j
     rw [settle]
-    dsimp only
     split
     · exact hex j
     · exact ih (next_plain tc pr hb hex) j

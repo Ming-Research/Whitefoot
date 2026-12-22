@@ -847,7 +847,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
   obtain ⟨k, le, fit, nderef⟩ := start frame (constantsHeld_reached constants reached)
     (List.mem_of_getElem? hb) place root nonempty typed
-  have all := follow law (proves m s st f fn j run point) last bounds variants parts typed
+  have all := follow law (proves m s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
     fit nderef (p.steps.length - k) (by omega)
   rw [Nat.add_sub_of_le le] at all
   have whole : p.take p.steps.length = p := by simp [RPlace.take]

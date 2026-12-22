@@ -90,7 +90,7 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
         List.mem_append.mpr (.inl (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨entry, mem, hx'⟩))))
       have := List.all_eq_true.mp names x inl
       simp [hx] at this
-  · exact fun x hx => RowBinding.binding_declared (d := d) he hx
+  · exact fun x hx => RowBinding.binding_declared (d := d.toRowRun) he hx
   · intro x hh g eq
     subst eq
     have typed := (callsTyped_at htyped d.body hn he).1

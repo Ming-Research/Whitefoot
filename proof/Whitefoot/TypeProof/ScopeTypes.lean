@@ -1545,9 +1545,29 @@ private theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {i : Nat} {kind 
        split
        all_goals exact fun eq => h (q, site) (ofIndexed hk) u eq)
 
-private theorem partsPlaced (decls : Declarations inv) {t : Ty} (h : ArgumentType inv ctx nc t)
-    {locate : Nat → Ty → ValuePlace → Type9At × Site} :
-    PlacedIn (ArgumentType inv ctx nc) (partQuestions inv t locate) := by
+/-- What the questions of a declaration read at one typing context: every
+type it reads there has `P`, and `P` carries to the parts of a type. -/
+structure QuestionReads (P : Ty → Prop) (cx : TCtx) : Prop where
+  parts : ∀ {t u : Ty} {s : ValuePlace}, P t → (u, s) ∈ placeStepTys cx.inv t → P u
+  header : ∀ x ∈ cx.sc.d.header.params ++ cx.sc.d.header.results, Has P (paramMT cx.sc x)
+  locals : Valid P cx.locals
+  fields : ∀ f ∈ cx.sc.d.fields, P (elabTy! cx.sc none f.ty)
+  raw : ∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges cx.sc id →
+    ∀ u, q.placed = .value u → P u
+  atoms : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ e ∈ s.exprs, ∀ a ∈ e.atoms,
+    WhenSome (Has P) (Id.run ((atomTy cx (some i) a).run {})).1
+  exprs : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ e ∈ s.exprs,
+    WhenSome (Has P) (Id.run ((exprTy cx (some i) e).run {})).1
+  calls : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ c, ExprW.call c ∈ s.exprs →
+    WhenSome (Results P) (Id.run ((callTy cx (some i) c).run {})).1.1
+  destr : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ q bare bs rest src,
+    s.kind = .letDestr q bare bs rest src true →
+      WhenSome (Has P) (Id.run ((atomTy cx (some i) (.move src)).run {})).1
+
+private theorem partsPlaced {P : Ty → Prop} {inv : Inventory}
+    (parts : ∀ {t u : Ty} {s : ValuePlace}, P t → (u, s) ∈ placeStepTys inv t → P u)
+    {t : Ty} (h : P t) {locate : Nat → Ty → ValuePlace → Type9At × Site} :
+    PlacedIn P (partQuestions inv t locate) := by
   intro x hx u eq
   obtain ⟨⟨j, v, s⟩, hv, rfl⟩ := List.mem_map.mp hx
   revert eq
@@ -1555,11 +1575,11 @@ private theorem partsPlaced (decls : Declarations inv) {t : Ty} (h : ArgumentTyp
   cases locate j v s
   intro eq
   first
-    | (cases eq; exact part decls h (ofIndexed hv))
-    | (simp only [Placed.value.injEq] at eq; subst eq; exact part decls h (ofIndexed hv))
+    | (cases eq; exact parts h (ofIndexed hv))
+    | (simp only [Placed.value.injEq] at eq; subst eq; exact parts h (ofIndexed hv))
 
-private theorem ownedIn {m : Option MT} {u : Ty} (hm : WhenSome (modes sc inv) m)
-    (hu : u ∈ ownedTypeOf m) : domain sc inv u := by
+private theorem ownedIn {P : Ty → Prop} {m : Option MT} {u : Ty} (hm : WhenSome (Has P) m)
+    (hu : u ∈ ownedTypeOf m) : P u := by
   cases m with
   | none => simp [ownedTypeOf] at hu
   | some m =>
@@ -1570,8 +1590,8 @@ private theorem ownedIn {m : Option MT} {u : Ty} (hm : WhenSome (modes sc inv) m
       exact hm
     | ref k => simp [ownedTypeOf] at hu
 
-private theorem resultIn {rs : Option (List MT)} {u : Ty} (hr : WhenSome (Results (domain sc inv)) rs)
-    (hu : u ∈ ownedResultTypes rs) : domain sc inv u := by
+private theorem resultIn {P : Ty → Prop} {rs : Option (List MT)} {u : Ty}
+    (hr : WhenSome (Results P) rs) (hu : u ∈ ownedResultTypes rs) : P u := by
   cases rs with
   | none => simp [ownedResultTypes] at hu
   | some ms =>
@@ -1584,50 +1604,33 @@ private theorem resultIn {rs : Option (List MT)} {u : Ty} (hr : WhenSome (Result
     | ref k => cases e
 
 /-- A moved operand asks about its own type at the destination. -/
-private theorem movePlaced {m : Option MT} {dest : ValuePlace} {site : Site}
-    (hm : WhenSome (modes sc inv) m) :
-    PlacedIn (domain sc inv) ((ownedTypeOf m).map fun t => (moveQuestion t dest, site)) := by
+private theorem movePlaced {P : Ty → Prop} {m : Option MT} {dest : ValuePlace} {site : Site}
+    (hm : WhenSome (Has P) m) :
+    PlacedIn P ((ownedTypeOf m).map fun t => (moveQuestion t dest, site)) := by
   intro x hx u eq
   obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
   cases eq
   exact ownedIn hm ht
 
 /-- Another operand asks about the parts of its type. -/
-private theorem otherPlaced (decls : Declarations inv) {m : Option MT}
-    {locate : Nat → Ty → ValuePlace → Type9At × Site} (hm : WhenSome (modes sc inv) m) :
-    PlacedIn (domain sc inv) ((ownedTypeOf m).flatMap fun t => partQuestions inv t locate) := by
+private theorem otherPlaced {P : Ty → Prop} {inv : Inventory}
+    (parts : ∀ {t u : Ty} {s : ValuePlace}, P t → (u, s) ∈ placeStepTys inv t → P u)
+    {m : Option MT} {locate : Nat → Ty → ValuePlace → Type9At × Site} (hm : WhenSome (Has P) m) :
+    PlacedIn P ((ownedTypeOf m).flatMap fun t => partQuestions inv t locate) := by
   intro x hx u eq
   obtain ⟨t, ht, hx⟩ := List.mem_flatMap.mp hx
-  exact partsPlaced decls (ownedIn hm ht) x hx u eq
+  exact partsPlaced parts (ownedIn hm ht) x hx u eq
 
-/-- Every value a TYPE-9 question of the declaration places is in its
-domain: fields, signature values, raw exchanges, bindings, moved and
-other operands, their parts and the parts of call results. -/
-private theorem questions (decls : Declarations inv)
-    (h : Inputs (domain sc inv) sc inv (typeDecl sc inv).2)
-    (fields : ∀ f ∈ sc.d.fields, domain sc inv (elabTy! sc none f.ty))
-    (raw : ∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges sc id →
-      ∀ u, q.placed = .value u → domain sc inv u) :
-    PlacedIn (domain sc inv) (type9Questions sc (typeDecl sc inv).2) := by
-  have rules := domainRules sc decls
-  have ok : Good (domain sc inv) sc inv (typeDecl sc inv).2 (typeDecl sc inv).2 :=
-    (body rules h).run ((headerFaults (TCtx.of sc inv)).run {}).2
-  generalize (typeDecl sc inv).2 = cx at ok h ⊢
-  obtain ⟨rfl, rfl, _, valid⟩ := ok
-  have locals := valid (.refl cx)
-  have atomAt : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ e ∈ s.exprs, ∀ a ∈ e.atoms,
-      WhenSome (modes cx.sc cx.inv) (Id.run ((atomTy cx (some i) a).run {})).1 :=
-    fun i s hi e he a ha => (atom rules locals ((h.expr i s hi e he ⟨rfl, rfl⟩).atoms a ha)).run {}
-  have exprAt : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ e ∈ s.exprs,
-      WhenSome (modes cx.sc cx.inv) (Id.run ((exprTy cx (some i) e).run {})).1 :=
-    fun i s hi e he => (expression rules (.refl cx) locals (h.expr i s hi e he ⟨rfl, rfl⟩)).run {}
-  have callAt : ∀ i s, (i, s) ∈ indexed cx.sc.d.stmts → ∀ c, ExprW.call c ∈ s.exprs →
-      CallResult (domain cx.sc cx.inv) (Id.run ((callTy cx (some i) c).run {})).1 :=
-    fun i s hi c hc => (callExpr rules (.refl cx) locals (h.expr i s hi _ hc ⟨rfl, rfl⟩)).run {}
+/-- Every value a TYPE-9 question of the declaration places has `P`:
+fields, signature values, raw exchanges, bindings, moved and other
+operands, their parts and the parts of call results. -/
+theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
+    ∀ x ∈ type9Questions cx.sc cx, ∀ u, x.1.placed = .value u → P u := by
+  change PlacedIn P (type9Questions cx.sc cx)
   simp only [type9Questions, declarationQuestions]
   refine PlacedIn.append (PlacedIn.header (PlacedIn.append ?_ ?_) ?_ ?_) (PlacedIn.flatMap ?_)
   · refine PlacedIn.flatMap fun f hf => ?_
-    have hv := fields f hf
+    have hv := R.fields f hf
     try dsimp only
     generalize elabTy! cx.sc none f.ty = v at hv ⊢
     intro x hx u eq
@@ -1637,7 +1640,7 @@ private theorem questions (decls : Declarations inv)
       cases eq
       exact hv
   · refine PlacedIn.flatMap fun ⟨j, x⟩ hjx => ?_
-    have hx := h.header x (ofIndexed hjx)
+    have hx := R.header x (ofIndexed hjx)
     try dsimp only
     generalize paramMT cx.sc x = m at hx ⊢
     intro y hy u eq
@@ -1656,14 +1659,14 @@ private theorem questions (decls : Declarations inv)
     try dsimp only at e
     split at e
     · cases e
-      exact raw _ _ _ _ hq u eq
+      exact R.raw _ _ _ _ hq u eq
     · cases e
   · intro y hy
     simp at hy
   · intro ⟨i, stmt⟩ hi
     have giveAt : ∀ e, stmt.kind = .give e →
-        WhenSome (modes cx.sc cx.inv) (Id.run ((exprTy cx (some i) e).run {})).1 :=
-      fun e k => exprAt i stmt hi e (by simp [Modules.StmtW.exprs, k])
+        WhenSome (Has P) (Id.run ((exprTy cx (some i) e).run {})).1 :=
+      fun e k => R.exprs i stmt hi e (by simp [Modules.StmtW.exprs, k])
     try dsimp only
     refine PlacedIn.sorted (PlacedIn.append (PlacedIn.append (PlacedIn.bindings ?_) ?_) ?_)
     · intro y hy u eq
@@ -1678,7 +1681,7 @@ private theorem questions (decls : Declarations inv)
              cases eq
              exact hv)
         | (obtain ⟨⟨⟨n, pt, key⟩, lt⟩, hl, hy⟩ := List.mem_flatMap.mp hy
-           have hv : modes cx.sc cx.inv lt.mt := locals _ hl
+           have hv : Has P lt.mt := R.locals _ hl
            try dsimp only at hy
            split at hy
            · exact nomatch hy
@@ -1698,24 +1701,24 @@ private theorem questions (decls : Declarations inv)
       try dsimp only at e
       split at e
       · cases e
-        exact raw _ _ _ _ hq u eq
+        exact R.raw _ _ _ _ hq u eq
       · cases e
     · simp only [intermediateQuestions]
       intro y hy u eq
       split at hy
       · have hm : ∀ q b bs r p, stmt.kind = .letDestr q b bs r p true →
-            WhenSome (modes cx.sc cx.inv) (Id.run ((atomTy cx (some i) (.move p)).run {})).1 :=
-          fun q b bs r p k => (atom (a := .move p) rules locals (h.destr i stmt hi q b bs r p true k)).run {}
+            WhenSome (Has P) (Id.run ((atomTy cx (some i) (.move p)).run {})).1 :=
+          R.destr i stmt hi
         exact movePlaced (hm _ _ _ _ _ (by assumption)) y hy u eq
       · obtain ⟨e, he, hy⟩ := List.mem_flatMap.mp hy
-        have atoms := atomAt i stmt hi e he
+        have atoms := R.atoms i stmt hi e he
         cases e with
         | atom a =>
           have hm := atoms a List.mem_cons_self
           try simp only at hy
           (cases a <;> (try simp only at hy) <;> first
                 | exact movePlaced hm y hy u eq
-                | exact otherPlaced decls hm y hy u eq)
+                | exact otherPlaced R.parts hm y hy u eq)
         | «infix» op l r site =>
           try simp only at hy
           rcases List.mem_append.mp hy with hy | hy
@@ -1724,14 +1727,14 @@ private theorem questions (decls : Declarations inv)
               generalize l = a at hm hy
               (cases a <;> (try simp only at hy) <;> first
                 | exact movePlaced hm y hy u eq
-                | exact otherPlaced decls hm y hy u eq)
+                | exact otherPlaced R.parts hm y hy u eq)
             · have hm := atoms r (by simp [Modules.ExprW.atoms])
               generalize r = a at hm hy
               (cases a <;> (try simp only at hy) <;> first
                 | exact movePlaced hm y hy u eq
-                | exact otherPlaced decls hm y hy u eq)
+                | exact otherPlaced R.parts hm y hy u eq)
           · obtain ⟨t, ht, hy⟩ := List.mem_flatMap.mp hy
-            exact partsPlaced decls (ownedIn (exprAt i stmt hi _ he) ht) y hy u eq
+            exact partsPlaced R.parts (ownedIn (R.exprs i stmt hi _ he) ht) y hy u eq
         | call c =>
           try simp only at hy
           rcases List.mem_append.mp hy with hy | hy
@@ -1757,10 +1760,39 @@ private theorem questions (decls : Declarations inv)
               have hm := atoms a ha
               (cases a <;> (try simp only at hy) <;> first
                 | exact movePlaced hm y hy u eq
-                | exact otherPlaced decls hm y hy u eq)
+                | exact otherPlaced R.parts hm y hy u eq)
           · obtain ⟨⟨k, t⟩, hkt, hy⟩ := List.mem_flatMap.mp hy
-            have ht := resultIn (callAt i stmt hi c he) (ofIndexed hkt)
-            exact partsPlaced decls ht y hy u eq
+            have ht := resultIn (R.calls i stmt hi c he) (ofIndexed hkt)
+            exact partsPlaced R.parts ht y hy u eq
+
+/-- Every value a TYPE-9 question of the declaration places is in its
+domain. -/
+private theorem questions (decls : Declarations inv)
+    (h : Inputs (domain sc inv) sc inv (typeDecl sc inv).2)
+    (fields : ∀ f ∈ sc.d.fields, domain sc inv (elabTy! sc none f.ty))
+    (raw : ∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges sc id →
+      ∀ u, q.placed = .value u → domain sc inv u) :
+    PlacedIn (domain sc inv) (type9Questions sc (typeDecl sc inv).2) := by
+  have rules := domainRules sc decls
+  have ok : Good (domain sc inv) sc inv (typeDecl sc inv).2 (typeDecl sc inv).2 :=
+    (body rules h).run ((headerFaults (TCtx.of sc inv)).run {}).2
+  generalize (typeDecl sc inv).2 = cx at ok h ⊢
+  obtain ⟨rfl, rfl, _, valid⟩ := ok
+  have locals := valid (.refl cx)
+  exact questionsIn {
+    parts := fun ht mem => part decls ht mem
+    header := h.header
+    locals := locals
+    fields := fields
+    raw := raw
+    atoms := fun i s hi e he a ha =>
+      (atom rules locals ((h.expr i s hi e he ⟨rfl, rfl⟩).atoms a ha)).run {}
+    exprs := fun i s hi e he =>
+      (expression rules (.refl cx) locals (h.expr i s hi e he ⟨rfl, rfl⟩)).run {}
+    calls := fun i s hi c hc =>
+      (callExpr rules (.refl cx) locals (h.expr i s hi _ hc ⟨rfl, rfl⟩)).run {}
+    destr := fun i s hi q b bs r p k =>
+      (atom (a := .move p) rules locals (h.destr i s hi q b bs r p true k)).run {} }
 
 /-! ## TYPE-9 -/
 
