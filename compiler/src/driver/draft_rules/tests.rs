@@ -102,11 +102,11 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
-/// [REF-1, REF-2] A backedge gives the header's description of `x` the local
-/// `y`, whose scope ends before the header, so `x` is not valid there although
-/// the last rebinding names `e` again.
+/// [REF-1] The header's description of `x` holds what reaches the header: the
+/// backedge delivers `e`, and `y`, which the last rebinding replaces before
+/// the backedge, is no location of `x` there.
 #[test]
-fn draft_rejects_a_holder_whose_header_summary_names_a_dead_local() {
+fn a_rebinding_replaced_before_the_backedge_adds_nothing_to_the_header() {
     for use_of_x in ["set total = x^;", "set x^ = 1_u64;"] {
         let source = format!(
             "fn probe(e: &u64) -> result: u64 writes(e) {{
@@ -127,9 +127,9 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        let (failure, at) = rejected(&source, RuleSet::Draft);
-        assert_eq!(failure.rule_id(), Some("REF-2"), "{failure}");
-        assert_eq!(at, "x^", "{failure}");
+        for rules in [RuleSet::Active, RuleSet::Draft] {
+            assert_accepted(&source, rules);
+        }
     }
 }
 

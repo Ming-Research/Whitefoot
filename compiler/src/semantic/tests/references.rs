@@ -2765,3 +2765,74 @@ fn an_entering_projection_belongs_to_the_receiving_header_holder() {
         "q^.tag",
     );
 }
+
+/// Two nested loops whose inner header takes `x` from two covers of `e` with
+/// different prefixes, `e.left.**` and `e.right.**` [REF-1]. The inner body
+/// writes through `x` and reads `n`, a field of `e` in neither cover. With
+/// `replay`, the loops are followed by one whose rebinding changes another
+/// header's description, so the walk visits the inner header again.
+fn two_entering_covers_program(replay: bool) -> Vec<u8> {
+    let tail = if replay {
+        "  let w = &e^.left;\n  for (k in 0_u64..2_u64) {\n    set total = w^.stamp;\n    set w = &e^.right;\n  }\n"
+    } else {
+        ""
+    };
+    format!(
+        r#"struct Part {{
+  stamp: u64;
+  first: Box<u64>;
+  second: Box<u64>;
+}}
+
+struct Trio {{
+  left: Part;
+  right: Part;
+  third: Part;
+}}
+
+fn probe(e: &Trio, z: &Box<u64>) -> result: u64 writes(e), writes(z) {{
+  let total = 0_u64;
+  let n = &e^.third.first.inner;
+  let p = &e^.left.first;
+  let q = &e^.right.first;
+  for (i in 0_u64..2_u64) {{
+    if i == 0_u64 {{
+      set p = &e^.left.second;
+      set q = &e^.right.second;
+      continue;
+    }}
+    let x = if total == 0_u64 {{
+      give &p^;
+    }} else {{
+      give &q^;
+    }}
+    for (j in 0_u64..2_u64) {{
+      set x^ = box_new::<u64>(value: 5_u64);
+      set total = n^;
+      set x = &z^;
+    }}
+  }}
+{tail}  return total;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+    .into_bytes()
+}
+
+/// [REF-1] one root has one description at a header, so the two entering
+/// covers join to a cover of `e`, whether or not the walk visits the header
+/// again.
+#[test]
+fn entering_covers_of_one_root_join_whether_or_not_the_walk_restarts() {
+    for replay in [false, true] {
+        assert_rule_at(
+            &two_entering_covers_program(replay),
+            SemanticRule::Ref2,
+            "n^",
+        );
+    }
+}
