@@ -136,12 +136,12 @@ fn run(
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
         contracts: inputs.contracts,
-        constants: inputs.constants,
         names,
         vacuity,
     };

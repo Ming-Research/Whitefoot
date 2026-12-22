@@ -68,6 +68,9 @@ fn a_constants_variant_is_the_declared_one() {
         let found = reads(&form.form)
             .into_iter()
             .map(|read| state.class(read).expect("a class"))
+            .collect::<Vec<_>>();
+        let found = found
+            .into_iter()
             .filter(|value| state.type_of(*value) == Some(CheckedType::Bool))
             .collect::<Vec<_>>();
         let [a, b] = found.as_slice() else { panic!("two reads of the constant: {found:?}") };
