@@ -15,7 +15,7 @@ use crate::semantic::places::compare::{
 };
 use crate::semantic::places::sets::{Listing, OrderedPath};
 use crate::semantic::places::{
-    CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceRoot, PlaceSets,
+    CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceSets,
     PlaceStep, Places, ResolvedPlace, SeparationOracle, UnprovedSeparations, WindowPart,
     places_overlap,
 };

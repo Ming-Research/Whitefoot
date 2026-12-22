@@ -223,7 +223,7 @@ pub(crate) struct Comparison<'r> {
     /// path's selections, also where the two are separated below it.
     pub(crate) support: bool,
     /// The aliases of an atomic root, by the set's number.
-    pub(super) aliases: &'r [Vec<BindingId>],
+    pub(crate) aliases: &'r [Vec<BindingId>],
 }
 
 const fn every(_position: CheckedCallSeparationPositions) -> bool {
