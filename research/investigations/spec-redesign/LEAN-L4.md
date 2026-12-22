@@ -1807,9 +1807,10 @@ occupancy through every later access here (option 3, which repeats most of
 
 **What the proof does.** `RowOccupied.formed_filled` proves each qualifying
 place of a binder's formation filled in the event's incoming snapshot, by
-`SlotFilled.fresh`, a copy of #930's `CallPosition.fresh` with the premise that
-the valid holders share their targets (`Joins.Good`, `targetsShared`) replaced
-by what it used of it, that each valid holder holds a reference in the store.
+`SlotFilled.fresh`, whose premise on the valid holders is that each holds a
+reference in the store. #930's `CallPosition.update` reads the same lemma for an
+update's destination, and gets that premise from the holders' shared targets
+(`Joins.Good`, `targetsShared`).
 `occupied_of_boundary` finds the event from the binding record
 (`sourceRecords`: a transfer's record is excluded by the declared name, and an
 atomic statement's record names an object's whole state, which is no slot), and carries the result to the store after the binding, because the

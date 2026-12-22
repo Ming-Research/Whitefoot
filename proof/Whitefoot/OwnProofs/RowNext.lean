@@ -1001,7 +1001,8 @@ private theorem live_bind (s : AState Ty) (x y : String) :
     exact ⟨Or.inl, fun h => h.elim id (fun he => he.symm ▸ hm)⟩
   · simp
 
-private theorem entry_live (b : Body Ty) (x : String) :
+/-- The bindings live at a body's entry are its value parameters. -/
+theorem entry_live (b : Body Ty) (x : String) :
     x ∈ (entryState b).live ↔ ∃ t, (x, t, BindMode.own) ∈ b.params := by
   suffices x ∈ (entryState b).live ↔
       x ∈ ({} : AState Ty).live ∨ ∃ t, (x, t, BindMode.own) ∈ b.params by simpa using this

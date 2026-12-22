@@ -210,6 +210,18 @@ theorem ov_covers_iff {p q : Place} : p.covers q = true ↔ q.root = p.root ∧ 
 theorem ov_covers_refl (p : Place) : p.covers p = true :=
   ov_covers_iff.mpr ⟨rfl, ⟨[], List.append_nil _⟩⟩
 
+/-- Two places that cover each other are the same place. -/
+theorem covers_antisymm {a b : Place} (hab : a.covers b = true) (hba : b.covers a = true) : a = b := by
+  obtain ⟨r1, p1⟩ := ov_covers_iff.mp hab
+  have p2 := (ov_covers_iff.mp hba).2
+  have eq : a.path = b.path := p1.eq_of_length (Nat.le_antisymm p1.length_le p2.length_le)
+  cases a
+  cases b
+  simp only at r1 eq
+  subst r1
+  subst eq
+  rfl
+
 theorem ov_prefix_trans {l₁ l₂ l₃ : List Nat} (h₁ : l₁ <+: l₂) (h₂ : l₂ <+: l₃) : l₁ <+: l₃ := by
   obtain ⟨t₁, rfl⟩ := h₁
   obtain ⟨t₂, rfl⟩ := h₂

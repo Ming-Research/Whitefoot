@@ -88,7 +88,6 @@ theorem begin_binder_named {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h
   intro eq
   obtain ⟨_, _, _, cut, _, _, tail, htail, unbound⟩ := survives
   have full := (begin_boundary only cut htail).2
-  obtain ⟨_, _, ⟨_, cut', exec'⟩⟩ := cut
   have mem : n ∈ d.node.evs.flatMap refWrites := by rw [only]; simp [refWrites, Ev.boundRefs]
   obtain ⟨ts, base, record⟩ := d.toRowRun.binds_of_refWrites mem
   obtain ⟨v, inV⟩ := record_access d.toRowRun record
@@ -101,7 +100,7 @@ theorem begin_binder_named {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h
   rcases Nat.lt_or_ge (RowEvent.accesses x.prior).length (RowEvent.accesses v.prior).length with lt | ge
   · apply unbound
     rw [← eq]
-    exact binds_in_tail x v cut' exec' htail lt (by omega) ⟨ts, base, inV⟩
+    exact RowAccess.later_binds_to x v cut lt (by omega) htail ⟨ts, base, inV⟩
   · have same : (RowEvent.accesses x.prior).length = (RowEvent.accesses v.prior).length := by omega
     apply free
     rw [← eq]

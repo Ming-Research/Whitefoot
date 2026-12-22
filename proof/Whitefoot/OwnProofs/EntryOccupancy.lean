@@ -47,18 +47,6 @@ theorem place_below {t p : Place} {l : Path} (hr : t.root = p.root) (hp : t.path
   simp only [Place.below, Place.mk.injEq]
   exact ⟨hr, hp⟩
 
-/-- Two places that cover each other are the same place. -/
-theorem covers_antisymm {a b : Place} (hab : a.covers b = true) (hba : b.covers a = true) : a = b := by
-  obtain ⟨r1, p1⟩ := ov_covers_iff.mp hab
-  have p2 := (ov_covers_iff.mp hba).2
-  have eq : a.path = b.path := p1.eq_of_length (Nat.le_antisymm p1.length_le p2.length_le)
-  cases a
-  cases b
-  simp only at r1 eq
-  subst r1
-  subst eq
-  rfl
-
 /-- A place covering a child of `p` covers `p` or is that child. -/
 theorem cover_one {t p : Place} {a : Nat} (h : t.covers (p.below [a]) = true) :
     t.covers p = true ∨ t = p.below [a] := by

@@ -33,6 +33,31 @@ theorem mem_sibling_walk {α : Type} {a : α} {xs ys : List α} {i : Nat} :
   rw [h]
   grind
 
+/-- Searches of a list by functions equal on its members agree. -/
+theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β}
+    (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.findSome?_cons, h x (List.mem_cons_self ..),
+      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+/-- A reference parameter's root selects what its entry binding holds. -/
+theorem rootSel_ref_held {st : Store} {act : ActId} {x : String} {z : Sel}
+    (h : rootSel st act (.refParam x) = some z) :
+    ∃ held, st.root? (.binding act (entryName x)) = some held ∧ held.sel? = some z := by
+  simp only [rootSel] at h
+  split at h
+  · rename_i p heq
+    simp only [Option.some.injEq] at h
+    subst h
+    exact ⟨_, heq, rfl⟩
+  · rename_i b es heq
+    simp only [Option.some.injEq] at h
+    subst h
+    exact ⟨_, heq, rfl⟩
+  · cases h
+
 section
 variable {C P : Type}
 

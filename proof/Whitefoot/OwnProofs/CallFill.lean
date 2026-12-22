@@ -220,46 +220,6 @@ theorem address_prefix [DecidableEq Ty] {act : ActId} {name : String}
   rw [decl, Option.bind_some]
   exact route_prefix (tail := tail) q.path short there
 
-/-- A successful read gives the parents the value-based walk needs.
-The physical route itself can skip the parents of storage slots. -/
-private theorem walk_of_route {v : Owned} : ∀ (l : Path) {q : Place} {t : Ty},
-    s.get? (q.below l) = some (.owned v) →
-    RowEdit.route tc s q t l = some e → walk tc s q t l = some e
-  | [], _, _, _, path => path
-  | i :: tail, q, t, get, path => by
-    classical
-    obtain ⟨root, found, deep⟩ := rel_get?_owned (r := q.root) (path := q.path ++ i :: tail) get
-    rw [ov_at?_append] at deep
-    obtain ⟨parent, atParent, _⟩ := Option.bind_eq_some_iff.mp deep
-    have read : s.get? q = some (.owned parent) := rel_get?_of_root found atParent
-    rw [RowEdit.route] at path
-    split at path
-    · contradiction
-    rename_i data
-    have steps : (tc.primitive t || tc.handle t) = false := Bool.eq_false_iff.mpr data
-    cases el : tc.elem t with
-    | none =>
-      simp only [el, read] at path
-      obtain ⟨child, decl, route⟩ := Option.bind_eq_some_iff.mp path
-      rw [walk_field el]
-      simp only [fieldType, steps, Bool.false_eq_true, ↓reduceIte, read, decl, Option.bind_some]
-      exact walk_of_route tail (q := q.below [i]) (t := child)
-        (by simpa [Place.below] using get) route
-    | some child =>
-      cases tail with
-      | nil => simp [el] at path
-      | cons j rest =>
-        by_cases hi : i = Layout.slots
-        · subst i
-          simp only [el, beq_self_eq_true, ↓reduceIte] at path
-          have here : Layout.slots = Layout.slots ∧ (tc.primitive t || tc.handle t) = false ∧
-              ∃ a, s.get? q = some (.owned a) :=
-            ⟨rfl, steps, parent, read⟩
-          rw [walk_slot el, ite_eq_left here]
-          exact walk_of_route rest (q := q.below [Layout.slots, j]) (t := child)
-            (by simpa [Place.below] using get) path
-        · simp [el, hi] at path
-
 /-- A field step the walk takes is a step of the physical route. -/
 private theorem route_field {a : Place} {ty u : Ty} {i : Nat} (he : tc.elem ty = none) (l : Path)
     (hf : fieldType tc s a ty i = some u) :
@@ -326,18 +286,6 @@ theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
   unfold RowEdit.addressTy
   rw [decl, Option.bind_some]
   exact walk_route q.path short
-
-/-- The update operand was present at its read, including in a marked
-take. Recover the frame's position test there, before erasing the value. -/
-theorem typed_of_read [DecidableEq Ty] {v : Owned}
-    (get : s.get? d = some (.owned v)) (addr : RowEdit.addressTy tc s rt d = some t) :
-    typedAt tc s rt t d = true := by
-  obtain ⟨a, decl, path⟩ := Option.bind_eq_some_iff.mp addr
-  have ty : typeUnder tc s a ⟨d.root, []⟩ d = some t := by
-    rw [walk_root]
-    exact walk_of_route (v := v) d.path (q := ⟨d.root, []⟩) (t := a) get path
-  obtain ⟨r, l⟩ := d
-  cases r <;> first | rfl | simp only [typedAt, decl, ty, beq_self_eq_true]
 
 /-- A projection of a typed position has its relative type also when
 read from the declaration. Only the parent needs to be present. -/
