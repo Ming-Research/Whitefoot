@@ -80,9 +80,6 @@ The weekly removal never removes a bundled release of a main commit by age, and 
 
 ### decision pinned-releases-are-kept-by-name
 A release named in the keep file is never removed by age and never takes the newest place (`compiler-release-retention.sh`).
-- replaced: A line deleted once its downstream's main pin names a newer release was on main; the architect changed it for the owner, because open pull requests and branches still pinning a removed release would fail their checks.
 - rejected: an agent proposed the cleanup reading each downstream's `whitefoot.pin` at run time; the owner rejected it, because the cleanup would depend on three other repositories' layout and network, and would need a change to a protected workflow.
 - rejected: an agent proposed deleting and making again the pinned releases before their cutoff; the owner rejected it, because it repeats by hand, each new release needs a macOS gate on an old commit, and a missed date loses a pin.
 - rejected: an agent proposed no change, with the downstreams upgrading before the cutoff; the owner rejected it, because a downstream pinned to a removed release fails its CI download at once.
-- rejected: an agent proposed deleting a line once its pinning pull requests close, without waiting for other branches; the architect rejected it for the owner, because a branch still pinning the release would fail its download when its checks ran again.
-- rejected: an agent proposed counting the engine's trial branches as pins; the architect rejected it for the owner, because they are one-off snapshots, and the old lines would stay until the engine deleted them.
