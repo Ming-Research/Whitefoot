@@ -65,7 +65,8 @@ theorem found_fn_retained {k : ModId} {n : String} (h : RetainedFn p m k n) {x :
     retained p m k x.1 x.2 := by
   obtain ⟨f, d, ret, named, kind⟩ := h
   have mem := List.mem_of_find?_eq_some hx
-  have parts := Bool.and_eq_true_iff.mp (List.find?_some hx)
+  have found := List.find?_some hx
+  have parts := Bool.and_eq_true_iff.mp found
   have xname : x.2.name = n := eq_of_beq parts.1
   have xkind : x.2.kind = .func := by
     have t := parts.2
@@ -89,10 +90,19 @@ theorem found_fn_retained {k : ModId} {n : String} (h : RetainedFn p m k n) {x :
           simp [named, xn]
       have inv : (g, e) ∈ Modules.inventory p k := mem
       unfold Modules.inventory at inv
-      have kept := (List.mem_filter.mp inv).2
+      have kept : (Modules.isInterface g || p.isBundleModule k || e.kind != .func ||
+          !(((moduleDecls p k).filter fun y =>
+            Modules.isInterface y.1 && !p.isBundleModule k && y.2.kind == .func).any
+              (fun y => y.2.name == e.name))) = true := (List.mem_filter.mp inv).2
       have xk : e.kind = .func := xkind
-      simp [hb, xk, declared] at kept
-      simp [kept]
+      rw [declared, hb, xk] at kept
+      have iface : Modules.isInterface g = true := by
+        cases hg : Modules.isInterface g with
+        | true => rfl
+        | false =>
+          rw [hg] at kept
+          exact absurd kept (by decide)
+      simp [iface]
     · simp
 
 /-! ## Signatures read in a kept scope -/
@@ -142,8 +152,14 @@ def formalSlot : NameScope × Option Modules.FnSigW × List Ty × List CArg → 
   | (_, none, _, _) => none
 
 theorem fnFormalSignature_shape (sc : NameScope) (k : Nat) (args : List XArg) :
-    fnFormalSignature sc k args = (formalSlots sc (XArg.types args) (XArg.consts args))[k]?.bind formalSlot :=
-  rfl
+    fnFormalSignature sc k args = (formalSlots sc (XArg.types args) (XArg.consts args))[k]?.bind formalSlot := by
+  unfold fnFormalSignature
+  change (formalSlots sc (XArg.types args) (XArg.consts args))[k]? >>= _ = _
+  cases (formalSlots sc (XArg.types args) (XArg.consts args))[k]? with
+  | none => rfl
+  | some x =>
+    obtain ⟨src, sig, σ, ρ⟩ := x
+    cases sig <;> rfl
 
 theorem formalSlots_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (ts : List Ty) (cs : List CArg) :
@@ -765,35 +781,42 @@ theorem roleCovered_function {f : FileId} {r : Modules.RecordView} {q : Modules.
   refine List.mem_filter.mpr ⟨hm, ?_⟩
   cases dm <;> simp_all [fnArgUse, DeclClass.useClass]
 
+/-- The use `rawArgRefinement` looks a call's callee up by. -/
+abbrev rawCalleeUse (i : Nat) (c : Modules.CallW) : NameUse :=
+  { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
+    point := some i, site := c.site }
+
 theorem callee_lookup (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {i : Nat}
     {c : Modules.CallW} (hc : (i, c) ∈ sc.d.writtenCalls) :
-    lookup (onto (read p m).program sc) { path := c.callee, domain := .lexical, admits := [.function],
-        role := "callee name", point := some i, site := c.site } =
-      lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
-        point := some i, site := c.site } := by
+    lookup (onto (read p m).program sc) (rawCalleeUse i c) = lookup sc (rawCalleeUse i c) := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have hd : sc.d ∈ (p.view sc.f).decls := (mem_moduleDecls (retained_decl h.ret)).2
   have cc := call_cov fmt hd hc
   cases ht : InputTyping.typeNamed c with
-  | false => exact lookup_onto P.L h (roleCovered_function rfl rfl rfl (cc.2 ht))
+  | false =>
+    have cov : SourceRecord.roleCovered sc.f (p.view sc.f) (rawCalleeUse i c) = true :=
+      roleCovered_function (q := c.callee) rfl rfl rfl (cc.2 ht)
+    exact lookup_onto P.L h cov
   | true =>
     have cg := cc.1 ht
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact EntryChange.RecordReads.lookupEq (NameScope.of pr l3 p n f d) (retained_path_reads fmt sp ret)
-      (group_reads fmt sp ret cg)
+      (u := rawCalleeUse i c) (group_reads fmt sp ret cg)
 
 theorem callee_reached (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {i : Nat}
     {c : Modules.CallW} (hc : (i, c) ∈ sc.d.writtenCalls) {r : DeclRef} {d : DeclView}
-    {cls : DeclClass}
-    (hl : lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
-      point := some i, site := c.site } = .ok (.target (.decl r d) cls)) : Reached p m r d := by
+    {cls : DeclClass} (hl : lookup sc (rawCalleeUse i c) = .ok (.target (.decl r d) cls)) :
+    Reached p m r d := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have hd : sc.d ∈ (p.view sc.f).decls := (mem_moduleDecls (retained_decl h.ret)).2
   have cc := call_cov fmt hd hc
   cases ht : InputTyping.typeNamed c with
-  | false => exact target_reached P.L h (roleCovered_function rfl rfl rfl (cc.2 ht)) hl
+  | false =>
+    have cov : SourceRecord.roleCovered sc.f (p.view sc.f) (rawCalleeUse i c) = true :=
+      roleCovered_function (q := c.callee) rfl rfl rfl (cc.2 ht)
+    exact target_reached P.L h cov hl
   | true =>
     have cg := cc.1 ht
     have hq : c.callee.root = .here ∨ c.callee ∈ (p.view sc.f).references := by
@@ -801,7 +824,7 @@ theorem callee_reached (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 
       · exact .inl hr
       · exact .inr (covered_ref cg hr (group_qualified c.callee none default))
     obtain ⟨n, f, d0, ret, rfl⟩ := h
-    exact lookup_reached_ref fmt P.hm sp ret hq hl
+    exact lookup_reached_ref fmt P.hm sp ret (u := rawCalleeUse i c) hq hl
 
 /-! ## A written list's function arguments -/
 
@@ -844,6 +867,11 @@ theorem refineArguments_shape (sc csc : NameScope) (pt : Point) (written : List 
           (refineOne (L3.FullArguments.bound sc.p + 1) sc csc pt xs memo)
       | none => [] := by
   rfl
+
+/-- Two computations that run alike from a state give the same value from it. -/
+theorem run'_congr {σ α : Type} {a b : StateM σ α} {s : σ} (h : a.run s = b.run s) :
+    a.run' s = b.run' s :=
+  congrArg Prod.fst h
 
 theorem mem_mapM_id {α : Type} : ∀ {rs : List (Option α)} {xs : List α}, rs.mapM id = some xs →
     ∀ x ∈ xs, some x ∈ rs
@@ -963,7 +991,7 @@ theorem refineOne_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : Kept pr
           generalize (Modules.WTok.fnArg q n a :: rest).length + 1 = fuel
           have twin := F [] sc h hQ hP pt site fuel [t] raws memo holds
           have e : (resolveFnsAt dQ (onto (read p m).program sc) pt site fuel [t]).run' memo =
-              (resolveFnsAt d sc pt site fuel [t]).run' memo := congrArg Prod.fst twin.1
+              (resolveFnsAt d sc pt site fuel [t]).run' memo := run'_congr twin.1
           rw [e]
           have safe := ((expand_fns P d).2.2 sc (good_base h) pt site fuel [t] memo fns).2
           have rawcov : RawCov sc [t] := fun q' items' mem => by
@@ -1003,17 +1031,17 @@ theorem refineArguments_onto (P : Prem pr l3 p m u0) {sc csc : NameScope} (h : K
   have e : (expandWritten (L3.FullArguments.bound (onto (read p m).program sc).p + 1)
         (onto (read p m).program sc) pt written).run' [] =
       (expandWritten (L3.FullArguments.bound sc.p + 1) sc pt written).run' [] :=
-    congrArg Prod.fst (twin [] Holds.empty).1
-  rw [e]
+    run'_congr (twin [] Holds.empty).1
+  have params : expandParams (onto (read p m).program csc) (onto (read p m).program csc).d.header.generics =
+      expandParams csc csc.d.header.generics := expandParams_onto P hc
+  rw [e, params]
   cases hr : (expandWritten (L3.FullArguments.bound sc.p + 1) sc pt written).run' [] with
-  | none => rfl
+  | none => simp only
   | some r =>
     obtain ⟨expanded, memo⟩ := r
     have facts := (twin [] Holds.empty).2.2 expanded memo hr
     have fns := (safe [] (fun _ _ _ h => nomatch h)).2 expanded memo hr
     dsimp only
-    simp only [onto_d]
-    rw [expandParams_onto P hc]
     refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
     refine InputTyping.filterMap_congr_mem fun x hx => ?_
     obtain ⟨⟨ps1, actual⟩, hz, hf⟩ := List.mem_filterMap.mp (List.of_mem_zip hx).2
@@ -1066,18 +1094,26 @@ theorem callArguments_mem {d : DeclView} {i : Nat} {c : Modules.CallW} {x : Modu
 
 /-! ## The raw function readers -/
 
+theorem rawArgRefinement_shape (sc : NameScope) (i : Nat) (c : Modules.CallW) :
+    rawArgRefinement sc i c =
+      match lookup sc (rawCalleeUse i c) with
+      | .ok (.target (.decl r cd) _) =>
+        match scopeOf sc r cd with
+        | some csc => refineArguments sc csc (some i) (callArgumentSites sc.d i c)
+        | none => []
+      | _ => [] := by
+  rfl
+
 theorem rawArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {i : Nat} {c : Modules.CallW} (hc : (i, c) ∈ sc.d.writtenCalls) :
     rawArgRefinement (onto (read p m).program sc) i c = rawArgRefinement sc i c := by
   have fmt := P.C.source
-  unfold rawArgRefinement
-  rw [callee_lookup P h hc]
-  cases hl : lookup sc { path := c.callee, domain := .lexical, admits := [.function],
-      role := "callee name", point := some i, site := c.site } with
-  | error _ => rfl
+  rw [rawArgRefinement_shape, rawArgRefinement_shape, callee_lookup P h hc]
+  cases hl : lookup sc (rawCalleeUse i c) with
+  | error _ => simp only
   | ok found =>
     cases found with
-    | «local» _ => rfl
+    | «local» _ => simp only
     | target t cls =>
       cases t with
       | decl r cd =>
@@ -1085,13 +1121,13 @@ theorem rawArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept
         dsimp only
         rw [scopeOf_onto h.p_eq reach]
         cases hs : scopeOf sc r cd with
-        | none => rfl
+        | none => simp only [Option.map_none]
         | some csc =>
           have kc := Reached.kept h.prog reach hs
           simp only [Option.map_some, onto_d]
           exact refineArguments_onto P h kc (some i) _ (fun y hy t ht =>
             written_call_cov fmt h hc y.1 (List.mem_append_right _ (callArguments_mem hy)) t ht)
-      | _ => rfl
+      | _ => simp only
 
 theorem nestedArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {pt : Point} (ordinal : Nat) {site : Site} {q : Modules.Path} {k a : Nat} {rest : Modules.TyW}
@@ -1186,22 +1222,22 @@ theorem entryOne_onto (P : Prem pr l3 p m u0) {sc isc : NameScope} (h : Kept pr 
     exact entry_cov fmt h _ (List.mem_map.mpr ⟨e, he, rfl⟩)
   have res : (resolveFns (onto (read p m).program sc) none e.site [entryItem e]).run' [] =
       (resolveFns sc none e.site [entryItem e]).run' [] :=
-    congrArg Prod.fst (args_agree P.L fmt sp h none e.site ecov).2
+    run'_congr (args_agree P.L fmt sp h none e.site ecov).2
   unfold entryOne
   cases hfind : i.members.find? (·.name == e.member) with
-  | none => rfl
+  | none => simp only [Option.bind_eq_bind, Option.bind_none]
   | some mm =>
     have hmm : mm ∈ isc.d.members := bsd ▸ List.mem_of_find?_eq_some hfind
     simp only [Option.bind_eq_bind, Option.bind_some]
     rw [res]
     cases hr : (resolveFns sc none e.site [entryItem e]).run' [] with
-    | none => rfl
+    | none => simp only [Option.bind_none]
     | some l =>
       cases l with
-      | nil => rfl
+      | nil => simp only [Option.bind_some]
       | cons actual more =>
         cases more with
-        | cons => rfl
+        | cons => simp only [Option.bind_some]
         | nil =>
           have fa := resolved_fns P h he [actual] hr
           simp only [Option.bind_some]
@@ -1216,7 +1252,7 @@ theorem entryFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
   have sp : Supply p m := supply fmt P.hm
   unfold entryFaults
   cases hb : sc.d.bindsTo with
-  | none => rfl
+  | none => simp only
   | some x =>
     obtain ⟨q, args⟩ := x
     dsimp only
@@ -1229,10 +1265,10 @@ theorem entryFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
       congrArg Prod.fst (args_agree P.L fmt sp h none _ flat).1
     rw [lookup_onto P.L h bcov]
     cases hl : lookup sc (bindUse q sc.d.site) with
-    | error _ => rfl
+    | error _ => simp only
     | ok found =>
       cases found with
-      | «local» _ => rfl
+      | «local» _ => simp only
       | target t cls =>
         cases t with
         | decl ir i =>
@@ -1240,17 +1276,17 @@ theorem entryFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l
           dsimp only
           rw [scopeOf_onto h.p_eq reach, hx]
           cases hs : scopeOf sc ir i with
-          | none => rfl
+          | none => simp only [Option.map_none]
           | some isc =>
             have kb := Reached.kept h.prog reach hs
             have bsd : isc.d = i := scope_binding hs
             simp only [Option.map_some]
             cases happ : (expandArgs sc none sc.d.site args).1 with
-            | none => rfl
+            | none => simp only
             | some app =>
               dsimp only
               refine InputTyping.filterMap_congr_mem fun e he => ?_
               exact entryOne_onto P h kb bsd app he
-        | _ => rfl
+        | _ => simp only
 
 end Kernel.L3.ModuleInput
