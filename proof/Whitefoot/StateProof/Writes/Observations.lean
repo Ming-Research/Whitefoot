@@ -548,7 +548,7 @@ theorem observe_terminal (i : String → Option Int) : ∀ (o : ObservationPath)
               | some a =>
                 refine hbelow a (.payload u f) _ e.2 ?_ h
                 simp only [ObservationStep.part, hv, hf]
-                exact if_pos hc
+                exact ite_eq_left hc
             · cases h
     | index z =>
       cases w with
@@ -815,11 +815,11 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty s t el a b a' b')
           congr 1
           by_cases hc : (((some a).bind Owned.tag?).isSome && indexIn u vs == (some a).bind Owned.tag?) = true
           · by_cases hc' : (((some b).bind Owned.tag?).isSome && indexIn u vs == (some b).bind Owned.tag?) = true
-            · rw [if_pos hc, if_pos hc'] at h2
-              rw [if_pos hc, if_pos hc']
+            · rw [ite_eq_left hc, ite_eq_left hc'] at h2
+              rw [ite_eq_left hc, ite_eq_left hc']
               refine B.under laws (s' := .payload u f) ?_ i o _ h2
               simp only [ObservationStep.part, hv, hf]
-              exact if_pos hc
+              exact ite_eq_left hc
             · exfalso
               have hn : ((some a).bind Owned.tag?).map Int.ofNat = ((some b).bind Owned.tag?).map Int.ofNat :=
                 congrArg ObservedPart.number h1
@@ -847,7 +847,7 @@ theorem Both.observe (laws : StateLaws σ) (B : Both σ ty s t el a b a' b')
                   rw [Int.ofNat.inj hn]
               rw [← hn'] at hc'
               exact hc hc'
-            · rw [if_neg hc, if_neg hc']
+            · rw [ite_eq_right hc, ite_eq_right hc']
     | measure m =>
       rw [observe_measure, observe_measure] at h ⊢
       obtain ⟨h1, h2, _⟩ := words_eq (fun x hx => (layoutWords_descriptor base ty a _ x hx).1)
@@ -970,7 +970,7 @@ theorem range_steps (laws : StateLaws σ) {ty e : σ.Ty} (he : σ.element ty = s
     | true =>
       have hp : ObservationStep.part σ a ty (.payload u f) = some ([k], el) := by
         simp only [ObservationStep.part, hv, hf]
-        exact if_pos hc
+        exact ite_eq_left hc
       obtain ⟨_, h⟩ := (part_apart laws hp).2.2 hel
       cases h
 
