@@ -5,21 +5,20 @@
 //! loop body. A call's accesses are its declared row, and no other
 //! function's body bears on the verdict.
 //!
-//! A certificate without steps is posed only where the function has no fact
-//! source, since the permission forms its state without them, and asks the
-//! one derivation to prove the obligation: proved, it holds; otherwise it
-//! rejects, at the certificate, with the first pair of accesses left
-//! overlapping in the order the pairs are judged, whose own disposition
-//! selects the repair.
-//!
-//! A certificate with steps is judged in a state of its own that the fact
-//! sources have been run over, since a step names a range requirement or a
-//! loop's range invariant, which are facts of that state [PRF-1]. Its steps
-//! are formed with the certificate's two iteration names, each derived in the
-//! problem of the two iterations, and then added to the problem of each pair
-//! of accesses. Where a source could not form a fact the state holds fewer
-//! facts than the function's, so only what no fact decides is a verdict:
-//! what a fact could change is unproved.
+//! A certificate is judged in a state of its own that the fact sources have
+//! been run over: each pair of accesses is judged under what its two
+//! iterations themselves establish, their branch conditions included
+//! [PAR-1], and a step names a range requirement or a loop's range
+//! invariant, which are facts of that state [PRF-1]. The certified loop's own
+//! header invariants are no facts of it, since they hold at an iteration
+//! because the iterations before it completed [PAR-2]. The steps are formed
+//! with the certificate's two iteration names, each derived in the problem
+//! of the two iterations, and then added to the problem of each pair of
+//! accesses. A certificate that does not hold rejects, at the certificate,
+//! with the first pair of accesses left overlapping in the order the pairs
+//! are judged, whose own disposition selects the repair. Where a source could
+//! not form a fact the state holds fewer facts than the function's, so only
+//! what no fact decides is a verdict: what a fact could change is unproved.
 
 use std::collections::HashSet;
 
@@ -38,72 +37,28 @@ use super::judge::{Decide, Members, iteration_roots, mets, pairs};
 use super::members::Tree;
 use super::{AccessSite, Apart, Body, Disposition, Overlapping, Program, Verdict};
 use crate::NodePath;
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionId, IrRootId};
-use crate::semantic::model::{CheckedLoopId, CheckedNominalKind, CheckedStatement, CheckedType};
+use crate::ir::{IrRegionId, IrRootId};
+use crate::semantic::model::CheckedLoopId;
 use crate::semantic::range_facts::CheckedApart;
 
 /// The counted loop a certificate is written on.
-pub(super) struct Loop<'a> {
+pub(super) struct Loop {
     pub(super) id: CheckedLoopId,
     pub(super) region: IrRegionId,
-    /// The loop's two iterations in the state the permission judged it in.
-    pub(super) counted: &'a CountedLoop,
-    /// Whether that state freed the loop's binder [PAR-2].
+    /// Whether the permission's state freed the loop's binder [PAR-2].
     pub(super) freed: bool,
 }
 
-/// The verdict of the certificate the loop `at` carries, if it carries one,
-/// over `counted`, the loop's two iterations in `state`.
-pub(super) fn judge(
-    program: &Program<'_>,
-    body: &Body,
-    tree: &Tree<'_>,
-    state: &mut State<'_>,
-    at: Loop<'_>,
-    (points, member, own): (&[Point], &[Met], &HashSet<IrRootId>),
-) -> Result<Option<Apart>, StateFailure> {
-    let Loop { id, region, counted, freed } = at;
-    let Some(certificate) = body
-        .function
-        .range_facts
-        .loops
-        .get(&id)
-        .and_then(|range| range.apart.as_ref())
-    else {
-        return Ok(None);
-    };
-    // A step names a range requirement or a loop's range invariant, so a
-    // certificate with steps reads a fact source: it is judged in a state of
-    // its own, and no failure of that state reaches the function's other
-    // verdicts. A step is written where the unit's contract table keeps the
-    // certificate, whether or not the active checker's instance of the
-    // function states anything for it.
-    let written = body
-        .sourced
-        .as_ref()
-        .is_some_and(|read| read.contracts.certificate(body.function.id, &certificate.node).is_some());
-    if written || !certificate.uses.is_empty() {
-        return Ok(Some(stepped(program, body, tree, (region, freed), certificate)));
-    }
-    if !posed(program, body) {
-        return Ok(Some(Apart::NotPosed));
-    }
-    let tags = accumulating(state, program.constants, &[(points, member)], None)?;
-    // The payload is the first pair left overlapping in the order the pairs
-    // are judged, refuted or not [PAR-3]; its own disposition selects the
-    // repair.
-    let judged = pairs(state, tree, counted.entry, Members::Iterations(counted), own, (member, member), (&tags, Decide::Standard))?;
-    Ok(Some(match judged.first {
-        Some(overlapping) => Apart::Rejects {
-            at: certificate.node.clone(),
-            overlapping,
-            refuted: refuted(&judged.verdict),
-        },
-        None => Apart::Holds,
-    }))
+/// The verdict of the certificate the loop `at` carries, if it carries one. A
+/// failure of the state it is judged in is the certificate's gap, and the
+/// result is no `Result`, so no failure reaches the function's other
+/// verdicts.
+pub(super) fn judge(program: &Program<'_>, body: &Body, tree: &Tree<'_>, at: Loop) -> Option<Apart> {
+    let certificate = body.function.range_facts.loops.get(&at.id)?.apart.as_ref()?;
+    Some(contained(attempt(program, body, tree, (at.region, at.freed), certificate)))
 }
 
-/// The verdict of a certificate with steps from the result of judging it in
+/// The verdict of a certificate from the result of judging it in
 /// the state of its own: a failure of that state is the certificate's gap and
 /// reaches no other verdict of the function.
 pub(crate) fn contained(result: Result<Apart, StateFailure>) -> Apart {
@@ -121,22 +76,8 @@ fn refuted(verdict: &Verdict) -> bool {
     )
 }
 
-/// The verdict of a certificate with steps, judged in the state of the fact
-/// sources of the function [PRF-1]. A failure of that state is the
-/// certificate's gap, and the result is no `Result`, so no failure reaches the
-/// function's other verdicts.
-fn stepped(
-    program: &Program<'_>,
-    body: &Body,
-    tree: &Tree<'_>,
-    at: (IrRegionId, bool),
-    certificate: &CheckedApart,
-) -> Apart {
-    contained(attempt(program, body, tree, at, certificate))
-}
-
-/// [`stepped`] where a failure of the state of its own is the caller's to
-/// contain.
+/// The verdict of a certificate, judged in the state of the function's fact
+/// sources [PRF-1], where a failure of that state is the caller's to contain.
 fn attempt(
     program: &Program<'_>,
     body: &Body,
@@ -148,10 +89,13 @@ fn attempt(
     let Some(read) = &body.sourced else {
         return Ok(Apart::Gap("the fact sources of the function were not kept".to_owned()));
     };
-    let Some(written) = read.contracts.certificate(function.id, &certificate.node) else {
+    // The unit's contract table keeps a certificate that has steps, whether or
+    // not the active checker's instance of the function states anything for it.
+    let written = read.contracts.certificate(function.id, &certificate.node);
+    if written.is_none() && !certificate.uses.is_empty() {
         return Ok(Apart::Gap("the unit's contract table holds no certificate for it".to_owned()));
-    };
-    let steps = match read.contracts.steps(function.id, written) {
+    }
+    let steps = match written.map_or_else(|| Ok(Vec::new()), |written| read.contracts.steps(function.id, written)) {
         Ok(steps) => steps,
         Err(NotPosed::Retired(retired)) => {
             return Ok(Apart::Gap(format!(
@@ -169,6 +113,7 @@ fn attempt(
         constants: program.constants,
         names: &read.names,
         vacuity: Vacuity::Unasked,
+        alone: state.counted_header(region)?,
     };
     let (judged, _) = sources::judge_state(&mut state, &context, Shortcuts::On)?;
     let Iterations::Counted(counted) = state.counted_loop(region)? else {
@@ -203,7 +148,7 @@ fn attempt(
     Ok(settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)))
 }
 
-/// The verdict of a certificate with steps from what the certificates' check
+/// The verdict of a certificate from what the certificates' check
 /// found, `unformed` naming the first fact a source could not form. Such a
 /// fact leaves the state with fewer facts than the function's: a rejection
 /// that no fact can undo stands, and whatever a further fact could change is
@@ -322,99 +267,6 @@ impl Owed for Separation<'_, '_> {
                 endpoint: None,
             })
         })
-    }
-}
-
-/// Whether the function has no fact source, since the permission forms its
-/// state without them: no requirement, no type invariant of a parameter's
-/// type or a part it owns, no written invariant, and no call of a function
-/// that states a postcondition.
-fn posed(program: &Program<'_>, body: &Body) -> bool {
-    let function = &body.function;
-    if !function.requirements.is_empty() || !function.range_facts.requirements.is_empty() {
-        return false;
-    }
-    if function
-        .range_facts
-        .loops
-        .values()
-        .any(|range| !range.invariants.is_empty())
-        || invariants(function.body.as_deref().unwrap_or_default())
-    {
-        return false;
-    }
-    let mut seen = HashSet::new();
-    if function
-        .parameters
-        .iter()
-        .any(|parameter| carries_invariant(program, parameter.ty, &mut seen))
-    {
-        return false;
-    }
-    let calls_ensuring = body.form.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| {
-        matches!(
-            instruction,
-            IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. })
-                if program.boundaries.get(call.callee.0 as usize).is_none_or(|boundary| boundary.postconditions)
-        )
-    });
-    !calls_ensuring
-}
-
-/// Whether a statement list writes an invariant: a loop's, or a local one.
-fn invariants(statements: &[CheckedStatement]) -> bool {
-    statements.iter().any(|statement| match statement {
-        CheckedStatement::Proof(_) => true,
-        CheckedStatement::Loop { invariants: written, body, .. }
-        | CheckedStatement::CountedRange {
-            invariants: written,
-            body,
-            ..
-        } => !written.is_empty() || invariants(body),
-        CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
-            arms.iter().any(|arm| invariants(&arm.body))
-        }
-        CheckedStatement::Atomic { body, .. } => invariants(body),
-        _ => false,
-    })
-}
-
-/// Whether `ty`, or a part it owns, carries a type invariant [INV-2].
-fn carries_invariant(program: &Program<'_>, ty: CheckedType, seen: &mut HashSet<CheckedType>) -> bool {
-    if !seen.insert(ty) {
-        return false;
-    }
-    let types = program.types;
-    match ty {
-        CheckedType::Nominal(id) => {
-            let Some(nominal) = types.nominals.get(id.0 as usize) else {
-                return true;
-            };
-            if nominal.type_invariant {
-                return true;
-            }
-            match &nominal.kind {
-                CheckedNominalKind::Struct { fields } => {
-                    fields.iter().any(|field| carries_invariant(program, field.ty, seen))
-                }
-                CheckedNominalKind::Enum { variants } => variants
-                    .iter()
-                    .flat_map(|variant| &variant.fields)
-                    .any(|field| carries_invariant(program, field.ty, seen)),
-                CheckedNominalKind::Box { content, .. } => carries_invariant(program, content.read(), seen),
-                CheckedNominalKind::Shared { state, .. } => carries_invariant(program, *state, seen),
-                CheckedNominalKind::Opaque => false,
-            }
-        }
-        CheckedType::Array { element, .. }
-        | CheckedType::Window { element, .. }
-        | CheckedType::Buffer { element }
-        | CheckedType::Segments { element }
-        | CheckedType::Entries { element } => types
-            .elements
-            .get(element.0 as usize)
-            .is_none_or(|element| carries_invariant(program, *element, seen)),
-        _ => false,
     }
 }
 

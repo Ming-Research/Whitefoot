@@ -64,8 +64,8 @@ pub(crate) struct Body {
     pub(crate) function: CheckedFunction,
     pub(crate) form: IrFunction,
     /// What the fact sources of the function read, where it has a counted
-    /// loop with a separation certificate: one with steps is judged in a
-    /// state the sources have been run over [PRF-1].
+    /// loop with a separation certificate, which is judged in a state the
+    /// sources have been run over [PAR-3].
     pub(crate) sourced: Option<Sourced>,
 }
 
@@ -84,9 +84,6 @@ pub(crate) struct Sourced {
 pub(crate) struct Boundary {
     /// It reaches a type whose shared-access cell is one-word cell [PAR-1].
     pub(crate) one_word: bool,
-    /// It states a postcondition, a fact source the permission's state does
-    /// not read.
-    pub(crate) postconditions: bool,
 }
 
 /// The permissions of one function.
@@ -210,19 +207,13 @@ pub(crate) enum Apart {
         overlapping: Overlapping,
         refuted: bool,
     },
-    /// The certificate has no steps, and the function has a fact source the
-    /// permission's state does not read: a requirement, a type invariant at
-    /// entry, a postcondition of a call or an invariant of the loop or one
-    /// around it.
-    NotPosed,
     /// The certificate has steps and one of them, or the certificate as a
     /// whole, fails before its target is judged [PRF-1, PRF-2]: the
     /// certificate is rejected.
     Rejected(Rejection),
-    /// The certificate has steps, and a fact source of the function could
-    /// not be formed, so the facts the judgment read are fewer than the
-    /// function's: what depends on them is neither refuted nor proved. The
-    /// text names the first fact not formed.
+    /// A fact source of the function could not be formed, so the facts the
+    /// judgment read are fewer than the function's: what depends on them is
+    /// neither refuted nor proved. The text names the first fact not formed.
     Unproved(String),
     /// The certificate is not judged, for a form the new checker cannot
     /// judge yet: a compiler capability gap, never a source verdict.

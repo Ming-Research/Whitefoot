@@ -93,7 +93,10 @@ rows of the program. -/
 abbrev Views (Q : Type) := StrandId → Nat → SiteView Q
 
 /-- Which concrete places a view's place stands for, at a site and for one
-of its members by its place among them. -/
+of its members by its place among them. `den o n k p x` holds of the places
+`x` that member `k` reaches at the view place `p` when it runs alone from its
+launch, which is what its own facts up to that access describe [PAR-1]; of a
+place on a path the member does not take it holds of none. -/
 abbrev Denotes (Q : Type) := StrandId → Nat → Nat → Q → Place → Prop
 
 /-- Machine `m₀` is one that an execution under `env` reaching `m` passes
@@ -117,7 +120,10 @@ def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
 /-- The one derivation is sound: an obligation it proves holds of the places
-its places stand for, at any two distinct members of a site. Proved with the
+its places stand for, at any two distinct members of a site. Those are the
+places each of the two reaches when run alone from the launch (`Denotes`), so
+the facts a member itself establishes on the way to its access, and the
+conditions of its branches, hold of them [PAR-1]. Proved with the
 relations of a certificate's steps, it is taken only at the site of a loop
 that carries the certificate, and only for the relations that loop's own
 step judgment gives its steps [PRF-1]. A filling whose step judgment is part
@@ -813,7 +819,7 @@ def SoloRow {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (y : Str
     ∀ next, ctl ≠ .atomicEnd next
 
 -- spec PAR-1 7c89a09ef20c9fc2
--- spec PAR-2 3a4f062301d501c9
+-- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the
 execution under `env` reaching `m` passed: where it derives each obligation
 of a member with no fact a member before it establishes [PAR-1], or of an

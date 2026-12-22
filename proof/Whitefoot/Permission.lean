@@ -152,18 +152,23 @@ structure CertifiedLoop (Q : Type) where
   steps : List ProofUse
   location : String
 
--- spec PAR-1 137be8030ae7fead
+-- spec PAR-1 51be1a5da6432851
 -- spec PAR-1 7c89a09ef20c9fc2
--- spec PAR-2 3a4f062301d501c9
+-- spec PAR-2 002efe7ba637d7e3
 -- spec PAR-3 9df25e941281aaa8
 /-- What the judgments of this chapter take from the parts of the model not
 built yet.
 
 * `separate p q`: the one derivation's verdict [DER-1] on the obligation
   that the place `p` of one member and the place `q` of another do not
-  overlap [OWN-7]: in the state before the first member, or, for a loop, for
-  two distinct values of its binder in the loop's state after its endpoints
-  are evaluated [PAR-2] (parts L9 and L4).
+  overlap [OWN-7] whenever both accesses are made: its problem holds the
+  facts of the state before the first member and, for each of the two
+  members, those that member itself establishes up to its access, under the
+  conditions of the branches it takes to reach it, and no fact a member
+  before it establishes [PAR-1]. For a loop, the members are two distinct
+  values of its binder, and the state is the loop's after its endpoints are
+  evaluated, with no fact another iteration establishes [PAR-2] (parts L9
+  and L4).
 * `obligations m`: the one derivation's verdict on every obligation of
   member `m` [DER-1], the domains of its partial operations and its calls'
   requirements, each derived with no fact a member before it establishes:
@@ -173,16 +178,18 @@ built yet.
   with the binder within its range, and none another iteration establishes,
   so no header invariant of the loop derives one [PAR-2] (part L9). `proved`
   when each is proved.
-* `separateWith rels p q`: the same obligation with the relations of a
-  certificate's steps added to its problem [PRF-1] (part L9).
+* `separateWith rels p q`: the same obligation, its problem holding the
+  same facts and the relations of a certificate's steps besides [PRF-1]
+  (part L9).
 * `steps l`: the judgment of the steps of loop `l`'s separation
   certificate, at the names live at that loop and in its state after its
   endpoints are evaluated [PAR-2], as every certificate's steps are judged
   [PRF-1]: part L10's `StepJudge.at` that place and state (parts L8, L9 and
   L10). Each certified loop has its own.
-* `basis p q`: whether the basis of that obligation decides it [DER-3]: the
-  derivation's theory step alone, with no instance formed, no definition
-  opened, no join probed and no case split (part L9).
+* `basis p q`: whether the basis of that obligation decides it [DER-3], with
+  the facts of the problem of `separate`, before any step's relation is
+  added [PRF-1]: the derivation's theory step alone, with no instance formed,
+  no definition opened, no join probed and no case split (part L9).
 * `identity cell row`: whether the row has an accumulation identity at the
   cell's type [OP-17] (part L3).
 * `body f`: what callee `f`'s body does with a reference parameter's
@@ -308,7 +315,7 @@ def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
   | _, _ => false
 
 -- spec PAR-1 2c5f21deeda384ab
--- spec PAR-1 137be8030ae7fead
+-- spec PAR-1 51be1a5da6432851
 -- spec PAR-1 a47a8870fe0cc33b
 /-- Whether a pair of accesses of two members leaves them free to overlap:
 read and read never conflict; a pair of which one writes is a pair of
@@ -336,8 +343,9 @@ def Judges.pairPermits (J : Judges Q) (serves : Serves) (all : List (Member Q)) 
 -- spec PAR-1 c8020c4be2042f69
 /-- Whether a run of adjacent statements of one block may be executed
 overlapped: every ordered pair of its members may, each pair's accesses and
-each member's obligations judged in the state before the run's first member,
-which is the state `separate` and `obligations` take. -/
+each member's obligations judged from the state before the run's first member
+and what the member itself establishes, which `separate` and `obligations`
+take. -/
 def Judges.runPermits (J : Judges Q) (ms : List (Member Q)) : Bool :=
   (List.range ms.length).all fun i => (List.range ms.length).all fun j =>
     i == j ||
@@ -348,13 +356,13 @@ def Judges.runPermits (J : Judges Q) (ms : List (Member Q)) : Bool :=
 -- spec PAR-2 96b59661abdcc396
 -- spec PAR-2 1eb801dd524b6e67
 -- spec PAR-2 b7b614ec11dd2541
--- spec PAR-2 3a4f062301d501c9
+-- spec PAR-2 002efe7ba637d7e3
 /-- Whether the iterations of a counted loop may be executed overlapped: the
 iteration at a value `i` of its binder and the iteration at another value `j`
 are members [PAR-1] permits, the places of `it` naming the binder, which
-`separate` takes at two distinct values, and its obligations derived with no
-fact another iteration establishes (`obligations`, which `Member.barred`
-reads). A counted loop inside the iteration is its own site, judged by this
+`separate` takes at two distinct values, with the facts each iteration
+establishes itself up to its access, and its obligations derived with no fact
+another iteration establishes (`obligations`, which `Member.barred` reads). A counted loop inside the iteration is its own site, judged by this
 function on its own; its accesses are among the iteration's, and no judgment
 joins two ranges into one. -/
 def Judges.loopPermits (J : Judges Q) (it : Member Q) : Bool :=

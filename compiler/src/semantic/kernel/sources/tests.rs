@@ -1635,6 +1635,7 @@ fn payloads_spell_values_as_written() {
             constants: &form.constants,
             names: &form.names,
             vacuity: super::Vacuity::Unasked,
+            alone: None,
         };
         let text = super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
         assert_eq!(text, spelled, "{name}");
@@ -1697,6 +1698,7 @@ fn payloads_spell_values_as_written() {
         constants: &form.constants,
         names: &form.names,
         vacuity: super::Vacuity::Unasked,
+        alone: None,
     };
     for (relation, spelled) in [
         (atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0), "2_u64 * (x + 1_u64) <= x"),

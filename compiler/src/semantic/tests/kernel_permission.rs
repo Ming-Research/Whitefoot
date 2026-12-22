@@ -535,10 +535,8 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
 }
 
 /// `range4-pos-written-instances` with the requirement that every element of
-/// `mirror` lies within `out`, which the branch `if e < out^.len` of the body
-/// states where the instances of `inv` need it: the permission judges the
-/// accesses in the state before the loop, where that branch's condition is no
-/// fact.
+/// `mirror` lies within `out`, so the instances of `inv` have their guard in
+/// the loop's entering state as well as in the branch each iteration takes.
 const BOUNDED_APART: &str = "fn scatter_bounded(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall bounded(k in 0_u64..mirror^.len): mirror^[k] < out^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
 
 const UNIQUE_APART: &str = "fn distinct_slots(a: &[u64], out: &[u64]) -> result: unit reads(a), writes(out) contract {\n  requires forall bounded(k in 0_u64..a^.len): a^[k] < out^.len;\n  requires forall unique(p in 0_u64..a^.len, q in 0_u64..a^.len) when a^[p] == a^[q]: p == q;\n} {\n  let count = a^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use unique(i, j);\n    }\n  ) {\n    set out^[a^[k]] = k;\n  }\n  return unit;\n}\n";
@@ -720,6 +718,27 @@ fn a_step_the_target_does_not_need_makes_the_certificate_redundant() {
     assert!(matches!(payload.condition, Condition::Redundant), "{payload:?}");
 }
 
+/// Each iteration reads a slot below `first` by its own branch and writes the
+/// slot its binder names, at or above `first`.
+const BRANCH_APART: &str = "fn pull(first: u64, parents: &[u64], out: &[u64]) -> result: unit reads(parents), writes(out) contract {\n  requires forall same(q in 0_u64..parents^.len): parents^[q] == parents^[q];\n} {\n  let count = parents^.len;\n  for (\n    p in first..count,\n    apart(i, j) {\n      use same(i);\n    }\n  ) {\n    let raw = parents^[p];\n    if raw < first {\n      if raw < out^.len {\n        let value = out^[raw];\n        if p < out^.len {\n          set out^[p] = value;\n        }\n      }\n    }\n  }\n  return unit;\n}\n";
+
+/// [PRF-1, PAR-1] the basis of a separation certificate reads the facts each
+/// pair of accesses is judged under, so a step is redundant where the
+/// branches the iterations take already keep the accesses apart; without the
+/// step the certificate holds.
+#[test]
+fn a_step_beside_branches_that_separate_makes_the_certificate_redundant() {
+    let (apart, report) = certified(BRANCH_APART, "pull");
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &apart else {
+        panic!("the certificate is rejected: {apart:?}: {report}");
+    };
+    assert!(matches!(payload.condition, Condition::Redundant), "{payload:?}");
+    let without = BRANCH_APART.replace("      use same(i);\n", "");
+    assert_ne!(without, BRANCH_APART);
+    let (apart, report) = certified(&without, "pull");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+}
+
 /// [PAR-3] a failure while a certificate with steps is judged in the state
 /// of its own is that certificate's gap, and no failure of the function's
 /// other judgments. `stepped` returns the verdict itself, not a `Result`, so
@@ -843,23 +862,24 @@ fn a_requirement_the_sources_cannot_form_leaves_a_holding_certificate_unproved()
     assert!(matches!(payload.condition, Condition::Repeated { .. }), "{payload:?}");
 }
 
+/// The source of a new case of the draft (`tests/conformance/next/cases`).
+fn next_case(name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/next/cases")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
+}
+
 /// The draft's new permission cases (`tests/conformance/next/cases`), with
 /// the permissions `research/investigations/spec-redesign/T7-TARGETS.md`
 /// states: each `par2-run-` loop granted or not, and each `par3-`
-/// certificate not posed, since both functions state a requirement, a fact
-/// source the permission's state does not read.
+/// certificate held or rejected.
 #[test]
 fn the_drafts_permission_cases_get_their_stated_permissions() {
-    let read = |name: &str| {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("the compiler package lives directly under the repository root")
-            .join("tests/conformance/next/cases")
-            .join(name);
-        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
-    };
     let loops = |name: &str, functions: &[&str]| {
-        let (_, groups) = judged(&read(name));
+        let (_, groups) = judged(&next_case(name));
         let records = concrete_of(groups);
         functions
             .iter()
@@ -881,13 +901,10 @@ fn the_drafts_permission_cases_get_their_stated_permissions() {
     assert_eq!(fragments, [("Refuted".to_owned(), 0, None)]);
     let previous = loops("par2-run-emit-fragments-reads-the-previous-slot.wf", &["emit_fragments"]);
     assert!(previous.iter().all(|(verdict, _, _)| verdict != "granted"), "{previous:?}");
-    for name in ["par3-pos-certificate-over-ordered-runs.wf", "par3-neg-certificate-over-sorted-starts.wf"] {
-        let certificates = loops(name, &["align_lines"]);
-        assert!(
-            certificates.iter().all(|(_, _, apart)| *apart == Some(Apart::NotPosed)),
-            "{name}: {certificates:?}"
-        );
-    }
+    let ordered = loops("par3-pos-certificate-over-ordered-runs.wf", &["align_lines"]);
+    assert_eq!(ordered, [("granted".to_owned(), 0, Some(Apart::Holds))]);
+    let sorted = loops("par3-neg-certificate-over-sorted-starts.wf", &["align_lines"]);
+    assert!(matches!(&sorted[..], [(_, _, Some(Apart::Rejects { .. }))]), "{sorted:?}");
 }
 
 /// [PRF-1, PRF-2, PAR-3] the one-object share2 case (`tests/conformance/next/
@@ -1085,15 +1102,27 @@ fn two_loops(first: &str, second: &str) -> String {
     format!("{header}{}{}  return unit;\n{footer}", each(first), each(second))
 }
 
-/// [PAR-3, PRF-2] an instance asserts its conclusion only where its guard
-/// holds: without the requirement that bounds every `mirror` element the guard
-/// `order^[k] < out^.len` of `inv` is not known at an iteration, so the pair
-/// stays overlapping, as it does with no steps.
+/// `BOUNDED_APART` with no requirement that bounds `mirror`, and with `inv`
+/// stated of the elements within `pos`, which `relation` places beside `out`.
+fn guarded_by_pos(relation: &str) -> String {
+    let source = BOUNDED_APART
+        .replace("  requires forall bounded(k in 0_u64..mirror^.len): mirror^[k] < out^.len;\n", "")
+        .replace("requires pos^.len == out^.len;", &format!("requires pos^.len {relation} out^.len;"))
+        .replace("when order^[k] < out^.len: pos", "when order^[k] < pos^.len: pos");
+    assert!(!source.contains("bounded(k") && source.contains("when order^[k] < pos^.len"), "{source}");
+    source
+}
+
+/// [PAR-1, PAR-3, PRF-2] an instance asserts its conclusion only where its
+/// guard holds. The branch `if e < out^.len` gives the guard `order^[k] <
+/// pos^.len` of `inv` where `pos` is as long as `out`, and does not where
+/// `pos` may be shorter: two iterations may then write one element beyond
+/// `pos`, and the pair stays overlapping.
 #[test]
 fn an_instance_whose_guard_is_not_known_separates_nothing() {
-    let unbounded = BOUNDED_APART.replace("  requires forall bounded(k in 0_u64..mirror^.len): mirror^[k] < out^.len;\n", "");
-    assert_ne!(unbounded, BOUNDED_APART);
-    let (apart, report) = certified(&unbounded, "scatter_bounded");
+    let (apart, report) = certified(&guarded_by_pos("=="), "scatter_bounded");
+    assert_eq!(apart, Some(Apart::Holds), "the branch gives the guard: {report}");
+    let (apart, report) = certified(&guarded_by_pos("<="), "scatter_bounded");
     assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}: {report}");
 }
 
@@ -1260,13 +1289,45 @@ fn a_certificate_with_steps_on_a_loop_inside_a_loop_is_judged_on_its_own() {
     assert!(matches!(apart[0], Apart::Rejects { .. }), "{apart:?}: {report}");
 }
 
-/// [PAR-3] a function that states no fact for its step is judged as one that
-/// does without steps: an empty certificate in a function with requirements is
-/// not posed, as it is before the change.
+/// [PAR-3] a certificate without steps is judged with the function's facts as
+/// one with steps is, and rejects where they leave a pair overlapping: the
+/// certificate of `BOUNDED_APART` needs its steps.
 #[test]
-fn a_certificate_without_steps_in_a_function_with_requirements_is_not_posed() {
+fn a_certificate_without_steps_is_judged_with_the_functions_facts() {
     let (apart, report) = certified(&bounded_with(""), "scatter_bounded");
-    assert_eq!(apart, Some(Apart::NotPosed), "{report}");
+    assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}: {report}");
+}
+
+/// The core of `range5-pos-scatter-through-left-inverse`: `inv` tells two
+/// iterations' elements apart only where each lies within `out`, which its
+/// own branch says.
+const GUARDED_SCATTER: &str = "fn guarded_scatter(order: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n    }\n  ) {\n    let e = order^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
+
+/// [PAR-2, PAR-3] a holding certificate establishes the disjointness the
+/// loop's permission asks for, so the permission is granted with it. One
+/// that rejects grants nothing, and a loop an iteration of which may leave it
+/// has no permission whatever its certificate says.
+#[test]
+fn a_holding_certificate_grants_its_loops_accesses() {
+    let verdicts = |source: &str| {
+        let (_, groups) = judged(&format!("{source}{MAIN}"));
+        let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let counted = only_loop(&functions, "guarded_scatter");
+        (kind(&counted.verdict), counted.apart.clone(), report(&functions, "guarded_scatter"))
+    };
+    let (permission, apart, shown) = verdicts(GUARDED_SCATTER);
+    assert_eq!((permission.as_str(), apart), ("granted", Some(Apart::Holds)), "{shown}");
+
+    let apart_unknown = GUARDED_SCATTER.replace("  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n", "");
+    assert_ne!(apart_unknown, GUARDED_SCATTER);
+    let (permission, apart, shown) = verdicts(&apart_unknown);
+    assert_eq!(permission, "Open", "{shown}");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{shown}");
+
+    let leaving = GUARDED_SCATTER.replace("    let e = order^[k];\n", "    if k == 7_u64 {\n      return unit;\n    }\n    let e = order^[k];\n");
+    assert_ne!(leaving, GUARDED_SCATTER);
+    let (permission, apart, shown) = verdicts(&leaving);
+    assert_eq!((permission.as_str(), apart), ("Leaves", Some(Apart::Holds)), "{shown}");
 }
 
 /// `KEPT_INDEX_APART` after a statement that copies the second element of
@@ -1359,8 +1420,6 @@ fn a_certificate_the_branches_do_not_separate_is_rejected() {
     let passing = [
         "range5-neg-chained-instance-not-formed",
         "range5-neg-fact-does-not-separate",
-        "range5-neg-nested-access-outer-element",
-        "range5-neg-order-changed-old-inverse",
         "range5-neg-parent-read-without-depth",
         "range5-neg-unplaced-call",
         "range5-neg-wrong-variant",
@@ -1377,6 +1436,30 @@ fn a_certificate_the_branches_do_not_separate_is_rejected() {
     })
     .collect::<Vec<_>>();
     assert!(passing.is_empty(), "{} certificates are not rejected:\n{}", passing.len(), passing.join("\n"));
+}
+
+/// [PAR-3, OWN-7, PAR-4] two cases the active rules reject hold under the
+/// draft's, and for no branch condition: the iterations of the first write
+/// `rows^[0].entries[i]` and `rows^[0].entries[j]`, two places wherever i and
+/// j differ, and those of the second all write one constant, a mark.
+#[test]
+fn two_certificates_the_active_rules_reject_hold_under_the_drafts() {
+    for id in ["range5-neg-nested-access-outer-element", "range5-neg-order-changed-old-inverse"] {
+        let certificates = case_certificates(id);
+        assert!(!certificates.is_empty(), "{id}: no certificate is judged");
+        assert!(certificates.iter().all(|(_, apart)| *apart == Apart::Holds), "{id}: {certificates:?}");
+    }
+}
+
+/// [PAR-3, STATE-1] the inverse stated at entry says nothing of an `order`
+/// that a statement before the loop changed: where each iteration writes its
+/// own number, which is no mark, two iterations with one target are not
+/// separated.
+#[test]
+fn an_inverse_of_an_order_since_changed_separates_no_two_values() {
+    let certificates = source_certificates(&next_case("par3-neg-order-changed-distinct-values.wf"));
+    assert!(!certificates.is_empty(), "a certificate is judged");
+    assert!(certificates.iter().all(|(_, apart)| matches!(apart, Apart::Rejects { refuted: false, .. })), "{certificates:?}");
 }
 
 /// The loops of Snowghost's level pass (`inherit_level`, `inherit_pseudos`

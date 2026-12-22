@@ -77,6 +77,7 @@ impl Former<'_, '_> {
     pub(crate) fn range_clauses(&mut self) -> Result<Option<RangeClauses>, StateFailure> {
         let mut clauses = Vec::new();
         for fact in std::mem::take(&mut self.range_facts) {
+            self.set_copy(fact.copy);
             let Some(mut clause) = self.guarded_clause(&fact.guards, &fact.clause, fact.at, &fact.roots)? else {
                 return Ok(None);
             };
@@ -92,12 +93,14 @@ impl Former<'_, '_> {
             clauses.push(clause);
         }
         let mut instances = Vec::new();
-        for (guards, instance) in std::mem::take(&mut self.instances) {
+        for (copy, guards, instance) in std::mem::take(&mut self.instances) {
+            self.set_copy(copy);
             let Some(clause) = self.guarded_clause(&guards, &instance.clause, instance.at, &instance.roots)? else {
                 return Ok(None);
             };
             instances.push((clause, self.values(&instance.values)?));
         }
+        self.set_copy(0);
         Ok(Some((clauses, instances)))
     }
 
@@ -492,7 +495,7 @@ impl Former<'_, '_> {
         if indexes.is_empty() || self.constant_of(key).is_some() {
             return Ok(Some(lin_template(&self.lin(key)?)));
         }
-        let Some((base, path)) = self.read_base(0, value) else {
+        let Some((base, path)) = self.read_base(self.copy, value) else {
             return Ok(None);
         };
         // The read's own subscripts are the last of its path's; those before

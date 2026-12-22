@@ -290,6 +290,7 @@ import Whitefoot.ConcurrencyProof.JoinChildSources
 import Whitefoot.ConcurrencyProof.JoinChildLocal
 import Whitefoot.ConcurrencyProof.JoinLaunchInputs
 import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+import Whitefoot.ConcurrencyProof.SoloAccessesApart
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
 import Whitefoot.ConcurrencyProof.ObjectRoots

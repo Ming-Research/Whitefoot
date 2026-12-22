@@ -472,7 +472,7 @@ def StepJudge.at (C : CertSetting σ D) (sc : Scope σ) (st : D.State) : StepJud
 
 -- spec PRF-1 8787fe5131e3d6b9
 -- spec PRF-1 d19ad4ecc0bce3b5
--- spec PRF-1 eb45e7f310fa3a37
+-- spec PRF-1 a28e1da11f270f93
 -- spec PRF-1 465c4b7ef7a18625
 /-- The judgment of a certificate's steps, in PRF-1's order: each step's
 formation and multiplicity, in source order, a named step's lookups among

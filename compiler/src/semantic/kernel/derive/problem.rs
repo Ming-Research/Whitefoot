@@ -134,6 +134,7 @@ type Guards = Vec<(IrBlockId, Vec<usize>)>;
 /// The conditions on a range fact are deferred with the clause. Neither
 /// its joins nor the tag of a routed result enter the basis [DER-3].
 struct RangeFact {
+    copy: u8,
     guards: Guards,
     route: Option<Fact>,
     clause: RangeClause<Read>,
@@ -181,7 +182,7 @@ pub(crate) struct Former<'s, 'f> {
     joins: BTreeMap<(u8, u32), JoinCases>,
     /// Each family of the state's facts [OP-17], with the joins whose
     /// conditions guard it, for step 1 to instantiate.
-    families: Vec<(Guards, FamilySum, FamilySum)>,
+    families: Vec<(u8, Guards, FamilySum, FamilySum)>,
     /// Whether step 1 formed more than [`INSTANCES`] instances of one
     /// family [DER-2].
     pub(crate) over_instances: bool,
@@ -191,7 +192,7 @@ pub(crate) struct Former<'s, 'f> {
     range_facts: Vec<RangeFact>,
     /// Each instance a fact states at written values [PRF-2], with the joins
     /// whose conditions guard it.
-    instances: Vec<(Guards, Instance)>,
+    instances: Vec<(u8, Guards, Instance)>,
     opened: usize,
     /// The counted loop two of whose iterations the problem judges.
     iterations: Option<CountedLoop>,
@@ -539,6 +540,7 @@ impl<'s, 'f> Former<'s, 'f> {
         };
         if let Fact::Clause { clause, at, roots, .. } = body {
             self.range_facts.push(RangeFact {
+                copy: self.copy,
                 guards,
                 route: route.cloned(),
                 clause: clause.clone(),
@@ -550,11 +552,11 @@ impl<'s, 'f> Former<'s, 'f> {
         let (alternatives, reaches) = match inner {
             Fact::When { guard, fact } => return self.when(&guards, guard, fact),
             Fact::Family { when, then } => {
-                self.families.push((guards, when.clone(), then.clone()));
+                self.families.push((self.copy, guards, when.clone(), then.clone()));
                 return Ok(());
             }
             Fact::Instance(instance) => {
-                self.instances.push((guards, instance.clone()));
+                self.instances.push((self.copy, guards, instance.clone()));
                 return Ok(());
             }
             Fact::Guarded { .. } => return Ok(()),
@@ -741,7 +743,8 @@ impl<'s, 'f> Former<'s, 'f> {
             .chain(goal.iter().flatten())
             .cloned()
             .collect::<Vec<_>>();
-        for (guards, when, then) in families {
+        for (copy, guards, when, then) in families {
+            self.set_copy(copy);
             if then.terms.iter().any(|(_, _, c1)| *c1 != 0) || then.constant.1 == 0 {
                 continue;
             }
@@ -782,6 +785,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 });
             }
         }
+        self.set_copy(0);
         Ok(())
     }
 

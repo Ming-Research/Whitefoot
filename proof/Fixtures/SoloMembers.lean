@@ -69,6 +69,7 @@ def ApartWhereMade (M : I → Member L V S) (s₀ : I → S) (h₀ : L → V) : 
 
 variable {M : I → Member L V S} {s₀ : I → S} {h₀ : L → V}
 
+omit [DecidableEq I] in
 /-- The next step of a member in an interleaving is its next step alone. -/
 theorem nextAlone (framed : ∀ i, Framed (M i)) (defined : Defined M s₀ h₀)
     (apart : ApartWhereMade M s₀ h₀) {s : I → S} {h : L → V} {t : I → List (Touch L)}

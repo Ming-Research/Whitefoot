@@ -205,6 +205,21 @@ relations of a certificate's steps only at the site of the loop that carries
 the certificate, and `CertificateGivesDisjointness` reads it so. The
 corrected statements take it in that form.
 
+**Accesses judged where both are made (#1753).** PAR-1 judges two accesses
+with the facts each member itself establishes up to its access, the
+conditions of its branches included, and none of a member before it. The
+places `SeparationSound` speaks of are then those each member reaches when
+run alone from the launch, which `Denotes` states; its statement and those
+that take it are as they were. `SoloAccessesApart.lean` proves what this
+gives of the machine (`SoloAccessesApart`): accesses of two different
+members' runs alone from a taken launch, one of them a write, do not overlap
+where no cell of the site covers both. It takes `SeparationSound`,
+`ObligationsSound`, `PermittedChoice` and `SitesFaithfulIn`, and no fact of
+a member before either. `Fixtures/SoloMembers.lean` shows, for members apart
+from the machine, that an interleaving then makes no other accesses, so that
+none conflict and no member is stuck. For the machine that step remains
+`PermissionSeparates`' and `ChapterTwelveRaceFree`'s, both open.
+
 **Orders and histories.** `MemberReordering` and `HostOrderAdmits` exchange
 adjacent entries `a`, `b` when one executes for a member of a taken site and
 the other's origin is neither under that member nor the origin that reached
@@ -2447,7 +2462,8 @@ both members' own storage are covered by the views of the two members
 (`ObligationsSound`, taken at the key `JoinAvailable.children` gives, since a
 solo run from the launch does not depend on the key that names its position)
 and kept apart by `SeparationSound` under the site's pair judgment, as
-`Ordinary.differentRuns` does for an actual write; its `permittedPairs`,
+`Ordinary.differentRuns` does for an actual write (`viewsApart`, which
+`SoloAccessesApart.lean` also uses); its `permittedPairs`,
 `differentRoots`, `sameView` and `notOtherRoot` are no longer private for it.
 
 The statement of `ChildSources` was not enough and gains two fields, both

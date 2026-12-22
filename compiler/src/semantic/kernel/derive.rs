@@ -468,14 +468,17 @@ fn decide_formed(
 ///
 /// With `iterations`, the problem is formed over two iterations of that loop
 /// at the point after its endpoints [PAR-2]: the facts there, and each
-/// iteration's binder within the range and different from the other's.
+/// iteration's binder within the range and different from the other's. Each
+/// entry of `reached` is an iteration and a point in it, the iteration's own
+/// access, whose facts hold of that iteration as well [PAR-1].
 pub(crate) fn meeting(
     state: &mut State<'_>,
     point: Point,
     iterations: Option<&CountedLoop>,
+    reached: &[(u8, Point)],
     conditions: &[(Condition, (u8, u8))],
 ) -> Result<(Outcome, Work), StateFailure> {
-    meeting_with(state, point, iterations, &[], conditions)
+    meeting_with(state, point, iterations, reached, &[], conditions)
 }
 
 /// The iterations' range and distinctness [PAR-2]: each iteration's binder
@@ -499,13 +502,15 @@ fn hold_iterations(former: &mut Former<'_, '_>, iterations: &CountedLoop) -> Res
 }
 
 /// The problem a meeting is formed over: the facts of the state at the
-/// point of `iterations`' entry, or at `point` with none, and the instances
-/// of `extra` holding as well [PRF-1], the iterations' range and
-/// distinctness [PAR-2].
+/// point of `iterations`' entry, or at `point` with none, those each
+/// iteration has at its point of `reached` [PAR-1], and the instances of
+/// `extra` holding as well [PRF-1], the iterations' range and distinctness
+/// [PAR-2].
 fn meeting_former<'s, 'f>(
     state: &'s mut State<'f>,
     point: Point,
     iterations: Option<&CountedLoop>,
+    reached: &[(u8, Point)],
     extra: &[Fact],
 ) -> Result<(Point, Former<'s, 'f>), StateFailure> {
     let (point, mut former) = match iterations {
@@ -516,6 +521,16 @@ fn meeting_former<'s, 'f>(
     for fact in facts.iter().chain(extra.iter().filter(|fact| !facts.contains(fact))) {
         former.fact(fact)?;
     }
+    // Each access's own iteration's facts, named in that iteration.
+    for (copy, at) in reached {
+        former.set_copy(*copy);
+        for fact in former.state.facts(*at)? {
+            if !facts.contains(&fact) {
+                former.fact(&fact)?;
+            }
+        }
+    }
+    former.set_copy(0);
     if let Some(iterations) = iterations {
         hold_iterations(&mut former, iterations)?;
     }
@@ -552,10 +567,11 @@ pub(crate) fn meeting_with(
     state: &mut State<'_>,
     point: Point,
     iterations: Option<&CountedLoop>,
+    reached: &[(u8, Point)],
     extra: &[Fact],
     conditions: &[(Condition, (u8, u8))],
 ) -> Result<(Outcome, Work), StateFailure> {
-    let (point, mut former) = meeting_former(state, point, iterations, extra)?;
+    let (point, mut former) = meeting_former(state, point, iterations, reached, extra)?;
     let (all, failing) = meeting_sides(&mut former, conditions)?;
     let goal = || format!("the meeting of {conditions:?} at {point:?}");
     let problem = close(former, Closing::Sides((all, failing)))?
@@ -566,15 +582,17 @@ pub(crate) fn meeting_with(
 /// Whether the basis decides that the places a meeting's `conditions` name
 /// do not meet over two iterations of `iterations` [DER-3, PRF-1]: the
 /// theory step finds each alternative where all hold contradictory with the
-/// facts that hold with no case, the iterations' range and distinctness and
+/// facts that hold with no case, those each iteration has at its point of
+/// `reached` among them [PAR-1], the iterations' range and distinctness and
 /// the type ranges, no definition opened.
 pub(crate) fn meeting_basis(
     state: &mut State<'_>,
     point: Point,
     iterations: Option<&CountedLoop>,
+    reached: &[(u8, Point)],
     conditions: &[(Condition, (u8, u8))],
 ) -> Result<bool, StateFailure> {
-    let (_, mut former) = meeting_former(state, point, iterations, &[])?;
+    let (_, mut former) = meeting_former(state, point, iterations, reached, &[])?;
     let (all, _) = meeting_sides(&mut former, conditions)?;
     former.ranges()?;
     let given = units(&former.problem);

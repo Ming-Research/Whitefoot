@@ -8,6 +8,11 @@ Overlap of statements or iterations is permitted only by checked ownership, effe
 - replaced: `mustpar`, a checked assertion of a permission on a counted loop or a call, was on main; the owner changed it, because no program wrote it, the permission ledger reports a denial where a test can check it, and beside `spawn` a second call prefix would read as a weaker start.
 - replaced: Staged-loop permission chosen by how an operation suspends or where it is implemented was on main; the owner changed it, because a call's declared effect row covers every place the callee may reach, and where an operation is implemented cannot permit overlap that row does not.
 
+### decision accesses-are-judged-where-both-are-made
+The draft judges two accesses disjoint under the facts before the first member and each member's own facts and branch conditions up to its access, and none an earlier member establishes.
+- replaced: judging both accesses only in the state before the first member was in the draft on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
+- rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
+
 ### decision spawn-starts-a-concurrent-context
 A `spawn` of a waiting call starts a context that runs concurrently with its starter, and a call that is not spawned runs in order in its caller's context.
 - replaced: A sequential meaning under which an implementation could run any permitted waiting call as a context was on main; the owner changed it, because concurrent I/O has programs with no sequential schedule, and which calls ran concurrently followed an analysis the writer could not see.

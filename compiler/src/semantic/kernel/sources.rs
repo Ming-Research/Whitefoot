@@ -298,6 +298,10 @@ pub(crate) struct Context<'c> {
     pub(crate) constants: &'c [CheckedConstant],
     pub(crate) names: &'c Names,
     pub(crate) vacuity: Vacuity,
+    /// The header of a loop two of whose iterations are judged alone
+    /// [PAR-3]: its header invariants rest on the iterations before, so
+    /// they are no facts of an iteration.
+    pub(crate) alone: Option<IrBlockId>,
 }
 
 /// Whether the walk asks the one derivation, of each goal it proves,
@@ -373,6 +377,7 @@ pub(crate) fn judged<'f>(
         constants: inputs.constants,
         names: &names,
         vacuity,
+        alone: None,
     };
     let (sources, _) = judge_state(&mut state, &context, shortcuts)?;
     Ok((sources, state))
@@ -531,7 +536,9 @@ impl<'c> Walk<'c> {
         let entry = (state.order().first() == Some(&block)).then(|| invariant::boundary::entry_index(ir));
         if let Some(inputs) = form.analysis.loops.get(&id.0) {
             loops::header(state, derivation, block)?;
-            invariant::header::base(self, state, derivation, id, inputs)?;
+            if self.context.alone != Some(id) {
+                invariant::header::base(self, state, derivation, id, inputs)?;
+            }
         }
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;

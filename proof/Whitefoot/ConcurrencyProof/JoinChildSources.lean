@@ -154,7 +154,8 @@ theorem events (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
     ∃ es, u.trace.toList = b.start.trace.toList ++ es ∧
       ∀ e ∈ es, e.strand = z ∧ z <+: e.origin := by
   have sound := ctx.facts.obligations _ _ _ position.birth
-    (JoinSiblingsApart.provedAt ctx.facts ctx.ready.wait.launch (starts ctx hz position))
+    (JoinSiblingsApart.provedAt ctx.facts.faithful.sites ctx.facts.permitted ctx.ready.wait.launch
+      (starts ctx hz position))
   have reach := reachesStart ctx.ready.wait.launch
   exact PlaceSource.soloEvents ctx.ready.wait.launch (starts ctx hz position)
     (fun w path => ObjectPlaces.originAlong reach path.reaches z)

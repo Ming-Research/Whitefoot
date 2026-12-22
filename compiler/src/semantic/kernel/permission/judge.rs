@@ -11,8 +11,12 @@
 //! otherwise the one derivation decides the conditions [DER-1]: contradictory
 //! with the facts, the places are disjoint; derived, they meet, which refutes
 //! the pair where the comparison's meeting shares storage; neither, or over
-//! a ceiling, the pair is open. Two iterations' values are named once per
-//! iteration, so a value of the loop is never the same in both. Nor is a
+//! a ceiling, the pair is open. Two iterations' accesses are judged with the
+//! facts each iteration has at its own access as well, its branch conditions
+//! among them where the state holds them; two adjacent statements' accesses
+//! are judged with the facts before the first alone, which grants less than
+//! [PAR-1] allows. A loop whose certificate holds needs no judgment of its
+//! pairs [PAR-3]. Two iterations' values are named once per iteration, so a value of the loop is never the same in both. Nor is a
 //! value of a loop inside one of two adjacent statements that both name: that
 //! statement's accesses are every iteration's, and the other statement reads
 //! the last one's.
@@ -30,7 +34,7 @@ use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::apart::Loop;
 use super::members::Tree;
 use super::{
-    AccessSite, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
+    AccessSite, Apart, Body, Cell, Disposition, LoopPermission, Overlapping, PairPermission, Permissions, Program, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 
@@ -87,24 +91,15 @@ pub(crate) fn permissions(
         let member = mets(state, &points)?;
         let own = iteration_roots(state, &points);
         let tags = accumulating(state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
+        let cells = cells(&tree, &member, &own, &tags);
+        let apart = super::apart::judge(program, body, &tree, Loop { id, region, freed: was_freed });
+        // A certificate that holds has established the disjointness [PAR-2]
+        // asks for [PAR-3], so the loop's pairs are not judged again.
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
+            None if apart == Some(Apart::Holds) => Verdict::Granted,
             None => pairs(state, &tree, counted.entry, Members::Iterations(&counted), &own, (&member, &member), (&tags, Decide::Standard))?.verdict,
         };
-        let cells = cells(&tree, &member, &own, &tags);
-        let apart = super::apart::judge(
-            program,
-            body,
-            &tree,
-            state,
-            Loop {
-                id,
-                region,
-                counted: &counted,
-                freed: was_freed,
-            },
-            (&points, &member, &own),
-        )?;
         permissions.loops.push(LoopPermission {
             node,
             verdict,
@@ -257,7 +252,7 @@ pub(super) fn pairs(
             if accumulating {
                 continue;
             }
-            let Some(disposition) = disposition(state, at, members, own, (&one.access, &other.access), &mut seen, decide)?
+            let Some(disposition) = disposition(state, at, members, own, (one, other), &mut seen, decide)?
             else {
                 continue;
             };
@@ -295,10 +290,11 @@ fn disposition(
     at: Point,
     members: Members<'_>,
     own: &HashSet<IrRootId>,
-    (one, other): (&Access, &Access),
+    (first, second): (&Met, &Met),
     seen: &mut Seen,
     decide: Decide<'_>,
 ) -> Result<Option<Disposition>, StateFailure> {
+    let (one, other) = (&first.access, &second.access);
     let (left, right) = match (&one.place, &other.place) {
         (Accessed::Path { root, path }, Accessed::Path { root: other_root, path: other_path }) => {
             if root != other_root || own.contains(root) {
@@ -380,11 +376,17 @@ fn disposition(
             (sided.condition, copies)
         })
         .collect::<Vec<_>>();
+    // [PAR-1] each of two iterations judges its access under what it itself
+    // establishes on the way there, its branch conditions included.
+    let reached = match counted {
+        Some(_) => vec![(1, first.point), (2, second.point)],
+        None => Vec::new(),
+    };
     let (outcome, _) = match decide {
-        Decide::Standard => derive::meeting(state, at, counted, &sided)?,
-        Decide::WithSteps(steps) => derive::meeting_with(state, at, counted, steps, &sided)?,
+        Decide::Standard => derive::meeting(state, at, counted, &reached, &sided)?,
+        Decide::WithSteps(steps) => derive::meeting_with(state, at, counted, &reached, steps, &sided)?,
         Decide::Basis => {
-            return Ok(if derive::meeting_basis(state, at, counted, &sided)? {
+            return Ok(if derive::meeting_basis(state, at, counted, &reached, &sided)? {
                 None
             } else {
                 Some(Disposition::Open)
