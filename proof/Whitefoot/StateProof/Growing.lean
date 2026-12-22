@@ -16,6 +16,11 @@ namespace Growing
 
 variable {σ : StateSetting}
 
+theorem has_of_node? {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) : st.has x = true := by
+  unfold State.has
+  rw [h]
+  rfl
+
 theorem has_of_mem {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
   unfold State.has State.node?
   exact List.find?_isSome.2 ⟨n, hn, by simp⟩
@@ -203,22 +208,23 @@ theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFor
     · rw [isVer_cases hw hw' hsub (Or.inl hver)]
       exact hverV
 
+/-- What a fact of a state needs to hold there under a valuation:
+`NewFactHolds` of its parts. -/
+def FactTrue (st : State σ) (a : ArrivalAt σ) (v : SValuation) (fact : Fact) : Prop :=
+  NewFactHolds σ st a v fact.id fact.cond fact.stated fact.source fact.route
+
 /-- The facts of a larger state hold where the smaller state's held and
 each fact the larger adds holds. -/
 theorem factsHold_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
     (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
-    {entry now : Store} {history : σ.History} (hf : FactsHold σ st v entry now history)
-    (hnew : ∀ fact ∈ st'.facts, fact ∈ st.facts ∨ (v.holds fact.cond = true →
-      (fact.Selected (frameOf σ st' (evalAll σ v st') entry now history) →
-        Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') entry now history) fact.stated) ∧
-      (fact.source = .type → ∀ x ∈ fact.stated.names, st'.isVal x = true →
-        (contentIn (evalAll σ v st') x).isSome = true))) :
-    FactsHold σ st' v entry now history := by
+    {a : ArrivalAt σ} (hf : FactsHold σ st v a.entry a.store a.history)
+    (hnew : ∀ fact ∈ st'.facts, fact ∈ st.facts ∨ FactTrue st' a v fact) :
+    FactsHold σ st' v a.entry a.store a.history := by
   intro fact hm hc
   rcases hnew fact hm with hold | hnw
   · obtain ⟨h1, h2⟩ := hf fact hold hc
     have hfs := (wf_parts hw).2.2.2 fact hold
-    refine ⟨fun hsel => (holds_sub v hw hw' hsub entry now history fact.stated hfs.1 hfs.2).1 (h1 ?_), ?_⟩
+    refine ⟨fun hsel => (holds_sub v hw hw' hsub a.entry a.store a.history fact.stated hfs.1 hfs.2).1 (h1 ?_), ?_⟩
     · have hr : st.routeReads fact.route = true := by
         simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
         exact (hw.2.1.2 fact hold).1
@@ -229,7 +235,7 @@ theorem factsHold_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed 
         obtain ⟨x, tag⟩ := p
         rw [he] at hsel hr
         simp only [State.routeReads, Bool.and_eq_true] at hr
-        exact (holds_sub v hw hw' hsub entry now history (routeTest x tag) hr.2 rfl).2 hsel
+        exact (holds_sub v hw hw' hsub a.entry a.store a.history (routeTest x tag) hr.2 rfl).2 hsel
     · intro hty x hxn hval
       have hhas : st.has x = true := by
         rcases fact_name_cases hw' hfs.1 x hxn with h | h
@@ -249,11 +255,7 @@ theorem coversUnder_grow {st st' : State σ} {a : ArrivalAt σ} {v : SValuation}
     (hjoins : st'.joins = st.joins)
     (hroots : ∀ r ∈ st'.roots, ∃ p, a.place r.1 = some p ∧
       RootAgreement st' (evalAll σ v st') a.entry a.store r.1 r.2 p)
-    (hnew : ∀ fact ∈ st'.facts, fact ∈ st.facts ∨ (v.holds fact.cond = true →
-      (fact.Selected (frameOf σ st' (evalAll σ v st') a.entry a.store a.history) →
-        Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') a.entry a.store a.history) fact.stated) ∧
-      (fact.source = .type → ∀ x ∈ fact.stated.names, st'.isVal x = true →
-        (contentIn (evalAll σ v st') x).isSome = true)))
+    (hnew : ∀ fact ∈ st'.facts, fact ∈ st.facts ∨ FactTrue st' a v fact)
     (hc : CoversUnder σ st a v) : CoversUnder σ st' a v := by
   obtain ⟨ht, hp, hch, _, hf⟩ := hc
   refine ⟨ht, hp, ?_, hroots, factsHold_grow v hw hw' hsub hf hnew⟩
@@ -298,16 +300,6 @@ theorem foldl_facts_mem {α : Type} (P : Fact → Prop) (g : State σ → α →
     · exact hg st a List.mem_cons_self f h
     · exact Or.inr h
 
-theorem fst_mem_of_zipIdx {α : Type} {a : α} {i : Nat} :
-    ∀ (l : List α) (n : Nat), (a, i) ∈ l.zipIdx n → a ∈ l
-  | [], _, h => by simp at h
-  | b :: l, n, h => by
-    rw [List.zipIdx_cons, List.mem_cons] at h
-    rcases h with h | h
-    · rw [(Prod.mk.inj h).1]
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (fst_mem_of_zipIdx l (n + 1) h)
-
 theorem addTypeFacts_mem (st : State σ) (site x : String) (ty : σ.Ty) {f : Fact}
     (h : f ∈ (st.addTypeFacts site x ty).facts) :
     f ∈ st.facts ∨ (f.cond = [] ∧ f.source = .type ∧ f.route = none ∧ f.stated ∈ typeFacts σ x ty) := by
@@ -319,7 +311,7 @@ theorem addTypeFacts_mem (st : State σ) (site x : String) (ty : σ.Ty) {f : Fac
   rcases addFact_mem st' _ _ _ _ none hf' with h1 | h1
   · exact Or.inl h1
   · subst h1
-    exact Or.inr ⟨rfl, rfl, rfl, fst_mem_of_zipIdx _ 0 hp⟩
+    exact Or.inr ⟨rfl, rfl, rfl, mem_of_mem_zipIdx hp⟩
 
 theorem addTypeFacts_nodes (st : State σ) (site x : String) (ty : σ.Ty) :
     (st.addTypeFacts site x ty).nodes = st.nodes := by
@@ -621,14 +613,6 @@ theorem unused_ne_entry (st : State σ) {base : String} (extra : List String) {c
   exact hc (List.cons.inj h1).1.symm
 
 /-! ### New facts that hold -/
-
-/-- What a fact needs to hold in a state under a valuation (`FactsHold`). -/
-def FactTrue (st : State σ) (a : ArrivalAt σ) (v : SValuation) (fact : Fact) : Prop :=
-  v.holds fact.cond = true →
-    (fact.Selected (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
-      Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated) ∧
-    (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
-      (contentIn (evalAll σ v st) x).isSome = true)
 
 theorem kept_covers {st st' : State σ} {a : ArrivalAt σ} {v : SValuation} (hw : st.WellFormed = true)
     (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) (hk : Kept st st')

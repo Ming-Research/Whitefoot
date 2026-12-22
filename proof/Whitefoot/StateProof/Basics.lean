@@ -3391,6 +3391,27 @@ theorem derivesSound_derivationSound {derives : State σ → Obligation → Bool
   rw [← rel_term_beq_eq u t hut]
   exact hreads u hu
 
+/-- What a new fact must give a covering valuation: where its condition
+holds, its clause holds in the frame of the state's values wherever its
+route test does, and a fact of a value's type names values with contents. -/
+def NewFactHolds (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (id : String) (c : Cond) (s : Stated) (src : FactSource) (route : Option (String × String)) : Prop :=
+  v.holds c = true →
+    (({ id, cond := c, stated := s, source := src, route } : Fact).Selected
+        (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
+      Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) s) ∧
+    (src = .type → ∀ x ∈ s.names, st.isVal x = true → (contentIn (evalAll σ v st) x).isSome = true)
+
+theorem mem_of_mem_zipIdx {α : Type} {x : α} {k : Nat} :
+    ∀ {l : List α} {n : Nat}, (x, k) ∈ l.zipIdx n → x ∈ l
+  | [], _, h => by simp at h
+  | y :: l, n, h => by
+    rw [List.zipIdx_cons, List.mem_cons] at h
+    rcases h with h | h
+    · cases h
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_of_mem_zipIdx h)
+
 end StateProof
 
 /-! ## The two statements proved before the pieces -/

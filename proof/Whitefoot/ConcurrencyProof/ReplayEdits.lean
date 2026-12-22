@@ -6,13 +6,14 @@ import Whitefoot.ConcurrencyProof.ReplaySides
 
 The replay pairs a machine `u` of the child's run with a machine `w` of the
 starter's (`ReplayStorage`). A step either strand owes edits the two
-machines in one of four ways: an edit of an older object's root on one side
-alone (`starterOlder`, `childOlder`); the same edit of an object born in the
-child's subtree on both sides; the same edit of a place on the child's side
-and of the place it stands for on the starter's; and the same drop of an
-activation of the subtree on both sides. Each lemma states one kind of edit
-over the two machines, without the step that makes it, and keeps the
-relation.
+machines in one of four ways, and three are here: an edit of an older
+object's root on one side alone (`starterOlder`, `childOlder`); the same end
+of life of an object born in the child's subtree on both sides (`bothLife`);
+and the same drop of an activation of the subtree on both sides
+(`bothDrop`). Each lemma states one kind of edit over the two machines,
+without the step that makes it, and keeps the relation. The fourth, the same
+edit of a place on the child's side and of the place it stands for on the
+starter's, is `Paired.put` in `ReplayKeep.lean`.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.

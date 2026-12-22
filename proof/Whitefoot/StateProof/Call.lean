@@ -67,17 +67,6 @@ theorem addMapped_nodes_eq (st : State σ) (id : String) (s : Stated) (m : ReadM
   | none => rfl
   | some body => exact addRead_nodes_eq st id [] body src route
 
-/-- What a new fact must give a covering valuation: where its condition
-holds, its clause holds in the frame of the state's values wherever its
-route test does, and a fact of a value's type names values with contents. -/
-def NewFactHolds (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
-    (id : String) (c : Cond) (s : Stated) (src : FactSource) (route : Option (String × String)) : Prop :=
-  v.holds c = true →
-    (({ id, cond := c, stated := s, source := src, route } : Fact).Selected
-        (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
-      Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) s) ∧
-    (src = .type → ∀ x ∈ s.names, st.isVal x = true → (contentIn (evalAll σ v st) x).isSome = true)
-
 theorem coversUnder_addFact {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
     (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v id c s src route) :
@@ -130,16 +119,6 @@ theorem coversUnder_foldl {α : Type} {a : ArrivalAt σ} {v : SValuation} (st0 :
     rw [List.foldl_cons]
     exact coversUnder_foldl st0 g l (fun s y hy => hg s y (List.mem_cons_of_mem _ hy)) (g s x)
       (hg s x List.mem_cons_self h)
-
-theorem mem_of_mem_zipIdx {α : Type} {x : α} {k : Nat} :
-    ∀ {l : List α} {n : Nat}, (x, k) ∈ l.zipIdx n → x ∈ l
-  | [], _, h => by simp at h
-  | y :: l, n, h => by
-    rw [List.zipIdx_cons, List.mem_cons] at h
-    rcases h with h | h
-    · cases h
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (mem_of_mem_zipIdx h)
 
 /-- What a route selects of a frame, as `Fact.Selected` reads a fact's
 route: everything where there is none, and where there is one the frames

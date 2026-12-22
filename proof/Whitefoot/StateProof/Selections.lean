@@ -1409,11 +1409,6 @@ theorem Grow.canon_self {t s : State σ} (h : Grow t s) (hw : s.WellFormed = tru
   obtain ⟨n, hn, rfl⟩ := node_of_has (h.has hy)
   exact wf_canon hw n hn
 
-theorem has_of_node? {t : State σ} {y : String} {n : SNode σ} (h : t.node? y = some n) : t.has y = true := by
-  unfold State.has
-  rw [h]
-  rfl
-
 theorem Grow.readable {t s : State σ} (h : Grow t s) (hw : s.WellFormed = true) : Readable t := by
   refine ⟨fun n hn => h.canon_self hw (has_of_mem hn), fun ver nm y ty hv => ?_, h.distinct (wf_parts hw).1⟩
   obtain ⟨new, hn⟩ := h.nodes
@@ -3001,7 +2996,7 @@ theorem targets_same {t s : State σ} {holds : Cond → Bool}
     · exact follow _ _ (List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))
     · apply flatMap_same
       rintro ⟨y, i⟩ hy
-      exact follow _ _ (fst_mem_of_zipIdx _ _ hy)
+      exact follow _ _ (mem_of_mem_zipIdx hy)
     · rfl
 
 /-- A reference of a state has the same paths in a state that grew from it. -/
