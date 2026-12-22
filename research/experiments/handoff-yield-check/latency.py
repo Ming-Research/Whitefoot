@@ -11,6 +11,7 @@ none, and each run to DETAILS, one line of tab-separated values.
 
 import os
 import re
+import select
 import statistics
 import subprocess
 import sys
@@ -24,6 +25,8 @@ WANTED = 64
 LATE = 3
 ENOUGH_LATE = 8
 FIXED_MILLIS = 3000
+# How long one run may take, the wait for its first output byte included.
+RUN_SECONDS = 60
 
 
 def fail(message):
@@ -40,22 +43,26 @@ def run(image, cpus, drivers, args=(), no_ring=False, feed=None):
     if no_ring:
         env["WF_IO_NO_NATIVE_RING"] = "1"
     began = time.monotonic_ns()
+    deadline = time.monotonic() + RUN_SECONDS
     process = subprocess.Popen(["taskset", "-c", cpus, image, *args], env=env,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if feed is not None:
-        if process.stdout.read(1):
-            time.sleep(feed)
-            try:
-                process.stdin.write(b"z")
-                process.stdin.flush()
-            except BrokenPipeError:
-                pass
     try:
-        out, err = process.communicate(timeout=60)
+        # Read from the descriptor, so `communicate` below gets all that follows this byte.
+        if feed is not None:
+            if not select.select([process.stdout], [], [], RUN_SECONDS)[0]:
+                raise subprocess.TimeoutExpired(image, RUN_SECONDS)
+            if os.read(process.stdout.fileno(), 1):
+                time.sleep(feed)
+                try:
+                    process.stdin.write(b"z")
+                    process.stdin.flush()
+                except BrokenPipeError:
+                    pass
+        out, err = process.communicate(timeout=max(0, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
         process.kill()
         process.communicate()
-        fail(f"{image} did not end within 60 s")
+        fail(f"{image} did not end within {RUN_SECONDS} s")
     wall_ms = (time.monotonic_ns() - began) / 1e6
     return process.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), wall_ms
 
