@@ -8,9 +8,11 @@ coefficient. `Lin.plus` and `Lin.scale` add and scale values where the atoms
 of a form are distinct, which they keep. A term that `Term.lin` writes as a
 form has the form's value in every frame that reads the named consts as they
 fold (`lin_sound`), so a comparison true there bounds each form
-`Rel.asBounds` writes it as by 0, unless it compares two values that are no
-integers, whose atoms then are none either (`asBounds_sound`). `F <= c` is
-true exactly where every atom of `F` is an integer and its value is at most
+`Cmp.asBounds` writes it as by 0, unless it compares two values that are no
+integers, whose atoms then are none either (`cmpBounds_sound`). A true
+relation makes each comparison it states true, and a false one each it
+denies, so the forms of a relation have the same bound (`asBounds_sound`).
+`F <= c` is true exactly where every atom of `F` is an integer and its value is at most
 `c` (`holds_le`).
 -/
 
@@ -429,6 +431,13 @@ theorem names_cmp {op : Cmp} {a b : Term} {y : String} :
     y ∈ (Rel.cmp op a b).names ↔ y ∈ a.names ∨ y ∈ b.names := by
   simp only [Rel.names, Term.names, Rel.reads, List.mem_eraseDups, List.filterMap_append, List.mem_append]
 
+theorem names_truth1 {k : TruthRow} {a : Rel} {y : String} : y ∈ (Rel.truth1 k a).names ↔ y ∈ a.names := by
+  simp only [Rel.names, Rel.reads]
+
+theorem names_truth2 {k : TruthRow} {a b : Rel} {y : String} :
+    y ∈ (Rel.truth2 k a b).names ↔ y ∈ a.names ∨ y ∈ b.names := by
+  simp only [Rel.names, Rel.reads, List.mem_eraseDups, List.filterMap_append, List.mem_append]
+
 theorem lin_two {σ : RelSetting} {a b : Term} {l : Lin} {g : Lin → Lin → Lin}
     (h : (match Term.lin σ a, Term.lin σ b with
       | some x, some y => some (g x y)
@@ -791,140 +800,265 @@ theorem noInt_scale {c : Int} {a : Lin} (ha : NoInt σ f a.terms) : NoInt σ f (
   obtain ⟨q, hq, e⟩ := List.mem_map.1 (scale_atoms hp)
   exact e ▸ ha q hq
 
+/-- Each form of a comparison has distinct atoms, which read only names the
+comparison reads. -/
+theorem cmpBounds_shape {op : Cmp} {a b : Term} {l : Lin} (h : l ∈ op.asBounds σ a b) :
+    Distinct l.terms ∧ ∀ p ∈ l.terms, ∀ y ∈ p.1.names, y ∈ a.names ∨ y ∈ b.names := by
+  simp only [Cmp.asBounds] at h
+  cases ha : Term.lin σ a with
+  | none => rw [ha] at h; cases h
+  | some x =>
+    cases hb : Term.lin σ b with
+    | none => rw [ha, hb] at h; cases h
+    | some y =>
+      rw [ha, hb] at h
+      obtain ⟨dx, nx⟩ := lin_shape a x ha
+      obtain ⟨dy, ny⟩ := lin_shape b y hb
+      have dd : Distinct (x.plus (Lin.scale (-1) y)).terms := plus_distinct _ dx
+      have nd : ∀ p ∈ (x.plus (Lin.scale (-1) y)).terms, ∀ z ∈ p.1.names, z ∈ a.names ∨ z ∈ b.names := by
+        intro p hp z hz
+        rcases plus_atoms dx hp with hm | hm
+        · obtain ⟨q, hq, e⟩ := List.mem_map.1 hm
+          exact Or.inl (nx q hq z (e ▸ hz))
+        · obtain ⟨q', hq', e'⟩ := List.mem_map.1 hm
+          obtain ⟨q, hq, e⟩ := List.mem_map.1 (scale_atoms hq')
+          exact Or.inr (ny q hq z (by rw [e, e']; exact hz))
+      have ds := scale_distinct (-1) dd
+      have ns : ∀ p ∈ (Lin.scale (-1) (x.plus (Lin.scale (-1) y))).terms, ∀ z ∈ p.1.names,
+          z ∈ a.names ∨ z ∈ b.names := by
+        intro p hp z hz
+        obtain ⟨q, hq, e⟩ := List.mem_map.1 (scale_atoms hp)
+        exact nd q hq z (e ▸ hz)
+      cases op with
+      | ne => cases h
+      | eq =>
+        rcases List.mem_cons.1 h with e | h
+        · rw [e]; exact ⟨dd, nd⟩
+        · rw [List.mem_singleton.1 h]; exact ⟨ds, ns⟩
+      | lt => rw [List.mem_singleton.1 h]; exact ⟨dd, nd⟩
+      | le => rw [List.mem_singleton.1 h]; exact ⟨dd, nd⟩
+      | gt => rw [List.mem_singleton.1 h]; exact ⟨ds, ns⟩
+      | ge => rw [List.mem_singleton.1 h]; exact ⟨ds, ns⟩
+
+/-- The opposite of a false comparison is true. -/
+theorem opposite_true {g : RelFrame σ} {op : Cmp} {a b : Term} (ht : evalRel σ g (.cmp op a b) = some false) :
+    evalRel σ g (.cmp op.opposite a b) = some true := by
+  simp only [evalRel] at ht ⊢
+  cases ha : evalVal σ g a with
+  | none => rw [ha] at ht; cases ht
+  | some x =>
+    cases hb : evalVal σ g b with
+    | none =>
+      rw [ha, hb] at ht
+      cases x <;> cases ht
+    | some y =>
+      rw [ha, hb] at ht
+      cases x with
+      | int u =>
+        cases y with
+        | other w => cases ht
+        | int w =>
+          have h : op.eval u w = false := Option.some.inj ht
+          show some (op.opposite.eval u w) = some true
+          refine congrArg some ?_
+          cases op <;> simp only [Cmp.eval, Cmp.opposite, decide_eq_true_eq, decide_eq_false_iff_not, ne_eq,
+            Decidable.not_not] at h ⊢ <;> omega
+      | other u =>
+        cases y with
+        | int w => cases ht
+        | other w =>
+          cases op with
+          | eq =>
+            have h : u.valueEq w = false := Option.some.inj ht
+            show some (!u.valueEq w) = some true
+            rw [h]
+            rfl
+          | ne =>
+            have h : (!u.valueEq w) = false := Option.some.inj ht
+            show some (u.valueEq w) = some true
+            cases hv : u.valueEq w with
+            | true => rfl
+            | false => rw [hv] at h; cases h
+          | _ => cases ht
+
+/-- Each form of what a relation states, or of what it denies, is a form of
+a comparison over names the relation reads, which follows no reference where
+the relation follows none and is true wherever the relation is true, or
+false. -/
+theorem boundsWhere_from : ∀ (r : Rel) (holds : Bool) (l : Lin), l ∈ r.boundsWhere σ holds →
+    ∃ op a b, l ∈ Cmp.asBounds σ op a b ∧ (∀ y, y ∈ a.names ∨ y ∈ b.names → y ∈ r.names) ∧
+      (r.stable = true → a.stable = true ∧ b.stable = true) ∧
+      ∀ g : RelFrame σ, evalRel σ g r = some holds → evalRel σ g (.cmp op a b) = some true
+  | .cmp op a b, true, l, h => ⟨op, a, b, h, fun _ hy => names_cmp.2 hy,
+      fun hs => Bool.and_eq_true_iff.1 hs, fun _ ht => ht⟩
+  | .cmp op a b, false, l, h => ⟨op.opposite, a, b, h, fun _ hy => names_cmp.2 hy,
+      fun hs => Bool.and_eq_true_iff.1 hs, fun _ ht => opposite_true ht⟩
+  | .truth1 .bnot a, holds, l, h => by
+    obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from a (!holds) l (by cases holds <;> exact h)
+    refine ⟨op, x, y, hl, fun z hz => names_truth1.2 (hn z hz), hs, fun g hr => ht g ?_⟩
+    simp only [evalRel] at hr
+    cases ha : evalRel σ g a with
+    | none => rw [ha] at hr; cases hr
+    | some u =>
+      rw [ha] at hr
+      have hu : (!u) = holds := Option.some.inj hr
+      rw [← hu, Bool.not_not]
+  | .truth2 .band a b, true, l, h => by
+    have hab : ∀ g : RelFrame σ, evalRel σ g (.truth2 .band a b) = some true →
+        evalRel σ g a = some true ∧ evalRel σ g b = some true := by
+      intro g hr
+      simp only [evalRel] at hr
+      cases ha : evalRel σ g a with
+      | none => rw [ha] at hr; cases hr
+      | some u =>
+        cases hb : evalRel σ g b with
+        | none => rw [ha, hb] at hr; cases hr
+        | some w =>
+          rw [ha, hb] at hr
+          have huw : (u && w) = true := Option.some.inj hr
+          obtain ⟨hu, hw⟩ := Bool.and_eq_true_iff.1 huw
+          exact ⟨by rw [hu], by rw [hw]⟩
+    rcases List.mem_append.1 (show l ∈ a.boundsWhere σ true ++ b.boundsWhere σ true from h) with h | h
+    · obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from a true l h
+      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inl (hn z hz)),
+        fun h2 => hs (Bool.and_eq_true_iff.1 h2).1, fun g hr => ht g (hab g hr).1⟩
+    · obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from b true l h
+      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inr (hn z hz)),
+        fun h2 => hs (Bool.and_eq_true_iff.1 h2).2, fun g hr => ht g (hab g hr).2⟩
+  | .truth2 .bor a b, false, l, h => by
+    have hab : ∀ g : RelFrame σ, evalRel σ g (.truth2 .bor a b) = some false →
+        evalRel σ g a = some false ∧ evalRel σ g b = some false := by
+      intro g hr
+      simp only [evalRel] at hr
+      cases ha : evalRel σ g a with
+      | none => rw [ha] at hr; cases hr
+      | some u =>
+        cases hb : evalRel σ g b with
+        | none => rw [ha, hb] at hr; cases hr
+        | some w =>
+          rw [ha, hb] at hr
+          have huw : (u || w) = false := Option.some.inj hr
+          obtain ⟨hu, hw⟩ := Bool.or_eq_false_iff.1 huw
+          exact ⟨by rw [hu], by rw [hw]⟩
+    rcases List.mem_append.1 (show l ∈ a.boundsWhere σ false ++ b.boundsWhere σ false from h) with h | h
+    · obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from a false l h
+      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inl (hn z hz)),
+        fun h2 => hs (Bool.and_eq_true_iff.1 h2).1, fun g hr => ht g (hab g hr).1⟩
+    · obtain ⟨op, x, y, hl, hn, hs, ht⟩ := boundsWhere_from b false l h
+      exact ⟨op, x, y, hl, fun z hz => names_truth2.2 (Or.inr (hn z hz)),
+        fun h2 => hs (Bool.and_eq_true_iff.1 h2).2, fun g hr => ht g (hab g hr).2⟩
+  | .truth2 .band _ _, false, l, h | .truth2 .bor _ _, true, l, h =>
+    absurd (show l ∈ ([] : List Lin) from h) List.not_mem_nil
+  | .truth2 .bxor _ _, holds, l, h | .truth2 .bnot _ _, holds, l, h | .truth1 .band _, holds, l, h
+  | .truth1 .bor _, holds, l, h | .truth1 .bxor _, holds, l, h | .defined _ _ _, holds, l, h
+  | .isV _ _ _, holds, l, h | .unchanged _, holds, l, h | .paired _ _, holds, l, h | .bare _, holds, l, h => by
+    have h' : l ∈ ([] : List Lin) := by cases holds <;> exact h
+    exact absurd h' List.not_mem_nil
+
 /-- Each form of a relation has distinct atoms, which read only names the
 relation reads. -/
 theorem asBounds_shape {r : Rel} {l : Lin} (h : l ∈ r.asBounds σ) :
     Distinct l.terms ∧ ∀ p ∈ l.terms, ∀ y ∈ p.1.names, y ∈ r.names := by
-  cases r with
-  | cmp op a b =>
-    simp only [Rel.asBounds] at h
-    cases ha : Term.lin σ a with
-    | none => rw [ha] at h; cases h
-    | some x =>
-      cases hb : Term.lin σ b with
-      | none => rw [ha, hb] at h; cases h
-      | some y =>
-        rw [ha, hb] at h
-        obtain ⟨dx, nx⟩ := lin_shape a x ha
-        obtain ⟨dy, ny⟩ := lin_shape b y hb
-        have dd : Distinct (x.plus (Lin.scale (-1) y)).terms := plus_distinct _ dx
-        have nd : ∀ p ∈ (x.plus (Lin.scale (-1) y)).terms, ∀ z ∈ p.1.names, z ∈ (Rel.cmp op a b).names := by
-          intro p hp z hz
-          apply names_cmp.2
-          rcases plus_atoms dx hp with hm | hm
-          · obtain ⟨q, hq, e⟩ := List.mem_map.1 hm
-            exact Or.inl (nx q hq z (e ▸ hz))
-          · obtain ⟨q', hq', e'⟩ := List.mem_map.1 hm
-            obtain ⟨q, hq, e⟩ := List.mem_map.1 (scale_atoms hq')
-            exact Or.inr (ny q hq z (by rw [e, e']; exact hz))
-        have ds := scale_distinct (-1) dd
-        have ns : ∀ p ∈ (Lin.scale (-1) (x.plus (Lin.scale (-1) y))).terms, ∀ z ∈ p.1.names,
-            z ∈ (Rel.cmp op a b).names := by
-          intro p hp z hz
-          obtain ⟨q, hq, e⟩ := List.mem_map.1 (scale_atoms hp)
-          exact nd q hq z (e ▸ hz)
-        cases op with
-        | ne => cases h
-        | eq =>
-          rcases List.mem_cons.1 h with e | h
-          · rw [e]; exact ⟨dd, nd⟩
-          · rw [List.mem_singleton.1 h]; exact ⟨ds, ns⟩
-        | lt => rw [List.mem_singleton.1 h]; exact ⟨dd, nd⟩
-        | le => rw [List.mem_singleton.1 h]; exact ⟨dd, nd⟩
-        | gt => rw [List.mem_singleton.1 h]; exact ⟨ds, ns⟩
-        | ge => rw [List.mem_singleton.1 h]; exact ⟨ds, ns⟩
-  | _ => cases h
+  obtain ⟨op, a, b, hl, hn, _, _⟩ := boundsWhere_from r true l h
+  obtain ⟨h1, h2⟩ := cmpBounds_shape hl
+  exact ⟨h1, fun p hp y hy => hn y (h2 p hp y hy)⟩
+
+/-- A comparison true in a frame that reads the named consts as they fold
+bounds each of its forms by 0, or compares values that are no integers. -/
+theorem cmpBounds_sound (hr : ConstantsRead σ f) {op : Cmp} {a b : Term} {l : Lin} (h : l ∈ op.asBounds σ a b)
+    (ht : evalRel σ f (.cmp op a b) = some true) :
+    (AllInt σ f l.terms ∧ linVal (intOf σ f) l ≤ 0) ∨ NoInt σ f l.terms := by
+  simp only [Cmp.asBounds] at h
+  cases ha : Term.lin σ a with
+  | none => rw [ha] at h; cases h
+  | some x =>
+    cases hb : Term.lin σ b with
+    | none => rw [ha, hb] at h; cases h
+    | some y =>
+      rw [ha, hb] at h
+      have dx := (lin_shape a x ha).1
+      simp only [evalRel] at ht
+      cases hva : evalVal σ f a with
+      | none => rw [hva] at ht; cases ht
+      | some va =>
+        cases hvb : evalVal σ f b with
+        | none =>
+          rw [hva, hvb] at ht
+          cases va <;> cases ht
+        | some vb =>
+          rw [hva, hvb] at ht
+          cases va with
+          | int u =>
+            cases vb with
+            | other w => cases ht
+            | int w =>
+              have hu : evalInt σ f a = some u := by show (evalVal σ f a).bind _ = _; rw [hva]; rfl
+              have hw : evalInt σ f b = some w := by show (evalVal σ f b).bind _ = _; rw [hvb]; rfl
+              obtain ⟨a1, v1⟩ := lin_sound hr a x u ha hu
+              obtain ⟨a2, v2⟩ := lin_sound hr b y w hb hw
+              have ad := allInt_plus dx a1 (allInt_scale (c := -1) a2)
+              have vd : linVal (intOf σ f) (x.plus (Lin.scale (-1) y)) = u + -1 * w := by
+                rw [plus_val _ dx, scale_val, v1, v2]
+              have as := allInt_scale (c := -1) ad
+              have vs : linVal (intOf σ f) (Lin.scale (-1) (x.plus (Lin.scale (-1) y))) = -1 * (u + -1 * w) := by
+                rw [scale_val, vd]
+              have hop : op.eval u w = true := by simpa using ht
+              left
+              cases op with
+              | ne => cases h
+              | eq =>
+                have e : u = w := by simpa [Cmp.eval] using hop
+                rcases List.mem_cons.1 h with e' | h
+                · rw [e']; exact ⟨ad, by rw [vd]; omega⟩
+                · rw [List.mem_singleton.1 h]; exact ⟨as, by rw [vs]; omega⟩
+              | le =>
+                have e : u ≤ w := by simpa [Cmp.eval] using hop
+                rw [List.mem_singleton.1 h]; exact ⟨ad, by rw [vd]; omega⟩
+              | lt =>
+                have e : u < w := by simpa [Cmp.eval] using hop
+                rw [List.mem_singleton.1 h]
+                refine ⟨ad, ?_⟩
+                unfold linVal at vd ⊢
+                dsimp only
+                omega
+              | ge =>
+                have e : w ≤ u := by simpa [Cmp.eval] using hop
+                rw [List.mem_singleton.1 h]; exact ⟨as, by rw [vs]; omega⟩
+              | gt =>
+                have e : w < u := by simpa [Cmp.eval] using hop
+                rw [List.mem_singleton.1 h]
+                refine ⟨as, ?_⟩
+                unfold linVal at vs ⊢
+                dsimp only
+                omega
+          | other u =>
+            cases vb with
+            | int w => cases ht
+            | other w =>
+              right
+              have n1 := lin_other ha hva
+              have n2 := lin_other hb hvb
+              have nd := noInt_plus dx n1 (noInt_scale (c := -1) n2)
+              have ns := noInt_scale (c := -1) nd
+              cases op with
+              | ne => cases h
+              | eq =>
+                rcases List.mem_cons.1 h with e | h
+                · rw [e]; exact nd
+                · rw [List.mem_singleton.1 h]; exact ns
+              | lt => rw [List.mem_singleton.1 h]; exact nd
+              | le => rw [List.mem_singleton.1 h]; exact nd
+              | gt => rw [List.mem_singleton.1 h]; exact ns
+              | ge => rw [List.mem_singleton.1 h]; exact ns
 
 /-- A relation true in a frame that reads the named consts as they fold
-bounds each of its forms by 0, or compares values that are no integers. -/
+bounds each of its forms by 0, or the comparison the form is of compares
+values that are no integers. -/
 theorem asBounds_sound (hr : ConstantsRead σ f) {r : Rel} {l : Lin} (h : l ∈ r.asBounds σ)
     (ht : evalRel σ f r = some true) :
     (AllInt σ f l.terms ∧ linVal (intOf σ f) l ≤ 0) ∨ NoInt σ f l.terms := by
-  cases r with
-  | cmp op a b =>
-    simp only [Rel.asBounds] at h
-    cases ha : Term.lin σ a with
-    | none => rw [ha] at h; cases h
-    | some x =>
-      cases hb : Term.lin σ b with
-      | none => rw [ha, hb] at h; cases h
-      | some y =>
-        rw [ha, hb] at h
-        have dx := (lin_shape a x ha).1
-        simp only [evalRel] at ht
-        cases hva : evalVal σ f a with
-        | none => rw [hva] at ht; cases ht
-        | some va =>
-          cases hvb : evalVal σ f b with
-          | none =>
-            rw [hva, hvb] at ht
-            cases va <;> cases ht
-          | some vb =>
-            rw [hva, hvb] at ht
-            cases va with
-            | int u =>
-              cases vb with
-              | other w => cases ht
-              | int w =>
-                have hu : evalInt σ f a = some u := by show (evalVal σ f a).bind _ = _; rw [hva]; rfl
-                have hw : evalInt σ f b = some w := by show (evalVal σ f b).bind _ = _; rw [hvb]; rfl
-                obtain ⟨a1, v1⟩ := lin_sound hr a x u ha hu
-                obtain ⟨a2, v2⟩ := lin_sound hr b y w hb hw
-                have ad := allInt_plus dx a1 (allInt_scale (c := -1) a2)
-                have vd : linVal (intOf σ f) (x.plus (Lin.scale (-1) y)) = u + -1 * w := by
-                  rw [plus_val _ dx, scale_val, v1, v2]
-                have as := allInt_scale (c := -1) ad
-                have vs : linVal (intOf σ f) (Lin.scale (-1) (x.plus (Lin.scale (-1) y))) = -1 * (u + -1 * w) := by
-                  rw [scale_val, vd]
-                have hop : op.eval u w = true := by simpa using ht
-                left
-                cases op with
-                | ne => cases h
-                | eq =>
-                  have e : u = w := by simpa [Cmp.eval] using hop
-                  rcases List.mem_cons.1 h with e' | h
-                  · rw [e']; exact ⟨ad, by rw [vd]; omega⟩
-                  · rw [List.mem_singleton.1 h]; exact ⟨as, by rw [vs]; omega⟩
-                | le =>
-                  have e : u ≤ w := by simpa [Cmp.eval] using hop
-                  rw [List.mem_singleton.1 h]; exact ⟨ad, by rw [vd]; omega⟩
-                | lt =>
-                  have e : u < w := by simpa [Cmp.eval] using hop
-                  rw [List.mem_singleton.1 h]
-                  refine ⟨ad, ?_⟩
-                  unfold linVal at vd ⊢
-                  dsimp only
-                  omega
-                | ge =>
-                  have e : w ≤ u := by simpa [Cmp.eval] using hop
-                  rw [List.mem_singleton.1 h]; exact ⟨as, by rw [vs]; omega⟩
-                | gt =>
-                  have e : w < u := by simpa [Cmp.eval] using hop
-                  rw [List.mem_singleton.1 h]
-                  refine ⟨as, ?_⟩
-                  unfold linVal at vs ⊢
-                  dsimp only
-                  omega
-            | other u =>
-              cases vb with
-              | int w => cases ht
-              | other w =>
-                right
-                have n1 := lin_other ha hva
-                have n2 := lin_other hb hvb
-                have nd := noInt_plus dx n1 (noInt_scale (c := -1) n2)
-                have ns := noInt_scale (c := -1) nd
-                cases op with
-                | ne => cases h
-                | eq =>
-                  rcases List.mem_cons.1 h with e | h
-                  · rw [e]; exact nd
-                  · rw [List.mem_singleton.1 h]; exact ns
-                | lt => rw [List.mem_singleton.1 h]; exact nd
-                | le => rw [List.mem_singleton.1 h]; exact nd
-                | gt => rw [List.mem_singleton.1 h]; exact ns
-                | ge => rw [List.mem_singleton.1 h]; exact ns
-  | _ => cases h
+  obtain ⟨op, a, b, hl, _, _, hc⟩ := boundsWhere_from r true l h
+  exact cmpBounds_sound hr hl (hc f ht)
 
 end Frame
 

@@ -52,6 +52,7 @@ import Fixtures.RenderLexChecks
 import Fixtures.Rows
 import Fixtures.RowsRealized
 import Fixtures.Invariants
+import Fixtures.CarriedLimit
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Lowering
@@ -137,6 +138,7 @@ import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples
