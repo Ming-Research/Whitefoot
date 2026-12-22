@@ -105,3 +105,22 @@ The probes `truth-*` ask what the six lines of a truth value's origin and of a
 value equality over a struct ask, one reason at a time, and `truth-wide*` ask
 for a merged coefficient beyond `i128`. The targets are our reading of the
 draft's rules; the names ending in `-neg` or `-false` are controls.
+
+Measured on 2026-12-22 as `ledger/<id>` on scratch commits that are on no
+branch, each the branch at 323e37cb2 or 377ccdce7 with the probes as ledger
+entries.
+
+| Commit | Change to the new checker | Run | Result |
+| --- | --- | --- | --- |
+| `3d4fa5e86` | none | 51048325116 | the controls `guard-false`, `xor-neg`, `eq-nested-neg` and a `False()` argument reject; every accept target is rejected at REL-6 (`wide` was misspelled there and stopped at FORM-2) |
+| `e228ee328` | an edge's variant fact names the tag value a relation reads, the numbers left as they are | 51049088087 | `False()` and `guard-false` are accepted, `True()` and `guard-true` rejected: the two numberings are opposite |
+| `51fd2aaef` | the same with `True` numbered 0 on both sides, and a tag of a comparison, domain query or truth row defined by its relation | 51049095862 | every truth value probe, five of the six lines and the three `ent4-neg-origin-*` controls reach their targets; `eq-nested` and `op16-pos-requires-struct` do not |
+
+So the cause of the five lines is that the problem of an obligation names one
+tag by two atoms with no relation between them, and that no definition relates
+a tag to the comparison it holds; the opposite numbering is harmless only while
+the atoms stay apart. The `wide` pair passes on `e228ee328`, where the formation
+stops at `Limit::BeyondI128` and the function keeps the active verdict; the
+stop itself is the failure of
+`driver::tests::relation_formation::a_merged_coefficient_beyond_i128_is_formed`
+(run 51049084917).
