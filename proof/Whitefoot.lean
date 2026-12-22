@@ -116,6 +116,8 @@ import Whitefoot.StateProof.Extend.Base
 import Whitefoot.StateProof.Extend.Reads
 import Whitefoot.StateProof.Extend.Writes
 import Whitefoot.StateProof.Extend.ValuesFor
+import Whitefoot.StateProof.Extend.Acts
+import Whitefoot.StateProof.Extend.Call
 import Whitefoot.StateProof.Extend.Entry
 import Whitefoot.StateProof.Extend.JoinForms
 import Whitefoot.StateProof.Extend.Join

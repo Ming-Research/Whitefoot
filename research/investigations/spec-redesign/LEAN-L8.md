@@ -339,8 +339,9 @@ parts of `HeaderCoversEveryIteration`: `HeaderOverlayObserved`,
 `HeaderInvariantsCovered` ("Piece 8 split (item 901)").
 `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
-(`StateProof/Exit.lean`), and `EntryWellFormed`, `ValuesForExtends`,
-`LocalInvariantExtends` and `JoinExtends` (`StateProof/Extend/`) are proved;
+(`StateProof/Exit.lean`), and `EntryWellFormed`, `ActsExtend`,
+`ValuesForExtends`, `CallExtends`, `LocalInvariantExtends` and `JoinExtends`
+(`StateProof/Extend/`) are proved;
 `theorems.txt` marks each statement proved or open, and groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -1927,6 +1928,39 @@ definitions found no source that reaches either state: a binder's root and
 a referent's root are written differently, and a fork is itself a state
 the transfers made.
 
+### An alias passed as a call's reference (item 1709)
+
+A read of a whole version that holds a written value gives that value a
+second name, an alias, so the reference a call passes may be one.
+`callReadMap` gave `mapSelections` and `mapAlternatives` the name as passed,
+while its other uses of the name, `singleTarget` among them, take the value
+the name stands for (`State.canon`). An alias is no node. The section
+`AliasedCallRange` of `Fixtures/StateCounterexamples.lean` passes `other`, an
+alias of the range reference `chosen`, whose one target is guarded by an
+input of a join, to a callee whose postcondition reads only the range's
+length. The guard of the selection found no type for `other`, so the
+continuation lost the postcondition, which the same call with `chosen`
+keeps. Without the guard the map gave `arg^` the alias, which names no value
+of the state.
+
+`callReadMap` now takes `st.canon r` for each passed reference `r`, in the
+state before the call, and both calls keep the postcondition. The change is
+the architect's answer for the owner to item 1709's question `call-alias`.
+No statement changed, and no rule of the specification is at fault. The
+section first
+asserted the loss ([run 51080254387](https://github.com/Ming-Research/Whitefoot/actions/runs/51080254387)).
+With its last two guards asserting the corrected result and the definition
+unchanged, exactly those two failed
+([run 51087261435](https://github.com/Ming-Research/Whitefoot/actions/runs/51087261435)), and with
+the correction the proof check passed
+([run 51087265003](https://github.com/Ming-Research/Whitefoot/actions/runs/51087265003)).
+
+Piece 9b (item 1681) reasons about the same fold. Its step `refStep` is
+unchanged, and it now folds over the passed references with each name
+replaced by the value it stands for (`callRefs`). What the return says of a
+passed name it says of that value (`RefFacts.canon`), since both name the
+same content and the same paths (`targetsOf_canon`).
+
 ### The roots of the exit's view and the parameters' contents (item 903)
 
 Proving piece 10 found two faults in shared definitions, `ExitViewRoot` and
@@ -2907,7 +2941,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 1 | 894 | `Values.lean` | `ValueActsCovered`, and `SourceFactsHold` from it and `EdgeActsCovered` | `TransfersExtend`, `EdgeActsCovered` |
 | 2 | 895 | `Edges.lean` | `WriteKeepsCovered`, `EdgeActsCovered` | `TransfersExtend`, `ValuesForCovered` |
 | 3 | 896 | `Extend/`, `Extend.lean` | `ValuesForExtends`, `LocalInvariantExtends`, `EntryWellFormed`, and `TransfersExtend` from its seven clauses (`transfersExtend_of`) | none |
-| 3b | opened by the architect | its own file | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
+| 3b | 1709 | `Extend/Acts.lean`, `Extend/Call.lean` | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
 | 3c | opened by the architect | its own file | `HeaderExtends`, the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
 | 3d | 1711 | `Extend/Join.lean`, over `Extend/JoinForms.lean` | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
 | 4a | 1688 | `ReadMap.lean` | `ReadMapMeans` | `TransfersExtend` |
@@ -2943,6 +2977,14 @@ a well-formed state (`WF`, the conditions of `State.WellFormed` one by one):
   `activation`, so that a call's continuation and a next header take them.
 - `Extend/Entry.lean`: the entry state from its roots, which piece 5 proves
   well formed (`entryRoots_wellFormed`).
+
+Piece 3b adds two files over them:
+
+- `Extend/Acts.lean`: `actsExtend`, one lemma for each act, over lemmas for
+  adding a typed relation, forming a reference or a range, placing a value
+  and adding a branch's facts.
+- `Extend/Call.lean`: `callExtends`, over the call's writes
+  (`callWritten_inv`) and the reads of its referents (`callReadMap_inv`).
 
 Piece 3d proves the join in two files:
 
