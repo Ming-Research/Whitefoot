@@ -780,7 +780,7 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
       else
         match s.prod, s.kids.find? (·.prod == "expr") with
         | "if_stmt", some cnd => (tested scope s cnd).bind ofBool
-        | "match_stmt", some scrutinee => (tested scope s scrutinee).bind (ofArm s)
+        | "match_stmt", some scrutinee => (tested scope s (dispatchedExpr scrutinee)).bind (ofArm s)
         | _, _ => none
     | none, _ => none
   | none => none
