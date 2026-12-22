@@ -214,7 +214,7 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 | `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
-| `msr6-neg-a-const-generic-local-invariant-past-the-end` | `new-case` | reject REL-6 | the invariant's subscript records are unanswered (`NoInstruction`), so the active [OP-4] stands; waits for the new checker to answer a read's definedness inside an invariant [REL-4] |
+| `msr6-neg-a-const-generic-local-invariant-past-the-end` | `new-case` | reject REL-6 | the invariant's subscript records are unanswered (`NoInstruction`), so the active [OP-4] stands; waits for item 1669, which answers a read's definedness inside an invariant [REL-4] |
 | `op4-neg-indexed-exit-measure-after-shrink` | `new-case` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |

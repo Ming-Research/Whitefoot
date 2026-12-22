@@ -51,22 +51,25 @@ outcome.
 In every stage, a certified loop keeps the active verdict, as today. Stage I decides 6569 functions where main decides
 6296. Stages I and II decide 6838.
 
-Item 842's own commits were judged by the fast check (`ledger/<id>`, one entry at a time), and the whole ledger with
-every waiting ready line appended by the temporary workflow `tmp-842-whole-ledger.yml` (runs 50811702598, 50813755215,
-50818418000), deleted after its runs.
+Item 842's own commits were judged by the fast check (`ledger/<id>`, one entry at a time), and the whole ledger by
+temporary workflows that are not merged: with every waiting ready line appended (runs 50811702598 and 50813755215), and
+as it stands on the work's last code (run 51044446881).
 
 ## Stage I: invariants and certificates
 
 Item 842 makes this stage. `decides` takes `HeaderInvariant` and `LocalInvariant`; a failed invariant instance rejects
 at REL-6 (`RelationPlace::LoopHeaderInvariant` or `LocalInvariant`), a certificate at its own PRF-1 or PRF-2 (cited
-as the active RANGE-4 until the switch); the first failure is the failing answer of least walk order, header inputs
-and certificates included. Two fact sources were added on the way: a const generic is one symbolic constant at the
+as the active RANGE-4 until the switch). No function this stage decides reaches PRF-2: a named step takes a range fact or
+a type invariant, and either keeps the active verdict. A unit test holds the mapping, and items 1103 and 1664 add the
+end-to-end test. The first failure is the failing answer of least walk order, header inputs and certificates included.
+
+Two fact sources were added on the way: a const generic is one symbolic constant at the
 symbolic instance, also where a type fixes a measure at it [MSR-6, MSR-1], and a named constant's field read is the
 integer the constant holds there [CONST-2].
 
-The whole ledger reaches its targets on the work's head (2377 entries, 0 failed; run
-[50818418000](https://github.com/Ming-Research/Whitefoot/actions/runs/50818418000), with the selection and fact-source
-unit tests, 271 passed).
+The whole ledger reaches its targets on the work's code (2428 entries, 0 failed, 0 unsupported; run
+[51044446881](https://github.com/Ming-Research/Whitefoot/actions/runs/51044446881), where the kernel and draft-rules
+unit tests, 457, and the corpus comparisons, 10, pass too).
 
 ### Green entries stage I broke, and what became of them
 
@@ -86,17 +89,18 @@ the PRF-1 of each is at its own invariant (run 50809115558):
 call's accesses are exactly its substituted row's [EFF-5], and the record of `place_back` writes `window.next` and
 `window.len` [PRE-1]; `cap` is another word of the descriptor [EFF-1, OWN-7], so a header keeps the value it had on
 entering the loop [STATE-5]. The Lean model reads EFF-5 the same way (`callAccesses`, `proof/Whitefoot/Effects.lean`).
-The new checker counted every prelude storage row as a write of the whole window (`call_accesses`,
-`compiler/src/semantic/kernel/state/accesses.rs`), so `cap` took a new value at the header. An earlier version of this
-record blamed the draft's rules for it. With the declared row in its place, on trial commit c2441e3e0:
+The new checker counted every prelude storage row as a write of the whole window, so `cap` took a new value at the
+header. `call_accesses` (`compiler/src/semantic/kernel/state/accesses.rs`) now takes a storage row's accesses from its
+declared row, as any other call's:
 
-- the eight reach their original targets, and so does every other ledger entry (run
-  [51041364634](https://github.com/Ming-Research/Whitefoot/actions/runs/51041364634); the one failure of its ledger job
-  is a probe of the trial, whose `main` tested a condition a contract already decides, OP-5);
-- the kernel and draft-rules tests (455) and the corpus comparisons (10) pass in the same run;
-- a copy of the standard `deque_rebase` is accepted (run 51042676918), and is rejected REL-6 at `place_back` without
-  the change (run 51042675053);
-- a control that fills a ring with `place_front`, whose record writes the whole window, still rejects REL-6.
+- the eight fail without the change (run 51044446040) and reach their targets with it, as every other ledger entry does
+  (run 51044446881);
+- `fn2-pos-a-const-parameter-beside-a-region-parameter` loses its obligation pair: the new checker refused two
+  statements the active one grants, an append and a call that reads only `cap`, for the same reason;
+- a copy of the standard `deque_rebase` is accepted on trial commit c2441e3e0 (run 51042676918), and is rejected REL-6 at
+  `place_back` without the change (run 51042675053);
+- a control that fills a ring with `place_front`, whose record writes the whole window, still rejects REL-6 (run
+  51041364634).
 
 **One read of a named constant's field.** `type5-pos-measure-named-source-fields` failed
 `cvt.defined::<u32, u8>(static_len)` with `static_len = fixed.len`: the constant facts did not follow a field step.
@@ -194,7 +198,7 @@ case.
 
 | Report | Cases | Verdict on the head | Reading |
 | --- | --- | --- | --- |
-| O373 | `msr6-pos-a-const-generic-in-a-local-invariant` (index within) and `msr6-neg-a-const-generic-local-invariant-past-the-end` (index 4) | accept; the index-4 case is a ready line: the invariant's two subscript records are unanswered (`NoInstruction`), so the active OP-4 stands (run 50807669810) | no "unsupported" stop; a const generic is a value (kernel tests, run 50809124227 red before); the definedness of a read inside an invariant [REL-4] is the gap that remains. `msr6-pos-a-const-generic-is-an-affine-atom` and `msr6-neg-a-const-generic-affine-atom-is-unproved` already show a proved and a refused invariant naming a const generic |
+| O373 | `msr6-pos-a-const-generic-in-a-local-invariant` (index within) and `msr6-neg-a-const-generic-local-invariant-past-the-end` (index 4) | accept; the index-4 case is a ready line: the invariant's two subscript records are unanswered (`NoInstruction`), so the active OP-4 stands (run 50807669810) | no "unsupported" stop; a const generic is a value (kernel tests, run 50809124227 red before); the definedness of a read inside an invariant [REL-4] is the gap that remains, which item 1669 takes. `msr6-pos-a-const-generic-is-an-affine-atom` and `msr6-neg-a-const-generic-affine-atom-is-unproved` already show a proved and a refused invariant naming a const generic |
 | O402 (1) | the ready line `rel2-pos-ensures-sum-of-two-entry-lengths` | waits for the switch | REL-2 admits the sum; the active formation refuses FN-9 |
 | O402 (2) | `rel1-pos-a-variant-requirement`, `rel1-neg-a-variant-requirement-unproved` | ready lines: GRAM-2 | REL-1 admits `p is Some` |
 | O402 (3) | `rel2-pos-a-routed-postcondition-reads-one-element`, `-unguarded` | ready lines: GRAM-5 | a one-element range `forall at(k in index..index + 1)` states the element's fact; the draft's `range_binder` takes affine bounds, the active one atoms |
@@ -214,7 +218,7 @@ case.
 | Report | Verdict | Ground |
 | --- | --- | --- |
 | #474 stand-ins, #484 counterexamples | stage I checks invariants and certificates on the real derivation. Of #484's type-invariant counterexamples, those stage II reaches are rejected; the C7 container ones are not reached | stages I and II above |
-| O373 | the "unsupported" stop is gone, and a const generic is a value, also where a type fixes a measure at it. The definedness of a read inside an invariant is not answered yet, so O373's index-4 case keeps the active OP-4 and waits as a ready line | witness table |
+| O373 | the "unsupported" stop is gone, and a const generic is a value, also where a type fixes a measure at it. The definedness of a read inside an invariant is not answered yet, so O373's index-4 case keeps the active OP-4 and waits as a ready line for item 1669 | witness table |
 | O375 | reproduces on the active checker. The new checker's verdict waits for stage III (item 1664) | witness table |
 | O387 | 44 clauses counted. Precise effects could remove 7 (4 class A, 3 B-n); 37 need EFF-2 row truncation or the prelude's front rows. The class A clauses are redundant under both rule sets (trial below) | O387 table below |
 | O402 | (1) sums of entry lengths in postconditions: REL-2 admits them, the active formation refuses FN-9. (2) `requires p is Some`: REL-1 admits it, the active grammar refuses GRAM-2. (3) an element's field at a returned index: a one-element range states it, REL-2 admits its affine bound, the active grammar refuses GRAM-5. All three wait for the switch | witness table |
@@ -262,7 +266,7 @@ declaration and the definition, a probe that saves the deque's `cap`, calls each
 saved value is accepted under the active rules (`whitefootc --check`, run 50809121028), and the same probe after
 `deque_push_front` and `deque_pop_front`, their clauses removed too, is rejected (FN-8). Under the draft the whole
 program was rejected inside the library, at `deque_rebase`'s `place_back` in its copy loop (REL-6, run 50809147386), by
-the checker's defect above. Copies of the two back operations with the same rows and no capacity clause, in
+the defect of the storage rows above, since fixed. Copies of the two back operations with the same rows and no capacity clause, in
 the probe's own file, give the same verdicts under both rule sets: the probe is accepted and the front control
 rejected (runs 50810352072 and 50810348836). The row alone keeps the capacity at the call.
 
