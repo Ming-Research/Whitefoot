@@ -380,11 +380,16 @@ def ValuesForExtends : Prop :=
       st.Extends t ∧ t.WellFormed = true ∧ t.sameFormals st = true ∧
         (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false
 
-/-- A loop's header formed in a state extends it and keeps it well formed. -/
+/-- A loop's header formed in a state extends it and keeps it well formed,
+through each state it is computed by: its versions and summaries
+(`headerSummaries`) and then its counted binder (`headerValues`). -/
 def HeaderExtends : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
     ∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
       h.formedIn st nexts = true →
+      st.Extends (headerSummaries st h) ∧ (headerSummaries st h).WellFormed = true ∧
+      (headerSummaries st h).Extends (headerValues σ derives st h) ∧
+      (headerValues σ derives st h).WellFormed = true ∧
       st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true
 
 /-- A call's continuation formed in a state extends it and keeps it well
@@ -415,7 +420,10 @@ def JoinExtends : Prop :=
 /-- A function's entry state is well formed, and each transfer of part L8
 extends the state it is applied to and keeps it well formed, where what it
 is applied to is formed in it: an act, the reads `valuesFor` makes, a loop's
-header, a call's continuation and a local invariant; and a join extends each
+header, a call's continuation and a local invariant; a loop's header does so
+through each state it is computed by, its versions and summaries
+(`headerSummaries`) and then its counted binder (`headerValues`), each
+extending the one before and well formed; and a join extends each
 of its inputs that the basis does not leave out for the valuations that
 took that input, the forms it carries being only those every input carries.
 Each conjunct is one of the seven statements above, and
@@ -432,6 +440,9 @@ def TransfersExtend : Prop :=
         (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false) ∧
     (∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
       h.formedIn st nexts = true →
+      st.Extends (headerSummaries st h) ∧ (headerSummaries st h).WellFormed = true ∧
+      (headerSummaries st h).Extends (headerValues σ derives st h) ∧
+      (headerValues σ derives st h).WellFormed = true ∧
       st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true) ∧
     (∀ (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
       st.Extends (callContinuation σ st info) ∧ (callContinuation σ st info).WellFormed = true) ∧
