@@ -15,6 +15,10 @@ A refuted goal's repair changes what reaches the construct; an unproved goal's r
 - rejected: an agent proposed offering a callee's `ensures` for every goal over computed values; the owner rejected it, because with no call result among the values the goal reads, the route can never be carried out.
 - replaced: Treating the `len` of a range formed at the call as a value only its occurrence identifies was on main; the owner changed it, because [REF-4] gives that length the difference of its endpoints, so the repair named a missing name where a bound on that difference was missing.
 
+### decision over-ceiling-goal-moves-its-computation-out
+A goal over a ceiling of the new derivation is repaired by moving the computation before its construct into a function whose `ensures` gives only the relation the goal reads.
+- rejected: an agent proposed printing the rule, the place and the ceiling exceeded with no repair; the owner rejected it, because the writer would learn only that a limit was passed, a rejection that leads to no accepted form.
+
 ### decision out-of-order-requirement-is-moved
 For a subscript bound formed by a requirement, the repair moves an equivalent written requirement ahead of the one that forms the place, and adds one only when none is written.
 - replaced: Suggesting a new requirement even when an equivalent one was written after the one that needs it was on main; the owner changed it, because requirements take effect in written order [FN-8] and restating one hides the ordering fault.

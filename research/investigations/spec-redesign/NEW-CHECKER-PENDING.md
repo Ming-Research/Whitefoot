@@ -1,0 +1,132 @@
+# Ledger lines the new checker does not reach yet
+
+Item 796 put the new checker's answers behind the draft's rules: under
+`RuleSet::Draft` a function whose records the new checker answers takes its
+verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
+ledger entries below, 84 at first and 15 now, then missed their target in the ledger test
+(`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
+each because the new checker does not derive a fact the active checker gives;
+none because it accepts what its target rejects. The owner chose to merge #796
+with these lines moved here, each with what the new checker gives and the fact
+it does not derive, and to bring them back in a work of their own
+(`i1_questions` of #796, question `ledger-misses-from-the-new-checker`,
+option 2). Until then their manifest cases have no ledger entry and are counted
+as owed by `.github/check-spec-next.py` where their rules need one.
+
+The work that gives a missing fact moves each line it makes the ledger test
+reach back into the ledger file the table names, whole and as written, in the
+same change, and deletes its row here; the file is deleted when it is empty, at
+the switch (item 480, C13) at the latest. The fact named for each group is read
+from the payload of the rejection, the atom the new checker did not derive; it
+is not confirmed by a fix.
+
+The payloads are those the temporary ledger walk of #796 printed on commit
+fa5dc1339 (fast run 48026192807); the same 84 entries missed on d62b80c7a
+(fast run 48024379502). The entries were judged again on the code after
+cb9863770, which let the draft-only goal of a requirement's reads at a call
+decide no verdict: commit ddd639dd0 put the 85 lines back into their ledger
+files, and each of the 84 entries missed its target there as `ledger/<id>`
+(fast runs 48041717819 and 48041832575), at the rule and source span it was
+rejected at on fa5dc1339 in the same request (fast runs 48041729937 and
+48041826327). The removed entry `share-pos-map-callee-key-and-set` passed on
+both, and stays here with its replacement. The next commit moved all 85 lines
+back here. They were judged a third time on commit 50dade8b6, after main's
+revised join (07a60c36d) and the clause "when G:" whose conclusion is a
+disjunction formed as a case split: each of the 84 missed again at the same
+rule and source span (fast run 48047525202), and the next commit moved them
+back here. They were judged a fourth time on commit 80b6e022a, which is
+5a3f15cee with the 85 lines back, after the fact sources stopped asking
+whether a whole state is contradictory before they publish: 81 missed again
+at the same rule and source span (fast run 48118630365), and
+`ent6-pos-field-image-call-result`, `type11-neg-received-value-keeps-debt` and
+`type11-pos-call-result-sealed-at-receiver` reached their targets, so their
+lines are back in `t1.jsonl` and `t3.jsonl` and their rows are gone from here.
+The three reach their targets on aa40dddf0 too, the commit before that change
+with only their lines back (fast run 48119944058), so the change of the
+contradiction questions did not bring them; what did was merged between
+50dade8b6 and 226cc71ea, main's invariant walk by a guess, since two of them are
+type invariants' cases. They were judged a fifth time on commit 0c7c9f03d,
+which is 6b3557697 with the 82 lines back, after a range's `len` stopped
+being renewed by a write through the range [REF-4, OWN-7]: 79 missed again
+with the message the fourth judgment printed (fast run 48140916108), and
+`call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths` and
+`own6-pos-a-helper-re-lends-its-view-destination` reached their targets, so
+their lines are back in `t1.jsonl` and `t6.jsonl` and their rows are gone
+from here. Neither reaches its target on 9d4e5c46f, the commit before that
+change with only their two lines back (fast run 48143352947), so the change brought
+them: the conversion `cvt.defined::<u64, u8>(seen)` each missed reads a
+range's length after a call writes through the range. They were judged a
+sixth time on commit 4888b992d, which is 8f6bf8f55 with the 80 lines back,
+after the merges of main at c7c0c1d50 and 9659a5b33 changed the active
+checker's walk and the IR's analysis phase the new checker reads: each of the 79 missed again at the rule and
+with the target its row gives (fast run 50503258307), and
+`share-pos-map-callee-key-and-set` passed, as before. They were judged a
+seventh time on commit df705b06d, which is 531bf8e95 with the 80 lines back
+(fast run 50793939597): 74 missed with the rule their row gives, and the five
+lines of "A received value's type invariant" reached their targets, by work
+merged since the sixth judgment. Item 891's
+[record](../new-checker-fact-sources/README.md) gives the cause of each group
+as a witness or the code shows it; there, the group "A container's length
+after a call through a reference into it" is MSR-1's `len <= cap` not entering
+at a relation's read of the length, not a length left untied to its container.
+Item 891 gave the causes of run lengths, `len <= cap` at every read of a
+length, measures a type fixes and an entries view's length (its record's
+causes A to D): the 46 lines they missed, the five type-invariant lines and
+the removed `share-pos-map-callee-key-and-set` with its replacement moved back
+into their ledger files, each reaching its target as `ledger/<id>` (fast runs
+50802788599 and 50803552253). The two `free_empty` lines of "A window's length
+after a library call" stay: the new checker rejects them at the right site
+and cites REL-6, while their target cites OP-14, a choice of the draft's that
+item 1682 takes up.
+Item 1652 gave the exact values at constant operands, the conversions' domains
+at constants and type parameters, the shift's quotient and the payload of a
+checked conversion (its
+[record](../new-checker-fact-sources/README.md), the last section): the 13
+lines they missed moved back into their ledger files. The whole ledger walk
+with those lines passed on commit 684f4e23d, a prototype of that change
+(run 51050608550).
+
+## What the new checker does not derive
+
+### The rule a `free_empty` rejection cites (2)
+
+Releasing a window with `free_empty` whose length is not proved zero: the new checker rejects at the call, citing the requirement of `free_empty`'s declaration [REL-6], where the target cites OP-14. The fact sources are not what these lines miss.
+
+| Case | Ledger file | Target | Under the draft's rules now |
+| --- | --- | --- | --- |
+| `op14-neg-free-empty-nonempty-window` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage == 0_u64` |
+| `prov6-neg-an-empty-run-release-needs-a-proof` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == 0_u64` |
+
+### A boolean's origin (5)
+
+A boolean's origin: a `Bool` a comparison or a `bor` computed, passed to a requirement that names it, is not related to the comparison it holds, so `requires value;` or a disjunctive requirement is not derived.
+
+| Case | Ledger file | Target | Under the draft's rules now |
+| --- | --- | --- | --- |
+| `ent4-pos-origin-affine-child` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `bnot(a part of a value the program computes == 0_u32)` |
+| `ent4-pos-origin-boolean` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `a part of a value the program computes == 0_u32` |
+| `ent4-pos-origin-nested` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `band(a part of a value the program computes == 0_u32, a relation that always holds)` |
+| `fn8-pos-disjunctive-guard-through-exact-alias` | `t3.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `bor(i < a value a parameter held at entry, i == 0_u64)` |
+| `fn8-pos-opaque-guard-survives-holder-rebinding` | `t3.jsonl` | Accept | reject [REL-6] UndischargedRelation: `bor(a^ == 1_u64, a^ == 3_u64)` |
+
+### A value equality over a struct (1)
+
+A value equality over a struct [OP-16]: the requirement `left == right` over two struct parameters is not derived from the caller's equal arguments.
+
+| Case | Ledger file | Target | Under the draft's rules now |
+| --- | --- | --- | --- |
+| `op16-pos-requires-struct` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == a value a parameter held at entry` |
+
+### A variant or payload fact across a join or a routed result (7)
+
+A variant or payload fact of a value joined from branches or taken from a callee's routed result: the join gives the value the branch takes with no variant fact, or the payload's bound from the callee's routed `ensures` is not carried, so a routed postcondition, a payload's requirement, an operation on a payload field, or REL-5's selection of no exit is not derived.
+
+| Case | Ledger file | Target | Under the draft's rules now |
+| --- | --- | --- | --- |
+| `ent5-pos-enum-copy-value-delivery` | `t3.jsonl` | Run(6) | reject [REL-6] UndischargedRelation: `the value the branch taken gives <= 7_u64` |
+| `ent5-pos-enum-move-value-delivery` | `t3.jsonl` | Run(7) | reject [OP-17] UnprovedObligation: `cvt.defined::<u64, u8>(value)` |
+| `fn9-neg-result-empty-forward` | `t3.jsonl` | Reject("REL-5") | reject [REL-6] UndischargedRelation: `the value the branch taken gives == 0_i32` |
+| `fn9-pos-result-conditional-joins` | `t3.jsonl` | Accept | reject [REL-6] UndischargedRelation: `payload <= 9_i32` |
+| `fn9-pos-result-value-transport` | `t3.jsonl` | Run(27) | reject [OP-17] UnprovedObligation: `shifted *defined 10_i32` |
+| `fn9-pos-routed-ok-struct-payload-match` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `width *defined 4_u32` |
+| `fn9-pos-routed-ok-struct-payload-propagate` | `t3.jsonl` | Run(24) | reject [OP-17] UnprovedObligation: `columns *defined 4_u32` |

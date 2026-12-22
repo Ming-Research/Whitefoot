@@ -81,11 +81,12 @@ def ProgramOrdinalsStable : Prop :=
 /-- A module lists another in its row. -/
 def DependsOn (p : Program) (m n : ModId) : Prop := n ∈ p.deps m
 
-/-- MOD-1, line 4: once graph formation succeeds, no module of a package
-the program reads reaches itself along the rows. -/
+/-- MOD-1, line 4: no graph module of the bound unit reaches itself
+along the rows. The unit includes the selected library after its graph
+has formed. A source bundle's own module has no graph row. -/
 def AcceptedGraphAcyclic : Prop :=
-  ∀ (p : Program) (r : DirId) (w : Walk), graphFormation p r = .ok w →
-    ∀ d ∈ w.order, ∀ c ∈ registeredIn (p.graphAt d), ¬ Reaches (DependsOn p) ⟨d, c⟩ ⟨d, c⟩
+  ∀ (p : Program) (u : BoundUnit), boundUnit p = .ok u →
+    ∀ m ∈ u.modules, p.isBundleModule m = false → ¬ Reaches (DependsOn p) m m
 
 /-- MOD-11, line 4: the package order reaches each package once. -/
 def PackageOrderNoRepeat : Prop :=

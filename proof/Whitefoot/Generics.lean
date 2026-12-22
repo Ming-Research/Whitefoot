@@ -1,3 +1,4 @@
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Equality
 
@@ -5,8 +6,7 @@ import Whitefoot.Equality
 # Generics and const arguments (part L3)
 
 FN-3's interface and binding groups, FN-4's refinement of a supplied
-function against its formal, FN-6's finite instantiation over the written
-dependency graph, and CONST-1's const arguments: their names' types, their
+function against its formal, and CONST-1's const arguments: their names' types, their
 mode words, and their exact evaluation under `const-reject`, where they are
 written and, for one that names a const generic, at each instance.
 -/
@@ -41,7 +41,8 @@ Both read the receiving header in the scope of the selected declaration. -/
 def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
   match lookup sc u with
   | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
-  | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
+  | .ok (.target (.prelude n _) _) =>
+    ((sc.l3.prelSig n).map fun s => expandParams (preludeScope sc.pr sc.l3 n s) s.generics).getD []
   | _ => []
 
 /-- One entry for each expanded position. Follow a binding by the
@@ -83,16 +84,28 @@ def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : 
     (acc.1 + it.length, constItemSteps sc pt acc.1 it :: acc.2)) (start, [])
   parts.2.reverse.flatten
 
-/-- Follow one position. FN-3 condition 7 rejects repeated bindings.
-An acyclic path visits at most the number of declarations. -/
-def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
-  | 0, _, _ => none
-  | fuel + 1, src, j => do
+/-- Follow one position, reading each binding scope at most once. `seen`
+holds the keys of the scopes already read on this chain. A position can
+lead back to a binding at another position, so without `seen` a cyclic
+chain could still end, and only at a fuel larger than the program's key
+count. With it a chain reads distinct keys, so its result is the same at
+every fuel from `FullArguments.bound`. An accepted program repeats none:
+FN-3 condition 7 rejects a cycle within a module, and the module graph is
+acyclic across modules. -/
+def bindingConstFrom : Nat → List L3.FullArguments.Key → NameScope → Nat →
+    Option (NameScope × Nat × ConstW)
+  | 0, _, _, _ => none
+  | fuel + 1, seen, src, j =>
+    if L3.FullArguments.key src ∈ seen then none else do
     let (_, args) ← src.d.bindsTo
     match (constSteps src none 1 args)[j]? with
     | some (.direct tok c) => return (src, tok, c)
-    | some (.binding _ next k) => bindingConst fuel next k
+    | some (.binding _ next k) => bindingConstFrom fuel (L3.FullArguments.key src :: seen) next k
     | _ => none
+
+/-- Follow one position from a chain that has read no binding yet. -/
+def bindingConst (fuel : Nat) (src : NameScope) (j : Nat) : Option (NameScope × Nat × ConstW) :=
+  bindingConstFrom fuel [] src j
 
 /-- The application and final header position identify one check. The
 expression may have been written in another module. Keep its origin
@@ -122,7 +135,7 @@ def stepSlot (sc : NameScope) (pt : Point) (parent : Site)
   match step with
   | .direct tok c => some (slot tok sc (root, tok) pt c)
   | .binding tok src k =>
-    (bindingConst (declCount sc.p) src k).map fun (owner, atTok, c) =>
+    (bindingConst (L3.FullArguments.bound sc.p) src k).map fun (owner, atTok, c) =>
       slot tok owner (0, atTok) none c
   | .other => none
 
@@ -137,7 +150,7 @@ application is a root and checks its arguments there too. -/
 def slotsAt (sc : NameScope) (pt : Point) (site : Site) (root head : Nat)
     (tok : WTok) (rest : TyW) : List ConstSlot :=
   match tok with
-  | .name q k | .fnArg q k =>
+  | .name q k | .fnArg q k 0 =>
     if k == 0 then [] else
     match takeItems (rest.length + 1) k rest with
     | none => []
@@ -169,7 +182,7 @@ def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .ok (.local l) => constParamTy sc l.name
-    | .ok (.target (.decl _ d) _) => some (elabTy! sc none d.constTy)
+    | .ok (.target (.decl (.decl m n) _) .namedConst) => namedConstTy sc m n
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/
@@ -234,15 +247,6 @@ def evalConstArg (p : Option Ty) (named : String → Option Int) (a : CArg) : Op
       | some (bits, signed) => if inRange bits signed n then .ok n else .error (.outside n t)
       | none => .ok n
     | none => .ok n
-
-/-- A const argument's spelling, as CONST-1's fence writes it. -/
-def Modules.ConstW.spelling (c : ConstW) : String :=
-  let term : CTerm → String := fun
-    | .num n => toString n
-    | .name s => s
-  match c.op with
-  | none => term c.left
-  | some (o, mode, r) => s!"{term c.left} {o}{mode} {term r}"
 
 /-- CONST-1's condition 4 on the const argument `c`, elaborated as `a`: its
 value under `const-reject`, each named const read at the value CONST-2
@@ -402,12 +406,12 @@ def concreteArg (s : String) : Bool :=
 -- spec FN-3 c5977790f6f7c7ad
 -- spec FN-3 d1386dbbfa36515e
 -- spec FN-3 145cfc482123b1b7
--- spec FN-3 58ee7fe88cf78683
--- spec FN-3 5cb1c37f9afe0c0a
+-- spec FN-3 2178c70e628856fa
+-- spec FN-3 5cb1d07f9afe2221
 /-- FN-3 on a declaration's generic list and on an interface's members: each
-bound's and group use's lookup; a group introduction writes one fresh binder
-for each of its interface's header parameters, none a literal or a concrete
-type, and declares those binders and one function parameter per member,
+bound's and group use's lookup; a group introduction names an interface, a
+binding being condition 3, and writes one fresh binder for each of its
+interface's header parameters, none a literal or a concrete type, and declares those binders and one function parameter per member,
 whose identities are hygienic (`DeclView.localDecls`); an interface's members have
 distinct names; and an interface's header holds no group introduction and no
 function parameter. Condition 8 reports the offending parameter, using the
@@ -431,7 +435,8 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
             if g.binders.length != n || g.binders.any concreteArg || kinds then
               [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, s!"{g.binders}", s!"{n} header parameters"])]
             else []
-          | none => []
+          | none =>
+            [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, "the introduction names no interface"])]
       | none => []
     bound ++ group
   let members : List Staged := (indexed d.members).filterMap fun (k, mem) =>
@@ -445,6 +450,10 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
         else none
     else []
   gens ++ members ++ header
+
+def bindUse (q : Modules.Path) (s : Site) : NameUse :=
+  { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
+    rule := "FN-3", cond := 1, point := none, site := s }
 
 -- spec FN-3 cd77466572724049
 -- spec FN-3 3974609e4cd6b4db
@@ -466,12 +475,13 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
   | none => []
   | some (q, args) =>
     let site := (d.sitesAt 0 0 d.site).argument
-    let use : NameUse := { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-                           rule := "FN-3", cond := 1, point := none, site }
+    let use := bindUse q site
     match lookup sc use with
     | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
-    | .ok (.target (.decl _ i) _) =>
-      let ps := nominalParams sc q none
+    | .ok (.target (.decl r i) _) =>
+      -- Use the interface just resolved. A type parameter of the same
+      -- spelling is not a candidate for the binding's interface.
+      let ps := ((scopeOf sc r i).map fun dst => expandParams dst i.header.generics).getD []
       match (expandArgs sc none site args).1 with
       | none => []
       | some xs =>
@@ -492,9 +502,20 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
             | none => []
     | .ok _ => []
 
+/-- The edge is established by the member name in the interface. Waiting
+for the table to be published here could hide the very cycle that prevents
+publication. Qualifying arguments are checked by the caller. -/
+def bindingMemberDependency (sc : NameScope) (pt : Point) (site : Site)
+    (q : Modules.Path) : Option DeclRef := do
+  let some (.binding r b) := fnArgGroup sc q pt site | none
+  let i ← declaredBindingInterface sc r b
+  let _ ← i.members.findIdx? (·.name == q.comps.getLast?.getD "")
+  return r
+
 -- spec FN-3 db964441908c6f55
 /-- The bindings a binding's expansion names: those its application's
 arguments and its entries' arguments name, as `bindingArgsAt` reads both.
+A forwarded member also depends on the binding that supplies it.
 FN-3's condition 7 is a binding on a cycle of them. -/
 def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
   let named (site : Site) (t : TyW) : List DeclRef :=
@@ -504,7 +525,12 @@ def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
         | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
         | _ => none
       | _ => none
-  ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++ d.entries.flatMap fun e => e.targs.flatMap (named e.site)
+  ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++
+    d.entries.flatMap (fun e =>
+      (if e.qualifier.isEmpty then (bindingMemberDependency sc none e.site e.fn).toList else []) ++
+      (e.qualifier ++ e.targs).flatMap (named e.site)) ++
+    (L3.rawTokens d).filterMap (fun (pt, site, q, _, a, _) =>
+      if a == 0 then bindingMemberDependency sc pt site q else none)
 
 /-- A cycle of `deps` steps through `start`, searched breadth first within
 `fuel` rounds: the shortest path from one of `start`'s successors back to
@@ -534,7 +560,7 @@ long. -/
 def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
   let refOf (sc : NameScope) (d : DeclView) : DeclRef := .decl sc.m d.name
   let deps (r : DeclRef) : List DeclRef :=
-    ((decls.find? fun (sc, d) => refOf sc d == r).map fun (sc, d) => bindingDeps sc d).getD []
+    ((decls.find? fun (sc, d) => d.kind == .binding && refOf sc d == r).map fun (sc, d) => bindingDeps sc d).getD []
   decls.filterMap fun (sc, d) =>
     let succ := (deps (refOf sc d)).eraseDups
     if d.kind == .binding then
@@ -542,38 +568,82 @@ def bindingCycles (decls : List (NameScope × DeclView)) : List Staged :=
         (Modules.Stage.semantic, condRej "FN-3" 7 d.site (cycle.map (·.name)))
     else none
 
+-- spec FN-3 2ddc8c220df78ebc
+/-- Check the written list after target lookup, before a group can expand
+to zero arguments. -/
+def extraFnArgs (sc : NameScope) (site : Site) (spelling : String) (target : FnArgTarget)
+    (items : List TyW) : Option Rejection :=
+  if !target.takesArguments sc && !items.isEmpty then
+    some (condRej "FN-3" 9 site (spelling :: items.map argumentSpelling))
+  else none
+
+/-- Group lookup alone does not select a callable. An unavailable
+binding table is judged at its declaration, a malformed qualifier at
+the application, and a missing member at the entry or raw argument. -/
+def fnArgNameFaults (sc : NameScope) (q : Modules.Path) (pt : Point) (site qualifierSite : Site)
+    (qualifier : List TyW) (miss : Miss) : List Staged :=
+  let use := fnArgNameUse q pt (if qualifier.isEmpty then site else qualifierSite)
+  let missing := [(Modules.Stage.semantic, condRej "FN-3" 6 site
+    [qualifiedCalleeSpelling q (qualifier.map argumentSpelling), "no such member"])]
+  match fnArgGroup sc q pt site with
+  | some (.iface r _) =>
+    if (fnArgIntroduction sc r qualifier).isNone then
+      [(.semantic, condRej "FN-3" 3 qualifierSite
+        [qualifierSpelling q (qualifier.map argumentSpelling), "the application names no introduction in scope"])]
+    else missing
+  | some (.binding r b) =>
+    if !qualifier.isEmpty then
+      [(.semantic, condRej "FN-3" 3 qualifierSite
+        [qualifierSpelling q (qualifier.map argumentSpelling), "a binding name takes no arguments"])]
+    else if (declaredBindingInterface sc r b).any fun i =>
+        (i.members.findIdx? (·.name == q.comps.getLast?.getD "")).isNone then missing
+    else []
+  | none =>
+    match lookup sc use with
+    | .error found => ((missRejection use found).map fun r => (Modules.Stage.resolution, r)).toList
+    | .ok _ =>
+      match miss with
+      | .qualified => [(.semantic, condRej "FN-3" 6 site [q.text, "not a function argument"])]
+      | _ => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
+
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
 even when the member signature never mentions its parameters. Written
 argument lookups are judged at their own occurrences. -/
 def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :=
   let use := fnArgUse e.fn none e.site
-  match lookup sc use with
-  | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
-  | .ok found =>
-    let ps := match found with
-      | .target (.prelude n _) _ =>
-        if sc.l3.exchange n then [XParam.ty "T" .none] else functionParams sc use
-      | _ => functionParams sc use
-    match (expandArgs sc none e.site e.targs).1 with
-    | none => []
-    | some xs =>
-      if kindsAgree ps xs then []
-      else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
-        [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
+  match fnArgTarget sc e.fn none e.site e.qualifier with
+  | .error miss => fnArgNameFaults sc e.fn none e.site (e.qualifierSite.getD e.site) e.qualifier miss
+  | .ok target =>
+    let spelling := qualifiedCalleeSpelling e.fn (e.qualifier.map argumentSpelling)
+    if let some r := extraFnArgs sc e.site spelling target e.targs then
+      [(.semantic, r)]
+    else
+      let ps := match target with
+        | .prelude n =>
+          if sc.l3.exchange n then [XParam.ty "T" .none] else functionParams sc use
+        | .source .. => functionParams sc use
+        | _ => []
+      match (expandArgs sc none e.site e.targs).1 with
+      | none => []
+      | some xs =>
+        if kindsAgree ps xs then []
+        else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
+          [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
 
 -- spec FN-3 5b34dd31d0c3e0a8
-/-- A raw function argument: it denotes a fully instantiated ordinary
-function, every argument of its generic list supplied, or an in-scope
-function parameter, and never an operation, a constructor or a partially
-applied generic function. A failed lookup is condition 1. In a binding,
-lookup failures inside the argument list are reported at their written
-occurrences. Chapter6 checks an exchange's type argument at the exchange
-operand's place and reports the complete written argument [TYPE-9]. -/
-def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k : Nat) (targs : TyW) :
+/-- A raw function argument selects a fully instantiated ordinary function,
+an in-scope function parameter, or a binding member. A failed lookup keeps
+condition 1. In a binding, lookup failures inside the argument list are
+reported at their written occurrences. Chapter6 checks an exchange's type
+argument at the exchange operand's place and reports the complete written
+argument [TYPE-9]. -/
+def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) (k a : Nat) (targs : TyW)
+    (qualifierSite : Option Site := none) :
     List Staged :=
   let use := fnArgUse q pt site
-  let items := ((takeItems (targs.length + 1) k targs).map Prod.fst).getD []
+  let (qualifier, items, _) := (fnArgumentItems k a targs).getD ([], [], [])
+  let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
   let (xs, errors) := expandArgs sc pt site items
   let check (ps : List XParam) : List Staged :=
     match xs with
@@ -586,17 +656,19 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
       else if !kindsAgree ps args then
         [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"])]
       else []
-  match lookup sc use with
+  match fnArgTarget sc q pt site qualifier with
   | .error miss =>
     if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then
       [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "an operation"])]
-    else ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
-  | .ok (.target (.prelude n _) _) =>
-    if sc.l3.exchange n then check [.ty "T" .none]
-    else check (functionParams sc use)
-  | .ok (.local _) =>
-    if k == 0 then [] else [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "a function parameter"])]
-  | .ok _ => check (functionParams sc use)
+    else fnArgNameFaults sc q pt site (qualifierSite.getD site) qualifier miss
+  | .ok target =>
+    if let some r := extraFnArgs sc site spelling target items then [(.semantic, r)]
+    else match target with
+    | .prelude n =>
+      if sc.l3.exchange n then check [.ty "T" .none]
+      else check (functionParams sc use)
+    | .source .. => check (functionParams sc use)
+    | .formal _ | .member .. => []
 
 /-! ## FN-4: refinement -/
 
@@ -645,265 +717,174 @@ def refines (l3 : L3Params) (site : Site) (what : String)
       else if actualWaits && !formalWaits then some (condRej "FN-4" 3 site [what, "waits"])
       else none
 
+structure InstantiatedSignature where
+  types : List MT × List MT
+  row : List STok
+  waits : Bool
+
+def instantiateSignature (sc : NameScope) (ps rs : List Param) (row : List STok)
+    (waits : Bool) (ts : List Ty) (cs : List CArg) : InstantiatedSignature :=
+  ⟨sigMTs sc ps rs ts cs, rowByPosition ps row, waits⟩
+
+/-- A generated formal's types are written in its interface. Substitute
+the introduction's binders, then the enclosing declaration's arguments. -/
+def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XArg) :
+    Option InstantiatedSignature := do
+  let ts := XArg.types args
+  let cs := XArg.consts args
+  let slots := sc.d.header.generics.flatMap fun g =>
+    if g.kind == "fn" then [(sc, g.fnSig, ts, cs)]
+    else match groupScope sc g with
+    | some (_, isc) =>
+      if g.kind != "interface" then [] else
+      let σ := (g.binders.filter Modules.isTypeId).map fun b => (Ty.param (typeParamIndex sc.d b)).subst ts cs
+      let ρ := (g.binders.filter (!Modules.isTypeId ·)).map fun b => (CArg.param (constParamIndex sc.d b)).subst cs
+      isc.d.members.map fun m => (isc, some m.sig, σ, ρ)
+    | none => []
+  let (src, some sig, σ, ρ) ← slots[position]? | none
+  return instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ
+
+/-- A forwarded actual keeps its function parameter's signature or the
+selected declaration and the arguments read in the binding. -/
+def actualSignature (sc : NameScope) : XArg → Option InstantiatedSignature
+  | .formal k => fnFormalSignature sc k []
+  | .entry (.decl m n) args _ => do
+    let (f, d) ← (Modules.inventory sc.p m).find? fun (_, d) => d.name == n && d.kind == .func
+    let src := NameScope.of sc.pr sc.l3 sc.p m f d
+    return instantiateSignature src d.header.params d.header.results d.header.row d.header.waits
+      (XArg.types args) (XArg.consts args)
+  | .entry (.prel n) args _ => do
+    let sig ← sc.l3.prelSig n
+    return instantiateSignature (preludeScope sc.pr sc.l3 n sig) sig.params sig.results sig.row sig.waits
+      (XArg.types args) (XArg.consts args)
+  | _ => none
+
+def refineActual (sc : NameScope) (site : Site) (name : String)
+    (formal : InstantiatedSignature) (actual : XArg) : Option Rejection := do
+  let actual ← actualSignature sc actual
+  refines sc.l3 site name formal.types actual.types formal.row actual.row formal.waits actual.waits
+
 -- spec FN-4 3647217b8e342a30
 -- spec FN-4 b2d5cf4c97f1b2bd
 -- spec FN-4 95d13577b33fbdcd
 /-- Each entry of a binding against its member's formal, the binding's
-written application put for the interface's header parameters, the
-selected function read at the entry's written arguments. The formal's
+written application put for the interface's header parameters. The formal's
 relations bind each actual (REL-6, part L7), which keeps its own
 verification, and no law follows from a binding. -/
 def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
   match d.bindsTo with
   | none => []
   | some (q, args) =>
-    match lookup sc { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-                      point := none, site := d.site } with
+    match lookup sc (bindUse q d.site) with
     | .ok (.target (.decl ir i) _) =>
-      match declSource sc.p ir i, (expandArgs sc none d.site args).1 with
-      | some (im, ifile), some app =>
-        let isc := NameScope.of sc.pr sc.l3 sc.p im ifile i
-        d.entries.filterMap fun e =>
-          match i.members.find? (·.name == e.member), lookup sc (fnArgUse e.fn none e.site) with
-          | some mem, .ok (.target (.decl r fd) _) =>
-            match declSource sc.p r fd with
-            | some (fm, ff) => do
-              let fsc := NameScope.of sc.pr sc.l3 sc.p fm ff fd
-              let τ ← (expandArgs sc none e.site e.targs).1
-              (refines sc.l3 e.site e.member (sigMTs isc mem.sig.params mem.sig.results (XArg.types app) (XArg.consts app))
-                (sigMTs fsc fd.header.params fd.header.results (XArg.types τ) (XArg.consts τ))
-                (rowByPosition mem.sig.params mem.sig.row)
-                (rowByPosition fd.header.params fd.header.row) mem.sig.waits
-                fd.header.waits).map fun r => (Modules.Stage.semantic, r)
-            | none => none
-          | _, _ => none
+      match scopeOf sc ir i, (expandArgs sc none d.site args).1 with
+      | some isc, some app =>
+        d.entries.filterMap fun e => do
+          let mem ← i.members.find? (·.name == e.member)
+          let [actual] ← (resolveFns sc none e.site [entryItem e]).run' [] | none
+          let sig := mem.sig
+          let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits (XArg.types app) (XArg.consts app)
+          (refineActual sc e.site e.member formal actual).map fun r => (Modules.Stage.semantic, r)
       | _, _ => []
     | _ => []
 
-/-- Each raw function argument a call writes against the callee's function
-parameter at its position, both lists expanded by FN-3, the call's type and
-const arguments put for the callee's parameters and the raw argument's own
-written arguments for its function's. A call whose lists disagree in kind is
-FN-2's condition 1, judged by typing. -/
+/-- Refinement can reject only at the entry whose actual signature it
+compared. This does not require the other entries to be readable. -/
+theorem entryFaults_origin {sc : NameScope} {d : DeclView} {bad : Staged}
+    (h : bad ∈ entryFaults sc d) :
+    bad.2.rule = "FN-4" ∧ ∃ e ∈ d.entries, bad.2.site = e.site := by
+  unfold entryFaults at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  obtain ⟨e, member, found⟩ := List.mem_filterMap.mp h
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp rest
+  split at result <;> try contradiction
+  obtain ⟨r, reported, rfl⟩ := Option.map_eq_some_iff.mp result
+  unfold refineActual at reported
+  obtain ⟨_, _, fault⟩ := Option.bind_eq_some_iff.mp reported
+  unfold refines at fault
+  dsimp only at fault
+  repeat' first | (cases fault <;> exact ⟨rfl, e, member, rfl⟩) | split at fault
+
+def rawCount (w : TyW) : Nat :=
+  (w.filter fun | .fnArg .. => true | _ => false).length
+
+/-- A group can contribute several positions at one written site. A raw
+function actual's children start after its head and qualifier. -/
+def locatedArguments (d : DeclView) (parent : Site) (root : Option Nat)
+    (token ordinal : Nat) (items : List TyW) : List (TyW × Site) :=
+  let (_, _, reversed) := items.foldl (init := (token, ordinal, [])) fun (token, ordinal, sites) w =>
+    let raw := (d.rawArgSites.lookup ordinal).getD parent
+    let site := match root with
+      | some r => (d.sitesAt r token raw).argument
+      | none => raw
+    (token + w.length, ordinal + rawCount w, (w, site) :: sites)
+  reversed.reverse
+
+def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW × Site) :=
+  let pt := some i
+  let root := d.constRoots.findIdx? (· == appRoot pt c.site (fun n => WTok.fnArg c.callee n) c.targs)
+  let before := (L3.rawItems d).takeWhile fun (p, _, site) => p != pt || site != c.site
+  let prior := (before.map (fun (_, w, _) => rawCount w)).sum + (c.bare.map rawCount).sum
+  locatedArguments d c.site root 1 prior c.targs
+
+/-- Apply FN-4 to the actuals written in one complete generic application.
+A separate invocation checks each nested function's own application. -/
+def refineArguments (sc csc : NameScope) (pt : Point) (written : List (TyW × Site)) : List Staged :=
+  if !written.any (fun (w, _) => match w with | .fnArg .. :: _ => true | _ => false) then [] else
+  let depth := L3.FullArguments.bound sc.p + 1
+  let read : StateM BindingMemo (Option (List (XArg × Site × TyW) × BindingMemo)) := do
+    let items ← written.mapM fun (w, site) => do
+      let expanded ← expandItemAt depth sc pt site w
+      return expanded.toOption.map fun args => args.map fun x => (x, site, w)
+    let memo ← get
+    return (items.mapM id).map fun xs => (xs.flatten, memo)
+  match read.run' [] with
+  | some (expanded, memo) =>
+    let ps := expandParams csc csc.d.header.generics
+    let xs := expanded.map Prod.fst
+    if !kindsAgree ps xs then []
+    else
+      let functions := (ps.zip expanded).filterMap fun
+        | (.fn .., actual) => some actual
+        | _ => none
+      (indexed functions).filterMap fun (k, t, site, w) => do
+        let .fnArg q n a :: rest := w | none
+        let (qualifier, _, _) ← fnArgumentItems n a rest
+        let formal ← fnFormalSignature csc k xs
+        let read := resolveFnsAt depth sc pt site (w.length + 1) [t]
+        let some [actual] := read.run' memo | none
+        let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
+        (refineActual sc site spelling formal actual).map fun r => (Modules.Stage.semantic, r)
+  | none => []
+
+/-- Function-kind arguments written in a direct ordinary call. -/
 def rawArgRefinement (sc : NameScope) (i : Nat) (c : CallW) : List Staged :=
   match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
                     point := some i, site := c.site } with
   | .ok (.target (.decl r cd) _) =>
-    match scopeOf sc r cd, (expandArgs sc (some i) c.site c.targs).1 with
-    | some csc, some xs =>
-      let ps := expandParams csc cd.header.generics
-      if !kindsAgree ps xs then []
-      else
-        (ps.zip xs).filterMap fun (g, t) =>
-          match g, t with
-          | .fn _ (some fs), .raw q items =>
-            match lookup sc (fnArgUse q (some i) c.site) with
-            | .ok (.target (.decl r' fd) _) =>
-              match scopeOf sc r' fd with
-              | some fsc => do
-                let τ ← (expandArgs sc (some i) c.site items).1
-                (refines sc.l3 c.site q.text (sigMTs csc fs.params fs.results (XArg.types xs) (XArg.consts xs))
-                  (sigMTs fsc fd.header.params fd.header.results (XArg.types τ) (XArg.consts τ))
-                  (rowByPosition fs.params fs.row)
-                  (rowByPosition fd.header.params fd.header.row) fs.waits
-                  fd.header.waits).map fun r => (Modules.Stage.semantic, r)
-              | none => none
-            | _ => none
-          | _, _ => none
-    | _, _ => []
+    match scopeOf sc r cd with
+    | some csc => refineArguments sc csc (some i) (callArgumentSites sc.d i c)
+    | none => []
   | _ => []
 
-/-! ## FN-6: finite instantiation -/
-
-/-- A node of the dependency graph: a source function or nominal template. -/
-abbrev InstNode := DeclRef
-
-/-- An argument an edge supplies, by its kind and position. -/
-inductive EdgeArg where
-  | ty (t : Ty)
-  | c (a : CArg)
-  | fn (q : Modules.Path) (isParam : Option Nat) (closedArgs : Bool)
-
-/-- An edge: the template it reaches, its arguments, and the site of the call
-or type that writes it. -/
-structure Edge where
-  dst : InstNode
-  args : List EdgeArg
-  site : Site
-
-mutual
-/-- The nominal edges a type writes: each source nominal it names at any
-depth, with its arguments. -/
-def tyEdges (site : Site) : Ty → List Edge
-  | .named (.program m n) ts cs =>
-    ({ dst := .decl m n, args := ts.map EdgeArg.ty ++ cs.map EdgeArg.c, site } : Edge) :: tyEdgesList site ts
-  | .named _ ts _ => tyEdgesList site ts
-  | .run _ e => tyEdges site e
-  | _ => []
-
-def tyEdgesList (site : Site) : List Ty → List Edge
-  | [] => []
-  | t :: ts => tyEdges site t ++ tyEdgesList site ts
-end
-
-/-- Local to one written call. Reading an argument for closedness can fill
-the FN-3 memo but only emitting its edge marks a member as seen. -/
-structure EdgeMemo where
-  bindings : BindingMemo := []
-  seen : List EntryId := []
-
-private def edgeItems (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
-    StateM EdgeMemo (Option (List XArg)) := do
-  let (result, bindings) := (expandArgsAt (declCount sc.p + 1) sc pt site items).run (← get).bindings
-  modify fun s => { s with bindings }
-  return result.1
-
-/-- Emit a binding member's dependencies once at this site, in order of
-first encounter. Each parent still includes every position in its list. -/
-def entryEdges (plain : XArg → StateM EdgeMemo EdgeArg) (site : Site) :
-    List XArg → StateM EdgeMemo (List Edge)
-  | [] => pure []
-  | .entry r ys origin :: xs => do
-    if let some key := origin then
-      if (← get).seen.contains key then return ← entryEdges plain site xs
-      modify fun s => { s with seen := key :: s.seen }
-    let args ← ys.mapM plain
-    let children ← entryEdges plain site ys
-    let more ← entryEdges plain site xs
-    return { dst := r, args, site } :: (children ++ more)
-  | _ :: xs => entryEdges plain site xs
-
-/-- The edges of the function arguments in an expanded list written at the
-point `i`: each is an edge with its complete argument list (`plain` gives
-each argument), and the function arguments in that list add their own, at
-every depth. A raw one's arguments are read in the template, a binding
-entry's are those read in the binding (`entryEdges`). Each level of nesting
-takes one token of the written list, so its `fuel` tokens bound the depth. -/
-def fnArgEdges (sc : NameScope) (plain : XArg → StateM EdgeMemo EdgeArg) (i : Nat) (site : Site) :
-    Nat → List XArg → StateM EdgeMemo (List Edge)
-  | 0, _ => pure []
-  | fuel + 1, xs => do
-    let edges ← xs.mapM fun
-      | x@(.entry ..) => entryEdges plain site [x]
-      | .raw q items => do
-        let .ok (.target (.decl r _) _) := lookup sc (fnArgUse q (some i) site) | return []
-        let some ys ← edgeItems sc (some i) site items | return []
-        let args ← ys.mapM plain
-        return { dst := r, args, site } :: (← fnArgEdges sc plain i site fuel ys)
-      | _ => pure []
-    return edges.flatten
-
-/-- A function argument is closed exactly when its leaves expand without
-caller parameters. An interface with header binders writes those parameters
-as leaves. An interface without binders is itself a leaf whose FN-3
-expansion can still supply member formals. Read leaves at every depth before
-projecting nominal types, which would erase their function arguments.
-Binding entries are closed in the caller's scope. -/
-private def fnItemsClosed (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
-    StateM EdgeMemo Bool := do
-  let leaves := items.flatMap fun ts => ts.filterMap fun tok =>
-    match tok with
-    | .name _ 0 | .fnArg _ 0 | .const _ => some [tok]
-    | _ => none
-  return (← edgeItems sc pt site leaves).any fun xs => xs.all fun
-    | .formal _ | .ty (.param _) => false
-    | .c a => a.closed
-    | _ => true
-
--- spec FN-6 fa5e69e93f85fae1
-/-- A template's edges, its lists expanded by FN-3 first: its calls of source
-functions with their type, const and function arguments; each function
-argument at every depth, itself an edge with its own complete argument list,
-a raw one's written arguments read in the template and a binding entry's
-read in the binding (`fnArgEdges`); and the instantiated nominal uses of its
-signature and fields. A function argument is closed when no parameter of the
-template occurs in its arguments, and a function parameter of the template is
-forwarded at its position among the template's expanded function parameters. -/
-def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
-  let sigTys := (d.header.params ++ d.header.results).map (fun x => (elabTy! sc none x.ty, d.site)) ++
-    d.fields.map fun f => (elabTy! sc none f.ty, f.site)
-  let nominal := sigTys.flatMap fun (t, s) => tyEdges s t
-  let fns := fnBinders sc
-  let calls := d.writtenCalls.flatMap fun (i, c) =>
-    -- An argument as an edge supplies it, without the edges of its own.
-    let plain : XArg → StateM EdgeMemo EdgeArg := fun
-      | .ty t => pure (.ty t)
-      | .c x => pure (.c x)
-      | .formal k => pure (.fn ⟨.here, [(fns[k]?).getD ""]⟩ (some k) true)
-      | .entry r .. => pure (.fn ⟨.here, [r.text]⟩ none true)
-      | .raw q items => do return .fn q none (← fnItemsClosed sc (some i) c.site items)
-    match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
-                      point := some i, site := c.site } with
-    | .ok (.target (.decl r _) _) =>
-      let read : StateM EdgeMemo (List Edge) := do
-        let some xs ← edgeItems sc (some i) c.site c.targs | return []
-        let args ← xs.mapM plain
-        return { dst := r, args, site := c.site } :: (← fnArgEdges sc plain i c.site (tokensOf c.targs + 1) xs)
-      read.run' {}
+/-- A raw function actual with its own generic arguments is another
+receiving application. Its children's raw spans follow the qualifier. -/
+def nestedArgRefinement (sc : NameScope) (pt : Point) (ordinal : Nat) (site : Site)
+    (q : Modules.Path) (k a : Nat) (rest : TyW) : List Staged :=
+  if k == 0 then [] else
+  match fnArgumentItems k a rest with
+  | some (qualifier, items, _) =>
+    match fnArgTarget sc q pt site qualifier with
+    | .ok (.source r d) =>
+      match scopeOf sc r d with
+      | some csc =>
+        let first := ordinal + 1 + rawCount qualifier.flatten
+        refineArguments sc csc pt (locatedArguments sc.d site none 0 first items)
+      | none => []
     | _ => []
-  nominal ++ calls
-
-/-- Whether a type argument is closed: no type parameter of the caller
-occurs in it at any depth. -/
-def Ty.closed (t : Ty) : Bool := t.paramsIn.isEmpty
-
--- spec FN-6 d6536124b7de98df
--- spec FN-6 1a4b61b2ae3d5769
--- spec FN-6 1b046819f7be569b
--- spec FN-6 9bdce45ed481d0f1
-/-- Whether an argument an edge on a cycle supplies at position `k` of its
-kind is admitted: the caller's own parameter at position `k`, of the same
-kind and forwarded unchanged, or a closed term, in which no type, const or
-function parameter of the caller occurs. -/
-def EdgeArg.admitted (k : Nat) : EdgeArg → Bool
-  | .ty (.param j) => j == k
-  | .ty t => t.closed
-  | .c (.param j) => j == k
-  | .c a => a.closed
-  | .fn _ (some j) closedArgs => j == k && closedArgs
-  | .fn _ none closedArgs => closedArgs
-
-/-- An edge's arguments with their positions within their kinds. -/
-def Edge.positioned (e : Edge) : List (Nat × EdgeArg) :=
-  let step (acc : List (Nat × EdgeArg) × Nat × Nat × Nat) (a : EdgeArg) :=
-    let (out, t, c, f) := acc
-    match a with
-    | .ty _ => (out ++ [(t, a)], t + 1, c, f)
-    | .c _ => (out ++ [(c, a)], t, c + 1, f)
-    | .fn .. => (out ++ [(f, a)], t, c, f + 1)
-  (e.args.foldl step ([], 0, 0, 0)).1
-
-def EdgeArg.text : EdgeArg → String
-  | .ty t => t.text
-  | .c a => a.text
-  | .fn q _ _ => s!"fn {q.text}"
-
-/-- The templates a template reaches through edges within `fuel` steps. -/
-def reachNodes (edges : InstNode → List Edge) : Nat → List InstNode → List InstNode
-  | 0, seen => seen
-  | fuel + 1, seen =>
-    let new := (seen.flatMap fun n => (edges n).map (·.dst)).filter (!seen.contains ·)
-    if new.isEmpty then seen else reachNodes edges fuel (seen ++ new)
-
--- spec FN-6 2b19aadefcab17d0
--- spec FN-6 549124de5248f861
--- spec FN-6 0888c86fc6517fec
--- spec FN-6 52b576ad75051afe
--- spec FN-6 22b538a12d51fbbc
--- spec FN-6 9467d5c464795320
-/-- FN-6 over a program's templates: within every recursive component, each
-argument an edge supplies is admitted at its position, so no recursion
-forms ever more instances; another is rejected at the call or the type that
-supplies it, payload the cycle and the changed argument. -/
-def fn6Faults (nodes : List (InstNode × List Edge)) : List Staged :=
-  let edges (n : InstNode) : List Edge := ((nodes.lookup n)).getD []
-  let fuel := nodes.length + 1
-  nodes.flatMap fun (n, es) =>
-    es.flatMap fun e =>
-      if (reachNodes edges fuel [e.dst]).contains n then
-        e.positioned.filterMap fun (k, a) =>
-          if a.admitted k then none
-          else some (Modules.Stage.semantic, plainRej "FN-6" e.site [n.text, e.dst.text, a.text])
-      else []
+  | _ => []
 
 end Kernel

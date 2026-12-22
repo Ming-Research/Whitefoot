@@ -13,7 +13,8 @@ five parts 13a to 13e that prove them in `Chapter6Statements.lean`; part
   from `ViewOf`.
 - The `LawfulBEq` instances and `mem_dedup` read the composition's
   successors, which `succsOf` deduplicates by `==`; an `Inst`'s is its
-  `DecidableEq`'s, lawful by core's instance.
+  `DecidableEq`'s, lawful by core's instance. `dedup_nodup` shows that
+  `dedup` keeps one copy of each element, for any lawful equality.
 -/
 
 namespace Kernel
@@ -121,6 +122,24 @@ theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] (x : α) (l : List α) :
   unfold Modules.dedup
   rw [mem_foldl_dedup x l []]
   simp
+
+theorem dedup_nodup {α : Type} [BEq α] [LawfulBEq α] (xs : List α) : (Modules.dedup xs).Nodup := by
+  suffices ∀ acc : List α, acc.Nodup →
+      (xs.foldl (fun a x => if a.contains x then a else a ++ [x]) acc).Nodup from
+    this [] (by simp)
+  induction xs with
+  | nil => exact fun _ h => h
+  | cons x xs ih =>
+    intro acc h
+    rw [List.foldl_cons]
+    apply ih
+    split
+    · exact h
+    · rename_i absent
+      refine List.nodup_append.mpr ⟨h, by simp, ?_⟩
+      intro a ha b hb eq
+      have : a = x := eq.trans (List.mem_singleton.mp hb)
+      exact absent (List.contains_iff_mem.mpr (this ▸ ha))
 
 theorem mem_succsOf {pr : Params} {p : Modules.Program} {i j : Inst} :
     j ∈ Modules.succsOf pr p i ↔ ∃ site, Modules.CallStep.inst j site ∈ Modules.callsOf pr p i := by

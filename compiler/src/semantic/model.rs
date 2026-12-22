@@ -1,5 +1,7 @@
 use crate::{BuiltinPreludeId, DeclarationId, NodePath};
 
+pub(crate) use super::cell_content::{CellContent, ExclusiveContent};
+
 mod atomic;
 pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
 
@@ -1038,14 +1040,11 @@ pub(crate) enum CheckedNominalKind {
         variants: Vec<CheckedVariant>,
     },
     /// One pointer whose `inner` lives outside the binding: an owned Box
-    /// cell or a Frozen handle. The release class distinguishes ownership and
-    /// immutable shared storage; both use the ordinary content path support.
+    /// cell or a Frozen handle. The content names which of the two it is;
+    /// both use the ordinary content path support.
     Box {
-        referent: CheckedType,
+        content: CellContent,
         region: Option<DeclarationId>,
-        /// [PROV-6, STOR-3, SHARE-1] release an owned cell or count out a
-        /// frozen handle; only its last handle releases the immutable value.
-        release: CheckedReleaseClass,
     },
     /// An ordinary opaque nominal has no fields or constructor.
     Opaque,
@@ -2292,7 +2291,7 @@ fn selects_readonly_fragment_field(
                     .get(nominal.0 as usize)
                     .map(|nominal| &nominal.kind)
                 {
-                    Some(CheckedNominalKind::Box { referent, .. }) => *referent,
+                    Some(CheckedNominalKind::Box { content, .. }) => content.read(),
                     _ => return false,
                 }
             }
@@ -2529,8 +2528,8 @@ pub(crate) enum CheckedExpression {
         obligation: NodePath,
         target_domain: CheckedTargetDomainObligation,
     },
-    /// [TYPE-9, WIN-3] move an owned path through Box content. The whole root
-    /// is consumed; the selected value survives while the ordered cleanup
+    /// [TYPE-9, WIN-3] move an owned path through Box content or an enum's
+    /// active payload. The whole root is consumed; the selected value survives while the ordered cleanup
     /// releases its residual parts and enclosing cells.
     BoxTake {
         carrier: NodePath,
@@ -2843,7 +2842,7 @@ pub(crate) enum CheckedOwnedTakeCleanup {
     BoxShell {
         path: Vec<CheckedPlaceStep>,
         nominal: NominalId,
-        referent: CheckedType,
+        content: ExclusiveContent,
     },
 }
 
@@ -3583,6 +3582,11 @@ pub(crate) struct CheckedProgramData {
     /// Presentation-only descriptions of guard waits and planned context joins.
     /// Source coordinates are resolved while the canonical tree is retained.
     pub(crate) wait_report_sources: std::collections::HashMap<NodePath, crate::SourceDescription>,
+    /// Under the draft's rules, each goal the new checker proved only in a
+    /// contradictory state, described, by the function it decided, for a
+    /// test [STATE-1].
+    #[cfg(test)]
+    pub(crate) draft_contradictions: Vec<(FunctionId, String)>,
 }
 
 impl CheckedProgramData {
@@ -3899,10 +3903,10 @@ impl FunctionMentions {
                         CheckedOwnedTakeCleanup::BoxShell {
                             path,
                             nominal,
-                            referent,
+                            content,
                         } => {
                             self.types
-                                .extend([CheckedType::Nominal(*nominal), *referent]);
+                                .extend([CheckedType::Nominal(*nominal), content.referent()]);
                             self.steps(path);
                         }
                     }

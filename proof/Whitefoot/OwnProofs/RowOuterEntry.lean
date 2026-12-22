@@ -1,0 +1,705 @@
+import Whitefoot.OwnProofs.EntryOccupancy
+import Whitefoot.OwnProofs.RowEntryHolder
+import Whitefoot.OwnProofs.RowLastBinding
+
+/-!
+# Part L4, block D, part 6c2c (#1576): an outermost entry slot stays filled
+
+A valid reference at the row's end selects a place `q` outside the
+activation, not a constant's and under no reached entry target. Below `q`
+lies an outermost entry target `e` that is a slot `p.below [slots, j]` and no
+pending destination covers. `RowOuterEntryOccupied` asks that the window at
+`p` still count `e` as filled in the store the row leaves.
+
+The proof has two halves.
+
+* Counted on entry. Each binding record of a user reference variable in the
+  row selects places under a place of this activation, a constant, a reached
+  entry target, the state an atomic begin of this node binds, or a target of
+  a reference variable valid on entry (`Traced`): a formation's steps stay
+  under the selection they start from (`fresh_under`), which a parameter's
+  entry target, a binding, a constant, an earlier record of the row or, when
+  the row has not rebound it, a holder valid at the node's entry gives
+  (`formed_traced`). The final selection of the valid holder is its last
+  record's or, with no record, the one it held on entry (`origin_last`). The
+  statement's premises leave only the last kind. That holder's target fits
+  with no exempt place on entry (`frameAgrees`), so the window at `p`, which
+  lies under it, has the shape of [WIN-1], and `e`, present on entry as an
+  entry target, is among its filled slots (`counted`).
+* Kept to the end. The row's end is an event boundary, at which a reached
+  entry target is counted as filled exactly where it was on entry
+  (`EntryOccupancy.occupancy_kept`).
+
+No premise is added; the pending destinations, the output fit and the premise
+that `e` is outermost are not needed.
+-/
+
+namespace Kernel
+namespace OuterEntry
+
+open EntryOccupancy
+
+section Records
+
+/-- `boundSoFar` of an append, read through `List.lookup`. -/
+theorem lookup_append {β : Type} (g : String) (l2 : List (String × β)) :
+    ∀ (l1 : List (String × β)), (l1 ++ l2).lookup g = (l1.lookup g).or (l2.lookup g)
+  | [] => by simp [List.lookup]
+  | (k, v) :: l1 => by
+    cases hk : g == k <;> simp [List.lookup, hk, lookup_append g l2 l1]
+
+theorem lookup_isSome {β : Type} {g : String} :
+    ∀ {l : List (String × β)}, g ∈ l.map Prod.fst → (l.lookup g).isSome = true
+  | [], h => by simp at h
+  | (k, w) :: l, h => by
+    cases hk : g == k
+    · simp only [List.lookup, hk]
+      have rest : g ∈ l.map Prod.fst := by
+        simp only [List.map_cons, List.mem_cons] at h
+        rcases h with eq | mem
+        · simp [eq] at hk
+        · exact mem
+      exact lookup_isSome rest
+    · simp [List.lookup, hk]
+
+/-- A name the bindings so far select from was bound by a record. -/
+theorem lookup_record {act : ActId} {g : String} {o : Option Sel} :
+    ∀ {prior : List RowEvent}, (boundSoFar act prior).lookup g = some o →
+      ∃ ts base, RowEvent.refBind (.binding act g) ts base ∈ prior ∧ recordSel ts base = o
+  | [], h => by simp [boundSoFar] at h
+  | ev :: rest, h => by
+    rw [show ev :: rest = [ev] ++ rest from rfl, boundSoFar_append, lookup_append] at h
+    cases hl : (boundSoFar act rest).lookup g with
+    | some v =>
+      rw [hl] at h
+      have hv : v = o := by simpa using h
+      subst hv
+      obtain ⟨ts, base, mem, eq⟩ := lookup_record hl
+      exact ⟨ts, base, List.mem_cons_of_mem _ mem, eq⟩
+    | none =>
+      rw [hl] at h
+      cases ev with
+      | access _ _ => simp [boundSoFar] at h
+      | refBind r ts base =>
+        cases r with
+        | binding a x =>
+          by_cases ha : a = act
+          · subst ha
+            cases hgx : g == x with
+            | false => simp [boundSoFar, List.lookup, hgx] at h
+            | true =>
+              have gx : g = x := beq_iff_eq.mp hgx
+              subst gx
+              simp [boundSoFar, List.lookup] at h
+              exact ⟨ts, base, List.mem_cons_self, h⟩
+          · simp [boundSoFar, ha] at h
+        | _ => simp [boundSoFar] at h
+
+/-- A record of a binding of the activation enters the bindings so far. -/
+theorem record_mem {act : ActId} {g : String} {ts : List Place} {base : Option Place} :
+    ∀ {prior : List RowEvent}, RowEvent.refBind (.binding act g) ts base ∈ prior →
+      (g, recordSel ts base) ∈ boundSoFar act prior
+  | [], h => by cases h
+  | ev :: rest, h => by
+    rw [show ev :: rest = [ev] ++ rest from rfl, boundSoFar_append]
+    rcases List.mem_cons.mp h with eq | mem
+    · subst eq
+      apply List.mem_append_right
+      simp [boundSoFar]
+    · exact List.mem_append_left _ (record_mem mem)
+
+theorem recordSel_places {ts : List Place} {base : Option Place} {sel : Sel}
+    (h : recordSel ts base = some sel) : sel.places = ts := by
+  cases base with
+  | some b =>
+    simp only [recordSel, Option.some.injEq] at h
+    subst h
+    rfl
+  | none =>
+    rcases ts with _ | ⟨q, _ | ⟨q2, rest⟩⟩
+    · simp [recordSel] at h
+    · simp only [recordSel, Option.some.injEq] at h
+      subst h
+      rfl
+    · simp [recordSel] at h
+
+theorem sel_targets {held : Held} {x : Sel} (h : held.sel? = some x) : held.targets = some x.places := by
+  cases held with
+  | owned => simp [Held.sel?] at h
+  | ref q =>
+    simp only [Held.sel?, Option.some.injEq] at h
+    subst h
+    rfl
+  | range b es =>
+    simp only [Held.sel?, Option.some.injEq] at h
+    subst h
+    rfl
+
+/-- The records before an access whose count does not pass the access's
+are a prefix of the records before it. -/
+theorem prior_prefix {events acc added tail prior tail0 rest : List RowEvent} {a : Access}
+    {v : Option Held} (full : events = (acc ++ added) ++ tail) (start : added = .access a v :: rest)
+    (cut : events = prior ++ tail0)
+    (le : (RowEvent.accesses prior).length ≤ (RowEvent.accesses acc).length) : prior <+: acc := by
+  have eq : prior ++ tail0 = acc ++ (.access a v :: (rest ++ tail)) := by
+    rw [← cut, full, start]
+    simp
+  rcases List.append_eq_append_iff.mp eq with ⟨a', h1, _⟩ | ⟨c', h1, h2⟩
+  · exact ⟨a', h1.symm⟩
+  · cases c' with
+    | nil => exact ⟨[], by simp [h1]⟩
+    | cons y ys =>
+      exfalso
+      have hy : RowEvent.access a v = y := (List.cons.inj h2).1
+      subst hy
+      rw [h1] at le
+      simp [RowEvent.accesses, List.filterMap_append] at le <;> omega
+
+/-- The record at the end of a prefix that leaves a reference at a root:
+the last binding record of the root, or the root's value at the start where
+no record binds it. -/
+theorem origin_last {P : Type} {reach : StrandReach} {start row : Row P} {initial s : Store}
+    {prior : List RowEvent} (path : RowPrefix reach start initial row s prior)
+    (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →
+      (value.bind Held.targets).isNone = true)
+    {r : Root} {held : Held} {ts : List Place} (hr : s.root? r = some held) (ht : held.targets = some ts) :
+    (initial.root? r = some held ∧ ¬ BindsRoot r prior) ∨ RowEvent.refBind r ts held.base ∈ prior := by
+  induction path with
+  | entry => exact .inl ⟨hr, fun ⟨_, _, h⟩ => by cases h⟩
+  | @step row₁ s₁ acc₁ a₁ added₁ next₁ t₁ prev step ih =>
+    have before := fun a value (h : RowEvent.access a value ∈ acc₁) =>
+      claims a value (List.mem_append.mpr (.inl h))
+    have here := fun a value (h : RowEvent.access a value ∈ added₁) =>
+      claims a value (List.mem_append.mpr (.inr h))
+    by_cases hb : BindsRoot r added₁
+    · obtain ⟨ts', base', hm⟩ := hb
+      obtain ⟨_, place, _⟩ := step.binding_write hm
+      refine .inr (List.mem_append.mpr (.inr ?_))
+      cases step with
+      | write ha hd hp =>
+        rw [place, Store.put_root] at hp
+        rw [← Option.some.inj hp, Store.root?_setRoot_self] at hr
+        obtain rfl := Option.some.inj hr
+        rw [place]
+        simp [RowEvent.ofWrite, ht]
+      | read => simp at hm
+      | consume => simp at hm
+      | claim => simp at hm
+    · rcases step.reference_origin here hr ht with old | new
+      · rcases ih before old with ⟨init, free⟩ | rec
+        · refine .inl ⟨init, ?_⟩
+          rintro ⟨ts', base', hm⟩
+          rcases List.mem_append.mp hm with h1 | h2
+          · exact free ⟨ts', base', h1⟩
+          · exact hb ⟨ts', base', h2⟩
+        · exact .inr (List.mem_append.mpr (.inl rec))
+      · exact .inr (List.mem_append.mpr (.inr new))
+
+end Records
+
+section Steps
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- One step of a selection selects places under the places it starts
+from, the referent step aside. -/
+theorem sel_under {tc : TypeCells Ty} {val : Valuation} {st : Store} {x z : Sel} {a : StepR Ty}
+    (h : selStep tc val st x a = some z) (nd : a ≠ .deref) :
+    ∀ q ∈ z.places, ∃ y ∈ x.places, y.covers q = true := by
+  intro q hq
+  have slots (sub : Subscript) (b : Place) (hd c : Nat) (offs : List Nat)
+      (mem : q ∈ slotPlaces sub b hd c offs) : b.covers q = true := by
+    obtain ⟨k, _, rfl⟩ := List.mem_map.mp mem
+    exact ov_covers_below _ _
+  cases x with
+  | one b =>
+    refine ⟨b, List.mem_singleton_self b, ?_⟩
+    cases a with
+    | deref => exact absurd rfl nd
+    | field i =>
+      simp only [selStep, Option.some.injEq] at h
+      subst h
+      simp only [Sel.places, List.mem_singleton] at hq
+      subst hq
+      exact ov_covers_below _ _
+    | payload _ i =>
+      simp only [selStep, Option.some.injEq] at h
+      subst h
+      simp only [Sel.places, List.mem_singleton] at hq
+      subst hq
+      exact ov_covers_below _ _
+    | measure i =>
+      simp only [selStep, Option.some.injEq] at h
+      subst h
+      simp only [Sel.places, List.mem_singleton] at hq
+      subst hq
+      exact ov_covers_below _ _
+    | index t i =>
+      cases desc : descriptor st b with
+      | none => simp [selStep, desc] at h
+      | some triple =>
+        obtain ⟨n, hh, c⟩ := triple
+        simp [selStep, desc, slotPlaces] at h
+        subst h
+        simp only [Sel.places, List.mem_singleton] at hq
+        subst hq
+        exact ov_covers_below _ _
+    | range t lo hi =>
+      cases desc : descriptor st b with
+      | none => simp [selStep, desc] at h
+      | some triple =>
+        obtain ⟨n, hh, c⟩ := triple
+        simp [selStep, desc] at h
+        subst h
+        exact slots _ _ _ _ _ hq
+    | page t k =>
+      cases desc : descriptor st b with
+      | none => simp [selStep, desc] at h
+      | some triple =>
+        obtain ⟨n, hh, c⟩ := triple
+        simp [selStep, desc] at h
+        subst h
+        exact slots _ _ _ _ _ hq
+    | segAll t =>
+      cases desc : descriptor st b with
+      | none => simp [selStep, desc] at h
+      | some triple =>
+        obtain ⟨n, hh, c⟩ := triple
+        simp [selStep, desc] at h
+        subst h
+        exact slots _ _ _ _ _ hq
+    | part t w =>
+      cases desc : descriptor st b with
+      | none => simp [selStep, desc] at h
+      | some triple =>
+        obtain ⟨n, hh, c⟩ := triple
+        simp [selStep, desc] at h
+        subst h
+        exact slots _ _ _ _ _ hq
+    | segment t i =>
+      cases desc : descriptor st b with
+      | none =>
+        cases hv : st.get? b with
+        | none => simp [selStep, hv, desc] at h
+        | some v => cases v <;> simp [selStep, hv, desc] at h
+      | some triple =>
+        obtain ⟨n, hh, c⟩ := triple
+        cases hv : st.get? b with
+        | none => simp [selStep, hv, desc] at h
+        | some v =>
+          cases v with
+          | owned w =>
+            cases ext : tc.segmentExtent t w (val i) with
+            | none => simp [selStep, hv, desc, ext] at h
+            | some pr =>
+              obtain ⟨lo, hi⟩ := pr
+              simp [selStep, hv, desc, ext] at h
+              subst h
+              exact slots _ _ _ _ _ hq
+          | ref _ => simp [selStep, hv, desc] at h
+          | range _ _ => simp [selStep, hv, desc] at h
+  | elems b es =>
+    cases a with
+    | deref => exact absurd rfl nd
+    | index t i =>
+      simp only [selStep] at h
+      obtain ⟨p', hp', rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [Sel.places, List.mem_singleton] at hq
+      subst hq
+      exact ⟨q, List.mem_of_getElem? hp', ov_covers_refl q⟩
+    | range t lo hi =>
+      simp only [selStep, Option.some.injEq] at h
+      subst h
+      exact ⟨q, List.mem_of_mem_drop (List.mem_of_mem_take hq), ov_covers_refl q⟩
+    | _ => simp [selStep] at h
+
+/-- A checked formation step selects places under the places it starts
+from: a referent step does not pass the parent's check. -/
+theorem step_under {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt : Root → Option Ty}
+    {x z : Sel} {a : StepR Ty} (h : RowEdit.freshStep tc val s rt x a = some z) :
+    ∀ q ∈ z.places, ∃ y ∈ x.places, y.covers q = true := by
+  unfold RowEdit.freshStep formationStep at h
+  split at h
+  · rename_i parent
+    split at h
+    · refine sel_under h ?_
+      rintro rfl
+      cases x <;> simp [RowEdit.parentFits] at parent
+    · contradiction
+  · contradiction
+
+/-- The checked steps of a formation select places under the places of the
+selection they start from. -/
+theorem fresh_under {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt : Root → Option Ty} :
+    ∀ (ss : List (StepR Ty)) (start : Option Sel) {z : Sel},
+      ss.foldl (fun o a => o.bind fun y => RowEdit.freshStep tc val s rt y a) start = some z →
+      ∃ x, start = some x ∧ ∀ q ∈ z.places, ∃ y ∈ x.places, y.covers q = true
+  | [], start, z, h => ⟨z, h, fun q hq => ⟨q, hq, ov_covers_refl q⟩⟩
+  | a :: ss, start, z, h => by
+    rw [List.foldl_cons] at h
+    obtain ⟨x', next, under⟩ := fresh_under ss _ h
+    obtain ⟨x, init, adv⟩ := Option.bind_eq_some_iff.mp next
+    refine ⟨x, init, fun q hq => ?_⟩
+    obtain ⟨y, hy, c⟩ := under q hq
+    obtain ⟨y0, hy0, c0⟩ := step_under adv y hy
+    exact ⟨y0, hy0, ov_covers_trans c0 c⟩
+
+end Steps
+
+section Run
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- What a place an access may select or a record may bind lies under: a
+place of this activation, a constant, a reached entry target, the state an
+atomic begin of this node binds, or a target of a reference variable valid
+on entry. -/
+def Traced (d : RowContext C P Ty) (q : Place) : Prop :=
+  outsideAct d.f.act q = false ∨
+  (∃ c, q.root = .constant c) ∨
+  (∃ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers q = true) ∨
+  ((∃ o, q.root = .state o) ∧ d.node.beginsAtomic = true) ∨
+  (∃ g ∈ d.input.holders, g.invalid = none ∧ ∃ held, d.m.store.root? (.binding d.f.act g.name) = some held ∧
+    ∃ t ∈ held.targets.getD [], t.covers q = true)
+
+theorem Traced.mono {d : RowContext C P Ty} {y q : Place} (h : Traced d y) (c : y.covers q = true) :
+    Traced d q := by
+  have same : q.root = y.root := (ov_covers_iff.mp c).1
+  rcases h with h | ⟨k, hk⟩ | ⟨z, hz, zc⟩ | ⟨⟨o, ho⟩, hb⟩ | ⟨g, gm, gv, held, hr, t, ht, tc'⟩
+  · left
+    unfold outsideAct at h ⊢
+    rw [same]
+    exact h
+  · exact .inr (.inl ⟨k, same.trans hk⟩)
+  · exact .inr (.inr (.inl ⟨z, hz, ov_covers_trans zc c⟩))
+  · exact .inr (.inr (.inr (.inl ⟨⟨o, same.trans ho⟩, hb⟩)))
+  · exact .inr (.inr (.inr (.inr ⟨g, gm, gv, held, hr, t, ht, ov_covers_trans tc' c⟩)))
+
+/-- Every binding record of a user reference variable among `acc` selects
+traced places. -/
+def RecordsTraced (d : RowContext C P Ty) (acc : List RowEvent) : Prop :=
+  ∀ r ts base, RowEvent.refBind (.binding d.f.act r) ts base ∈ acc → machineName r = false →
+    ∀ q ∈ ts, Traced d q
+
+/-- The target of a reference variable valid on entry is typed and fits
+with no exempt place. -/
+theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.input.holders)
+    (gv : g.invalid = none) {held : Held} (hr : d.m.store.root? (.binding d.f.act g.name) = some held)
+    {t : Place} (ht : t ∈ held.targets.getD []) :
+    ∃ U, typedAt d.R.tc d.m.store (RowKept.startTy d) U t = true ∧
+      holdsFitExcept d.R.tc d.m.store U t [] = true := by
+  obtain ⟨held', ts, hr', _, _, _, _, fits⟩ := holder_of_frameAgrees d.agrees gm gv
+  rw [hr] at hr'
+  obtain rfl := Option.some.inj hr'
+  have agree := d.agrees
+  simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
+  have typed := List.all_eq_true.mp agree.1.2.1.2.2 g gm
+  simp only [gv, Option.isSome_none, Bool.false_or] at typed
+  unfold heldFits at fits
+  unfold holderTyped at typed
+  split at fits
+  · rename_i u decl
+    simp only [decl] at typed
+    exact target_fit hr typed fits ht
+  · contradiction
+
+/-- An outermost entry slot under the target of a reference variable valid
+on entry is counted as filled on entry: the window it is a slot of lies
+under that target, whose fit gives it the shape of [WIN-1], and the slot
+holds a value. -/
+theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
+    (he : p.below [Layout.slots, j] ∈ rowHoles d.m.store d.b d.f.act [])
+    (src : ∃ g ∈ d.input.holders, g.invalid = none ∧ ∃ held,
+      d.m.store.root? (.binding d.f.act g.name) = some held ∧ ∃ t ∈ held.targets.getD [], t.covers q = true)
+    (qe : q.covers (p.below [Layout.slots, j]) = true) (ne : q ≠ p.below [Layout.slots, j])
+    (nonconst : ∀ x, q.root ≠ .constant x) :
+    slotFilled d.R.tc d.m.store (RowKept.startTy d) (p.below [Layout.slots, j]) = true := by
+  obtain ⟨g, gm, gv, held, hr, t, ht, tq⟩ := src
+  obtain ⟨U, typed, fit⟩ := held_fit_typed d gm gv hr ht
+  have troot : q.root = t.root := (ov_covers_iff.mp tq).1
+  obtain ⟨u, root, walk⟩ := typed_walk typed (fun c h => nonconst c (troot.trans h))
+  refine filled_under d he root walk fit (ov_covers_trans tq qe) ?_
+  rintro rfl
+  exact ne (covers_antisymm qe tq)
+
+/-- The root of a formed place is a slot path's (`slotRootTyped`). -/
+theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}
+    (bound : name ∈ e.boundRefs) {p : RPlace Ty} (place : e.formedPlace d.context name = some p) :
+    ∃ p0 : RPlace Ty, slotRootTyped d.b p0 = true ∧ p0.root = p.root := by
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  cases e with
+  | formRef x q =>
+    have eq : name = x := by simpa [Ev.boundRefs] using bound
+    have ep : q = p := by simpa [Ev.formedPlace, eq] using place
+    subst p
+    simp only [evTyped] at typed
+    split at typed
+    · simp only [Bool.and_eq_true] at typed
+      exact ⟨q, typed.1, rfl⟩
+    · contradiction
+  | formRange x base lo hi =>
+    have eq : name = x := by simpa [Ev.boundRefs] using bound
+    cases ht : d.context.body.placeTy d.context.tc base with
+    | none => simp [Ev.formedPlace, eq, ht] at place
+    | some t =>
+      have ep : base.extend [.range t lo hi] = p := by simpa [Ev.formedPlace, eq, ht] using place
+      subst p
+      simp only [evTyped] at typed
+      split at typed
+      · simp only [Bool.and_eq_true] at typed
+        exact ⟨_, (slot_path_typed typed.1 (by simp [RPlace.extend, StepR.isSlot])).1, rfl⟩
+      · contradiction
+  | selectRef q tag bs =>
+    obtain ⟨⟨y, i⟩, _, eqp⟩ := Option.map_eq_some_iff.mp place
+    have ep : q.extend [.payload tag i] = p := eqp
+    subst p
+    simp only [evTyped, Bool.and_eq_true] at typed
+    have checks := typed.2
+    split at checks
+    · simp only [Bool.and_eq_true] at checks
+      exact ⟨q, checks.1, rfl⟩
+    · contradiction
+  | _ => simp [Ev.boundRefs] at bound
+
+/-- A name an earlier event of the node binds has a capture. -/
+theorem captures_isSome (d : RowContext C P Ty) {pre : List (Ev Ty)} {name : String}
+    (h : name ∈ pre.flatMap Ev.boundRefs) : ((d.captures pre).refs.lookup name).isSome = true := by
+  have names := nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
+  apply lookup_isSome
+  have hm : name ∈ (nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre).map
+      RefCapture.name := by
+    rw [names]
+    exact h
+  simpa [CaptureState.refs, nodeCaptures, RowRun.captures, List.map_map, Function.comp_def] using hm
+
+/-- A selection a binder of the node is formed with is traced, where the
+records before the event are: its steps stay under where it starts
+(`fresh_under`), at a reached parameter's entry target, a binding or a
+constant, or through a reference variable, which an earlier record of the
+row binds or, unbound so far, holds what it held valid on entry. -/
+theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : RecordsTraced d acc)
+    {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
+    (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
+    (sub : ∀ ev ∈ prior, ev ∈ acc) {name : String} (bound : name ∈ e.boundRefs) {p : RPlace Ty} {sel : Sel}
+    (place : e.formedPlace d.context name = some p)
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      (boundSoFar d.f.act prior) p = some sel) :
+    ∀ q ∈ sel.places, Traced d q := by
+  have he : e ∈ d.node.evs := by simp [split]
+  obtain ⟨ready, _⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d) split) bound place
+  have nd := RowBinding.fresh_suffix fresh
+  obtain ⟨p0, typed0, root0⟩ := formed_root d he bound place
+  cases ref : holderOf d.context p with
+  | none =>
+    have plain : .deref ∉ p.steps := by simpa [writtenSteps, ref] using nd
+    unfold RowEdit.fresh at fresh
+    rw [RowBinding.direct_resolution plain] at fresh
+    obtain ⟨x, root, under⟩ := fresh_under p.steps _ fresh
+    intro q hq
+    obtain ⟨y, hy, cover⟩ := under q hq
+    refine Traced.mono ?_ cover
+    cases hr : p.root with
+    | refParam y' =>
+      rw [hr] at root root0
+      have start : rootSel d.m.store d.f.act (.refParam y') = some x := by
+        simpa only [formationStore, rootSel, Store.root?_setRoot_self] using root
+      simp only [slotRootTyped, root0, Bool.and_eq_true, beq_iff_eq] at typed0
+      obtain ⟨row, mode⟩ := typed0
+      obtain ⟨⟨y'', t'', m''⟩, found, meq⟩ := Option.map_eq_some_iff.mp mode
+      have hname : y'' = y' := by simpa using List.find?_some found
+      have hm : m'' = .ref := meq
+      subst hname
+      subst hm
+      have hp := List.mem_of_find?_eq_some found
+      refine .inr (.inr (.inl ⟨y, ?_, ov_covers_refl y⟩))
+      apply List.mem_append_right
+      exact List.mem_flatMap.mpr ⟨_, hp, by simpa [row] using rootSel_targets start y hy⟩
+    | binding x0 =>
+      rw [hr] at root
+      simp only [rootSel, Option.some.injEq] at root
+      subst x
+      simp only [Sel.places, List.mem_singleton] at hy
+      subst hy
+      exact .inl (by simp [outsideAct, Place.binding])
+    | constant c =>
+      rw [hr] at root
+      simp only [rootSel, Option.some.injEq] at root
+      subst x
+      simp only [Sel.places, List.mem_singleton] at hy
+      subst hy
+      exact .inr (.inl ⟨c, rfl⟩)
+    | state o =>
+      rw [hr] at root0
+      simp [slotRootTyped, root0] at typed0
+  | some name' =>
+    obtain ⟨g, found, valid⟩ := ready.1 name' ref
+    have named : g.name = name' := by simpa using List.find?_some found
+    subst name'
+    obtain ⟨ss, rfl, isRef⟩ := RowBinding.holder_shape ref
+    have user : machineName g.name = false := by
+      obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
+      apply RowOccupied.declared_user names (List.mem_of_getElem? d.body)
+      change d.b.isRef g.name = true at isRef
+      cases hd : d.b.decl? g.name with
+      | none => simp [Body.isRef, hd] at isRef
+      | some _ => rfl
+    cases lk : (boundSoFar d.f.act prior).lookup g.name with
+    | some o =>
+      cases o with
+      | none =>
+        have suffix : ss.foldl (fun o b => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s
+            (d.R.rootTy d.st.frames s) y b) none = some sel := by
+          simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, lk] using fresh
+        obtain ⟨_, bad, _⟩ := fresh_under ss none suffix
+        cases bad
+      | some x =>
+        have suffix : ss.foldl (fun o b => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s
+            (d.R.rootTy d.st.frames s) y b) (some x) = some sel := by
+          simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, lk] using fresh
+        obtain ⟨ts, base, rec, pick⟩ := lookup_record lk
+        have places := recordSel_places pick
+        obtain ⟨x', hx', under⟩ := fresh_under ss (some x) suffix
+        obtain rfl := Option.some.inj hx'
+        intro q hq
+        obtain ⟨y, hy, cover⟩ := under q hq
+        exact Traced.mono (ih g.name ts base (sub _ rec) user y (by rw [← places]; exact hy)) cover
+    | none =>
+      cases hs : (s.root? (.binding d.f.act g.name)).bind Held.sel? with
+      | none =>
+        have suffix : ss.foldl (fun o b => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s
+            (d.R.rootTy d.st.frames s) y b) none = some sel := by
+          simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, lk, hs] using fresh
+        obtain ⟨_, bad, _⟩ := fresh_under ss none suffix
+        cases bad
+      | some x =>
+        have suffix : ss.foldl (fun o b => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s
+            (d.R.rootTy d.st.frames s) y b) (some x) = some sel := by
+          simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, lk, hs] using fresh
+        obtain ⟨held, hheld, hsel⟩ := Option.bind_eq_some_iff.mp hs
+        have targets := sel_targets hsel
+        have init : d.m.store.root? (.binding d.f.act g.name) = some held := by
+          obtain ⟨_, _, row, path, _⟩ := id cut
+          rcases RowPrefix.reference_origin path (d.cut_claims cut) hheld targets with init | rec
+          · exact init
+          · have bound' := lookup_isSome (List.mem_map.mpr ⟨_, record_mem rec, rfl⟩)
+            rw [lk] at bound'
+            cases bound'
+        have pos := d.position_of_boundary pre s prior cut
+        have hin : (d.captures pre).input = pre.foldl (fun st e => (evStep d.context st e).1) d.input :=
+          pos.2.2.1
+        have gmem : g ∈ (pre.foldl (fun st e => (evStep d.context st e).1) d.input).holders := by
+          rw [← hin]
+          exact List.mem_of_find?_eq_some found
+        have free : g.name ∉ pre.flatMap refWrites := by
+          intro hw
+          obtain ⟨e', he', hw'⟩ := List.mem_flatMap.mp hw
+          unfold refWrites at hw'
+          rcases List.mem_append.mp hw' with hb | ha
+          · have inPre : g.name ∈ pre.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e', he', hb⟩
+            have inNode : g.name ∈ d.node.evs.flatMap Ev.boundRefs := by
+              rw [split, List.flatMap_append]
+              exact List.mem_append_left _ inPre
+            have eqLk := ((rowPrefixBindings C P Ty d).2 pre s prior cut).1 g.name inNode
+            rw [lk] at eqLk
+            have isSome := captures_isSome d inPre
+            rw [← eqLk] at isSome
+            cases isSome
+          · cases e' with
+            | atomicBegin y q0 g0 =>
+              have whole := d.toRowRun.atomic_only
+                (show Ev.atomicBegin y q0 g0 ∈ d.node.evs by rw [split]; exact List.mem_append_left _ he')
+              rw [split] at whole
+              have h1 := List.length_pos_of_mem he'
+              have h2 := congrArg List.length whole
+              simp only [List.length_append, List.length_cons, List.length_nil] at h2
+              omega
+            | _ => simp at ha
+        have gin := EntryHolder.earlier_of_unbound (h := g) (input := d.input) d.context pre free valid gmem
+        obtain ⟨x', hx', under⟩ := fresh_under ss (some x) suffix
+        obtain rfl := Option.some.inj hx'
+        intro q hq
+        obtain ⟨y, hy, cover⟩ := under q hq
+        exact .inr (.inr (.inr (.inr ⟨g, gin, valid, held, init, y, by rw [targets]; exact hy, cover⟩)))
+
+/-- Every binding record of a user reference variable in the row selects
+traced places, by induction over the row's accesses: the source records
+read only the records before their event. -/
+theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
+  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+    d.store d.events d.ctl d.result (fun _ acc => RecordsTraced d acc)
+    (fun _ _ _ mem => absurd mem List.not_mem_nil) ?_
+  intro row u0 acc a added next t path step rest ih
+  intro r ts base mem user q hq
+  rcases List.mem_append.mp mem with old | new
+  · exact ih r ts base old user q hq
+  rcases (rowPrefixBindings C P Ty d).1.2 ⟨row, u0, acc, a, added, next, t, path, step, rest⟩ _ ts base new with
+    transfer | atomic | ⟨pre, e, post, i, name, split, slot, _, source⟩
+  · simp [d.source_not_transfer user ts base] at transfer
+  · obtain ⟨y, q0, g0, last, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape atomic
+    rw [List.mem_singleton.mp hq]
+    exact .inr (.inr (.inr (.inl ⟨⟨o, rfl⟩, List.any_eq_true.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩⟩)))
+  · unfold RowAccess.sourceAt at source
+    obtain ⟨lower, index, _, s', sel, reads, snap, capture, pick⟩ := source
+    obtain ⟨s, prior, before⟩ := d.boundary_exists pre ⟨e :: post, split.symm⟩
+    have pos := d.position_of_boundary pre s prior before
+    have snap0 : d.snapshot (d.captures pre).accesses = some s := pos.2.2.2.1
+    have eqs : s' = s := Option.some.inj (snap.symm.trans snap0)
+    subst s'
+    have bound : name ∈ e.boundRefs := List.mem_of_getElem? slot
+    obtain ⟨p, sel', reads', place, capture', _, _, _, _, fresh⟩ :=
+      (((rowPrefixBindings C P Ty d).2 pre s prior before).2 e post split) name bound
+    have eqSel : sel' = sel := congrArg (fun x : Store × Sel × List (Nat × Place) => x.2.1)
+      (Option.some.inj (capture'.symm.trans capture))
+    subst sel'
+    obtain ⟨tail, hfull⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
+    obtain ⟨v, rest', hadd⟩ := step.starts
+    obtain ⟨_, _, row0, path0, rest0⟩ := id before
+    obtain ⟨tail0, h0⟩ := own_execRow_extends _ _ _ _ _ _ _ rest0
+    have lo : (d.captures pre).accesses + e.boundRefs.length ≤ (d.captures (pre ++ [e])).accesses := lower
+    have idx : (RowEvent.accesses acc).length =
+        (d.captures (pre ++ [e])).accesses - e.boundRefs.length + i := index
+    have cnt : (d.captures pre).accesses = (RowEvent.accesses prior).length := pos.2.1
+    have pref := prior_prefix hfull hadd h0 (by omega)
+    rw [← recordSel_places pick] at hq
+    exact formed_traced d ih split before (fun ev h => pref.subset h) bound place fresh q hq
+
+/-- Each place a valid output holder selects at the row's end is traced:
+its binding is its last record's, or what it held on entry when the row
+records none, and then it was valid on entry (`rowEntryHolder`). -/
+theorem target_traced (d : RowContext C P Ty) {h : Holder Ty} {w : RowSelection Ty}
+    (mem : h ∈ d.output.holders) (valid : h.invalid = none)
+    (selected : RowSelected d.toRowRun h d.store d.events w) : ∀ q ∈ w.targets, Traced d q := by
+  intro q hq
+  obtain ⟨_, _, row, path, _⟩ := d.finalBoundary
+  rcases origin_last path (d.cut_claims d.finalBoundary) selected.root selected.places with
+    ⟨init, free⟩ | rec
+  · exact .inr (.inr (.inr (.inr ⟨h, rowEntryHolder C P Ty d h mem valid free, valid, w.held, init, q,
+      by rw [selected.places]; exact hq, ov_covers_refl q⟩)))
+  · exact records_traced d h.name w.targets w.held.base rec (d.output_user mem) q hq
+
+end Run
+end OuterEntry
+
+open EntryOccupancy OuterEntry in
+/-- Part 6c2c (#1576): an outermost entry slot under a larger selection
+outside the activation that no pending destination covers counts as filled
+after the row. -/
+theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
+  intro C P Ty instCode instEq d h w mem valid selected _
+  dsimp only
+  intro q hq outside nonconst notUnder e he qe ne _ _
+  rcases target_traced d mem valid selected q hq with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ | ⟨⟨o, ho⟩, hb⟩ | src
+  · rw [outside] at h1
+    cases h1
+  · exact absurd hc (nonconst c)
+  · rw [notUnder z hz] at zc
+    cases zc
+  · have eroot : e.root = .state o := (ov_covers_iff.mp qe).1.trans ho
+    have hb' := (d.toRowRun.entry_state he eroot).2.1
+    rw [hb] at hb'
+    cases hb'
+  · rcases slot_cases (tc := d.R.tc) e with filled | ⟨p, j, rfl⟩
+    · exact filled _ _
+    · rw [occupancy_kept d d.finalBoundary he]
+      exact counted d he src qe ne nonconst
+
+end Kernel

@@ -1,0 +1,10 @@
+fn need_some(p: Option<u64>) -> result: unit pure contract {
+  requires p is Some;
+} {
+  return unit;
+}
+
+fn probe(p: Option<u64>) -> result: unit pure {
+  need_some(p: p);
+  return unit;
+}
