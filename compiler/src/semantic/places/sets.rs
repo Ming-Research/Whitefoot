@@ -12,7 +12,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::compare::{Comparison, KeptRoot, KeptStep, Meeting};
-use super::{PlaceRoot, PlaceStep, ResolvedPlace};
+use super::{CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace};
 use crate::semantic::model::BindingId;
 use crate::semantic::place_graph::{Chain, Fold, Pairing, PlaceGraph, PlaceId, Side};
 
@@ -299,6 +299,33 @@ impl Places {
         })
     }
 
+    /// Every root storage below these places may be rooted at: each path's
+    /// root and the atomic roots that share its storage [SHARE-2].
+    pub(crate) fn reached_roots(&self) -> Vec<PlaceRoot> {
+        self.read(Vec::new(), |kept, id| {
+            let mut seen = HashSet::new();
+            kept.graph
+                .roots(id)
+                .into_iter()
+                .flat_map(|root| {
+                    let aliases = kept.aliases.get(root.aliases as usize);
+                    std::iter::once(root.root).chain(
+                        aliases
+                            .into_iter()
+                            .flatten()
+                            .map(|binding| PlaceRoot::Binding(*binding)),
+                    )
+                })
+                .filter(|root| seen.insert(*root))
+                .collect()
+        })
+    }
+
+    /// The first place in the set's order.
+    pub(crate) fn leading(&self) -> Option<ResolvedPlace> {
+        self.covering().into_iter().next()
+    }
+
     /// The distinct steps of the paths.
     pub(crate) fn steps(&self) -> Vec<PlaceStep> {
         self.read(Vec::new(), |kept, id| {
@@ -309,6 +336,83 @@ impl Places {
                 .map(|kept| kept.step)
                 .filter(|step| seen.insert(*step))
                 .collect()
+        })
+    }
+
+    /// The superseded selectors of the paths, as their original class.
+    pub(crate) fn superseded_captures(&self) -> Vec<(CaptureId, CapturedTerm)> {
+        self.steps()
+            .into_iter()
+            .filter_map(PlaceStep::superseded_index)
+            .collect()
+    }
+
+    /// The set with every selector `superseded` lists no longer spelled.
+    pub(crate) fn superseding(&self, superseded: &[(Option<CaptureId>, CapturedTerm)]) -> Self {
+        if superseded.is_empty() {
+            return self.clone();
+        }
+        self.map(|step| {
+            superseded
+                .iter()
+                .fold(step, |step, (capture, term)| step.superseding(*capture, *term))
+        })
+    }
+
+    /// Whether each place provably is some place of `other`.
+    pub(crate) fn each_among(&self, other: &Self) -> bool {
+        // One node for the values that provably are one, whatever a later
+        // write did to their spelling.
+        let one_value = |value: CapturedValue| CapturedValue {
+            term: match value.term {
+                CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
+                CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
+                term => term,
+            },
+            ..value
+        };
+        let identified = |places: &Self| {
+            places.map(|step| match step {
+                PlaceStep::Index(value) => PlaceStep::Index(one_value(value)),
+                PlaceStep::Page(value) => PlaceStep::Page(one_value(value)),
+                PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
+                    start: one_value(range.start),
+                    end: one_value(range.end),
+                }),
+                step => step,
+            })
+        };
+        let known = |places: &Self| {
+            places
+                .steps()
+                .into_iter()
+                .flat_map(PlaceStep::captured)
+                .all(|value| value.provably_same(value))
+        };
+        if identified(self) == identified(other) && known(self) {
+            return true;
+        }
+        let others = other.list(Listing::Judgment);
+        self.list(Listing::Judgment).iter().all(|place| {
+            others.iter().any(|other| {
+                other.root == place.root && other.contains(place) && place.contains(other)
+            })
+        })
+    }
+
+    /// Where the whole storage of `root` stands in the set's order, when it
+    /// is one of the places.
+    pub(crate) fn whole(&self, root: PlaceRoot) -> Option<Vec<u32>> {
+        self.read(None, |kept, id| {
+            kept.graph
+                .arms(id)
+                .into_iter()
+                .position(|arm| {
+                    kept.graph.last(arm).is_none()
+                        && kept.graph.roots(arm).iter().any(|one| one.root == root)
+                })
+                .and_then(|at| u32::try_from(at).ok())
+                .map(|at| vec![at])
         })
     }
 

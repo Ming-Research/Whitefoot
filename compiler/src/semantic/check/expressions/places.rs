@@ -23,9 +23,10 @@ use super::super::super::model::{
     IntegerType, NominalId,
 };
 use super::super::super::places::{
-    CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, WindowPart,
+    CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, Places, ResolvedPlace, WindowPart,
 };
 use super::super::references::{OWN1_ROOTED_CONSUME, ReferenceSelection, WIN3_NO_TAKE};
+use super::super::separations::BindingNames;
 use super::super::write_admission::WriteAdmission;
 
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
@@ -33,7 +34,7 @@ use super::{PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 struct CheckerPlaceNames<'a, 'unit> {
     types: &'a TypeContext<'unit>,
-    bindings: &'a HashMap<DeclarationId, LocalBinding>,
+    bindings: &'a dyn BindingNames,
 }
 
 impl crate::semantic::place_render::PlaceNames for CheckerPlaceNames<'_, '_> {
@@ -287,7 +288,7 @@ impl<'unit> Checker<'_, 'unit> {
                 )?,
             );
         }
-        for member in &place.resolved.members {
+        for member in place.resolved.members.covering() {
             // [DIAG-1] a move through `^` is OWN-1's and an element take
             // WIN-3's; SHARE-1 owns the remaining explicit non-copy consumes.
             if options.explicit_move
@@ -296,27 +297,30 @@ impl<'unit> Checker<'_, 'unit> {
                 && !self.place_has_element_step(node)?
                 && self
                     .types
-                    .frozen_member_on_resolved_path(check_context, member, bindings)?
+                    .frozen_member_on_resolved_path(check_context, &member, bindings)?
                     .is_some()
             {
                 return self.frozen_consume_issue(node);
             }
             if options.explicit_move {
                 self.types
-                    .reject_shared_read_write(node, member, bindings)?;
+                    .reject_shared_read_write(node, &member, bindings)?;
             }
-            self.check_commit_place_live(member, use_node, false)?;
         }
+        self.check_commit_places_live(&place.resolved.members, use_node)?;
         // [OP-15, MSR-1] a measure is a read-only `own u64` member of the
         // measured place: it reads that place's descriptor storage and
         // nothing below it, so it is neither a copy nor an affine use of the
         // value itself.
         if let Some(measure) = place.measure {
             let mut effects = EffectSet::NONE;
-            for member in &place.resolved.members {
-                for path in self.effect_paths_for_descriptor(use_node, member, bindings, measure)? {
-                    effects.add_read(path);
-                }
+            for path in self.effect_paths_for_descriptor(
+                use_node,
+                &place.resolved.members,
+                bindings,
+                measure,
+            )? {
+                effects.add_read(path);
             }
             let (binding, path, proof_base) = self
                 .types
@@ -345,15 +349,10 @@ impl<'unit> Checker<'_, 'unit> {
                     reference: None,
                     reference_value: false,
                     effects,
-                    accesses: place
-                        .resolved
-                        .members
-                        .into_iter()
-                        .map(|place| PlaceAccess {
-                            place,
-                            selected: true,
-                        })
-                        .collect(),
+                    accesses: vec![PlaceAccess {
+                        place: place.resolved.members,
+                        selected: true,
+                    }],
                 });
             }
             return Ok(TypedExpression {
@@ -370,15 +369,10 @@ impl<'unit> Checker<'_, 'unit> {
                 reference: None,
                 reference_value: false,
                 effects,
-                accesses: place
-                    .resolved
-                    .members
-                    .into_iter()
-                    .map(|place| PlaceAccess {
-                        place,
-                        selected: true,
-                    })
-                    .collect(),
+                accesses: vec![PlaceAccess {
+                    place: place.resolved.members,
+                    selected: true,
+                }],
             });
         }
         let read_out = !copy
@@ -475,10 +469,8 @@ impl<'unit> Checker<'_, 'unit> {
             }
         }
         let mut effects = EffectSet::NONE;
-        for member in &place.resolved.members {
-            for path in self.effect_paths_for_place(use_node, member, bindings)? {
-                effects.add_read(path);
-            }
+        for path in self.effect_paths_for_place(use_node, &place.resolved.members, bindings)? {
+            effects.add_read(path);
         }
         let expression = if read_out {
             let (binding, path, proof_base) = self
@@ -503,15 +495,10 @@ impl<'unit> Checker<'_, 'unit> {
             reference: None,
             reference_value: false,
             effects,
-            accesses: place
-                .resolved
-                .members
-                .into_iter()
-                .map(|place| PlaceAccess {
-                    place,
-                    selected: true,
-                })
-                .collect(),
+            accesses: vec![PlaceAccess {
+                place: place.resolved.members,
+                selected: true,
+            }],
         })
     }
 
@@ -702,7 +689,10 @@ impl<'unit> Checker<'_, 'unit> {
                 ty: local.ty,
                 consume_root: false,
             },
-            resolved: ResolvedPlaceSet::one(ResolvedPlace::binding(local.binding)),
+            resolved: ResolvedPlaceSet::one(
+                &self.types.places,
+                ResolvedPlace::binding(local.binding),
+            ),
             nodrop_owner: None,
             measure: None,
             range_referent: false,
@@ -972,14 +962,14 @@ impl<'unit> Checker<'_, 'unit> {
     pub(in crate::semantic::check) fn payload_selection_identity(
         &self,
         expression: &CheckedExpression,
-        places: &[ResolvedPlace],
+        places: &Places,
         node: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<ReferenceSelection, CheckStop> {
         // A singleton already carries its exact selected-target identity,
         // including any loop descendant token and captured selectors.
-        if let [place] = places {
-            return Ok(ReferenceSelection::Exact(place.clone()));
+        if let Some(place) = places.single() {
+            return Ok(ReferenceSelection::Exact(place));
         }
         let written = if let CheckedExpression::RangeIndex { place, .. } = expression {
             ResolvedPlace {
@@ -1032,30 +1022,19 @@ impl<'unit> Checker<'_, 'unit> {
         variant: u32,
         expression: &CheckedExpression,
         written: &ResolvedPlace,
-        places: &[ResolvedPlace],
+        places: &Places,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         let selection = self.payload_selection_identity(expression, places, suffix, bindings)?;
-        let witnesses = bindings
+        let established = bindings
             .values()
             .flat_map(|local| &local.refinement_witnesses)
-            .collect::<Vec<_>>();
-        let established = witnesses.iter().any(|witness| {
-            witness.valid
-                && witness.variant == variant
-                && witness.selection.same_target(&selection)
-                && places.iter().all(|place| {
-                    witnesses.iter().any(|support| {
-                        support.valid
-                            && support.origin == witness.origin
-                            && support.variant == variant
-                            && support.selection == witness.selection
-                            && support.place.root == place.root
-                            && support.place.contains(place)
-                            && place.contains(&support.place)
-                    })
-                })
-        });
+            .any(|witness| {
+                witness.valid
+                    && witness.variant == variant
+                    && witness.selection.same_target(&selection)
+                    && places.each_among(&witness.places)
+            });
         if !established {
             return self.types.declarations.issue_node(
                 SemanticRule::Ref1,
@@ -1121,10 +1100,9 @@ impl<'unit> Checker<'_, 'unit> {
         // when two different reference holders name it. A true union has no
         // selected member until run time, so its exact identity remains the
         // holder and no overlapping candidate is chosen on its behalf.
-        let identity = match named.as_slice() {
-            [unique] => unique.clone(),
-            _ => ResolvedPlace::binding(binding),
-        };
+        let identity = named
+            .single()
+            .unwrap_or_else(|| ResolvedPlace::binding(binding));
         // The referent is read through the reference; the reference itself
         // stays a distinct expression so lowering never has to guess whether
         // a reference binding is passed on or read through [TYPE-7].
@@ -1689,7 +1667,7 @@ impl<'unit> TypeContext<'unit> {
         // reference into the cell names storage this move has carried away.
         self.invalidate_references(
             bindings,
-            &ResolvedPlace::binding(local.binding),
+            &self.places.one(&ResolvedPlace::binding(local.binding)),
             &super::super::references::InvalidationEvent::PrefixMoved,
         )?;
         bindings
@@ -1709,7 +1687,7 @@ impl<'unit> TypeContext<'unit> {
             reference_value: false,
             effects: EffectSet::NONE,
             accesses: vec![PlaceAccess {
-                place: ResolvedPlace::binding(local.binding),
+                place: self.places.one(&ResolvedPlace::binding(local.binding)),
                 selected: true,
             }],
         })
@@ -1880,19 +1858,18 @@ impl<'unit> TypeContext<'unit> {
     /// aliases, reborrows and reference-root projections [REF-1]. Walking
     /// that path, rather than the immediate argument syntax, therefore keeps
     /// the readonly provenance that the reference spelling itself no longer
-    /// exposes. The result admits each of those paths.
+    /// exposes. The result admits all of those paths.
     pub(in crate::semantic::check) fn check_written_reference_argument(
         &self,
         check_context: &CheckContext<'_>,
         atom: NodeId,
         argument: &TypedExpression,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Vec<WriteAdmission>, CheckStop> {
+    ) -> Result<Option<WriteAdmission>, CheckStop> {
         let Some(reference) = &argument.reference else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
-        let mut admissions = Vec::with_capacity(reference.paths.len());
-        for path in &reference.paths {
+        for path in reference.paths.covering() {
             let immutable = match path.root {
                 PlaceRoot::Constant(id) => {
                     Some((SemanticRule::Const2, self.constant(id)?.name.clone()))
@@ -1918,9 +1895,10 @@ impl<'unit> TypeContext<'unit> {
                     },
                 );
             }
-            admissions.push(self.admit_write(check_context, atom, path, bindings)?);
+            self.admit_place_write(check_context, atom, &path, bindings)?;
         }
-        Ok(admissions)
+        self.admit_write(check_context, atom, &reference.paths, bindings)
+            .map(Some)
     }
     /// [TYPE-2, REF-1] the first readonly declaration member crossed by one resolved origin
     /// path. Every reference alias retains this path, while its referent type
@@ -1970,13 +1948,13 @@ impl<'unit> TypeContext<'unit> {
     /// of `path` that select nothing below the root's own type.
     fn atomic_index_prefix(
         &self,
-        local: &LocalBinding,
+        declaration: DeclarationId,
         path: &ResolvedPlace,
     ) -> Result<usize, CheckStop> {
         let record = self
             .declarations
             .resolved
-            .declaration(local.declaration)
+            .declaration(declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         if record.role() != crate::DeclarationRole::AtomicBinder
             || !matches!(path.path.first(), Some(PlaceStep::Index(_)))
@@ -1992,7 +1970,7 @@ impl<'unit> TypeContext<'unit> {
             .declarations
             .declarations_at(node, crate::DeclarationRole::AtomicBinder)?
             .iter()
-            .position(|candidate| candidate.id() == local.declaration)
+            .position(|candidate| candidate.id() == declaration)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         let targets = self
             .declarations
@@ -2039,7 +2017,7 @@ impl<'unit> TypeContext<'unit> {
                     // header validity equation. It has no live type here.
                     return Ok(None);
                 };
-                prefix = self.atomic_index_prefix(local, path)?;
+                prefix = self.atomic_index_prefix(local.declaration, path)?;
                 if local.mode.is_range() {
                     PathType::Range(local.ty)
                 } else {
@@ -2232,16 +2210,16 @@ impl<'unit> TypeContext<'unit> {
     pub(in crate::semantic::check) fn render_resolved_place(
         &self,
         place: &ResolvedPlace,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
+        bindings: &dyn BindingNames,
     ) -> Result<String, CheckStop> {
         let mut range = false;
         let mut prefix = 0;
         let (rendered, ty) = match place.root {
             PlaceRoot::Binding(binding) => {
-                match bindings.values().find(|local| local.binding == binding) {
+                match bindings.named(binding) {
                     Some(local) => {
                         let name = self.declarations.declaration_spelling(local.declaration)?;
-                        prefix = self.atomic_index_prefix(local, place)?;
+                        prefix = self.atomic_index_prefix(local.declaration, place)?;
                         range = local.mode.is_range();
                         if local.mode.is_reference() {
                             (format!("{name}^"), Some(local.ty))
@@ -2371,7 +2349,7 @@ impl<'unit> TypeContext<'unit> {
     fn render_captured_offset(
         &self,
         offset: CapturedValue,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
+        bindings: &dyn BindingNames,
     ) -> Result<String, CheckStop> {
         Ok(match offset.term {
             CapturedTerm::Literal(value) => format!("{value}_u64"),
@@ -2379,7 +2357,7 @@ impl<'unit> TypeContext<'unit> {
                 self.declarations.declaration_spelling(declaration)?
             }
             CapturedTerm::Binding(binding) => {
-                match bindings.values().find(|local| local.binding == binding) {
+                match bindings.named(binding) {
                     Some(local) => self.declarations.declaration_spelling(local.declaration)?,
                     None => described("a binding with no source spelling"),
                 }
@@ -2388,7 +2366,7 @@ impl<'unit> TypeContext<'unit> {
             // index read, and no source spelling names that one, so the
             // value is described.
             CapturedTerm::Superseded(binding) => {
-                match bindings.values().find(|local| local.binding == binding) {
+                match bindings.named(binding) {
                     Some(local) => described(&format!(
                         "the value of {} before it was rewritten",
                         self.declarations.declaration_spelling(local.declaration)?

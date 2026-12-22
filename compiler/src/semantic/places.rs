@@ -484,6 +484,64 @@ pub(crate) enum PlaceStep {
 }
 
 impl PlaceStep {
+    /// The step with the value it captured of `source` no longer spelled by
+    /// it, for the one `capture` where one is named.
+    pub(crate) fn superseding(mut self, capture: Option<CaptureId>, source: CapturedTerm) -> Self {
+        if let Self::Index(index) | Self::Page(index) = &mut self
+            && index.term == source
+            && capture.is_none_or(|capture| index.capture == capture)
+        {
+            index.term = match source {
+                CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
+                CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
+                _ => source,
+            };
+        }
+        self
+    }
+
+    /// The selector that still names its current place.
+    pub(crate) fn spelled_index(self) -> Option<(CaptureId, CapturedTerm)> {
+        match self {
+            Self::Index(index) | Self::Page(index)
+                if matches!(
+                    index.term,
+                    CapturedTerm::Binding(_) | CapturedTerm::Place(_)
+                ) =>
+            {
+                Some((index.capture, index.term))
+            }
+            _ => None,
+        }
+    }
+
+    /// The superseded selector, as its original current-place class.
+    pub(crate) fn superseded_index(self) -> Option<(CaptureId, CapturedTerm)> {
+        let (Self::Index(index) | Self::Page(index)) = self else {
+            return None;
+        };
+        match index.term {
+            CapturedTerm::Superseded(binding) => {
+                Some((index.capture, CapturedTerm::Binding(binding)))
+            }
+            CapturedTerm::SupersededPlace(place) => {
+                Some((index.capture, CapturedTerm::Place(place)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The values the step captured.
+    pub(crate) fn captured(self) -> impl Iterator<Item = CapturedValue> {
+        match self {
+            Self::Index(index) | Self::Page(index) => [Some(index), None],
+            Self::Range(range) => [Some(range.start), Some(range.end)],
+            _ => [None, None],
+        }
+        .into_iter()
+        .flatten()
+    }
+
     /// This step without its captured values: its kind [REF-1].
     const fn kind(self) -> Self {
         match self {
@@ -727,65 +785,13 @@ impl ResolvedPlace {
     /// Keep a formed reference's offset value after its source support changes.
     pub(crate) fn supersede_term(&mut self, source: CapturedTerm) {
         for step in &mut self.path {
-            if let PlaceStep::Index(index) | PlaceStep::Page(index) = step
-                && index.term == source
-            {
-                index.term = match source {
-                    CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
-                    CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
-                    _ => source,
-                };
-            }
-        }
-    }
-
-    /// A join retains a capture's superseded classification on every edge.
-    pub(crate) fn supersede_capture(&mut self, capture: CaptureId, source: CapturedTerm) {
-        for step in &mut self.path {
-            if let PlaceStep::Index(index) | PlaceStep::Page(index) = step
-                && index.capture == capture
-                && index.term == source
-            {
-                index.term = match source {
-                    CapturedTerm::Binding(binding) => CapturedTerm::Superseded(binding),
-                    CapturedTerm::Place(place) => CapturedTerm::SupersededPlace(place),
-                    _ => source,
-                };
-            }
+            *step = step.superseding(None, source);
         }
     }
 
     /// Current-place selectors retained by these formed reference paths.
     pub(crate) fn spelled_indices(&self) -> impl Iterator<Item = (CaptureId, CapturedTerm)> + '_ {
-        self.path.iter().filter_map(|step| match step {
-            PlaceStep::Index(index) | PlaceStep::Page(index)
-                if matches!(
-                    index.term,
-                    CapturedTerm::Binding(_) | CapturedTerm::Place(_)
-                ) =>
-            {
-                Some((index.capture, index.term))
-            }
-            _ => None,
-        })
-    }
-
-    /// Superseded selectors, expressed as their original current-place class.
-    pub(crate) fn superseded_indices(
-        &self,
-    ) -> impl Iterator<Item = (CaptureId, CapturedTerm)> + '_ {
-        self.path.iter().filter_map(|step| match step {
-            PlaceStep::Index(index) | PlaceStep::Page(index) => match index.term {
-                CapturedTerm::Superseded(binding) => {
-                    Some((index.capture, CapturedTerm::Binding(binding)))
-                }
-                CapturedTerm::SupersededPlace(place) => {
-                    Some((index.capture, CapturedTerm::Place(place)))
-                }
-                _ => None,
-            },
-            _ => None,
-        })
+        self.path.iter().filter_map(|step| step.spelled_index())
     }
 
     /// The [ENT-2] steps shared by term and Goal formation. Resolved storage
@@ -1645,7 +1651,7 @@ impl PlaceMap {
         for (summary, paths) in map.bindings.iter_mut().zip(&function.reference_origins) {
             if !paths.is_empty() {
                 summary.reference = true;
-                summary.reference_paths.clone_from(paths);
+                summary.reference_paths = paths.list(Listing::HandOver);
             }
         }
         map.collect_block_bindings(

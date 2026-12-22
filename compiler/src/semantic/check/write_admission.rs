@@ -1,4 +1,4 @@
-//! Whether a resolved place may be written [TYPE-2, SHARE-1, SHARE-2].
+//! Whether resolved places may be written [TYPE-2, SHARE-1, SHARE-2].
 //!
 //! A written place is formed by the same walk as a read one, so nothing about
 //! its form says that a readonly field, a frozen value or a read-only state
@@ -9,34 +9,50 @@
 
 use std::collections::HashMap;
 
-use super::super::places::{PlaceRoot, ResolvedPlace};
+use super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::{CheckContext, CheckStop, Checker, LocalBinding, TypeContext};
 use crate::syntax::NodeId;
 use crate::{DeclarationId, SemanticIssueKind, SemanticRule};
 
-/// The proof that one resolved place may be written.
+/// The proof that every place of one set may be written.
 #[derive(Clone, Debug)]
 pub(super) struct WriteAdmission {
-    place: ResolvedPlace,
+    places: Places,
 }
 
 impl WriteAdmission {
-    /// Whether this is the admission of `place`.
-    pub(super) fn admits(&self, place: &ResolvedPlace) -> bool {
-        self.place == *place
+    /// Whether this is the admission of `places`.
+    pub(super) fn admits(&self, places: &Places) -> bool {
+        self.places == *places
     }
 }
 
 impl TypeContext<'_> {
-    /// [TYPE-2] applies the readonly provenance carried by one resolved path
-    /// to a write of a named place or of a written-reference call argument.
+    /// [TYPE-2] applies the readonly provenance each resolved path carries to
+    /// a write of a named place or of a written-reference call argument.
     pub(super) fn admit_write(
+        &self,
+        check_context: &CheckContext<'_>,
+        target: NodeId,
+        places: &Places,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<WriteAdmission, CheckStop> {
+        for place in places.covering() {
+            self.admit_place_write(check_context, target, &place, bindings)?;
+        }
+        Ok(WriteAdmission {
+            places: places.clone(),
+        })
+    }
+
+    /// The judgment of [`Self::admit_write`] on one place of a set.
+    pub(super) fn admit_place_write(
         &self,
         check_context: &CheckContext<'_>,
         target: NodeId,
         place: &ResolvedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<WriteAdmission, CheckStop> {
+    ) -> Result<(), CheckStop> {
         self.reject_shared_read_write(target, place, bindings)?;
         if let Some(spelling) =
             self.readonly_member_on_resolved_path(check_context, place, bindings)?
@@ -50,9 +66,7 @@ impl TypeContext<'_> {
                 },
             );
         }
-        Ok(WriteAdmission {
-            place: place.clone(),
-        })
+        Ok(())
     }
 
     /// Read authority belongs to the resolved atomic root, not an alias's type.

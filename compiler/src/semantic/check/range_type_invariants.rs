@@ -44,7 +44,7 @@ impl Checker<'_, '_> {
         };
         let bindings = HashMap::from([(
             binder.id(),
-            Checker::parameter_local(&parameter, BindingId(0))?,
+            self.types.parameter_local(&parameter, BindingId(0))?,
         )]);
         let check_context = CheckContext {
             writing_module: self

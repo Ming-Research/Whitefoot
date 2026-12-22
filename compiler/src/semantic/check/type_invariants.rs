@@ -294,7 +294,7 @@ impl<'unit> Checker<'_, 'unit> {
         )?;
         let binding = BindingId(0);
         let mut bindings =
-            HashMap::from([(binder.id(), Checker::parameter_local(&parameter, binding)?)]);
+            HashMap::from([(binder.id(), self.types.parameter_local(&parameter, binding)?)]);
         let mut body = BodyChecker::default();
         let condition = {
             let mut attempt = Checker::new(

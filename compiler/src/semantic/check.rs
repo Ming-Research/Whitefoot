@@ -34,6 +34,7 @@ mod references;
 pub(in crate::semantic) mod repairs;
 mod requires;
 mod schedule;
+mod separations;
 mod spawn;
 mod summary_repairs;
 mod support;
@@ -82,7 +83,7 @@ use super::model::{
 };
 use super::permission::{PermissionSignature, analyze_permission, plan_permission_separations};
 use super::permission_ledger::{LedgerSource, prepare_storage_ledger, render_ledger};
-use super::places::ResolvedPlace;
+use super::places::{PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
 use super::{CheckStop, CheckedProgram};
@@ -325,7 +326,8 @@ struct RefinementWitness {
     origin: NodePath,
     /// The selected target, distinct from the possible storage supports.
     selection: ReferenceSelection,
-    place: ResolvedPlace,
+    /// Every place the refined scrutinee may be.
+    places: Places,
     variant: u32,
     valid: bool,
 }
@@ -334,8 +336,44 @@ impl RefinementWitness {
     fn same_occurrence(&self, other: &Self) -> bool {
         self.origin == other.origin
             && self.selection == other.selection
-            && self.place == other.place
+            && self.places == other.places
             && self.variant == other.variant
+    }
+}
+
+impl TypeContext<'_> {
+    fn parameter_local(
+        &self,
+        parameter: &ParameterSignature,
+        binding: BindingId,
+    ) -> Result<LocalBinding, CheckStop> {
+        Ok(LocalBinding {
+            binding,
+            declaration: parameter.declaration,
+            mode: parameter.mode,
+            ty: parameter.ty,
+            live: true,
+            loop_depth: 0,
+            compiler_updated: false,
+            read_only_state: false,
+            // [REF-1] a reference parameter arrives naming the caller's path
+            // by substitution [EFF-5]; inside this body the parameter name is
+            // that path, so its set anchors at itself and every resolution
+            // through it terminates there.
+            reference: parameter.mode.is_reference().then(|| {
+                ReferenceInfo::formed(
+                    if parameter.mode.is_range() {
+                        references::ReferenceKind::Range
+                    } else {
+                        references::ReferenceKind::Single
+                    },
+                    self.places.one(&ResolvedPlace::binding(binding)),
+                )
+            }),
+            refinement_witnesses: Vec::new(),
+            handle_watch: None,
+            call_value: true,
+        })
     }
 }
 
@@ -436,7 +474,7 @@ struct TypedExpression {
 
 #[derive(Clone)]
 struct PlaceAccess {
-    place: ResolvedPlace,
+    place: Places,
     /// This place is the storage selected by the enclosing place expression,
     /// rather than storage read while evaluating one of its offsets or other
     /// operands. Effects retain both; borrowed-match path recovery needs only
@@ -466,7 +504,7 @@ impl TypedExpression {
     fn owned_with_access(
         expression: CheckedExpression,
         effects: EffectSet,
-        place: ResolvedPlace,
+        place: Places,
     ) -> Self {
         Self {
             expression,
@@ -574,6 +612,9 @@ struct TypeContext<'unit> {
     /// evaluates entries away, so no id reaches lowering.
     derived_consts: Vec<DerivedConst>,
     captured_places: super::places::CapturedPlaceTable,
+    /// [REF-1] the graph of every set of places a reference, an access or a
+    /// write names.
+    places: std::sync::Arc<PlaceSets>,
     behavior: behavior::BehaviorInventory,
     /// [TYPE-11] each struct's formed type invariants, in declaration order.
     type_invariants: HashMap<NominalId, Vec<type_invariants::TypeInvariantTemplate>>,
@@ -607,7 +648,7 @@ struct TypeContext<'unit> {
 #[derive(Default)]
 struct BodyChecker {
     /// Explanation only: an uncovered call write uses a rewritten row index.
-    rewritten_index_repair: Option<String>,
+    rewritten_index_calls: Vec<index_write_repairs::RewrittenIndexCall>,
     /// Allocated and populated only by an EFF-2 rejection replay.
     repair_calls: Option<Vec<effect_repairs::EffectCall>>,
     /// [LIV-2] the target places of the `set` commit whose right-hand side is
@@ -615,10 +656,10 @@ struct BodyChecker {
     /// Empty everywhere else: `check_commit` installs it around exactly that
     /// one expression and removes it before any rejection leaves.
     commit_read_outs: Vec<control::CommitReadOut>,
-    /// [EFF-5] the pairwise comparisons of the function being checked that
-    /// syntax could not settle, handed to the entailment fragment with the
-    /// finished body.
-    call_separations: Vec<super::model::CheckedCallSeparation>,
+    /// [EFF-5, REF-2, HOLD-1, SHARE-2] the comparisons of the function being
+    /// checked that syntax could not settle, handed to the entailment
+    /// fragment with the finished body.
+    open_pairs: Vec<separations::OpenPairs>,
     /// [WAIT-1, WAIT-3] the waiting calls and spawns of the function being
     /// checked, published with its finished body.
     waiting: super::model::CheckedWaiting,
@@ -653,15 +694,16 @@ struct BodyChecker {
     call_value_captures: HashSet<super::places::CaptureId>,
     /// Resolved origins established by this structural function attempt.
     /// Every retry starts fresh; only its complete final walk is published.
-    reference_origins: Vec<Vec<ResolvedPlace>>,
+    reference_origins: Vec<Places>,
     /// [SHARE-2] how many atomic statements enclose the construct being
     /// checked: inside one, a waiting call or another atomic statement is
     /// refused.
     atomic_depth: u32,
     /// Current atomic target origins and protection obligations before framing.
     held_atomic_roots: Vec<BindingId>,
-    held_calls: Vec<(NodeId, Vec<ResolvedPlace>)>,
-    held_writes: Vec<(NodeId, ResolvedPlace)>,
+    /// Each observation with the places of each held argument.
+    held_calls: Vec<(NodeId, Vec<Places>)>,
+    held_writes: Vec<(NodeId, Places)>,
     checked_held_calls: Vec<super::model::CheckedHeldCall>,
     held_atomic_node: Option<crate::NodePath>,
     held_guard: bool,
@@ -1934,7 +1976,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             next_binding = next_binding
                 .checked_add(1)
                 .ok_or(SemanticCompilerFailure::CounterOverflow)?;
-            let local = Checker::parameter_local(parameter, binding)?;
+            let local = self.types.parameter_local(parameter, binding)?;
             if let Some(reference) = &local.reference {
                 self.body
                     .record_reference_origins(binding, &reference.paths);
@@ -2203,9 +2245,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     .requires_recursive_row_repair(signature)
                     .unwrap_or(true);
             let (expected_row, mechanical_fix) = if let Some(repair) =
-                &self.body.rewritten_index_repair
-            {
-                (None, Some(repair.clone()))
+                self.rewritten_call_repair(FunctionContext {
+                    check_context,
+                    function: signature,
+                }) {
+                (None, Some(repair))
             } else if recursive {
                 (None, None)
             } else {
@@ -2369,7 +2413,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             reference_origins: std::mem::take(&mut self.body.reference_origins),
             body_disposition: super::model::CheckedBodyDisposition::Inhabited,
             call_separations: {
-                let mut separations = std::mem::take(&mut self.body.call_separations);
+                let open = std::mem::take(&mut self.body.open_pairs);
+                let mut separations = self.separations(&open)?;
                 separations.sort_by_key(|separation| separation.site.components().to_vec());
                 separations
             },
@@ -2412,39 +2457,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             | CheckedStatement::Give { .. }
             | CheckedStatement::Break { .. }
             | CheckedStatement::Continue { .. } => false,
-        })
-    }
-
-    fn parameter_local(
-        parameter: &ParameterSignature,
-        binding: BindingId,
-    ) -> Result<LocalBinding, CheckStop> {
-        Ok(LocalBinding {
-            binding,
-            declaration: parameter.declaration,
-            mode: parameter.mode,
-            ty: parameter.ty,
-            live: true,
-            loop_depth: 0,
-            compiler_updated: false,
-            read_only_state: false,
-            // [REF-1] a reference parameter arrives naming the caller's path
-            // by substitution [EFF-5]; inside this body the parameter name is
-            // that path, so its set anchors at itself and every resolution
-            // through it terminates there.
-            reference: parameter.mode.is_reference().then(|| {
-                ReferenceInfo::formed(
-                    if parameter.mode.is_range() {
-                        references::ReferenceKind::Range
-                    } else {
-                        references::ReferenceKind::Single
-                    },
-                    ResolvedPlace::binding(binding),
-                )
-            }),
-            refinement_witnesses: Vec::new(),
-            handle_watch: None,
-            call_value: true,
         })
     }
 
@@ -3623,6 +3635,7 @@ impl<'unit> TypeContext<'unit> {
             checked_constants: Default::default(),
             derived_consts: Default::default(),
             captured_places: Default::default(),
+            places: Default::default(),
             behavior: Default::default(),
             type_invariants: Default::default(),
             range_type_invariants: Default::default(),

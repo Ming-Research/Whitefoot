@@ -27,6 +27,10 @@ use std::rc::Rc;
 pub(crate) struct PlaceId(u32);
 
 impl PlaceId {
+    pub(crate) fn from_index(index: usize) -> Option<Self> {
+        u32::try_from(index).ok().map(Self)
+    }
+
     const fn index(self) -> usize {
         self.0 as usize
     }

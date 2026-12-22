@@ -5,7 +5,7 @@ use crate::semantic::check::TypeContext;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-mod atomic;
+pub(super) mod atomic;
 mod commit;
 mod loops;
 mod matches;
@@ -102,8 +102,8 @@ impl GiveContext {
         let Some(reference) = delivered.as_mut() else {
             return;
         };
-        if reference.paths.iter().any(|path| match path.root {
-            PlaceRoot::Binding(binding) => leaving.contains(&binding),
+        if reference.paths.roots().iter().any(|root| match root {
+            PlaceRoot::Binding(binding) => leaving.contains(binding),
             PlaceRoot::Constant(_) => false,
         }) {
             reference.invalidate(InvalidationEvent::RootScopeEnded);

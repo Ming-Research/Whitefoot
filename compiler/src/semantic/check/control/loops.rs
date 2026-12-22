@@ -3,6 +3,7 @@ use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use crate::semantic::check::{BodyChecker, DeclarationInventory};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::semantic::tree::ConditionalAlternative;
 use crate::syntax::NodeId;
@@ -15,12 +16,13 @@ use super::super::super::model::{
     BindingId, CheckedExpression, CheckedLoopId, CheckedLoopInvariant, CheckedMode,
     CheckedStatement, CheckedType, IntegerType, SubscriptedTerm,
 };
-use super::super::super::places::CaptureId;
+use super::super::super::places::{CaptureId, PlaceStep};
 use super::super::references::{
     InvalidationEvent, LoopReferenceToken, ReferenceValidity, RequiredReferent,
 };
 use super::super::super::kernel::relation::recording::Site;
 use super::super::relation_shadow::{RelationSite, recorded, recorded_optional};
+use super::super::separations::Preservation;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
 use super::proofs::AffineProofOwner;
 use super::{ControlCounters, ControlScope, StatementResult};
@@ -99,7 +101,7 @@ struct LoopReferenceEquation {
     token: LoopReferenceToken,
     entry_validity: ReferenceValidity,
     entry_dependencies: Vec<LoopReferenceToken>,
-    entry_preservations: Vec<super::super::super::model::CheckedCallSeparation>,
+    entry_preservations: Vec<Rc<Preservation>>,
 }
 
 /// The header [`Checker::enter_loop_reference_header`] forms: its reference
@@ -116,7 +118,7 @@ struct LoopReferenceHeader {
 struct LoopReferenceResolution {
     invalid: Option<InvalidationEvent>,
     dependencies: Vec<LoopReferenceToken>,
-    preservations: Vec<super::super::super::model::CheckedCallSeparation>,
+    preservations: Vec<Rc<Preservation>>,
 }
 
 impl<'unit> Checker<'_, 'unit> {
@@ -188,7 +190,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .get_mut(&declaration)
                     .and_then(|local| local.reference.as_mut())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                reference.paths.clone_from(&described);
+                reference.paths = described.clone();
                 reference.anchors = anchors;
                 self.body.record_reference_origins(token.owner, &described);
             }
@@ -205,17 +207,23 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&id)
             .cloned()
             .unwrap_or_default();
+        let terms = superseded
+            .iter()
+            .map(|term| (None, *term))
+            .collect::<Vec<_>>();
         let mut spelled = HashSet::new();
         for reference in bindings
             .values_mut()
             .filter_map(|local| local.reference.as_mut())
         {
-            for path in &mut reference.paths {
-                for binding in &superseded {
-                    path.supersede_term(*binding);
-                }
-                spelled.extend(path.spelled_indices());
-            }
+            reference.paths = reference.paths.superseding(&terms);
+            spelled.extend(
+                reference
+                    .paths
+                    .steps()
+                    .into_iter()
+                    .filter_map(PlaceStep::spelled_index),
+            );
         }
         for local in bindings.values_mut() {
             if superseded.contains(&crate::semantic::places::CapturedTerm::Binding(
@@ -1319,11 +1327,9 @@ impl BodyChecker {
             let Some(reference) = local.reference.as_ref() else {
                 continue;
             };
-            for path in &reference.paths {
-                for (capture, binding) in path.superseded_indices() {
-                    if spelled.contains(&(capture, binding)) {
-                        grown |= recorded.insert(binding);
-                    }
+            for (capture, binding) in reference.paths.superseded_captures() {
+                if spelled.contains(&(capture, binding)) {
+                    grown |= recorded.insert(binding);
                 }
             }
         }

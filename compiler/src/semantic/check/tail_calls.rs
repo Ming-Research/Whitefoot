@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::super::model::CheckedMode;
-use super::super::places::{PlaceRoot, ResolvedPlace};
+use super::super::places::{PlaceRoot, Places};
 use super::{CheckStop, Checker, FunctionSignature, LocalBinding};
 
 impl Checker<'_, '_> {
@@ -121,30 +121,30 @@ impl Checker<'_, '_> {
         node: NodeId,
         function: &FunctionSignature,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-        paths: &[Vec<ResolvedPlace>],
-        anchors: &[ResolvedPlace],
+        paths: &[Places],
+        anchors: &Places,
         modes: &[CheckedMode],
     ) -> Result<bool, CheckStop> {
-        let incoming = |path: &ResolvedPlace| {
+        let incoming = |root: &PlaceRoot| {
             function.parameters.iter().any(|parameter| {
                 parameter.mode.is_reference()
                     && bindings
                         .get(&parameter.declaration)
-                        .is_some_and(|local| path.root == PlaceRoot::Binding(local.binding))
+                        .is_some_and(|local| *root == PlaceRoot::Binding(local.binding))
             })
         };
         for (ordinal, (paths, mode)) in paths.iter().zip(modes).enumerate() {
             if !mode.is_reference() {
                 continue;
             }
-            if paths.is_empty() || !paths.iter().all(incoming) {
+            if paths.is_empty() || !paths.roots().iter().all(incoming) {
                 if self.types.declarations.is_musttail_call(node)? {
                     self.record_musttail_rejection(node, "every musttail reference argument must be rooted at a reference parameter, not current-activation storage", Some(function.parameters[ordinal].name.clone()))?;
                 }
                 return Ok(false);
             }
         }
-        Ok(self.types.declarations.is_musttail_call(node)? || anchors.iter().all(incoming))
+        Ok(self.types.declarations.is_musttail_call(node)? || anchors.roots().iter().all(incoming))
     }
 
     pub(super) fn check_self_tail_releases(
@@ -168,8 +168,8 @@ impl Checker<'_, '_> {
                         reference.is_valid()
                             && reference
                                 .paths
-                                .iter()
-                                .any(|path| path.root == PlaceRoot::Binding(owner.binding))
+                                .roots()
+                                .contains(&PlaceRoot::Binding(owner.binding))
                     })
             });
             if referenced {

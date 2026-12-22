@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{CheckStop, Checker, EffectSet, FunctionId, FunctionSignature, LocalBinding};
 use crate::semantic::model::{CheckedEffectStep, CheckedStatePath};
-use crate::semantic::places::{CapturedValue, PlaceStep, ResolvedPlace, WindowPart};
+use crate::semantic::places::{CapturedValue, Listing, PlaceStep, Places, WindowPart};
 use crate::syntax::NodeId;
 use crate::{DeclarationId, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
@@ -144,17 +144,20 @@ impl Checker<'_, '_> {
 
     pub(super) fn effect_repair_call(
         &self,
-        node: NodeId,
         caller: &FunctionSignature,
         callee: &FunctionSignature,
-        actuals: &[Vec<ResolvedPlace>],
+        actuals: &[Places],
         captures: &[CapturedValue],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<EffectCall, CheckStop> {
         let mut parameters = Vec::with_capacity(callee.parameters.len());
         for (index, parameter) in callee.parameters.iter().enumerate() {
             let mut bases = Vec::new();
-            for place in actuals.get(index).into_iter().flatten() {
+            for place in actuals
+                .get(index)
+                .map(|places| places.list(Listing::Rejection))
+                .unwrap_or_default()
+            {
                 let complete = place.path.iter().all(|step| match step {
                     PlaceStep::Descendant(_) => false,
                     PlaceStep::Index(value) | PlaceStep::Page(value) => {
@@ -166,7 +169,7 @@ impl Checker<'_, '_> {
                     }
                     _ => true,
                 });
-                for path in self.effect_paths_for_place(node, place, bindings)? {
+                for path in self.effect_paths_for_one(&place, bindings)? {
                     // Atomic and local roots are framed out of the enclosing
                     // row. Direct atomic accesses retain their usual checks.
                     if caller

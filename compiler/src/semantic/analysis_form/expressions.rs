@@ -332,7 +332,7 @@ impl Builder<'_> {
             } => {
                 let mut parts = self.container_parts(root, node)?;
                 if !write_places.is_empty() {
-                    parts.possible = self.exact_roots(write_places)?;
+                    parts.possible = self.set_roots(write_places)?;
                 }
                 self.owe_at_carrier(expression)?;
                 self.borrow(
@@ -538,7 +538,7 @@ impl Builder<'_> {
         in_place: bool,
         mode: CheckedMode,
         writable: Option<bool>,
-        write_places: Vec<super::super::CheckedResolvedPlace>,
+        write_places: super::super::places::Places,
     ) -> Built<IrValueId> {
         let named = parts.possible.clone();
         let place = self.place(parts)?;
@@ -719,7 +719,7 @@ impl Builder<'_> {
                 if write_places.is_empty() {
                     self.place_reach(root.root, root.proof_base.as_ref())
                 } else {
-                    self.exact_roots(write_places)
+                    self.set_roots(write_places)
                 }
             }
             CheckedExpression::RangeOf { source, .. } => match source {

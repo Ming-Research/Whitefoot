@@ -285,7 +285,7 @@ impl<'unit> Checker<'_, 'unit> {
             );
             bindings.insert(
                 parameter.declaration,
-                Checker::parameter_local(parameter, binding)?,
+                self.types.parameter_local(parameter, binding)?,
             );
         }
         let mut next_binding =
