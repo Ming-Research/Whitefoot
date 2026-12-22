@@ -332,7 +332,8 @@ program execution.
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
   `compute-regression`, `fast-check`, `firn-build`, `firn-bytes`,
-  `firn-check-time`, `hash-map-bench` and `interpreter-compare`: paired
+  `firn-check-time`, `handoff-latency`, `hash-map-bench` and
+  `interpreter-compare`: paired
   timing, run by `measure.yml` on the engine-only NUC when an agent or the
   owner names one, never on a push or a pull request; each is the file
   `measure/<name>`, and a compiler it builds is kept by
@@ -407,7 +408,9 @@ leaves Cargo and the test harness at every available processor unless
 `CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` names fewer, prints the wall time
 every 30 seconds and when the command ends, with the command's user and system
 time on Linux and macOS, and stops a command after 30 minutes unless
-`WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds. It compares each
+`WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds, and where
+`WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET` is set, as for the Lean build, no
+earlier than that many seconds past the stage's budget. It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
 the command's status. For each Linux stage and CPU model, count only runs of
 that stage on that model that ended with `exit 0`. Once at least 20 such runs

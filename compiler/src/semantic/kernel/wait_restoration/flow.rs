@@ -246,8 +246,7 @@ impl Flow<'_> {
             if !matches!(region.kind, crate::ir::IrRegionKind::CountedLoop(_)) { continue }
             let region = IrRegionId::from_index(index).ok_or_else(|| StateFailure("too many loop regions".to_owned()))?;
             let Iterations::Counted(loop_) = self.state.counted_loop(region)? else { continue };
-            let enters = relation(&Sum::term(loop_.lower), Written::Less, &Sum::term(loop_.upper))
-                .map_err(|_| StateFailure("counted endpoint comparison is too large".to_owned()))?;
+            let enters = relation(&Sum::term(loop_.lower), Written::Less, &Sum::term(loop_.upper));
             let first_test = derive::judge(&mut self.state, loop_.entry, &enters)?.outcome;
             self.counted.insert(loop_.header, Counted { first_test, backedges: self.state.back_edges(loop_.header).into_iter().collect() });
         }

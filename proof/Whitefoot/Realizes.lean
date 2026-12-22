@@ -1239,6 +1239,10 @@ EFF-1. -/
 def rowsOnRefParams (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => b.row.all fun e => b.params.any fun (x, _, m) => x == e.path.param && m == .ref
 
+/-- Whether `x` is a reference parameter of the body. -/
+def Body.isRefParam (b : Body Ty) (x : String) : Bool :=
+  b.params.any fun (y, _, m) => y == x && m == .ref
+
 /-- The bindings of a body's atomic statements. -/
 def Body.atomicBinders (b : Body Ty) : List String :=
   b.nodes.flatMap fun node => node.evs.filterMap fun
@@ -1328,7 +1332,10 @@ them. No place an event names or a guard reads is rooted at an object's state:
 a source reaches the state only through the statement's binding, whose path
 it is [SHARE-2]. Each binding is one statement's, no parameter, and no event
 but its begin binds it, so it names the state of the object the statement
-read its handle for from its begin to its scope's end. The statement's end
+read its handle for from its begin to its scope's end. A block that rebinds
+the source's name for the state keeps this binding beside a reference
+variable formed from it at the block's start, which carries the name and may
+be rebound as any other [REF-1]. The statement's end
 stands in a node of its own, on no backedge, each of whose successors is a
 node of the one scope exit that ends the binding; and a scope exit that ends
 the binding stands alone in a node reached only from the statement's end: the
@@ -1427,12 +1434,17 @@ def coveringPathsApart (tc : TypeCells Ty) (val : Valuation) (st : Store) (act :
     (Query.apart p q).holds tc val st act
 
 /-- The caller compared the two covering entries [EFF-5]. For a constant
-the written entry must be separate from the constant [CONST-2]. L4's
+the written entry must be separate from the constant [CONST-2]. A reference
+parameter of the body beside the state one of its atomic statements opens
+needs no comparison and no row entry: no reference parameter names a state a
+statement of the function opens [OWN-7, WAIT-1], which `atomicSources` checks
+of a realized step (`parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
 also includes requirement reads and finer paths. Those must retain their
 actual comparison when the two views of a function are connected. -/
-def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry)
+def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (b : Body Ty)
     (val : Valuation) (st : Store) (act : ActId) (p q : RPlace Ty) : Bool :=
+  let row := b.row
   let besideConst := fun x r c => row.any fun e =>
     entryCovers tc pr x true r e && coveringPathsApart tc val st act e.path.place ⟨.constant c, []⟩
   !p.hasDeref && !q.hasDeref &&
@@ -1443,6 +1455,7 @@ def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntr
           (e.cat == .writes || f.cat == .writes) && coveringPathsApart tc val st act e.path.place f.path.place
     | .refParam x, .constant c => besideConst x p c
     | .constant c, .refParam y => besideConst y q c
+    | .refParam x, .state s | .state s, .refParam x => b.isRefParam x && b.atomicBinders.contains s
     | _, _ => false
 
 /-- Whether every function's effect row covers what its body reaches through
@@ -2912,14 +2925,16 @@ def Node.noLocalState (node : Node Ty) (c : Ctx Ty) (a : AState Ty) : Bool :=
       | _ => true
 
 /-- Whether activation `act` of body `b` holds no reference into state
-among those whose selections the frame invariant types: the entry of each
-reference parameter the row reaches, each argument temporary of a
-reference parameter, and each reference variable `a` holds valid. -/
+among those it can still use: the entry of each reference parameter, whether
+or not the row reaches it, each argument temporary of a reference parameter,
+and each reference variable `a` holds valid. A statement that waits begins
+only where its strand holds no state, so nothing passed to the function
+names one [SHARE-2, WAIT-1]. -/
 def Body.refsOutsideState (b : Body Ty) (act : ActId) (a : AState Ty) (s : Store) : Bool :=
   let free := fun x => (s.root? (.binding act x)).all fun v => v.allStates fun _ => false
   ((List.range b.params.length).all fun k =>
     match b.params[k]? with
-    | some (x, _, .ref) => (!b.inRow x || free (entryName x)) && free (tempName "arg" k)
+    | some (x, _, .ref) => free (entryName x) && free (tempName "arg" k)
     | _ => true) &&
     a.holders.all fun h => h.invalid.isSome || free h.name
 
@@ -2935,7 +2950,9 @@ def callersOutsideState {P : Type} (nodes : Nat → Nat → Option (Ctx Ty × AS
 
 /-- A statement cannot begin while a frame of its strand holds a
 reference into state, the running one by `a` and those below it by
-`callers` (`callersOutsideState`). A state passed at a reached parameter
+`callers` (`callersOutsideState`). A state passed at a reference parameter,
+which the row need not reach, was opened by a statement of a caller that is
+still open, so this activation opens none [WAIT-1]: it
 excludes a begin or an access through a local statement. Compare its
 object with this activation's statement bindings on both sides of the row,
 using the input selection both times. A helper may still read or write
@@ -2945,7 +2962,7 @@ def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState T
   let lookup := fun x => entry.root? (.binding act x)
   let noLocalState := node.noLocalState c a
   (!node.beginsAtomic || (c.body.refsOutsideState act a entry && callers)) &&
-    (c.body.row.all fun e => (lookup (entryName e.path.param)).all fun v =>
+    (c.body.params.all fun (x, _, m) => m != .ref || (lookup (entryName x)).all fun v =>
       v.allStates fun o =>
         noLocalState && c.body.stateApart act entry o && c.body.stateApart act after o)
 
@@ -3338,7 +3355,8 @@ Every step of a running frame, of whichever strand, realizes the frame's node
 under the valuation `val` gives the run's captured symbols there and, where it
 joins every strand its frame started, joins none a binding statement started
 (`joinsTakeUnboundStarts`). Each positive separation answer has a
-covering comparison in that frame (`apartGround`), in addition to the
+covering comparison in that frame, or pairs a reference parameter with a
+state the function opens (`apartGround`), in addition to the
 answer itself holding by `ProvesHolds`. Every creation carries its type's walk
 (`CreationsWalkTheirType`). Each begin agrees with its recorded creation,
 each guard sees a complete state (`SharedStates`), each step carries the frames' captured symbols
@@ -3365,7 +3383,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
-        apartGround tc (pr fn j) b.row (val m f) m.store f.act p q = true) ∧
+        apartGround tc (pr fn j) b (val m f) m.store f.act p q = true) ∧
   (CreationsWalkTheirType c env tc prog nodeOf ∧ SharedStates c env tc prog nodeOf) ∧
     (CapturesKept c env tc pr prog nodeOf val ∧ StatementObjectsLive c env) ∧ LawfulCells tc
 
