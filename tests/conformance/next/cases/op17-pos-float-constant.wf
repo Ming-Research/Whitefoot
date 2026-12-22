@@ -1,0 +1,8 @@
+fn probe() -> result: unit pure {
+  let r = cvt::<u32, f32>(16777218_u32);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
