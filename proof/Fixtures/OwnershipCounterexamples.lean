@@ -7475,7 +7475,7 @@ def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
     segmented := fun _ => false }
 
 private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCells 0 words) := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7752,7 +7752,7 @@ def pairStorageCells : TypeCells T :=
     elem := fun t => if t == "Pair" then some "u64" else (selectionCells 0 false).elem t }
 
 example : LawfulCells pairStorageCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7788,7 +7788,7 @@ def primitivePartCells : TypeCells T :=
     fields := fun t => if t == "u64" then ["u64"] else (selectionCells 0 false).fields t }
 
 example : LawfulCells primitivePartCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi
@@ -7811,6 +7811,7 @@ example : LawfulCells handleElementCells := by
   · intro t h
     cases h
   · intro t ht
+    refine ⟨?_, rfl⟩
     show (t == "Shared") = false
     cases hs : t == "Shared" with
     | false => rfl
@@ -7842,7 +7843,7 @@ def primitivePayloadCells : TypeCells T :=
     variants := fun t => if t == "u64" then [["u64"]] else (selectionCells 0 false).variants t }
 
 example : LawfulCells primitivePayloadCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => rfl⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c i hi

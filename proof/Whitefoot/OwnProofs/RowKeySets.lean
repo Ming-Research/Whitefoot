@@ -446,6 +446,16 @@ theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
 
 /-! ## A write -/
 
+/-- An access a row makes is admitted [EFF-5]. -/
+private theorem advance_admits {Q : Type} {r : StrandReach} {row next : Row Q} {s u : Store}
+    {a : Access} {added : List RowEvent} (step : RowAdvance r row s a added next u) :
+    ∃ holding, a.admitted holding = true := by
+  cases step with
+  | read _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
+  | consume _ hd _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
+  | write _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
+  | claim _ hd _ _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
+
 /-- An access that writes covers no key set of an argument: one outside the
 activation is under a `writes` entry, whose places are apart from the key
 set, and one through a statement's binding is excluded while an argument's
@@ -463,12 +473,7 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
       ⟨y, own⟩ | ⟨c, fixed⟩ | ⟨e, he, cat, p, hp, covers⟩ | ⟨⟨o, inState⟩, c, st0, node, hat, sa, hsa, l, hl, y, hy⟩
     · rw [own] at root
       simp [outsideAct, root] at outside
-    · have admits : ∃ holding, x.access.admitted holding = true := by
-        cases x.advance with
-        | read _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-        | consume _ hd _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-        | write _ hd _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
-        | claim _ hd _ _ _ => exact ⟨_, (Bool.and_eq_true_iff.mp hd).2⟩
+    · have admits := advance_admits x.advance
       simp [Access.admitted, fixed] at admits
       simp [Access.writes, admits] at writes
     · have miss := rows e he cat p hp
@@ -512,8 +517,9 @@ theorem held_before (x : RowAccess d.toRowRun) {r : String} {tail : List RowEven
     induction k with
     | zero =>
       intro v _ snap get
-      rw [Nat.add_zero, x.path.storeBefore] at snap
-      rw [Option.some.inj snap]
+      rw [Nat.add_zero] at snap
+      have eq := Option.some.inj (snap.symm.trans x.path.storeBefore)
+      rw [← eq]
       exact get
     | succ k ih =>
       intro v le snap get

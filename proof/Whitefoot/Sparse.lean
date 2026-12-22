@@ -50,6 +50,30 @@ theorem put_find : ∀ (s : Sparse) (i : Nat), s.put i (s.find? i) = s
     · simp [eq]
     simp [lt, eq, put_find tail (i - (k + 1))]
 
+/-- Putting an entry's old payload back undoes any change of that entry,
+gaps included. -/
+theorem put_put : ∀ (s : Sparse) (i : Nat) (w : Option Parts), (s.put i w).put i (s.find? i) = s
+  | .nil, i, w => by cases w <;> simp [put, find?, skip]
+  | .cell k ps tail, i, w => by
+    by_cases lt : i < k
+    · cases w with
+      | none => simp [put, find?, lt]
+      | some qs =>
+        have gap : i + 1 + (k - (i + 1)) = k := by omega
+        simp [put, find?, lt, skip, gap]
+    by_cases eq : i = k
+    · subst i
+      cases w with
+      | none =>
+        cases tail with
+        | nil => simp [put, find?, skip]
+        | cell g qs r =>
+          have lt' : k < k + 1 + g := by omega
+          have gap : k + 1 + g - (k + 1) = g := by omega
+          simp [put, find?, skip, lt', gap]
+      | some qs => simp [put, find?]
+    simp [put, find?, lt, eq, put_put tail (i - (k + 1)) w]
+
 theorem set_get (s : Sparse) (i : Nat) : s.set? i (s.get i) = some (.keyed s) := by
   simp [set?, get, pack_unpack, put_find]
 

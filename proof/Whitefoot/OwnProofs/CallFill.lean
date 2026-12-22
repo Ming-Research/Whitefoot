@@ -118,7 +118,7 @@ theorem descend (address : RowEdit.addressTy tc s rt q = some t)
 position. For a deeper result the exemption never hid occupancy. -/
 private theorem window {hp tag a b c sh st xs rest}
     (get : s.get? q = some (.owned (storage hp tag a b c sh st xs rest)))
-    (addr : RowEdit.storageAt tc s rt q = some t)
+    (addr : RowEdit.storageAt tc s rt q = some t) (nk : ¬ tc.keyed t = true)
     (filled : slotFilled tc s rt (q.below (Layout.slots :: j :: l)) = true)
     (present : ∃ v, Parts.get? xs j = some (some v))
     (h : windowShapedExcept tc t (storage hp tag a b c sh st xs rest)
@@ -149,7 +149,7 @@ private theorem window {hp tag a b c sh st xs rest}
       simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
         List.nil_append, List.cons_append, List.reverse_reverse, show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true,
         ↓reduceIte, base, addr] at filled
-      simpa [descriptor, wordAt, word, storage, Layout.len, Layout.head, Layout.cap,
+      simpa [Bool.eq_false_iff.mpr nk, descriptor, wordAt, word, storage, Layout.len, Layout.head, Layout.cap,
         Owned.at?, Parts.get?] using filled
   · rw [other eq] at test
     exact test
@@ -393,6 +393,10 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
           cases hv : tc.variants t with
           | nil =>
             simp only [el, hv] at data ⊢
+            by_cases ks : tc.keySet t = true ∧ (tc.fields t).isEmpty = true
+            · have none : tc.fields t = [] := by simpa using ks.2
+              simp [partTy, hv, none] at part
+            rw [ite_eq_right ks] at data ⊢
             exact restore _ (by simpa only [partTy, hv] using part) data
           | cons fs more =>
             cases hh : (fs :: more)[tag]? with
@@ -415,6 +419,45 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
               have step : RowEdit.route tc s q t [Layout.slots, j] = some a := by
                 simp [RowEdit.route, outer, el]
               simp only [el, same, Bool.and_eq_true] at data ⊢
+              by_cases keyed : tc.keyed t = true
+              · rw [ite_eq_left keyed] at data ⊢
+                obtain ⟨cap, m, rfl⟩ : ∃ cap m, xs = mapParts cap m := by
+                  split at data
+                  · first | exact ⟨_, _, rfl⟩ | (refine ⟨_, _, ?_⟩; assumption)
+                  · contradiction
+                simp only [mapParts, Bool.and_eq_true, decide_eq_true_eq] at data ⊢
+                refine ⟨data.1, ?_⟩
+                obtain ⟨v, value, lower⟩ : ∃ v, m.get j = some v ∧ v.at? suffix = some w := by
+                  simp only [mapParts, Layout.slots, Owned.at?, Parts.get?] at read
+                  split at read
+                  · exact ⟨_, by assumption, read⟩
+                  · contradiction
+                refine fits_of_find m 0 fun k qs hq => ?_
+                have old := find_of_fits m 0 data.2 k qs hq
+                rw [Nat.zero_add] at old ⊢
+                by_cases eq : j = k
+                · subst k
+                  rw [same] at old
+                  have shape : v = .agg false 1 qs ∧ qs ≠ .nil := by
+                    cases qs with
+                    | nil => simp [Sparse.get, hq, Sparse.unpack] at value
+                    | vacant _ | full _ _ =>
+                      simp only [Sparse.get, hq, Sparse.unpack, Option.some.injEq] at value
+                      exact ⟨value.symm, by simp⟩
+                  have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
+                    simp [below get, mapParts, Layout.slots, Owned.at?, Parts.get?, value]
+                  obtain ⟨rfl, present⟩ := shape
+                  have limit : (Owned.agg false 1 qs).size < n := by
+                    have := find_size m j qs hq
+                    simp only [mapParts, Parts.size, Owned.size] at size ⊢
+                    omega
+                  refine .inr ⟨present, ih child (descend addr step) ty
+                    (by simpa [Place.below] using filled) lower limit ?_⟩
+                  exact Bool.or_eq_true_iff.mpr (old.imp id And.right)
+                · rw [other eq] at old
+                  exact old
+              rw [ite_eq_right keyed] at data ⊢
+              simp only [Bool.and_eq_true] at data ⊢
               have elements := data.2
               split at elements
               · rename_i x y z sh st vals tail
@@ -422,7 +465,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   (c := z) (sh := sh) (st := st) (xs := vals) (rest := tail) read
                 have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
                   simp [below get, Layout.slots, Owned.at?, Parts.get?, value]
-                refine ⟨window get base filled ⟨v, value⟩ data.1, ?_⟩
+                refine ⟨window get base keyed filled ⟨v, value⟩ data.1, ?_⟩
                 apply slots elements
                 intro k eq
                 rw [Nat.zero_add] at eq
@@ -438,6 +481,8 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   (by simpa [Place.below] using filled) lower limit prior)
               · contradiction
             · contradiction
+      | keyed _ =>
+        simp only [fitsF, ite_eq_right no, Bool.false_eq_true] at h
       | _ => cases read
 
 /-- The edit at a pending slot changes no descriptor word of its
