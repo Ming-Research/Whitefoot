@@ -7,46 +7,83 @@ use std::collections::BTreeSet;
 
 use crate::diagnostic_repairs::described;
 
-/// The arguments a call's source text writes, in order, each parameter's
-/// name with its argument [GRAM-8].
-pub(super) fn arguments(call: &str) -> Vec<(String, String)> {
-    let Some(end) = call.rfind(')') else {
-        return Vec::new();
+/// The bytes of the character literal `text` starts with, its suffix
+/// included [FORM-5].
+fn character_literal(text: &str) -> Option<usize> {
+    let item = text.strip_prefix('\'')?;
+    let length = match item.strip_prefix('\\') {
+        Some(escape) if escape.starts_with("u{") => 1 + escape.find('}')? + 1,
+        Some(escape) => 1 + escape.chars().next()?.len_utf8(),
+        None => item.chars().next()?.len_utf8(),
     };
+    let suffix = item[length..].strip_prefix('\'').filter(|suffix| suffix.starts_with('_'))?;
+    Some(text.len() - suffix.trim_start_matches(word).len())
+}
+
+fn word(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
+}
+
+/// The symbols of a source text with the byte each starts at: a character
+/// literal whole, so that what it quotes is never read as source, and every
+/// other character alone.
+pub(super) fn symbols(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let rest = &text[at..];
+        let length = character_literal(rest).or_else(|| rest.chars().next().map(char::len_utf8))?;
+        let start = at;
+        at += length;
+        Some((start, &rest[..length]))
+    })
+}
+
+/// The arguments a call's source text writes, in order, each parameter's
+/// name with its argument [GRAM-8]: those of its last parentheses.
+pub(super) fn arguments(call: &str) -> Vec<(String, String)> {
     let mut depth = 0_usize;
-    let mut start = None;
-    for (at, character) in call[..=end].char_indices().rev() {
-        match character {
-            ')' | ']' => depth += 1,
-            '(' | '[' => {
-                depth = depth.saturating_sub(1);
+    let mut open = 0;
+    let mut last = None;
+    for (at, symbol) in symbols(call) {
+        match symbol {
+            "(" | "[" => {
                 if depth == 0 {
-                    start = Some(at + 1);
-                    break;
+                    open = at + 1;
+                }
+                depth += 1;
+            }
+            ")" | "]" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && symbol == ")" {
+                    last = Some(open..at);
                 }
             }
             _ => {}
         }
     }
-    let Some(start) = start else {
+    let Some(written) = last.map(|range| &call[range]) else {
         return Vec::new();
     };
     let mut arguments = Vec::new();
-    let mut from = start;
+    let mut add = |text: &str| {
+        if let Some((name, argument)) = text.split_once(':') {
+            arguments.push((name.trim().to_owned(), argument.trim().to_owned()));
+        }
+    };
+    let mut from = 0;
     let mut depth = 0_i32;
-    for (at, character) in call[..=end].char_indices().filter(|(at, _)| *at >= start) {
-        match character {
-            '(' | '[' | '<' => depth += 1,
-            ')' | ']' | '>' if at < end => depth -= 1,
+    for (at, symbol) in symbols(written) {
+        match symbol {
+            "(" | "[" | "<" => depth += 1,
+            ")" | "]" | ">" => depth -= 1,
+            "," if depth == 0 => {
+                add(&written[from..at]);
+                from = at + 1;
+            }
             _ => {}
         }
-        if at == end || (character == ',' && depth == 0) {
-            if let Some((name, argument)) = call[from..at].split_once(':') {
-                arguments.push((name.trim().to_owned(), argument.trim().to_owned()));
-            }
-            from = at + 1;
-        }
     }
+    add(&written[from..]);
     arguments
 }
 
@@ -73,16 +110,16 @@ enum Piece<'t> {
 /// The pieces of `text`: a field, a variant, a row, a qualified name and a
 /// literal are no names read as values.
 fn pieces(text: &str) -> Vec<Piece<'_>> {
-    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
     let mut pieces = Vec::new();
     let mut rest = text;
     let mut before = "";
     while let Some(first) = rest.chars().next() {
-        let length = if word(first) {
-            rest.find(|character| !word(character)).unwrap_or(rest.len())
-        } else {
-            rest.find(word).unwrap_or(rest.len())
-        };
+        let length = character_literal(rest).unwrap_or_else(|| {
+            // A run of word characters, or one of others up to a literal.
+            symbols(rest)
+                .find(|(at, symbol)| symbol.starts_with(word) != word(first) || (*at > 0 && symbol.len() > 1 && symbol.starts_with('\''))
+                .map_or(rest.len(), |(at, _)| at)
+        });
         let (piece, after) = rest.split_at(length);
         let field = before.ends_with('.') && !before.ends_with("..");
         let value = (first.is_ascii_lowercase() || first == '_')
@@ -171,6 +208,46 @@ mod tests {
             .map(|(name, argument)| (name.to_owned(), argument.to_owned()));
         assert_eq!(arguments(call), expected);
         assert_eq!(arguments("need()"), Vec::new());
+    }
+
+    /// What a character literal quotes neither ends an argument nor closes
+    /// the call.
+    #[test]
+    fn a_character_literal_is_one_symbol_of_an_argument() {
+        for literal in [
+            "','_u8", "')'_u8", "'('_u8", "'>'_u8", "'<'_u8", "']'_u8", "'['_u8", "':'_u8", "' '_u8", "'\"'_u8",
+            r"'\''_u8", r"'\\'_u8", r"'\u{e9}'_u32",
+        ] {
+            for (call, expected) in [
+                (format!("need(c: {literal}, n: t)"), vec![("c", literal), ("n", "t")]),
+                (format!("need(n: t, c: {literal})"), vec![("n", "t"), ("c", literal)]),
+                (format!("need(c: {literal}, d: {literal})"), vec![("c", literal), ("d", literal)]),
+            ] {
+                let expected = expected
+                    .into_iter()
+                    .map(|(name, argument)| (name.to_owned(), argument.to_owned()))
+                    .collect::<Vec<_>>();
+                assert_eq!(arguments(&call), expected, "{call}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_character_literal_of_a_clause_keeps_its_spelling() {
+        let passed = |name: &str, _: bool| match name {
+            "a" => Some("'j'_u8".to_owned()),
+            "n" | "u" | "e9" | "_u8" => Some("t".to_owned()),
+            _ => None,
+        };
+        for (clause, spelled) in [
+            (
+                "forall valid(j in 0_u64..n) when r[j] is not Full: r[j] < 'a'_u8, a <= 'n'_u8",
+                "forall valid(j in 0_u64..t) when r[j] is not Full: r[j] < 'a'_u8, 'j'_u8 <= 'n'_u8",
+            ),
+            (r"r[('\n'_u8)] < '\u{e9}'_u32, '\''_u8 < a", r"r[('\n'_u8)] < '\u{e9}'_u32, '\''_u8 < 'j'_u8"),
+        ] {
+            assert_eq!(respell(clause, &passed), spelled);
+        }
     }
 
     #[test]

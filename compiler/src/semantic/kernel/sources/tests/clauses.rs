@@ -524,6 +524,31 @@ fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
     outcomes
 }
 
+/// A call that passes a character literal still gives its clause in the
+/// caller's names, and a literal the clause writes is no parameter
+/// [FORM-5].
+#[test]
+fn a_range_requirement_keeps_the_character_literals_of_its_call() {
+    use crate::diagnostic_repairs::sources as words;
+    let mut wrong = Vec::new();
+    for passed in ["','_u8", "')'_u8", "'('_u8", r"'\''_u8"] {
+        let call = format!("need(cells: &rows, m: t, a: {passed})");
+        let source = format!(
+            "fn need(cells: &Array<u8, 4>, m: u64, a: u8) -> r: unit pure contract {{\n  requires m <= 4_u64;\n  requires forall valid(j in 0_u64..m): cells^[j] < a, cells^[j] <= 'a'_u8;\n}} {{\n  return unit;\n}}\n\nfn inner(v: u8, n: u64) -> r: unit pure contract {{\n  requires n <= 4_u64;\n}} {{\n  let t = n;\n  let rows = array_filled::<u8, 4>(value: v);\n  {call};\n  return unit;\n}}\n"
+        );
+        let clause = format!("forall valid(j in 0_u64..t): rows[j] < {passed}, rows[j] <= 'a'_u8");
+        with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
+            let payload = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                .and_then(|goal| goal.answer.payload.as_ref());
+            if payload.is_none_or(|payload| payload.repairs != [words::add_range_loop(&call, &clause)]) {
+                wrong.push(format!("{passed}: {payload:?}; unformed {:?}", sources.unformed));
+            }
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// [DIAG-5, REL-1] an unproved range requirement's repair names what the
 /// caller names: a requirement where the caller's entry has a name for each
 /// value the clause reads, never a condition, and always a loop before the

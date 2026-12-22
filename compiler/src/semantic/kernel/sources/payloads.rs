@@ -23,7 +23,7 @@ use super::derivation::Judged;
 use super::obligations::{Formed, RecordKind};
 use super::Claim;
 use super::contracts::{Binder, Contract, read_reads};
-use super::respell::{arguments, referent, respell};
+use super::respell::{arguments, referent, respell, symbols};
 use crate::NodePath;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sources as words};
 use crate::ir::{
@@ -299,8 +299,13 @@ fn routes(
     Ok(routes)
 }
 
-/// The range clause of the contract `formed` is a goal of, as written.
+/// The range clause of the contract `formed` is a goal of, as written. A
+/// callee's names mean nothing where its caller stands, so a requirement a
+/// call owes is described.
 fn written_clause(formed: &Formed) -> String {
+    if formed.kind == RecordKind::CallRequirement {
+        return described("the range requirement of the function it calls");
+    }
     formed.clause.clone().unwrap_or_else(|| described("the range clause of the contract"))
 }
 
@@ -982,22 +987,20 @@ fn spell_side(
 /// [REL-2], as is, where it is one read, literal, call or description.
 fn grouped(text: String) -> String {
     let mut closers = Vec::new();
-    let mut characters = text.chars().peekable();
     let mut composite = false;
-    while let Some(character) = characters.next() {
+    for (at, symbol) in symbols(&text) {
+        // What a character literal quotes is no source.
+        let mut characters = symbol.chars();
+        let (Some(character), None) = (characters.next(), characters.next()) else {
+            continue;
+        };
         match character {
             '(' => closers.push(')'),
             '[' => closers.push(']'),
             '{' => closers.push('}'),
             DESCRIBED_OPEN => closers.push(DESCRIBED_CLOSE),
             // A turbofish's `::<` opens its type arguments.
-            ':' if characters.peek() == Some(&':') => {
-                characters.next();
-                if characters.peek() == Some(&'<') {
-                    characters.next();
-                    closers.push('>');
-                }
-            }
+            '<' if text[..at].ends_with("::") => closers.push('>'),
             ' ' if closers.is_empty() => composite = true,
             _ if closers.last() == Some(&character) => {
                 closers.pop();
