@@ -91,18 +91,12 @@ targets. The reasons below follow from the draft rules and the case sources.
   three requirements. The inactive-range case also has a separate row where the formation of
   `reflexive` fails. That row gives no judgment on redundancy.
 
-`share2-pos-binding-named-only-in-use-step-one-object` (ledger `t7.jsonl`) has the target `run`. Its three
+`share2-pos-binding-named-only-in-use-step-one-object` (ledger `t7.jsonl`) had the target `run`. Its three
 requirements are facts at the function's entry [STATE-2], and their sum denies the negation of `combined` in the basis
-[DER-3], so its certificate, which has steps, is redundant and rejects [PRF-1]. The ledger holds only a target the
-draft front end reaches (decision `the-ledger-holds-only-targets-the-draft-reaches`), and that front end still judges
-certificates with the active checker, which accepts the case, so the corrected line waits here:
-
-```
-{"id":"share2-pos-binding-named-only-in-use-step-one-object","target":{"kind":"reject","rule":"PRF-1"},"rules":["SHARE-2","REL-3","REL-6","PRF-1","DER-3","STATE-2","OP-17","MSR-1"],"class":"new-case","why":"One-object form of share2-pos-binding-named-only-in-use-step (the stopped one-object branch's source of the case, with a new id): An atomic binding over a key-set state appears only in one relation-form use premise, never in its invariant target or executable statements. Its three requirements are facts at the function's entry [STATE-2], and their sum denies the negation of `combined` with no instance, definition, probe or case [DER-3], so the certificate, which has steps, is redundant and rejects [PRF-1]. Rule map: INV-1 -> REL-3, REL-6."}
-```
-
-The case then no longer shows its point, a binding named only in a step; a source whose certificate is not redundant
-would.
+[DER-3], so its certificate, which has steps, is redundant and rejects [PRF-1]. Once #842 let the new checker decide
+functions with local invariants under the draft's rules, the corrected line, reject PRF-1, moved into `t7.jsonl`,
+with `-without-certificate` beside it; the three other redundant certificates above were corrected the same way
+(`FAMILY-VERDICTS.md`).
 
 ## What waits for other works
 
