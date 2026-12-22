@@ -1417,7 +1417,7 @@ theorem ViewInv.addCall {st V s : State σ} {x W variant : String} {ty : σ.Ty} 
   have hmem : ∀ fact ∈ (s.addFact id [] (.rel (.isV (.name x) false variant)) .call).facts, fact ∈ s.facts ∨
       (fact.cond = [] ∧ fact.route = none ∧ fact.source = .call ∧
         fact.stated = .rel (.isV (.name x) false variant)) := fun fact hf =>
-    (addFact_mem s id [] _ .call none hf).imp id (fun h => by subst h; exact ⟨rfl, rfl, rfl, rfl⟩)
+    (addFact_mem s id [] _ .call none hf).imp (fun h => h) (fun h => by subst h; exact ⟨rfl, rfl, rfl, rfl⟩)
   have ha := addFact_aliases s id [] (.rel (.isV (.name x) false variant)) .call
   have hj := addFact_joins s id [] (.rel (.isV (.name x) false variant)) .call
   have hk := addFact_known s id [] (.rel (.isV (.name x) false variant)) .call
