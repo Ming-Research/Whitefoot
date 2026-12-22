@@ -715,8 +715,10 @@ Outside `RealizesProgram`, release and counting take L2's row and exit walk fact
 - rejected: an agent proposed adding the row and exit walk facts to `RealizesProgram`; the architect rejected it for the owner, because parallel proofs unrelated to handle counting would also have to accommodate both premises.
 
 ### decision l4-edge-release-inputs-are-local
-Only `ReleaseFixedPerEdge` and its clauses take `EdgeInputs` for distinct exit names and covered fields, cleanup before reuse, no tail destination and moves preserving fitted owners' other parts.
+Only `ReleaseFixedPerEdge` and its clauses take `EdgeInputs`: distinct exit names and covered fields, cleanup before reuse, moves keeping other parts; event typing bars a tail call's destination.
 - rejected: an agent proposed giving every run statement these facts in the shared premises; the architect rejected it for the owner, because all blocks would have to adjust and recheck their proofs even where they use none of these facts.
+- replaced: having no destination on a self-tail call among `EdgeInputs` alone was on main; the architect changed it for the owner, because the event-by-event shape is false without it, and one shared check states the fact once.
+- rejected: an agent proposed making it a premise of the event-by-event shape alone; the architect rejected it for the owner, because every theorem using the shape would carry the premise and the fact would be stated twice.
 
 ### decision l4-frame-invariant-says-only-live-bindings-own
 Part L4's frame invariant says a frame holds a value whose release does work only in a live own-mode binding, an argument temporary or a place owed a release, and none where a control writes later.
