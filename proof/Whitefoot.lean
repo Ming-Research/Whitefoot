@@ -107,6 +107,7 @@ import Whitefoot.StateSourceEdges
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
