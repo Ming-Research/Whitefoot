@@ -75,6 +75,7 @@ pub(crate) fn record(
         guarded: None,
         site: Some(entry.site.clone()),
         clause: Some(contract.spelling.clone()),
+        relation: None,
         drafts: Vec::new(),
     };
     // [INV-1, PRF-1] a local invariant with a written `use` block is a

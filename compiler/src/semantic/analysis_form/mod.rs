@@ -525,6 +525,9 @@ impl<'a> Builder<'a> {
                 IrAnalysisInstruction::Proof(crate::IrProof::Postcondition { record, value }),
             );
         }
+        if let Some(block) = self.current {
+            self.tables.returns.insert(block.0, node);
+        }
         self.terminate(IrTerminator::Return {
             value,
             drops: Vec::new(),

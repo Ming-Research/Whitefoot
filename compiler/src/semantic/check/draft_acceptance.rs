@@ -3,15 +3,19 @@
 //! operation and conversion domains [OP-17], range formation [REF-4],
 //! written call requirements and postconditions, and loop header and local
 //! invariants, a local invariant's certificate included [REL-6, PRF-1,
-//! PRF-2]. A function with a type invariant's requirement, a carried record
-//! or a range clause keeps the active verdict even when the walk answers
-//! every record (decision `draft-shared-state-rules-run-beside-the-active-ones`).
+//! PRF-2], and the range clauses among them, which have no record: a
+//! callee's range requirement at each call, a range invariant at each input
+//! of its loop's header and a range postcondition at each exit it selects
+//! [REL-3]. A function with a type invariant's requirement, a carried record
+//! or a type invariant written as a range clause keeps the active verdict
+//! even when the walk answers every record (decision
+//! `draft-shared-state-rules-run-beside-the-active-ones`).
 //!
 //! The front end uses the selected answers only when the walk formed its
-//! fact sources, answered its records and found an exit for each
-//! postcondition [REL-5]. The active checker must have discharged every
-//! remaining condition or source record. A certified loop or an inconclusive
-//! range check also keeps the active verdict.
+//! fact sources, posed every goal, answered its records and found an exit
+//! for each postcondition [REL-5]. The active checker must have discharged
+//! every remaining condition or source record. A loop with a separation
+//! certificate also keeps the active verdict.
 //!
 //! The callee's own records check reads in its requirements at entry after
 //! the earlier requirements [REL-3, REL-4]. The walk's draft-only goals
@@ -25,20 +29,34 @@ use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::sources::obligations::{self, RecordKind};
+use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
-use crate::semantic::kernel::sources::{Answer, ExitAnswer, Slot, Sources};
+use crate::semantic::kernel::sources::{Answer, Drafted, ExitAnswer, Slot, Sources};
 use crate::semantic::model::CheckedFunction;
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
+use crate::semantic::range_judgment::{RangeIssue, RangeJudgment, for_each_call};
 use crate::semantic::{
     DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation,
     SemanticRule,
 };
 
-/// One goal the new checker does not prove, with the record it answers.
+/// What owes a goal the new checker judges.
+#[derive(Clone, Copy)]
+enum Owed<'s> {
+    Record(&'s ObligationRecord),
+    /// A range clause's goal, which has no record: the place the clause is
+    /// written in, the construct that owes the goal and the clause's node.
+    Range {
+        place: RelationPlace,
+        site: &'s NodePath,
+        clause: &'s NodePath,
+    },
+}
+
+/// One goal the new checker does not prove, with what owes it.
 struct Failure<'s> {
     answer: &'s Answer,
-    record: &'s ObligationRecord,
+    owed: Owed<'s>,
     kind: RecordKind,
     /// The rejection of the local invariant's certificate, where the walk
     /// rejected it and so answered the record with no payload of its own
@@ -61,10 +79,14 @@ pub(crate) enum Kept {
     /// A postcondition no exit of the body selects, which the active rules
     /// reject [REL-5].
     Unselected(u32),
+    /// A range postcondition no exit of the body selects.
+    UnselectedRange,
+    /// Fewer range requirements posed than the function's calls owe.
+    Unposed,
     /// The ordinal of a requirement from a parameter's type invariant [INV-2].
     TypeInvariant(usize),
-    /// A record the range walk left inconclusive, a range clause, or a
-    /// certified loop.
+    /// A type invariant written as a range clause, which the function owes
+    /// or takes [INV-2], or a loop with a separation certificate [PAR-3].
     Range,
     /// A record outside the draft verdict's selection: a carried record,
     /// even when the walk answered it.
@@ -76,18 +98,18 @@ pub(crate) enum Kept {
 impl TypeContext<'_> {
     /// Under the draft's rules, the verdict the new checker's answers give
     /// `function`, where they decide it; `None` where the function keeps the
-    /// active verdict. `discharged` and `inconclusive` are the records the
-    /// range walk judged.
+    /// active verdict. `range` is what the range walk judged of it, and
+    /// `functions` the program's functions by id.
     pub(super) fn draft_verdict(
         &self,
         function: &CheckedFunction,
-        discharged: &[usize],
-        inconclusive: &[usize],
+        functions: &[&CheckedFunction],
+        range: &RangeJudgment,
     ) -> Option<Result<(), CheckStop>> {
         if self.declarations.rule_set() != crate::RuleSet::Draft {
             return None;
         }
-        let deciding = self.deciding(function, discharged, inconclusive);
+        let deciding = self.deciding(function, functions, range);
         #[cfg(test)]
         if let Err(kept) = &deciding {
             log::kept(self, function, kept);
@@ -167,13 +189,27 @@ impl TypeContext<'_> {
             .map(|path| self.declarations.invalid_postcondition_return_stop(path))
     }
 
+    /// Under the draft's rules, drops from `ranges` the active range issues
+    /// of each function the new checker decides: its answers give those
+    /// functions' verdicts.
+    pub(super) fn drop_decided_range_issues(&self, functions: &[&CheckedFunction], ranges: &mut [RangeJudgment]) {
+        if self.declarations.rule_set() != crate::RuleSet::Draft {
+            return;
+        }
+        for (function, range) in functions.iter().zip(ranges) {
+            if !range.issues.is_empty() && self.deciding(function, functions, range).is_ok() {
+                range.issues.clear();
+            }
+        }
+    }
+
     /// The new checker's sources of `function` where they decide it, and
     /// otherwise why it keeps the active verdict.
     fn deciding(
         &self,
         function: &CheckedFunction,
-        discharged: &[usize],
-        inconclusive: &[usize],
+        functions: &[&CheckedFunction],
+        range: &RangeJudgment,
     ) -> Result<&Sources, Kept> {
         let Ok(sources) = &**self.draft_runs.get(&function.id).ok_or(Kept::NoRun)? else {
             return Err(Kept::StateFailure);
@@ -194,11 +230,30 @@ impl TypeContext<'_> {
         {
             return Err(Kept::TypeInvariant(ordinal));
         }
-        if !inconclusive.is_empty()
-            || !function.range_facts.is_empty()
-            || !function.range_facts.certified.is_empty()
+        if sources.unselected_range || range.issues.iter().any(|issue| matches!(issue, RangeIssue::NoSelectedExit { .. })) {
+            return Err(Kept::UnselectedRange);
+        }
+        let facts = &function.range_facts;
+        if sources.range_invariant
+            || !facts.constructions.is_empty()
+            || !facts.atomics.is_empty()
+            || facts.loops.values().any(|entry| entry.apart.is_some())
         {
             return Err(Kept::Range);
+        }
+        let mut owed = 0;
+        for_each_call(function.body.as_deref().unwrap_or_default(), &mut |callee, _| {
+            owed += functions
+                .get(callee.0 as usize)
+                .map_or(0, |callee| callee.range_facts.requirements.len());
+        });
+        let posed = sources
+            .draft_only
+            .iter()
+            .filter(|drafted| drafted.kind == DraftKind::RangeRequirement)
+            .count();
+        if posed < owed {
+            return Err(Kept::Unposed);
         }
         let entailment = &function.entailment;
         for (index, record) in function.obligations.iter().enumerate() {
@@ -214,7 +269,7 @@ impl TypeContext<'_> {
                 | ObligationSubject::SourceProof
                 | ObligationSubject::Postcondition { .. } => return Err(Kept::NotJudged(index)),
             }
-            let answered = discharged.contains(&index)
+            let answered = range.discharged.contains(&index)
                 || entailment
                     .answers
                     .get(index)
@@ -239,7 +294,10 @@ impl TypeContext<'_> {
             .payload
             .as_ref()
             .ok_or(SemanticCompilerFailure::ObligationContract)?;
-        let location = self.declarations.node_location(&failure.record.site)?;
+        let location = self.declarations.node_location(match failure.owed {
+            Owed::Record(record) => &record.site,
+            Owed::Range { site, .. } => site,
+        })?;
         let disposition = derived(payload);
         let mechanical_fix = payload.repairs.join("; or ");
         let rule = match failure.kind {
@@ -303,30 +361,25 @@ impl TypeContext<'_> {
         disposition: DerivedDisposition,
         mechanical_fix: String,
     ) -> Result<SemanticIssue, CheckStop> {
-        let (place, clause) = match &failure.record.subject {
-            ObligationSubject::CallRequirement { requires_clause, .. } => {
-                (RelationPlace::Requirement, requires_clause.clone())
-            }
-            ObligationSubject::Postcondition { relation_ordinal } => (
-                RelationPlace::Postcondition,
-                function
-                    .postconditions
-                    .get(*relation_ordinal as usize)
-                    .ok_or(SemanticCompilerFailure::ObligationContract)?
-                    .selector
-                    .block
-                    .clone(),
-            ),
-            ObligationSubject::LoopInvariant { .. } => (RelationPlace::LoopHeaderInvariant, failure.record.site.clone()),
-            ObligationSubject::SourceProof => (RelationPlace::LocalInvariant, failure.record.site.clone()),
-            _ => return Err(SemanticCompilerFailure::ObligationContract.into()),
+        let (place, clause) = match failure.owed {
+            Owed::Range { place, clause, .. } => (place, clause),
+            Owed::Record(record) => match &record.subject {
+                ObligationSubject::CallRequirement { requires_clause, .. } => (RelationPlace::Requirement, requires_clause),
+                ObligationSubject::Postcondition { .. } => (
+                    RelationPlace::Postcondition,
+                    postcondition_block(function, record).ok_or(SemanticCompilerFailure::ObligationContract)?,
+                ),
+                ObligationSubject::LoopInvariant { .. } => (RelationPlace::LoopHeaderInvariant, &record.site),
+                ObligationSubject::SourceProof => (RelationPlace::LocalInvariant, &record.site),
+                _ => return Err(SemanticCompilerFailure::ObligationContract.into()),
+            },
         };
         Ok(SemanticIssue {
             rule: SemanticRule::Rel6,
             location,
             kind: SemanticIssueKind::UndischargedRelation {
                 place,
-                clause: self.declarations.node_location(&clause)?,
+                clause: self.declarations.node_location(clause)?,
                 instance: payload.obligation.clone(),
                 atom: payload
                     .first_not_derived
@@ -376,8 +429,9 @@ const fn derived(payload: &Payload) -> DerivedDisposition {
 /// The failure reported of `function`'s goals the new checker does not prove
 /// [DIAG-4]: the first in the order the walk judged the body's goals in, a
 /// loop header invariant's inputs and a local invariant's certificate
-/// included, and else the first postcondition in source order, as the
-/// active checker reports a body's obligation before its postconditions;
+/// included, and else the first postcondition in source order and its first
+/// exit, as the active checker reports a body's obligation before its
+/// postconditions;
 /// `Some(None)` where every goal is proved, and `None` where a record of
 /// these kinds has no answer.
 fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Option<Option<Failure<'s>>> {
@@ -410,18 +464,73 @@ fn first_failure<'s>(function: &'s CheckedFunction, sources: &'s Sources) -> Opt
         };
         let failure = Failure {
             answer,
-            record,
+            owed: Owed::Record(record),
             kind,
             certificate,
         };
         if kind == RecordKind::Postcondition {
-            exits.push(failure);
+            exits.push((postcondition_block(function, record)?, failure));
+        } else {
+            body.push(failure);
+        }
+    }
+    for drafted in &sources.draft_only {
+        let Some((kind, place)) = range_kind(drafted) else {
+            continue;
+        };
+        if drafted.answer.outcome == Outcome::Proved {
+            continue;
+        }
+        let (site, clause) = drafted.owed.as_ref()?;
+        let failure = Failure {
+            answer: &drafted.answer,
+            owed: Owed::Range { place, site, clause },
+            kind,
+            certificate: None,
+        };
+        if kind == RecordKind::Postcondition {
+            exits.push((clause, failure));
         } else {
             body.push(failure);
         }
     }
     body.sort_by_key(|failure| failure.answer.order);
-    Some(body.into_iter().next().or_else(|| exits.into_iter().next()))
+    exits.sort_by(|(left, first), (right, second)| {
+        left.components()
+            .cmp(right.components())
+            .then(first.answer.order.cmp(&second.answer.order))
+    });
+    Some(
+        body.into_iter()
+            .next()
+            .or_else(|| exits.into_iter().map(|(_, failure)| failure).next()),
+    )
+}
+
+/// The block of the postcondition a record of `function` owes.
+fn postcondition_block<'s>(function: &'s CheckedFunction, record: &ObligationRecord) -> Option<&'s NodePath> {
+    let ObligationSubject::Postcondition { relation_ordinal } = &record.subject else {
+        return None;
+    };
+    function
+        .postconditions
+        .get(*relation_ordinal as usize)
+        .map(|postcondition| &postcondition.selector.block)
+}
+
+/// The kind of record a range clause's goal stands for and the place the
+/// clause is written in; `None` for a goal that decides no verdict.
+const fn range_kind(drafted: &Drafted) -> Option<(RecordKind, RelationPlace)> {
+    match drafted.kind {
+        DraftKind::RangeRequirement => Some((RecordKind::CallRequirement, RelationPlace::Requirement)),
+        DraftKind::RangeHeaderInvariant => Some((RecordKind::HeaderInvariant, RelationPlace::LoopHeaderInvariant)),
+        DraftKind::RangePostcondition => Some((RecordKind::Postcondition, RelationPlace::Postcondition)),
+        DraftKind::RequirementReads
+        | DraftKind::IntegerDomain
+        | DraftKind::ConversionDomain
+        | DraftKind::CallRequirement
+        | DraftKind::CarriedInvariant => None,
+    }
 }
 
 /// The rejection of the certificate of the local invariant `record` owes,
@@ -512,7 +621,13 @@ pub(crate) mod log {
         let index = match why {
             Kept::Unanswered(record) | Kept::Unselected(record) => Some(*record as usize),
             Kept::NotJudged(record) | Kept::Active(record) => Some(*record),
-            Kept::NoRun | Kept::StateFailure | Kept::Unformed | Kept::Range | Kept::TypeInvariant(_) => None,
+            Kept::NoRun
+            | Kept::StateFailure
+            | Kept::Unformed
+            | Kept::UnselectedRange
+            | Kept::Unposed
+            | Kept::Range
+            | Kept::TypeInvariant(_) => None,
         };
         let record = index.and_then(|index| function.obligations.get(index)).map(|record| {
             format!(

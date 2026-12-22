@@ -33,7 +33,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use super::certificate::{self, recording::NotPosed};
-use super::relation::{RangeClause, Read, ReadCheck, Relation};
+use super::relation::{Formed, RangeClause, Read, ReadCheck, Relation};
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
@@ -177,14 +177,18 @@ pub(crate) enum Unsupported {
 }
 
 /// A goal the walk formed with no checker record, where it is posed and how
-/// the derivation answered it. It decides no verdict: the corpus audit and
-/// the report of goals proved in a contradictory state read it.
+/// the derivation answered it. A range clause's decides its function's
+/// verdict as a record's answer does; the corpus audit and the report of
+/// goals proved in a contradictory state read the others.
 #[derive(Clone, Debug)]
 #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the sources' tests read where a draft goal is posed and its answer"))]
 pub(crate) struct Drafted {
     pub(crate) kind: DraftKind,
     pub(crate) point: Point,
     pub(crate) answer: Answer,
+    /// The construct that owes a range clause's goal and the node the clause
+    /// is formed from, which its rejection names [REL-6].
+    pub(crate) owed: Option<(NodePath, NodePath)>,
 }
 
 /// One local invariant's written certificate, as the walk judged it at the
@@ -216,6 +220,12 @@ pub(crate) struct Sources {
     pub(crate) draft_only: Vec<Drafted>,
     /// Each postcondition record no exit selects [REL-5].
     pub(crate) unselected: Vec<u32>,
+    /// Whether a range postcondition of the function has a route no exit
+    /// selects [REL-5].
+    pub(crate) unselected_range: bool,
+    /// Whether the function owes or takes a type invariant written as a
+    /// range clause [INV-2].
+    pub(crate) range_invariant: bool,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
@@ -453,6 +463,8 @@ pub(crate) struct Walk<'c> {
     /// and index, and the invariant's position in the site's list
     /// [`invariant::boundary`].
     pub(crate) carried: HashSet<(usize, usize, usize)>,
+    /// The node of each range postcondition some exit selects.
+    pub(crate) selected_ranges: HashSet<NodePath>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch>>,
     #[cfg(test)]
@@ -511,6 +523,7 @@ impl<'c> Walk<'c> {
             spelled: HashMap::new(),
             named: HashMap::new(),
             carried: HashSet::new(),
+            selected_ranges: HashSet::new(),
             batches: HashMap::new(),
             #[cfg(test)]
             atomic_guard_facts: false,
@@ -556,6 +569,7 @@ impl<'c> Walk<'c> {
         branches::terminator(self, state, end, &ir.terminator)?;
         invariant::header::next(self, state, derivation, id)?;
         if let IrTerminator::Return { value, .. } = &ir.terminator {
+            contracts::range_exits(self, state, derivation, end, *value)?;
             invariant::boundary::exit(self, state, derivation, end, *value)?;
         }
         Ok(())
@@ -738,7 +752,12 @@ impl<'c> Walk<'c> {
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
         let outcome = judged.outcome;
         let answer = self.answer(state, derivation, point, drafted.goal, outcome.clone(), payload)?;
-        let entry = Drafted { kind, point, answer };
+        let entry = Drafted {
+            kind,
+            point,
+            answer,
+            owed: drafted.site.zip(drafted.relation),
+        };
         if obligations::DRAFT_ONLY_KINDS.contains(&entry.kind) {
             self.sources.draft_only.push(entry);
         } else {
@@ -1065,6 +1084,7 @@ impl<'c> Walk<'c> {
                 guarded: None,
                 site: None,
                 clause: None,
+                relation: None,
                 drafts: Vec::new(),
             },
         )?;
@@ -1107,6 +1127,16 @@ impl<'c> Walk<'c> {
                 Slot::Other | Slot::One(_) | Slot::Inputs(_) => {}
             }
         }
+        self.sources.unselected_range = self
+            .context
+            .contracts
+            .postconditions(self.context.function.id)
+            .iter()
+            .any(|contract| {
+                contract.route.is_some()
+                    && matches!(contract.formed, Ok(Formed::Forall(_)))
+                    && !self.selected_ranges.contains(&contract.node)
+            });
         Ok(self.sources)
     }
 }

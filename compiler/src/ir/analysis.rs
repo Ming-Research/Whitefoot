@@ -301,6 +301,8 @@ pub struct IrAnalysisTables {
     pub(crate) regions: Vec<IrRegion>,
     /// Indexed by the actual header block.
     pub(crate) loops: std::collections::BTreeMap<u32, LoopInputs>,
+    /// The return statement that ends each exit block.
+    pub(crate) returns: std::collections::BTreeMap<u32, IrNodeId>,
     /// Source nodes, interned per function.
     pub(crate) nodes: Vec<NodePath>,
 }
@@ -314,6 +316,7 @@ impl IrAnalysisTables {
             && self.places.is_empty()
             && self.regions.is_empty()
             && self.loops.is_empty()
+            && self.returns.is_empty()
     }
 }
 

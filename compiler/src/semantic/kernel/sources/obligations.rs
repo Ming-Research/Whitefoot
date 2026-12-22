@@ -75,16 +75,21 @@ pub(crate) enum DraftKind {
     /// owed at each input of its header in its loop's batch, which the
     /// active checker's range judgment judges with no record.
     RangeHeaderInvariant,
+    /// [REL-3, REL-6] the function's own range postcondition, owed at each
+    /// exit its route selects, which the active checker's range judgment
+    /// judges with no record.
+    RangePostcondition,
 }
 
 /// The draft obligations the active checker forms no record for, which the
 /// walk forms as it reaches them until the switch to the new checker
 /// records them.
-pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 4] = [
+pub(crate) const DRAFT_ONLY_KINDS: [DraftKind; 5] = [
     DraftKind::RequirementReads,
     DraftKind::CarriedInvariant,
     DraftKind::RangeRequirement,
     DraftKind::RangeHeaderInvariant,
+    DraftKind::RangePostcondition,
 ];
 
 /// One record's key in the draft's ledger: DIAG-2's terminal-root identity
@@ -109,6 +114,8 @@ pub(crate) struct Formed {
     pub(crate) site: Option<NodePath>,
     /// The clause, as written, for a contract's goal.
     pub(crate) clause: Option<String>,
+    /// The node a range clause's goal is formed from, which no record names.
+    pub(crate) relation: Option<NodePath>,
     /// The draft-only goals forming this one reached.
     pub(crate) drafts: Vec<(DraftKind, Formed)>,
 }
@@ -361,6 +368,7 @@ fn domain_goal(
             guarded: Some((block, index)),
             site: Some(site),
             clause: None,
+            relation: None,
             drafts: Vec::new(),
         }));
     }
@@ -482,6 +490,7 @@ fn bounds_goal(
         guarded: Some((point.block.index(), index)),
         site: Some(site),
         clause: None,
+        relation: None,
         drafts: Vec::new(),
     }))
 }
@@ -552,6 +561,7 @@ fn range_goal(
         guarded: Some((point.block.index(), index)),
         site: Some(site),
         clause: None,
+        relation: None,
         drafts: Vec::new(),
     }))
 }
