@@ -1124,12 +1124,24 @@ the loop took. The header's state holds each fact of a join before the loop
 under that join's literal, so an arrival that differs from the entering one
 only in the input the join `J` took is asked the other input's fact. The
 next-header input here is the empty state, which covers every arrival.
-`HeaderArrival.next` now asks that the arrival keeps the input each join of
-the entering state took (`TookKept`). -/
+`HeaderArrival.next` now asks that the arrival keeps the input each join the
+entering state names took (`TookKept`). -/
+
+/-- The joins a state names (`State.namesJoin`). -/
+def namedJoins (st : Cx) : List String :=
+  let ofCond := fun (c : Cond) => c.map (·.join)
+  st.joins.flatMap (fun e => e.2.1 :: ofCond e.1) ++ st.facts.flatMap (fun f => ofCond f.cond) ++
+    st.nodes.flatMap fun n => match n.kind with
+      | .ver (.joined j _) => [j]
+      | .ver (.cond c _ _ _) => ofCond c
+      | .val (.refRead reads selection) =>
+        selection.joins.map (·.2.choice) ++ reads.flatMap fun r => ofCond r.target.cond
+      | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.flatMap fun t => ofCond t.cond
+      | _ => []
 
 /-- `TookKept`, decided. -/
 def tookKept (st : Cx) (prev a : ArrivalAt cx) : Bool :=
-  st.joins.all fun e => a.took e.2.1 == prev.took e.2.1
+  (namedJoins st).all fun j => st.namesJoin j && a.took j == prev.took j
 
 namespace OuterChoice
 
@@ -2223,10 +2235,11 @@ end StoredReference
 
 /-! ## HeaderCoversEveryIteration: a join a fact's condition names and the state does not record
 
-`TookKept` keeps the input of each join the entering state records. A fact's
-condition may name a join it does not record: the fact holds of no arrival
-that took another input or none, and a later arrival that took the named
-input is asked it. -/
+`TookKept` kept the input of each join the entering state records. A fact's
+condition may name a join it does not record: the fact asks nothing of an
+arrival that took another input or none, and a later arrival that took the
+named input is asked it. `TookKept` now keeps the input of each join the
+state names, so it refuses that arrival. -/
 
 namespace UnrecordedChoice
 
@@ -2238,8 +2251,17 @@ def a1 : ArrivalAt cx := arriveCx [] [("K", 0)]
 
 #guard entering.WellFormed && h.formedIn entering [({} : Cx)] && entering.namesJoin "K"
 #guard covers entering a0 (val a0 []) && covers ({} : Cx) a1 (val a1 [])
-#guard tookKept entering a0 a1
 #guard factBad hdr a1 (val a1 [])
+#guard !tookKept entering a0 a1
+
+/-- A later arrival that took no input of `K`, as the first did, is covered. -/
+def a2 : ArrivalAt cx := arriveCx []
+#guard tookKept entering a0 a2 && covers hdr a2 (val a2 [])
+
+example : ¬ TookKept entering a0 a1 := fun hk => by
+  have h1 := hk "K" (by decide +kernel)
+  revert h1
+  decide +kernel
 
 end UnrecordedChoice
 

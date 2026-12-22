@@ -1022,10 +1022,11 @@ def NextBinder {σ : StateSetting} (entering : State σ) (h : HeaderInfo) (prev 
     ∀ w ∈ h.writes, some w.1 ≠ entering.names.lookup b.lower ∧ some w.1 ≠ entering.names.lookup b.upper
 
 /-- An arrival keeps the input each join a state names took at an earlier
-arrival: a loop's later iteration does not change the edges taken before
-the loop. -/
+arrival, a join only the condition of a fact or of a node names among them
+(`State.namesJoin`): a loop's later iteration does not change the edges
+taken before the loop. -/
 def TookKept {σ : StateSetting} (st : State σ) (prev a : ArrivalAt σ) : Prop :=
-  ∀ e ∈ st.joins, a.took e.2.1 = prev.took e.2.1
+  ∀ j, st.namesJoin j = true → a.took j = prev.took j
 
 /-- REF-4 fixes the page's extent when it is formed. The current
 descriptor checks that this extent is still within the window and
