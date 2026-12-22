@@ -469,12 +469,6 @@ impl LoopReferenceSummary {
     }
 }
 
-/// Temporary probe (#1765): keep paths apart by a hash set.
-fn probe_hash() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WF_PROBE_HASH").is_some())
-}
-
 impl ReferenceInfo {
     /// One freshly formed reference naming one path.
     pub(super) fn formed(kind: ReferenceKind, path: ResolvedPlace) -> Self {
@@ -554,18 +548,9 @@ impl ReferenceInfo {
         {
             self.selection = None;
         }
-        if probe_hash() {
-            let mut kept = self.paths.iter().cloned().collect::<std::collections::HashSet<_>>();
-            for path in &other.paths {
-                if kept.insert(path.clone()) {
-                    self.paths.push(path.clone());
-                }
-            }
-        } else {
-            for path in &other.paths {
-                if !self.paths.contains(path) {
-                    self.paths.push(path.clone());
-                }
+        for path in &other.paths {
+            if !self.paths.contains(path) {
+                self.paths.push(path.clone());
             }
         }
         for anchor in &other.anchors {
@@ -2704,15 +2689,6 @@ impl BodyChecker {
         let index = binding.0 as usize;
         if origins.len() <= index {
             origins.resize_with(index + 1, Vec::new);
-        }
-        if probe_hash() {
-            let mut kept = origins[index].iter().cloned().collect::<std::collections::HashSet<_>>();
-            for path in paths {
-                if kept.insert(path.clone()) {
-                    origins[index].push(path.clone());
-                }
-            }
-            return;
         }
         for path in paths {
             if !origins[index].contains(path) {

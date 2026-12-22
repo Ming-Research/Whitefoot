@@ -117,12 +117,43 @@ already taken.
   that reads through another reference grows about 13 times per level in the
   search over cases, which the bounded case analysis (#1749) replaces.
 
+## Where the active checker's time goes
+
+`whitefootc --check` in seconds, run 51187935386, commit `29f0e10eb`. "Hash" is
+a probe that keeps the paths of a join and the published origins apart by a
+hash set instead of comparing pairs. The shapes, each a descent of n two-way
+choices from a reference parameter: *fields* takes one of two fields per level
+and writes; *write* takes one of two subscripts; *call* passes two such
+references to a function that writes both; *keep* calls a function that writes a
+row beside the reference, then writes through it.
+
+| Shape | n=8 | n=9 | n=10 | n=11 | n=11 with hash |
+| --- | --- | --- | --- | --- | --- |
+| fields | 0.028 | 0.069 | 0.252 | 1.338 | 1.332 |
+| write | 0.233 | 0.956 | 4.201 | 18.372 | 18.216 |
+| call | 2.080 | 9.375 | 43.924 | over 60 | over 60 |
+| keep | 0.272 | 1.109 | 4.863 | 21.156 | 21.289 |
+
+The comparison at joins is therefore not what makes the time grow, although
+its count grows 4-fold too. A profile of the same run (share of samples,
+callees included) shows what does:
+
+| Part | fields n=11 | write n=10 | call n=7 | keep n=9 |
+| --- | --- | --- | --- | --- |
+| Invalidation after a write (`invalidate_references_with_separation`), nearly all of it `supersede_reference_offsets`, once per written path | 36% | 65% | 26% | 57% |
+| The effect set (`EffectSet::add_path`), compared and sorted at each path | 48% | under 4% | under 4% | under 4% |
+| Comparing a call's effects (`check_call_pairwise_disjointness`) | - | - | 24% | under 4% |
+| The function analysis of the active proof engine, which the switch to the new checker deletes | under 4% | 29% | 38% | 33% |
+
+The last row lists the paths for itself, so while it decides verdicts the
+whole check of *write*, *call* and *keep* keeps growing 4-fold per level from
+that part alone.
+
 ## Limits
 
 - One shape of program, a descent through nested structs with fields or
   subscripts. No downstream program was counted; #1751 counts those.
 - A loop header that gathers the paths of a rebound reference still lists
   them; #1750 bounds that.
-- That the 4-fold growth of the comparison at joins is what makes the active
-  checker's time grow 4-fold per level (0.409, 1.700 and 7.488 s at 10, 11 and
-  12 levels, #1714) is inferred from the two rates, not tested by removing it.
+- The times of the structural checker's parts below are of one run on a hosted
+  runner, on four shapes of generated program.
