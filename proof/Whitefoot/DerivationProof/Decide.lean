@@ -591,7 +591,13 @@ theorem openPass_grows (p : Problem) {base st : St} (h : Grows base st) :
     split
     · exact h''
     · exact grows_of_eq h'' rfl rfl rfl
-  · refine foldl_inv (Grows base) _ ?_ _ _ h
+  · refine foldl_inv (Grows base) _ ?_ _ _ ?_
+    · intro st' t h'
+      try dsimp only
+      split
+      · exact h'
+      · exact grows_of_eq h' rfl rfl rfl
+    refine foldl_inv (Grows base) _ ?_ _ _ h
     intro st' r h'
     try dsimp only
     split

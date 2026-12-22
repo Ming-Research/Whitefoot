@@ -112,6 +112,7 @@ theorem dupI_model : Model dupProblem dupI where
     subst hr
     simp [dupI]
   vers := by simp [dupProblem]
+  truths := by simp [dupProblem]
   joins := by simp [dupProblem]
 
 theorem dup_goal_fails : ¬ dupProblem.goal.holds dupI := by

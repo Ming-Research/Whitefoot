@@ -117,7 +117,7 @@ narrower set:
   clash only where their components are equal.
 - **Near.** A join's choice is near when a value it names is named by a
   literal of the branch, by an instance, by a definition of a written
-  version, open or not, which names its value and the values its cases name,
+  version or of a computed truth value, open or not, which names its value and the values its cases name,
   or by two reads that are an open item at the problem's root, which name
   themselves and their subscripts' values. The model finds those pairs once,
   at the root before probing (`Elab.ctx`, `Ctx.openPairAtoms`). A value is
@@ -202,6 +202,9 @@ Parts L2, L5 and L8 are not on main. What joins them:
     comparisons (`valueEq`);
   - `Rel.isV` as a tag comparison (`variantLit`);
   - `Rel.truth1` and `Rel.truth2` as the truth rows;
+  - the result of a comparison, a domain query or a truth row [OP-17] that a
+    problem reaches by its tag as a `TruthDef`, with the relation it states
+    [STATE-2] normalized as above, which step 2 opens by two cases;
   - `Rel.bare`, a domain query, as a domain atom (`Lit.dom`);
   - `Rel.defined` by the domain of the row it names;
   - `Rel.unchanged` as `Lit.same`;

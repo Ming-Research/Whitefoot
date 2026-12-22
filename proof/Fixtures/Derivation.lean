@@ -228,6 +228,41 @@ def msr3 : Problem :=
 #guard outcome msr3 == some .proved
 #guard !redundant TheoryChoice.first msr3
 
+/-! ## Computed truth values -/
+
+-- `let test = x < 9_u64; if x < 8_u64 { need(test); }`, `need` requiring that
+-- its parameter is `True`. Atoms: 0 `x`, 1 the tag of `test`, 2 what `x`
+-- holds after a write of it, which the branch then reads. The case where
+-- `test` is `False` states `x >= 9`, against the branch's bound on `x`.
+def computed (truths : List TruthDef) (bounded : Atom) : Problem :=
+  { facts := [([], ofCmp .lt (v bounded) 8)], ranges := [(0, 0, u64), (1, 0, 1), (2, 0, u64)],
+    truths := truths, goal := .rel (variantLit 1 1 true), next := 3 }
+
+def test9 : TruthDef := { tag := 1, yes := 1, no := 0, stated := ofCmp .lt (v 0) 9 }
+
+#guard outcome (computed [test9] 0) == some .proved
+
+-- With no definition `test` is a value nothing constrains, and a bound on
+-- what `x` holds after the write says nothing about the value it was
+-- computed from.
+#guard outcome (computed [] 0) == some (.undecided [])
+#guard outcome (computed [test9] 2) == some (.undecided [])
+
+-- The basis opens no definition, so the test is not redundant [DER-3].
+#guard !redundant TheoryChoice.first (computed [test9] 0)
+
+-- `let low = x < 9_u64; let high = x >= least;` and the obligation
+-- `bxor(low, high)`, with no fact about `x`: with `least` 9 each case of
+-- `low` proves it with one case of `high`, and with `least` 8 both hold at
+-- `x == 8`. Atoms: 0 `x`, 1 the tag of `low`, 2 the tag of `high`.
+def oneOf (least : Affine) : Problem :=
+  { facts := [], ranges := [(0, 0, u64), (1, 0, 1), (2, 0, 1)],
+    truths := [test9, { tag := 2, yes := 1, no := 0, stated := ofCmp .ge (v 0) least }],
+    goal := .rel (.bxor (variantLit 1 1 true) (variantLit 2 1 true)), next := 3 }
+
+#guard outcome (oneOf 9) == some .proved
+#guard outcome (oneOf 8) == some (.undecided [])
+
 /-! ## Conformance cases decided by an obligation -/
 
 -- `op5-neg-redundant-literal` (ledger target: reject OP-5): `if True()`. The
@@ -376,6 +411,17 @@ def nearByDef : Problem :=
     goal := .rel (ofCmp .ge (v 4) 0), next := 9 }
 
 #guard outcome nearByDef == some (.undecided [])
+
+-- The same join where the definition that names `w` is a computed truth
+-- value's, `w >= 0` with the tag atom 4, and the obligation is that it holds
+-- `True`: the root's probing decides the join here too.
+def nearByTruth : Problem :=
+  { nearByDef with
+    reads := [], vers := [], ranges := [(4, 0, 1)],
+    truths := [{ tag := 4, yes := 1, no := 0, stated := ofCmp .ge (v 5) 0 }],
+    goal := .rel (variantLit 4 1 true) }
+
+#guard outcome nearByTruth == some (.undecided [])
 
 -- A join's input condition names `c`, the read of version 9 at `m`, which
 -- the theory step makes one value with `e`, the read at `n`, as `m == n`;
