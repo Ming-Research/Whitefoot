@@ -913,10 +913,11 @@ private def program (dcl dfn : Sig) (extra : List DeclView) : Program :=
   let g := !dcl.generics.isEmpty
   let d : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, generic := g, header := dcl, site := at' 90 99 }
   let i : DeclView := { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] dfn with generic := g }
+  let decls : List DeclView :=
+    [holder, member, bound "B" "h" 20, bound "C" "k" 30, helper "h" 40, helper "k" 50] ++ extra ++ [d]
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [row [] []] })], main := .graph [],
-    records := [(rootIface, { items := ([holder, member, bound "B" "h" 20, bound "C" "k" 30, helper "h" 40, helper "k" 50] ++
-        extra ++ [d]).map ItemView.decl }), (rootMain, { items := [.decl i] })] }
+    records := [(rootIface, { items := decls.map ItemView.decl }), (rootMain, { items := [.decl i] })] }
 
 private def taking (gs : List Generic) (q : Path) : Sig :=
   { u8Sig with params := [{ name := "x", ty := [.name (here "S") 1, .fnArg q 0] }], generics := gs }
