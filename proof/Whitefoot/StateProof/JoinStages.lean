@@ -31,6 +31,7 @@ namespace StateProof
 namespace JoinStages
 
 open Growing ValueActs
+open CallReads (Prefixed prefixed_append prefixed_more unused_prefixed)
 
 variable {σ : StateSetting}
 
@@ -175,75 +176,13 @@ theorem sameFormals_eq {a b : State σ} (h : a.sameFormals b = true) : a.known =
 
 /-! ### Names the join gives -/
 
-/-- A name that begins with the join's name and a space, as each name the
-join gives what it makes does. -/
-def Named (j x : String) : Prop := (j ++ " ").toList <+: x.toList
-
-theorem named_iff {j x : String} : Named j x ↔ x.startsWith (j ++ " ") = true :=
+theorem prefixed_iff {j x : String} : Prefixed j x ↔ x.startsWith (j ++ " ") = true :=
   String.startsWith_string_iff.symm
 
-private theorem toList_app (a b : String) : (a ++ b).toList = a.toList ++ b.toList :=
-  String.toList_append
-
-theorem named_append {j x : String} (h : Named j x) (tail : String) : Named j (x ++ tail) := by
-  unfold Named at h ⊢
-  rw [toList_app x tail]
-  exact h.trans (List.prefix_append _ _)
-
-theorem named_joinedVer (j r : String) : Named j (joinedVer j r) := by
-  unfold Named joinedVer
-  rw [toList_app (j ++ " ") r]
-  exact List.prefix_append _ _
-
-theorem named_unused {j base : String} (st : State σ) (h : Named j base) : Named j (st.unused base) := by
-  have h1 : ∃ s, (st.unused base).toList = base.toList ++ s := by
-    unfold State.unused freshName
-    exact go_prefix _ _ _
-  obtain ⟨s, h1⟩ := h1
-  unfold Named at h ⊢
-  rw [h1]
-  exact h.trans (List.prefix_append _ _)
+theorem joinedVer_prefixed (j r : String) : Prefixed j (joinedVer j r) := prefixed_append j r
 
 theorem joinedVer_inj {j r r' : String} (h : joinedVer j r = joinedVer j r') : r = r' :=
   (String.append_right_inj (j ++ " ")).mp h
-
-private theorem space_last : ∀ js rest : List Char,
-    ['e', 'n', 't', 'r', 'y', ' '] = js ++ (' ' :: rest) → rest = []
-  | [], _, h => by simp at h
-  | [_], _, h => by simp at h
-  | [_, _], _, h => by simp at h
-  | [_, _, _], _, h => by simp at h
-  | [_, _, _, _], _, h => by simp at h
-  | [_, _, _, _, _], rest, h => by
-    have h1 := congrArg List.length h
-    simp only [List.length_cons, List.length_append, List.length_nil] at h1
-    exact List.eq_nil_of_length_eq_zero (by omega)
-  | _ :: _ :: _ :: _ :: _ :: _ :: js, rest, h => by
-    have h1 := congrArg List.length h
-    simp only [List.length_cons, List.length_append, List.length_nil] at h1
-    omega
-
-/-- No name the join gives is the name of a root's version at entry. -/
-theorem named_ne_entry {j x : String} (hj : State.madeByTransfer (j ++ " ") = false) (h : Named j x)
-    (y : String) : x ≠ entryVerName y := by
-  intro he
-  have hno : ¬ "entry ".toList <+: (j ++ " ").toList := by
-    intro hp
-    have h1 : (j ++ " ").startsWith "entry " = true := String.startsWith_string_iff.2 hp
-    unfold State.madeByTransfer at hj
-    simp [h1] at hj
-  obtain ⟨t, ht⟩ := h
-  rw [he, entryVerName, toList_app "entry " y] at ht
-  rcases List.append_eq_append_iff.1 ht with ⟨u, hu, _⟩ | ⟨u, hu, _⟩
-  · have h1 : "entry ".toList = ['e', 'n', 't', 'r', 'y', ' '] := by decide
-    have h2 : " ".toList = [' '] := by decide
-    have h3 : "entry ".toList = j.toList ++ (' ' :: u) := by
-      rw [hu, toList_app j " ", h2, List.append_assoc]
-      rfl
-    have h4 : u = [] := space_last j.toList u (h1.symm.trans h3)
-    rw [h4, List.append_nil] at hu
-    exact hno ⟨[], by rw [List.append_nil]; exact hu⟩
-  · exact hno ⟨u, hu.symm⟩
 
 /-! ### Growing a state -/
 
@@ -345,7 +284,7 @@ theorem measureRead_grows (st : State σ) (name x m : String) : Grows st (st.mea
   · exact Grows.refl _
 
 /-- Each node of `T` that `S` lacks has a name the join gives. -/
-def NewNamed (j : String) (S T : State σ) : Prop := ∀ n ∈ T.nodes, n ∈ S.nodes ∨ Named j n.name
+def NewNamed (j : String) (S T : State σ) : Prop := ∀ n ∈ T.nodes, n ∈ S.nodes ∨ Prefixed j n.name
 
 theorem NewNamed.refl (j : String) (S : State σ) : NewNamed j S S := fun _ h => Or.inl h
 
@@ -361,7 +300,7 @@ theorem newNamed_of_nodes {j : String} {S T : State σ} (h : T.nodes = S.nodes) 
   rw [h] at hn
   exact Or.inl hn
 
-theorem addNode_newNamed {j : String} (st : State σ) {name : String} (h : Named j name) (k : NodeKind)
+theorem addNode_newNamed {j : String} (st : State σ) {name : String} (h : Prefixed j name) (k : NodeKind)
     (ty : σ.Ty) : NewNamed j st (st.addNode name k ty) := by
   intro n hn
   unfold State.addNode at hn
@@ -371,13 +310,13 @@ theorem addNode_newNamed {j : String} (st : State σ) {name : String} (h : Named
     · exact Or.inr h
     · exact Or.inl hn
 
-theorem addValue_newNamed {j : String} (st : State σ) {name : String} (h : Named j name) (sv : SVal)
+theorem addValue_newNamed {j : String} (st : State σ) {name : String} (h : Prefixed j name) (sv : SVal)
     (ty : σ.Ty) : NewNamed j st (st.addValue name sv ty) := by
   intro n hn
   rw [addValue_nodes] at hn
   exact addNode_newNamed st h _ ty n hn
 
-theorem readVer_newNamed {j : String} (st : State σ) {name : String} (h : Named j name) (ver : String)
+theorem readVer_newNamed {j : String} (st : State σ) {name : String} (h : Prefixed j name) (ver : String)
     (path : SPath) : NewNamed j st (st.readVer name ver path) := by
   rw [readVer_eq]
   cases (st.tyOf ver).bind (fun t => pathTy σ t (path.canonical st.canon)) with
@@ -388,7 +327,7 @@ theorem readVer_newNamed {j : String} (st : State σ) {name : String} (h : Named
     | none => exact addValue_newNamed st h _ _
     | some x => exact newNamed_of_nodes (aliased_nodes st name x ty)
 
-theorem readInto_newNamed {j : String} (st : State σ) {name : String} (h : Named j name) (root : String)
+theorem readInto_newNamed {j : String} (st : State σ) {name : String} (h : Prefixed j name) (root : String)
     (path : SPath) : NewNamed j st (st.readInto name root path) := by
   unfold State.readInto
   repeat' split
@@ -397,7 +336,7 @@ theorem readInto_newNamed {j : String} (st : State σ) {name : String} (h : Name
     | exact addValue_newNamed _ h _ _
     | exact NewNamed.refl _ _
 
-theorem measureRead_newNamed {j : String} (st : State σ) {name : String} (h : Named j name) (x m : String) :
+theorem measureRead_newNamed {j : String} (st : State σ) {name : String} (h : Prefixed j name) (x m : String) :
     NewNamed j st (st.measureRead name x m) := by
   unfold State.measureRead
   dsimp only
@@ -566,7 +505,7 @@ theorem joinVersion_newNamed (j : String) (inputs : List (State σ)) (st : State
     NewNamed j st (joinVersion j inputs st rv) := by
   unfold joinVersion
   split
-  · exact addNode_newNamed st (named_joinedVer j rv.1) _ _
+  · exact addNode_newNamed st (joinedVer_prefixed j rv.1) _ _
   · exact NewNamed.refl j st
 
 theorem joinVersions_newNamed (j : String) (inputs : List (State σ)) :
@@ -581,9 +520,6 @@ private theorem joinVersion_some {j : String} {inputs : List (State σ)} {st : S
         ty).setRoot rv.1 (joinedVer j rv.1) := by
   unfold joinVersion
   rw [h]
-
-private theorem tyOf_some_of_has {st : State σ} {x : String} (h : st.has x = true) : ∃ ty, st.tyOf x = some ty :=
-  tyOf_of_node (node_of_has h)
 
 private theorem has_of_suffix {S T : State σ} (h : S.nodes <:+ T.nodes) {x : String} (hx : S.has x = true) :
     T.has x = true := has_of_sub (fun _ hn => h.subset hn) hx
@@ -601,7 +537,7 @@ theorem joinVersions_roots (j : String) (inputs : List (State σ)) :
         (fun q hq => has_of_suffix hmade.nodes (hhas q (List.mem_cons_of_mem _ hq))) rv h with
       ⟨q, hq, he⟩ | ⟨hm, hno⟩
     · exact Or.inl ⟨q, List.mem_cons_of_mem _ hq, he⟩
-    · obtain ⟨ty, hty⟩ := tyOf_some_of_has (hhas p List.mem_cons_self)
+    · obtain ⟨ty, hty⟩ := tyOf_of_has (hhas p List.mem_cons_self)
       rw [joinVersion_some hty] at hm
       unfold State.setRoot at hm
       dsimp only at hm
@@ -653,7 +589,7 @@ theorem joinVersions_nodes (j : String) (inputs : List (State σ)) :
       show _ ∈ (st.addNode _ _ _).nodes
       rw [addNode_nodes st _ _ _ (hnew p List.mem_cons_self)]
       exact List.mem_cons_self
-    · obtain ⟨pty, hpty⟩ := tyOf_some_of_has (hhas p List.mem_cons_self)
+    · obtain ⟨pty, hpty⟩ := tyOf_of_has (hhas p List.mem_cons_self)
       have hne : q.1 ≠ p.1 := fun he => hp (List.mem_map.2 ⟨q, hq', he⟩)
       have hstep := joinVersion_some (j := j) (inputs := inputs) hpty
       refine joinVersions_nodes j inputs l (joinVersion j inputs st p)
@@ -684,7 +620,7 @@ theorem bindingPlace_grows (j : String) (fork : State σ) (remaining : List (Nat
   split
   · split
     · exact ⟨readInto_grows _ _ _ _,
-        readInto_newNamed _ (named_unused _ (named_append (named_joinedVer j r) _)) _ _⟩
+        readInto_newNamed _ (unused_prefixed _ (prefixed_more (joinedVer_prefixed j r) _) []) _ _⟩
     · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
@@ -695,10 +631,11 @@ theorem measurePlace_grows (j : String) (fork : State σ) (remaining : List (Nat
   unfold measurePlace
   dsimp only
   split
-  · have hname := named_unused acc.1 (named_append (named_append (named_joinedVer j r) (SPath.key pm.1)) " value")
+  · have hname := unused_prefixed acc.1
+      (prefixed_more (prefixed_more (joinedVer_prefixed j r) (SPath.key pm.1)) " value") []
     exact ⟨(readInto_grows _ _ _ _).trans (measureRead_grows _ _ _ _),
       (readInto_newNamed _ hname _ _).trans
-        (measureRead_newNamed _ (named_unused _ (named_append (named_append hname _) _)) _ _)⟩
+        (measureRead_newNamed _ (unused_prefixed _ (prefixed_more (prefixed_more hname _) _) _) _ _)⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
 theorem foldl_placed_grows {α : Type} {j : String} {g : JoinPlaced σ → α → JoinPlaced σ}
@@ -764,9 +701,9 @@ theorem joinBounds_nodes (j : String) (fork : State σ) (remaining : List (Nat �
   · exact addFact_nodes _ _ _ _ _
   · rw [hcarry, addFact_nodes]
 
-private theorem named_bound (j : String) (n : Nat) : Named j s!"{j} bound {n}" := by
+private theorem bound_prefixed (j : String) (n : Nat) : Prefixed j s!"{j} bound {n}" := by
   have h1 : " bound ".toList = " ".toList ++ "bound ".toList := by decide
-  unfold Named
+  unfold Prefixed
   refine ⟨"bound ".toList ++ (toString n).toList, ?_⟩
   first
     | simp only [toString, String.toList_append, h1, List.append_assoc]
@@ -776,24 +713,25 @@ private theorem named_bound (j : String) (n : Nat) : Named j s!"{j} bound {n}" :
 join gives. -/
 theorem joinBounds_facts (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (bs : List Bounded)
     (barred : List String) (st : State σ) : ∀ f ∈ (joinBounds σ j fork remaining bs barred st).facts,
-      f ∈ st.facts ∨ (f.source = .join ∧ Named j f.id) := by
+      f ∈ st.facts ∨ (f.source = .join ∧ Prefixed j f.id) := by
   have hcarry : ∀ (s : State σ) (id : String) (r : Rel), (s.carry id r).facts = s.facts := by
     intro s id r
     unfold State.carry
     split <;> rfl
   unfold Kernel.joinBounds
   dsimp only
-  apply foldl_facts_mem (fun f : Fact => f.source = .join ∧ Named j f.id)
+  refine fun f hf => (foldl_facts_mem (fun (f : Fact) _ => f.source = .join ∧ Prefixed j f.id)
+    _ _ ?_ _ f hf).imp id fun ⟨_, _, hq⟩ => hq
   intro s a _ f' hf'
   obtain ⟨⟨f, c, k⟩, n⟩ := a
   dsimp only at hf'
   have hadd : ∀ (r : Rel), f' ∈ (s.addFact s!"{j} bound {n}" [] (.rel r) .join).facts →
-      f' ∈ s.facts ∨ (f'.source = .join ∧ Named j f'.id) := by
+      f' ∈ s.facts ∨ (f'.source = .join ∧ Prefixed j f'.id) := by
     intro r h
     rcases addFact_mem s _ _ _ _ none h with h | h
     · exact Or.inl h
     · subst h
-      exact Or.inr ⟨rfl, named_bound j n⟩
+      exact Or.inr ⟨rfl, bound_prefixed j n⟩
   cases c <;> cases k <;> dsimp only at hf'
   · exact Or.inl hf'
   · rw [hcarry] at hf'
@@ -811,7 +749,7 @@ theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hn
       Grows (versionsOf j fork inputs first) (join σ j fork inputs) ∧
       NewNamed j (versionsOf j fork inputs first) (join σ j fork inputs) ∧
       ∀ f ∈ (join σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
-        (f.source = .join ∧ Named j f.id) := by
+        (f.source = .join ∧ Prefixed j f.id) := by
   obtain ⟨k, first, hm, he⟩ := join_stages (j := j) (fork := fork) hne
   obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs) (joinedRoots (liveInputs σ inputs) first)
     (versionsOf j fork inputs first)
@@ -853,23 +791,12 @@ structure InputsFormed (j : String) (fork : State σ) (inputs : List (State σ))
   joins : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ e ∈ s.joins, t.joins.any (·.2.1 == e.2.1) = true → e ∈ t.joins
   rootTy : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ p ∈ s.roots, ∀ ver, t.rootVer p.1 = some ver →
     ∃ a b, s.tyOf p.2 = some a ∧ t.tyOf ver = some b ∧ σ.sameTy a b = true
-  newNodes : ∀ s ∈ inputs, ∀ n ∈ s.nodes, ¬ Named j n.name
-  newIds : ∀ s ∈ inputs, ∀ f ∈ s.facts, ¬ Named j f.id
+  newNodes : ∀ s ∈ inputs, ∀ n ∈ s.nodes, ¬ Prefixed j n.name
+  newIds : ∀ s ∈ inputs, ∀ f ∈ s.facts, ¬ Prefixed j f.id
   measures : ∀ s ∈ inputs, ∀ n ∈ s.nodes, ∀ x m, n.kind = .val (.measure x m) →
     σ.sameTy n.ty (σ.int 64 false) = true
   projected : ∀ s ∈ inputs, ∀ rv ∈ s.roots, s.projectionOf rv.1 ≠ none →
     s.valueOf rv.2 = none ∧ s.measuresOfVer rv.2 = []
-
-private theorem find_same {α : Type} {l : List α} {p : α → Bool} {q : α → Bool} {a : α}
-    (hall : (l.find? p).all q = true) (hany : l.any p = true) (hq : ∀ b, q b = true → b = a) : a ∈ l := by
-  cases hf : l.find? p with
-  | none =>
-    obtain ⟨b, hb, hp⟩ := List.any_eq_true.1 hany
-    exact absurd hp (List.find?_eq_none.1 hf b hb)
-  | some b =>
-    rw [hf] at hall
-    rw [← hq b hall]
-    exact List.mem_of_find?_eq_some hf
 
 theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ)}
     (h : joinFormed j fork inputs = true) : InputsFormed j fork inputs := by
@@ -942,12 +869,12 @@ theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ
     have h := List.all_eq_true.1 h7 s hs
     simp only [Bool.and_eq_true] at h
     have h' := List.all_eq_true.1 h.2 n hn
-    simp [named_iff.1 hnm] at h'
+    simp [prefixed_iff.1 hnm] at h'
   · intro s hs f hf hnm
     have h := List.all_eq_true.1 h8 s hs
     simp only [Bool.and_eq_true] at h
     have h' := List.all_eq_true.1 h.1 f hf
-    simp [named_iff.1 hnm] at h'
+    simp [prefixed_iff.1 hnm] at h'
   · intro s hs n hn x m hk
     have h := List.all_eq_true.1 (List.all_eq_true.1 h10 s hs) n hn
     try dsimp only at h

@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.ChildQueue
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
 import Whitefoot.ConcurrencyProof.MemberBirths
@@ -25,7 +26,8 @@ A row writes a frozen value never and a word only by a claim, which
 `SoloRow` keeps to the child's private words (`rowAdmits`). A creation
 names an object of the child's origin. A lifecycle write is admitted as a
 row's is. A release a control queues is admitted as a consumption, so its
-root is ordinary. A non-receiving end of life queues the release of its
+root is ordinary (`controlFresh`, from the shared case splits over a control,
+`ReplaySides.controlEvents` and `ChildEvents.controlOwes`). A non-receiving end of life queues the release of its
 object's root at the head, right after its own event (`lifeFacts`), and a
 release queues only non-receiving ends of life (`releaseFacts`). The child
 never closes, so no end of life it owes receives. A child just launched
@@ -108,39 +110,11 @@ theorem defined_admitted {a : Access} {s : Store} {hs : List ObjId} (h : a.defin
   simp only [Access.defined, Bool.and_eq_true] at h
   exact h.2
 
-theorem fresh_ofWrite {a : Access} {p : Place} {v : Held} (fa : Fresh z (.access a)) :
-    ∀ k ∈ EvKind.ofWrite a p v, Fresh z k := by
-  intro k hk
-  unfold EvKind.ofWrite at hk
-  obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-  unfold RowEvent.ofWrite at hre
-  split at hre
-  · rcases List.mem_cons.mp hre with rfl | hre
-    · exact fa
-    · obtain rfl := List.mem_singleton.mp hre
-      intro a' h
-      cases h
-  · obtain rfl := List.mem_singleton.mp hre
-    exact fa
-
 theorem silent_bind (act : ActId) (args : List (String × Held)) :
-    ∀ k ∈ bindEvents act args, Silent k := by
-  intro k hk
-  unfold bindEvents at hk
-  obtain ⟨⟨name, v⟩, _, h⟩ := List.mem_filterMap.mp hk
-  cases ht : v.targets with
-  | none => simp [ht] at h
-  | some ts =>
-    simp [ht] at h
-    subst h
-    intro a h
-    cases h
+    ∀ k ∈ bindEvents act args, Silent k := ChildEvents.bindEvents_nonAcc act args
 
-theorem silent_end (x : Machine P) (act : ActId) : ∀ k ∈ activationEnd x act, Silent k := by
-  intro k hk
-  obtain ⟨roots, rfl⟩ := activationEnd_scope hk
-  intro a h
-  cases h
+theorem silent_end (x : Machine P) (act : ActId) : ∀ k ∈ activationEnd x act, Silent k :=
+  ChildEvents.activationEnd_nonAcc x act
 
 /-! ## The events of a row -/
 
@@ -216,82 +190,6 @@ section Lifecycle
 
 variable {m n u : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : Held} {x : ObjId}
   {ps : List Pending}
-
-theorem freshWrite (h : Adds (Fresh z) m n) (ok : lifecycleWrite n s hs p v = .ok u) :
-    Adds (Fresh z) m u := by
-  simp only [lifecycleWrite] at ok
-  split at ok <;> try contradiction
-  rename_i _ hd _
-  cases ok
-  exact (h.store _).emit (fresh_ofWrite (fresh_admitted (defined_admitted hd) (fun c => by cases c)))
-
-theorem freshWrites {pairs : List (Place × Held)} (h : Adds (Fresh z) m n)
-    (ok : writePairs n s hs pairs = .ok u) : Adds (Fresh z) m u := by
-  induction pairs generalizing n with
-  | nil =>
-    simp only [writePairs] at ok
-    cases ok
-    exact h
-  | cons pair rest ih =>
-    obtain ⟨q, w⟩ := pair
-    simp only [writePairs] at ok
-    split at ok
-    · rename_i y hy
-      exact ih (freshWrite h hy) ok
-    · cases ok
-
-/-- A creation writes the root of the object it creates, of the creating
-origin. -/
-theorem freshCreate {k : ObjKind} {walk : Owned → List ObjId} {val : Owned}
-    (h : Adds (Fresh z) m n) (ok : create n s hs x k walk val p = .ok u) (pre : z <+: x.1) :
-    Adds (Fresh z) m u := by
-  unfold create at ok
-  refine freshWrite (Adds.emit (Adds.same h ?_) ?_) ok
-  · rfl
-  · intro e he
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl
-    · intro a h
-      cases h
-    · intro a eq _ o root
-      injection eq with eq
-      subst eq
-      cases k <;> rcases root with r | r <;> simp [ObjKind.root] at r <;> (subst r; exact pre)
-
-theorem freshShare (h : Adds (Fresh z) m n) (ok : share n s hs x p = .ok u) :
-    Adds (Fresh z) m u := by
-  unfold share at ok
-  split at ok <;> try contradiction
-  split at ok <;> try contradiction
-  refine freshWrite (Adds.emit (h.obj _ _) ?_) ok
-  intro e he
-  obtain rfl := List.mem_singleton.mp he
-  intro a h
-  cases h
-
-theorem launchFresh {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach}
-    {entries : List (P × List (String × Held))} {i : Nat} (h : Adds (Fresh z) m n) :
-    Adds (Fresh z) m (startMembers n y o site cells r i entries).1 := by
-  induction entries generalizing n i with
-  | nil => exact h
-  | cons e es ih =>
-    obtain ⟨pt, args⟩ := e
-    rw [startMembers_cons]
-    apply ih
-    unfold startNext
-    refine Adds.emit (Adds.same h ?_) ?_
-    · rfl
-    · intro k hk
-      rcases List.mem_cons.mp hk with rfl | hk
-      · intro a h
-        cases h
-      · exact silent_fresh (silent_bind _ _ k hk)
-
-theorem freshLast (h : Adds (Fresh z) m n) (s : StrandId) (act : ActId) :
-    Adds (Fresh z) m (n.lastReturn s act) := by
-  rcases Machine.lastReturn_cases n s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
-  · exact h
-  · exact (h.emit (fresh_all (silent_end _ _))).dropOne _
 
 theorem silentEnd {dest : Option Place} (h : Adds Silent m n)
     (ok : endHandle n s x dest = .ok (u, ps)) : Adds Silent m u := by
@@ -430,18 +328,6 @@ theorem set_found {m : Machine P} {st t : Strand P} {s : StrandId} (id : st.id =
     subst e
     exact absurd (by simpa using hid) ne
 
-theorem settled_set {m : Machine P} {st t : Strand P} (found : (m.setStrand st).strand? st.id = some t)
-    (h : Settled st) : Settled t := by
-  rw [set_found rfl found]
-  exact h
-
-theorem settled_pair {t : Strand P} {act : ActId} {w : Owned → List ObjId}
-    (h : t.pending = [.release (discardedResultPlace act) w, .drop act]) : Settled t := by
-  intro q hq
-  rw [h] at hq
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
-  rcases hq with rfl | rfl <;> trivial
-
 theorem strand?_emit (m : Machine P) (s : StrandId) (ks : List EvKind) (y : StrandId) :
     (m.emit s ks).strand? y = m.strand? y := by
   unfold Machine.strand?
@@ -452,44 +338,6 @@ section Control
 variable {env' : Env} {m u : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
   {accs : List Access} {eff e : List Effect}
 
-/-- A return's events and the steps it queues. -/
-theorem returnFresh {results : List Owned} (empty : st.pending = [])
-    (idle : ∀ t, m.strand? st.id = some t → Settled t)
-    (step : applyControl env' m st f fs (.ret results) accs eff = .next u e) :
-    Adds (Fresh z) m u ∧ ∀ t, u.strand? st.id = some t → Settled t := by
-  have h := Adds.refl (R := Fresh z) m
-  have kept : Settled st := settled_nil empty
-  simp only [applyControl] at step
-  split at step
-  · cases step
-  split at step
-  · cases step
-    refine ⟨(h.finish _).emit ?_, fun t found => idle t ?_⟩
-    · intro k hk
-      obtain rfl := List.mem_singleton.mp hk
-      intro a h
-      cases h
-    · rw [strand?_emit] at found
-      exact found
-  cases fs with
-  | nil =>
-    simp only [List.isEmpty_nil, ↓reduceIte] at step
-    repeat' (split at step <;> try (rename_i hc; simp at hc; done))
-    all_goals first
-      | (cases step; done)
-      | (cases step; exact ⟨h.set _, fun t found => settled_set found kept⟩)
-      | (cases step; exact ⟨(freshLast h _ _).set _, fun t found => settled_set found kept⟩)
-      | (cases step
-         exact ⟨(freshWrite h ‹_›).set _, fun t found => settled_set found (settled_pair rfl)⟩)
-  | cons g gs =>
-    simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
-    repeat' (split at step <;> try (rename_i hc; simp at hc; done))
-    all_goals first
-      | (cases step; done)
-      | (cases step
-         exact ⟨(freshWrites ((h.emit (fresh_all (silent_end _ _))).dropOne _) ‹_›).set _,
-           fun t found => settled_set found kept⟩)
-
 /-- A control that does not wait and ends no atomic statement makes no write
 of an older object's frozen value or word, and leaves its strand owing
 ordinary steps only. -/
@@ -498,112 +346,14 @@ theorem controlFresh {ctl : Control P} (calm : ctl.waits = false)
     (idle : ∀ t, m.strand? st.id = some t → Settled t)
     (step : applyControl env' m st f fs ctl accs eff = .next u e) :
     Adds (Fresh z) m u ∧ ∀ t, u.strand? st.id = some t → Settled t := by
-  have h := Adds.refl (R := Fresh z) m
-  have kept : Settled st := settled_nil empty
-  cases ctl with
-  | goto next =>
-    simp only [applyControl] at step
-    cases step
-    exact ⟨h.set _, fun t found => settled_set found kept⟩
-  | call entry args dests resume =>
-    simp only [applyControl] at step
-    cases step
-    exact ⟨(((h.store _).emit (fresh_all (silent_bind _ _))).counts _ _).set _,
-      fun t found => settled_set found kept⟩
-  | ret results => exact returnFresh empty idle step
-  | tail entry args rel =>
-    simp only [applyControl] at step
-    split at step
-    · cases step
-    · split at step
-      · cases step
-      · rename_i allowed
-        cases step
-        refine ⟨(((h.store _).emit (fresh_all (silent_bind _ _))).counts _ _).set _,
-          fun t found => settled_set found ?_⟩
-        intro q hq
-        simp only [empty, List.nil_append, List.mem_append, List.mem_singleton] at hq
-        rcases hq with hq | rfl
-        · obtain ⟨⟨p, w⟩, hp, he⟩ := List.mem_map.mp hq
-          subst he
-          simp only [Bool.not_eq_true, Bool.not_eq_false'] at allowed
-          exact consume_ordinary (List.all_eq_true.mp allowed _ hp)
-        · trivial
-  | start => simp [Control.waits] at calm
-  | join => simp [Control.waits] at calm
-  | joinOne => simp [Control.waits] at calm
-  | overlap entries cells next =>
-    simp only [applyControl] at step
-    split at step
-    · cases step
-      exact ⟨(launchFresh (h.counts _ _)).set _, fun t found => settled_set found kept⟩
-    · cases step
-      refine ⟨Adds.set (Adds.emit ?_ ?_) _, fun t found => settled_set found kept⟩
-      · refine Adds.same h ?_
-        exact (inOrderTrace _ _ _ _ _).trans rfl
-      · intro k hk
-        obtain ⟨⟨g, entry, args⟩, _, hk'⟩ := List.mem_flatMap.mp hk
-        exact silent_fresh (silent_bind _ _ k hk')
-  | create kind walk value dest next =>
-    simp only [applyControl] at step
-    split at step <;> try contradiction
-    rename_i w created
-    cases step
-    exact ⟨((freshCreate h created origin).counts _ _).set _, fun t found => settled_set found kept⟩
-  | share obj dest next =>
-    simp only [applyControl] at step
-    split at step <;> try contradiction
-    rename_i w shared
-    cases step
-    exact ⟨(freshShare h shared).set _, fun t found => settled_set found kept⟩
-  | close => simp [Control.waits] at calm
-  | scopeExit ends rel next =>
-    simp only [applyControl] at step
-    split at step
-    · rename_i allowed
-      cases step
-      refine ⟨?_, fun t found => settled_set found ?_⟩
-      · apply Adds.set
-        split
-        · exact h
-        · refine h.emit ?_
-          intro k hk
-          obtain rfl := List.mem_singleton.mp hk
-          intro a h
-          cases h
-      · intro q hq
-        simp only [empty, List.nil_append] at hq
-        obtain ⟨⟨p, w⟩, hp, he⟩ := List.mem_map.mp hq
-        subst he
-        exact consume_ordinary (List.all_eq_true.mp allowed _ hp)
-    · cases step
-  | atomicBegin => simp [Control.waits] at calm
-  | atomicEnd next => exact (notEnd next rfl).elim
-  | host fn args waits dest writes next =>
-    simp only [applyControl] at step
-    repeat' split at step
-    all_goals first
-      | contradiction
-      | (cases step
-         refine ⟨Adds.set (Adds.emit (Adds.counts h _ _) ?_) _, fun t found => settled_set found kept⟩
-         intro k hk
-         obtain rfl := List.mem_singleton.mp hk
-         intro a h
-         cases h)
-      | (cases step
-         refine ⟨Adds.set (freshWrite (freshWrites (Adds.emit (Adds.counts h _ _) ?_) ‹_›) ‹_›) _,
-           fun t found => settled_set found kept⟩
-         intro k hk
-         obtain rfl := List.mem_singleton.mp hk
-         intro a h
-         cases h)
-  | input dest next =>
-    simp only [applyControl] at step
-    split at step <;> try contradiction
-    rename_i w written
-    cases step
-    exact ⟨((freshWrite h written).counts _ _).set _, fun t found => settled_set found kept⟩
-  | endExecution => simp [Control.waits] at calm
+  refine ⟨(ChildEvents.controlFine origin calm notEnd step).mono
+    fun _ fine a eq _ o root => (fine a o eq root).2, fun t found q hq => ?_⟩
+  rcases ChildEvents.controlOwes calm notEnd empty step t found with old | new
+  · exact idle t old q hq
+  · cases new.owed q hq with
+    | release p w adm => exact consume_ordinary adm
+    | drop => trivial
+    | discarded => trivial
 
 end Control
 
