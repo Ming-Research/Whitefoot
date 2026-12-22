@@ -61,11 +61,11 @@ private def refused (p : Program) : Bool :=
   | .reject r => r.rule == "TYPE-5" && r.payload.head? == some "condition 4"
   | _ => false
 
-#guard accepted (raw (fnW "one") (fnW "one"))
+#guard Chapter6Testing.accepted (raw (fnW "one") (fnW "one"))
 #guard refused (raw (fnW "one") (fnW "two"))
 
 -- A function argument's own arguments are part of the application.
-#guard accepted (raw (fnW "via" [fnW "one"]) (fnW "via" [fnW "one"]))
+#guard Chapter6Testing.accepted (raw (fnW "via" [fnW "one"]) (fnW "via" [fnW "one"]))
 #guard refused (raw (fnW "via" [fnW "one"]) (fnW "via" [fnW "two"]))
 
 /-- `interface I { fn run() -> result: u8 pure; }`, `Keyed<interface I>`,
@@ -83,7 +83,7 @@ private def bound (entry : String) : Program :=
      takes "take" [] (tyN "Keyed" [tyN "A"])]
     [build "t" "Keyed" "value" [tyN "B"] one_u8 800]
 
-#guard accepted (bound "one")
+#guard Chapter6Testing.accepted (bound "one")
 #guard refused (bound "two")
 
 /-- `take<fn w>(t: &Tag<fn w>)`, called as `take::<fn want>`. The
@@ -92,7 +92,7 @@ private def generic (want got : String) : Program :=
   program [takes "take" [u8Formal "w"] (tyN "Tag" [fnW "w"])]
     [build "t" "Tag" "value" [fnW got] one_u8 800] [fnW want]
 
-#guard accepted (generic "one" "one")
+#guard Chapter6Testing.accepted (generic "one" "one")
 #guard refused (generic "one" "two")
 
 /-- `struct Outer<fn w> { tag: Tag<fn w>; }`. A field's type takes the
@@ -105,7 +105,7 @@ private def field (want got : String) : Program :=
     [build "inner" "Tag" "value" [fnW got] one_u8 800,
      build "t" "Outer" "tag" [fnW got] (rd "inner" (cat 813 818)) 810] (steps := [.field "tag"])
 
-#guard accepted (field "one" "one")
+#guard Chapter6Testing.accepted (field "one" "one")
 #guard refused (field "one" "two")
 
 private def tagged (f : String) : Kernel.L3.Argument :=
