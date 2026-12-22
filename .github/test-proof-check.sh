@@ -975,20 +975,24 @@ proof-syntax 0" ] || fail "the stages file of a failed theorem table under the m
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a failed stage: $(leftover)"
     rm -rf proof/.lake
 
-    # A build stage whose limit cannot be made never ran, so the later stages
-    # build what they need.
-    mkdir -p "$work/nobuildcgroup"
-    printf '#!/bin/sh\ncase "$*" in "-n mkdir "*-proof-build*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v sudo)" > "$work/nobuildcgroup/sudo"
-    chmod +x "$work/nobuildcgroup/sudo"
-    : > "$FAKE_LAKE_LOG"
-    status=0
-    PATH=$work/nobuildcgroup:$PATH WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_FAILS= \
-        bash "$script" "$work/logs-no-cgroup" > "$work/no-cgroup.txt" 2>&1 || status=$?
-    [ "$status" -eq 1 ] || fail "a build stage whose memory limit could not be made exited $status, not 1"
-    grep -q '^proof-check: could not make the memory limit of proof-build' "$work/no-cgroup.txt" || fail "the memory limit of the build stage was made"
-    [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,exe theorems,exe conformance,exe runs,exe syntax," ] \
-        || fail "the stages after a build that never ran did not build: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
-    [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a limit that could not be made: $(leftover)"
+    # A build stage whose limit cannot be made, or whose process cannot be moved
+    # into it, never ran `lake build`, so the later stages build what they need.
+    # The second ends with status 1, as a build with failures does.
+    for refused in '"-n mkdir "*-proof-build*' '"-n tee "*-proof-build*/cgroup.procs'; do
+        mkdir -p "$work/nobuildcgroup"
+        printf '#!/bin/sh\ncase "$*" in %s) exit 1 ;; esac\nexec %s "$@"\n' "$refused" "$(command -v sudo)" > "$work/nobuildcgroup/sudo"
+        chmod +x "$work/nobuildcgroup/sudo"
+        : > "$FAKE_LAKE_LOG"
+        status=0
+        PATH=$work/nobuildcgroup:$PATH WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_FAILS= \
+            bash "$script" "$work/logs-no-cgroup" > "$work/no-cgroup.txt" 2>&1 || status=$?
+        [ "$status" -eq 1 ] || fail "a build stage with no memory limit ($refused) exited $status, not 1"
+        grep -Eq '^proof-check: could not (make the memory limit of proof-build|move the stage into its memory limit)' "$work/no-cgroup.txt" \
+            || fail "the build stage was given its memory limit ($refused)"
+        [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,exe theorems,exe conformance,exe runs,exe syntax," ] \
+            || fail "the stages after a build that never ran ($refused) did not build: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+        [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a limit that could not be used: $(leftover)"
+    done
 
     # A setting that is no positive integer stops the check before any stage.
     : > "$FAKE_LAKE_LOG"
