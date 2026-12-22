@@ -1,0 +1,60 @@
+# Payload bounds at joins (item 1754)
+
+At a join, the draft records bounds of integers, truth values and measures
+[STATE-4], and none of an integer an enum's payload holds. The owner chose
+(#1654, `payload-bounds-at-joins` option 1) to record a payload's bound too,
+under the condition that the value holds the variant, after a prototype shows
+what it accepts and what it costs. This record holds the question, the arms and
+the criterion, written before the first run. [RESULTS.md](RESULTS.md) holds
+the numbers.
+
+## Question
+
+Which programs does such a bound let the new checker prove, which wrong ones
+does it still refuse, and how much more work do the joins and the derivation
+do?
+
+## The rule the prototype follows
+
+For a joined value `v` of an enum type, a variant `V` of it, and an integer `p`
+that V's payload holds directly or through struct fields, the join records
+`v is V => v.V.p <= c` and `v is V => -v.V.p <= c'`.
+
+- An input that cannot hold V is left out for V's integers: one built as
+  another variant, or one its arm knows to be another.
+- An input's supremum is STATE-4's, over that input's facts and what they hold
+  of its value where it is V: a routed postcondition, a checked row's `Ok`, a
+  bound an earlier join recorded.
+- Only the interval forms are taken, and a bound its type gives is not
+  recorded.
+
+## Arms
+
+| Arm | Payload integers bounded |
+| --- | --- |
+| Off | none, main's code |
+| Named | those that a fact of a remaining input names in the value it passes, and those of an input that is a construction or an operation |
+| All | every one |
+
+One build holds the three arms, and each function is judged under each in one
+process, so counts are compared on one state of the code and seconds on one
+host.
+
+## Criterion, written before the runs
+
+The direction holds if all of these hold for an arm:
+
+1. The five programs of [cause H](../new-checker-fact-sources/README.md) that
+   main's code refuses under the draft's rules are accepted.
+2. Every `neg-*` program in [probes](probes) is refused, the whole ledger walk
+   passes, and no obligation the active checker refutes is proved.
+3. No answer on Firn, Halo or Snowghost goes from proved to not proved.
+4. On every chain of the derivation's probes, and on the new chains of joined
+   enums, the probes, theory-step calls and literals grow at most five-fold
+   per doubling.
+5. On each of the three programs, the literals handed to the theory step grow
+   at most 10%, and the derivation's seconds at most 5%, over Off.
+
+What the runs also report and no line decides: branch conditions and written
+certificates that become redundant, and the probes named `struct-*`,
+`relative-*` and `in-struct-field`, which ask how near other forms are.
