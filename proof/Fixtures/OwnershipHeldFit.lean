@@ -983,7 +983,7 @@ def takeByCode (patched : Bool) : Lowered :=
       locals := [("v", "Slots<u64>", .own), ("y", "u64", .own)],
       nodes := [
         nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.pop (B "v") "y", .assign (B "y") (.leaf (lit (u 5)))] [2],
+        nd [.pop (B "v") "y", .assign (B "y") (.leaf (lit (u 5))), .scopeExit []] [2],
         nd [.scopeExit [["v", "y"]]] [3],
         nd [retStatus 0] []] }],
     patch := if patched then [((0, 1), patchRow (fun p h =>
@@ -991,25 +991,29 @@ def takeByCode (patched : Bool) : Lowered :=
       | .binding _ "y", [], .owned w => if w == u 2 then .owned (strct []) else h
       | _, _, _ => h) id)] else [] }
 
-/-- `t` destructured into `a` and `b`, then `a = 5`; the code writes `a` a
+/-- `t` destructured into `a` and `b`, then `a = Inner(5)`; the code writes `a` a
 record of no parts at the destructuring. -/
 def destructureByCode (patched : Bool) : Lowered :=
   { prog := [{
-      locals := [("t", "Pair", .own), ("a", "u64", .own), ("b", "u64", .own)],
+      locals := [("t", "Outer", .own), ("a", "Inner", .own), ("b", "u64", .own)],
       nodes := [
-        nd [.init "t" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
-        nd [.destructure (mv (B "t")) [("a", 0), ("b", 1)] [], .assign (B "a") (.leaf (lit (u 5)))] [2],
+        nd [.init "t" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.destructure (mv (B "t")) [("a", 0), ("b", 1)] [], .assign (B "a") (.leaf (lit (strct [u 5]))), .scopeExit []] [2],
         nd [.scopeExit [["t", "a", "b"]]] [3],
         nd [retStatus 0] []] }],
     patch := if patched then [((0, 1), patchRow (fun p h =>
       match p.root, p.path, h with
-      | .binding _ "a", [], .owned w => if w == u 1 then .owned (strct []) else h
+      | .binding _ "a", [], .owned w => if w == strct [u 1] then .owned (strct []) else h
       | _, _, _ => h) id)] else [] }
 
 #eval expectEq "values an exchange, a take and a destructuring write: premises, first unrealized step, exit, findings"
   ([exchangeByCode, takeByCode, destructureByCode].flatMap fun L => [false, true].map fun k =>
     let r := checkRun (L k)
-    (premisesHold (L k), firstUnrealized (L k), r.exit, r.findings))
-  []
+    (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
+  [(true, none, some 0, []),
+   (true, none, some 0, [("BoundaryShaped", "function 0 node 1: boundary 1"),
+     ("BoundaryShaped", "function 0 node 1: boundary 2"), ("RowFormedPlacesPresent", "function 0 node 1: r")]),
+   (true, none, some 0, []), (true, none, some 0, [("BoundaryShaped", "function 0 node 1: boundary 1")]),
+   (true, none, some 0, []), (true, none, some 0, [("BoundaryShaped", "function 0 node 1: boundary 1")])]
 
 end OwnCounter
