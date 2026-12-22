@@ -31,7 +31,8 @@ private def judged (p : Program) (m : ModId) : List Kernel.Staged :=
 /-- The reports that read every record of the program. -/
 private def whole (p : Program) (m : ModId) : List Kernel.Staged :=
   (Kernel.type6Inventory fixtureParams l3Fixture p m).map (Stage.inventory, ·) ++
-    Kernel.moduleStaged fixtureParams l3Fixture p m
+    (Kernel.moduleChecks fixtureParams l3Fixture p m (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)
+      p.nominals p.unitOrdinal).staged
 
 private def line (rs : List Kernel.Staged) : String :=
   ", ".intercalate (rs.map fun (_, r) => s!"{r.rule} {r.site.file.2}:{r.site.start} {r.payload.take 3}")
