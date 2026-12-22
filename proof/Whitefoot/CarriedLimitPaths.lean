@@ -641,15 +641,6 @@ theorem level_next (hg : Sound g) {d : Nat} {qs : List (Nat × Prefix Ty)} (h : 
       simp only [Prefix.take, List.cons.injEq] at he
       exact haa' he.2
 
-theorem level_empty {d : Nat} {qs : List (Nat × Prefix Ty)} (h : Level g d qs) (hd : g.size < d) :
-    qs = [] := by
-  refine List.eq_nil_iff_forall_not_mem.2 ?_
-  intro q hq
-  have h1 := (h.near q hq).1.clean.length
-  have h2 := h.len q hq
-  rw [List.length_cons] at h1
-  omega
-
 /-- Completions of a level's prefixes: one each, no two the same, among the
 invariants the levels from it give. -/
 theorem level_completions (hg : Sound g) {d n : Nat} {qs : List (Nat × Prefix Ty)}
