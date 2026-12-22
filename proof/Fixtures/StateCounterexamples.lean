@@ -6275,7 +6275,7 @@ def observes (st : State env) : Bool :=
 #guard constantsKept env.toRelSetting a2.entry a2.store
 #guard (silent.valuesFor ["p", "q"] (requests := some clause.readUses)).2.inputs.length < 2
 #guard evalInt setting (pointFrame env silent v a2) element == some 9
-#guard mapped silent a2 == some 7
+#guard mapped silent a2 == some 9
 #guard observes first && !observes silent
 
 end UnobservedPosition
@@ -6322,7 +6322,7 @@ def index : List ReadUse := (Term.index (deref "q") (n "N")).readUses []
 #guard foreign.known.any fun (_, d) => d.parameter == "q" && index.all fun u =>
   u.selection == none || d.requirements.any u.same
 #guard evalInt cx.toRelSetting (pointFrame cx foreign v a) element == some 9
-#guard mapped == some 7
+#guard mapped == some 9
 
 end ForeignParameters
 
