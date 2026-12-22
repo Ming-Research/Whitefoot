@@ -99,22 +99,6 @@ fn getelementptr_base(definition: &str) -> Option<&str> {
     comma_item(operands, 1)?.split_whitespace().next_back()
 }
 
-/// Whether any index of a `getelementptr` is a register rather than a
-/// constant, so that the offset it computes is a run-time value.
-fn getelementptr_has_runtime_index(definition: &str) -> bool {
-    let Some(operands) = definition.strip_prefix("getelementptr ") else {
-        return false;
-    };
-    (2..)
-        .map_while(|ordinal| comma_item(operands, ordinal))
-        .any(|index| {
-            index
-                .split_whitespace()
-                .next_back()
-                .is_some_and(|value| value.starts_with('%'))
-        })
-}
-
 fn is_aggregate_destination<'module>(function: &'module str, mut pointer: &'module str) -> bool {
     let mut seen = Vec::new();
     loop {
@@ -167,77 +151,204 @@ fn is_aggregate_destination<'module>(function: &'module str, mut pointer: &'modu
     }
 }
 
-/// Recognize a single initialization of a freshly allocated payload, including
-/// a counted take whose null check puts the fill in a successor block. Following a
-/// unique predecessor chain back to the allocation excludes a refill loop:
-/// every execution of this fill must first execute that allocation again.
-/// A `wf__heap_retake` root additionally requires the fill's destination to add a
-/// run-time index to the block, because the slots it preserves are a prefix of
-/// run-time length. This structural test does not prove that an arbitrary
-/// runtime index is past that prefix; the remaining provenance limitation is
-/// recorded in status board item lm-bl-grow-oracle. Unknown provenance or a
-/// control-flow join fails this narrow test oracle.
-fn fresh_allocation_for_fill<'module>(
-    function: &'module str,
-    mut pointer: &'module str,
-    fill: &str,
-) -> Option<&'module str> {
-    let lines: Vec<_> = function.lines().collect();
-    let mut seen = Vec::new();
-    let mut runtime_offset = false;
-    let allocation = loop {
-        if seen.contains(&pointer) {
-            return None;
+/// The lines of one function, the block each lies in and the blocks that
+/// branch to each block.
+struct Flow<'module> {
+    lines: Vec<&'module str>,
+    blocks: Vec<usize>,
+    predecessors: Vec<std::collections::BTreeSet<usize>>,
+}
+
+impl<'module> Flow<'module> {
+    fn of(function: &'module str) -> Option<Self> {
+        let lines: Vec<_> = function.lines().collect();
+        let mut names = vec!["<entry>"];
+        let mut blocks = Vec::with_capacity(lines.len());
+        for line in &lines {
+            if !line.starts_with(char::is_whitespace)
+                && let Some((label, _)) = line.split_once(':')
+            {
+                names.push(label);
+            }
+            blocks.push(names.len() - 1);
         }
-        seen.push(pointer);
-        let prefix = format!("  {pointer} = ");
-        let (index, definition) = lines.iter().enumerate().find_map(|(index, line)| {
+        let mut predecessors = vec![std::collections::BTreeSet::new(); names.len()];
+        for (line, block) in lines.iter().zip(&blocks) {
+            for successor in line.split("label %").skip(1) {
+                let name = successor.split([',', ' ', ']', '\r']).next()?;
+                let successor = names.iter().position(|candidate| *candidate == name)?;
+                predecessors[successor].insert(*block);
+            }
+        }
+        Some(Self {
+            lines,
+            blocks,
+            predecessors,
+        })
+    }
+
+    fn definition(&self, value: &str) -> Option<(usize, &'module str)> {
+        let prefix = format!("  {value} = ");
+        self.lines.iter().enumerate().find_map(|(index, line)| {
             line.strip_prefix(&prefix)
                 .map(|definition| (index, definition))
-        })?;
-        match call_target(lines[index]) {
-            Some("wf__heap_take") => break index,
-            // A `grow` [OP-10] reallocates the cell and keeps the header and the
-            // filled slots, so its result is fresh only past that preserved
-            // prefix. The prefix length is the block's run-time length, which no
-            // constant offset can be shown to reach, so only a destination that
-            // adds a run-time index to the block qualifies.
-            Some("wf__heap_retake") if runtime_offset => break index,
-            Some("wf__heap_retake") => return None,
-            _ => {}
-        }
-        runtime_offset |= getelementptr_has_runtime_index(definition);
-        pointer = getelementptr_base(definition)?;
-    };
-    let fill = lines.iter().position(|line| *line == fill)?;
-    let mut names = vec!["<entry>"];
-    let mut line_blocks = Vec::with_capacity(lines.len());
-    for line in &lines {
-        if !line.starts_with(char::is_whitespace)
-            && let Some((label, _)) = line.split_once(':')
-        {
-            names.push(label);
-        }
-        line_blocks.push(names.len() - 1);
+        })
     }
-    let mut predecessors = vec![std::collections::BTreeSet::new(); names.len()];
-    for (line, block) in lines.iter().zip(&line_blocks) {
-        for successor in line.split("label %").skip(1) {
-            let name = successor.split([',', ' ', ']', '\r']).next()?;
-            let successor = names.iter().position(|candidate| *candidate == name)?;
-            predecessors[successor].insert(*block);
+
+    /// The lines run between line `from` and line `to` where every execution
+    /// of `to` first executes `from` again: each block after `from`'s, up to
+    /// `to`'s, has one predecessor, which excludes a loop and a join.
+    fn between(&self, from: usize, to: usize) -> Option<Vec<usize>> {
+        let mut passed = std::collections::BTreeSet::new();
+        let mut block = self.blocks[to];
+        while block != self.blocks[from] {
+            if !passed.insert(block) || self.predecessors[block].len() != 1 {
+                return None;
+            }
+            block = *self.predecessors[block].first()?;
         }
-    }
-    let allocation_block = line_blocks[allocation];
-    let mut block = line_blocks[fill];
-    let mut visited = std::collections::BTreeSet::new();
-    while block != allocation_block {
-        if !visited.insert(block) || predecessors[block].len() != 1 {
+        if passed.is_empty() && from >= to {
             return None;
         }
-        block = *predecessors[block].first()?;
+        Some(
+            (0..self.lines.len())
+                .filter(|line| {
+                    let block = self.blocks[*line];
+                    (passed.contains(&block) || block == self.blocks[from])
+                        && (block != self.blocks[from] || *line > from)
+                        && (block != self.blocks[to] || *line < to)
+                })
+                .collect(),
+        )
     }
-    (line_blocks[fill] != allocation_block || allocation < fill).then_some(pointer)
+
+    /// `pointer` as bytes past the first pointer of its chain that no
+    /// `getelementptr` forms.
+    fn address(&self, mut pointer: &'module str) -> Option<Address<'module>> {
+        let mut constant = Some(0);
+        let mut runtime = Vec::new();
+        let mut seen = Vec::new();
+        loop {
+            if seen.contains(&pointer) {
+                return None;
+            }
+            seen.push(pointer);
+            let Some(gep) = self
+                .definition(pointer)
+                .and_then(|(_, definition)| definition.strip_prefix("getelementptr "))
+            else {
+                return Some(Address {
+                    root: pointer,
+                    constant,
+                    runtime,
+                });
+            };
+            let word = |ordinal| comma_item(gep, ordinal)?.split_whitespace().next_back();
+            pointer = word(1)?;
+            let index = word(2)?;
+            if index.starts_with('%') && word(0) == Some("i8") && word(3).is_none() {
+                runtime.push(index);
+            } else if word(0) == Some("i8") && word(3).is_none() {
+                constant = constant.and_then(|sum: i64| sum.checked_add(index.parse().ok()?));
+            } else {
+                // A typed step's bytes are not read here.
+                constant = None;
+            }
+        }
+    }
+
+    /// The line that loads `length` from the first word of `block`, where its
+    /// header holds its length.
+    fn reads_length(&self, length: &str, block: &str) -> Option<usize> {
+        let (line, definition) = self.definition(length)?;
+        let address = definition
+            .strip_prefix("load i64, ptr ")?
+            .split(',')
+            .next()?
+            .trim();
+        let address = self.address(address)?;
+        (address.root == block && address.constant == Some(0) && address.runtime.is_empty())
+            .then_some(line)
+    }
+
+    /// Whether a store among `lines` may reach the first word of `block`, or a
+    /// call among them is not an intrinsic.
+    fn may_write_length(&self, lines: &[usize], block: &str) -> bool {
+        lines.iter().any(|line| {
+            let line = self.lines[*line];
+            if line.contains("call ") {
+                return !call_target(line).is_some_and(|callee| callee.starts_with("llvm."));
+            }
+            let Some(store) = line.trim_start().strip_prefix("store ") else {
+                return false;
+            };
+            comma_item(store, 1)
+                .and_then(|item| item.split_whitespace().next_back())
+                .and_then(|pointer| self.address(pointer))
+                .is_none_or(|address| {
+                    address.root == block
+                        && (!address.runtime.is_empty()
+                            || address.constant.is_none_or(|bytes| bytes < 8))
+                })
+        })
+    }
+}
+
+/// A pointer as a root, a sum of constant byte offsets, absent where a step's
+/// bytes are not known, and its run-time byte offsets.
+struct Address<'module> {
+    root: &'module str,
+    constant: Option<i64>,
+    runtime: Vec<&'module str>,
+}
+
+/// The header of a run-time-capacity block: its length and its capacity.
+const BLOCK_HEADER_BYTES: i64 = 16;
+
+/// Recognize a single initialization of a freshly allocated payload, including
+/// a counted take whose null check puts the fill in a successor block. A
+/// unique predecessor chain back to the allocation excludes a refill loop:
+/// every execution of this fill must first execute that allocation again.
+///
+/// A `grow` [OP-10] retakes the cell and keeps the header and the filled
+/// slots, so a `wf__heap_retake` block is fresh only past that prefix. Its
+/// fill starts at the header and exactly one run-time offset, the length the
+/// header held at the growth: loaded from the retaken block, or from the old
+/// one before the retake, with nothing in between that can write it. Any
+/// other offset, and unknown provenance or a control-flow join, fails this
+/// narrow test oracle.
+fn fresh_allocation_for_fill<'module>(
+    function: &'module str,
+    pointer: &'module str,
+    fill: &str,
+) -> Option<&'module str> {
+    let flow = Flow::of(function)?;
+    let fill = flow.lines.iter().position(|line| *line == fill)?;
+    let address = flow.address(pointer)?;
+    let (allocation, _) = flow.definition(address.root)?;
+    flow.between(allocation, fill)?;
+    match call_target(flow.lines[allocation]) {
+        Some("wf__heap_take") => Some(address.root),
+        Some("wf__heap_retake") => {
+            let [length] = address.runtime[..] else {
+                return None;
+            };
+            if address.constant? < BLOCK_HEADER_BYTES {
+                return None;
+            }
+            let old = call_argument(flow.lines[allocation], "wf__heap_retake", 0)?
+                .split_whitespace()
+                .next_back()?;
+            let (block, passed) = if let Some(load) = flow.reads_length(length, address.root) {
+                (address.root, flow.between(allocation, load)?)
+            } else {
+                let load = flow.reads_length(length, old)?;
+                (old, flow.between(load, allocation)?)
+            };
+            (!flow.may_write_length(&passed, block)).then_some(address.root)
+        }
+        _ => None,
+    }
 }
 
 fn bulk_initializations_use_fresh_storage(function: &str) -> Result<(), String> {
@@ -297,15 +408,20 @@ initialize:
     let calloc = fresh.replace("@wf__heap_take(i64 4112)", "@calloc(i64 1, i64 4112)");
     assert!(bulk_initializations_use_fresh_storage(&calloc).is_err());
     // A `grow` remake keeps the old prefix and fills only the slots it added,
-    // at a run-time offset past that prefix, once, after its realloc.
-    let remade = r#"define void @remade(ptr %old, i64 %length, i64 %added_bytes) {
+    // from the length its header held at the growth, once, after its retake.
+    let remade = r#"define void @remade(ptr %old, i64 %offset, i64 %capacity, i64 %added_bytes) {
 entry:
-  %run = call ptr @wf__heap_retake(ptr %old, i64 48, i64 4112)
+  %before = load i64, ptr %old, align 8
+  %run = call ptr @wf__heap_retake(ptr nonnull %old, i64 48, i64 4112)
   %is_null = icmp eq ptr %run, null
   br i1 %is_null, label %failed, label %initialize
 failed:
-  ret void
+  call void @wf_resource_abort()
+  unreachable
 initialize:
+  %capacity_word = getelementptr inbounds nuw i8, ptr %run, i64 8
+  store i64 %capacity, ptr %capacity_word, align 8
+  %length = load i64, ptr %run, align 8
   %payload = getelementptr i8, ptr %run, i64 16
   %added = getelementptr i8, ptr %payload, i64 %length
   call void @llvm.memset.p0.i64(ptr %added, i8 0, i64 %added_bytes, i1 false)
@@ -321,9 +437,50 @@ initialize:
     assert!(bulk_initializations_use_fresh_storage(&refilled_prefix).is_err());
     let refilled_block = remade.replace("ptr %added, i8 0", "ptr %run, i8 0");
     assert!(bulk_initializations_use_fresh_storage(&refilled_block).is_err());
-    let constant_offset = remade.replace("i64 %length\n", "i64 8\n");
-    assert_ne!(constant_offset, remade);
-    assert!(bulk_initializations_use_fresh_storage(&constant_offset).is_err());
+    let from_old = remade.replace("i64 %length\n", "i64 %before\n");
+    assert_ne!(from_old, remade);
+    assert!(bulk_initializations_use_fresh_storage(&from_old).is_ok());
+    // Every other start may lie inside the kept prefix.
+    let load = "  %length = load i64, ptr %run, align 8\n";
+    for (what, from, to) in [
+        ("a constant", "i64 %length\n", "i64 8\n"),
+        ("an argument", "i64 %length\n", "i64 %offset\n"),
+        (
+            "a run-time zero",
+            load,
+            "  %length = select i1 %is_null, i64 1, i64 0\n",
+        ),
+        (
+            "less than the length",
+            load,
+            "  %whole = load i64, ptr %run, align 8\n  %length = add i64 %whole, -1\n",
+        ),
+        ("the capacity", "ptr %run, align 8", "ptr %capacity_word, align 8"),
+        ("the header", "ptr %run, i64 16\n", "ptr %run, i64 8\n"),
+        (
+            "a length loaded after the new one is stored",
+            load,
+            "  store i64 0, ptr %run, align 8\n  %length = load i64, ptr %run, align 8\n",
+        ),
+        (
+            "a length loaded after a call that may store one",
+            load,
+            "  call void @wf_push(ptr %run)\n  %length = load i64, ptr %run, align 8\n",
+        ),
+        (
+            "an old length stored over before the retake",
+            "  %run = call",
+            "  store i64 9, ptr %old, align 8\n  %run = call",
+        ),
+    ] {
+        let source = if what.starts_with("an old") { &from_old } else { remade };
+        let refused = source.replace(from, to);
+        assert_ne!(refused, *source, "{what}");
+        assert!(
+            bulk_initializations_use_fresh_storage(&refused).is_err(),
+            "a fill from {what} is refused"
+        );
+    }
 }
 
 /// A compact pointer-provenance trace for optimizer-version failures in the
