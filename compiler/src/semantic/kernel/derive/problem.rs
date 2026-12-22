@@ -886,9 +886,22 @@ impl<'s, 'f> Former<'s, 'f> {
                 (Num::ZERO, Num::from(if bypassed { arms } else { arms - 1 }))
             }
         };
-        let value = Lin::atom(atom);
-        self.give(Literal::at_most(&Lin::constant(low), &value), false);
-        self.give(Literal::at_most(&value, &Lin::constant(high)), false);
+        let atom = Lin::atom(atom);
+        self.give(Literal::at_most(&Lin::constant(low), &atom), false);
+        self.give(Literal::at_most(&atom, &Lin::constant(high)), false);
+        // [STATE-2] a read of a named constant has its declaration's bounds
+        // wherever it is read: a program's read, a requirement's or an exit's.
+        if let AtomKey::Value(value) = key
+            && let Some((least, greatest)) = self.state.declared_bounds(value)
+        {
+            let (least, greatest) = (Lin::constant(Num::from(least)), Lin::constant(Num::from(greatest)));
+            if least == greatest {
+                self.give(Literal::equal(&atom, &least), false);
+            } else {
+                self.give(Literal::at_most(&least, &atom), false);
+                self.give(Literal::at_most(&atom, &greatest), false);
+            }
+        }
         Ok(())
     }
 

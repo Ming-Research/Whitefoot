@@ -634,11 +634,15 @@ fn affine(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> Opti
     }
 }
 
-/// A value every point has: a literal, a constant, a const generic or an
-/// entry value.
+/// A value every point has: a literal, a constant, a const generic, a
+/// named constant or an entry value.
 fn exists_everywhere(state: &State<'_>, value: ValueId) -> bool {
     match state.node(value) {
-        Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Entry { .. } => true,
+        Node::Constant(_)
+        | Node::ConstGeneric(_)
+        | Node::DerivedConst(_)
+        | Node::NamedConst(_)
+        | Node::Entry { .. } => true,
         Node::Operation { row, operands } => {
             operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_)))
         }

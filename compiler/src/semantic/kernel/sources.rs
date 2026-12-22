@@ -43,7 +43,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, CheckedValue, FunctionId};
+use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -295,7 +295,6 @@ impl Names {
 pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
     pub(crate) contracts: &'c ContractTable,
-    pub(crate) constants: &'c [CheckedConstant],
     pub(crate) names: &'c Names,
     pub(crate) vacuity: Vacuity,
 }
@@ -365,12 +364,12 @@ pub(crate) fn judged<'f>(
         nominals: inputs.nominals,
         elements: inputs.elements,
         derived_consts: inputs.derived_consts,
+        constants: inputs.constants,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
         contracts: inputs.contracts,
-        constants: inputs.constants,
         names: &names,
         vacuity,
     };
@@ -585,7 +584,7 @@ impl<'c> Walk<'c> {
                 if payloads::has_own_node(state, *place) {
                     self.note_origin(state, point, *result, Some(*place))?;
                 }
-                measures::read(self, state, point, *result, *place)
+                measures::read(state, point, *result, *place)
             }
             IrAnalysisInstruction::Literal { result, value: literal } => {
                 let value = state.class(*result)?;

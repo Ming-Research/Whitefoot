@@ -169,7 +169,6 @@ pub(crate) fn active() -> bool {
 pub(crate) fn open_group(
     callees: &[EntailmentCallee],
     types: Types<'_>,
-    constants: &[CheckedConstant],
     boundaries: Vec<Boundary>,
 ) {
     SINK.with(|current| {
@@ -183,7 +182,7 @@ pub(crate) fn open_group(
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),
             derived_consts: types.derived_consts.to_vec(),
-            constants: constants.to_vec(),
+            constants: types.constants.to_vec(),
             boundaries,
             ..Group::default()
         });
@@ -299,8 +298,8 @@ fn judge_group(group: Group) -> GroupRecord {
             nominals: &group.nominals,
             elements: &group.elements,
             derived_consts: &group.derived_consts,
+            constants: &group.constants,
         },
-        constants: &group.constants,
         bodies: &group.bodies,
         boundaries: &group.boundaries,
     };

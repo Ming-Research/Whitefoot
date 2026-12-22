@@ -8,7 +8,7 @@ use super::types::Named;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::DeclarationId;
-use crate::semantic::model::{CheckedMeasure, CheckedType, DerivedConstId, NominalId};
+use crate::semantic::model::{CheckedConstantId, CheckedMeasure, CheckedType, DerivedConstId, NominalId};
 use crate::semantic::places::WindowPart;
 
 /// One state value of one function's state.
@@ -198,6 +198,9 @@ pub(crate) enum Node {
     /// The value of a const expression over const generics, one value for one
     /// expression [CONST-1, MSR-6]; the derivation reads what it computes.
     DerivedConst(DerivedConstId),
+    /// The one version a named constant's root holds at every point
+    /// [CONST-2, STATE-3]; a read of it below a path is a [`Node::Sub`].
+    NamedConst(CheckedConstantId),
     /// An arbitrary value of the declared waiter parameter's type.
     #[cfg(test)]
     WaitParameter(u32),

@@ -12,7 +12,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
+use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedType};
 
 /// Where a read's steps begin.
 #[derive(Clone, Debug)]
@@ -155,9 +155,21 @@ impl State<'_> {
 
     /// The value `root` holds at `path` at `point`, where it holds one.
     pub(crate) fn value_at(&mut self, point: Point, root: IrRootId, path: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+        if let Some(constant) = self.constant_root(root) {
+            let version = self.named_constant(constant)?;
+            return self.sub(version, path.to_vec()).map(Some);
+        }
         match self.content_at(root, point) {
             Some(content) => Ok(Some(self.leaf(content, path.to_vec())?)),
             None => Ok(None),
+        }
+    }
+
+    /// The named constant whose storage `root` is.
+    fn constant_root(&self, root: IrRootId) -> Option<CheckedConstantId> {
+        match self.form.analysis.roots.get(root.index())?.key {
+            IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) => Some(constant),
+            _ => None,
         }
     }
 
@@ -171,7 +183,7 @@ impl State<'_> {
 
     /// The value a relation's read [REL-1] names at `point`: a parameter's or
     /// a local binding's path, at entry or at the point, a const generic's
-    /// symbolic constant, or the application of a row to the values of its
+    /// symbolic constant, a named constant's path, or the application of a row to the values of its
     /// operands. Every other root names no
     /// storage of the state, and a pages or whole-selection step names no
     /// value here. A read keys a `Box`'s `inner` as field 0; the read's steps
@@ -223,6 +235,10 @@ impl State<'_> {
             // [MSR-6] a const generic is one symbolic constant wherever it is
             // read, in a certificate's step and a subscript as in a relation.
             Root::ConstGeneric(declaration, ty) => return self.const_generic(*declaration, *ty).map(Some),
+            Root::Const(declaration) => {
+                let version = self.declared_constant(*declaration)?;
+                return self.read_from(ReadBase::Value(version), &read.steps, subscripts);
+            }
             _ => (None, false),
         };
         let Some(binding) = binding else {

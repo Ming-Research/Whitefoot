@@ -1305,6 +1305,7 @@ impl State<'_> {
             | Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
+            | Node::NamedConst(_)
             | Node::Iteration(_)
             | Node::Target { .. }
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),

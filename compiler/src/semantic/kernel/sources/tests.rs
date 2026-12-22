@@ -38,6 +38,7 @@ use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
 mod clauses;
+mod constants;
 mod edges;
 mod invariants;
 mod one;
@@ -1632,7 +1633,6 @@ fn payloads_spell_values_as_written() {
         let context = super::Context {
             function: &form.function,
             contracts: &form.contracts,
-            constants: &form.constants,
             names: &form.names,
             vacuity: super::Vacuity::Unasked,
         };
@@ -1694,7 +1694,6 @@ fn payloads_spell_values_as_written() {
     let context = super::Context {
         function: &form.function,
         contracts: &form.contracts,
-        constants: &form.constants,
         names: &form.names,
         vacuity: super::Vacuity::Unasked,
     };

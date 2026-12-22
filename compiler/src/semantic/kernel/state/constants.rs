@@ -1,0 +1,126 @@
+//! The program's named constants in the state: the one version each holds at
+//! every point [STATE-3], and what its declaration gives of a read of it
+//! [STATE-2].
+
+use super::types::Named;
+use super::values::{Node, Step, ValueId};
+use super::{State, StateFailure, truth_tag};
+use crate::DeclarationId;
+use crate::semantic::entailment::integer_value;
+use crate::semantic::model::{CheckedConstant, CheckedConstantId, CheckedType, CheckedValue};
+
+impl<'f> State<'f> {
+    fn declared(&self, constant: CheckedConstantId) -> Result<&'f CheckedConstant, StateFailure> {
+        let constants = self.types.constants;
+        constants
+            .get(constant.0 as usize)
+            .filter(|declared| declared.id == constant)
+            .or_else(|| constants.iter().find(|declared| declared.id == constant))
+            .ok_or_else(|| StateFailure(format!("no named constant {}", constant.0)))
+    }
+
+    /// The version `constant` holds at every point, one value wherever the
+    /// function's body or a relation reads it.
+    pub(crate) fn named_constant(&mut self, constant: CheckedConstantId) -> Result<ValueId, StateFailure> {
+        let ty = self.declared(constant)?.ty;
+        let value = self.values.intern(Node::NamedConst(constant));
+        self.values.note_type(value, ty)?;
+        Ok(value)
+    }
+
+    /// The version of the constant item `declaration` declares.
+    pub(crate) fn declared_constant(&mut self, declaration: DeclarationId) -> Result<ValueId, StateFailure> {
+        let constant = self
+            .types
+            .constants
+            .iter()
+            .find(|constant| constant.declaration == declaration)
+            .ok_or_else(|| StateFailure(format!("no named constant is declared at {declaration:?}")))?;
+        self.named_constant(constant.id)
+    }
+
+    /// The values its declaration gives at the positions `value` may select,
+    /// where `value` is a read of a named constant: a constant subscript
+    /// selects its one element and any other subscript every element.
+    /// A read of a variant's number selects the values that hold the variant.
+    pub(crate) fn declared_values(&self, value: ValueId) -> Option<Vec<&'f CheckedValue>> {
+        let (constant, path) = match self.values.node(value) {
+            Node::NamedConst(constant) => (*constant, [].as_slice()),
+            Node::Sub { value, path } => match self.values.node(*value) {
+                Node::NamedConst(constant) => (*constant, path.as_slice()),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let path = match path.split_last() {
+            Some((Step::Tag, prefix)) => prefix,
+            _ => path,
+        };
+        let mut held = vec![&self.declared(constant).ok()?.value];
+        for step in path {
+            let mut below = Vec::new();
+            for value in held {
+                match (step, value) {
+                    (Step::Index(index), CheckedValue::Array { elements, .. }) => match self.known_integer(*index) {
+                        Some(index) => below.extend(usize::try_from(index).ok().and_then(|index| elements.get(index))),
+                        None => below.extend(elements),
+                    },
+                    (Step::Field(field), CheckedValue::Struct { fields, .. }) => below.extend(fields.get(*field as usize)),
+                    _ => {}
+                }
+            }
+            held = below;
+        }
+        Some(held)
+    }
+
+    /// [STATE-2] the least and greatest integer the declaration gives where
+    /// `value` reads a named constant, and the number of the variant it gives
+    /// where `value` is a variant's number and every position the read may
+    /// select holds that variant; `None` for any other value.
+    pub(crate) fn declared_bounds(&mut self, value: ValueId) -> Option<(i128, i128)> {
+        if let Some(bounds) = self.declared_bounds.get(&value) {
+            return *bounds;
+        }
+        let held = self.declared_values(value)?;
+        let tag = matches!(self.values.named(value), Some(Named::Tag(_)));
+        let integers = held
+            .iter()
+            .map(|held| match held {
+                CheckedValue::Integer { ty, bits } if !tag => Some(integer_value(*ty, *bits)),
+                CheckedValue::Bool(truth) if tag => Some(i128::from(truth_tag(*truth))),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>();
+        let bounds = integers
+            .and_then(|integers| Some((*integers.iter().min()?, *integers.iter().max()?)))
+            .filter(|(least, greatest)| !tag || least == greatest);
+        self.declared_bounds.insert(value, bounds);
+        bounds
+    }
+
+    /// The integer `value` is where a literal, a type's const argument or a
+    /// named constant's declaration gives it.
+    fn known_integer(&self, value: ValueId) -> Option<i128> {
+        match (self.values.node(value), self.constant_value(value)) {
+            (Node::Constant(constant), _) => Some(*constant),
+            (_, Some(CheckedValue::Integer { ty, bits })) => Some(integer_value(ty, bits)),
+            _ => match self.declared_values(value)?.as_slice() {
+                [CheckedValue::Integer { ty, bits }] => Some(integer_value(*ty, *bits)),
+                _ => None,
+            },
+        }
+    }
+
+    /// The float `value` is where it reads a named constant that holds one
+    /// float at every position the read may select.
+    pub(super) fn declared_float(&self, value: ValueId) -> Option<CheckedValue> {
+        if !matches!(self.type_of(value), Some(CheckedType::Float(_))) {
+            return None;
+        }
+        match self.declared_values(value)?.as_slice() {
+            [float @ CheckedValue::Float { .. }] => Some((*float).clone()),
+            _ => None,
+        }
+    }
+}

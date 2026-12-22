@@ -26,7 +26,6 @@ pub(crate) fn prepared_state(form: &KeptForm) -> Result<State<'_>, StateFailure>
         &Context {
             function: &form.function,
             contracts: &form.contracts,
-            constants: &form.constants,
             names: &form.names,
             vacuity: Vacuity::Unasked,
         },

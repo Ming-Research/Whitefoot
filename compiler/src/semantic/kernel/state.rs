@@ -19,6 +19,7 @@
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
+mod constants;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -139,9 +140,12 @@ pub(crate) struct State<'f> {
     truths: HashMap<ValueId, Rc<Stated>>,
     /// Whether the fact sources publish into this state [`State::note_sources`].
     sourced: bool,
-    /// The one constant each value a declaration or a literal gives is,
-    /// where no operation row states it [CONST-2, FORM-5].
+    /// The one constant each value a literal gives is,
+    /// where no operation row states it [FORM-5].
     constants: HashMap<ValueId, CheckedValue>,
+    /// The bounds the declarations give each read of a named constant asked
+    /// for [`State::declared_bounds`].
+    declared_bounds: HashMap<ValueId, Option<(i128, i128)>>,
 }
 
 impl<'f> State<'f> {
@@ -183,6 +187,7 @@ impl<'f> State<'f> {
             truths: HashMap::new(),
             sourced: false,
             constants: HashMap::new(),
+            declared_bounds: HashMap::new(),
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -494,7 +499,7 @@ impl<'f> State<'f> {
             (Some(IrOperation::Constant(IrConstant::Float { bits, .. })), Some(CheckedType::Float(ty))) => {
                 Some(CheckedValue::Float { ty, bits: *bits })
             }
-            _ => self.constants.get(&value).cloned(),
+            _ => self.constants.get(&value).cloned().or_else(|| self.declared_float(value)),
         }
     }
 

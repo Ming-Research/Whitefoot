@@ -43,7 +43,7 @@ use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType};
+use crate::semantic::model::{CheckedFunction, CheckedType};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
 /// types and const items, every function's analysis phase where one was
@@ -51,7 +51,6 @@ use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType};
 pub(crate) struct Program<'p> {
     pub(crate) callees: &'p [EntailmentCallee],
     pub(crate) types: Types<'p>,
-    pub(crate) constants: &'p [CheckedConstant],
     /// Each function's checked form and analysis phase, by function id.
     pub(crate) bodies: &'p BTreeMap<u32, Body>,
     /// Each function's boundary, by function id.

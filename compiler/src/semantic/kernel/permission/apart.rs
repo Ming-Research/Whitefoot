@@ -88,7 +88,7 @@ pub(super) fn judge(
     if !posed(program, body) {
         return Ok(Some(Apart::NotPosed));
     }
-    let tags = accumulating(state, program.constants, &[(points, member)], None)?;
+    let tags = accumulating(state, &[(points, member)], None)?;
     // The payload is the first pair left overlapping in the order the pairs
     // are judged, refuted or not [PAR-3]; its own disposition selects the
     // repair.
@@ -166,7 +166,6 @@ fn attempt(
     let context = Context {
         function,
         contracts: &read.contracts,
-        constants: program.constants,
         names: &read.names,
         vacuity: Vacuity::Unasked,
     };
@@ -179,7 +178,7 @@ fn attempt(
     let points = tree.iteration(region);
     let member = mets(&mut state, &points)?;
     let own = iteration_roots(&state, &points);
-    let tags = accumulating(&mut state, program.constants, &[(points.as_slice(), member.as_slice())], None)?;
+    let tags = accumulating(&mut state, &[(points.as_slice(), member.as_slice())], None)?;
     let mut owed = Separation {
         tree,
         counted: &counted,

@@ -1282,6 +1282,7 @@ impl Env for Environment<'_, '_> {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,
                 derived_consts: &self.types.derived_consts,
+                constants: &self.types.checked_constants,
             }
             .parts(ty),
         }

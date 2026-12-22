@@ -412,8 +412,15 @@ impl Binder<'_> {
                 };
                 state.read_from(ReadBase::Value(applied), &read.steps, &subscripts)
             }
-            // A named const's integers are formed as constants [CONST-2]; its
-            // elements and its values of other types have no value here yet.
+            // [CONST-2] a named const's own integers are formed as constants;
+            // every other read of it is one of the version it holds.
+            (Root::Const(declaration), _) => {
+                let Some(subscripts) = self.subscripts(state, read)? else {
+                    return Ok(None);
+                };
+                let version = state.declared_constant(*declaration)?;
+                state.read_from(ReadBase::Value(version), &read.steps, &subscripts)
+            }
             _ => Ok(None),
         }
     }
