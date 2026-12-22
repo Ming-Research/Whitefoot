@@ -23,6 +23,7 @@ namespace Kernel
 namespace Suspended
 
 open StrandLocal WaitingWrites WaitingKept RowEdits
+open RowKept (startTy)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -245,7 +246,7 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
 
 end Suspended
 
-open Suspended in
+open WaitingWrites (entry_writes parts) in
 /-- Block F, part 4 (#1144): `SuspendedFramesAgree`, for every program. -/
 theorem suspendedFramesAgree : SuspendedFramesAgree := by
   intro C P Ty _ _ R m s st f callers store evs ctl reach run stack running old shares res
@@ -272,7 +273,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
   have atNode : b.nodes[j]? = some b.nodes[j] := List.getElem?_eq_getElem inside
   cases kind : b.nodes[j].transfers with
   | true =>
-    exact transfer reach run stack res point body atNode kind
+    exact Suspended.transfer reach run stack res point body atNode kind
       (ExitOthers.rangesWellFormed_of_frameAgrees agrees) wf.2.1 nd' old
   | false =>
     let d : RowContext C P Ty :=
@@ -281,7 +282,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
         atNode, ordinary := kind, state
         out := Realized.outAt_of (R := R) body (pass.atNode inside).after, result := res
         agrees, shares := Realized.shares_of_running shares run point body state }
-    have all := ordinary d stack shares nd' callers [] f ⟨[], stack.symm⟩
+    have all := Suspended.ordinary d stack shares nd' callers [] f ⟨[], stack.symm⟩
       (fun _ entry => .inl (entry_writes (view := id) entry))
       (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (by simp) old
     rw [List.append_nil] at all
