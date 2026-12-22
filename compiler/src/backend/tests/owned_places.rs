@@ -938,7 +938,7 @@ fn whole(outer: Outer) -> result: u64 pure {
   }
 }
 
-fn held() -> result: Slot pure {
+fn filled() -> result: Slot pure {
   let first = box_new::<u64>(value: 11_u64);
   let inner = box_new::<u64>(value: 12_u64);
   let second = box_new::<Box<u64>>(value: move inner);
@@ -946,7 +946,7 @@ fn held() -> result: Slot pure {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let one = held();
+  let one = filled();
   let got_one = content(slot: move one);
   if got_one != 12_u64 {
     return std::process::exit_status(code: 1_u8);
@@ -957,7 +957,7 @@ fn main() -> status: std::process::ExitStatus pure {
   if got_two != 13_u64 {
     return std::process::exit_status(code: 2_u8);
   }
-  let slot = held();
+  let slot = filled();
   let tail = box_new::<u64>(value: 14_u64);
   let outer = Outer(slot: move slot, tail: move tail);
   let got_three = whole(outer: move outer);

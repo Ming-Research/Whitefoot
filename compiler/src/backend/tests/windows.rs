@@ -40,7 +40,7 @@
 
 use crate::backend::emitter::{WindowAddressFacts, emit_llvm_with_window_address_facts};
 use crate::target::{
-    TargetLayout, TargetLayoutFailure, TargetObject, TargetStorageType, validate_program,
+    TargetLayout, TargetLayoutFailure, TargetStorageType, validate_program,
     validate_static_storage,
 };
 
@@ -848,7 +848,7 @@ void *wf_observe_window_allocate(uint64_t size) {
 }
 
 /// A stored type whose language ceiling exceeds u64 reaches target
-/// qualification, which reports its unrepresentable concrete element layout
+/// qualification where a function materializes it, which reports its unrepresentable concrete element layout
 /// [STOR-6], rather than an internal compiler failure.
 #[test]
 fn an_above_u64_zero_count_reaches_target_qualification() {
@@ -868,14 +868,9 @@ fn an_above_u64_zero_count_reaches_target_qualification() {
                 let host = TargetLayout::host().expect("the test host is supported");
                 let failure = validate_program(host, program);
                 if !invoked && !generic.is_empty() {
-                    // The uninstantiated generic has no allocating IR body;
-                    // its otherwise-unused nominal still must be qualified.
-                    assert_eq!(
-                        failure,
-                        Err(TargetLayoutFailure::Unrepresentable(
-                            TargetObject::Representation
-                        ))
-                    );
+                    // The uninstantiated generic has no IR body, so nothing
+                    // materializes its nominal and no layout is asked for.
+                    assert_eq!(failure, Ok(()));
                 } else {
                     assert!(matches!(
                         failure,
