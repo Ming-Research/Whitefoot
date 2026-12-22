@@ -81,9 +81,9 @@ theorem Pr.br {m : Machine P} {a : ActId} {x : String} (h : Pr R m a x) :
   obtain ⟨y, hy, g, hg, rfl, hp⟩ := h
   rcases hp with ho | ⟨_, rest, hfr, hb⟩
   · obtain ⟨fn, j, b, h1, h2, h3⟩ := ho.binder
-    exact ⟨y, hy, g, hg, fn, j, b, x, h1, h2, h3, rfl⟩
+    exact ⟨g, b, x, ⟨y, hy, hg, fn, j, h1, h2, h3⟩, rfl⟩
   · obtain ⟨fn, j, b, h1, h2, h3⟩ := hb.binder
-    exact ⟨y, hy, g, hg, fn, j, b, x, h1, h2, h3, rfl⟩
+    exact ⟨g, b, x, ⟨y, hy, hg, fn, j, h1, h2, h3⟩, rfl⟩
 
 /-! ## What `stackHolding` reads of a frame -/
 
