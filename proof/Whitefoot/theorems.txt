@@ -148,6 +148,10 @@ ValuesForCovered L8 open
 ValueActsCovered L8 open
 EdgeActsCovered L8 open
 
+# #895 StateProof/Edges.lean: a change of the store that keeps what a state reads keeps the
+# arrival covered, but for the roots left out
+StoreChangeKeepsCovered L8 proved storeChangeKeepsCovered
+
 # #1688 StateProof/ReadMap.lean
 ReadMapMeans L8 proved readMapMeans
 
@@ -158,6 +162,8 @@ ReadMapMeans L8 proved readMapMeans
 # `headerSummariesAgree_of` (StateProof/Header/Summaries.lean, #1744) proves
 # HeaderSummariesAgree from HeaderExtends, and it is proved once that is
 HeaderOverlayObserved L8 open
+# #1743 StateProof/Header/Iterations.lean proves it from HeaderExtends and
+# HeaderOverlayObserved (`headerIterationsKept_of`), once both are proved
 HeaderIterationsKept L8 open
 HeaderSummariesAgree L8 open
 HeaderBinderCovered L8 open
