@@ -529,12 +529,18 @@ theorem wf_written {st b s : State σ} {site : String} {N : Nat} (hw : st.WellFo
       | val x =>
         cases x with
         | row r args =>
-          have hq' : args.all s.isVal = true := hq
-          show args.all b.isVal = true
-          rw [List.all_eq_true] at hq' ⊢
-          intro y hy
-          rw [← hval' y (hr y hy)]
-          exact hq' y hy
+          have hq' : (args.all s.isVal && s.truthOperands r args) = true := hq
+          show (args.all b.isVal && b.truthOperands r args) = true
+          rw [Bool.and_eq_true] at hq' ⊢
+          refine ⟨List.all_eq_true.2 fun y hy => ?_, ?_⟩
+          · rw [← hval' y (hr y hy)]
+            exact List.all_eq_true.1 hq'.1 y hy
+          · have ht := hq'.2
+            unfold State.truthOperands at ht ⊢
+            rw [Bool.or_eq_true] at ht ⊢
+            refine ht.imp_right fun ha => List.all_eq_true.2 fun y hy => ?_
+            rw [← hty' y (hr y hy)]
+            exact List.all_eq_true.1 ha y hy
         | read ver path =>
           have hb : b.has ver = true := hr ver List.mem_cons_self
           have hq' : (s.isVer ver && ((s.tyOf ver).bind fun ty => pathTy σ ty path).any
@@ -2095,8 +2101,8 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) : CallReadMapAgrees := by
       obtain ⟨p, hp, hagree⟩ := hbefore r ver hr
       refine ⟨p, by rw [hc.2.1]; exact hp, versionOf_of_agreement hl ?_⟩
       rw [hentry]
-      exact rootAgreement_grow (w.supply batch) hw hs hsubS (hg.kept.known.trans hW.known)
-        (hg.kept.names.trans hW.names) (fun x hx => hentryB x (hg.kept.entry x hx)) (mem_of_lookup _ hr)
+      exact rootAgreement_grow (w.supply batch) hw hs hsubS (fun x hx => hentryB x (hg.kept.entry x hx))
+        (formal?_of_eq (hg.kept.known.trans hW.known) (hg.kept.names.trans hW.names) r) (mem_of_lookup _ hr)
         (rootAgreement_memo hw hst (mem_of_lookup _ hr) hagree)
     · intro r ver hr
       have hr' : s.rootVer r = some ver := by

@@ -102,6 +102,7 @@ import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets
+import Fixtures.OwnershipPayloadWrites
 import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
