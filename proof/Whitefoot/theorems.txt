@@ -156,6 +156,8 @@ ReadMapMeans L8 proved readMapMeans
 # is what HeaderIterationsKept takes of the overlay. HeaderSummariesAgree is
 # proved in StateProof/Header/Summaries.lean (#1744)
 HeaderOverlayObserved L8 open
+# #1743 StateProof/Header/Iterations.lean proves it from HeaderExtends and
+# HeaderOverlayObserved (`headerIterationsKept_of`), once both are proved
 HeaderIterationsKept L8 open
 HeaderSummariesAgree L8 proved headerSummariesAgree
 HeaderBinderCovered L8 open
