@@ -84,7 +84,7 @@ fn verdict(body: &str) -> Option<SemanticRule> {
 fn checked(body: &str) -> Option<SemanticRule> {
     let source = format!(
         "{DECLARATIONS}
-fn probe(marks: &[u64], n: u8, x: u8, c: u64) -> result: u8 pure contract {{
+fn probe(marks: &[u64], n: u8, x: u8, y: u8, c: u64) -> result: u8 pure contract {{
   requires forall small(k in 0_u64..marks^.len): marks^[k] < 8_u64;
 }} {{
 {body}}}
@@ -252,8 +252,8 @@ const SHAPES: [Shape; 16] = [
 
 /// The verdicts of one shape, with its write or without it, where the
 /// storage is replaced once and where it is replaced 70 times.
-fn shape_verdicts(shape: &Shape, written: bool) -> [Option<SemanticRule>; 2] {
-    [1, 70].map(|times| {
+fn shape_verdicts(shape: &Shape, written: bool) -> [Option<SemanticRule>; 3] {
+    [1, 70, 200].map(|times| {
         let mut body = shape.setup.to_owned();
         for turn in 0..times {
             body.push_str(&shape.replace.replace('#', &turn.to_string()));
@@ -276,7 +276,7 @@ fn a_write_after_many_replacements_is_seen_in_every_shape() {
     let wrong: Vec<_> = SHAPES
         .iter()
         .map(|shape| (shape.name, shape_verdicts(shape, true)))
-        .filter(|(_, verdicts)| *verdicts != [Some(SemanticRule::Op2); 2])
+        .filter(|(_, verdicts)| *verdicts != [Some(SemanticRule::Op2); 3])
         .collect();
     assert!(
         wrong.is_empty(),
@@ -291,7 +291,7 @@ fn many_replacements_alone_keep_the_value_in_every_shape() {
     let wrong: Vec<_> = SHAPES
         .iter()
         .map(|shape| (shape.name, shape_verdicts(shape, false)))
-        .filter(|(_, verdicts)| *verdicts != [None; 2])
+        .filter(|(_, verdicts)| *verdicts != [None; 3])
         .collect();
     assert!(wrong.is_empty(), "rejected without a write: {wrong:#?}");
 }
@@ -305,6 +305,9 @@ const PLACES: [&str; 4] = ["a.left", "a.right", "b.left", "b.right"];
 struct Generator {
     seed: u64,
     names: u32,
+    /// The parameter a write may store, and the depth where a fork may open.
+    unknown: &'static str,
+    base: usize,
     body: String,
 }
 
@@ -330,7 +333,7 @@ impl Generator {
     /// A written value: 1 or `x`.
     fn value(&mut self) -> (bool, &'static str) {
         if self.pick(3) == 0 {
-            (true, "x")
+            (true, self.unknown)
         } else {
             (false, "1_u8")
         }
@@ -356,7 +359,7 @@ impl Generator {
     }
 
     fn statement(&mut self, depth: usize, paths: BTreeSet<Counts>) -> BTreeSet<Counts> {
-        let nested = if depth == 1 { 13 } else { 11 };
+        let nested = if depth == self.base { 13 } else { 11 };
         let form = self.pick(nested);
         let at = self.pick(4);
         let place = PLACES[at];
@@ -510,6 +513,8 @@ fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
         let mut generator = Generator {
             seed,
             names: 0,
+            unknown: "x",
+            base: 1,
             body: String::new(),
         };
         let mut start = [false; 4];
@@ -523,11 +528,25 @@ fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
             start[base] = left_value;
             start[base + 1] = right_value;
         }
-        let after = generator.block(1, BTreeSet::from([start]), 8);
+        let before = generator.block(1, BTreeSet::from([start]), 5);
         let at = generator.pick(4);
-        generator.line(1, &format!("let last = {}.count;", PLACES[at]));
-        generator.line(1, "let sum = 251_u8 + last;");
-        generator.line(1, "return sum;");
+        let read = format!("{}.count", PLACES[at]);
+        generator.line(1, &format!("let seen = {read};"));
+        generator.line(1, "if seen <= 4_u8 {");
+        // Where the place held `x`, `x` is at most 4 from here on, so what
+        // may still overflow is an `x` elsewhere on a path that read 1 here,
+        // and the `y` written from here on.
+        let guarded = before
+            .into_iter()
+            .map(|counts| if counts[at] { [false; 4] } else { counts })
+            .collect();
+        (generator.unknown, generator.base) = ("y", 2);
+        let after = generator.block(2, guarded, 3);
+        generator.line(2, &format!("let last = {read};"));
+        generator.line(2, "let sum = 251_u8 + last;");
+        generator.line(2, "return sum;");
+        generator.line(1, "}");
+        generator.line(1, "return 0_u8;");
         let may_overflow = after.iter().any(|counts| counts[at]);
         let found = verdict(&generator.body);
         if found == Some(SemanticRule::Op1) {
