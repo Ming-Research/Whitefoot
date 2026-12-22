@@ -41,7 +41,14 @@ theorem formalAgreement_agree (st : State σ) (d : FormalReads) (memo : List (St
   unfold formalAgreement
   cases hm : contentIn memo d.capture with
   | none => rfl
-  | some h => simp only [hc h hm]
+  | some h =>
+    have hs := hc h hm
+    cases st.tyOf (entryVerName root) with
+    | none => rfl
+    | some ty =>
+      cases st.tyOf ver with
+      | none => rfl
+      | some current => simp only [hs]
 
 /-- A root agrees with a later store that holds what the earlier one held at
 the places the state reads through the root. -/
