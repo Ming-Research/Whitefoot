@@ -529,7 +529,10 @@ at `w`'s logical depth (`levelsOf`, `takeLevels`). A machine slot descends
 through the slots field too. A syntactic extension on one root is always
 a content write, including when it still has a referent step. Below roots whose depths are
 unknown to each other (`depthsUnknown`) the judgment is conservative, as
-[REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint. -/
+[REF-2] asks: `w` may be a proper prefix of `t` unless the two are disjoint.
+A cover's target is its anchor or below it, so where `t`'s steps start the
+anchor's the target is at or below a place `t` selects and is no proper prefix
+of one [REF-2]. -/
 def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path w, .path t =>
     if depthsUnknown w.root t.root then judge tc pr w t != .disjoint
@@ -542,10 +545,17 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       suffixMayReach (fun m n => decide (m < n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
+  | .cover a u s, .path t =>
+    !(a.root == t.root && t.steps.isPrefixOf a.steps) &&
+      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
   | w, t => judgeLoc tc pr w t != .disjoint
 
 /-- Whether `c` may be `t` or a prefix of it, a consumption's or a release's
-question [REF-2], depth compared as `mayProperPrefix` compares it. -/
+question [REF-2], depth compared as `mayProperPrefix` compares it. A cover's
+target is neither where its anchor is below what `t` selects: `t`'s steps
+start the anchor's and are fewer levels deep in storage. The steps alone do
+not say so, since `x[lo..hi]` starts `x[lo..hi][i]` at the same level and a
+reference parameter may start at elements its caller captured. -/
 def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path c, .path t =>
     if depthsUnknown c.root t.root then judge tc pr c t != .disjoint
@@ -558,6 +568,11 @@ def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       suffixMayReach (fun m n => decide (m ≤ n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
+  | .cover a u s, .path t =>
+    !(a.root == t.root && t.steps.isPrefixOf a.steps && !a.hasDeref &&
+        decide (levelsOf t.steps < levelsOf a.steps) &&
+        !pathDepthMayReach (fun m n => decide (m ≤ n)) a.root a.steps t.steps) &&
+      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
   | c, t => judgeLoc tc pr c t != .disjoint
 
 /-! ## Concretization -/

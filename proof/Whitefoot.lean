@@ -499,6 +499,7 @@ import Whitefoot.OpProof.Rounding
 import Whitefoot.OpProof.Accumulate
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.OpProof.Windows
+import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
 import Whitefoot.Interfaces
 import Whitefoot.Boundary

@@ -982,6 +982,32 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
   let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
   if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
 
+/-- Whether a location is a cover. -/
+def Loc.isCover : Loc Ty → Bool
+  | .cover .. => true
+  | .path _ => false
+
+/-- A reference variable of `rebound` as it enters loop head `h` from all the
+entering edges together, one description for each root [REF-1]: its paths
+stay a set of static shapes, and each of its covers is a contribution to it
+(`contribute`), so a cover beside another alternative of its root becomes one
+cover with their longest common prefix. Any other variable is as it is. -/
+def Holder.joinCovers (h : Nat) (rebound : List String) (x : Holder Ty) : Holder Ty :=
+  if rebound.contains x.name then
+    { x with targets := (x.targets.filter Loc.isCover).foldl (contribute (h, x.name))
+        (x.targets.filter fun l => !l.isCover) }
+  else x
+
+theorem Holder.joinCovers_name (h : Nat) (rebound : List String) (x : Holder Ty) :
+    (x.joinCovers h rebound).name = x.name := by
+  unfold Holder.joinCovers
+  split <;> rfl
+
+theorem Holder.joinCovers_invalid (h : Nat) (rebound : List String) (x : Holder Ty) :
+    (x.joinCovers h rebound).invalid = x.invalid := by
+  unfold Holder.joinCovers
+  split <;> rfl
+
 /-- The contribution of one backedge to one holder's summary. -/
 def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
   let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
@@ -1078,21 +1104,24 @@ rejection at every join, a loop head included; a loop head takes its entering
 edges' joined liveness, judged against the backedges by `loopAgreement`, and
 for its reference variables the entering edges' descriptions, each variable
 the loop may rebind with opaque captured offsets (`Holder.atHeader`,
-`reboundAt`), joined with what the summary holds of its backedges
-(`enterHolders`). The entry node's state is the entry state, which is what
+`reboundAt`) and one description for each root (`Holder.joinCovers`), joined
+with what the summary holds of its backedges (`enterHolders`). The entry node's state is the entry state, which is what
 enters a loop whose head it is: its reference variables' descriptions are
 joined with that header's summary in the same way. -/
 def passInput (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)) :
     AState Ty × List OwnRejection :=
   if c.node == 0 then
     let s := entryState c.body
-    ({ s with holders := enterHolders c.node s.live (s.holders.map (Holder.atHeader c.node (reboundAt c.body c.node)))
-                           summary, refSubjects := [], boundWrites := [] }, [])
+    ({ s with holders := enterHolders c.node s.live
+                           ((s.holders.map (Holder.atHeader c.node (reboundAt c.body c.node))).map
+                             (Holder.joinCovers c.node (reboundAt c.body c.node))) summary, refSubjects := [], boundWrites := [] }, [])
   else
     let joined := joinEdges (ps.map (·.holders))
     let live := joinLive c ps
     let hs := if (heads c.body).contains c.node then
-        enterHolders c.node live.1.live (joined.map (Holder.atHeader c.node (reboundAt c.body c.node))) summary
+        enterHolders c.node live.1.live
+          ((joined.map (Holder.atHeader c.node (reboundAt c.body c.node))).map
+            (Holder.joinCovers c.node (reboundAt c.body c.node))) summary
       else joined
     ({ live.1 with holders := hs, refSubjects := [], boundWrites := [] }, live.2)
 

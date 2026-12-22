@@ -63,7 +63,7 @@ def entered : Holder T := { name := "cur", targets :=
 
 /-- What a loop header takes of a variable its loop may rebind. -/
 def seeded (ls : List (Loc T)) : List (Loc T) :=
-  (({ entered with targets := ls } : Holder T).atHeader 3 ["cur"]).targets
+  ((({ entered with targets := ls } : Holder T).atHeader 3 ["cur"]).joinCovers 3 ["cur"]).targets
 
 #guard seeded entered.targets == [.cover (B "e") tid []]
 #guard seeded [.cover (at_ "e" [.field 0]) (1, "cur") [], .path (at_ "e" [.field 1])] == [.cover (B "e") tid []]
@@ -131,7 +131,7 @@ def exactAt (o : Op) (row : ScalarRow) (vs : List (IntTy × Int)) (z : Int) (tar
     (res : Option IntTy := none) : Bool :=
   let t := (res <|> vs.head?.map (·.1)).getD .i32
   let tys := vs.map (·.1.ty)
-  let facts := row.facts o { tys := tys, targs := targs, itvs := vs.map fun v => some (Itv.single v.2) }
+  let facts := row.stepFacts o { tys := tys, targs := targs, itvs := vs.map fun v => some (Itv.single v.2) }
   let hold := fun r => facts.all fun f =>
     OpFactTesting.holds 33 f (appEnv tys (vs.map fun v => v.1.val v.2) t.ty (t.val r))
   hold z && !hold (z - 1) && !hold (z + 1)
@@ -145,5 +145,9 @@ def exactAt (o : Op) (row : ScalarRow) (vs : List (IntTy × Int)) (z : Int) (tar
 #eval expectEq "ibswap" (exactAt .ibswap rowIbswap [(.i32, 1)] 16777216) true
 #eval expectEq "ixor" (exactAt .ixor rowIxor [(.i32, 5), (.i32, 1)] 4) true
 #eval expectEq "%" (exactAt .rem rowRem [(.i32, 7), (.i32, 4)] 3) true
+-- Controls: an operand of two values, or operands the row's domain excludes,
+-- give no such fact.
+#guard (rowAddWrap.singleFacts .addWrap { tys := [IntTy.i32.ty, IntTy.i32.ty], itvs := [some ⟨5, 5⟩, some ⟨1, 2⟩] }).isEmpty
+#guard (rowRem.singleFacts .rem { tys := [IntTy.i32.ty, IntTy.i32.ty], itvs := [some ⟨7, 7⟩, some ⟨0, 0⟩] }).isEmpty
 
 end OwnFixture.DraftReferenceGaps
