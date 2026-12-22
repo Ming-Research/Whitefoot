@@ -56,9 +56,17 @@ def sameAtoms (a b : Lin) : Bool :=
 def coeffOf (l : Lin) (x : String) : Int :=
   ((l.terms.find? fun (t, _) => t.beq (.name x)).map (·.2)).getD 0
 
-/-- The form with each name the list maps replaced in its atoms. -/
+/-- The term that stands for an atom: the one the list maps its name to,
+where the atom is a name the list maps, and the atom itself otherwise. A name
+inside an atom, as the subscript of an element, is read by a value of its
+own, which stays [STATE-4]. -/
+def renameAtom (m : List (String × Term)) : Term → Term
+  | .name x => (m.lookup x).getD (.name x)
+  | t => t
+
+/-- The form with each atom that is a name the list maps replaced. -/
 def rename (m : List (String × Term)) (l : Lin) : Lin :=
-  { l with terms := l.terms.map fun (t, c) => (t.substMany m, c) }
+  { l with terms := l.terms.map fun (t, c) => (renameAtom m t, c) }
 
 end Lin
 
@@ -560,8 +568,10 @@ condition of a conditional version or of a reference's path. -/
 def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   match n.kind with
   | .ver (.joined j' _) => j' == j
-  | .ver (.cond c _ _) => condNamesJoin c j
-  | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
+  | .ver (.cond c _ _ _) => condNamesJoin c j
+  | .val (.refRead reads selection) =>
+    selection.namesJoin j || reads.any fun r => condNamesJoin r.target.cond j
+  | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
   | _ => false
 
 namespace State
@@ -582,12 +592,18 @@ input extends the fork's nodes and retains its facts, carried forms and
 join choices. Nodes, facts, joins, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
 type; no input names the join, in a join, a condition or a joined version;
-and no input has a node of a name the join gives what it makes, each of which
-begins with the join's name. The join of no inputs is the fork, while
-STATE-4's join is a point two or more edges reach; one input is enough for
-every statement of part L8. -/
+no input has a node, a fact or a carried form of a name the join gives what it
+makes, each of which begins with the join's name; no node of the fork is an
+alias there, as in a well-formed state, so that the value it gives a place is
+a node; each measure an input names is a `u64` [MSR-1], the type the join
+gives a joined measure; and no input names the whole value of a version of a
+root a range formal projects, or a measure of a read of it, as `readInto`
+reads such a root only at an element, by its capture. The join
+of no inputs is the fork, while STATE-4's join is a point two or more edges
+reach; one input is enough for every statement of part L8. -/
 def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
   !inputs.isEmpty && !State.madeByTransfer (j ++ " ") &&
+    fork.aliases.all (fun a => !fork.has a.1) &&
     inputs.all (fun s => s.sameFormals fork && noRepeat (s.roots.map (·.1)) &&
       s.aliases.all (fun a => !a.1.startsWith (j ++ " "))) &&
     inputs.all (fun s => fork.facts.all (fun f => s.facts.any (Fact.same f)) &&
@@ -605,7 +621,15 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
         match s.tyOf p.2, t.tyOf ver' with
         | some a, some b => σ.sameTy a b
         | _, _ => false)) &&
-    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " "))
+    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " ")) &&
+    inputs.all (fun s => s.facts.all (fun f => !f.id.startsWith (j ++ " ")) &&
+      s.carried.all (fun c => !c.id.startsWith (j ++ " "))) &&
+    inputs.all (fun s => s.nodes.all fun n =>
+      match n.kind with
+      | .val (.measure _ _) => σ.sameTy n.ty (σ.int 64 false)
+      | _ => true) &&
+    inputs.all (fun s => s.roots.all fun (r, ver) =>
+      (s.projectionOf r).isNone || ((s.valueOf ver).isNone && (s.measuresOfVer ver).isEmpty))
 
 /-- What a loop's header reads of a counted loop: the name its binder is read
 by and its root, the names of the binder's value at the header and of its
@@ -649,13 +673,199 @@ when the write list also records the rebinding. -/
 def HeaderInfo.overlayRoots (h : HeaderInfo) : List String :=
   (h.writes.map (·.1)).eraseDups.filter fun r => !h.summaries.any (·.1 == r)
 
-/-- Resolve the operands in the entering state before adding any header nodes. -/
-def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget) : List RefTarget :=
-  ts.map fun t =>
-    { t with
+/-- The step appended by a range formation, as in StepR.tag. A formal
+starts at its own referent root. No endpoint or binding name enters this key. -/
+def Capture.steps : Capture → List RangeStep
+  | .interval .. => [.range]
+  | .page .. => [.page]
+  | .segment .. => [.segment]
+  | .all => [.segAll]
+  | .formal _ | .plain => []
+
+def RangeStep.key : RangeStep → String
+  | .range => "@range"
+  | .page => "@page"
+  | .segment => "@segment"
+  | .segAll => "@segAll"
+  | .cover => "@**"
+
+/-- Process older nodes first, sharing each parent's distinct paths
+across all its uses. A join unions already resolved paths. Only an
+interval can extend a parent, so each path consists of a stored prefix
+and at most one additional range step per node. -/
+def State.selectorPaths {σ : StateSetting} (st : State σ)
+    (holds : Cond → Bool) (take : RefTarget → Bool) : List (String × List (List RangeStep)) :=
+  st.nodes.foldr (fun node (memo : List (String × List (List RangeStep))) =>
+    let get := fun x => (memo.lookup (st.canon x)).getD []
+    let extend := fun (t : RefTarget) =>
+      if t.capture.mode?.isNone || !take t then [] else
+      let prefixes := match t.parentSteps, t.capture.parent? with
+        | some steps, _ => [steps]
+        | none, some parent => get parent
+        | none, none => [[]]
+      prefixes.map fun pre => pre ++ t.capture.steps
+    let paths := State.targetInputs node.kind (fun ts => ts.flatMap extend)
+      (fun c x => if holds c then get x else [])
+    if paths.isEmpty then memo else (node.name, paths.eraseDups) :: memo) []
+
+/-- Resolve a batch with one parent table. Static allocation keeps
+all alternatives. At an arrival, check both join inputs and enclosing
+header choices on the source and every parent. Keep an empty group
+for each unresolved source so formation checks every description. -/
+def State.summaryGroups {σ : StateSetting} (st : State σ) (ts : List RefTarget)
+    (arrival : Option (SValuation × List (String × Option Held)) := none) :
+    List (List RefTarget) :=
+  let holds := fun c => arrival.all fun (v, _) => v.holds c
+  let take := fun t => arrival.all fun (v, memo) => RefTarget.selected v memo t
+  let sources := ts.filter take
+  let paths :=
+    if sources.any (fun t => t.parentSteps.isNone && t.capture.parent?.isSome) then
+      st.selectorPaths holds take
+    else []
+  sources.map fun t =>
+    let t := { t with
       path := t.path.canonical st.canon
       capture := t.capture.canonical st.canon
-      projection := t.projection.map st.canon }
+      projection := t.projection.map st.canon
+      choice := none }
+    match t.parentSteps, t.capture.parent? with
+    | none, some parent =>
+      ((paths.lookup parent).getD []).map fun steps =>
+        { t with parentSteps := some steps }
+    | _, _ => [t]
+
+/-- A live source uses the choices in the memo of its own state. -/
+def State.summaryTargets {σ : StateSetting} (st : State σ) (ts : List RefTarget)
+    (v : SValuation) (memo : List (String × Option Held)) : List RefTarget :=
+  (st.summaryGroups ts (some (v, memo))).flatten
+
+/-- REF-1 keys an ordinary captured index by its position in the shape.
+Field and payload steps distinguish positions, earlier index values do not. -/
+def HeaderInfo.indexPath (h : HeaderInfo) (r root : String) (path : SPath) : SPath :=
+  let key := h.name ++ " index " ++ readComponent r ++ "@" ++ readComponent root
+  (path.foldl (fun (acc : String × List SStep) step =>
+    match step with
+    | .index _ =>
+      let k := acc.1 ++ "[]"
+      (k, .index k :: acc.2)
+    | s => (acc.1 ++ s.key, s :: acc.2)) (key, [])).2.reverse
+
+def HeaderInfo.indices (h : HeaderInfo) : List String :=
+  (h.summaries.flatMap fun (r, ts) => ts.flatMap fun t =>
+    (h.indexPath r t.root t.path).subscripts).eraseDups
+
+/-- Path to the final selector with all earlier indices converted. -/
+def HeaderInfo.pathKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  readComponent r ++ "@" ++ readComponent t.root ++
+    "@" ++ readComponent (h.indexPath r t.root t.path).key ++
+    String.join ((t.parentSteps.getD []).map RangeStep.key)
+
+def HeaderInfo.selectorKey (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  h.name ++ " selector " ++ h.pathKey r t
+
+def HeaderInfo.intervalAt (h : HeaderInfo) (r : String) (t : RefTarget)
+    (mode : RangeMode) (parent : Bool) : Capture :=
+  let key := h.selectorKey r t
+  .interval mode (key ++ " range 0") (key ++ " range 1")
+    (if parent then some (key ++ " parent") else none)
+
+/-- Like StepR.atHeader, identify a terminal selector by its position
+and give the two ends of a range different names. An incoming subrange
+also supplies its earlier ordered capture. -/
+def HeaderInfo.captureAt (h : HeaderInfo) (r : String) (t : RefTarget) : Capture :=
+  let key := h.selectorKey r t
+  match t.capture with
+  | .interval mode _ _ parent => h.intervalAt r t mode parent.isSome
+  | .page _ => .page (key ++ " page 0")
+  | .segment _ => .segment (key ++ " segment 0")
+  | c => c
+
+/-- Like Loc.atHeader, taking another cover keeps only the known
+prefix. No projection below an earlier cover creates a nested one. -/
+def RefTarget.rangeAnchor (t : RefTarget) : List RangeStep :=
+  (t.parentSteps.getD [] ++ t.capture.steps).takeWhile (· != .cover)
+
+def RefTarget.coverSteps (t : RefTarget) : List RangeStep := t.rangeAnchor ++ [.cover]
+
+/-- A settled REF-1 cover includes its anchor. Reserve a separate
+position for the final slice below it, irrespective of how many
+intermediate slices an edge carries. Its parent and both endpoints
+are inputs from this edge. -/
+def HeaderInfo.expandShapes (h : HeaderInfo) (r : String) (sources : List RefTarget) : List RefTarget :=
+  sources.flatMap fun source =>
+    let t := { source with coversSlices := false }
+    match source.coversSlices, t.capture.mode? with
+    | true, some mode =>
+      let tail := { t with parentSteps := some t.coverSteps }
+      [t, { tail with capture := h.intervalAt r tail mode true }]
+    | _, _ => [t]
+
+/-- Reserve the shapes of every source, before choosing an arrival. -/
+def HeaderInfo.shapes {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List RefTarget :=
+  h.expandShapes r (entering.summaryGroups ts).flatten
+
+/-- Numeric inputs and parent captures have different types. -/
+def HeaderInfo.selectorNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) :
+    List String × List String :=
+  let cs := (h.shapes entering r ts).map (h.captureAt r)
+  ((cs.flatMap Capture.positions).eraseDups, (cs.filterMap Capture.parent?).eraseDups)
+
+/-- The source names of the operands and the order of the alternatives
+are irrelevant to matching the incoming shape. -/
+def Capture.key : Capture → String
+  | .plain => "plain"
+  | .formal .contiguous => "formal"
+  | .formal .run => "formal run"
+  | .interval mode _ _ parent =>
+    (if mode == .run then "run" else "interval") ++ (if parent.isSome then " slice" else "")
+  | .page .. => "page"
+  | .segment .. => "segment"
+  | .all => "all"
+
+def HeaderInfo.choiceName (h : HeaderInfo) (r : String) (t : RefTarget) : String :=
+  h.name ++ " choice " ++ h.pathKey r t ++ "@" ++ t.capture.key ++
+    (t.projection.map fun x => " projection " ++ readComponent x).getD ""
+
+/-- Among enabled sources, prefer the exact static position. A further
+re-slice can use only a cover whose range is a prefix of the incoming parent.
+Only the identity is folded. The operands still name the incoming
+nodes, including the immediate parent capture. -/
+def HeaderInfo.arriving (h : HeaderInfo) (r : String) (enabledSources : List RefTarget)
+    (t : RefTarget) : List RefTarget :=
+  if enabledSources.any (fun s => h.choiceName r s == h.choiceName r t) then [t] else
+  match t.capture.parent?, t.parentSteps with
+  | some _, some steps =>
+    let tails := enabledSources.filterMap fun s =>
+      if s.coversSlices && s.root == t.root && s.capture.mode? == t.capture.mode? &&
+          h.indexPath r s.root s.path == h.indexPath r t.root t.path &&
+          s.projection == t.projection && s.rangeAnchor.isPrefixOf steps then
+        some { t with parentSteps := some s.coverSteps }
+      else none
+    if tails.isEmpty then [t] else tails
+  | _, _ => [t]
+
+/-- Check the disjunction of the original guards when installing and
+checking the choice. Publish one alternative per converted target. -/
+def HeaderInfo.targets {σ : StateSetting} (h : HeaderInfo) (entering bases : State σ)
+    (r : String) (ts : List RefTarget) : List RefTarget :=
+  ((h.shapes entering r ts).map fun t =>
+    { t with
+      cond := []
+      choice := some (h.choiceName r t)
+      capture := h.captureAt r t
+      path := h.indexPath r t.root t.path
+      ver := (bases.rootVer t.root).getD t.ver }).eraseDups
+
+def HeaderInfo.choiceNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List String :=
+  ((h.shapes entering r ts).map (h.choiceName r)).eraseDups
+
+def HeaderInfo.summaryInputNames {σ : StateSetting} (h : HeaderInfo) (entering : State σ)
+    (r : String) (ts : List RefTarget) : List String :=
+  let (positions, parents) := h.selectorNames entering r ts
+  positions ++ parents ++ h.choiceNames entering r ts
 
 /-- What a loop's invariants state, in written order. -/
 def HeaderInfo.stated (h : HeaderInfo) : List Stated :=
@@ -699,17 +909,9 @@ def nextBatchState {σ : StateSetting} (input : State σ) (h : HeaderInfo) : Sta
 -- spec STATE-5 7249828fa74b2fcc
 -- spec STATE-5 37e67becdcb3b070
 -- spec STATE-5 3f713fde3b9ba3ad
--- spec STATE-5 4f714efee0dcc223
--- spec STATE-2 6948ca64e9bcc652
-/-- The state at a loop's header: the state on entering the loop, with each
-root that a step on a path to a next-header input may write at a header
-version, one for every iteration (`Ver.header`); each reference root at its
-summary; the counted binder at a value `b` of its own, at or above the
-lower endpoint's value, and at or below the upper's where the one
-derivation proves, on entering the loop, that the lower is at or below the
-upper. No fact of a next-header input enters it. -/
-def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
-    (h : HeaderInfo) : State σ :=
+/-- Make the backing versions before resolving any reference. A header
+index is an opaque input, with no fact inherited from the entering index. -/
+def headerBases {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : State σ :=
   let written := h.overlayRoots
   let st := written.foldl (fun (st : State σ) r =>
     match st.rootVer r with
@@ -721,13 +923,36 @@ def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool
         (st.addNode hv (.ver (.header ev pats (entering.projectionOf r).isSome)) ty).setRoot r hv
       | none => st
     | none => st) entering
-  let st := h.summaries.foldl (fun (st : State σ) (r, ts) =>
+  let addIndex := fun (s : State σ) key => s.addNode key (.val .own) (σ.int 64 false)
+  h.summaries.foldl (fun st (r, ts) =>
+    let (positions, parents) := h.selectorNames entering r ts
+    let st := positions.foldl addIndex st
+    match entering.versionType r [] with
+    | none => st
+    | some ty => parents.foldl (fun s key => s.addNode key (.val .own) ty) st)
+    (h.indices.foldl addIndex st)
+
+/-- The same nodes serve publication and the agreement judgment. -/
+def headerSummaries {σ : StateSetting} (entering : State σ) (h : HeaderInfo) : State σ :=
+  let bases := headerBases entering h
+  h.summaries.foldl (fun (st : State σ) (r, ts) =>
     match (st.rootVer r).bind st.tyOf with
     | some ty =>
       let hv := h.name ++ " " ++ r
-      let st := st.addValue (h.summaryName r) (.ref (entering.summaryTargets ts)) ty
+      let targets := h.targets entering bases r ts
+      let st := (h.choiceNames entering r ts).foldl (fun st key => st.addNode key (.val .own) ty) st
+      let st := st.addValue (h.summaryName r) (.summary targets) ty
       (st.addNode hv (.ver (.value (h.summaryName r))) ty).setRoot r hv
-    | none => st) st
+    | none => st) bases
+
+-- spec STATE-5 4f714efee0dcc223
+-- spec STATE-2 6948ca64e9bcc652
+/-- A header combines the entering state, per-iteration versions and
+summaries, and the counted binder and its endpoint facts. No fact of
+a next-header input enters it. -/
+def headerValues (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ)
+    (h : HeaderInfo) : State σ :=
+  let st := headerSummaries entering h
   let st := match h.counted with
     | some b =>
       let (st, m) := st.valuesFor [b.lower, b.upper] (requests := some [])
@@ -759,15 +984,16 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
   else st
 
 /-- Whether a loop's header is formed for the state on entering the loop and
-its next-header inputs: the roots it writes are roots of the entering state
-or its counted binder's, the roots it summarizes are roots of the entering
-state, each summary's targets read its roots, versions and values,
-and its counted binder's endpoints are names in scope there; the binder's
-value and version are new to it, and no node of it has a name the header
-gives what it makes, each of which begins with the header's name; each
-next-header input gives each root of the entering state a version of the
-type it has there; and the loop's invariants read, in each next-header
-input, the roots they read on entering the loop. -/
+its next-header inputs: the roots it writes are roots of the entering state or
+its counted binder's, the roots it summarizes are roots of the entering state,
+each summary's targets read its roots, versions and values, and its counted
+binder's endpoints are names in scope there; the binder's root is no formal's
+referent root, whose observations the state protects and no name reads
+(`State.WellFormed`); the binder's value and version are new to it, and no node
+of it has a name the header gives what it makes, each of which begins with the
+header's name; each next-header input gives each root of the entering state a
+version of the type it has there; and the loop's invariants read, in each
+next-header input, the roots they read on entering the loop. -/
 def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
@@ -775,9 +1001,12 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
   let names := (h.stated.flatMap Stated.names).eraseDups
   let written := h.overlayRoots
   let versions := (written ++ h.summaries.map (·.1)).map fun r => h.name ++ " " ++ r
-  let batch := versions ++ h.summaries.map (fun p => h.summaryName p.1) ++
+  let bases := headerBases entering h
+  let captures := h.summaries.flatMap fun (r, ts) => h.summaryInputNames entering r ts
+  let batch := versions ++ h.indices ++ captures ++ h.summaries.map (fun p => h.summaryName p.1) ++
     h.counted.toList.flatMap (fun b => [b.value, b.ver])
   noRepeat batch && batch.all entering.fresh &&
+    h.counted.all (fun b => entering.known.all (·.1 != b.root)) &&
     entering.bindingsApart h.endpoints &&
     (baseBatchState entering h).bindingsApart names &&
     nexts.all (fun s => s.sameFormals entering && (nextBatchState s h).bindingsApart names &&
@@ -785,10 +1014,16 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
       ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
     h.summaries.all (fun (r, ts) => ((entering.versionType r []).bind σ.referent).isSome &&
-      !ts.isEmpty && (entering.summaryTargets ts).all fun t =>
-      (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
-      t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
-      (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
+      !ts.isEmpty && (entering.summaryGroups ts).all fun resolved =>
+        !resolved.isEmpty && resolved.all fun t =>
+          (!t.coversSlices || t.capture.mode?.isSome) &&
+          (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
+          t.path.subscripts.all entering.isVal && t.operands.all entering.isVal &&
+          (t.capture != .plain || t.projection == entering.projectionOf t.root)) &&
+    h.summaries.all (fun (r, ts) => (h.targets entering bases r ts).all fun t =>
+      bases.rootVer t.root == some t.ver && bases.isVer t.ver && bases.capturePath t.root t.path &&
+        t.capture.operands.all bases.isVal && (t.capture != .plain ||
+          (entering.versionType r []).any fun ref => bases.referencePath t.root t.path ref)) &&
     (match h.counted with
      | some b =>
        (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome

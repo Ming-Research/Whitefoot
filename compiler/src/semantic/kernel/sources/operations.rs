@@ -12,7 +12,8 @@ use super::super::state::facts::{Fact, FamilySum};
 use super::super::state::values::ValueId;
 use super::super::state::{State, StateFailure, integer_range};
 use crate::ir::{IrConversionMode, IrIntegerOperation, IrOperation, IrType, IrValueId};
-use crate::semantic::model::{CheckedType, FloatType, IntegerType};
+use crate::semantic::constant_conversion::constant_domain;
+use crate::semantic::model::{CheckedNumericType, CheckedType, CheckedValue, FloatType, IntegerType};
 
 /// What an integer row computes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -266,6 +267,135 @@ pub(crate) fn domain_atom(
     }))
 }
 
+/// How the Domain cell of the row a domain atom names derives its positive
+/// atom over the atom's operands [OP-17], beside a positive fact with the
+/// same components.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum DomainCell {
+    /// The cell's relation over the operands.
+    Relation(Relation<ValueId>),
+    /// `m <= a * b <= M`, neither operand constant: derived where the four
+    /// products of the endpoints of their intervals [OP-18] lie in the
+    /// range.
+    Products {
+        a: ValueId,
+        b: ValueId,
+        range: (i128, i128),
+    },
+    /// A cell this table states no relation for, such as a float operand's.
+    None,
+}
+
+/// The Domain cell of the row `atom`'s predicate queries [OP-17], over the
+/// atom's operands.
+pub(crate) fn domain_cell(atom: &DomainAtom<ValueId>) -> DomainCell {
+    let operands = atom.operands.iter().map(Linear::sum).collect::<Vec<_>>();
+    match (atom.row.family, atom.row.types.as_slice()) {
+        ("cvt.defined", [source, destination]) => conversion_cell(*source, *destination, &operands),
+        (family, [CheckedType::Integer(ty)]) => INTEGER_OPERATIONS
+            .iter()
+            .copied()
+            .find(|operation| spelling(*operation) == family && integer_row(*operation).1 == Mode::Defined)
+            .map_or(DomainCell::None, |operation| integer_cell(integer_row(operation).0, *ty, atom, &operands)),
+        _ => DomainCell::None,
+    }
+}
+
+/// Whether the row's Domain cell holds exactly where the row is defined at
+/// constant operands, so that it may stand in the atom's place: a conversion
+/// to a float, or one of a type parameter's, has a cell that only suffices.
+pub(crate) fn cell_decides(atom: &DomainAtom<ValueId>) -> bool {
+    atom.row.family != "cvt.defined" || matches!(atom.row.types.as_slice(), [CheckedType::Integer(_), CheckedType::Integer(_)])
+}
+
+/// `low <= sum <= high`, or false where it does not fit i128.
+fn within_range(sum: &Sum<ValueId>, (low, high): (i128, i128)) -> Relation<ValueId> {
+    Relation::And(vec![
+        relation(&number(low), Written::LessEqual, sum).unwrap_or(Relation::False),
+        relation(sum, Written::LessEqual, &number(high)).unwrap_or(Relation::False),
+    ])
+}
+
+fn integer_cell(family: Family, ty: IntegerType, atom: &DomainAtom<ValueId>, operands: &[Sum<ValueId>]) -> DomainCell {
+    let range = integer_range(ty);
+    let compared = |left: &Sum<ValueId>, written: Written, right: i128| {
+        relation(left, written, &number(right)).unwrap_or(Relation::False)
+    };
+    match (family, operands) {
+        (Family::Add, [a, b]) => {
+            let mut total = a.clone();
+            total.add_scaled(b, &Exact::from(1));
+            DomainCell::Relation(within_range(&total, range))
+        }
+        (Family::Subtract, [a, b]) => {
+            let mut total = a.clone();
+            total.add_scaled(b, &Exact::from(-1));
+            DomainCell::Relation(within_range(&total, range))
+        }
+        (Family::Multiply, [a, b]) => match (a.as_constant(), b.as_constant()) {
+            (Some(c), _) => DomainCell::Relation(within_range(&b.scaled(c), range)),
+            (_, Some(c)) => DomainCell::Relation(within_range(&a.scaled(c), range)),
+            _ => match (atom.operands[0].terms.as_slice(), atom.operands[1].terms.as_slice()) {
+                ([(a, 1)], [(b, 1)]) if atom.operands.iter().all(|operand| operand.constant == 0) => {
+                    DomainCell::Products { a: *a, b: *b, range }
+                }
+                _ => DomainCell::None,
+            },
+        },
+        (Family::Divide | Family::Remainder, [a, b]) => {
+            let nonzero = compared(b, Written::NotEqual, 0);
+            if ty.signed() {
+                DomainCell::Relation(Relation::And(vec![
+                    nonzero,
+                    Relation::Or(vec![
+                        compared(a, Written::NotEqual, range.0),
+                        compared(b, Written::NotEqual, -1),
+                    ]),
+                ]))
+            } else {
+                DomainCell::Relation(nonzero)
+            }
+        }
+        (Family::Negate | Family::Absolute, [a]) => DomainCell::Relation(compared(a, Written::NotEqual, range.0)),
+        (Family::ShiftLeft | Family::ShiftRight, [_, b]) => {
+            DomainCell::Relation(compared(b, Written::LessEqual, i128::from(ty.width()) - 1))
+        }
+        _ => DomainCell::None,
+    }
+}
+
+fn conversion_cell(source: CheckedType, destination: CheckedType, operands: &[Sum<ValueId>]) -> DomainCell {
+    let ([a], Some(source), Some(destination)) =
+        (operands, CheckedNumericType::from_type(source), CheckedNumericType::from_type(destination))
+    else {
+        return DomainCell::None;
+    };
+    if source.converts_totally_to(destination) {
+        return DomainCell::Relation(Relation::True);
+    }
+    // Each pair of types the endpoints admit whose Domain is not always
+    // owes its cell; distinct parameters vary independently.
+    let mut cells = Vec::new();
+    for from in source.concrete_domain() {
+        for to in destination.concrete_domain() {
+            if from.converts_totally_to(*to) {
+                continue;
+            }
+            let range = match (from, to) {
+                (CheckedNumericType::Integer(_), CheckedNumericType::Integer(to)) => integer_range(*to),
+                (CheckedNumericType::Integer(_), CheckedNumericType::Float(FloatType::F32)) => (-(1 << 24), 1 << 24),
+                (CheckedNumericType::Integer(_), CheckedNumericType::Float(FloatType::F64)) => (-(1 << 53), 1 << 53),
+                _ => return DomainCell::None,
+            };
+            let cell = within_range(a, range);
+            if !cells.contains(&cell) {
+                cells.push(cell);
+            }
+        }
+    }
+    DomainCell::Relation(conjunction(cells))
+}
+
 /// The positive domain atom an occurrence of an exact integer row owes at
 /// its operands [OP-17]: its domain query, at its type, over them.
 pub(crate) fn integer_domain(
@@ -285,23 +415,6 @@ pub(crate) fn integer_domain(
 /// `operand` [OP-17].
 pub(crate) fn conversion_domain(source: CheckedType, destination: CheckedType, operand: ValueId) -> Relation<ValueId> {
     domain_atom("cvt.defined", vec![source, destination], &[operand], true)
-}
-
-/// Whether `cvt` from the float constant with `bits` into the integer type
-/// `destination` is defined [OP-17]: the constant is finite and integral and
-/// lies in the destination's range, decided on its exact value.
-pub(crate) fn float_constant_converts(source: FloatType, bits: u64, destination: IntegerType) -> bool {
-    let value = match source {
-        FloatType::F32 => f64::from(f32::from_bits(bits as u32)),
-        FloatType::F64 => f64::from_bits(bits),
-    };
-    if !value.is_finite() || value.fract() != 0.0 || value.abs() >= 2.0_f64.powi(127) {
-        return false;
-    }
-    // An integral value of magnitude below 2^127 converts to i128 exactly.
-    let integer = value as i128;
-    let (least, greatest) = integer_range(destination);
-    (least..=greatest).contains(&integer)
 }
 
 /// The value of the row `row` selects applied to `operands`: an integer row
@@ -331,7 +444,7 @@ pub(crate) fn application(
                 arguments,
             },
             operands,
-        );
+        )?;
         let result = match integer_row(operation) {
             (Family::Compare(_), _) | (_, Mode::Defined) => Some(CheckedType::Bool),
             (Family::PopulationCount | Family::LeadingZeros | Family::TrailingZeros, _) => {
@@ -366,7 +479,7 @@ pub(crate) fn application(
             value: IrValueId(0),
         },
         vec![*operand],
-    );
+    )?;
     let result = if mode == IrConversionMode::Defined {
         CheckedType::Bool
     } else {
@@ -408,7 +521,7 @@ impl IntegerStep<'_> {
                 arguments,
             },
             operands,
-        );
+        )?;
         state.note_type(value, CheckedType::Integer(self.ty))?;
         Ok(value)
     }
@@ -462,6 +575,8 @@ pub(crate) fn conjunction(mut parts: Vec<Relation<ValueId>>) -> Relation<ValueId
 #[derive(Default)]
 pub(crate) struct Out {
     pub(crate) facts: Vec<Fact>,
+    /// The hull of the result the row published last.
+    hulled: Option<(i128, i128)>,
 }
 
 impl Out {
@@ -483,8 +598,10 @@ impl Out {
     /// hull says of a result inside `range`.
     fn hull(&mut self, result: ValueId, hull: Option<(i128, i128)>, range: (i128, i128)) {
         if let Some((lo, hi)) = hull {
-            self.holds(&number(lo.clamp(range.0, range.1)), Written::LessEqual, &term(result));
-            self.holds(&term(result), Written::LessEqual, &number(hi.clamp(range.0, range.1)));
+            let (lo, hi) = (lo.clamp(range.0, range.1), hi.clamp(range.0, range.1));
+            self.hulled = Some((lo, hi));
+            self.holds(&number(lo), Written::LessEqual, &term(result));
+            self.holds(&term(result), Written::LessEqual, &number(hi));
         }
     }
 
@@ -761,7 +878,122 @@ pub(crate) fn integer_facts(state: &mut State<'_>, step: &IntegerStep<'_>) -> Re
         }
         _ => {}
     }
+    let linear = matches!(
+        (family, mode),
+        (Family::Add | Family::Subtract | Family::Negate, Mode::Exact) | (Family::BitNot, _)
+    );
+    if !linear
+        && !matches!(mode, Mode::Defined | Mode::Checked)
+        && let Some(values) = step.intervals.iter().map(|interval| one(*interval)).collect::<Option<Vec<_>>>()
+        && let Some(value) = row_value(step.operation, step.ty, &values)
+        && out.hulled != Some((value, value))
+    {
+        out.holds(&term(r), Written::Equal, &number(value));
+    }
     Ok(out.facts)
+}
+
+/// `z`'s K-bit two's complement.
+const fn bits_of(ty: IntegerType, z: i128) -> u64 {
+    let width = ty.width() as u32;
+    (z as u64) & (u64::MAX >> (64 - width))
+}
+
+/// The value of `ty` congruent to `z` modulo 2^K.
+pub(crate) fn wrapped(ty: IntegerType, z: i128) -> i128 {
+    crate::semantic::entailment::integer_value(ty, bits_of(ty, z))
+}
+
+/// The value at constant operands of a row whose own hull states none
+/// there [OP-17]; `None` where its computation does not fit i128.
+fn row_value(operation: IrIntegerOperation, ty: IntegerType, values: &[i128]) -> Option<i128> {
+    let (family, mode) = integer_row(operation);
+    let a = *values.first()?;
+    let b = values.get(1).copied();
+    let width = u32::from(ty.width());
+    let (least, greatest) = integer_range(ty);
+    // The exact result `z` under the row's mode.
+    let moded = |z: Option<i128>| match mode {
+        Mode::Exact => z.filter(|z| (least..=greatest).contains(z)),
+        Mode::Saturating => z.map(|z| z.clamp(least, greatest)),
+        _ => z.map(|z| wrapped(ty, z)),
+    };
+    let amount = || u32::try_from(b?.rem_euclid(i128::from(width))).ok();
+    Some(match family {
+        Family::Add => moded(a.checked_add(b?))?,
+        Family::Subtract => moded(a.checked_sub(b?))?,
+        Family::Multiply => moded(a.checked_mul(b?))?,
+        Family::Negate => moded(a.checked_neg())?,
+        Family::Absolute => moded(a.checked_abs())?,
+        Family::ShiftLeft => wrapped(ty, scaled(a, amount()?)?),
+        Family::Remainder => a.checked_rem(b?)?,
+        Family::ShiftRight => a >> amount()?,
+        Family::BitAnd => a & b?,
+        Family::BitOr => a | b?,
+        Family::BitXor => a ^ b?,
+        Family::Rotate => {
+            let left = match operation {
+                IrIntegerOperation::RotateRight => (width - amount()?) % width,
+                _ => amount()?,
+            };
+            let bits = u128::from(bits_of(ty, a));
+            wrapped(ty, ((bits << left) | (bits >> (width - left))) as i128)
+        }
+        Family::ByteSwap => wrapped(ty, i128::from(bits_of(ty, a).swap_bytes() >> (64 - width))),
+        Family::PopulationCount => i128::from(bits_of(ty, a).count_ones()),
+        Family::LeadingZeros => i128::from(bits_of(ty, a).leading_zeros() + width - 64),
+        Family::TrailingZeros => i128::from(bits_of(ty, a).trailing_zeros().min(width)),
+        _ => return None,
+    })
+}
+
+/// Whether the exact row of `family` is defined at constant operands.
+fn defined_at(family: Family, ty: IntegerType, values: &[i128]) -> Option<bool> {
+    let (least, greatest) = integer_range(ty);
+    let inside = |value: Option<i128>| value.is_some_and(|value| (least..=greatest).contains(&value));
+    Some(match (family, values) {
+        (Family::Add, [a, b]) => inside(a.checked_add(*b)),
+        (Family::Subtract, [a, b]) => inside(a.checked_sub(*b)),
+        (Family::Multiply, [a, b]) => inside(a.checked_mul(*b)),
+        (Family::Divide | Family::Remainder, [a, b]) => *b != 0 && !(ty.signed() && *a == least && *b == -1),
+        (Family::Negate | Family::Absolute, [a]) => *a != least,
+        (Family::ShiftLeft | Family::ShiftRight, [_, b]) => *b < i128::from(ty.width()),
+        _ => return None,
+    })
+}
+
+/// The value of the positive domain atom of `atom`'s row at the constant
+/// operands `values` [OP-17].
+pub(crate) fn constant_domain_value(atom: &DomainAtom<ValueId>, values: &[CheckedValue]) -> Option<bool> {
+    match (atom.row.family, atom.row.types.as_slice(), values) {
+        ("cvt.defined", [source, destination], [value]) => {
+            let (source, destination) = (CheckedNumericType::from_type(*source)?, CheckedNumericType::from_type(*destination)?);
+            if source.converts_totally_to(destination) {
+                return Some(true);
+            }
+            constant_domain(source, destination, value)
+        }
+        (family, [CheckedType::Integer(ty)], values) => {
+            let operation = INTEGER_OPERATIONS
+                .iter()
+                .copied()
+                .find(|operation| spelling(*operation) == family && integer_row(*operation).1 == Mode::Defined)?;
+            let values = values
+                .iter()
+                .map(|value| match value {
+                    CheckedValue::Integer { ty, bits } => Some(crate::semantic::entailment::integer_value(*ty, *bits)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            defined_at(integer_row(operation).0, *ty, &values)
+        }
+        _ => None,
+    }
+}
+
+/// `value` as a constant of `ty`.
+pub(crate) fn integer_checked(ty: IntegerType, value: i128) -> CheckedValue {
+    CheckedValue::Integer { ty, bits: bits_of(ty, value) }
 }
 
 /// `/`'s result facts at `(a, b)` [OP-17].
@@ -859,10 +1091,9 @@ fn right_shift_facts(
     let Some(unit) = state.constant(step.ty, 1)? else {
         return Ok(());
     };
-    // `r` is the value of `/` at `(a, P)`, `P` that of `ishl` at `(1, b)`.
+    // `r` is the value of `/` at `(a, P)`, `P` that of `ishl` at `(1, b)`,
+    // which the state names it as.
     let power = step.apply(state, IrIntegerOperation::ShiftLeftExact, vec![unit, b])?;
-    let quotient = step.apply(state, IrIntegerOperation::DivideExact, vec![a, power])?;
-    out.holds(&term(r), Written::Equal, &term(quotient));
     let shifted = [unit, b];
     let shifted_intervals = [Some((1, 1)), ib];
     out.facts.extend(integer_facts(
@@ -875,19 +1106,23 @@ fn right_shift_facts(
             ..*step
         },
     )?);
-    let divided = [a, power];
-    let divided_intervals = [ia, None];
-    out.facts.extend(integer_facts(
-        state,
-        &IntegerStep {
-            operation: IrIntegerOperation::DivideExact,
-            operands: &divided,
-            result: quotient,
-            intervals: &divided_intervals,
-            ..*step
-        },
-    )?);
+    let divided_intervals = [ia, left_shift_hull(Some((1, 1)), ib, width, integer_range(step.ty))];
+    let divided = IntegerStep {
+        operation: IrIntegerOperation::DivideExact,
+        intervals: &divided_intervals,
+        ..*step
+    };
+    let mut quotient = Out::default();
+    quotient_facts(state, &divided, &mut quotient, a, power)?;
+    out.facts.extend(quotient.facts);
     Ok(())
+}
+
+/// `left == constant`.
+pub(crate) fn equal(left: &Sum<ValueId>, constant: i128) -> Vec<Fact> {
+    let mut out = Out::default();
+    out.holds(left, Written::Equal, &number(constant));
+    out.facts
 }
 
 /// The result facts of `reinterpret` between two integer types of one

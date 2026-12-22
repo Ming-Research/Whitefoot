@@ -1,3 +1,4 @@
+import Whitefoot.StateSourceCode
 import Std.Data.HashMap
 import Fixtures.FragmentRelations
 import Whitefoot.IntervalTheory
@@ -189,7 +190,7 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
       | _ => "write"
     | .write _ _ .effect | .slots _ _ _ .effect | .region .. => "call"
     | .write _ _ _ | .slots .. => "write"
-    | .cond _ _ _ => "write through a reference"
+    | .cond .. => "write through a reference"
     | .joined _ _ => "join"
     | .header .. => "header"
   | _ => "none"

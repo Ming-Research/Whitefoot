@@ -64,10 +64,7 @@ fn referent_type(
     call: &IrAnalysisCall,
     position: usize,
 ) -> Result<Option<CheckedType>, StateFailure> {
-    match state.window(call, position)? {
-        Some((root, path)) => state.path_type(root, &path),
-        None => Ok(None),
-    }
+    state.argument_type(call, position)
 }
 
 /// The source node of the instruction at `point`.
@@ -118,7 +115,7 @@ fn fact(
         Err(unsupported) => Err(unsupported),
         Ok(FormedRelation::Plain(relation)) => binder.instance(state, &relation)?.map(Fact::Relation),
         Ok(FormedRelation::Forall(clause)) => {
-            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { clause, at, roots })
+            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { lexical: None, clause, at, roots })
         }
     })
 }
@@ -395,7 +392,6 @@ pub(crate) fn launch(
 pub(crate) fn deliver(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
     before: Point,
     point: Point,
     result: IrValueId,
@@ -423,7 +419,8 @@ pub(crate) fn deliver(
             Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
     }
-    Walk::publish(state, derivation, point, after, facts)
+    Walk::publish(state, after, facts);
+    Ok(())
 }
 
 /// The invariants the function's exits owe as postconditions: each its

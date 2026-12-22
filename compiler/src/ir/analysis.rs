@@ -289,7 +289,8 @@ pub(crate) struct LoopInputs {
     pub(crate) next: Vec<(IrBlockId, Option<IrNodeId>)>,
 }
 
-/// The function tables of the analysis phase; empty in the run phase.
+/// The function tables of the analysis phase; in the run phase only the
+/// source nodes its instructions' sources name.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct IrAnalysisTables {
     /// Checked types, interned per function; an analysis value's type is
@@ -305,13 +306,14 @@ pub struct IrAnalysisTables {
 }
 
 impl IrAnalysisTables {
-    pub(crate) fn is_empty(&self) -> bool {
+    /// Whether the tables hold nothing but source nodes, as in the run
+    /// phase.
+    pub(crate) fn only_nodes(&self) -> bool {
         self.types.is_empty()
             && self.roots.is_empty()
             && self.places.is_empty()
             && self.regions.is_empty()
             && self.loops.is_empty()
-            && self.nodes.is_empty()
     }
 }
 
@@ -637,12 +639,12 @@ pub enum IrTableTake {
         stable_absence: bool,
     },
     /// A hold of the table: `whole`, the entry of `key`, or the entries of
-    /// the key set `set`, filled into the entries record beside it.
+    /// the key set `set`.
     Hold {
         record: crate::IrRecord,
         whole: bool,
         key: Option<IrValueId>,
-        set: Option<(IrValueId, crate::IrRecord)>,
+        set: Option<IrValueId>,
         read: bool,
     },
 }
@@ -686,7 +688,7 @@ impl IrAtomicStep {
             Self::Table {
                 take: IrTableTake::Hold { key, set, .. },
                 ..
-            } => key.iter().chain(set.iter().map(|(set, _)| set)).collect(),
+            } => key.iter().chain(set).collect(),
             Self::Begin
             | Self::End
             | Self::Flag { .. }
@@ -710,7 +712,7 @@ impl IrAtomicStep {
             Self::Table {
                 take: IrTableTake::Hold { key, set, .. },
                 ..
-            } => key.iter_mut().chain(set.iter_mut().map(|(set, _)| set)).collect(),
+            } => key.iter_mut().chain(set).collect(),
             Self::Begin
             | Self::End
             | Self::Flag { .. }

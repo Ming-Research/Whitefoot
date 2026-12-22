@@ -5,9 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    IrArrayRoot, IrElement, IrFunction, IrInstruction, IrLayoutCeiling, IrNominal, IrNominalId,
-    IrNominalKind, IrOperation, IrProgram, IrShared, IrTargetDomainObligation, IrType,
-    IrWindowShape,
+    IrElement, IrFunction, IrInstruction, IrLayoutCeiling, IrNominal, IrNominalId, IrNominalKind,
+    IrOperation, IrProgram, IrShared, IrTargetDomainObligation, IrType, IrWindowShape,
 };
 
 /// How large a lane frame a handed-out call is granted, in bytes.
@@ -865,6 +864,7 @@ fn holds_union_enum(
         | IrType::RuntimeBoxPayload { .. }
         | IrType::KeySet
         | IrType::Entries { .. }
+        | IrType::EntriesReference { .. }
         | IrType::Address(_) => Ok(false),
         IrType::Checked(_) => Err(TargetLayoutFailure::InvalidIr),
     }
@@ -961,10 +961,11 @@ impl<'types> ReturnLeaves<'types> {
             IrType::Range { .. } => self.integer(copies, 2),
             IrType::Run { .. } => self.integer(copies, 3),
             IrType::Buffer { .. } | IrType::Segments { .. } => self.integer(copies, 1),
-            // `{ i64, ptr }`, and the `{ ptr, i64, i64 }` record an entry
-            // binding names, which is only ever reached by its address.
+            // `{ i64, ptr }`, and the four words of an entries reference; the
+            // entries themselves are no value.
             IrType::KeySet => self.integer(copies, 2),
-            IrType::Entries { .. } => self.integer(copies, 3),
+            IrType::EntriesReference { .. } => self.integer(copies, 4),
+            IrType::Entries { .. } => return Err(TargetLayoutFailure::InvalidIr),
             IrType::Window {
                 shape,
                 element,
@@ -1764,26 +1765,18 @@ fn validate_target_obligation(
             target_domain,
             ..
         } if *target_domain == IrTargetDomainObligation::ElementAddress => {
-            let root_type = match root {
-                IrArrayRoot::Value(value) => function
-                    .value_type(*value)
-                    .ok_or(TargetLayoutFailure::InvalidIr)?,
-                IrArrayRoot::Constant(id) => program
-                    .constant(*id)
-                    .ok_or(TargetLayoutFailure::InvalidIr)?
-                    .ty(),
-            };
+            let root_type = function
+                .value_type(*root)
+                .ok_or(TargetLayoutFailure::InvalidIr)?;
             layouts.layout(root_type)?;
         }
-        IrOperation::BufferIndex { target_domain, .. }
-        | IrOperation::SliceIndex { target_domain, .. }
+        IrOperation::SliceIndex { target_domain, .. }
         | IrOperation::SliceAddress { target_domain, .. }
         | IrOperation::IndexedAddress { target_domain, .. }
             if *target_domain == IrTargetDomainObligation::ElementAddress => {}
         IrOperation::ArrayFill { .. }
         | IrOperation::BufferFill { .. }
         | IrOperation::ArrayIndex { .. }
-        | IrOperation::BufferIndex { .. }
         | IrOperation::SliceIndex { .. }
         | IrOperation::SliceAddress { .. }
         | IrOperation::IndexedAddress { .. } => {
@@ -1932,9 +1925,14 @@ impl<'types> LayoutComputer<'types> {
             }
             // [SHARE-1] a key set is its count and its store's pointer.
             IrType::KeySet => Ok(Layout { size: 16, align: 8 }),
-            // [SHARE-2] the statement's record of the entries an entry binding
-            // over a key set names: its hold, the set's first position and
-            // its count.
+            // [SHARE-2] where the entries are held, the set's first position
+            // there, its count and its address.
+            IrType::EntriesReference { element } => {
+                self.element(element)?;
+                Ok(Layout { size: 32, align: 8 })
+            }
+            // The entries themselves lie in their map; this is OP-9's cell
+            // for the type, which no storage has.
             IrType::Entries { element } => {
                 self.element(element)?;
                 Ok(Layout { size: 24, align: 8 })

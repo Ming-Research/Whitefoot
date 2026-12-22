@@ -110,7 +110,7 @@ structure ActReads (σ : StateSetting) where
 name of the reference value it is reached through, where its first step
 selects a reference binding's referent. -/
 structure PlaceAt where
-  root : String
+  root : Option String
   path : SPath
   through : Option String := none
 
@@ -120,6 +120,23 @@ def isReferentStep (s : Tree) : Bool :=
   match s.kids with
   | [.leaf _] => true
   | _ => false
+
+/-- A place step as a step of a symbolic path, a subscript or a range
+standing for any value [STATE-5]: a field step `. IDENT`, an enum payload
+step `. TYPEID . IDENT` or a subscript `[ atom ]`. A reference's referent step
+has none: it leaves the root the path is below. -/
+def wildStep (s : Tree) : Option SStep :=
+  match s.kids with
+  | [.leaf o, .leaf f] => if o.text == "." then some (.field f.text) else none
+  | [.leaf o, .leaf v, .leaf o', .leaf f] =>
+    if o.text == "." && o'.text == "." then some (.payload v.text f.text) else none
+  | .leaf o :: _ => if o.text == "[" then some (.index "*") else none
+  | _ => none
+
+/-- The steps of a place below its base as a symbolic path with each
+subscript standing for any value [STATE-5], or nothing where a step is a
+reference's referent step. -/
+def wildPath (steps : List Tree) : Option SPath := steps.mapM wildStep
 
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
@@ -135,22 +152,28 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
       | .ok v => (rd.litTy v).map fun ty => ([.lit name v ty], name)
       | .error _ => none
     | [.node "borrow_expr" [_, p]] =>
-      match placeActs rd name fuel p, rd.exprTy (.node "expr" [a]) with
-      | some (as, q), some ty => some (as ++ [.form name q.root q.path ty none], name)
-      | _, _ => none
+      do
+        let (as, q) ← placeActs rd name fuel p
+        let root ← q.root
+        let ty ← rd.exprTy (.node "expr" [a])
+        return (as ++ [.form name root q.path ty none], name)
     | [.node "borrow_expr" _] => none
     | [.leaf _, p] =>
       (placeActs rd name fuel p).bind fun (as, q) =>
-        match q.through with
-        | none => some (as ++ [.read name q.root q.path, .write q.root q.path .consumed (name ++ " consumed")], name)
-        | some _ => none
-    | [p] => (placeActs rd name fuel p).map fun (as, q) => (as ++ [.read name q.root q.path], name)
+        match q.root, q.through with
+        | some root, none => some (as ++ [.read name root q.path, .write root q.path .consumed (name ++ " consumed")], name)
+        | _, _ => none
+    | [p] => do
+      let (as, q) ← placeActs rd name fuel p
+      let read ← match q.root with
+        | some root => some (Act.read (σ := σ) name root q.path)
+        | none => q.through.map fun ref => Act.readThrough name ref q.path
+      return (as ++ [read], name)
     | _ => none
 
 /-- The acts that evaluate a place's steps, with the place they reach: its
-base binding's root, or, where its first step selects the referent of a
-reference binding whose referent root the code knows, the read of that
-binding and that root; then its subscript offsets. -/
+base binding's root, or the read of the reference binding and its root
+when known; then its subscript offsets. -/
 def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Option (List (Act σ) × PlaceAt)
   | 0, _ => none
   | fuel + 1, p =>
@@ -160,12 +183,11 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
         match steps with
         | s :: rest =>
           if isReferentStep s then
-            (rd.referent r).bind fun referent =>
-              let refName := name ++ " reference"
-              (stepsActs rd name fuel 0 rest).map fun (as, path) =>
-                (Act.read refName r [] :: as, ({ root := referent, path, through := some refName } : PlaceAt))
-          else (stepsActs rd name fuel 0 steps).map fun (as, path) => (as, ({ root := r, path } : PlaceAt))
-        | [] => some ([], ({ root := r, path := [] } : PlaceAt))
+            let refName := name ++ " reference"
+            (stepsActs rd name fuel 0 rest).map fun (as, path) =>
+              (Act.read refName r [] :: as, ({ root := rd.referent r, path, through := some refName } : PlaceAt))
+          else (stepsActs rd name fuel 0 steps).map fun (as, path) => (as, ({ root := some r, path } : PlaceAt))
+        | [] => some ([], ({ root := some r, path := [] } : PlaceAt))
     | _ => none
 
 /-- The acts of a place's steps from the `j`th: each a subscript, whose
@@ -225,10 +247,12 @@ def exprActs {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src
 /-- The write a `set` target makes of the value `v`: of its root along its
 path, or through the reference it is reached through. -/
 def targetActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (name v : String) (p : Tree) : Option (List (Act σ)) :=
-  (placeActs rd name fuel p).map fun (as, q) =>
-    as ++ [match q.through with
+  do
+    let (as, q) ← placeActs rd name fuel p
+    let root ← q.root
+    return as ++ [match q.through with
       | some r => Act.through r q.path (.value v) name
-      | none => Act.write q.root q.path (.value v) name]
+      | none => Act.write root q.path (.value v) name]
 
 /-! ## Calls -/
 

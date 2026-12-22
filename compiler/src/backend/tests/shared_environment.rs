@@ -380,6 +380,58 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_local_record_consumers(body, |line| line.contains("@wf__par_split_count_first."));
 }
 
+/// [SHARE-2] an entries reference every call of the group passes on travels
+/// in the record as its four words.
+#[test]
+fn an_entries_reference_passed_on_unchanged_travels_in_the_record() {
+    let source = super::shared_maps::two_entries_program(
+        r#"fn pick_first(entries: &Entries<u8>, depth: u64, x: u64, y: u64, z: u64, p: u64, q: u64) -> result: u64 reads(entries) {
+  if depth != 0_u64 {
+    let below = depth -wrap 1_u64;
+    let found = pick_second(entries: entries, depth: below, x: x, y: y, z: z, p: p, q: q);
+    return found +wrap found;
+  }
+  if 1_u64 < entries^.len {
+    match entries^[1_u64] {
+      Some(value: byte) => {
+        let wide = cvt::<u8, u64>(byte^);
+        return wide;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1_u64;
+}
+
+fn pick_second(entries: &Entries<u8>, depth: u64, x: u64, y: u64, z: u64, p: u64, q: u64) -> result: u64 reads(entries) {
+  let found = pick_first(entries: entries, depth: depth, x: x, y: y, z: z, p: p, q: q);
+  return found +wrap 1_u64;
+}
+"#,
+        "pick_first(entries: ENTRIES, depth: 2_u64, x: 1_u64, y: 2_u64, z: 3_u64, p: 4_u64, q: 5_u64)",
+        26,
+    );
+    let llvm = compile(source.as_bytes());
+    for name in ["pick_first", "pick_second"] {
+        let internal = emitted_function(&llvm, &format!("_env_{name}"));
+        let declared = header(internal);
+        assert!(
+            declared.contains(" align 8 dereferenceable(32) %wf.env")
+                && !declared.contains("{ ptr, i64, i64, ptr }"),
+            "{declared}"
+        );
+    }
+    let first = emitted_function(&llvm, "_env_pick_first");
+    assert!(
+        first.contains(" = load { ptr, i64, i64, ptr }, ptr %wf.env.v"),
+        "{first}"
+    );
+    let output = compile_and_run(&llvm);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
 #[test]
 fn a_group_member_keeps_the_public_signature_of_an_ordinary_definition() {
     let llvm = compile_sources(&[("test.wf", with_flat_twin().as_bytes())]);

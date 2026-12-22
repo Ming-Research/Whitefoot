@@ -30,6 +30,10 @@ pub(crate) struct CountedLoop {
     pub(crate) counter_content: IrValueId,
     /// The binder's header value: one iteration's binder.
     pub(crate) counter: ValueId,
+    /// The binder in the first and in the second iteration, the values a
+    /// separation certificate's `i` and `j` name [PAR-3]: a problem over two
+    /// iterations reads each as `counter` in its iteration.
+    pub(crate) names: [ValueId; 2],
     /// Each other root's content at the header, with the content the loop's
     /// entry passes it.
     pub(crate) entered: HashMap<IrValueId, IrValueId>,
@@ -93,12 +97,14 @@ impl State<'_> {
             };
             let lower = self.bound(counter_content)?;
             let counter = self.leaf(counter_content, Vec::new())?;
+            let names = self.name_iterations(counter)?;
             return Ok(Iterations::Counted(CountedLoop {
                 region,
                 header: header_id,
                 binder,
                 counter_content,
                 counter,
+                names,
                 entered: HashMap::new(),
                 lower,
                 upper,
@@ -125,17 +131,37 @@ impl State<'_> {
             counter.ok_or_else(|| StateFailure(format!("the counted loop's header {header} carries no binder")))?;
         let lower = self.leaf(start, Vec::new())?;
         let counter = self.leaf(counter_content, Vec::new())?;
+        let names = self.name_iterations(counter)?;
         Ok(Iterations::Counted(CountedLoop {
             region,
             header: header_id,
             binder,
             counter_content,
             counter,
+            names,
             entered,
             lower,
             upper,
             entry,
         }))
+    }
+
+    /// The values `i` and `j` of a separation certificate name [PAR-3]: one
+    /// per iteration of the loop whose binder is `counter`, of its type. The
+    /// state reads a certificate's `Iteration` roots as the names of the
+    /// loop it last gave two iterations.
+    fn name_iterations(&mut self, counter: ValueId) -> Result<[ValueId; 2], StateFailure> {
+        let ty = self.values.ty(counter);
+        let mut names = [counter; 2];
+        for (position, name) in names.iter_mut().enumerate() {
+            let iteration = u8::try_from(position + 1).map_err(|_| StateFailure("too many iterations".to_owned()))?;
+            *name = self.values.intern(Node::Iteration(iteration));
+            if let Some(ty) = ty {
+                self.values.note_type(*name, ty)?;
+            }
+        }
+        self.iteration_names = Some(names);
+        Ok(names)
     }
 
     /// Frees the binder of `region`'s counted loop, which no backedge
@@ -242,48 +268,69 @@ impl State<'_> {
         self.dominates(counted.header, block)
     }
 
-    fn defined_in(&self, counted: &CountedLoop, value: IrValueId) -> bool {
-        self.definition_block(value).is_some_and(|block| self.in_counted(counted, block))
-    }
-
     /// Whether `value` may differ between two iterations of `counted`: it is
     /// the binder's header value, reads a value the loop's blocks define, or
     /// a join of the loop selects it. `seen` keeps the answers.
     pub(crate) fn varies(&self, counted: &CountedLoop, value: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
-        if value == counted.counter {
-            return true;
-        }
+        seen.insert(counted.counter, true);
+        self.varies_within(&|block| self.in_counted(counted, block), value, seen)
+    }
+
+    /// Whether `value` may differ between two iterations of the loop whose
+    /// header is `header`, a value read after the loop included: its last
+    /// iteration's. `seen` keeps the answers.
+    pub(crate) fn varies_in_loop(&self, header: IrBlockId, value: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
+        self.varies_within(&|block| self.graph.bodies[header.index()].contains(&block.index()), value, seen)
+    }
+
+    /// Whether `value` is one a block `inside` holds defines or selects, or
+    /// names such a value.
+    fn varies_within(
+        &self,
+        inside: &dyn Fn(IrBlockId) -> bool,
+        value: ValueId,
+        seen: &mut HashMap<ValueId, bool>,
+    ) -> bool {
         if let Some(varies) = seen.get(&value) {
             return *varies;
         }
         // A value's definition names only values interned before it.
         seen.insert(value, false);
+        let defined = |value: IrValueId| self.definition_block(value).is_some_and(inside);
         let varies = match self.node(value) {
-            Node::Opaque(defined) => self.defined_in(counted, *defined),
-            Node::Operation { operands, .. } => operands.iter().any(|operand| self.varies(counted, *operand, seen)),
-            Node::Construct { fields, .. } => fields.iter().any(|field| self.varies(counted, *field, seen)),
-            Node::Entry { path, .. } => self.path_varies(counted, path, seen),
+            Node::Opaque(value) => defined(*value),
+            Node::Operation { operands, .. } => operands.iter().any(|operand| self.varies_within(inside, *operand, seen)),
+            Node::Construct { fields, .. } => fields.iter().any(|field| self.varies_within(inside, *field, seen)),
+            Node::Entry { path, .. } => self.path_varies_within(inside, path, seen),
             Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
-                self.defined_in(counted, *content) || self.path_varies(counted, path, seen)
+                defined(*content) || self.path_varies_within(inside, path, seen)
             }
-            Node::Sub { value, path } => self.varies(counted, *value, seen) || self.path_varies(counted, path, seen),
+            Node::Sub { value, path } => {
+                self.varies_within(inside, *value, seen) || self.path_varies_within(inside, path, seen)
+            }
             Node::Cond {
                 conditions,
                 then,
                 otherwise,
             } => {
-                self.varies(counted, *then, seen)
-                    || self.varies(counted, *otherwise, seen)
-                    || conditions
-                        .iter()
-                        .flat_map(Condition::operands)
-                        .any(|operand| self.varies(counted, operand, seen))
+                self.varies_within(inside, *then, seen)
+                    || self.varies_within(inside, *otherwise, seen)
+                    || conditions.iter().any(|condition| match condition {
+                        Condition::Taken { join, .. } => inside(*join),
+                        _ => condition
+                            .operands()
+                            .into_iter()
+                            .any(|operand| self.varies_within(inside, operand, seen)),
+                    })
             }
             Node::Select { join, arms } => {
-                self.in_counted(counted, *join) || arms.iter().any(|arm| self.varies(counted, *arm, seen))
+                inside(*join) || arms.iter().any(|arm| self.varies_within(inside, *arm, seen))
             }
-            Node::Offset { value, .. } => self.varies(counted, *value, seen),
-            Node::Constant(_) | Node::Unspecified => false,
+            Node::Target { content, .. } => defined(*content),
+            Node::Offset { value, .. } => self.varies_within(inside, *value, seen),
+            // The binder of one iteration is another value in the other.
+            Node::Iteration(_) => true,
+            Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Unspecified => false,
             #[cfg(test)]
             Node::WaitParameter(_) => false,
         };
@@ -294,8 +341,26 @@ impl State<'_> {
     /// Whether a value a step of `path` names may differ between two
     /// iterations of `counted`.
     pub(crate) fn path_varies(&self, counted: &CountedLoop, path: &[Step], seen: &mut HashMap<ValueId, bool>) -> bool {
+        seen.insert(counted.counter, true);
+        self.path_varies_within(&|block| self.in_counted(counted, block), path, seen)
+    }
+
+    fn path_varies_within(
+        &self,
+        inside: &dyn Fn(IrBlockId) -> bool,
+        path: &[Step],
+        seen: &mut HashMap<ValueId, bool>,
+    ) -> bool {
         path.iter()
-            .any(|step| step.values().into_iter().any(|value| self.varies(counted, value, seen)))
+            .any(|step| step.values().into_iter().any(|value| self.varies_within(inside, value, seen)))
+    }
+
+    /// The header of each loop built within `blocks`, a statement's.
+    pub(crate) fn loop_headers(&self, blocks: std::ops::Range<u32>) -> Vec<IrBlockId> {
+        blocks
+            .filter(|block| self.graph.is_header(*block as usize))
+            .map(IrBlockId)
+            .collect()
     }
 
     /// The block that defines `value`.

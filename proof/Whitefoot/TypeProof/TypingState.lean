@@ -32,14 +32,19 @@ private theorem initialOutputs : Outputs {} := by simp [Outputs, Stages]
 private structure Grows (m : TM α) : Prop where
   run : ∀ s : TState, s.staged <+: (m.run s).2.staged
   keeps : ∀ s, Outputs s → Outputs (m.run s).2
+  result : ∀ s t, (m.run s).1 = (m.run t).1
 
 private theorem growsPure (x : α) : Grows (pure x) :=
-  ⟨fun s => List.prefix_refl s.staged, fun _ h => h⟩
+  ⟨fun s => List.prefix_refl s.staged, fun _ h => h, fun _ _ => rfl⟩
 
 private theorem growsBind {m : TM α} {f : α → TM β}
     (hm : Grows m) (hf : ∀ a, Grows (f a)) : Grows (m >>= f) :=
   ⟨fun s => (hm.run s).trans ((hf (m.run s).1).run (m.run s).2),
-   fun s h => (hf (m.run s).1).keeps _ (hm.keeps s h)⟩
+   fun s h => (hf (m.run s).1).keeps _ (hm.keeps s h), by
+     intro s t
+     change ((f (m.run s).1).run (m.run s).2).1 = ((f (m.run t).1).run (m.run t).2).1
+     rw [hm.result s t]
+     exact (hf _).result _ _⟩
 
 private theorem growsMap (f : α → β) {m : TM α} (h : Grows m) : Grows (f <$> m) := by
   rw [map_eq_pure_bind]
@@ -58,7 +63,7 @@ private theorem growsLoop (xs : List α) (b : β) {f : α → β → TM (ForInSt
 
 private theorem growsEmit {st : Modules.Stage} {r} (ok : st = .resolution ∨ st = .semantic) :
     Grows (emit st r) := by
-  refine ⟨fun s => List.prefix_append s.staged [(st, r)], ?_⟩
+  refine ⟨fun s => List.prefix_append s.staged [(st, r)], ?_, fun _ _ => rfl⟩
   intro s h
   refine ⟨?_, h.2⟩
   intro x hx
@@ -69,7 +74,7 @@ private theorem growsEmit {st : Modules.Stage} {r} (ok : st = .resolution ∨ st
 
 private theorem growsNote {sc : NameScope} {owner : DeclId} {k : Modules.DeclRef → Modules.UseKind}
     {site} (ok : (k (owner.toRef sc.p.stdRoot)).path? = none) : Grows (note sc owner k site) := by
-  refine ⟨fun s => List.prefix_refl s.staged, ?_⟩
+  refine ⟨fun s => List.prefix_refl s.staged, ?_, fun _ _ => rfl⟩
   intro s h
   refine ⟨h.1, ?_⟩
   intro u hu
@@ -89,6 +94,7 @@ private theorem growsModify {f : TState → TState} (h : ∀ s, (f s).staged = s
   · intro s hs
     change Outputs (f s)
     simpa only [Outputs, h, u] using hs
+  · exact fun _ _ => rfl
 
 /-- Split the control flow only after taking apart the monadic operations.
 A pure result can contain arbitrary matches on the types being checked. -/
@@ -122,6 +128,12 @@ private theorem growsAtom {cx pt a} : Grows (atomTy cx pt a) := by
     | with_reducible exact growsPlace
     | with_reducible exact growsElab
     | grow_step
+
+/-- The right operand of an infix is checked after the left, whereas
+`externalAt` reads both from an empty diagnostic state. -/
+theorem atomResult (cx : TCtx) (pt : Point) (a : Modules.AtomW) (s : TState) :
+    ((atomTy cx pt a).run s).1 = ((atomTy cx pt a).run {}).1 :=
+  (growsAtom (cx := cx) (pt := pt) (a := a)).result s {}
 
 private theorem growsExpect {site m n} : Grows (expect site m n) := by
   unfold expect
@@ -199,17 +211,21 @@ private theorem growsMatch {cx i scope e arms} : Grows (matchTy cx i scope e arm
   unfold matchTy
   repeat' first | with_reducible exact growsExpr | grow_step
 
-private theorem growsDestr {cx i scope site q bare binds rest src} :
-    Grows (destrTy cx i scope site q bare binds rest src) := by
+private theorem growsOperand {id site actual} : Grows (destructureOperand id site actual) := by
+  unfold destructureOperand
+  repeat' grow_step
+
+private theorem growsDestr {cx i scope site q binds rest src} :
+    Grows (destrTy cx i scope site q binds rest src) := by
   unfold destrTy
   repeat' first
     | with_reducible exact growsPlace
+    | with_reducible exact growsOperand
     | grow_step
 
-set_option maxHeartbeats 1000000 in
-private theorem growsBody {cx} : Grows (bodyTy cx) := by
-  unfold bodyTy
-  repeat' first
+local syntax "grow_body" : tactic
+local macro_rules
+  | `(tactic| grow_body) => `(tactic| repeat' first
     | with_reducible exact growsExpr
     | with_reducible exact growsDiscard growsExpr
     | with_reducible exact growsList
@@ -220,7 +236,12 @@ private theorem growsBody {cx} : Grows (bodyTy cx) := by
     | with_reducible exact growsExpect
     | with_reducible exact growsJump
     | with_reducible exact growsMatch
-    | grow_step
+    | grow_step)
+
+set_option maxHeartbeats 1000000 in
+private theorem growsBody {cx} : Grows (bodyTy cx) := by
+  unfold bodyTy
+  grow_body
 
 private theorem growsHeader {cx} : Grows (headerFaults cx) := by
   unfold headerFaults
@@ -241,17 +262,19 @@ private theorem staged_header_prefix (sc : NameScope) (inv : Inventory) :
 
 /-! ## What a computation returns, and what an empty rejection list implies -/
 
-private structure Returns (m : TM α) (P : α → Prop) : Prop where
+/-- A property of typing's return value for every initial state.
+Used for both binder identity and the domain of binder types. -/
+structure Returns (m : TM α) (P : α → Prop) : Prop where
   run : ∀ s, P (m.run s).1
 
-private theorem returnsPure {x : α} {P : α → Prop} (h : P x) :
+theorem returnsPure {x : α} {P : α → Prop} (h : P x) :
     Returns (pure x) P := ⟨fun _ => h⟩
 
-private theorem returnsBind {m : TM α} {f : α → TM β} {P : α → Prop} {Q : β → Prop}
+theorem returnsBind {m : TM α} {f : α → TM β} {P : α → Prop} {Q : β → Prop}
     (h : Returns m P) (k : ∀ a, P a → Returns (f a) Q) : Returns (m >>= f) Q :=
   ⟨fun s => (k _ (h.run s)).run (m.run s).2⟩
 
-private theorem returnsAfter {m : TM α} {f : α → TM β} {Q : β → Prop}
+theorem returnsAfter {m : TM α} {f : α → TM β} {Q : β → Prop}
     (k : ∀ a, Returns (f a) Q) : Returns (m >>= f) Q :=
   ⟨fun s => (k (m.run s).1).run (m.run s).2⟩
 
@@ -319,22 +342,34 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
   change s.staged ++ [(st, r)] = [] at h
   simp at h
 
-private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
-    {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
-    (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults cx.inv (some (if fl.payload then "payload field" else "field")) fl.site t ++
-        instantiationFaults cx.inv cx.bounds fl.site t) b f) (noPlaceForms cx.inv t = []) := by
-  constructor
-  intro s empty
-  have eq := (List.append_eq_nil_iff.mp ((cleanEmitLoop g reject).run s empty)).1
+/-- A reference parameter exempts its outer form alone. -/
+theorem arguments_of_type8 {inv : Inventory} {pos : Option String} {site : Modules.Site} {t : Ty}
+    (eq : type8Faults inv pos site t = []) : argumentForms inv t = [] := by
+  unfold type8Faults at eq
+  exact List.map_eq_nil_iff.mp (List.append_eq_nil_iff.mp eq).2
+
+/-- A TYPE-8 check at a position with a placement requirement
+covers both the outer type and all of its type arguments. -/
+theorem placed_of_type8 {inv : Inventory} {pos : String} {site : Modules.Site} {t : Ty}
+    (eq : type8Faults inv (some pos) site t = []) : noPlaceForms inv t = [] := by
   cases t with
   | named d ts cs =>
-    by_cases h : (rowOf cx.inv (.named d ts cs)).placement == .noPlace
+    by_cases h : (rowOf inv (.named d ts cs)).placement == .noPlace
     · simp [type8Faults, type8Fault, h] at eq
     · simpa [type8Faults, type8Fault, argumentForms, noPlaceForms, h] using eq
   | run paged elem =>
     cases paged <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
   | _ => rfl
+
+private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
+    {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
+    (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
+    Clean (forIn (type8Faults cx.inv (some (if fl.payload then "payload field" else "field"))
+        fl.site t) b f) (noPlaceForms cx.inv t = []) := by
+  constructor
+  intro s empty
+  have eq := (cleanEmitLoop g reject).run s empty
+  exact placed_of_type8 eq
 
 private def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
   ∀ ty, elabTy cx.sc none fl.site fl.ty = .ok ty → noPlaceForms cx.inv ty = []
@@ -370,6 +405,182 @@ private theorem cleanHeader (cx : TCtx) :
         exact cleanLeft cleanEmit (fun _ => growsPure _)
   · repeat' first | with_reducible exact growsElab | grow_step
 
+/-- The only exemption at a parameter or result is the referent of
+a reference parameter. The statement here only needs the owned case. -/
+private def OwnedOK (cx : TCtx) (p : Modules.Param) : Prop :=
+  (p.kind == "&") = false → ∀ b u, elabTy cx.sc none cx.sc.d.site p.ty ≠ .ok (.run b u)
+
+private theorem cleanOwned {cx : TCtx} {p : Modules.Param} {m : TM α}
+    (h : (p.kind == "&") = false → ∀ b u, elabTy cx.sc none cx.sc.d.site p.ty = .ok (.run b u) →
+      Clean m False) : Clean m (OwnedOK cx p) :=
+  ⟨fun s empty owned b u ok => (h owned b u ok).run s empty⟩
+
+private theorem cleanRun {inv : Inventory} {site pos b u}
+    {y : β} {f : Modules.Rejection → β → TM (ForInStep β)}
+    (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
+    Clean (forIn (type8Faults inv (some pos) site (.run b u)) y f) False := by
+  constructor
+  intro s empty
+  have eq := (cleanEmitLoop g reject).run s empty
+  cases b <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
+
+set_option maxHeartbeats 1200000 in
+private theorem cleanOwnedHeader (cx : TCtx) :
+    Clean (headerFaults cx) (∀ p ∈ cx.sc.d.header.params ++ cx.sc.d.header.results, OwnedOK cx p) := by
+  suffices h : Clean (headerFaults cx) (∀ x ∈ cx.sc.d.header.params, OwnedOK cx x) ∧
+      Clean (headerFaults cx) (∀ x ∈ cx.sc.d.header.results, OwnedOK cx x) by
+    exact ⟨fun s empty p hp => (List.mem_append.mp hp).elim
+      (h.1.run s empty p) (h.2.run s empty p)⟩
+  constructor
+  all_goals
+    unfold headerFaults
+    first
+    | refine cleanLeft (cleanLoop (P := OwnedOK cx) ?_ ?_ ?_) (fun _ => ?_)
+    | refine cleanRight fun _ => cleanLeft (cleanLoop (P := OwnedOK cx) ?_ ?_ ?_) (fun _ => ?_)
+    · intro x y
+      repeat' first | with_reducible exact growsElab | grow_step
+    · intro x y
+      repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible exact returnsPure ⟨_, rfl⟩
+        | dsimp only
+        | split
+    · intro x y
+      refine cleanOwned fun owned b u ok => ?_
+      simp only [TCtx.elab, ok, pure_bind, type8ParameterPosition, owned, Bool.false_eq_true,
+        ↓reduceIte]
+      first
+      | refine cleanLeft (cleanRun ?_ ?_) (fun _ => growsPure _)
+      | refine cleanRun ?_ ?_
+      · intro r z
+        repeat' grow_step
+      · intro r z
+        exact cleanLeft cleanEmit (fun _ => growsPure _)
+    · repeat' first | with_reducible exact growsElab | grow_step
+
+theorem headerNoRun {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
+    {x : Modules.Param} (mem : x ∈ sc.d.header.params ++ sc.d.header.results)
+    (owned : (x.kind == "&") = false) (b : Bool) (u : Ty) :
+    elabTy sc none sc.d.site x.ty ≠ .ok (.run b u) := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanOwnedHeader (TCtx.of sc inv)).run {} h x mem owned b u
+
+private def ParameterOK (cx : TCtx) (p : Modules.Param) : Prop :=
+  ∀ t, elabTy cx.sc none cx.sc.d.site p.ty = .ok t → argumentForms cx.inv t = []
+
+private theorem cleanParameter {cx : TCtx} {p : Modules.Param} {m : TM α}
+    (h : ∀ t, elabTy cx.sc none cx.sc.d.site p.ty = .ok t → Clean m (argumentForms cx.inv t = [])) :
+    Clean m (ParameterOK cx p) :=
+  ⟨fun s empty t ok => (h t ok).run s empty⟩
+
+private theorem cleanParameterRejections (cx : TCtx) (pos : Option String) (t : Ty)
+    {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
+    (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
+    Clean (forIn (type8Faults cx.inv pos cx.sc.d.site t) b f) (argumentForms cx.inv t = []) := by
+  constructor
+  intro s empty
+  exact arguments_of_type8 ((cleanEmitLoop g reject).run s empty)
+
+set_option maxHeartbeats 800000 in
+private theorem cleanParameters (cx : TCtx) :
+    Clean (headerFaults cx) (∀ p ∈ cx.sc.d.header.params, ParameterOK cx p) ∧
+    Clean (headerFaults cx) (∀ p ∈ cx.sc.d.header.results, ParameterOK cx p) := by
+  unfold headerFaults
+  refine ⟨cleanLeft ?_ (fun _ => by repeat' first | with_reducible exact growsElab | grow_step),
+    cleanRight fun _ => cleanLeft ?_ (fun _ => by
+      repeat' first | with_reducible exact growsElab | grow_step)⟩
+  all_goals
+    refine cleanLoop (P := ParameterOK cx) ?_ ?_ ?_
+    · intro p b
+      repeat' first | with_reducible exact growsElab | grow_step
+    · intro p b
+      repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible exact returnsPure ⟨_, rfl⟩
+        | dsimp only
+        | split
+    · intro p b
+      refine cleanParameter fun ty ok => ?_
+      simp only [TCtx.elab, ok, pure_bind]
+      first
+      | refine cleanLeft (cleanParameterRejections cx _ ty ?_ ?_) (fun _ => growsPure _)
+      | refine cleanParameterRejections cx _ ty ?_ ?_
+      · intro r y
+        repeat' grow_step
+      · intro r y
+        exact cleanLeft cleanEmit (fun _ => growsPure _)
+
+theorem parameter_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
+    {p : Modules.Param} (mem : p ∈ sc.d.header.params ++ sc.d.header.results)
+    {t : Ty} (read : elabTy sc none sc.d.site p.ty = .ok t) : argumentForms inv t = [] := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  obtain ⟨params, results⟩ := cleanParameters (TCtx.of sc inv)
+  rcases List.mem_append.mp mem with hp | hp
+  · exact params.run {} h p hp t read
+  · exact results.run {} h p hp t read
+
+theorem field_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
+    {fl : FieldView} (mem : fl ∈ sc.d.fields) {t : Ty} (read : elabTy sc none fl.site fl.ty = .ok t) :
+    noPlaceForms inv t = [] := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanHeader (TCtx.of sc inv)).run {} h fl mem t read
+
+/-! ## Elaborations whose failure typing reports -/
+
+/-- An elaboration that typing would report fails with no rejection. -/
+def NoReport (cx : TCtx) (pt : Point) (site : Modules.Site) (t : Modules.TyW) : Prop :=
+  ∀ r, elabTy cx.sc pt site t ≠ .error (some r)
+
+/-- Every type `headerFaults` elaborates, at the site it elaborates it. -/
+def HeaderElabs (cx : TCtx) : Prop :=
+  (∀ x ∈ cx.sc.d.header.params, NoReport cx none cx.sc.d.site x.ty) ∧
+  (∀ x ∈ cx.sc.d.header.results, NoReport cx none cx.sc.d.site x.ty) ∧
+  (∀ f ∈ cx.sc.d.fields, NoReport cx none f.site f.ty) ∧
+  ∀ root ∈ headerTypeRoots cx.sc.d, NoReport cx none root.1 root.2
+
+private theorem cleanElab (cx : TCtx) (pt : Point) (site : Modules.Site) (t : Modules.TyW) :
+    Clean (cx.elab pt site t) (NoReport cx pt site t) := by
+  constructor
+  intro s empty r eq
+  simp only [TCtx.elab, eq] at empty
+  exact (cleanLeft cleanEmit (fun _ => growsPure _)).run s empty
+
+private theorem cleanBoth {m : TM α} {f : α → TM β} {P Q : Prop}
+    (h : Clean m P) (k : ∀ a, Clean (f a) Q) (g : ∀ a, Grows (f a)) : Clean (m >>= f) (P ∧ Q) :=
+  ⟨fun s empty => ⟨(cleanLeft h g).run s empty, (cleanRight k).run s empty⟩⟩
+
+/-- A loop whose body starts by elaborating the type of its element. -/
+local macro "elab_loop" : tactic => `(tactic| (
+  refine cleanLoop ?_ ?_ ?_
+  · intro _ _
+    repeat' first | with_reducible exact growsElab | grow_step
+  · intro _ _
+    repeat' first
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible exact returnsPure ⟨_, rfl⟩
+      | dsimp only
+      | split
+  · intro _ _
+    exact cleanLeft (cleanElab _ _ _ _) (fun _ => by
+      repeat' first | with_reducible exact growsElab | grow_step)))
+
+set_option maxHeartbeats 800000 in
+private theorem cleanElabs (cx : TCtx) : Clean (headerFaults cx) (HeaderElabs cx) := by
+  unfold headerFaults HeaderElabs
+  refine cleanBoth ?_ (fun _ => cleanBoth ?_ (fun _ => cleanBoth ?_ (fun _ => ?_) ?_) ?_) ?_
+  · elab_loop
+  · elab_loop
+  · elab_loop
+  · first
+    | elab_loop
+    | (refine cleanLeft ?_ (fun _ => growsPure _); elab_loop)
+  all_goals
+    intro _
+    repeat' first | with_reducible exact growsElab | grow_step
+
 /-! ## TYPE-8 at all argument depths -/
 
 mutual
@@ -399,18 +610,6 @@ private theorem noRunList (inv : Inventory) (ts : List Ty) (empty : noPlaceForms
     · exact noRun inv t h x hx p e
     · exact noRunList inv ts hs x hx p e
 end
-
-end TypingState
-
-open TypingState
-
-theorem noReferenceStored : NoReferenceStored := by
-  intro sc inv clean fl mem t ok
-  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
-  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
-  exact noRun inv t ((cleanHeader (TCtx.of sc inv)).run {} h fl mem t ok)
-
-namespace TypingState
 
 /-! ## TYPE-6 separates the keys of declarations made together -/
 
@@ -627,8 +826,8 @@ private theorem filteredKeys {i : Nat} {scope : List Nat} {bs : Binds}
       exact List.Sublist.cons_cons _ ih
 
 set_option maxHeartbeats 500000 in
-private theorem destrKeys {cx i scope site q bare bs rest src} :
-    Returns (destrTy cx i scope site q bare bs rest src)
+private theorem destrKeys {cx i scope site q bs rest src} :
+    Returns (destrTy cx i scope site q bs rest src)
       (fun ls => List.Sublist (ls.map Prod.fst) (fieldKeys i scope bs)) := by
   unfold destrTy
   repeat' first
@@ -642,11 +841,11 @@ private theorem destrKeys {cx i scope site q bare bs rest src} :
   obtain ⟨field, _, rfl⟩ := Option.map_eq_some_iff.mp eq
   rfl
 
-private abbrev Next (P : β → Prop) : ForInStep β → Prop
+abbrev Next (P : β → Prop) : ForInStep β → Prop
   | .yield y => P y
   | .done _ => False
 
-private theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
+theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
     Returns (m >>= fun y => pure (ForInStep.yield y)) (Next P) :=
   returnsBind h fun _ hy => returnsPure hy
 
@@ -942,7 +1141,198 @@ private theorem functional {xs : Locals} {k : Key} {a b : LocalTy}
       exact (nd.1 (List.mem_map.mpr ⟨_, ma, rfl⟩)).elim
     · exact ih nd.2 ma mb
 
+/-! ## Reports at a written call
+
+The walk changes the locals and pending binders. It preserves the scope
+and inventory. A rejection that a call emits in every local context
+therefore survives the remaining expressions and statements. -/
+
+open Modules (CallW ExprW)
+
+theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
+  let calls : ExprW → List CallW := fun
+    | .call x => [x]
+    | _ => []
+  have eq : s.calls = s.exprs.flatMap calls := by
+    unfold Modules.StmtW.calls Modules.StmtW.exprs
+    cases s.kind <;> simp [calls] <;> first
+      | rfl
+      | (congr 1; funext x; cases x <;> rfl)
+      | (split <;> rfl)
+  rw [eq, List.mem_flatMap]
+  constructor
+  · rintro ⟨e, he, get⟩
+    cases e <;> simp [calls] at get
+    subst_vars
+    exact he
+  · exact fun he => ⟨.call c, he, List.mem_cons_self⟩
+
+structure Reports (m : TM α) (bad : Staged) : Prop where
+  run : ∀ s, bad ∈ (m.run s).2.staged
+
+variable {bad : Staged}
+
+private theorem retain {m : TM α} (g : Grows m) {s : TState} (h : bad ∈ s.staged) :
+    bad ∈ (m.run s).2.staged := by
+  obtain ⟨_, eq⟩ := g.run s
+  rw [← eq]
+  exact List.mem_append_left _ h
+
+theorem operands_retain {cx pt args} {s : TState} (h : bad ∈ s.staged) :
+    bad ∈ ((checkOperands cx pt args).run s).2.staged :=
+  retain growsOperands h
+
+private theorem reportsLeft {m : TM α} {f : α → TM β}
+    (h : Reports m bad) (g : ∀ a, Grows (f a)) : Reports (m >>= f) bad :=
+  ⟨fun s => retain (s := (m.run s).2) (g (m.run s).1) (h.run s)⟩
+
+theorem reportsAfter {m : TM α} {f : α → TM β} {P : α → Prop}
+    (h : Returns m P) (k : ∀ a, P a → Reports (f a) bad) : Reports (m >>= f) bad :=
+  ⟨fun s => (k _ (h.run s)).run (m.run s).2⟩
+
+private theorem reportsDiscard {m : TM α} (h : Reports m bad) : Reports (discard m) bad :=
+  ⟨fun s => h.run s⟩
+
+private theorem reportsLoop {xs : List α} {x : α} {b : β} {P : β → Prop}
+    {f : α → β → TM (ForInStep β)}
+    (mem : x ∈ xs) (start : P b) (g : ∀ a y, Grows (f a y))
+    (next : ∀ a y, P y → Returns (f a y) (Next P))
+    (hit : ∀ y, P y → Reports (f x y) bad) :
+    Reports (forIn xs b f) bad := by
+  induction xs generalizing b with
+  | nil => contradiction
+  | cons a xs ih =>
+    rw [List.forIn_cons]
+    rcases List.mem_cons.mp mem with rfl | later
+    · refine reportsLeft (hit b start) ?_
+      rintro (_ | _)
+      · exact growsPure _
+      · exact growsLoop _ _ g
+    · refine reportsAfter (next a b start) ?_
+      rintro (_ | y) cont
+      · exact False.elim cont
+      · exact ih (b := y) later cont
+
+private theorem reportsExpr {cx pt c} (hit : Reports (callTy cx pt c) bad) :
+    Reports (exprTy cx pt (.call c)) bad := by
+  rw [exprTy]
+  refine reportsLeft hit (fun _ => ?_)
+  repeat' grow_step
+
+private theorem reportsBinders {cx pt c xs} (hit : Reports (callTy cx pt c) bad) :
+    Reports (binderListTy cx pt xs c) bad := by
+  unfold binderListTy
+  refine reportsLeft hit (fun _ => ?_)
+  repeat' grow_step
+
+private theorem reportsAssign {cx pt c t live} (hit : Reports (callTy cx pt c) bad) :
+    Reports (assignTy cx pt t (.call c) live) bad := by
+  unfold assignTy
+  refine reportsLeft (reportsExpr hit) (fun _ => ?_)
+  repeat' first
+    | with_reducible exact growsPlace
+    | with_reducible exact growsExpect
+    | grow_step
+
+private theorem reportsMatch {cx i c scope arms} (hit : Reports (callTy cx (some i) c) bad) :
+    Reports (matchTy cx i scope (.call c) arms) bad := by
+  unfold matchTy
+  refine reportsLeft (reportsExpr hit) (fun _ => ?_)
+  repeat' grow_step
+
+private def Same (sc : NameScope) (inv : Inventory) (acc : Acc) : Prop :=
+  acc.1.sc = sc ∧ acc.1.inv = inv
+
+private theorem reportsStatements {sc : NameScope} {inv : Inventory} {i : Nat} {stmt : StmtW}
+    {f : Nat × StmtW → Acc → TM (ForInStep Acc)}
+    (mem : (i, stmt) ∈ indexed sc.d.stmts)
+    (g : ∀ a y, Grows (f a y))
+    (step : ∀ j s b ls pending, Returns (f (j, s) (⟨sc, inv, b, ls⟩, pending)) (Next (Same sc inv)))
+    (hit : ∀ b ls pending, Reports (f (i, stmt) (⟨sc, inv, b, ls⟩, pending)) bad) :
+    Reports (forIn (indexed sc.d.stmts) (TCtx.of sc inv, []) f) bad := by
+  refine reportsLoop (P := Same sc inv) mem ⟨rfl, rfl⟩ g ?_ ?_
+  · rintro ⟨j, s⟩ ⟨⟨sc', inv', b, ls⟩, pending⟩ same
+    change sc' = sc ∧ inv' = inv at same
+    obtain ⟨rfl, rfl⟩ := same
+    exact step j s b ls pending
+  · rintro ⟨⟨sc', inv', b, ls⟩, pending⟩ same
+    change sc' = sc ∧ inv' = inv at same
+    obtain ⟨rfl, rfl⟩ := same
+    exact hit b ls pending
+
+set_option maxHeartbeats 1800000 in
+private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt : StmtW} {c : CallW}
+    (mem : (i, stmt) ∈ indexed sc.d.stmts) (written : ExprW.call c ∈ stmt.exprs)
+    (hit : ∀ b ls, Reports (callTy ⟨sc, inv, b, ls⟩ (some i) c) bad) :
+    Reports (bodyTy (TCtx.of sc inv)) bad := by
+  unfold bodyTy
+  refine reportsLeft (reportsStatements (sc := sc) (inv := inv) mem ?_ ?_ ?_) ?_
+  · rintro ⟨j, s⟩ ⟨cx, p⟩
+    grow_body
+  · intro j s b ls pending
+    dsimp only
+    cases s.kind
+    all_goals repeat' first
+      | with_reducible refine returnsYield ?_
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible refine returnsPure ?_
+      | exact And.intro rfl rfl
+      | dsimp only [Next, Same]
+      | split
+  · intro b ls pending
+    have atCall := hit b ls
+    dsimp only
+    cases k : stmt.kind <;> simp [Modules.StmtW.exprs, k] at written
+    case ret es =>
+      refine reportsLeft ?_ (fun _ => growsPure _)
+      refine reportsLoop (P := fun _ => True) written trivial ?_ ?_ ?_
+      · exact fun _ _ => growsBind (growsDiscard growsExpr) (fun _ => growsPure _)
+      · exact fun _ _ _ => returnsAfter (fun _ => returnsPure True.intro)
+      · exact fun _ _ => reportsLeft (reportsDiscard (reportsExpr atCall)) (fun _ => growsPure _)
+    all_goals
+      cases written
+      refine reportsLeft ?_ (fun _ => ?_)
+      · first
+        | exact atCall
+        | exact reportsExpr atCall
+        | exact reportsDiscard (reportsExpr atCall)
+        | exact reportsAssign atCall
+        | exact reportsBinders atCall
+        | exact reportsMatch atCall
+      · grow_body
+  · rintro ⟨cx, pending⟩
+    exact growsPure _
+
+theorem writtenCallReport {sc : NameScope} {inv : Inventory} {i : Nat} {c : CallW}
+    (written : (i, c) ∈ sc.d.writtenCalls)
+    (hit : ∀ b ls, Reports (callTy ⟨sc, inv, b, ls⟩ (some i) c) bad) :
+    bad ∈ (typeDecl sc inv).1 := by
+  obtain ⟨⟨j, stmt⟩, mem, calls⟩ := List.mem_flatMap.mp written
+  obtain ⟨actual, hw, eq⟩ := List.mem_map.mp calls
+  cases eq
+  exact (reportsBody mem ((call_iff _ _).mp hw) hit).run ((headerFaults (TCtx.of sc inv)).run {}).2
+
 end TypingState
+
+open TypingState
+
+/-- A declaration whose typing reports nothing elaborates each header type
+without a reportable failure. -/
+theorem headerElabs {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = []) :
+    HeaderElabs (TCtx.of sc inv) := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanElabs (TCtx.of sc inv)).run {} h
+
+theorem noReferenceStored : NoReferenceStored := by
+  intro sc inv clean fl mem t ok
+  exact noRun inv t (field_forms clean mem ok)
+
+/-- A declaration with no typing report elaborates none of its fields to a
+reported failure. -/
+theorem fieldElabReported (sc : NameScope) (inv : Inventory) (clean : (typeDecl sc inv).1 = []) :
+    ∀ fl ∈ sc.d.fields, ∀ r, elabTy sc none fl.site fl.ty ≠ .error (some r) := by
+  exact (headerElabs clean).2.2.1
 
 theorem binderTypeFunctional : BinderTypeFunctional := by
   intro sc inv k a b checked _ ha hb

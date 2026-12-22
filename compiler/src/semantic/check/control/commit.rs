@@ -524,17 +524,13 @@ impl<'unit> Checker<'_, 'unit> {
                 loop_id: context.id,
                 owner: binding,
             };
-            let summarized = self.body.loop_reference_summaries.contains_key(&token);
-            if summarized
-                && self.join_loop_reference_summary(
-                    check_context,
-                    token,
-                    expected_type,
-                    previous_kind,
-                    &reference.paths,
-                    bindings,
-                )?
-            {
+            if self.add_loop_reference_rebinding(
+                check_context,
+                token,
+                expected_type,
+                &reference,
+                bindings,
+            )? {
                 return Err(CheckStop::ReferenceSummaryChanged);
             }
         }

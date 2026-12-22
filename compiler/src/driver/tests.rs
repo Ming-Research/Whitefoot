@@ -11,6 +11,7 @@ mod doc_edit_differential;
 mod doc_edits;
 mod kernel_corpus;
 mod lowering_corners;
+mod lowering_stops;
 mod overlap_first_case;
 mod property_table;
 mod receipts;
@@ -18,6 +19,7 @@ mod recursive_postconditions;
 mod redundancy_corpus;
 mod redundant_deletion;
 mod relation_formation;
+mod shortcut_study;
 mod split_advice;
 mod split_advice_corners;
 mod wait_sites;
@@ -101,12 +103,13 @@ const ROOT_BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\
 
 /// One resolved unit serves every module query without sharing traversal
 /// state. The expected sets distinguish direct uses, transitive result-type
-/// uses, an unused declaration and a module with no declarations.
+/// uses, a constant that only a routed postcondition names, an unused
+/// declaration and a module with no declarations.
 #[test]
 fn shared_declaration_reads_preserve_each_modules_reached_items() {
-    // Use the complete program from
-    // `a_declaration_reached_through_a_result_type_is_read`, adding an empty
-    // module and a repeated call to exercise independent query traversal.
+    // The program of `a_declaration_reached_through_a_result_type_is_read`, with
+    // an empty module, a repeated call for independent queries, and a function
+    // whose postcondition alone names a constant of `base` (provisional, FN-9).
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -126,7 +129,7 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
         ),
         (
             "base/module.wfm",
-            b"public fn pick() -> shade: pkg::leaf::Shade pure doc \"Picks a shade.\";\n",
+            b"public const limit: u8 = 10_u8;\n\npublic fn pick() -> shade: pkg::leaf::Shade pure doc \"Picks a shade.\";\n",
         ),
         (
             "base/pick.wf",
@@ -134,7 +137,11 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
         ),
         (
             "user/module.wfm",
-            b"public fn tone() -> result: u8 pure doc \"Tells the picked shade apart.\";\n",
+            b"alias limit = pkg::base::limit;\n\npublic fn tone() -> result: u8 pure doc \"Tells the picked shade apart.\";\n\npublic fn bounded() -> result: Result<u8, u8> pure contract {\n  ensures when Ok(value: seven): seven <= limit;\n} doc \"Answers a value within the base limit.\";\n",
+        ),
+        (
+            "user/bounded.wf",
+            b"alias limit = pkg::base::limit;\n\nfn bounded() -> result: Result<u8, u8> pure contract {\n  ensures when Ok(value: seven): seven <= limit;\n} {\n  return Ok<u8, u8>(value: 7_u8);\n}\n",
         ),
         (
             "user/tone.wf",
@@ -157,8 +164,10 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
     )
     .unwrap();
     let canonical = super::canonical_syntax(&bundle, limits, false).unwrap();
-    let crate::ResolutionOutcome::Complete(resolved) = crate::resolve(canonical) else {
-        panic!("the multi-module fixture resolves");
+    let resolved = match crate::resolve(canonical) {
+        crate::ResolutionOutcome::Complete(resolved) => resolved,
+        crate::ResolutionOutcome::SourceIssue { issue, .. } => panic!("{issue:?}"),
+        _ => panic!("the multi-module fixture resolves"),
     };
     let reads = super::reads::DeclarationReads::new(&resolved).unwrap();
     let module = |path: &[&str]| {
@@ -179,7 +188,12 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
     let expected = [
         (
             user,
-            [item(base, "fn", "pick"), item(leaf, "enum", "Shade")].into(),
+            [
+                item(base, "const", "limit"),
+                item(base, "fn", "pick"),
+                item(leaf, "enum", "Shade"),
+            ]
+            .into(),
         ),
         (base, [item(leaf, "enum", "Shade")].into()),
         (leaf, std::collections::BTreeSet::new()),

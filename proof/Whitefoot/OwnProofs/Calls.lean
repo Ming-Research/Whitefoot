@@ -26,13 +26,15 @@ ends the execution, after which the invariant asks only that the machine keep
 its trace, and the second invariant (`Realized.AllShare`) nothing.
 
 Part 2 covers `WritesUnderRow` and `EffectCover` in `Cover.lean` (#929).
-Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930).
+Part 3 covers `CallEntryAgrees` and `ReturnAgrees` in `CallSteps.lean` (#930)
+for sequential programs, the return to a caller waiting at an update
+through the open statement `UpdateReturnAgrees`.
 Part 4 shares the argument and resume-edge corrections (#931) between
 the waiting and call aliasing proofs. The call checks and lemmas in
 `Waiting.lean` (#1082) support the stack order (#1146) used by
 `SuspendedFramesAgree` (#1144) and `CreateKeepsSuspended` (#1145).
-`CallAliasing` in `Aliasing.lean` (#1147) uses the segment law in
-`LawfulCells` (#1083) and coverage for one call (#1148).
+`CallAliasing` in `Aliasing.lean` (#1147) uses what one call selects for
+its callee in `CallCover.lean` (#1148).
 `research/investigations/spec-redesign/LEAN-L4.md`, "Block F's parts", gives
 what each proves and may take as a premise.
 -/
