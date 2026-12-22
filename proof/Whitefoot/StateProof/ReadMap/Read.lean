@@ -856,8 +856,8 @@ theorem sel_root (hL : StateLaws σ) {x : String} {a : Bool} {whole : Term} {res
         revert hrest
         dsimp only
         split
-        · rename_i t ht
-          exact absurd ⟨t, ht⟩ hw
+        · rename_i t
+          exact absurd ⟨t, rfl⟩ hw
         · exact id
       obtain ⟨-, ht1, ps, hps, hpl, hsame⟩ := hrest'
       have hobs' : observePath σ (fun _ => none) (whole.observation (posOf (fr F fb))) [] ty
@@ -1185,7 +1185,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
         simp only [Term.observation, List.append_assoc, List.singleton_append]
       rcases (core hL hφ hB t hg).1 false whole _ hu ho (steps_cons rfl hT) hne (Or.inr hb) with h | ⟨h, -⟩
       · left
-        rw [tv_measure_plain hφ hg h.len k]
+        rw [tv_measure_plain (t := t) hφ hg h.len k]
         exact spine_none (rel_readAt_measure _ _ _ _ _) (rel_readAt_measure _ _ _ _ _)
           (by rw [typeOf_measure, typeOf_measure, h.type]) (fun _ a h => by cases a <;> cases h)
       · cases h
@@ -1204,7 +1204,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
           exact sel_uses)) hw with
         ⟨y, ty, hlen, hsel, hrel, -, hty, hty', -⟩ | ⟨y, ty, hbelow, -⟩ |
           ⟨t, z, ty, s, b, es, -, hlen, hread, hty, hm, hval, hread', hty'⟩
-      · have htv := tv_measure_plain (m := m) (bd := bd) hφ hg (fun x' a' h' => by
+      · have htv := tv_measure_plain (m := m) (bd := bd) (t := selTerm x a) hφ hg (fun x' a' h' => by
           have : x = x' := by
             cases a <;> cases a' <;> simp [selTerm] at h' <;> exact h'
           rw [← this]
@@ -1238,7 +1238,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
         exact hd ⟨⟨u, rfl⟩, rfl⟩
       rcases (core hL hφ hB t hg).1 false (.measure t k) [.measure k] hu rfl (steps_cons rfl (fun _ h => by simp at h))
           hne (Or.inr rfl) with h | ⟨h, -⟩
-      · have htv := tv_measure_plain (m := m) (bd := bd) hφ hg h.len k
+      · have htv := tv_measure_plain (m := m) (bd := bd) (t := t) hφ hg h.len k
         refine means_measure hφ hg ?_ ?_ (Or.inl htv)
         · rw [htv, rel_evalVal_measure, rel_evalVal_measure]
           exact alike_measure h.read
@@ -1275,7 +1275,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
     refine ⟨fun _ whole _ hu _ _ _ _ => ?_, fun hu => ?_⟩
     · obtain ⟨-, h2, -⟩ := cores hL hφ hB args hg hu
       exact Or.inl (spine_none (rel_readAt_row _ _ _ _ _ _) (rel_readAt_row _ _ _ _ _ _)
-        (by simp only [typeOf, h2]) (fun _ a h => by cases a <;> cases h))
+        (by rw [htv]; simp only [typeOf, h2]) (fun _ a h => by cases a <;> cases h))
     · obtain ⟨h1, h2, h3⟩ := cores hL hφ hB args hg hu
       refine ⟨by simp only [evalVal, h1, h2], by simp only [typeOf, h2], fun _ _ => ?_, h3⟩
       rw [rel_readAt_row, rel_readAt_row]
@@ -1286,7 +1286,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
     · have hu' : ∀ u ∈ Term.usesIn bs a a ++ Term.usesIn bs b b, UseOk m F G fb gb φ bd u := hu
       have ha := (core hL hφ hB a hg.1).2 (fun u h => hu' u (List.mem_append.2 (Or.inl h)))
       exact Or.inl (spine_none (rel_readAt_add _ _ _ _ _) (rel_readAt_add _ _ _ _ _)
-        (by simp only [typeOf, ha.type]) (fun _ a h => by cases a <;> cases h))
+        (by rw [htv]; simp only [typeOf, ha.type]) (fun _ a h => by cases a <;> cases h))
     · have hu' : ∀ u ∈ Term.usesIn bs a a ++ Term.usesIn bs b b, UseOk m F G fb gb φ bd u := hu
       have ha := (core hL hφ hB a hg.1).2 (fun u h => hu' u (List.mem_append.2 (Or.inl h)))
       have hb := (core hL hφ hB b hg.2).2 (fun u h => hu' u (List.mem_append.2 (Or.inr h)))
@@ -1300,7 +1300,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
     · have hu' : ∀ u ∈ Term.usesIn bs a a ++ Term.usesIn bs b b, UseOk m F G fb gb φ bd u := hu
       have ha := (core hL hφ hB a hg.1).2 (fun u h => hu' u (List.mem_append.2 (Or.inl h)))
       exact Or.inl (spine_none (rel_readAt_sub _ _ _ _ _) (rel_readAt_sub _ _ _ _ _)
-        (by simp only [typeOf, ha.type]) (fun _ a h => by cases a <;> cases h))
+        (by rw [htv]; simp only [typeOf, ha.type]) (fun _ a h => by cases a <;> cases h))
     · have hu' : ∀ u ∈ Term.usesIn bs a a ++ Term.usesIn bs b b, UseOk m F G fb gb φ bd u := hu
       have ha := (core hL hφ hB a hg.1).2 (fun u h => hu' u (List.mem_append.2 (Or.inl h)))
       have hb := (core hL hφ hB b hg.2).2 (fun u h => hu' u (List.mem_append.2 (Or.inr h)))
@@ -1314,7 +1314,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
     · have hu' : ∀ u ∈ Term.usesIn bs a a ++ Term.usesIn bs b b, UseOk m F G fb gb φ bd u := hu
       have ha := (core hL hφ hB a hg.1).2 (fun u h => hu' u (List.mem_append.2 (Or.inl h)))
       exact Or.inl (spine_none (rel_readAt_mul _ _ _ _ _) (rel_readAt_mul _ _ _ _ _)
-        (by simp only [typeOf, ha.type]) (fun _ a h => by cases a <;> cases h))
+        (by rw [htv]; simp only [typeOf, ha.type]) (fun _ a h => by cases a <;> cases h))
     · have hu' : ∀ u ∈ Term.usesIn bs a a ++ Term.usesIn bs b b, UseOk m F G fb gb φ bd u := hu
       have ha := (core hL hφ hB a hg.1).2 (fun u h => hu' u (List.mem_append.2 (Or.inl h)))
       have hb := (core hL hφ hB b hg.2).2 (fun u h => hu' u (List.mem_append.2 (Or.inr h)))
@@ -1328,7 +1328,7 @@ theorem cores (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) 
         typesOf σ.toRelSetting (fr F fb).tyOf ts = typesOf σ.toRelSetting (fr G gb).tyOf (tvs m bd φ ts) ∧
         ((∀ r ∈ ts.formedReads, r.definedIn σ.toRelSetting (fr F fb) = true) ↔
           ∀ r ∈ (tvs m bd φ ts).formedReads, r.definedIn σ.toRelSetting (fr G gb) = true)
-  | .nil, _, _ => ⟨rfl, rfl, Iff.rfl⟩
+  | .nil, _, _ => ⟨rfl, rfl, by simp [tvs, mapTs, Terms.toValues, Terms.formedReads]⟩
   | .cons t r, hg, hu => by
     have hu' : ∀ u ∈ Term.usesIn bs t t ++ Terms.usesIn bs r, UseOk m F G fb gb φ bd u := hu
     have ht := (core hL hφ hB t hg.1).2 (fun u h => hu' u (List.mem_append.2 (Or.inl h)))

@@ -35,9 +35,12 @@ theorem checkedValues_stable {σ : StateSetting} {m : ReadMap} {s body : Stated}
 
 theorem shaped_source {σ : StateSetting} (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : PlaceKind}
     {s : Stated} (h : MapSource σ.toRelSetting ctx k s) : StatedShaped s := by
-  rcases h with h | ⟨-, e, result, ty, -, h, rfl⟩
+  rcases h with h | ⟨-, e, result, ty, -, h, rfl⟩ | ⟨binder, ty, clause, value, h, hv, rfl⟩
   · exact shaped_of_formed hL h
   · exact shaped_atResult hL result h
+  · rcases hv with ⟨x, hx, -⟩ | ⟨x, _, hx, -⟩
+    · exact shaped_invariant hL h binder x (Or.inl hx)
+    · exact shaped_invariant hL h binder x (Or.inr hx)
 
 /-- A clause of the form and its checked rewrite hold alike in frames that
 agree at its read uses, whatever its source. -/

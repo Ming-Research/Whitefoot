@@ -3,10 +3,9 @@ import Whitefoot.StateProof.Basics
 /-!
 # Reads of a clause and of its rewrite over values, step by step
 
-Lemmas toward `ReadMapMeans`: a clause over the names a point reads and its rewrite over values
-have the same meaning. They take a read apart one step at a time and relate what each step reads
-in the source's frame to what it reads in the rewrite's frame, for the referent of a reference,
-a range against its private vector, a root's value, and a read that reads nothing at the source.
+These lemmas take a read apart one step at a time and relate what each step reads in the source's
+frame to what it reads in the rewrite's frame, for the referent of a reference, a range against
+its private vector, and a root's value.
 
 ## Observations
 
@@ -32,38 +31,6 @@ variable {σ : StateSetting}
 def TermStep : ObservationStep → Bool
   | .field _ | .payload _ _ | .index _ | .measure _ | .missing => true
   | _ => false
-
-/-- An observation of a term takes only the steps a term forms. -/
-theorem obs_steps (pos : Term → ObservationStep) (hpos : ∀ t, TermStep (pos t) = true) :
-    ∀ t : Term, ∀ s ∈ t.observation pos, TermStep s = true
-  | .deref _, s, hs => by simp [Term.observation] at hs
-  | .field t _, s, hs => by
-    simp only [Term.observation, List.mem_append, List.mem_singleton] at hs
-    rcases hs with hs | rfl
-    · exact obs_steps pos hpos t s hs
-    · rfl
-  | .payload t _ _, s, hs => by
-    simp only [Term.observation, List.mem_append, List.mem_singleton] at hs
-    rcases hs with hs | rfl
-    · exact obs_steps pos hpos t s hs
-    · rfl
-  | .index t i, s, hs => by
-    simp only [Term.observation, List.mem_append, List.mem_singleton] at hs
-    rcases hs with hs | rfl
-    · exact obs_steps pos hpos t s hs
-    · exact hpos i
-  | .measure t _, s, hs => by
-    simp only [Term.observation, List.mem_append, List.mem_singleton] at hs
-    rcases hs with hs | rfl
-    · exact obs_steps pos hpos t s hs
-    · rfl
-  | .lit .., s, hs => by simp [Term.observation] at hs; subst hs; rfl
-  | .name _, s, hs => by simp [Term.observation] at hs; subst hs; rfl
-  | .entry _, s, hs => by simp [Term.observation] at hs; subst hs; rfl
-  | .row .., s, hs => by simp [Term.observation] at hs; subst hs; rfl
-  | .add .., s, hs => by simp [Term.observation] at hs; subst hs; rfl
-  | .sub .., s, hs => by simp [Term.observation] at hs; subst hs; rfl
-  | .mul .., s, hs => by simp [Term.observation] at hs; subst hs; rfl
 
 /-! ## What an observation lists -/
 
@@ -567,20 +534,6 @@ theorem obs_end {path : Path} {ty : σ.Ty} {o1 o2 : Option (ReadSoFar σ.toRelSe
   have hv := op_nil h3
   exact ⟨hv, by rw [vl_isSome h1, vl_isSome h2, hv]⟩
 
-theorem obs_deref {rest : ObservationPath} {path : Path} {ty : σ.Ty}
-    {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : ObsRel rest path ty o1 o2)
-    (F G : RelFrame σ.toRelSetting) (a b : Bool) :
-    o1.bind (stepDeref σ.toRelSetting F a) = none ∧ o2.bind (stepDeref σ.toRelSetting G b) = none := by
-  obtain ⟨h1, h2, -⟩ := h
-  have hd : ∀ (H : RelFrame σ.toRelSetting) (x : Bool) (o : Option (ReadSoFar σ.toRelSetting)), VL ty o →
-      o.bind (stepDeref σ.toRelSetting H x) = none := by
-    intro H x o ho
-    rcases o with _ | ⟨c, t, e⟩
-    · rfl
-    · obtain ⟨-, w, hw⟩ := ho c t e rfl
-      exact deref_valued H x hw t e
-  exact ⟨hd F a o1 h1, hd G b o2 h2⟩
-
 /-! ## A range's referent against its private vector -/
 
 /-- Equal projected observations of a range's referent and of its private
@@ -796,8 +749,6 @@ theorem partless_place (s : Store) (p : Place) : Partless (.place s p) := by
       | range b es => rfl
   simp [Cursor.part, hq]
 
-theorem partless_value (v : Owned) : Partless (.value v) := partless_of_value rfl
-
 /-- Two reads so far that read one value at one type, neither a range's
 referent. -/
 def VRel (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
@@ -904,56 +855,6 @@ theorem vRel_measure (m : String) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (
   · rfl
   · simp only [relMeasureOf]
     rw [measure_plain c1 ty m ht1, measure_plain c2 ty m ht2, hv]
-
-theorem vRel_type {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
-    o1.map (fun r => r.2.1) = o2.map (fun r => r.2.1) := by
-  rcases h with ⟨rfl, rfl⟩ | ⟨c1, c2, ty, e1, e2, rfl, rfl, -⟩
-  · rfl
-  · rfl
-
-/-! ## Reads that read nothing at the source -/
-
-/-- A read that reads nothing at the source and, at the rewrite, nothing or an
-integer: the length of a range read as its captured length. -/
-def Dead (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
-  o1 = none ∧ IntCur o2
-
-theorem dead_none : Dead (σ := σ) none none := ⟨rfl, fun _ _ _ h => by cases h⟩
-
-theorem dead_partStep {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)}
-    {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Dead o1 o2) :
-    o1.bind (partStep parents sel) = none ∧ o2.bind (partStep parents sel) = none := by
-  obtain ⟨rfl, h2⟩ := h
-  exact ⟨rfl, intCur_partStep h2⟩
-
-theorem intCur_noThrough {o : Option (ReadSoFar σ.toRelSetting)} (h : IntCur o) :
-    ∀ c t e, o = some (c, t, e) → ∀ s hd, c ≠ .through s hd := by
-  intro c t e ho
-  obtain ⟨b, s, z, hv⟩ := h c t e ho
-  exact noThrough_of_value hv
-
-theorem dead_field (f : String) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Dead o1 o2) :
-    o1.bind (stepField σ.toRelSetting f) = none ∧ o2.bind (stepField σ.toRelSetting f) = none := by
-  rw [stepField_eq]
-  exact dead_partStep h
-
-theorem dead_payload (v f : String) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Dead o1 o2) :
-    o1.bind (stepPayload σ.toRelSetting v f) = none ∧ o2.bind (stepPayload σ.toRelSetting v f) = none := by
-  rw [stepPayload_eq]
-  exact dead_partStep h
-
-theorem dead_index (z : Int) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Dead o1 o2) :
-    o1.bind (stepIndex σ.toRelSetting z) = none ∧ o2.bind (stepIndex σ.toRelSetting z) = none := by
-  obtain ⟨rfl, h2⟩ := h
-  refine ⟨rfl, ?_⟩
-  rw [bind_index z o2 (intCur_noThrough h2)]
-  exact intCur_partStep h2
-
-theorem dead_deref (F G : RelFrame σ.toRelSetting) (a b : Bool) {o1 o2 : Option (ReadSoFar σ.toRelSetting)}
-    (h : Dead o1 o2) :
-    o1.bind (stepDeref σ.toRelSetting F a) = none ∧ o2.bind (stepDeref σ.toRelSetting G b) = none := by
-  obtain ⟨rfl, h2⟩ := h
-  exact ⟨rfl, intCur_deref G b h2⟩
 
 end ReadMapProof
 end Kernel

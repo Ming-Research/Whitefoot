@@ -575,7 +575,8 @@ def MapSource (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated)
 
 /-- A successful, capture-avoiding rewrite has the source meaning.
 The frames need agree only on the reads being replaced. A paired
-selection has a separate occurrence for each version. Piece 4a. -/
+selection has a separate occurrence for each version. Proved in
+`StateProof/ReadMap.lean`. -/
 def ReadMapMeans : Prop :=
   ∀ (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (k : PlaceKind)
     (m : ReadMap) (s body : Stated) (avoid : List String) (f g : RelFrame σ.toRelSetting),

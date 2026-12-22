@@ -399,27 +399,6 @@ end Values
 /-! ## The form of terms in formation's form -/
 
 mutual
-theorem norm_norm : ∀ (t : Term) (a : Bool), (t.normAt a).normAt false = t.normAt a
-  | .lit .., _ => rfl
-  | .name _, false => rfl
-  | .name _, true => rfl
-  | .entry t, _ => norm_norm t true
-  | .field t _, a => by simp only [Term.normAt, norm_norm t a]
-  | .payload t _ _, a => by simp only [Term.normAt, norm_norm t a]
-  | .deref t, a => by simp only [Term.normAt, norm_norm t a]
-  | .index t i, a => by simp only [Term.normAt, norm_norm t a, norm_norm i false]
-  | .measure t _, a => by simp only [Term.normAt, norm_norm t a]
-  | .row _ _ args, _ => by simp only [Term.normAt, normTs_norm args]
-  | .add x y, a => by simp only [Term.normAt, norm_norm x a, norm_norm y a]
-  | .sub x y, a => by simp only [Term.normAt, norm_norm x a, norm_norm y a]
-  | .mul x y, a => by simp only [Term.normAt, norm_norm x a, norm_norm y a]
-
-theorem normTs_norm : ∀ ts : Terms, Terms.normAt (Terms.normAt ts) = Terms.normAt ts
-  | .nil => rfl
-  | .cons t r => by simp only [Terms.normAt, norm_norm t false, normTs_norm r]
-end
-
-mutual
 /-- A term whose entry formers each enclose a name is in formation's form. -/
 theorem norm_of_normal : ∀ t : Term, EntryNormal t → t.normAt false = t
   | .lit .., _ => rfl
