@@ -1144,9 +1144,14 @@ fn an_end_place_and_an_end_take_change_one_slot() {
     let [Step::Index(last)] = path.as_slice() else {
         panic!("taken: {path:?}");
     };
-    let Node::Offset { value: length, by: -1 } = state.node(*last).clone() else {
+    let Node::Sum { terms, constant } = state.node(*last).clone() else {
         panic!("the last slot: {:?}", state.node(*last));
     };
+    assert_eq!(constant, Num::from(-1), "one below the length");
+    let [(length, Num::ONE)] = terms.as_slice() else {
+        panic!("the length alone: {terms:?}");
+    };
+    let length = *length;
     assert!(
         matches!(state.node(length), Node::Entry { root, path } if *root == row && path == &[Step::Measure(CheckedMeasure::Length)]),
         "{:?}",
@@ -1724,14 +1729,20 @@ fn two_key_sets_renew_each_others_entries() {
 // table's conditional values under concrete subscripts.
 
 /// The integer an index value of a test is where the test's subscripts are
-/// `env`: a subscript, a constant or an offset from one.
+/// `env`: a subscript, a constant or a sum of them.
 fn evaluate(state: &State<'_>, value: ValueId, env: &[(ValueId, i128)]) -> i128 {
     if let Some((_, number)) = env.iter().find(|(known, _)| *known == value) {
         return *number;
     }
     match state.node(value) {
-        Node::Offset { value, by } => evaluate(state, *value, env) + i128::from(*by),
-        Node::Constant(constant) => *constant,
+        Node::Sum { terms, constant } => terms
+            .iter()
+            .map(|(value, coefficient)| {
+                evaluate(state, *value, env) * coefficient.small().expect("a small coefficient")
+            })
+            .sum::<i128>()
+            + constant.small().expect("a small constant"),
+        _ if state.integer(value).is_some() => state.integer(value).and_then(|integer| integer.small()).expect("a small constant"),
         other => panic!("value {value:?} is no subscript of the test: {other:?}"),
     }
 }

@@ -665,9 +665,12 @@ fn a_range_requirement_is_a_clause_at_the_call() {
             panic!("a clause: {:?}", drafted.answer.goal);
         };
         assert_eq!(*read_at, at, "read before the call");
+        let [(Root::Parameter(0), _, root)] = roots.as_slice() else {
+            panic!("one parameter: {roots:?}");
+        };
         assert_eq!(
-            roots.iter().map(|(root, _, value)| (root.clone(), *value)).collect::<Vec<_>>(),
-            vec![(Root::Parameter(0), before)],
+            state.read_root(*root, &[], &[]).expect("a read"),
+            Some(before),
             "the parameter stands for the referent before the call"
         );
         assert!(sources.unrecorded.is_empty(), "{:?}", sources.unrecorded);
