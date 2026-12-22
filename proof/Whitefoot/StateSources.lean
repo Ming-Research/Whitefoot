@@ -540,9 +540,9 @@ def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
 /-- A position frozen by EFF-5 depends on the versions read in its
 subscript, including the target of each dereference. The entry version of
 a target agrees with the store at what its own formal observes alone, so
-that formal must observe the read, and freeze its positions over the same
-parameters. A widened position can use any protected offset and needs no
-such identity. -/
+that formal must observe the read, at the type the reference reads, and freeze
+its positions over the same parameters. A widened position can use any
+protected offset and needs no such identity. -/
 def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) : Term → Bool
   | .field b _ | .payload b _ _ | .measure b _ => st.positionsKept d req u b
   | .index b i =>
@@ -553,6 +553,8 @@ def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) :
         else (st.names.lookup y).bind st.rootVer == some (entryVerName y) &&
           (dep.selection != some false || st.known.any fun (r, desc) =>
             desc.parameter == y && st.rootVer r == some (entryVerName r) && desc.params == d.params &&
+              ((st.tyOf (entryVerName y)).bind σ.referent).any (fun ty =>
+                (st.tyOf (entryVerName r)).any (σ.sameTy ty)) &&
               (desc.requirements.any dep.same || desc.postconditions.any dep.same)))
   | _ => true
 

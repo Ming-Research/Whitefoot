@@ -6345,8 +6345,9 @@ state below, which `State.WellFormed` admits, the capture of `q` and the
 version of `q^` have the type `bool`, which has no elements, while `q` has
 the type of a reference to an array. The formal of `q` lists the read of the
 index `q^[0]` and observes nothing there, so slot 0 of `q^` moves from 0 to 1
-under its entry version, and the kept read of `p^` gives 7 where the arrival
-holds 9. A state built by `entryRoots` gives the three nodes one type. -/
+under its entry version. The kept read of `p^` gave 7 where the arrival holds
+9 while `positionsKept` did not compare the two types. A state built by
+`entryRoots` gives the three nodes one type. -/
 
 namespace ForeignReferent
 
