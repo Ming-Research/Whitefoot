@@ -1823,6 +1823,17 @@ theorem projected_snapshot {s : Store} {es : List Place} {w : Owned}
     w.at? (i :: rest) = es[i]?.bind (fun p => ownedAt s ⟨p.root, p.path ++ rest⟩) := by
   rw [hw, projectRange_at]
 
+/-- Places apart are distinct. -/
+theorem placesApart_nodup : ∀ {es : List Place}, placesApart es = true → es.Nodup
+  | [], _ => List.nodup_nil
+  | p :: ps, h => by
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (ps.all (fun q => !p.overlaps q) && placesApart ps) = true from h)
+    refine List.nodup_cons.2 ⟨fun hm => ?_, placesApart_nodup h2⟩
+    have h3 := List.all_eq_true.1 h1 p hm
+    have h4 : p.overlaps p = true := by simp [Place.overlaps, Place.covers, List.isPrefixOf_iff_prefix]
+    rw [h4] at h3
+    cases h3
+
 /-- A write reconstructs every ancestor. Its target now has the supplied
 optional content. No other path changes if neither path prefixes the other. -/
 theorem setAt_reads : ∀ (rest : Path) (i : Nat) (w w' : Owned) (x : Option Owned),
@@ -1997,6 +2008,177 @@ theorem setAt_shape {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned}
         next => cases h
       next => cases h
   all_goals simp [Owned.setAt] at h
+
+/-! ### Where a part can be set -/
+
+theorem set?_isSome : ∀ (ps : Parts) (i : Nat) (x : Option Owned), (ps.set? i x).isSome = true ↔ i < ps.length
+  | .nil, _, _ => by simp [Parts.set?, Parts.length]
+  | .vacant _, 0, none | .vacant _, 0, some _ | .full _ _, 0, none | .full _ _, 0, some _ => by
+    simp [Parts.set?, Parts.length]
+  | .vacant r, i + 1, x | .full _ r, i + 1, x => by
+    simp [Parts.set?, Parts.length, set?_isSome r i x]
+
+theorem get?_lt : ∀ (ps : Parts) (i : Nat) (x : Option Owned), ps.get? i = some x → i < ps.length
+  | .nil, _, _, h => by cases h
+  | .vacant _, 0, _, _ | .full _ _, 0, _, _ => by simp [Parts.length]
+  | .vacant r, i + 1, x, h | .full _ r, i + 1, x, h => by
+    have h1 := get?_lt r i x h
+    simp only [Parts.length]
+    omega
+
+/-- A part can be set exactly where the value above it has the part, which
+may hold no value. -/
+theorem setAt_isSome : ∀ (q : Path) (w : Owned) (i : Nat) (y : Option Owned),
+    (w.setAt (q ++ [i]) y).isSome = true ↔ ∃ c, w.at? q = some c ∧ i < c.partCount
+  | [], w, i, y => by
+    cases w <;> simp [Owned.setAt, Owned.at?, Owned.partCount, set?_isSome]
+  | k :: q, w, i, y => by
+    have hne : (q ++ [i]).isEmpty = false := by cases q <;> rfl
+    cases w
+    case agg hp tg ps =>
+      simp only [List.cons_append, Owned.setAt, hne, Bool.false_eq_true, ↓reduceIte, Owned.at?]
+      cases hg : ps.get? k with
+      | none => simp
+      | some x =>
+        cases x with
+        | none => simp
+        | some c =>
+          dsimp only
+          rw [← setAt_isSome q c i y]
+          cases hs : c.setAt (q ++ [i]) y with
+          | none => simp
+          | some c' =>
+            simp only [Option.isSome_map, Option.isSome_some, iff_true]
+            exact (set?_isSome ps k (some c')).2 (get?_lt ps k _ hg)
+    all_goals simp [Owned.setAt, Owned.at?]
+
+theorem snoc_of_ne {q : Path} (h : q ≠ []) : ∃ q' i, q = q' ++ [i] :=
+  ⟨q.dropLast, q.getLast h, (List.dropLast_concat_getLast h).symm⟩
+
+/-- A part that holds a value can be set. -/
+theorem setAt_of_at {w c : Owned} {q : Path} (hq : q ≠ []) (h : w.at? q = some c) (y : Option Owned) :
+    (w.setAt q y).isSome = true := by
+  obtain ⟨q', i, rfl⟩ := snoc_of_ne hq
+  rw [rel_at?_append] at h
+  cases h1 : w.at? q' with
+  | none => rw [h1] at h; cases h
+  | some b =>
+    rw [h1, Option.bind_some] at h
+    refine (setAt_isSome q' w i y).2 ⟨b, h1, ?_⟩
+    cases b
+    case agg hp tg ps =>
+      simp only [Owned.at?] at h
+      cases hg : ps.get? i with
+      | none => rw [hg] at h; cases h
+      | some x => exact get?_lt ps i x hg
+    all_goals simp [Owned.at?] at h
+
+theorem setAt_any {w : Owned} {q : Path} {x : Option Owned} (h : (w.setAt q x).isSome = true) (y : Option Owned) :
+    (w.setAt q y).isSome = true := by
+  cases q with
+  | nil => cases w <;> simp [Owned.setAt] at h
+  | cons k q =>
+    obtain ⟨q', i, he⟩ := snoc_of_ne (List.cons_ne_nil k q)
+    rw [he] at h ⊢
+    exact (setAt_isSome q' w i y).2 ((setAt_isSome q' w i x).1 h)
+
+theorem setAt_below {w c : Owned} {p t : Path} {y : Option Owned} (h : w.at? p = some c)
+    (hs : (c.setAt t y).isSome = true) : (w.setAt (p ++ t) y).isSome = true := by
+  cases t with
+  | nil => cases c <;> simp [Owned.setAt] at hs
+  | cons k t =>
+    obtain ⟨t', i, he⟩ := snoc_of_ne (List.cons_ne_nil k t)
+    rw [he] at hs ⊢
+    obtain ⟨b, h1, h2⟩ := (setAt_isSome t' c i y).1 hs
+    rw [← List.append_assoc]
+    refine (setAt_isSome (p ++ t') w i y).2 ⟨b, ?_, h2⟩
+    rw [rel_at?_append, h, Option.bind_some, h1]
+
+/-- A write can fill the part a walked path names. -/
+theorem walk_part {idx : String → Option Int} : ∀ (path : SPath) (w : Owned) (ty : σ.Ty) (q : Path) (t : σ.Ty),
+    path ≠ [] → walkPath σ idx w ty path = some (q, t) → ∀ y, (w.setAt q y).isSome = true
+  | [], _, _, _, _, h, _, _ => absurd rfl h
+  | s :: rest, w, ty, q, t, _, hw, y => by
+    have hstep : ∀ (p : Path) (w' : Owned) (el : σ.Ty), p ≠ [] → w.at? p = some w' →
+        (walkPath σ idx w' el rest).map (fun x => (p ++ x.1, x.2)) = some (q, t) → (w.setAt q y).isSome = true := by
+      intro p w' el hp hat hm
+      obtain ⟨⟨r, t1⟩, h1, h2⟩ := Option.map_eq_some_iff.1 hm
+      cases h2
+      cases rest with
+      | nil =>
+        simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at h1
+        rw [← h1.1, List.append_nil]
+        exact setAt_of_at hp hat y
+      | cons s' rest => exact setAt_below hat (walk_part (s' :: rest) w' el r t1 (List.cons_ne_nil _ _) h1 y)
+    have hlast : ∀ (i : Nat) (el : σ.Ty),
+        (if rest.isEmpty && decide (i < w.partCount) then some ([i], el) else none) = some (q, t) →
+          (w.setAt q y).isSome = true := by
+      intro i el hm
+      split at hm
+      · next hc =>
+        cases hm
+        exact (setAt_isSome [] w i y).2 ⟨w, by simp [Owned.at?], by simpa using (Bool.and_eq_true_iff.1 hc).2⟩
+      · cases hm
+    cases s with
+    | field f =>
+      simp only [walkPath] at hw
+      cases hf : σ.field ty f with
+      | none => rw [hf] at hw; cases hw
+      | some e =>
+        obtain ⟨i, el⟩ := e
+        rw [hf] at hw
+        dsimp only at hw
+        cases ha : w.at? [i] with
+        | none => rw [ha] at hw; exact hlast i el hw
+        | some w' => rw [ha] at hw; exact hstep [i] w' el (List.cons_ne_nil _ _) ha hw
+    | payload vn f =>
+      simp only [walkPath] at hw
+      cases hv : σ.variants ty with
+      | none => rw [hv] at hw; cases hw
+      | some vs =>
+        cases hf : σ.payloadField ty vn f with
+        | none => rw [hv, hf] at hw; cases hw
+        | some e =>
+          obtain ⟨i, el⟩ := e
+          rw [hv, hf] at hw
+          dsimp only at hw
+          split at hw
+          · cases ha : w.at? [i] with
+            | none => rw [ha] at hw; exact hlast i el hw
+            | some w' => rw [ha] at hw; exact hstep [i] w' el (List.cons_ne_nil _ _) ha hw
+          · cases hw
+    | index x =>
+      simp only [walkPath] at hw
+      cases he : σ.element ty with
+      | none => rw [he] at hw; cases hw
+      | some el =>
+        cases hz : idx x with
+        | none => rw [he, hz] at hw; cases hw
+        | some z =>
+          rw [he, hz] at hw
+          dsimp only at hw
+          cases hk : σ.slot ty w z with
+          | none => rw [hk] at hw; cases hw
+          | some k =>
+            rw [hk] at hw
+            dsimp only at hw
+            cases ha : w.at? (σ.toRelSetting.slotPath ty k) with
+            | none =>
+              rw [ha] at hw
+              dsimp only at hw
+              split at hw
+              · next hc =>
+                cases hw
+                have h1 := (Bool.and_eq_true_iff.1 hc).2
+                cases hb : w.at? (σ.slotsPath ty) with
+                | none => rw [hb] at h1; cases h1
+                | some b =>
+                  rw [hb] at h1
+                  exact (setAt_isSome _ w k y).2 ⟨b, hb, by simpa using h1⟩
+              · cases hw
+            | some w' =>
+              rw [ha] at hw
+              exact hstep _ w' el (by unfold RelSetting.slotPath; simp) ha hw
 
 /-- Inside a version, sibling separation is needed for the descriptor
 words as well as the final part. This also preserves failed lookups. -/

@@ -140,6 +140,12 @@ structure RowRegion where
   suffix : SPath := []
   deriving DecidableEq, Repr
 
+/-- Whether the row ends at a measure, not at contents. -/
+def RowRegion.measured (r : RowRegion) : Bool :=
+  match r.selection with
+  | .measure _ => true
+  | _ => false
+
 def RowRegion.positions (r : RowRegion) : List String :=
   r.path.subscripts ++ (match r.selection with
     | .interval lo hi => [lo, hi]
