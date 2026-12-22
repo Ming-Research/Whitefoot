@@ -5068,7 +5068,10 @@ of `Fixtures/HeaderFunctionArgumentsTesting.lean`, red in run 51174306872 on
 numbered over the whole contract, so two clauses that both bind `x` differed
 from two that bind `x` and `y`; `Names.inClause` numbers them in their clause.
 A one-atom definition of an earlier one-atom definition stopped at the earlier
-name; `contractNames` now follows it to its atom.
+name; `contractNames` now follows it to its atom. The guards for these are
+red on the model before the correction (six with the three above, run
+51178042355 on `406f3b77c`) and pass after it (run 51178039344 on
+`3a930f0bb`).
 
 The comparison stays on the written form: `S<fn B::run>` and `S<fn h>` differ
 although `B` selects `h`, since an implementation repeats the interface's
