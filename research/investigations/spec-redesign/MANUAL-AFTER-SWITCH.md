@@ -1,0 +1,22 @@
+# What the manual and the safety claims change at the switch
+
+These rules of `spec/next/kernel-spec.md` change what a program may write, or
+which rule a rejection cites, against the active specification. The manual
+(`docs/manual/`) and `docs/safety-claims.md` describe the active language and
+stay as they are until the draft becomes active (item 480); item 742 then
+brings them to the new rules with this list, which is deleted with
+`spec/next/`.
+
+| Change | Rule | What to write |
+| --- | --- | --- |
+| A `Bool` written alone is no relation: `requires flag;` is rejected, in an `ensures`, an invariant, a guard of a range clause and a certificate's comparison as well | REL-1, REL-5 | the contracts chapter shows `requires flag is True;` accepted and `requires flag;` rejected at REL-5 |
+| `free_empty` on a window not proved empty is rejected at REL-6, as any requirement not derived at a call is | OP-17, REL-6 | the rejected example under "元素不能丢的窗口" in `docs/manual/04-storage.md` is marked `reject REL-6`, and the `OP-14` row of `docs/safety-claims.md` cites REL-6 beside it |
+| A certificate step that names a fact inactive at the current instance states nothing there and is no failure | PRF-1, PRF-2, REL-3 | the proof chapter (`10-proof.md`) shows a generic function whose step one type needs and another type makes inactive, both accepted |
+| Whether a certificate is redundant, and whether a step repeats another, is judged once, of the function as written | FN-2, PRF-1 | the same chapter: a call with another type argument does not make a needed step redundant |
+| A postcondition's reads are proved defined at each exit that selects it, a read inside `entry(...)` included | REL-3, REL-6 | the contracts chapter shows a subscript in an `ensures` that a guard before the return bounds, accepted, and the same without the guard, rejected |
+
+The refusal of a `Bool` written alone prints no repair now, because the
+command line applies the active rules and no applied repair can be checked
+there. It gets its repair, `is True` after the value, with the accepted
+program that results, in the change that makes the draft active (decision
+`repairs-pinned-with-applied-sources`).

@@ -680,23 +680,31 @@ theorem redundancyReadsOnlyBasis : RedundancyReadsOnlyBasis := by
       exact cert_formSteps_error_cond hfs hc
     | ok formed =>
       refine ⟨⟨formed, rfl⟩, ?_⟩
-      unfold judgeProofSteps at hr
-      simp only [StepJudge.at, hfs] at hr
-      split at hr
-      · rename_i hcond
-        cases steps with
+      by_cases hcond : (sc.concrete.isNone && (!steps.isEmpty && b)) = true
+      · cases steps with
         | nil => simp at hcond
         | cons u us =>
           have h : sc.concrete = none ∧ b = true := by simpa using hcond
           exact ⟨h.1, List.cons_ne_nil u us, h.2⟩
       · exfalso
-        split at hr
-        · cases hr
+        unfold judgeProofSteps at hr
+        simp only [StepJudge.at, hfs] at hr
+        rw [if_neg hcond] at hr
+        by_cases hlen : steps.length > maxSteps
+        · rw [if_pos hlen] at hr
+          cases hr
           cases hc
-        · split at hr
-          · cases hr
+        · rw [if_neg hlen] at hr
+          cases hrep : StepJudge.repeated
+              { form := formSteps C sc, derive := deriveSteps C st, written := sc.concrete.isNone } formed with
+          | some p =>
+            obtain ⟨i, j⟩ := p
+            rw [hrep] at hr
+            cases hr
             cases hc
-          · exact cert_deriveSteps_error_cond hr hc
+          | none =>
+            rw [hrep] at hr
+            exact cert_deriveSteps_error_cond hr hc
   · rintro ⟨⟨formed, hfs⟩, hw, hne, rfl⟩
     refine ⟨{ rule := "PRF-1", node := .certificate, condition := .redundant,
               disposition := some .redundant, deletesSteps := true }, ?_, rfl⟩

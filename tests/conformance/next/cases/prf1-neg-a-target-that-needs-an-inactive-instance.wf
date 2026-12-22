@@ -1,5 +1,5 @@
-fn probe<T: copy, const n: u64>(value: T, count: u64) -> result: unit pure contract {
-  requires forall between(q in 0_u64..1_u64): n <= value, value <= count;
+fn probe<T: copy, const n: u64>(values: &Array<T, 1>, count: u64) -> result: unit pure contract {
+  requires forall between(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count;
 } {
   doc "At Bool the requirement is inactive and the step states nothing [PRF-1], so nothing bounds five by count and the target is not derived.";
   invariant enough: n <= count {
@@ -8,9 +8,15 @@ fn probe<T: copy, const n: u64>(value: T, count: u64) -> result: unit pure contr
   return unit;
 }
 
+fn forward(words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64) -> result: unit pure contract {
+  requires forall held(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
+} {
+  doc "Makes the two instances.";
+  probe::<u64, 5>(values: words, count: count);
+  probe::<Bool, 5>(values: flags, count: count);
+  return unit;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
-  let flag = True();
-  probe::<u64, 5>(value: 7_u64, count: 9_u64);
-  probe::<Bool, 5>(value: flag, count: 9_u64);
   return std::process::exit_status(code: 0_u8);
 }

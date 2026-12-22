@@ -177,8 +177,8 @@ them the formation still runs only while a test records.
 
 ### What each refusal is
 
-Each of the 32 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
-returns one of twelve reasons (`Refusal`), and every reason cites [REL-5]
+Each of the 34 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
+returns one of thirteen reasons (`Refusal`), and every reason cites [REL-5]
 with the condition below, read against `spec/next/kernel-spec.md`. The three
 reasons of 2026-12-06 split: `NonAffine` is `Product`, `Unbound` is
 `UnboundRoot` or `NoTwoVersions`, and each `NoSiteAdmits` site was read
@@ -197,9 +197,10 @@ are REL-5's own conditions.
 | Reason | Sites | REL-5 condition | The form | Rules before REL-5 that reject it |
 | --- | --- | --- | --- | --- |
 | `Product` | 1 | 1 | a product of two factors neither of which is a constant expression, a const generic counting as a constant [REL-2] | none |
-| `NotAValue` | 6 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) | TYPE-5 condition 4 (an expression of another type than its position fixes); TYPE-7 condition 2 (a borrow or use of a complete run) |
+| `NotAValue` | 7 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) | TYPE-5 condition 4 (an expression of another type than its position fixes); TYPE-7 condition 2 (a borrow or use of a complete run) |
 | `NotAnInteger` | 2 | 1 | a non-integer operand of `+`, `-`, `*`, a range endpoint or an ordering | TYPE-5 condition 4 |
 | `NotARelation` | 1 | 1 | a clause whose value states no atom | none: the draft's OP-5 judges branch conditions, and REL-2 states no rejection |
+| `BareTruth` | 1 | 1 | a truth value written alone as a relation, under the draft's rules only: it states no atom, and `is` states one [REL-1]. The refusal names `is` in its reason and prints no repair until the switch, so it has no repair pair | none |
 | `NoSuchStep` | 8 | 1 | a step the selected value does not have, a range step among them | TYPE-5 condition 3 (a field or measure its base's type lacks); TYPE-7 condition 3 (a referent step after no reference); REF-4 (a range step over a base with no range kind); OP-4 (a subscript of a base whose cell admits none) |
 | `UnboundRoot` | 1 | 1 | a root the place's REL-3 row does not admit | TYPE-5 condition 2 (a place base whose lookup fails, which admits a result binder only where REL-3 does) |
 | `NoTwoVersions` | 6 | 2 | an entry former or `unchanged` over a read with one version [MSR-3]; an entry former is refused at the former itself | none |
@@ -210,7 +211,7 @@ are REL-5's own conditions.
 | `ConflictingVariants` | 1 | 5 | a conclusion requiring two variants at one key, or one its guards exclude (new) | none |
 
 A reference not followed by `^`, or a run or a window's pages read whole,
-was the thirteenth reason, `Unselected`. TYPE-7's conditions 1 and 2 reject
+was once a reason too, `Unselected`. TYPE-7's conditions 1 and 2 reject
 every such form at the complete place, the node the formation refused, so
 the formation now stops there with `FormationFailure::Preceded` naming
 TYPE-7 and prints nothing of its own; its pair and repair are gone.
@@ -235,8 +236,10 @@ printing at every instance stopped the prelude's `array_filled`, whose
 `share2-pos-binding-named-only-in-inactive-*-one-object` cases (fast runs
 47925865369 and 47930431663). A type invariant of a type with type
 parameters is still judged at every instance, where REL-3 makes a refused
-concrete instance inactive too; the formation does not yet tell its
-instances apart, and the ledger test meets no such case. Where a concrete instance is judged
+concrete instance inactive too; the formation does not tell its
+instances apart, and no program reaches it: a generic struct with an invariant
+is refused at TYPE-11 before its invariants are formed
+(`collect_type_invariants`). Where a concrete instance is judged
 before its template's symbolic instance and the active checker refuses it
 there, the unit stops at the active rule before the draft's rules reach
 the symbolic instance: `probe::<Bool>` over a three-binder clause stops at

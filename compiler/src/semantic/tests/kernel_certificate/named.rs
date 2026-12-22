@@ -8,7 +8,7 @@
 
 use super::{Fixture, Slot, fixture, fixture_of, invariant_point, prf1, verdict, verdict_and_record};
 use crate::NodePath;
-use crate::semantic::kernel::certificate::recording::{WrittenPremise, WrittenStep};
+use crate::semantic::kernel::certificate::recording::WrittenPremise;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
@@ -566,21 +566,25 @@ fn a_cancelled_guard_read_still_selects_an_instance() {
     assert!(matches!(fixture(&other, "inner").invariant_outcome("bounded"), Derived::Open { .. }));
 }
 
-/// A generic function whose range requirement orders a value of its type
-/// parameter, and an invariant that only the requirement's instance gives
-/// where `n` is positive. Each call makes one concrete instance.
+/// A generic function whose range requirement orders the elements of an array
+/// of its type parameter, and an invariant that only the requirement's
+/// instance gives where `n` is positive. Each call makes one concrete
+/// instance.
 fn generic(call: &str) -> String {
     format!(
-        "fn probe<T: copy, const n: u64>(value: T, count: u64) -> result: unit pure contract {{
-  requires forall between(q in 0_u64..1_u64): n <= value, value <= count;
+        "fn probe<T: copy, const n: u64>(value: T, values: &Array<T, 1>, count: u64) -> result: unit pure contract {{
+  requires forall between(q in 0_u64..1_u64): n <= values^[q], values^[q] <= count;
 }} {{
   invariant enough: n <= count {{
+    use (count <= count);
     use between(0_u64);
   }}
   return unit;
 }}
 
-fn caller(flag: Bool) -> result: unit pure {{
+fn caller(flag: Bool, words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64) -> result: unit pure contract {{
+  requires forall held(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
+}} {{
   {call}
   return unit;
 }}
@@ -593,8 +597,8 @@ fn instance(call: &str, ty: CheckedType) -> Fixture {
     fixture_of(&generic(call), "probe", |form| form.function.parameters[0].ty == ty)
 }
 
-const INTEGER: &str = "probe::<u64, 5>(value: 7_u64, count: 9_u64);";
-const TRUTH: &str = "probe::<Bool, 0>(value: flag, count: 9_u64);";
+const INTEGER: &str = "probe::<u64, 5>(value: 7_u64, values: words, count: count);";
+const TRUTH: &str = "probe::<Bool, 0>(value: flag, values: flags, count: count);";
 
 /// [PRF-1, PRF-2, REL-3] at an integer type the named step states the
 /// requirement's instance, which the target needs. At `Bool` the requirement
@@ -613,10 +617,11 @@ fn a_step_naming_an_inactive_instance_states_nothing() {
     assert!(matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]), "{outcomes:?}");
 }
 
-/// The certificate of `enough` with one more step, the comparison of a value
-/// of type `T` with itself, as it is recorded where `T` is no integer type:
-/// refused [REL-5]. The active checker refuses the written step at the
-/// symbolic instance, so no source carries it to a concrete one.
+/// The verdict on `enough` with its comparison step recorded as a comparison
+/// of values of type `T` is where `T` is no integer type: refused [REL-5].
+/// The active checker refuses such a step at the symbolic instance, so no
+/// source carries it to a concrete one. `concrete` says whether the judgment
+/// is a concrete instance's of a generic function.
 fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
     let (_, node) = invariant_point(&fixture.kept, "enough");
     let function = fixture.kept.function.id;
@@ -627,25 +632,24 @@ fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
         node: NodePath { components: vec![8, 1] },
         reason: Refusal::NotAnInteger,
     };
-    written.steps.insert(0, WrittenStep {
-        node: NodePath { components: vec![8] },
-        spelling: "use (value <= value);".to_owned(),
-        premise: WrittenPremise::Comparison {
-            formed: Err(refused.clone()),
-            shape: Err(refused),
-        },
-        multiplicity: None,
-    });
+    assert!(matches!(written.steps[0].premise, WrittenPremise::Comparison { .. }), "{:?}", written.steps[0]);
+    written.steps[0].premise = WrittenPremise::Comparison {
+        formed: Err(refused.clone()),
+        shape: Err(refused),
+    };
     let steps = fixture.kept.contracts.steps(function, &written).expect("the steps are posed");
-    fixture.judge("enough", |own| *own = steps).0
+    fixture.judge_at("enough", concrete, |own| *own = steps).0
 }
 
 /// [PRF-1, REL-3] a written comparison refused at a concrete instance is
-/// inactive there and states nothing. The same comparison rejects where the
+/// inactive there and states nothing, where the instance at an integer type
+/// holds with the comparison formed. The refused comparison rejects where the
 /// function is judged as written, at its symbolic instance or with no type
 /// parameter.
 #[test]
 fn a_comparison_step_inactive_at_an_instance_states_nothing() {
+    let integer = instance(INTEGER, CheckedType::Integer(IntegerType::U64));
+    assert_eq!(integer.walked().1, [Outcome::Holds]);
     let fixture = instance(TRUTH, CheckedType::Bool);
     assert_eq!(with_refused_comparison(&fixture, true), Outcome::Holds);
     let outcome = with_refused_comparison(&fixture, false);

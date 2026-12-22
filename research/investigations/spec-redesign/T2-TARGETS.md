@@ -36,8 +36,10 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-The 227 cases divide into four sets, which total 228: one id,
-`range5-neg-nested-access-outer-element`, is in two. Its ledger entry holds the
+The 227 cases divide into four sets, which total 229: two ids are in two.
+`range2-neg-free-empty-requirement` has the ledger entry the draft front end
+reaches and the ready line of group G. For
+`range5-neg-nested-access-outer-element` the ledger entry holds the
 rejection the draft compiler reaches, since the draft front end still judges
 `apart` by the active rules, and its ready line (section 5, group F) holds the
 acceptance the redesigned rules give; the ledger holds only targets the draft
@@ -48,15 +50,15 @@ and then replaces the entry. Every other id is in exactly one set:
 | Set | Cases | Where |
 | --- | --- | --- |
 | entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 128 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 75 | this record |
+| ready line in section 5, a target the draft compiler does not reach | 76 | this record |
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 24 | neither |
 
 `t2.jsonl` also holds 8 new cases whose verdict the draft compiler
 reaches, and section 5 holds 8 new cases whose verdict it does not:
-136 entries in the file and 83 ready lines in all. A
+136 entries in the file and 84 ready lines in all. A
 one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
-the partition before group F was added: an id was in at most one of the three
+the partition before groups F and G were added: an id was in at most one of the three
 places, and the 227 family ids were all in exactly one set.
 
 Every entry's target is reached by the draft compiler: the test
@@ -291,6 +293,7 @@ changed. Ground of every line: the line's `why`.
 | D, over a ceiling | 4 | C3 (the ceilings of [DER-2]) with C12 (the disposition over a ceiling) | rejects at [REL-6] naming the ceiling |
 | E, new cases | 5 | C5 for #213's exact folding of constant expressions and #148's guard read, C3 for #218's constant factor | |
 | F, a certificate the new rules hold | 1 | the wiring of C9 (the overlap permission) into the draft front end | judges [PAR-3]'s obligation over complete paths [OWN-7]; its ledger entry is replaced, not added |
+| G, a rejection's rule | 1 | item 1664 (the new checker deciding a function that states a range fact) | cites [REL-6] for the requirement of `free_empty`'s record in place of OP-14; its ledger entry is replaced, not added |
 
 ### Group A: reject at [REL-6] (58)
 
@@ -407,6 +410,16 @@ replaces it.
 
 ```jsonl
 {"id": "range5-neg-nested-access-outer-element", "target": {"kind": "accept"}, "rules": ["PAR-3", "OWN-7", "REL-1", "REL-3", "REL-2"], "class": "derivation-stronger", "why": "Two iterations write rows^[0].entries[i] and rows^[0].entries[j]: complete paths that differ in their last subscript [OWN-7], so the places are disjoint wherever i != j, and the one derivation proves PAR-3's obligation with no step, so the certificate holds. The active rule records only the outermost element, rows^[0], which both iterations reach, and rejects. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
+```
+
+### Group G: an empty window's requirement (1)
+
+The case's ledger entry stays, with the reached rejection and an obligation pair
+that records the two checkers' rules, until the new checker decides a function
+that states a range fact; this line then replaces it.
+
+```jsonl
+{"id": "range2-neg-free-empty-requirement", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-6", "PRE-1", "OP-17"], "class": "renumbered", "why": "free_empty's domain is the requirement of its record, that the window's length is zero [OP-17, PRE-1]; the capacity fact says nothing of the length, so the call's instance is not derived and the rejection is REL-6's."}
 ```
 
 ## 6. Pending lines (no target yet)

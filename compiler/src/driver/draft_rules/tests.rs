@@ -959,7 +959,7 @@ fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
 fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
     let source = |contract: &str| {
         format!(
-            "fn guarded(flag: Bool, other: Bool, low: u64, high: u64) -> result: unit pure contract {{\n{contract}}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+            "fn guarded(flag: Bool, other: Bool, low: u64, high: u64) -> result: u64 pure contract {{\n{contract}}} {{\n  return 0_u64;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         )
     };
     for (contract, form) in [
@@ -968,7 +968,7 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
         ("  define below = low < high;\n  define both = band(below, other);\n  requires both;\n", "other"),
         ("  define off = bnot(other);\n  requires off;\n", "other"),
         ("  define named = flag;\n  requires named;\n", "named"),
-        ("  ensures flag;\n", "flag"),
+        ("  ensures bor(result == 0_u64, flag);\n", "flag"),
     ] {
         let source = source(contract);
         if !contract.contains("ensures") {

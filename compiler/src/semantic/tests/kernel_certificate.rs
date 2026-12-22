@@ -130,13 +130,21 @@ impl Fixture {
     /// the one derivation on the walk's facts at the invariant's point, with
     /// its target.
     fn judge(&self, invariant: &str, edit: impl FnOnce(&mut Vec<Step>)) -> (Outcome, Target) {
+        self.judge_at(invariant, false, edit)
+    }
+
+    /// [`Self::judge`], where `at_template` says that the certificate's
+    /// redundancy and repeated steps are judged at the generic body, and not
+    /// here [FN-2].
+    fn judge_at(&self, invariant: &str, at_template: bool, edit: impl FnOnce(&mut Vec<Step>)) -> (Outcome, Target) {
         let (mut state, _) = self.walked();
         let (point, node) = invariant_point(&self.kept, invariant);
         let target = self.target(&mut state, point, &node);
         let mut steps = self.steps(&node).expect("the steps are posed");
         edit(&mut steps);
         let outcome =
-            certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps, false).expect("judged");
+            certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps, at_template)
+                .expect("judged");
         (outcome, target)
     }
 

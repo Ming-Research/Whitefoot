@@ -88,8 +88,9 @@ targets. The reasons below follow from the draft rules and the case sources.
   [OP-18]. The multiplication row gives `scaled_x = 3 * x` and `scaled_y = 3 * y` [OP-17].
   The requirement `x <= y` suffices without a fold.
 - Both one-object cases that name a binding only in a step have a `combined` target equal to the sum of
-  three requirements. The inactive-range case also has a separate row where the formation of
-  `reflexive` fails. That row gives no judgment on redundancy.
+  three requirements. The inactive-range case also has a separate row for the instance where
+  `reflexive` does not form. The step states nothing there [REL-3, PRF-1], and whether the certificate is redundant is
+  judged of the written body alone [FN-2].
 
 `share2-pos-binding-named-only-in-use-step-one-object` (ledger `t7.jsonl`) had the target `run`. Its three
 requirements are facts at the function's entry [STATE-2], and their sum denies the negation of `combined` in the basis
@@ -243,10 +244,10 @@ with `-without-certificate` beside it; the three other redundant certificates ab
 | `range5-pos-unaccessed-reference-argument` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
 | `share2-pos-binding-named-only-in-inactive-apart-use` | - | - | accepts | none | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
 | `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | - | - | accepts | run | not recorded: a separation certificate, which #476 judges | separation certificate: the overlap permission's (#476) |
-| `share2-pos-binding-named-only-in-inactive-range-use` | `certify` | `combined` | accepts | none | not judged: reflexive: the new formation formed no range fact for the name | not judged, as its one-object form |
+| `share2-pos-binding-named-only-in-inactive-range-use` | `certify` | `combined` | accepts | none | not judged: reflexive: the new formation formed no range fact for the name | the step is an inactive instance and states nothing there [REL-3, PRF-1]; redundancy is judged of the written body [FN-2] |
 | `share2-pos-binding-named-only-in-inactive-range-use` | `certify` | `combined` | accepts | none | rejects PRF-1: the certificate is redundant | no target yet |
-| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | run | not judged: reflexive: the new formation formed no range fact for the name | not judged: the new formation forms no relation for the range requirement `value <= value` over `T: copy`; OP-17 orders integers only, so the draft may refuse the requirement itself, which is the relation formation's question |
-| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | run | rejects PRF-1: the certificate is redundant | the basis proves the sum without steps [STATE-2, DER-3] |
+| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | reject PRF-1 (T7-TARGETS.md) | not judged: reflexive: the new formation formed no range fact for the name | the step is an inactive instance and states nothing there [REL-3, PRF-1]; redundancy is judged of the written body [FN-2] |
+| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | reject PRF-1 (T7-TARGETS.md) | rejects PRF-1: the certificate is redundant | agrees |
 | `share2-pos-binding-named-only-in-use-step` | `certify` | `combined` | accepts | none | rejects PRF-1: the certificate is redundant | no target yet |
 | `share2-pos-binding-named-only-in-use-step-one-object` | `certify` | `combined` | accepts | run | rejects PRF-1: the certificate is redundant | target shown wrong by PRF-1, DER-3 and STATE-2; the corrected line is above |
 | `wait3-neg-joined-target-before-step` | - | `ready` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | no target yet, the draft grammar refuses the step [GRAM-4] |
