@@ -13,12 +13,14 @@ import Whitefoot.OwnProofs.WriteSource
 
 A write of the running row lies, at each frame that waits, under a place the
 frame above it may write, or in a root no frame from there down names
-(`Apart`). It holds below the running frame of a place its row's entries
-select (`entry_writes`), and passes down one frame by the waiting condition
-(`Apart.down`): what the frame above writes lies in the waiting frame's own
-activation, in the state of a statement the frame has open, or under a place
-the frame may write itself. No frame below names a binding of its activation,
-and none reads a state while its statement is open.
+(`Apart`). A place under a structural entry of the row lies so under a place
+the frame above may write by its structural entries. Both hold below the
+running frame of a place its row's entries select (`entry_writes`), and pass
+down one frame by the waiting condition (`Apart.down`): what the frame above
+writes lies in the waiting frame's own activation, in the state of a
+statement the frame has open, or under a place the frame may write itself. No
+frame below names a binding of its activation, and none reads a state while
+its statement is open.
 
 The roots a frame names are its bindings and those of the frames below it, the
 named constants, and the states of the statements they have open (`Foot`).
@@ -108,12 +110,17 @@ theorem order_of (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s
 
 /-! ## A frame that waits -/
 
-/-- The places frame `a` may write, read at its own point. -/
-def Writes (R : Realized C P Ty) (m : Machine P) (a : Frame P) (w : Place) : Prop :=
-  ∃ fn j b, R.nodeOf a.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ w ∈ writeEntryPlaces m.store b a.act
+/-- The places the entries `view` keeps of frame `a`'s row select, read at
+the frame's own point: with `id` those it may write. -/
+def Writes (R : Realized C P Ty) (m : Machine P) (view : Body Ty → Body Ty) (a : Frame P) (w : Place) : Prop :=
+  ∃ fn j b, R.nodeOf a.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ w ∈ writeEntryPlaces m.store (view b) a.act
+
+/-- The structural entries of a body's row. -/
+abbrev parts (R : Realized C P Ty) (b : Body Ty) : Body Ty := b.structuralRow R.tc
 
 /-- What `waitsHeld` says of frame `g`, at node `r` of body `b`, below the
-frame `above`: its view allows each place `above` may write. -/
+frame `above`: its view allows each place `above` may write, and each its
+structural entries select besides. -/
 structure Waits (R : Realized C P Ty) (m : Machine P) (g above : Frame P) (fn r : Nat) (b : Body Ty)
     (a : AState Ty) : Prop where
   point : R.nodeOf g.point = some (fn, r)
@@ -121,10 +128,12 @@ structure Waits (R : Realized C P Ty) (m : Machine P) (g above : Frame P) (fn r 
   inside : r < b.nodes.length
   state : R.stateAt fn r = some a
   unprepared : noPreparedRefs m.store g.act = true
-  allows : ∀ w, Writes R m above w →
+  allows : ∀ w, Writes R m id above w →
     coverHeld g.act (b.openBinder r).isSome (writeEntryPlaces m.store b g.act) w = true ∧
-      protectHeld (waitingRefs m.store a g.act) w = true ∧ liveHeld g.act a.live w = true ∧
-      apartFromDest (protectedDest R.tc b g.act above.dests) w = true
+      liveHeld g.act a.live w = true ∧ apartFromDest (protectedDest R.tc b g.act above.dests) w = true
+  structural : ∀ w, Writes R m (parts R) above w →
+    coverHeld g.act (b.openBinder r).isSome (writeEntryPlaces m.store (parts R b) g.act) w = true ∧
+      protectHeld (waitingRefs m.store a g.act) w = true
 
 theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r b a, Waits R m g above fn r b a := by
   obtain ⟨fn, r, fa, ja, point, pointA, held⟩ := h
@@ -147,8 +156,9 @@ theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r 
       cases ha : ((analyzeBody R.tc (R.pr fn) b).pass.ins[r]?).bind id with
       | none => simp [ha] at view
       | some a =>
-        simp only [ha] at view
-        refine ⟨fn, r, b, a, point, hb, inside, ?_, unprepared, ?_⟩
+        simp only [ha, Bool.and_eq_true] at view
+        obtain ⟨view, structural⟩ := view
+        refine ⟨fn, r, b, a, point, hb, inside, ?_, unprepared, ?_, ?_⟩
         · simp [Realized.stateAt, Realized.analysis, hb, ha]
         · rintro w ⟨fa', ja', ba', pointA', body', hw⟩
           rw [pointA] at pointA'
@@ -156,11 +166,18 @@ theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r 
           rw [hba] at body'
           obtain rfl := Option.some.inj body'
           exact WaitingView.parts (List.all_eq_true.mp view w hw)
+        · rintro w ⟨fa', ja', ba', pointA', body', hw⟩
+          rw [pointA] at pointA'
+          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj pointA')
+          rw [hba] at body'
+          obtain rfl := Option.some.inj body'
+          exact Bool.and_eq_true_iff.mp (List.all_eq_true.mp structural w hw)
 
-/-- The place `p` is under one the frame `above` may write, or in a root no
-frame of `gs` names. -/
-def Apart (R : Realized C P Ty) (m : Machine P) (above : Frame P) (gs : List (Frame P)) (p : Place) : Prop :=
-  (∃ w, Writes R m above w ∧ w.covers p = true) ∨ ¬ Foot R gs p.root
+/-- The place `p` is under one the entries `view` keeps of the row of the
+frame `above` select, or in a root no frame of `gs` names. -/
+def Apart (R : Realized C P Ty) (m : Machine P) (view : Body Ty → Body Ty) (above : Frame P) (gs : List (Frame P))
+    (p : Place) : Prop :=
+  (∃ w, Writes R m view above w ∧ w.covers p = true) ∨ ¬ Foot R gs p.root
 
 omit [DecidableEq Ty] in
 /-- A node inside a statement is labelled with the statement's binding. -/
@@ -177,13 +194,17 @@ theorem label_of_binder {b : Body Ty} {j : Nat} (h : (b.openBinder j).isSome = t
     | none => simp [hl] at hx
     | some y => cases y <;> simp_all
 
-/-- The waiting condition passes the separation down one frame. -/
-theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m g above fn r b a)
-    (order : Order R (g :: rest)) (h : Apart R m above (g :: rest) p) :
-    Apart R m g rest p := by
-  rcases h with ⟨w, hw, cover⟩ | off
-  · have cov := (waits.allows w hw).1
-    have root : p.root = w.root := (ov_covers_iff.mp cover).1
+/-- The waiting condition passes the separation down one frame, of all the
+entries and of the structural ones alike. -/
+theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty → Body Ty}
+    (waits : Waits R m g above fn r b a)
+    (cover : ∀ w, Writes R m view above w →
+      coverHeld g.act (b.openBinder r).isSome (writeEntryPlaces m.store (view b) g.act) w = true)
+    (order : Order R (g :: rest)) (h : Apart R m view above (g :: rest) p) :
+    Apart R m view g rest p := by
+  rcases h with ⟨w, hw, over⟩ | off
+  · have cov := cover w hw
+    have root : p.root = w.root := (ov_covers_iff.mp over).1
     unfold coverHeld at cov
     rcases Bool.or_eq_true_iff.mp cov with own | covered
     · right
@@ -206,7 +227,7 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m
       | frozen o => rw [root, hr] at foot; exact foot
       | word o => rw [root, hr] at foot; exact foot
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
-      exact .inl ⟨q, ⟨fn, r, b, waits.point, waits.body, hq⟩, ov_covers_trans hc cover⟩
+      exact .inl ⟨q, ⟨fn, r, b, waits.point, waits.body, hq⟩, ov_covers_trans hc over⟩
   · exact .inr fun foot => off foot.up
 
 /-- A root the callers name is no binding of the running activation and the
@@ -225,10 +246,10 @@ theorem foot_outside (d : RowContext C P Ty) (stack : d.st.frames = d.f :: calle
     exact OpenBelow.callers_closed d.reached d.running stack d.point d.body binder
       ⟨_, [⟨.state o, []⟩], bound, rfl, .inl ⟨_, List.mem_singleton_self _, rfl⟩⟩ x hx opened
 
-/-- A place under one the running row's entries select is under one the
-running frame may write. -/
-theorem entry_writes {d : RowContext C P Ty} (entry : RowEdits.Entry d p) :
-    ∃ w, Writes d.R d.m d.f w ∧ w.covers p = true := by
+/-- A place under one that entries of the running row select is under one
+those entries of the running frame select. -/
+theorem entry_writes {d : RowContext C P Ty} {view : Body Ty → Body Ty}
+    (entry : RowEdits.EntryIn d (view d.b).row p) : ∃ w, Writes d.R d.m view d.f w ∧ w.covers p = true := by
   obtain ⟨e, mem, writes, q, selected, cover⟩ := entry
   exact ⟨q, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place mem writes selected⟩, cover⟩
 

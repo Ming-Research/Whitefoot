@@ -6,11 +6,11 @@ import Whitefoot.OwnProofs.Narrowing
 
 The shared conditions (#1082) compare each write against a fixed view of
 the waiting frame. `WaitingStackOrder` (#1146) separates earlier callers
-from later activations. `SuspendedFramesAgree` and `WaitingDestApart`
-(#1144) cover the caller suffix after a row and strict separation through
-the call; its proof may use `writesUnderRow` and block B's overlap lemmas
-and take block D's `RowEventsAgree` as a hypothesis, and does not assume
-`FramesAgree`. `createKeepsSuspended` (#1145, `WaitingCreate.lean`) removes
+from later activations. Two statements (#1144) carry the
+frames that wait through a step. `WaitingDestApart` keeps a saved destination
+strictly apart from what the callee may write, which only narrows
+(`waitingDestApart`, here). `SuspendedFramesAgree` gives the frames below the
+running one after a row (`Suspended.lean`). `createKeepsSuspended` (#1145, `WaitingCreate.lean`) removes
 the exemption for a pending handle after the creation writes the object's
 state and the handle, with no hypothesis.
 
@@ -70,16 +70,20 @@ theorem apartFromDest_of_cover {d : List Place} (h : p.covers q = true)
 
 /-- Each conjunct can be used independently at a step. -/
 theorem WaitingView.parts {v : WaitingView} (h : v.allows p = true) :
-    coverHeld v.act v.opened v.writes p = true ∧ protectHeld v.refs p = true ∧
-      liveHeld v.act v.live p = true ∧ apartFromDest v.dests p = true := by
+    coverHeld v.act v.opened v.writes p = true ∧ liveHeld v.act v.live p = true ∧
+      apartFromDest v.dests p = true := by
   simpa only [WaitingView.allows, Bool.and_eq_true, and_assoc] using h
 
 theorem WaitingView.allows_of_cover {v : WaitingView} (h : p.covers q = true)
     (hc : v.allows p = true) : v.allows q = true := by
-  obtain ⟨cov, prot, live, dest⟩ := WaitingView.parts hc
+  obtain ⟨cov, live, dest⟩ := WaitingView.parts hc
   simp only [WaitingView.allows, Bool.and_eq_true]
-  exact ⟨⟨⟨coverHeld_of_cover h cov, protectHeld_of_cover h prot⟩, liveHeld_of_cover h live⟩,
-    apartFromDest_of_cover h dest⟩
+  exact ⟨⟨coverHeld_of_cover h cov, liveHeld_of_cover h live⟩, apartFromDest_of_cover h dest⟩
+
+theorem WaitingView.allowsStructural_of_cover {v : WaitingView} (h : p.covers q = true)
+    (hc : v.allowsStructural p = true) : v.allowsStructural q = true := by
+  simp only [WaitingView.allowsStructural, Bool.and_eq_true] at hc ⊢
+  exact ⟨coverHeld_of_cover h hc.1, protectHeld_of_cover h hc.2⟩
 
 /-- Preparing arguments or handing them over may reorder or duplicate
 writes. Each new place needs just one covering old place. -/
@@ -93,6 +97,12 @@ theorem WritesNarrow.keeps (h : WritesNarrow old new) {v : WaitingView}
   refine List.all_eq_true.mpr fun x hx => ?_
   obtain ⟨y, hy, cov⟩ := h x hx
   exact WaitingView.allows_of_cover cov (List.all_eq_true.mp ok y hy)
+
+theorem WritesNarrow.keepsStructural (h : WritesNarrow old new) {v : WaitingView}
+    (ok : old.all v.allowsStructural = true) : new.all v.allowsStructural = true := by
+  refine List.all_eq_true.mpr fun x hx => ?_
+  obtain ⟨y, hy, cov⟩ := h x hx
+  exact WaitingView.allowsStructural_of_cover cov (List.all_eq_true.mp ok y hy)
 
 /-- Carry the actual destination unchanged, even for a whole primitive
 binding for which the ordinary waiting check needs no separation. -/
@@ -269,10 +279,14 @@ theorem updateEntryApart_of_selections
 
 /-- The bindings the entry writes read are those a transfer moves between:
 the names a call binds are distinct, so a row's parameter has one position. -/
-theorem slot_iff {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
-    (names : b.boundNames.Nodup) {e : RowEntry} (he : e ∈ b.row) {x : String} :
-    CallScope.Slot b e x ↔
-      x ∈ entryName e.path.param :: ((b.params.findIdx? (·.1 == e.path.param)).map (tempName "arg")).toList := by
+theorem slot_iff {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty} (of : CallScope.Part tc b part)
+    (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
+    (names : b.boundNames.Nodup) {e : RowEntry} (he : e ∈ part.row) {x : String} :
+    CallScope.Slot part e x ↔
+      x ∈ entryName e.path.param :: ((part.params.findIdx? (·.1 == e.path.param)).map (tempName "arg")).toList := by
+  have he := of.rows he
+  unfold CallScope.Slot
+  rw [of.params]
   have distinct : (b.params.map Prod.fst).Nodup := (List.nodup_append.mp names).1
   have same : ∀ {i k : Nat} {p q : String × Ty × BindMode}, b.params[i]? = some p → b.params[k]? = some q →
       p.1 = q.1 → i = k := by
@@ -314,9 +328,10 @@ theorem slot_iff {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams pr
 
 /-- An entry write is what a `writes` entry selects from one of the two
 bindings of its parameter. -/
-theorem writeEntry_iff {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
+theorem writeEntry_iff {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty}
+    (of : CallScope.Part tc b part) (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
     (names : b.boundNames.Nodup) {s : Store} {act : ActId} {q : Place} :
-    q ∈ writeEntryPlaces s b act ↔ ∃ e ∈ b.row, e.cat = .writes ∧ ∃ x, CallScope.Slot b e x ∧
+    q ∈ writeEntryPlaces s part act ↔ ∃ e ∈ part.row, e.cat = .writes ∧ ∃ x, CallScope.Slot part e x ∧
       ∃ h, s.root? (.binding act x) = some h ∧ q ∈ ovPlaces (rowSels e.path.steps h.sel?) := by
   have places (e : RowEntry) (x : String) : q ∈ heldRowPlaces e.path (s.root? (.binding act x)) ↔
       ∃ h, s.root? (.binding act x) = some h ∧ q ∈ ovPlaces (rowSels e.path.steps h.sel?) := by
@@ -331,25 +346,33 @@ theorem writeEntry_iff {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefPar
     by_cases hw : e.cat = .writes
     · simp only [hw, beq_self_eq_true, ↓reduceIte] at hm
       obtain ⟨x, hx, hp⟩ := List.mem_flatMap.mp hm
-      exact ⟨e, he, hw, x, (slot_iff rows hb names he).mpr hx, (places e x).mp hp⟩
+      exact ⟨e, he, hw, x, (slot_iff of rows hb names he).mpr hx, (places e x).mp hp⟩
     · simp [hw] at hm
   · rintro ⟨e, he, hw, x, slot, found⟩
     refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
     simp only [hw, beq_self_eq_true, ↓reduceIte]
-    exact List.mem_flatMap.mpr ⟨x, (slot_iff rows hb names he).mp slot, (places e x).mpr found⟩
+    exact List.mem_flatMap.mpr ⟨x, (slot_iff of rows hb names he).mp slot, (places e x).mpr found⟩
 
-theorem narrow_of_within {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
+theorem narrow_of_within {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty}
+    (of : CallScope.Part tc b part) (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
     (names : b.boundNames.Nodup) {s : Store} {act : ActId} {old : List Place}
-    (h : CallScope.Within (· ∈ old) b act s) : WritesNarrow old (writeEntryPlaces s b act) := by
+    (h : CallScope.Within (· ∈ old) part act s) : WritesNarrow old (writeEntryPlaces s part act) := by
   intro q hq
-  obtain ⟨e, he, hw, x, slot, v, root, mem⟩ := (writeEntry_iff rows hb names).mp hq
+  obtain ⟨e, he, hw, x, slot, v, root, mem⟩ := (writeEntry_iff of rows hb names).mp hq
   exact h e he hw x slot v root q mem
 
-theorem within_writes {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
+theorem within_writes {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty}
+    (of : CallScope.Part tc b part) (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
     (names : b.boundNames.Nodup) {s : Store} {act : ActId} :
-    CallScope.Within (· ∈ writeEntryPlaces s b act) b act s :=
+    CallScope.Within (· ∈ writeEntryPlaces s part act) part act s :=
   fun e he hw x slot v root q mem =>
-    ⟨q, (writeEntry_iff rows hb names).mpr ⟨e, he, hw, x, slot, v, root, mem⟩, ov_covers_refl q⟩
+    ⟨q, (writeEntry_iff of rows hb names).mpr ⟨e, he, hw, x, slot, v, root, mem⟩, ov_covers_refl q⟩
+
+/-- A place a structural entry selects is one of the row. -/
+theorem structural_writes {tc : TypeCells Ty} {b : Body Ty} {s : Store} {act : ActId} {q : Place}
+    (h : q ∈ writeEntryPlaces s (b.structuralRow tc) act) : q ∈ writeEntryPlaces s b act := by
+  obtain ⟨e, he, hq⟩ := List.mem_flatMap.mp h
+  exact List.mem_flatMap.mpr ⟨e, (List.mem_filter.mp he).1, hq⟩
 
 theorem reached_rows {m : Machine P} (h : R.Reached m) : rowsOnRefParams R.prog = true := by
   have form := h.1.2.1
@@ -413,7 +436,7 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
     simp only [hu] at step
     split at step
     · cases step
-      exact CallScope.strandStep (u := u) reach ⟨within_writes rows bodies names, loc⟩ body hu deep
+      exact CallScope.strandStep (u := u) reach ⟨within_writes (.whole (tc := R.tc)) rows bodies names, loc⟩ body hu deep
     · cases step
   obtain ⟨within, ⟨y, hy, above, a, rest, stack, _, away, tail, eq, k, here⟩, _⟩ := post
   have same : st₁ = y := Option.some.inj (hs'.symm.trans hy)
@@ -429,7 +452,7 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
   rw [point'] at here
   obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj here)
   obtain rfl := Option.some.inj (body'.symm.trans body)
-  exact narrow_of_within rows bodies names within
+  exact narrow_of_within (.whole (tc := R.tc)) rows bodies names within
 
 /-- Block F (#1144): a saved destination stays apart from what the callee
 above it may write, since that only narrows. -/

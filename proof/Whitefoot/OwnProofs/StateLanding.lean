@@ -1523,12 +1523,8 @@ theorem call_typed (d : RowRun C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes
     exact ⟨rfl, hargs⟩
 
 theorem tail_held (d : RowRun C P Ty) :
-    tailArgsHeld d.context (d.R.val d.m d.f) d.store d.f.act d.input d.node.evs = true := by
-  have h := d.stepChecks.2
-  revert h
-  simp only [stepLeaves, Bool.and_eq_true, and_imp]
-  intros
-  assumption
+    tailArgsHeld d.context (d.R.val d.m d.f) d.store d.f.act d.input d.node.evs = true :=
+  (stepLeaves_parts d.stepChecks.2).tailArgsHeld
 
 theorem call_clean (d : RowRun C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
     {ws : List (RPlace Ty)} {dest : Option String} {tl : Bool}

@@ -339,19 +339,24 @@ theorem route_slot {s : Store} {c : Place} {t e : Ty} {j : Nat}
     RowEdit.route tc s c t [Layout.slots, j] = some e := by
   simp [RowEdit.route, np, el]
 
-/-- The slots part of a storage has no address type. -/
-theorem slots_untyped {s : Store} {rt : Root → Option Ty} {c : Place} {t e : Ty}
+/-- A part of a storage's layout has no address type. -/
+theorem layout_untyped {s : Store} {rt : Root → Option Ty} {c : Place} {t e : Ty} (i : Nat)
     (ht : RowEdit.addressTy tc s rt c = some t) (el : tc.elem t = some e) :
-    RowEdit.addressTy tc s rt (c.below [Layout.slots]) = none := by
+    RowEdit.addressTy tc s rt (c.below [i]) = none := by
   unfold RowEdit.addressTy at ht ⊢
   cases hT : rt c.root with
   | none => simp [hT] at ht
   | some T =>
     simp only [hT, Option.bind_some] at ht
-    show (rt c.root).bind (fun T => RowEdit.route tc s ⟨c.root, []⟩ T (c.path ++ [Layout.slots])) = none
+    show (rt c.root).bind (fun T => RowEdit.route tc s ⟨c.root, []⟩ T (c.path ++ [i])) = none
     simp only [hT, Option.bind_some]
     rw [RowEdit.route_append ht, root_path]
     simp [RowEdit.route, el]
+
+/-- The slots part of a storage has no address type. -/
+theorem slots_untyped {s : Store} {rt : Root → Option Ty} {c : Place} {t e : Ty}
+    (ht : RowEdit.addressTy tc s rt c = some t) (el : tc.elem t = some e) :
+    RowEdit.addressTy tc s rt (c.below [Layout.slots]) = none := layout_untyped _ ht el
 
 /-- A prefix of a routed address that is typed at the value level is routed
 to the same type. -/

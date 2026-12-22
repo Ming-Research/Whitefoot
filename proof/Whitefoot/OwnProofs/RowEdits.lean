@@ -12,9 +12,11 @@ who shows what the row check cannot see: that they lie in no binding of the
 activation and in the state of no statement it opened, and what the places
 the row's `writes` entries select leave of them (`Respects`).
 
-A kept place with a type of its own asks nothing about a write of a
-primitive value, because nothing lies below such a value. A caller may
-therefore answer for the other writes only.
+A kept place with a type of its own asks nothing about a write at a primitive
+type, because nothing lies below such a place. A caller may therefore answer
+for the structural entries only: the other writes and the windows of end
+takes lie under those (`WriteSource.write_structural`,
+`WriteSource.take_structural`).
 -/
 
 namespace Kernel
@@ -25,11 +27,17 @@ open Creation (appendEvents append_nil append_cons append_more last_push)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {k : Limits} {s : Store} {p z : Place}
 
-/-- A place under one that a `writes` entry of the row selects from the
+/-- A place under one that a `writes` entry among `row` selects from the
 target its parameter was passed. -/
-def Entry (d : RowContext C P Ty) (p : Place) : Prop :=
-  ∃ e ∈ d.b.row, e.cat = .writes ∧
+def EntryIn (d : RowContext C P Ty) (row : List RowEntry) (p : Place) : Prop :=
+  ∃ e ∈ row, e.cat = .writes ∧
     ∃ q ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))), q.covers p = true
+
+/-- A place under an entry of the row. -/
+abbrev Entry (d : RowContext C P Ty) (p : Place) : Prop := EntryIn d d.b.row p
+
+/-- A place under a structural entry of the row. -/
+abbrev Structural (d : RowContext C P Ty) (p : Place) : Prop := EntryIn d (d.b.structuralRow d.R.tc).row p
 
 /-- A root that is no binding of the running activation and no state of a
 statement whose binding it holds. -/
@@ -38,8 +46,9 @@ structure Outside (d : RowContext C P Ty) (r : Root) : Prop where
   statement : ∀ y ∈ d.b.atomicBinders, ∀ o,
     d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩) → r ≠ .state o
 
-/-- A write of the row in such a root lies under an entry of the row. -/
-theorem Outside.entry (h : Outside d p.root) (origin : WriteSource.Origin d.toRowRun p) : Entry d p := by
+/-- A place in such a root with an origin lies under an entry. -/
+theorem Outside.entry {row : List RowEntry} (h : Outside d p.root) (origin : WriteSource.OriginIn d.toRowRun row p) :
+    EntryIn d row p := by
   cases origin with
   | entry e mem writes q selected cover => exact ⟨e, mem, writes, q, selected, cover⟩
   | own y root => exact (h.own y root).elim
@@ -50,10 +59,6 @@ started. -/
 def TargetsTyped (d : RowContext C P Ty) (s : Store) : Prop :=
   ∀ a ∈ rowHoles d.m.store d.b d.f.act [], ∀ ty,
     typedAt d.R.tc d.m.store (startTy d) ty a = true → typedAt d.R.tc s (startTy d) ty a = true
-
-/-- A place of a type that is not primitive. -/
-def Structural (d : RowContext C P Ty) (s : Store) (p : Place) : Prop :=
-  ∃ t, RowEdit.addressTy d.R.tc s (startTy d) p = some t ∧ d.R.tc.primitive t = false
 
 /-- A place with an address type when the row starts, or the slots of a
 storage. -/
@@ -67,8 +72,7 @@ structure Respects (d : RowContext C P Ty) (k : Limits) : Prop where
   outside : ∀ z, k.kept z ∨ k.apart z → Outside d z.root
   kept : ∀ z, k.kept z →
     (∀ p, Entry d p → (∀ c, p.root ≠ .constant c) → Protected p z) ∨
-    Shaped d z ∧ ∀ s, TargetsTyped d s → ∀ p, Entry d p → (∀ c, p.root ≠ .constant c) → Structural d s p →
-      Protected p z
+    Shaped d z ∧ ∀ p, Structural d p → (∀ c, p.root ≠ .constant c) → Protected p z
   apart : ∀ z, k.apart z → ∀ p, Entry d p → (∀ c, p.root ≠ .constant c) → p.overlaps z = false
 
 /-- An access of the row keeps the types of the entry targets. -/
@@ -80,10 +84,10 @@ theorem targets_step (x : RowAccess d.toRowRun) (typed : TargetsTyped d x.before
     exact typed a mem ty start
   · exact edit.typed (EntriesTyped.protected_write d row saved hz start x wr nc) (typed a mem ty start)
 
-/-- A write at a place whose type is not primitive replaces no proper
+/-- A place with an origin among the structural entries covers no proper
 ancestor of a kept place. -/
-private theorem structural_protected (respects : Respects d k) (typed : TargetsTyped d s) (kept : k.kept z)
-    (origin : WriteSource.Origin d.toRowRun p) (nc : ∀ c, p.root ≠ .constant c) (structural : Structural d s p) :
+private theorem structural_protected (respects : Respects d k) (kept : k.kept z)
+    (origin : WriteSource.OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row p) (nc : ∀ c, p.root ≠ .constant c) :
     Protected p z := by
   by_cases root : p.root = z.root
   · have outside : Outside d p.root := by
@@ -91,17 +95,19 @@ private theorem structural_protected (respects : Respects d k) (typed : TargetsT
       exact respects.outside z (.inl kept)
     have entry := outside.entry origin
     rcases respects.kept z kept with all | ⟨_, some⟩
-    · exact all p entry nc
-    · exact some s typed p entry nc structural
+    · obtain ⟨e, mem, rest⟩ := entry
+      exact all p ⟨e, (List.mem_filter.mp mem).1, rest⟩ nc
+    · exact some p entry nc
   · exact EntriesTyped.protect_apart root
 
 /-- A write at a typed address replaces no proper ancestor of a kept place. -/
-private theorem address_protected (respects : Respects d k) (typed : TargetsTyped d s)
+private theorem address_protected (respects : Respects d k)
     (chain : Chain k d.R.tc (startTy d) d.m.store s) (kept : k.kept z) (origin : WriteSource.Origin d.toRowRun p)
-    (nc : ∀ c, p.root ≠ .constant c) {t : Ty} (address : RowEdit.addressTy d.R.tc s (startTy d) p = some t) :
+    (nc : ∀ c, p.root ≠ .constant c) {t : Ty} (address : RowEdit.addressTy d.R.tc s (startTy d) p = some t)
+    (parts : d.R.tc.primitive t = false → WriteSource.OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row p) :
     Protected p z := by
   cases prim : d.R.tc.primitive t with
-  | false => exact structural_protected respects typed kept origin nc ⟨t, address, prim⟩
+  | false => exact structural_protected respects kept (parts prim) nc
   | true =>
     by_cases root : p.root = z.root
     · have outside : Outside d p.root := by
@@ -173,14 +179,16 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     | _ => simp at isBegin
   | false =>
     have same := types begins
-    have address : ∀ t, RowEdit.addressTy d.R.tc x.before (startTy d) x.access.place = some t →
-        Step k d.R.tc (startTy d) x.before x.access.place x.after := fun t address =>
-      ⟨edit, wf, nc, fun z kept => address_protected respects typed chain kept origin nc address,
+    have address : ∀ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place =
+        some t → Step k d.R.tc (startTy d) x.before x.access.place x.after := by
+      intro t address
+      have parts := WriteSource.write_structural d x nr address
+      rw [same] at address
+      exact ⟨edit, wf, nc, fun z kept => address_protected respects chain kept origin nc address parts,
         clear, under, .inr (.inl ⟨t, address⟩)⟩
     rcases RowEditAccess.access_place x nr with
       ⟨_, _, ⟨t, at'⟩ | ⟨y, place, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
-    · rw [same] at at'
-      exact address t at'
+    · exact address t at'
     · exact whole y place
     · obtain ⟨s, prior, boundary⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
       obtain ⟨take⟩ := d.toRowRun.take_accesses pre op dest post events s prior boundary
@@ -189,7 +197,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
         obtain ⟨_, _, _, _, operand⟩ := take.takeOperand (op.extend [.part take.windowTy .last]) rfl
         obtain ⟨t, _, at'⟩ := RowEditClass.typed_address operand
           (by rw [take.takeKind]; decide) (by intro write; rw [take.takeKind] at write; cases write)
-        rw [← before, ← access, same] at at'
+        rw [← before, ← access] at at'
         exact address t at'
       · obtain ⟨before, access⟩ := RowPop.matching_access (length.trans take.shortenIndex.symm)
         have place : x.access.place = take.window.below [Layout.len] := by
@@ -197,12 +205,9 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
           exact take.shortenPlace
         obtain ⟨t, storage⟩ := RowPop.shorten_storage take
         rw [← before, same] at storage
-        have window : Structural d x.before take.window := by
-          obtain ⟨at', plain, _⟩ := RowEdit.storage_facts storage
-          exact ⟨t, at', (Bool.or_eq_false_iff.mp plain).1⟩
         have fixed : ∀ c, take.window.root ≠ .constant c := fun c eq => nc c (by rw [place]; exact eq)
         have away : ∀ z, k.kept z → Protected take.window z := fun z kept =>
-          structural_protected respects typed kept (WriteSource.take_origin d events boundary take) fixed window
+          structural_protected respects kept (WriteSource.take_structural d events boundary take) fixed
         exact ⟨edit, wf, nc,
           fun z kept => protected_below (away z kept) (by rw [place]; exact ov_covers_below _ _), clear, under,
           .inr (.inr ⟨take.window, t, place, storage, away⟩)⟩
@@ -235,14 +240,6 @@ a consumption of what it selects or an ancestor of it [REF-2]. The chain has
 no such write. A row consumes parts of the activation's own bindings and slots
 of a window it takes from, and a kept place below the window would lie under
 a write of the window (`WriteSource.consume_origin`). -/
-
-private theorem index_le (x : RowAccess d.toRowRun) :
-    (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
-  obtain ⟨tail, full⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  have app (xs ys : List RowEvent) : RowEvent.accesses (xs ++ ys) =
-      RowEvent.accesses xs ++ RowEvent.accesses ys := by simp [RowEvent.accesses]
-  rw [full, app, app, List.length_append, List.length_append]
-  omega
 
 /-- Events that bind nothing into a root leave its last binding. -/
 private theorem last_unbound {r : Root} {id origin : StrandId} {es : List RowEvent} (h : ¬ BindsRoot r es) :
@@ -287,27 +284,8 @@ private theorem keeps (respects : Respects d k) (x : RowAccess d.toRowRun) (reac
         ⟨y, own⟩ | ⟨pre, op, dest, post, s, prior, events, boundary, take, i, place⟩
       · exact (respects.outside q (.inl (targets q mem))).own y (root.trans own)
       · have fixed : ∀ c, take.window.root ≠ .constant c := fun c eq => step.fixed c (by rw [place]; exact eq)
-        have reach' : Reach d k take.shorten.before :=
-          d.toRowRun.prefix_invariant (Q := Reach d k) .start (Reach.advance respects) _ (index_le take.shorten)
-            take.shorten.path rfl
-        have window : Protected take.window q := by
-          cases begins : d.node.beginsAtomic with
-          | true =>
-            obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
-            cases e with
-            | atomicBegin n h guard =>
-              have only := d.toRowRun.atomic_only mem
-              rw [events] at only
-              have here : Ev.pop op dest ∈ [Ev.atomicBegin n h guard] := by rw [← only]; simp
-              simp at here
-            | _ => simp at isBegin
-          | false =>
-            obtain ⟨t, storage⟩ := RowPop.shorten_storage take
-            rw [reach'.types begins] at storage
-            obtain ⟨at', plain, _⟩ := RowEdit.storage_facts storage
-            exact structural_protected respects reach'.typed (targets q mem)
-              (WriteSource.take_origin d events boundary take) fixed
-              ⟨t, at', (Bool.or_eq_false_iff.mp plain).1⟩
+        have window : Protected take.window q :=
+          structural_protected respects (targets q mem) (WriteSource.take_structural d events boundary take) fixed
         rw [place] at hit
         have lt : take.window.path.length < q.path.length :=
           Nat.lt_of_lt_of_le below_lt (ov_covers_iff.mp hit).2.length_le

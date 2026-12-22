@@ -399,7 +399,7 @@ theorem restart_outside (F : Before d pre s) (r : Root) :
     have ta : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) ⟨.constant c, []⟩ = some T := by
       simp [RowEdit.addressTy, hT, RowEdit.route]
     exact project law (constant_fit_of d F.consts hT) ta tq
-      (ov_covers_iff.mpr ⟨hcq, List.nil_prefix⟩) pq (.inl held)
+      (ov_covers_iff.mpr ⟨hcq, List.nil_prefix⟩) (ancestors pq) (.inl held)
   have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
   rcases List.mem_append.mp hl' with hE | hO
   · obtain ⟨tl, fl, tyl⟩ := entry_at F hE
@@ -411,11 +411,11 @@ theorem restart_outside (F : Before d pre s) (r : Root) :
       simp only at hr hp
       simp [Place.below, hr, hp]
     have ta := typed_route (p := p) hT rfl hty (by rw [← hq]; exact tq)
-    exact project law fl ta tq cov pq (.inl held)
+    exact project law fl ta tq cov (ancestors pq) (.inl held)
   · obtain ⟨tl, o, rfl, hT, fl⟩ := open_at F hO
     have ta : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) ⟨.state o, []⟩ = some tl := by
       simp [RowEdit.addressTy, hT, RowEdit.route]
-    exact project law fl ta tq cov pq (.inl held)
+    exact project law fl ta tq cov (ancestors pq) (.inl held)
 
 end Before
 
@@ -576,7 +576,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     have again : n ∈ (d.captures pre).input.live →
         Restart d.R.tc s (d.R.rootTy d.st.frames s) (.binding d.f.act n) [⟨.binding d.f.act n, []⟩] :=
       fun live q' u' hr pq held tq' _ =>
-        project law (whole live) ta tq' (ov_covers_iff.mpr ⟨hr, List.nil_prefix⟩) pq (.inl held)
+        project law (whole live) ta tq' (ov_covers_iff.mpr ⟨hr, List.nil_prefix⟩) (ancestors pq) (.inl held)
     have begin0 : ∀ z ∈ x0.places, z.root = .binding d.f.act n → n ∈ (d.captures pre).input.live ∧
         FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) [⟨.binding d.f.act n, []⟩] z := by
       intro z hz hr

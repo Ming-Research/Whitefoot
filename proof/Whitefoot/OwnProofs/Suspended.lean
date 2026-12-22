@@ -30,20 +30,22 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The frames below `above` keep their agreement across an ordinary row,
 where each place an entry of the row covers is under one `above` may write or
-in no root they name. -/
+in no root they name, and so for the structural entries of the two. -/
 theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
     (shares : d.R.AllShare d.m) (nd : (d.store.roots.map (·.1)).Nodup) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
-      (∀ p, RowEdits.Entry d p → Apart d.R d.m above rest p) → (∀ q ∈ holes, Left d q) →
+      (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above rest p) →
+      (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above rest p) →
+      (∀ q ∈ holes, Left d q) →
       d.R.SuspendedAgree d.m d.st.frames holes above rest →
       (d.R.valuedAt d.m).SuspendedAgree (d.m.afterRow d.strand d.store d.events) d.st.frames
         (d.ctl.pendingDest ++ holes) above rest
-  | [], _, _, _, _, _, _ => by simp [Realized.SuspendedAgree]
-  | g :: rest, holes, above, suffix, apart, left, old => by
+  | [], _, _, _, _, _, _, _ => by simp [Realized.SuspendedAgree]
+  | g :: rest, holes, above, suffix, apart, structural, left, old => by
     simp only [Realized.SuspendedAgree] at old ⊢
     obtain ⟨agree, waiting, pending, below⟩ := old
     obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
-    have here : Here d callers above g rest fn r b a := ⟨stack, suffix, waits, apart⟩
+    have here : Here d callers above g rest fn r b a := ⟨stack, suffix, waits, apart, structural⟩
     have mem : g ∈ d.st.frames := suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self)
     have share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true := by
       obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
@@ -86,7 +88,9 @@ theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
       exact here.same (here.holder_dead share member valid)
     · rw [List.append_assoc]
       exact ordinary d stack shares nd rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
-        (fun p entry => (apart p entry).down waits here.order) left' below
+        (fun p entry => (apart p entry).down waits (fun w hw => (waits.allows w hw).1) here.order)
+        (fun p entry => (structural p entry).down waits (fun w hw => (waits.structural w hw).1) here.order)
+        left' below
 
 /-! ## The row of a self transfer -/
 
@@ -278,7 +282,8 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
         out := Realized.outAt_of (R := R) body (pass.atNode inside).after, result := res
         agrees, shares := Realized.shares_of_running shares run point body state }
     have all := ordinary d stack shares nd' callers [] f ⟨[], stack.symm⟩
-      (fun _ entry => .inl (entry_writes entry)) (by simp) old
+      (fun _ entry => .inl (entry_writes (view := id) entry))
+      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (by simp) old
     rw [List.append_nil] at all
     exact all
 

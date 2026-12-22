@@ -555,7 +555,8 @@ private theorem source_record {x : RowAccess d.toRowRun} {pre post : List (Ev Ty
   rw [← snap] at formation
   exact source_formation_shape events ranges formation (lookup_shape old)
 
-private theorem tail_args_typed {d : RowRun C P Ty} {fn : Nat} {args : List (Arg Ty)}
+/-- The arguments of a self-tail call are typed as the parameters are. -/
+theorem tail_args_typed {d : RowRun C P Ty} {fn : Nat} {args : List (Arg Ty)}
     {writes : List (RPlace Ty)} {dest : Option String}
     (mem : Ev.call fn args writes dest true ∈ d.node.evs) : argsTyped d.R.tc d.b d.b args 0 = true := by
   obtain ⟨_, _, _, typed, _⟩ := d.reached.1
