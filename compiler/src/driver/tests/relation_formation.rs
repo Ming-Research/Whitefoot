@@ -853,20 +853,8 @@ fn line(case: &Path, record: &FormationRecord) -> String {
 
 /// The relations the active checker forms that the new formation stops at
 /// a compiler limit: by case, a fragment of the relation's spelling, and the
-/// limit. Each is a value equality of more parts than one relation holds,
-/// which waits for an unexpanded equality conclusion.
-const EXPECTED_LIMITS: [(&str, &str, Limit); 2] = [
-    (
-        "range3-neg-aggregate-atom-ceiling.wf",
-        "targets^[k] == value",
-        Limit::EqualityParts,
-    ),
-    (
-        "range3-pos-vacuous-aggregate-expansion.wf",
-        "targets^[k] == value",
-        Limit::EqualityParts,
-    ),
-];
+/// limit.
+const EXPECTED_LIMITS: [(&str, &str, Limit); 0] = [];
 
 /// [REL-1] the two expressive powers are both kept: every relation the
 /// active checker forms, in any conformance case and at any instance, the

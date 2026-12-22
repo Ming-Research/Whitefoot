@@ -140,7 +140,7 @@ fn a_match_on_a_reference_reads_what_it_names() {
         probe("own_in_place", "    match &flags^[i]"),
     ]
     .concat();
-    let functions = concrete(&items);
+    let functions = concrete(items.trim_end_matches('\n').to_owned().as_str());
     let verdicts = ["next_through_a_name", "next_in_place", "own_in_place"]
         .map(|name| kind(&only_loop(&functions, name).verdict) == "granted");
     assert_eq!(verdicts, [false, false, true], "{}", ["next_through_a_name", "next_in_place", "own_in_place"].map(|name| report(&functions, name)).join("\n"));

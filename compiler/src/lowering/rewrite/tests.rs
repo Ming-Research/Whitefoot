@@ -78,7 +78,12 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
     assert_eq!(attach(&mut attached), Ok(()));
     assert_eq!(attached.phase, IrPhase::Attached);
     assert_eq!(validated(&attached), Ok(()));
-    assert_eq!(attached.analysis, built.analysis);
+    // The loops' inputs and the exits' returns say where a proof is owed.
+    let mut tables = built.analysis.clone();
+    assert!(!tables.returns.is_empty(), "the fixture returns");
+    tables.loops.clear();
+    tables.returns.clear();
+    assert_eq!(attached.analysis, tables);
     assert_eq!(attached.values, built.values);
     assert_eq!(attached.blocks.len(), built.blocks.len());
     for (after, before) in attached.blocks.iter().zip(&built.blocks) {
