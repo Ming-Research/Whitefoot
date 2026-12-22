@@ -10,9 +10,10 @@ are statements of their own in `StateStatements.lean`, and
 
 This piece proves three of the seven: `ValuesForExtends` and
 `LocalInvariantExtends` (`StateProof/Extend/ValuesFor.lean`) and
-`EntryWellFormed` (`StateProof/Extend/Entry.lean`). `JoinExtends` is proved
-in `StateProof/Extend/Join.lean` (#1711). The other three, `ActsExtend`,
-`CallExtends` and `HeaderExtends`, are pieces of their own over the same
+`EntryWellFormed` (`StateProof/Extend/Entry.lean`). `HeaderExtends` is proved
+in `StateProof/Extend/Header.lean` (#1710) and `JoinExtends` in
+`StateProof/Extend/Join.lean` (#1711). The other two, `ActsExtend` and
+`CallExtends`, are a piece of their own over the same
 lemmas: `StateProof/Extend/Base.lean` for the
 operations a transfer is made of, `Reads.lean` for the reads and
 `Writes.lean` for the writes.

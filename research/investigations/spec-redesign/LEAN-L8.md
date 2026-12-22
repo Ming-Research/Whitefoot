@@ -340,7 +340,8 @@ parts of `HeaderCoversEveryIteration`: `HeaderOverlayObserved`,
 `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
 (`StateProof/Exit.lean`), and `EntryWellFormed`, `ValuesForExtends`,
-`LocalInvariantExtends` and `JoinExtends` (`StateProof/Extend/`) are proved;
+`LocalInvariantExtends`, `HeaderExtends` and `JoinExtends`
+(`StateProof/Extend/`) are proved;
 `theorems.txt` marks each statement proved or open, and groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -2908,7 +2909,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 2 | 895 | `Edges.lean` | `WriteKeepsCovered`, `EdgeActsCovered` | `TransfersExtend`, `ValuesForCovered` |
 | 3 | 896 | `Extend/`, `Extend.lean` | `ValuesForExtends`, `LocalInvariantExtends`, `EntryWellFormed`, and `TransfersExtend` from its seven clauses (`transfersExtend_of`) | none |
 | 3b | opened by the architect | its own file | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
-| 3c | opened by the architect | its own file | `HeaderExtends`, the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
+| 3c | 1710 | `Extend/Header.lean` | `HeaderExtends`, proved outright (`headerExtends`): the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
 | 3d | 1711 | `Extend/Join.lean`, over `Extend/JoinForms.lean` | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
 | 4a | 1688 | `ReadMap.lean` | `ReadMapMeans` | `TransfersExtend` |
 | 4b | 1689 | `ValuesFor.lean` | `ValuesForCovered`, over item 1681's lemmas on the shared read map in `Selections.lean` | `TransfersExtend` |
@@ -2940,7 +2941,9 @@ a well-formed state (`WF`, the conditions of `State.WellFormed` one by one):
   through a reference and a call's effect region alike.
 - `Extend/ValuesFor.lean`: `mapLeg`, `guardRead`, `mapSelections` and
   `mapAlternatives` for any map built so far and both values of
-  `activation`, so that a call's continuation and a next header take them.
+  `activation`, so that a call's continuation and a next header take them;
+  and what names read with no request add, as a counted loop's header reads
+  its endpoints (`valuesFor_empty`).
 - `Extend/Entry.lean`: the entry state from its roots, which piece 5 proves
   well formed (`entryRoots_wellFormed`).
 

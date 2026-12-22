@@ -114,13 +114,15 @@ ValuesForExtends L8 proved valuesForExtends
 LocalInvariantExtends L8 proved localInvariantExtends
 EntryWellFormed L8 proved entryWellFormed
 
-# #896 StateStatements.lean: the clauses that pieces 3b and 3c prove
-ActsExtend L8 open
-CallExtends L8 open
-HeaderExtends L8 open
+# #1710 StateProof/Extend/Header.lean
+HeaderExtends L8 proved headerExtends
 
 # #1711 StateProof/Extend/Join.lean
 JoinExtends L8 proved joinExtends
+
+# #896 StateStatements.lean: the clauses that piece 3b proves
+ActsExtend L8 open
+CallExtends L8 open
 
 # #896 StateProof/Extend.lean: proved from the seven clauses
 # (`transfersExtend_of`), once each is proved
