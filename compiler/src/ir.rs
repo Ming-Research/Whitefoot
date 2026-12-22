@@ -275,12 +275,14 @@ pub enum IrType {
     },
     /// One `&Entries<V>` reference: where the entries are held, the position
     /// of the set's first key there, the set's count when the reference was
-    /// formed and the set's address, `{ ptr, i64, i64, ptr }`
-    /// (compiler/storage-representation). Entries selected for a write, or
-    /// taken by a statement's header, are at their positions in the hold the
-    /// first word names. Entries selected to be read were not materialized:
-    /// the first word is then the table, the position
-    /// [`crate::backend::TABLE_READ_FIRST`], and each access looks its key up.
+    /// formed and the set's address, `{ ptr, i64, i64, ptr }`. Entries
+    /// selected for a write, or taken by a statement's header, are at their
+    /// positions in the hold the first word names. Entries selected to be
+    /// read were not materialized: the first word is then the table, the
+    /// position [`crate::backend::TABLE_READ_FIRST`], and each access looks
+    /// its key up. The count is carried, not read from the set: a call that
+    /// takes the reference and also writes the set is accepted, and would
+    /// otherwise index past the entries selected.
     /// Like a range it is a reference kind, so no storage ever holds one.
     EntriesReference {
         element: IrElement,
