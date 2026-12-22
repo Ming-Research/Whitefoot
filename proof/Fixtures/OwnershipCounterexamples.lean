@@ -10082,7 +10082,6 @@ def afterCleanup : Lowered :=
 #guard !releaseInputsFormed repeatedCover.prog
 #guard (repeatedCover.prog[0]?.bind (·.nodes[1]?)).any fun n => !releaseEventsFormed n.evs
 #guard !releaseInputsFormed reusedShell.prog
-#guard !releaseInputsFormed tailDestination.prog
 #guard releaseInputsFormed missingSibling.prog
 #guard releaseInputsFormed afterCleanup.prog
 #guard releaseInputsFormed twoCovers.prog && releaseInputsFormed twoDisplacements.prog

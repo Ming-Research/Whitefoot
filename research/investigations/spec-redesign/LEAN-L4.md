@@ -10833,10 +10833,11 @@ Part 1 assigns the facts as follows.
   on a slice of Paged declares the result as Run [REF-4].
 - L2 supplies `EdgeInputs` for `ReleaseFixedPerEdge` and its two clauses.
   `releaseInputsFormed` requires unique names across the scopes of an
-  exit, unique covered fields per consuming event, cleanup before reuse
-  of a projected move's root and no self-tail destination
-  [STOR-3, OWN-13, WIN-3, FN-10]. It checks every projected binding in
-  the graph. The shared `nodeFormed` check uses the same `writesBinding`
+  exit, unique covered fields per consuming event and cleanup before
+  reuse of a projected move's root [STOR-3, OWN-13, WIN-3]. It also
+  required no self-tail destination [FN-10] until #1637, when the shared
+  `evTyped` took that condition over. It checks every projected binding
+  in the graph. The shared `nodeFormed` check uses the same `writesBinding`
   search for a proper move whose owner `ownRoot` identifies. Both checks
   exclude `reusedShell` at node 1. Its raw row still demonstrates the
   duplicate release. `afterCleanup` reuses the whole binding in another
