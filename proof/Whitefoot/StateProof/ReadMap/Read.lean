@@ -228,11 +228,11 @@ theorem tv_measure (hφ : Rename V φ) {t : Term} (hg : Good V t) (k : String) :
     obtain ⟨x, a, hx, he⟩ := sel_cases hg
     rw [he, tv_measure_sel (hφ.keep x hx)]
     by_cases hk : k = "len"
-    · rw [if_pos hk, hk]
+    · rw [ite_eq_left hk, hk]
       cases m.length x with
       | none => exact Or.inr rfl
       | some v => exact Or.inl ⟨v, rfl⟩
-    · rw [if_neg hk]
+    · rw [ite_eq_right hk]
       exact Or.inr rfl
   · exact Or.inr (tv_measure_other hφ k t (fun u h => hd ⟨u, h⟩))
 
@@ -320,9 +320,9 @@ theorem tv_measure_plain (hφ : Rename V φ) {t : Term} (hg : Good V t)
     have hl := h x a he
     rw [he, tv_measure_sel (hφ.keep x hx), hl]
     by_cases hk : k = "len"
-    · rw [if_pos hk, hk]
+    · rw [ite_eq_left hk, hk]
       rfl
-    · rw [if_neg hk]
+    · rw [ite_eq_right hk]
   · exact tv_measure_other hφ k t (fun u h => hd ⟨u, h⟩)
 
 mutual
@@ -1219,7 +1219,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
       · rw [hbelow] at hbs
         cases hbs
       · have htv : tv m bd φ (.measure (selTerm x a) "len") = .name z := by
-          rw [tv_measure_sel (hφ.keep x hx), if_pos rfl, hlen]
+          rw [tv_measure_sel (hφ.keep x hx), ite_eq_left rfl, hlen]
           rfl
         have hv : evalVal σ.toRelSetting (fr F fb) (.measure (selTerm x a) "len") = some (.int es.length) := by
           rw [rel_evalVal_measure, hread]
@@ -1228,7 +1228,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
         · rw [htv, hv, hval]
         · rw [htv, typeOf_measure, hty, hty']
           show (if σ.hasMeasure ty "len" = true then some (σ.int 64 false) else none) = _
-          rw [if_pos hm]
+          rw [ite_eq_left hm]
         · obtain ⟨r, t', hr⟩ := hread'
           rw [htv, hr]
           exact isV_int neg v r _ _ _ t' _

@@ -609,8 +609,8 @@ theorem header_own {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {n
     contentIn (evalAll σ w S) name = w.own name := by
   rw [header_content hw w hn]
   by_cases hp : pats.any (·.isEmpty) = true
-  · rw [if_pos hp]
-  · rw [if_neg hp]
+  · rw [ite_eq_left hp]
+  · rw [ite_eq_right hp]
     have h' := h.resolve_left hp
     revert h'
     generalize contentValue (evalAll σ w S) ev = c
@@ -629,7 +629,7 @@ theorem header_over {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {
     (hn : (⟨name, .ver (.header ev pats pj), ty⟩ : SNode σ) ∈ S.nodes) (hp : ¬ pats.any (·.isEmpty) = true)
     (hc : contentValue (evalAll σ w S) ev = some o) (ht : S.tyOf ev = some t) (ho : w.own name = some (.owned x)) :
     contentIn (evalAll σ w S) name = some (.owned (headerOverlay σ pj o x t pats)) := by
-  rw [header_content hw w hn, if_neg hp, hc, ht, ho]
+  rw [header_content hw w hn, ite_eq_right hp, hc, ht, ho]
 
 /-! ## The number of parts of an overlay -/
 
