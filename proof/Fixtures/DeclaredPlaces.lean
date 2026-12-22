@@ -118,9 +118,10 @@ private def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDe
       factsFrom F k.records wits k.problems arrivals next
     ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
+/-- The first two problems of a run, so that a report names every program. -/
 private def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) : List String :=
   match treeOf text with
-  | some tree => (runProblems tree (symOf tree checkedTy)).map (s!"{what}: " ++ ·)
+  | some tree => ((runProblems tree (symOf tree checkedTy)).take 2).map (s!"{what}: " ++ ·)
   | none => [s!"{what}: part L2's syntactic stages reject its source"]
 
 /-! ## The runs -/
@@ -184,7 +185,7 @@ private def checkedSum (body : List String) := program sumDecl (["  let k = 4_u6
 /-- A payload that lacks copy, bound by a match that consumes its owner, and
 its binder consumed by a match in the arm [OWN-13, OWN-17]. -/
 private def payloadMoved := program (folderDecl ++ "nocopy enum Pouch {\n  Empty();\n  Full(pass: Ticket, rank: u64);\n}\n\n" ++
-    "fn fill(first: u64) -> made: Pouch pure {\n  let some = Issued(serial: first, seat: 7_u64);\n" ++
+    "fn fill(first: u64) -> made: Pouch pure {\n  let some = make_ticket(first: first);\n" ++
     "  return Full(pass: move some, rank: 3_u64);\n}\n\n")
   ["  let u = fill(first: 6_u64);", "  let k = 0_u64;", "  match move u {", "    Empty() => {", "      set k = 1_u64;", "    }",
    "    Full(pass: c, rank: r) => {", "      match move c {", "        Blank() => {", "          set k = 2_u64;", "        }",
@@ -215,7 +216,7 @@ private def allProblems : List String :=
 
 #eval show IO Unit from do
   let bad := allProblems
-  unless bad.isEmpty do throw (IO.userError ("declared places: " ++ " | ".intercalate (bad.take 40)))
+  unless bad.isEmpty do throw (IO.userError ("declared places: " ++ " | ".intercalate bad))
 
 -- The check sees a wrong read: with the payloads of `Far` and `Near` read
 -- at the other field of `Near`, the run through `Near` is not covered.
