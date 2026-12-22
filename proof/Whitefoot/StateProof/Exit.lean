@@ -1,5 +1,4 @@
 import Whitefoot.StateProof.ExitView
-import Whitefoot.StateProof.ExitSubst
 
 /-!
 # Piece 10 of part L8's proofs: the postconditions at an exit (#903)
@@ -13,8 +12,8 @@ frame of the return (`ExitView.lean`), so it holds there. A routed one the
 exit selects is derived in the view on its route, which describes the frame
 of the route's fields wherever the returned value holds the variant; it
 holds there, and so in the frame of the return with each field binder read
-as its payload field of the result (`ExitSubst.lean`), which is the clause
-`Ensures.atResult` gives. A routed one the exit does not select holds
+as its payload field of the result (`RelSubst.holds_subst` of part L7's
+`RelSubstitution.lean`), which is the clause `Ensures.atResult` gives. A routed one the exit does not select holds
 because the returned value holds another variant.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what this piece proves.
@@ -85,11 +84,12 @@ theorem routed_transfer {σ : StateSetting} {f g : RelFrame σ.toRelSetting} {re
       cases hb : fe.name == y
       · rfl
       · exact absurd (beq_iff_eq.1 hb) (hy fe hfe))
-  refine RouteSubst.holds_subst ⟨rfl, rfl, rfl⟩ _ (fun y => ?_) s hh
+  have hsame : RelSubst.Same ({ f with roots := fields ++ f.roots } : RelFrame σ.toRelSetting) f := ⟨rfl, rfl, rfl⟩
+  refine RelSubst.holds_subst hsame _ (fun y => ?_) s hh
   cases hl : List.lookup y (rt.binds.map fun b => (b.bound, Term.payload (.name res) rt.variant b.field)) with
   | none =>
     rw [RelSubst.img_none hl]
-    refine RouteSubst.nrt_same f (fields ++ f.roots) y (fun _ => (hlookup y (fun fe hfe hfy => ?_)).symm)
+    refine RelSubst.nrt_same hsame rfl (hlookup y (fun fe hfe hfy => ?_))
     obtain ⟨b, hb, hfo⟩ := hfields fe hfe
     have hk : (y, Term.payload (.name res) rt.variant b.field) ∈
         rt.binds.map fun b => (b.bound, Term.payload (.name res) rt.variant b.field) :=
@@ -123,7 +123,7 @@ theorem routed_transfer {σ : StateSetting} {f g : RelFrame σ.toRelSetting} {re
       simp only at hfn hfh
       rw [hfn, hfh, hby]
     rw [hfe_eq] at hgl
-    exact RouteSubst.nrt_payload (by simp [hfb]) hgl (by simp [hfb]) he hsp hcv
+    exact RelSubst.nrt_payload (by simp [hfb]) hgl (by simp [hfb]) he hsp hcv
 
 end ExitProof
 
@@ -177,7 +177,7 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
         cases hrd
       | some g =>
         rw [hg] at hrd
-        have hm := onRoute_models hl hw hrv hnd' hcov hkept hret ((hroute e he rt hr).1) hg (exitName_route i)
+        have hm := onRoute_models hl hw hrv hnd' hcov hkept hret ((hroute e he rt hr).1) hisv hg (exitName_route i)
         have hh : Holds σ.toRelSetting g e.body := hsound _ _ g hd hm hrd
         exact routed_transfer rfl hg hh
     · exfalso

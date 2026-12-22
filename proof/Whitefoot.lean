@@ -116,7 +116,6 @@ import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.ExitSubst
 import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant

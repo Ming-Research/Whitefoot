@@ -8,17 +8,28 @@ Proofs of `InstanceIsSubstitution` and `OwedInstancesHold`
 (`RelStatements.lean`). The core is a simulation between two frames: when
 each name a term contains reads in the first frame as its image reads in the
 second, the term and its image have one type and one value, and their reads
-are read alike by every later step and every relation (`sim`, `simRel`). An
-instance binds a root to the value a read gives. A call binds each parameter
-to its argument, and a range clause's bound variables, renamed apart from the
-arguments, take the same integers in both frames (`walk`). A conclusion's
-reads are defined in the caller where they are defined in the callee
-(`defined_transferR`): a read of the requirement is read alike, and a read
-inside an argument is a read of a term that has a value, each of whose
-formed reads is defined (`readsDef_val`). The names a term holds, and
-frames that differ only in a bound variable a term does not hold, are
-`Kernel.Frames`'s (`RelFrames.lean`). The lemmas live in `Kernel.RelSubst`,
-apart from the names of the other relation proofs.
+are read alike by every later step and every relation (`sim_of`,
+`simRel_of`). It is proved once, over any relation of reads that each step
+keeps (`ReadSim`). For an instance and a call it is `sim` and `simRel`: the
+frames may differ in their stores at entry, and no entry former reads
+anything. An instance binds a root to the value a read gives. A call binds
+each parameter to its argument, and a range clause's bound variables, renamed
+apart from the arguments, take the same integers in both frames (`walk`). A
+conclusion's reads are defined in the caller where they are defined in the
+callee (`defined_transferR`): a read of the requirement is read alike, and a
+read inside an argument is a read of a term that has a value, each of whose
+formed reads is defined (`readsDef_val`). The names a term holds, and frames
+that differ only in a bound variable a term does not hold, are
+`Kernel.Frames`'s (`RelFrames.lean`).
+
+A routed postcondition is a third use, which part L8's exit reads
+(`StateProof/Exit.lean`): each of its route's field binders is replaced by
+the payload read of the result (`holds_subst`). Its two frames share both
+stores, so the simulation reads entry formers and `P unchanged` too
+(`ownedSim`), and it runs from the clause to its image where a call's runs
+from the image to the clause; `walk_of` is the one induction over a range
+clause's binders for both. The lemmas live in `Kernel.RelSubst`, apart from
+the names of the other relation proofs.
 -/
 
 namespace Kernel
@@ -1653,7 +1664,14 @@ theorem read_type (g : RelFrame σ) :
   | .sub .., _, _, _, _, h => by rw [rel_readAt_sub] at h; cases h
   | .mul .., _, _, _, _, h => by rw [rel_readAt_mul] at h; cases h
 
-/-! ## The simulation -/
+/-! ## The simulation
+
+One induction over terms and relations serves every use of the substitution.
+It is over two relations of reads so far that each step keeps (`ReadSim`):
+the reads of a call's arguments (`weakSim`), where the frames may differ in
+their stores at entry and each entry former reads nothing, and the reads of a
+route's payload (`ownedSim`), where the frames share both stores and entry
+formers are read too. -/
 
 /-- A name the first frame reads as the second frame reads its image. -/
 structure NameRel (g1 g2 : RelFrame σ) (φ : String → Term) (y : String) : Prop where
@@ -1662,7 +1680,264 @@ structure NameRel (g1 g2 : RelFrame σ) (φ : String → Term) (y : String) : Pr
   read : Weak g1.history g2.history (readAt σ g1 false (.name y)) (readAt σ g2 false (φ y))
   isRead : (φ y).isRead = true
 
+/-- When two reads so far, one in each frame, are read alike: `W` by every
+later step and every relation, and `S` as a step leaves them. `E` says the
+frames are read alike under the entry former too. -/
+structure ReadSim (g1 g2 : RelFrame σ) (E : Prop) where
+  W : Option (ReadSoFar σ) → Option (ReadSoFar σ) → Prop
+  S : Option (ReadSoFar σ) → Option (ReadSoFar σ) → Prop
+  weak : ∀ {o1 o2 : Option (ReadSoFar σ)}, S o1 o2 → W o1 o2
+  empty : S Option.none Option.none
+  flag : E → ∀ {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 → W (o1.map (relFlag true)) (o2.map (relFlag true))
+  field : ∀ (fl : String) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
+    S (o1.bind (stepField σ fl)) (o2.bind (stepField σ fl))
+  payload : ∀ (v fl : String) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
+    S (o1.bind (stepPayload σ v fl)) (o2.bind (stepPayload σ v fl))
+  index : ∀ (z : Int) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
+    S (o1.bind (stepIndex σ z)) (o2.bind (stepIndex σ z))
+  deref : ∀ (a : Bool), (a = false ∨ E) → ∀ {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
+    S (o1.bind (stepDeref σ g1 a)) (o2.bind (stepDeref σ g2 a))
+  value : ∀ {o1 o2 : Option (ReadSoFar σ)}, S o1 o2 → relValueOf o1 = relValueOf o2
+  measure : ∀ (m : String) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 → relMeasureOf σ m o1 = relMeasureOf σ m o2
+  variant : ∀ (neg : Bool) (v : String) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
+    o1.bind (isVOf σ neg v) = o2.bind (isVOf σ neg v)
+  whole : E → ∀ {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 → o1.bind curVal = o2.bind curVal
+
+/-- A name the first frame reads as the second reads its image, under the
+entry former too where `E` holds. -/
+structure NameSim {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) (φ : String → Term) (y : String) :
+    Prop where
+  ty : g1.tyOf y = typeOf σ g2.tyOf (φ y)
+  val : evalVal σ g1 (.name y) = evalVal σ g2 (φ y)
+  read : rr.W (readAt σ g1 false (.name y)) (readAt σ g2 false (φ y))
+  isRead : (φ y).isRead = true
+  ent : E → rr.W (readAt σ g1 true (.name y)) (readAt σ g2 true (φ y)) ∧
+    evalVal σ g1 (.entry (.name y)) = evalVal σ g2 (.entry (φ y)) ∧ (φ y).endsInMeasure = false
+
 mutual
+/-- A term whose names are each read as their images has the value of its
+image, and their reads so far are read alike, by each step after them
+included, wherever each entry former in it reads nothing or the frames are
+read alike under it. -/
+theorem sim_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
+    ∀ t : Term, (EntryOk t ∨ E) → (∀ y ∈ Frames.occ t, NameSim rr φ y) →
+      evalVal σ g1 t = evalVal σ g2 (mapT φ t) ∧
+        rr.W (readAt σ g1 false t) (readAt σ g2 false (mapT φ t)) ∧
+        (isStep t = true → rr.S (readAt σ g1 false t) (readAt σ g2 false (mapT φ t))) ∧
+        (E → rr.W (readAt σ g1 true t) (readAt σ g2 true (mapT φ t)) ∧
+          evalVal σ g1 (.entry t) = evalVal σ g2 (.entry (mapT φ t)))
+  | .lit b s z, _, _ => by
+    simp only [mapT]
+    have hr : ∀ a, rr.S (readAt σ g1 a (.lit b s z)) (readAt σ g2 a (.lit b s z)) := by
+      intro a
+      rw [rel_readAt_lit, rel_readAt_lit]
+      exact rr.empty
+    refine ⟨rfl, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    rw [rel_evalVal_entry_lit, rel_evalVal_entry_lit]
+  | .name y, _, hN => by
+    have h := hN y (by simp [Frames.occ])
+    exact ⟨h.val, h.read, fun hs => by simp [isStep] at hs, fun hE => ⟨(h.ent hE).1, (h.ent hE).2.1⟩⟩
+  | .entry t, h, hN => by
+    simp only [mapT]
+    rcases h with h | hE
+    · have h0 : t.root? = none := h
+      have h' : (mapT φ t).root? = none := rootNone_map φ t h0
+      have hr : ∀ a, rr.S (readAt σ g1 a (.entry t)) (readAt σ g2 a (.entry (mapT φ t))) := by
+        intro a
+        rw [rel_readAt_entry, rel_readAt_entry, readAt_rootNone g1 t true h0, readAt_rootNone g2 _ true h']
+        exact rr.empty
+      have hv : evalVal σ g1 (.entry t) = evalVal σ g2 (.entry (mapT φ t)) := by
+        rw [evalVal_entry_rootNone g1 t h0, evalVal_entry_rootNone g2 _ h']
+      refine ⟨hv, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+      rw [rel_evalVal_entry_entry, rel_evalVal_entry_entry]
+      exact hv
+    · obtain ⟨-, -, -, he⟩ := sim_of rr t (Or.inr hE) hN
+      have hr : ∀ a, rr.W (readAt σ g1 a (.entry t)) (readAt σ g2 a (.entry (mapT φ t))) := by
+        intro a
+        rw [rel_readAt_entry, rel_readAt_entry]
+        exact rr.flag hE (he hE).1
+      refine ⟨(he hE).2, hr false, fun hs => by simp [isStep] at hs, fun _ => ⟨hr true, ?_⟩⟩
+      rw [rel_evalVal_entry_entry, rel_evalVal_entry_entry]
+      exact (he hE).2
+  | .field t fl, h, hN => by
+    obtain ⟨-, hw, -, he⟩ := sim_of rr t h hN
+    simp only [mapT]
+    have hr : ∀ a, rr.W (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
+        rr.S (readAt σ g1 a (.field t fl)) (readAt σ g2 a (.field (mapT φ t) fl)) := by
+      intro a hwa
+      rw [rel_readAt_field, rel_readAt_field]
+      exact rr.field fl hwa
+    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩⟩
+    · rw [rel_evalVal_field, rel_evalVal_field]
+      exact rr.value (hr false hw)
+    · rw [rel_evalVal_entry_field, rel_evalVal_entry_field]
+      exact rr.value (hr true (he hE).1)
+  | .payload t v fl, h, hN => by
+    obtain ⟨-, hw, -, he⟩ := sim_of rr t h hN
+    simp only [mapT]
+    have hr : ∀ a, rr.W (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
+        rr.S (readAt σ g1 a (.payload t v fl)) (readAt σ g2 a (.payload (mapT φ t) v fl)) := by
+      intro a hwa
+      rw [rel_readAt_payload, rel_readAt_payload]
+      exact rr.payload v fl hwa
+    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩⟩
+    · rw [rel_evalVal_payload, rel_evalVal_payload]
+      exact rr.value (hr false hw)
+    · rw [rel_evalVal_entry_payload, rel_evalVal_entry_payload]
+      exact rr.value (hr true (he hE).1)
+  | .deref t, h, hN => by
+    obtain ⟨-, hw, -, he⟩ := sim_of rr t h hN
+    simp only [mapT]
+    have hr : ∀ a, (a = false ∨ E) → rr.W (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
+        rr.S (readAt σ g1 a (.deref t)) (readAt σ g2 a (.deref (mapT φ t))) := by
+      intro a ha hwa
+      rw [rel_readAt_deref, rel_readAt_deref]
+      exact rr.deref a ha hwa
+    have hf := hr false (Or.inl rfl) hw
+    refine ⟨?_, rr.weak hf, fun _ => hf, fun hE => ⟨rr.weak (hr true (Or.inr hE) (he hE).1), ?_⟩⟩
+    · rw [rel_evalVal_deref, rel_evalVal_deref]
+      exact rr.value hf
+    · rw [rel_evalVal_entry_deref, rel_evalVal_entry_deref]
+      exact rr.value (hr true (Or.inr hE) (he hE).1)
+  | .index t i, h, hN => by
+    obtain ⟨-, hw, -, he⟩ := sim_of rr t (h.imp (fun h => And.left h) id)
+      (fun y hy => hN y (by simp [Frames.occ, hy]))
+    obtain ⟨hi, -, -, -⟩ := sim_of rr i (h.imp (fun h => And.right h) id)
+      (fun y hy => hN y (by simp [Frames.occ, hy]))
+    simp only [mapT]
+    have hr : ∀ a, rr.W (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
+        rr.S (readAt σ g1 a (.index t i)) (readAt σ g2 a (.index (mapT φ t) (mapT φ i))) := by
+      intro a hwa
+      cases hz : (evalVal σ g1 i).bind Val.asInt with
+      | none =>
+        have hz2 : (evalVal σ g2 (mapT φ i)).bind Val.asInt = none := by rw [← hi]; exact hz
+        rw [rel_readAt_index_none σ g1 hz, rel_readAt_index_none σ g2 hz2]
+        exact rr.empty
+      | some z =>
+        have hz2 : (evalVal σ g2 (mapT φ i)).bind Val.asInt = some z := by rw [← hi]; exact hz
+        rw [rel_readAt_index_some σ g1 hz, rel_readAt_index_some σ g2 hz2]
+        exact rr.index z hwa
+    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩⟩
+    · rw [rel_evalVal_index, rel_evalVal_index]
+      exact rr.value (hr false hw)
+    · rw [rel_evalVal_entry_index, rel_evalVal_entry_index]
+      exact rr.value (hr true (he hE).1)
+  | .measure t m, h, hN => by
+    obtain ⟨-, hw, -, he⟩ := sim_of rr t h hN
+    simp only [mapT]
+    have hr : ∀ a, rr.S (readAt σ g1 a (.measure t m)) (readAt σ g2 a (.measure (mapT φ t) m)) := by
+      intro a
+      rw [rel_readAt_measure, rel_readAt_measure]
+      exact rr.empty
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun hE => ⟨rr.weak (hr true), ?_⟩⟩
+    · rw [rel_evalVal_measure, rel_evalVal_measure]
+      exact rr.measure m hw
+    · rw [rel_evalVal_entry_measure, rel_evalVal_entry_measure]
+      exact rr.measure m (he hE).1
+  | .row r tys args, h, hN => by
+    have hargs := sims_of rr args h hN
+    have hts : typesOf σ g1.tyOf args = typesOf σ g2.tyOf (mapTs φ args) :=
+      typesOf_map φ args (fun y hy => (hN y hy).ty)
+    simp only [mapT]
+    have hr : ∀ a, rr.S (readAt σ g1 a (.row r tys args)) (readAt σ g2 a (.row r tys (mapTs φ args))) := by
+      intro a
+      rw [rel_readAt_row, rel_readAt_row]
+      exact rr.empty
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    · simp only [evalVal, hargs, hts]
+    · rw [rel_evalVal_entry_row, rel_evalVal_entry_row]
+  | .add a b, h, hN => by
+    obtain ⟨ha, -, -, -⟩ := sim_of rr a (h.imp (fun h => And.left h) id)
+      (fun y hy => hN y (by simp [Frames.occ, hy]))
+    obtain ⟨hb, -, -, -⟩ := sim_of rr b (h.imp (fun h => And.right h) id)
+      (fun y hy => hN y (by simp [Frames.occ, hy]))
+    simp only [mapT]
+    have hr : ∀ x, rr.S (readAt σ g1 x (.add a b)) (readAt σ g2 x (.add (mapT φ a) (mapT φ b))) := by
+      intro x
+      rw [rel_readAt_add, rel_readAt_add]
+      exact rr.empty
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    · simp only [evalVal, ha, hb]
+    · rw [rel_evalVal_entry_add, rel_evalVal_entry_add]
+  | .sub a b, h, hN => by
+    obtain ⟨ha, -, -, -⟩ := sim_of rr a (h.imp (fun h => And.left h) id)
+      (fun y hy => hN y (by simp [Frames.occ, hy]))
+    obtain ⟨hb, -, -, -⟩ := sim_of rr b (h.imp (fun h => And.right h) id)
+      (fun y hy => hN y (by simp [Frames.occ, hy]))
+    simp only [mapT]
+    have hr : ∀ x, rr.S (readAt σ g1 x (.sub a b)) (readAt σ g2 x (.sub (mapT φ a) (mapT φ b))) := by
+      intro x
+      rw [rel_readAt_sub, rel_readAt_sub]
+      exact rr.empty
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    · simp only [evalVal, ha, hb]
+    · rw [rel_evalVal_entry_sub, rel_evalVal_entry_sub]
+  | .mul a b, h, hN => by
+    obtain ⟨ha, -, -, -⟩ := sim_of rr a (h.imp (fun h => And.left h) id)
+      (fun y hy => hN y (by simp [Frames.occ, hy]))
+    obtain ⟨hb, -, -, -⟩ := sim_of rr b (h.imp (fun h => And.right h) id)
+      (fun y hy => hN y (by simp [Frames.occ, hy]))
+    simp only [mapT]
+    have hr : ∀ x, rr.S (readAt σ g1 x (.mul a b)) (readAt σ g2 x (.mul (mapT φ a) (mapT φ b))) := by
+      intro x
+      rw [rel_readAt_mul, rel_readAt_mul]
+      exact rr.empty
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    · simp only [evalVal, ha, hb]
+    · rw [rel_evalVal_entry_mul, rel_evalVal_entry_mul]
+
+/-- The same, for operands' values. -/
+theorem sims_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
+    ∀ ts : Terms, (EntryOkTs ts ∨ E) → (∀ y ∈ Frames.occs ts, NameSim rr φ y) →
+      evalVals σ g1 ts = evalVals σ g2 (mapTs φ ts)
+  | .nil, _, _ => rfl
+  | .cons t r, h, hN => by
+    obtain ⟨ht, -, -, -⟩ := sim_of rr t (h.imp (fun h => And.left h) id)
+      (fun y hy => hN y (by simp [Frames.occs, hy]))
+    have hr := sims_of rr r (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [Frames.occs, hy]))
+    simp only [mapTs, evalVals, ht, hr]
+end
+
+/-- The reads of a call's arguments: `Strong`, or both integers (`Weak`). -/
+def weakSim (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} (hnow : g1.now = g2.now) :
+    ReadSim g1 g2 False where
+  W := Weak g1.history g2.history
+  S := Strong g1.history g2.history
+  weak := by
+    intro o1 o2 h
+    exact Or.inl h
+  empty := strong_none _ _
+  flag := fun h => h.elim
+  field := by
+    intro fl o1 o2 h
+    exact field_strong _ _ fl h
+  payload := by
+    intro v fl o1 o2 h
+    exact payload_strong _ _ v fl h
+  index := by
+    intro z o1 o2 h
+    exact index_strong _ _ z h
+  deref := by
+    intro a ha o1 o2 h
+    rcases ha with rfl | hf
+    · exact deref_strong g1 g2 hnow h
+    · exact hf.elim
+  value := by
+    intro o1 o2 h
+    exact strong_relValueOf h
+  measure := by
+    intro m o1 o2 h
+    rw [relMeasureOf_eq, relMeasureOf_eq]
+    exact weak_measure hmeas m h
+  variant := by
+    intro neg v o1 o2 h
+    exact weak_isV neg v h
+  whole := fun h => h.elim
+
+theorem NameRel.toSim (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} (hnow : g1.now = g2.now)
+    {φ : String → Term} {y : String} (h : NameRel g1 g2 φ y) : NameSim (weakSim hmeas hnow) φ y :=
+  ⟨h.ty, h.val, h.read, h.isRead, fun h => h.elim⟩
+
 /-- A term whose entry formers read nothing, in the first frame, has the
 value of its image in the second, and their reads so far are read alike, by
 each step after them included, wherever each name it contains is read as its
@@ -1673,100 +1948,16 @@ theorem sim (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String �
       evalVal σ g1 t = evalVal σ g2 (mapT φ t) ∧
         Weak g1.history g2.history (readAt σ g1 false t) (readAt σ g2 false (mapT φ t)) ∧
         (isStep t = true →
-          Strong g1.history g2.history (readAt σ g1 false t) (readAt σ g2 false (mapT φ t)))
-  | .lit b s z, _, _ => by
-    simp only [mapT]
-    rw [rel_readAt_lit, rel_readAt_lit]
-    exact ⟨rfl, weak_none _ _, fun _ => strong_none _ _⟩
-  | .name y, _, hN => by
-    have h := hN y (by simp [Frames.occ])
-    exact ⟨h.val, h.read, fun hs => by simp [isStep] at hs⟩
-  | .entry t, h, _ => by
-    have h' : (mapT φ t).root? = none := rootNone_map φ t h
-    simp only [mapT]
-    rw [evalVal_entry_rootNone g1 t h, evalVal_entry_rootNone g2 _ h', rel_readAt_entry,
-      rel_readAt_entry, readAt_rootNone g1 t true h, readAt_rootNone g2 _ true h']
-    exact ⟨rfl, weak_none _ _, fun _ => strong_none _ _⟩
-  | .field t fl, h, hN => by
-    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
-    have hs := field_strong g1.history g2.history fl hw
-    simp only [mapT]
-    rw [rel_evalVal_field, rel_evalVal_field, rel_readAt_field, rel_readAt_field]
-    exact ⟨strong_relValueOf hs, Or.inl hs, fun _ => hs⟩
-  | .payload t v fl, h, hN => by
-    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
-    have hs := payload_strong g1.history g2.history v fl hw
-    simp only [mapT]
-    rw [rel_evalVal_payload, rel_evalVal_payload, rel_readAt_payload, rel_readAt_payload]
-    exact ⟨strong_relValueOf hs, Or.inl hs, fun _ => hs⟩
-  | .deref t, h, hN => by
-    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
-    have hs := deref_strong g1 g2 hnow hw
-    simp only [mapT]
-    rw [rel_evalVal_deref, rel_evalVal_deref, rel_readAt_deref, rel_readAt_deref]
-    exact ⟨strong_relValueOf hs, Or.inl hs, fun _ => hs⟩
-  | .index t i, h, hN => by
-    obtain ⟨-, hw, -⟩ := sim hmeas hnow t (And.left h) (fun y hy => hN y (by simp [Frames.occ, hy]))
-    obtain ⟨hi, -, -⟩ := sim hmeas hnow i (And.right h) (fun y hy => hN y (by simp [Frames.occ, hy]))
-    simp only [mapT]
-    rw [rel_evalVal_index, rel_evalVal_index]
-    cases hz : (evalVal σ g1 i).bind Val.asInt with
-    | none =>
-      have hz2 : (evalVal σ g2 (mapT φ i)).bind Val.asInt = none := by rw [← hi]; exact hz
-      rw [rel_readAt_index_none σ g1 hz, rel_readAt_index_none σ g2 hz2]
-      exact ⟨rfl, weak_none _ _, fun _ => strong_none _ _⟩
-    | some z =>
-      have hz2 : (evalVal σ g2 (mapT φ i)).bind Val.asInt = some z := by rw [← hi]; exact hz
-      rw [rel_readAt_index_some σ g1 hz, rel_readAt_index_some σ g2 hz2]
-      have hs := index_strong g1.history g2.history z hw
-      exact ⟨strong_relValueOf hs, Or.inl hs, fun _ => hs⟩
-  | .measure t m, h, hN => by
-    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
-    simp only [mapT]
-    rw [rel_evalVal_measure, rel_evalVal_measure, rel_readAt_measure, rel_readAt_measure,
-      relMeasureOf_eq, relMeasureOf_eq]
-    exact ⟨weak_measure hmeas m hw, weak_none _ _, fun _ => strong_none _ _⟩
-  | .row r tys args, h, hN => by
-    have hargs := simTs hmeas hnow args h hN
-    have hts : typesOf σ g1.tyOf args = typesOf σ g2.tyOf (mapTs φ args) :=
-      typesOf_map φ args (fun y hy => (hN y hy).ty)
-    simp only [mapT]
-    rw [rel_readAt_row, rel_readAt_row]
-    refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
-    simp only [evalVal, hargs, hts]
-  | .add a b, h, hN => by
-    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [Frames.occ, hy]))
-    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [Frames.occ, hy]))
-    simp only [mapT]
-    rw [rel_readAt_add, rel_readAt_add]
-    refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
-    simp only [evalVal, ha, hb]
-  | .sub a b, h, hN => by
-    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [Frames.occ, hy]))
-    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [Frames.occ, hy]))
-    simp only [mapT]
-    rw [rel_readAt_sub, rel_readAt_sub]
-    refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
-    simp only [evalVal, ha, hb]
-  | .mul a b, h, hN => by
-    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [Frames.occ, hy]))
-    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [Frames.occ, hy]))
-    simp only [mapT]
-    rw [rel_readAt_mul, rel_readAt_mul]
-    refine ⟨?_, weak_none _ _, fun _ => strong_none _ _⟩
-    simp only [evalVal, ha, hb]
+          Strong g1.history g2.history (readAt σ g1 false t) (readAt σ g2 false (mapT φ t))) := by
+  intro t ht hN
+  obtain ⟨h1, h2, h3, -⟩ := sim_of (weakSim hmeas hnow) t (Or.inl ht) (fun y hy => (hN y hy).toSim hmeas hnow)
+  exact ⟨h1, h2, h3⟩
 
 theorem simTs (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String → Term}
     (hnow : g1.now = g2.now) :
     ∀ ts : Terms, EntryOkTs ts → (∀ y ∈ Frames.occs ts, NameRel g1 g2 φ y) →
-      evalVals σ g1 ts = evalVals σ g2 (mapTs φ ts)
-  | .nil, _, _ => rfl
-  | .cons t r, h, hN => by
-    obtain ⟨ht, -, -⟩ :=
-      sim hmeas hnow t (And.left h) (fun y hy => hN y (by simp [Frames.occs, hy]))
-    have hr := simTs hmeas hnow r (And.right h) (fun y hy => hN y (by simp [Frames.occs, hy]))
-    simp only [mapTs, evalVals, ht, hr]
-end
+      evalVals σ g1 ts = evalVals σ g2 (mapTs φ ts) :=
+  fun ts ht hN => sims_of (weakSim hmeas hnow) ts (Or.inl ht) (fun y hy => (hN y hy).toSim hmeas hnow)
 
 theorem evalRel_isV (g : RelFrame σ) (t : Term) (neg : Bool) (v : String) :
     evalRel σ g (.isV t neg v) = (readAt σ g false t).bind (isVOf σ neg v) := by
@@ -1805,50 +1996,111 @@ theorem evalRel_bare_read (g : RelFrame σ) :
   | .sub .., _ => by first | rfl | simp [evalRel]
   | .mul .., _ => by first | rfl | simp [evalRel]
 
-/-- A relation whose entry formers read nothing has, in the first frame, the
-truth value its image has in the second, wherever each name it contains is
-read as its image. -/
-theorem simRel (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String → Term}
-    (hnow : g1.now = g2.now) :
-    ∀ R : Rel, RelOk R → (∀ y ∈ relNames R, NameRel g1 g2 φ y) →
+/-- The two arms of `P unchanged`, by its last step: one value, or one
+integer, at both versions. -/
+def sameOf : Option Owned → Option Owned → Option Bool
+  | some v, some v' => some (v.same v')
+  | _, _ => none
+
+def eqOf : Option Int → Option Int → Option Bool
+  | some x, some y => some (x == y)
+  | _, _ => none
+
+theorem evalRel_unchanged_plain (F : RelFrame σ) (t : Term) (hm : t.endsInMeasure = false) :
+    evalRel σ F (.unchanged t) =
+      sameOf ((readAt σ F false t).bind curVal) ((readAt σ F true t).bind curVal) := by
+  rcases h1 : readAt σ F false t with _ | ⟨c1, ty1, e1⟩ <;>
+    rcases h2 : readAt σ F true t with _ | ⟨c2, ty2, e2⟩
+  · simp [evalRel, hm, h1, h2, sameOf]
+  · simp [evalRel, hm, h1, h2, sameOf]
+  · simp [evalRel, hm, h1, h2, sameOf]
+  · rcases h3 : c1.value? with _ | v1 <;> rcases h4 : c2.value? with _ | v2 <;>
+      simp [evalRel, hm, h1, h2, h3, h4, sameOf, curVal]
+
+theorem evalRel_unchanged_measure (F : RelFrame σ) (t : Term) (hm : t.endsInMeasure = true) :
+    evalRel σ F (.unchanged t) = eqOf (evalInt σ F t) (evalInt σ F (.entry t)) := by
+  cases h1 : evalInt σ F t <;> cases h2 : evalInt σ F (.entry t) <;> simp [evalRel, hm, h1, h2, eqOf]
+
+/-- A term ends in a measure where its image does, each name's image being
+one that does not. -/
+theorem ends_map {φ : String → Term} :
+    ∀ t : Term, (∀ y ∈ Frames.occ t, (φ y).endsInMeasure = false) →
+      (mapT φ t).endsInMeasure = t.endsInMeasure
+  | .name y, hN => hN y (by simp [Frames.occ])
+  | .entry u, hN => by
+    simp only [mapT, Term.endsInMeasure]
+    exact ends_map u hN
+  | .lit .., _ => by first | rfl | (simp only [mapT]; rfl)
+  | .field .., _ => by first | rfl | (simp only [mapT]; rfl)
+  | .payload .., _ => by first | rfl | (simp only [mapT]; rfl)
+  | .deref _, _ => by first | rfl | (simp only [mapT]; rfl)
+  | .index .., _ => by first | rfl | (simp only [mapT]; rfl)
+  | .measure .., _ => by first | rfl | (simp only [mapT]; rfl)
+  | .row .., _ => by first | rfl | (simp only [mapT]; rfl)
+  | .add .., _ => by first | rfl | (simp only [mapT]; rfl)
+  | .sub .., _ => by first | rfl | (simp only [mapT]; rfl)
+  | .mul .., _ => by first | rfl | (simp only [mapT]; rfl)
+
+/-- A relation whose names are each read as their images has the truth value
+of its image, wherever each entry former in it reads nothing or the frames
+are read alike under it. -/
+theorem simRel_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
+    ∀ R : Rel, (RelOk R ∨ E) → (∀ y ∈ relNames R, NameSim rr φ y) →
       evalRel σ g1 R = evalRel σ g2 (mapR φ R)
   | .truth1 k a, h, hN => by
-    have ha := simRel hmeas hnow a h hN
+    have ha := simRel_of rr a h hN
     simp only [mapR]
     cases k <;> first | rfl | simp only [evalRel, ha]
   | .truth2 k a b, h, hN => by
-    have ha := simRel hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
-    have hb := simRel hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    have ha := simRel_of rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))
+    have hb := simRel_of rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))
     simp only [mapR]
     cases k <;> first | rfl | simp only [evalRel, ha, hb]
   | .paired a b, h, hN => by
-    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
-    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    have ha := (sim_of rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
+    have hb := (sim_of rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
     simp only [mapR, evalRel, ha, hb]
   | .cmp op a b, h, hN => by
-    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
-    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    have ha := (sim_of rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
+    have hb := (sim_of rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
     simp only [mapR, evalRel, ha, hb]
   | .defined q a b, h, hN => by
-    obtain ⟨ha, -, -⟩ := sim hmeas hnow a (And.left h) (fun y hy => hN y (by simp [relNames, hy]))
-    obtain ⟨hb, -, -⟩ := sim hmeas hnow b (And.right h) (fun y hy => hN y (by simp [relNames, hy]))
+    have ha := (sim_of rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
+    have hb := (sim_of rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
     have ht : typeOf σ g1.tyOf a = typeOf σ g2.tyOf (mapT φ a) :=
       typeOf_map φ a (fun y hy => (hN y (by simp [relNames, hy])).ty)
     have htb : typeOf σ g1.tyOf b = typeOf σ g2.tyOf (mapT φ b) :=
       typeOf_map φ b (fun y hy => (hN y (by simp [relNames, hy])).ty)
     simp only [mapR, evalRel, evalQuery, evalVals, typesOf, ha, hb, ht, htb]
   | .isV t neg v, h, hN => by
-    obtain ⟨-, hw, -⟩ := sim hmeas hnow t h hN
+    obtain ⟨-, hw, -, -⟩ := sim_of rr t h hN
     simp only [mapR]
     rw [evalRel_isV, evalRel_isV]
-    exact weak_isV neg v hw
-  | .unchanged t, h, _ => by
+    exact rr.variant neg v hw
+  | .unchanged t, h, hN => by
     simp only [mapR]
-    rw [evalRel_unchanged_rootNone g1 t h, evalRel_unchanged_rootNone g2 _ (rootNone_map φ t h)]
+    rcases h with h | hE
+    · have h0 : t.root? = none := h
+      rw [evalRel_unchanged_rootNone g1 t h0, evalRel_unchanged_rootNone g2 _ (rootNone_map φ t h0)]
+    · obtain ⟨hv, hw, -, he⟩ := sim_of rr t (Or.inr hE) hN
+      obtain ⟨hwe, hve⟩ := he hE
+      have hm := ends_map (φ := φ) t (fun y hy => ((hN y hy).ent hE).2.2)
+      cases hmt : t.endsInMeasure with
+      | true =>
+        have h1 : evalInt σ g1 t = evalInt σ g2 (mapT φ t) := by
+          unfold evalInt
+          rw [hv]
+        have h2 : evalInt σ g1 (.entry t) = evalInt σ g2 (.entry (mapT φ t)) := by
+          unfold evalInt
+          rw [hve]
+        rw [evalRel_unchanged_measure g1 t hmt, evalRel_unchanged_measure g2 _ (hm.trans hmt), h1, h2]
+      | false =>
+        rw [evalRel_unchanged_plain g1 t hmt, evalRel_unchanged_plain g2 _ (hm.trans hmt),
+          rr.whole hE hw, rr.whole hE hwe]
   | .bare t, h, hN => by
     cases t with
     | row q tys args =>
-      have hargs := simTs hmeas hnow args h hN
+      have hargs := sims_of rr args h hN
       have hts : typesOf σ g1.tyOf args = typesOf σ g2.tyOf (mapTs φ args) :=
         typesOf_map φ args (fun y hy => (hN y hy).ty)
       simp only [mapR, mapT, evalRel, evalQuery, hargs, hts]
@@ -1866,6 +2118,15 @@ theorem simRel (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String
     | add _ _ => rfl
     | sub _ _ => rfl
     | mul _ _ => rfl
+
+/-- A relation whose entry formers read nothing has, in the first frame, the
+truth value its image has in the second, wherever each name it contains is
+read as its image. -/
+theorem simRel (hmeas : σ.IntsHaveNoMeasure) {g1 g2 : RelFrame σ} {φ : String → Term}
+    (hnow : g1.now = g2.now) :
+    ∀ R : Rel, RelOk R → (∀ y ∈ relNames R, NameRel g1 g2 φ y) →
+      evalRel σ g1 R = evalRel σ g2 (mapR φ R) :=
+  fun R hR hN => simRel_of (weakSim hmeas hnow) R (Or.inl hR) (fun y hy => (hN y hy).toSim hmeas hnow)
 
 /-! ## Relations whose reads carry no entry former -/
 
@@ -3176,74 +3437,65 @@ theorem evalInt_of_val {F1 F2 : RelFrame σ} {t t' : Term} (h : evalVal σ F1 t 
 
 /-! ## A range clause, binder by binder
 
-The callee's frame binds each bound variable under its own name, and the
-caller's under the name the renaming gives it; each name the rest of the
-clause may read, in scope, is read alike, its image under the renaming and
-the call's substitution. -/
+The first frame binds each bound variable under its own name, and the second
+under the name the renaming gives it; each name the rest of the clause may
+read, in scope, is read alike, its image under the renaming and the
+substitution. One induction over the binders carries this (`walk_of`), for
+the relation `A` of read names and the direction `D` between the clauses a
+use needs: a call reads the caller's clause and concludes the callee's
+(`walk`), and an exit reads a route's and concludes the return's
+(`holds_subst`). -/
 
-theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (String × Term))
-    (c c2 : RangeClause) (renF : List (String × Term))
-    (hgc : ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx .requirement (c.binders.map (·.var) ++ []) g = none)
-    (hc2g : c2.guards = c.guards.map (mapR (comp m renF)))
-    (hc2c : c2.concl = c.concl.map (mapR (comp m renF))) :
+/-- Each name a binder's range reads is a binder's before it or one `Ok`
+admits, and each range `TOk` admits. -/
+def BoundsIn (Ok : String → Prop) (TOk : Term → Prop) : List String → List Binder → Prop
+  | _, [] => True
+  | S, b :: bs =>
+    ((TOk b.lo ∧ ∀ y ∈ Frames.occ b.lo, y ∈ S ∨ Ok y) ∧ (TOk b.hi ∧ ∀ y ∈ Frames.occ b.hi, y ∈ S ∨ Ok y)) ∧
+      BoundsIn Ok TOk (b.var :: S) bs
+
+theorem walk_of {A : RelFrame σ → RelFrame σ → (String → Term) → String → Prop}
+    {Fr : RelFrame σ → RelFrame σ → Prop} {Ok : String → Prop} {TOk : Term → Prop} {D : Prop → Prop → Prop}
+    (hFr : ∀ (F1 F2 : RelFrame σ) (x v : String) (z : Int), Fr F1 F2 → Fr (F1.bind x z) (F2.bind v z))
+    (hbound : ∀ (F1 F2 : RelFrame σ) (φ : String → Term) (x v : String) (z : Int), φ x = .name v →
+      A (F1.bind x z) (F2.bind v z) φ x)
+    (hbind : ∀ (F1 F2 : RelFrame σ) (φ : String → Term) (y x v : String) (z : Int), A F1 F2 φ y → y ≠ x →
+      v ∉ Frames.occ (φ y) → A (F1.bind x z) (F2.bind v z) φ y)
+    (hcongr : ∀ (F1 F2 : RelFrame σ) (φ ψ : String → Term) (y : String), φ y = ψ y → A F1 F2 φ y → A F1 F2 ψ y)
+    (hval : ∀ (F1 F2 : RelFrame σ) (φ : String → Term) (t : Term), Fr F1 F2 → TOk t →
+      (∀ y ∈ Frames.occ t, A F1 F2 φ y) → evalVal σ F1 t = evalVal σ F2 (mapT φ t))
+    (hD : ∀ (o1 o2 : Option Int) (P Q : Int → Prop), (∀ z, D (P z) (Q z)) →
+      D (∃ lo hi, o1 = some lo ∧ o2 = some hi ∧ ∀ z, lo ≤ z → z < hi → P z)
+        (∃ lo hi, o1 = some lo ∧ o2 = some hi ∧ ∀ z, lo ≤ z → z < hi → Q z))
+    (m : List (String × Term)) (c c2 : RangeClause) (renF : List (String × Term))
+    (hleaf : ∀ F1 F2 : RelFrame σ, Fr F1 F2 →
+      (∀ y ∈ usedOf (avoidOf m) c, (y ∈ c.binders.map (·.var) ∨ Ok y) → A F1 F2 (comp m renF) y) →
+      D (∀ r ∈ c.concl, concludes σ F1 c.guards r) (∀ r ∈ c2.concl, concludes σ F2 c2.guards r)) :
     ∀ (bs : List Binder) (ren : List (String × Term)) (used inScope : List String) (F1 F2 : RelFrame σ),
-      rangesFailure σ ctx .requirement inScope bs = none →
+      BoundsIn Ok TOk inScope bs →
       (∀ b ∈ bs, b ∈ c.binders) →
       (∀ y ∈ c.binders.map (·.var), y ∈ inScope ∨ y ∈ bs.map (·.var)) →
       (∀ w ∈ usedOf (avoidOf m) c, w ∈ used) →
       (∀ y w, w ∈ Frames.occ (comp m ren y) →
         w ∈ avoidOf m ∨ w = y ∨ (w ∈ used ∧ w ∉ usedOf (avoidOf m) c)) →
-      (∀ y ∈ usedOf (avoidOf m) c, (y ∈ inScope ∨ y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true) →
-        ArgRel F1 F2 (comp m ren) y) →
-      F1.now = F2.now →
+      (∀ y ∈ usedOf (avoidOf m) c, (y ∈ inScope ∨ Ok y) → A F1 F2 (comp m ren) y) →
+      Fr F1 F2 →
       (renameBinders (avoidOf m) ren used bs).2 = renF →
-      holdsFrom σ c2 F2 ((renameBinders (avoidOf m) ren used bs).1.map (substB m)) →
-      holdsFrom σ c F1 bs
-  | [], ren, _, _, F1, F2, _, _, hscope, _, _, hA, hnow, hfin, H => by
+      D (holdsFrom σ c F1 bs) (holdsFrom σ c2 F2 ((renameBinders (avoidOf m) ren used bs).1.map (substB m))) := by
+  intro bs
+  induction bs with
+  | nil =>
+    intro ren used inScope F1 F2 _ _ hscope _ _ hA hF hfin
     have hren : ren = renF := hfin
-    rw [← hren] at hc2g hc2c
-    have hR : ∀ R ∈ c.guards ++ c.concl,
-        RelNoEntry R ∧ ∀ y ∈ relNames R, ArgRel F1 F2 (comp m ren) y := by
-      intro R hR
-      obtain ⟨hne, hnames⟩ := formed_rel R (hgc R hR)
-      refine ⟨hne, fun y hy => hA y (used_guard hR hy) ?_⟩
-      rcases rootTy_cases (hnames y hy) with h | h
-      · have h' : y ∈ c.binders.map (·.var) := by
-          rcases List.mem_append.1 h with h | h
-          · exact h
-          · simp at h
-        rcases hscope y h' with h'' | h''
-        · exact Or.inl h''
-        · simp at h''
-      · exact Or.inr h
-    have hrel : ∀ R ∈ c.guards ++ c.concl, evalRel σ F1 R = evalRel σ F2 (mapR (comp m ren) R) :=
-      fun R hR' => simRel hmeas hnow R (relOk_of_relNoEntry R (hR R hR').1)
-        (fun y hy => ((hR R hR').2 y hy).name)
-    have Hc : ∀ r2 ∈ c2.concl, concludes σ F2 c2.guards r2 := H
-    rw [hc2g, hc2c] at Hc
-    intro r hr hdef hg
-    have hrin : r ∈ c.guards ++ c.concl := List.mem_append.2 (Or.inr hr)
-    rw [hrel r hrin]
-    refine Hc (mapR (comp m ren) r) (List.mem_map.2 ⟨r, hr, rfl⟩) ?_ ?_
-    · intro t ht
-      rcases List.mem_append.1 ht with ht | ht
-      · obtain ⟨g2, hg2, htg⟩ := List.mem_flatMap.1 ht
-        obtain ⟨g, hgm, rfl⟩ := List.mem_map.1 hg2
-        have hgin : g ∈ c.guards ++ c.concl := List.mem_append.2 (Or.inl hgm)
-        exact defined_transferR hmeas hnow g (hR g hgin).1 (hR g hgin).2
-          (fun s hs => hdef s (List.mem_append.2 (Or.inl (List.mem_flatMap.2 ⟨g, hgm, hs⟩)))) t htg
-      · exact defined_transferR hmeas hnow r (hR r hrin).1 (hR r hrin).2
-          (fun s hs => hdef s (List.mem_append.2 (Or.inr hs))) t ht
-    · intro g2 hg2
-      obtain ⟨g, hgm, rfl⟩ := List.mem_map.1 hg2
-      rw [← hrel g (List.mem_append.2 (Or.inl hgm))]
-      exact hg g hgm
-  | b :: bs, ren, used, inScope, F1, F2, hr, hsub, hscope, hused, hJ, hA, hnow, hfin, H => by
-    obtain ⟨hlo, hhi, hr'⟩ := ranges_cons hr
+    rw [hren] at hA
+    exact hleaf F1 F2 hF (fun y hy hcl => hA y hy (hcl.imp (fun h => (hscope y h).resolve_right (by simp)) id))
+  | cons b bs ih =>
+    intro ren used inScope F1 F2 hr hsub hscope hused hJ hA hF hfin
+    obtain ⟨⟨⟨hTlo, hNlo⟩, hThi, hNhi⟩, hr'⟩ := hr
     have hbmem : b ∈ c.binders := hsub b List.mem_cons_self
     have hxu0 : b.var ∈ usedOf (avoidOf m) c := used_var hbmem
     have hav : ∀ w ∈ avoidOf m, w ∈ used := fun w hw => hused w (used_avoid hw)
-    -- The name the binder takes in the caller's clause.
+    -- The name the binder takes in the second clause.
     have hvfacts : rv (avoidOf m) used b ∉ avoidOf m ∧
         (rv (avoidOf m) used b = b.var ∨ rv (avoidOf m) used b ∉ used) := by
       by_cases hc : (avoidOf m).contains b.var = true
@@ -3269,25 +3521,16 @@ theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (Strin
       · rcases hvB with h' | h'
         · exact h2 (by rw [h']; exact hxu0)
         · exact h' h1
-    -- The caller's clause at this binder.
-    have H' : ∃ lo hi, evalInt σ F2 ((b.lo.substMany ren).substMany m) = some lo ∧
-        evalInt σ F2 ((b.hi.substMany ren).substMany m) = some hi ∧
-        ∀ z, lo ≤ z → z < hi → holdsFrom σ c2 (F2.bind (rv (avoidOf m) used b) z)
-          ((renameBinders (avoidOf m) (rren ren b.var (rv (avoidOf m) used b))
-            (rv (avoidOf m) used b :: used) bs).1.map (substB m)) := by
-      rw [renameBinders_cons] at H
-      exact H
     have hfin' : (renameBinders (avoidOf m) (rren ren b.var (rv (avoidOf m) used b))
         (rv (avoidOf m) used b :: used) bs).2 = renF := by
       rw [renameBinders_cons] at hfin
       exact hfin
-    obtain ⟨lo, hi, hlo2, hhi2, hz⟩ := H'
-    obtain ⟨hloNE, hloN⟩ := formed_term b.lo hlo
-    obtain ⟨hhiNE, hhiN⟩ := formed_term b.hi hhi
-    have hNlo : ∀ y ∈ Frames.occ b.lo, NameRel F1 F2 (comp m ren) y := fun y hy =>
-      (hA y (used_lo hbmem hy) (rootTy_cases (hloN y hy))).name
-    have hNhi : ∀ y ∈ Frames.occ b.hi, NameRel F1 F2 (comp m ren) y := fun y hy =>
-      (hA y (used_hi hbmem hy) (rootTy_cases (hhiN y hy))).name
+    have hlo : evalInt σ F1 b.lo = evalInt σ F2 ((b.lo.substMany ren).substMany m) := by
+      rw [subst_subst]
+      exact evalInt_of_val (hval F1 F2 _ b.lo hF hTlo (fun y hy => hA y (used_lo hbmem hy) (hNlo y hy)))
+    have hhi : evalInt σ F1 b.hi = evalInt σ F2 ((b.hi.substMany ren).substMany m) := by
+      rw [subst_subst]
+      exact evalInt_of_val (hval F1 F2 _ b.hi hF hThi (fun y hy => hA y (used_hi hbmem hy) (hNhi y hy)))
     have hscope' : ∀ y ∈ c.binders.map (·.var), y ∈ b.var :: inScope ∨ y ∈ bs.map (·.var) := by
       intro y hy
       rcases hscope y hy with h | h
@@ -3313,36 +3556,110 @@ theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (Strin
         · exact Or.inl h
         · exact Or.inr (Or.inl h)
         · exact Or.inr (Or.inr ⟨List.mem_cons_of_mem _ h1, h2⟩)
-    have hA' : ∀ z : Int, ∀ y ∈ usedOf (avoidOf m) c,
-        (y ∈ b.var :: inScope ∨ y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true) →
-        ArgRel (F1.bind b.var z) (F2.bind (rv (avoidOf m) used b) z)
+    have hA' : ∀ z : Int, ∀ y ∈ usedOf (avoidOf m) c, (y ∈ b.var :: inScope ∨ Ok y) →
+        A (F1.bind b.var z) (F2.bind (rv (avoidOf m) used b) z)
           (comp m (rren ren b.var (rv (avoidOf m) used b))) y := by
       intro z y hy0 hcl
       by_cases hyx : y = b.var
       · rw [hyx]
-        have hφ := comp_rren_self m ren b.var (rv (avoidOf m) used b) hvkeys
-        exact ⟨nameRel_bound hφ lookup_cons_eq lookup_cons_eq, Or.inl ⟨_, hφ⟩⟩
-      · have hcl' : y ∈ inScope ∨ y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true := by
+        exact hbound F1 F2 _ b.var _ z (comp_rren_self m ren b.var (rv (avoidOf m) used b) hvkeys)
+      · have hcl' : y ∈ inScope ∨ Ok y := by
           rcases hcl with h | h
           · rcases List.mem_cons.1 h with h | h
             · exact absurd h hyx
             · exact Or.inl h
           · exact Or.inr h
-        exact argRel_congr (φ := comp m ren) (comp_rren_ne m ren hyx).symm
-          (argRel_bind z (hA y hy0 hcl') hyx (hfresh y hy0 hyx))
-    show ∃ lo hi, evalInt σ F1 b.lo = some lo ∧ evalInt σ F1 b.hi = some hi ∧
-      ∀ z, lo ≤ z → z < hi → holdsFrom σ c (F1.bind b.var z) bs
-    refine ⟨lo, hi, ?_, ?_, fun z h1 h2 => ?_⟩
-    · have hv := (sim hmeas hnow b.lo (entryOk_of_noEntry _ hloNE) hNlo).1
-      rw [← subst_subst] at hv
-      exact (evalInt_of_val hv).trans hlo2
-    · have hv := (sim hmeas hnow b.hi (entryOk_of_noEntry _ hhiNE) hNhi).1
-      rw [← subst_subst] at hv
-      exact (evalInt_of_val hv).trans hhi2
-    · exact walk hmeas ctx m c c2 renF hgc hc2g hc2c bs (rren ren b.var (rv (avoidOf m) used b))
-        (rv (avoidOf m) used b :: used) (b.var :: inScope) (F1.bind b.var z)
-        (F2.bind (rv (avoidOf m) used b) z) hr' (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0))
-        hscope' hused' hJ' (hA' z) hnow hfin' (hz z h1 h2)
+        exact hcongr _ _ (comp m ren) _ y (comp_rren_ne m ren hyx).symm
+          (hbind F1 F2 _ y b.var _ z (hA y hy0 hcl') hyx (hfresh y hy0 hyx))
+    rw [renameBinders_cons]
+    show D (∃ lo hi, evalInt σ F1 b.lo = some lo ∧ evalInt σ F1 b.hi = some hi ∧
+        ∀ z, lo ≤ z → z < hi → holdsFrom σ c (F1.bind b.var z) bs)
+      (∃ lo hi, evalInt σ F2 ((b.lo.substMany ren).substMany m) = some lo ∧
+        evalInt σ F2 ((b.hi.substMany ren).substMany m) = some hi ∧
+        ∀ z, lo ≤ z → z < hi → holdsFrom σ c2 (F2.bind (rv (avoidOf m) used b) z)
+          ((renameBinders (avoidOf m) (rren ren b.var (rv (avoidOf m) used b))
+            (rv (avoidOf m) used b :: used) bs).1.map (substB m)))
+    rw [← hlo, ← hhi]
+    exact hD _ _ _ _ (fun z => ih _ _ (b.var :: inScope) (F1.bind b.var z)
+      (F2.bind (rv (avoidOf m) used b) z) hr' (fun b0 hb0 => hsub b0 (List.mem_cons_of_mem _ hb0))
+      hscope' hused' hJ' (hA' z) (hFr F1 F2 _ _ z hF) hfin')
+
+/-- The ranges formation admits at a requirement carry no entry former and
+read binders before them, parameters and constants. -/
+theorem boundsIn_of_ranges {ctx : PlaceCtx σ} :
+    ∀ (bs : List Binder) (inScope : List String), rangesFailure σ ctx .requirement inScope bs = none →
+      BoundsIn (fun y => y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true) NoEntry inScope bs
+  | [], _, _ => trivial
+  | b :: bs, _, h => by
+    obtain ⟨hlo, hhi, hr⟩ := ranges_cons h
+    obtain ⟨h1, h2⟩ := formed_term b.lo hlo
+    obtain ⟨h3, h4⟩ := formed_term b.hi hhi
+    exact ⟨⟨⟨h1, fun y hy => rootTy_cases (h2 y hy)⟩, h3, fun y hy => rootTy_cases (h4 y hy)⟩,
+      boundsIn_of_ranges bs _ hr⟩
+
+theorem walk (hmeas : σ.IntsHaveNoMeasure) (ctx : PlaceCtx σ) (m : List (String × Term))
+    (c c2 : RangeClause) (renF : List (String × Term))
+    (hgc : ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx .requirement (c.binders.map (·.var) ++ []) g = none)
+    (hc2g : c2.guards = c.guards.map (mapR (comp m renF)))
+    (hc2c : c2.concl = c.concl.map (mapR (comp m renF))) :
+    ∀ (bs : List Binder) (ren : List (String × Term)) (used inScope : List String) (F1 F2 : RelFrame σ),
+      rangesFailure σ ctx .requirement inScope bs = none →
+      (∀ b ∈ bs, b ∈ c.binders) →
+      (∀ y ∈ c.binders.map (·.var), y ∈ inScope ∨ y ∈ bs.map (·.var)) →
+      (∀ w ∈ usedOf (avoidOf m) c, w ∈ used) →
+      (∀ y w, w ∈ Frames.occ (comp m ren y) →
+        w ∈ avoidOf m ∨ w = y ∨ (w ∈ used ∧ w ∉ usedOf (avoidOf m) c)) →
+      (∀ y ∈ usedOf (avoidOf m) c, (y ∈ inScope ∨ y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true) →
+        ArgRel F1 F2 (comp m ren) y) →
+      F1.now = F2.now →
+      (renameBinders (avoidOf m) ren used bs).2 = renF →
+      holdsFrom σ c2 F2 ((renameBinders (avoidOf m) ren used bs).1.map (substB m)) →
+      holdsFrom σ c F1 bs := by
+  intro bs ren used inScope F1 F2 hr hsub hscope hused hJ hA hnow hfin
+  refine walk_of (A := ArgRel) (Fr := fun F1 F2 => F1.now = F2.now)
+    (Ok := fun y => y ∈ ctx.params.map (·.1) ∨ (σ.constant y).isSome = true) (TOk := NoEntry)
+    (D := fun p q => q → p)
+    (fun _ _ _ _ _ h => h)
+    (fun _ _ _ _ _ _ hφ => ⟨nameRel_bound hφ lookup_cons_eq lookup_cons_eq, Or.inl ⟨_, hφ⟩⟩)
+    (fun _ _ _ _ _ _ z h hyx hv => argRel_bind z h hyx hv)
+    (fun _ _ _ _ _ he h => argRel_congr he h)
+    (fun _ _ _ t hF hne hN => (sim hmeas hF t (entryOk_of_noEntry t hne) (fun y hy => (hN y hy).name)).1)
+    (fun _ _ _ _ h hq => by
+      obtain ⟨lo, hi, h1, h2, hz⟩ := hq
+      exact ⟨lo, hi, h1, h2, fun z hl hh => h z (hz z hl hh)⟩)
+    m c c2 renF ?_ bs ren used inScope F1 F2 (boundsIn_of_ranges bs inScope hr) hsub hscope hused hJ hA hnow hfin
+  intro F1 F2 hnow hA Hc
+  have hR : ∀ R ∈ c.guards ++ c.concl,
+      RelNoEntry R ∧ ∀ y ∈ relNames R, ArgRel F1 F2 (comp m renF) y := by
+    intro R hR
+    obtain ⟨hne, hnames⟩ := formed_rel R (hgc R hR)
+    refine ⟨hne, fun y hy => hA y (used_guard hR hy) ?_⟩
+    rcases rootTy_cases (hnames y hy) with h | h
+    · rcases List.mem_append.1 h with h | h
+      · exact Or.inl h
+      · simp at h
+    · exact Or.inr h
+  have hrel : ∀ R ∈ c.guards ++ c.concl, evalRel σ F1 R = evalRel σ F2 (mapR (comp m renF) R) :=
+    fun R hR' => simRel hmeas hnow R (relOk_of_relNoEntry R (hR R hR').1)
+      (fun y hy => ((hR R hR').2 y hy).name)
+  rw [hc2g, hc2c] at Hc
+  intro r hr hdef hg
+  have hrin : r ∈ c.guards ++ c.concl := List.mem_append.2 (Or.inr hr)
+  rw [hrel r hrin]
+  refine Hc (mapR (comp m renF) r) (List.mem_map.2 ⟨r, hr, rfl⟩) ?_ ?_
+  · intro t ht
+    rcases List.mem_append.1 ht with ht | ht
+    · obtain ⟨g2, hg2, htg⟩ := List.mem_flatMap.1 ht
+      obtain ⟨g, hgm, rfl⟩ := List.mem_map.1 hg2
+      have hgin : g ∈ c.guards ++ c.concl := List.mem_append.2 (Or.inl hgm)
+      exact defined_transferR hmeas hnow g (hR g hgin).1 (hR g hgin).2
+        (fun s hs => hdef s (List.mem_append.2 (Or.inl (List.mem_flatMap.2 ⟨g, hgm, hs⟩)))) t htg
+    · exact defined_transferR hmeas hnow r (hR r hrin).1 (hR r hrin).2
+        (fun s hs => hdef s (List.mem_append.2 (Or.inr hs))) t ht
+  · intro g2 hg2
+    obtain ⟨g, hgm, rfl⟩ := List.mem_map.1 hg2
+    rw [← hrel g (List.mem_append.2 (Or.inl hgm))]
+    exact hg g hgm
 
 /-- A requirement's range clause holds in the callee's entry frame where its
 instance at the call holds in the caller's frame. -/
@@ -3374,6 +3691,816 @@ theorem range_call (hmeas : σ.IntsHaveNoMeasure) {ctx : PlaceCtx σ} {c : Contr
       · exact argRel_congr (φ := img (c.params.zip args)) rfl
           (base_argRel hargs (by rw [← hparams]; exact h)))
     hnow rfl H2
+
+/-! ## Reads so far that read one value, or one place
+
+An exit reads a routed postcondition in two frames: the frame of the return
+with each of the route's field binders a root of its own holding that field
+of the result's payload, where the exit's state derives it, and the frame of
+the return alone, where `Ensures.atResult` reads each binder as the payload
+read `r.V.f` of the result. The two frames share their stores and history, so
+`ownedSim` reads entry formers and `P unchanged` too, and needs neither the
+formation of the clause nor a premise on the setting's measures. -/
+
+/-- A cursor that reads the value `w` and no place: a part of a value, or a
+root holding the value. -/
+abbrev OwnedAt (c : Cursor) (w : Owned) : Prop := c = .value w ∨ ∃ r, c = .held r (.owned w)
+
+theorem ownedAt_value {c : Cursor} {w : Owned} (h : OwnedAt c w) : c.value? = some w := by
+  rcases h with rfl | ⟨r, rfl⟩ <;> rfl
+
+theorem ownedAt_part {c : Cursor} {w : Owned} (h : OwnedAt c w) (i : Nat) (pre : Path) :
+    c.part i pre = (w.at? (pre ++ [i])).map Cursor.value := by
+  rcases h with rfl | ⟨r, rfl⟩ <;> rfl
+
+theorem ownedAt_measure {c : Cursor} {w : Owned} (h : OwnedAt c w) (ty : σ.Ty) (m : String) :
+    c.measure σ ty m = σ.measure ty m w := by
+  rcases h with rfl | ⟨r, rfl⟩
+  · first | rfl | simp [Cursor.measure, Cursor.value?]
+  · first | rfl | simp [Cursor.measure, Cursor.value?]
+
+theorem ownedAt_noThrough {c : Cursor} {w : Owned} (h : OwnedAt c w) : ∀ s hd, c ≠ .through s hd :=
+  noThrough_of_value (ownedAt_value h)
+
+/-- A referent selection from a value reads nothing. -/
+theorem own_deref (F : RelFrame σ) (a : Bool) {c : Cursor} {w : Owned} (h : OwnedAt c w) (ty : σ.Ty)
+    (e : Bool) : stepDeref σ F a (c, ty, e) = none := by
+  rcases h with rfl | ⟨r, rfl⟩
+  · simp [stepDeref]
+  · cases hty : σ.referent ty with
+    | none => exact rel_stepDeref_noReferent hty
+    | some ty' =>
+      cases hv : σ.refValid F.history r with
+      | false => exact rel_stepDeref_invalid hv
+      | true =>
+        rw [rel_stepDeref_valid hty hv]
+        rfl
+
+/-- Two reads so far read alike: one read, or each reading the same value
+and no place, with one type and one entry flag. -/
+abbrev RR (o1 o2 : Option (ReadSoFar σ)) : Prop :=
+  o1 = o2 ∨ ∃ c1 c2 ty e w, o1 = some (c1, ty, e) ∧ o2 = some (c2, ty, e) ∧ OwnedAt c1 w ∧ OwnedAt c2 w
+
+theorem rr_partStep (parents : σ.Ty → Path) (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty))
+    {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) :
+    RR (o1.bind (partStep parents sel)) (o2.bind (partStep parents sel)) := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, h1, h2⟩
+  · exact Or.inl rfl
+  · refine Or.inl ?_
+    show partStep parents sel (c1, ty, e) = partStep parents sel (c2, ty, e)
+    simp only [partStep, ownedAt_value h1, ownedAt_value h2, ownedAt_part h1, ownedAt_part h2]
+
+theorem rr_field (fl : String) {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) :
+    RR (o1.bind (stepField σ fl)) (o2.bind (stepField σ fl)) := by
+  rw [stepField_eq]
+  exact rr_partStep _ _ h
+
+theorem rr_payload (v fl : String) {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) :
+    RR (o1.bind (stepPayload σ v fl)) (o2.bind (stepPayload σ v fl)) := by
+  rw [stepPayload_eq]
+  exact rr_partStep _ _ h
+
+theorem rr_index (z : Int) {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) :
+    RR (o1.bind (stepIndex σ z)) (o2.bind (stepIndex σ z)) := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, h1, h2⟩
+  · exact Or.inl rfl
+  · refine Or.inl ?_
+    show stepIndex σ z (c1, ty, e) = stepIndex σ z (c2, ty, e)
+    rw [stepIndex_plain z c1 ty e (ownedAt_noThrough h1), stepIndex_plain z c2 ty e (ownedAt_noThrough h2),
+      plainIndex_eq]
+    simp only [partStep, ownedAt_value h1, ownedAt_value h2, ownedAt_part h1, ownedAt_part h2]
+
+/-- Two frames with one store at entry, one at the point and one history. -/
+structure Same (F1 F2 : RelFrame σ) : Prop where
+  entry : F1.entry = F2.entry
+  now : F1.now = F2.now
+  history : F1.history = F2.history
+
+theorem Same.bind {F1 F2 : RelFrame σ} (h : Same F1 F2) (x v : String) (z : Int) :
+    Same (F1.bind x z) (F2.bind v z) :=
+  ⟨h.entry, h.now, h.history⟩
+
+theorem Same.deref {F1 F2 : RelFrame σ} (h : Same F1 F2) (a : Bool) (r : ReadSoFar σ) :
+    stepDeref σ F1 a r = stepDeref σ F2 a r := by
+  obtain ⟨c, ty, e⟩ := r
+  simp only [stepDeref, h.entry, h.now, h.history]
+
+theorem rr_deref {F1 F2 : RelFrame σ} (hs : Same F1 F2) (a : Bool) {o1 o2 : Option (ReadSoFar σ)}
+    (h : RR o1 o2) : RR (o1.bind (stepDeref σ F1 a)) (o2.bind (stepDeref σ F2 a)) := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, h1, h2⟩
+  · refine Or.inl ?_
+    cases o1 with
+    | none => rfl
+    | some r => exact hs.deref a r
+  · refine Or.inl ?_
+    show stepDeref σ F1 a (c1, ty, e) = stepDeref σ F2 a (c2, ty, e)
+    rw [own_deref F1 a h1, own_deref F2 a h2]
+
+theorem rr_flag (k : Bool) {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) :
+    RR (o1.map (relFlag k)) (o2.map (relFlag k)) := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, h1, h2⟩
+  · exact Or.inl rfl
+  · exact Or.inr ⟨c1, c2, ty, k, w, rfl, rfl, h1, h2⟩
+
+theorem rr_isSome {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) : o1.isSome = o2.isSome := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, -, -⟩ <;> rfl
+
+theorem rr_value {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) : relValueOf o1 = relValueOf o2 := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, h1, h2⟩
+  · rfl
+  · have e1 : relValueOf (some (c1, ty, e)) = (c1.value?).map Val.ofOwned := rfl
+    have e2 : relValueOf (some (c2, ty, e)) = (c2.value?).map Val.ofOwned := rfl
+    rw [e1, e2, ownedAt_value h1, ownedAt_value h2]
+
+theorem rr_curV {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) : o1.bind curVal = o2.bind curVal := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, h1, h2⟩
+  · rfl
+  · show c1.value? = c2.value?
+    rw [ownedAt_value h1, ownedAt_value h2]
+
+theorem rr_measure (m : String) {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) :
+    relMeasureOf σ m o1 = relMeasureOf σ m o2 := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, h1, h2⟩
+  · rfl
+  · have e1 : relMeasureOf σ m (some (c1, ty, e)) = (c1.measure σ ty m).map Val.int := rfl
+    have e2 : relMeasureOf σ m (some (c2, ty, e)) = (c2.measure σ ty m).map Val.int := rfl
+    rw [e1, e2, ownedAt_measure h1, ownedAt_measure h2]
+
+theorem rr_isV (neg : Bool) (v : String) {o1 o2 : Option (ReadSoFar σ)} (h : RR o1 o2) :
+    o1.bind (isVOf σ neg v) = o2.bind (isVOf σ neg v) := by
+  rcases h with rfl | ⟨c1, c2, ty, e, w, rfl, rfl, h1, h2⟩
+  · rfl
+  · show isVOf σ neg v (c1, ty, e) = isVOf σ neg v (c2, ty, e)
+    simp only [isVOf, ownedAt_value h1, ownedAt_value h2]
+
+theorem rr_readIndex {F1 F2 : RelFrame σ} {a : Bool} {u u' i i' : Term}
+    (hu : RR (readAt σ F1 a u) (readAt σ F2 a u')) (hi : evalVal σ F1 i = evalVal σ F2 i') :
+    RR (readAt σ F1 a (.index u i)) (readAt σ F2 a (.index u' i')) := by
+  cases hz : (evalVal σ F1 i).bind Val.asInt with
+  | none =>
+    have hz2 : (evalVal σ F2 i').bind Val.asInt = none := by rw [← hi]; exact hz
+    rw [rel_readAt_index_none σ F1 hz, rel_readAt_index_none σ F2 hz2]
+    exact Or.inl rfl
+  | some z =>
+    have hz2 : (evalVal σ F2 i').bind Val.asInt = some z := by rw [← hi]; exact hz
+    rw [rel_readAt_index_some σ F1 hz, rel_readAt_index_some σ F2 hz2]
+    exact rr_index z hu
+/-- The reads of a route's payload: frames with one store at entry, one at
+the point and one history, whose reads are one read or read one value
+(`RR`), under the entry former too. -/
+def ownedSim {F1 F2 : RelFrame σ} (hs : Same F1 F2) : ReadSim F1 F2 True where
+  W := RR
+  S := RR
+  weak := fun h => h
+  empty := Or.inl rfl
+  flag := by
+    intro _ o1 o2 h
+    exact rr_flag true h
+  field := by
+    intro fl o1 o2 h
+    exact rr_field fl h
+  payload := by
+    intro v fl o1 o2 h
+    exact rr_payload v fl h
+  index := by
+    intro z o1 o2 h
+    exact rr_index z h
+  deref := by
+    intro a _ o1 o2 h
+    exact rr_deref hs a h
+  value := by
+    intro o1 o2 h
+    exact rr_value h
+  measure := by
+    intro m o1 o2 h
+    exact rr_measure m h
+  variant := by
+    intro neg v o1 o2 h
+    exact rr_isV neg v h
+  whole := by
+    intro _ o1 o2 h
+    exact rr_curV h
+
+/-! ## A name read alike as its image -/
+
+/-- The name `y` read in the first frame as the term `u` is read in the
+second: one type, reads read alike under each former, one value, and the
+same in the form formation gives them; `u` is a name or a payload read of
+one. -/
+structure NRT (F1 F2 : RelFrame σ) (y : String) (u : Term) : Prop where
+  ty : F1.tyOf y = typeOf σ F2.tyOf u
+  rd : ∀ a, RR (readAt σ F1 a (.name y)) (readAt σ F2 a u)
+  val : evalVal σ F1 (.name y) = evalVal σ F2 u
+  ent : evalVal σ F1 (.entry (.name y)) = evalVal σ F2 (.entry u)
+  nrd : ∀ e, RR (readAt σ F1 false ((Term.name y).normAt e)) (readAt σ F2 false (u.normAt e))
+  nval : ∀ e, evalVal σ F1 ((Term.name y).normAt e) = evalVal σ F2 (u.normAt e)
+  shape : (∃ x, u = .name x) ∨ (∃ x v fl, u = .payload (.name x) v fl)
+
+theorem isRead_shape {u : Term} (h : (∃ x, u = .name x) ∨ (∃ x v fl, u = .payload (.name x) v fl)) :
+    u.isRead = true := by
+  rcases h with ⟨x, rfl⟩ | ⟨x, v, fl, rfl⟩ <;> rfl
+
+theorem ends_shape {u : Term} (h : (∃ x, u = .name x) ∨ (∃ x v fl, u = .payload (.name x) v fl)) :
+    u.endsInMeasure = false := by
+  rcases h with ⟨x, rfl⟩ | ⟨x, v, fl, rfl⟩ <;> rfl
+
+theorem nrt_congr {F1 F2 : RelFrame σ} {y : String} {u u' : Term} (he : u = u') (h : NRT F1 F2 y u') :
+    NRT F1 F2 y u := by
+  rw [he]
+  exact h
+
+theorem NRT.toSim {F1 F2 : RelFrame σ} (hs : Same F1 F2) {φ : String → Term} {y : String}
+    (h : NRT F1 F2 y (φ y)) : NameSim (ownedSim hs) φ y :=
+  ⟨h.ty, h.val, h.rd false, isRead_shape h.shape, fun _ => ⟨h.rd true, h.ent, ends_shape h.shape⟩⟩
+
+mutual
+/-- A term and its image, in the form formation gives each, are read alike at
+the point and have one value (`sim_of` says so of the terms as written). -/
+theorem sim2 {F1 F2 : RelFrame σ} {φ : String → Term} (hs : Same F1 F2) :
+    ∀ (t : Term) (e : Bool), (∀ y ∈ Frames.occ t, NRT F1 F2 y (φ y)) →
+      RR (readAt σ F1 false (t.normAt e)) (readAt σ F2 false ((mapT φ t).normAt e)) ∧
+      evalVal σ F1 (t.normAt e) = evalVal σ F2 ((mapT φ t).normAt e)
+  | .lit b s z, e, _ => by
+    simp only [mapT, Term.normAt]
+    refine ⟨?_, rfl⟩
+    rw [rel_readAt_lit, rel_readAt_lit]
+    exact Or.inl rfl
+  | .name y, e, hN => by
+    have h := hN y (by simp [Frames.occ])
+    exact ⟨h.nrd e, h.nval e⟩
+  | .entry u, _, hN => by
+    simp only [mapT, Term.normAt]
+    exact sim2 hs u true hN
+  | .field u fl, e, hN => by
+    obtain ⟨ihr, -⟩ := sim2 hs u e hN
+    simp only [mapT, Term.normAt]
+    have hr : RR (readAt σ F1 false (.field (u.normAt e) fl))
+        (readAt σ F2 false (.field ((mapT φ u).normAt e) fl)) := by
+      rw [rel_readAt_field, rel_readAt_field]
+      exact rr_field fl ihr
+    refine ⟨hr, ?_⟩
+    rw [rel_evalVal_field, rel_evalVal_field]
+    exact rr_value hr
+  | .payload u v fl, e, hN => by
+    obtain ⟨ihr, -⟩ := sim2 hs u e hN
+    simp only [mapT, Term.normAt]
+    have hr : RR (readAt σ F1 false (.payload (u.normAt e) v fl))
+        (readAt σ F2 false (.payload ((mapT φ u).normAt e) v fl)) := by
+      rw [rel_readAt_payload, rel_readAt_payload]
+      exact rr_payload v fl ihr
+    refine ⟨hr, ?_⟩
+    rw [rel_evalVal_payload, rel_evalVal_payload]
+    exact rr_value hr
+  | .deref u, e, hN => by
+    obtain ⟨ihr, -⟩ := sim2 hs u e hN
+    simp only [mapT, Term.normAt]
+    have hr : RR (readAt σ F1 false (.deref (u.normAt e)))
+        (readAt σ F2 false (.deref ((mapT φ u).normAt e))) := by
+      rw [rel_readAt_deref, rel_readAt_deref]
+      exact rr_deref hs false ihr
+    refine ⟨hr, ?_⟩
+    rw [rel_evalVal_deref, rel_evalVal_deref]
+    exact rr_value hr
+  | .index u i, e, hN => by
+    obtain ⟨ihr, -⟩ := sim2 hs u e (fun y hy => hN y (by simp [Frames.occ, hy]))
+    obtain ⟨-, ihv⟩ := sim2 hs i false (fun y hy => hN y (by simp [Frames.occ, hy]))
+    simp only [mapT, Term.normAt]
+    have hr : RR (readAt σ F1 false (.index (u.normAt e) (i.normAt false)))
+        (readAt σ F2 false (.index ((mapT φ u).normAt e) ((mapT φ i).normAt false))) :=
+      rr_readIndex ihr ihv
+    refine ⟨hr, ?_⟩
+    rw [rel_evalVal_index, rel_evalVal_index]
+    exact rr_value hr
+  | .measure u m, e, hN => by
+    obtain ⟨ihr, -⟩ := sim2 hs u e hN
+    simp only [mapT, Term.normAt]
+    refine ⟨?_, ?_⟩
+    · rw [rel_readAt_measure, rel_readAt_measure]
+      exact Or.inl rfl
+    · rw [rel_evalVal_measure, rel_evalVal_measure]
+      exact rr_measure m ihr
+  | .row r tys args, e, hN => by
+    have hargs := sim2s hs args hN
+    have hts : typesOf σ F1.tyOf (Terms.normAt args) = typesOf σ F2.tyOf (Terms.normAt (mapTs φ args)) := by
+      rw [rel_typesOf_norm, rel_typesOf_norm]
+      exact typesOf_map φ args (fun y hy => (hN y hy).ty)
+    simp only [mapT, Term.normAt]
+    refine ⟨?_, ?_⟩
+    · rw [rel_readAt_row, rel_readAt_row]
+      exact Or.inl rfl
+    · simp only [evalVal, hargs, hts]
+  | .add a b, e, hN => by
+    obtain ⟨-, ha⟩ := sim2 hs a e (fun y hy => hN y (by simp [Frames.occ, hy]))
+    obtain ⟨-, hb⟩ := sim2 hs b e (fun y hy => hN y (by simp [Frames.occ, hy]))
+    simp only [mapT, Term.normAt]
+    refine ⟨?_, ?_⟩
+    · rw [rel_readAt_add, rel_readAt_add]
+      exact Or.inl rfl
+    · simp only [evalVal, ha, hb]
+  | .sub a b, e, hN => by
+    obtain ⟨-, ha⟩ := sim2 hs a e (fun y hy => hN y (by simp [Frames.occ, hy]))
+    obtain ⟨-, hb⟩ := sim2 hs b e (fun y hy => hN y (by simp [Frames.occ, hy]))
+    simp only [mapT, Term.normAt]
+    refine ⟨?_, ?_⟩
+    · rw [rel_readAt_sub, rel_readAt_sub]
+      exact Or.inl rfl
+    · simp only [evalVal, ha, hb]
+  | .mul a b, e, hN => by
+    obtain ⟨-, ha⟩ := sim2 hs a e (fun y hy => hN y (by simp [Frames.occ, hy]))
+    obtain ⟨-, hb⟩ := sim2 hs b e (fun y hy => hN y (by simp [Frames.occ, hy]))
+    simp only [mapT, Term.normAt]
+    refine ⟨?_, ?_⟩
+    · rw [rel_readAt_mul, rel_readAt_mul]
+      exact Or.inl rfl
+    · simp only [evalVal, ha, hb]
+
+/-- The same, for operands' values. -/
+theorem sim2s {F1 F2 : RelFrame σ} {φ : String → Term} (hs : Same F1 F2) :
+    ∀ ts : Terms, (∀ y ∈ Frames.occs ts, NRT F1 F2 y (φ y)) →
+      evalVals σ F1 (Terms.normAt ts) = evalVals σ F2 (Terms.normAt (mapTs φ ts))
+  | .nil, _ => rfl
+  | .cons t r, hN => by
+    obtain ⟨-, ht⟩ := sim2 hs t false (fun y hy => hN y (by simp [Frames.occs, hy]))
+    have hr := sim2s hs r (fun y hy => hN y (by simp [Frames.occs, hy]))
+    simp only [mapTs, Terms.normAt, evalVals, ht, hr]
+end
+
+/-! ## The reads a term forms are defined where its image's are -/
+
+theorem definedIn_step (F : RelFrame σ) (t : Term) (hs : t.hasStep = true) (hm : t.endsInMeasure = false) :
+    t.definedIn σ F = (readAt σ F false t).isSome := by
+  simp [Term.definedIn, hs, hm]
+
+theorem definedIn_meas (F : RelFrame σ) (t : Term) (hs : t.hasStep = true) (hm : t.endsInMeasure = true) :
+    t.definedIn σ F = (evalVal σ F t).isSome := by
+  simp [Term.definedIn, hs, hm]
+
+mutual
+/-- Each read a term forms, in the form formation gives it, is defined in
+the first frame where each read its image forms is defined in the second. -/
+theorem defT {F1 F2 : RelFrame σ} {φ : String → Term} (hs : Same F1 F2) :
+    ∀ (t : Term) (e : Bool), (∀ y ∈ Frames.occ t, NRT F1 F2 y (φ y)) →
+      (∀ r ∈ ((mapT φ t).normAt e).formedReads, r.definedIn σ F2 = true) →
+      ∀ r ∈ (t.normAt e).formedReads, r.definedIn σ F1 = true
+  | .lit .., _, _, _ => by
+    intro r hr
+    simp [Term.normAt, Term.formedReads] at hr
+  | .name y, e, _, _ => by
+    intro r hr
+    cases e
+    · simp [Term.normAt, Term.formedReads] at hr
+      subst hr
+      exact definedIn_noStep F1 (.name y) rfl
+    · simp [Term.normAt, Term.formedReads] at hr
+      subst hr
+      exact definedIn_noStep F1 (.entry (.name y)) rfl
+  | .entry u, _, hN, h => by
+    simp only [mapT, Term.normAt] at h ⊢
+    exact defT hs u true hN h
+  | .field u fl, e, hN, h => by
+    intro r hr
+    obtain ⟨ihr, -⟩ := sim2 hs u e hN
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs u e hN (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · rw [List.mem_singleton] at hr
+      subst hr
+      have hd := h _ (List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl)))
+      rw [definedIn_step F2 (.field ((mapT φ u).normAt e) fl) rfl rfl, rel_readAt_field] at hd
+      rw [definedIn_step F1 (.field (u.normAt e) fl) rfl rfl, rel_readAt_field, rr_isSome (rr_field fl ihr)]
+      exact hd
+  | .payload u v fl, e, hN, h => by
+    intro r hr
+    obtain ⟨ihr, -⟩ := sim2 hs u e hN
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs u e hN (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · rw [List.mem_singleton] at hr
+      subst hr
+      have hd := h _ (List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl)))
+      rw [definedIn_step F2 (.payload ((mapT φ u).normAt e) v fl) rfl rfl, rel_readAt_payload] at hd
+      rw [definedIn_step F1 (.payload (u.normAt e) v fl) rfl rfl, rel_readAt_payload,
+        rr_isSome (rr_payload v fl ihr)]
+      exact hd
+  | .deref u, e, hN, h => by
+    intro r hr
+    obtain ⟨ihr, -⟩ := sim2 hs u e hN
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs u e hN (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · rw [List.mem_singleton] at hr
+      subst hr
+      have hd := h _ (List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl)))
+      rw [definedIn_step F2 (.deref ((mapT φ u).normAt e)) rfl rfl, rel_readAt_deref] at hd
+      rw [definedIn_step F1 (.deref (u.normAt e)) rfl rfl, rel_readAt_deref,
+        rr_isSome (rr_deref hs false ihr)]
+      exact hd
+  | .index u i, e, hN, h => by
+    intro r hr
+    have hNu : ∀ y ∈ Frames.occ u, NRT F1 F2 y (φ y) := fun y hy => hN y (by simp [Frames.occ, hy])
+    have hNi : ∀ y ∈ Frames.occ i, NRT F1 F2 y (φ y) := fun y hy => hN y (by simp [Frames.occ, hy])
+    obtain ⟨ihr, -⟩ := sim2 hs u e hNu
+    obtain ⟨-, ihv⟩ := sim2 hs i false hNi
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · rcases List.mem_append.1 hr with hr | hr
+      · exact defT hs u e hNu
+          (fun r' hr' => h r' (List.mem_append.2 (Or.inl (List.mem_append.2 (Or.inl hr'))))) r hr
+      · exact defT hs i false hNi
+          (fun r' hr' => h r' (List.mem_append.2 (Or.inl (List.mem_append.2 (Or.inr hr'))))) r hr
+    · rw [List.mem_singleton] at hr
+      subst hr
+      have hd := h _ (List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl)))
+      rw [definedIn_step F2 (.index ((mapT φ u).normAt e) ((mapT φ i).normAt false)) rfl rfl] at hd
+      rw [definedIn_step F1 (.index (u.normAt e) (i.normAt false)) rfl rfl,
+        rr_isSome (rr_readIndex ihr ihv)]
+      exact hd
+  | .measure u m, e, hN, h => by
+    intro r hr
+    obtain ⟨ihr, -⟩ := sim2 hs u e hN
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs u e hN (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · rw [List.mem_singleton] at hr
+      subst hr
+      have hd := h _ (List.mem_append.2 (Or.inr (List.mem_singleton.2 rfl)))
+      rw [definedIn_meas F2 (.measure ((mapT φ u).normAt e) m) rfl rfl, rel_evalVal_measure] at hd
+      rw [definedIn_meas F1 (.measure (u.normAt e) m) rfl rfl, rel_evalVal_measure, rr_measure m ihr]
+      exact hd
+  | .row q tys args, _, hN, h => by
+    intro r hr
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    exact defTs hs args hN h r hr
+  | .add a b, e, hN, h => by
+    intro r hr
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs a e (fun y hy => hN y (by simp [Frames.occ, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defT hs b e (fun y hy => hN y (by simp [Frames.occ, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+  | .sub a b, e, hN, h => by
+    intro r hr
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs a e (fun y hy => hN y (by simp [Frames.occ, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defT hs b e (fun y hy => hN y (by simp [Frames.occ, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+  | .mul a b, e, hN, h => by
+    intro r hr
+    simp only [mapT, Term.normAt, Term.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs a e (fun y hy => hN y (by simp [Frames.occ, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defT hs b e (fun y hy => hN y (by simp [Frames.occ, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+
+/-- The same, for operands. -/
+theorem defTs {F1 F2 : RelFrame σ} {φ : String → Term} (hs : Same F1 F2) :
+    ∀ ts : Terms, (∀ y ∈ Frames.occs ts, NRT F1 F2 y (φ y)) →
+      (∀ r ∈ (Terms.normAt (mapTs φ ts)).formedReads, r.definedIn σ F2 = true) →
+      ∀ r ∈ (Terms.normAt ts).formedReads, r.definedIn σ F1 = true
+  | .nil, _, _ => by
+    intro r hr
+    simp [Terms.normAt, Terms.formedReads] at hr
+  | .cons t rest, hN, h => by
+    intro r hr
+    simp only [mapTs, Terms.normAt, Terms.formedReads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs t false (fun y hy => hN y (by simp [Frames.occs, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defTs hs rest (fun y hy => hN y (by simp [Frames.occs, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+end
+
+/-- The same, for the reads a relation forms. -/
+theorem defR {F1 F2 : RelFrame σ} {φ : String → Term} (hs : Same F1 F2) :
+    ∀ R : Rel, (∀ y ∈ relNames R, NRT F1 F2 y (φ y)) →
+      (∀ r ∈ (mapR φ R).reads, r.definedIn σ F2 = true) → ∀ r ∈ R.reads, r.definedIn σ F1 = true
+  | .truth1 _ a, hN, h => defR hs a hN h
+  | .truth2 _ a b, hN, h => by
+    intro r hr
+    simp only [mapR, Rel.reads] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defR hs a (fun y hy => hN y (by simp [relNames, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defR hs b (fun y hy => hN y (by simp [relNames, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+  | .cmp _ a b, hN, h => by
+    intro r hr
+    simp only [mapR, Rel.reads, Term.reads, Term.norm] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs a false (fun y hy => hN y (by simp [relNames, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defT hs b false (fun y hy => hN y (by simp [relNames, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+  | .paired a b, hN, h => by
+    intro r hr
+    simp only [mapR, Rel.reads, Term.reads, Term.norm] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs a false (fun y hy => hN y (by simp [relNames, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defT hs b false (fun y hy => hN y (by simp [relNames, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+  | .defined _ a b, hN, h => by
+    intro r hr
+    simp only [mapR, Rel.reads, Term.reads, Term.norm] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs a false (fun y hy => hN y (by simp [relNames, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defT hs b false (fun y hy => hN y (by simp [relNames, hy]))
+        (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+  | .isV t _ _, hN, h => by
+    intro r hr
+    simp only [mapR, Rel.reads, Term.reads, Term.norm] at h hr
+    exact defT hs t false hN h r hr
+  | .unchanged t, hN, h => by
+    intro r hr
+    simp only [mapR, Rel.reads, Term.reads, Term.norm, Term.normAt] at h hr
+    rcases List.mem_append.1 hr with hr | hr
+    · exact defT hs t false hN (fun r' hr' => h r' (List.mem_append.2 (Or.inl hr'))) r hr
+    · exact defT hs t true hN (fun r' hr' => h r' (List.mem_append.2 (Or.inr hr'))) r hr
+  | .bare t, hN, h => by
+    intro r hr
+    simp only [mapR, Rel.reads, Term.reads, Term.norm] at h hr
+    exact defT hs t false hN h r hr
+
+/-! ## Binding a range clause's bound variables -/
+
+theorem lookup_bind_ne {g : RelFrame σ} {x y : String} {z : Int} (h : y ≠ x) :
+    List.lookup y (g.bind x z).bound = List.lookup y g.bound :=
+  lookup_cons_ne h
+
+theorem evalVal_bind (g : RelFrame σ) (x : String) (z : Int) (t : Term) (hx : x ∉ Frames.occ t) :
+    evalVal σ (g.bind x z) t = evalVal σ g t :=
+  Frames.evalVal_agree (g.bind x z) g.bound t fun y hy => lookup_bind_ne (fun he => hx (he ▸ hy))
+
+theorem evalVal_entry_bind (g : RelFrame σ) (x : String) (z : Int) (t : Term) (hx : x ∉ Frames.occ t) :
+    evalVal σ (g.bind x z) (.entry t) = evalVal σ g (.entry t) :=
+  Frames.evalVal_entry_agree (g.bind x z) g.bound t fun y hy => lookup_bind_ne (fun he => hx (he ▸ hy))
+
+theorem typeOf_bind (g : RelFrame σ) (x : String) (z : Int) (t : Term) (hx : x ∉ Frames.occ t) :
+    typeOf σ (g.bind x z).tyOf t = typeOf σ g.tyOf t :=
+  Frames.typeOf_agree (g.bind x z) g.bound t fun y hy => lookup_bind_ne (fun he => hx (he ▸ hy))
+
+theorem not_occ_norm {x : String} {u : Term}
+    (hs : (∃ w, u = .name w) ∨ (∃ w v fl, u = .payload (.name w) v fl)) (h : x ∉ Frames.occ u) (e : Bool) :
+    x ∉ Frames.occ (u.normAt e) := by
+  rcases hs with ⟨w, rfl⟩ | ⟨w, v, fl, rfl⟩ <;> cases e <;> simpa [Term.normAt, Frames.occ] using h
+
+/-- A name other than a bound variable, whose image holds no name the second
+frame binds, is read alike after both frames bind. -/
+theorem nrt_bind {F1 F2 : RelFrame σ} {y x v : String} {u : Term} (z : Int) (h : NRT F1 F2 y u)
+    (hyx : y ≠ x) (hv : v ∉ Frames.occ u) : NRT (F1.bind x z) (F2.bind v z) y u := by
+  have hxy : x ∉ Frames.occ (.name y) := by
+    simp only [Frames.occ, List.mem_singleton]
+    exact fun he => hyx he.symm
+  refine ⟨?_, fun a => ?_, ?_, ?_, fun e => ?_, fun e => ?_, h.shape⟩
+  · rw [tyOf_bind_ne F1 z hyx, typeOf_bind F2 v z u hv]
+    exact h.ty
+  · rw [Frames.readAt_bind F1 x z _ a hxy, Frames.readAt_bind F2 v z u a hv]
+    exact h.rd a
+  · rw [evalVal_bind F1 x z _ hxy, evalVal_bind F2 v z u hv]
+    exact h.val
+  · rw [evalVal_entry_bind F1 x z _ hxy, evalVal_entry_bind F2 v z u hv]
+    exact h.ent
+  · rw [Frames.readAt_bind F1 x z _ false (not_occ_norm (Or.inl ⟨y, rfl⟩) hxy e),
+      Frames.readAt_bind F2 v z _ false (not_occ_norm h.shape hv e)]
+    exact h.nrd e
+  · rw [evalVal_bind F1 x z _ (not_occ_norm (Or.inl ⟨y, rfl⟩) hxy e), evalVal_bind F2 v z _ (not_occ_norm h.shape hv e)]
+    exact h.nval e
+
+theorem readAt_bound (g : RelFrame σ) (x : String) (z : Int) (a : Bool) :
+    readAt σ (g.bind x z) a (.name x) = none := by
+  have hl : List.lookup x (g.bind x z).bound = some z := lookup_cons_eq
+  simp only [readAt, hl]
+
+theorem evalVal_bound (g : RelFrame σ) (x : String) (z : Int) :
+    evalVal σ (g.bind x z) (.name x) = some (.int z) := by
+  have hl : List.lookup x (g.bind x z).bound = some z := lookup_cons_eq
+  simp only [evalVal, hl]
+
+theorem evalVal_entry_bound (g : RelFrame σ) (x : String) (z : Int) :
+    evalVal σ (g.bind x z) (.entry (.name x)) = none := by
+  rw [Frames.evalVal_entry_name, readAt_bound]
+  rfl
+
+theorem tyOf_bound (g : RelFrame σ) (x : String) (z : Int) :
+    (g.bind x z).tyOf x = some (σ.int 64 true) := by
+  have hl : List.lookup x (g.bind x z).bound = some z := lookup_cons_eq
+  simp only [RelFrame.tyOf, hl]
+
+/-- A bound variable is read alike as the bound variable its renaming gives
+it. -/
+theorem nrt_bound (F1 F2 : RelFrame σ) (x v : String) (z : Int) :
+    NRT (F1.bind x z) (F2.bind v z) x (.name v) := by
+  refine ⟨?_, fun a => ?_, ?_, ?_, fun e => ?_, fun e => ?_, Or.inl ⟨v, rfl⟩⟩
+  · show (F1.bind x z).tyOf x = (F2.bind v z).tyOf v
+    rw [tyOf_bound, tyOf_bound]
+  · rw [readAt_bound, readAt_bound]
+    exact Or.inl rfl
+  · rw [evalVal_bound, evalVal_bound]
+  · rw [evalVal_entry_bound, evalVal_entry_bound]
+  · cases e
+    · show RR (readAt σ (F1.bind x z) false (.name x)) (readAt σ (F2.bind v z) false (.name v))
+      rw [readAt_bound, readAt_bound]
+      exact Or.inl rfl
+    · show RR (readAt σ (F1.bind x z) false (.entry (.name x))) (readAt σ (F2.bind v z) false (.entry (.name v)))
+      rw [rel_readAt_entry, rel_readAt_entry, readAt_bound, readAt_bound]
+      exact Or.inl rfl
+  · cases e
+    · show evalVal σ (F1.bind x z) (.name x) = evalVal σ (F2.bind v z) (.name v)
+      rw [evalVal_bound, evalVal_bound]
+    · show evalVal σ (F1.bind x z) (.entry (.name x)) = evalVal σ (F2.bind v z) (.entry (.name v))
+      rw [evalVal_entry_bound, evalVal_entry_bound]
+
+/-! ## A clause read through a route's payload -/
+
+theorem boundsIn_all : ∀ (bs : List Binder) (S : List String), BoundsIn (fun _ => True) (fun _ => True) S bs
+  | [], _ => trivial
+  | _ :: bs, _ =>
+    ⟨⟨⟨trivial, fun _ _ => Or.inr trivial⟩, trivial, fun _ _ => Or.inr trivial⟩, boundsIn_all bs _⟩
+
+/-- A clause holds in the second frame with each name the substitution maps
+replaced, where it holds in the first and each name is read in the first as
+its image is in the second. It is the substitution a routed postcondition
+needs: the clause may read entry versions and `P unchanged`, and no premise
+says that an integer has no measure. -/
+theorem holds_subst {F1 F2 : RelFrame σ} (hs : Same F1 F2) (m : List (String × Term))
+    (hN : ∀ y, NRT F1 F2 y (img m y)) : ∀ s : Stated, Holds σ F1 s → Holds σ F2 (s.substMany m)
+  | .rel R, h => by
+    show evalRel σ F2 (R.substMany m) = some true
+    rw [substR_eq_map, ← simRel_of (ownedSim hs) R (Or.inr trivial) (fun y _ => (hN y).toSim hs)]
+    exact h
+  | .range cl, h => by
+    show holdsFrom σ (callerClause m cl) F2 (callerClause m cl).binders
+    rw [callerClause_binders]
+    have h' : holdsFrom σ cl F1 cl.binders := h
+    revert h'
+    refine walk_of (A := fun F1 F2 φ y => NRT F1 F2 y (φ y)) (Fr := Same) (Ok := fun _ => True)
+      (TOk := fun _ => True) (D := fun p q => p → q)
+      (fun _ _ x v z h => h.bind x v z)
+      (fun F1 F2 _ x v z hφ => nrt_congr hφ (nrt_bound F1 F2 x v z))
+      (fun _ _ _ _ _ _ z h hyx hv => nrt_bind z h hyx hv)
+      (fun _ _ _ _ _ he h => nrt_congr he.symm h)
+      (fun _ _ _ t hF _ hA => (sim_of (ownedSim hF) t (Or.inr trivial) (fun y hy => (hA y hy).toSim hF)).1)
+      (fun _ _ _ _ h hp => by
+        obtain ⟨lo, hi, h1, h2, hz⟩ := hp
+        exact ⟨lo, hi, h1, h2, fun z hl hh => h z (hz z hl hh)⟩)
+      m cl (callerClause m cl) _ ?_ cl.binders [] (usedOf (avoidOf m) cl) [] F1 F2
+      (boundsIn_all cl.binders []) (fun b hb => hb) (fun y hy => Or.inr hy) (fun w hw => hw)
+      (fun y w hw => (img_names m y w hw).imp id Or.inl) (fun y _ _ => hN y) hs rfl
+    intro F1 F2 hs hA Hc
+    have hNR : ∀ R ∈ cl.guards ++ cl.concl, ∀ y ∈ relNames R, NRT F1 F2 y (comp m
+        (renameBinders (avoidOf m) [] (usedOf (avoidOf m) cl) cl.binders).2 y) :=
+      fun R hR y hy => hA y (used_guard hR hy) (Or.inr trivial)
+    have hrel : ∀ R ∈ cl.guards ++ cl.concl, evalRel σ F1 R = evalRel σ F2 (mapR (comp m
+        (renameBinders (avoidOf m) [] (usedOf (avoidOf m) cl) cl.binders).2) R) :=
+      fun R hR => simRel_of (ownedSim hs) R (Or.inr trivial) (fun y hy => (hNR R hR y hy).toSim hs)
+    rw [callerClause_guards, callerClause_concl]
+    intro r2 hr2 hdef hg
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hr2
+    have hrin : r ∈ cl.guards ++ cl.concl := List.mem_append.2 (Or.inr hr)
+    rw [← hrel r hrin]
+    refine Hc r hr ?_ ?_
+    · intro t ht
+      rcases List.mem_append.1 ht with ht | ht
+      · obtain ⟨g, hgm, htg⟩ := List.mem_flatMap.1 ht
+        have hgin : g ∈ cl.guards ++ cl.concl := List.mem_append.2 (Or.inl hgm)
+        exact defR hs g (hNR g hgin)
+          (fun s hs' => hdef s (List.mem_append.2 (Or.inl (List.mem_flatMap.2
+            ⟨_, List.mem_map.2 ⟨g, hgm, rfl⟩, hs'⟩)))) t htg
+      · exact defR hs r (hNR r hrin) (fun s hs' => hdef s (List.mem_append.2 (Or.inr hs'))) t ht
+    · intro g hgm
+      rw [hrel g (List.mem_append.2 (Or.inl hgm))]
+      exact hg _ (List.mem_map.2 ⟨g, hgm, rfl⟩)
+
+/-! ## The two kinds of name a routed postcondition reads -/
+
+/-- A name the two frames give one root. -/
+theorem nrt_same {F1 F2 : RelFrame σ} (hs : Same F1 F2) {y : String}
+    (hb : List.lookup y F1.bound = List.lookup y F2.bound) (hl : F1.lookup y = F2.lookup y) :
+    NRT F1 F2 y (.name y) := by
+  have hc : ∀ a, constRead σ F1 a y = constRead σ F2 a y := by
+    intro a
+    simp only [constRead, hs.entry, hs.now]
+  have hr : ∀ a, readAt σ F1 a (.name y) = readAt σ F2 a (.name y) := by
+    intro a
+    simp only [readAt, hb, hl, hc]
+  have hv : evalVal σ F1 (.name y) = evalVal σ F2 (.name y) := by
+    simp only [evalVal, hb, hl, hc]
+  have he : evalVal σ F1 (.entry (.name y)) = evalVal σ F2 (.entry (.name y)) := by
+    rw [Frames.evalVal_entry_name, Frames.evalVal_entry_name, hr true]
+  refine ⟨?_, fun a => Or.inl (hr a), hv, he, fun e => ?_, fun e => ?_, Or.inl ⟨y, rfl⟩⟩
+  · simp only [typeOf, RelFrame.tyOf, hb, hl]
+  · cases e
+    · exact Or.inl (hr false)
+    · show RR (readAt σ F1 false (.entry (.name y))) (readAt σ F2 false (.entry (.name y)))
+      rw [rel_readAt_entry, rel_readAt_entry, hr true]
+      exact Or.inl rfl
+  · cases e
+    · exact hv
+    · exact he
+
+theorem readAt_root {F : RelFrame σ} {x : String} {e : RootEntry σ} (hb : List.lookup x F.bound = none)
+    (hl : F.lookup x = some e) (a : Bool) : readAt σ F a (.name x) = some (.held e.root e.held, e.ty, false) := by
+  simp only [readAt, hb, hl]
+
+theorem held_part_value {r : Root} {h : Held} {i : Nat} {pre : Path} {c : Cursor}
+    (hp : (Cursor.held r h).part i pre = some c) : ∃ w, c = .value w := by
+  cases h with
+  | owned v =>
+    simp only [Cursor.part] at hp
+    obtain ⟨w, -, hw⟩ := rel_map_some hp
+    exact ⟨w, hw.symm⟩
+  | ref p => simp [Cursor.part] at hp
+  | range b es => simp [Cursor.part] at hp
+
+theorem payload_ownedAt {v fl : String} {r : Root} {h : Held} {ty0 ty : σ.Ty} {e0 e : Bool} {c : Cursor}
+    {w : Owned} (hp : stepPayload σ v fl (.held r h, ty0, e0) = some (c, ty, e)) (hc : c.value? = some w) :
+    OwnedAt c w := by
+  have hp' := hp
+  rw [stepPayload_eq] at hp'
+  simp only [partStep] at hp'
+  obtain ⟨⟨k, t'⟩, -, h2⟩ := rel_bind_some hp'
+  obtain ⟨c', hc', h3⟩ := rel_map_some h2
+  simp only [Prod.mk.injEq] at h3
+  obtain ⟨rfl, -, -⟩ := h3
+  obtain ⟨w', rfl⟩ := held_part_value hc'
+  have : w' = w := Option.some.inj hc
+  subst this
+  exact Or.inl rfl
+
+/-- A root holding the payload field the second frame's payload read gives
+is read alike as that read. -/
+theorem nrt_payload {F1 F2 : RelFrame σ} {y x v fl : String} {r : Root} {w : Owned} {ty : σ.Ty}
+    {e : RootEntry σ} {c : Cursor}
+    (hb1 : List.lookup y F1.bound = none) (hl1 : F1.lookup y = some ⟨y, r, .owned w, ty⟩)
+    (hb2 : List.lookup x F2.bound = none) (hl2 : F2.lookup x = some e)
+    (hp : stepPayload σ v fl (.held e.root e.held, e.ty, false) = some (c, ty, false))
+    (hc : c.value? = some w) : NRT F1 F2 y (.payload (.name x) v fl) := by
+  have hown : OwnedAt c w := payload_ownedAt hp hc
+  have hheld : OwnedAt (.held r (.owned w)) w := Or.inr ⟨r, rfl⟩
+  have hp1 : stepPayload σ v fl (.held e.root e.held, e.ty, true) = some (c, ty, true) := by
+    rw [rel_stepPayload_flagFree σ v fl, hp] <;> rfl
+  have r1 : ∀ a, readAt σ F1 a (.name y) = some (.held r (.owned w), ty, false) :=
+    fun a => readAt_root hb1 hl1 a
+  have r2 : ∀ a, readAt σ F2 a (.payload (.name x) v fl) = some (c, ty, false) := by
+    intro a
+    rw [rel_readAt_payload, readAt_root hb2 hl2 a]
+    exact hp
+  have r1e : readAt σ F1 false (.entry (.name y)) = some (.held r (.owned w), ty, true) := by
+    rw [rel_readAt_entry, r1 true] <;> rfl
+  have r2e : readAt σ F2 false (.payload (.entry (.name x)) v fl) = some (c, ty, true) := by
+    rw [rel_readAt_payload, rel_readAt_entry, readAt_root hb2 hl2 true]
+    exact hp1
+  have hval : ∀ {o : Option (ReadSoFar σ)} {c' : Cursor} {k : Bool}, o = some (c', ty, k) → c'.value? = some w →
+      relValueOf o = some (Val.ofOwned w) := by
+    intro o c' k ho hv
+    rw [ho]
+    show (c'.value?).map Val.ofOwned = some (Val.ofOwned w)
+    simp [hv]
+  have v1 : evalVal σ F1 (.name y) = some (Val.ofOwned w) := by
+    simp only [evalVal, hb1, hl1]
+  have v1e : evalVal σ F1 (.entry (.name y)) = some (Val.ofOwned w) := by
+    rw [Frames.evalVal_entry_name]
+    exact hval (r1 true) rfl
+  have v2 : evalVal σ F2 (.payload (.name x) v fl) = some (Val.ofOwned w) := by
+    rw [rel_evalVal_payload]
+    exact hval (r2 false) hc
+  have v2e : evalVal σ F2 (.entry (.payload (.name x) v fl)) = some (Val.ofOwned w) := by
+    rw [rel_evalVal_entry_payload]
+    exact hval (r2 true) hc
+  have v2n : evalVal σ F2 (.payload (.entry (.name x)) v fl) = some (Val.ofOwned w) := by
+    rw [rel_evalVal_payload]
+    exact hval r2e hc
+  refine ⟨?_, fun a => ?_, v1.trans v2.symm, v1e.trans v2e.symm, fun e' => ?_, fun e' => ?_,
+    Or.inr ⟨x, v, fl, rfl⟩⟩
+  · have hp' := hp
+    rw [stepPayload_eq] at hp'
+    obtain ⟨k, hk⟩ := partStep_ty hp'
+    have hpf := selPayload_ty hk
+    have ht1 : F1.tyOf y = some ty := by simp only [RelFrame.tyOf, hb1, hl1]
+    have ht2 : F2.tyOf x = some e.ty := by simp only [RelFrame.tyOf, hb2, hl2]
+    rw [ht1]
+    show some ty = (F2.tyOf x).bind fun t => (σ.payloadField t v fl).map (·.2)
+    rw [ht2]
+    simp [hpf]
+  · rw [r1 a, r2 a]
+    exact Or.inr ⟨_, c, ty, false, w, rfl, rfl, hheld, hown⟩
+  · cases e'
+    · show RR (readAt σ F1 false (.name y)) (readAt σ F2 false (.payload (.name x) v fl))
+      rw [r1 false, r2 false]
+      exact Or.inr ⟨_, c, ty, false, w, rfl, rfl, hheld, hown⟩
+    · show RR (readAt σ F1 false (.entry (.name y))) (readAt σ F2 false (.payload (.entry (.name x)) v fl))
+      rw [r1e, r2e]
+      exact Or.inr ⟨_, c, ty, true, w, rfl, rfl, hheld, hown⟩
+  · cases e'
+    · show evalVal σ F1 (.name y) = evalVal σ F2 (.payload (.name x) v fl)
+      exact v1.trans v2.symm
+    · show evalVal σ F1 (.entry (.name y)) = evalVal σ F2 (.payload (.entry (.name x)) v fl)
+      exact v1e.trans v2n.symm
 
 /-! ## The two conjuncts of `OwedInstancesHold` -/
 
