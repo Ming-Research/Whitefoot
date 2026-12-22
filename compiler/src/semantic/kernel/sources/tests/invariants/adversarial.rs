@@ -302,3 +302,24 @@ fn a_range_type_invariant_holds_from_the_entry_as_a_clause() {
         );
     });
 }
+
+/// An enum both of whose variants hold a `Leaf`, handed to a call: the call
+/// owes `Leaf`'s one invariant once for each variant.
+const SIDES: &str = "enum Sides {\n  Left(leaf: Leaf);\n  Right(leaf: Leaf);\n}\n\nfn need(sides: Sides) -> r: unit pure {\n  return unit;\n}\n\nfn caller(sides: Sides) -> r: unit pure {\n  need(sides: sides);\n  return unit;\n}\n";
+
+/// [REL-3, INV-2] one invariant owed at one call through two paths is two
+/// obligations, and each has its own key.
+#[test]
+fn an_invariant_owed_through_two_payloads_has_two_keys() {
+    let items = format!("{LEAVES}{SIDES}");
+    with_sources_of(&items, "caller", &mut proved(), |kept, _, sources| {
+        let records = records_of(kept, RecordKind::CarriedRequirement);
+        let [left, right] = records.as_slice() else {
+            panic!("one record for each variant: {records:?}");
+        };
+        assert_ne!(
+            sources.keys[*left as usize], sources.keys[*right as usize],
+            "the two variants' obligations"
+        );
+    });
+}
