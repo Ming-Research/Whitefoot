@@ -9378,16 +9378,20 @@ def tree : Nat → Owned → Bool
   | k + 1, .agg _ _ ps => ps.toList.all fun p => p.all (tree k)
   | _, _ => false
 
+def isPair : T → Bool
+  | .pair => true
+  | _ => false
+
 /-- `pair` is here the type of the trees, whose elements are its parts. -/
 def nest : StateSetting :=
   { cx with
     toRelSetting := { cx.toRelSetting with
-      field := fun t f => if t = T.pair then none else tField t f
-      element := fun t => if t = T.pair then some T.pair else tElement t
-      slotsPath := fun t => if t = T.pair then [] else tSlotsPath t
-      slot := fun t w z => if t = T.pair then (if 0 ≤ z ∧ z.toNat < w.partCount then some z.toNat else none)
+      field := fun t f => if isPair t then none else tField t f
+      element := fun t => if isPair t then some T.pair else tElement t
+      slotsPath := fun t => if isPair t then [] else tSlotsPath t
+      slot := fun t w z => if isPair t then (if 0 ≤ z ∧ z.toNat < w.partCount then some z.toNat else none)
         else tSlot t w z }
-    typed := fun w t => if t = T.pair then tree 4 w else cxTyped w t }
+    typed := fun w t => if isPair t then tree 4 w else cxTyped w t }
 
 def leaf (tag : Nat) : Owned := .agg false tag .nil
 def node (ps : List Owned) : Owned := .agg false 0 (Parts.ofList (ps.map some))
