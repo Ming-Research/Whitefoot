@@ -97,11 +97,12 @@ private def tailRoots (localSet : Bool) :=
 
 The caller owns a map whose entries hold key sets and two further sets. It
 selects entries by `set` and passes them to function 1. Each pair of guards
-changes only `set`, which no comparison but `argSetsApart` reads. -/
+changes only `set`, which no comparison but `argSetsApart` reads. The
+derivation grants the variant facts a payload's formation asks [REF-1]. -/
 
 private def argSets (set : RPlace Ty) (call : Ev Ty) (params : List (String × Ty × BindMode))
     (row : List RowEntry) : Bool :=
-  refArgsApart table (fun _ _ _ => false)
+  refArgsApart table (fun _ _ q => match q with | .variant .. => true | _ => false)
     [{ params := [("map", Ty.prelude "ConcurrentHashMap" [keySetTy], .own), ("keys", keySetTy, .own),
                   ("other", keySetTy, .own)]
        locals := [("picked", Ty.prelude "Entries" [keySetTy], .ref)]

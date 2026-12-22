@@ -2088,19 +2088,6 @@ def RowRun.preparedAt (d : RowRun C P Ty) (pre : List (Ev Ty)) (fn : Nat)
   ∃ source prepared, d.snapshot start = some source ∧ d.snapshot stop = some prepared ∧
     preparedRefsMatch d.context (d.R.val d.m d.f) d.f.act args source prepared = true
 
-/-- The two static length accesses after evaluating the address and
-the equality checked at the corresponding machine positions [OP-10]. -/
-def RowRun.takeAddresses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
-    (dest : String) : Prop :=
-  let a := d.captures pre
-  let skip := (resolveAccesses d.context a.input p).length
-  let first := a.accesses + skip
-  let words := (evAccesses d.context a.input a.index (.pop p dest)).drop skip
-  let len := wordRead (resolve a.input p) p Layout.len
-  words[0]? = some len ∧ words[4]? = some { len with kind := .write } ∧
-  ∃ read write, (RowEvent.accesses d.events)[first]? = some read ∧
-    (RowEvent.accesses d.events)[first + 4]? = some write ∧ read.place = write.place
-
 /-- The binding written at offset `i` of the final batch. Every binder
 uses the incoming snapshot for both the selection and the key sets it
 depends on, even after a write to the same name. -/
@@ -2176,8 +2163,7 @@ def RowPrefixPositions : Prop :=
     (∀ x : RowAccess d.toRowRun, (∃ pre e sa, x.atEvent pre e sa) ∧
       ∀ pre e sa, x.atEvent pre e sa → x.positionFacts sa) ∧
     (∀ pre fn args writes dest post, d.node.evs = pre ++ .call fn args writes dest true :: post →
-      d.preparedAt pre fn args writes dest) ∧
-    (∀ pre p dest post, d.node.evs = pre ++ .pop p dest :: post → d.takeAddresses pre p dest)
+      d.preparedAt pre fn args writes dest)
 
 /-- Part 5c4c2. Include the lookup before a name's first binding. -/
 def RowPrefixBindings : Prop :=
@@ -2385,8 +2371,8 @@ each earlier access:
   every descriptor word the selection reads as it was, because the holder of
   the written place survived them [SET-1, REF-2];
 - an end take's last-slot consumption and length write are `RowPopShares`'s,
-  which asks no such selection: their address is the one the take's first
-  read saved at the event boundary (`takeAddresses`);
+  which asks no such selection: both are at the window the take's first
+  length read resolved at the event boundary (`RowPrefixWindows`);
 - an exchange's second write: both reads leave the store as it is, and the
   argument premise (`exchangeKept`, the part of [OP-11]'s exclusion of a
   possible ancestor that a run needs) keeps valid across the first write the
@@ -2432,7 +2418,7 @@ range base. Separation from the filled slots alone only protects against the
 consumption. The proof needs to connect the static survival answer to these
 stronger protections without using `RowInvalidationSound`. Both accesses are
 at the window the take's first length read resolved at the event boundary
-(`takeAddresses`), so the statement asks no selection of the access's own
+(`RowPrefixWindows`), so the statement asks no selection of the access's own
 location in the store before it. The result binding is written after the
 length, so a window under that binding is shortened before it is replaced. -/
 def RowPopShares : Prop :=
@@ -2474,7 +2460,6 @@ covers: it stays with `RowInvalidationSound`. -/
 def RowCoversApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
-    ¬ BindsRoot (.binding d.f.act h.name) x.added →
     RowSelected d.toRowRun h x.before x.prior w → x.SharesCover h →
     keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true
 

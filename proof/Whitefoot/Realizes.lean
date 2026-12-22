@@ -2568,7 +2568,7 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
 
 /-- Events whose accesses must agree across different snapshots. -/
 def Ev.checksSavedSelections : Ev Ty → Bool
-  | .pop .. | .call _ _ _ _ true | .swap .. => true
+  | .call _ _ _ _ true | .swap .. => true
   | _ => false
 
 def sameAccessPlace (accs : List Access) (i j : Nat) : Bool :=
@@ -2576,21 +2576,18 @@ def sameAccessPlace (accs : List Access) (i j : Nat) : Bool :=
   | some first, some later => first.place == later.place
   | _, _ => false
 
-/-- The two length accesses of a take use one window, the first read
-and the write that follows the consumption [OP-10]. An
-exchange writes the places its two operands read [OP-11]. Each
+/-- An exchange writes the places its two operands read [OP-11]. Each
 self-tail call ends with one temporary write per argument. Resolve its
 references just before these writes and check what they leave [FN-10],
-even if a later event overwrites the temporaries. -/
+even if a later event overwrites the temporaries. A take needs no such
+check: its length write names its place after the consumption, which leaves
+the window it resolves to as it was (`RowPrefixWindows`) [OP-10]. -/
 def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) (accs : List Access) : AState Ty → Nat → Nat → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | a, k, n, e :: es =>
     let stop := n + (evAccesses c a k e).length
     let ok := match e with
-      | .pop base _ =>
-        let first := n + (resolveAccesses c a base).length
-        sameAccessPlace accs first (first + 4)
       | .swap p q =>
         let first := n + (resolveAccesses c a p).length + (resolveAccesses c a q).length
         sameAccessPlace accs first (first + 2) && sameAccessPlace accs (first + 1) (first + 3)
@@ -3036,9 +3033,9 @@ def writesMatchSources {P : Type} (c : Ctx Ty) (before : Nat → Option Store) (
     (st0 : AState Ty) (evs : List (Ev Ty)) (ctl : Control P) : Bool :=
   writesMatchSourcesFrom c before accs ctl 0 0 st0 evs
 
-/-- Whether what a step leaves is what its node gives: each take uses one
-window, each exchange keeps its destinations, and each preparation keeps
-its arguments (`eventSelectionsMatch`),
+/-- Whether what a step leaves is what its node gives: each exchange keeps
+its destinations and each preparation keeps its arguments
+(`eventSelectionsMatch`),
 the references it writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
 (`boundRefsHeld`) with the key sets its holder records (`boundSelectorsCovered`),
