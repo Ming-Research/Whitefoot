@@ -3156,5 +3156,191 @@ theorem sourceAt_of_targetAt {t : State σ} {v v' : SValuation} {memo : List (St
       · exact Or.inl (List.isEmpty_iff.1 h)
       · exact Or.inr (Option.isNone_iff_eq_none.1 h)
 
+/-! ### The inputs a selection adds
+
+Each input a map names is a node of its own, made under a name no node has,
+so a batch over the inputs gives each its own content. -/
+
+/-- The inputs `is` of a map over `t`: no two have one name, and each names a
+node of `t` that `t0`, the state the reads began from, does not have. -/
+structure InputsOf (t0 t : State σ) (is : List ReadInput) : Prop where
+  distinct : (is.map (·.name)).Nodup
+  new : ∀ i ∈ is, t.has i.name = true ∧ t0.has i.name = false
+
+theorem InputsOf.nil (t0 t : State σ) : InputsOf t0 t [] := ⟨List.nodup_nil, fun _ h => nomatch h⟩
+
+theorem InputsOf.grow {t0 t t' : State σ} {is : List ReadInput} (h : InputsOf t0 t is) (hg : Grow t t') :
+    InputsOf t0 t' is :=
+  ⟨h.distinct, fun i hi => ⟨hg.has (h.new i hi).1, (h.new i hi).2⟩⟩
+
+theorem InputsOf.add {t0 t : State σ} {is : List ReadInput} (h : InputsOf t0 t is) (h0 : Grow t0 t)
+    (base x : String) (b : Bool) (k : NodeKind) (ty : σ.Ty) :
+    InputsOf t0 (t.addNode (t.unused base) k ty) (⟨t.unused base, x, b⟩ :: is) := by
+  have hf : t.has (t.unused base) = false := (unused_apart t base []).2.1
+  refine ⟨?_, ?_⟩
+  · rw [List.map_cons, List.nodup_cons]
+    refine ⟨fun hm => ?_, h.distinct⟩
+    obtain ⟨i, hi, he⟩ := List.mem_map.1 hm
+    have he' : i.name = t.unused base := he
+    have hh := (h.new i hi).1
+    rw [he', hf] at hh
+    cases hh
+  · intro i hi
+    rcases List.mem_cons.1 hi with rfl | hi
+    · refine ⟨has_of_node? (addNode_node?_self t (t.unused base) k ty hf), ?_⟩
+      show t0.has (t.unused base) = false
+      cases hq : t0.has (t.unused base) with
+      | false => rfl
+      | true =>
+        have hh := h0.has hq
+        rw [hf] at hh
+        cases hh
+    · refine ⟨has_of_sub (st := t) (fun n hn => ?_) (h.new i hi).1, (h.new i hi).2⟩
+      rw [addNode_nodes t _ k ty hf]
+      exact List.mem_cons_of_mem _ hn
+
+theorem mapLeg_inputs {t0 t : State σ} {m : ReadMap} {x ref : String} {tg : RefTarget} {target : σ.Ty}
+    {atEntry activation : Bool} {ver name : String} (hk : NameFree t (legKey t activation name ver tg.path))
+    (h0 : Grow t0 t) (h : InputsOf t0 t m.inputs) :
+    InputsOf t0 (t.mapLeg m x ref tg target atEntry activation ver name).1
+      (t.mapLeg m x ref tg target atEntry activation ver name).2.1.inputs := by
+  have hg := (mapLeg_grow (m := m) (x := x) (ref := ref) (target := target) (atEntry := atEntry) hk).1
+  revert hg
+  unfold State.mapLeg
+  dsimp only
+  split
+  · exact fun _ => h
+  · split
+    · exact fun _ => h
+    · split
+      · exact fun _ => h.add h0 _ _ _ _ _
+      · split
+        · exact fun hg => h.grow hg
+        · split
+          · exact fun hg => h.grow hg
+          · split
+            · exact fun hg => h.grow hg
+            · exact fun hg => h.grow hg
+
+theorem mapSelections_inputs {t0 t : State σ} {m : ReadMap} {x ref : String} {tg : RefTarget}
+    {entry : Option (String × String)} {name : String} {activation : Bool}
+    (hk : ∀ t' ver, Grow t t' → t.rootVer tg.root = some ver → NameFree t' (legKey t' activation name ver tg.path))
+    (hke : ∀ t', Grow t t' → ∀ e, entry = some e → NameFree t' (legKey t' activation e.2 e.1 tg.path))
+    (h0 : Grow t0 t) (h : InputsOf t0 t m.inputs) :
+    InputsOf t0 (t.mapSelections m x ref tg entry name activation).1
+      (t.mapSelections m x ref tg entry name activation).2.inputs := by
+  cases hr : t.rootVer tg.root with
+  | none =>
+    unfold State.mapSelections
+    rw [hr]
+    exact h
+  | some ver =>
+  cases ht : (t.tyOf (t.canon ref)).bind σ.referent with
+  | none =>
+    unfold State.mapSelections
+    rw [hr, ht]
+    exact h
+  | some target =>
+  rw [mapSelections_eq hr ht]
+  have h1 := mapLeg_inputs (x := x) (ref := ref) (target := target) (atEntry := false)
+    (hk t ver (Grow.refl t) hr) h0 h
+  obtain ⟨g1, _⟩ := mapLeg_grow (m := m) (x := x) (ref := ref) (target := target) (atEntry := false)
+    (hk t ver (Grow.refl t) hr)
+  dsimp only
+  generalize t.mapLeg m x ref tg target false activation ver name = l1 at g1 h1 ⊢
+  have h2 : ∀ l2, l2 = (match entry with
+        | none => (l1.1, l1.2.1, none)
+        | some e => l1.1.mapLeg l1.2.1 x ref tg target true activation e.1 e.2) →
+      InputsOf t0 l2.1 l2.2.1.inputs := by
+    rintro l2 rfl
+    cases entry with
+    | none => exact h1
+    | some e => exact mapLeg_inputs (hke l1.1 g1 e rfl) (h0.trans g1) h1
+  generalize hl2 : (match entry with
+        | none => (l1.1, l1.2.1, none)
+        | some e => l1.1.mapLeg l1.2.1 x ref tg target true activation e.1 e.2) = l2
+  have h2 := h2 l2 hl2.symm
+  have g3 : ∀ l3 : State σ × Option String, l3 =
+      (if (tg.capture == .plain || (l1.2.2.isNone && l2.2.2.isNone)) = true then (l2.1, none)
+        else (l2.1.addValue (l2.1.unused ("length " ++ ref)) (.extent (l2.1.canon ref)) (σ.int 64 false),
+          some (l2.1.unused ("length " ++ ref)))) → Grow l2.1 l3.1 := by
+    rintro l3 rfl
+    split
+    · exact Grow.refl _
+    · exact grow_addValue (nameFree_prefix l2.1 "length " ref (by decide)) _ _
+  exact (h2.grow (g3 _ rfl)).grow (((guardRead_grow _ _ _).trans (guardRead_grow _ _ _)).trans
+    (guardRead_grow _ _ _))
+
+theorem alternativeStep_inputs {t0 : State σ} (t : State σ) (ts : List RefTarget) (x ref : String) (ty : σ.Ty)
+    (entryVers : String → Option String) (acc : State σ × ReadMap) (atEntry : Bool)
+    (h0 : Grow t0 acc.1) (h : InputsOf t0 acc.1 acc.2.inputs) :
+    InputsOf t0 (alternativeStep t ts x ref ty entryVers acc atEntry).1
+      (alternativeStep t ts x ref ty entryVers acc atEntry).2.inputs := by
+  rcases alternativeStep_cases t ts x ref ty entryVers acc atEntry with e | ⟨e, _⟩
+  · rw [e]
+    exact h
+  · rw [e]
+    exact h.add h0 _ _ _ _ _
+
+theorem mapAlternatives_inputs {t0 : State σ} (t : State σ) (m : ReadMap) (x ref : String)
+    (entryVers : String → Option String) (h0 : Grow t0 t) (h : InputsOf t0 t m.inputs) :
+    InputsOf t0 (t.mapAlternatives m x ref entryVers).1 (t.mapAlternatives m x ref entryVers).2.inputs := by
+  cases ha : t.hasAlternatives ref with
+  | false =>
+    unfold State.mapAlternatives
+    rw [ha]
+    exact h
+  | true =>
+  cases ht : (t.tyOf (t.canon ref)).bind σ.referent with
+  | none =>
+    unfold State.mapAlternatives
+    rw [ha, ht]
+    exact h
+  | some target =>
+  rw [mapAlternatives_eq ha ht]
+  dsimp only
+  generalize (if (t.targetsOf t.nodes.length ref).all (·.capture != .plain) = true then σ.projectionTy target
+    else target) = ty
+  generalize t.targetsOf t.nodes.length ref = ts
+  obtain ⟨g1, _⟩ := alternativeStep_grow t ts x ref ty entryVers (t, m) false
+  have h1 := alternativeStep_inputs t ts x ref ty entryVers (t, m) false h0 h
+  generalize alternativeStep t ts x ref ty entryVers (t, m) false = a1 at g1 h1 ⊢
+  have h2 := alternativeStep_inputs t ts x ref ty entryVers a1 true (h0.trans g1) h1
+  generalize alternativeStep t ts x ref ty entryVers a1 true = a at h2 ⊢
+  split
+  · exact h2
+  · exact (h2.grow (grow_addNode (nameFree_prefix a.1 "length " ref (by decide)) _ _)).grow
+      (guardRead_grow _ _ _)
+
+theorem lookup_inputs (g : ReadInput → Option Held) : ∀ (is : List ReadInput), (is.map (·.name)).Nodup →
+    ∀ i ∈ is, (is.map fun i => (i.name, g i)).lookup i.name = some (g i)
+  | [], _, _, h => nomatch h
+  | j :: is, hd, i, h => by
+    rw [List.map_cons, List.nodup_cons] at hd
+    rw [List.map_cons, List.lookup_cons]
+    rcases List.mem_cons.1 h with rfl | h
+    · rw [beq_self_eq_true]
+    · have hne : (i.name == j.name) = false :=
+        beq_eq_false_iff_ne.2 fun he => hd.1 (List.mem_map.2 ⟨i, h, he⟩)
+      rw [hne]
+      exact lookup_inputs g is hd.2 i h
+
+/-- The batch of a map gives each of its inputs that input's content. -/
+theorem batch_lookup {t0 t : State σ} {m : ReadMap} (h : InputsOf t0 t m.inputs) (f : RelFrame σ.toRelSetting)
+    {i : ReadInput} (hi : i ∈ m.inputs) : (m.batch σ f).lookup i.name = some (i.content σ f) :=
+  lookup_inputs (fun i => i.content σ f) m.inputs h.distinct i hi
+
+/-- The batch of a map gives no node of the state the reads began from. -/
+theorem batch_lookup_none {t0 t : State σ} {m : ReadMap} (h : InputsOf t0 t m.inputs)
+    (f : RelFrame σ.toRelSetting) {y : String} (hy : t0.has y = true) : (m.batch σ f).lookup y = none := by
+  cases hl : (m.batch σ f).lookup y with
+  | none => rfl
+  | some o =>
+    obtain ⟨i, hi, he⟩ := List.mem_map.1 (mem_of_lookup _ hl)
+    have he' : i.name = y := congrArg Prod.fst he
+    have hh := (h.new i hi).2
+    rw [he', hy] at hh
+    cases hh
+
 end StateProof
 end Kernel
