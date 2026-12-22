@@ -150,13 +150,15 @@ EdgeActsCovered L8 open
 
 # #1685 StateProof/Header/: the parts of a loop's header.
 # `headerCoversEveryIteration_of` (StateProof/Header.lean) proves
-# HeaderCoversEveryIteration from HeaderExtends and the last four; the first
+# HeaderCoversEveryIteration from HeaderExtends, HeaderBinderCovered and the last three; the first
 # is what HeaderIterationsKept takes of the overlay
 HeaderOverlayObserved L8 open
 HeaderIterationsKept L8 open
 HeaderSummariesAgree L8 open
-HeaderBinderCovered L8 proved headerBinderCovered
 HeaderInvariantsCovered L8 open
+
+# #1745 StateProof/Header/Binder.lean
+HeaderBinderCovered L8 proved headerBinderCovered
 
 # #1211 StateProof/Described.lean: a symbolic code that describes the machine covers
 # every ready strand of every execution, where a step stays covered

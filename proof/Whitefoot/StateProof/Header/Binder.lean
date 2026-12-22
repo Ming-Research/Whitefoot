@@ -39,14 +39,12 @@ theorem readComponent_code : ∃ f : Char → List Char, (∀ x, (readComponent 
     (∀ c, ∃ d t, f c = d :: t ∧ d ≠ '.' ∧ d ≠ '@' ∧ d ≠ '[') ∧
     ∀ c c' r r', f c ++ r = f c' ++ r' → c = c' ∧ r = r' := by
   refine ⟨_, fun x => String.toList_ofList, fun c => ?_, fun c c' r r' h => ?_⟩
-  · dsimp only
-    split
+  · split
     all_goals refine ⟨_, _, rfl, ?_, ?_, ?_⟩
     all_goals first
       | decide
       | assumption
-  · dsimp only at h
-    split at h <;> split at h <;> simp_all
+  · split at h <;> split at h <;> simp_all
 
 theorem code_inj {f : Char → List Char} (hd : ∀ c, ∃ d t, f c = d :: t ∧ d ≠ '.' ∧ d ≠ '@' ∧ d ≠ '[')
     (hi : ∀ c c' r r', f c ++ r = f c' ++ r' → c = c' ∧ r = r') {r : List Char}
@@ -90,17 +88,19 @@ theorem pathKey_head : ∀ p : SPath, (SPath.key p).toList = [] ∧ p = [] ∨
     have h3 : "[".toList = ['['] := by decide
     cases s with
     | field f =>
-      refine ⟨'.', _, ?_, Or.inl rfl⟩
+      refine ⟨'.', (readComponent f).toList ++ (p.map SStep.key).flatMap String.toList, ?_, Or.inl rfl⟩
       unfold SStep.key
       rw [String.toList_append, h1]
       rfl
     | payload v f =>
-      refine ⟨'@', _, ?_, Or.inr (Or.inl rfl)⟩
+      refine ⟨'@', (readComponent v).toList ++ ".".toList ++ (readComponent f).toList ++
+        (p.map SStep.key).flatMap String.toList, ?_, Or.inr (Or.inl rfl)⟩
       unfold SStep.key
       rw [String.toList_append, String.toList_append, String.toList_append, h2]
       rfl
     | index i =>
-      refine ⟨'[', _, ?_, Or.inr (Or.inr rfl)⟩
+      refine ⟨'[', (readComponent i).toList ++ "]".toList ++ (p.map SStep.key).flatMap String.toList, ?_,
+        Or.inr (Or.inr rfl)⟩
       unfold SStep.key
       rw [String.toList_append, String.toList_append, h3]
       rfl
@@ -153,7 +153,7 @@ theorem readKey_has {st : State σ} (w : WF st) {ver : String} (h : st.has (st.r
     dsimp only at h ⊢
     split
     · next hc =>
-      rw [if_pos hc, (unused_apart st _ []).2.1] at h
+      rw [ite_eq_left hc, (unused_apart st _ []).2.1] at h
       cases h
     · rfl
   obtain ⟨n, hn, he⟩ := node_of_has h
@@ -253,7 +253,7 @@ theorem readVer_whole (hl : StateLaws σ) {st : State σ} (w : WF st) {a : Arriv
       | none =>
         have he : st.addValue (st.readKey ver []) (.read ver (SPath.canonical [] st.canon)) ty' = st := by
           unfold State.addValue
-          rw [if_pos hh]
+          rw [ite_eq_left hh]
         dsimp only
         rw [he]
         exact ⟨Kept.refl st, fun _ hf => Or.inl hf⟩
@@ -576,10 +576,14 @@ theorem not_summarized {st : State σ} {h : HeaderInfo} {v : SValuation} {a : Ar
     subst he'
     unfold summaryAgreement at hs
     have h1 := List.all_eq_true.1 hs (r', ts) hm
+    clear hs hh
     dsimp only [Id.run, pure, bind] at h1
     simp only [hp, ho, targetAt_owned] at h1
     repeat' split at h1
-    all_goals simp_all
+    all_goals first
+      | (cases h1; done)
+      | (simp only [Bool.and_false, Bool.false_eq_true] at h1; done)
+      | (simp only [targetAt_owned, Bool.not_false, not_true_eq_false] at *; done)
 
 /-- An iteration keeps the content of an endpoint, whose root no step of the
 loop writes and no summary gives. -/

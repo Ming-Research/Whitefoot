@@ -342,7 +342,8 @@ parts of `HeaderCoversEveryIteration`: `HeaderOverlayObserved`,
 (`StateProof/Exit.lean`), `EntryWellFormed`, `ActsExtend`,
 `ValuesForExtends`, `HeaderExtends`, `CallExtends`, `LocalInvariantExtends`
 and `JoinExtends`
-(`StateProof/Extend/`), and `TransfersExtend` (`StateProof/Extend.lean`) are proved;
+(`StateProof/Extend/`), `TransfersExtend` (`StateProof/Extend.lean`) and
+`HeaderBinderCovered` (`StateProof/Header/Binder.lean`) are proved;
 `theorems.txt` marks each statement proved or open, and groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -3150,7 +3151,7 @@ later content (`headerOverlay_of_nil_mem`). `HeaderCoversEveryIteration`
 stays `open`. The rest of the piece is an interface item (item 1685) and
 five items after it, the answer to the question `split-header-piece` on item
 901. Each proves "if the named statements hold, this one does", as the pieces
-above do.
+above do, or its statement outright where it needs no open one.
 
 The interface item corrected the definitions ("The header's corrections
 before its parts (item 1685)"), stated the five parts in
@@ -3175,8 +3176,29 @@ below are estimates, not measurements.
 | (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Induction over the observation's path and the pattern: the overlay agrees with the later content wherever the two contents agree. An index into a type whose slots are its own parts takes the later tag with its parts, any other step keeps the earlier tag and part count. `layout_stable` carries slots, measures, offsets and layout paths. The two contents agree region by region (`observedEach`); within a region the marks of a group or a sequence stand at its own path, so equal lists divide alike. `headerOverlay_self`, `headerOverlay_of_nil_mem`, `overlayAt_self` | 300 to 500 |
 | (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | `UnwrittenKept` composed from the first arrival to each: for owned contents its conjunct over every earlier content, with the entering content as the earlier one; for a change of presence `HeaderInfo.replacesBinding`, whose `[]` pattern makes the overlay the later content. A stored reference takes the header's own value. A formal's version at the first arrival uses (a), its capture and positions the parameters' clause of `HeaderInfo.formedIn` with `frozenIndex_eq`. `headerArrival_first`, `content_sub`, `formalAgreement_of_lookups` | 500 to 800 |
 | (c) | `HeaderSummariesAgree`, `StateProof/Header/Summaries.lean` | `HeaderExtends` | The valuation is `HeaderInfo.atArrival` of `SummaryInputs`, whose supplied names `HeaderInfo.formedIn` keeps new: `evalAll_supply`, `supply_own`. Each summarized root's version holds the summary's value, the stored reference, by `summaryAgreement`. The facts added are type facts: `typeFacts_hold`. The summaries and their inputs are nodes by the folds of `headerBases` and `headerSummaries` | 600 to 900 |
-| (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | `HeaderExtends`, `ValuesForCovered` on `headerSummaries` | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state. The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 300 to 500 |
+| (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | none: proved outright (`headerBinderCovered`) | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state (`headerCounts`). The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 1164, written |
 | (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | `HeaderExtends`, `ValuesForCovered` on `headerValues`, `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses | 400 to 700 |
+
+**How (d) is proved (item 1745).** The statement held as item 1685 stated
+it. Three steps the route above does not show:
+
+- An iteration keeps the content of an endpoint's root. `NextBinder` says the
+  loop does not write it, and `UnwrittenKept` then allows a change only to a
+  root the loop summarizes. The endpoint is not one: on entering the loop its
+  root holds an integer, and `summaryAgreement` holds only of a reference
+  (`not_summarized`).
+- The type of the binder's next value is not a consequence of its bounds:
+  `StateLaws` does not say that every integer in a type's range is a value of
+  the type. It comes from the next-header input, which covers the arrival and
+  holds a version of the endpoints' type at the root of the next value, by
+  `HeaderInfo.formedIn`.
+- The endpoints are read with no request of a referent, so each read adds at
+  most the whole value of its root's version, and the valuation that covered
+  the arrival before the reads covers it after them (`valuesFor_reads`). The
+  proof therefore takes no `ValuesForCovered`, whose general case is over
+  requested reads and entry versions. From piece 3c it takes the lemmas under
+  `HeaderExtends` (`headerSummaries_made`, `headerValues_wf`,
+  `valuesFor_empty`), which give the names the header adds as well.
 
 **A premise (e) cannot always meet.** `ValuesForCovered` takes `HeldAt` in
 `headerValues`. `HeldAt` does not know which reads were requested: where the
