@@ -367,7 +367,8 @@ theorem readThrough_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name ref
 /-! ## A row's application -/
 
 theorem applyRow_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name r : String} {args : List String} {ty : σ.Ty}
-    (hn : VersionName st name) (ha : ∀ a ∈ args, st.readsVal a = true) :
+    (hn : VersionName st name) (ha : ∀ a ∈ args, st.readsVal a = true)
+    (ht : st.truthOperands r (args.map st.canon) = true) :
     QuietWF st (st.applyRow name r args ty) := by
   unfold State.applyRow
   dsimp only
@@ -378,8 +379,11 @@ theorem applyRow_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name r : St
       obtain ⟨a, hm, he⟩ := List.mem_map.1 hy
       rw [← he]
       exact ha a hm
+    have hk : ((args.map st.canon).all st.isVal && st.truthOperands r (args.map st.canon)) = true := by
+      rw [Bool.and_eq_true]
+      exact ⟨List.all_eq_true.2 hargs, ht⟩
     have h1 := addValue_wf w (name := name) (sv := .row r (args.map st.canon)) (ty := ty) fun _ =>
-      hn.node (fun y hy => has_of_isVal (hargs y hy)) (List.all_eq_true.2 hargs)
+      hn.node (fun y hy => has_of_isVal (hargs y hy)) hk
     have hname : (st.addValue name (.row r (args.map st.canon)) ty).isVal name = true := addValue_isVal hn.value
     generalize st.addValue name (.row r (args.map st.canon)) ty = S at h1 hname ⊢
     have hterm : ∀ t ∈ (args.map st.canon).map S.termOf, ValueTerm S t := by
@@ -756,7 +760,9 @@ theorem statedBy_ok {st : State σ} (w : WF st) : ∀ (n : Nat) (c : String), st
     dsimp only
     split
     · next nm r args ty hnode =>
-      have hargs : ∀ a ∈ args, st.isVal a = true := List.all_eq_true.1 (w.kinds _ (node?_mem hnode).1)
+      have hk : (args.all st.isVal && st.truthOperands r args) = true := w.kinds _ (node?_mem hnode).1
+      rw [Bool.and_eq_true] at hk
+      have hargs : ∀ a ∈ args, st.isVal a = true := List.all_eq_true.1 hk.1
       have hcan : ∀ a ∈ args, st.isVal (st.canon a) = true := by
         intro a ha
         rw [w.canon (has_of_isVal (hargs a ha))]
@@ -898,7 +904,7 @@ theorem perform_addsWF (hl : StateLaws σ) {st : State σ} (w : WF st) (act : Ac
     exact (readThrough_wf hl w (fresh_name hf.1)).addsWF
   | row name r args ty =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
-    exact (applyRow_wf hl w (fresh_name hf.1) (List.all_eq_true.1 hf.2)).addsWF
+    exact (applyRow_wf hl w (fresh_name hf.1.1) (List.all_eq_true.1 hf.1.2) hf.2).addsWF
   | measure name x m =>
     simp only [Act.formedIn, Bool.and_eq_true] at hf
     have hn := fresh_name hf.1

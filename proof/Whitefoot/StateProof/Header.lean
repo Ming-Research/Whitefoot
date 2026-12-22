@@ -178,6 +178,46 @@ section Keeps
 
 open Extend
 
+/-- What a node, a value and a new version of a root the loop writes or
+summarizes keep of a state, the header's versions and summaries keep. -/
+theorem headerSummaries_inv (P : State σ → Prop) {entering : State σ} {h : HeaderInfo}
+    (hnode : ∀ st name k ty, P st → P (st.addNode name k ty))
+    (hvalue : ∀ st name sv ty, P st → P (st.addValue name sv ty))
+    (hroot : ∀ st r ver, r ∈ h.overlayRoots ∨ h.summaries.any (·.1 == r) = true → P st → P (st.setRoot r ver))
+    (h0 : P entering) : P (headerSummaries entering h) := by
+  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (st : State σ), P st →
+      P (l.foldl (fun s key => s.addNode key k ty) st) := fun l k ty st h1 =>
+    foldl_inv P l (fun s key _ hs => hnode s key k ty hs) st h1
+  have hbases : P (headerBases entering h) := by
+    unfold headerBases
+    dsimp only
+    refine foldl_inv P _ ?_ _ (hnodes _ _ _ _ (foldl_inv P _ ?_ _ h0))
+    · intro st x _ hst
+      obtain ⟨r, ts⟩ := x
+      dsimp only
+      generalize h.selectorNames entering r ts = q
+      obtain ⟨positions, parents⟩ := q
+      dsimp only
+      split
+      · exact hnodes _ _ _ _ hst
+      · exact hnodes _ _ _ _ (hnodes _ _ _ _ hst)
+    · intro st r hr hst
+      split
+      · split
+        · exact hroot _ _ _ (Or.inl hr) (hnode _ _ _ _ hst)
+        · exact hst
+      · exact hst
+  unfold headerSummaries
+  dsimp only
+  refine foldl_inv P _ ?_ _ hbases
+  intro st x hx hst
+  obtain ⟨r, ts⟩ := x
+  dsimp only
+  split
+  · exact hroot _ _ _ (Or.inr (List.any_eq_true.2 ⟨(r, ts), hx, beq_self_eq_true r⟩))
+      (hnode _ _ _ _ (hvalue _ _ _ _ (hnodes _ _ _ _ hst)))
+  · exact hst
+
 /-- A part of a state that a node, a fact and a root's version leave as it is,
 the header's versions and summaries leave as it is. -/
 theorem headerSummaries_keeps {β : Type} (P : State σ → β)
@@ -194,38 +234,8 @@ theorem headerSummaries_keeps {β : Type} (P : State σ → β)
       intro st' a
       obtain ⟨s, i⟩ := a
       exact hfact _ _ _ _ _
-  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (st : State σ),
-      P (l.foldl (fun s key => s.addNode key k ty) st) = P st :=
-    fun l k ty st => foldl_preserves P (fun s key => hnode s key k ty) l st
-  have hbases : P (headerBases entering h) = P entering := by
-    unfold headerBases
-    dsimp only
-    refine (foldl_preserves P ?_ _ _).trans ((hnodes _ _ _ _).trans (foldl_preserves P ?_ _ _))
-    · intro st x
-      obtain ⟨r, ts⟩ := x
-      dsimp only
-      generalize h.selectorNames entering r ts = q
-      obtain ⟨positions, parents⟩ := q
-      dsimp only
-      split
-      · exact hnodes _ _ _ _
-      · exact (hnodes _ _ _ _).trans (hnodes _ _ _ _)
-    · intro st r
-      split
-      · split
-        · rw [hroot, hnode]
-        · rfl
-      · rfl
-  unfold headerSummaries
-  dsimp only
-  refine (foldl_preserves P ?_ _ _).trans hbases
-  intro st x
-  obtain ⟨r, ts⟩ := x
-  dsimp only
-  split
-  · rw [hroot, hnode, hvalue]
-    exact hnodes _ _ _ _
-  · rfl
+  exact headerSummaries_inv (fun s => P s = P entering) (fun st name k ty h1 => (hnode st name k ty).trans h1)
+    (fun st name v ty h1 => (hvalue st name v ty).trans h1) (fun st r ver _ h1 => (hroot st r ver).trans h1) rfl
 
 theorem headerSummaries_joins (entering : State σ) (h : HeaderInfo) :
     (headerSummaries entering h).joins = entering.joins :=

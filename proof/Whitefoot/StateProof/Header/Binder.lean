@@ -710,47 +710,6 @@ theorem headerCounts {derives : State σ → Obligation → Bool} (hd : DerivesS
 
 /-! ## The roots of the header's versions and summaries -/
 
-/-- What a node, a value and a new version of a root the loop writes or
-summarizes keep of a state, the header's versions and summaries keep. -/
-theorem headerSummaries_inv (P : State σ → Prop) {entering : State σ} {h : HeaderInfo}
-    (hnode : ∀ st name k ty, P st → P (st.addNode name k ty))
-    (hvalue : ∀ st name sv ty, P st → P (st.addValue name sv ty))
-    (hroot : ∀ st r ver, r ∈ h.overlayRoots ∨ h.summaries.any (·.1 == r) = true → P st → P (st.setRoot r ver))
-    (h0 : P entering) : P (headerSummaries entering h) := by
-  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (st : State σ), P st →
-      P (l.foldl (fun s key => s.addNode key k ty) st) := fun l k ty st h1 =>
-    foldl_inv P l (fun s key _ hs => hnode s key k ty hs) st h1
-  have hbases : P (headerBases entering h) := by
-    unfold headerBases
-    dsimp only
-    refine foldl_inv P _ ?_ _ (hnodes _ _ _ _ (foldl_inv P _ ?_ _ h0))
-    · intro st x _ hst
-      obtain ⟨r, ts⟩ := x
-      try dsimp only
-      generalize h.selectorNames entering r ts = q
-      obtain ⟨positions, parents⟩ := q
-      try dsimp only
-      split
-      · exact hnodes _ _ _ _ hst
-      · exact hnodes _ _ _ _ (hnodes _ _ _ _ hst)
-    · intro st r hr hst
-      try dsimp only
-      split
-      · split
-        · exact hroot _ _ _ (Or.inl hr) (hnode _ _ _ _ hst)
-        · exact hst
-      · exact hst
-  unfold headerSummaries
-  dsimp only
-  refine foldl_inv P _ ?_ _ hbases
-  intro st x hx hst
-  obtain ⟨r, ts⟩ := x
-  try dsimp only
-  split
-  · exact hroot _ _ _ (Or.inr (List.any_eq_true.2 ⟨(r, ts), hx, beq_self_eq_true r⟩))
-      (hnode _ _ _ _ (hvalue _ _ _ _ (hnodes _ _ _ _ hst)))
-  · exact hst
-
 /-- A root the loop neither writes nor summarizes keeps its version. -/
 theorem headerSummaries_rootVer {entering : State σ} {h : HeaderInfo} {r : String}
     (hs : h.summaries.any (·.1 == r) = false) (hw : ∀ w ∈ h.writes, w.1 ≠ r) :
@@ -960,7 +919,7 @@ theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w
         exact ⟨h4, h5⟩
     · have hr' := (List.mem_filter.1 hr).1
       obtain ⟨p', hp', hag⟩ := hc'.2.2.2.1 r hr'
-      exact ⟨p', hp', rootAgreement_formal w' hw hw' hsub hentryT (hformal r.1) hr' hag⟩
+      exact ⟨p', hp', rootAgreement_grow w' hw hw' hsub hentryT (hformal r.1) hr' hag⟩
   · rcases hA.facts f hf with h2 | h2 | ⟨h2, h3⟩
     · exact Or.inl h2
     · exact Or.inr (typeFact_true hl hw' a nval rfl (by rw [cval]; rfl) h2)

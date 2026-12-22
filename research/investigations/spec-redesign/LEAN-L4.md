@@ -187,7 +187,7 @@ and takes a parallel part's statement as a premise.
 | 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
 | 5c4d, the accesses | `OwnProofs/` | `RowEditShares` and `RowPopShares` derive the protection conditions for `RowEditWalk`. The latter covers consumption of the last slot and the length write in `RowPop.lean`. | the comparison and access facts |
 | 5c4e, the node induction (item 1334) | `OwnProofs/RowShares.lean` | `RowBoundaryWitnesses`, `RowKeepsSharing` and `RowCoversApart`, with the atomic begin; part 5b reads the witnesses and the carrying of a reference across an event | parts 5c4b, 5c4c5 and 5c4d |
-| 5c4e, the call projection (item 1612) | `OwnProofs/` | `RowCallApart` for 5c5, and `RowSharingInduction` assembled | the node induction and item 930's call-entry lemmas |
+| 5c4e, the call projection (item 1612) | `OwnProofs/CallSteps.lean` | `RowCallApart` for 5c5, and `RowSharingInduction` assembled | the node induction and item 930's call-entry lemmas |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares` | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
@@ -2025,16 +2025,21 @@ conjunct). Both clauses are the owner's answer to item 821's question
 construct table gives, and the analysis does not reject their absence.
 
 A waiting frame `g` also covers, and keeps its references and dead bindings
-apart from, what the frame `above` it may write (`WaitsHeldAt`, `waitsHeld`):
+apart from, what the frame `above` it may write (`WaitsHeldAt`, `waitsHeld`),
+its references only from the structural writes, those whose path's declared
+type is not primitive (`Body.structural`):
 `g`'s function has a node whose last event calls `above`'s function, or
 updates through it, and whose step goes on at `g`'s resume node, and each
 place a `writes` entry of `above`'s row selects below the targets `above`'s
 entry bindings (`$in k`) and argument temporaries (`$arg k`) hold
 (`writeEntryPlaces`) is a place of `g`'s activation, is rooted at no binding,
-or lies under such a place of `g`'s own row (`coverHeld`); is no proper prefix
-of a place a reference `g` holds valid at its resume node selects, nor covers
-such a range's base (`protectHeld`); and, where it is a place of `g`'s
-activation, is rooted at a binding `g` holds live there (`liveHeld`). A place
+or lies under such a place of `g`'s own row (`coverHeld`); and, where it is a
+place of `g`'s activation, is rooted at a binding `g` holds live there
+(`liveHeld`). A place of a structural entry is also covered by `g`'s
+structural entries alone (`coverHeld`), and is no proper prefix of a place a
+reference `g` holds valid at its resume node selects, nor covers such a
+range's base (`protectHeld`). "The call projection" below says why a
+primitive write is left out. A place
 rooted at no binding, a named constant's or an object's state, is written by
 no step of a realized run (`Access.admitted`). The clause reads only the
 references the frames hold, none of `g`'s arguments, which a frame above may
@@ -2400,7 +2405,12 @@ them:
   with its argument's path at a call, a self-tail call or an update (whose
   argument `i` is the callee's parameter `i + 1`), lies under an entry of the
   caller's row of the same or a wider category; and an update's target lies
-  under a `writes` entry. "Lies under" is judged as the removed `RowCovers`
+  under a `writes` entry. A written path whose declared type is not primitive
+  lies under a `writes` entry of such a type wherever it resolves
+  (`structuralWritesCovered`, added by item 1612). This excludes no program
+  the language accepts: a primitive has no parts [TYPE-12], so an entry at one
+  covers no other place. #762 derives it from the types the two views give one
+  place. "Lies under" is judged as the removed `RowCovers`
   judged it: the entry's place is the location's known prefix of its length,
   judged one place. The path or cover anchor must also have no referent
   step left [REF-1], as explained in "Block F's cover". Applying part L6's
@@ -4528,9 +4538,9 @@ imports and cache rules. It did not change the L4 statements.
 
 `OwnProofs/RowEntriesApart.lean` proves `rowEntriesApart_of`, which takes
 `RowTailSelections` (#1572) and `RowBoundaryWitnesses` to `RowEntriesApart`.
-The table still lists the statement as open: the first premise is #1572's,
-and the second projects the open `RowSharingInduction`
-(`rowBoundaries_of_induction`). The proof reads neither `RowEntriesTyped`,
+Both premises are proved (`rowTailSelections`,
+`RowShares.rowBoundaryWitnesses`). The table still lists the statement as
+open, because no theorem applies `rowEntriesApart_of` to them. The proof reads neither `RowEntriesTyped`,
 nor `RowEventsAgree`, nor the frame's agreement after the row.
 
 `rowsApartHeld` pairs an entry copy only with an entry copy and an
@@ -5302,8 +5312,8 @@ facts the two subsections above asked for. Each is a proved Lean
 declaration. Nothing in this subsection was run.
 
 * `theorems.txt` marks `RowCoversApart`, `RowBoundaryWitnesses`,
-  `RowEditShares` and `RowPopShares` proved. `RowSharingInduction` stays
-  open only for `RowCallApart` (#1612), which part 5b does not read.
+  `RowEditShares` and `RowPopShares` proved. Part 5b does not read
+  `RowCallApart`, the fourth part of `RowSharingInduction`.
 * `RowShares.walk`, with `begin_obligations` and `boundaries_of`, gives
   the mapped witness in the store before every access of an event, for
   a holder that `Passes` it. `carried_of_survives` derives `Carried` from
@@ -7546,7 +7556,49 @@ holder valid before and after its event that the event writes no reference to
 follows because an event with a written access at a cover writes no
 reference, and a later event that rebound the holder before the surviving
 boundary would record its binding after the access (`carried_of_survives`).
-`RowCallApart` and the assembly of `RowSharingInduction` are item 1612's.
+
+**What is proved (#1612).** `OwnProofs/CallSteps.lean` proves `RowCallApart`
+and assembles `RowSharingInduction`. Neither takes `prog.sequential`,
+`RowInvalidationSound`, `RowEventsAgreeShared` or a theorem of the frame
+invariant. `CallEntryAgrees` no longer takes `RowCallApart` as a premise.
+
+`RowCallApart` speaks only of a structural write, one whose substituted path
+has a declared type that is not primitive. It was false of a primitive write,
+and so was `waitsHeld`, whose protection then read every write:
+
+- `otherArm`: `main` holds `r = &e.0[0]` while `e` is the variant with the
+  window and calls `f(&e)`. `f`'s row writes the other variant's `u64`, and
+  `f` writes it only after a test of the variant. The payloads of two variants
+  have the same place index in the machine, and selecting a row's places reads
+  no tag, so the place selected for the `u64` is a strict ancestor of the
+  element `r` names. [REF-2] keeps `r`, since the write is primitive. The
+  program met every premise and exited 0 with `r` valid, while the frame
+  invariant failed in two states
+  ([run 51104077486](https://github.com/Ming-Research/Whitefoot/actions/runs/51104077486)). It is an accepted
+  program, so the statements changed.
+- `primitiveField`: with a type table that gives the primitive `u64` a field,
+  `g`'s row writes a `u64` and `h`'s row writes that field of it. `h`'s
+  structural write then lies under `g`'s primitive entry alone, so protection
+  from `g`'s structural writes does not give protection from `h`'s. The
+  program met every premise
+  ([run 51106745199](https://github.com/Ming-Research/Whitefoot/actions/runs/51106745199)). No source program
+  has such a table. The premise `structuralWritesCovered`, a part of
+  `rowsCover`, refuses it; every accepted case meets it.
+
+The proof takes the holder's witness at the final boundary. The argument's
+binding is not read through the reference it goes through, which the call may
+have ended: the checked call gives the machine's binding, and the locations of
+the argument have the root types of the boundary store. A place the row selects
+below that binding is then compared with the holder's targets by the
+judgment's answer, and with a range's base separately. An empty range, which
+selects no place, still has its base compared.
+
+A proof that a frame's step keeps a waiting frame (#1144) splits the frame's
+own writes by the declared type of the written place. A primitive place has
+no place below it, so its write is above no reference's target. A structural
+write is under a structural entry by `structuralWritesCovered`.
+`proof/Fixtures/OwnershipPayloadWrites.lean` holds both programs, a nested
+call of `otherArm`'s form, and states each part of the clause refuses.
 
 **The statements' text.** The two branches state `RowBoundaryWitnesses` and
 `RowCallApart` identically. Their `rowApartFrom` docstrings and their
@@ -12649,9 +12701,11 @@ the current store:
    (`Access.admitted`). A call gives it from `callArgsMatch`, `writesFromRows` and
    `rowsCover`; a self transfer keeps it by `rowsCover` and
    `tailArgsFromParams`.
-2. Protection. No such place is a proper prefix of a place a reference the
-   waiting frame holds valid selects, or covers a range's base
-   (`protectHeld`). A call gives it from the judgment that ended the
+2. Protection. No such place of a structural entry, one whose declared type is
+   not primitive, is a proper prefix of a place a reference the waiting frame
+   holds valid selects, or covers a range's base (`protectHeld`), and each
+   lies under a structural entry of the waiting frame's own (`coverHeld`),
+   which carries the protection down the stack (item 1612). A call gives it from the judgment that ended the
    references its written paths may be a proper prefix of (`callStep`), which
    needs that judgment's soundness, a statement of the form of block B's that
    is not among its five.
@@ -12733,7 +12787,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | Entry takes `RowEventsAgreeShared`, `SuspendedFramesAgree`, `RowBoundaryWitnesses`, `RowBoundarySelected` and `RowCallApart`. Update separation takes `RowBoundaryWitnesses`. Return takes `SuspendedFramesAgree` and `UpdateReturnAgrees`, the return to a caller waiting at an update, which item 1674 proves. |
+| 3, calls and returns (item 930) | `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | Entry takes `RowEventsAgreeShared`, `SuspendedFramesAgree`, `RowBoundaryWitnesses` and `RowBoundarySelected`. Update separation takes `RowBoundaryWitnesses`. Return takes `SuspendedFramesAgree` and `UpdateReturnAgrees`, the return to a caller waiting at an update, which item 1674 proves. |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
@@ -12802,7 +12856,8 @@ its `writes` entries' places (`WritesUnderRow`), which lies, frame by frame
 down the stack, in a waiting frame's activation or under one of that frame's
 own `writes` entries' places (cover). So for each waiting frame: no reference
 it holds valid has the write as a proper prefix of its place, and its trace
-keeps it valid (protection); the write is into no binding it holds dead
+keeps it valid (protection for a structural write, and no place below the
+written one for a primitive write); the write is into no binding it holds dead
 (liveness); and each of its values that contains the written place keeps its
 type's shape, since the place is the part of the writer's parameter's type in
 that value (typed positions) and the writer's entry target holds a value of
@@ -13380,25 +13435,28 @@ The common checks now implement the following choices.
   graph cannot mask an omitted protection in the invariant.
 
 In `OwnProofs/Interface.lean`, compute `writeEntryPlaces` once per frame
-of the pair. Check coverage, reference protection, liveness and destination
-separation together for each upper write. Keep the call witness, resume
+of the pair, and once more for its structural entries. Check coverage,
+liveness and destination separation together for each upper write, and
+coverage and reference protection for each structural one. Keep the call witness, resume
 state lookup and absence of prepared references outside that traversal.
 The upper list can be empty, as in `interveningRead`. Keep each clause
 testable on its own, as in `Fixtures/OwnershipCounterexamples.lean`.
 
 `WaitingView` fixes the waiting activation, its row
-selections, live bindings, valid references with their targets and bases,
+selections and those of its structural entries, live bindings, valid references with their targets and bases,
 and the protected destinations in the callee's ordered list `Frame.dests`.
 `updateMatches` requires an OP-12 update to have exactly one destination.
-If every new write is covered by some old write, all four checks carry over. By
+If every new write is covered by some old write, and every new structural
+write by some old structural one, all the checks carry over. By
 `ov_covers_iff` and `ov_covers_trans` in `OwnProofs/Overlap.lean`, a
 descendant has the same root and inherits coverage. If it were a strict
 prefix of a target, its ancestor would be one too (`machineRel` in
 `Interface/Relations.lean`). Coverage of a range base also propagates
 back to the ancestor, even for an empty range. `ov_apart_of_covers`
 preserves separation from each fixed destination. `WaitingView.allows_of_cover`
-handles one write. `WritesNarrow.keeps` and `WritesNarrow.apart` lift
-the four checks and strict separation respectively to lists. Establishing
+handles one write and `allowsStructural_of_cover` one structural write.
+`WritesNarrow.keeps`, `WritesNarrow.keepsStructural` and `WritesNarrow.apart` lift
+these checks and strict separation respectively to lists. Establishing
 that a particular step narrows the writes still belongs to #1144.
 
 #### Shared return point and individual writes (#1082)
