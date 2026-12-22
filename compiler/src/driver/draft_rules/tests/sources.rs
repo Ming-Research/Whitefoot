@@ -736,38 +736,35 @@ fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
-        assert_eq!(text.contains("add requires"), items == postcondition, "{text}");
+        assert_eq!(text.contains("to the function, so that each caller"), items == postcondition, "{text}");
     }
 }
 
 /// [FN-2, PRF-1] whether two steps state one comparison is a judgment of the
-/// written body too. The two steps differ where `n` is unknown and are one
-/// at `n = 3`, where deleting either would leave the generic body unproved.
+/// written body too. The last two steps differ where `n` is unknown and
+/// are one at `n = 3`, whose verdict is no ground to change the generic body.
 #[test]
 fn steps_a_concrete_argument_makes_one_are_not_repeated_there() {
     let source = format!(
-        "fn scaled<const n: u64>(k: u64, j: u64, x: u64, y: u64) -> r: unit pure contract {{
+        "fn scaled<const n: u64>(k: u64, x: u64, y: u64) -> r: unit pure contract {{
   requires n <= 100_u64;
   requires k <= 100_u64;
-  requires j <= 100_u64;
   requires x <= 100_u64;
   requires y <= 100_u64;
   requires x <= y;
 }} {{
   let kx = k * x;
   let ky = k * y;
-  let kn = k * n;
-  let jx = j * x;
-  let jy = j * y;
-  invariant ordered: kx + jx <= ky + kn + jy + 3_u64 * j {{
-    use k times (x <= y + n);
-    use j times (x <= y + 3_u64);
+  invariant ordered: kx + 2_u64 * x <= ky + 2_u64 * y + n + 3_u64 {{
+    use k times (x <= y);
+    use (x <= y + n);
+    use (x <= y + 3_u64);
   }}
   return unit;
 }}
 
 fn top() -> r: unit pure {{
-  let got = scaled::<3>(k: 3_u64, j: 2_u64, x: 1_u64, y: 2_u64);
+  let got = scaled::<3>(k: 3_u64, x: 1_u64, y: 2_u64);
   return got;
 }}
 {MAIN}"
