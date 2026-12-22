@@ -4161,8 +4161,14 @@ model did not state:
   element's slot is reached by the take alone (`assignLast`).
 - A read finds a value of the type its node is judged at: `RowEdit.editTyped`
   asks an address of the written place's type of a read as of an edit. A place
-  that names a range is typed at the range's type, and code that read one of
-  its elements as that value realized the node (`rangeRead`).
+  that names a range is typed at the range's type, and code could read one of
+  its elements as that value. Where the destination leaves scope in the same
+  node, nothing the step leaves shows it. With every read left untyped, such a
+  program (`rangeRead`) meets every premise, realizes every node and exits 0,
+  while `BoundaryShaped` fails after the read
+  ([proof run 51153290942](https://github.com/Ming-Research/Whitefoot/actions/runs/51153290942)
+  on a probe commit, which fails only at a proof that uses the rule).
+  Now the read's address check alone refuses the step.
 - A descriptor word's type is primitive, a window's slot map is injective and a
   window is no run of segments (`LawfulCells`) [WIN-1]. Without the last two a
   take of the last element would vacate a slot below the new length, or leave
