@@ -731,10 +731,13 @@ OtherExitStacksAgree L4 open
 # the last through AtomicStackHolds and StateRootsHeld.
 ScopeExitStepAgrees L4 open
 
-# #1072 OwnProofs/Owed.lean; ExitHistory.pendingObjectsEnded (#1605,
-# OwnProofs/PendingObjectsEnded.lean) proves that a queued release of an
-# object's root names an object whose life has ended, which the proof still
-# to write, from ExitStackOrigins, PendingHeadOrigin and StateRootsHeld, reads
+# #1072, #1630 owedStepAgrees_of_stateRootsHeld (OwnProofs/Owed.lean) gives this
+# from StateRootsHeld alone, for every program. PendingHeadOrigin splits the head
+# of the queue: OwedEndOfLifeAgrees, OwedObjectReleaseAgrees,
+# OwedBindingStepAgrees, OwedDiscardAgrees and OwedDropAgrees below are its
+# cases, and exitStackOrigins, pendingHeadOrigin and
+# wholeBindingReleaseHoldsNoRef are used as proved. The row stays open until
+# #1625 proves StateRootsHeld.
 OwedStepAgrees L4 open
 # #1631 OwnProofs/ConsumeKeeps.lean: one shared lemma for the releases the strand
 # owes, which OwedStepAgrees (#1605), #1586 and #1587 read. A release (or the end
@@ -754,13 +757,12 @@ EndOfLifeKeepsFrames L4 proved endOfLifeKeepsFrames
 # form). Proved from ReleaseOfBindingKeepsFrames, with the conclusion carried to
 # the machine after the step. The release of a part of a binding finds an owned
 # value there (put succeeds only on one), so it holds no reference; the release
-# of a whole binding is defined for a reference too, and no statement on main
-# says the binding a scope exit queued holds none (ExitFacts.bindingRelease
-# constrains the valid holders and the places references select, not the
-# binding's value), so that is the open statement below, a premise of
-# OwedBindingStepAgrees until a statement about the history of own-mode bindings
-# proves it.
-WholeBindingReleaseHoldsNoRef L4 open
+# of a whole binding is defined for a reference too, and
+# WholeBindingReleaseHoldsNoRef, a premise of OwedBindingStepAgrees, says that a
+# binding a scope exit queued holds none. #1630 OwnProofs/ReferenceNames.lean
+# proves it: along a run only reference variables, entry copies and argument
+# temporaries hold references, and a scope exit queues none of them.
+WholeBindingReleaseHoldsNoRef L4 proved wholeBindingReleaseHoldsNoRef
 OwedBindingStepAgrees L4 proved owedBindingStepAgrees
 
 # #1632 OwnProofs/OwedNoStore.lean: OwedStepAgrees for a queue whose head is the end
@@ -769,19 +771,22 @@ OwedBindingStepAgrees L4 proved owedBindingStepAgrees
 # allAgree_of_valuedAt_kept moves EndOfLifeKeepsFrames' conclusion there, and
 # serves any owed step, which leaves every strand's frame list as it was. A
 # release of a place, the discarded result and the drop of an activation change
-# the store and are not this head; OwedStepAgrees stays open.
+# the store and are not this head.
 OwedEndOfLifeAgrees L4 proved owedEndOfLifeAgrees
 # #1633 OwnProofs/OwedRelease.lean and OwnProofs/OwedObject.lean: the release of
 # an object's root, the first origin PendingHeadOrigin gives a queued release,
 # keeps the frames in agreement under the next machine's valuation, which is
-# what OwedStepAgrees concludes. #1630 assembles it. Its premises are
-# ExitStackOrigins, StateRootsHeld (open) and, as its first premise, the
-# conversion #1632 proves as allAgree_of_valuedAt_kept (OwnProofs/OwedNoStore.lean,
-# not yet on main): for a step that leaves every strand's frames as they were,
-# agreement under the valuation of the machine before the step gives agreement
-# under the next machine's. The assembly instantiates that premise with #1632's
-# lemma.
+# what OwedStepAgrees concludes: ReleaseOfObjectKeepsFrames, carried to the
+# machine after the step by #1632's allAgree_of_valuedAt_kept. Its premises are
+# ExitStackOrigins and StateRootsHeld (open).
 OwedObjectReleaseAgrees L4 proved owedObjectReleaseAgrees
+# #1630 OwnProofs/OwedRetire.lean: the two steps a strand owes once it has no
+# frame left, the release of a result no binding receives and the retirement of
+# its last activation. Both change only bindings of the strand's own
+# activations, so the other strands' stacks keep their agreement as at a scope
+# exit (OwnProofs/ExitOthers.lean). The only open premise is StateRootsHeld.
+OwedDiscardAgrees L4 proved owedDiscardAgrees
+OwedDropAgrees L4 proved owedDropAgrees
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
 # and joins no strand (otherStepsAgree_of_sequential); #1221 made it a
