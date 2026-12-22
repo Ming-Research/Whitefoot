@@ -2760,3 +2760,58 @@ fn probe_nested_projection_same_root_no_write() {
             .into_bytes(),
     );
 }
+
+/// The Lean fixture `staleWrite false true` as a source program: `x` enters
+/// the inner loop as the payload of `q`'s target, and `detour` is what the
+/// inner body does with `x` before it takes that payload again.
+fn stale_write_program(detour: &str) -> Vec<u8> {
+    format!(
+        r#"enum Part {{
+  Full(value: Box<u64>);
+  Bare();
+}}
+
+struct Pair {{
+  left: Part;
+  right: Part;
+}}
+
+fn probe(e: &Pair) -> result: unit writes(e) {{
+  let q = &e^.left;
+  for (i in 0_u64..2_u64) {{
+    match &q^ {{
+      Bare() => {{
+      }}
+      Full(..) => {{
+        let x = &q^.Full.value;
+        for (j in 0_u64..2_u64) {{
+          set x^ = box_new::<u64>(value: 9_u64);
+          {detour}
+          set x = &q^.Full.value;
+        }}
+      }}
+    }}
+    set q = &e^.right;
+  }}
+  return unit;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+    .into_bytes()
+}
+
+#[test]
+fn probe_stale_write_with_the_inner_local() {
+    assert_accepts(&stale_write_program(
+        "let y = box_new::<u64>(value: 5_u64);\n          set x = &y;",
+    ));
+}
+
+#[test]
+fn probe_stale_write_without_the_inner_local() {
+    assert_accepts(&stale_write_program(""));
+}
