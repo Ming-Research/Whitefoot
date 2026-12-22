@@ -17,9 +17,9 @@
  * its read returned that write covers it, so a wait ends the execution. */
 #ifdef LIVE /* a wait stays a loop, for --check-liveness */
 #define __builtin_ia32_pause() ((void)0)
-#elif defined HASTY /* one wait uses up a statement's patience, so it holds the whole map */
+#elif defined HASTY /* one wait, of 16 pauses, uses up a statement's patience, so it holds the whole map */
 static _Thread_local int patient;
-#define WF_CMAP_PATIENCE(u) (patient = 1, 0ull)
+#define WF_CMAP_PATIENCE(u) (patient = 16, 0ull)
 #define __builtin_ia32_pause() __VERIFIER_assume(patient-- > 0)
 #else
 #define __builtin_ia32_pause() __VERIFIER_assume(0)
