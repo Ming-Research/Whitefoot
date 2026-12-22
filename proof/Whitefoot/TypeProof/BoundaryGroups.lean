@@ -553,7 +553,7 @@ theorem groupScope_of {sc : NameScope} {g : Generic} {q : Modules.Path} {r : Dec
 /-- What MOD-15's one normal form gives each position of two generic lists:
 one kind, and for an introduction the one interface, the one scope it is
 read in and one pattern of type and const binders. -/
-theorem position_aligned {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {fb fd : FileId}
+theorem position_full {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {fb fd : FileId}
     {db dd : DeclView} (once : Modules.InventoryOnce p m) (recb : fb ∈ p.recordsOf m)
     (recd : fd ∈ p.recordsOf m)
     (cb : groupFaults (NameScope.of pr l3 p m fb db) db = [])
@@ -566,7 +566,8 @@ theorem position_aligned {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
     ∃ gd, dd.header.generics[i]? = some gd ∧ gb.kind = gd.kind ∧
       (constBinders [gb]).length = (constBinders [gd]).length ∧
       (gb.kind = "interface" →
-        groupScope (NameScope.of pr l3 p m fb db) gb = groupScope (NameScope.of pr l3 p m fd dd) gd) := by
+        groupScope (NameScope.of pr l3 p m fb db) gb = groupScope (NameScope.of pr l3 p m fd dd) gd ∧
+          gb.binders.map Modules.isTypeId = gd.binders.map Modules.isTypeId) := by
   obtain ⟨gd, N, hd, hNb, hNd, nb, nd⟩ := generics_align h hb
   have kind : gb.kind = gd.kind := nb.symm.trans nd
   have mb : gb ∈ db.header.generics := List.mem_of_getElem? hb
@@ -605,11 +606,29 @@ theorem position_aligned {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
     refine ⟨gd, hd, kind, ?_, fun _ => ?_⟩
     · have := filter_pattern _ _ pat
       simpa [constBinders, hk, hk'] using this
-    · rw [groupScope_of (sc := NameScope.of pr l3 p m fb db) hqb resb ikb,
+    · refine ⟨?_, pat⟩
+      rw [groupScope_of (sc := NameScope.of pr l3 p m fb db) hqb resb ikb,
         groupScope_of (sc := NameScope.of pr l3 p m fd dd) hqd resd ikb]
       rfl
   · refine ⟨gd, hd, kind, ?_, fun h => absurd h hk⟩
     by_cases hc : gb.kind = "const" <;> simp [constBinders, ← kind, hk, hc]
+
+theorem position_aligned {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {fb fd : FileId}
+    {db dd : DeclView} (once : Modules.InventoryOnce p m) (recb : fb ∈ p.recordsOf m)
+    (recd : fd ∈ p.recordsOf m)
+    (cb : groupFaults (NameScope.of pr l3 p m fb db) db = [])
+    (cd : groupFaults (NameScope.of pr l3 p m fd dd) dd = [])
+    (kb : db.kind = .func) (kd : dd.kind = .func)
+    (shb : SourceRecord.shape db = true) (shd : SourceRecord.shape dd = true)
+    (h : Modules.normalize (Modules.identity pr p m fb) db.header =
+      Modules.normalize (Modules.identity pr p m fd) dd.header)
+    {i : Nat} {gb : Generic} (hb : db.header.generics[i]? = some gb) :
+    ∃ gd, dd.header.generics[i]? = some gd ∧ gb.kind = gd.kind ∧
+      (constBinders [gb]).length = (constBinders [gd]).length ∧
+      (gb.kind = "interface" →
+        groupScope (NameScope.of pr l3 p m fb db) gb = groupScope (NameScope.of pr l3 p m fd dd) gd) := by
+  obtain ⟨gd, hd, kind, cnt, group⟩ := position_full once recb recd cb cd kb kd shb shd h hb
+  exact ⟨gd, hd, kind, cnt, fun k => (group k).1⟩
 
 /-! ## The group part -/
 

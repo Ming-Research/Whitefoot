@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.BoundaryDecode
 import Whitefoot.TypeProof.BoundaryGroups
+import Whitefoot.TypeProof.BoundaryRoots
 import Whitefoot.TypeProof.ArgumentHeads
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.ModuleResolution
@@ -46,33 +47,78 @@ private theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
       (sh = .lower → isLowerByte b = true ∧ ∃ k, n = k + 1) := by
   simp only [formAt] at h
   cases len : utf8Length (b :: rest) with
-  | none => simp only [len] at h; cases h
+  | none => rw [len] at h; cases h
   | some k =>
-    simp only [len] at h
+    rw [len] at h
+    dsimp only at h
     by_cases c1 : k > 1
-    · simp only [c1, ↓reduceIte] at h; cases h
+    · rw [ite_eq_left c1] at h; cases h
+    rw [ite_eq_right c1] at h
     by_cases c2 : isControl b = true
-    · simp only [c1, c2, ↓reduceIte] at h; cases h
-    by_cases c3 : (b == 47 && (rest.head? == some 47 || rest.head? == some 42)) = true
-    · simp only [c1, c2, c3, ↓reduceIte] at h; cases h
-    by_cases c4 : (b == 32) = true
-    · simp only [c1, c2, c3, c4, ↓reduceIte] at h; cases h
-    by_cases c5 : (b == 10) = true
-    · simp only [c1, c2, c3, c4, c5, ↓reduceIte] at h; cases h
+    · rw [ite_eq_left c2] at h; cases h
+    rw [ite_eq_right c2] at h
+    by_cases c3 : (b == 0x2F && (rest.head? == some 0x2F || rest.head? == some 0x2A)) = true
+    · rw [ite_eq_left c3] at h; cases h
+    rw [ite_eq_right c3] at h
+    by_cases c4 : (b == 0x20) = true
+    · rw [ite_eq_left c4] at h; cases h
+    rw [ite_eq_right c4] at h
+    by_cases c5 : (b == 0x0A) = true
+    · rw [ite_eq_left c5] at h; cases h
+    rw [ite_eq_right c5] at h
     by_cases c6 : isLowerByte b = true
-    · simp only [c1, c2, c3, c4, c5, c6, ↓reduceIte] at h
+    · rw [ite_eq_left c6] at h
       cases mode : modeSuffix ((b :: rest).drop (spanWhile isLowerCont rest + 1)) with
-      | some j => simp only [mode] at h; cases h; exact ⟨nofun, nofun⟩
-      | none => simp only [mode] at h; cases h; exact ⟨nofun, fun _ => ⟨c6, _, rfl⟩⟩
+      | some j => rw [mode] at h; cases h; exact ⟨nofun, nofun⟩
+      | none => rw [mode] at h; cases h; exact ⟨nofun, fun _ => ⟨c6, _, rfl⟩⟩
+    rw [ite_eq_right c6] at h
     by_cases c7 : isUpperByte b = true
-    · simp only [c1, c2, c3, c4, c5, c6, c7, ↓reduceIte] at h
+    · rw [ite_eq_left c7] at h
       cases h
       exact ⟨fun _ => ⟨c7, _, rfl⟩, nofun⟩
-    simp only [c1, c2, c3, c4, c5, c6, c7, ↓reduceIte] at h
-    have other : sh ≠ .upper ∧ sh ≠ .lower := by
-      constructor <;> rintro rfl <;> cases rest <;> dsimp only at h <;> (repeat' split at h) <;>
-        first | (cases h; done) | contradiction
-    exact ⟨fun e => absurd e other.1, fun e => absurd e other.2⟩
+    rw [ite_eq_right c7] at h
+    by_cases c8 : (b == 0x40) = true
+    · rw [ite_eq_left c8] at h
+      cases rest with
+      | nil => cases h
+      | cons x xs =>
+        dsimp only at h
+        by_cases y : isLowerByte x = true
+        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun⟩
+        · rw [ite_eq_right y] at h; cases h
+    rw [ite_eq_right c8] at h
+    by_cases c9 : isDigitByte b = true
+    · rw [ite_eq_left c9] at h; cases h; exact ⟨nofun, nofun⟩
+    rw [ite_eq_right c9] at h
+    by_cases c10 : (b == 0x2D && (rest.head?.map isDigitByte |>.getD false)) = true
+    · rw [ite_eq_left c10] at h
+      cases rest <;> cases h <;> exact ⟨nofun, nofun⟩
+    rw [ite_eq_right c10] at h
+    by_cases c11 : (b == 0x2B || b == 0x2A || b == 0x2F || b == 0x25 ||
+        (b == 0x2D && rest.head? != some 0x3E)) = true
+    · rw [ite_eq_left c11] at h; cases h; exact ⟨nofun, nofun⟩
+    rw [ite_eq_right c11] at h
+    by_cases c12 : (b == 0x27 || b == 0x22) = true
+    · rw [ite_eq_left c12] at h
+      cases quoted : scanQuoted b pos (rest.length + 1) (pos + 1) rest with
+      | defect => rw [quoted] at h; cases h
+      | closed j =>
+        rw [quoted] at h
+        dsimp only at h
+        by_cases y : (b == 0x27) = true
+        · rw [ite_eq_left y] at h; cases h; exact ⟨nofun, nofun⟩
+        · rw [ite_eq_right y] at h; cases h; exact ⟨nofun, nofun⟩
+    rw [ite_eq_right c12] at h
+    by_cases c13 : compoundPunct.contains (asciiText ((b :: rest).take 2)) = true
+    · rw [ite_eq_left c13] at h; cases h; exact ⟨nofun, nofun⟩
+    rw [ite_eq_right c13] at h
+    by_cases c14 : (b == 0x21) = true
+    · rw [ite_eq_left c14] at h; cases h
+    rw [ite_eq_right c14] at h
+    by_cases c15 : singlePunct.contains (asciiText [b]) = true
+    · rw [ite_eq_left c15] at h; cases h; exact ⟨nofun, nofun⟩
+    rw [ite_eq_right c15] at h
+    cases h
 
 private theorem word_start : ∀ (fuel pos : Nat) (bs : Bytes) (ts : List Tok), formTokens fuel pos bs = .ok ts →
     ∀ t ∈ ts, ∀ _ : t.shape = .upper ∨ t.shape = .lower, ∃ b rest, t.text = asciiText (b :: rest) ∧
@@ -196,11 +242,6 @@ theorem prelude_inj {s t : String} (h : "prelude::" ++ s = "prelude::" ++ t) : s
 
 /-! ## The names of a generic list -/
 
-/-- The names a written type is read against, as `Modules.normalize` lists
-them: a function parameter's is masked at its position. -/
-def headerNames (gs : List Generic) : List String :=
-  gs.flatMap fun g => if g.kind == "interface" then g.binders else if g.kind == "fn" then [""] else [g.name]
-
 /-- One generic's names, each a type binder (`some true`), a const binder
 (`some false`) or a masked function parameter (`none`). -/
 def headerTag (g : Generic) : List (String × Option Bool) :=
@@ -211,8 +252,8 @@ def headerTag (g : Generic) : List (String × Option Bool) :=
 
 def headerTags (gs : List Generic) : List (String × Option Bool) := gs.flatMap headerTag
 
-theorem headerNames_tags (gs : List Generic) : headerNames gs = (headerTags gs).map Prod.fst := by
-  unfold headerNames headerTags
+theorem typeGens_tags (s : Modules.Sig) : typeGens s = (headerTags s.generics).map Prod.fst := by
+  unfold typeGens headerTags
   rw [List.map_flatMap]
   congr 1
   funext g
@@ -679,8 +720,8 @@ theorem Side.binder_alias (S : Side pr l3 p m f d) {n : String} (hn : n ∈ type
   · cases clean
   split at clean
   · cases clean
-  rename_i none _
-  exact none loc
+  · rename_i none
+    exact none loc
 
 end OneSide
 
@@ -1084,10 +1125,9 @@ end Resolution
 
 /-! ## The image of a name -/
 
-/-- The names a written type of a header is normalized with. -/
-structure HeaderRead (ns : Modules.Names) (d : DeclView) : Prop where
-  gens : ns.gens = headerNames d.header.generics
-  atoms : ns.atoms = []
+theorem typeStreamNames_gens (s : Modules.Sig) : (typeStreamNames s).gens = typeGens s := rfl
+
+theorem typeStreamNames_atoms (s : Modules.Sig) : (typeStreamNames s).atoms = [] := rfl
 
 /-- A type name or a group's name whose lookup finds something at `pt`. -/
 def TypeRead (sc : NameScope) (pt : Point) (q : Modules.Path) : Prop :=
@@ -1107,7 +1147,7 @@ inductive TypeImage (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (f :
     (q : Modules.Path) (k : Nat) : NTok → Prop
   /-- A type binder of the header, by its position. -/
   | binder (n : String) : q = ⟨.here, [n]⟩ → n ∈ typeBinders d.header.generics → k = 0 →
-      TypeImage pr l3 p m f d q k (.bound (Modules.indexOf n (headerNames d.header.generics)))
+      TypeImage pr l3 p m f d q k (.bound (Modules.indexOf n (typeGens d.header)))
   /-- A type binder that writes arguments, which `nameTok` leaves a path. -/
   | applied (n s : String) : q = ⟨.here, [n]⟩ → n ∈ typeBinders d.header.generics → k ≠ 0 →
       s = n ∨ s = "prelude::" ++ n → TypeImage pr l3 p m f d q k (.ident s)
@@ -1125,7 +1165,7 @@ inductive ConstImage (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (f 
     (pt : Point) (n : String) : NTok → Prop
   | binder : n ∈ constBinders d.header.generics →
       (∀ s, ∃ l, lookup (NameScope.of pr l3 p m f d) (constNameUse n pt s) = .ok (.local l)) →
-      ConstImage pr l3 p m f d pt n (.bound (Modules.indexOf n (headerNames d.header.generics)))
+      ConstImage pr l3 p m f d pt n (.bound (Modules.indexOf n (typeGens d.header)))
   | decl (k : ModId) (nm id : String) (e : DeclView) :
       (∀ s, lookup (NameScope.of pr l3 p m f d) (constNameUse n pt s) =
         .ok (.target (.decl (.decl k nm) e) .namedConst)) →
@@ -1133,9 +1173,9 @@ inductive ConstImage (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (f 
       id = Modules.declarationKey k nm ∨ (id = "prelude::" ++ nm ∧ k = m) →
       ConstImage pr l3 p m f d pt n (.ident id)
 
-theorem Side.name_tag (S : Side pr l3 p m f d) {n : String} (h : n ∈ headerNames d.header.generics)
+theorem Side.name_tag (S : Side pr l3 p m f d) {n : String} (h : n ∈ typeGens d.header)
     (ne : n ≠ "") : (n, some (Modules.isTypeId n)) ∈ headerTags d.header.generics := by
-  rw [headerNames_tags] at h
+  rw [typeGens_tags] at h
   obtain ⟨⟨a, v⟩, he, rfl⟩ := List.mem_map.mp h
   have t := S.tags _ he
   cases v with
@@ -1146,9 +1186,9 @@ theorem Side.name_tag (S : Side pr l3 p m f d) {n : String} (h : n ∈ headerNam
     rw [this]
     exact he
 
-theorem tag_name {gs : List Generic} {n : String} {v : Option Bool} (h : (n, v) ∈ headerTags gs) :
-    n ∈ headerNames gs := by
-  rw [headerNames_tags]
+theorem tag_name {s : Modules.Sig} {n : String} {v : Option Bool} (h : (n, v) ∈ headerTags s.generics) :
+    n ∈ typeGens s := by
+  rw [typeGens_tags]
   exact List.mem_map.mpr ⟨_, h, rfl⟩
 
 theorem upper_ne_empty {n : String} (h : Modules.isTypeId n = true) : n ≠ "" := by
@@ -1156,13 +1196,13 @@ theorem upper_ne_empty {n : String} (h : Modules.isTypeId n = true) : n ≠ "" :
   exact absurd h (by decide)
 
 /-- The first position of a name holds a tag of the name's own class. -/
-theorem Side.name_at (S : Side pr l3 p m f d) {n : String} (h : n ∈ headerNames d.header.generics)
-    (ne : n ≠ "") : (headerTags d.header.generics)[Modules.indexOf n (headerNames d.header.generics)]? =
+theorem Side.name_at (S : Side pr l3 p m f d) {n : String} (h : n ∈ typeGens d.header)
+    (ne : n ≠ "") : (headerTags d.header.generics)[Modules.indexOf n (typeGens d.header)]? =
       some (n, some (Modules.isTypeId n)) := by
   have h' := h
-  rw [headerNames_tags] at h'
+  rw [typeGens_tags] at h'
   obtain ⟨v, hv⟩ := indexOf_at h'
-  rw [← headerNames_tags] at hv
+  rw [← typeGens_tags] at hv
   have t := S.tags _ (List.mem_of_getElem? hv)
   cases v with
   | none => exact absurd (t.1 rfl) ne
@@ -1244,27 +1284,27 @@ theorem Side.typeRead (S : Side pr l3 p m f d) {pt : Point} {q : Modules.Path}
       subst nominalType
       exact ⟨x, rfl, res', cls⟩
 
-theorem Side.typeImage (S : Side pr l3 p m f d) {ns : Modules.Names} (N : HeaderRead ns d) {pt : Point}
+theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
     {q : Modules.Path} (h : TypeRead (NameScope.of pr l3 p m f d) pt q) (k : Nat) :
     TypeImage pr l3 p m f d q k
-      (Modules.ntok (Modules.identity pr p m f) ns (Modules.nameTok ns.gens q k)) := by
+      (Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (Modules.nameTok (typeGens d.header) q k)) := by
   rcases S.typeRead h with ⟨n, rfl, hn⟩ | ⟨free, found⟩
-  · have mem : n ∈ headerNames d.header.generics := tag_name ((typeBinders_tag S.shape S.func).mp hn)
+  · have mem : n ∈ typeGens d.header := tag_name ((typeBinders_tag S.shape S.func).mp hn)
     cases k with
     | zero =>
-      have tok : Modules.nameTok ns.gens ⟨.here, [n]⟩ 0 = .binder n := by
-        simp [Modules.nameTok, Modules.Path.single?, N.gens, mem]
-      have img : Modules.ntok (Modules.identity pr p m f) ns (.binder n) =
-          .bound (Modules.indexOf n (headerNames d.header.generics)) := by
-        simp [Modules.ntok, Modules.ntok0, N.atoms, N.gens, mem]
+      have tok : Modules.nameTok (typeGens d.header) ⟨.here, [n]⟩ 0 = .binder n := by
+        simp [Modules.nameTok, Modules.Path.single?, typeStreamNames_gens, mem]
+      have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (.binder n) =
+          .bound (Modules.indexOf n (typeGens d.header)) := by
+        simp [Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, mem]
       rw [tok, img]
       exact .binder n rfl hn rfl
     | succ k =>
-      have tok : Modules.nameTok ns.gens ⟨.here, [n]⟩ (k + 1) = .path ⟨.here, [n]⟩ := by
+      have tok : Modules.nameTok (typeGens d.header) ⟨.here, [n]⟩ (k + 1) = .path ⟨.here, [n]⟩ := by
         simp [Modules.nameTok, Modules.Path.single?]
       rw [tok, ntok_path]
       exact .applied n _ rfl hn (Nat.succ_ne_zero k) (S.binder_identity hn)
-  · have tok : Modules.nameTok ns.gens q k = .path q := by
+  · have tok : Modules.nameTok (typeGens d.header) q k = .path q := by
       unfold Modules.nameTok
       cases hs : q.single? with
       | none => rfl
@@ -1274,12 +1314,12 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {ns : Modules.Names} (N : Header
           have := (Bool.and_eq_true_iff.mp h.1).2
           rw [hq] at this
           exact this
-        have out : n ∉ headerNames d.header.generics := by
+        have out : n ∉ typeGens d.header := by
           intro mem
           have tag := S.name_tag mem (upper_ne_empty up)
           rw [up] at tag
           exact free n hq ((typeBinders_tag S.shape S.func).mpr tag)
-        simp [N.gens, out]
+        simp [typeStreamNames_gens, out]
     rw [tok, ntok_path]
     rcases found with ⟨n, nm, e, res, hit⟩ | ⟨nm, hq, res, cls⟩
     · rw [identity_of_resolve res]
@@ -1287,10 +1327,10 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {ns : Modules.Names} (N : Header
     · rw [identity_of_resolve res]
       exact .prel nm hq (free nm hq) res cls
 
-theorem Side.constImage (S : Side pr l3 p m f d) {ns : Modules.Names} (N : HeaderRead ns d) {pt : Point}
+theorem Side.constImage (S : Side pr l3 p m f d) {pt : Point}
     {n : String} (h : ConstRead (NameScope.of pr l3 p m f d) pt n) :
     ConstImage pr l3 p m f d pt n
-      (Modules.ntok (Modules.identity pr p m f) ns (termStok ns.gens (.name n))) := by
+      (Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (termStok (typeGens d.header) (.name n))) := by
   obtain ⟨tokn, s, x, get⟩ := h
   have low := ForwardedTokens.ident_kind tokn
   have ne := ident_ne_empty tokn
@@ -1322,14 +1362,14 @@ theorem Side.constImage (S : Side pr l3 p m f d) {ns : Modules.Names} (N : Heade
       · cases this
     subst hv
     rw [name] at tag
-    have inNames : n' ∈ headerNames d.header.generics := tag_name tag
-    have img : Modules.ntok (Modules.identity pr p m f) ns (termStok ns.gens (.name n')) =
-        .bound (Modules.indexOf n' (headerNames d.header.generics)) := by
-      simp [termStok, Modules.ntok, Modules.ntok0, N.atoms, N.gens, inNames]
+    have inNames : n' ∈ typeGens d.header := tag_name tag
+    have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (termStok (typeGens d.header) (.name n')) =
+        .bound (Modules.indexOf n' (typeGens d.header)) := by
+      simp [termStok, Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, inNames]
     rw [img]
     exact .binder (constBinders_tag.mpr tag) (fun s' => ⟨l, get' s'⟩)
   | target t c =>
-    have out : n ∉ headerNames d.header.generics := by
+    have out : n ∉ typeGens d.header := by
       intro mem
       have tag := S.name_tag mem ne
       rw [low] at tag
@@ -1345,9 +1385,9 @@ theorem Side.constImage (S : Side pr l3 p m f d) {ns : Modules.Names} (N : Heade
           rfl
       rw [PartTypes.single_nonlabel (u := constNameUse n pt s) (n := n) (by rfl) (by rfl) get] at cand
       cases List.mem_singleton.mp cand
-    have img : Modules.ntok (Modules.identity pr p m f) ns (termStok ns.gens (.name n)) =
+    have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (termStok (typeGens d.header) (.name n)) =
         .ident (Modules.identity pr p m f ⟨.here, [n]⟩) := by
-      simp [termStok, N.gens, out, ntok_path]
+      simp [termStok, typeStreamNames_gens, out, ntok_path]
     rw [img]
     obtain ⟨⟨md, _, res⟩, cls, adm⟩ := lexical_source (by rfl) get
     have res' : Modules.resolvePath pr p m f md ⟨.here, [n]⟩ = some t := res
@@ -1387,10 +1427,10 @@ def TagsAgree (d₁ d₂ : DeclView) : Prop :=
   (headerTags d₁.header.generics).map Prod.snd = (headerTags d₂.header.generics).map Prod.snd
 
 theorem tag_kinds {n₁ n₂ : String} (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f₂ d₂)
-    (tags : TagsAgree d₁ d₂) (h₁ : n₁ ∈ headerNames d₁.header.generics) (e₁ : n₁ ≠ "")
-    (h₂ : n₂ ∈ headerNames d₂.header.generics) (e₂ : n₂ ≠ "")
-    (same : Modules.indexOf n₁ (headerNames d₁.header.generics) =
-      Modules.indexOf n₂ (headerNames d₂.header.generics)) :
+    (tags : TagsAgree d₁ d₂) (h₁ : n₁ ∈ typeGens d₁.header) (e₁ : n₁ ≠ "")
+    (h₂ : n₂ ∈ typeGens d₂.header) (e₂ : n₂ ≠ "")
+    (same : Modules.indexOf n₁ (typeGens d₁.header) =
+      Modules.indexOf n₂ (typeGens d₂.header)) :
     Modules.isTypeId n₁ = Modules.isTypeId n₂ := by
   have a := congrArg (Option.map Prod.snd) (S₁.name_at h₁ e₁)
   have b := congrArg (Option.map Prod.snd) (S₂.name_at h₂ e₂)
@@ -1401,17 +1441,17 @@ theorem tag_kinds {n₁ n₂ : String} (S₁ : Side pr l3 p m f₁ d₁) (S₂ :
 /-- A type name of one declaration and a const argument's name of the other
 never have one image. -/
 theorem terms_apart (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f₂ d₂) (tags : TagsAgree d₁ d₂)
-    {ns₁ ns₂ : Modules.Names} (N₁ : HeaderRead ns₁ d₁) (N₂ : HeaderRead ns₂ d₂) {pt₁ pt₂ : Point}
+    {pt₁ pt₂ : Point}
     {q : Modules.Path} {n : String} (ty : TypeRead (NameScope.of pr l3 p m f₁ d₁) pt₁ q)
     (co : ConstRead (NameScope.of pr l3 p m f₂ d₂) pt₂ n) (k : Nat) :
-    Modules.ntok (Modules.identity pr p m f₁) ns₁ (Modules.nameTok ns₁.gens q k) ≠
-      Modules.ntok (Modules.identity pr p m f₂) ns₂ (termStok ns₂.gens (.name n)) := by
+    Modules.ntok (Modules.identity pr p m f₁) (typeStreamNames d₁.header) (Modules.nameTok (typeGens d₁.header) q k) ≠
+      Modules.ntok (Modules.identity pr p m f₂) (typeStreamNames d₂.header) (termStok (typeGens d₂.header) (.name n)) := by
   intro same
-  have a := S₁.typeImage N₁ ty k
-  have b := S₂.constImage N₂ co
+  have a := S₁.typeImage ty k
+  have b := S₂.constImage co
   have low := ForwardedTokens.ident_kind co.1
   rw [← same] at b
-  generalize Modules.ntok (Modules.identity pr p m f₁) ns₁ (Modules.nameTok ns₁.gens q k) = t at a b
+  generalize Modules.ntok (Modules.identity pr p m f₁) (typeStreamNames d₁.header) (Modules.nameTok (typeGens d₁.header) q k) = t at a b
   have constLower {k nm} {e : DeclView} (hit : Modules.lookupIn p m f₂ k nm .value = some e) :
       Modules.isTypeId nm = false := by
     cases x : Modules.isTypeId nm
@@ -1421,7 +1461,7 @@ theorem terms_apart (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f�
   | binder x hq hx _ =>
     have tag := (typeBinders_tag S₁.shape S₁.func).mp hx
     have up : Modules.isTypeId x = true := (S₁.tags _ tag).2 true rfl
-    generalize idx : Modules.indexOf x (headerNames d₁.header.generics) = i at b
+    generalize idx : Modules.indexOf x (typeGens d₁.header) = i at b
     cases b with
     | binder mem _ =>
       have := tag_kinds S₁ S₂ tags (tag_name tag) (upper_ne_empty up)
@@ -1465,6 +1505,510 @@ theorem terms_apart (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f�
         cases up
 
 end Apart
+
+/-! ## Two headers MOD-15 finds equal -/
+
+theorem pointwise_of_getElem {α β : Type} {R : α → β → Prop} : ∀ {l₁ : List α} {l₂ : List β},
+    l₁.length = l₂.length → (∀ i a b, l₁[i]? = some a → l₂[i]? = some b → R a b) → Pointwise R l₁ l₂
+  | [], [], _, _ => .nil
+  | [], _ :: _, h, _ => by cases h
+  | _ :: _, [], h, _ => by cases h
+  | a :: l₁, b :: l₂, h, each =>
+    .cons (each 0 a b rfl rfl) (pointwise_of_getElem (Nat.succ.inj h) fun i x y hx hy =>
+      each (i + 1) x y (by simpa using hx) (by simpa using hy))
+
+theorem pointwise_flatMap_eq {α β γ : Type} {f : α → List γ} {g : β → List γ} {l₁ : List α} {l₂ : List β}
+    (h : Pointwise (fun a b => f a = g b) l₁ l₂) : l₁.flatMap f = l₂.flatMap g := by
+  induction h with
+  | nil => rfl
+  | cons r _ ih => rw [List.flatMap_cons, List.flatMap_cons, r, ih]
+
+theorem pointwise_flip {α β : Type} {R : α → β → Prop} {l₁ : List α} {l₂ : List β} (h : Pointwise R l₁ l₂) :
+    Pointwise (fun b a => R a b) l₂ l₁ := by
+  induction h with
+  | nil => exact .nil
+  | cons r _ ih => exact .cons r ih
+
+/-- What MOD-15's one normal form gives two generic lists, position by
+position: one kind, and for an introduction one interface read in one scope
+and one pattern of type and const binders. -/
+structure HeadersAgree (sc₁ sc₂ : NameScope) : Prop where
+  length : sc₁.d.header.generics.length = sc₂.d.header.generics.length
+  position : ∀ (i : Nat) (g₁ g₂ : Generic), sc₁.d.header.generics[i]? = some g₁ →
+    sc₂.d.header.generics[i]? = some g₂ → g₁.kind = g₂.kind ∧ (g₁.kind = "interface" →
+      groupScope sc₁ g₁ = groupScope sc₂ g₂ ∧
+        g₁.binders.map Modules.isTypeId = g₂.binders.map Modules.isTypeId)
+
+theorem headersAgree_of {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f₁ f₂ : FileId}
+    {d₁ d₂ : DeclView} (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f₂ d₂)
+    (h : Modules.normalize (Modules.identity pr p m f₁) d₁.header =
+      Modules.normalize (Modules.identity pr p m f₂) d₂.header) :
+    HeadersAgree (NameScope.of pr l3 p m f₁ d₁) (NameScope.of pr l3 p m f₂ d₂) := by
+  refine ⟨generics_length h, fun i g₁ g₂ h₁ h₂ => ?_⟩
+  obtain ⟨g, hg, kind, _, group⟩ := position_full S₁.once S₁.record S₂.record S₁.clean.groups S₂.clean.groups
+    S₁.func S₂.func S₁.shape S₂.shape h h₁
+  have h₂' : d₂.header.generics[i]? = some g₂ := h₂
+  rw [hg] at h₂'
+  cases h₂'
+  exact ⟨kind, group⟩
+
+section Agree
+
+variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f₁ f₂ : FileId} {d₁ d₂ : DeclView}
+
+theorem HeadersAgree.generics (H : HeadersAgree (NameScope.of pr l3 p m f₁ d₁) (NameScope.of pr l3 p m f₂ d₂)) :
+    Pointwise (fun g₁ g₂ => g₁.kind = g₂.kind ∧ (g₁.kind = "interface" →
+      groupScope (NameScope.of pr l3 p m f₁ d₁) g₁ = groupScope (NameScope.of pr l3 p m f₂ d₂) g₂ ∧
+        g₁.binders.map Modules.isTypeId = g₂.binders.map Modules.isTypeId))
+      d₁.header.generics d₂.header.generics :=
+  pointwise_of_getElem H.length H.position
+
+theorem HeadersAgree.tags (S₁ : Side pr l3 p m f₁ d₁)
+    (H : HeadersAgree (NameScope.of pr l3 p m f₁ d₁) (NameScope.of pr l3 p m f₂ d₂)) : TagsAgree d₁ d₂ := by
+  unfold TagsAgree headerTags
+  rw [List.map_flatMap, List.map_flatMap]
+  apply pointwise_flatMap_eq
+  refine H.generics.imp_mem fun g₁ m₁ g₂ _ h => ?_
+  obtain ⟨kind, group⟩ := h
+  rcases generic_token (generic_shape S₁.shape S₁.func m₁) with ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩ | ⟨k, _⟩
+  · simp [headerTag, ← kind, k]
+  · simp [headerTag, ← kind, k]
+  · simp [headerTag, ← kind, k]
+  · have pat := congrArg (List.map some) (group k).2
+    simp only [List.map_map] at pat
+    simp only [headerTag, ← kind, k, beq_self_eq_true, ↓reduceIte, List.map_map]
+    exact pat
+
+/-! ### Statement 1 -/
+
+theorem ntok_of_stokRel {res₁ res₂ : Modules.Path → String} {s₁ s₂ : Modules.Sig} {a b : Modules.STok}
+    (h : StokRel res₁ (typeGens s₁) res₂ (typeGens s₂) a b) :
+    Modules.ntok res₁ (typeStreamNames s₁) a = Modules.ntok res₂ (typeStreamNames s₂) b := by
+  cases h with
+  | lit s => rfl
+  | binder ha hb e =>
+    rw [ntok_binder (typeStreamNames_atoms s₁) ha, ntok_binder (typeStreamNames_atoms s₂) hb]
+    exact congrArg NTok.bound e
+  | path e => exact congrArg NTok.ident e
+
+/-- The relation of the written tokens of two headers of one module. -/
+abbrev HeadTok (pr : Params) (p : Program) (m : ModId) (f₁ : FileId) (d₁ : DeclView) (f₂ : FileId)
+    (d₂ : DeclView) : Modules.STok → Modules.STok → Prop :=
+  StokRel (Modules.identity pr p m f₁) (typeGens d₁.header) (Modules.identity pr p m f₂) (typeGens d₂.header)
+
+/-! ### Statement 2: the heads of types -/
+
+theorem lookup_of_candidates {sc : NameScope} {u : NameUse} {n : String} {x : Found}
+    (dom : (u.domain == .label) = false) (hs : u.path.single? = some n) (cand : sc.candidates u = [x]) :
+    lookup sc u = .ok x := by
+  unfold lookup
+  simp only [hs, dom, Bool.false_eq_true, ↓reduceIte, cand]
+
+section Head
+
+variable {f : FileId} {d : DeclView}
+
+/-- A name no type binder of the header has finds what the module level
+gives. -/
+theorem Side.free_candidates (S : Side pr l3 p m f d) {u : NameUse} {n : String} (hs : u.path.single? = some n)
+    (dom : u.domain = .nominal) (free : n ∉ typeBinders d.header.generics) :
+    (NameScope.of pr l3 p m f d).candidates u =
+      (moduleCandidates (NameScope.of pr l3 p m f d) .nominal n).filter (u.admits.contains ·.cls) := by
+  have none : ((NameScope.of pr l3 p m f d).locals.filter fun l => l.name == n && l.cls.domain == u.domain &&
+      l.region.covers (NameScope.of pr l3 p m f d).d.stmts u.point) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro l hl bad
+    simp only [Bool.and_eq_true, beq_iff_eq, dom] at bad
+    have mem : l ∈ localsOf d := hl
+    have ty : l.cls = .genericType := by
+      have cls := bad.1.2
+      obtain ⟨y, _, rfl⟩ := List.mem_map.mp mem
+      have e : (Modules.LocalName.decl y).cls = localClass y.sort := by
+        cases hp : y.pos <;> simp [Modules.LocalName.decl, hp]
+      rw [e] at cls
+      rw [e]
+      revert cls
+      cases y.sort <;> decide
+    obtain ⟨v, tag, bind⟩ := binder_of_local mem (.inl ty)
+    have hv : v = true := by
+      have := bind.cls
+      rw [ty] at this
+      cases v
+      · cases this
+      · rfl
+    subst hv
+    rw [bad.1.1] at tag
+    exact free ((typeBinders_tag S.shape S.func).mpr tag)
+  unfold NameScope.candidates
+  simp only [hs]
+  rw [none, dom]
+  rfl
+
+private theorem class_filter {k : Modules.DeclKind} {c : DeclClass} (cls : c ∈ kindClasses k)
+    (nom : c.domain = .nominal) : (kindClasses k).filter (·.domain == .nominal) = [c] := by
+  revert cls nom
+  cases k <;> cases c <;> decide
+
+private theorem admit_filter {k : Modules.DeclKind} {c : DeclClass} {as : List DeclClass}
+    (cls : c ∈ kindClasses k) (nom : c.domain = .nominal) (adm : c ∈ as) (ctor : .structCtor ∉ as) :
+    (kindClasses k).filter as.contains = [c] := by
+  have yes : as.contains c = true := List.contains_iff_mem.mpr adm
+  have no : as.contains .structCtor = false := by simpa using ctor
+  cases k <;> simp only [kindClasses, List.mem_cons, List.not_mem_nil, or_false] at cls
+  case struct =>
+    rcases cls with rfl | rfl
+    · simp only [kindClasses, List.filter_cons, List.filter_nil, yes, no, ↓reduceIte, Bool.false_eq_true]
+    · cases nom
+  all_goals
+    subst cls
+    simp only [kindClasses, List.filter_cons, List.filter_nil, yes, ↓reduceIte]
+
+theorem Side.free_lookup (S : Side pr l3 p m f d) {u : NameUse} {r : DeclRef} {e : DeclView} {c : DeclClass}
+    (dom : u.domain = .nominal) (free : ∀ x, u.path = ⟨.here, [x]⟩ → x ∉ typeBinders d.header.generics)
+    (res : Modules.resolvePath pr p m f .typeName u.path = some (.decl r e)) (cls : c ∈ kindClasses e.kind)
+    (nom : c.domain = .nominal) (adm : c ∈ u.admits) (ctor : .structCtor ∉ u.admits) :
+    lookup (NameScope.of pr l3 p m f d) u = .ok (.target (.decl r e) c) := by
+  have res' : Modules.resolvePath (NameScope.of pr l3 p m f d).pr (NameScope.of pr l3 p m f d).p
+      (NameScope.of pr l3 p m f d).m (NameScope.of pr l3 p m f d).f .typeName u.path = some (.decl r e) := res
+  cases hs : u.path.single? with
+  | none =>
+    unfold lookup
+    simp only [hs, dom, NameDomain.moduleDomains, List.filterMap_cons, List.filterMap_nil, res',
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, targetClasses,
+      admit_filter cls nom adm ctor, List.map_cons, List.map_nil]
+  | some n =>
+    refine lookup_of_candidates (by rw [dom]; rfl) hs ?_
+    rw [S.free_candidates hs dom (free n (single_eq hs))]
+    rw [single_eq hs, path_here] at res'
+    simp only [moduleCandidates, NameDomain.moduleDomains, List.filterMap_cons, List.filterMap_nil, res',
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, targetClasses, class_filter cls nom,
+      List.map_cons, List.map_nil, List.foldl_cons, List.foldl_nil, List.any_nil, Bool.false_eq_true,
+      ↓reduceIte, List.nil_append]
+    simp [Found.cls, adm]
+
+/-- What a group use's lookup gives for a declaration. -/
+def declGroup (r : DeclRef) (e : DeclView) : Option GroupTarget :=
+  if e.kind == .binding then some (.binding r e)
+  else if e.kind == .interface then some (.iface r e) else none
+
+/-- The parameters of a declaration a type name or an interface names. -/
+def declParams (sc : NameScope) (r : DeclRef) (e : DeclView) : List XParam :=
+  if e.kind == .binding then [] else
+    match scopeOf sc r e with
+    | some nsc => expandParams nsc e.header.generics
+    | none => []
+
+/-- The parameters of a prelude type. -/
+def preludeParams (n : String) : List XParam :=
+  match Prelude.decls.find? (·.1 == .prelude n) with
+  | some (_, decl) => decl.tparams.map (XParam.ty "") ++ (List.range decl.cparams).map fun _ => XParam.c "" Ty.u64
+  | none => []
+
+/-- The use `nominalParams` looks up. -/
+def paramsUse (q : Modules.Path) (pt : Point) : NameUse :=
+  { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits }
+
+theorem Side.nominal_target (_ : Side pr l3 p m f d) {u : NameUse} {t : Target} {c : DeclClass}
+    (dom : u.domain = .nominal) (h : lookup (NameScope.of pr l3 p m f d) u = .ok (.target t c)) :
+    Modules.resolvePath pr p m f .typeName u.path = some t ∧ c ∈ targetClasses pr l3 t ∧ c ∈ u.admits := by
+  obtain ⟨res, cls, adm⟩ := PartTypes.target_source dom h
+  rw [resolved_path] at res
+  exact ⟨res, cls, adm⟩
+
+theorem Side.groupTarget_decl (S : Side pr l3 p m f d) {q : Modules.Path} {r : DeclRef} {e : DeclView}
+    (free : ∀ x, q = ⟨.here, [x]⟩ → x ∉ typeBinders d.header.generics)
+    (res : Modules.resolvePath pr p m f .typeName q = some (.decl r e)) (pt : Point) (s : Modules.Site) :
+    groupTarget (NameScope.of pr l3 p m f d) pt s q = declGroup r e := by
+  have hit (c : DeclClass) (cls : c ∈ kindClasses e.kind) (hc : c = .interface ∨ c = .binding) :
+      lookup (NameScope.of pr l3 p m f d) (groupUse q pt s) = .ok (.target (.decl r e) c) := by
+    refine S.free_lookup (u := groupUse q pt s) rfl free res cls ?_ ?_ (by simp [groupUse])
+    · rcases hc with rfl | rfl <;> rfl
+    · rcases hc with rfl | rfl <;> simp [groupUse]
+  unfold groupTarget declGroup
+  cases k : e.kind
+  case binding => rw [hit .binding (by rw [k]; exact List.mem_cons_self) (.inr rfl)]; simp only [k]
+  case interface => rw [hit .interface (by rw [k]; exact List.mem_cons_self) (.inl rfl)]; simp only [k]
+  all_goals
+    split
+    · rename_i r' e' c h
+      obtain ⟨res', cls, adm⟩ := S.nominal_target (u := groupUse q pt s) rfl h
+      have same := res'.symm.trans res
+      cases same
+      have cls' : c ∈ kindClasses e.kind := cls
+      rw [k] at cls'
+      exfalso
+      have adm' : c = .interface ∨ c = .binding := by simpa [groupUse] using adm
+      rcases adm' with rfl | rfl <;> exact absurd cls' (by decide)
+    · rfl
+
+theorem Side.nominalParams_decl (S : Side pr l3 p m f d) {q : Modules.Path} {r : DeclRef} {e : DeclView}
+    (free : ∀ x, q = ⟨.here, [x]⟩ → x ∉ typeBinders d.header.generics)
+    (res : Modules.resolvePath pr p m f .typeName q = some (.decl r e)) (dom : e.kind.domain = .typeName)
+    (pt : Point) :
+    nominalParams (NameScope.of pr l3 p m f d) q pt = declParams (NameScope.of pr l3 p m f d) r e := by
+  have hit (c : DeclClass) (cls : c ∈ kindClasses e.kind) (hc : c = .interface ∨ c = .nominalType) :
+      lookup (NameScope.of pr l3 p m f d) (paramsUse q pt) = .ok (.target (.decl r e) c) := by
+    refine S.free_lookup (u := paramsUse q pt) rfl free res cls ?_ ?_ (by simp [paramsUse, typeNameUse])
+    · rcases hc with rfl | rfl <;> rfl
+    · rcases hc with rfl | rfl <;> simp [paramsUse, typeNameUse]
+  show (match lookup (NameScope.of pr l3 p m f d) (paramsUse q pt) with
+    | .ok (.target (.decl r d') _) =>
+      match scopeOf (NameScope.of pr l3 p m f d) r d' with
+      | some nsc => expandParams nsc d'.header.generics
+      | none => []
+    | .ok (.target (.prelude n _) _) => preludeParams n
+    | _ => []) = _
+  unfold declParams
+  cases k : e.kind
+  case func => rw [k] at dom; cases dom
+  case constDecl => rw [k] at dom; cases dom
+  case binding =>
+    split
+    · rename_i r' e' c h
+      obtain ⟨res', cls, adm⟩ := S.nominal_target (u := paramsUse q pt) rfl h
+      cases res'.symm.trans res
+      have cls' : c ∈ kindClasses e.kind := cls
+      rw [k] at cls'
+      have hc := List.mem_singleton.mp cls'
+      subst hc
+      exact absurd adm (by simp [paramsUse, typeNameUse])
+    · rename_i n dm c h
+      obtain ⟨res', _, _⟩ := S.nominal_target (u := paramsUse q pt) rfl h
+      cases res'.symm.trans res
+    · rfl
+  case interface =>
+    rw [hit .interface (by rw [k]; exact List.mem_cons_self) (.inl rfl)]
+    rfl
+  all_goals
+    rw [hit .nominalType (by rw [k]; exact List.mem_cons_self) (.inr rfl)]
+    rfl
+
+theorem Side.groupTarget_prelude (S : Side pr l3 p m f d) {q : Modules.Path} {n : String} {dm : Modules.Domain}
+    (res : ∀ t, Modules.resolvePath pr p m f .typeName q = some t → t = .prelude n dm) (pt : Point)
+    (s : Modules.Site) : groupTarget (NameScope.of pr l3 p m f d) pt s q = none := by
+  unfold groupTarget
+  split
+  · rename_i r e c h
+    cases res _ (S.nominal_target (u := groupUse q pt s) rfl h).1
+  · rfl
+
+/-- A type name that finds a prelude type has that type's parameters. -/
+theorem Side.nominalParams_prelude (S : Side pr l3 p m f d) {n : String} {pt : Point}
+    (free : n ∉ typeBinders d.header.generics)
+    (res : Modules.resolvePath pr p m f .typeName ⟨.here, [n]⟩ = some (.prelude n .typeName))
+    (read : TypeRead (NameScope.of pr l3 p m f d) pt ⟨.here, [n]⟩) :
+    nominalParams (NameScope.of pr l3 p m f d) ⟨.here, [n]⟩ pt = preludeParams n := by
+  have cls : ∀ x ∈ moduleCandidates (NameScope.of pr l3 p m f d) .nominal n, x.cls = .nominalType := by
+    intro x hx
+    simp only [moduleCandidates, NameDomain.moduleDomains, List.append_nil] at hx
+    have orig := (PartTypes.candidate_mem _ _ [] hx).resolve_left (by simp)
+    obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp orig
+    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hc
+    obtain ⟨md, hmd, found⟩ := List.mem_filterMap.mp ht
+    obtain rfl := List.mem_singleton.mp hmd
+    have same : t = .prelude n .typeName := Option.some.inj (found.symm.trans res)
+    subst same
+    obtain ⟨mem, dom⟩ := List.mem_filter.mp hc
+    exact prelClasses_nominal (pr := pr) (l3 := l3) mem (by simpa using dom)
+  have hit : ∃ x, lookup (NameScope.of pr l3 p m f d) (typeNameUse ⟨.here, [n]⟩ pt default) = .ok x := by
+    rcases read.2 with ⟨s, x, h⟩ | ⟨s, x, h⟩
+    · exfalso
+      have cand := PartTypes.single_nominal (u := groupUse ⟨.here, [n]⟩ pt s) (n := n) rfl rfl h
+      rw [S.free_candidates (u := groupUse ⟨.here, [n]⟩ pt s) (n := n) rfl rfl free] at cand
+      have mem : x ∈ [x] := List.mem_cons_self
+      rw [← cand] at mem
+      obtain ⟨mem, adm⟩ := List.mem_filter.mp mem
+      rw [cls x mem] at adm
+      exact absurd adm (by simp [groupUse])
+    · exact ⟨x, h⟩
+  obtain ⟨x, hit⟩ := hit
+  have cand := PartTypes.single_nominal (u := typeNameUse ⟨.here, [n]⟩ pt default) (n := n) rfl rfl hit
+  rw [S.free_candidates (u := typeNameUse ⟨.here, [n]⟩ pt default) (n := n) rfl rfl free] at cand
+  have wide : (NameScope.of pr l3 p m f d).candidates (paramsUse ⟨.here, [n]⟩ pt) = [x] := by
+    rw [S.free_candidates (u := paramsUse ⟨.here, [n]⟩ pt) (n := n) rfl rfl free, ← cand]
+    apply List.filter_congr
+    intro y hy
+    rw [cls y hy]
+    rfl
+  have get := lookup_of_candidates (u := paramsUse ⟨.here, [n]⟩ pt) (n := n) rfl rfl wide
+  have mem : x ∈ [x] := List.mem_cons_self
+  rw [← cand] at mem
+  show (match lookup (NameScope.of pr l3 p m f d) (paramsUse ⟨.here, [n]⟩ pt) with
+    | .ok (.target (.decl r d') _) =>
+      match scopeOf (NameScope.of pr l3 p m f d) r d' with
+      | some nsc => expandParams nsc d'.header.generics
+      | none => []
+    | .ok (.target (.prelude n _) _) => preludeParams n
+    | _ => []) = _
+  rw [get]
+  cases x with
+  | «local» l =>
+    have := cls _ (List.mem_filter.mp mem).1
+    obtain ⟨_, _, src, _⟩ := lookup_local (u := paramsUse ⟨.here, [n]⟩ pt) rfl get
+    exfalso
+    have loc : l ∈ localsOf d := src
+    obtain ⟨y, _, rfl⟩ := List.mem_map.mp loc
+    have e : (Found.local (Modules.LocalName.decl y)).cls = localClass y.sort := by
+      cases hp : y.pos <;> simp [Found.cls, Modules.LocalName.decl, hp]
+    rw [e] at this
+    revert this
+    cases y.sort <;> decide
+  | target t c =>
+    have same := (S.nominal_target (u := paramsUse ⟨.here, [n]⟩ pt) rfl get).1
+    have eq : t = .prelude n .typeName := Option.some.inj (same.symm.trans res)
+    subst eq
+    rfl
+
+theorem Side.nominalParams_binder (S : Side pr l3 p m f d) {n : String} (hn : n ∈ typeBinders d.header.generics)
+    (pt : Point) : nominalParams (NameScope.of pr l3 p m f d) ⟨.here, [n]⟩ pt = [] := by
+  show (match lookup (NameScope.of pr l3 p m f d) (paramsUse ⟨.here, [n]⟩ pt) with
+    | .ok (.target (.decl r d') _) =>
+      match scopeOf (NameScope.of pr l3 p m f d) r d' with
+      | some nsc => expandParams nsc d'.header.generics
+      | none => []
+    | .ok (.target (.prelude n _) _) => preludeParams n
+    | _ => []) = _
+  split
+  · rename_i r e c h
+    have res := (S.nominal_target (u := paramsUse ⟨.here, [n]⟩ pt) rfl h).1
+    have res' : Modules.resolveName pr p m f .typeName n = some (.decl r e) := res
+    rcases S.binder_resolve hn .typeName with x | x <;> rw [x] at res' <;> cases res'
+  · rename_i k dm c h
+    obtain ⟨res, cls, adm⟩ := S.nominal_target (u := paramsUse ⟨.here, [n]⟩ pt) rfl h
+    have res' : Modules.resolveName pr p m f .typeName n = some (.prelude k dm) := res
+    rcases S.binder_resolve hn .typeName with x | x <;> rw [x] at res' <;> cases res'
+    have nominal : c.domain = .nominal := by
+      have : c = .interface ∨ c = .genericType ∨ c = .nominalType := by
+        simpa [paramsUse, typeNameUse] using adm
+      rcases this with rfl | rfl | rfl <;> rfl
+    have eq := prelClasses_nominal (pr := pr) (l3 := l3) cls nominal
+    subst eq
+    exact absurd cls (S.binder_prelude hn)
+  · rfl
+
+theorem Side.groupTarget_binder (S : Side pr l3 p m f d) {n : String} (hn : n ∈ typeBinders d.header.generics)
+    (pt : Point) (s : Modules.Site) : groupTarget (NameScope.of pr l3 p m f d) pt s ⟨.here, [n]⟩ = none := by
+  refine S.groupTarget_prelude (n := n) (dm := .typeName) (fun t h => ?_) pt s
+  have h' : Modules.resolveName pr p m f .typeName n = some t := h
+  rcases S.binder_resolve hn .typeName with x | x <;> rw [x] at h' <;> cases h'
+  rfl
+
+/-! What the image of a type name says of the other side. -/
+
+theorem TypeImage.of_bound {q : Modules.Path} {k i : Nat} (h : TypeImage pr l3 p m f d q k (.bound i)) :
+    ∃ n, q = ⟨.here, [n]⟩ ∧ n ∈ typeBinders d.header.generics := by
+  generalize e : NTok.bound i = t at h
+  cases h with
+  | binder n hq hn _ => exact ⟨n, hq, hn⟩
+  | _ => cases e
+
+theorem TypeImage.of_binder {q : Modules.Path} {k : Nat} {x s : String}
+    (h : TypeImage pr l3 p m f d q k (.ident s)) (up : Modules.isTypeId x = true)
+    (hs : s = x ∨ s = "prelude::" ++ x) (no : DeclClass.nominalType ∉ prelClasses pr l3 x) :
+    ∃ n, q = ⟨.here, [n]⟩ ∧ n ∈ typeBinders d.header.generics := by
+  generalize e : NTok.ident s = t at h
+  cases h with
+  | binder => cases e
+  | applied n s' hq hn _ _ => exact ⟨n, hq, hn⟩
+  | decl n nm _ _ _ _ =>
+    exfalso
+    have e := NTok.ident.inj e
+    rcases hs with rfl | rfl
+    · exact decl_ne_upper up e.symm
+    · exact decl_ne_prelude _ _ _ e.symm
+  | prel nm _ _ _ cls =>
+    exfalso
+    have e := NTok.ident.inj e
+    rcases hs with rfl | rfl
+    · exact prelude_ne_upper up e.symm
+    · rw [prelude_inj e] at no
+      exact no cls
+
+theorem TypeImage.of_decl (S : Side pr l3 p m f d) {q : Modules.Path} {k : Nat} {n : ModId} {nm : String}
+    (h : TypeImage pr l3 p m f d q k (.ident (Modules.declarationKey n nm))) :
+    ∃ e, (∀ x, q = ⟨.here, [x]⟩ → x ∉ typeBinders d.header.generics) ∧
+      Modules.resolvePath pr p m f .typeName q = some (.decl (.decl n nm) e) ∧
+      Modules.lookupIn p m f n nm .typeName = some e := by
+  generalize e : NTok.ident (Modules.declarationKey n nm) = t at h
+  cases h with
+  | binder => cases e
+  | applied x s hq hn _ hs =>
+    exfalso
+    have e := NTok.ident.inj e
+    have up := (S.tags _ ((typeBinders_tag S.shape S.func).mp hn)).2 true rfl
+    rcases hs with rfl | rfl
+    · exact decl_ne_upper up e
+    · exact decl_ne_prelude _ _ _ e
+  | decl n' nm' e' free res hit =>
+    obtain ⟨rfl, rfl⟩ := Names.key_injective (NTok.ident.inj e)
+    exact ⟨e', free, res, hit⟩
+  | prel nm' _ _ _ _ => exact absurd (NTok.ident.inj e) (decl_ne_prelude _ _ _)
+
+theorem TypeImage.of_prelude (S : Side pr l3 p m f d) {q : Modules.Path} {k : Nat} {nm : String}
+    (h : TypeImage pr l3 p m f d q k (.ident ("prelude::" ++ nm))) (cls : .nominalType ∈ prelClasses pr l3 nm) :
+    q = ⟨.here, [nm]⟩ ∧ nm ∉ typeBinders d.header.generics ∧
+      Modules.resolvePath pr p m f .typeName q = some (.prelude nm .typeName) := by
+  generalize e : NTok.ident ("prelude::" ++ nm) = t at h
+  cases h with
+  | binder => cases e
+  | applied x s hq hn _ hs =>
+    exfalso
+    have e := NTok.ident.inj e
+    have up := (S.tags _ ((typeBinders_tag S.shape S.func).mp hn)).2 true rfl
+    rcases hs with rfl | rfl
+    · exact prelude_ne_upper up e
+    · rw [prelude_inj e] at cls
+      exact S.binder_prelude hn cls
+  | decl n' nm' _ _ _ _ => exact absurd (NTok.ident.inj e).symm (decl_ne_prelude _ _ _)
+  | prel nm' hq free res _ =>
+    have := prelude_inj (NTok.ident.inj e)
+    subst this
+    exact ⟨hq, free, res⟩
+
+end Head
+
+/-- Two related type names whose lookups succeed name one group, or no group
+on either side, and have one parameter list. -/
+theorem heads_agree (S₁ : Side pr l3 p m f₁ d₁) (S₂ : Side pr l3 p m f₂ d₂) {pt₁ pt₂ : Point}
+    {q₁ q₂ : Modules.Path} {k : Nat} (r₁ : TypeRead (NameScope.of pr l3 p m f₁ d₁) pt₁ q₁)
+    (r₂ : TypeRead (NameScope.of pr l3 p m f₂ d₂) pt₂ q₂)
+    (rel : HeadTok pr p m f₁ d₁ f₂ d₂ (Modules.nameTok (typeGens d₁.header) q₁ k)
+      (Modules.nameTok (typeGens d₂.header) q₂ k)) :
+    (∀ s₁ s₂, groupTarget (NameScope.of pr l3 p m f₁ d₁) pt₁ s₁ q₁ =
+        groupTarget (NameScope.of pr l3 p m f₂ d₂) pt₂ s₂ q₂) ∧
+      nominalParams (NameScope.of pr l3 p m f₁ d₁) q₁ pt₁ =
+        nominalParams (NameScope.of pr l3 p m f₂ d₂) q₂ pt₂ := by
+  have a := S₁.typeImage r₁ k
+  have b := S₂.typeImage r₂ k
+  rw [← ntok_of_stokRel rel] at b
+  have binders : (∃ n, q₁ = ⟨.here, [n]⟩ ∧ n ∈ typeBinders d₁.header.generics) →
+      (∃ n, q₂ = ⟨.here, [n]⟩ ∧ n ∈ typeBinders d₂.header.generics) → _ := by
+    rintro ⟨x, rfl, hx⟩ ⟨y, rfl, hy⟩
+    exact ⟨fun s₁ s₂ => (S₁.groupTarget_binder hx pt₁ s₁).trans (S₂.groupTarget_binder hy pt₂ s₂).symm,
+      (S₁.nominalParams_binder hx pt₁).trans (S₂.nominalParams_binder hy pt₂).symm⟩
+  generalize Modules.ntok (Modules.identity pr p m f₁) (typeStreamNames d₁.header)
+    (Modules.nameTok (typeGens d₁.header) q₁ k) = t at a b
+  cases a with
+  | binder x hq hx _ => exact binders ⟨x, hq, hx⟩ b.of_bound
+  | applied x s hq hx _ hs =>
+    have up := (S₁.tags _ ((typeBinders_tag S₁.shape S₁.func).mp hx)).2 true rfl
+    exact binders ⟨x, hq, hx⟩ (b.of_binder up hs (S₁.binder_prelude hx))
+  | decl n nm e free res hit =>
+    obtain ⟨e', free', res', hit'⟩ := b.of_decl S₂
+    have same := lookupIn_unique S₁.once S₁.record S₂.record hit hit'
+    subst same
+    have dom := lookupIn_domain hit
+    exact ⟨fun s₁ s₂ => (S₁.groupTarget_decl free res pt₁ s₁).trans (S₂.groupTarget_decl free' res' pt₂ s₂).symm,
+      (S₁.nominalParams_decl free res dom pt₁).trans (S₂.nominalParams_decl free' res' dom pt₂).symm⟩
+  | prel nm hq free res cls =>
+    obtain ⟨hq', free', res'⟩ := b.of_prelude S₂ cls
+    subst hq hq'
+    refine ⟨fun s₁ s₂ => ?_, ?_⟩
+    · rw [S₁.groupTarget_prelude (n := nm) (dm := .typeName) (fun t h => Option.some.inj (h.symm.trans res)) pt₁ s₁,
+        S₂.groupTarget_prelude (n := nm) (dm := .typeName) (fun t h => Option.some.inj (h.symm.trans res')) pt₂ s₂]
+    · rw [S₁.nominalParams_prelude free res r₁, S₂.nominalParams_prelude free' res' r₂]
+
+end Agree
 
 end L3
 end Kernel
