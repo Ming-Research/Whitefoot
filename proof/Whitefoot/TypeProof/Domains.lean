@@ -196,8 +196,12 @@ def parameter (p : Param) : Bool :=
   | .run :: ts => p.kind == "&" && typeTokens ts
   | ts => (p.kind == "" || p.kind == "&") && typeTokens ts
 
+/-- GRAM-2 names each `param` and `result_binding` by an IDENT. A header, an
+interface member and a function parameter's `fn_sig` all write their
+parameters and results this way. -/
 def signature (ps rs : List Param) : Bool :=
-  ps.all parameter && rs.all fun p => p.kind == "" && typeTokens p.ty
+  (ps ++ rs).all (token [.ident] ·.name) &&
+    (ps.all parameter && rs.all fun p => p.kind == "" && typeTokens p.ty)
 
 /-- A separately stored argument must fill exactly its own position.
 Flattening first would let an incomplete argument consume its neighbour. -/
@@ -308,7 +312,9 @@ def nameClass (d : DeclView) : Bool :=
 which: `upper` is true exactly for a TYPEID. -/
 def aliasClass (a : Modules.AliasView) : Bool := a.upper == Modules.isTypeId a.name
 
-/-- The parts each declaration form has, apart from its name. -/
+/-- The parts each declaration form has, apart from its name. A field and an
+interface member are named by an IDENT and a variant by a TYPEID; `signature`
+checks the names of parameters and results. -/
 def formParts (d : DeclView) : Bool :=
   let fnParts := d.header.params.isEmpty && d.header.results.isEmpty && d.header.row.isEmpty &&
     !d.header.waits && d.header.clauses.isEmpty && !d.body && !d.doc && d.stmts.isEmpty
@@ -321,12 +327,15 @@ def formParts (d : DeclView) : Bool :=
     effectRow d.header.row && (d.body || d.stmts.isEmpty) && typeParts && ifaceParts && bindingParts &&
       constParts
   | .struct =>
-    fnParts && d.fields.all (·.variant.isNone) && d.variants.isEmpty && ifaceParts && bindingParts &&
+    fnParts && d.fields.all (fun f => token [.ident] f.name && f.variant.isNone) && d.variants.isEmpty && ifaceParts && bindingParts &&
       constParts
   | .enum =>
-    fnParts && d.fields.all (fun f => f.variant.any d.variants.contains) && !d.isOpaque && ifaceParts &&
+    fnParts && d.variants.all (token [.typeid]) &&
+      d.fields.all (fun f => token [.ident] f.name && f.variant.any d.variants.contains) && !d.isOpaque &&
+      ifaceParts && bindingParts && constParts
+  | .interface =>
+    fnParts && d.members.all (fun m => token [.ident] m.name && effectRow m.sig.row) && typeParts &&
       bindingParts && constParts
-  | .interface => fnParts && d.members.all (effectRow ·.sig.row) && typeParts && bindingParts && constParts
   | .binding => fnParts && typeParts && ifaceParts && constParts
   | .constDecl => fnParts && typeParts && ifaceParts && bindingParts
 
@@ -338,7 +347,8 @@ of which names a variant, its capability modifier and `opaque`; an
 `enum_decl` its variants, payload fields that each name one of them, and
 its capability modifier; an `interface_decl` its member signatures; a
 `binding_decl` its interface application and entries; a `const_decl` its
-type and value. Every part of another form is empty. A function's row and
+type and value. A part's name has the class GRAM-2 gives it. Every part of
+another form is empty. A function's row and
 each member signature's row are its `effects`. Typing results and written
 sites are not parts of a form. -/
 def kindShape (d : DeclView) : Bool := nameClass d && formParts d

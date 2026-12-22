@@ -69,22 +69,38 @@ theorem quiet_access {a : Access} (q : quiet (.access a) = true) :
   · simp [hk, hc]
   · rfl
 
-theorem quiet_ofWrite (p : Place) (v : Held) :
-    ∀ k ∈ EvKind.ofWrite ({ kind := .write, place := p } : Access) p v, Calm k := by
+/-- An event that is neither an access nor a close. -/
+structure Still (k : EvKind) : Prop where
+  access : ∀ a, k ≠ .access a
+  close : ∀ o, k ≠ .close o
+
+theorem Still.calm {k : EvKind} (h : Still k) : Calm k := by
+  cases k <;> first
+    | rfl
+    | exact absurd rfl (h.access _)
+    | exact absurd rfl (h.close _)
+
+theorem still_one {k k' : EvKind} (hk : k' ∈ [k]) (h : Still k) : Still k' := by
+  obtain rfl := List.mem_singleton.mp hk
+  exact h
+
+/-- The events of a write are its access and, for a reference, its binding. -/
+theorem ofWrite_kinds {a : Access} {p : Place} {v : Held} :
+    ∀ k ∈ EvKind.ofWrite a p v, k = EvKind.access a ∨ ∃ r ts b, k = EvKind.refBind r ts b := by
   intro k hk
   unfold EvKind.ofWrite at hk
   obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
   unfold RowEvent.ofWrite at hre
   split at hre
   · rcases List.mem_cons.mp hre with rfl | hre
-    · rfl
+    · exact .inl rfl
     · obtain rfl := List.mem_singleton.mp hre
-      rfl
+      exact .inr ⟨_, _, _, rfl⟩
   · obtain rfl := List.mem_singleton.mp hre
-    rfl
+    exact .inl rfl
 
-theorem quiet_bindEvents (act : ActId) (args : List (String × Held)) :
-    ∀ k ∈ bindEvents act args, Calm k := by
+theorem bindEvents_still (act : ActId) (args : List (String × Held)) :
+    ∀ k ∈ bindEvents act args, Still k := by
   intro k hk
   unfold bindEvents at hk
   obtain ⟨⟨name, v⟩, _, h⟩ := List.mem_filterMap.mp hk
@@ -93,12 +109,13 @@ theorem quiet_bindEvents (act : ActId) (args : List (String × Held)) :
   | some ts =>
     simp [ht] at h
     subst h
-    rfl
+    exact ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
-theorem quiet_end (x : Machine P) (act : ActId) : ∀ k ∈ activationEnd x act, Calm k := by
+theorem activationEnd_still (x : Machine P) (act : ActId) :
+    ∀ k ∈ activationEnd x act, Still k := by
   intro k hk
   obtain ⟨roots, rfl⟩ := activationEnd_scope hk
-  rfl
+  exact ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 namespace Adds
 
@@ -163,11 +180,11 @@ theorem finish (h : Adds R m n) (v : Held) : Adds R m { n with ended := some v }
   exact ⟨es, eq, each⟩
 
 /-- A last return adds at most the scope end of the activation it ends. -/
-theorem lastReturn (h : Adds Calm m n) (s : StrandId) (act : ActId) :
-    Adds Calm m (n.lastReturn s act) := by
+theorem lastReturn (h : Adds R m n) (still : ∀ k, Still k → R k) (s : StrandId) (act : ActId) :
+    Adds R m (n.lastReturn s act) := by
   rcases Machine.lastReturn_cases n s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
   · exact h
-  · exact (h.emit (quiet_end _ _)).dropOne _
+  · exact (h.emit fun k hk => still k (activationEnd_still _ _ k hk)).dropOne _
 
 theorem claims (h : Adds R m n) (xs : List Access) : Adds R m (n.noteClaims xs) := by
   induction xs generalizing n with
@@ -182,14 +199,25 @@ theorem claims (h : Adds R m n) (xs : List Access) : Adds R m (n.noteClaims xs) 
 variable {s : StrandId} {hs : List ObjId} {p : Place} {v : Held} {x : ObjId}
   {ps : List Pending}
 
-theorem write (h : Adds Calm m n) (ok : lifecycleWrite n s hs p v = .ok u) : Adds Calm m u := by
+/-- A lifecycle write appends its access, admitted by its root. -/
+theorem write (h : Adds R m n) (ok : lifecycleWrite n s hs p v = .ok u)
+    (still : ∀ k, Still k → R k)
+    (acc : ({ kind := .write, place := p } : Access).admitted hs = true →
+      R (.access { kind := .write, place := p })) : Adds R m u := by
   simp only [lifecycleWrite] at ok
   split at ok <;> try contradiction
+  rename_i _ hd _
   cases ok
-  exact (h.store _).emit (quiet_ofWrite _ _)
+  simp only [Access.defined, Bool.and_eq_true] at hd
+  refine (h.store _).emit fun k hk => ?_
+  rcases ofWrite_kinds k hk with rfl | ⟨r, ts, b, rfl⟩
+  · exact acc hd.2
+  · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
-theorem writes {pairs : List (Place × Held)} (h : Adds Calm m n)
-    (ok : writePairs n s hs pairs = .ok u) : Adds Calm m u := by
+theorem writes {pairs : List (Place × Held)} (h : Adds R m n)
+    (ok : writePairs n s hs pairs = .ok u) (still : ∀ k, Still k → R k)
+    (acc : ∀ pr ∈ pairs, ({ kind := .write, place := pr.1 } : Access).admitted hs = true →
+      R (.access { kind := .write, place := pr.1 })) : Adds R m u := by
   induction pairs generalizing n with
   | nil =>
     simp only [writePairs] at ok
@@ -200,26 +228,34 @@ theorem writes {pairs : List (Place × Held)} (h : Adds Calm m n)
     simp only [writePairs] at ok
     split at ok
     · rename_i y hy
-      exact ih (h.write hy) ok
+      exact ih (h.write hy still (acc _ List.mem_cons_self)) ok
+        (fun pr hpr => acc pr (List.mem_cons_of_mem _ hpr))
     · cases ok
 
-theorem creation {k : ObjKind} {walk : Owned → List ObjId} {val : Owned} (h : Adds Calm m n)
-    (ok : create n s hs x k walk val p = .ok u) : Adds Calm m u := by
+/-- A creation writes the root of the object it creates, then its handle. -/
+theorem creation {k : ObjKind} {walk : Owned → List ObjId} {val : Owned} (h : Adds R m n)
+    (ok : create n s hs x k walk val p = .ok u) (still : ∀ k, Still k → R k)
+    (made : R (.access { kind := .write, place := ⟨k.root x, []⟩ }))
+    (acc : ({ kind := .write, place := p } : Access).admitted hs = true →
+      R (.access { kind := .write, place := p })) : Adds R m u := by
   unfold create at ok
-  refine Adds.write (Adds.emit (Adds.same h ?_) ?_) ok
+  refine Adds.write (Adds.emit (Adds.same h ?_) ?_) ok still acc
   · rfl
   · intro e he
     simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl <;> rfl
+    rcases he with rfl | rfl
+    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+    · exact made
 
-theorem shared (h : Adds Calm m n) (ok : share n s hs x p = .ok u) : Adds Calm m u := by
+theorem shared (h : Adds R m n) (ok : share n s hs x p = .ok u) (still : ∀ k, Still k → R k)
+    (acc : ({ kind := .write, place := p } : Access).admitted hs = true →
+      R (.access { kind := .write, place := p })) : Adds R m u := by
   unfold share at ok
   split at ok <;> try contradiction
   split at ok <;> try contradiction
-  refine Adds.write (Adds.emit (h.obj _ _) ?_) ok
+  refine Adds.write (Adds.emit (h.obj _ _) ?_) ok still acc
   intro e he
-  obtain rfl := List.mem_singleton.mp he
-  rfl
+  exact still e (still_one he ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
 
 theorem endOne {dest : Option Place} (h : Adds Calm m n)
     (ok : endHandle n s x dest = .ok (u, ps)) : Adds Calm m u := by
@@ -291,8 +327,9 @@ theorem life {dest : Option Place} (h : Adds Calm m n)
     rcases he with rfl | rfl <;> rfl
 
 theorem launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReach}
-    {entries : List (P × List (String × Held))} {i : Nat} (h : Adds Calm m n) :
-    Adds Calm m (startMembers n y o site cells r i entries).1 := by
+    {entries : List (P × List (String × Held))} {i : Nat} (h : Adds R m n)
+    (still : ∀ k, Still k → R k) :
+    Adds R m (startMembers n y o site cells r i entries).1 := by
   induction entries generalizing n i with
   | nil => exact h
   | cons e es ih =>
@@ -304,8 +341,8 @@ theorem launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReac
     · rfl
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | hk
-      · rfl
-      · exact quiet_bindEvents _ _ k hk
+      · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
+      · exact still _ (bindEvents_still _ _ k hk)
 
 end Adds
 
@@ -324,20 +361,60 @@ section Steps
 variable {env' : Env} {m u : Machine P} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
   {accs : List Access} {eff e : List Effect}
 
-/-- A return appends only quiet events: the end of the execution, the scope
-end of its activation and the writes of its results. -/
-theorem returnAdds {results : List Owned}
-    (step : applyControl env' m t f fs (.ret results) accs eff = .next u e) : Adds Calm m u := by
-  have h := Adds.refl (R := Calm) m
+/-- The accesses a control appends that does not wait and ends no atomic
+statement, run at `m` by the strand record `st` in frame `f`: writes, none
+of them a claim. -/
+inductive ControlAccess (m : Machine P) (st : Strand P) (f : Frame P) : Access → Prop
+  /-- A place the strand's reach redirects, admitted under its writes. -/
+  | reached (q : Place)
+      (adm : ({ kind := .write, place := st.reached q } : Access).admitted st.writes = true) :
+      ControlAccess m st f { kind := .write, place := st.reached q }
+  /-- The root of the object a creation makes. -/
+  | created (kind : ObjKind) :
+      ControlAccess m st f
+        { kind := .write, place := ⟨kind.root (f.origin, (m.counts f.origin).creations), []⟩ }
+  /-- The result a context's last return discards; a member's is refused. -/
+  | discarded (alone : st.member = false)
+      (adm : ({ kind := .write, place := discardedResultPlace f.act } : Access).admitted
+        st.writes = true) :
+      ControlAccess m st f { kind := .write, place := discardedResultPlace f.act }
+
+/-- An event such a control appends. -/
+def ControlKind (m : Machine P) (st : Strand P) (f : Frame P) (k : EvKind) : Prop :=
+  Still k ∨ ∃ a, k = .access a ∧ ControlAccess m st f a
+
+theorem ControlKind.calm {k : EvKind} (h : ControlKind m t f k) : Calm k := by
+  rcases h with still | ⟨a, rfl, acc⟩
+  · exact still.calm
+  · cases acc <;> rfl
+
+theorem reachedKind (q : Place)
+    (adm : ({ kind := .write, place := t.reached q } : Access).admitted t.writes = true) :
+    ControlKind m t f (.access { kind := .write, place := t.reached q }) :=
+  .inr ⟨_, rfl, .reached q adm⟩
+
+theorem reachedPairs {ds : List Place} {vs : List Held} : ∀ pr ∈ (ds.map t.reached).zip vs,
+    ({ kind := .write, place := pr.1 } : Access).admitted t.writes = true →
+      ControlKind m t f (.access { kind := .write, place := pr.1 }) := by
+  intro pr h adm
+  obtain ⟨d, _, hd⟩ := List.mem_map.mp (List.of_mem_zip h).1
+  rw [← hd] at adm ⊢
+  exact reachedKind d adm
+
+/-- What a return appends: the end of the execution, the scope end of its
+activation and the writes of its results. -/
+theorem returnEvents {results : List Owned}
+    (step : applyControl env' m t f fs (.ret results) accs eff = .next u e) :
+    Adds (ControlKind m t f) m u := by
+  have h := Adds.refl (R := ControlKind m t f) m
+  have still : ∀ k, Still k → ControlKind m t f k := fun _ => Or.inl
   simp only [applyControl] at step
   split at step
   · cases step
   split at step
   · cases step
-    refine (h.finish _).emit ?_
-    intro k hk
-    obtain rfl := List.mem_singleton.mp hk
-    rfl
+    refine Adds.emit (h.finish _) fun k hk => ?_
+    exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
   cases fs with
   | nil =>
     simp only [List.isEmpty_nil, ↓reduceIte] at step
@@ -345,20 +422,39 @@ theorem returnAdds {results : List Owned}
     all_goals first
       | (cases step; done)
       | (cases step; exact h.set _)
-      | (cases step; exact (h.lastReturn _ _).set _)
-      | (cases step; exact (h.write ‹_›).set _)
+      | (cases step; exact (h.lastReturn still _ _).set _)
+      | (rename_i written
+         cases step
+         refine Adds.set (h.write written still fun adm => .inr ⟨_, rfl, .discarded ?_ adm⟩) _
+         simpa using ‹¬ t.member = true›)
   | cons g gs =>
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
     repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals first
       | (cases step; done)
-      | (cases step; exact (((h.emit (quiet_end _ _)).dropOne _).writes ‹_›).set _)
+      | (cases step
+         exact (((h.emit fun k hk => still k (activationEnd_still _ _ k hk)).dropOne _).writes ‹_›
+           still (by
+             first
+               | exact reachedPairs
+               | exact fun _ h => by cases h
+               | (intro pr hpr
+                  split at hpr
+                  · exact reachedPairs pr hpr
+                  · cases hpr))).set _)
 
-/-- A control that does not wait and ends no atomic statement appends only
-quiet events. -/
-theorem controlAdds {ctl : Control P} (calm : ctl.waits = false) (notEnd : ∀ next, ctl ≠ .atomicEnd next)
-    (step : applyControl env' m t f fs ctl accs eff = .next u e) : Adds Calm m u := by
-  have h := Adds.refl (R := Calm) m
+/-- What a control appends that does not wait and ends no atomic statement.
+Each fact about the events of such a control reads this one case split
+(`Adds.mono`); `ChildEvents.controlOwes` (`ChildQueue.lean`) is its companion
+for the steps the control queues. -/
+theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
+    (notEnd : ∀ next, ctl ≠ .atomicEnd next)
+    (step : applyControl env' m t f fs ctl accs eff = .next u e) :
+    Adds (ControlKind m t f) m u := by
+  have h := Adds.refl (R := ControlKind m t f) m
+  have still : ∀ k, Still k → ControlKind m t f k := fun _ => Or.inl
+  have binds : ∀ act args, ∀ k ∈ bindEvents act args, ControlKind m t f k :=
+    fun act args k hk => still k (bindEvents_still act args k hk)
   cases ctl with
   | goto next =>
     simp only [applyControl] at step
@@ -367,14 +463,14 @@ theorem controlAdds {ctl : Control P} (calm : ctl.waits = false) (notEnd : ∀ n
   | call entry args dests resume =>
     simp only [applyControl] at step
     cases step
-    exact (((h.store _).emit (quiet_bindEvents _ _)).counts _ _).set _
-  | ret results => exact returnAdds step
+    exact (((h.store _).emit (binds _ _)).counts _ _).set _
+  | ret results => exact returnEvents step
   | tail entry args rel =>
     simp only [applyControl] at step
     repeat' split at step
     all_goals first
       | contradiction
-      | (cases step; exact (((h.store _).emit (quiet_bindEvents _ _)).counts _ _).set _)
+      | (cases step; exact (((h.store _).emit (binds _ _)).counts _ _).set _)
   | start => simp [Control.waits] at calm
   | join => simp [Control.waits] at calm
   | joinOne => simp [Control.waits] at calm
@@ -382,26 +478,27 @@ theorem controlAdds {ctl : Control P} (calm : ctl.waits = false) (notEnd : ∀ n
     simp only [applyControl] at step
     split at step
     · cases step
-      exact ((h.counts _ _).launch).set _
+      exact ((h.counts _ _).launch still).set _
     · cases step
       refine Adds.set (Adds.emit ?_ ?_) _
       · refine Adds.same h ?_
         exact (inOrderTrace _ _ _ _ _).trans rfl
       · intro k hk
         obtain ⟨⟨g, entry, args⟩, _, hk'⟩ := List.mem_flatMap.mp hk
-        exact quiet_bindEvents _ _ k hk'
+        exact binds _ _ k hk'
   | create kind walk value dest next =>
     simp only [applyControl] at step
     split at step <;> try contradiction
     rename_i w created
     cases step
-    exact ((h.creation created).counts _ _).set _
+    exact ((h.creation created still (.inr ⟨_, rfl, .created kind⟩)
+      (reachedKind dest)).counts _ _).set _
   | share obj dest next =>
     simp only [applyControl] at step
     split at step <;> try contradiction
     rename_i w shared
     cases step
-    exact (h.shared shared).set _
+    exact (h.shared shared still (reachedKind dest)).set _
   | close => simp [Control.waits] at calm
   | scopeExit ends rel next =>
     simp only [applyControl] at step
@@ -410,10 +507,8 @@ theorem controlAdds {ctl : Control P} (calm : ctl.waits = false) (notEnd : ∀ n
     apply Adds.set
     split
     · exact h
-    · refine h.emit ?_
-      intro k hk
-      obtain rfl := List.mem_singleton.mp hk
-      rfl
+    · refine h.emit fun k hk => ?_
+      exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩)
   | atomicBegin => simp [Control.waits] at calm
   | atomicEnd next => exact (notEnd next rfl).elim
   | host fn args waits dest writes next =>
@@ -422,22 +517,27 @@ theorem controlAdds {ctl : Control P} (calm : ctl.waits = false) (notEnd : ∀ n
     all_goals first
       | contradiction
       | (cases step
-         refine Adds.set (Adds.emit (Adds.counts h _ _) ?_) _
-         intro k hk
-         obtain rfl := List.mem_singleton.mp hk
-         rfl)
+         refine Adds.set (Adds.emit (Adds.counts h _ _) fun k hk => ?_) _
+         exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
       | (cases step
-         refine Adds.set (Adds.write (Adds.writes (Adds.emit (Adds.counts h _ _) ?_) ‹_›) ‹_›) _
-         intro k hk
-         obtain rfl := List.mem_singleton.mp hk
-         rfl)
+         refine Adds.set (Adds.write (Adds.writes
+           (Adds.emit (Adds.counts h _ _) fun k hk => ?_)
+           ‹_› still (by exact reachedPairs)) ‹_› still (by exact reachedKind dest)) _
+         exact still k (still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩))
   | input dest next =>
     simp only [applyControl] at step
     split at step <;> try contradiction
     rename_i w written
     cases step
-    exact ((h.write written).counts _ _).set _
+    exact ((h.write written still (reachedKind dest)).counts _ _).set _
   | endExecution => simp [Control.waits] at calm
+
+/-- A control that does not wait and ends no atomic statement appends only
+quiet events. -/
+theorem controlAdds {ctl : Control P} (calm : ctl.waits = false)
+    (notEnd : ∀ next, ctl ≠ .atomicEnd next)
+    (step : applyControl env' m t f fs ctl accs eff = .next u e) : Adds Calm m u :=
+  (controlEvents calm notEnd step).mono fun _ k => ControlKind.calm k
 
 /-- A step a strand owes appends only quiet events. -/
 theorem pendingAdds {owed : Pending} (step : pendingStep m t owed = .next u e) : Adds Calm m u := by
@@ -450,7 +550,7 @@ theorem pendingAdds {owed : Pending} (step : pendingStep m t owed = .next u e) :
     cases step
     exact (h.life run).set _
   · cases step
-    exact ((h.emit (quiet_end _ _)).dropOne _).set _
+    exact ((h.emit fun k hk => (activationEnd_still _ _ k hk).calm).dropOne _).set _
 
 end Steps
 
