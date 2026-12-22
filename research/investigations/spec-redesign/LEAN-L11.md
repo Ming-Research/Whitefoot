@@ -198,7 +198,12 @@ clause whose range is not defined does not hold [REL-1], though the lifted
 invariant does, so there the range is stated by guards. No theorem says that
 the clause holds exactly where `Lifted.holds` does; the probes in
 `Fixtures/DeclaredInvariants.lean` compare it with the walk on arrays,
-payloads and nested arrays, on values that hold and break an invariant.
+payloads and nested arrays, on values that hold and break an invariant. The
+same file gives `CarryInputs.stateSetting` the table read from a generic
+struct's source and a struct that holds it in a field, below a payload, below
+a subscript and below both. At that type every clause is formed, a function's
+entry, a call and an exit read the same list, a call is rejected at whichever
+of them its caller does not derive, and an atomic statement's block gains each.
 
 `CarriedPositionsDistinct` is the identity DIAG-2 gives a carried obligation
 at a function's boundary: parameter or result, kind, path and declaration

@@ -1,4 +1,5 @@
 import Whitefoot.DeclaredInvariants
+import Whitefoot.StateAcceptance
 import Fixtures.Modules
 import Fixtures.Chapter6
 import Fixtures.RelRead
@@ -12,9 +13,11 @@ end, beside the declaration view the part L13 fixtures write by hand. The
 struct is generic: one of its invariants names its const parameter and one
 its type parameter, so an instance that kept either name, or read another
 instance's argument, fails here. Two instances of it in one struct give two
-carried invariants whose terms differ. The last section compares each carried
+carried invariants whose terms differ. The next section compares each carried
 clause that part L8 reads (`Lifted.clause`) with the walk of `Carried.lean`
-on values that hold and break it.
+on values that hold and break it. The last one gives part L8 the carried set
+of the same table (`CarryInputs.stateSetting`) and reads it back at a
+function's entry, at a call, at an exit and in an atomic statement's block.
 -/
 
 namespace DeclaredProbe
@@ -81,12 +84,23 @@ def expected (t : String) (k : Int) : List TypeInvariant :=
 
 def rack : Ty := .named (.program Kernel.bundleModule "Rack") [] [] []
 
+/-- A struct that holds a gauge in a field, one below a payload, some below a
+subscript, and some below a payload and then a subscript. -/
+def shelf : Ty := .named (.program Kernel.bundleModule "Shelf") [] [] []
+
+/-- `Array<t, 3>`. -/
+def row (t : Ty) : Ty := Ty.prelude "Array" [t] [.lit 3]
+
 def inv : Inventory :=
   Inventory.of
     [("Gauge", { tparams := [Bound.none], cparams := 1,
                  fields := [{ name := "level", ty := Ty.u64 }, { name := "limit", ty := .param 0 }] }),
      ("Rack", { fields := [{ name := "small", ty := gauge Ty.u8 4 },
-                           { name := "large", ty := gauge (.int 32 true) 9 }] })]
+                           { name := "large", ty := gauge (.int 32 true) 9 }] }),
+     ("Shelf", { fields := [{ name := "main", ty := gauge Ty.u8 4 },
+                            { name := "spare", ty := Ty.option (gauge Ty.u8 4) },
+                            { name := "bank", ty := row (gauge (.int 32 true) 9) },
+                            { name := "crate", ty := Ty.option (row (gauge Ty.u8 4)) }] })]
 
 def base : RelSetting := CarryLimitProbe.baseOf Ty Ty.u64 fun _ _ => none
 
@@ -152,5 +166,167 @@ open CarryProbe in
 #guard agree (.opt .window) noneV [true, true] && agree (.opt .window) (someV bad) [false, true]
 open CarryProbe in
 #guard agree .twin (.agg false 0 (Parts.ofList [some (someV bad), some good])) [true, true, true, false, true]
+
+/-! ## Part L8 over the carried set of the program -/
+
+def partOf (ts : List Ty) (cs : List CArg) (fs : List FnTy) (l : List Field) (f : String) :
+    Option (Nat × Ty) :=
+  (l.zipIdx.find? (·.1.name == f)).map fun (x, i) => (i, x.ty.subst ts cs fs)
+
+def fieldOf : Ty → String → Option (Nat × Ty)
+  | t@(.named _ ts cs fs), f => (inv.declOf t).bind fun d => partOf ts cs fs d.fields f
+  | _, _ => none
+
+def payloadOf : Ty → String → String → Option (Nat × Ty)
+  | t@(.named _ ts cs fs), v, f =>
+    ((inv.declOf t).bind fun d => d.variants.find? (·.name == v)).bind fun x => partOf ts cs fs x.fields f
+  | _, _, _ => none
+
+def variantsOf (t : Ty) : Option (List String) :=
+  match (inv.declOf t).map fun d => d.variants.map (·.name) with
+  | some [] => none
+  | r => r
+
+def namedTy (x : String) : Option Ty := [Ty.u8, .int 32 true, Ty.u64].find? (·.text == x)
+
+/-- The one row the program's invariants apply, `cvt.defined::<T, U>`. -/
+def queryTy (r : String) (ts args : List Ty) : Option Ty :=
+  if r == "cvt.defined" && ts.length == 2 && args == ts.take 1 then some Ty.bool else none
+
+/-- Part L7's setting over the program's own types, whose carried set is not
+filled in. No value is read here, so what a value is stays empty. -/
+def typesOnly : RelSetting :=
+  { CarryLimitProbe.baseOf Ty Ty.u64 fieldOf with
+    named := namedTy
+    int := Ty.int
+    isInteger := Ty.isInteger
+    variants := variantsOf
+    payloadField := payloadOf
+    element := elementType inv
+    hasMeasure := fun t m => m == "len" && (elementType inv t).isSome
+    rowType := queryTy
+    rowTotal := fun r _ => r == "cvt.defined"
+    rowQuery := fun r => r == "cvt.defined" }
+
+def bare : StateSetting :=
+  { toRelSetting := typesOnly
+    truth := Ty.bool
+    typed := fun _ _ => false
+    range := fun _ => none
+    rowCmp := fun _ => none
+    rowTruth := fun _ => none
+    rowFacts := fun _ _ _ => []
+    apply := fun _ _ => none
+    measureFacts := fun _ _ _ _ => []
+    constBounds := fun _ => none
+    rowPaths := fun _ _ => []
+    rowWrites := fun _ => []
+    component := fun f => [f]
+    carriedClause := fun _ => ("g", .rel (.cmp .eq (u 0) (u 0)))
+    theoryContra := fun _ => false
+    theorySup := fun _ _ => none }
+
+/-- The setting with the carried set of the table read from the source. -/
+def program8 : StateSetting :=
+  CarryInputs.stateSetting bare
+    (CarryInputs.ofDeclared bare.toRelSetting id id inv table
+      [shelf, gauge Ty.u8 4, gauge (.int 32 true) 9, Ty.option (gauge Ty.u8 4),
+        row (gauge (.int 32 true) 9), row (gauge Ty.u8 4), Ty.option (row (gauge Ty.u8 4)),
+        Ty.u8, .int 32 true, Ty.u64] fun _ _ => [])
+
+def under (p : Term) (k : Int) : Rel := .cmp .lt (.field p "level") (u k)
+def narrow (p : Term) (t : String) : Rel :=
+  .bare (.row "cvt.defined" [t, "u8"] (.cons (.field p "limit") .nil))
+def reaches (p : Term) : Rel := .cmp .le (n "k") (.field p "level")
+
+/-- A bound variable over every value of an integer type. -/
+def every (x : String) : Binder :=
+  { var := x, lo := .sub (u 0) (u 9223372036854775808), hi := .add (u 18446744073709551615) (u 1) }
+
+/-- `x` is in `[0, hi)`, as the guards of a variable over every value. -/
+def within (x : String) (hi : Term) : List Rel := [.cmp .le (u 0) (n x), .cmp .lt (n x) hi]
+
+/-- The twelve clauses a `Shelf` read as `t` carries, written by hand: a
+shorter path first, then in field order. -/
+def lifted (t : Term) : List Stated :=
+  let main := Term.field t "main"
+  let spare := Term.field t "spare"
+  let one := Term.payload spare "Some" "value"
+  let bank := Term.field t "bank"
+  let slot := Term.index bank (n "#0")
+  let crate := Term.field t "crate"
+  let boxed := Term.payload crate "Some" "value"
+  let inner := Term.index boxed (n "#0")
+  let once : List Binder := [{ var := "#", lo := u 0, hi := u 1 }]
+  let slots : Binder := { var := "#0", lo := u 0, hi := .measure bank "len" }
+  let full (p : Term) : Rel := .isV p false "Some"
+  let inside := full crate :: within "#0" (.measure boxed "len")
+  [.rel (under main 4), .rel (narrow main "u8"),
+   .range ⟨"below", [⟨"k", u 0, u 4⟩], [], [reaches main]⟩,
+   .range ⟨"under", once, [full spare], [under one 4]⟩,
+   .range ⟨"narrow", once, [full spare], [narrow one "u8"]⟩,
+   .range ⟨"below", [every "k"], full spare :: within "k" (u 4), [reaches one]⟩,
+   .range ⟨"under", [slots], [], [under slot 9]⟩,
+   .range ⟨"narrow", [slots], [], [narrow slot "i32"]⟩,
+   .range ⟨"below", [slots, ⟨"k", u 0, u 9⟩], [], [reaches slot]⟩,
+   .range ⟨"under", [every "#0"], inside, [under inner 4]⟩,
+   .range ⟨"narrow", [every "#0"], inside, [narrow inner "u8"]⟩,
+   .range ⟨"below", [every "#0", every "k"], inside ++ within "k" (u 4), [reaches inner]⟩]
+
+/-- `fn keep(s: Shelf) -> r: Shelf`, which writes no clause of its own. -/
+def keep (σ : StateSetting) (ty : σ.Ty) : EntrySig σ :=
+  { fn := "keep", params := [("s", ty, false)],
+    contract := { params := ["s"], result := "r", requires := [], ensures := [] },
+    ctx := { params := [("s", ty)], results := [("r", ty)] } }
+
+/-- The obligations are these clauses, each owed as the type invariant of its
+place in the list. -/
+def owe (os : List Obligation) (ss : List Stated) : Bool :=
+  os.length == ss.length && (os.zip ss).zipIdx.all fun ((o, s), i) =>
+    match o with
+    | .holds .typeInvariant j s' none => j == i && s' == s
+    | _ => false
+
+-- Entry: every lifted form is formed, and the entry state gains each clause.
+#guard (keep program8 shelf).formed
+#guard entryInvariants program8 (keep program8 shelf) == lifted (n "s")
+#guard ((stateAtEntry program8 (keep program8 shelf)).facts.filter (·.source == .entry)).length == 12
+-- A type whose payload has no variant to test, or whose array has no `len`,
+-- forms no such clause: formation reads the guards and the ranges.
+#guard !(keep { program8 with variants := fun _ => none } shelf).formed
+#guard !(keep { program8 with hasMeasure := fun _ _ => false } shelf).formed
+
+/-- A call `keep(move v)` whose result is `w`. -/
+def callKeep : CallInfo program8 :=
+  { callee := "keep", contract := (keep program8 shelf).contract, values := [("s", "v")],
+    result := "w", resultTy := shelf, ctx := (keep program8 shelf).ctx, site := "call" }
+
+def caller : State program8 := ({} : State program8).addValue "v" .own shelf
+
+-- Call and exit: the parameter's invariants and the result's are one list.
+#guard callKeep.formedIn caller
+#guard owe (invariantsOwedAtCall program8 (keep program8 shelf) [n "v"]) (lifted (n "v"))
+#guard owe (invariantsOwedAtExit callKeep) (lifted (n "r"))
+
+/-- A derivation that derives every type invariant but the `j`th. -/
+def allBut (j : Nat) (_ : State program8) : Obligation → Bool
+  | .holds .typeInvariant i _ _ => i != j
+  | _ => true
+
+-- A call is rejected at the carried invariant its caller does not derive,
+-- whichever it is, and at none where every one is derived.
+#guard (List.range 12).all fun j =>
+  match callRejection (allBut j) (some caller) [] callKeep with
+  | some { site, obligation := .holds .typeInvariant i s none, .. } =>
+    site == "call" && i == j && (lifted (n "call argument s"))[j]? == some s
+  | some _ => false
+  | none => false
+#guard (callRejection (allBut 12) (some caller) [] callKeep).isNone
+
+-- Shared state: each invariant of the state's type has a clause over the
+-- value read, and the block's entry adds each as a fact.
+#guard (program8.carries shelf).map (State.atomicInvariant? program8 shelf "v") == (lifted (n "v")).map some
+#guard ((State.atomicEntry ({} : State program8) "state" "state 0" shelf "atomic").facts.filter
+    (·.source == .atomic)).length == 12
 
 end DeclaredProbe
