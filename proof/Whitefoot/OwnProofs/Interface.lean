@@ -1253,12 +1253,6 @@ def RowAccess.Matched {d : RowRun C P Ty} (x : RowAccess d) : Prop :=
 def BindsRoot (r : Root) (es : List RowEvent) : Prop :=
   ∃ ts base, RowEvent.refBind r ts base ∈ es
 
-/-- The holder is valid at the output and no later access rebinds it.
-This includes the empty suffix and a last binding at this very access. -/
-def RowAccess.Survives {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) : Prop :=
-  h ∈ d.output.holders ∧ h.invalid = none ∧
-  ∃ tail, d.events = (x.prior ++ x.added) ++ tail ∧ ¬ BindsRoot (.binding d.f.act h.name) tail
-
 def RowRun.context (d : RowRun C P Ty) : Ctx Ty :=
   ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
 
@@ -1279,9 +1273,10 @@ def RowRun.boundary (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store) (prior 
     execRow d.st.reach row s prior = .ok d.store d.events d.ctl
 
 /-- The holder is valid at an event boundary at or after the access, and
-no access between the two rebinds it. Survival to the end of the row
-(`RowAccess.Survives`) is the case of the final boundary; a holder that
-the node's last event invalidates survives to the boundary before it. -/
+no access between the two rebinds it. The boundary may be the one right
+after the access, a last binding at this very access included. At the
+final boundary the holder is valid in the output; a holder that the node's
+last event invalidates survives to the boundary before it. -/
 def RowAccess.SurvivesTo {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) : Prop :=
   ∃ pre s prior, d.boundary pre s prior ∧ h ∈ (d.captures pre).input.holders ∧ h.invalid = none ∧
     ∃ tail, prior = (x.prior ++ x.added) ++ tail ∧ ¬ BindsRoot (.binding d.f.act h.name) tail

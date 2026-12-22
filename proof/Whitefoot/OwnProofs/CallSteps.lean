@@ -661,39 +661,6 @@ private theorem ReferenceAt.typed (h : ReferenceAt tc store rt t v) :
     simp only [he]
     exact List.all_eq_true.mpr (fun p hp => (hs p hp).typed)
 
-/-- Forwarding a holder uses the selection it has now. An empty range
-still carries its element type, even though it has no target to look up. -/
-private theorem reference_of_holder {val : Valuation} {tr : History} {a : AState Ty}
-    {h : Holder Ty} {releasing : List Place}
-    (hag : frameAgrees tc val store tr rt b act [] releasing a = true)
-    (hm : h ∈ a.holders) (hv : h.invalid = none) (hd : b.decl? h.name = some (t, .ref)) :
-    ∃ w, store.root? (.binding act h.name) = some w ∧ ReferenceAt tc store rt t w := by
-  obtain ⟨w, ts, hw, ht, _, hp, _, hf⟩ := holder_of_frameAgrees hag hm hv
-  simp only [frameAgrees, refsTyped, heldWellFormed, Bool.and_eq_true] at hag
-  have hty := List.all_eq_true.mp hag.1.2.1.2.2 h hm
-  have hr : rangesWellFormed store = true := hag.1.2.2.2
-  simp only [hv, Option.isSome_none, Bool.false_or, holderTyped, hd, bindingTyped, hw] at hty
-  simp only [heldFits, hd] at hf
-  refine ⟨w, hw, ?_⟩
-  cases w with
-  | owned _ => cases ht
-  | ref q =>
-    have he : [q] = ts := Option.some.inj ht
-    subst ts
-    exact ⟨List.all_eq_true.mp hp q List.mem_cons_self, hf, hty⟩
-  | range base es =>
-    have he : es = ts := Option.some.inj ht
-    subst ts
-    have hok : rangeHeldOk (.binding act h.name, .range base es) = true :=
-      List.all_eq_true.mp hr _ (ov_root?_mem hw)
-    cases ht' : tc.rangeElem? t with
-    | none => simp [Held.sel?, selFitsExcept, ht'] at hf
-    | some e =>
-      simp only [Held.sel?, selFitsExcept, ht'] at hf
-      simp only [rangeElem_eq ht'] at hty
-      refine ⟨hok, e, rangeElem_eq ht', fun q hq => ?_⟩
-      exact ⟨List.all_eq_true.mp hp q hq, List.all_eq_true.mp hf q hq, List.all_eq_true.mp hty q hq⟩
-
 /-- A passed range retains its base even when the element list is empty.
 In that case no element can witness the base's activation. -/
 private def BasesOutside (b : Body Ty) (act : ActId) (args : List (String × Held)) : Prop :=
@@ -2177,35 +2144,6 @@ private theorem segmentBound {tc : TypeCells Ty} {run : Owned} {len head cap i a
       omega
     · cases hw
   exact eq ▸ hb
-
-/-- A comparison of distinct segment indices below the same captured
-target separates the actual slots. The boundary law separates logical
-offsets, then injectivity separates their images inside the capacity. -/
-private theorem segmentSelectionsApart {tc : TypeCells Ty} {run : Owned} {i j : Sym}
-    (hl : LawfulCells tc) (ht : tc.segmented u = true) (hw : windowShaped tc u run = true)
-    (hg : store.get? q = some (.owned run)) (hne : val i ≠ val j) :
-    ApartO (selStep tc val store (.one q) (.segment u i))
-      (selStep tc val store (.one q) (.segment u j)) := by
-  cases hd : descriptor store q with
-  | none => simp [ApartO, selStep, hg, hd, ovPlaces]
-  | some desc =>
-    obtain ⟨len, head, cap⟩ := desc
-    have bound {ix lo hi : Nat} (hit : tc.segmentExtent u run ix = some (lo, hi)) :
-        ∀ k ∈ offsets lo hi, k < cap :=
-      ov_segment_lt hl hg ht hw hd hit
-    cases hi : tc.segmentExtent u run (val i) with
-    | none => simp [ApartO, selStep, hg, hd, hi, ovPlaces]
-    | some left =>
-      obtain ⟨a, b⟩ := left
-      cases hj : tc.segmentExtent u run (val j) with
-      | none => simp [ApartO, selStep, hg, hd, hj, ovPlaces]
-      | some right =>
-        obtain ⟨c, d⟩ := right
-        simp only [selStep, hg, hd, hi, hj, Option.map_some]
-        refine ov_slots_apart_one hl.1 (hl.2.2.2.2.1 u ht).1
-          (q := q) (hh := head) (bound hi) (bound hj) ?_
-        rintro k hk _ hk' rfl
-        exact hne (hl.segmentIndex_eq ht hi hj (mem_offsets.mp hk) (mem_offsets.mp hk'))
 
 private theorem TypedArgument.segmentAt (ht : TypedArgument c t p)
     (hl : LawfulCells c.tc) (hr : selectorRejection c p = none)
@@ -3989,30 +3927,6 @@ private theorem checked_call {prog : OwnProgram Ty} {fn fa : Nat} {evs : List (E
 
 end
 
-/-! ## Recovering a store before a marked take -/
-
-/-- The origin walk can start in the store before the take. Only its
-lookup has to agree with the restored store. This argument uses no
-intermediate frame agreement and makes no machine step. -/
-private theorem restoreFit [DecidableEq Ty] {tc : TypeCells Ty} {rt : Root → Option Ty}
-    {s t : Store} {d q : Place} {old : Owned} {act : ActId} {name : String} {e a : Ty}
-    (get : s.get? d = some (.owned old)) (clear : s.put d none = some t)
-    (root : d.root = .binding act name) (pos : pendingPosition tc t rt e d = true)
-    (fit : fitsTy tc e old = true) (here : typedAt tc t rt a q = true)
-    (addr : RowEdit.addressTy tc s rt d = some e)
-    (safe : d.covers q = true → q = d)
-    (prior : holdsFitExcept tc t a q [d] = true) :
-    holdsFitExcept tc s a q [] = true := by
-  obtain ⟨u, put, _, reads⟩ := CallReplay.restoreTake get clear
-  have pending : RowEdit.addressTy tc t rt d = some e := by
-    rw [RowEdit.addressTy_put clear (fun _ => Nat.le_refl _)]
-    exact addr
-  have parent (under : q.covers d = true) (_ : q ≠ d) : RowEdit.addressTy tc t rt q = some a :=
-    CallFill.address_prefix ((ov_covers_iff.mp under).1.symm.trans root) here under pending
-  have after := CallFill.fill (u := u) (.inr ⟨_, put⟩) root pos ((reads d).trans get)
-    fit here parent safe prior
-  simpa only [holdsFitExcept, reads q] using after
-
 /-! ## Coverage of a callee's writes by its caller -/
 
 section
@@ -4172,23 +4086,12 @@ private theorem afterRow_record {m : Machine P} (h : m.record = true) (s : Stran
   rw [noteClaims_record]
   simp [Machine.emit, h]
 
-private theorem mem_last_event {ev : Ev Ty} {es : List (Ev Ty)} (h : es.getLast? = some ev) :
-    ev ∈ es := by
-  induction es with
-  | nil => simp at h
-  | cons a es ih =>
-    cases es with
-    | nil => simpa using h.symm
-    | cons b bs =>
-      rw [List.getLast?_cons_cons] at h
-      exact List.mem_cons_of_mem _ (ih h)
-
 private theorem typed_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {ev : Ev Ty}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (he : node.evs.getLast? = some ev) :
     evTyped tc prog fn b ev = true := by
-  exact (callsTyped_at ht hb (List.mem_of_getElem? hn) (mem_last_event he)).1
+  exact (callsTyped_at ht hb (List.mem_of_getElem? hn) (Ev.mem_of_getLast? he)).1
 
 section
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
@@ -7260,7 +7163,7 @@ private theorem Realized.Reached.attributedWrites (h : R.Reached m)
   have cover := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hall).1).2
   have body := List.all_eq_true.mp hw b (List.mem_of_getElem? hb)
   have events := List.all_eq_true.mp body node (List.mem_of_getElem? hn)
-  have paths := List.all_eq_true.mp events e (mem_last_event he)
+  have paths := List.all_eq_true.mp events e (Ev.mem_of_getLast? he)
   simp only [hrow] at cover paths
   intro c i p hp
   refine ⟨?_, fun l hl => ?_⟩
@@ -7825,11 +7728,11 @@ private theorem RowContext.copyLocal {name : String} {steps : List (StepR Ty)}
         cases steps with
         | nil =>
           have own : d.b.isOwn name = true :=
-            formed.1.1.1.2 _ (mem_last_event last) name List.mem_cons_self
+            formed.1.1.1.2 _ (Ev.mem_of_getLast? last) name List.mem_cons_self
           simp [Body.isOwn, hd] at own
         | cons first rest =>
           have proj : (Ev.update ⟨.binding name, first :: rest⟩ fa actuals ws).projectionsFormed d.b = true :=
-            formed.1.1.1.1.1.2 _ (mem_last_event last)
+            formed.1.1.1.1.1.2 _ (Ev.mem_of_getLast? last)
           have ne : first ≠ .deref := fun eq => nd (by rw [eq]; exact List.mem_cons_self)
           simp [Ev.projectionsFormed, Ev.places, Body.isRef, hd, ne] at proj
   obtain ⟨_, frames⟩ := d.running.2.2.2.2.2
@@ -9095,106 +8998,6 @@ private theorem RowContext.entryTarget (d : RowContext C P Ty) (seq : d.R.prog.s
   exact ⟨t, (CallFill.typed_root same.symm).trans typed,
     (holdsFitExcept_root same.symm).trans (noDest.symm.trans fit)⟩
 
-/-- Putting back the part a write replaced restores the parts. -/
-private theorem parts_restore : ∀ (ps : Parts) (i : Nat) (x : Option Owned) (ps' : Parts) (w : Owned),
-    ps.get? i = some (some w) → ps.set? i x = some ps' → ps'.set? i (some w) = some ps
-  | .nil, _, _, _, _, h, _ => by simp [Parts.get?] at h
-  | .vacant _, 0, _, _, _, h, _ => by simp [Parts.get?] at h
-  | .full v r, 0, none, ps', w, h, hs => by
-    simp only [Parts.get?, Option.some.injEq] at h
-    simp only [Parts.set?, Option.some.injEq] at hs
-    subst h hs
-    rfl
-  | .full v r, 0, some y, ps', w, h, hs => by
-    simp only [Parts.get?, Option.some.injEq] at h
-    simp only [Parts.set?, Option.some.injEq] at hs
-    subst h hs
-    rfl
-  | .vacant r, n + 1, x, ps', w, h, hs => by
-    have h' : (r.set? n x).map Parts.vacant = some ps' := by
-      first
-      | exact hs
-      | simpa only [Parts.set?] using hs
-    obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp h'
-    have get : r.get? n = some (some w) := by simpa only [Parts.get?] using h
-    simp [Parts.set?, parts_restore r n x q w get hq]
-  | .full v r, n + 1, x, ps', w, h, hs => by
-    have h' : (r.set? n x).map (Parts.full v) = some ps' := by
-      first
-      | exact hs
-      | simpa only [Parts.set?] using hs
-    obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp h'
-    have get : r.get? n = some (some w) := by simpa only [Parts.get?] using h
-    simp [Parts.set?, parts_restore r n x q w get hq]
-
-/-- Putting back the value a write replaced at a nonempty path restores
-the value. -/
-private theorem owned_restore : ∀ (path : Path) (v : Owned) (x : Option Owned) (v' w : Owned),
-    path ≠ [] → v.at? path = some w → v.setAt path x = some v' → v'.setAt path (some w) = some v
-  | [], _, _, _, _, ne, _, _ => (ne rfl).elim
-  | i :: rest, v, x, v', w, _, hat, hset => by
-    cases v
-    case agg hp tag ps =>
-      cases hg : ps.get? i with
-      | none => simp [Owned.at?, hg] at hat
-      | some o =>
-        cases o with
-        | none => simp [Owned.at?, hg] at hat
-        | some c =>
-          cases rest with
-          | nil =>
-            simp only [Owned.at?, hg, Option.some.injEq] at hat
-            subst hat
-            simp only [Owned.setAt, List.isEmpty_nil, ↓reduceIte] at hset
-            obtain ⟨ps', hs, rfl⟩ := Option.map_eq_some_iff.mp hset
-            simp [Owned.setAt, parts_restore ps i x ps' c hg hs]
-          | cons j rest =>
-            simp only [Owned.at?, hg] at hat
-            simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hg] at hset
-            cases hc : c.setAt (j :: rest) x with
-            | none => simp [hc] at hset
-            | some c' =>
-              simp only [hc] at hset
-              obtain ⟨ps', hs, rfl⟩ := Option.map_eq_some_iff.mp hset
-              have inner := owned_restore (j :: rest) c x c' w (List.cons_ne_nil _ _) hat hc
-              have back := parts_restore ps i (some c') ps' c hg hs
-              simp [Owned.setAt, WinFacts.get?_set?_self ps i (some c') ps' hs, inner, back]
-    all_goals simp [Owned.at?] at hat
-
-/-- After a take clears a place, putting the value it read back gives a
-store that holds at each root what the store before the take held. -/
-private theorem store_restore {s t : Store} {d : Place} {old : Owned}
-    (get : s.get? d = some (.owned old)) (take : s.put d none = some t) :
-    ∃ u, t.put d (some (.owned old)) = some u ∧ ∀ r, u.root? r = s.root? r := by
-  obtain ⟨r, path⟩ := d
-  cases path with
-  | nil =>
-    rw [Store.put_root] at take
-    obtain rfl := Option.some.inj take
-    refine ⟨_, Store.put_root _ _ _, fun r' => ?_⟩
-    by_cases same : r' = r
-    · subst same
-      rw [Store.root?_setRoot_self]
-      exact get.symm
-    · rw [Store.root?_setRoot_other _ _ same, Store.root?_setRoot_other _ _ same]
-  | cons i rest =>
-    obtain ⟨x, v, v', hx, hr, hset, rfl⟩ := StateProof.put_part take
-    cases x with
-    | some _ => cases hx
-    | none =>
-      have hat : v.at? (i :: rest) = some old := by
-        simp only [Store.get?, hr] at get
-        obtain ⟨w, hw, eq⟩ := Option.map_eq_some_iff.mp get
-        cases eq
-        exact hw
-      have back := owned_restore (i :: rest) v none v' old (List.cons_ne_nil _ _) hat hset
-      refine ⟨(s.setRoot r (some (.owned v'))).setRoot r (some (.owned v)), ?_, fun r' => ?_⟩
-      · simp [Store.put, Store.root?_setRoot_self, back]
-      · by_cases same : r' = r
-        · subst same
-          rw [Store.root?_setRoot_self, hr]
-        · rw [Store.root?_setRoot_other _ _ same, Store.root?_setRoot_other _ _ same]
-
 /-- Two places that cover each other are the same place. -/
 private theorem covers_eq {p q : Place} (h1 : p.covers q = true) (h2 : q.covers p = true) : q = p := by
   obtain ⟨r1, t1, e1⟩ := ov_covers_iff.mp h1
@@ -9566,8 +9369,8 @@ private theorem RowContext.entryTargetUpdate (d : RowContext C P Ty) (seq : d.R.
         exact eq (covers_eq under (ov_covers_trans back cz))
   · obtain ⟨u, edit, roots⟩ : ∃ u, RowKept.Edit mid u dest ∧ ∀ r, u.root? r = before.root? r := by
       rcases read.first with ⟨_, put, _⟩ | ⟨_, rfl⟩
-      · obtain ⟨u, hu, roots⟩ := store_restore read.read put
-        exact ⟨u, .inr ⟨_, hu⟩, roots⟩
+      · obtain ⟨u, hu, _, reads⟩ := CallReplay.restoreTake read.read put
+        exact ⟨u, .inr ⟨_, hu⟩, fun r => reads ⟨r, []⟩⟩
       · exact ⟨mid, .inl rfl, fun _ => rfl⟩
     have value : u.get? dest = some (.owned old) :=
       (StateProof.get?_of_same_root dest (roots dest.root)).trans read.read

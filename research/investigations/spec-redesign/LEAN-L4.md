@@ -1809,7 +1809,7 @@ case where the place starts at a reference parameter, because a boundary may
 have no access after it whose `before` store is the incoming snapshot;
 `RowRun.entry_root_agrees` gives that case directly. `occupied_slot` is not
 copied: only the entry-target proof would use it. The hookup takes no
-`Matched` or `Survives` premise, as none is used: the declared name of the
+`Matched` or `SurvivesTo` premise, as none is used: the declared name of the
 holder (`Held.qualified`) excludes a transfer's record. `framesDistinct`
 (RowEntries) is a merged theorem and is used as one.
 
@@ -4978,7 +4978,7 @@ both physical accesses. At the length write the results were
 | cursor at the window | yes | yes | yes |
 | reference to slot zero | yes | no | no |
 
-The second row fails `Survives`. This is consistent with [OP-10] in
+The second row fails `SurvivesTo`. This is consistent with [OP-10] in
 `spec/next/kernel-spec.md`. The slot remains filled, but the take ends a
 reference formed into that window. The test does not refute the theorem.
 
@@ -5227,8 +5227,9 @@ in `x.before`. A formation uses the store at the start of its event
 
 The variable an access is written through need not be valid after the node.
 The proposed row proof therefore follows every reference variable valid so
-far, from the fact on entry through the row's formations. `RowAccess.Survives`
-only covers holders valid after the node. For a cover, `Loc.readsBelow`
+far, from the fact on entry through the row's formations.
+`RowAccess.SurvivesTo` covers a holder valid at an event boundary at or after
+the access, with no binding of it in between. For a cover, `Loc.readsBelow`
 requires the suffix to select the held reference from the mapped target in
 the current store (`stepsFrom`). To carry that fact from `x.before` to
 `x.after` for a reference the access keeps, the proof still needs to show
@@ -5516,7 +5517,9 @@ leaves`).
 
 The last replacement ends the reference in both cases. This tests the
 proposed induction over holders valid so far. It does **not** refute
-`RowCoversApart`, whose `Survives` requires validity on exit. Checking only
+`RowCoversApart`: its `SurvivesTo` does cover a holder valid at the boundary
+before the replacement, but the statement speaks of rows of realized steps,
+and the capacity 1 run's installation is not one. Checking only
 the input and output shapes misses this difference. A check at the
 selection must distinguish a bad capacity from a temporary hole in a
 different slot.
@@ -8899,8 +8902,10 @@ run to refute the new conjunction. The fixed and moving tables each
 satisfy uniqueness for any one value. Only the fixed one preserves
 the boundaries across element edits. In `CallSteps`, `segmentBound`
 uses the descriptor of the selected run for both formation and
-separation. `segmentSelectionsApart` uses uniqueness before applying
-`ov_slots_apart_one` to the two lists of logical offsets.
+separation. The call proof no longer has a segment comparison of its own: it
+separates arguments by the merged comparison (`RowComparison.compare`), whose
+segment case (`Overlap.lean`) reads the order of the extents
+(`LawfulCells.segmentExtent_ordered`).
 
 The repeat on Xeon 6975P-C selected 105 of 330 modules, 12 changed,
 and took 98.4 s of 100 s. `OwnershipCounterexamples` took 18 s,
@@ -9019,8 +9024,9 @@ The port follows main's definitions, reusing main's facts where they exist:
   (`matchRefRecords_origin`);
 * `argsMatch` checks an argument's location in the store the row leaves
   (`argLocHolds`), and the bound and selection lemmas read that store;
-* segments are separated through `LawfulCells.segmentIndex_eq`, windows
-  through `filledEnd` and `LawfulCells.slot_lt`;
+* segments are separated by the merged comparison (`RowComparison.compare`),
+  through the order of their extents, and windows are bounded through
+  `filledEnd` and `LawfulCells.slot_lt`;
 * main's step now says a node that makes no self-tail call leaves no
   prepared reference (`noPreparedRefs`, PR956). A node whose last event
   calls and resumes makes none, since only scope exits follow one

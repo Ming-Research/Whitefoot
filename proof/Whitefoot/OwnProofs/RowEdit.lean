@@ -1511,14 +1511,6 @@ theorem witness_resolved {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty}
   have facts := (prefix_good hp).holders.paths h hm l hl
   exact ⟨fun he => facts.known _ he rfl, facts.suffix⟩
 
-theorem selected_resolved {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent}
-    (hm : h ∈ d.output.holders) (hs : RowSelected d h s es w) : .deref ∉ w.loc.known.steps := by
-  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
-  have ho := d.out
-  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at ho
-  exact fun he => ((pass.outGood hj ho).holders.paths h hm w.loc hs.member).known _ he rfl
-
 theorem selected_known {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent}
     (hs : RowSelected d h s es w) :
     w.Known d.R.tc (d.R.val d.m d.f) d.f.act s (d.R.rootTy d.st.frames s) d.b h :=
