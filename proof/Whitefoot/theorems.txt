@@ -156,7 +156,7 @@ EdgeActsCovered L8 open
 HeaderOverlayObserved L8 open
 HeaderIterationsKept L8 open
 HeaderSummariesAgree L8 open
-HeaderBinderCovered L8 open
+HeaderBinderCovered L8 proved headerBinderCovered
 HeaderInvariantsCovered L8 open
 
 # #1211 StateProof/Described.lean: a symbolic code that describes the machine covers

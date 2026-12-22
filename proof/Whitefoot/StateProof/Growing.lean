@@ -145,15 +145,14 @@ theorem ne_entry_of_made {x : String} (h : State.madeByTransfer x = false) (y : 
   rw [he, entry_madeByTransfer] at h
   cases h
 
-/-- An old root keeps its agreement in a larger state with the same known
-referents and names, where every entry version of the larger state is one
-of the smaller. -/
-theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
+/-- An old root keeps its agreement in a larger state that has it as the same
+formal, or as none, where every entry version of the larger state is one of
+the smaller. -/
+theorem rootAgreement_formal (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
     (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
-    (hknown : st'.known = st.known) (hnames : st'.names = st.names)
     (hentry : ∀ x, st'.has (entryVerName x) = true → st.has (entryVerName x) = true)
-    {entry now : Store} {root ver : String} {p : Place} (hmem : (root, ver) ∈ st.roots)
-    (h : RootAgreement st (evalAll σ v st) entry now root ver p) :
+    {entry now : Store} {root ver : String} {p : Place} (hformal : st'.formal? root = st.formal? root)
+    (hmem : (root, ver) ∈ st.roots) (h : RootAgreement st (evalAll σ v st) entry now root ver p) :
     RootAgreement st' (evalAll σ v st') entry now root ver p := by
   have hent : ∀ x, st.has (entryVerName x) = true ∨ st'.has (entryVerName x) = false := by
     intro x
@@ -167,9 +166,6 @@ theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFor
     cases hn : st.node? ver with
     | none => rw [hn] at hverV; cases hverV
     | some _ => rfl
-  have hformal : st'.formal? root = st.formal? root := by
-    unfold State.formal?
-    rw [hknown, hnames]
   unfold RootAgreement at h ⊢
   rw [hformal]
   cases hf : st.formal? root with
@@ -207,6 +203,18 @@ theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFor
       exact he
     · rw [isVer_cases hw hw' hsub (Or.inl hver)]
       exact hverV
+
+/-- An old root keeps its agreement in a larger state with the same known
+referents and names, where every entry version of the larger state is one
+of the smaller. -/
+theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
+    (hknown : st'.known = st.known) (hnames : st'.names = st.names)
+    (hentry : ∀ x, st'.has (entryVerName x) = true → st.has (entryVerName x) = true)
+    {entry now : Store} {root ver : String} {p : Place} (hmem : (root, ver) ∈ st.roots)
+    (h : RootAgreement st (evalAll σ v st) entry now root ver p) :
+    RootAgreement st' (evalAll σ v st') entry now root ver p :=
+  rootAgreement_formal v hw hw' hsub hentry (by unfold State.formal?; rw [hknown, hnames]) hmem h
 
 /-- What a fact of a state needs to hold there under a valuation:
 `NewFactHolds` of its parts. -/
