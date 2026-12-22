@@ -462,6 +462,47 @@ fn main() -> status: std::process::ExitStatus pure waits {
     assert!(!sized.contains(" call "), "{sized}");
 }
 
+/// A program that maps two keys to 3 and 5 and calls a function of
+/// `definitions` twice, as `CALL` spells it with `ENTRIES` for its reference
+/// to both entries: once with the entries selected in a block, to be read,
+/// and once with those a header takes. It exits 0 when both calls give
+/// `expected`.
+pub(super) fn two_entries_program(definitions: &str, call: &str, expected: u64) -> String {
+    let selected = call.replace("ENTRIES", "&t^[keys]");
+    let taken = call.replace("ENTRIES", "taken");
+    format!(
+        r#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+{definitions}
+fn main() -> status: std::process::ExitStatus pure waits {{
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
+  atomic t = &store {{
+    set t^[&names[0_u64..1_u64]] = Some<u8>(value: 3_u8);
+    set t^[&names[1_u64..2_u64]] = Some<u8>(value: 5_u8);
+  }}
+  let first = 0_u64;
+  atomic t = &store {{
+    set first = {selected};
+  }}
+  let second = 0_u64;
+  atomic taken = &store[keys] {{
+    set second = {taken};
+  }}
+  if first != {expected}_u64 {{
+    return std::process::exit_status(code: 1_u8);
+  }}
+  if second != {expected}_u64 {{
+    return std::process::exit_status(code: 2_u8);
+  }}
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+}
+
 /// Entries a statement's header takes and entries its block selects reach
 /// one function through one kind of parameter, each once read and once
 /// written.
