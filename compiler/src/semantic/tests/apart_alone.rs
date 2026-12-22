@@ -69,11 +69,9 @@ const OPERATION_INTERVAL: &str = r#"fn trail(count: u64, out: &[u64]) -> result:
     apart(i, j) {
     }
   ) {
-    let r = k +wrap 18446744073709551614_u64;
-    if r < k {
-      if 7_u64 < out^.len {
-        set out^[7_u64] = k;
-      }
+    let r = k % 2_u64;
+    if r < out^.len {
+      set out^[r] = k;
     }
     if k >= 1_u64 {
       loop @spin {
@@ -91,11 +89,11 @@ const KEPT_INNER: &str = r#"fn trail(count: u64, out: &[u64]) -> result: u64 wri
   let done = 0_u64;
   for (
     k in 0_u64..count,
-    invariant counted: done == k,
+    invariant counted: done <= k,
     apart(i, j) {
     }
   ) {
-    let base = k *wrap 4_u64;
+    let base = k * 4_u64;
     let y = 0_u64;
     for (
       r in 0_u64..4_u64,
@@ -169,8 +167,8 @@ const NESTED_CERTIFICATE: &str = r#"fn nested(count: u64, order: &[u64]) -> resu
     for (
       k in 0_u64..p,
       apart(i, j) {
-        use distinct(x: i, y: j);
-        use distinct(x: j, y: i);
+        use distinct(i, j);
+        use distinct(j, i);
       }
     ) {
       let at = order^[k];
