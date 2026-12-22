@@ -175,14 +175,6 @@ theorem deps_desc (path : Path) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) :
   obtain ⟨r, -, rfl⟩ := List.mem_map.1 hp
   rfl
 
-theorem map_ofNat_inj : ∀ {a b : Option Nat}, a.map Int.ofNat = b.map Int.ofNat → a = b
-  | none, none, _ => rfl
-  | some a, some b, h => by
-    have h' : Int.ofNat a = Int.ofNat b := Option.some.inj h
-    rw [Int.ofNat.inj h']
-  | none, some _, h => by simp at h
-  | some _, none, h => by simp at h
-
 theorem op_nil {path : Path} {ty : σ.Ty} {w w' : Option Owned}
     (h : OP σ [] path ty w = OP σ [] path ty w') : w = w' := by
   have := congrArg (fun l : List ObservedPart => l.head?.bind ObservedPart.value) h
@@ -254,7 +246,7 @@ theorem op_payload {v f : String} {rest : ObservationPath} {path : Path} {ty el 
     have hm := hh _ _ _ _ _ _ h
     have hn := congrArg ObservedPart.number hm
     simp only at hn
-    exact map_ofNat_inj hn
+    exact StateProof.map_ofNat_inj hn
   refine ⟨htag, fun hc => ?_⟩
   rw [← htag] at h
   simp only [hc, ↓reduceIte, List.cons.injEq] at h
@@ -300,7 +292,7 @@ theorem op_index {z : Int} {rest : ObservationPath} {path : Path} {ty el : σ.Ty
   have hs : w.bind (fun a => σ.slot ty a z) = w'.bind (fun a => σ.slot ty a z) := by
     have hn := congrArg ObservedPart.number hy
     rw [hn1, hn2] at hn
-    exact map_ofNat_inj hn
+    exact StateProof.map_ofNat_inj hn
   refine ⟨hs, fun k hk => ?_⟩
   have hk' : w'.bind (fun a => σ.slot ty a z) = some k := by rw [← hs]; exact hk
   rw [← hr1 k hk, ← hr2 k hk']

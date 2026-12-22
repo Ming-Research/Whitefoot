@@ -103,6 +103,14 @@ theorem find_same {α : Type} {l : List α} {p q : α → Bool} {a : α} (hall :
     rw [← hq b hall]
     exact List.mem_of_find?_eq_some hf
 
+theorem map_ofNat_inj : ∀ {a b : Option Nat}, a.map Int.ofNat = b.map Int.ofNat → a = b
+  | none, none, _ => rfl
+  | some a, some b, h => by
+    have h' : Int.ofNat a = Int.ofNat b := Option.some.inj h
+    rw [Int.ofNat.inj h']
+  | none, some _, h => by simp at h
+  | some _, none, h => by simp at h
+
 /-- A computation that guards holds what it guards. -/
 theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
   by_cases hp : p
