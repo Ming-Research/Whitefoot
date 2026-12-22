@@ -52,6 +52,11 @@ pub(crate) const TABLE_ENTRY_SIZE: u64 = 40;
 /// equals `WF_TABLE_HOLD_SIZE` in `completion/bridge.h`.
 pub(crate) const TABLE_HOLD_SIZE: u64 = 304;
 
+/// The first position of an entries reference that selects entries to read,
+/// which no hold reaches; equals `WF_TABLE_READ_FIRST` in
+/// `completion/bridge.h`.
+pub(crate) const TABLE_READ_FIRST: u64 = u64::MAX;
+
 /// Bytes of the record a guard's watch keeps in the frame; equals
 /// `WF_WATCH_SIZE` in `completion/bridge.h`.
 pub(crate) const WATCH_SIZE: u64 = 248;

@@ -1,7 +1,7 @@
 //! compiler/match-dispatch-lowering: a loop whose header ends in a `match`
 //! is emitted as one function per arm, chained by guaranteed tail calls.
 
-use super::{compile_and_run, emit, emitted_body};
+use super::{compile, compile_and_run, emit, emitted_body};
 
 /// A four-instruction interpreter written as a `loop` whose body is one
 /// `match`, each looping arm ending in `continue`:
@@ -375,6 +375,63 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(signature.matches("ptr %wf.frame").count(), 1, "{part}");
         assert!(!part.contains("%wf.frame = alloca"), "{part}");
     }
+}
+
+/// [SHARE-2] a match loop that reads entries through a reference from before
+/// the loop is split like any other: its parts carry the reference's words.
+#[test]
+fn dispatch_parts_read_through_an_entries_reference_from_before_the_loop() {
+    let source = super::shared_maps::two_entries_program(
+        r#"enum Step {
+  Again(left: u64);
+  Done();
+}
+
+fn run(left: u64, entries: &Entries<u8>) -> result: u64 reads(entries) {
+  let step = Step::Again(left: left);
+  let sum = 0_u64;
+  loop @steps {
+    match step {
+      Again(left: n) => {
+        let now = n;
+        if now == 0_u64 {
+          return sum;
+        }
+        let at = now % 2_u64;
+        if at < entries^.len {
+          match entries^[at] {
+            Some(value: byte) => {
+              let wide = cvt::<u8, u64>(byte^);
+              let doubled = sum +wrap sum;
+              set sum = doubled +wrap wide;
+            }
+            None() => {
+            }
+          }
+        }
+        let next = now -wrap 1_u64;
+        set step = Step::Again(left: next);
+        continue;
+      }
+      Done() => {
+        break @steps;
+      }
+    }
+  }
+  return 0_u64;
+}
+"#,
+        "run(left: 3_u64, entries: ENTRIES)",
+        31,
+    );
+    let module = compile(source.as_bytes());
+    let verdict = verdict(&module, "wf_run");
+    assert!(verdict.starts_with("split"), "{verdict}");
+    assert_split(&module, "wf_run", 2);
+    let again = definition(&module, "wf_run.arm.0");
+    assert!(again.contains("@wf__table_entries_slot("), "{again}");
+    let output = compile_and_run(&module);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
 #[test]
