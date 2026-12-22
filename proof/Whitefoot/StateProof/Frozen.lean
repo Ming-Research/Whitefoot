@@ -161,72 +161,53 @@ theorem blocks_inj {base : Path} {f g : Nat → List ObservedPart} :
 
 /-! ## The list of one step -/
 
-/-- The slot an offset selects of a content: one of the machine's slots, or
-one of the elements a range captured. -/
-def slotAt (σ : StateSetting) (ty : σ.Ty) (w : Option Owned) (z : Int) (projected : Bool) : Option Nat :=
-  w.bind fun a => (σ.element ty).bind fun _ =>
-    if projected then (if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none) else σ.slot ty a z
+/-- The slot an offset selects of a content, none where its type has no
+elements. -/
+def elementSlot (σ : StateSetting) (ty : σ.Ty) (w : Option Owned) (z : Int) (projected : Bool) : Option Nat :=
+  (σ.element ty).bind fun _ => slotOf σ projected ty w z
 
-def subPath (σ : StateSetting) (ty : σ.Ty) (projected : Bool) (k : Nat) : Path :=
-  if projected then [k] else σ.toRelSetting.slotPath ty k
-
-/-- The layout words finding a slot reads. -/
+/-- The layout words finding that slot reads. -/
 def wordsAt (σ : StateSetting) (base : Path) (ty : σ.Ty) (w : Option Owned) (z : Int) (projected : Bool) :
     List ObservedPart :=
-  match w, σ.element ty with
-  | some a, some _ => if projected then [] else slotWords σ base ty a z
-  | _, _ => []
+  if (σ.element ty).isSome then layoutWords σ projected base ty w (.slot z) else []
 
 /-- What an observation lists below the slot it selects. -/
 def belowAt (σ : StateSetting) (i : String → Option Int) (o : ObservationPath) (base : Path) (ty : σ.Ty)
     (w : Option Owned) (z : Int) (projected : Bool) : List ObservedPart :=
-  match slotAt σ ty w z projected, σ.element ty with
-  | some k, some el => observePath σ i o (base ++ subPath σ ty projected k) el
-      (w.bind fun x => x.at? (subPath σ ty projected k)) false
+  match elementSlot σ ty w z projected, σ.element ty with
+  | some k, some el => observePath σ i o (base ++ slotAt σ projected ty k) el
+      (w.bind fun x => x.at? (slotAt σ projected ty k)) false
   | _, _ => []
 
-theorem observe_element_none (i : String → Option Int) (z : Int) (o : ObservationPath) (base : Path)
-    (ty : σ.Ty) (a : Owned) (projected : Bool) (h : σ.element ty = none) :
-    observePath σ i (.index z :: o) base ty (some a) projected = [absentPart base] := by
-  rw [observePath]
-  simp only [h]
-  rfl
-
+/-- `step_index` and `step_index_none` in one form. -/
 theorem index_form (i : String → Option Int) (z : Int) (o : ObservationPath) (base : Path)
     (ty : σ.Ty) (w : Option Owned) (projected : Bool) :
     observePath σ i (.index z :: o) base ty w projected =
       wordsAt σ base ty w z projected ++
-        { absentPart base with number := (slotAt σ ty w z projected).map Int.ofNat } ::
+        { absentPart base with number := (elementSlot σ ty w z projected).map Int.ofNat } ::
           belowAt σ i o base ty w z projected := by
-  cases w with
-  | none => rw [observe_index_none]; rfl
-  | some a =>
-    cases he : σ.element ty with
-    | none =>
-      rw [observe_element_none i z o base ty a projected he]
-      simp only [wordsAt, belowAt, slotAt, he, Option.bind_some, Option.bind_none, Option.map_none,
-        List.nil_append]
-      rfl
-    | some el =>
-      cases projected with
-      | false =>
-        rw [observe_index i z o base ty el a he]
-        cases hs : σ.slot ty a z with
-        | none =>
-          simp only [wordsAt, belowAt, slotAt, he, hs, Option.bind_some, Option.map_none, Bool.false_eq_true,
-            if_false]
-          rfl
-        | some k =>
-          simp only [wordsAt, belowAt, slotAt, subPath, he, hs, Option.bind_some, Option.map_some,
-            Bool.false_eq_true, if_false]
-      | true =>
-        rw [observe_slot i z o base ty el a he]
-        by_cases hz : 0 ≤ z ∧ z.toNat < a.partCount
-        · simp only [wordsAt, belowAt, slotAt, subPath, he, if_pos hz, Option.bind_some, Option.map_some,
-            if_true, List.nil_append]
-        · simp only [wordsAt, belowAt, slotAt, he, if_neg hz, Option.bind_some, Option.map_none, if_true,
-            List.nil_append]
-          rfl
+  cases he : σ.element ty with
+  | none =>
+    rw [step_index_none i z o base ty w projected he]
+    simp only [wordsAt, belowAt, elementSlot, he, Option.bind_none, Option.map_none, Option.isSome_none,
+      Bool.false_eq_true, if_false, List.nil_append]
+    rfl
+  | some el =>
+    rw [step_index i z o base ty el w projected he]
+    simp only [wordsAt, belowAt, elementSlot, he, Option.bind_some, Option.isSome_some, if_true]
+    cases slotOf σ projected ty w z <;> rfl
+
+theorem layoutWords_words (base : Path) (ty : σ.Ty) (w : Option Owned) (q : LayoutQuery) (projected : Bool) :
+    ∀ p ∈ layoutWords σ projected base ty w q, p.descriptor = true ∧ p.support = true ∧
+      base.length ≤ p.path.length := by
+  intro p hp
+  unfold layoutWords at hp
+  split at hp
+  · cases hp
+  · split at hp
+    · cases hp
+    · obtain ⟨r, _, rfl⟩ := List.mem_map.1 hp
+      exact ⟨rfl, rfl, by simp only [List.length_append]; omega⟩
 
 theorem wordsAt_words (base : Path) (ty : σ.Ty) (w : Option Owned) (z : Int) (projected : Bool) :
     ∀ p ∈ wordsAt σ base ty w z projected, p.descriptor = true ∧ p.support = true ∧
@@ -234,62 +215,10 @@ theorem wordsAt_words (base : Path) (ty : σ.Ty) (w : Option Owned) (z : Int) (p
   intro p hp
   unfold wordsAt at hp
   split at hp
-  · split at hp
-    · cases hp
-    · obtain ⟨q, _, rfl⟩ := List.mem_map.1 hp
-      exact ⟨rfl, rfl, by simp only [List.length_append]; omega⟩
+  · exact layoutWords_words base ty w _ projected p hp
   · cases hp
 
-/-- The number of offsets a content has, where its length is known. -/
-def lenAt (σ : StateSetting) (ty : σ.Ty) (w : Option Owned) (projected : Bool) : Option Int :=
-  w.bind fun a => if projected then some (Int.ofNat a.partCount) else σ.measure ty "len" a
-
-/-- The layout words the length reads. -/
-def lenWords (σ : StateSetting) (base : Path) (ty : σ.Ty) (w : Option Owned) (projected : Bool) :
-    List ObservedPart :=
-  match w with
-  | some a => if projected then [] else (layoutPaths σ ty a (.measure "len")).map fun p =>
-      { path := base ++ p, value := a.at? p, support := true, descriptor := true }
-  | none => []
-
-theorem every_form (i : String → Option Int) (o : ObservationPath) (base : Path)
-    (ty : σ.Ty) (w : Option Owned) (projected : Bool) :
-    observePath σ i (.every :: o) base ty w projected =
-      lenWords σ base ty w projected ++
-        { absentPart base with number := lenAt σ ty w projected } ::
-          (List.range ((lenAt σ ty w projected).getD 0).toNat).flatMap fun k =>
-            observePath σ i (.index (Int.ofNat k) :: o) base ty w projected := by
-  rw [observePath]
-  cases w <;> cases projected <;> rfl
-
-theorem lenWords_words (base : Path) (ty : σ.Ty) (w : Option Owned) (projected : Bool) :
-    ∀ p ∈ lenWords σ base ty w projected, p.descriptor = true ∧ p.support = true ∧
-      base.length ≤ p.path.length := by
-  intro p hp
-  unfold lenWords at hp
-  split at hp
-  · split at hp
-    · cases hp
-    · obtain ⟨q, _, rfl⟩ := List.mem_map.1 hp
-      exact ⟨rfl, rfl, by simp only [List.length_append]; omega⟩
-  · cases hp
-
-theorem field_form (i : String → Option Int) (f : String) (o : ObservationPath) (base : Path)
-    (ty el : σ.Ty) (k : Nat) (w : Option Owned) (projected : Bool) (h : σ.field ty f = some (k, el)) :
-    observePath σ i (.field f :: o) base ty w projected =
-      if w.isSome then observePath σ i o (base ++ [k]) el (w.bind fun x => x.at? [k]) false
-      else [absentPart base] := by
-  rw [observePath]
-  simp only [h]
-  rfl
-
-theorem field_none (i : String → Option Int) (f : String) (o : ObservationPath) (base : Path)
-    (ty : σ.Ty) (w : Option Owned) (projected : Bool) (h : σ.field ty f = none) :
-    observePath σ i (.field f :: o) base ty w projected = [absentPart base] := by
-  rw [observePath]
-  simp only [h]
-  rfl
-
+/-- `step_payload` where the type has the field. -/
 theorem payload_form (i : String → Option Int) (u f : String) (o : ObservationPath) (base : Path)
     (ty el : σ.Ty) (k : Nat) (vs : List String) (w : Option Owned) (projected : Bool)
     (hv : σ.variants ty = some vs) (h : σ.payloadField ty u f = some (k, el)) :
@@ -297,16 +226,16 @@ theorem payload_form (i : String → Option Int) (u f : String) (o : Observation
       { absentPart base with number := (w.bind Owned.tag?).map Int.ofNat } ::
         (if ((w.bind Owned.tag?).isSome && indexIn u vs == w.bind Owned.tag?) = true
           then observePath σ i o (base ++ [k]) el (w.bind fun x => x.at? [k]) false else []) := by
-  rw [observePath]
-  simp only [h, hv]
-  split <;> rfl
+  rw [step_payload]
+  simp only [hv, h]
 
+/-- `step_payload` where it has not. -/
 theorem payload_none (i : String → Option Int) (u f : String) (o : ObservationPath) (base : Path)
     (ty : σ.Ty) (w : Option Owned) (projected : Bool)
     (h : ∀ vs k el, σ.variants ty = some vs → σ.payloadField ty u f = some (k, el) → False) :
     observePath σ i (.payload u f :: o) base ty w projected =
       [{ absentPart base with number := (w.bind Owned.tag?).map Int.ofNat }] := by
-  rw [observePath]
+  rw [step_payload]
   cases hv : σ.variants ty with
   | none => rfl
   | some vs =>
@@ -342,8 +271,8 @@ def Plain : ObservationStep → Bool
   | _ => true
 
 theorem slotPath_length (ty : σ.Ty) (projected : Bool) (k : Nat) :
-    0 < (subPath σ ty projected k).length := by
-  unfold subPath RelSetting.slotPath
+    0 < (slotAt σ projected ty k).length := by
+  unfold slotAt RelSetting.slotPath
   split
   · exact Nat.zero_lt_one
   · simp only [List.length_append, List.length_singleton]
@@ -414,11 +343,11 @@ theorem observe_shape (i : String → Option Int) :
     | field f =>
       cases hf : σ.field ty f with
       | none =>
-        rw [field_none i f o base ty w false hf]
+        rw [step_field_none i f o base ty w false hf]
         exact one _ rfl (Nat.le_refl _)
       | some r =>
         obtain ⟨k, el⟩ := r
-        rw [field_form i f o base ty el k w false hf]
+        rw [step_field i f o base ty el k w false hf]
         split
         · exact ⟨(ih _ _ _).1, (ih _ _ _).2.1, up _ _ _⟩
         · exact one _ rfl (Nat.le_refl _)
@@ -468,11 +397,11 @@ theorem observe_shape (i : String → Option Int) :
       · rw [List.mem_singleton.1 hp]
         exact hl
     | every =>
-      rw [every_form]
+      rw [step_every]
       refine ⟨by simp, ends_append (List.cons_ne_nil _ _) (ends_mark rfl (ends_blocks _ fun k _ => block _)) _, ?_⟩
       intro p hp
       rcases List.mem_append.1 hp with hp | hp
-      · exact (lenWords_words base ty w false p hp).2.2
+      · exact (layoutWords_words base ty w _ false p hp).2.2
       · rcases List.mem_cons.1 hp with rfl | hp
         · exact Nat.le_refl _
         · obtain ⟨k, _, hp⟩ := List.mem_flatMap.1 hp
@@ -543,8 +472,8 @@ theorem refine_index {i : String → Option Int} {r e : ObservationPath}
   obtain ⟨h1, h2, h3⟩ := ReadMapProof.split_desc _ _ _ _ _ _
     (fun p hp => (wordsAt_words base ty w z projected p hp).1)
     (fun p hp => (wordsAt_words base ty w' z projected p hp).1) rfl rfl heq
-  have hs : slotAt σ ty w z projected = slotAt σ ty w' z projected :=
-    ReadMapProof.map_ofNat_inj (congrArg ObservedPart.number h2)
+  have hs : elementSlot σ ty w z projected = elementSlot σ ty w' z projected :=
+    map_ofNat_inj (congrArg ObservedPart.number h2)
   have hb : belowAt σ (fun _ => none) e base ty w z projected =
       belowAt σ (fun _ => none) e base ty w' z projected ∧
       ∀ p ∈ belowAt σ (fun _ => none) e base ty w z projected, (p.support || p.typed) = true := by
@@ -552,7 +481,7 @@ theorem refine_index {i : String → Option Int} {r e : ObservationPath}
       ht p (List.mem_append_right _ (List.mem_cons_of_mem _ hp))
     unfold belowAt at h3 ht' ⊢
     rw [← hs] at h3 ⊢
-    cases hk : slotAt σ ty w z projected with
+    cases hk : elementSlot σ ty w z projected with
     | none => exact ⟨rfl, fun _ hp => nomatch hp⟩
     | some k =>
       cases he : σ.element ty with
@@ -574,41 +503,40 @@ theorem refine_index {i : String → Option Int} {r e : ObservationPath}
 /-- An offset outside the length selects nothing and reads what the length
 reads. -/
 theorem outside (laws : StateLaws σ) {base : Path} {ty : σ.Ty} {w : Option Owned} {z : Int} {projected : Bool}
-    (hz : ∀ n, lenAt σ ty w projected = some n → ¬ (0 ≤ z ∧ z < n)) :
-    slotAt σ ty w z projected = none ∧
+    (hz : ∀ n, countOf σ projected ty w = some n → ¬ (0 ≤ z ∧ z < n)) :
+    elementSlot σ ty w z projected = none ∧
       wordsAt σ base ty w z projected =
-        if (σ.element ty).isSome then lenWords σ base ty w projected else [] := by
-  cases w with
-  | none => exact ⟨rfl, by cases he : σ.element ty <;> simp [wordsAt, lenWords]⟩
-  | some a =>
-    cases he : σ.element ty with
-    | none =>
-      refine ⟨?_, ?_⟩
-      · simp only [slotAt, he, Option.bind_some, Option.bind_none]
-      · simp [wordsAt, he]
-    | some el =>
-      cases projected with
-      | true =>
-        have hn := hz (Int.ofNat a.partCount) rfl
-        have hc : ¬ (0 ≤ z ∧ z.toNat < a.partCount) := by
-          intro hc
-          apply hn
-          refine ⟨hc.1, ?_⟩
-          have h1 := hc.1
-          have h2 := hc.2
-          show z < (a.partCount : Int)
-          omega
-        refine ⟨?_, ?_⟩
-        · simp only [slotAt, he, Option.bind_some, if_true, if_neg hc]
-        · simp [wordsAt, lenWords, he]
-      | false =>
-        obtain ⟨h1, h2⟩ := laws.slot_outside ty el a z he fun n hn => hz n hn
-        refine ⟨?_, ?_⟩
-        · simp only [slotAt, he, Option.bind_some, Bool.false_eq_true, if_false, h1]
-        · have hp : layoutPaths σ ty a (.slot z) = layoutPaths σ ty a (.measure "len") := by
+        if (σ.element ty).isSome then layoutWords σ projected base ty w (.measure "len") else [] := by
+  cases he : σ.element ty with
+  | none => exact ⟨by simp only [elementSlot, he, Option.bind_none], by simp [wordsAt, he]⟩
+  | some el =>
+    have hs : slotOf σ projected ty w z = none ∧
+        layoutWords σ projected base ty w (.slot z) = layoutWords σ projected base ty w (.measure "len") := by
+      cases w with
+      | none => exact ⟨rfl, rfl⟩
+      | some a =>
+        cases projected with
+        | true =>
+          have hn := hz (Int.ofNat a.partCount) rfl
+          have hc : ¬ (0 ≤ z ∧ z.toNat < a.partCount) := by
+            intro hc
+            apply hn
+            refine ⟨hc.1, ?_⟩
+            have h1 := hc.1
+            have h2 := hc.2
+            show z < (a.partCount : Int)
+            omega
+          refine ⟨?_, rfl⟩
+          show (if 0 ≤ z ∧ z.toNat < a.partCount then some z.toNat else none) = none
+          exact ite_eq_right hc
+        | false =>
+          obtain ⟨h1, h2⟩ := laws.slot_outside ty el a z he fun n hn => hz n hn
+          refine ⟨h1, ?_⟩
+          have hp : layoutPaths σ ty a (.slot z) = layoutPaths σ ty a (.measure "len") := by
             unfold layoutPaths
             rw [h2]
-          simp [wordsAt, lenWords, he, slotWords, hp]
+          simp only [layoutWords, hp]
+    exact ⟨by simp only [elementSlot, he, Option.bind_some, hs.1], by simp [wordsAt, he, hs.2]⟩
 
 /-- Agreement along a formal's list gives agreement along a clause's steps
 that the list covers. -/
@@ -646,15 +574,15 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
     obtain ⟨heq, ht⟩ := h
     cases hf : σ.field ty f with
     | none =>
-      refine ⟨by rw [field_none _ f e base ty w projected hf, field_none _ f e base ty w' projected hf], ?_⟩
+      refine ⟨by rw [step_field_none _ f e base ty w projected hf, step_field_none _ f e base ty w' projected hf], ?_⟩
       intro p hp
-      rw [field_none _ f e base ty w projected hf] at hp
+      rw [step_field_none _ f e base ty w projected hf] at hp
       rw [List.mem_singleton.1 hp]
       rfl
     | some q =>
       obtain ⟨k, el⟩ := q
-      rw [field_form i f r base ty el k w projected hf] at heq ht
-      rw [field_form i f r base ty el k w' projected hf] at heq
+      rw [step_field i f r base ty el k w projected hf] at heq ht
+      rw [step_field i f r base ty el k w' projected hf] at heq
       have apart : ∀ x : Option Owned, observePath σ i r (base ++ [k]) el x false ≠ [absentPart base] := by
         intro x he
         have := (observe_shape i r hP' (base ++ [k]) el x).2.2 (absentPart base) (by
@@ -663,7 +591,7 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
         simp only [absentPart, List.length_append, List.length_singleton] at this
         omega
       unfold Same
-      rw [field_form _ f e base ty el k w projected hf, field_form _ f e base ty el k w' projected hf]
+      rw [step_field _ f e base ty el k w projected hf, step_field _ f e base ty el k w' projected hf]
       cases w with
       | none =>
         cases w' with
@@ -701,7 +629,7 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
           rw [payload_form i u f r base ty el k vs w' projected hv hp] at heq
           obtain ⟨h1, h2⟩ := List.cons.inj heq
           have htag : w.bind Owned.tag? = w'.bind Owned.tag? :=
-            ReadMapProof.map_ofNat_inj (congrArg ObservedPart.number h1)
+            map_ofNat_inj (congrArg ObservedPart.number h1)
           have ht' := fun p hp => ht p (List.mem_cons_of_mem _ hp)
           unfold Same
           rw [payload_form _ u f e base ty el k vs w projected hv hp,
@@ -730,16 +658,16 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
     intro hP base ty w w' projected h
     have hP' : ∀ s ∈ r, Plain s = true := fun s hs => hP s (List.mem_cons_of_mem _ hs)
     obtain ⟨heq, ht⟩ := h
-    rw [every_form] at ht
-    rw [every_form, every_form] at heq
+    rw [step_every] at ht
+    rw [step_every, step_every] at heq
     obtain ⟨h1, h2, h3⟩ := ReadMapProof.split_desc _ _ _ _ _ _
-      (fun p hp => (lenWords_words base ty w projected p hp).1)
-      (fun p hp => (lenWords_words base ty w' projected p hp).1) rfl rfl heq
-    have hn : lenAt σ ty w projected = lenAt σ ty w' projected := congrArg ObservedPart.number h2
+      (fun p hp => (layoutWords_words base ty w _ projected p hp).1)
+      (fun p hp => (layoutWords_words base ty w' _ projected p hp).1) rfl rfl heq
+    have hn : countOf σ projected ty w = countOf σ projected ty w' := congrArg ObservedPart.number h2
     rw [← hn] at h3
-    by_cases hin : ∃ n, lenAt σ ty w projected = some n ∧ 0 ≤ z ∧ z < n
+    by_cases hin : ∃ n, countOf σ projected ty w = some n ∧ 0 ≤ z ∧ z < n
     · obtain ⟨n, hl, h0, hz⟩ := hin
-      have hk : z.toNat ∈ List.range ((lenAt σ ty w projected).getD 0).toNat := by
+      have hk : z.toNat ∈ List.range ((countOf σ projected ty w).getD 0).toNat := by
         rw [List.mem_range, hl]
         show z.toNat < n.toNat
         omega
@@ -753,7 +681,7 @@ theorem refine (laws : StateLaws σ) (i : String → Option Int) {r e : Observat
       exact refine_index (fun b t x x' hx => ih hP' b t x x' false hx) ⟨hblock, htyped⟩
     · have ho := outside laws (base := base) (z := z) fun n hl hz => hin ⟨n, hl, hz⟩
       have ho' := outside laws (base := base) (z := z) fun n hl hz => hin ⟨n, hn.trans hl, hz⟩
-      have form : ∀ x : Option Owned, slotAt σ ty x z projected = none →
+      have form : ∀ x : Option Owned, elementSlot σ ty x z projected = none →
           observePath σ (fun _ => none) (.index z :: e) base ty x projected =
             wordsAt σ base ty x z projected ++ [absentPart base] := by
         intro x hx

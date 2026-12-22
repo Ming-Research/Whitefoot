@@ -1365,7 +1365,7 @@ a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
-measure `len`, which bounds its slots, and a named const's
+measure `len`, outside which a subscript selects no slot, and a named const's
 bounds hold its folded value (L3); `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,

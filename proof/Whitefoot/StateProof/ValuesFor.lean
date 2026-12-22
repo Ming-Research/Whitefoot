@@ -637,10 +637,10 @@ theorem shell_obs (i : String → Option Int) {e : ObservationPath} (hT : ∀ s 
     | missing => rw [observe_missing, observe_missing]
     | field f =>
       cases hf : σ.field ty f with
-      | none => rw [field_none i f r [] ty _ true hf, field_none i f r [] ty _ true hf]
+      | none => rw [step_field_none i f r [] ty _ true hf, step_field_none i f r [] ty _ true hf]
       | some q =>
         obtain ⟨k, el⟩ := q
-        rw [field_form i f r [] ty el k _ true hf, field_form i f r [] ty el k _ true hf, Option.bind_some,
+        rw [step_field i f r [] ty el k _ true hf, step_field i f r [] ty el k _ true hf, Option.bind_some,
           Option.bind_some, ha]
         rfl
     | payload u f =>
@@ -662,13 +662,13 @@ theorem shell_obs (i : String → Option Int) {e : ObservationPath} (hT : ∀ s 
         intro w
         unfold wordsAt
         cases w <;> cases σ.element ty <;> rfl
-      have hs : slotAt σ ty (some V') z true = slotAt σ ty (some V) z true := by
-        unfold slotAt
+      have hs : elementSlot σ ty (some V') z true = elementSlot σ ty (some V) z true := by
+        unfold elementSlot slotOf
         simp only [Option.bind_some, hn, ↓reduceIte]
       have hb : belowAt σ i r [] ty (some V') z true = belowAt σ i r [] ty (some V) z true := by
         unfold belowAt
         rw [hs]
-        cases slotAt σ ty (some V) z true with
+        cases elementSlot σ ty (some V) z true with
         | none => rfl
         | some k =>
           cases σ.element ty with
