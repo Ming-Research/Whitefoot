@@ -9854,6 +9854,42 @@ def covers (version : Owned) : Bool :=
 
 end Vacant
 
+/-! The call grows the length word of a referent observed at every element.
+The version and the store differ at the second element, which the length 1
+hides, as in `WriteGaps.Length`, and the row does not write that element.
+A step of the function's own writes no measure, but a call's row may. -/
+namespace Shown
+
+def rows : List (String × RowRegion) := [("p", { path := [], selection := .measure "len" })]
+def env : StateSetting := layout rows
+def info : CallInfo env :=
+  { callee := "first", values := [], refs := [("p", "&p")], ctx := { params := [("p", T.ref (T.arr u64))] },
+    contract := { params := ["p"], result := "out", requires := [], ensures := [] },
+    result := "ret", resultTy := u64, site := "call" }
+def st : State env :=
+  let st := entryRoots env
+    { fn := "first", params := [("p", T.ref (T.arr u64), true)], ctx := { params := [("p", T.ref (T.arr u64))] },
+      contract := { params := ["p"], result := "out", ensures := [], requires := [] } }
+  { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [], selection := .all }] }) }
+def a (len last : Int) : ArrivalAt env :=
+  { store := storeOf [("xs", .owned (projV [len, 3, last])), ("p", .ref (pl "xs"))],
+    entry := storeOf [("xs", .owned (projV [1, 3, 7])), ("p", .ref (pl "xs"))],
+    history := [rootOf "p"], took := fun _ => none, place := fun x => some (pl (if x == "p^" then "xs" else x)) }
+def v : SValuation :=
+  { base := fun _ => some (projV [1, 3, 7]), own := fun _ => none, place := (a 1 7).place, took := (a 1 7).took }
+def premises (last : Int) : Bool :=
+  returned st info v (a 1 last) (a 2 last) &&
+    callCompared env st info v (a 1 last).store
+      [{ name := "p", root := rootOf "p", held := .ref (pl "xs"), ty := T.ref (T.arr u64) }]
+def covers (last : Int) : Bool :=
+  WriteGaps.coveredBy (callWritten env st info) (a 2 last)
+    (v.supply [("call write 0#0", some (.owned (projV [2, 3, last])))])
+
+#guard premises 9 && !covers 9
+#guard premises 7 && covers 7
+
+end Shown
+
 end CallWriteGaps
 
 end StateCounter
