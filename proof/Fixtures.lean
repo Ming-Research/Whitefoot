@@ -98,6 +98,7 @@ import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
+import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
