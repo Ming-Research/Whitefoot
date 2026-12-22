@@ -12678,8 +12678,8 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
 - `Sym` is a source occurrence or a header identity keyed by loop, holder,
   root, the kinds of the steps down to the selector, and endpoint
   (`proof/Whitefoot/Places.lean`), the reading of the key the owner took
-  (`identity_reading`); the compiler's key differs where a variable has
-  several alternatives.
+  (`identity_reading`). The compiler's key differed then where a variable has
+  several alternatives; #1253 gave it this key ("The compiler's headers" below).
 - `passInput` and `nextSummaries` convert, before the join, the entering
   holders and each backedge's state of every variable `reboundAt` names
   (`Holder.atHeader`, `AState.atHeader`); the join's functions and their
@@ -12747,6 +12747,84 @@ lines 681 (`rangeCall`), 695 (`changedRanges`), 2038, 2041
   excludes this change and that the same edge with its original valuation
   keeps sharing. The accompanying Lean example derives equality of the
   subscript's values directly from `CapturesCarried` for this cover.
+
+### The compiler's headers (#1253)
+
+Question: does the compiler give the verdicts REF-1 and this model give where
+a loop header describes a holder with several alternatives? The programs below
+are tests of `compiler/src/semantic/tests/references.rs` and
+`compiler/src/driver/draft_rules/tests.rs`, first run on the compiler before
+the change (runs 51046857547 and 51051406630), and four of them are cases of the draft's
+ledger (`tests/conformance/next/ledger/t6.jsonl`, `ref2-*-loop-*`). Three
+differences were found and are gone from the compiler.
+
+- The key. The compiler numbered a holder's alternatives, so `xs[1].b` and
+  `xs[2].b` had two identities, and `xs[1].b` had another identity after an
+  alternative of `ys` than before it. Joined with `xs[k].a`, the cover was
+  `xs.**` in place of `xs[_].**`, and a write through the holder ended a
+  reference to `xs`'s measure in one order of an `if`'s arms and not in the
+  other. The key is now the model's. The draft's REF-1 states it, where
+  "distinguished by loop, holder, path and endpoint" left "path" open. This
+  model needed no change (`sharedEntry` in
+  `proof/Fixtures/OwnershipHeaderTesting.lean`).
+- The entry. What entered a header was seeded as it came: an entering cover
+  kept its sender's target and suffix, and two covers of one root stood side
+  by side, until some rebinding changed the description. The compiler accepted
+  a program in which the write through `x` may replace what `q` names
+  (`enteringProjection`). A header now forms one description per root from
+  what enters it in each visit, and joins what its rebindings added.
+- The contributions. The compiler joined every rebinding on a continuing path,
+  also one that a later rebinding of the same holder replaces before the
+  backedge. `set x = &y; set x = &e^;` with `y` local to the body then made
+  the header name `y`, and a write through `x` was refused with SET-1. The
+  model reads what the backedges deliver (`replacedRebinding`), and the
+  compiler now joins only a rebinding with a path to the header on which the
+  holder is not rebound again.
+
+One difference is left, in the model: it keeps several entering covers of one
+root apart, where REF-1 gives a root one description and the compiler joins
+them (`entering_covers_of_one_root_join_whether_or_not_the_walk_restarts`).
+
+### What a header's cover forgets (#1253)
+
+A cover at a header belongs to the receiving holder and has no suffix [REF-1].
+So a holder that enters an inner loop below another holder's target loses its
+relation to that target, although each iteration keeps it:
+
+```wf
+fn probe(e: &Pair, z: &Part) -> result: u64 writes(e), writes(z) {
+  let total = 0_u64;
+  let q = &e^.left;
+  for (i in 0_u64..2_u64) {
+    if i == 0_u64 {
+      set q = &e^.right;
+      continue;
+    }
+    let x = &q^.inner;
+    for (j in 0_u64..2_u64) {
+      set x^ = box_new::<u64>(value: 5_u64);
+      set total = q^.tag;
+      set x = &z^.inner;
+    }
+  }
+  return total;
+}
+```
+
+`Part` is a struct of `inner: Box<u64>` and `tag: u64`, and `Pair` one of
+`left: Part` and `right: Part`. The outer header describes `q` as `e^.**`. The
+write through `x` reaches `q^.inner` or `z^.inner`, never a proper prefix of
+the place `q` names, but the inner header describes `x` as `e^.**` with `x`'s
+own target, so the write ends `q` and the read of `q^.tag` is refused with
+REF-2. The draft refuses it by the sentence above. The compiler and the model
+refuse it as well
+(`a_projection_rebound_in_an_inner_loop_ends_the_outer_reference`, and
+`enteringProjection` entered below `q`'s target alone).
+
+On 2026-12-22 the owner chose to leave REF-1 as it is and to record the loss
+here. The other option let a projection keep its suffix below an outer
+holder's target. It accepts such programs, and changes how the draft, the
+compiler and the model pass a holder's identity.
 
 ## Realization for several strands (#1221): what the reading found
 

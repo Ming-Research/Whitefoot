@@ -25,7 +25,7 @@ use super::{Body, Boundary, Permissions, Program, Sourced};
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType};
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
 
 /// An obligation's identity across the two checkers: the README's KEY.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -58,6 +58,7 @@ struct Group {
     callees: Vec<EntailmentCallee>,
     nominals: Vec<CheckedNominal>,
     elements: Vec<CheckedType>,
+    derived_consts: Vec<DerivedConst>,
     constants: Vec<CheckedConstant>,
     boundaries: Vec<Boundary>,
     bodies: BTreeMap<u32, Body>,
@@ -181,6 +182,7 @@ pub(crate) fn open_group(
             callees: callees.to_vec(),
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),
+            derived_consts: types.derived_consts.to_vec(),
             constants: constants.to_vec(),
             boundaries,
             ..Group::default()
@@ -296,6 +298,7 @@ fn judge_group(group: Group) -> GroupRecord {
         types: Types {
             nominals: &group.nominals,
             elements: &group.elements,
+            derived_consts: &group.derived_consts,
         },
         constants: &group.constants,
         bodies: &group.bodies,
