@@ -236,8 +236,8 @@ section
 variable {Ty : Type}
 
 /-- An exit enumerates each binding once, and a consuming selection or
-destructuring covers each omitted field once [STOR-3, OWN-13]. A tail
-transfer writes arguments only [FN-10]. Check for reuse before cleanup
+destructuring covers each omitted field once [STOR-3, OWN-13]. That a
+self-tail call has no destination is its typing (`evTyped`). Check for reuse before cleanup
 [WIN-3] on every projected binding in the graph. The shared node check
 uses the same search for the owners identified by `ownRoot`. -/
 def releaseEventsFormed : List (Ev Ty) → Bool
@@ -246,7 +246,6 @@ def releaseEventsFormed : List (Ev Ty) → Bool
     (match e with
      | .scopeExit scopes => decide scopes.flatten.Nodup
      | .select l _ _ is | .destructure l _ is => !l.consumes || decide is.Nodup
-     | .call _ _ _ dest true => dest.isNone
      | _ => true) &&
     (e.operands.all fun
       | .use ⟨.binding x, _ :: _⟩ .move => !writesBinding (e :: es) x
