@@ -1325,6 +1325,14 @@ def truthOperands (st : State σ) (r : String) (args : List String) : Bool :=
 
 end State
 
+/-- Whether the parameters that the referents' observations read, those a
+referent is captured at among them, are still ordinary roots of the state
+and have their versions at entry. An arrival's place of a parameter says
+where it was at entry only while the state has the root. -/
+def State.formalsRooted {σ : StateSetting} (st : State σ) : Bool :=
+  st.roots.all fun (r, _) => (st.formal? r).all fun d => (d.parameter :: d.params).all fun x =>
+    (st.rootVer x).isSome && (st.formal? x).isNone && st.has (entryVerName x)
+
 /-- Whether an act is formed in a state: each name it makes is new to the
 state and of no form a transfer gives what it makes by; each name it reads
 (an operand, a written value, a condition, a scrutinee, a reference, a
@@ -1332,8 +1340,9 @@ subscript) stands for a value of the state, each root it reads or writes is
 a root of the state and each name in scope it reads is one; each term it
 carries (an arm's literal, a formation's extent) reads only values of the
 state; each operand of a truth row has the truth type; the names a counted
-binder's edge reads are no named constant's [TYPE-6]; and a binding's root
-is no root of the state. No transfer checks the
+binder's edge reads are no named constant's [TYPE-6]; a binding's root
+is no root of the state; and a write's state still has the parameters its
+referents' observations read (`State.formalsRooted`). No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
@@ -1372,14 +1381,16 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       (match place, w with
        | [], .value x => (st.versionType root []).any fun ty => (st.tyOf (st.canon x)).any (σ.sameTy ty)
        | _, _ => true) &&
-      ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false))
+      ((st.projectionOf root).isNone || (match place with | .index _ :: _ => true | _ => false)) &&
+      st.formalsRooted
   | .through ref place w ver =>
     let targets := st.targetsOf st.nodes.length ref
     st.readsVal ref && !targets.isEmpty && st.writeReads w &&
       targets.all (fun t => st.capturePath t.root (t.path ++ place) &&
         (t.capture == .plain || (match place with | .index _ :: _ => true | _ => false))) &&
-      (List.range targets.length).all fun i =>
-        st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)
+      ((List.range targets.length).all fun i =>
+        st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
+      st.formalsRooted
   | .branch c _ _ => st.readsVal c
   | .arm s arms _ _ =>
     st.readsVal s && arms.all fun p =>
