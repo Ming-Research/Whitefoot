@@ -91,7 +91,9 @@ function whose body the program gives, from the callee's exit arrival that
 `StepStaysCovered` covers, carried from the callee's entry and exit stores
 to the caller's. The type invariants REL-3 gives as requirements and as
 postconditions (`InvariantsAtEntry`, `InvariantsAtReturn`) have no provider
-yet: part L7's owed lists hold the written clauses alone. -/
+yet: part L7's owed lists hold the written clauses alone. Neither has the
+premise that the reads of an entry's clauses are available in its frame
+(`ReadUse.available`, in `EntryArrival`). -/
 def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')

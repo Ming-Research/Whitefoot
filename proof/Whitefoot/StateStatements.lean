@@ -13,13 +13,15 @@ sound where the obligation's reads hold values (`DerivesSound`) and that
 the obligations are derived; a transfer that reads names in scope for
 clauses it adds takes that those reads hold values at the arrival
 (`ReadsHeld`, `HeldAt`), which part L4 gives.
-The entry and a call's continuation ask none: their owed relations are
-derived in other states, the caller's at the call and the callee's at its
+The entry and a call's continuation ask no derivation: their owed relations
+are derived in other states, the caller's at the call and the callee's at its
 exits, so `EntryCovered` and `CallContinuationCovered` take them as holding,
 which part L7's `OwedInstancesHold` gives for the written requirements and
 `ExitDerivedGivesReturn` for the written postconditions; the type invariants
 REL-3 gives as requirements and postconditions (`InvariantsAtEntry`,
-`InvariantsAtReturn`) are premises that no part of the model gives yet. Each
+`InvariantsAtReturn`) are premises that no part of the model gives yet. The
+entry also takes that the reads of its clauses are available in its frame
+(`ReadUse.available`, in `EntryArrival`), which no part gives yet either. Each
 statement over a state takes that the state is well formed
 (`State.WellFormed`) and that what is applied to it is formed in it
 (`Act.formedIn`, `joinFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`),
@@ -73,7 +75,8 @@ def WriteKeepsCovered : Prop :=
 /-- STATE-6 and STATE-2's entry row: the entry state covers every arrival at
 a function's entry whose parameters and referents hold values of their types
 and whose requirements, written and REL-3's type invariants, hold, as the
-call's derived obligations give them. -/
+call's derived obligations give them, where the reads of those clauses are
+available in the entry frame. -/
 def EntryCovered : Prop :=
   ∀ (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ),
     StateLaws σ → EntryArrival σ sig a → Covers σ (stateAtEntry σ sig) a
