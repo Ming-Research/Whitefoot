@@ -2069,17 +2069,14 @@ theorem slots_keep (o0 : Owned) (qs1 qs2 : Parts)
     intro h0
     cases c
     case agg hp tg ps =>
-      change (o0.setAt [Layout.slots] (some (.agg hp tg (Parts.overlayWith hiOver ps qs1)))).getD o0 =
+      change (o0.setAt [Layout.slots] (some (.agg false 0 (Parts.overlayWith hiOver ps qs1)))).getD o0 =
         .arrayParts 2 qs1 at h0
-      change (o0.setAt [Layout.slots] (some (.agg hp tg (Parts.overlayWith hiOver ps qs2)))).getD o0 =
+      change (o0.setAt [Layout.slots] (some (.agg false 0 (Parts.overlayWith hiOver ps qs2)))).getD o0 =
         .arrayParts 2 qs2
       obtain ⟨hat, hset⟩ := setAt_single o0 _ Layout.slots _
-        (.agg hp tg (Parts.overlayWith hiOver ps qs2)) h0 rfl
-      have hat' : some (Owned.agg false 0 qs1) = some (.agg hp tg (Parts.overlayWith hiOver ps qs1)) := hat
-      injection hat' with hagg
-      injection hagg with hhp htg hps
-      subst hhp
-      subst htg
+        (.agg false 0 (Parts.overlayWith hiOver ps qs2)) h0 rfl
+      have hat' : some (Owned.agg false 0 qs1) = some (.agg false 0 (Parts.overlayWith hiOver ps qs1)) := hat
+      have hps : qs1 = Parts.overlayWith hiOver ps qs1 := (Owned.agg.inj (Option.some.inj hat')).2.2
       rw [hset, hk ps hps.symm] <;> rfl
     all_goals rfl
 
@@ -2283,11 +2280,12 @@ end EndpointTypes
 
 /-! ## The overlay's agreement of observations: the tag of an overlaid element sequence
 
-At a type whose slots are its own parts, the overlay by an index takes the
+At a type whose slots are its own parts, the overlay by an index took the
 parts, and so their number, from the later content and the tag from the
 earlier one. Where a layout query reads both, as `StateLaws.layout_stable`
-allows, two contents that agree on an observation give an overlay that
-agrees with neither. -/
+allows, two contents that agree on an observation gave an overlay that
+agreed with neither. The overlay now takes the tag from the later content
+too. -/
 
 namespace OverlaidTag
 
@@ -2300,7 +2298,7 @@ def seen (w : Owned) : List ObservedPart :=
   observePath cxTag (fun _ => none) [.index 0] [] ty (some w) false
 
 #guard seen before == seen after
-#guard seen (headerOverlay cxTag false before after ty [[.index "i"]]) != seen after
+#guard seen (headerOverlay cxTag false before after ty [[.index "i"]]) == seen after
 
 end OverlaidTag
 

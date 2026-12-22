@@ -361,7 +361,8 @@ def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned 
 taken from `h`: along a path at or below the pattern's place, `h`'s; along a
 path above it, the value whose parts these cases give; along every other
 path, `o`'s. A subscript of the pattern stands for any of its values, so it
-names every element in the slot aggregate, and the comparison uses no fact [STATE-5]. -/
+names every element in the slot aggregate, whose tag and number of parts are
+`h`'s, and the comparison uses no fact [STATE-5]. -/
 def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty → SPath → Owned
   | _, h, _, [] => h
   | o, h, ty, .field f :: rest =>
@@ -375,7 +376,7 @@ def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty
   | o, h, ty, .index _ :: rest =>
     let pre := if projected then [] else σ.slotsPath ty
     match σ.element ty, o.at? pre, h.at? pre with
-    | some ty', some (.agg hp t ps), some (.agg _ _ qs) =>
+    | some ty', some (.agg _ _ ps), some (.agg hp t qs) =>
       let merged := Owned.agg hp t (Parts.overlayWith (fun a b => overlayAt σ false a b ty' rest) ps qs)
       if pre.isEmpty then merged else (o.setAt pre (some merged)).getD o
     | _, _, _ => h
