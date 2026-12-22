@@ -104,19 +104,38 @@ and the constant 1 has the one value 1.
 Runs: 51052994307 (before, `8622c553f`), 51052995691 (prototype, `69af5a03d`),
 51054009387 (part counts before, `450a8c423`), 51054015405 and 51054013697
 (prototype with the `join-*` probes, the whole ledger walk, the corpus walks
-and the `semantic::` tests).
+and the `semantic::` tests), 51057048005 (count of places before, `e51e74122`),
+51057049254 and 51057051259 (second prototype, `3075d03de`: the counts, and the
+same walks without the probes).
 
 One join is within the draft. REL-6 owes a routed postcondition "in the state
 where it holds that variant", so in that state each input's routed relation
-holds under that input's condition alone, which DER-1 step 4 reads as part of
-the join's case. With the prototype the seven lines of this cause reach their
-targets, and the whole ledger walk fails at no entry but five probes below.
+holds under that input's condition alone. DER-1 step 2 takes a joined value as
+the input's "under that input's conditions", and step 4 makes a join near
+through "a value that its inputs' facts name", which serves only if the case of
+an input holds that input's facts. The new checker on main reads it so. With
+the prototype the seven lines of this cause reach their targets, and the whole
+ledger walk passes (run 51057051259).
 
-Two joins are not. A fact of the inner join's input then depends on both
-joins, and step 4 tries a case with the theory step alone, asserting no
-instance whose premises are not entailed yet. For an integer the inner join's
-recorded bound serves [STATE-4]; a payload is no place STATE-4 bounds. The
-verdicts, on the prototype for the draft's rules:
+Through two joins there are two situations:
+
+- Both inputs of the second join stay possible (`join-both-joined`,
+  `join-constructed-both`). A join "is probed and never split", so the second
+  join is not decided and neither is the first. The draft rejects these.
+- One input of the second join is refuted (`join-sequential-joins`,
+  `join-inner-join-checked`). Step 4 adds the case left, and the first join's
+  cases are tried with it. The bound of an input there depends on both joins,
+  one decided and one being tried. No sentence of DER-1 or STATE-4 says whether
+  a case being tried holds such a fact: step 4 has an instance assert its
+  conclusions where "the literals entail" its premises and tries a case with
+  the theory step alone. The checker asserts a fact under several joins only
+  once all its conditions are entailed (`derive/problem.rs` `fact`), and so
+  rejects. That is its reading and not the draft's word. The Lean model does not
+  settle it either: no map from the state's facts to its `Problem` is written
+  yet (`LEAN-L9.md`).
+
+For an integer the first join's recorded bound serves [STATE-4]; a payload is
+no place STATE-4 bounds. The verdicts, on the prototype for the draft's rules:
 
 | Probe | Active checker | Draft's rules |
 | --- | --- | --- |
@@ -135,9 +154,17 @@ The product is rejected because an operation's domain by intervals reads facts
 On these commits `join-inner-join-checked` also lacks cause F's facts of a
 checked conversion; item 1652's run 51051664706 rejects it with them.
 
-A chain of joins that each take the two values before resolved 465 parts of a
-value at 12 joins and 150049 at 24, and 951 and 300143 measures of a joined
-reference: every path through the joins was walked. With each part of one
-lookup kept, both grow at most five times when the chain doubles
-(`semantic::tests::kernel_state::a_part_of_a_chain_of_joins_resolves_each_joined_value_once`
-and `a_measure_of_a_chain_of_joined_references_resolves_each_reference_once`).
+Three lookups walked every path through a chain of joins that each take the
+two values before. The counts at 12 and 24 joins, by the tests in
+`semantic::tests::kernel_state`:
+
+| Lookup | 12 joins | 24 joins | Test |
+| --- | --- | --- | --- |
+| a part of a joined value (`sub_of`) | 465 | 150049 | `a_part_of_a_chain_of_joins_resolves_each_joined_value_once` |
+| a joined reference's measure (`measure_of_reference`) | 951 | 300143 | `a_measure_of_a_chain_of_joined_references_resolves_each_reference_once` |
+| the places a joined reference names (`holder_targets`) | 1162 | 375122 | `the_places_of_a_chain_of_joined_references_resolve_each_reference_once` |
+
+The counter is one for all three, so a row counts what its program resolves in
+total. The first two rows were counted before `holder_targets` was. With each
+result of one lookup kept, all three grow at most five times when the chain
+doubles.
