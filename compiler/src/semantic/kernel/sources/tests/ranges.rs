@@ -5,8 +5,8 @@
 
 use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
-use super::super::obligations::{self, DraftKind, RecordKind};
-use super::super::{Claim, Drafted, Slot, Sources, Unsupported};
+use super::super::obligations::{DraftKind, RecordKind};
+use super::super::{Claim, Drafted, Sources, Unsupported};
 use super::{answer_of, forms_of, instructions, kept, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
