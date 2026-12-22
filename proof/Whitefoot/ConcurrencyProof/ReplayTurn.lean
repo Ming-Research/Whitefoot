@@ -230,8 +230,13 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
     cases stepU
     cases stepW
     refine noteSet (inOrderStage (s := b.starter.id) _ T.young T.below T.originU T.originW T.foundU T.foundW
-      members _ _ 0 (counted S _ _ _ _) (T.relU.setCounts T.originU _ (Nat.le_refl _) (Nat.le_refl _))
-      (T.relW.setCounts T.originW _ ?_ ?_) ?_) ?_ _ _
+      members _ _ 0
+      (counted S f.origin f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }
+        { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
+      (T.relU.setCounts T.originU { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }
+        (Nat.le_refl _) (Nat.le_refl _))
+      (T.relW.setCounts T.originW { m.counts f.origin with sites := (m.counts f.origin).sites + 1 } ?_ ?_)
+      ?_) ?_ _ _
     · rw [T.counts]
       exact Nat.le_refl _
     · rw [T.counts]
@@ -484,8 +489,9 @@ theorem returned {env : Env} {g g₂ : Frame P} {gs gs₂ : List (Frame P)} {r :
   have W := Stage.writes V' sub _ (Stage.start D (ended_record record _ _)) okM okN later
   have objM : x.objects = (ended m t.id f.act).objects := writes_objects _ okM
   have objN : y.objects = (ended n s.id f.act).objects := writes_objects _ okN
-  exact ((recordSet W _ _).same rfl rfl rfl rfl rfl rfl rfl rfl).close V'.after
-    (life_same objM) (life_same objN)
+  refine Stage.close ?_ V'.after (life_same objM) (life_same objN)
+  exact (recordSet W { t with frames := g :: gs } { s with frames := g₂ :: gs₂ }).same
+    rfl rfl rfl rfl rfl rfl rfl rfl
 
 /-- The child's last return beside the starter's return to its suffix. -/
 theorem lastReturned {env : Env} {g₂ : Frame P} {gs₂ : List (Frame P)} {r : List Owned}

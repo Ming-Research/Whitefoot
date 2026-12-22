@@ -198,7 +198,8 @@ theorem memberReplayAccess : MemberReplayAccess := by
         refine ne (ReplayCleanup.keepsFirst given (ReplayControl.snoc pos.begun trivial step) remaining'
           fun mem => ?_)
         exact (((ReplayEffects.ret_cons ctlT rfl).2.2.2 (z, 0)).mp mem).2 eq.symm
-      exact returned (g := g) (gs := gs) (g₂ := g) (gs₂ := gs ++ rest) S₂ V' relU.now.record copiesKept
+      exact returned (t := { t with steps := t.steps + 1 }) (s := { s with steps := s.steps + 1 }) (f := f)
+        (g := g) (gs := gs) (g₂ := g) (gs₂ := gs ++ rest) S₂ V' relU.now.record copiesKept
         entry targets sub
         (fun p mem => map p (D.plain f (by rw [hfr]; exact List.mem_cons_self) p mem)) ctlT ctlS later
     | nil =>
@@ -219,7 +220,8 @@ theorem memberReplayAccess : MemberReplayAccess := by
       obtain ⟨⟨_, strands⟩, _⟩ := ReplayEffects.ret_last ctlT crec.member full
       have lookX := ReplayAdvance.foundRow e strands look rfl
       have over := ReplayAccess.completed_stays remaining' lookX rfl
-      exact lastReturned (g₂ := g) (gs₂ := gs) S₂ V' relU.now.record entry targets noDests crec.member tid
+      exact lastReturned (t := { t with steps := t.steps + 1 }) (s := { s with steps := s.steps + 1 }) (f := f)
+        (g₂ := g) (gs₂ := gs) S₂ V' relU.now.record entry targets noDests crec.member tid
         full ctlT ctlS (by rw [over]; exact Nat.le_refl _)
   · have turn : Turn b z v q current u w (ReplaySteps.rowMachine u t.id store evs)
         (ReplaySteps.rowMachine w s.id store₂ evs₂) { t with steps := t.steps + 1 }

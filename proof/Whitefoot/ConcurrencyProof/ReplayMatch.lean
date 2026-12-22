@@ -260,7 +260,7 @@ theorem destsStep {C : Type} [Code C P] {c : C} {env : Env} {x x' : Machine P} {
       rw [hf] at dests bottom
       by_cases isRet : ∃ r, ctl = .ret r
       · obtain ⟨r, rfl⟩ := isRet
-        rcases ReplaySteps.ret_member ok.member move with same | ⟨_, res, eq⟩ | ⟨g, rest, eqc, eq⟩
+        rcases ReplaySteps.ret_member (st := { t with steps := t.steps + 1 }) ok.member move with same | ⟨_, res, eq⟩ | ⟨g, rest, eqc, eq⟩
         · rw [ReplaySteps.rowMachine_strands] at same
           exact ⟨t, (ReplayControl.strand?_congr same z).trans look, D⟩
         · exact ⟨_, found _ eq rfl, ⟨fun g hg => (by cases hg), trivial⟩⟩
@@ -359,7 +359,7 @@ theorem viewAt
   obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
   obtain ⟨_, _, _, _, _, _, _, _, seen, _⟩ :=
     ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal given.input.isolated
-  have grown : b.start.trace.toList <+: u.trace.toList :=
+  have grown : ({ b.start with store := varied } : Machine P).trace.toList <+: u.trace.toList :=
     ReplaySides.grows begun (ReplayCleanup.variedInv given)
   refine ⟨⟨(given.facts.sites b given.ready.wait.launch).1.1, ReplayCleanup.targetRoots given⟩, ?_, ?_⟩
   · have l := grown.length_le
