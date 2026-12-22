@@ -1066,4 +1066,77 @@ def destructureByCode (patched : Bool) : Lowered :=
    (true, none, some 0, []), (true, none, some 0, [("BoundaryShaped", "function 0 node 1: boundary 1")]),
    (true, none, some 0, []), (true, none, some 0, [("BoundaryShaped", "function 0 node 1: boundary 1")])]
 
+/-! ### What a node writes into its temporaries (#1637)
+
+An assignment keeps the value it displaces in a temporary, a consuming arm or
+destructuring each field `..` covers, a self-tail call each argument, and the
+self transfer moves each argument from its temporary into the parameter. The
+control releases the first two, and the next activation owns the last. Each
+program below is patched so that its code writes another value of the same
+type there. -/
+
+/-- The box `v` replaced by the box of 9 where the code writes it at `name`. -/
+private def otherBoxAt (name : String) (v : Owned) : Row Pt → Row Pt :=
+  patchRow (fun p h =>
+    match p.root, p.path, h with
+    | .binding _ x, [], .owned w => if x == name && w == v then .owned (boxed (u 9)) else h
+    | _, _, _ => h) id
+
+/-- `x = box(2)` over the live box of 1. -/
+def displacedByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.assign (B "x") (.leaf (lit (boxed (u 2)))), .scopeExit []] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), otherBoxAt (tempName "old" 0) (boxed (u 1)))] else [] }
+
+/-- `let Holder { .. } = move h`, whose one field is a box. -/
+def coveredByCode (patched : Bool) : Lowered :=
+  { prog := [{
+      locals := [("h", "Holder", .own)],
+      nodes := [
+        nd [.init "h" (.agg false 0 [lit (boxed (u 1))])] [1],
+        nd [.destructure (mv (B "h")) [] [0], .scopeExit []] [2],
+        nd [.scopeExit [["h"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := if patched then [((0, 1), otherBoxAt (coverName 0 0) (boxed (u 1)))] else [] }
+
+/-- `releasingTransfer`, whose self-tail call passes the box of 3. -/
+def preparedByCode (patched : Bool) : Lowered :=
+  { releasingTransfer with
+    patch := if patched then [((1, 2), otherBoxAt (tempName "arg" 1) (boxed (u 3)))] else [] }
+
+/-- `releasingTransfer`, whose transfer moves the box of 3 into `left`. -/
+def transferredByCode (patched : Bool) : Lowered :=
+  { releasingTransfer with
+    patch := if patched then [((1, 3), otherBoxAt "left" (boxed (u 3)))] else [] }
+
+/-- An owned selection of variant 0 of an `Either` that holds `v`, binding
+its field where `variant` names it. -/
+def selectedByCode (variant : Nat) (v : Owned) : Lowered :=
+  { prog := [{
+      locals := [("e", "Either", .own), ("w", if variant == 0 then "Slots<u8>" else "u64", .own)],
+      nodes := [
+        nd [.init "e" (.leaf (lit v))] [1],
+        nd [.select (mv (B "e")) variant [("w", 0)] [], .scopeExit []] [2],
+        nd [.scopeExit [["e", "w"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "values a node writes into its temporaries: premises, first unrealized step, exit, findings"
+  ([displacedByCode, coveredByCode, preparedByCode, transferredByCode].flatMap fun L => [false, true].map fun k =>
+    let r := checkRun (L k)
+    (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
+  [(true, none, some 0, []), (true, none, some 0, []),
+   (true, none, some 0, []), (true, none, some 0, []),
+   (true, none, some 0, []), (true, none, some 0, []),
+   (true, none, some 0, []), (true, none, some 0, [])]
+
+#eval expectEq "an owned selection of the variant the value holds, and of another: premises, first unrealized step"
+  ([(0, eitherWindow), (0, eitherWord), (1, eitherWord), (1, eitherWindow)].map fun (k, v) =>
+    (premisesHold (selectedByCode k v), firstUnrealized (selectedByCode k v)))
+  [(true, none), (true, none), (true, none), (true, none)]
+
 end OwnCounter
