@@ -22,6 +22,19 @@ change shared-relaxed-unlock completion/bridge.c \
     'atomic_flag_clear_explicit(flag, memory_order_release);' 'atomic_flag_clear_explicit(flag, memory_order_relaxed);'
 change shared-lost-wake completion/bridge.c \
     'if (gate == WF_WAKE_EARLY) wf_context_ready(context);' ''
+change map-hold-unseen concurrent_map.c \
+    'while (atomic_load_explicit(&map->users[i].active, memory_order_seq_cst) != 0)' 'while (0)'
+change map-move-unseen concurrent_map.c \
+    'if (atomic_load_explicit(&t->next, memory_order_seq_cst) == NULL)' 'if (1)'
+change map-reader-unseen concurrent_map.c \
+    'while (atomic_load_explicit(&c->value, memory_order_seq_cst) >> READER_SHIFT)' 'while (0)'
+change map-reader-late concurrent_map.c \
+    'if (atomic_load_explicit(&c->key, memory_order_seq_cst) != k) {' 'if (0) {'
+change shared-lent-twice completion/bridge.c \
+    'if (granted == NULL || atomic_load_explicit(&shared->borrowed, memory_order_relaxed) != 0u' 'if (granted == NULL'
+change shared-turn-lost completion/bridge.c \
+    'if (candidate->shared_turn == shared || candidate->shared_holds != 0u' 'if (candidate->shared_holds != 0u'
+export MODEL=${MODEL---rc11}
 export ESTIMATE=${ESTIMATE---disable-estimation}
 one() {
     IFS=: read -r source variant flags <<< "$1"
@@ -38,7 +51,7 @@ one() {
         -S -emit-llvm -o "$out/$name.raw.ll" "$here/$source.c" > "$out/$name.log" 2>&1 &&
     opt-19 -S -passes=internalize,globaldce -internalize-public-api-list=main \
         "$out/$name.raw.ll" -o "$out/$name.ll" >> "$out/$name.log" 2>&1 &&
-    timeout "$limit" genmc --rc11 $live $ESTIMATE --disable-load-annotation \
+    timeout "$limit" genmc $MODEL $live $ESTIMATE --disable-load-annotation \
         "$out/$name.ll" >> "$out/$name.log" 2>&1
     echo "exit $? in $(( $(date +%s) - begin )) s" >> "$out/$name.log"
 }

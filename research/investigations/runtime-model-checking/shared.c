@@ -44,7 +44,13 @@ int memcmp(const void *a, const void *b, size_t bytes) {
 }
 /* The host functions the reached code calls. */
 void wf_completion_notify_target(wf_completion_runtime *runtime) { (void)runtime; }
+#ifdef AGED /* every watch is older than the reservation's age when a write sweeps */
+static _Thread_local int registering;
+uint64_t wf_file_monotonic_ns(void) { return registering ? 1u : 5u * WF_GUARD_TURN_AGE_NS; }
+#else
+static _Thread_local int registering;
 uint64_t wf_file_monotonic_ns(void) { return NOW; }
+#endif
 void wf_prim_yield(void) {}
 
 typedef struct { wf_driver driver; wf_context context; int frame; } agent;
@@ -108,7 +114,10 @@ static void *guarded(void *arg) { /* a statement that waits until COUNT > 0 */
         acquire(a);
         if (COUNT != 0)
             break;
-        if (wf__shared_watch(OBJECT, 1u, &a->frame, NULL, "model"))
+        registering = 1;
+        int parks = wf__shared_watch(OBJECT, 1u, &a->frame, NULL, "model");
+        registering = 0;
+        if (parks)
             suspend(a);
     }
     COUNT += 1;
@@ -134,6 +143,10 @@ static void *guarded(void *arg) { /* a statement that waits until COUNT > 0 */
 #define THREADS guarded, park, park
 #elif CASE == 9
 #define THREADS guarded, guarded, park
+#elif CASE == 10
+#define THREADS guarded, take
+#elif CASE == 11
+#define THREADS guarded, park, take
 #endif
 
 int main(void) {

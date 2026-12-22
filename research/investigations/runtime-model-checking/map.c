@@ -140,6 +140,27 @@ static void *read_k(void *arg) {
     return NULL;
 }
 
+/* A statement that holds two keys at once, added in the given order. */
+static void both(int user, const uint64_t *first, const uint64_t *second) {
+    wf_cmap_user *u = &map->users[user];
+    wf_cmap_holding hold;
+    wf_cmap_hold_begin(&hold, map);
+    wf_cmap_hold_key(&hold, (const unsigned char *)first, 8);
+    wf_cmap_hold_key(&hold, (const unsigned char *)second, 8);
+    wf_cmap_hold_take(u, &hold);
+    if (INSIDE != NULL) {
+        assert(inside_k == 0);
+        inside_k = 1;
+    }
+    *(uint64_t *)wf_cmap_hold_slot(&hold, 0) += 1;
+    *(uint64_t *)wf_cmap_hold_slot(&hold, 1) += 1;
+    if (INSIDE != NULL)
+        inside_k = 0;
+    wf_cmap_hold_release(&hold, 0, 8, 0);
+}
+static void *both_kg(void *arg) { both((int)(intptr_t)arg, &K, &G); return NULL; }
+static void *both_gk(void *arg) { both((int)(intptr_t)arg, &G, &K); return NULL; }
+
 /* The key's cells and its slot's value once every statement has ended. */
 static int cells_of(uint64_t key, uint64_t *value) {
     table *t = atomic_load(&map->current);
@@ -215,6 +236,13 @@ int main(void) {
     pthread_join(a, NULL);
     pthread_join(b, NULL);
     assert(cells_of(K, &value) == 1 && value == 2);
+#elif CASE == 7 || CASE == 8 /* two keys at once, beside the same or one key */
+    pthread_create(&a, NULL, both_kg, (void *)0);
+    pthread_create(&b, NULL, CASE == 7 ? both_gk : insert_k, (void *)1);
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    assert(cells_of(K, &value) == 1 && value == 2);
+    assert(cells_of(G, &value) == 1 && value == (CASE == 7 ? 2 : 1));
 #endif
     return 0;
 }
