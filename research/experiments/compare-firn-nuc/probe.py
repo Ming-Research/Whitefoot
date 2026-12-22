@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Readings for item 1747: the two levels of compare-firn's depth-16 pieces and the two-server-CPU placement on the NUC.
+"""Second readings for item 1747: what puts compare-firn's depth-16 pieces on their lower level, and which client
+load keeps two server CPUs busy on the NUC.
 
 Usage: probe.py IMAGE SCRATCH. Prints a short report to stderr. It runs inside a compare-firn request on a probe
 commit, on the machine the engine has emptied.
 """
-import os, shutil, subprocess, sys, time
+import os, subprocess, sys, threading, time
 
-image, scratch = sys.argv[1], sys.argv[2]
+image = sys.argv[1]
 HZ = os.sysconf("SC_CLK_TCK")
+CPUS = os.cpu_count()
 port = 23000 + os.getpid() % 2000
 
 
@@ -16,11 +18,8 @@ def out(line):
 
 
 def read(path):
-    try:
-        with open(path) as handle:
-            return handle.read().strip()
-    except OSError:
-        return "?"
+    with open(path) as handle:
+        return handle.read()
 
 
 def ticks(pid):
@@ -28,99 +27,113 @@ def ticks(pid):
     return (int(fields[11]) + int(fields[12])) / HZ
 
 
-def start(cpus, prefix=()):
+def busy():
+    result = []
+    for line in read("/proc/stat").splitlines()[1:CPUS + 1]:
+        f = [int(x) for x in line.split()[1:9]]
+        result.append((sum(f) - f[3] - f[4]) / HZ)
+    return result
+
+
+def pinned(cpu, code):
+    return subprocess.Popen(["taskset", "-c", str(cpu), "python3", "-I", "-c", code])
+
+
+def start(cpus):
     global port
     port += 1
     env = dict(os.environ, WF_DRIVERS=str(len(cpus)))
-    command = list(prefix) + ["taskset", "-c", ",".join(map(str, cpus)), image, "--port", str(port)]
+    command = ["taskset", "-c", ",".join(map(str, cpus)), image, "--port", str(port)]
     server = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(400):
-        ping = subprocess.run(["redis-cli", "-p", str(port), "PING"], capture_output=True, text=True)
-        if "PONG" in ping.stdout:
+        if "PONG" in subprocess.run(["redis-cli", "-p", str(port), "PING"], capture_output=True, text=True).stdout:
             return server
         time.sleep(0.05)
     raise SystemExit("probe: the server never answered")
 
 
-def stop(server):
-    server.kill()
-    server.wait()
-
-
-def clients(cpus, test, depth, count, connections=3):
-    """One redis-benchmark per client CPU; returns wall seconds, each client's (wall, cpu)."""
+def clients(cpus, test, depth, count, connections, poll):
     began = time.monotonic()
     running = {}
     for cpu in cpus:
         command = ["taskset", "-c", str(cpu), "redis-benchmark", "-p", str(port), "-c", str(connections),
                    "-n", str(count // len(cpus)), "-r", "100000", "-d", "3", "-P", str(depth), "-t", test, "--csv"]
         child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        running[child.pid] = cpu
-    done = {}
+        running[child.pid] = child
+    done = []
     while running:
-        for pid in list(running):
-            ended, status, usage = os.wait4(pid, os.WNOHANG)
-            if ended:
-                if status:
-                    raise SystemExit("probe: a redis-benchmark client failed")
-                done[running.pop(pid)] = (time.monotonic() - began, usage.ru_utime + usage.ru_stime)
-        time.sleep(0.002)
-    return time.monotonic() - began, [done[cpu] for cpu in cpus]
+        pid, status, usage = os.wait4(-1, os.WNOHANG if poll else 0)
+        if pid == 0:
+            time.sleep(0.002)
+        elif pid in running:
+            if status:
+                raise SystemExit("probe: a redis-benchmark client failed")
+            running.pop(pid).returncode = 0
+            done.append((time.monotonic() - began, usage.ru_utime + usage.ru_stime))
+        else:
+            raise SystemExit("probe: the server or a helper ended during a run")
+    return time.monotonic() - began, done
 
 
-def warm(client_cpus, test, depth, requests):
+def run(server_cpus, client_cpus, test, depth, requests, connections=3, poll=False):
+    server = start(server_cpus)
     subprocess.run(["taskset", "-c", str(client_cpus[0]), "redis-benchmark", "-p", str(port), "-c", "3", "-n", "300000",
                     "-r", "100000", "-d", "3", "-P", "16", "-t", "set", "--csv"], capture_output=True, check=True)
-    clients(client_cpus, test, depth, requests // 5)
+    clients(client_cpus, test, depth, requests // 5, connections, poll)
+    freq = []
+    timer = threading.Timer(1.0, lambda: freq.append(
+        int(read(f"/sys/devices/system/cpu/cpu{server_cpus[0]}/cpufreq/scaling_cur_freq")) / 1e6))
+    cpu_before, used_before = busy(), ticks(server.pid)
+    timer.start()
+    wall, each = clients(client_cpus, test, depth, requests, connections, poll)
+    used = ticks(server.pid) - used_before
+    cpu_after = busy()
+    timer.cancel()
+    server.kill()
+    server.wait()
+    return {"krps": requests / wall / 1000, "srv": used / wall / len(server_cpus), "us": used / requests * 1e6,
+            "cli": max(cpu / w for w, cpu in each), "ghz": freq[0] if freq else 0,
+            "busy": [(a - b) / wall for a, b in zip(cpu_after, cpu_before)]}
 
 
-def timed(server, server_cpus, client_cpus, test, depth, requests):
-    before = ticks(server.pid)
-    wall, each = clients(client_cpus, test, depth, requests)
-    used = ticks(server.pid) - before
-    return {
-        "krps": requests / wall / 1000,
-        "srv": used / wall / len(server_cpus),
-        "srvus": used / requests * 1e6,
-        "cli": [cpu / w for w, cpu in each],
-        "cliwall": [w for w, _ in each],
-    }
+def mean(rows, key):
+    return sum(r[key] for r in rows) / len(rows)
 
 
-def show(label, rows):
-    out(f"{label}: krps " + " ".join(f"{r['krps']:.0f}" for r in rows))
-    out(f"{label}: srv_util%/us " + " ".join(f"{r['srv']*100:.0f}/{r['srvus']:.3f}" for r in rows))
-    out(f"{label}: cli_util_max%/end_spread_ms " + " ".join(
-        f"{max(r['cli'])*100:.0f}/{(max(r['cliwall'])-min(r['cliwall']))*1000:.0f}" for r in rows))
+tick = "import time\nwhile True: time.sleep(0.002)"
+spin = "while True: pass"
+# name: (the probe's CPUs, helper (cpu, code), whether the probe polls)
+variants = {"free": (None, None, False), "poll": (None, None, True), "core0": ({0, 4}, None, False),
+            "tick-cpu4": ({0, 4}, (4, tick), False), "tick-cpu5": ({0, 4}, (5, tick), False),
+            "spin-cpu5": ({0, 4}, (5, spin), False)}
+every = set(os.sched_getaffinity(0))
+results = {name: [] for name in variants}
+for round_index in range(10):
+    for name, (mine, helper, poll) in variants.items():
+        os.sched_setaffinity(0, mine or every)
+        other = pinned(*helper) if helper else None
+        results[name].append(run([1], [2, 6, 3, 7], "set", 16, 3000000, poll=poll))
+        if other:
+            other.kill()
+            other.wait()
+out("A set-d16-c1, 10 interleaved runs each; busy% and GHz are means")
+for name, rows in results.items():
+    out(f"A {name}: krps " + " ".join(f"{r['krps']:.0f}" for r in rows)
+        + f" | us {mean(rows, 'us'):.3f} ghz {mean(rows, 'ghz'):.2f} busy0..7 "
+        + " ".join(f"{100 * sum(r['busy'][c] for r in rows) / len(rows):.0f}" for c in range(CPUS)))
+for name in ("free", "core0"):
+    pairs = sorted(results[name], key=lambda r: r["krps"])
+    out(f"A {name} slowest/fastest: " + " ; ".join(
+        f"{r['krps']:.0f} ghz {r['ghz']:.2f} busy " + " ".join(f"{100 * b:.0f}" for b in r["busy"])
+        for r in (pairs[0], pairs[-1])))
 
-
-def group(label, server_cpus, client_cpus, test, depth, requests, runs, prefix=(), one_server=False):
-    rows = []
-    server = None
-    for index in range(runs):
-        if server is None or not one_server:
-            if server is not None:
-                stop(server)
-            server = start(server_cpus, prefix)
-            warm(client_cpus, test, depth, requests)
-        rows.append(timed(server, server_cpus, client_cpus, test, depth, requests))
-    stop(server)
-    show(label, rows)
-
-
-siblings = {c: read(f"/sys/devices/system/cpu/cpu{c}/topology/thread_siblings_list") for c in range(os.cpu_count())}
-out("siblings " + " ".join(f"{c}:{s}" for c, s in siblings.items()))
-cpufreq = "/sys/devices/system/cpu/cpu1/cpufreq/"
-out(f"governor={read(cpufreq + 'scaling_governor')} driver={read(cpufreq + 'scaling_driver')} "
-    f"no_turbo={read('/sys/devices/system/cpu/intel_pstate/no_turbo')} aslr={read('/proc/sys/kernel/randomize_va_space')} "
-    f"thp={read('/sys/kernel/mm/transparent_hugepage/enabled')} perf_paranoid={read('/proc/sys/kernel/perf_event_paranoid')} "
-    f"perf={shutil.which('perf')} setarch={shutil.which('setarch')}")
-
-one, four = [1], [2, 6, 3, 7]
-group("A fresh set-d16-c1", one, four, "set", 16, 3000000, 24)
-group("B same-server set-d16-c1", one, four, "set", 16, 3000000, 12, one_server=True)
-group("C noaslr set-d16-c1", one, four, "set", 16, 3000000, 24, prefix=("setarch", os.uname().machine, "-R"))
-for test in ("set", "get", "mset"):
-    for depth in (16, 1):
-        requests = 3000000 if depth == 16 else 400000
-        group(f"D2 {test}-d{depth}-c2 cli=3,7,0,4", [1, 2], [3, 7, 0, 4], test, depth, requests, 3)
+os.sched_setaffinity(0, {0, 4})
+out("B two server CPUs 1,2; clients 3,7,0,4: conns/process: krps, server util%, us/request, max client util%")
+for test, depth in (("set", 1), ("get", 1), ("mset", 1), ("set", 16), ("get", 16), ("mset", 16)):
+    cells = []
+    for connections in (3, 16, 50):
+        rows = [run([1, 2], [3, 7, 0, 4], test, depth, 3000000 if depth == 16 else 600000, connections)
+                for _ in range(2)]
+        cells.append(f"c{connections}: {mean(rows, 'krps'):.0f} {100 * mean(rows, 'srv'):.0f} "
+                     f"{mean(rows, 'us'):.2f} {100 * mean(rows, 'cli'):.0f}")
+    out(f"B {test}-d{depth}-c2 " + " | ".join(cells))
