@@ -1007,6 +1007,27 @@ theorem holders_join {es : List (List (Holder Ty))} (h : ∀ xs ∈ es, Holders 
   | cons xs es =>
     exact fold_inv (Holders allow) (h xs (by simp)) (fun _ g ys hy => g.join (h ys (by simp [hy])))
 
+/-- A property of a variable's locations that its paths alone have, and that a
+contribution of one of its locations keeps, holds after its covers are joined
+into the head's description (`Holder.joinCovers`). -/
+theorem joinCovers_inv {I : List (Loc Ty) → Prop} (h : Nat) (rb : List String) (x : Holder Ty)
+    (keep : I x.targets) (part : I (x.targets.filter fun l => !l.isCover))
+    (step : ∀ ls, I ls → ∀ l ∈ x.targets, I (contribute (h, x.name) ls l)) :
+    I (x.joinCovers h rb).targets := by
+  unfold Holder.joinCovers
+  split
+  · exact fold_inv I part (fun ls hl l hm => step ls hl l (List.mem_filter.mp hm).1)
+  · exact keep
+
+theorem Holders.covers (hx : Holders allow xs) (h : Nat) (rb : List String) :
+    Holders allow (xs.map (Holder.joinCovers h rb)) := by
+  apply hx.map
+  intro x hm
+  refine ⟨Holder.joinCovers_name h rb x, ?_⟩
+  have hp := hx.paths x hm
+  exact joinCovers_inv (I := Paths allow) h rb x hp (fun l hl => hp l (List.mem_filter.mp hl).1)
+    (fun _ hl l hm => hl.add (hp l hm) _)
+
 theorem Holders.enter {live : List String} (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat) :
     Holders allow (enterHolders j live xs ys) := by
   apply hx.map
@@ -1123,7 +1144,7 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
   unfold passInput
   split
   · have he := entry_good c.body params
-    exact ⟨he.liveScope, he.liveNodup, (he.holders.atHeader _ _).enter hex _⟩
+    exact ⟨he.liveScope, he.liveNodup, ((he.holders.atHeader _ _).covers _ _).enter hex _⟩
   · have hj : Holders allow (joinEdges (ps.map (·.holders))) := by
       apply holders_join
       intro ls hm
@@ -1138,7 +1159,7 @@ theorem input_good (c : Ctx Ty) {ps : List (AState Ty)} (h : ∀ a ∈ ps, Good 
           (h a (by simp)).liveNodup
         exact fun _ hn _ _ => List.Pairwise.sublist List.filter_sublist hn
     split
-    · exact (hj.atHeader _ _).enter hex _
+    · exact ((hj.atHeader _ _).covers _ _).enter hex _
     · exact hj
 
 end Joins
@@ -1431,6 +1452,29 @@ theorem from_entry {j : Nat} {live : List String} (hm : x ∈ enterHolders j liv
         rw [hf] at hu
         cases Option.some.inj hu
         exact ⟨hg, fun hs hp => fold_has _ hs _ _ (.inr hp), hd⟩
+
+/-- Joining a variable's covers into one description for each root keeps each
+witness of its locations that a contribution at the head keeps. -/
+theorem joinCovers_has {P : Loc Ty → Prop} (h : Nat) (rb : List String) (x : Holder Ty)
+    (hs : StableAt (h, x.name) P) (hp : Has P x.targets) : Has P (x.joinCovers h rb).targets := by
+  unfold Holder.joinCovers
+  split
+  · obtain ⟨l, hl, hp⟩ := hp
+    apply fold_has _ hs
+    cases hc : l.isCover with
+    | false => exact .inl ⟨l, List.mem_filter.mpr ⟨hl, by simp [hc]⟩, hp⟩
+    | true => exact .inr ⟨l, List.mem_filter.mpr ⟨hl, hc⟩, hp⟩
+  · exact hp
+
+theorem from_covers {j : Nat} {rb : List String}
+    (h : FromEdge j (xs.map (Holder.joinCovers j rb)) x) : FromEdge j xs x := by
+  obtain ⟨_, hm, hn, hv, hr⟩ := h
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.joinCovers_name] at hn
+  rw [Holder.joinCovers_invalid] at hv
+  refine ⟨y, hy, hn, hv, ?_⟩
+  intro P hs hp
+  exact hr hs (joinCovers_has j rb y (by rw [hn]; exact hs) hp)
 
 theorem from_back {j : Nat} {s : AState Ty} (hv : x.invalid = none)
     (h : (addBack x j y s).invalid = none ∧ Retains j (addBack x j y s) x) :
@@ -1958,7 +2002,9 @@ theorem entry_transfer (hn : 0 < b.nodes.length)
   rw [settle_pass, (recorded tc pr b _ hn).before] at ha
   rw [← Option.some.inj (Option.some.inj ha)]
   simp [input, passInput, ctxAt]
-  exact ⟨fun _ => Iff.rfl, fun _ hx hv => (from_entry hx hv).1⟩
+  refine ⟨fun _ => Iff.rfl, fun x hx hv => ?_⟩
+  apply from_covers (rb := reboundAt b 0)
+  simpa only [AState.atHeader, List.map_map] using (from_entry hx hv).1
 
 theorem closed_at {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b) (hk : k < b.nodes.length)
@@ -2002,7 +2048,11 @@ theorem FinalPass.forward (h : FinalPass allow tc pr b po extra) (hk : k < b.nod
   refine ⟨join_live _ hg hs.1 hc o hm, ?_⟩
   intro x hx hv
   split at hx
-  · obtain ⟨y', hy', hn, hvalid, hr⟩ := (from_entry hx hv).1
+  · have hfrom : FromEdge k ((joinEdges ((incoming b po k).map (·.holders))).map
+        (Holder.atHeader k (reboundAt b k))) x := by
+      apply from_covers (rb := reboundAt b k)
+      simpa only [List.map_map] using (from_entry hx hv).1
+    obtain ⟨y', hy', hn, hvalid, hr⟩ := hfrom
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hy'
     rw [Holder.atHeader_invalid] at hvalid
     rw [Holder.atHeader_name] at hn
@@ -2058,10 +2108,12 @@ theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.
     have ent : ∃ live seed, a.holders = enterHolders k live seed (summaryAt extra k) := by
       rw [eq]
       by_cases he : k = 0
-      · refine ⟨(entryState b).live, (entryState b).holders.map (Holder.atHeader k (reboundAt b k)), ?_⟩
+      · refine ⟨(entryState b).live, ((entryState b).holders.map (Holder.atHeader k (reboundAt b k))).map
+          (Holder.joinCovers k (reboundAt b k)), ?_⟩
         simp [input, passInput, ctxAt, he]
       · refine ⟨(joinLive (ctxAt tc pr b k) (incoming b po k)).1.live,
-          (joinEdges ((incoming b po k).map (·.holders))).map (Holder.atHeader k (reboundAt b k)), ?_⟩
+          ((joinEdges ((incoming b po k).map (·.holders))).map (Holder.atHeader k (reboundAt b k))).map
+            (Holder.joinCovers k (reboundAt b k)), ?_⟩
         simp [input, passInput, ctxAt, he, hh]
     obtain ⟨_, seed, he⟩ := ent
     have hg' : ∀ s ∈ (backs b po k).map (AState.atHeader k (reboundAt b k)), Good allow s := by

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use super::conformance_walk::conformance_cases;
 use super::{CompilerLimits, check};
 use crate::SourceInput;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
     Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear,
@@ -110,9 +111,9 @@ fn unversioned(read: &Read) -> Read {
         terms: sum
             .terms
             .iter()
-            .map(|(read, coefficient)| (unversioned(read), *coefficient))
+            .map(|(read, coefficient)| (unversioned(read), coefficient.clone()))
             .collect(),
-        constant: sum.constant,
+        constant: sum.constant.clone(),
     };
     Read {
         root: match &read.root {
@@ -146,8 +147,8 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
         domain: DomainSide::ProvedBefore,
     };
     let linear = |read| Linear {
-        terms: vec![(read, 2)],
-        constant: 3,
+        terms: vec![(read, Num::from(2_i128))],
+        constant: Num::from(3_i128),
     };
     let applied = Read {
         root: Root::Apply(Box::new(Application {
@@ -171,7 +172,7 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
         panic!("the index step is kept");
     };
     for sum in [&application.operands[0], offset] {
-        assert_eq!((sum.constant, sum.terms[0].1), (3, 2));
+        assert_eq!((&sum.constant, &sum.terms[0].1), (&Num::from(3_i128), &Num::from(2_i128)));
         let read = &sum.terms[0].0;
         assert_eq!(read.version, Version::AtPoint, "nested version cleared");
         assert_eq!(read.domain, DomainSide::ProvedBefore, "nested domain kept");
@@ -182,11 +183,7 @@ fn unversioning_a_read_keeps_every_domain_side_and_clears_every_version() {
 /// compare by shape.
 fn at_one_version(formed: &Formed<Read>) -> Formed<Read> {
     formed
-        .map_keys(&mut |read: &Read| Linear {
-            terms: vec![(unversioned(read), 1)],
-            constant: 0,
-        })
-        .expect("fits")
+        .map_keys(&mut |read: &Read| Linear::term(unversioned(read)))
 }
 
 /// Other sites whose formation differs up to versions, or whose refusal
@@ -217,10 +214,7 @@ fn site_comparison_normalizes_the_original_only_when_needed() {
             family: "example",
             types: Vec::new(),
         };
-        let linear = |read| Linear {
-            terms: vec![(read, 1)],
-            constant: 0,
-        };
+        let linear = Linear::term;
         let read = Read {
             root: Root::Parameter(0),
             steps: vec![Step::Index(linear(Read {
@@ -509,7 +503,7 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
     );
     let inline = comparison("x: u64", "  requires iand(x, 1_u64) == 0_u64;\n", "iand(x, 1_u64) == 0_u64");
     assert_eq!(defined, inline, "a define reads as its expression");
-    let [(term, 1)] = defined.terms() else {
+    let [(term, Num::Small(1))] = defined.terms() else {
         panic!("one term: {defined:?}");
     };
     let parity = applied(term);
@@ -519,11 +513,11 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
     assert_eq!(term.version, Version::AtPoint);
 
     let at_least = comparison("v: f64", "  requires fge(v, 0.0_f64);\n", "fge(v, 0.0_f64)");
-    let [(tag, 1)] = at_least.terms() else {
+    let [(tag, Num::Small(1))] = at_least.terms() else {
         panic!("one tag: {at_least:?}");
     };
     assert_eq!(tag.steps, [Step::Tag], "a Bool result holds where it is True");
-    assert_eq!((at_least.op(), at_least.constant()), (CompareOp::Eq, 0));
+    assert_eq!((at_least.op(), at_least.constant()), (CompareOp::Eq, &Num::ZERO));
     assert_eq!(applied(tag).row.family, "fge");
 
     let reduced = comparison(
@@ -531,7 +525,7 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
         "  requires cvt.wrap::<u16, u8>(x) == 1_u8;\n",
         "cvt.wrap::<u16, u8>(x) == 1_u8",
     );
-    let [(term, 1)] = reduced.terms() else {
+    let [(term, Num::Small(1))] = reduced.terms() else {
         panic!("one term: {reduced:?}");
     };
     assert_eq!(
@@ -756,8 +750,8 @@ fn a_product_with_a_const_generic_factor_forms_or_stops_at_a_limit() {
         matches!(
             new,
             Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom))))
-                if atom.constant() == -33
-                    && matches!(atom.terms(), [(read, 1)] if read.root == Root::Parameter(0))
+                if *atom.constant() == Num::from(-33_i128)
+                    && matches!(atom.terms(), [(read, Num::Small(1))] if read.root == Root::Parameter(0))
         )
     });
     let symbolic = formed.iter().any(|new| {
@@ -797,10 +791,10 @@ fn a_derived_const_argument_forms_its_value() {
         .collect::<Vec<_>>();
     assert!(
         atoms.iter().any(|atom| {
-            atom.constant() == -50
+            *atom.constant() == Num::from(-50_i128)
                 && matches!(
                     atom.terms(),
-                    [(read, 1)] if matches!(read.root, Root::ConstGeneric(..))
+                    [(read, Num::Small(1))] if matches!(read.root, Root::ConstGeneric(..))
                 )
         }),
         "the instance at n = m * 2 forms m - 50 <= 0: {atoms:?}; the check: {outcome}"
@@ -859,15 +853,9 @@ fn line(case: &Path, record: &FormationRecord) -> String {
 
 /// The relations the active checker forms that the new formation stops at
 /// a compiler limit: by case, a fragment of the relation's spelling, and the
-/// limit. Each waits for a decision outside this formation: a value beyond
-/// `i128` for #463, and a value equality of more parts than one relation
-/// holds for an unexpanded equality conclusion.
-const EXPECTED_LIMITS: [(&str, &str, Limit); 3] = [
-    (
-        "ent4-pos-offset-mathematical-minimum.wf",
-        "x != offset_limit_low * offset_limit_high",
-        Limit::BeyondI128,
-    ),
+/// limit. Each is a value equality of more parts than one relation holds,
+/// which waits for an unexpanded equality conclusion.
+const EXPECTED_LIMITS: [(&str, &str, Limit); 2] = [
     (
         "range3-neg-aggregate-atom-ceiling.wf",
         "targets^[k] == value",
@@ -1042,12 +1030,12 @@ fn an_option_equality_guards_its_payload_by_the_some_tag() {
     let Relation::Atom(Atom::Compare(guard)) = &**guard else {
         panic!("the guard compares a tag: {guard:?}");
     };
-    let [(tag, 1)] = guard.terms() else {
+    let [(tag, Num::Small(1))] = guard.terms() else {
         panic!("the guard reads one tag: {guard:?}");
     };
     assert_eq!(tag.root, Root::Parameter(0));
     assert_eq!(tag.steps, [Step::Tag]);
-    assert_eq!((guard.op(), guard.constant()), (CompareOp::Eq, -1), "Some is variant 1: {guard:?}");
+    assert_eq!((guard.op(), guard.constant()), (CompareOp::Eq, &Num::from(-1_i128)), "Some is variant 1: {guard:?}");
     assert!(
         values
             .terms()
@@ -1076,6 +1064,22 @@ fn a_negative_literal_denotes_its_value() {
     };
     assert_eq!(formed("x >= -5_i64"), formed("x + 5_i64 >= 0_i64"));
     assert_eq!(formed("x <= -1_i64"), formed("x < 0_i64"));
+}
+
+/// [REL-2] equal terms are merged into one exact coefficient with no bound on
+/// its size: each product below is `(2^63 - 1)^2 * x`, which `i128` holds, and
+/// their sum `3 * (2^63 - 1)^2 * x` is beyond it.
+#[test]
+fn a_merged_coefficient_beyond_i128_is_formed() {
+    let term = "(x * 9223372036854775807_i64) * 9223372036854775807_i64";
+    let record = record_in(
+        &contract("x: i64, y: i64", &format!("  requires{term} +{term} +{term} <= y;\n")),
+        "<= y",
+    );
+    let Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom)))) = &record.new else {
+        panic!("one comparison: {:?}", record.new);
+    };
+    assert_eq!(atom.terms().len(), 2, "{atom:?}");
 }
 
 /// [OP-16] a Bool formed as a relation, such as a `define` of a comparison,
@@ -1110,7 +1114,7 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
     let Relation::Atom(Atom::Compare(flag)) = right else {
         panic!("the flag holds where its tag is True's: {right:?}");
     };
-    let [(tag, 1)] = flag.terms() else {
+    let [(tag, Num::Small(1))] = flag.terms() else {
         panic!("one tag: {flag:?}");
     };
     assert_eq!((tag.root.clone(), tag.steps.as_slice()), (Root::Parameter(2), [Step::Tag].as_slice()));
@@ -1146,7 +1150,7 @@ fn a_range_binder_has_its_endpoints_type() {
     assert_eq!(parity.row.family, "iand");
     assert_eq!(parity.row.types, [CheckedType::Integer(IntegerType::U64)]);
     assert!(
-        matches!(parity.operands[0].terms.as_slice(), [(read, 1)] if read.root == Root::Bound(0)),
+        matches!(parity.operands[0].terms.as_slice(), [(read, Num::Small(1))] if read.root == Root::Bound(0)),
         "the binder is the first operand: {parity:?}"
     );
     assert_eq!(parity.operands[1], Linear::constant(1));

@@ -145,7 +145,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
         obtain ⟨_, _, typedX⟩ := entry_end d hx
         have fixed : ∀ k, x.root ≠ .constant k := by
           rw [eq]
-          exact sameRoot cover
+          exact sameRoot (q := c) cover
         exact (no_slots eq address el (CallFill.address_of_typed fixed typedX)).elim
     · intro h mem c t e cover eq address el hp tag ps held
       rcases List.mem_append.mp mem with pending | old
@@ -160,7 +160,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
       · obtain ⟨_, typedH⟩ := holes h old
         have fixed : ∀ k, h.root ≠ .constant k := by
           rw [eq]
-          exact sameRoot cover
+          exact sameRoot (q := c) cover
         exact no_slots eq address el (CallFill.address_of_typed fixed typedH)
     · intro h mem
       rcases List.mem_append.mp mem with entry | old

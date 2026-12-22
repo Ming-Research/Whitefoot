@@ -618,6 +618,12 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
           · contradiction
         · simp [hi] at hr
 
+/-- Every proper ancestor of an existing place holds a value. -/
+theorem ancestors {s : Store} {q : Place} (there : s.placeExists q = true) :
+    ∀ n, n < q.path.length → s.holds ⟨q.root, q.path.take n⟩ = true := by
+  simp only [Store.placeExists, Bool.and_eq_true, List.all_eq_true, List.mem_range] at there
+  exact there.1.2
+
 /-- The fit of a typed place projected to a typed place under it whose proper
 ancestors hold values. -/
 theorem project (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {L : List Place}
@@ -1351,10 +1357,8 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
   have toH : ∀ {t : Ty} {z : Place}, holdsFitExcept d.R.tc d.store t z d.ctl.pendingDest = true →
       holdsFitExcept d.R.tc d.store t z (endHoles d h.name) = true :=
     fun f => holdsFit_mono (fun _ hz => dest_hole d h.name hz) f
-  have pre : ∀ n, n < q.path.length → d.store.holds ⟨q.root, q.path.take n⟩ = true := by
-    have there := List.all_eq_true.mp hs.existsAt q hq
-    simp only [Store.placeExists, Bool.and_eq_true, List.all_eq_true, List.mem_range] at there
-    exact there.1.2
+  have pre : ∀ n, n < q.path.length → d.store.holds ⟨q.root, q.path.take n⟩ = true :=
+    ancestors (List.all_eq_true.mp hs.existsAt q hq)
   cases hout : outsideAct d.f.act q with
   | false =>
     -- a place of this activation: a part of a live own-mode binding

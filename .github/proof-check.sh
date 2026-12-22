@@ -25,7 +25,13 @@
 # stage whose processes together reach the limit has its largest process
 # stopped by the kernel, which is the `lean` that grew without bound; Lake
 # goes on with the other modules and reports the stopped one, the stage fails,
-# and its output ends with a line that says the limit was reached. Every stage's output ends with a line of how much of its
+# and its output ends with a line that says the limit was reached. The check
+# then writes, for each such stage, one line to LOGDIR/memory and prints it
+# last, after the line naming the failed stages: the modules stopped for memory
+# were not checked (or, where Lake stopped no module, that the stage's check did
+# not finish), and which stages reported errors that are not from memory, so
+# that a check stopped for memory is not read as a proof error, nor a proof
+# error hidden behind it. Every stage's output ends with a line of how much of its
 # limit its processes used at most. A host that cannot give the limit prints
 # `no memory limit:` and its reason, and runs the stages as before. A hosted
 # runner with no limit lost the runner, and with it the whole job's result,
@@ -49,7 +55,10 @@
 # Every stage stops at the seconds of WHITEFOOT_CHECK_TIMEOUT, as run-check.pl
 # reads it. WHITEFOOT_PROOF_BUILD_TIMEOUT, where set, gives the build stage
 # alone its own limit in seconds, so that a workflow can give the build more
-# time than the other stages.
+# time than the other stages. The build stage also runs with
+# WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET=300, so that it is stopped no earlier
+# than 300 s past its budget: a build that is slow is reported by its budget
+# before it is stopped, however large the rebuild.
 #
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from; how much of the model a restored build
@@ -124,6 +133,7 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
+rm -f "$logs/memory"
 cpuinfo=${WHITEFOOT_CPUINFO:-/proc/cpuinfo}
 [ -r "$cpuinfo" ] && grep -m 1 'model name' "$cpuinfo"
 
@@ -443,6 +453,10 @@ stages=(
     "proof-syntax lake exe syntax"
 )
 failed=0
+# The stages the kernel stopped a process of for memory, and those run with
+# `--no-build`.
+memory_stages=
+unbuilt_stages=
 # `--no-build` for the stages after a `lake build` that finished with failures.
 # Lake keeps no record of a failed module, so each `lake exe` would elaborate it
 # again; with the flag a stage that needs it fails at once and one whose targets
@@ -453,8 +467,12 @@ for stage in "${stages[@]}"; do
     read -r -a words <<< "$stage"
     label=${words[0]}
     limit_option=()
-    [ "$label" = "$build_label" ] && [ -n "${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}" ] \
-        && limit_option=(env "WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
+    if [ "$label" = "$build_label" ]; then
+        limit_option=(env WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET=300)
+        [ -z "${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}" ] \
+            || limit_option+=("WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
+    fi
+    [ -z "$no_build" ] || unbuilt_stages="$unbuilt_stages $label"
     # The build's estimate scales the budget of a scaled row (run-check.pl).
     estimate_option=()
     [ "$label" = "$build_label" ] && [ -n "$build_estimate" ] \
@@ -492,6 +510,7 @@ for stage in "${stages[@]}"; do
         if [ "${kills:-0}" -gt 0 ]; then
             echo "proof-check: $label reached its memory limit of $limit_mib MiB: its processes together needed more, and the kernel stopped the largest of them ($kills times)" | tee -a "$logs/$label.log"
             [ "$status" -ne 0 ] || status=1
+            memory_stages="$memory_stages $label"
         else
             echo "proof-check: $label used at most $peak_mib MiB of its memory limit of $limit_mib MiB" | tee -a "$logs/$label.log"
         fi
@@ -515,5 +534,43 @@ done
 if [ "$failed" -ne 0 ]; then
     failed_stages=$(awk '$2 != 0 { printf "%s%s (exit %s)", sep, $1, $2; sep = ", " }' "$logs/stages")
     [ -z "$failed_stages" ] || echo "proof check failed in: $failed_stages"
+    if [ -n "$memory_stages" ]; then
+        # The stages with an error that is not from memory: a stopped stage
+        # whose log has an `error:` line of Lake's other than a stopped
+        # module's and the summary of the failed build, and any other failed
+        # stage that could build what it needed.
+        others=
+        unbuilt_failed=
+        while read -r label status; do
+            if [[ " $memory_stages " == *" $label "* ]]; then
+                grep '^error: ' "$logs/$label.log" | grep -Evq '^error: (Lean exited with code 137|build failed)$' \
+                    || continue
+            elif [ "$status" -eq 0 ]; then
+                continue
+            elif [[ " $unbuilt_stages " == *" $label "* ]]; then
+                unbuilt_failed=1
+                continue
+            fi
+            others="$others${others:+, }$label"
+        done < "$logs/stages"
+    fi
+    for label in $memory_stages; do
+        line="proof-check: lack of memory: $label reached its memory limit of $(( memory_limit / 1048576 )) MiB"
+        if grep -q '^error: Lean exited with code 137$' "$logs/$label.log"; then
+            line="$line; the modules Lake reports with exit code 137, and what imports them, were not checked, which says nothing about their proofs"
+        else
+            line="$line; its check did not finish, so its result is unknown"
+        fi
+        if [ -n "$others" ]; then
+            line="$line; errors that are not from memory were reported in $others: read them"
+        elif [ -z "$unbuilt_failed" ]; then
+            line="$line; no other error was reported"
+        fi
+        # After a build that finished with failures the later stages build
+        # nothing, so one may fail only for a module the build did not finish.
+        [ -z "$unbuilt_failed" ] \
+            || line="$line; the later stages build nothing (--no-build), so their failures may only be the modules the build did not finish"
+        echo "$line" | tee -a "$logs/memory"
+    done
     exit 1
 fi

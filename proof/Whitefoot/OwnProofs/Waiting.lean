@@ -8,11 +8,11 @@ The shared conditions (#1082) compare each write against a fixed view of
 the waiting frame. `WaitingStackOrder` (#1146) separates earlier callers
 from later activations. `SuspendedFramesAgree` and `WaitingDestApart`
 (#1144) cover the caller suffix after a row and strict separation through
-the call. `CreateKeepsSuspended` (#1145) removes the exemption for a
-pending handle after the creation writes the object's state and the
-handle. Both proofs may use `writesUnderRow` and block B's overlap lemmas
-and take block D's `RowEventsAgree` as a hypothesis. Neither assumes
-`FramesAgree`.
+the call; its proof may use `writesUnderRow` and block B's overlap lemmas
+and take block D's `RowEventsAgree` as a hypothesis, and does not assume
+`FramesAgree`. `createKeepsSuspended` (#1145, `WaitingCreate.lean`) removes
+the exemption for a pending handle after the creation writes the object's
+state and the handle, with no hypothesis.
 
 See "Block F's parts" in `research/investigations/spec-redesign/LEAN-L4.md`.
 -/
