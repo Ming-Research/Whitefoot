@@ -91,9 +91,9 @@ private theorem headExpansion {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     exact ih rfl
   | const _ _ _ _ _ hc => cases he; exact .const _ _ hc
   | atom _ _ _ _ _ _ hn ht ha hp => cases he; exact .atom _ _ _ hn ht ha hp
-  | nominal _ _ _ _ _ _ _ _ _ _ _ hn hw ht hx =>
+  | nominal _ _ _ _ _ _ _ _ _ _ _ _ hn hw ht hx =>
     cases he
-    exact .nominal _ _ _ _ _ _ _ _ hn hw ht hx
+    exact .nominal _ _ _ _ _ _ _ _ _ hn hw ht hx
   | formal _ _ _ _ _ _ _ _ hq hj => cases he; exact .formal _ _ _ _ _ hq hj
   | function _ _ _ _ _ _ _ _ _ _ hn hr _ hw hx =>
     cases he
@@ -112,7 +112,7 @@ theorem atom_readback {a : Argument} {t : Ty} (ht : ∀ d ts cs fs, t ≠ .named
     (ha : typePart a = some t) : atomOf t = some a := by
   cases a <;> simp [typePart] at ha
   all_goals subst t
-  all_goals first | rfl | exact (ht _ _ _ rfl).elim
+  all_goals first | rfl | exact (ht _ _ _ _ rfl).elim
 
 /-- A name outside an argument group gives one argument: an atom, or a
 nominal over the name's written items. -/
@@ -170,7 +170,7 @@ theorem Expands.name_type {sc : NameScope} {pt : Point} {s : Site}
     have value := atom_readback atom part
     rintro b u rfl
     cases value
-  | nominal _ _ _ _ _ _ _ _ _ _ read _ => exact ⟨_, read, by simp⟩
+  | nominal _ _ _ _ _ _ _ _ _ _ _ read _ => exact ⟨_, read, by simp⟩
   | binding _ _ _ _ _ _ _ _ group _ _ _ _ => rw [plain] at group; contradiction
   | group _ _ _ _ _ _ _ _ group _ _ => rw [plain] at group; contradiction
 
@@ -196,18 +196,18 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
     | atom _ _ _ _ ht' _ hp' =>
       cases ht.symm.trans ht'
       rw [Option.some.inj ((atom_readback ha hp).symm.trans (atom_readback ha hp'))]
-    | nominal _ _ _ _ _ _ _ _ _ _ ht' _ =>
-      exact (ha _ _ _ (Except.ok.inj (ht.symm.trans ht'))).elim
+    | nominal _ _ _ _ _ _ _ _ _ _ _ ht' _ =>
+      exact (ha _ _ _ _ (Except.ok.inj (ht.symm.trans ht'))).elim
     | formal | function | boundMember => exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
     | binding _ _ _ _ _ _ _ _ hg _ _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
     | group _ _ _ _ _ _ _ _ hg _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-  | nominal _ _ _ _ _ _ _ _ _ _ _ hn hw ht _ ih =>
+  | nominal _ _ _ _ _ _ _ _ _ _ _ _ hn hw ht _ ih =>
     cases headExpansion other with
     | atom _ _ _ _ ht' ha _ =>
-      exact (ha _ _ _ (Except.ok.inj (ht'.symm.trans ht))).elim
-    | nominal _ _ _ _ _ _ _ _ _ hw' ht' hx =>
+      exact (ha _ _ _ _ (Except.ok.inj (ht'.symm.trans ht))).elim
+    | nominal _ _ _ _ _ _ _ _ _ _ hw' ht' hx =>
       cases hw.symm.trans hw'
       cases ht.symm.trans ht'
       rw [ih hx]
@@ -268,7 +268,7 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
     cases headExpansion other with
     | atom _ _ _ hn _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | nominal _ _ _ _ _ _ _ _ hn _ _ _ =>
+    | nominal _ _ _ _ _ _ _ _ _ hn _ _ _ =>
       cases hn.symm.trans hg
     | binding _ _ _ _ _ _ _ _ hg' hb' hw' hx he =>
       cases hg.symm.trans hg'
@@ -281,7 +281,7 @@ theorem expands_functional {sc : NameScope} {pt : Point} {s : Site} {ws : List T
     cases headExpansion other with
     | atom _ _ _ hn _ _ _ =>
       cases (hn _ _ _ rfl).symm.trans hg
-    | nominal _ _ _ _ _ _ _ _ hn _ _ _ =>
+    | nominal _ _ _ _ _ _ _ _ _ hn _ _ _ =>
       cases hn.symm.trans hg
     | binding _ _ _ _ _ _ _ _ hg' _ _ _ _ =>
       cases hg.symm.trans hg'

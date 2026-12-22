@@ -63,7 +63,7 @@ private theorem expand {pt : Point} {s : Site} {ws : List TyW} {xs : List Argume
   | nominal sc pt s q n rest items d ts cs fs args hg hw ht _ ih =>
     rw [h.group] at hg
     rw [h.keeps (fun z => shapeTy z pt s (.name q n :: rest)) (fun _ => shapeTyEq ..)] at ht
-    exact .nominal _ _ _ _ _ _ _ _ _ _ _ hg hw ht (ih h)
+    exact .nominal _ _ _ _ _ _ _ _ _ _ _ _ hg hw ht (ih h)
   | formal sc pt s q a rest qualifier j hq hj =>
     rw [h.keeps (fun z => fnArgTarget z q pt s qualifier) (fun _ => fnArgTargetEq ..)] at hj
     exact .formal _ _ _ _ _ _ _ _ hq hj

@@ -139,45 +139,6 @@ private theorem keys_tokens (xs : List Argument) (closed : closedArgs xs = true)
 termination_by sizeOf xs
 end
 
-theorem key_mem {t : Ty} (h : t ∈ typeParts xs) : t ∈ keyTypes xs := by
-  induction xs with
-  | nil => cases h
-  | cons a xs ih =>
-    rw [typeParts, List.mem_append] at h
-    rw [keyTypes, List.mem_append]
-    rcases h with ha | hx
-    · left
-      cases a <;> first | exact ha | cases ha
-    · exact .inr (ih hx)
-
-mutual
-/-- `Applied` for the types a key holds covers the function arguments. -/
-private theorem function_applied (a : Argument) (h : ∀ t ∈ keyType a, Applied inv t) :
-    ∀ g ∈ (fnPart a).toList, AppliedFn inv g := by
-  cases a with
-  | function r xs =>
-    intro g hg
-    change g ∈ [FnTy.fn r (typeParts xs) (constants xs) (fnParts xs)] at hg
-    obtain rfl := List.mem_singleton.mp hg
-    exact applied_fn.mpr ⟨fun t ht => h t (key_mem ht), functions_applied xs h⟩
-  | fnParam =>
-    intro g hg
-    obtain rfl := List.mem_singleton.mp hg
-    trivial
-  | _ => intro g hg; cases hg
-
-theorem functions_applied (xs : List Argument) (h : ∀ t ∈ keyTypes xs, Applied inv t) :
-    ∀ g ∈ fnParts xs, AppliedFn inv g := by
-  cases xs with
-  | nil => intro g hg; cases hg
-  | cons a xs =>
-    intro g hg
-    rw [keyTypes] at h
-    rw [fnParts, List.mem_append] at hg
-    exact hg.elim (function_applied a (fun t ht => h t (List.mem_append_left _ ht)) g)
-      (functions_applied xs (fun t ht => h t (List.mem_append_right _ ht)) g)
-end
-
 theorem functions_readback (decls : Declarations inv) (closed : closedArgs xs = true)
     (applied : ∀ t ∈ keyTypes xs, Applied inv t) :
     instanceFns inv (encodeFns xs) = some (fnParts xs) := by

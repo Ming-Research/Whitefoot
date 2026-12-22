@@ -314,10 +314,10 @@ private theorem readPrefixes {inv : Inventory} (decls : L3.Declarations inv) (nt
     · intro t tail app scope fits
       cases t with
       | int b s =>
-        have prim : primTy (Ty.int b s).text = some (.int b s) := app.2.1 _ (by simp [Ty.withArgs])
+        have prim : primTy (Ty.int b s).text = some (.int b s) := app.2.1 (.int b s) (by simp [Ty.withArgs])
         simp [Ty.toTyRef, Ty.ofTyRef, prim]
       | float b =>
-        have prim : primTy (Ty.float b).text = some (.float b) := app.2.1 _ (by simp [Ty.withArgs])
+        have prim : primTy (Ty.float b).text = some (.float b) := app.2.1 (.float b) (by simp [Ty.withArgs])
         simp [Ty.toTyRef, Ty.ofTyRef, prim]
       | unit => rfl
       | param k => rfl
@@ -340,8 +340,8 @@ private theorem readPrefixes {inv : Inventory} (decls : L3.Declarations inv) (nt
             (by have := type_tokens nt ht; omega))
           (fun g hg rest => ih.2 g rest (fns g hg) (sfns g hg)
             (by have := fn_tokens nt hg; omega))
-        have count : ts.length + cs.length + fs.length - d.tparams.length - d.fparams = cs.length := by omega
-        simp only [Ty.ofTyRef, prim, run, Bool.false_eq_true, ↓reduceIte, lookup, count, ← arity,
+        have count : ts.length + cs.length + fs.length - ts.length - d.fparams = cs.length := by omega
+        simp only [Ty.ofTyRef, prim, run, Bool.false_eq_true, ↓reduceIte, lookup, ← arity, count,
           args, Option.map_some]
     · intro g tail app scope fits
       cases g with

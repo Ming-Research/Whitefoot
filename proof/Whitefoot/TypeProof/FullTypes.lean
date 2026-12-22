@@ -394,9 +394,9 @@ theorem expansion_at (e : Expands sc pt s ws xs) (t : Site) :
     intro q k ts head
     rw [group_site, ← group_site sc pt s]
     exact plain q k ts head
-  | nominal sc pt s q n rest _ _ _ _ _ plain take read _ ih =>
+  | nominal sc pt s q n rest _ _ _ _ _ _ plain take read _ ih =>
     rw [group_site] at plain
-    exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (shapeTy_at_site read t) ih
+    exact .nominal _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (shapeTy_at_site read t) ih
   | formal _ _ _ _ _ _ _ _ take found => exact .formal _ _ _ _ _ _ _ _ take found
   | function _ _ _ _ _ _ _ _ _ _ found ref valid take _ ih =>
     exact .function _ _ _ _ _ _ _ _ _ _ found ref valid take ih
@@ -480,6 +480,21 @@ private theorem readTy_site (sc : NameScope) (pt : Point) (s t : Site) (w : TyW)
   | cons tok rest ih =>
     cases tok <;> cases sh <;> simp only [readTy, read_site sc pt s t, referent_site sc pt s t, ih]
 
+/-- A written type reads alike in two scopes that read each of its lists
+alike. -/
+theorem readTy_congr {a b : NameScope} (good : TyW → Prop)
+    (keep : ∀ rest, good (.run :: rest) → good rest)
+    (single : ∀ w, good w → FullArguments.read a pt s [w] = FullArguments.read b pt s [w])
+    (inner : ∀ w, good w → FullArguments.read a pt s (referentItems a pt s w) =
+      FullArguments.read b pt s (referentItems b pt s w)) (w : TyW) (sh : Ty) (ok : good w) :
+    readTy a pt s w sh = readTy b pt s w sh := by
+  induction w generalizing sh with
+  | nil => cases sh <;> simp only [readTy, single _ ok, inner _ ok]
+  | cons tok rest ih =>
+    cases tok with
+    | run => cases sh <;> simp only [readTy, single _ ok, inner _ ok, ih _ (keep _ ok)]
+    | _ => cases sh <;> simp only [readTy, single _ ok, inner _ ok]
+
 theorem elabTy_at_site {ty : Ty} (ok : elabTy sc pt s w = .ok ty) (t : Site) :
     elabTy sc pt t w = .ok ty := by
   obtain ⟨sh, shape, read⟩ := elab_shape ok
@@ -539,8 +554,8 @@ private theorem readTy_named {us : List Ty} {ds : List CArg} {gs : List FnTy}
         | [e] => some e
         | _ => none := by
     cases w with
-    | nil => rw [readTy]
-    | cons tok rest => cases tok <;> rw [readTy]
+    | nil => rw [readTy]; rfl
+    | cons tok rest => cases tok <;> rw [readTy] <;> rfl
   rw [eq] at full
   obtain ⟨xs, e, hx, one, rfl⟩ := one_type (f := fun t => t) full
   exact ⟨xs, FullArguments.reads.1 _ _ _ _ _ hx, one⟩
@@ -553,14 +568,14 @@ private theorem readTy_run {p : Bool} {e' : Ty} (full : readTy sc pt s w (.run p
     obtain ⟨_, e, _, _, eq⟩ := one_type (f := fun e => .run p e) h
     exact ⟨p, e, eq.symm⟩
   cases w with
-  | nil => rw [readTy] at full; exact paged full
+  | nil => simp only [readTy] at full; exact paged full
   | cons tok rest =>
     cases tok with
     | run =>
       rw [readTy] at full
       obtain ⟨e, _, eq⟩ := Option.map_eq_some_iff.mp full
       exact ⟨false, e, eq.symm⟩
-    | _ => rw [readTy] at full; exact paged full
+    | _ => simp only [readTy] at full; exact paged full
 
 private theorem readTy_atom {sh : Ty} (named : ∀ d us ds gs, sh ≠ .named d us ds gs)
     (run : ∀ p e, sh ≠ .run p e) : readTy sc pt s w sh = some sh := by
@@ -698,7 +713,7 @@ theorem elab_run {p : Bool} {e : Ty} (read : elabTy sc pt s w = .ok (.run p e)) 
         unfold namedTy at eq
         split at eq <;> cases eq
         exact ⟨_, _, rfl, rfl⟩
-      rw [readTy] at full
+      simp only [readTy] at full
       obtain ⟨xs, u, hx, one, eq'⟩ := one_type (f := fun e => .run true e) full
       cases eq'
       have ex := FullArguments.reads.1 _ _ _ _ _ hx
@@ -762,8 +777,7 @@ theorem elab_referent {q : Modules.Path} {n : Nat} {rest : TyW} {p : Bool} {e e'
     (inner : Expands sc pt s (referentItems sc pt s (.name q n :: rest)) xs) (one : typeParts xs = [e]) :
     elabTy sc pt s (.name q n :: rest) = .ok (.run p e) := by
   refine elab_of_shape shape ?_
-  rw [readTy, (FullArguments.reads.exactly _ _ _ _ _).mpr inner]
-  simp only [Option.bind_some, one]
+  simp only [readTy, (FullArguments.reads.exactly _ _ _ _ _).mpr inner, Option.bind_some, one]
 
 /-- A written type whose item expands to one type argument is that type. -/
 theorem elab_item {a : Argument} (ex : Expands sc pt s [w] [a]) (part : typePart a = some t)

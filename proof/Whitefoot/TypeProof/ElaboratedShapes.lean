@@ -40,7 +40,7 @@ theorem elab_strip (read : elabTy sc pt s w = .ok t) : shapeTy sc pt s w = .ok (
       · cases eq
         have parse := BindingProjection.parsed inner s
         have flat : items.flatten = rest := by simpa using Selection.partition_items take
-        rw [flat, BindingProjection.taken_count take] at parse
+        rw [flat, taken_count take] at parse
         have sub := parse.run (rest.length + 1) (Nat.lt_succ_self _) []
         obtain ⟨m, scanned⟩ := BindingProjection.scan_root shape
         simp only [BindingProjection.scan, List.length_cons, shapeItems, Bool.false_eq_true,
@@ -59,7 +59,21 @@ theorem elab_strip (read : elabTy sc pt s w = .ok t) : shapeTy sc pt s w = .ok (
         rw [value, column] at same
         rw [shape, ← same, strip_run]
         rfl
-    | _ => exact (elab_atom (by simp) (by simp)).mp read
+    | int | float | unit | param =>
+      simp only [strip]
+      exact (elab_atom (by intros; simp) (by intros; simp)).mp read
+
+/-- The paged spelling reads as a paged run. -/
+theorem elab_paged_run {q : Modules.Path} {n : Nat} {rest : TyW} {dom : Modules.Domain}
+    {cls : DeclClass} (found : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls))
+    (read : elabTy sc pt s (.name q n :: rest) = .ok t) : ∃ u, t = .run true u := by
+  obtain ⟨dst, args, get, head⟩ := elabTy_name read
+  rw [found] at get
+  cases get
+  have eq := Except.ok.inj (head.symm.trans (elab_strip read))
+  cases t <;> simp only [namedTy, strip, reduceCtorEq] at eq
+  obtain ⟨rfl, _⟩ := Ty.run.inj eq
+  exact ⟨_, rfl⟩
 
 /-- TYPE-8 judges a type with the shape's forms. -/
 theorem form_of_shape (shape : shapeTy sc pt s w = .ok sh) :

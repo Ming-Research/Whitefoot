@@ -223,6 +223,33 @@ theorem subst_comp (ts : List Ty) (cs : List CArg) (fs : List FnTy) {t : Ty}
       t.subst (σ.map (Ty.subst ts cs fs)) (ρ.map (CArg.subst cs)) (φ.map (FnTy.subst ts cs fs)) :=
   (substs_comp ts cs fs).1 t h k
 
+private theorem substs_no_fns (φ ψ : List FnTy) :
+    (∀ t : Ty, (∀ k ∈ t.fnParams, False) → t.subst σ ρ φ = t.subst σ ρ ψ) ∧
+    ∀ g : FnTy, (∀ k ∈ g.fnParams, False) → g.subst σ ρ φ = g.subst σ ρ ψ := by
+  apply tyFnInduction
+  case int | float | unit | param => intros; rfl
+  case fnParam =>
+    intro j none
+    exact (none j (by simp [FnTy.fnParams])).elim
+  case run =>
+    intro b t ih none
+    simp only [Ty.subst, ih none]
+  case named =>
+    intro d us ds gs iht ihf none
+    simp only [Ty.subst, substList_eq_map, fnSubstList_eq_map]
+    rw [List.map_congr_left fun u hu => iht u hu fun k hk => none k (mem_fnParams_named.mpr (.inl ⟨u, hu, hk⟩)),
+      List.map_congr_left fun g hg => ihf g hg fun k hk => none k (mem_fnParams_named.mpr (.inr ⟨g, hg, hk⟩))]
+  case fn =>
+    intro r us ds gs iht ihf none
+    simp only [FnTy.subst, substList_eq_map, fnSubstList_eq_map]
+    rw [List.map_congr_left fun u hu => iht u hu fun k hk => none k (mem_fnParams_fn.mpr (.inl ⟨u, hu, hk⟩)),
+      List.map_congr_left fun g hg => ihf g hg fun k hk => none k (mem_fnParams_fn.mpr (.inr ⟨g, hg, hk⟩))]
+
+/-- A type that names no function parameter takes no function argument. -/
+theorem subst_no_fns (φ ψ : List FnTy) {t : Ty} (none : ∀ k ∈ t.fnParams, False) :
+    t.subst σ ρ φ = t.subst σ ρ ψ :=
+  (substs_no_fns φ ψ).1 t none
+
 theorem ConstScoped.subst {a : CArg} (h : ConstScoped ρ.length a)
     (args : ∀ b ∈ ρ, ConstScoped c b) : ConstScoped c (a.subst ρ) := by
   induction a with

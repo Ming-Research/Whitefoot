@@ -131,21 +131,12 @@ theorem group_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
 
 /-! ## The expanded generic list -/
 
-theorem binder_ty_eq (E : Expansions pr l3 p m) {k : ModId} {g' : FileId} {d' : DeclView}
-    (hret : retained p m k g' d') {h : Generic} (hh : h ∈ d'.header.generics) :
-    (if h.kind == "const" then elabTy! (NameScope.of pr l3 (read p m).program k g' d') none h.ty
-      else Ty.u64) =
-    (if h.kind == "const" then elabTy! (NameScope.of pr l3 p k g' d') none h.ty else Ty.u64) := by
-  split
-  · rename_i hk
-    exact bang_eq ((E.scopes k g' d' hret).2.2.1 none h.ty d'.site (InputTyping.constGenericMem hh hk))
-  · rfl
-
 theorem params_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
     expandParams (NameScope.of pr l3 (read p m).program n f d) d.header.generics =
       expandParams (NameScope.of pr l3 p n f d) d.header.generics := by
-  unfold expandParams
+  unfold expandParams paramHeads
+  rw [List.map_flatMap, List.map_flatMap]
   refine InputInventory.flatMap_congr' fun x hx => ?_
   obtain ⟨k, g⟩ := x
   have hg : g ∈ d.header.generics := (List.of_mem_zip hx).2
@@ -158,20 +149,26 @@ theorem params_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
       have e1 : (NameScope.of pr l3 (read p m).program k' g' d').d = d' := rfl
       have e2 : (NameScope.of pr l3 p k' g' d').d = d' := rfl
       rw [e1, e2]
+      simp only [List.map_append, List.map_map]
       congr 1
       refine List.map_congr_left fun x _ => ?_
       obtain ⟨j, bnd⟩ := x
-      dsimp only
+      dsimp only [Function.comp]
       cases hj : d'.header.generics[j]? with
       | none => rfl
       | some hh =>
         dsimp only
         split
         · rfl
-        · rw [binder_ty_eq E hret (List.mem_of_getElem? hj)]
+        · split
+          · rename_i hk
+            exact congrArg (XParam.c bnd) (bang_eq ((E.scopes k' g' d' hret).2.2.1 none hh.ty d'.site
+              (InputTyping.constGenericMem (List.mem_of_getElem? hj) hk)))
+          · rfl
   · split
     · rename_i hk
-      rw [bang_eq ((E.scopes n f d h).2.2.1 none g.ty d.site (InputTyping.constGenericMem hg hk))]
+      exact congrArg (fun t => [XParam.c g.name t])
+        (bang_eq ((E.scopes n f d h).2.2.1 none g.ty d.site (InputTyping.constGenericMem hg hk)))
     · rfl
 
 theorem intros_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId} {f : FileId}
@@ -210,42 +207,44 @@ theorem params_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId
   intro x hx nm t hc
   subst hc
   unfold expandParams at hx
-  obtain ⟨⟨k, g⟩, hkg, hx⟩ := List.mem_flatMap.mp hx
+  obtain ⟨head, mem, e⟩ := List.mem_map.mp hx
+  unfold paramHeads at mem
+  obtain ⟨⟨k, g⟩, hkg, mem⟩ := List.mem_flatMap.mp mem
   have hg : g ∈ d.header.generics := (List.of_mem_zip hkg).2
-  dsimp only at hx
-  split at hx
+  dsimp only at mem
+  split at mem
   · rcases group_agree C L h hg with ⟨_, hb⟩ | ⟨r, k', g', d', hret, _, hb⟩
-    · rw [hb] at hx
-      dsimp only at hx
-      obtain ⟨b0, _, e⟩ := List.mem_map.mp hx
-      split at e <;> cases e
+    · rw [hb] at mem
+      obtain ⟨b0, _, eq⟩ := List.mem_map.mp mem
+      split at eq <;> subst eq <;> cases e
       exact known_u64
-    · rw [hb] at hx
-      dsimp only at hx
-      rcases List.mem_append.mp hx with hx | hx
-      · obtain ⟨⟨j, b0⟩, _, e⟩ := List.mem_map.mp hx
-        dsimp only at e
-        split at e
-        · rename_i hh hj
-          split at e
-          · cases e
-          · cases e
-            split
-            · rename_i hk
-              exact bang_written C L hret (InputTyping.constGenericMem (List.mem_of_getElem? hj) hk)
+    · rw [hb] at mem
+      rcases List.mem_append.mp mem with binder | member
+      · obtain ⟨⟨j, b0⟩, _, eq⟩ := List.mem_map.mp binder
+        dsimp only at eq
+        cases hj : (NameScope.of pr l3 p k' g' d').d.header.generics[j]? with
+        | none =>
+          simp only [hj] at eq
+          split at eq <;> subst eq <;> cases e
+          exact known_u64
+        | some hh =>
+          simp only [hj] at eq
+          split at eq
+          · subst eq
+            cases e
+          · split at eq <;> subst eq <;> cases e
+            · exact bang_written C L hret
+                (InputTyping.constGenericMem (List.mem_of_getElem? hj) (by assumption))
             · exact known_u64
-        · split at e
-          · cases e
-          · cases e
-            exact known_u64
-      · obtain ⟨_, _, e⟩ := List.mem_map.mp hx
+      · obtain ⟨_, _, eq⟩ := List.mem_map.mp member
+        subst eq
         cases e
-  · split at hx
+  · split at mem
     · rename_i hk
-      rw [List.mem_singleton] at hx
-      cases hx
+      obtain rfl := List.mem_singleton.mp mem
+      cases e
       exact bang_written C L h (InputTyping.constGenericMem hg hk)
-    · split at hx <;> (rw [List.mem_singleton] at hx; cases hx)
+    · split at mem <;> (obtain rfl := List.mem_singleton.mp mem; cases e)
 
 theorem const_param_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId} {f : FileId}
     {d : DeclView} (h : retained p m n f d) (name : String) :

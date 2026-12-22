@@ -785,7 +785,8 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
           let mem ← i.members.find? (·.name == e.member)
           let [actual] ← (resolveFns sc none e.site [entryItem e]).run' [] | none
           let sig := mem.sig
-          let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits (XArg.types app) (XArg.consts app)
+          let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits (XArg.types app)
+            (XArg.consts app) (XArg.fns app)
           (refineActual sc e.site e.member formal actual).map fun r => (Modules.Stage.semantic, r)
       | _, _ => []
     | _ => []

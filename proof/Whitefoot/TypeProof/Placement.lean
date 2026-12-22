@@ -66,10 +66,10 @@ private theorem variables_get (n j : Nat) :
 /-- With identity type arguments no path can continue inside a parameter.
 This recovers the path before specializing the const arguments. -/
 private theorem recover (decls : Declarations inv) (ok : ArgumentType inv ctx nc t)
-    (n : Nat) (ρ : List CArg) {j : Nat}
-    (path : PlaceReach inv (t.subst (variables n) ρ) s (.param j) p) :
+    (n : Nat) (ρ : List CArg) {φ : List FnTy} {j : Nat}
+    (path : PlaceReach inv (t.subst (variables n) ρ φ) s (.param j) p) :
     PlaceReach inv t s (.param j) p := by
-  generalize h : t.subst (variables n) ρ = x at path
+  generalize h : t.subst (variables n) ρ φ = x at path
   generalize hj : Ty.param j = y at path
   induction path generalizing t with
   | refl =>
@@ -101,7 +101,7 @@ private theorem mask_mem (xs : List Bool) : xs ∈ allMasks xs.length := by
 
 private theorem key_mem (ok : Applied inv (.named id ts cs fs)) :
     (id, capOf cs) ∈ keys inv := by
-  obtain ⟨⟨d, found, _, count⟩, _⟩ := applied_named.mp ok
+  obtain ⟨⟨d, found, _, count, _⟩, _⟩ := applied_named.mp ok
   apply List.mem_flatMap.mpr
   refine ⟨(id, d), find_mem found, List.mem_map.mpr ⟨capOf cs, ?_, rfl⟩⟩
   cases cs with
@@ -145,35 +145,33 @@ private theorem cap_subst (cs : List CArg) :
 
 private theorem key_domain (ok : Applied inv (.named id ts cs fs)) :
     ArgumentType inv (List.replicate ts.length .none) cs.length (keyTy inv (id, capOf cs)) := by
-  obtain ⟨⟨d, hd, nt, count⟩, _⟩ := applied_named.mp ok
+  obtain ⟨⟨d, hd, nt, count, nf⟩, _⟩ := applied_named.mp ok
   simp only [keyTy, hd, Option.map_some, Option.getD_some, ← nt]
-  apply ArgumentType.named _ _ (cap_scope cs)
-  · refine ⟨d, hd, by simpa using nt, ?_⟩
+  refine ArgumentType.named ?_ ?_ (cap_scope cs) ?_
+  · refine ⟨d, hd, by simpa using nt, ?_, by simp⟩
     rcases count with hc | ⟨rfl, form⟩
     · exact .inl ((cap_length cs).trans hc)
     · exact .inr ⟨rfl, form⟩
   · intro a ha
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
     exact ArgumentType.param (by simpa using List.mem_range.mp hj)
+  · intro g hg
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hg
+    exact ⟨trivial, trivial⟩
 
 private theorem key_subst (ok : Applied inv (.named id ts cs fs)) (us : List Ty)
     (len : us.length = ts.length) :
-    (keyTy inv (id, capOf cs)).subst us cs = .named id us cs fs := by
-  obtain ⟨⟨d, hd, nt, _⟩, _⟩ := applied_named.mp ok
-  simp only [keyTy, hd, Option.map_some, Option.getD_some, ← nt, ← len, Ty.subst,
-    cap_subst, substList_eq_map]
-  congr 1
-  apply List.ext_getElem
-  · simp
-  intro i _ hi
-  simp [Ty.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+    (keyTy inv (id, capOf cs)).subst us cs fs = .named id us cs fs := by
+  obtain ⟨⟨d, hd, nt, _, nf⟩, _⟩ := applied_named.mp ok
+  simp only [keyTy, hd, Option.map_some, Option.getD_some, ← nt, ← len, ← nf, Ty.subst,
+    cap_subst, (PartTypes.vars_subst us cs fs).1, (PartTypes.vars_subst us cs fs).2.2]
 
 private theorem instances : PlacementHoldsInInstances := by
-  intro inv d σ cs s p k decls ok bound path
+  intro inv d σ cs fs s p k decls ok bound path
   have start := key_subst ok (variables σ.length) (by simp [variables])
   change PlaceReach inv (.named d (variables σ.length) cs fs) s (.param k) p at path
   rw [← start] at path
-  have r := replay decls (key_domain ok) σ cs
+  have r := replay decls (key_domain ok) σ cs fs
     (recover decls (key_domain ok) σ.length cs path)
   rw [key_subst ok σ rfl, Ty.subst] at r
   simpa only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem bound, Option.getD_some] using r
@@ -377,7 +375,7 @@ private theorem site_sound (decls : Declarations inv) (table : TableSound inv S)
       obtain ⟨j, p, rfl, lt, path⟩ := demand decls table ok s hn
       rw [arg_at S j p lt]
       have mem := getD_mem lt (.param j)
-      exact Sound.before path (ih _ mem ((applied_named.mp ok).2 _ mem) p)
+      exact Sound.before path (ih _ mem ((applied_named.mp ok).2.1 _ mem) p)
   | _ =>
     rw [atSite, placeSums, at_index]
     exact own_sound

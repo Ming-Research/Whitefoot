@@ -164,12 +164,12 @@ private theorem nominalInput {sc pt site ws ys} (e : Expands sc pt site ws ys) :
     cases eq
     rw [typePart] at part
     cases part
-    exact (ne _ _ _ rfl).elim
-  | nominal _ _ _ _ _ _ _ _ _ _ _ _ take read args _ =>
+    exact (ne _ _ _ _ rfl).elim
+  | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ take read args _ =>
     intro q n rest id xs eq out _
     cases eq
     cases out
-    exact ⟨_, _, _, take, read, args⟩
+    exact ⟨_, _, _, _, take, read, args⟩
   | binding _ _ _ _ _ _ _ _ _ _ _ _ selected _ _ _ _ _ _ _ _ _ =>
     intro q n rest id xs eq _ plain
     cases eq

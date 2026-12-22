@@ -16,6 +16,12 @@ theorem argument_counts (xs : List Argument) :
       List.nil_append, List.map_cons, Argument.kind, List.count_cons, List.filterMap_cons,
       List.length_cons, ih.1, ih.2] <;> exact ⟨rfl, rfl⟩
 
+theorem function_count (xs : List Argument) :
+    (fnParts xs).length = (xs.map Argument.kind).count .fn := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => cases x <;> simp [fnParts, fnPart, Argument.kind, List.count_cons, ih]
+
 private theorem const_scoped {c : CArg} (h : c.closed = true) : ConstScoped 0 c := by
   induction c with
   | lit | named => trivial
@@ -83,6 +89,45 @@ theorem types_scoped (xs : List Argument) (h : closedArgs xs = true) :
     intro t ht
     rw [typeParts, List.mem_append] at ht
     exact ht.elim (part_scoped a h.1 t) (types_scoped xs h.2 t)
+end
+
+theorem key_mem {xs : List Argument} {t : Ty} (h : t ∈ typeParts xs) : t ∈ keyTypes xs := by
+  induction xs with
+  | nil => cases h
+  | cons a xs ih =>
+    rw [typeParts, List.mem_append] at h
+    rw [keyTypes, List.mem_append]
+    rcases h with ha | hx
+    · left
+      cases a <;> first | exact ha | cases ha
+    · exact .inr (ih hx)
+
+mutual
+/-- `Applied` for the types a key holds covers the function arguments. -/
+private theorem function_applied {inv : Inventory} (a : Argument) (h : ∀ t ∈ keyType a, Applied inv t) :
+    ∀ g ∈ (fnPart a).toList, AppliedFn inv g := by
+  cases a with
+  | function r xs =>
+    intro g hg
+    change g ∈ [FnTy.fn r (typeParts xs) (constants xs) (fnParts xs)] at hg
+    obtain rfl := List.mem_singleton.mp hg
+    exact applied_fn.mpr ⟨fun t ht => h t (key_mem ht), functions_applied xs h⟩
+  | fnParam =>
+    intro g hg
+    obtain rfl := List.mem_singleton.mp hg
+    trivial
+  | _ => intro g hg; cases hg
+
+theorem functions_applied {inv : Inventory} (xs : List Argument) (h : ∀ t ∈ keyTypes xs, Applied inv t) :
+    ∀ g ∈ fnParts xs, AppliedFn inv g := by
+  cases xs with
+  | nil => intro g hg; cases hg
+  | cons a xs =>
+    intro g hg
+    rw [keyTypes] at h
+    rw [fnParts, List.mem_append] at hg
+    exact hg.elim (function_applied a (fun t ht => h t (List.mem_append_left _ ht)) g)
+      (functions_applied xs (fun t ht => h t (List.mem_append_right _ ht)) g)
 end
 
 /-- Every argument is in exactly one of the three columns. -/

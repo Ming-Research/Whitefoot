@@ -108,7 +108,7 @@ private theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d :
     (Selection.written_callee written) found
   let ps := expandParams (NameScope.of sc.pr sc.l3 sc.p m f d) d.header.generics
   obtain ⟨args, actual, bad⟩ := mismatch (ps := ps) encoding read
-    (Option.some.inj (hdr.symm.trans expected)) wrong
+    ((header_eq _).symm.trans (Option.some.inj (hdr.symm.trans expected))) wrong
   refine ⟨mismatchPayload d.name ps args, fromCall written ?_⟩
   intro b ls
   unfold callTy

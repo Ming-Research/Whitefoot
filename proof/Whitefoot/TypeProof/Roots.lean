@@ -38,13 +38,14 @@ def RootChecks (e : SuccessfulEntry) : Prop :=
     (∀ sc, instanceScope e.pr e.l3 e.p i.fn = some sc →
       let σ := typeParts i.args
       let ρ := constants i.args
+      let φ := fnParts i.args
       instanceArgs e.inv (typeBinders sc.d.header.generics).length (e.enc.pack i).tys = some (σ, ρ, φ) ∧
       constQuestions sc ρ = [] ∧
       ∀ q site, (q, site) ∈ functionQuestions (typeDecl sc e.inv).2 (some (σ, ρ, φ)) →
         judgeType9 e.inv [q] = .accept) ∧
     ∀ d, Requested e.pr e.l3 e.p i d →
       let ρ := constants d.args
-      let sub := Ty.subst (typeParts d.args) ρ
+      let sub := Ty.subst (typeParts d.args) ρ (fnParts d.args)
       constQuestions d.scope ρ = [] ∧
       (∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges d.scope sub →
         judgeType9 e.inv [q] = .accept) ∧

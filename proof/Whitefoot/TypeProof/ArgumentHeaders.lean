@@ -87,7 +87,7 @@ theorem Headed.substitution {args : List Argument} (ha : Headed H a) (hs : ∀ x
 private theorem headed_atom {t : Ty} (hn : ∀ d ts cs fs, t ≠ .named d ts cs fs) (he : typePart a = some t) :
     Headed H a := by
   cases a <;> simp [typePart] at he
-  case nominal d xs => exact False.elim (hn _ _ _ he.symm)
+  case nominal d xs => exact False.elim (hn _ _ _ _ he.symm)
   all_goals constructor
 
 end

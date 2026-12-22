@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.ScopeTypes
@@ -24,27 +25,7 @@ def Typed (inv : Inventory) (env : ConstEnv) : Prop :=
 /-- An identifier returns the stored value unchanged. Its type comparison
 uses the recursive Boolean equality on the whole type. -/
 theorem sameType (a b : Ty) : (a == b) = true → a = b := by
-  change a.beq b = true → _
-  induction a using tyInduction generalizing b with
-  | named id ts cs fas ih =>
-    cases b <;> simp only [Ty.beq, Bool.false_eq_true, false_implies]
-    rename_i id' us ds gs
-    simp only [Bool.and_eq_true, beq_iff_eq]
-    rintro ⟨⟨rfl, eq⟩, rfl⟩
-    suffices ts = us by rw [this]
-    induction ts generalizing us with
-    | nil => cases us <;> simp_all [Ty.beqList]
-    | cons x xs rest =>
-      cases us with
-      | nil => contradiction
-      | cons y ys =>
-        obtain ⟨first, tail⟩ := Bool.and_eq_true_iff.mp eq
-        rw [ih x List.mem_cons_self y first,
-          rest (fun z hz => ih z (List.mem_cons_of_mem _ hz)) ys tail]
-  | run p e ih =>
-    cases b <;> simp [Ty.beq]
-    exact fun hp h => ⟨hp, ih _ h⟩
-  | _ => cases b <;> simp [Ty.beq]
+  exact Capabilities.eq_ty a b
 
 /-! ## Floating-point literals -/
 
@@ -105,8 +86,8 @@ private theorem floatValue (text s : String) (f : FloatFmt) (fmt : floatFormat? 
 
 /-! ## Arrays and constructors -/
 
-private theorem arrayHead (inv : Inventory) (id : DeclId) (ts : List Ty) (n : Nat)
-    (h : (rowOf inv (.named id ts [.lit n] [])).measures = [.lenConstant]) :
+private theorem arrayHead (inv : Inventory) (id : DeclId) (ts : List Ty) (n : Nat) {fs : List FnTy}
+    (h : (rowOf inv (.named id ts [.lit n] fs)).measures = [.lenConstant]) :
     id = .prelude "Array" := by
   rw [rowOf] at h
   split at h
@@ -129,13 +110,19 @@ private theorem arrayType {e : Ty} {n : Nat} (program : ProgramInventory inv)
   cases cap
   have head := arrayHead _ _ _ _ row
   subst id
-  obtain ⟨⟨d, found, arity, _⟩, args⟩ := applied_named.mp app
+  obtain ⟨⟨d, found, arity, _, farity⟩, args, _⟩ := applied_named.mp app
   have one : (inv.find? (.prelude "Array")).map (·.tparams.length) = some 1 := by
     obtain ⟨_, decls⟩ := program
     unfold Inventory.find?
     rw [decls]
     rfl
-  rw [found] at one
+  have nofn : (inv.find? (.prelude "Array")).map (·.fparams) = some 0 := by
+    obtain ⟨_, decls⟩ := program
+    unfold Inventory.find?
+    rw [decls]
+    rfl
+  rw [found] at one nofn
+  obtain rfl : fas = [] := List.eq_nil_of_length_eq_zero (farity.trans (Option.some.inj nofn))
   have len : ts.length = 1 := arity.trans (Option.some.inj one)
   obtain ⟨u, rfl⟩ := List.length_eq_one_iff.mp len
   change some u = some e at elem
@@ -178,7 +165,8 @@ private theorem fieldTypes {id ts cs fas d} (decls : Declarations inv)
     ∀ u ∈ fs.map (fun f => f.ty.subst ts cs fas), Applied inv u := by
   intro u hu
   obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hu
-  exact (decls.2.2.2 _ _ (find_mem found) f (mem f hf)).1.subst (applied_named.mp app).2 cs
+  exact (decls.2.2.2 _ _ (find_mem found) f (mem f hf)).1.subst (applied_named.mp app).2.1 cs
+    (applied_named.mp app).2.2
 
 /-! ## The three mutually recursive evaluations -/
 

@@ -123,7 +123,8 @@ theorem Clean.signature (h : Clean sc) {p : Modules.Param} {result : Bool}
   simp only [writtenType8Faults, List.append_eq_nil_iff] at all
   have check := List.flatMap_eq_nil_iff.mp all.1.1.2 (j, parent, p, result) (indexed_iff.mpr get)
   obtain ⟨u, form, rel⟩ := form_of_shape read
-  have bad' := fun clear => bad ((argumentForms_shape rel).mp clear)
+  have bad' : argumentForms (Inventory.ofProgram sc.pr sc.l3 sc.p) u ≠ [] :=
+    fun clear => bad ((argumentForms_shape rel).mp clear)
   simp only [List.map_eq_nil_iff, signatureType8Faults, form, List.isEmpty_iff, bad',
     ↓reduceIte, List.append_eq_nil_iff] at check
   obtain ⟨ws, eq, each, v, hv, inside⟩ := path

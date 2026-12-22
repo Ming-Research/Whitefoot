@@ -249,7 +249,7 @@ private theorem growsBody {cx} : Grows (bodyTy cx) := by
 
 private theorem growsHeader {cx} : Grows (headerFaults cx) := by
   unfold headerFaults
-  repeat' first | with_reducible exact growsElab | grow_step
+  repeat' first | with_reducible exact growsForm | grow_step
 
 theorem declarationOutputs (sc : NameScope) (inv : Inventory) :
     Stages (typeDeclState sc inv).1.staged ∧

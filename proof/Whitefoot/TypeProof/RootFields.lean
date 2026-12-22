@@ -385,14 +385,14 @@ theorem field_covered (source : SourceFormat p) {file : FileId} {d : DeclView}
 
 /-! ## The referent of a reference wrapper -/
 
-/-- The prelude Run elaborates when its complete written referent list
-expands. The type reader reads the same items with the same memo. -/
+/-- The prelude Run has a run shape when its complete written referent list
+expands. The shape reader reads the same items with the same memo. -/
 theorem run_ok {sc : NameScope} {s : Site} {q : Modules.Path} {k : Nat} {rest : TyW}
     {dom : Modules.Domain} {cls : DeclClass} {items : List TyW} {ys : List Argument}
     (get : lookup sc (typeNameUse q none s) = .ok (.target (.prelude "Run" dom) cls))
     (take : takeItems (rest.length + 1) k rest = some (items, []))
     (hy : Expands sc none s items ys) :
-    ∃ t, elabTy sc none s (WTok.name q k :: rest) = .ok t := by
+    ∃ e, shapeTy sc none s (WTok.name q k :: rest) = .ok (.run true e) := by
   obtain ⟨args, read, -⟩ := (ArgumentExpansion.TypeInputs.expanded hy).named get
   have whole := Selection.partition_items take
   rw [List.append_nil] at whole
@@ -477,9 +477,16 @@ theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports :
         have whole : Expands sc none x.site items ys := by
           rw [← strip]
           exact hy
-        obtain ⟨t, ok⟩ := run_ok get take whole
-        rw [← wq, e] at ok
-        cases ok
+        obtain ⟨u, read⟩ := run_ok get take whole
+        rw [← wq] at read
+        obtain ⟨t, form, rel⟩ := form_of_shape read
+        obtain ⟨v, rfl⟩ : ∃ v, t = .run true v := by
+          rcases rel with rfl | same
+          · exact ⟨u, rfl⟩
+          · obtain ⟨v, eq, _⟩ := run_of_strip same
+            exact ⟨v, eq⟩
+        have clear := field_forms typing hx form
+        simp [noPlaceForms] at clear
 
 /-- A field that elaborates to a value type is read in its own expansion:
 its referent list is the written type, and expansion reads that type. -/
@@ -498,7 +505,7 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
       simp [expandItemAt, read]
       all_goals rfl
     case name q k =>
-      obtain ⟨found, args, get, rfl⟩ := elabTy_name read
+      obtain ⟨found, args, get, _⟩ := elabTy_name read
       cases found with
       | «local» l =>
         refine ⟨by simp [referentItems, get], ?_⟩
@@ -510,7 +517,8 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
           split <;> try rfl
           rename_i eq
           cases eq
-          exact (value _ _ rfl).elim
+          obtain ⟨u, eq⟩ := elab_paged_run get read
+          exact (value _ _ eq).elim
         · simp [expandItemAt, ordinary_target get, read]
           all_goals rfl
 
@@ -593,14 +601,14 @@ mutual
 a nominal subterm. -/
 theorem part_node (a : Argument) (w x : Ty) (h : typePart a = some w) (hx : x ∈ w.withArgs) :
     (∀ b e, x ≠ .run b e) ∧ ∀ id ts cs fs, x = .named id ts cs fs →
-      ∃ ys, Subterm a (.nominal id ys) ∧ typeParts ys = ts ∧ constants ys = cs := by
+      ∃ ys, Subterm a (.nominal id ys) ∧ typeParts ys = ts ∧ constants ys = cs ∧ fnParts ys = fs := by
   cases a with
   | nominal d ys =>
     simp only [typePart, Option.some.injEq] at h
     subst h
     rw [Ty.withArgs] at hx
     rcases List.mem_cons.mp hx with rfl | hx
-    · exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e; exact ⟨ys, .self _, rfl, rfl⟩)⟩
+    · exact ⟨(fun _ _ e => by cases e), (fun _ _ _ _ e => by cases e; exact ⟨ys, .self _, rfl, rfl, rfl⟩)⟩
     · obtain ⟨y, hy, run, named⟩ := list_node ys x hx
       refine ⟨run, fun id ts cs fs e => ?_⟩
       obtain ⟨zs, sub, h1, h2⟩ := named id ts cs fs e
@@ -609,29 +617,29 @@ theorem part_node (a : Argument) (w x : Ty) (h : typePart a = some w) (hx : x �
     simp only [typePart, Option.some.injEq] at h
     subst h
     obtain rfl := List.mem_singleton.mp hx
-    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e)⟩
+    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ _ e => by cases e)⟩
   | int b s =>
     simp only [typePart, Option.some.injEq] at h
     subst h
     obtain rfl := List.mem_singleton.mp hx
-    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e)⟩
+    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ _ e => by cases e)⟩
   | float b =>
     simp only [typePart, Option.some.injEq] at h
     subst h
     obtain rfl := List.mem_singleton.mp hx
-    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e)⟩
+    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ _ e => by cases e)⟩
   | unit =>
     simp only [typePart, Option.some.injEq] at h
     subst h
     obtain rfl := List.mem_singleton.mp hx
-    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e)⟩
+    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ _ e => by cases e)⟩
   | constant _ => simp [typePart] at h
   | fnParam _ => simp [typePart] at h
   | function _ _ => simp [typePart] at h
 
 theorem list_node (ys : List Argument) (x : Ty) (hx : x ∈ Ty.withArgsList (typeParts ys)) :
     ∃ y ∈ ys, (∀ b e, x ≠ .run b e) ∧ ∀ id ts cs fs, x = .named id ts cs fs →
-      ∃ zs, Subterm y (.nominal id zs) ∧ typeParts zs = ts ∧ constants zs = cs := by
+      ∃ zs, Subterm y (.nominal id zs) ∧ typeParts zs = ts ∧ constants zs = cs ∧ fnParts zs = fs := by
   cases ys with
   | nil => simp [typeParts, Ty.withArgsList] at hx
   | cons y ys =>
@@ -654,8 +662,8 @@ theorem part_concrete {inv : Inventory} {b : Argument} {w : Ty} (h : typePart b 
     Concrete inv w := by
   refine ⟨ok.1, ok.2, fun paged elem mem => (part_node b w _ h mem).1 paged elem rfl, ?_⟩
   intro id ts cs fs mem c hc
-  have closed := RootArguments.closed_of_scoped (ok.2.2 id ts cs fs mem c hc)
-  obtain ⟨ys, sub, -, rfl⟩ := (part_node b w _ h mem).2 id ts cs fs rfl
+  have closed := RootArguments.closed_of_scoped (ok.2.2.1 id ts cs fs mem c hc)
+  obtain ⟨ys, sub, -, rfl, -⟩ := (part_node b w _ h mem).2 id ts cs fs rfl
   exact lits c (GeneratedProof.trans sub (GeneratedProof.child (.nominal id)
     (GeneratedProof.constant_mem hc))) closed
 
@@ -671,7 +679,7 @@ theorem part_witness (e : SuccessfulEntry) {i : Instance} {d : NominalDemand}
   | named id ts cs fs =>
     cases id with
     | program m name =>
-      obtain ⟨ys, sub, rfl, rfl⟩ := (part_node b w _ h mem).2 _ _ _ rfl
+      obtain ⟨ys, sub, rfl, rfl, rfl⟩ := (part_node b w _ h mem).2 _ _ _ _ rfl
       obtain ⟨decl, found, -⟩ := applied.2.2 _ _ _ mem
       obtain ⟨file, dv, hn, rfl⟩ := RootCycles.nominal_of_find found
       let d' : NominalDemand := ⟨NameScope.of e.pr e.l3 e.p m file dv, ys, d.request⟩
@@ -691,7 +699,7 @@ theorem arg_node {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} 
 of the type, or the substitution of a node of the type. -/
 theorem subst_node (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (t : Ty) :
     ∀ x ∈ (t.subst σ ρ φ).withArgs, (∃ j, Ty.param j ∈ t.withArgs ∧ x ∈ (σ.getD j (.param j)).withArgs) ∨
-      ∃ y ∈ t.withArgs, (∀ j, y ≠ .param j) ∧ x = y.subst σ ρ := by
+      ∃ y ∈ t.withArgs, (∀ j, y ≠ .param j) ∧ x = y.subst σ ρ φ := by
   induction t using tyInduction with
   | param j => exact fun x hx => .inl ⟨j, List.mem_cons_self, hx⟩
   | int b s => exact fun x hx => .inr ⟨_, List.mem_cons_self, (fun _ e => by cases e), List.mem_singleton.mp hx⟩
@@ -746,7 +754,7 @@ theorem option_below {inv : Inventory} {pr : Modules.Params} {l3 : L3Params} {p 
     · exact cv.2.2.1 paged elem h
   · rcases nodes _ mem with h | h
     · simp only [Ty.option, Ty.prelude, Ty.named.injEq] at h
-      obtain ⟨-, -, rfl⟩ := h
+      obtain ⟨-, -, rfl, -⟩ := h
       intro c hc
       cases hc
     · exact cv.2.2.2 id' ts' cs' fs' h
@@ -756,11 +764,12 @@ theorem option_below {inv : Inventory} {pr : Modules.Params} {l3 : L3Params} {p 
     · exact wv y (List.mem_filter.mpr ⟨h, prog⟩)
 
 /-- The nodes of a fixed declaration's field types: parameters, integers
-and nominal leaves of the prelude and the host with no const argument. -/
+and nominal leaves of the prelude and the host with no const or function
+argument. -/
 private def fixedNode : Ty → Bool
   | .param _ | .int .. => true
   | .named (.program ..) _ _ _ => false
-  | .named _ _ cs fs => cs.isEmpty
+  | .named _ _ cs fs => cs.isEmpty && fs.isEmpty
   | _ => false
 
 private theorem fixed_nodes : (Prelude.decls ++ Host.decls).all
@@ -797,7 +806,10 @@ theorem fixed_below {inv : Inventory} {pr : Modules.Params} {l3 : L3Params} {p :
         | program m n => simp [fixedNode] at fy
         | _ =>
           cases ds with
-          | nil => exact .inr (.inr (.inr ⟨_, _, rfl, fun _ _ e => by cases e⟩))
+          | nil =>
+            cases gs with
+            | nil => exact .inr (.inr (.inr ⟨_, _, rfl, fun _ _ e => by cases e⟩))
+            | cons _ _ => simp [fixedNode] at fy
           | cons _ _ => simp [fixedNode] at fy
       | _ => simp [fixedNode] at fy
   refine ⟨⟨ok.1, ok.2, fun paged elem mem => ?_, fun id' ts' cs' fs' mem => ?_⟩, fun y hy => ?_⟩
@@ -891,7 +903,7 @@ theorem layoutDescendants_of (e : SuccessfulEntry) (formed : Formed e.pr e.l3 e.
         wv _ (List.mem_filter.mpr ⟨List.mem_cons_self, rfl⟩)
       simp only [NominalDemand.term, typePart, Option.some.injEq, Ty.named.injEq,
         DeclId.program.injEq] at part0
-      obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := part0
+      obtain ⟨⟨rfl, rfl⟩, rfl, rfl, rfl⟩ := part0
       obtain ⟨_, demand0⟩ := requested_source req0
       have scope := PartTypes.scope_of_demand demand0
       have hdecl := demand_decl decls demand0 found

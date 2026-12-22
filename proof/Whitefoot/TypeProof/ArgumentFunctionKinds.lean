@@ -72,7 +72,7 @@ theorem atom_free {a : Argument} {t : Ty} (part : typePart a = some t)
   cases a with
   | nominal d xs =>
     simp only [typePart, Option.some.injEq] at part
-    exact plain _ _ _ part.symm
+    exact plain _ _ _ _ part.symm
   | function => simp [typePart] at part
   | constant c =>
     obtain ⟨_, e⟩ := const_shape sub c rfl

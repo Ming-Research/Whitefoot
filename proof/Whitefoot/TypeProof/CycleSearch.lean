@@ -309,7 +309,7 @@ theorem error_mem {t : Ty} {b : Obstruction} (h : .error b ∈ edges inv t) :
   | some b' =>
     rw [hd] at eq
     have same : b' = b := Except.error.inj eq
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, idx⟩ := decision_some hd
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, idx⟩ := decision_some hd
     rw [← same, idx]
     exact hd
 

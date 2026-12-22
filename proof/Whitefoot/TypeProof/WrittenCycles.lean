@@ -345,7 +345,7 @@ private theorem forwards_named (sc : NameScope) (gi : Nat) (g : Modules.Generic)
 private theorem atom_named {t : Ty} (ht : ∀ i ts cs fs, t ≠ .named i ts cs fs)
     (ha : typePart a = some t) : Named p m a := by
   cases a <;> simp only [typePart, Option.some.injEq, reduceCtorEq] at ha
-  case nominal => exact False.elim (ht _ _ _ ha.symm)
+  case nominal => exact False.elim (ht _ _ _ _ ha.symm)
   all_goals constructor
 
 private theorem expands_named (res : LookupExtendsResolve) {ws : List Modules.TyW}
@@ -355,7 +355,7 @@ private theorem expands_named (res : LookupExtendsResolve) {ws : List Modules.Ty
   | append _ _ _ _ _ _ _ _ _ ih it => exact ih.append it
   | const => exact ArgsFrom.singleton (.constant _)
   | atom _ _ _ _ _ _ _ _ ht ha => exact ArgsFrom.singleton (atom_named ht ha)
-  | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ he _ ih =>
+  | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ _ he _ ih =>
     exact ArgsFrom.singleton (.nominal (nominal_from res he) ih)
   | formal => exact ArgsFrom.singleton (.fnParam _)
   | function _ _ _ _ _ _ _ _ _ _ ht hr _ _ _ ih =>

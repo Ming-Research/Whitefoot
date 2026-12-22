@@ -123,7 +123,7 @@ theorem layoutStep_applied (decls : Declarations inv) (ok : Applied inv t ∧ Sc
 private theorem fields_layout {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (cell : (rowOf inv (.named d ts cs fs)).layout = .fieldsInSequence ∨
       (rowOf inv (.named d ts cs fs)).layout = .tagThenPayloads) :
-    layoutStepTys inv (.named d ts cs fs) = declFieldTys inv (.named d ts cs fs) ts cs := by
+    layoutStepTys inv (.named d ts cs fs) = declFieldTys inv (.named d ts cs fs) ts cs fs := by
   have parts := field_parts inv _ cell
   rcases cell with e | e <;> simp only [layoutStepTys, e] <;>
     rcases parts with q | q <;> simp only [ownedStepTys, q, partsStepTys]
@@ -451,26 +451,33 @@ theorem descends_lift (decls : Declarations inv) {x : Ty} {σ : List Ty} {ρ : L
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
 
 theorem formal_root {id : DeclId} {d : Decl} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
-    (found : inv.find? id = some d) (ht : ts.length = d.tparams.length) (hc : cs.length = d.cparams) :
+    (found : inv.find? id = some d) (ht : ts.length = d.tparams.length) (hc : cs.length = d.cparams)
+    (hf : fs.length = d.fparams) :
     (Applied inv (ownInstance id d) ∧ Scoped ts.length cs.length (ownInstance id d)) ∧
       (ownInstance id d).subst ts cs fs = .named id ts cs fs := by
   unfold ownInstance
-  rw [← ht, ← hc]
+  rw [← ht, ← hc, ← hf]
   refine ⟨⟨?_, ?_⟩, ?_⟩
   · rw [applied_named]
-    refine ⟨⟨d, found, by simpa using ht, .inl (by simpa using hc)⟩, ?_⟩
-    intro x hx
-    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hx
-    simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
+    refine ⟨⟨d, found, by simpa using ht, .inl (by simpa using hc), by simpa using hf⟩, ?_, ?_⟩
+    · intro x hx
+      obtain ⟨j, _, rfl⟩ := List.mem_map.mp hx
+      simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
+    · intro g hg
+      obtain ⟨j, _, rfl⟩ := List.mem_map.mp hg
+      simp [AppliedFn]
   · rw [scoped_named]
-    constructor
+    refine ⟨?_, ?_, ?_⟩
     · intro x hx
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
       simpa [Scoped, Ty.paramsIn, Ty.withArgs, Ty.fnArgs] using List.mem_range.mp hj
     · intro x hx
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
       exact List.mem_range.mp hj
-  · rw [Ty.subst, (vars_subst ts cs fs).1, (vars_subst ts cs fs).2]
+    · intro g hg
+      obtain ⟨j, _, rfl⟩ := List.mem_map.mp hg
+      simp [ScopedFn]
+  · rw [Ty.subst, (vars_subst ts cs fs).1, (vars_subst ts cs fs).2.1, (vars_subst ts cs fs).2.2]
 
 /-- A program declaration of the inventory is one of the program's
 nominals. -/
@@ -489,12 +496,12 @@ theorem program_case (decls : Declarations (Inventory.ofProgram pr l3 p))
     (below : ∀ x ∈ ts, Recurs (Inventory.ofProgram pr l3 p) x → OpenLayoutCycle pr l3 p)
     (cyc : Recurs (Inventory.ofProgram pr l3 p) (.named (.program m name) ts cs fs)) :
     OpenLayoutCycle pr l3 p := by
-  obtain ⟨d, found, ht, hc⟩ := arity
+  obtain ⟨d, found, ht, hc, hf⟩ := arity
   have consts : cs.length = d.cparams := by
     rcases hc with eq | ⟨_, r, _, e, _⟩
     · exact eq
     · cases e
-  obtain ⟨okO, back⟩ := formal_root found ht consts
+  obtain ⟨okO, back⟩ := formal_root found ht consts hf
   obtain ⟨u, path, loop⟩ := cyc
   rw [← back] at path
   obtain ⟨v, hv, same | ⟨j, rfl, rest⟩⟩ := layoutReach_subst decls okO ts cs fs path
@@ -532,7 +539,7 @@ theorem open_of_recurs (decls : Declarations (Inventory.ofProgram pr l3 p))
   induction t using tyInduction with
   | named i ts cs fs ih =>
     intro ok cyc
-    obtain ⟨arity, args⟩ := applied_named.mp ok
+    obtain ⟨arity, args, _⟩ := applied_named.mp ok
     by_cases own : ∃ m name, i = .program m name
     · obtain ⟨m, name, rfl⟩ := own
       exact program_case decls finite arity (fun x hx => ih x hx (args x hx)) cyc

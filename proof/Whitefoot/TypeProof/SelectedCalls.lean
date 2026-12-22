@@ -18,7 +18,7 @@ variable {u : BoundUnit} {sc : NameScope} {pt : Point} {s : Site} {a : Argument}
 private theorem atom {t : Ty} (hn : ∀ d ts cs fs, t ≠ .named d ts cs fs) (he : typePart a = some t) :
     Covered u a := by
   cases a <;> simp [typePart] at he
-  case nominal d xs => exact False.elim (hn _ _ _ he.symm)
+  case nominal d xs => exact False.elim (hn _ _ _ _ he.symm)
   all_goals constructor
 
 private theorem expansion {ws : List TyW} {xs : List Argument} (h : Expands sc pt s ws xs) :

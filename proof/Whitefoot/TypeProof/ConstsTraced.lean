@@ -195,7 +195,7 @@ theorem atom_top {ty : Ty} {a : Argument} {t : CArg} (notNamed : ∀ d ts cs fas
   | self => simp [typePart] at part
   | nominal d xs _ _ _ _ =>
     simp only [typePart, Option.some.injEq] at part
-    exact notNamed _ _ _ part.symm
+    exact notNamed _ _ _ _ part.symm
   | function => simp [typePart] at part
 
 /-! ## Reading prefix items

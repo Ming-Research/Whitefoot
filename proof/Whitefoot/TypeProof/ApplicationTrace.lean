@@ -256,7 +256,7 @@ private theorem sources (read : Expands sc pt site ws xs) : Sources sc pt ws xs 
     refine singleton (.atom _ _ _ _ _ _ plain elaborated ne part) ?_ ?_
     · intro _ _ _ _ _ _ _ _ _ _ _ _ path
       cases a <;> simp only [typePart] at part <;> try contradiction
-      all_goals first | (cases part; exact (ne _ _ _ rfl).elim) | cases path
+      all_goals first | (cases part; exact (ne _ _ _ _ rfl).elim) | cases path
     · intro q eq r b
       rw [plain q 0 [] eq]
       intro h; cases h

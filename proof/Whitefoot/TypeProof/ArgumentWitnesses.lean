@@ -119,7 +119,9 @@ theorem Readers.witnesses (r : Readers sc) : ExpansionWitnesses sc := by
     · obtain ⟨xs, tr, element⟩ := r.row mem
       refine ⟨xs, tr.read, ?_, fun _ => tr.tracks⟩
       intro u ok
-      obtain ⟨a, t, rfl, part, _⟩ := element _ (elab_strip ok)
+      have shape := elab_strip ok
+      rw [strip_run] at shape
+      obtain ⟨a, t, rfl, part, _⟩ := element _ shape
       obtain ⟨_, _, _, items, _, _, ys, _, _, _, _, body, _, inner, one⟩ := elab_paged ok
       have same := expands_functional tr.read (body ▸ inner)
       subst same

@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.ElaboratedShapes
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.Sources
 
@@ -34,33 +35,33 @@ private def fixedHead (n : Nat) : Ty → Bool
   | .param j => decide (j < n)
   | .int b s => b == 64 && !s
   | .named id ts cs fs =>
-    cs.isEmpty && ((Inventory.of []).find? id).any fun d =>
-      ts.length == d.tparams.length && d.cparams == 0
+    (cs.isEmpty && fs.isEmpty) && ((Inventory.of []).find? id).any fun d =>
+      ts.length == d.tparams.length && (d.cparams == 0 && d.fparams == 0)
   | _ => false
 
 private theorem fixed_type {n c : Nat} (t : Ty)
     (ok : ∀ x ∈ t.withArgs, fixedHead n x = true) :
-    Applied (Inventory.ofProgram pr l3 p) t ∧ Scoped n c t := by
+    Applied (Inventory.ofProgram pr l3 p) t ∧ Scoped n c t ∧ t.fnParams = [] := by
   induction t using tyInduction with
   | float | unit | run => exact (Bool.false_ne_true (ok _ List.mem_cons_self)).elim
   | param j =>
     have lt : j < n := of_decide_eq_true (ok _ List.mem_cons_self)
-    simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, lt]
+    simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, Ty.fnParams, lt]
   | int b s =>
     have head := ok _ List.mem_cons_self
     simp [fixedHead] at head
     obtain ⟨rfl, rfl⟩ := head
     have prim : primTy (Ty.int 64 false).text = some (.int 64 false) := by rfl
-    simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, prim]
+    simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, Ty.fnParams, prim]
   | named id ts cs fs ih =>
     have head := ok _ List.mem_cons_self
     simp only [fixedHead, Bool.and_eq_true, List.isEmpty_iff] at head
-    obtain ⟨rfl, h⟩ := head
+    obtain ⟨⟨rfl, rfl⟩, h⟩ := head
     cases get : (Inventory.of []).find? id with
     | none => rw [get] at h; contradiction
     | some d =>
       rw [get] at h
-      change (ts.length == d.tparams.length && d.cparams == 0) = true at h
+      change (ts.length == d.tparams.length && (d.cparams == 0 && d.fparams == 0)) = true at h
       have children (u : Ty) (hu : u ∈ ts) : ∀ x ∈ u.withArgs, fixedHead n x = true := by
         intro x hx
         apply ok
@@ -69,18 +70,27 @@ private theorem fixed_type {n c : Nat} (t : Ty)
       have parts (u : Ty) (hu : u ∈ ts) :=
         ih u hu (children u hu)
       simp only [Bool.and_eq_true] at h
-      obtain ⟨ht, hc⟩ := h
+      obtain ⟨ht, hc, hf⟩ := h
       rw [applied_named, scoped_named]
-      exact ⟨⟨⟨d, fixed_find get, eq_of_beq ht, .inl (eq_of_beq hc).symm⟩,
-        fun u hu => (parts u hu).1⟩, fun u hu => (parts u hu).2, by simp⟩
+      refine ⟨⟨⟨d, fixed_find get, eq_of_beq ht, .inl (eq_of_beq hc).symm, (eq_of_beq hf).symm⟩,
+        fun u hu => (parts u hu).1, by simp⟩, ⟨fun u hu => (parts u hu).2.1, by simp, by simp⟩, ?_⟩
+      apply List.eq_nil_iff_forall_not_mem.mpr
+      intro k hk
+      rcases mem_fnParams_named.mp hk with ⟨u, hu, inside⟩ | ⟨_, no, _⟩
+      · rw [(parts u hu).2.2] at inside
+        cases inside
+      · cases no
 
 theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
     (hd : (id, d) ∈ Prelude.decls ++ Host.decls) (hf : f ∈ d.allFields) :
-    Applied (Inventory.ofProgram pr l3 p) f.ty ∧ Scoped d.tparams.length d.cparams f.ty := by
+    Applied (Inventory.ofProgram pr l3 p) f.ty ∧ Scoped d.tparams.length d.cparams f.ty ∧
+      ∀ k ∈ f.ty.fnParams, k < d.fparams := by
   have table : (Prelude.decls ++ Host.decls).all (fun row =>
       row.2.allFields.all fun x => x.ty.withArgs.all (fixedHead row.2.tparams.length)) = true := by
     rfl
-  exact fixed_type f.ty (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp table _ hd) _ hf))
+  obtain ⟨app, scope, none⟩ := fixed_type (pr := pr) (l3 := l3) (p := p) (c := d.cparams) f.ty
+    (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp table _ hd) _ hf))
+  exact ⟨app, scope, fun k hk => by rw [none] at hk; cases hk⟩
 
 /-! ## Local type parameters -/
 
@@ -220,6 +230,33 @@ theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDec
 
 /-! ## Written fields -/
 
+/-- A header has a function parameter at each index its kinds admit. -/
+theorem fn_bound {ks : List Kind} {k : Nat} (h : (ordinal? ks .fn k).isSome = true) :
+    k < ks.count .fn := by
+  unfold ordinal? at h
+  rw [Option.isSome_map] at h
+  obtain ⟨p, hit⟩ := Option.isSome_iff_exists.mp h
+  have test := List.find?_some hit
+  obtain ⟨⟨kind, i⟩, mem, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some hit)
+  simp only [Bool.and_eq_true, beq_iff_eq] at test
+  obtain ⟨rfl, rfl⟩ := test
+  have get := List.mem_zipIdx_iff_getElem?.mp mem
+  obtain ⟨lt, at_i⟩ := List.getElem?_eq_some_iff.mp get
+  have split := List.take_append_drop i ks
+  have rest : ks.drop i = .fn :: ks.drop (i + 1) := by
+    rw [List.drop_eq_getElem_cons lt]
+    exact congrArg (· :: _) at_i
+  have count := congrArg (List.count Kind.fn) split
+  rw [rest, List.count_append, List.count_cons_self] at count
+  omega
+
+/-- A projected type names only function parameters of the header. -/
+theorem fnParams_bound {sc : NameScope} {a : Argument} {t : Ty} (full : Projectable sc a)
+    (part : typePart a = some t) : ∀ k ∈ t.fnParams, k < (header sc).count .fn := fun k hk =>
+  fn_bound (by
+    have ok : fullArgument sc (header sc) (.fnParam k) = true := full _ ((PartTypes.part_fnParam a k).1 t part hk)
+    rwa [fullArgument] at ok)
+
 /-- At a field's head elaboration reads a type, even when its spelling
 can also be read as a group in argument position. Handle a local binder
 directly. For a module target the two lookups cannot both succeed. -/
@@ -241,15 +278,18 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
       simp [expandItemAt, read]
       all_goals rfl
     case name q k =>
-      obtain ⟨found, args, get, rfl⟩ := elabTy_name read
+      obtain ⟨found, args, get, head⟩ := elabTy_name read
       cases found with
-      | «local» l => exact .inl ⟨_, rfl, local_index locals valid get⟩
+      | «local» l =>
+        have eq := Except.ok.inj (head.symm.trans (elab_strip read))
+        exact .inl ⟨_, strip_param eq.symm, local_index locals valid get⟩
       | target dst cls =>
         refine .inr ⟨?_, ?_⟩
         · rw [referentItems, get]
           split <;> try rfl
           rename_i eq
           cases eq
+          obtain ⟨u, rfl⟩ := elab_paged_run get read
           exact (value _ _ rfl).elim
         · simp [expandItemAt, ordinary_target get, read]
           all_goals rfl
@@ -261,11 +301,12 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
     (source : SourceFormat sc.p) (args : ArgumentsPass sc.pr sc.l3 sc.p) {x : FieldView} (hx : x ∈ sc.d.fields)
     (item : WrittenItem sc none x.site x.ty) (shape : SourceRecord.typeTokens x.ty = true) :
     ArgumentType (Inventory.ofProgram sc.pr sc.l3 sc.p) (boundsOf sc sc.d)
-      (elaborate sc sc.d).cparams (elabTy! sc none x.ty) := by
+      (elaborate sc sc.d).cparams (elabTy! sc none x.ty) ∧
+      ∀ k ∈ (elabTy! sc none x.ty).fnParams, k < (elaborate sc sc.d).fparams := by
   unfold elabTy!
   cases e : elabTy sc none default x.ty with
   | error =>
-    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
+    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, Ty.fnParams]
   | ok t =>
     have read : elabTy sc none x.site x.ty = .ok t := by
       have eq := type_site sc none default x.site x.ty
@@ -276,15 +317,17 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
       rintro b u rfl
       exact noReferenceStored sc _ typed.typing x hx _ read _ List.mem_cons_self b u (same_type _)
     rcases field_item locals valid shape read value with ⟨j, rfl, lt⟩ | ⟨body, single⟩
-    · simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, lt]
+    · simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, Ty.fnArgs, Ty.fnParams, lt]
     obtain ⟨ys, exp, _⟩ := (checks.complete args source.shape).1 none x.site x.ty item
     have whole := exp
     rw [body] at whole
     obtain ⟨a, ha, part⟩ := expanded_type faithful whole single
     have use : Use sc x.site a := .inr (.inr (.inl ⟨none, x.ty, item, ys, exp, ha⟩))
     rw [← header_consts]
-    exact (checks.kinds args).uses.projectedType _ _ use (source.useBindings (sc := sc) valid _ _)
-      _ (.self _) t part
+    have uses := (checks.kinds args).uses
+    have bindings := source.useBindings (sc := sc) valid x.site a
+    refine ⟨uses.projectedType _ _ use bindings _ (.self _) t part, fun k hk => ?_⟩
+    exact fn_bound (uses.projection _ _ (.inr (.inl ⟨none, x.ty, item, ys, exp, ha⟩)) bindings _ ((part_fnParam a k).1 t part hk))
 
 private theorem source_field {enc : Encoding} (faithful : EncodingFaithful enc)
     (lr : LookupByRoleOnly) (source : SourceFormat p)
@@ -296,7 +339,7 @@ private theorem source_field {enc : Encoding} (faithful : EncodingFaithful enc)
     let sc := NameScope.of pr l3 p m file d
     let decl := elaborate sc d
     ∀ f ∈ decl.allFields, Applied (Inventory.ofProgram pr l3 p) f.ty ∧
-      Scoped decl.tparams.length decl.cparams f.ty := by
+      Scoped decl.tparams.length decl.cparams f.ty ∧ ∀ k ∈ f.ty.fnParams, k < decl.fparams := by
   intro sc decl f hf
   have hd : d ∈ (p.view file).decls := by
     obtain ⟨f', _, h⟩ := List.mem_flatMap.mp mem
@@ -313,7 +356,9 @@ private theorem source_field {enc : Encoding} (faithful : EncodingFaithful enc)
   have tokens : SourceRecord.typeTokens x.ty = true :=
     List.all_eq_true.mp shape.2.2.2.1 x hx
   rw [eq]
-  exact written_type (sc := sc) faithful lr rfl valid typed checks source args hx item tokens
+  obtain ⟨⟨app, scope⟩, fns⟩ :=
+    written_type (sc := sc) faithful lr rfl valid typed checks source args hx item tokens
+  exact ⟨app, scope, fns⟩
 
 end Kernel.L3.ModuleFields
 

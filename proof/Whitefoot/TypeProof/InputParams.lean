@@ -200,6 +200,15 @@ theorem binding_params (shape : ∀ f d, d ∈ (q.view f).decls → SourceRecord
 
 /-! ## Fields -/
 
+/-- A type's own type parameters are its shape's. -/
+theorem params_strip (t : Ty) : (strip t).paramsIn = t.paramsIn := by
+  induction t using tyInduction with
+  | named d ts cs fs ih =>
+    rw [strip_named, Ty.paramsIn, Ty.paramsIn, paramsInList_eq, paramsInList_eq, List.flatMap_map]
+    exact InputInventory.flatMap_congr' ih
+  | run b t ih => rw [strip_run, Ty.paramsIn, Ty.paramsIn, ih]
+  | _ => simp only [strip]
+
 /-- A type a declaration of `q` writes names only its own type parameters. -/
 theorem field_params (shape : ∀ f d, d ∈ (q.view f).decls → SourceRecord.shape d = true)
     {sc : NameScope} (hp : sc.p = q) (locals : sc.locals = localsOf sc.d)
@@ -212,10 +221,12 @@ theorem field_params (shape : ∀ f d, d ∈ (q.view f).decls → SourceRecord.s
     simp [Ty.paramsIn] at hi
   | ok t =>
     show ParamsBelow (boundsOf sc sc.d).length t
-    unfold elabTy at e
-    split at e <;> try contradiction
+    have shaped := elab_strip e
+    unfold shapeTy at shaped
+    split at shaped <;> try contradiction
     rename_i ty he
-    cases e
+    unfold ParamsBelow
+    rw [← params_strip t, ← Except.ok.inj shaped]
     simp only [shapeArgs] at he
     obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
     cases e
@@ -249,7 +260,7 @@ theorem fieldParams_ofNominals {pr : Modules.Params} {l3 : L3Params}
   intro id dec hd fld hf i hi
   unfold Inventory.ofNominals at hd
   rcases List.mem_append.mp hd with fixed | own
-  · exact (ModuleFields.fixed_field (pr := pr) (l3 := l3) (p := q) fixed hf).2.1 i hi
+  · exact (ModuleFields.fixed_field (pr := pr) (l3 := l3) (p := q) fixed hf).2.1.1 i hi
   · obtain ⟨⟨n, f, d⟩, src, eq⟩ := List.mem_filterMap.mp own
     dsimp only at eq
     split at eq <;> cases eq

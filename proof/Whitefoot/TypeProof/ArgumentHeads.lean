@@ -173,7 +173,7 @@ theorem emptyKinds {found : Found} {args : List TArg} {as : List Kind} {a : Argu
     | target t cls =>
       cases t with
       | module | variant => exact .inl rfl
-      | decl => exact (atom _ _ _ rfl).elim
+      | decl => exact (atom _ _ _ _ rfl).elim
       | prelude name dom =>
         by_cases run : name = "Run"
         · subst name
@@ -181,7 +181,7 @@ theorem emptyKinds {found : Found} {args : List TArg} {as : List Kind} {a : Argu
         · apply False.elim
           apply atom (.prelude name)
             (args.filterMap fun | .ty t => some t | _ => none)
-            (args.filterMap fun | .c c => some c | _ => none)
+            (args.filterMap fun | .c c => some c | _ => none) []
           simp [namedTy]
           constructor <;> apply congrArg (fun f => args.filterMap f) <;> funext x <;> cases x <;> rfl
   cases as with

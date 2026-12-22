@@ -980,7 +980,7 @@ private theorem single_of (e : Expands sc pt s items xs) :
       exact plain q k ts head
     · rintro c rfl
       cases part
-  | nominal sc pt s q n rest _ _ _ _ _ plain _ _ _ _ =>
+  | nominal sc pt s q n rest _ _ _ _ _ _ plain _ _ _ _ =>
     rintro _ ⟨⟩
     rw [group_site] at plain
     refine .other ?_ (by intro _ h; cases h) (by intro _ h; cases h)
@@ -1055,8 +1055,7 @@ private theorem interface_width (dst : NameScope) (d : DeclView)
   have len := congrArg List.length kinds
   simp only [interfacePositions, List.length_map] at len
   have filled : none ∉ interfacePositions d := by rw [← kinds]; simp
-  unfold expandParams
-  rw [flat_width]
+  rw [expandParams, List.length_map, paramHeads, flat_width]
   · simp [indexed, len]
   · rintro ⟨j, g⟩ mem
     have hg : g ∈ d.header.generics := List.mem_iff_getElem?.mpr ⟨j, indexed_iff.mp mem⟩

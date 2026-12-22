@@ -597,8 +597,8 @@ theorem bool_hasType (own : List (String × Decl)) (b : Bool) :
   have hp : (rowOf (Inventory.of own) (.named (.prelude "Bool") [] [] [])).parts = .payloadFieldsOwned :=
     (congrArg TypeRow.parts (rowOf_bool own)).trans rfl
   cases b
-  · exact HasType.enum_ (.prelude "Bool") [] [] D 0 v0 .nil hf hp (by simp [hvs]) (by rw [h0]; exact .nil)
-  · exact HasType.enum_ (.prelude "Bool") [] [] D 1 v1 .nil hf hp (by simp [hvs]) (by rw [h1]; exact .nil)
+  · exact HasType.enum_ (.prelude "Bool") [] [] [] D 0 v0 .nil hf hp (by simp [hvs]) (by rw [h0]; exact .nil)
+  · exact HasType.enum_ (.prelude "Bool") [] [] [] D 1 v1 .nil hf hp (by simp [hvs]) (by rw [h1]; exact .nil)
 
 /-- Every value of `Bool` at a program's inventory is `false` or `true`. -/
 theorem bool_of_hasType {own : List (String × Decl)} {t : Ty} {x : Owned}
@@ -610,11 +610,11 @@ theorem bool_of_hasType {own : List (String × Decl)} {t : Ty} {x : Owned}
   | int => simp [Ty.bool, Ty.prelude] at ht
   | float => simp [Ty.bool, Ty.prelude] at ht
   | unit => simp [Ty.bool, Ty.prelude] at ht
-  | struct_ _ _ _ _ _ _ hp _ => rw [hr] at hp; simp [Rows.enum_, Rows.struct_] at hp
-  | fieldless _ _ _ hp _ => rw [hr] at hp; simp [Rows.enum_, Rows.struct_] at hp
+  | struct_ _ _ _ _ _ _ _ hp _ => rw [hr] at hp; simp [Rows.enum_, Rows.struct_] at hp
+  | fieldless _ _ _ _ hp _ => rw [hr] at hp; simp [Rows.enum_, Rows.struct_] at hp
   | enum_ d ts cs fas decl tag v ps hf _ hv hps =>
     simp only [Ty.bool, Ty.prelude, Ty.named.injEq] at ht
-    obtain ⟨rfl, rfl, rfl⟩ := ht
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := ht
     rw [hf'] at hf
     cases hf
     rw [hvs] at hv
@@ -715,9 +715,12 @@ theorem eq_bool_of_beq {t : Ty} (h : (t == Ty.bool) = true) : t = Ty.bool := by
   case named d ts cs fas =>
     cases ts with
     | nil =>
-      first
-        | (simp [Ty.beq, Ty.beqList] at h'; simp_all [Ty.bool, Ty.prelude])
-        | (unfold Ty.beq Ty.beqList at h'; simp_all [Ty.bool, Ty.prelude])
+      cases fas with
+      | cons => simp [Ty.beq, Ty.beqList, FnTy.beqList] at h'
+      | nil =>
+        first
+          | (simp [Ty.beq, Ty.beqList] at h'; simp_all [Ty.bool, Ty.prelude])
+          | (unfold Ty.beq Ty.beqList at h'; simp_all [Ty.bool, Ty.prelude])
     | cons u us =>
       first
         | (simp [Ty.beq, Ty.beqList] at h'; done)

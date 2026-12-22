@@ -338,17 +338,20 @@ private theorem elab_int {sc : NameScope} {w : TyW} {b : Nat} {s : Bool}
           cases hp : primTy kw with
           | none => simp [typeTokens, hp] at tokens
           | some u =>
-            have good : elabTy sc none default [.prim kw] = .ok u := by
+            have good : shapeTy sc none default [.prim kw] = .ok u := by
               first
-                | (simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hp]; done)
-                | (simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hp]; rfl)
-                | (simp [elabTy, shapeArgs, shapeItems, hp]; done)
-                | (simp [elabTy, shapeArgs, shapeItems, hp]; rfl)
-            rw [good] at ok
-            cases ok
+                | (simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hp]; done)
+                | (simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hp]; rfl)
+                | (simp [shapeTy, shapeArgs, shapeItems, hp]; done)
+                | (simp [shapeTy, shapeArgs, shapeItems, hp]; rfl)
+            have same := (elab_atom (by intros; simp) (by intros; simp)).mp ok
+            rw [good] at same
+            cases same
             simp [writtenIntTy, hp]
       | name q k =>
-        obtain ⟨found, args, _, eq⟩ := elabTy_name ok
+        obtain ⟨found, args, _, head⟩ := elabTy_name ok
+        have eq := Except.ok.inj
+          (head.symm.trans ((elab_atom (by intros; simp) (by intros; simp)).mp ok))
         simp only [namedTy] at eq
         split at eq <;> first | cases eq | simp at eq
       | _ => first | (simp [typeTokens] at tokens; done) | cases tokens

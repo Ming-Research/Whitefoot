@@ -404,20 +404,11 @@ theorem referentItems_cov {sc : NameScope} {pt : Point} {s : Site} {t : TyW}
 theorem readTy_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h : Kept pr l3 p m sc)
     (pt : Point) (s : Site) {t : TyW} (shape : Ty) (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :
     readTy (onto (read p m).program sc) pt s t shape = readTy sc pt s t shape := by
-  have single {w : TyW} (c : ∀ x ∈ w, TokCov sc.f (p.view sc.f) x) :
-      FullArguments.read (onto (read p m).program sc) pt s [w] = FullArguments.read sc pt s [w] :=
-    read_onto look fmt sp h (by intro v hv; rw [List.mem_singleton.mp hv]; exact c)
-  have inner {w : TyW} (c : ∀ x ∈ w, TokCov sc.f (p.view sc.f) x) :
-      FullArguments.read (onto (read p m).program sc) pt s
-          (referentItems (onto (read p m).program sc) pt s w) =
-        FullArguments.read sc pt s (referentItems sc pt s w) := by
-    rw [referentItems_onto look h pt s c]
+  refine readTy_congr (fun w => ∀ x ∈ w, TokCov sc.f (p.view sc.f) x)
+    (fun _ c x hx => c x (List.mem_cons_of_mem _ hx)) (fun w c => ?_) (fun w c => ?_) t shape cov
+  · exact read_onto look fmt sp h (by intro v hv; rw [List.mem_singleton.mp hv]; exact c)
+  · rw [referentItems_onto look h pt s c]
     exact read_onto look fmt sp h (referentItems_cov c)
-  induction t generalizing shape with
-  | nil => cases shape <;> simp only [readTy, single cov, inner cov]
-  | cons tok rest ih =>
-    have more := fun e => ih e fun x hx => cov x (List.mem_cons_of_mem _ hx)
-    cases tok <;> cases shape <;> simp only [readTy, single cov, inner cov, more]
 
 theorem ty_onto (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
     (s : Modules.Site) {t : Modules.TyW} (cov : ∀ x ∈ t, TokCov sc.f (p.view sc.f) x) :

@@ -451,18 +451,17 @@ theorem head_covered {f : FileId} {r : Modules.RecordView} {q : Modules.Path} {k
 /-! ## Expanded parameters -/
 
 omit look in
-/-- The name of a function parameter, the one part of an expanded
-parameter that reads no elaborated type. -/
-def paramName : XParam → Option String
+/-- The name of a function parameter in an expanded generic list. -/
+def headName : ParamHead → Option String
   | .fn n _ => some n
   | _ => none
 
-/-- A kept scope expands its own header to parameters of the same kinds and
-function names. Only const parameter types are elaborated, in the scope. -/
-theorem params_onto {sc : NameScope} (h : Kept pr l3 p m sc) {gs : List Generic}
+/-- A kept scope expands its own header to function parameters of the same
+names. -/
+theorem heads_onto {sc : NameScope} (h : Kept pr l3 p m sc) {gs : List Generic}
     (sub : ∀ g ∈ gs, g ∈ sc.d.header.generics) :
-    (expandParams (onto (read p m).program sc) gs).map paramName = (expandParams sc gs).map paramName := by
-  unfold expandParams
+    (paramHeads (onto (read p m).program sc) gs).map headName = (paramHeads sc gs).map headName := by
+  unfold paramHeads
   have mem : ∀ x ∈ Modules.indexed gs, x.2 ∈ sc.d.header.generics := fun x hx => sub _ (indexed_mem hx)
   generalize Modules.indexed gs = xs at mem ⊢
   induction xs with
@@ -496,8 +495,8 @@ theorem params_onto {sc : NameScope} (h : Kept pr l3 p m sc) {gs : List Generic}
       · simp only [hc, Bool.false_eq_true, ↓reduceIte]
 
 omit look in
-private theorem filterMap_names {g : XParam → Option String} (hg : ∀ x, g x = paramName x) :
-    ∀ {l₁ l₂ : List XParam}, l₁.map paramName = l₂.map paramName → l₁.filterMap g = l₂.filterMap g
+private theorem filterMap_names {g : ParamHead → Option String} (hg : ∀ x, g x = headName x) :
+    ∀ {l₁ l₂ : List ParamHead}, l₁.map headName = l₂.map headName → l₁.filterMap g = l₂.filterMap g
   | [], [], _ => rfl
   | x :: xs, y :: ys, e => by
     simp only [List.map_cons, List.cons.injEq] at e
@@ -508,7 +507,7 @@ private theorem filterMap_names {g : XParam → Option String} (hg : ∀ x, g x 
 theorem fnBinders_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
     fnBinders (onto (read p m).program sc) = fnBinders sc := by
   unfold fnBinders
-  exact filterMap_names (fun x => by cases x <;> rfl) (params_onto look h (fun _ hg => hg))
+  exact filterMap_names (fun x => by cases x <;> rfl) (heads_onto look h (fun _ hg => hg))
 
 theorem forwardedArgs_onto {sc : NameScope} (h : Kept pr l3 p m sc) (gi : Nat) (g : Generic) :
     forwardedArgs (onto (read p m).program sc) gi g = forwardedArgs sc gi g := by

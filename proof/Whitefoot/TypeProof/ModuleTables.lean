@@ -61,7 +61,7 @@ theorem modifierOf_eq : a.modifierOf t = b.modifierOf t := by
   rw [declOf_eq h]
 
 theorem declFieldTys_eq (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
-    declFieldTys a t ts cs fs = declFieldTys b t ts cs := by
+    declFieldTys a t ts cs fs = declFieldTys b t ts cs fs := by
   unfold declFieldTys
   rw [declOf_eq h]
 
@@ -557,17 +557,17 @@ theorem sumTy_eq (P : Follow) (hit : ∀ t, Head a b t → P.hitAt a t = P.hitAt
   induction t using tyInduction with
   | int bits s =>
     intro _
-    rw [sumTy, sumTy, hit (.int bits s) (fun _ _ _ x => by cases x)]
+    rw [sumTy, sumTy, hit (.int bits s) (fun _ _ _ _ x => by cases x)]
   | float bits =>
     intro _
-    rw [sumTy, sumTy, hit (.float bits) (fun _ _ _ x => by cases x)]
+    rw [sumTy, sumTy, hit (.float bits) (fun _ _ _ _ x => by cases x)]
   | unit =>
     intro _
-    rw [sumTy, sumTy, hit .unit (fun _ _ _ x => by cases x)]
+    rw [sumTy, sumTy, hit .unit (fun _ _ _ _ x => by cases x)]
   | param j => intro _; rw [sumTy, sumTy]
   | run p e _ =>
     intro _
-    rw [sumTy, sumTy, hit (.run p e) (fun _ _ _ x => by cases x)]
+    rw [sumTy, sumTy, hit (.run p e) (fun _ _ _ _ x => by cases x)]
   | named d ts cs fs ih =>
     intro ht
     obtain ⟨hd, args⟩ := known_named.mp ht
@@ -665,23 +665,23 @@ theorem placeSums_eq {S T : PlaceTable} (same : ∀ i c, rel i → S.get (i, c) 
   | int bits s =>
     intro _
     have own : ownPlaceSum a (.int bits s) = ownPlaceSum b (.int bits s) :=
-      funext (ownPlaceSum_eq (t := .int bits s) (fun _ _ _ x => by cases x))
+      funext (ownPlaceSum_eq (t := .int bits s) (fun _ _ _ _ x => by cases x))
     rw [placeSums, placeSums, own]
   | float bits =>
     intro _
     have own : ownPlaceSum a (.float bits) = ownPlaceSum b (.float bits) :=
-      funext (ownPlaceSum_eq (t := .float bits) (fun _ _ _ x => by cases x))
+      funext (ownPlaceSum_eq (t := .float bits) (fun _ _ _ _ x => by cases x))
     rw [placeSums, placeSums, own]
   | unit =>
     intro _
     have own : ownPlaceSum a .unit = ownPlaceSum b .unit :=
-      funext (ownPlaceSum_eq (t := .unit) (fun _ _ _ x => by cases x))
+      funext (ownPlaceSum_eq (t := .unit) (fun _ _ _ _ x => by cases x))
     rw [placeSums, placeSums, own]
   | param j => intro _; rw [placeSums, placeSums]
   | run p e _ =>
     intro _
     have own : ownPlaceSum a (.run p e) = ownPlaceSum b (.run p e) :=
-      funext (ownPlaceSum_eq (t := .run p e) (fun _ _ _ x => by cases x))
+      funext (ownPlaceSum_eq (t := .run p e) (fun _ _ _ _ x => by cases x))
     rw [placeSums, placeSums, own]
   | named d ts cs fs ih =>
     intro ht

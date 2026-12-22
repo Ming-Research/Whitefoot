@@ -249,7 +249,7 @@ private theorem paired_steps (col : Column P) (decls : Declarations inv)
     (len : cs.length = ds.length) :
     Steps inv ts cs ds fs gs d.cparams (P.steps inv (.named id ts cs fs))
       (P.steps inv (.named id (params ts.length) ds gs)) := by
-  have row := row_length inv id ts (params ts.length) len
+  have row := row_length inv id ts (params ts.length) (fs := fs) (gs := gs) len
   have owned : Steps inv ts cs ds fs gs d.cparams (ownedStepTys inv (.named id ts cs fs))
       (ownedStepTys inv (.named id (params ts.length) ds gs)) := by
     have fields : Steps inv ts cs ds fs gs d.cparams (declFieldTys inv (.named id ts cs fs) ts cs fs)
@@ -301,7 +301,7 @@ private def grants (P : Follow) (ctx : List Bound) (j : Nat) : Prop :=
 private theorem same_hit (col : Column P) (inv : Inventory) (id : DeclId) (ts us : List Ty)
     {cs ds : List CArg} {fs gs : List FnTy} (len : cs.length = ds.length) :
     P.hitAt inv (.named id ts cs fs) = P.hitAt inv (.named id us ds gs) := by
-  have row := row_length inv id ts us len
+  have row := row_length inv id ts us (fs := fs) (gs := gs) len
   simp only [Column, List.mem_cons, List.not_mem_nil, or_false] at col
   rcases col with rfl | rfl | rfl | rfl | rfl <;>
     simp only [copyFollow, dropFollow, eqFollow, constFollow, layoutFollow, copyLocal, dropLocal, eqLocal,
@@ -342,7 +342,8 @@ private theorem uniform_round (col : Column P) (decls : Declarations inv) (same 
       (gs := fnParams d.fparams) col decls hd n length
     rw [round_at h hd, round_at (iff.mp h) hd]
     simp only [n] at right
-    rw [same_hit col inv id _ (params d.tparams.length) length, left, right]
+    rw [same_hit col inv id _ (params d.tparams.length) (fs := fnParams d.fparams)
+      (gs := fnParams d.fparams) length, left, right]
     simp only [all_map, eval_params col same]
   · have k := mt iff.mpr h
     unfold round
@@ -363,7 +364,8 @@ private theorem unfold_key (col : Column P) (decls : Declarations inv) (same : U
   obtain ⟨us, ok, actual, formal⟩ := paired_steps (gs := fnParams d.fparams) col decls hd n len
   refine ⟨us, d.cparams, ok, actual, ?_⟩
   intro G
-  rw [round_at mem hd, ← n, ← same_hit col inv id ts (params ts.length) len, formal]
+  rw [round_at mem hd, ← n, ← same_hit col inv id ts (params ts.length) (fs := fs)
+    (gs := fnParams d.fparams) len, formal]
   simp only [all_map, eval_params col same]
 
 /-! ## No iterate rejects a type satisfying the reachability condition -/

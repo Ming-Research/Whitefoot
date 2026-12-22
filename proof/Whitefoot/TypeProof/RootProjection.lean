@@ -30,16 +30,16 @@ theorem Closed.arg (h : Closed e (.named id ts cs fs)) (ht : t ∈ ts) : Closed 
     rw [Ty.withArgs, withArgsList_eq]
     exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨t, ht, hu⟩)
   obtain ⟨⟨app, scope, runs, lits⟩, asks⟩ := h
-  exact ⟨⟨(applied_named.mp app).2 _ ht, (scoped_named.mp scope).1 _ ht,
+  exact ⟨⟨(applied_named.mp app).2.1 _ ht, (scoped_named.mp scope).1 _ ht,
     fun b u mem => runs b u (sub _ mem), fun d us vs mem => lits d us vs (sub _ mem)⟩,
-    fun m n us vs mem => asks m n us vs (sub _ mem)⟩
+    fun m n us vs gs mem => asks m n us vs gs (sub _ mem)⟩
 
 theorem Closed.named (arity : Arity e.inv id ts cs fs) (tys : ∀ u ∈ ts, Closed e u)
-    (lits : ∀ a ∈ cs, ∃ n, a = .lit n)
+    (lits : ∀ a ∈ cs, ∃ n, a = .lit n) (fns : ∀ g ∈ fs, AppliedFn e.inv g ∧ ScopedFn 0 0 g)
     (top : ∀ m n, id = .program m n → Witness e (.named id ts cs fs)) :
     Closed e (.named id ts cs fs) := by
-  refine ⟨⟨applied_named.mpr ⟨arity, fun u hu => (tys u hu).concrete.1⟩,
-    scoped_named.mpr ⟨fun u hu => (tys u hu).concrete.2.1, ?_⟩, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨applied_named.mpr ⟨arity, fun u hu => (tys u hu).concrete.1, fun g hg => (fns g hg).1⟩,
+    scoped_named.mpr ⟨fun u hu => (tys u hu).concrete.2.1, ?_, fun g hg => (fns g hg).2⟩, ?_, ?_⟩, ?_⟩
   · intro a ha
     obtain ⟨n, rfl⟩ := lits a ha
     trivial
@@ -91,14 +91,14 @@ theorem Source.project (src : Source e b) (proj : typePart b = some t)
   | param j => exact (Nat.not_lt_zero j (scope.1 j (by simp [Ty.paramsIn]))).elim
   | run => cases b <;> simp [typePart] at proj
   | named d us ds gs ih =>
-    have head : ∃ xs, b = .nominal d xs ∧ us = typeParts xs ∧ ds = constants xs := by
+    have head : ∃ xs, b = .nominal d xs ∧ us = typeParts xs ∧ ds = constants xs ∧ gs = fnParts xs := by
       cases b <;> simp [typePart] at proj
-      obtain ⟨rfl, rfl, rfl⟩ := proj
-      exact ⟨_, rfl, rfl, rfl⟩
-    obtain ⟨xs, rfl, rfl, rfl⟩ := head
-    obtain ⟨arity, apps⟩ := applied_named.mp app
-    obtain ⟨scopes, consts⟩ := scoped_named.mp scope
-    refine Closed.named arity ?_ ?_ ?_
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := proj
+      exact ⟨_, rfl, rfl, rfl, rfl⟩
+    obtain ⟨xs, rfl, rfl, rfl, rfl⟩ := head
+    obtain ⟨arity, apps, fapps⟩ := applied_named.mp app
+    obtain ⟨scopes, consts, fscopes⟩ := scoped_named.mp scope
+    refine Closed.named arity ?_ ?_ (fun g hg => ⟨fapps g hg, fscopes g hg⟩) ?_
     · intro u hu
       obtain ⟨x, hx, eq⟩ := PartTypes.mem_typeParts hu
       exact ih u hu (src.part (.nominal d xs x x hx (.self x))) eq (apps u hu) (scopes u hu)
@@ -121,8 +121,8 @@ theorem atInstance_domain (reach : e.reaches i) (kinds : i.args.map Argument.kin
     exact PartTypes.header_types sc
   have scope := h.2
   rw [← nt, ← const_length kinds] at scope
-  exact ⟨h.1.subst applied _, scope.subst (types_scoped i.args closed)
-    (constants_scoped closed)⟩
+  exact ⟨h.1.subst (fun t ht => applied t (key_mem ht)) _ (functions_applied i.args applied),
+    scope.subst (types_scoped i.args closed) (constants_scoped closed) (functions_scoped i.args closed)⟩
 
 theorem Source.atInstance (ea : ExpandedArguments) (src : Source e b)
     (reach : e.reaches i) (kinds : i.args.map Argument.kind = header sc)
@@ -187,12 +187,13 @@ of the head and without forming a request for it. -/
 theorem subst_parts (law : ArgumentSubstitution) {xs ys zs : List Argument}
     (sub : substituteList xs ys = some zs) :
     typeParts zs = (typeParts ys).map (Ty.subst (typeParts xs) (constants xs) (fnParts xs)) ∧
-      constants zs = (constants ys).map (CArg.subst (constants xs)) := by
+      constants zs = (constants ys).map (CArg.subst (constants xs)) ∧
+      fnParts zs = (fnParts ys).map (FnTy.subst (typeParts xs) (constants xs) (fnParts xs)) := by
   have proj (head : DeclId) := (law xs (.nominal head ys) (.nominal head zs)
     (by simp [substitute, sub])).2
   have eq := proj (.prelude "Box")
-  simp only [typePart, Option.map_some, Ty.subst, substList_eq_map, Option.some.injEq,
-    Ty.named.injEq] at eq
+  simp only [typePart, Option.map_some, Ty.subst, substList_eq_map, fnSubstList_eq_map,
+    Option.some.injEq, Ty.named.injEq] at eq
   exact eq.2
 
 /-! ## Sources at the four reading positions -/
@@ -291,7 +292,7 @@ theorem Facts.programField (facts : Facts e) {m n decl f}
   obtain ⟨a, ⟨j, demand, reach, requested, rfl⟩, part⟩ :=
     parent.requests m n ts cs fs List.mem_cons_self
   simp only [NominalDemand.term, typePart, Option.some.injEq, Ty.named.injEq, DeclId.program.injEq] at part
-  obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := part
+  obtain ⟨⟨rfl, rfl⟩, rfl, rfl, rfl⟩ := part
   obtain ⟨b, src, proj⟩ := facts.requested_field reach requested found mem
   exact src.project proj applied scope
 

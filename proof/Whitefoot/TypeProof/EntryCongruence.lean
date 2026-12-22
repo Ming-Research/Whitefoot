@@ -782,7 +782,7 @@ private theorem sameBind {α β : Type} {f : β → β} {x : TM α} {k l : α �
   rw [postBind, show k = (fun a => post f (l a)) from funext h]
 
 set_option maxHeartbeats 2000000 in
-private theorem bodyEq : bodyTy (inContext es cx) = post (inContext es) (bodyTy cx) := by
+private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyTy cx) := by
   simp only [bodyTy, cxScope, scDecl]
   refine bodyMap es cx _ _ ?_
   rintro ⟨i, ⟨block, kind, site⟩⟩ ⟨c, pending⟩
@@ -795,7 +795,7 @@ private theorem bodyEq : bodyTy (inContext es cx) = post (inContext es) (bodyTy 
 theorem typeDeclEq (inv : Inventory) :
     typeDeclState (inScope es sc) inv =
       ((typeDeclState sc inv).1, inContext es (typeDeclState sc inv).2) := by
-  simp only [typeDeclState, ctxEq, headerFaultsEq, bodyEq]
+  simp only [typeDeclState, ctxEq, headerFaultsEq, bodyTyEq]
   rfl
 
 /-! ## Placement at an instance -/

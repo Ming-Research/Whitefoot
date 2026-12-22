@@ -27,11 +27,11 @@ private theorem named_not_fields {r : TypeRow} (h : namedRow id [] = some r) :
 private theorem field_domain (decls : Declarations inv) (arity : Arity inv id ts cs fs)
     (cell : Fields (rowOf inv (.named id ts cs fs)).parts) :
     ∃ d, inv.find? id = some d ∧ ∀ f ∈ d.allFields,
-      Applied inv f.ty ∧ Scoped ts.length cs.length f.ty := by
-  obtain ⟨d, hd, types, hc⟩ := arity
+      Applied inv f.ty ∧ Scoped ts.length cs.length f.ty ∧ ∀ k ∈ f.ty.fnParams, k < fs.length := by
+  obtain ⟨d, hd, types, hc, hf⟩ := arity
   rcases hc with consts | ⟨rfl, r, s, hr, _⟩
   · refine ⟨d, hd, ?_⟩
-    rw [types, consts]
+    rw [types, consts, hf]
     exact decls.2.2.2 id d (find_mem hd)
   · rw [rowOf, hr] at cell
     exact (named_not_fields hr cell).elim
@@ -52,12 +52,12 @@ theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs fs)) :
   all_goals cases edge
 
 private theorem option_arity (program : ProgramInventory inv) (x : Ty) :
-    Arity inv (.prelude "Option") [x] [] := by
+    Arity inv (.prelude "Option") [x] [] [] := by
   obtain ⟨own, eq⟩ := program
   let d : Decl :=
     { kind := .enum, tparams := [.none],
       variants := [{ name := "None" }, { name := "Some", fields := [{ name := "value", ty := .param 0 }] }] }
-  refine ⟨d, ?_, rfl, .inl rfl⟩
+  refine ⟨d, ?_, rfl, .inl rfl, rfl⟩
   unfold Inventory.find?
   rw [eq]
   rfl
@@ -69,16 +69,16 @@ private theorem step_applied (decls : Declarations inv)
     Applied inv u ∧ Scoped n c u := by
   cases t with
   | named i us ds gs =>
-    obtain ⟨arity, args⟩ := applied_named.mp ok.1
-    obtain ⟨types, consts⟩ := scoped_named.mp ok.2
+    obtain ⟨arity, args, fns⟩ := applied_named.mp ok.1
+    obtain ⟨types, consts, sfns⟩ := scoped_named.mp ok.2
     rcases step_cases edge with ⟨cell, field⟩ | mem | ⟨v, hv, rfl⟩
     · obtain ⟨d, hd, fields⟩ := field_domain decls arity cell
       simp only [declFieldTys, Inventory.declOf, hd] at field
       obtain ⟨f, hf, rfl⟩ := List.mem_map.mp field
-      exact ⟨(fields f hf).1.subst args ds, (fields f hf).2.subst types consts⟩
+      exact ⟨(fields f hf).1.subst args ds fns, (fields f hf).2.1.subst types consts sfns⟩
     · exact ⟨args _ mem, types _ mem⟩
-    · exact ⟨applied_named.mpr ⟨option_arity decls.1 v, by simpa using args v hv⟩,
-        scoped_named.mpr ⟨by simpa using types v hv, by simp⟩⟩
+    · exact ⟨applied_named.mpr ⟨option_arity decls.1 v, by simpa using args v hv, by simp⟩,
+        scoped_named.mpr ⟨by simpa using types v hv, by simp, by simp⟩⟩
   | _ => cases edge
 
 theorem ownedPart_applied (decls : Declarations inv)
@@ -99,11 +99,11 @@ theorem ownedStep_subst (decls : Declarations inv) (ok : Applied inv (.named id 
       rowOf inv (.named id ts cs fs) := by simp only [rowOf, namedRow_map]
   have fields (cell : Fields (rowOf inv (.named id ts cs fs)).parts) :
       declFieldTys inv (.named id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ fs))
-          (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) =
+          (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ fs) =
         (declFieldTys inv (.named id ts cs fs) ts cs fs).map (Ty.subst σ ρ φ) := by
     obtain ⟨d, hd, domain⟩ := field_domain decls (applied_named.mp ok).1 cell
-    simp only [declFieldTys, Inventory.declOf, hd, List.map_map]
-    exact List.map_congr_left fun f hf => (subst_comp σ ρ φ (domain f hf).2).symm
+    simp only [declFieldTys, Inventory.declOf, hd, List.map_map, fnSubstList_eq_map]
+    exact List.map_congr_left fun f hf => (subst_comp σ ρ φ (domain f hf).2.1 (domain f hf).2.2).symm
   simp only [Ty.subst, substList_eq_map, ownedStepTys, row]
   cases e : (rowOf inv (.named id ts cs fs)).parts
   case fieldsOwned => exact fields (.inl e)
@@ -273,7 +273,7 @@ private theorem all_parts (decls : Declarations inv)
     (ok : Applied inv t) : Cover (OwnedPart inv t) := by
   induction t using tyInduction with
   | named i us ds gs ih =>
-    obtain ⟨arity, args⟩ := applied_named.mp ok
+    obtain ⟨arity, args, _⟩ := applied_named.mp ok
     have smaller (x : Ty) (hx : x ∈ us) := ih x hx (args x hx)
     by_cases own : ∃ m name, i = .program m name
     · obtain ⟨m, name, rfl⟩ := own
@@ -501,11 +501,11 @@ private theorem projected_finite (finite : FiniteSet (FieldGenerated pr l3 p)) :
 
 private theorem projected_named (h : Projected pr l3 p (.named id ts cs fs)) :
     ∃ xs, FieldGenerated pr l3 p (.nominal id xs) ∧ Ready pr l3 p (.nominal id xs) ∧
-      ts = typeParts xs ∧ cs = constants xs := by
+      ts = typeParts xs ∧ cs = constants xs ∧ fs = fnParts xs := by
   obtain ⟨a, gen, prepared, eq⟩ := h
   cases a <;> simp [typePart] at eq
-  obtain ⟨rfl, rfl, rfl⟩ := eq
-  exact ⟨_, gen, prepared, rfl, rfl⟩
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := eq
+  exact ⟨_, gen, prepared, rfl, rfl, rfl⟩
 
 theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
     ∃ x ∈ xs, typePart x = some t := by
@@ -518,9 +518,77 @@ theorem mem_typeParts {xs : List Argument} (h : t ∈ typeParts xs) :
     · obtain ⟨x, hx, eq⟩ := ih tail
       exact ⟨x, List.mem_cons_of_mem _ hx, eq⟩
 
+mutual
+/-- A function parameter that a part names is a parameter of the argument. -/
+theorem part_fnParam (a : Argument) (k : Nat) :
+    (∀ t, typePart a = some t → k ∈ t.fnParams → Subterm a (.fnParam k)) ∧
+    ∀ g, fnPart a = some g → k ∈ g.fnParams → Subterm a (.fnParam k) := by
+  cases a with
+  | nominal d ys =>
+    refine ⟨fun t h hk => ?_, fun g h => by simp [fnPart] at h⟩
+    simp only [typePart, Option.some.injEq] at h
+    subst h
+    rcases mem_fnParams_named.mp hk with ⟨t, ht, hk⟩ | ⟨g, hg, hk⟩
+    · obtain ⟨y, hy, sub⟩ := (list_fnParam ys k).1 t ht hk
+      exact .nominal d ys y _ hy sub
+    · obtain ⟨y, hy, sub⟩ := (list_fnParam ys k).2 g hg hk
+      exact .nominal d ys y _ hy sub
+  | function r ys =>
+    refine ⟨fun t h => by simp [typePart] at h, fun g h hk => ?_⟩
+    simp only [fnPart, Option.some.injEq] at h
+    subst h
+    rcases mem_fnParams_fn.mp hk with ⟨t, ht, hk⟩ | ⟨g, hg, hk⟩
+    · obtain ⟨y, hy, sub⟩ := (list_fnParam ys k).1 t ht hk
+      exact .function r ys y _ hy sub
+    · obtain ⟨y, hy, sub⟩ := (list_fnParam ys k).2 g hg hk
+      exact .function r ys y _ hy sub
+  | fnParam j =>
+    refine ⟨fun t h => by simp [typePart] at h, fun g h hk => ?_⟩
+    simp only [fnPart, Option.some.injEq] at h
+    subst h
+    simp only [FnTy.fnParams, List.mem_singleton] at hk
+    subst hk
+    exact .self _
+  | constant _ => simp [typePart, fnPart]
+  | typeParam _ | int _ _ | float _ | unit =>
+    refine ⟨fun t h hk => ?_, fun g h => by simp [fnPart] at h⟩
+    simp only [typePart, Option.some.injEq] at h
+    subst h
+    simp [Ty.fnParams] at hk
+
+theorem list_fnParam (xs : List Argument) (k : Nat) :
+    (∀ t ∈ typeParts xs, k ∈ t.fnParams → ∃ a ∈ xs, Subterm a (.fnParam k)) ∧
+    ∀ g ∈ fnParts xs, k ∈ g.fnParams → ∃ a ∈ xs, Subterm a (.fnParam k) := by
+  cases xs with
+  | nil => simp [typeParts, fnParts]
+  | cons a xs =>
+    refine ⟨fun t ht hk => ?_, fun g hg hk => ?_⟩
+    · rw [typeParts, List.mem_append] at ht
+      rcases ht with head | tail
+      · exact ⟨a, List.mem_cons_self, (part_fnParam a k).1 t (by simpa using head) hk⟩
+      · obtain ⟨x, hx, sub⟩ := (list_fnParam xs k).1 t tail hk
+        exact ⟨x, List.mem_cons_of_mem _ hx, sub⟩
+    · rw [fnParts, List.mem_append] at hg
+      rcases hg with head | tail
+      · exact ⟨a, List.mem_cons_self, (part_fnParam a k).2 g (by simpa using head) hk⟩
+      · obtain ⟨x, hx, sub⟩ := (list_fnParam xs k).2 g tail hk
+        exact ⟨x, List.mem_cons_of_mem _ hx, sub⟩
+end
+
+theorem mem_fnParts {g : FnTy} {xs : List Argument} (h : g ∈ fnParts xs) :
+    ∃ x ∈ xs, fnPart x = some g := by
+  induction xs with
+  | nil => cases h
+  | cons a xs ih =>
+    rw [fnParts, List.mem_append] at h
+    rcases h with head | tail
+    · exact ⟨a, List.mem_cons_self, by simpa using head⟩
+    · obtain ⟨x, hx, eq⟩ := ih tail
+      exact ⟨x, List.mem_cons_of_mem _ hx, eq⟩
+
 private theorem projected_args (h : Projected pr l3 p (.named id ts cs fs)) (mem : t ∈ ts) :
     Projected pr l3 p t := by
-  obtain ⟨xs, gen, prepared, rfl, rfl⟩ := projected_named h
+  obtain ⟨xs, gen, prepared, rfl, rfl, rfl⟩ := projected_named h
   obtain ⟨a, ha, eq⟩ := mem_typeParts mem
   refine ⟨a, .part _ _ gen (.nominal _ _ _ _ ha (.self _)), ?_, eq⟩
   intro m n ys sub
@@ -801,7 +869,7 @@ private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
     (∃ j, elabTy! sc none w = .param j) ∨ ∃ a ∈ ys, typePart a = some (elabTy! sc none w) := by
   unfold elabTy!
   cases e : elabTy sc none default w with
-  | error => exact .inl (fun _ _ => rfl)
+  | error => exact .inl (fun _ _ _ => rfl)
   | ok x =>
     cases x with
     | param j => exact .inr (.inl ⟨j, rfl⟩)
@@ -813,7 +881,7 @@ private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
       refine .inr (.inr (expanded_type faithful exp ?_))
       simp [expandItemAt, ordinary_target get, read]
       all_goals rfl
-    | _ => exact .inl (fun _ _ => rfl)
+    | _ => exact .inl (fun _ _ _ => rfl)
 
 /-! ## Written fields -/
 
@@ -840,7 +908,7 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
     {f : Field} (hf : f ∈ d.allFields) :
     Projected pr l3 p (f.ty.subst ts cs fs) ∨
       ownedStepTys (Inventory.ofProgram pr l3 p) (f.ty.subst ts cs fs) = [] := by
-  obtain ⟨xs, gen, prepared, rfl, rfl⟩ := projected_named h
+  obtain ⟨xs, gen, prepared, rfl, rfl, rfl⟩ := projected_named h
   obtain ⟨sc, src, rfl, kinds⟩ := prepared m name xs (.self _) d found
   obtain ⟨x, _, item, eq⟩ := written_field hf
   have checked : ApplicationChecks sc ∧ sc.pr = pr ∧ sc.l3 = l3 ∧ sc.p = p := by
@@ -855,10 +923,10 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
   rw [eq]
   rcases read_field (inv := Inventory.ofProgram pr l3 p) ea lr hy with
     leaf | ⟨j, param⟩ | ⟨a, ha, part⟩
-  · exact .inr (leaf _ _)
+  · exact .inr (leaf _ _ _)
   · rw [param, Ty.subst]
     by_cases hj : j < (typeParts xs).length
-    · exact .inl (projected_args (id := .program m name) (cs := constants xs)
+    · exact .inl (projected_args (id := .program m name) (cs := constants xs) (fs := fnParts xs)
         ⟨_, gen, prepared, rfl⟩ (getD_mem hj (.param j)))
     · right
       simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt hj),
@@ -891,7 +959,7 @@ theorem partTypesFromFields_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) 
   intro m name us ds gs arity
   obtain ⟨root, ok, gen, eq⟩ := seed ea arity
   refine ⟨root, ok, projected_cover formed.declarations.1 (projected_finite finite) ?_ ?_ gen, eq⟩
-  · exact fun _ _ _ h _ mem => projected_args h mem
-  · exact fun _ _ _ _ _ h hd _ hf => projected_fields ea lr formed h hd hf
+  · exact fun _ _ _ _ h _ mem => projected_args h mem
+  · exact fun _ _ _ _ _ _ h hd _ hf => projected_fields ea lr formed h hd hf
 
 end Kernel

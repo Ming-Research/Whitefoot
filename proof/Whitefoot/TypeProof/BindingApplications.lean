@@ -142,7 +142,7 @@ private theorem supplies_none (h : Expands sc pt s ws xs) (point : pt = none)
         have target : groupTarget sc none sc.d.site q = none := plain q n ts rfl
         simp [suppliesFunction, target]
       | _ => rfl
-  | nominal sc pt s q _ _ _ _ _ _ _ plain _ _ _ _ =>
+  | nominal sc pt s q _ _ _ _ _ _ _ _ plain _ _ _ _ =>
     subst pt
     change groupTarget sc none sc.d.site q = none at plain
     simp [suppliesFunction, plain]

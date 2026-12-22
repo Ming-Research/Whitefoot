@@ -455,9 +455,9 @@ theorem candidates_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.
       simp only [beq_iff_eq, DeclId.program.injEq] at e
       obtain ⟨e1, e2⟩ := e
       subst e1 e2
-      obtain ⟨s'', hs'', ts'', cs'', ho''⟩ := mem_identities.mp (List.contains_iff_mem.mp hcont)
+      obtain ⟨s'', hs'', ts'', cs'', fs'', ho''⟩ := mem_identities.mp (List.contains_iff_mem.mp hcont)
       exact ⟨d, hd, ⟨s, hs, ts, cs, fs, ho, hfv⟩,
-        ⟨s'', hs'', x, ts'', cs'', ho'', (resolution_law _ fv x).mp hx⟩⟩
+        ⟨s'', hs'', x, ts'', cs'', fs'', ho'', (resolution_law _ fv x).mp hx⟩⟩
     · rw [ite_eq_right e] at h
       cases h
 

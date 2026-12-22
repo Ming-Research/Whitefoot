@@ -142,7 +142,7 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding)
     rcases type_cases ty with ⟨d, ts, cs, fs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
     · rcases children.inspect with ⟨args, inner⟩ | ⟨p, k, more, t, mem, plain, okTy, path, bad⟩
       · have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
-          .nominal _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
+          .nominal _ _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
         exact .inl ⟨_, .typeName node inner (.inl ⟨d, rfl⟩)⟩
       · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
           .child ok mem path, .inr ?_⟩

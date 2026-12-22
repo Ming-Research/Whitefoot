@@ -143,6 +143,7 @@ theorem modifierRemovesCapability : ModifierRemovesCapability := by
   let t := ownInstance (.program m n) d
   have cells := nominal_cells inv (.program m n)
     ((List.range d.tparams.length).map Ty.param) ((List.range d.cparams).map CArg.param)
+    ((List.range d.fparams).map FnTy.param)
   have copy : (rowOf inv t).copy = .byParts := cells.1
   have drop : (rowOf inv t).drop = .byParts := cells.2.2.resolve_right (by intro h; cases h)
   have modifier : inv.modifierOf t = d.modifier := by

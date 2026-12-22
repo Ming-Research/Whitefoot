@@ -164,7 +164,7 @@ def LayoutReportsExact : Prop := LayoutReports.Laws
 
 private theorem no_block (fields : LayoutFieldsRetained) {inv : Inventory} (regular : Regular inv)
     {t : Ty} {b : Obstruction} (h : LayoutObstruction inv t b) : False := by
-  obtain ⟨_, id, _, _, d, f, _, _, _, _, get, mem, bad, _⟩ := h
+  obtain ⟨_, id, _, _, _, d, f, _, _, _, _, _, get, mem, bad, _⟩ := h
   rw [fields inv regular id d get f (List.mem_of_getElem? mem)] at bad
   contradiction
 

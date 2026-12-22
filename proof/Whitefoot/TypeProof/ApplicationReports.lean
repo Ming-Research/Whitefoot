@@ -273,7 +273,7 @@ theorem binding_refusal (encoding : ArgumentEncoding) (locals : sc.locals = loca
     obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp scope
     rfl
   let ps := expandParams dst i.header.generics
-  have expected : ps.map kindOf = header dst := by rw [header, decl]
+  have expected : ps.map kindOf = header dst := by rw [header_eq, decl]
   obtain ⟨args, actual, different⟩ := mismatch encoding read expected wrong
   refine ⟨[q.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"],
     additional_mem (.inr (.inl ?_)) (by decide : "FN-3" ≠ "CONST-1")⟩

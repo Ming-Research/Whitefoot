@@ -30,7 +30,7 @@ private theorem held_owned {u : Ty} (held : u ∈ holdingStepTys inv t) :
   · simp at held
   · exact held
 
-private theorem fields_held {d : DeclId} {cs : List CArg} {decl : Decl} {fs : List Field}
+private theorem fields_held {d : DeclId} {cs : List CArg} {fas : List FnTy} {decl : Decl} {fs : List Field}
     (lookup : inv.find? d = some decl)
     (row : (rowOf inv (.named d ts cs fas)).parts = .fieldsOwned ∨
       (rowOf inv (.named d ts cs fas)).parts = .payloadFieldsOwned)

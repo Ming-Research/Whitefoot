@@ -20,8 +20,8 @@ structure Builders (inv : Inventory) (P : Ty → Prop) (C : CArg → Prop) : Pro
   int : ∀ b s, primTy (Ty.int b s).text = some (.int b s) → P (.int b s)
   float : ∀ b, primTy (Ty.float b).text = some (.float b) → P (.float b)
   lit : ∀ n, C (.lit n)
-  named : ∀ id ts cs fs, (∀ m n, id ≠ .program m n) → Arity inv id ts cs fs →
-    (∀ t ∈ ts, P t) → (∀ a ∈ cs, C a) → P (.named id ts cs fs)
+  named : ∀ id ts cs, (∀ m n, id ≠ .program m n) → Arity inv id ts cs [] →
+    (∀ t ∈ ts, P t) → (∀ a ∈ cs, C a) → P (.named id ts cs [])
 
 private theorem agrees {t : Ty} {x : Option Ty} (h : (some t == x) = true) :
     x = some t := by
@@ -53,20 +53,23 @@ private theorem head {id : DeclId} {ts : List Ty} {cs ρ : List CArg} {fs φ : L
     (test : ((inv.find? id).any fun d =>
       ts.length == d.tparams.length &&
       (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&
+      (fs.isEmpty && d.fparams == 0) &&
       cs.all fun
         | .param k => decide (k < ρ.length)
         | .lit n => decide (n < 2 ^ 64)
         | _ => false) = true) (σ : List Ty) :
-    Arity inv id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) ∧
+    fs = [] ∧ Arity inv id (ts.map (Ty.subst σ ρ φ)) (cs.map (CArg.subst ρ)) [] ∧
       ∀ a ∈ cs.map (CArg.subst ρ), C a := by
   cases found : inv.find? id with
   | none => simp [found] at test
   | some d =>
     simp only [found, Option.any_some, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at test
-    refine ⟨⟨d, found, by simpa using test.1.1, ?_⟩, ?_⟩
-    · rcases test.1.2 with n | ⟨empty, form⟩
+    refine ⟨by simpa using test.1.2.1, ⟨d, found, by simpa using test.1.1.1, ?_, ?_⟩, ?_⟩
+    · rcases test.1.1.2 with n | ⟨empty, form⟩
       · exact .inl (by simpa using n)
       · exact .inr ⟨by simp [show cs = [] by simpa using empty], runtime form⟩
+    · rw [test.1.2.2]
+      rfl
     · intro a ha
       obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
       have ok := List.all_eq_true.mp test.2 b hb
@@ -108,7 +111,8 @@ theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg} {φ 
     | program => cases ok
     | prelude n | host n =>
       try dsimp only at ok
-      obtain ⟨arity, consts⟩ := head build.lit args ok σ
+      obtain ⟨none, arity, consts⟩ := head (φ := φ) build.lit args ok σ
+      subst none
       exact build.named _ _ _ (by intro m name eq; cases eq) arity children consts
 
 /-- A prelude or host field has the same restrictions as a result
@@ -140,7 +144,7 @@ private theorem fixed (build : Builders inv P C) (program : ProgramInventory inv
   have closed {t : Ty} (h : resultTemplate inv 0 0 t = true) : P (t.subst [] [] []) :=
     template build (by simp) (by simp) (Nat.le_refl _) h
   have wrap {t : Ty} (v : Ty) (hv : P v) (h : resultTemplate inv 1 0 t = true) :
-      P (t.subst [v] []) :=
+      P (t.subst [v] [] []) :=
     template build (by simpa using hv) (by simp) (Nat.le_refl _) h
   refine ⟨closed (t := Ty.bool) ?_, build.int 32 false rfl,
     fun t h => wrap (t := Ty.result (.param 0) Ty.overflow) t h ?_,

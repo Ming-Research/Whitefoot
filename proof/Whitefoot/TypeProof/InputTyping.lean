@@ -149,6 +149,8 @@ structure CallReads (key : DeclId → Prop) (a b : NameScope) (pt : Point) (c : 
   targs : expandArgs a pt c.site c.targs = expandArgs b pt c.site c.targs
   bare : expandArgs a pt c.site c.bare = expandArgs b pt c.site c.bare
   targsKnown : ∀ xs, (expandArgs b pt c.site c.targs).1 = some xs → ∀ t ∈ XArg.types xs, Known key t
+  targsRead : L3.FullArguments.read a pt c.site c.targs = L3.FullArguments.read b pt c.site c.targs
+  bareRead : L3.FullArguments.read a pt c.site c.bare = L3.FullArguments.read b pt c.site c.bare
   bareKnown : ∀ xs, (expandArgs b pt c.site c.bare).1 = some xs → ∀ t ∈ XArg.types xs, Known key t
 
 /-- The use of a destructuring's type name. -/
@@ -181,6 +183,8 @@ structure Reads (key : DeclId → Prop) (a b : NameScope) (ia ib : Inventory) : 
     namedConstTy a mm nn = namedConstTy b mm nn ∧ ∀ t, namedConstTy b mm nn = some t → Known key t
   written : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → elabTy a pt s w = elabTy b pt s w
   writtenKnown : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → ∀ t, elabTy b pt s w = .ok t → Known key t
+  shapes : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → shapeTy a pt s w = shapeTy b pt s w
+  shapesKnown : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → ∀ t, shapeTy b pt s w = .ok t → Known key t
   header : ∀ x ∈ b.d.header.params, paramMT a x = paramMT b x
   headerKnown : ∀ x ∈ b.d.header.params, KnownMT key (paramMT b x)
   intros : ∀ r, introductions a r = introductions b r
@@ -358,6 +362,14 @@ theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
     · rfl
     · rfl
 
+theorem CallReads.targsFns (C : CallReads key a b pt c) :
+    writtenFns a pt c.site c.targs = writtenFns b pt c.site c.targs := by
+  simp only [writtenFns, C.targsRead]
+
+theorem CallReads.bareFns (C : CallReads key a b pt c) :
+    writtenFns a pt c.site c.bare = writtenFns b pt c.site c.bare := by
+  simp only [writtenFns, C.bareRead]
+
 /-! ## Atoms -/
 
 /-- A literal's suffix is among the declaration's written types. -/
@@ -375,6 +387,33 @@ theorem suffixKnown {w : TyW} {s : Site} (R : Reads key a cx.sc ia cx.inv)
   unfold TCtx.elab
   split
   · exact returnsPure (R.writtenKnown _ _ _ mem _ (by assumption))
+  · exact returnsAfter fun _ => returnsPure True.intro
+  · exact returnsPure True.intro
+
+/-- The type TYPE-8 judges a header or field type by. -/
+theorem formEq (R : Reads key a cx.sc ia cx.inv) {w : TyW} {s : Site}
+    (mem : (pt, w, s) ∈ rawItems cx.sc.d) : (lift a ia cx).form pt s w = cx.form pt s w := by
+  simp only [TCtx.form, formTy, lift_sc, R.written _ _ _ mem, R.shapes _ _ _ mem]
+
+theorem formKnown {w : TyW} {s : Site} (R : Reads key a cx.sc ia cx.inv)
+    (mem : (pt, w, s) ∈ rawItems cx.sc.d) :
+    Returns (cx.form pt s w) (WhenSome (Known key)) := by
+  have known : ∀ t, formTy cx.sc pt s w = .ok t → Known key t := by
+    intro t read
+    unfold formTy at read
+    cases e : elabTy cx.sc pt s w with
+    | ok u =>
+      rw [e] at read
+      cases read
+      exact R.writtenKnown _ _ _ mem _ e
+    | error r =>
+      rw [e] at read
+      cases r with
+      | none => exact R.shapesKnown _ _ _ mem _ read
+      | some => cases read
+  unfold TCtx.form
+  split
+  · exact returnsPure (known _ (by assumption))
   · exact returnsAfter fun _ => returnsPure True.intro
   · exact returnsPure True.intro
 
@@ -565,7 +604,7 @@ theorem sourceSigEq (R : Reads key a cx.sc ia cx.inv) {m : Modules.ModId} {f : M
     {d : Modules.DeclView}
     (S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
       (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
-    sourceSig (lift a ia cx) m f d σ ρ φ = sourceSig cx m f d σ ρ := by
+    sourceSig (lift a ia cx) m f d σ ρ φ = sourceSig cx m f d σ ρ φ := by
   simp only [sourceSig, lift_sc, R.pr, R.l3]
   exact sigMaps S.sig σ ρ φ d.header.row
 
@@ -685,7 +724,7 @@ theorem constructEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.lo
     (ok : key id ∧ L3.constructionHeader a id = L3.constructionHeader cx.sc id) :
     constructionTy (lift a ia cx) pt c id v = constructionTy cx pt c id v := by
   unfold constructionTy
-  simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, ok.2,
+  simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareFns, ok.2,
     checkOperandsEq R L atoms, checkArgsEq R L atoms]
 
 theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Option String}
@@ -759,7 +798,7 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
       simp only [memberEq R ok, lift_sc, R.d, checkArgsEq R L atoms, checkOperandsEq R L atoms]
     | formal g => simp only [lift_sc, R.d, formalEq R ok, checkArgsEq R L atoms]
     | prelude n =>
-      simp only [lift_sc, R.l3, R.pr, R.d, C.targs, checkOperandsEq R L atoms,
+      simp only [lift_sc, R.l3, R.pr, R.d, C.targs, C.targsFns, checkOperandsEq R L atoms,
         checkArgsEq R L atoms]
       repeat' first
         | with_reducible rfl
@@ -771,7 +810,7 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     | source m f d =>
       have S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
           (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
-      simp only [lift_sc, R.l3, R.pr, R.d, S.params, C.targs, checkOperandsEq R L atoms,
+      simp only [lift_sc, R.l3, R.pr, R.d, S.params, C.targs, C.targsFns, checkOperandsEq R L atoms,
         checkArgsEq R L atoms, sourceSigEq R S]
       repeat' first
         | with_reducible rfl
@@ -846,8 +885,7 @@ theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
     | prelude n =>
       dsimp only
       repeat' first
-        | exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
-            (substResults (R.preludeKnown n _ ‹_›) (C.targsKnown _ ‹_›))
+        | exact substResults (R.preludeKnown n _ ‹_›) (C.targsKnown _ ‹_›)
         | exact resultOne known_unit
         | with_reducible refine returnsAfter (fun _ => ?_)
         | with_reducible refine returnsPure ?_
@@ -859,8 +897,7 @@ theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
           (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
       dsimp only
       repeat' first
-        | exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
-            (substResults S.known (C.targsKnown _ ‹_›))
+        | exact substResults S.known (C.targsKnown _ ‹_›)
         | with_reducible refine returnsAfter (fun _ => ?_)
         | with_reducible refine returnsPure ?_
         | exact True.intro
@@ -1431,24 +1468,24 @@ theorem headerFaultsEq (R : Reads key a cx.sc ia cx.inv) :
     bind_both (forIn_congr_mem fun x hx y => ?_) fun _ => ?_
   · have mem := paramMem (List.mem_append_left cx.sc.d.header.results hx)
     try dsimp only
-    rw [elabEq R mem]
-    refine bind_congr' (suffixKnown R mem) fun t kt => ?_
+    rw [formEq R mem]
+    refine bind_congr' (formKnown R mem) fun t kt => ?_
     rcases t with _ | t
     · rfl
     · have kt' : Known key t := kt
       simp only [InputInventory.type8Faults_eq A kt']
   · have mem := paramMem (List.mem_append_right cx.sc.d.header.params hx)
     try dsimp only
-    rw [elabEq R mem]
-    refine bind_congr' (suffixKnown R mem) fun t kt => ?_
+    rw [formEq R mem]
+    refine bind_congr' (formKnown R mem) fun t kt => ?_
     rcases t with _ | t
     · rfl
     · have kt' : Known key t := kt
       simp only [InputInventory.type8Faults_eq A kt']
   · have mem := fieldMem hx
     try dsimp only
-    rw [elabEq R mem]
-    refine bind_congr' (suffixKnown R mem) fun t kt => ?_
+    rw [formEq R mem]
+    refine bind_congr' (formKnown R mem) fun t kt => ?_
     rcases t with _ | t
     · rfl
     · have kt' : Known key t := kt
@@ -1457,7 +1494,7 @@ theorem headerFaultsEq (R : Reads key a cx.sc ia cx.inv) :
       | refine forIn_congr_mem fun root hr y => ?_
       | refine bind_left (forIn_congr_mem fun root hr y => ?_)
     try dsimp only
-    rw [elabEq R (rootMem hr)]
+    rw [formEq R (rootMem hr)]
 
 theorem ctxEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
     TCtx.of a ia = lift a ia (TCtx.of b ib) := by

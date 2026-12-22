@@ -92,7 +92,7 @@ private theorem typed_valid {w : TyW} {children : List TyW → Answer}
       next d ts cs fs q n rest =>
         split
         next vs hv =>
-          exact bind_valid (hc vs) fun _ he => Expands.nominal _ _ _ _ _ _ _ _ _ _ _
+          exact bind_valid (hc vs) fun _ he => Expands.nominal _ _ _ _ _ _ _ _ _ _ _ _
             (hn _ _ _ rfl) hv ht he
         · trivial
       · trivial
@@ -422,7 +422,7 @@ private theorem items_cons (t : Table) (sc : NameScope) (pt : Point) (s : Site) 
 
 private theorem decode_atom {w : TyW} {ty : Ty} {a : Argument}
     (hn : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none)
-    (ht : elabTy sc pt s w = .ok ty) (ha : ∀ d ts cs fs, ty ≠ .named d ts cs fs)
+    (ht : shapeTy sc pt s w = .ok ty) (ha : ∀ d ts cs fs, ty ≠ .named d ts cs fs)
     (hp : typePart a = some ty) : decode sc pt s w = .ready [a] := by
   have eq : typed sc pt s w = .ready [a] := by simp [typed, ht, atom_readback ha hp]
   cases w with
@@ -431,9 +431,9 @@ private theorem decode_atom {w : TyW} {ty : Ty} {a : Argument}
     cases tok with
     | const c =>
       cases rest with
-      | nil => exact (elabTy_const_ne_ok _ _ _ _ _ ht).elim
+      | nil => exact (shapeTy_const_ne_ok _ _ _ _ _ ht).elim
       | cons => exact eq
-    | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
+    | fnArg => exact (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ht).elim
     | name q n => simpa only [decode, named, hn q n rest rfl] using eq
     | _ => exact eq
 

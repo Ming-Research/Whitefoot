@@ -18,6 +18,7 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
       (inv.find? id).any fun d =>
         ts.length == d.tparams.length &&
         (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&
+        (fs.isEmpty && d.fparams == 0) &&
         cs.all fun
           | .param k => decide (k < nc)
           | .lit n => decide (n < 2 ^ 64)
@@ -653,7 +654,8 @@ def ModuleFieldSources : Prop :=
     L3.ArgumentsPass pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
-      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty
+      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty ∧
+        ∀ k ∈ f.ty.fnParams, k < d.fparams
 
 /-- #1269. Module acceptance gives the program's formation, FN-6 and
 regularity. Any definition of a selected entry has an empty header. -/

@@ -70,7 +70,7 @@ theorem rootChecks (verdicts : ModuleVerdictSources) (e : SuccessfulEntry) : Roo
   obtain ⟨_, atScope⟩ := functionReadback passed.source decls e.faithful e.view e.entry reach
   refine ⟨?_, ?_⟩
   · intro sc selected
-    obtain ⟨args, eq⟩ := atScope sc selected
+    obtain ⟨args, eq, _⟩ := atScope sc selected
     have empty : questionsAt sc e.inv i = [] := eq.symm.trans clean
     simp only [questionsAt] at empty
     obtain ⟨consts, places⟩ := List.append_eq_nil_iff.mp empty
@@ -334,7 +334,7 @@ theorem memberEq (pt c r iface name) :
 theorem formalEq (g) : formalSig (withLocals cx L) g = formalSig cx g := by
   simp only [formalSig, wSc]
 
-theorem sourceSigEq (m f d σ ρ φ) : sourceSig (withLocals cx L) m f d σ ρ φ = sourceSig cx m f d σ ρ := by
+theorem sourceSigEq (m f d σ ρ φ) : sourceSig (withLocals cx L) m f d σ ρ φ = sourceSig cx m f d σ ρ φ := by
   simp only [sourceSig, wSc]
 
 theorem boundFaultsEq (site ps xs) : boundFaults (withLocals cx L) site ps xs = boundFaults cx site ps xs := by

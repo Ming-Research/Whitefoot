@@ -247,7 +247,7 @@ theorem known_strip {K : DeclId → Prop} (t : Ty) : Known K (strip t) ↔ Known
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hu
     exact (ih t ht).mpr (h t ht)
   | run b t ih => rw [strip_run]; exact ih
-  | _ => rfl
+  | _ => simp only [strip]
 
 theorem key_prelude (n : String) : key p m (.prelude n) := trivial
 
@@ -279,14 +279,12 @@ theorem covered_items_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L
     fuel inArgs k w cov memo hm xs rest memo' run
   exact ⟨ka, km⟩
 
-/-- A covered stream in a retained declaration's scope elaborates to a
-type that names only identities in `key`. -/
-theorem covered_written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+/-- A covered stream in a retained declaration's scope has a shape that
+names only identities in `key`. -/
+theorem covered_shape_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
     (cov : ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok) {t : Ty}
-    (ok : elabTy (NameScope.of pr l3 p n f d) pt s w = .ok t) : Known (key p m) t := by
-  rw [← known_strip]
-  have shape := elab_strip ok
+    (shape : shapeTy (NameScope.of pr l3 p n f d) pt s w = .ok t) : Known (key p m) t := by
   unfold shapeTy at shape
   split at shape <;> try contradiction
   rename_i ty he
@@ -296,6 +294,13 @@ theorem covered_written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) 
   cases e
   exact (covered_items_known C L h (w.length + 1) false 1 w cov [] (fun _ h => nomatch h) _ _ _ hr).1
     _ List.mem_cons_self
+
+/-- Its type names only those too. -/
+theorem covered_written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
+    (cov : ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok) {t : Ty}
+    (ok : elabTy (NameScope.of pr l3 p n f d) pt s w = .ok t) : Known (key p m) t :=
+  (known_strip t).mp (covered_shape_known C L h cov (elab_strip ok))
 
 /-- The types a kept binding's interface application gives name only
 identities in `key`. -/
@@ -334,9 +339,17 @@ theorem application_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L :
   have part : typePart a = some t := by
     cases a <;> simpa [Argument.toXArg, typePart] using e
   rw [← known_strip]
-  refine filtered_known shapes _ ?_
-  rw [(BindingProjection.projected_columns xs).1]
+  refine filtered_known shapes _ (Eq.mp (congrArg (fun l => strip t ∈ l)
+    (BindingProjection.projected_columns xs).1.symm) ?_)
   exact List.mem_map.mpr ⟨t, List.mem_filterMap.mpr ⟨a, ha, part⟩, rfl⟩
+
+/-- The shape of a written type of a retained declaration names only
+identities in `key`. -/
+theorem shape_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
+    (hw : (pt, w, s) ∈ rawItems d) {t : Ty} (ok : shapeTy (NameScope.of pr l3 p n f d) pt s w = .ok t) :
+    Known (key p m) t :=
+  covered_shape_known C L h (raw_covered C.source (decls_file (retained_decls h)).2 hw) ok
 
 /-- A written type of a retained declaration names only identities in `key`. -/
 theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)

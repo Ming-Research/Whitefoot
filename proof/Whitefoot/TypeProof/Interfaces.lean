@@ -223,7 +223,8 @@ structure Lookups (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
 
 def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List Modules.TyW) : Prop :=
   expandArgs a pt s xs = expandArgs b pt s xs ∧
-  (resolveFns a pt s xs).run [] = (resolveFns b pt s xs).run []
+  (resolveFns a pt s xs).run [] = (resolveFns b pt s xs).run [] ∧
+  FullArguments.read a pt s xs = FullArguments.read b pt s xs
 
 /-- A forwarded constant retains its owner, token position and value.
 Only the owner's program changes. Member reads observe the whole result
@@ -252,6 +253,9 @@ structure Expansions (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (∀ j c, (j, c) ∈ d.writtenCalls →
       argumentsAgree a b (some j) c.site c.targs ∧ argumentsAgree a b (some j) c.site c.bare) ∧
     ∀ c ∈ d.initializerCalls, argumentsAgree a b none c.site c.bare
+  shapes : ∀ n f d, retained p m n f d → ∀ pt w s, (pt, w, s) ∈ rawItems d →
+    shapeTy (NameScope.of pr l3 (read p m).program n f d) pt s w =
+      shapeTy (NameScope.of pr l3 p n f d) pt s w
 
 /-- Include misses in both the own and foreign modules. A foreign
 nominal, if declared, must be visible in the retained interface.

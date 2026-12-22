@@ -684,7 +684,7 @@ theorem args_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Suppl
   obtain ⟨_, C, D⟩ := runs look fmt sp (FullArguments.bound sc.p + 1)
     (FullArguments.bound (onto (read p m).program sc).p + 1)
   have expand := C [] sc h pQ pP pt site items cov
-  refine And.intro ?_ ?_
+  refine And.intro ?_ (And.intro ?_ (read_onto look fmt sp h cov))
   · unfold expandArgs
     exact congrArg (fun r => r.1) (expand [] Holds.empty).1
   · have twin : Twin [] Out (resolveFns (onto (read p m).program sc) pt site items)
@@ -729,6 +729,8 @@ theorem expansions (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Suppl
     · exact args_agree look fmt sp kb (some j) c.site
         fun w hw => written_call_cov fmt kb hc w (List.mem_append_left _ hw)
     · exact args_agree look fmt sp kb none c.site (init_cov fmt kb hc)
+  shapes := fun n f d h pt w s hx => shape_onto look fmt (sc := NameScope.of pr l3 p n f d)
+    ⟨n, f, d, h, rfl⟩ pt s (kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ pt w s hx)
 
 end Kernel.L3.ModuleInput
 

@@ -173,7 +173,7 @@ theorem Checked.interfacePositions_eq (h : Checked u sc) (kind : sc.d.kind = .in
     change g.kind = "" ∨ g.kind = "const"
     unfold SourceRecord.genericParam at valid
     split at valid <;> simp_all
-  unfold header expandParams interfacePositions
+  unfold header paramHeads interfacePositions
   conv => rhs; rw [← PartTypes.indexed_snd sc.d.header.generics]
   generalize Modules.indexed sc.d.header.generics = rows at params ⊢
   induction rows with
@@ -183,7 +183,7 @@ theorem Checked.interfacePositions_eq (h : Checked u sc) (kind : sc.d.kind = .in
     have tail := ih (fun y hy => params y (List.mem_cons_of_mem _ hy))
     have hg : g.kind = "" ∨ g.kind = "const" := params _ List.mem_cons_self
     rw [List.flatMap_cons, List.map_append, List.map_append, tail]
-    rcases hg with hg | hg <;> simp [hg, kindOf]
+    rcases hg with hg | hg <;> simp [hg, ParamHead.kind]
 
 private theorem distinct (h : Clean sc) {i : Nat} {member : Modules.MemberView}
     (pos : sc.d.members[i]? = some member) :

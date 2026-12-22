@@ -37,8 +37,8 @@ theorem origin_leaf {xs : List Ty} {t : Ty} (h : t.namedIn = []) : Origin xs t :
   rw [h] at he
   cases he
 
-theorem origin_prelude {xs ts : List Ty} {n : String} {cs : List CArg} {fs : List FnTy}
-    (h : ∀ u ∈ ts, Origin xs u) : Origin xs (Ty.prelude n ts cs fs) := by
+theorem origin_prelude {xs ts : List Ty} {n : String} {cs : List CArg}
+    (h : ∀ u ∈ ts, Origin xs u) : Origin xs (Ty.prelude n ts cs) := by
   intro e he
   rw [Ty.prelude, Ty.namedIn, namedInList_eq] at he
   rcases List.mem_cons.mp he with rfl | he

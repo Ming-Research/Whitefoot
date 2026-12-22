@@ -301,7 +301,7 @@ theorem expansion_params {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW
       apply ordinal_of_lt
       rw [types_count]
       exact Scope.typeIndex (sc := sc) (name.symm ▸ mem)
-    | nominal d ys => exact (named d _ _ (Option.some.inj part).symm).elim
+    | nominal d ys => exact (named d _ _ _ (Option.some.inj part).symm).elim
     | fnParam => cases part
     | constant => cases part
     | function => cases part
@@ -571,6 +571,7 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
       rw [none] at read
       cases read
       apply wrong
+      rw [header_eq]
       show [] = (expandParams _ d.header.generics).map kindOf
       rw [empty]
       rfl

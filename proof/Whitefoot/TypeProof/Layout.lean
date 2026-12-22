@@ -448,7 +448,7 @@ private theorem steps_alike {s t : Ty} (eq : strip s = strip t) :
     cases s <;> simp only [strip, Ty.named.injEq, reduceCtorEq] at eq
     rename_i i ts cs fs
     obtain ⟨rfl, as, rfl, _⟩ := eq
-    rw [steps_any, steps_any, Capabilities.row_length inv i ts us (cs := cs) rfl]
+    rw [steps_any, steps_any, Capabilities.row_length inv i ts us (cs := cs) (fs := fs) (gs := gs) rfl]
     split
     · rw [List.map_map, List.map_map]
       exact List.map_congr_left fun f _ => strip_subst ts us cs fs gs f.ty as
@@ -457,7 +457,9 @@ private theorem steps_alike {s t : Ty} (eq : strip s = strip t) :
       · rfl
   | _ =>
     cases s <;> simp only [strip, reduceCtorEq] at eq <;>
-      rw [leaf_steps _ _ (by simp), leaf_steps _ _ (by simp)]
+      first
+        | rfl
+        | rw [leaf_steps _ _ (by simp), leaf_steps _ _ (by simp)]
 
 private theorem mapM_alike {f : Ty → Option Pair} {xs ys : List Ty}
     (eq : xs.map strip = ys.map strip) (same : ∀ x y, strip x = strip y → f x = f y) :
@@ -491,9 +493,10 @@ private theorem pair_alike (n : Nat) {s t : Ty} (eq : strip s = strip t) :
       rw [Capabilities.row_length inv i ts us (cs := cs) (fs := fs) (gs := gs) rfl,
         mapM_alike children fun _ _ => ih]
     | run b e =>
-      cases s <;> simp only [strip, Ty.run.injEq, reduceCtorEq] at eq
-      obtain ⟨rfl, _⟩ := eq
-      rfl
+      cases b <;>
+        (cases s <;> simp only [strip, Ty.run.injEq, reduceCtorEq] at eq
+         obtain ⟨rfl, _⟩ := eq
+         rfl)
     | _ =>
       cases s <;> simp only [strip, reduceCtorEq] at eq <;> cases eq <;> rfl
 
@@ -614,7 +617,7 @@ private theorem sound (de : Declarations inv) (n : Nat) (σ : List Ty)
       refine ih _ _ ?_ (child_app de (generic app) hu) e
       intro i b hb
       by_cases lt : i < ts.length
-      · rw [actual_get _ _ _ _ _ _ _ lt] at hb
+      · rw [actual_get _ _ _ _ _ _ _ _ lt] at hb
         split at hb
         · simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem lt,
             Option.map_some, Option.getD_some]
@@ -712,7 +715,7 @@ private theorem shape_steps (inv : Inventory) {d : Decl} (hd : inv.find? id = so
     (len : cs.length = ds.length) :
     (layoutStepTys inv (.named id ts cs fs)).map shape =
       (layoutStepTys inv (.named id us ds gs)).map shape := by
-  rw [steps _ _ _ _ _ hd, steps _ _ _ _ _ hd, Capabilities.row_length inv id ts us len]
+  rw [steps _ _ _ _ _ hd, steps _ _ _ _ _ hd, Capabilities.row_length inv id ts us (fs := fs) (gs := gs) len]
   split
   · rw [List.map_map, List.map_map]
     exact List.map_congr_left fun f _ => shape_subst ts us cs ds fs gs f.ty eq
@@ -956,7 +959,7 @@ private theorem complete (de : Declarations inv) (D : Nat) (wide : max inv.field
         simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem b, Option.getD_some] at alike
         simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem b,
           Option.map_some, Option.getD_some] at ha
-        rw [actual_get _ _ _ _ _ _ _ b, ite_eq_left need]
+        rw [actual_get _ _ _ _ _ _ _ _ b, ite_eq_left need]
         refine ih (n := n) σ env (fun i r => ?_)
           ((applied_named.mp app).2.1 _ (List.getElem_mem b))
           (short_alike alike (short_along short reach)) ?_ ha
