@@ -902,6 +902,39 @@ fn a_repair_adds_no_requirement_on_a_place_the_body_overwrote() {
     }
 }
 
+/// [DIAG-5, REL-3] a repair's requirement, carried out as written, is
+/// accepted: where the goal's value is computed through two local bindings,
+/// and where it is computed from a place the body overwrites later. A
+/// repair that offers no requirement is right too.
+#[test]
+fn a_requirement_a_repair_offers_for_a_computed_value_is_accepted() {
+    let chain = |added: &str| {
+        format!(
+            "fn probe(a: &Array<u8, 4>, x: u64) -> r: u8 reads(a) contract {{\n  requires x <= 9_u64;\n{added}}} {{\n  let t = x;\n  let s = t + 1_u64;\n  let read = a^[s];\n  return read;\n}}\n{MAIN}"
+        )
+    };
+    let overwritten = |added: &str| {
+        format!(
+            "struct Cell {{\n  x: u64;\n}}\n\nfn probe(c: &Cell) -> r: unit writes(c) contract {{\n  requires c^.x <= 9_u64;\n{added}}} {{\n  let m = c^.x + 1_u64;\n  set c^.x = 0_u64;\n  invariant small: m <= 3_u64;\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let programs: [(&str, &dyn Fn(&str) -> String); 2] = [("OP-4", &chain), ("REL-6", &overwritten)];
+    for (rule, program) in programs {
+        let source = program("");
+        let (failure, _) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some(rule), "{failure}");
+        let text = format!("{failure}\n");
+        let Some((_, rest)) = text.split_once("add `requires ") else {
+            continue;
+        };
+        let (requirement, _) = rest.split_once(";`").expect("the requirement ends in a semicolon");
+        let repaired = program(&format!("  requires {requirement};\n"));
+        if let Err(again) = judge(&repaired, RuleSet::Draft) {
+            panic!("`requires {requirement};` does not repair {text}: {again}");
+        }
+    }
+}
+
 /// [PRF-1, REL-6] a target its derived steps do not reach is no failure of
 /// the certificate: the invariant rejects at the place that owes it.
 #[test]
