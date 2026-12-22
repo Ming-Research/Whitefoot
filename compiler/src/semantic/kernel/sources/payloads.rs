@@ -133,6 +133,11 @@ pub(crate) fn payload(
         .site
         .as_ref()
         .and_then(|site| node_text(walk, state, site))
+        .or_else(|| match (formed.kind, &formed.goal.claim, &formed.clause) {
+            // The analysis form keeps no node for a header's range clause.
+            (RecordKind::HeaderInvariant, Claim::Clause { .. }, Some(clause)) => Some(format!("invariant {clause}")),
+            _ => None,
+        })
         .unwrap_or_else(|| described("the construct that owes the goal"));
     let obligation = match &formed.goal.claim {
         Claim::Relation(relation) => spell_relation(walk, state, point, relation)?,
@@ -238,7 +243,7 @@ fn routes(
     }
     let mut callees = values
         .iter()
-        .filter_map(|value| call_result_callee(walk, state, *value))
+        .filter_map(|value| written_callee(walk, state, *value))
         .collect::<Vec<_>>();
     callees.dedup();
     for callee in callees {
@@ -288,13 +293,11 @@ fn range_routes(
     }
     let mut callees = values
         .iter()
-        .filter_map(|value| call_result_function(state, *value))
-        .filter(|callee| !walk.context.names.supplied.contains(callee))
-        .filter_map(|callee| walk.context.names.functions.get(&callee))
+        .filter_map(|value| written_callee(walk, state, *value))
         .collect::<Vec<_>>();
     callees.dedup();
     for callee in callees {
-        routes.push(words::add_callee_ensures(callee, obligation));
+        routes.push(words::add_callee_ensures(&callee, obligation));
     }
     if routes.is_empty() {
         routes.push(words::change_what_reaches(construct, obligation));
@@ -341,6 +344,13 @@ fn entry_held(state: &State<'_>, value: ValueId, depth: usize) -> bool {
 /// The name of the function whose call gave `value`, where a call did.
 fn call_result_callee(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> Option<String> {
     walk.context.names.functions.get(&call_result_function(state, value)?).cloned()
+}
+
+/// That function's name where a repair can change its contract: the build
+/// supplies no definition of it [SCOPE-3].
+fn written_callee(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> Option<String> {
+    let supplied = walk.context.names.supplied.contains(&call_result_function(state, value)?);
+    if supplied { None } else { call_result_callee(walk, state, value) }
 }
 
 /// The function whose call gave `value`, where a call did.

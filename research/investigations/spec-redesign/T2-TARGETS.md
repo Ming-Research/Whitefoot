@@ -36,10 +36,7 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-The 228 cases divide into four sets, which total 230: two ids are in two. The ledger
-entry of `range2-neg-free-empty-requirement` holds the rejection the draft
-compiler reaches, [REL-6], and its ready line (section 5, group G) the case's
-own [OP-14], until item 1682 settles which rule the target cites. The ledger
+The 228 cases divide into four sets, which total 229: one id is in two. The ledger
 entry of `range5-neg-nested-access-outer-element` holds the
 rejection the draft compiler reaches, since the draft front end still judges
 `apart` by the active rules, and its ready line (section 5, group F) holds the
@@ -51,16 +48,16 @@ and then replaces the entry. Every other id is in exactly one set:
 | Set | Cases | Where |
 | --- | --- | --- |
 | entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 187 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 17 | this record |
+| ready line in section 5, a target the draft compiler does not reach | 16 | this record |
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 25 | neither |
 
 `t2.jsonl` also holds 52 new cases whose verdict the draft compiler
 reaches, and section 5 holds 2 new cases whose verdict it does not:
-239 entries in the file and 19 ready lines in all. Item 1664, which let the new
+239 entries in the file and 18 ready lines in all. Item 1664, which let the new
 checker decide a function with range clauses, moved 65 ready lines into the
-file. A
-one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
+file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
+1682 decided for the `requires` of a prelude declaration. A one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
 the partition before group F was added: an id was in at most one of the three
 places, and the 227 family ids were all in exactly one set.
 
@@ -299,7 +296,6 @@ follows; each line's verdict and cause are those of run 51162630894.
 | C, verdict changes | 6 | the active formation refuses five at RANGE-1, and the active operation rule refuses `range2-neg-ordinary-variable-product` at [OP-17] | the switch |
 | E, new cases | 2 | the active formation refuses the guard's field read at RANGE-1 | the switch |
 | F, a certificate the new rules hold | 1 | the active front end judges `apart` | the wiring of C9 (the overlap permission) into the draft front end; its ledger entry is replaced, not added |
-| G, the rule of an operation's requirement | 1 | the new checker rejects the requirement of `free_empty` at [REL-6] | item 1682; its ledger entry is replaced or this line deleted |
 
 ### Group A: reject at [REL-6] (4)
 
@@ -346,17 +342,6 @@ replaces it.
 
 ```jsonl
 {"id": "range5-neg-nested-access-outer-element", "target": {"kind": "accept"}, "rules": ["PAR-3", "OWN-7", "REL-1", "REL-3", "REL-2"], "class": "derivation-stronger", "why": "Two iterations write rows^[0].entries[i] and rows^[0].entries[j]: complete paths that differ in their last subscript [OWN-7], so the places are disjoint wherever i != j, and the one derivation proves PAR-3's obligation with no step, so the certificate holds. The active rule records only the outermost element, rows^[0], which both iterations reach, and rejects. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
-```
-
-### Group G: the rule of an operation's requirement (1)
-
-The case's ledger entry holds the reached [REL-6] and an obligation pair. The
-requirement `window.len == 0_u64` is a relation the call owes [REL-3], which
-rejects at [REL-6], and it is the row's domain as well [OP-14, OP-17]. Item
-1682 decides the target; the line below is the one the case had.
-
-```jsonl
-{"id": "range2-neg-free-empty-requirement", "target": {"kind": "reject", "rule": "OP-14"}, "rules": ["PRE-1", "REL-6", "OP-14"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at OP-14. Rule map: RANGE-2 retires: no function takes part or not; FN-8 splits among REL-6, REL-5, REL-1, REL-3 and others."}
 ```
 
 ## 6. Pending lines (no target yet)

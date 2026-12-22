@@ -32,17 +32,18 @@ const SAME: &str = "fn same(x: u64, y: u64) -> r: unit pure contract {
 /// [REF-4] A read through a slice, and through a slice of a slice, is the
 /// read of the base at the sum of the starts and the subscript: the two
 /// values are one, so their equality is formed as a relation that always
-/// holds. One element beside it is another value.
+/// holds. Where the base is read at a variable of that sum, the equality is
+/// derived. One element beside it is another value.
 #[test]
 fn a_read_through_a_slice_is_the_value_of_its_base_s_element() {
-    for (read, base, single) in [
-        ("part^[2_u64]", "v^[3_u64]", true),
-        ("inner^[1_u64]", "v^[3_u64]", true),
-        ("inner^[1_u64]", "part^[2_u64]", true),
-        ("whole^[3_u64]", "v^[3_u64]", true),
-        ("part^[i]", "v^[at]", true),
-        ("part^[2_u64]", "v^[2_u64]", false),
-        ("inner^[1_u64]", "v^[2_u64]", false),
+    for (read, base, single, proved) in [
+        ("part^[2_u64]", "v^[3_u64]", true, true),
+        ("inner^[1_u64]", "v^[3_u64]", true, true),
+        ("inner^[1_u64]", "part^[2_u64]", true, true),
+        ("whole^[3_u64]", "v^[3_u64]", true, true),
+        ("part^[i]", "v^[at]", false, true),
+        ("part^[2_u64]", "v^[2_u64]", false, false),
+        ("inner^[1_u64]", "v^[2_u64]", false, false),
     ] {
         let named = |name: &str| read.contains(name) || base.contains(name);
         let mut lines = String::new();
@@ -71,6 +72,7 @@ fn looked(v: &Array<u64, 4>, i: u64) -> r: unit reads(v) contract {{
         with_sources_of(&items, "looked", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::CallRequirement);
             assert_eq!(answer.goal.claim == Claim::Relation(Relation::True), single, "{read} and {base}: {:?}", answer.goal);
+            assert_eq!(answer.outcome == Outcome::Proved, proved, "{read} and {base}: {:?}", answer.goal);
         });
     }
 }
@@ -208,11 +210,11 @@ fn a_join_keeps_the_bound_both_inputs_give_of_a_part_s_measure() {
     ] {
         with_sources_of(&items, "grown", &mut one(), |kept, _, sources| {
             let records = kept.function.obligations.iter().zip(&sources.answers);
-            let last = records.filter_map(|(record, slot)| match (obligations::kind(&kept.function, record), slot) {
+            let mut last = records.filter_map(|(record, slot)| match (obligations::kind(&kept.function, record), slot) {
                 (RecordKind::CallRequirement, Slot::One(answer)) => Some(answer),
                 _ => None,
             });
-            let answer = last.last().expect("the requirement of `roomy`");
+            let answer = last.next_back().expect("the requirement of `roomy`");
             assert_eq!(answer.outcome == Outcome::Proved, proved, "{answer:?}");
         });
     }
