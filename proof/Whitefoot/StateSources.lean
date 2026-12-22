@@ -644,10 +644,13 @@ def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
   | _, _ => (st, m)
 
 /-- Several header paths can name different root versions.
-Only a checked choice permits a frame observation in that case. -/
+Only a checked choice permits a frame observation in that case, and only
+where the paths are all of one kind, whole values or ranges: the type of the
+observation and whether it has a length do not depend on the path taken. -/
 def hasAlternatives (st : State σ) (ref : String) : Bool :=
   match st.targetsOf st.nodes.length ref with
-  | t :: u :: ts => (t :: u :: ts).all fun a => a.choice.isSome
+  | t :: u :: ts => (t :: u :: ts).all fun a =>
+    a.choice.isSome && (a.capture == .plain) == (t.capture == .plain)
   | _ => false
 
 def readsTarget (st : State σ) (ref : String) : Bool :=
