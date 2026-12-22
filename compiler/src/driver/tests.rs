@@ -165,8 +165,9 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
     )
     .unwrap();
     let canonical = super::canonical_syntax(&bundle, limits, false).unwrap();
-    let crate::ResolutionOutcome::Complete(resolved) = crate::resolve(canonical) else {
-        panic!("the multi-module fixture resolves");
+    let resolved = match crate::resolve(canonical) {
+        crate::ResolutionOutcome::Complete(resolved) => resolved,
+        other => panic!("the multi-module fixture resolves: {other:?}"),
     };
     let reads = super::reads::DeclarationReads::new(&resolved).unwrap();
     let module = |path: &[&str]| {
