@@ -2444,6 +2444,11 @@ added only a substituted clause formed as a requirement, and lost such an
 invariant. The section `LongInvariant` of
 `proof/Fixtures/StateCounterexamples.lean` has one of 4,094 nodes and 4,913
 after the replacement, whose fact the entry state now adds.
+On `63c1eacc0`, which has the section and still the formation test, the check
+failed at its guard on that fact alone
+([run 51080990446](https://github.com/Ming-Research/Whitefoot/actions/runs/51080990446)),
+and it passed on `6140228a9`
+([run 51072237103](https://github.com/Ming-Research/Whitefoot/actions/runs/51072237103)).
 
 The names the entry state maps are those its clauses read, the invariants'
 included, and the root of each read it requests, the names
