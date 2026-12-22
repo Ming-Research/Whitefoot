@@ -953,15 +953,24 @@ postconditions alone, so no part of the model owes these yet. -/
 def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ.toRelSetting) : Prop :=
   ∀ s ∈ info.carriedPosts, Holds σ.toRelSetting f s
 
+/-- Whether a loop may give a root another binding: a write of the whole
+root, or a reference root's summary. A write below the root keeps the
+root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
-  h.writes.any (·.1 == r) || h.summaries.any (·.1 == r)
+  h.writes.any (fun w => w.1 == r && w.2.isEmpty) || h.summaries.any (·.1 == r)
 
 -- spec STATE-5 76fa11ce9f035fe6
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
 one at every place of a root of the entering state but those the header
 lists as written: its content is the earlier content with the written
 places, each subscript standing for any value, taken from the later.
-A summarized reference can be rebound as witnessed by `SummaryHolds`. -/
+A summarized reference can be rebound as witnessed by `SummaryHolds`.
+Every content the earlier one agrees with so, the later one agrees with
+too, so the agreement holds between any two iterations: the overlay takes a
+part's presence from the later content, so without this an iteration could
+empty a part above a written place and a later one fill it anew. A root's
+content changes from or to no value only where the loop replaces its
+binding (`HeaderInfo.replacesBinding`), for the same reason. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   a'.place = a.place ∧ a'.entry = a.entry ∧ ConstantsKept σ.toRelSetting a.store a'.store ∧
   ∀ r ∈ entering.roots, ∀ p, a.place r.1 = some p →
@@ -970,18 +979,25 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
       ∃ ref ty, a.capture d = some ref ∧ entering.tyOf r.2 = some ty ∧
         let before := captureContents a.store ref
         let after := captureContents a'.store ref
+        let pats := (h.writes.filter (·.1 == r.1)).map (·.2)
+        let over := fun o o' => headerOverlay σ (entering.projectionOf r.1).isSome o o' ty pats
         let patched := match before, after with
-          | some o, some o' =>
-            some (headerOverlay σ (entering.projectionOf r.1).isSome o o' ty
-              ((h.writes.filter (·.1 == r.1)).map (·.2)))
-          | _, _ => if h.writes.any (·.1 == r.1) then after else before
+          | some o, some o' => some (over o o')
+          | _, _ => if h.replacesBinding r.1 then after else before
+        (before.isSome = after.isSome ∨ h.replacesBinding r.1 = true) ∧
         observedEach entering d (a.inputs d) a.entry ty patched =
-          observedEach entering d (a.inputs d) a.entry ty after
+          observedEach entering d (a.inputs d) a.entry ty after ∧
+        ∀ o o' o0, before = some o → after = some o' →
+          observedEach entering d (a.inputs d) a.entry ty (some (over o0 o)) =
+            observedEach entering d (a.inputs d) a.entry ty (some o) →
+          observedEach entering d (a.inputs d) a.entry ty (some (over o0 o')) =
+            observedEach entering d (a.inputs d) a.entry ty (some o')
     | none =>
       match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
       | some (.owned o), some (.owned o'), some ty =>
-        headerOverlay σ (entering.projectionOf r.1).isSome o o' ty
-          ((h.writes.filter (·.1 == r.1)).map (·.2)) = o'
+        let over := fun o o' => headerOverlay σ (entering.projectionOf r.1).isSome o o' ty
+          ((h.writes.filter (·.1 == r.1)).map (·.2))
+        over o o' = o' ∧ ∀ o0, over o0 o = o → over o0 o' = o'
       | x, y, _ => x = y ∨ h.replacesBinding r.1
 
 -- spec STATE-5 7249828fa74b2fcc
