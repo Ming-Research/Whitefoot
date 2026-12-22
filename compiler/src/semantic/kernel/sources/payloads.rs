@@ -26,13 +26,15 @@ use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sour
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrStep, IrValueId,
 };
+use crate::semantic::check::floats::float_value_spelling;
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Read, Relation, Root, Version};
+use crate::semantic::kernel::relation::{Atom, CompareAtom, CompareOp, DomainAtom, Linear, Read, Relation, Root, Version};
+use crate::semantic::kernel::state::constants::ConstantStep;
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
-use crate::semantic::kernel::state::{Point, State, StateFailure, integer_range};
-use crate::semantic::model::{CheckedType, FloatType, IntegerType};
+use crate::semantic::kernel::state::{Point, State, StateFailure, integer_range, truth_tag};
+use crate::semantic::model::{CheckedType, CheckedValue, FloatType, IntegerType};
 
 /// Where a value a read or an operation gave comes from.
 #[derive(Clone, Copy, Debug)]
@@ -231,7 +233,14 @@ fn routes(
     for callee in callees {
         routes.push(words::add_callee_ensures(&callee, obligation));
     }
-    routes.push(words::add_guard(construct, obligation));
+    let condition = match &formed.goal.claim {
+        Claim::Relation(relation) => written(walk, state, point, relation, Wording::Condition)?,
+        _ => Some(obligation.to_owned()),
+    };
+    routes.push(match condition {
+        Some(condition) => words::add_guard(construct, &condition, obligation),
+        None => words::add_match(construct, obligation),
+    });
     Ok(routes)
 }
 
@@ -330,9 +339,9 @@ const fn suffix(ty: IntegerType) -> &'static str {
 
 /// `value` at `point`, as the writer would write it: the source text of the
 /// read or operation that gave it, while every place that text reads still
-/// holds what it held there; a nonnegative integer constant as its literal;
-/// a value only the relation judged there reads by the text of that read; any
-/// other value described in words.
+/// holds what it held there; a named constant's read by its name and steps; a
+/// constant as its literal; a value only the relation judged there reads by
+/// the text of that read; any other value described in words.
 pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<String, StateFailure> {
     if let Some(text) = walk.spelled.get(&(value, point)) {
         return Ok(text.clone());
@@ -340,13 +349,30 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
     if let Some(text) = current_text(walk, state, point, value, 0)? {
         return Ok(text);
     }
-    if let (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) =
-        (state.row(value), state.type_of(value))
-    {
-        let integer = integer_value(ty, *bits);
-        if integer >= 0 {
-            return Ok(format!("{integer}_{}", suffix(ty)));
+    if let Some((name, steps)) = state.constant_read(value) {
+        let mut text = name.to_owned();
+        for step in steps {
+            match step {
+                ConstantStep::Field(field) => {
+                    text.push('.');
+                    text.push_str(field);
+                }
+                ConstantStep::Index(index) => {
+                    text.push('[');
+                    text.push_str(&spell(walk, state, point, index)?);
+                    text.push(']');
+                }
+            }
         }
+        return Ok(text);
+    }
+    match state.constant_value(value) {
+        Some(CheckedValue::Integer { ty, bits }) => return Ok(format!("{}_{}", integer_value(ty, bits), suffix(ty))),
+        Some(CheckedValue::Float { ty, bits }) => return Ok(float_value_spelling(ty, bits)),
+        _ => {}
+    }
+    if let Some(IrOperation::Constant(IrConstant::Bool(truth))) = state.row(value) {
+        return Ok(if *truth { "True()" } else { "False()" }.to_owned());
     }
     if let Some(named) = walk.named.get(&(value, point)) {
         return Ok(named.clone());
@@ -528,11 +554,6 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
     {
         return format!("the value {text} held before a later write");
     }
-    if let (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) =
-        (state.row(value), state.type_of(value))
-    {
-        return format!("the integer {}", integer_value(ty, *bits));
-    }
     match state.node(value) {
         Node::Constant(constant) => format!("the integer {constant}"),
         Node::ConstGeneric(_) => "a const generic of the function".to_owned(),
@@ -570,6 +591,134 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
     }
 }
 
+/// Where a relation's text stands: where the source writes a relation
+/// [REL-1], or as the condition of an `if`, an expression, which tests a
+/// `Bool` by its value and no other enum's variant.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Wording {
+    Relation,
+    Condition,
+}
+
+/// What an equality or a disequality that reads a variant's number says.
+enum VariantTest {
+    /// The value whose variant's number is `tag` holds the variant `number`,
+    /// or does not.
+    Holds { tag: ValueId, number: u32, holds: bool },
+    /// The values the two numbers belong to hold one variant, or do not.
+    Same { left: ValueId, right: ValueId, same: bool },
+}
+
+/// The variant test `atom` is, its constants taken together: a variant's
+/// number is compared with a constant or with another variant's number, and
+/// is written in no other relation.
+fn variant_test(state: &State<'_>, atom: &CompareAtom<ValueId>) -> Option<VariantTest> {
+    let holds = match atom.op() {
+        CompareOp::Eq => true,
+        CompareOp::Ne => false,
+        CompareOp::Le => return None,
+    };
+    let mut constant = atom.constant().small()?;
+    let mut tags = Vec::new();
+    for (value, coefficient) in atom.terms() {
+        let coefficient = coefficient.small()?;
+        if state.is_tag(*value) {
+            tags.push((*value, coefficient));
+        } else {
+            constant = constant.checked_add(coefficient.checked_mul(state.known_integer(*value)?)?)?;
+        }
+    }
+    match tags.as_slice() {
+        [(tag, coefficient @ (1 | -1))] => Some(VariantTest::Holds {
+            tag: *tag,
+            number: u32::try_from(-constant * coefficient).ok()?,
+            holds,
+        }),
+        [(left, 1), (right, -1)] | [(right, -1), (left, 1)] if constant == 0 => Some(VariantTest::Same {
+            left: *left,
+            right: *right,
+            same: holds,
+        }),
+        _ => None,
+    }
+}
+
+/// The value whose variant's number is `tag` and its spelling at `point`: of
+/// the values the body or the relation reads, one with a source text where
+/// one has it.
+fn holder(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    tag: ValueId,
+) -> Result<(Option<ValueId>, String), StateFailure> {
+    let mut read = walk
+        .origins
+        .keys()
+        .copied()
+        .chain(walk.named.keys().map(|(value, _)| *value))
+        .collect::<Vec<_>>();
+    read.sort_unstable();
+    read.dedup();
+    let mut found = None;
+    for value in read {
+        let Some(ty) = state.type_of(value) else {
+            continue;
+        };
+        if state.variant(ty, 0).is_none() || state.tag(value)? != tag {
+            continue;
+        }
+        let text = spell(walk, state, point, value)?;
+        if !text.contains(DESCRIBED_OPEN) {
+            return Ok((Some(value), text));
+        }
+        found.get_or_insert((Some(value), text));
+    }
+    Ok(found.unwrap_or_else(|| (None, described(&description(walk, state, tag)))))
+}
+
+/// A variant test as the source writes it: of an enum's value as `x is V`,
+/// and of a `Bool` one as `x is True` where a relation stands and as `x`
+/// where a condition does, since only a place takes `is` [REL-1]; `None`
+/// for a condition that would test another enum's variant.
+fn spell_test(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    test: &VariantTest,
+    wording: Wording,
+) -> Result<Option<String>, StateFailure> {
+    let (tag, number, holds) = match *test {
+        VariantTest::Same { left, right, same } => {
+            let (value, left) = holder(walk, state, point, left)?;
+            let (_, right) = holder(walk, state, point, right)?;
+            let truth = value.and_then(|value| state.type_of(value)) == Some(CheckedType::Bool);
+            let op = if same { "==" } else { "!=" };
+            return Ok((truth || wording == Wording::Relation).then(|| format!("{left} {op} {right}")));
+        }
+        VariantTest::Holds { tag, number, holds } => (tag, number, holds),
+    };
+    let (value, text) = holder(walk, state, point, tag)?;
+    let ty = value.and_then(|value| state.type_of(value));
+    if ty == Some(CheckedType::Bool) {
+        let truth = holds == (number == truth_tag(true));
+        let place = !text.contains(['(', ' ']) || text.starts_with(DESCRIBED_OPEN);
+        return Ok(Some(match (wording, place, truth) {
+            (Wording::Relation, true, true) => format!("{text} is True"),
+            (Wording::Relation, true, false) => format!("{text} is False"),
+            (_, _, true) => text,
+            (_, _, false) => format!("bnot({text})"),
+        }));
+    }
+    if wording == Wording::Condition {
+        return Ok(None);
+    }
+    let variant = ty
+        .and_then(|ty| state.variant(ty, number))
+        .map_or_else(|| described(&format!("the variant numbered {number}")), |(name, _)| name);
+    Ok(Some(format!("{text} {} {variant}", if holds { "is" } else { "is not" })))
+}
+
 /// A relation over values, as its source would spell it [REL-1].
 pub(crate) fn spell_relation(
     walk: &Walk<'_>,
@@ -577,15 +726,34 @@ pub(crate) fn spell_relation(
     point: Point,
     relation: &Relation<ValueId>,
 ) -> Result<String, StateFailure> {
-    Ok(match relation {
+    Ok(written(walk, state, point, relation, Wording::Relation)?.unwrap_or_else(|| described("a relation no text states")))
+}
+
+/// `relation` as `wording` writes it; `None` for a condition no `if` tests.
+fn written(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    relation: &Relation<ValueId>,
+    wording: Wording,
+) -> Result<Option<String>, StateFailure> {
+    Ok(Some(match relation {
         Relation::True => described("a relation that always holds"),
         Relation::False => described("a relation that never holds"),
-        Relation::Not(inner) => format!("bnot({})", spell_relation(walk, state, point, inner)?),
+        Relation::Not(inner) => {
+            let Some(inner) = written(walk, state, point, inner, wording)? else {
+                return Ok(None);
+            };
+            format!("bnot({inner})")
+        }
         Relation::And(parts) | Relation::Or(parts) => {
             let row = if matches!(relation, Relation::And(_)) { "band" } else { "bor" };
             let mut spelled = Vec::with_capacity(parts.len());
             for part in parts {
-                spelled.push(spell_relation(walk, state, point, part)?);
+                let Some(part) = written(walk, state, point, part, wording)? else {
+                    return Ok(None);
+                };
+                spelled.push(part);
             }
             spelled
                 .into_iter()
@@ -593,6 +761,9 @@ pub(crate) fn spell_relation(
                 .unwrap_or_default()
         }
         Relation::Atom(Atom::Compare(atom)) => {
+            if let Some(test) = variant_test(state, atom) {
+                return spell_test(walk, state, point, &test, wording);
+            }
             let mut left = Vec::new();
             let mut right = Vec::new();
             for (value, coefficient) in atom.terms() {
@@ -617,7 +788,7 @@ pub(crate) fn spell_relation(
             format!("{left} {op} {right}")
         }
         Relation::Atom(Atom::Domain(atom)) => spell_domain(walk, state, point, atom)?,
-    })
+    }))
 }
 
 /// One side of a comparison of values of `ty`: its terms, then its

@@ -150,3 +150,37 @@ fn a_derived_const_argument_has_its_terms_type() {
     assert_accepted(&[("a quotient", reads("m / 2", "m / 2")), ("a sum", reads("m + 1", "m + 1"))]);
     assert_refused(&[("another divisor", reads("m / 2", "m / 3"))]);
 }
+
+/// [DIAG-1] a payload spells a constant a call passes, and a read of a named
+/// constant, as the source writes it, and no part of it in words.
+#[test]
+fn a_payload_spells_each_constant_as_written() {
+    let need = |parameters: &str, requires: &str, items: &str, called: &str, call: &str| {
+        format!(
+            "{items}fn need({parameters}) -> result: unit pure contract {{\n  requires {requires};\n}} {{\n  return unit;\n}}\n\nfn probe({called}) -> result: unit pure {{\n  need({call});\n  return unit;\n}}\n"
+        )
+    };
+    let half = "const half: f64 = 2.5_f64;\n\n";
+    let narrow = "cvt.defined::<f64, u8>(x)";
+    let rows = "i < 2_u64;\n  requires x <= rows[i].small";
+    let cases = [
+        ("a float", need("x: f64", narrow, "", "", "x: 2.5_f64"), "cvt.defined::<f64, u8>(2.5_f64)"),
+        ("a named float", need("x: f64", narrow, half, "", "x: half"), "cvt.defined::<f64, u8>(half)"),
+        ("a negative integer", need("b: i64, x: i64", "b == x", "", "x: i64", "b: -3_i64, x: x"), "-3_i64 == x"),
+        ("a truth value", need("b: Bool, x: Bool", "b == x", "", "x: Bool", "b: True(), x: x"), "x is True"),
+        (
+            "a named constant's element",
+            need("i: u64, x: u64", rows, ROWS, "x: u64", "i: 1_u64, x: x"),
+            "x <= rows[1_u64].small",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, items, spelled) in cases {
+        let (accepted, said) = verdict_of(&items);
+        let mut lines = said.lines().filter(|line| line.starts_with("  instance: "));
+        if accepted || lines.next() != Some(&format!("  instance: {spelled}")) || said.contains('\u{2039}') {
+            wrong.push(format!("{name}: {said}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

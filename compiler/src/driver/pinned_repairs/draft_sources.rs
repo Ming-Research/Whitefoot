@@ -10,8 +10,9 @@
 use std::sync::OnceLock;
 
 use super::RepairPair;
+use super::super::check_under;
 use super::harness::contradictory_successes_under;
-use crate::RuleSet;
+use crate::{CompilerLimits, RuleSet, SourceInput};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 const MAIN: &str = "
@@ -348,6 +349,134 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#],
     },
+    RepairPair {
+        name: "draft-source-truth-value-unproved.wf",
+        rejected: br#"fn need(b: Bool) -> result: unit pure contract {
+  requires bnot(b);
+} {
+  return unit;
+}
+
+fn probe(x: Bool) -> result: unit pure {
+  need(b: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: x is False\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires x is False;` to the function, so that each caller establishes it; or guard `need(b: x)` with `if bnot(x) { ... }`, so that it is reached only where `x is False` holds\n",
+        ],
+        repaired: &[
+            br#"fn need(b: Bool) -> result: unit pure contract {
+  requires bnot(b);
+} {
+  return unit;
+}
+
+fn probe(x: Bool) -> result: unit pure contract {
+  requires x is False;
+} {
+  need(b: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn need(b: Bool) -> result: unit pure contract {
+  requires bnot(b);
+} {
+  return unit;
+}
+
+fn probe(x: Bool) -> result: unit pure {
+  if bnot(x) {
+    need(b: x);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        name: "draft-source-variant-unproved.wf",
+        rejected: br#"fn need(p: Option<u64>) -> result: unit pure contract {
+  requires p is Some;
+} {
+  return unit;
+}
+
+fn probe(p: Option<u64>) -> result: unit pure {
+  need(p: p);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: Requirement\n",
+            "\n  instance: p is Some\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires p is Some;` to the function, so that each caller establishes it; or move `need(p: p)` into the arms of a `match` where `p is Some` holds, so that it is reached only there\n",
+        ],
+        repaired: &[
+            br#"fn need(p: Option<u64>) -> result: unit pure contract {
+  requires p is Some;
+} {
+  return unit;
+}
+
+fn probe(p: Option<u64>) -> result: unit pure contract {
+  requires p is Some;
+} {
+  need(p: p);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn need(p: Option<u64>) -> result: unit pure contract {
+  requires p is Some;
+} {
+  return unit;
+}
+
+fn probe(p: Option<u64>) -> result: unit pure {
+  match p {
+    Some(value: v) => {
+      need(p: p);
+    }
+    None() => {
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
 ];
 
 /// How many guards the over-ceiling pair writes before its call: each fixes
@@ -439,4 +568,36 @@ fn main() -> status: std::process::ExitStatus pure {
             .any(|found| found.starts_with("a IntegerDomain goal") && found.ends_with("in `bump`, by the new checker")),
         "the operation inside the contradictory state is proved by contradiction: {contradictions:?}"
     );
+}
+
+/// Each pair's rejection says what the pair pins, and the new checker's own
+/// answers accept every repaired source: no function of one keeps the active
+/// verdict.
+#[test]
+fn the_new_checker_decides_each_repaired_source() {
+    let mut wrong = Vec::new();
+    for pair in DRAFT_SOURCES {
+        let check = |source: &[u8]| {
+            decisions(|| {
+                check_under(&[SourceInput::new(pair.name, source)], CompilerLimits::default(), RuleSet::Draft)
+            })
+        };
+        let said = check(pair.rejected).0.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
+        for sentence in pair.sentences {
+            if !format!("{said}\n").contains(sentence) {
+                wrong.push(format!("{}: `{}` is missing from:\n{said}", pair.name, sentence.trim()));
+            }
+        }
+        for (index, source) in pair.repaired.iter().enumerate() {
+            let (verdict, made) = check(source);
+            let kept = made
+                .iter()
+                .filter(|(function, decision)| function != "main" && *decision != Decision::Decided { accepted: true })
+                .collect::<Vec<_>>();
+            if verdict.is_err() || made.is_empty() || !kept.is_empty() {
+                wrong.push(format!("{}, repair {index}: {verdict:?}; {kept:?}", pair.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

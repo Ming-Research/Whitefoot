@@ -30,9 +30,15 @@ pub(crate) fn add_callee_ensures(callee: &str, goal: &str) -> String {
 }
 
 /// An unproved goal: a guard that reaches the construct only where it
-/// holds.
-pub(crate) fn add_guard(construct: &str, goal: &str) -> String {
-    format!("guard `{construct}` with `if {goal} {{ ... }}`, so that it is reached only where `{goal}` holds")
+/// holds, which `condition` tests.
+pub(crate) fn add_guard(construct: &str, condition: &str, goal: &str) -> String {
+    format!("guard `{construct}` with `if {condition} {{ ... }}`, so that it is reached only where `{goal}` holds")
+}
+
+/// An unproved goal that names an enum's variant, which no `if` tests: the
+/// construct moves into the arms of a `match` where the goal holds.
+pub(crate) fn add_match(construct: &str, goal: &str) -> String {
+    format!("move `{construct}` into the arms of a `match` where `{goal}` holds, so that it is reached only there")
 }
 
 /// A goal over a ceiling of the derivation [DER-2]: the computation that

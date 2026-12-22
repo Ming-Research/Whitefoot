@@ -7,7 +7,14 @@ use super::values::{Node, Step, ValueId};
 use super::{State, StateFailure, truth_tag};
 use crate::DeclarationId;
 use crate::semantic::entailment::integer_value;
-use crate::semantic::model::{CheckedConstant, CheckedConstantId, CheckedType, CheckedValue};
+use crate::semantic::model::{CheckedConstant, CheckedConstantId, CheckedNominalKind, CheckedType, CheckedValue};
+
+/// One step the source writes below a named constant's name.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ConstantStep<'f> {
+    Field(&'f str),
+    Index(ValueId),
+}
 
 impl<'f> State<'f> {
     fn declared(&self, constant: CheckedConstantId) -> Result<&'f CheckedConstant, StateFailure> {
@@ -74,6 +81,43 @@ impl<'f> State<'f> {
         Some(held)
     }
 
+    /// How the source writes the read of a named constant `value` is: the
+    /// constant's name, then each field and subscript below it; `None` for
+    /// any other value.
+    pub(crate) fn constant_read(&self, value: ValueId) -> Option<(&'f str, Vec<ConstantStep<'f>>)> {
+        let (constant, path) = match self.values.node(value) {
+            Node::NamedConst(constant) => (*constant, [].as_slice()),
+            Node::Sub { value, path } => match self.values.node(*value) {
+                Node::NamedConst(constant) => (*constant, path.as_slice()),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let declared = self.declared(constant).ok()?;
+        let mut at = Named::Value(declared.ty);
+        let mut steps = Vec::with_capacity(path.len());
+        for step in path {
+            steps.push(match (at, step) {
+                (_, Step::Index(index)) => ConstantStep::Index(*index),
+                (Named::Value(CheckedType::Nominal(nominal)), Step::Field(field)) => {
+                    match &self.types.nominals.get(nominal.0 as usize)?.kind {
+                        CheckedNominalKind::Struct { fields } => ConstantStep::Field(&fields.get(*field as usize)?.name),
+                        _ => return None,
+                    }
+                }
+                _ => return None,
+            });
+            at = self.types.step(at, step, |value| self.values.named(value)).ok()?;
+        }
+        Some((&declared.name, steps))
+    }
+
+    /// Whether `value` is the number of the variant another value holds, and
+    /// not a constant.
+    pub(crate) fn is_tag(&self, value: ValueId) -> bool {
+        matches!(self.values.named(value), Some(Named::Tag(_))) && self.known_integer(value).is_none()
+    }
+
     /// [STATE-2] the least and greatest integer the declaration gives where
     /// `value` reads a named constant, and the number of the variant it gives
     /// where `value` is a variant's number and every position the read may
@@ -101,7 +145,7 @@ impl<'f> State<'f> {
 
     /// The integer `value` is where a literal, a type's const argument or a
     /// named constant's declaration gives it.
-    fn known_integer(&self, value: ValueId) -> Option<i128> {
+    pub(crate) fn known_integer(&self, value: ValueId) -> Option<i128> {
         match (self.values.node(value), self.constant_value(value)) {
             (Node::Constant(constant), _) => Some(*constant),
             (_, Some(CheckedValue::Integer { ty, bits })) => Some(integer_value(ty, bits)),

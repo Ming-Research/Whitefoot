@@ -19,7 +19,7 @@
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
-mod constants;
+pub(crate) mod constants;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -361,7 +361,6 @@ impl<'f> State<'f> {
     /// The name of the variant `tag` selects of a value of `ty`, and whether
     /// it has no fields: `True` and `False` for `Bool`, an enum's declared
     /// variant; none for any other type.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only the redundancy judgments spell a selected variant, and only the compiler's tests reach them"))]
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
             CheckedType::Bool => Some(((if tag == truth_tag(true) { "True" } else { "False" }).to_owned(), true)),

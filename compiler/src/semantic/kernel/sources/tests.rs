@@ -1592,7 +1592,7 @@ fn payloads_spell_values_as_written() {
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
                     assert!(payload.repairs.contains(&words::add_requirement("a +defined b")), "{:?}", payload.repairs);
-                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b")), "{:?}", payload.repairs);
+                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b", "a +defined b")), "{:?}", payload.repairs);
                 }
             }
             for text in std::iter::once(&payload.obligation).chain(&payload.repairs) {
