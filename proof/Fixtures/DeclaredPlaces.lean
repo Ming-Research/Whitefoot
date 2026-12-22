@@ -181,7 +181,25 @@ private def lastInLoops := program choiceDecl ["  let m = choose(count: 6_u64);"
 private def checkedSum (body : List String) := program sumDecl (["  let k = 4_u64;", "  match k +checked 3_u64 {",
   "    Err(..) => {", "      set k = 0_u64;", "    }", "    Ok(value: v) => {"] ++ body ++ ["    }", "  }", "  let e = k;"])
 
+/-- A payload that lacks copy, bound by a match that consumes its owner, and
+its binder consumed by a match in the arm [OWN-13, OWN-17]. -/
+private def payloadMoved := program (folderDecl ++ "nocopy enum Pouch {\n  Empty();\n  Full(pass: Ticket, rank: u64);\n}\n\n" ++
+    "fn fill(first: u64) -> made: Pouch pure {\n  let some = Issued(serial: first, seat: 7_u64);\n" ++
+    "  return Full(pass: move some, rank: 3_u64);\n}\n\n")
+  ["  let u = fill(first: 6_u64);", "  let k = 0_u64;", "  match move u {", "    Empty() => {", "      set k = 1_u64;", "    }",
+   "    Full(pass: c, rank: r) => {", "      match move c {", "        Blank() => {", "          set k = 2_u64;", "        }",
+   "        Issued(serial: n, seat: w) => {", "          set k = n;", "        }", "      }", "      set k = r;", "    }", "  }"]
+
+/-- A binder keeps the payload it was bound to where its scrutinee is set
+whole after it, and where its payload is [STATE-3]. -/
+private def binderKept := program choiceDecl ["  let m = choose(count: 6_u64);", "  let k = 0_u64;", "  match m {",
+  "    Missing() => {", "      set k = 1_u64;", "    }", "    Taken(amount: a, spare: b) => {",
+  "      set m.Taken.amount = 9_u64;", "      set k = a;", "      set m = choose(count: 0_u64);", "      set k = b;",
+  "    }", "  }"]
+
 private def allProblems : List String :=
+  problems "payload moved on" payloadMoved ++
+  problems "binder kept over sets of its scrutinee" binderKept ++
   problems "field and subscript" fieldElement ++
   problems "field and subscript in a loop" fieldElementLoop ++
   ["0_u64", "6_u64"].flatMap (fun n => ["c", "d.Nested.inner"].flatMap fun s =>
