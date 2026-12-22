@@ -3314,3 +3314,15 @@
 {"id":"prov6-neg-nodrop-behind-two-boxes","rules":["PROV-6","WIN-3","TYPE-9"],"expect":{"kind":"reject","rule":"PROV-6","span":{"start":118,"end":142}},"status":"runnable","doc":"Two Box steps separate the root from the nodrop Guard whose field is moved; every proper prefix is judged."}
 {"id":"prov6-neg-nodrop-measure-named-field-move","rules":["PROV-6","WIN-3","TYPE-10"],"expect":{"kind":"reject","rule":"PROV-6","span":{"start":105,"end":114}},"status":"runnable","doc":"A field spelled like a measure is an ordinary owned field of the struct, so moving it out of the nodrop owner is refused like any other field."}
 {"id":"prov6-pos-nodrop-content-unboxed-whole","rules":["PROV-6","WIN-3","FN-2"],"expect":{"kind":"accept"},"status":"runnable","doc":"Unboxing a nodrop Guard whole, and moving it whole out of an ordinary generic wrapper, in the generic body and in its Guard instance, end only owners whose declarations carry no nodrop; the Guard itself is then destructured."}
+{"id":"eff5-neg-key-set-written-through-another-argument","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Probe."}
+{"id":"eff5-neg-key-set-inside-a-written-entry","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Probe."}
+{"id":"eff5-neg-key-set-consumed-beside-its-entries","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Probe."}
+{"id":"eff5-neg-key-set-written-beside-an-alias","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Probe."}
+{"id":"eff5-neg-key-set-written-beside-one-entry","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Probe."}
+{"id":"ref2-neg-one-entry-after-its-key-set-is-written","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"reject","rule":"REF-2"},"status":"runnable","doc":"Probe."}
+{"id":"ref2-neg-entries-after-their-key-set-is-written","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"reject","rule":"REF-2"},"status":"runnable","doc":"Probe."}
+{"id":"eff5-pos-field-written-beside-the-key-set","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"accept"},"status":"runnable","doc":"Probe."}
+{"id":"eff5-pos-key-set-beside-another-argument","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"accept"},"status":"runnable","doc":"Probe."}
+{"id":"probe-stale-entries-run","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
+{"id":"probe-self-tail-entries","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
+{"id":"probe-musttail-entries","rules":["EFF-5","REF-2","SHARE-2"],"expect":{"kind":"run","exit":7},"status":"runnable","doc":"Probe."}
