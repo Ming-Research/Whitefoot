@@ -27,10 +27,8 @@ jobs:
       - name: Build the new modules
         working-directory: proof
         run: |
-          status=0
-          for m in $(cat ../.github/workflows/tmp-carried-limit.txt); do
-            echo "== $m"
-            timeout 1200 lake build "+$m:olean" 2>&1 | grep -v '^✔\|^ℹ' || true
-            test "${PIPESTATUS[0]}" = 0 || status=1
-          done
-          exit $status
+          # One invocation builds the modules that do not depend on each other
+          # at the same time, and goes on past a module that fails.
+          timeout 1200 lake build $(sed 's/.*/+&:olean/' ../.github/workflows/tmp-carried-limit.txt) 2>&1 |
+            grep -v '^✔\|^ℹ\|^trace'
+          exit "${PIPESTATUS[0]}"

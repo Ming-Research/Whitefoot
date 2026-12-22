@@ -106,7 +106,7 @@ theorem child_eq_some (hg : Sound g) {p : Prefix Ty} (hp : Fine g.size p) {s : G
     (hg.targets _ s hs) (by omega)
   unfold childOf
   by_cases hc : s.cost ≤ p.left
-  · rw [if_pos hc]
+  · rw [ite_eq_left hc]
     constructor
     · intro h
       obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.1 h
@@ -115,7 +115,7 @@ theorem child_eq_some (hg : Sound g) {p : Prefix Ty} (hp : Fine g.size p) {s : G
       rw [(hspec q.1).2 h3]
       show some (q.1, p.take s) = some q
       rw [← h2]
-  · rw [if_neg hc]
+  · rw [ite_eq_right hc]
     constructor
     · intro h
       cases h
@@ -157,23 +157,23 @@ theorem kids_alive (hg : Sound g) {p : Prefix Ty} (hp : Fine g.size p) (alive : 
   cases h : childOf (searchTable g (p.last :: p.before)) p s with
   | some q =>
     obtain ⟨hc, h2, hm⟩ := (child_eq_some hg hp hs).1 h
-    rw [if_pos ⟨hc, hm.1.not_mem⟩]
+    rw [ite_eq_left ⟨hc, hm.1.not_mem⟩]
     have : alive (p.take s) = true := (halive _).2 ⟨q.1, hm.1⟩
     show some q.2 = if alive (p.take s) = true then some (p.take s) else none
-    rw [if_pos this, h2]
+    rw [ite_eq_left this, h2]
   | none =>
     show none = _
     by_cases hc : s.cost ≤ p.left ∧ s.to ∉ p.last :: p.before
-    · rw [if_pos hc]
+    · rw [ite_eq_left hc]
       show none = if alive (p.take s) = true then some (p.take s) else none
-      rw [if_neg]
+      rw [ite_eq_right]
       intro ha
       obtain ⟨n, hn⟩ := (halive _).1 ha
       obtain ⟨m, -, hm⟩ := exists_min n hn
       have := (child_eq_some hg hp hs (q := (m, p.take s))).2 ⟨hc.1, rfl, hm⟩
       rw [h] at this
       cases this
-    · rw [if_neg hc]
+    · rw [ite_eq_right hc]
       rfl
 
 theorem mem_allKids {p q : Prefix Ty} : q ∈ allKids g p ↔
@@ -183,13 +183,13 @@ theorem mem_allKids {p q : Prefix Ty} : q ∈ allKids g p ↔
   constructor
   · rintro ⟨s, hs, h⟩
     by_cases hc : s.cost ≤ p.left ∧ s.to ∉ p.last :: p.before
-    · rw [if_pos hc] at h
+    · rw [ite_eq_left hc] at h
       cases h
       exact ⟨s, hs, hc, rfl⟩
-    · rw [if_neg hc] at h
+    · rw [ite_eq_right hc] at h
       cases h
   · rintro ⟨s, hs, hc, rfl⟩
-    exact ⟨s, hs, if_pos hc⟩
+    exact ⟨s, hs, ite_eq_left hc⟩
 
 theorem allKids_fine (hg : Sound g) {p q : Prefix Ty} (hp : Fine g.size p) (hq : q ∈ allKids g p) :
     Fine g.size q := by
@@ -217,14 +217,14 @@ theorem mem_hitsOf {p : Prefix Ty} {h : Hit Ty} : h ∈ hitsOf g p ↔
     constructor
     · rintro ⟨d, hd, h⟩
       by_cases hc : d.need ≤ p.left
-      · rw [if_pos hc] at h
+      · rw [ite_eq_left hc] at h
         cases h
         exact ⟨n, rfl, d, hd, hc, rfl⟩
-      · rw [if_neg hc] at h
+      · rw [ite_eq_right hc] at h
         cases h
     · rintro ⟨n', hn', d, hd, hc, rfl⟩
       cases hn'
-      exact ⟨d, hd, if_pos hc⟩
+      exact ⟨d, hd, ite_eq_left hc⟩
 
 theorem hits_walk {n : Nat} {p : Prefix Ty} (hp : Fine n p) {h : Hit Ty} (hh : h ∈ hitsOf g p) :
     Walk g p.before p.last p.left 0 := by
@@ -753,9 +753,9 @@ theorem over_spec (hg : Sound g) (a : Nat) : ∀ (n d : Nat) (found : List (Hit 
           pure (some ws)) else pure none : Counted (Option (List (Hit Ty)))).val := rfl
     rw [hval]
     by_cases hlt : a < found.length + qs.length
-    · rw [if_pos hlt]
+    · rw [ite_eq_left hlt]
       exact witness_spec hg h hn hnd hlt
-    · rw [if_neg hlt]
+    · rw [ite_eq_right hlt]
       show (found ++ []).length ≤ a
       rw [List.append_nil]
       omega
@@ -770,9 +770,9 @@ theorem over_spec (hg : Sound g) (a : Nat) : ∀ (n d : Nat) (found : List (Hit 
           overC g a n (found ++ hs) qs') : Counted (Option (List (Hit Ty)))).val := rfl
     rw [hval]
     by_cases hlt : a < found.length + qs.length
-    · rw [if_pos hlt]
+    · rw [ite_eq_left hlt]
       exact witness_spec hg h hn hnd hlt
-    · rw [if_neg hlt]
+    · rw [ite_eq_right hlt]
       show OverSpec a _ (overC g a n (found ++ (flatMapC _ _ qs).val) (flatMapC _ _ qs).val).val
       rw [flatMapC_val, flatMapC_val]
       rw [levels_succ, ← List.append_assoc] at hnd ⊢

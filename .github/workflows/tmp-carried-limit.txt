@@ -1,3 +1,5 @@
 Whitefoot.CarriedLimit
 Whitefoot.CarriedLimitSearch
 Whitefoot.CarriedLimitPaths
+Whitefoot.CarriedLimitGraph
+Whitefoot.CarriedLimitFork

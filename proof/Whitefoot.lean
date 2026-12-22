@@ -148,6 +148,8 @@ import Whitefoot.CarriedProofs
 import Whitefoot.CarriedLimit
 import Whitefoot.CarriedLimitSearch
 import Whitefoot.CarriedLimitPaths
+import Whitefoot.CarriedLimitGraph
+import Whitefoot.CarriedLimitFork
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange

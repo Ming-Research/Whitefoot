@@ -54,13 +54,13 @@ theorem nodup_map_inj {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map
   | [], _, _, _, h, _, _ => by simp at h
   | c :: l, hn, a, b, ha, hb, hab => by
     rw [List.map_cons, List.nodup_cons] at hn
-    rcases List.mem_cons.1 ha with rfl | ha
-    · rcases List.mem_cons.1 hb with rfl | hb
-      · rfl
-      · exact absurd (List.mem_map.2 ⟨b, hb, hab.symm⟩) hn.1
-    · rcases List.mem_cons.1 hb with rfl | hb
-      · exact absurd (List.mem_map.2 ⟨a, ha, hab⟩) hn.1
-      · exact nodup_map_inj hn.2 ha hb hab
+    rcases List.mem_cons.1 ha with ha' | ha'
+    · rcases List.mem_cons.1 hb with hb' | hb'
+      · rw [ha', hb']
+      · exact absurd (List.mem_map.2 ⟨b, hb', by rw [← hab, ha']⟩) hn.1
+    · rcases List.mem_cons.1 hb with hb' | hb'
+      · exact absurd (List.mem_map.2 ⟨a, ha', by rw [hab, hb']⟩) hn.1
+      · exact nodup_map_inj hn.2 ha' hb' hab
 
 theorem nodup_of_map {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup → l.Nodup
   | [], _ => by simp
@@ -125,9 +125,9 @@ theorem flatMap_filter_of {α β : Type} {p : α → Bool} {f : α → List β} 
   | a :: l, h => by
     have ih := flatMap_filter_of (l := l) fun b hb => h b (List.mem_cons.2 (Or.inr hb))
     cases hp : p a with
-    | true => rw [List.filter_cons, if_pos hp, List.flatMap_cons, List.flatMap_cons, ih]
+    | true => rw [List.filter_cons, ite_eq_left hp, List.flatMap_cons, List.flatMap_cons, ih]
     | false =>
-      rw [List.filter_cons, if_neg (by simp [hp]), List.flatMap_cons,
+      rw [List.filter_cons, ite_eq_right (by simp [hp]), List.flatMap_cons,
         h a (List.mem_cons.2 (Or.inl rfl)) hp, ih, List.nil_append]
 
 /-- A `filterMap` whose results, mapped, are those of another that pass a
@@ -156,13 +156,13 @@ theorem filterMap_filter_of {α β γ : Type} {f : α → Option β} {h : α →
           simp [hc] at ha
         | some b =>
           rw [hfa] at ha
-          simp only [Option.map_some, Option.bind_some, hc, if_true, Option.some.injEq] at ha
+          simp only [Option.map_some, Option.bind_some, hc, ite_true, Option.some.injEq] at ha
           show φ b :: (l.filterMap f).map φ = (c :: l.filterMap h).filter p
-          rw [List.filter_cons, if_pos hc, ha, ih]
+          rw [List.filter_cons, ite_eq_left hc, ha, ih]
       · cases hfa : f a with
         | none =>
           show (l.filterMap f).map φ = (c :: l.filterMap h).filter p
-          rw [List.filter_cons, if_neg hc, ih]
+          rw [List.filter_cons, ite_eq_right hc, ih]
         | some b =>
           rw [hfa] at ha
           simp [hc] at ha
@@ -413,6 +413,7 @@ theorem relax_cell {opens : Array Bool} {k : Nat} {t : Table} {v c : Nat} (hv : 
   conv => lhs; unfold cell relax
   rw [getD_ofFn _ _ h3]
   simp only [h1, h2]
+  cases cell t v c <;> rfl
 
 /-- The table holds the shortest walks of length at most `k`. -/
 def Finds (g : CarryGraph Ty) (B : List Nat) (k : Nat) (t : Table) : Prop :=
@@ -422,7 +423,7 @@ theorem start_finds (B : List Nat) : Finds g B 0 (startTable g (openNodes g.size
   intro v hv c hc n
   rw [start_cell hv hc, open_node hv]
   by_cases h : (!B.contains v && (g.declsAt v).any fun d => decide (d.need ≤ c)) = true
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, decide_eq_true_eq] at h
     obtain ⟨hB, d, hd, hn⟩ := h
     have hvB : v ∉ B := by
@@ -435,7 +436,7 @@ theorem start_finds (B : List Nat) : Finds g B 0 (startTable g (openNodes g.size
       exact ⟨⟨.hit hvB hd hn, fun m hm => absurd hm (Nat.not_lt_zero m)⟩, Nat.le_refl _⟩
     · rintro ⟨-, h0⟩
       rw [Nat.le_zero.1 h0]
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     constructor
     · intro he
       cases he
@@ -472,7 +473,7 @@ theorem relax_finds (hg : Targets g) {B : List Nat} {k : Nat} {t : Table} (ht : 
     show (if _ then some (k + 1) else none) = some n ↔ _
     by_cases h : (!B.contains v && (g.stepsAt v).any fun s =>
         decide (s.cost ≤ c) && (cell t s.to (c - s.cost)).isSome) = true
-    · rw [if_pos h]
+    · rw [ite_eq_left h]
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, decide_eq_true_eq] at h
       obtain ⟨hB, s, hs, hsc, hsome⟩ := h
       have hvB : v ∉ B := by
@@ -491,7 +492,7 @@ theorem relax_finds (hg : Targets g) {B : List Nat} {k : Nat} {t : Table} (ht : 
         exact ⟨hmin, Nat.le_refl _⟩
       · rintro ⟨hn, -⟩
         rw [hmin.unique hn]
-    · rw [if_neg h]
+    · rw [ite_eq_right h]
       constructor
       · intro he
         cases he
