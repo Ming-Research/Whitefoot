@@ -2327,6 +2327,44 @@ def hp : HeaderInfo := { h with counted := h.counted.map fun c => { c with next 
 
 end EndpointTypes
 
+/-! ## HeaderCoversEveryIteration: a counted binder's root whose version at entry is left
+
+A root that leaves scope keeps its version at entry a node. Nothing relates
+that node's content to the entry store once the root is gone, and an
+ordinary root of the state is compared with it there (`RootAgreement`), so a
+header that places such a root for its binder is asked a comparison no
+premise gives: here the entry store holds 5 and the version left holds 7,
+which `KeepsInputs` fixes. A declaration has refused this
+(`State.placementFresh`, `PlacementDependency`), and `HeaderInfo.formedIn`
+now does for a binder whose root the entering state does not have. -/
+
+namespace ReusedBinderRoot
+
+def h : HeaderInfo := Binder.h
+def all : Cx := stateAtEntry cx (sigOf [("lo", u64, false), ("hi", u64, false), ("i", u64, false)])
+def entering : Cx := all.applyAll [.leave "i"]
+def next (st : Cx) : Cx := EndpointTypes.nextOf st (u 6) u64
+def a : ArrivalAt cx := arriveCx [("lo", o 5), ("hi", o 9), ("i", o 5), ("j", o 5)]
+def v (x : String) (own : Int) : SValuation :=
+  val a [("entry lo", u 5), ("entry hi", u 9), ("entry i", u 7)] [(s!"L {x} value", o own)]
+
+#guard entering.WellFormed && (next entering).WellFormed && entering.has (entryVerName "i")
+#guard covers entering a (v "i" 5)
+#guard [5, 7].all fun z => contentBad (header cx never entering h) a (v "i" z)
+#guard !h.formedIn entering [next entering]
+
+/-- The same loop with a binder of another name. -/
+def hj : HeaderInfo :=
+  { name := "L", writes := [("j", [])],
+    counted := some { name := "j", root := "j", value := "L j value", ver := "L j version",
+                      lower := "lo", upper := "hi", next := "i next" } }
+#guard hj.formedIn entering [next entering]
+#guard covers (header cx never entering hj) a (v "j" 5)
+-- A binder whose root the entering state still has is compared there already.
+#guard h.formedIn all [next all]
+
+end ReusedBinderRoot
+
 /-! ## The overlay's agreement of observations: the tag of an overlaid element sequence
 
 At a type whose slots are its own parts, the overlay by an index took the
