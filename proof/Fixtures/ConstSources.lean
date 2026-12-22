@@ -1027,9 +1027,9 @@ def runOfConst := holder (tyN "Slots" [[.run, .const one], [.const three]])
 -- This view spells the const binder m with a name token. The nominal m
 -- makes that token resolve when applicationFaults checks it as a type.
 -- introductionOf reads either spelling of the binder through itemName.
--- No source record has this view: a type-name token of a source record is
--- a TYPEID, and the binder's own spelling, m, is an IDENT. A const binder
--- written as a TYPEID is no source either, so another name cannot repair it.
+-- No source record has this view, since a type-name token of a source
+-- record is a TYPEID and m is an IDENT. Renaming the struct leaves the
+-- binder's token as it is, and that token is what this program tests.
 def namedBinder : Program :=
   constructed
     [.decl { kind := .struct, name := "m", site := cat 3 5 },
