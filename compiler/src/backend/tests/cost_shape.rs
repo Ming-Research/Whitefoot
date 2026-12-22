@@ -271,18 +271,29 @@ impl<'module> Flow<'module> {
             .then_some(line)
     }
 
-    /// Whether a store among `lines` may reach the first word of `block`, or a
-    /// call among them is not an intrinsic.
+    /// Whether a store, copy or fill among `lines` may reach the first word of
+    /// `block`, or a call among them is not an intrinsic.
     fn may_write_length(&self, lines: &[usize], block: &str) -> bool {
         lines.iter().any(|line| {
             let line = self.lines[*line];
-            if line.contains("call ") {
-                return !call_target(line).is_some_and(|callee| callee.starts_with("llvm."));
-            }
-            let Some(store) = line.trim_start().strip_prefix("store ") else {
+            let destination = if line.contains("call ") {
+                match call_target(line) {
+                    // `memcpy`, `memmove` and `memset`, whose first argument is
+                    // what they write.
+                    Some(callee) if callee.starts_with("llvm.mem") => {
+                        call_argument(line, callee, 0)
+                    }
+                    // A coroutine's suspension or resumption runs other code.
+                    Some(callee) if callee.starts_with("llvm.coro.") => return true,
+                    Some(callee) if callee.starts_with("llvm.") => return false,
+                    _ => return true,
+                }
+            } else if let Some(store) = line.trim_start().strip_prefix("store ") {
+                comma_item(store, 1)
+            } else {
                 return false;
             };
-            comma_item(store, 1)
+            destination
                 .and_then(|item| item.split_whitespace().next_back())
                 .and_then(|pointer| self.address(pointer))
                 .is_none_or(|address| {
@@ -428,6 +439,13 @@ initialize:
   ret void
 }"#;
     assert!(bulk_initializations_use_fresh_storage(remade).is_ok());
+    // A copy past the length leaves it as it was.
+    let capacity_copied = remade.replace(
+        "store i64 %capacity, ptr %capacity_word, align 8",
+        "call void @llvm.memcpy.p0.p0.i64(ptr %capacity_word, ptr %old, i64 8, i1 false)",
+    );
+    assert_ne!(capacity_copied, remade);
+    assert!(bulk_initializations_use_fresh_storage(&capacity_copied).is_ok());
     let remade_twice = remade.replace(
         "  ret void\n}",
         "  call void @llvm.memset.p0.i64(ptr %added, i8 0, i64 %added_bytes, i1 false)\n  ret void\n}",
@@ -471,6 +489,11 @@ initialize:
             "a length loaded after a copy that may store one",
             load,
             "  call void @llvm.memcpy.p0.p0.i64(ptr %run, ptr %capacity_word, i64 8, i1 false)\n  %length = load i64, ptr %run, align 8\n",
+        ),
+        (
+            "a length loaded after a resumption that may store one",
+            load,
+            "  call void @llvm.coro.resume(ptr %capacity_word)\n  %length = load i64, ptr %run, align 8\n",
         ),
         (
             "an old length stored over before the retake",
