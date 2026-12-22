@@ -671,7 +671,8 @@ theorem observe_terminal (i : String → Option Int) : ∀ (o : ObservationPath)
         rw [observe_field i f o base ty e.2 e.1 w hf] at hx
         cases w with
         | none => exact (hno _ rfl (List.mem_singleton.1 hx)).elim
-        | some a => exact hbelow a _ e.2
+        | some a =>
+          exact hbelow a _ e.2
             (.step (s := .field f) (by simp only [ObservationStep.part, hf, Option.map_some])) hx
     | payload u f =>
       cases hv : σ.variants ty with
@@ -782,7 +783,8 @@ theorem Both.slot (laws : StateLaws σ) (B : Both σ ty t el a b a' b') {e : σ.
 /-- Equal layout words give equal lookups before and after the write. -/
 theorem Both.lookups (laws : StateLaws σ) (B : Both σ ty t el a b a' b') {base : Path} {q q' : LayoutQuery}
     (h : layoutWords σ false base ty (some a) q = layoutWords σ false base ty (some b) q') :
-    layoutWords σ false base ty (some a') q = layoutWords σ false base ty (some a) q ∧ layoutWords σ false base ty (some b') q' = layoutWords σ false base ty (some b) q' ∧
+    layoutWords σ false base ty (some a') q = layoutWords σ false base ty (some a) q ∧
+      layoutWords σ false base ty (some b') q' = layoutWords σ false base ty (some b) q' ∧
       SameLayout σ ty a a' q ∧ SameLayout σ ty b b' q' := by
   have hpaths : layoutPaths σ ty a q = layoutPaths σ ty b q' := by
     have h1 := congrArg (List.map fun x : ObservedPart => x.path.drop base.length) h
@@ -819,7 +821,8 @@ theorem Both.index (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : St
     rw [observe_index i z o base ty e a' he, observe_index i z' o base ty e b' he]
     have hda := fun x hx => (layoutWords_marks base ty a (.slot z) x hx).1
     have hdb := fun x hx => (layoutWords_marks base ty b (.slot z') x hx).1
-    have hwords : layoutWords σ false base ty (some a) (.slot z) = layoutWords σ false base ty (some b) (.slot z') → _ := B.lookups laws
+    have hwords : layoutWords σ false base ty (some a) (.slot z) = layoutWords σ false base ty (some b) (.slot z') → _ :=
+      B.lookups laws
     cases hk : σ.slot ty a z with
     | none =>
       cases hk' : σ.slot ty b z' with
@@ -828,7 +831,8 @@ theorem Both.index (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : St
         obtain ⟨h1, _, _⟩ := words_eq hda hdb rfl rfl h
         obtain ⟨w1, w2, l1, l2⟩ := hwords h1
         rw [show σ.slot ty a' z = none from (l1.2.symm.trans hk), show σ.slot ty b' z' = none from (l2.2.symm.trans hk')]
-        change layoutWords σ false base ty (some a') (.slot z) ++ _ = layoutWords σ false base ty (some b') (.slot z') ++ _
+        change layoutWords σ false base ty (some a') (.slot z) ++ _ =
+          layoutWords σ false base ty (some b') (.slot z') ++ _
         rw [w1, w2, h1]
       | some k' =>
         rw [hk, hk'] at h
@@ -848,7 +852,8 @@ theorem Both.index (laws : StateLaws σ) (B : Both σ ty t el a b a' b') (i : St
         obtain ⟨w1, w2, l1, l2⟩ := hwords h1
         rw [show σ.slot ty a' z = some k from (l1.2.symm.trans hk),
           show σ.slot ty b' z' = some k from (l2.2.symm.trans hk')]
-        change layoutWords σ false base ty (some a') (.slot z) ++ _ = layoutWords σ false base ty (some b') (.slot z') ++ _
+        change layoutWords σ false base ty (some a') (.slot z) ++ _ =
+          layoutWords σ false base ty (some b') (.slot z') ++ _
         rw [w1, w2, h1]
         dsimp only
         rw [B.under laws (s' := .index z) (by simp only [ObservationStep.part, he, hk]) i o _ h3]
