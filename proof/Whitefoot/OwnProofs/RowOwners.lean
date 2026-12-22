@@ -1368,10 +1368,13 @@ private theorem covered_type {c : Ctx Ty} {l : Leaf Ty} {v : Option Nat}
           simpa only [coveredTypes, leafTy, ty, Option.map_some, Option.getD_some] using bound
         · simp only [armFieldsTyped, ty, Option.bind_some, ite_eq_right struct, Bool.false_eq_true] at typed
       | some v =>
+        cases el : (c.tc.elem t).isNone with
+        | false => simp [armFieldsTyped, ty, el] at typed
+        | true =>
         cases fields : (c.tc.variants t)[v]? with
         | none => simp [armFieldsTyped, ty, fields] at typed
         | some fs =>
-          simp only [armFieldsTyped, ty, Option.bind_some, fields, Bool.and_eq_true] at typed
+          simp only [armFieldsTyped, ty, Option.bind_some, el, ite_true, fields, Bool.and_eq_true] at typed
           have bound := of_decide_eq_true (List.all_eq_true.mp typed.1.2 i hi)
           simpa only [coveredTypes, leafTy, ty, Option.bind_some, fields, Option.getD_some] using bound
 

@@ -1205,4 +1205,18 @@ def recordWordCells : TypeCells T := { cells with word := "Outer" }
 -- The integer a read of `len` finds would not be of the read's type.
 example : ¬ LawfulCells recordWordCells := fun h => absurd h.word_primitive (by decide)
 
+/-- The fixtures' cells with every offset of a window at its first slot, and
+with a window whose `cap` slots all hold an element whatever its `len`. -/
+def oneSlotCells : TypeCells T := { cells with subscript := fun _ => ⟨false, false, fun _ _ _ => 0⟩ }
+
+def fullWindowCells : TypeCells T := { cells with segmented := fun t => t == "Slots<u64>" }
+
+-- Taking the last element would leave an offset below `len` without a value,
+-- or a slot past `len` that must hold one.
+example : ¬ LawfulCells oneSlotCells := fun h =>
+  absurd (h.window_slots "Slots<u64>" (by decide)).1 (by decide)
+
+example : ¬ LawfulCells fullWindowCells := fun h =>
+  absurd (h.window_slots "Slots<u64>" (by decide)).2 (by decide)
+
 end OwnCounter

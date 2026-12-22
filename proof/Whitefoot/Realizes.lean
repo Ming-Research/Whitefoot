@@ -805,7 +805,7 @@ def fieldBindersFormed (bs : List (String × Nat)) : Bool :=
 
 /-- Whether a selection's or a destructuring's operand `l` has the fields its
 binders and covered indices name: the fields of variant `v` of the operand's
-type, for a selection, or, for a destructuring (`v` none), of the struct the
+type, no storage, for a selection, or, for a destructuring (`v` none), of the struct the
 operand's type is [OWN-13, TYPE-8]. A struct's cells are those of a type with
 no variant, no element and no release action of its own that is neither a
 handle nor primitive; a box, whose release frees its cell, is not one.
@@ -818,7 +818,7 @@ def armFieldsTyped (tc : TypeCells Ty) (b : Body Ty) (l : Leaf Ty) (v : Option N
     | .use q _ =>
       (b.placeTy tc q).bind fun t =>
         match v with
-        | some v => (tc.variants t)[v]?
+        | some v => if (tc.elem t).isNone then (tc.variants t)[v]? else none
         | none =>
           if (tc.elem t).isNone && (tc.variants t).isEmpty && !tc.releaseAction t && !tc.handle t &&
               !tc.primitive t then some (tc.fields t) else none
@@ -877,16 +877,17 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
 -- spec SET-1 d5d10a360727253f
 /-- Whether what a node computes is a value of type `t`, the declared type of
 the place it is stored at [TYPE-5, SET-1]: an operand of type `t`
-(`leafTyped`); an aggregate of a storage type, as a window's constructor
-gives one (`storagePartsTyped`); or an aggregate of a struct, or of the
-variant of an enum its tag names, each operand of its field's type; or an
-operation of result type `t`, whose value realization checks is of `t`'s
+(`leafTyped`); an aggregate, whose type is neither primitive nor a handle, of
+a storage type, as a window's constructor gives one (`storagePartsTyped`), or
+of a struct, or of the variant of an enum its tag names, each operand of its
+field's type; or an operation of result type `t`, whose value realization checks is of `t`'s
 shape (`writesMatchSources`). The heap flag an aggregate carries is not read:
 no shape reads it (`fitsF`). -/
 def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
   | .leaf l => leafTyped tc b t l
   | .op u _ => u == t
   | .agg _ tag parts =>
+    !tc.primitive t && !tc.handle t &&
     match tc.elem t with
     | some e => storagePartsTyped tc b t e parts
     | none =>
@@ -894,10 +895,9 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
         match tc.variants t with
         | [] => some (tc.fields t)
         | vs => vs[tag]?
-      !tc.primitive t && !tc.handle t &&
-        match fields with
-        | some fs => parts.length == fs.length && (parts.zip fs).all fun (l, f) => leafTyped tc b f l
-        | none => false
+      match fields with
+      | some fs => parts.length == fs.length && (parts.zip fs).all fun (l, f) => leafTyped tc b f l
+      | none => false
 
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its
 callee's signature says: a call's arguments (`argsTyped`), a call's
@@ -3261,8 +3261,10 @@ Replacing the entire run may give it different boundaries.
 No primitive type is a handle [TYPE-1], so a primitive value owns
 nothing where a binding stays live or is overwritten (`scopesClosed`,
 `resultsLandDead`). A descriptor word's type is primitive [WIN-1], so the
-integer a read of a storage's `len` finds is of the read's type. Part L3,
-which models the table, discharges these facts. -/
+integer a read of a storage's `len` finds is of the read's type. A window's
+slot map is injective and a window is no run of segments [WIN-1], so taking
+the last element empties exactly the slot that lowering `len` gives up. Part
+L3, which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
   LawfulSubscripts tc ∧
   (∀ t, (tc.elem t).isSome = true → ∀ h c i, i < c → (tc.subscript t).slot h c i < c) ∧
@@ -3275,7 +3277,8 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
       v.setAt (Layout.slots :: j :: rest) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i) ∧
     OrderedExtents (tc.segmentExtent t)) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false) ∧
-  tc.primitive tc.word = true
+  tc.primitive tc.word = true ∧
+  (∀ t, tc.window t = true → (tc.subscript t).injective = true ∧ tc.segmented t = false)
 
 omit [DecidableEq Ty] in
 /-- A slot edit preserves both the extent of each segment and which indices have one. -/
@@ -3304,7 +3307,14 @@ theorem LawfulCells.primitive_not_handle {tc : TypeCells Ty} (h : LawfulCells tc
 omit [DecidableEq Ty] in
 /-- A descriptor word's type is primitive [WIN-1]. -/
 theorem LawfulCells.word_primitive {tc : TypeCells Ty} (h : LawfulCells tc) :
-    tc.primitive tc.word = true := h.2.2.2.2.2.2
+    tc.primitive tc.word = true := h.2.2.2.2.2.2.1
+
+omit [DecidableEq Ty] in
+/-- A window's slot map is injective and a window is no run of segments
+[WIN-1]. -/
+theorem LawfulCells.window_slots {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
+    (ht : tc.window t = true) : (tc.subscript t).injective = true ∧ tc.segmented t = false :=
+  h.2.2.2.2.2.2.2 t ht
 
 /-- At one machine, every object a strand's atomic statement holds or has
 begun on lives: the statement counts as one of its object's handles until it

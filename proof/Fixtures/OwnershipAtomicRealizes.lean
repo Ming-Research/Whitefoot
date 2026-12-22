@@ -103,7 +103,8 @@ private theorem beq_zero_false {i c : Nat} (hi : i < c) : (c == 0) = false := by
 
 /-- The fixtures' cells are lawful [TYPE-12]. -/
 theorem cells_lawful : LawfulCells cells := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, by decide⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, by decide,
+    fun t _ => ⟨subscriptOf_injective t, row_segmented t⟩⟩
   · intro t _ h c n hn i k hi hk heq
     change (subscriptOf t).slot h c i = (subscriptOf t).slot h c k at heq
     unfold subscriptOf at heq

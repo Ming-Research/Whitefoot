@@ -13,11 +13,13 @@ The other cells and the reader of segment lengths are arbitrary.
 namespace Kernel
 namespace L3
 
-/-- Rows that offer a range, page or segment mark the slot map injective. -/
+/-- Rows that offer a range, page or segment, and a window's row, mark the slot
+map injective, and no window's row gives a segment offset. -/
 private abbrev SelectorsInjective (r : TypeRow) : Prop :=
   (r.origin ≠ .noOrigin → (slotCell r).injective = true) ∧
   (r.subscript.contains .page = true → (slotCell r).injective = true) ∧
-  (r.subscript.contains .segmentOffset = true → (slotCell r).injective = true)
+  (r.subscript.contains .segmentOffset = true → (slotCell r).injective = true) ∧
+  (rowWindow r = true → (slotCell r).injective = true ∧ r.subscript.contains .segmentOffset = false)
 
 private theorem named_selectors {d : DeclId} {cs : List CArg} {r : TypeRow}
     (h : namedRow d cs = some r) : SelectorsInjective r := by
@@ -168,7 +170,8 @@ open L3 in
 theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBounds) :
     RowCellsLawful := by
   intro inv page lengths rest
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl,
+    fun t ht => (rowOf_selectors inv t).2.2.2 ht⟩
   · intro t _ h c n hn
     exact slotCell_injective slots (rowOf inv t) h c n hn
   · intro t _ h c i hi
@@ -186,7 +189,7 @@ theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBoun
     · assumption
     · exact absurd hp (Nat.lt_irrefl 0)
   · intro t hs
-    refine ⟨(rowOf_selectors inv t).2.2 hs, ?_, ?_, rowCells_ordered inv page lengths rest t⟩
+    refine ⟨(rowOf_selectors inv t).2.2.1 hs, ?_, ?_, rowCells_ordered inv page lengths rest t⟩
     · intro v i a b _ he
       exact bounds lengths v i a b he
     · intro v v' j path w edit i
