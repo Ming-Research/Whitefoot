@@ -39,7 +39,7 @@ fn a_constant_is_the_same_version_through_every_place_that_names_it() {
     let reference = "  let r = &table;\n  let x = r^[1_u64];\n";
     let element = "  let r = &table[1_u64];\n  let x = r^;\n";
     let copied = "  let t = table;\n  let x = t[1_u64];\n";
-    let looped = "  let x = 5_u64;\n  for (k in 0_u64..4_u64, invariant five: x == 5_u64) {\n    set x = table[1_u64];\n  }\n";
+    let looped = "  let x = 5_u64;\n  for (\n    k in 0_u64..4_u64,\n    invariant five: x == 5_u64\n  ) {\n    set x = table[1_u64];\n  }\n";
     let bodies = [
         ("a named subscript", named),
         ("a local subscript", local),
@@ -79,7 +79,7 @@ fn a_written_copy_of_a_constant_has_what_was_written() {
 fn nested_and_signed_constants_have_the_bounds_of_the_selected_elements() {
     let grids = |index: &str, column: &str, floor: i64, limit: i64| {
         format!(
-            "struct Grid {{\n  cells: Array<i64, 2>;\n  pad: i64;\n}}\n\nconst grids: Array<Grid, 2> =[Grid(cells: [-3_i64, 4_i64], pad: 90_i64), Grid(cells: [-7_i64, 6_i64], pad: -90_i64)];\n\nfn probe(i: u64) -> result: unit pure contract {{\n  requires i < 2_u64;\n}} {{\n  let x = grids[{index}].cells[{column}];\n  at_least(value: x, floor: {floor}_i64);\n  at_most(value: x, limit: {limit}_i64);\n  return unit;\n}}\n"
+            "struct Grid {{\n  cells: Array<i64, 2>;\n  pad: i64;\n}}\n\nconst grids: Array<Grid, 2> =[Grid(cells:[-3_i64, 4_i64], pad: 90_i64), Grid(cells:[-7_i64, 6_i64], pad: -90_i64)];\n\nfn probe(i: u64) -> result: unit pure contract {{\n  requires i < 2_u64;\n}} {{\n  let x = grids[{index}].cells[{column}];\n  at_least(value: x, floor: {floor}_i64);\n  at_most(value: x, limit: {limit}_i64);\n  return unit;\n}}\n"
         )
     };
     assert_accepted(&[
@@ -116,6 +116,18 @@ fn a_requirement_reads_a_constant_its_call_borrows() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// [REL-2, REL-6] a local invariant reads a constant's length as a
+/// requirement does.
+#[test]
+fn an_invariant_reads_a_constants_length() {
+    let local = |bound: u64| {
+        format!("{TABLE}fn probe(i: u64) -> result: unit pure contract {{\n  requires i < {bound}_u64;\n}} {{\n  invariant within: i < table.len;\n  return unit;\n}}\n")
+    };
+    assert_accepted(&[("within", local(3))]);
+    // i == 3 is no position of the table.
+    assert_refused(&[("one past", local(4))]);
+}
+
 /// [CONST-1] equal expressions over const generics of two types stand side
 /// by side, each of its own type.
 #[test]
@@ -127,7 +139,7 @@ fn derived_const_arguments_of_two_types_stand_side_by_side() {
             )
         };
         format!(
-            "{}{}fn probe<const m: u8, const n: u64>(rows: &Array<u64, n / 2>, x: u8) -> result: unit pure {{\n  let a = give_narrow::<m / 2>(x: x);\n  need_narrow::<{narrow}>(x: a);\n  let b = rows^.len;\n  need_wide::<{wide}>(x: b);\n  return unit;\n}}\n",
+            "{}{}fn probe<const m: u8, const n: u64>(rows: &Array<u64, n / 2>, x: u8) -> result: unit reads(rows.len) {{\n  let a = give_narrow::<m / 2>(x: x);\n  need_narrow::<{narrow}>(x: a);\n  let b = rows^.len;\n  need_wide::<{wide}>(x: b);\n  return unit;\n}}\n",
             need("narrow", "u8"),
             need("wide", "u64")
         )
@@ -217,8 +229,9 @@ fn each_subscript_of_a_nested_read_is_bounded() {
 #[test]
 fn a_growing_loop_keeps_only_what_growth_keeps() {
     let source = |helper: &str, body: &str, claim: &str| {
+        let row = if body.contains("other") { "writes(cell), writes(other)" } else { "writes(cell)" };
         format!(
-            "{helper}fn probe(cell: &Box<Slots<u64>>, other: &Box<Slots<u64>>, capacity: u64, rounds: u64) -> result: unit writes(cell), writes(other) contract {{\n  requires cell^.inner.len == 1_u64;\n  requires cell^.inner.cap == 4_u64;\n  requires capacity >= cell^.inner.cap;\n  requires capacity >= other^.inner.cap;\n}} {{\n  for (\n    round in 0_u64..rounds,\n    invariant mine: capacity >= cell^.inner.cap,\n    invariant yours: capacity >= other^.inner.cap\n  ) {{\n{body}  }}\n  {claim};\n  return unit;\n}}\n"
+            "{helper}fn probe(cell: &Box<Slots<u64>>, other: &Box<Slots<u64>>, capacity: u64, rounds: u64) -> result: unit {row} contract {{\n  requires cell^.inner.len == 1_u64;\n  requires cell^.inner.cap == 4_u64;\n  requires capacity >= cell^.inner.cap;\n  requires capacity >= other^.inner.cap;\n}} {{\n  for (\n    round in 0_u64..rounds,\n    invariant mine: capacity >= cell^.inner.cap,\n    invariant yours: capacity >= other^.inner.cap\n  ) {{\n{body}  }}\n  {claim};\n  return unit;\n}}\n"
         )
     };
     let grow = "    grow(cell: cell, capacity: capacity);\n";
