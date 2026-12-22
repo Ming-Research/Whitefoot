@@ -496,6 +496,32 @@ private def item (name : String) (ty : TyW) (value : List CVTok) (a : Nat) : Ite
 #guard (reports (program [item "c" (tagW (fnW "one" [tyP "u8"])) tagValue 200]
   [stmt (.assign (place "c" (cat 802 803) [.field "value"]) (.atom (one1 805)) true) (cat 800 809)])).any (·.1 == "CONST-2")
 
+/-- `interface I { fn run() -> result: u8 pure; }`, a binding of `I` for each
+name in `cycle`, whose entry selects `run` of the next one and the last one's
+of the first, and `consts`. -/
+private def onCycle (cycle : List String) (consts : List ItemView) : List (String × Option String) :=
+  let targets := cycle.drop 1 ++ cycle.take 1
+  let binding (i : Nat) (name target : String) : ItemView :=
+    .decl (bindingView name "I" []
+      [{ member := "run", fn := ⟨.here, [target, "run"]⟩, site := cat (102 + 10 * i) (108 + 10 * i) }]
+      (cat (100 + 10 * i) (101 + 10 * i)))
+  reports (program (.decl (ifaceView "I" [{ name := "run", sig := u8FnSig, site := cat 92 98 }] (cat 90 91)) ::
+    (indexed (cycle.zip targets)).map (fun (i, (name, target)) => binding i name target) ++ consts) [])
+
+private def cycleReport : String × Option String := ("FN-3", some "condition 7")
+
+-- `const c: Tag<fn B::run> = Tag<fn one>(value: 1_u8);`, where `B` is on a
+-- cycle of bindings. No declaration has a report of its own, and the type does
+-- not read.
+#guard onCycle ["B"] [] == [cycleReport]
+#guard onCycle ["B"] [item "c" (tagW (memberW "B" "run")) tagValue 200] == [cycleReport]
+#guard onCycle ["A", "B"] [item "c" (tagW (memberW "B" "run")) tagValue 200] == [cycleReport, cycleReport]
+#guard onCycle ["B"] [holder (tagW (fnW "one")), item "c" (tagW (memberW "B" "run")) tagValue 200,
+  item "d" (tyN "Holder") [.construct (here "Holder") [] none ["inner"], .ident "c"] 220] == [cycleReport]
+-- Another const's fault is still reported beside the cycle.
+#guard (onCycle ["B"] [item "c" (tagW (memberW "B" "run")) tagValue 200, item "n" (tyP "u8") [.num 1 "u16"] 220]).map (·.1) ==
+  ["FN-3", "CONST-2"]
+
 /-- Module `data` publishes `one`, `Tag` and `struct Holder { inner: Tag<fn
 one::<args>>; }`; the root module builds a `Holder` in `main` and, `named`, in a
 const. -/
