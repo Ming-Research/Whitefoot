@@ -40,11 +40,11 @@ theorem filter_filterMap_of {α β : Type} {f : α → Option β} {p : α → Bo
   | a :: l => by
     have ih := filter_filterMap_of h l
     cases hf : f a with
-    | none => cases hp : p a <;> simp [List.filter_cons, List.filterMap_cons, hf, hp, ih]
+    | none => cases hp : p a <;> simp [hf, hp, ih]
     | some b =>
       have hq := h a b hf
       cases hp : p a <;> rw [hp] at hq <;>
-        simp [List.filter_cons, List.filterMap_cons, hf, hp, hq, ih]
+        simp [hf, hp, hq, ih]
 
 /-! ## Nodes -/
 

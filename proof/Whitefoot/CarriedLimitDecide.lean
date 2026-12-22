@@ -14,6 +14,14 @@ namespace CarryLimit
 
 open Carry
 
+theorem bind_val {α β : Type} (x : Counted α) (f : α → Counted β) :
+    (x >>= f).val = (f x.val).val := rfl
+
+theorem pure_val {α : Type} (a : α) : (pure a : Counted α).val = a := rfl
+
+theorem restrictC_val {Ty : Type} (g : CarryGraph Ty) (keep : List (Nat × Nat)) :
+    (restrictC g keep).val = restrict g fun v r => keep.contains (v, r) := rfl
+
 theorem liftC_val {Ty : Type} (hs : List (Hit Ty)) : (liftC hs).val = hs.map Hit.lifted := by
   unfold liftC
   rw [flatMapC_val]
@@ -137,14 +145,19 @@ theorem pair_spec (R : Represents base inp T g) (hnd : (rootHits g).Nodup) (v : 
     (by rw [hroot]; exact List.Pairwise.sublist List.filter_sublist hnd)
     (carryFactor * (waysC g v d).val)
   rw [hroot] at h
-  have hval : (pairC g v d).val =
-      match (overC (restrict g fun a b => [(v, d.rank)].contains (a, b))
-        (carryFactor * (waysC g v d).val)
-        (restrict g fun a b => [(v, d.rank)].contains (a, b)).size []
-        (startC (restrict g fun a b => [(v, d.rank)].contains (a, b))).val).val with
-      | none => []
-      | some hs => [{ node := v, rank := d.rank, ways := (waysC g v d).val, hits := hs }] := rfl
-  rw [hval]
+  have hval : ∀ r, (overC (restrict g fun a b => [(v, d.rank)].contains (a, b))
+      (carryFactor * (waysC g v d).val)
+      (restrict g fun a b => [(v, d.rank)].contains (a, b)).size []
+      (startC (restrict g fun a b => [(v, d.rank)].contains (a, b))).val).val = r →
+      (pairC g v d).val = match r with
+        | none => []
+        | some hs => [{ node := v, rank := d.rank, ways := (waysC g v d).val, hits := hs }] := by
+    intro r hr
+    unfold pairC
+    simp only [bind_val, pure_val, restrictC_val]
+    rw [hr]
+    cases r <;> rfl
+  rw [hval _ rfl]
   have hiff := h.iff
   generalize (overC _ _ _ _ _).val = r at h hiff ⊢
   cases r with
@@ -184,14 +197,13 @@ theorem overs_mem (R : Represents base inp T g) (hnd : (rootHits g).Nodup) {v : 
     ∃ x ∈ overs g, x.node = v ∧ x.rank = d.rank := by
   rcases pair_spec R hnd v d with ⟨-, h'⟩ | ⟨hs, hv, -⟩
   · exact absurd h h'
-  · refine ⟨_, ?_, rfl, rfl⟩
-    · exact hs
-    · unfold overs
-      rw [flatMapC_val]
-      refine List.mem_flatMap.2 ⟨(v, d), hq, ?_⟩
-      show _ ∈ (pairC g v d).val
-      rw [hv]
-      exact List.mem_singleton.2 rfl
+  · refine ⟨{ node := v, rank := d.rank, ways := (waysC g v d).val, hits := hs }, ?_, rfl, rfl⟩
+    unfold overs
+    rw [flatMapC_val]
+    refine List.mem_flatMap.2 ⟨(v, d), hq, ?_⟩
+    show _ ∈ (pairC g v d).val
+    rw [hv]
+    exact List.mem_singleton.2 rfl
 
 /-- Whether an item's invariant is one of those over their allowance. -/
 def keepOf (xs : List (Excess base.Ty)) (v r : Nat) : Bool :=
@@ -232,30 +244,31 @@ theorem first_spec (R : Represents base inp T g) (xs : List (Excess base.Ty)) :
     (firstC g xs).val = (rootHits g).find? fun h => keepOf xs h.node h.rank := by
   have hs := restrict_sound R.sound (keepOf xs)
   have h0 : 0 < (restrict g (keepOf xs)).size := by rw [restrict_size]; exact R.pos
-  have hval : (firstC g xs).val = (match (startC (restrict g (keepOf xs))).val with
+  have hval : ∀ ps, (startC (restrict g (keepOf xs))).val = ps → (firstC g xs).val =
+      (match ps with
       | [] => (pure none : Counted (Option (Hit base.Ty)))
-      | p :: _ => completeC (restrict g (keepOf xs)) p.1 p.2).val := rfl
-  rw [hval, ← List.head?_filter, ← rootHits_restrict]
+      | p :: _ => completeC (restrict g (keepOf xs)) p.1 p.2).val := by
+    intro ps hps
+    have hps' : (startC (restrict g fun v r =>
+      (xs.map fun x => (x.node, x.rank)).contains (v, r))).val = ps := hps
+    unfold firstC
+    simp only [bind_val, restrictC_val]
+    rw [hps']
+    cases ps <;> rfl
+  rw [← List.head?_filter, ← rootHits_restrict]
   rcases start_spec hs h0 with ⟨h, -⟩ | ⟨m, h, hn⟩
-  · rw [← start_levels hs h0, h, levels_nil]
+  · rw [hval _ h, ← start_levels hs h0, h, levels_nil]
     rfl
-  · have := root_compl hs h0 h hn
-    rw [h]
-    exact this
+  · rw [hval _ h]
+    exact root_compl hs h0 h hn
 
 theorem report_spec {xs : List (Excess base.Ty)} {h : Hit base.Ty}
     (hk : keepOf xs h.node h.rank = true) :
     ∃ x ∈ xs, x.node = h.node ∧ x.rank = h.rank ∧ (reportC xs h).val =
       some { item := h.lifted, ways := x.ways, paths := x.hits.map Hit.lifted } := by
-  have hval : (reportC xs h).val =
-      (match xs.find? fun x => x.node == h.node && x.rank == h.rank with
-      | none => (pure none : Counted (Option (Refusal base.Ty)))
-      | some x => do
-        let ws ← liftC x.hits
-        let _ ← tick .pathCells h.rpath.length
-        pure (some { item := h.lifted, ways := x.ways, paths := ws })).val := rfl
-  rw [hval]
-  cases hf : xs.find? fun x => x.node == h.node && x.rank == h.rank with
+  unfold reportC
+  simp only [bind_val]
+  cases hf : xs.find? fun x : Excess base.Ty => x.node == h.node && x.rank == h.rank with
   | none =>
     obtain ⟨x, hx, h1, h2⟩ := keep_iff.1 hk
     have := List.find?_eq_none.1 hf x hx
@@ -285,10 +298,17 @@ theorem decide_spec (hsame : ∀ a b, base.sameTy a b = true ↔ a = b)
   have hndl := rootHits_nodup hsame hcl hT R hle
   have hnd := nodup_of_map hndl
   have hroot := root_carried hsame R hle
-  have hval : (carryLimitC g).val = (match (firstC g (overs g)).val with
+  have hval : ∀ o, (firstC g (overs g)).val = o → (carryLimitC g).val = (match o with
       | none => (pure none : Counted (Option (Refusal base.Ty)))
-      | some h => reportC (overs g) h).val := rfl
-  rw [hval, first_spec R]
+      | some h => reportC (overs g) h).val := by
+    intro o ho
+    have ho' : (firstC g (flatMapC .pathCells (fun q => pairC g q.1 q.2) (pairsOf g)).val).val =
+      o := ho
+    unfold carryLimitC
+    simp only [bind_val]
+    rw [ho']
+    cases o <;> rfl
+  rw [hval _ (first_spec R (overs g))]
   cases hf : (rootHits g).find? fun h => keepOf (overs g) h.node h.rank with
   | none =>
     refine Or.inl ⟨rfl, ?_⟩

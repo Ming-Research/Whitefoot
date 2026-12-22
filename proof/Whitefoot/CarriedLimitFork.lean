@@ -43,21 +43,6 @@ theorem stepsOf_named {inv : Inventory} {t : Ty} (h : stepsOf inv t ≠ []) :
 
 /-! ## The fork -/
 
-/-- A chain of structs `f 0` to `f n`. `f 0` declares one invariant with no
-bound variable of its own, and its parts have no parts and declare nothing.
-Each other struct has two fields, both a box of the struct below it, and the
-box `b k` holds `f k`. -/
-structure IsFork (base : RelSetting) (inp : CarryInputs base) (f b : Nat → base.Ty) (n : Nat) :
-    Prop where
-  leaf : ∀ s ∈ inp.steps (f 0), inp.steps s.ty = [] ∧ inp.declares s.ty = []
-  declared : ∃ i, inp.declares (f 0) = [i] ∧ i.ownBinders = 0
-  fields : ∀ k < n, inp.steps (f (k + 1)) = [.field "left" (b k), .field "right" (b k)]
-  box : ∀ k < n, inp.steps (b k) = [.field "inner" (f k)]
-  bare : ∀ k < n, inp.declares (f (k + 1)) = [] ∧ inp.declares (b k) = []
-  structs : ∀ j ≤ n, ∀ k ≤ n, f j = f k → j = k
-  boxes : ∀ j < n, ∀ k < n, b j = b k → j = k
-  apart : ∀ j ≤ n, ∀ k < n, f j ≠ b k
-
 variable {f b : Nat → base.Ty} {n : Nat}
 
 /-- A path into the fork as far as `f k`: it has no subscript, and the types

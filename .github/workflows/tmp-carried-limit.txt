@@ -5,3 +5,6 @@ Whitefoot.CarriedLimitGraph
 Whitefoot.CarriedLimitFork
 Whitefoot.CarriedLimitLink
 Whitefoot.CarriedLimitDecide
+Whitefoot.CarriedLimitCompletion
+Whitefoot.CarriedLimitCosts
+Whitefoot.CarriedLimitProofs
