@@ -201,7 +201,7 @@ theorem jv_starts (j r : String) : (j ++ " " ++ r).startsWith (j ++ " ") = true 
 theorem jv_inj {j r r' : String} (h : j ++ " " ++ r = j ++ " " ++ r') : r = r' := by
   have h1 := congrArg String.toList h
   rw [String.toList_append, String.toList_append (s := j ++ " ") (t := r')] at h1
-  exact String.toList_inj.1 (List.append_cancel_left h1)
+  exact String.toList_injective (List.append_cancel_left h1)
 
 /-! ## A state inside a well-formed one -/
 
