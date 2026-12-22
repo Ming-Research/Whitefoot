@@ -1454,7 +1454,7 @@ private def context (first : Bool) (w : TyW) : NameScope :=
 
 private def headerCount : Staged :=
   (.semantic, condRej "FN-2" 1 (cat 20 50)
-    [tagId.text, "1 type and 0 const parameters", "0 type and 0 const arguments"])
+    [tagId.text, "1 type, 0 const and 0 function parameters", "0 type, 0 const and 0 function arguments"])
 
 -- The header's projected counts cannot witness the token's ordered kinds.
 example (o : ArgumentPosition) : ¬ NominalReport [headerCount] o tagId [.ty] [] := by

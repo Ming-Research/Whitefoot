@@ -358,6 +358,25 @@ def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     Option (List XArg) × List Rejection :=
   (expandArgsAt (L3.FullArguments.bound sc.p + 1) sc pt site items).run' []
 
+/-- The kinds of the positions one written item gives, from what its expansion
+gives [FN-2]. A written type takes one type position also where it is no
+argument, because it nests a run or a function argument in it does not read. -/
+def itemKinds (sc : NameScope) (pt : Point) (site : Site) (w : TyW) :
+    Except (Option Rejection) (List XArg) → Option (List L3.Kind)
+  | .ok xs => some (xs.map XArg.kindOf)
+  | .error _ => (shapeTy sc pt site w).toOption.map fun _ => [.ty]
+
+/-- The kinds of a written list's positions after FN-3's expansion. Every
+comparison of a written list with a header's count and kinds reads them here
+[FN-2 condition 1, FN-3 conditions 3 and 6, TYPE-5 condition 6, OP-7], so one
+type that does not read in full does not hide it. What needs the arguments
+themselves reads `expandArgs`. -/
+def argumentKinds (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
+    Option (List L3.Kind) :=
+  let kinds := (items.mapM fun w =>
+    itemKinds sc pt site w <$> expandItemAt (L3.FullArguments.bound sc.p + 1) sc pt site w).run []
+  (kinds.1.mapM id).map List.flatten
+
 /-- Expand a call and resolve nested raw arguments in the same memo so a
 binding can be reused across different levels of the written list. -/
 def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :

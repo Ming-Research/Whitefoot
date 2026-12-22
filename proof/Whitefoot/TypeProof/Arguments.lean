@@ -312,7 +312,8 @@ theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules
     (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy) (decl : Decl)
     (found : inv.find? d = some decl)
     (pass : instantiationFaults inv ctx site (.named d ts cs fs) = []) :
-    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ RuntimeForm d)) := by
+    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ RuntimeForm d)) ∧
+      fs.length = decl.fparams := by
   rw [instantiationFaults] at pass
   simp only [found, List.append_eq_nil_iff] at pass
   split at pass
@@ -322,7 +323,11 @@ theorem instantiation_arity (inv : Inventory) (ctx : List Bound) (site : Modules
       apply Classical.byContradiction
       intro ne
       exact counts (by simp [Ne.symm ne])
-    refine ⟨ht, ?_⟩
+    have hf : fs.length = decl.fparams := by
+      apply Classical.byContradiction
+      intro ne
+      exact counts (by simp [ne])
+    refine ⟨ht, ?_, hf⟩
     by_cases hc : cs.length = decl.cparams
     · exact .inl hc
     · right

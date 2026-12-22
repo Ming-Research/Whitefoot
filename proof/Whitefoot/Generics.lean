@@ -482,11 +482,11 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
       -- Use the interface just resolved. A type parameter of the same
       -- spelling is not a candidate for the binding's interface.
       let ps := ((scopeOf sc r i).map fun dst => expandParams dst i.header.generics).getD []
-      match (expandArgs sc none site args).1 with
+      match argumentKinds sc none site args with
       | none => []
-      | some xs =>
-        if !kindsAgree ps xs then
-          [(Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
+      | some actual =>
+        if !(ps.map L3.kindOf == actual) then
+          [(Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])]
         else
           let names := i.members.map (·.name)
           let entryFaults : List Staged := (indexed d.entries).filterMap fun (k, e) =>
@@ -624,12 +624,12 @@ def entryArgumentFaults (sc : NameScope) (e : Modules.BindEntry) : List Staged :
           if sc.l3.exchange n then [XParam.ty "T" .none] else functionParams sc use
         | .source .. => functionParams sc use
         | _ => []
-      match (expandArgs sc none e.site e.targs).1 with
+      match argumentKinds sc none e.site e.targs with
       | none => []
-      | some xs =>
-        if kindsAgree ps xs then []
+      | some actual =>
+        if ps.map L3.kindOf == actual then []
         else [(Modules.Stage.semantic, condRej "FN-2" 1 e.site
-          [e.fn.text, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])]
+          [e.fn.text, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])]
 
 -- spec FN-3 5b34dd31d0c3e0a8
 /-- A raw function argument selects a fully instantiated ordinary function,
@@ -644,17 +644,16 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
   let use := fnArgUse q pt site
   let (qualifier, items, _) := (fnArgumentItems k a targs).getD ([], [], [])
   let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
-  let (xs, errors) := expandArgs sc pt site items
   let check (ps : List XParam) : List Staged :=
-    match xs with
+    match argumentKinds sc pt site items with
     | none =>
       if sc.d.kind == .binding then []
-      else errors.map fun r => (Modules.Stage.resolution, r)
-    | some args =>
-      if args.length != ps.length then
-        [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{args.length} of {ps.length} arguments"])]
-      else if !kindsAgree ps args then
-        [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"])]
+      else (expandArgs sc pt site items).2.map fun r => (Modules.Stage.resolution, r)
+    | some actual =>
+      if actual.length != ps.length then
+        [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{actual.length} of {ps.length} arguments"])]
+      else if !(ps.map L3.kindOf == actual) then
+        [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])]
       else []
   match fnArgTarget sc q pt site qualifier with
   | .error miss =>

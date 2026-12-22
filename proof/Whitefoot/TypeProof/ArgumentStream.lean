@@ -101,6 +101,18 @@ theorem argumentKinds_of {ws : List TyW} {xs : List XArg}
     argumentKinds sc pt s ws = some (xs.map XArg.kindOf) :=
   kindsOf (m := []) read
 
+/-- A list that expands and has no mismatch agrees with the header. -/
+theorem kindsAgree_of {ws : List TyW} {xs : List XArg} {ps : List XParam}
+    (read : (expandArgs sc pt s ws).1 = some xs)
+    (agree : ∀ ks, kindMismatch sc pt s ws (ps.map kindOf) = some ks → False) :
+    kindsAgree ps xs = true := by
+  cases e : kindsAgree ps xs with
+  | true => rfl
+  | false =>
+    unfold kindsAgree at e
+    refine (agree (xs.map XArg.kindOf) ?_).elim
+    simp only [kindMismatch, argumentKinds_of read, e, Bool.false_eq_true, ↓reduceIte]
+
 /-! ## Shapes -/
 
 theorem oneType {t : Ty} {w : TyW} (read : shapeTy sc pt s w = .ok t) :

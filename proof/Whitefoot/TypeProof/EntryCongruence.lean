@@ -512,6 +512,13 @@ theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
   simp only [forwardedArgs, scDecl, bindersEq]
 
+private theorem itemAtEq (n : Nat)
+    (hB : ∀ r b, bindingArgsAt n (inScope es sc) r b = bindingArgsAt n sc r b)
+    (pt : Point) (site : Site) (t : TyW) :
+    expandItemAt n (inScope es sc) pt site t = expandItemAt n sc pt site t := by
+  unfold expandItemAt
+  simp only [constEq, fnArgTargetEq, groupTargetEq, hB, introductionOfEq, forwardedEq, tyEq]
+
 /-- At one bound on the bindings followed, a written list and the
 resolution of its function arguments agree in a scope once that scope's
 binding lists do. -/
@@ -520,13 +527,9 @@ private theorem layerEq (n : Nat)
     (∀ pt site xs, expandArgsAt n (inScope es sc) pt site xs = expandArgsAt n sc pt site xs) ∧
     ∀ pt site fuel xs,
       resolveFnsAt n (inScope es sc) pt site fuel xs = resolveFnsAt n sc pt site fuel xs := by
-  have hI : ∀ pt site t, expandItemAt n (inScope es sc) pt site t = expandItemAt n sc pt site t := by
-    intro pt site t
-    unfold expandItemAt
-    simp only [constEq, fnArgTargetEq, groupTargetEq, hB, introductionOfEq, forwardedEq, tyEq]
   have hA : ∀ pt site xs, expandArgsAt n (inScope es sc) pt site xs = expandArgsAt n sc pt site xs := by
     intro pt site xs
-    simp only [expandArgsAt, hI]
+    simp only [expandArgsAt, itemAtEq es sc n hB]
   refine ⟨hA, fun pt site fuel => ?_⟩
   induction fuel with
   | zero =>
@@ -541,25 +544,44 @@ private theorem layerEq (n : Nat)
     | cons x rest ih =>
       cases x <;> simp only [resolveFnsAt, ih, ihf, hA, hB, fnArgTargetEq, takesArgumentsEq]
 
-/-- FN-3's expansion at every bound on the bindings followed, in every
-scope: a binding's entries are read in the binding's own scope, one bound
-lower. -/
-private theorem expansionAtEq (n : Nat) : ∀ s : NameScope,
-    (∀ pt site xs, expandArgsAt n (inScope es s) pt site xs = expandArgsAt n s pt site xs) ∧
-    ∀ pt site fuel xs,
-      resolveFnsAt n (inScope es s) pt site fuel xs = resolveFnsAt n s pt site fuel xs := by
+/-- A binding's list at every bound on the bindings followed, in every
+scope: its entries are read in its own scope, one bound lower. -/
+private theorem bindingAtEq (n : Nat) : ∀ (s : NameScope) (r : DeclRef) (b : DeclView),
+    bindingArgsAt n (inScope es s) r b = bindingArgsAt n s r b := by
   induction n with
-  | zero => exact fun s => layerEq (es := es) (sc := s) 0 fun _ _ => by simp only [bindingArgsAt]
+  | zero => exact fun s r b => by simp only [bindingArgsAt]
   | succ d ih =>
-    refine fun s => layerEq (es := es) (sc := s) (d + 1) fun r b => ?_
+    intro s r b
     simp only [bindingArgsAt, scopeOfEq, scProgram, bindingBoundEq, bindingItemsEq]
     cases scopeOf s r b with
     | none => rfl
-    | some bs => simp only [Option.map_some, applicationEq, (ih bs).1, (ih bs).2]
+    | some bs =>
+      simp only [Option.map_some, applicationEq, (layerEq es bs d (ih bs)).1, (layerEq es bs d (ih bs)).2]
+
+/-- FN-3's expansion at every bound on the bindings followed, in every scope. -/
+private theorem expansionAtEq (n : Nat) (s : NameScope) :
+    (∀ pt site xs, expandArgsAt n (inScope es s) pt site xs = expandArgsAt n s pt site xs) ∧
+    ∀ pt site fuel xs,
+      resolveFnsAt n (inScope es s) pt site fuel xs = resolveFnsAt n s pt site fuel xs :=
+  layerEq es s n (bindingAtEq es n s)
 
 private theorem expandedEq (pt : Point) (site : Site) (xs : List TyW) :
     expandArgs (inScope es sc) pt site xs = expandArgs sc pt site xs := by
   simp only [expandArgs, scProgram, bindingBoundEq, (expansionAtEq es (L3.FullArguments.bound sc.p + 1) sc).1]
+
+private theorem itemKindsEq (pt : Point) (site : Site) (w : TyW) :
+    itemKinds (inScope es sc) pt site w = itemKinds sc pt site w := by
+  funext e
+  cases e <;> simp only [itemKinds, shapeTyEq]
+
+private theorem kindsEq (pt : Point) (site : Site) (xs : List TyW) :
+    argumentKinds (inScope es sc) pt site xs = argumentKinds sc pt site xs := by
+  simp only [argumentKinds, scProgram, bindingBoundEq, itemKindsEq,
+    itemAtEq es sc (L3.FullArguments.bound sc.p + 1) (bindingAtEq es _ sc)]
+
+private theorem mismatchEq (pt : Point) (site : Site) (xs : List TyW) (ks : List L3.Kind) :
+    kindMismatch (inScope es sc) pt site xs ks = kindMismatch sc pt site xs ks := by
+  simp only [kindMismatch, kindsEq]
 
 private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) :
     resolveFns (inScope es sc) pt site items = resolveFns sc pt site items := by
@@ -659,7 +681,7 @@ theorem nominalHeaderEq (id : DeclId) :
 
 private theorem constructEq (pt : Point) (c : CallW) (id : DeclId) (v : Option String) :
     constructionTy (inContext es cx) pt c id v = constructionTy cx pt c id v := by
-  simp only [constructionTy, cxInv, expandedEq, cxScope, constructionHeaderEq, noteEq,
+  simp only [constructionTy, cxInv, expandedEq, kindsEq, cxScope, constructionHeaderEq, noteEq,
     writtenFnsEq, checkOperandsEq, checkArgsEq]
 
 theorem memberAppEq (r : DeclRef) (c : CallW) (pt : Point) :
@@ -686,7 +708,7 @@ private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, ofEq, paramsEq, boundFaultsEq, sourceSigEq, expandedEq,
-    writtenFnsEq, checkOperandsEq, operandsEq]
+    kindsEq, mismatchEq, writtenFnsEq, checkOperandsEq, operandsEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
     exprTy (inContext es cx) pt e = exprTy cx pt e := by

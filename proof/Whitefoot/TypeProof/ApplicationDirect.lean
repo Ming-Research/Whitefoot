@@ -94,8 +94,8 @@ private theorem genericArgs {gs : List Modules.Generic} (openList : gs ≠ []) :
   have someArgs := Bool.eq_false_iff.mpr (fun h => openList (List.isEmpty_iff.mp h))
   simp only [extraCallArgs, someArgs, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-private def mismatchPayload (name : String) (ps : List XParam) (xs : List XArg) :=
-  [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"]
+private def mismatchPayload (name : String) (ps : List XParam) (ks : List Kind) :=
+  [name, s!"{ps.map XParam.kind}", s!"{ks.map Kind.text}"]
 
 private theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d : DeclView}
     {xs ks} (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc)
@@ -115,7 +115,7 @@ private theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d :
   refine reportsResolved (cx := ⟨sc, programInv sc, b, ls⟩) found ?_
   have noExtra := genericArgs (sc := sc) (c := c) (i := i) generic
   unfold ps at bad
-  simp only [noExtra, actual, bad, Bool.not_false, ↓reduceIte]
+  simp only [noExtra, kindMismatch, actual, bad, Bool.false_eq_true, ↓reduceIte]
   exact reportChecked
 
 private theorem prelude_mem {xs ks} (encoding : ArgumentEncoding)
@@ -136,8 +136,8 @@ private theorem prelude_mem {xs ks} (encoding : ArgumentEncoding)
   refine reportsResolved (cx := ⟨sc, programInv sc, b, ls⟩) found ?_
   have noExtra := genericArgs (sc := sc) (c := c) (i := i) nonempty
   unfold ps at bad
-  simp only [ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte, spec, noExtra, actual, bad,
-    Bool.not_false]
+  simp only [ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte, spec, noExtra, kindMismatch,
+    actual, bad]
   exact reportChecked
 
 theorem direct_checks {u : Modules.BoundUnit} (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :

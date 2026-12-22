@@ -666,6 +666,32 @@ theorem runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
 
 /-! ## The scopes' expansions -/
 
+/-- A covered list's positions have the same kinds in a kept scope. -/
+theorem argumentKinds_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
+    (h : Kept pr l3 p m sc) (pt : Point) (site : Modules.Site)
+    {items : List Modules.TyW} (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
+    argumentKinds (onto (read p m).program sc) pt site items = argumentKinds sc pt site items := by
+  have pQ : ExpansionMemo.Path (onto (read p m).program sc) []
+      (FullArguments.bound (onto (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
+  have pP : ExpansionMemo.Path sc [] (FullArguments.bound sc.p + 1) := ExpansionMemo.Path.start _
+  have A := (runs look fmt sp (FullArguments.bound sc.p + 1)
+    (FullArguments.bound (onto (read p m).program sc).p + 1)).1
+  have twin := Twin.each (S := []) (P := fun _ => True)
+    (f := fun w => itemKinds (onto (read p m).program sc) pt site w <$>
+      expandItemAt (FullArguments.bound (onto (read p m).program sc).p + 1) (onto (read p m).program sc) pt site w)
+    (g := fun w => itemKinds sc pt site w <$> expandItemAt (FullArguments.bound sc.p + 1) sc pt site w)
+    items fun w hw => by
+      simp only [map_eq_pure_bind]
+      refine Twin.next (item_twin look fmt sp A h pQ pP pt site w (cov w hw)) fun e _ => ?_
+      have same : itemKinds (onto (read p m).program sc) pt site w e = itemKinds sc pt site w e := by
+        cases e with
+        | ok => rfl
+        | error => simp only [itemKinds, shape_onto look fmt h pt site (cov w hw)]
+      rw [same]
+      exact Twin.ret _ trivial
+  exact congrArg (fun r : List (Option (List Kind)) × BindingMemo => (r.1.mapM id).map List.flatten)
+    (twin [] Holds.empty).1
+
 /-- A covered written list expands and resolves alike, each program from
 its own bound. -/
 theorem args_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m) {sc : NameScope}
@@ -678,7 +704,8 @@ theorem args_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Suppl
   obtain ⟨_, C, D⟩ := runs look fmt sp (FullArguments.bound sc.p + 1)
     (FullArguments.bound (onto (read p m).program sc).p + 1)
   have expand := C [] sc h pQ pP pt site items cov
-  refine And.intro ?_ (And.intro ?_ (read_onto look fmt sp h cov))
+  refine And.intro ?_ (And.intro ?_
+    (And.intro (read_onto look fmt sp h cov) (argumentKinds_onto look fmt sp h pt site cov)))
   · unfold expandArgs
     exact congrArg (fun r => r.1) (expand [] Holds.empty).1
   · have twin : Twin [] Out (resolveFns (onto (read p m).program sc) pt site items)

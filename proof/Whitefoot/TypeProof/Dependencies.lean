@@ -783,7 +783,8 @@ def ArgumentSubstitution : Prop :=
 def InstantiationArity : Prop :=
   (∀ inv ctx site d ts cs fs decl, Inventory.find? inv d = some decl →
     instantiationFaults inv ctx site (.named d ts cs fs) = [] →
-    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ L3.RuntimeForm d)))
+    ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ L3.RuntimeForm d)) ∧
+      fs.length = decl.fparams)
 
 def ArgumentEncoding : Prop :=
   ∃ enc, L3.EncodingFaithful enc

@@ -183,13 +183,15 @@ by its parameter's bound. A module reports both at the written application
 instead (`applicationFaults` and `applicationBoundFaults`), because an
 elaborated type keeps no site for its nested arguments. -/
 def instantiationFaults (inv : Inventory) (ctx : List Bound) (site : Site) : Ty → List Rejection
-  | .named d ts cs _ =>
+  | .named d ts cs fs =>
     let own := match inv.find? d with
       | some decl =>
         if decl.tparams.length != ts.length ||
-            (cs.length != decl.cparams && !(cs.isEmpty && hasRuntimeCapacity d)) then
-          [condRej "FN-2" 1 site [d.text, s!"{decl.tparams.length} type and {decl.cparams} const parameters",
-            s!"{ts.length} type and {cs.length} const arguments"]]
+            (cs.length != decl.cparams && !(cs.isEmpty && hasRuntimeCapacity d)) ||
+            fs.length != decl.fparams then
+          [condRej "FN-2" 1 site [d.text,
+            s!"{decl.tparams.length} type, {decl.cparams} const and {decl.fparams} function parameters",
+            s!"{ts.length} type, {cs.length} const and {fs.length} function arguments"]]
         else
           ((decl.tparams.zip ts).filterMap fun (b, t) =>
             if b.admits inv ctx t then none else some (condRej "FN-2" 2 site [d.text, reprStr b, t.text]))
@@ -607,6 +609,14 @@ parameters in count and kind, both expanded by FN-3 [FN-2 condition 1]. -/
 def kindsAgree (ps : List XParam) (xs : List XArg) : Bool :=
   ps.map L3.kindOf == xs.map XArg.kindOf
 
+/-- The kinds of a written list's positions where they differ from the
+header's [FN-2 condition 1]. -/
+def kindMismatch (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) (header : List L3.Kind) :
+    Option (List L3.Kind) :=
+  match argumentKinds sc pt site items with
+  | some actual => if header == actual then none else some actual
+  | none => none
+
 -- spec TYPE-5 edc8cc64fa5212e7
 /-- A source callee's signature at a call: its boundary as its declaration
 writes it, read in the callee's own scope, at the call's written type, const
@@ -658,8 +668,7 @@ def checkOperands (cx : TCtx) (pt : Point) (args : List (String × AtomW)) : TM 
 /-- TYPE-5 compares the sequence in written order, before the type separates
 the three kinds. -/
 def constructionFault (c : CallW) (id : DeclId) (header : L3.ConstructionHeader)
-    (args : List XArg) : Option Rejection :=
-  let actual := args.map XArg.kindOf
+    (actual : List L3.Kind) : Option Rejection :=
   if !c.targs.isEmpty || (header.requiresList && c.bare.isEmpty) then
     some (condRej "TYPE-5" 6 c.site [id.text, s!"{c.bare.length} arguments after the name",
       s!"{c.targs.length} after `::`"])
@@ -684,23 +693,23 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       -- Opacity prevents a value. The written list can still disagree
       -- with the constructor header at this same node.
       let fault := do
-        let args ← (expandArgs cx.sc pt c.site c.bare).1
+        let actual ← argumentKinds cx.sc pt c.site c.bare
         let header ← L3.constructionHeader cx.sc id
-        constructionFault c id header args
+        constructionFault c id header actual
       if let some r := fault then emit .semantic r
       pure none
     else
       note cx.sc id (fun r => .construct r (c.args.map (·.1))) c.site
-      -- Chapter 6 resolves each argument at its own site. A second
-      -- report here would point at the whole construction.
-      let some args := (expandArgs cx.sc pt c.site c.bare).1 | do
-        checkOperands cx pt c.args
-        return none
       let some header := L3.constructionHeader cx.sc id | do
         checkOperands cx pt c.args
         return none
-      if let some r := constructionFault c id header args then
+      if let some r := (argumentKinds cx.sc pt c.site c.bare).bind (constructionFault c id header) then
         emit .semantic r
+        checkOperands cx pt c.args
+        return none
+      -- Chapter 6 resolves each argument at its own site. A second
+      -- report here would point at the whole construction.
+      let some args := (expandArgs cx.sc pt c.site c.bare).1 | do
         checkOperands cx pt c.args
         return none
       let ts := XArg.types args
@@ -824,16 +833,19 @@ def boundArgumentFault (d : DeclView) (pt : Point) (c : CallW) : Rejection :=
   let name := c.callee.text ++ qualifier ++ ((c.member.map ("::" ++ ·)).getD "")
   condRej "FN-5" 3 (boundCalleeSite d pt c) (name :: c.targs.map argumentSpelling)
 
+/-- Whether an operation's written list holds types alone, as many as its
+family's written arity [OP-7]. -/
+def operationKinds (name : String) (ks : List L3.Kind) : Bool :=
+  ks.all (· == .ty) &&
+    match OpFamily.ofSpelling? name with
+    | some (.op op) => ks.length == op.arity.2
+    | some (.win _) => ks.isEmpty
+    | none => true
+
 /-- The supplier sees a type list only after complete expansion and
 agreement with the family's written arity. -/
-def operationTypes (name : String) (xs : List XArg) : Option (List Ty) := do
-  let ts ← xs.mapM fun
-    | .ty t => some t
-    | _ => none
-  match OpFamily.ofSpelling? name with
-  | some (.op op) => if ts.length == op.arity.2 then some ts else none
-  | some (.win _) => if ts.isEmpty then some [] else none
-  | none => some ts
+def operationTypes (name : String) (xs : List XArg) : Option (List Ty) :=
+  if operationKinds name (xs.map XArg.kindOf) then some (XArg.types xs) else none
 
 /-- An operation call's operand types, in written order. OP-7 selects the
 row all written operands meet, each an owned value of its operand cell;
@@ -902,10 +914,10 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     checkOperands cx pt c.args
     -- Chapter 6 reports failed lookups at their individual argument
     -- sites. Only a complete expansion can reach the operation row.
-    let some xs := (expandArgs cx.sc pt c.site c.targs).1 | return (none, false)
-    let some targs := operationTypes name xs | do
+    if (argumentKinds cx.sc pt c.site c.targs).any (!operationKinds name ·) then
       emit .semantic (plainRej "OP-7" c.site ["node", reprStr (Payload.resolution name .writtenArg)])
       return (none, false)
+    let some targs := (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes name) | return (none, false)
     -- The row is asked only of every written operand's type [OP-7].
     let some tys := operandTypes cx pt c | return (none, false)
     pure (((cx.sc.l3.readResult name targs tys).map fun t => [MT.owned t]), false)
@@ -938,23 +950,22 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
         return (none, false)
       let psc := preludeScope cx.sc.pr cx.sc.l3 n sig
       let ps := expandParams psc sig.generics
+      if let some actual := kindMismatch cx.sc pt c.site c.targs (ps.map L3.kindOf) then
+        emit .semantic (condRej "FN-2" 1 c.site [n, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])
+        checkOperands cx pt c.args
+        return (none, false)
       let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
         checkOperands cx pt c.args
         return (none, false)
-      if !kindsAgree ps xs then
-        emit .semantic (condRej "FN-2" 1 c.site [n, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
+      for r in boundFaults cx c.site ps xs do emit .semantic r
+      let some φ := writtenFns cx.sc pt c.site c.targs | do
         checkOperands cx pt c.args
-        pure (none, false)
-      else
-        for r in boundFaults cx c.site ps xs do emit .semantic r
-        let some φ := writtenFns cx.sc pt c.site c.targs | do
-          checkOperands cx pt c.args
-          return (none, false)
-        let (σ, ρ) := (XArg.types xs, XArg.consts xs)
-        let s : CallSig := { params := sig.params.map fun x => (x.name, (paramMT psc x).subst σ ρ φ),
-                             results := sig.results.map fun x => (paramMT psc x).subst σ ρ φ, row := sig.row }
-        checkArgs cx pt s.params s.row c.args
-        pure (some s.results, false)
+        return (none, false)
+      let (σ, ρ) := (XArg.types xs, XArg.consts xs)
+      let s : CallSig := { params := sig.params.map fun x => (x.name, (paramMT psc x).subst σ ρ φ),
+                           results := sig.results.map fun x => (paramMT psc x).subst σ ρ φ, row := sig.row }
+      checkArgs cx pt s.params s.row c.args
+      pure (some s.results, false)
     | none =>
       if cx.sc.l3.exchange n then
         -- Keep operand diagnostics here. functionQuestions in Chapter6 orders
@@ -969,21 +980,20 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       emit .semantic r
       return (none, false)
     let ps := expandParams (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d.header.generics
+    if let some actual := kindMismatch cx.sc pt c.site c.targs (ps.map L3.kindOf) then
+      emit .semantic (condRej "FN-2" 1 c.site [d.name, s!"{ps.map XParam.kind}", s!"{actual.map L3.Kind.text}"])
+      checkOperands cx pt c.args
+      return (none, false)
     let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
       checkOperands cx pt c.args
       return (none, false)
-    if !kindsAgree ps xs then
-      emit .semantic (condRej "FN-2" 1 c.site [d.name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
+    for r in boundFaults cx c.site ps xs do emit .semantic r
+    let some φ := writtenFns cx.sc pt c.site c.targs | do
       checkOperands cx pt c.args
-      pure (none, false)
-    else
-      for r in boundFaults cx c.site ps xs do emit .semantic r
-      let some φ := writtenFns cx.sc pt c.site c.targs | do
-        checkOperands cx pt c.args
-        return (none, false)
-      let s := sourceSig cx m f d (XArg.types xs) (XArg.consts xs) φ
-      checkArgs cx pt s.params s.row c.args
-      pure (some s.results, false)
+      return (none, false)
+    let s := sourceSig cx m f d (XArg.types xs) (XArg.consts xs) φ
+    checkArgs cx pt s.params s.row c.args
+    pure (some s.results, false)
 
 -- spec TYPE-5 a8688a157a5de685
 -- spec OP-16 07938127e5a434cc

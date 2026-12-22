@@ -805,22 +805,6 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
     signatures ++ semantic checked.types.reverse ++
     (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
-/-- The kinds of the positions one written item gives, from what its expansion
-gives [FN-2]. A written type takes one type position also where it is no
-argument, because it nests a run or a function argument in it does not read. -/
-def itemKinds (sc : NameScope) (pt : Point) (site : Site) (w : TyW) :
-    Except (Option Rejection) (List XArg) → Option (List L3.Kind)
-  | .ok xs => some (xs.map XArg.kindOf)
-  | .error _ => (shapeTy sc pt site w).toOption.map fun _ => [.ty]
-
-/-- The kinds of a written list's positions after FN-3's expansion, which FN-2
-compares with a header. -/
-def argumentKinds (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
-    Option (List L3.Kind) :=
-  let kinds := (items.mapM fun w =>
-    itemKinds sc pt site w <$> expandItemAt (L3.FullArguments.bound sc.p + 1) sc pt site w).run []
-  (kinds.1.mapM id).map List.flatten
-
 /-- Check one type's own arguments in their written order, before elaboration
 separates the type, const and function arguments. -/
 def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
@@ -936,12 +920,12 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
     match found with
     | some (.construct id _) =>
       -- applicationFaults and constResolution report the written uses.
-      match (expandArgs sc none c.site c.bare).1 with
+      match argumentKinds sc none c.site c.bare with
       | none => []
-      | some args =>
+      | some actual =>
         match L3.constructionHeader sc id with
         | some header =>
-          match constructionFault c id header args with
+          match constructionFault c id header actual with
           | some r => [(Modules.Stage.semantic, r)]
           | none => []
         | none => []

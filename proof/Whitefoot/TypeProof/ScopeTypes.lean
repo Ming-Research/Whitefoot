@@ -666,26 +666,17 @@ theorem opTypes {name : String} {xs : List XArg} {ts : List Ty}
     (h : operationTypes name xs = some ts) :
     ∀ u ∈ ts, u ∈ XArg.types xs := by
   unfold operationTypes at h
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨us, hus, rest⟩ := h
-  intro u hu
-  have sub : u ∈ us := by
-    revert rest
-    repeat' split
-    all_goals intro rest
-    all_goals first
-      | (simp at rest; done)
-      | (cases rest; first | exact hu | simp at hu)
-  obtain ⟨x, hx, e⟩ := mapM_mem hus u sub
-  exact List.mem_filterMap.mpr ⟨x, hx, e⟩
+  split at h
+  · cases h
+    exact fun _ hu => hu
+  · cases h
 
-private theorem faultFree {c : CallW} {id : DeclId} {hdr : ConstructionHeader} {args : List XArg}
-    (h : constructionFault c id hdr args = none) : hdr.kinds = args.map XArg.kindOf := by
+private theorem faultFree {c : CallW} {id : DeclId} {hdr : ConstructionHeader} {ks : List Kind}
+    (h : constructionFault c id hdr ks = none) : hdr.kinds = ks := by
   unfold constructionFault at h
   split at h
   · cases h
-  · dsimp only at h
-    split at h
+  · split at h
     · rename_i same
       exact beq_iff_eq.mp same
     · cases h
@@ -716,7 +707,7 @@ variable {c : CallW}
 def Constructed (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (pt : Point)
     (c : CallW) (id : DeclId) : Prop :=
   ∀ d, inv.find? id = some d → ∀ args, (expandArgs sc pt c.site c.bare).1 = some args →
-    ∀ hdr, constructionHeader sc id = some hdr → constructionFault c id hdr args = none →
+    ∀ hdr, constructionHeader sc id = some hdr → constructionFault c id hdr (args.map XArg.kindOf) = none →
       ∀ φ, writtenFns sc pt c.site c.bare = some φ → P (.named id (XArg.types args) (XArg.consts args) φ)
 
 private theorem construction {id : DeclId} {v : Option String}
@@ -733,24 +724,25 @@ private theorem construction {id : DeclId} {v : Option String}
     · exact returnsAfter fun _ => returnsPure True.intro
     · exact returnsPure True.intro
   refine returnsAfter fun _ => ?_
-  cases read : (expandArgs cx.sc pt c.site c.bare).1 with
+  cases known : constructionHeader cx.sc id with
   | none =>
     simp only
     exact returnsAfter fun _ => returnsPure True.intro
-  | some args =>
+  | some hdr =>
     simp only
-    cases known : constructionHeader cx.sc id with
+    cases fault : (argumentKinds cx.sc pt c.site c.bare).bind (constructionFault c id hdr) with
+    | some r =>
+      simp only
+      exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
     | none =>
       simp only
-      exact returnsAfter fun _ => returnsPure True.intro
-    | some hdr =>
-      simp only
-      cases fault : constructionFault c id hdr args with
-      | some r =>
-        simp only
-        exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
+      cases read : (expandArgs cx.sc pt c.site c.bare).1 with
       | none =>
         simp only
+        exact returnsAfter fun _ => returnsPure True.intro
+      | some args =>
+        simp only
+        rw [argumentKinds_of read, Option.bind_some] at fault
         cases fns : writtenFns cx.sc pt c.site c.bare with
         | none =>
           simp only
@@ -946,31 +938,29 @@ private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
       | some m => exact resultOne hr
     | op name =>
       refine returnsAfter fun _ => ?_
-      cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+      try dsimp only
+      split
+      · exact returnsAfter fun _ => returnsPure True.intro
+      cases list : (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes name) with
       | none =>
         simp only
         exact returnsPure True.intro
-      | some xs =>
+      | some targs =>
+        obtain ⟨xs, read, written⟩ := Option.bind_eq_some_iff.mp list
         simp only
-        cases written : operationTypes name xs with
+        cases ops : operandTypes cx pt c with
         | none =>
           simp only
-          exact returnsAfter fun _ => returnsPure True.intro
-        | some targs =>
+          exact returnsPure True.intro
+        | some us =>
           simp only
-          cases ops : operandTypes cx pt c with
-          | none =>
-            simp only
-            exact returnsPure True.intro
-          | some us =>
-            simp only
-            refine returnsPure ?_
-            change WhenSome (Results P) ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
-            cases get : cx.sc.l3.readResult name targs us with
-            | none => exact True.intro
-            | some t =>
-              exact resultOne (sig xs read targs written us (ext.operands ops)
-                (operands rules locals atoms ops) t (L3Params.readResult_eq_some get).1)
+          refine returnsPure ?_
+          change WhenSome (Results P) ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
+          cases get : cx.sc.l3.readResult name targs us with
+          | none => exact True.intro
+          | some t =>
+            exact resultOne (sig xs read targs written us (ext.operands ops)
+              (operands rules locals atoms ops) t (L3Params.readResult_eq_some get).1)
     | member r iface name =>
       refine returnsBind (member sig) fun result ok => ?_
       cases result with
@@ -1001,24 +991,24 @@ private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
       · rename_i ps get
         split
         · exact returnsAfter fun _ => returnsPure True.intro
+        split
+        · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
+        rename_i agree
         cases read : (expandArgs cx.sc pt c.site c.targs).1 with
         | none =>
           simp only
           exact returnsAfter fun _ => returnsPure True.intro
         | some xs =>
           simp only
-          split
-          · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
-          · rename_i agree
-            refine returnsAfter fun _ => ?_
-            cases fns : writtenFns cx.sc pt c.site c.targs with
-            | none =>
-              simp only
-              exact returnsAfter fun _ => returnsPure True.intro
-            | some φ =>
-              simp only
-              exact returnsAfter fun _ => returnsPure
-                (sig ps get xs read (by simp at agree; exact agree) φ fns)
+          refine returnsAfter fun _ => ?_
+          cases fns : writtenFns cx.sc pt c.site c.targs with
+          | none =>
+            simp only
+            exact returnsAfter fun _ => returnsPure True.intro
+          | some φ =>
+            simp only
+            exact returnsAfter fun _ => returnsPure
+              (sig ps get xs read (kindsAgree_of read agree) φ fns)
       · repeat' first
           | with_reducible refine returnsAfter (fun _ => ?_)
           | with_reducible refine returnsPure ?_
@@ -1030,24 +1020,24 @@ private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
       dsimp only
       split
       · exact returnsAfter fun _ => returnsPure True.intro
+      split
+      · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
+      rename_i agree
       cases read : (expandArgs cx.sc pt c.site c.targs).1 with
       | none =>
         simp only
         exact returnsAfter fun _ => returnsPure True.intro
       | some xs =>
         simp only
-        split
-        · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
-        · rename_i agree
-          refine returnsAfter fun _ => ?_
-          cases fns : writtenFns cx.sc pt c.site c.targs with
-          | none =>
-            simp only
-            exact returnsAfter fun _ => returnsPure True.intro
-          | some φ =>
-            simp only
-            exact returnsAfter fun _ => returnsPure
-              (sig xs read (by simp at agree; exact agree) φ fns)
+        refine returnsAfter fun _ => ?_
+        cases fns : writtenFns cx.sc pt c.site c.targs with
+        | none =>
+          simp only
+          exact returnsAfter fun _ => returnsPure True.intro
+        | some φ =>
+          simp only
+          exact returnsAfter fun _ => returnsPure
+            (sig xs read (kindsAgree_of read agree) φ fns)
 
 structure ExprSource (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (last : TCtx)
     (pt : Point) (e : ExprW) : Prop where

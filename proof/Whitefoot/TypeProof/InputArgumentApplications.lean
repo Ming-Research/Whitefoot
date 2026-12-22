@@ -110,34 +110,6 @@ theorem take_cov {f : FileId} {r : Modules.RecordView} {rest : Modules.TyW}
     ∀ w ∈ items, ∀ t ∈ w, TokCov f r t :=
   fun w hw t ht => hrest t ((take_sub _ _ _ htk).2 w hw t ht)
 
-/-- A covered list's positions have the same kinds in a kept scope. -/
-theorem argumentKinds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
-    {pt : Point} {site : Site} {items : List Modules.TyW}
-    (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
-    argumentKinds (onto (read p m).program sc) pt site items = argumentKinds sc pt site items := by
-  have fmt := P.C.source
-  have sp : Supply p m := supply fmt P.hm
-  have pQ : ExpansionMemo.Path (onto (read p m).program sc) []
-      (FullArguments.bound (onto (read p m).program sc).p + 1) := ExpansionMemo.Path.start _
-  have pP : ExpansionMemo.Path sc [] (FullArguments.bound sc.p + 1) := ExpansionMemo.Path.start _
-  have A := (runs P.L fmt sp (FullArguments.bound sc.p + 1)
-    (FullArguments.bound (onto (read p m).program sc).p + 1)).1
-  have twin := Twin.each (S := []) (P := fun _ => True)
-    (f := fun w => itemKinds (onto (read p m).program sc) pt site w <$>
-      expandItemAt (FullArguments.bound (onto (read p m).program sc).p + 1) (onto (read p m).program sc) pt site w)
-    (g := fun w => itemKinds sc pt site w <$> expandItemAt (FullArguments.bound sc.p + 1) sc pt site w)
-    items fun w hw => by
-      simp only [map_eq_pure_bind]
-      refine Twin.next (item_twin P.L fmt sp A h pQ pP pt site w (cov w hw)) fun e _ => ?_
-      have same : itemKinds (onto (read p m).program sc) pt site w e = itemKinds sc pt site w e := by
-        cases e with
-        | ok => rfl
-        | error => simp only [itemKinds, shape_onto P.L fmt h pt site (cov w hw)]
-      rw [same]
-      exact Twin.ret _ trivial
-  exact congrArg (fun r : List (Option (List Kind)) × BindingMemo => (r.1.mapM id).map List.flatten)
-    (twin [] Holds.empty).1
-
 /-- FN-2 condition 1 at a written nominal reads alike in a kept scope. -/
 theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {pt : Point} {site : Site} {q : Modules.Path} {k : Nat} {items : List Modules.TyW}
@@ -154,7 +126,7 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
   | error miss => rfl
   | ok found =>
     dsimp only
-    rw [argumentKinds_onto P h cov, namedTy_onto h.p_eq]
+    rw [(args_agree P.L P.C.source (supply P.C.source P.hm) h pt site cov).2.2.2, namedTy_onto h.p_eq]
     cases hn : namedTy found [] sc
     case named id ts cs fs =>
       obtain ⟨hh, _⟩ := named_agree P h cu rfl hl hn

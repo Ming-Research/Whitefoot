@@ -256,7 +256,7 @@ theorem Checked.table (h : Checked u sc) {dst : NameScope} (other : Checked u ds
   have hit := (Resolution.interface_lookups (s := (sc.d.sitesAt 0 0 sc.d.site).argument)
     resolved.1 resolved.2 h.locals).2
   have ok := (clean h.ok).binding
-  simp only [bindingFaults, binds, hit, success] at ok
+  simp only [bindingFaults, binds, hit, Scope.argumentKinds_of success] at ok
   split at ok <;> try contradiction
   split at ok
   · rename_i notEmpty

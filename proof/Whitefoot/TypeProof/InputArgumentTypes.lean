@@ -59,6 +59,10 @@ theorem init_reads (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m 
         rw [targs]
         exact (args_agree P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw).1
       bare := bareAgree
+      targsKinds := by
+        rw [targs]
+        exact argumentKinds_onto P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw
+      bareKinds := argumentKinds_onto P.L fmt sp h none c.site icov
       targsKnown := ?_
       bareKnown := ?_
       targsRead := by
@@ -90,7 +94,7 @@ theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} 
   apply flatMap_congr'
   intro c hc
   have CR := init_reads P h hc
-  have bareAgree := (args_agree P.L fmt sp h none c.site (init_cov fmt h hc)).1
+  have bareAgree := argumentKinds_onto P.L fmt sp h none c.site (init_cov fmt h hc)
   have e1 : resolveCallee (TCtx.of (onto (read p m).program sc) ((read p m).inventory pr l3)) none c =
       resolveCallee (InputTyping.lift (onto (read p m).program sc) ((read p m).inventory pr l3)
         (TCtx.of sc (Inventory.ofProgram pr l3 p))) none c := by

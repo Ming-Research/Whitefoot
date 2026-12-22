@@ -147,6 +147,8 @@ structure CallReads (key : DeclId → Prop) (a b : NameScope) (pt : Point) (c : 
   callee : typeNamed c = false → ∀ r dv cls m f, lookup b (calleeUse c pt) = .ok (.target (.decl r dv) cls) →
     declSource b.p r dv = some (m, f) → CalleeOK key a b (some (.source m f dv))
   targs : expandArgs a pt c.site c.targs = expandArgs b pt c.site c.targs
+  targsKinds : argumentKinds a pt c.site c.targs = argumentKinds b pt c.site c.targs
+  bareKinds : argumentKinds a pt c.site c.bare = argumentKinds b pt c.site c.bare
   bare : expandArgs a pt c.site c.bare = expandArgs b pt c.site c.bare
   targsKnown : ∀ xs, (expandArgs b pt c.site c.targs).1 = some xs → ∀ t ∈ XArg.types xs, Known key t
   targsRead : L3.FullArguments.read a pt c.site c.targs = L3.FullArguments.read b pt c.site c.targs
@@ -365,6 +367,11 @@ theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
 theorem CallReads.targsFns {b : NameScope} {c : CallW} (C : CallReads key a b pt c) :
     writtenFns a pt c.site c.targs = writtenFns b pt c.site c.targs := by
   simp only [writtenFns, C.targsRead]
+
+theorem CallReads.targsMismatch {b : NameScope} {c : CallW} (C : CallReads key a b pt c)
+    (ks : List L3.Kind) :
+    kindMismatch a pt c.site c.targs ks = kindMismatch b pt c.site c.targs ks := by
+  simp only [kindMismatch, C.targsKinds]
 
 theorem CallReads.bareFns {b : NameScope} {c : CallW} (C : CallReads key a b pt c) :
     writtenFns a pt c.site c.bare = writtenFns b pt c.site c.bare := by
@@ -724,7 +731,7 @@ theorem constructEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.lo
     (ok : key id ∧ L3.constructionHeader a id = L3.constructionHeader cx.sc id) :
     constructionTy (lift a ia cx) pt c id v = constructionTy cx pt c id v := by
   unfold constructionTy
-  simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareFns, ok.2,
+  simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, C.bareKinds, C.bareFns, ok.2,
     checkOperandsEq R L atoms, checkArgsEq R L atoms]
 
 theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Option String}
@@ -742,20 +749,10 @@ theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Optio
 theorem opTypes {name : String} {xs : List XArg} {ts : List Ty}
     (h : operationTypes name xs = some ts) : ∀ u ∈ ts, u ∈ XArg.types xs := by
   unfold operationTypes at h
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨us, hus, rest⟩ := h
-  intro u hu
-  have sub : u ∈ us := by
-    revert rest
-    repeat' split
-    all_goals intro rest
-    all_goals first
-      | (simp at rest; done)
-      | (cases rest; first | exact hu | simp at hu)
-  obtain ⟨x, hx, e⟩ := mapM_mem hus u sub
-  cases x <;> simp only [reduceCtorEq, Option.some.injEq] at e
-  subst e
-  exact List.mem_filterMap.mpr ⟨_, hx, rfl⟩
+  split at h
+  · cases h
+    exact fun _ hu => hu
+  · cases h
 
 theorem operandKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) {us : List Ty}
@@ -793,12 +790,12 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
   | some target =>
     cases target with
     | construct id v => simp only [constructEq R L C atoms ok]
-    | op name => simp only [checkOperandsEq R L atoms, C.targs, operandsEq R L atoms, lift_sc, R.l3]
+    | op name => simp only [checkOperandsEq R L atoms, C.targs, C.targsKinds, operandsEq R L atoms, lift_sc, R.l3]
     | member r iface name =>
       simp only [memberEq R ok, lift_sc, R.d, checkArgsEq R L atoms, checkOperandsEq R L atoms]
     | formal g => simp only [lift_sc, R.d, formalEq R ok, checkArgsEq R L atoms]
     | prelude n =>
-      simp only [lift_sc, R.l3, R.pr, R.d, C.targs, C.targsFns, checkOperandsEq R L atoms,
+      simp only [lift_sc, R.l3, R.pr, R.d, C.targs, C.targsMismatch, C.targsFns, checkOperandsEq R L atoms,
         checkArgsEq R L atoms]
       repeat' first
         | with_reducible rfl
@@ -810,7 +807,7 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     | source m f d =>
       have S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
           (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
-      simp only [lift_sc, R.l3, R.pr, R.d, S.params, C.targs, C.targsFns, checkOperandsEq R L atoms,
+      simp only [lift_sc, R.l3, R.pr, R.d, S.params, C.targs, C.targsMismatch, C.targsFns, checkOperandsEq R L atoms,
         checkArgsEq R L atoms, sourceSigEq R S]
       repeat' first
         | with_reducible rfl
@@ -834,35 +831,33 @@ theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
       | some m => exact resultOne hr
     | op name =>
       refine returnsAfter fun _ => ?_
-      cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+      try dsimp only
+      split
+      · exact returnsAfter fun _ => returnsPure True.intro
+      cases list : (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes name) with
       | none =>
         simp only
         exact returnsPure True.intro
-      | some xs =>
+      | some targs =>
+        obtain ⟨xs, read, written⟩ := Option.bind_eq_some_iff.mp list
         simp only
-        cases written : operationTypes name xs with
+        cases ops : operandTypes cx pt c with
         | none =>
           simp only
-          exact returnsAfter fun _ => returnsPure True.intro
-        | some targs =>
+          exact returnsPure True.intro
+        | some us =>
           simp only
-          cases ops : operandTypes cx pt c with
-          | none =>
-            simp only
-            exact returnsPure True.intro
-          | some us =>
-            simp only
-            refine returnsPure ?_
-            change WhenSome (Results key)
-              ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
-            cases get : cx.sc.l3.readResult name targs us with
-            | none => exact True.intro
-            | some t =>
-              refine resultOne (R.ops _ _ _ _ get ?_)
-              intro u hu
-              rcases List.mem_append.mp hu with ty | val
-              · exact C.targsKnown xs read u (opTypes written u ty)
-              · exact operandKnown R L atoms ops u val
+          refine returnsPure ?_
+          change WhenSome (Results key)
+            ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
+          cases get : cx.sc.l3.readResult name targs us with
+          | none => exact True.intro
+          | some t =>
+            refine resultOne (R.ops _ _ _ _ get ?_)
+            intro u hu
+            rcases List.mem_append.mp hu with ty | val
+            · exact C.targsKnown xs read u (opTypes written u ty)
+            · exact operandKnown R L atoms ops u val
     | member r iface name =>
       refine returnsBind (memberKnown ok) fun result hres => ?_
       cases result with
