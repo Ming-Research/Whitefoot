@@ -255,6 +255,11 @@ For a reachable layout cycle L3 requires a report or, only outside `Regular`, an
 L3 checks the draft's full ordered layout cycle even when its length grows exponentially, leaving structural limits on expansion and the cost proof to the work on generics.
 - rejected: an agent proposed waiting for structural limits before correcting the layout model; the architect rejected it for the owner, because that would delay the fixes for missed cycles and wrong sites and the proofs will still apply to programs within those limits.
 
+### decision lean-expansion-limit-grows-with-written-code
+The Lean model judges, apart from FN-6 and before the draft has the rule, a limit of 16 argument vectors at a target for each open application written on the way there.
+- rejected: an agent proposed 4 vectors for each open application; the overseer rejected it for the owner, because containers of containers and libraries built in several layers would reach the limit more easily.
+- rejected: an agent proposed at most 16 vectors at each target; the overseer rejected it for the owner, because a large generic module in which nothing multiplies would be refused, and its writer would have to keep a copy of the code for concrete types.
+
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.

@@ -1,5 +1,5 @@
 import Fixtures.Chapter6Testing
-import Whitefoot.ExpansionLimit
+import Whitefoot.ExpansionLimitStatements
 
 /-!
 # The limit on generic expansion
@@ -128,7 +128,7 @@ def inComposition (p : Program) : Option (DeclRef × DeclRef × Nat × Nat) :=
 /-- The open applications that `writer` writes. -/
 def open_ (p : Program) (writer : String) : List (DeclRef × List Argument) :=
   let own := (applications (ownTemplates fixtureParams l3Fixture p rootMod)).filter (·.src == node writer)
-  (WrittenGraph.distinct own).map fun e => (e.dst, e.args)
+  (L3.WrittenGraph.distinct own).map fun e => (e.dst, e.args)
 
 /-- `fi<T>` calls `f(i+1)::<Option<T>>` and `f(i+1)::<second>`. -/
 def levels (n : Nat) (second : TyW := tyN "Box" [tyN "T"]) : Program :=
@@ -271,5 +271,24 @@ def boundElsewhere : Program :=
 -- with the call that carries its own parameter and with no other.
 #guard open_ boundElsewhere "g" == [(.decl dataMod "make", [T])]
 #guard inModule boundElsewhere == none && inComposition boundElsewhere == none
+
+/-! ## What the instances are counted by -/
+
+def whole (p : Program) := L3.WrittenGraph.templates fixtureParams l3Fixture p p.unitModules
+
+-- The condition of `ExpansionCoversInstances` holds of these programs, and
+-- fails where an application leaves out an argument.
+#guard [levels 8, records, behindClosed, preludeCalls, nestedActual, structLinks 8, functionLinks 8,
+  boundElsewhere].all fun p => argumentsFit (whole p) []
+#guard !argumentsFit (whole (single [caller "g" oneType [(here "h", [])] 0, caller "h" oneType [] 100])) []
+
+-- `g`'s call of `h` at `u8` is the one closed application, so the instances
+-- start at the three declarations and there.
+#guard closedApplications (whole behindClosed) == [(node "h", [.int 8 false])]
+#guard starts (whole behindClosed) [] ==
+  [(node "g", [T]), (node "h", [T]), (node "leaf", [T]), (node "h", [.int 8 false])]
+
+-- The 40 calls and the 40 types they apply `box_new` to.
+#guard (preludeApplications (whole preludeCalls)).length == 80
 
 end Kernel.Modules.Fixtures.ExpansionLimit

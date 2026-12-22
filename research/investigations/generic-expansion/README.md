@@ -2,8 +2,8 @@
 
 Can a structural limit keep the combinations needed by container clients,
 Firn and Halo while allowing a checker to refuse excessive expansion cheaply?
-The comparison is for #1095. It makes no change to acceptance. The choice of
-a rule and the proof of its bound belong to #1094.
+The comparison is for #1095. It makes no change to acceptance. #1094 chose
+[a limit that grows with the written code](LIMIT.md) and proved its bound.
 
 The [measured comparison](../../experiments/generic-expansion/COMPARISON.md)
 reports where the limits first fail, the effect of unrelated clients

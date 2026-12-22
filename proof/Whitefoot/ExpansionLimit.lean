@@ -78,7 +78,7 @@ def Leads (g d : DeclRef) (e : Application) : Prop :=
 /-- At each declaration `d`, the different vectors that arrive from `g` are
 at most `factor` times the different applications that lead there. -/
 def WithinLimit (g : DeclRef) (start : List Argument) : Prop :=
-  ∀ d, ∀ vs ws, vs.Nodup → (∀ v ∈ vs, Arrives es g start d v) →
+  ∀ d, ∀ (vs : List (List Argument)) (ws : List Application), vs.Nodup → (∀ v ∈ vs, Arrives es g start d v) →
     ws.Nodup → (∀ e, e ∈ ws ↔ Leads es g d e) → vs.length ≤ factor * ws.length
 
 end Rule
@@ -93,6 +93,8 @@ One breadth-first search from each declaration. It checks the allowance at
 each new vector and stops at the first excess, so its cost has the bound the
 allowances give, on acceptance and on refusal. -/
 
+def holds {α : Type} [DecidableEq α] (xs : List α) (x : α) : Bool := decide (x ∈ xs)
+
 def reached (es : List Application) (g : DeclRef) : List DeclRef :=
   (paths (es.map fun e => (e.dst, e.src)) [g]).map fun r => r.1.2
 
@@ -100,7 +102,7 @@ def reached (es : List Application) (g : DeclRef) : List DeclRef :=
 no other. -/
 def searched (es : List Application) (g : DeclRef) : List Application :=
   let front := reached es g
-  distinct (es.filter fun e => decide (e.src ∈ front))
+  distinct (es.filter fun e => holds front e.src)
 
 def targets (es : List Application) : List DeclRef := distinct (es.map (·.dst))
 
@@ -110,7 +112,7 @@ def allowances (es : List Application) : List (DeclRef × Nat) :=
   let back := (paths (es.map fun e => (e.src, e.dst)) ds).map Prod.fst
   ds.map fun d =>
     let sources := atKey back d
-    (d, factor * (es.filter fun e => decide (e.dst ∈ sources)).length)
+    (d, factor * (es.filter fun e => holds sources e.dst).length)
 
 def allowance (table : List (DeclRef × Nat)) (d : DeclRef) : Nat := (atKey table d).headD 0
 

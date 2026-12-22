@@ -250,6 +250,12 @@ ExpansionWalkExact L3 proved expansionWalkExact
 ExpansionRefusalWitness L3 proved expansionRefusalWitness
 ExpansionWalkBounded L3 proved expansionWalkBounded
 ExpansionLocal L3 proved expansionLocal
+# TypeProof/ExpansionCover.lean. ExpansionCoversInstances takes argumentsFit,
+# a decidable condition on the written applications: the kinds of FN-2 and
+# FN-3, which ArgumentKindsAndScope (open) states of a checked program, and
+# one header for the records of one name (MOD-7).
+ExpansionCoversInstances L3 proved expansionCoversInstances
+ExpansionBoundsPrelude L3 proved expansionBoundsPrelude
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 # #1063 TypeProof/ModuleInputCompose.lean.

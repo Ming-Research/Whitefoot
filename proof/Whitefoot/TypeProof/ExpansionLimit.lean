@@ -65,6 +65,9 @@ theorem bounded_length {n : Nat} : ∀ (ds : List DeclRef) (found : List Found),
     rw [List.length_cons, Nat.succ_mul]
     omega
 
+theorem holds_iff {α : Type} [DecidableEq α] {xs : List α} {x : α} : holds xs x = true ↔ x ∈ xs :=
+  decide_eq_true_iff
+
 /-! ## Traces and paths -/
 
 theorem walkEnd {α : Type} {step : α → α → Prop} {x y z : α} (h : Walk step x y) (s : step y z) :
@@ -146,7 +149,7 @@ theorem mem_searched {e : Application} :
     e ∈ searched es g ↔ e ∈ es ∧ Walk (Step es) g e.src := by
   rw [searched]
   dsimp only
-  rw [mem_distinct, List.mem_filter, decide_eq_true_eq, mem_reached]
+  rw [mem_distinct, List.mem_filter, holds_iff, mem_reached]
 
 theorem searched_nodup : (searched es g).Nodup := distinct_nodup _
 
@@ -204,15 +207,15 @@ theorem mem_sources {x : DeclRef} (h : d ∈ targets es) :
 theorem allowance_eq (own : ∀ e ∈ es, Walk (Step es) g e.src) (once : es.Nodup)
     (h : d ∈ targets es) : ∃ ws : List Application, ws.Nodup ∧ (∀ e, e ∈ ws ↔ Leads es g d e) ∧
       allowance (allowances es) d = factor * ws.length := by
-  refine ⟨es.filter fun e => decide (e.dst ∈
-    atKey ((paths (es.map fun e => (e.src, e.dst)) (targets es)).map Prod.fst) d),
+  refine ⟨es.filter fun e => holds
+    (atKey ((paths (es.map fun e => (e.src, e.dst)) (targets es)).map Prod.fst) d) e.dst,
     List.Pairwise.filter _ once, ?_, ?_⟩
   · intro e
-    rw [List.mem_filter, decide_eq_true_eq, mem_sources h]
+    rw [List.mem_filter, holds_iff, mem_sources h]
     exact ⟨fun ⟨he, w⟩ => ⟨he, own e he, w⟩, fun ⟨he, _, w⟩ => ⟨he, w⟩⟩
   · unfold allowances
-    exact table_value (f := fun d => factor * (es.filter fun e => decide (e.dst ∈
-      atKey ((paths (es.map fun e => (e.src, e.dst)) (targets es)).map Prod.fst) d)).length) h
+    exact table_value (f := fun d => factor * (es.filter fun e => holds
+      (atKey ((paths (es.map fun e => (e.src, e.dst)) (targets es)).map Prod.fst) d) e.dst).length) h
 
 theorem allowance_le (d : DeclRef) : allowance (allowances es) d ≤ factor * es.length := by
   unfold allowance
@@ -894,9 +897,9 @@ theorem expansionLocal : ExpansionLocal := by
   intro es es' g start same
   have keep : ∀ e, e.src ∈ reached es g → (e ∈ es ↔ e ∈ es') := by
     intro e he
-    have h : e ∈ (es.filter fun e => decide (e.src ∈ reached es g)) ↔
-        e ∈ (es'.filter fun e => decide (e.src ∈ reached es g)) := by rw [same]
-    simpa [List.mem_filter, he] using h
+    have h : e ∈ (es.filter fun e => holds (reached es g) e.src) ↔
+        e ∈ (es'.filter fun e => holds (reached es g) e.src) := by rw [same]
+    simpa [List.mem_filter, holds_iff.mpr he] using h
   have front : ∀ x, x ∈ reached es' g ↔ x ∈ reached es g := by
     intro x
     rw [mem_reached, mem_reached]
@@ -920,7 +923,7 @@ theorem expansionLocal : ExpansionLocal := by
     congr 1
     apply List.filter_congr
     intro e _
-    exact decide_eq_decide.mpr (front e.src)
+    exact Bool.eq_iff_iff.mpr (holds_iff.trans ((front e.src).trans holds_iff.symm))
   unfold search
   rw [own]
 

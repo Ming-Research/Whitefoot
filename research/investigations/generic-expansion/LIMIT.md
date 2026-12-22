@@ -1,10 +1,13 @@
 # A limit that grows with the written code
 
-A proposal for #1094. It is not a rule of the draft, and the owner has not
-chosen it. The [comparison](../../experiments/generic-expansion/COMPARISON.md)
-left rule B, a fixed number K of vectors per origin and target, for further
-study. This note states why a fixed number is the wrong shape and what to
-count instead.
+The limit on implicit generic expansion chosen for #1094: at most 16 argument
+vectors for each open written application. The Lean model defines and proves it
+(`proof/Whitefoot/ExpansionLimit.lean`). The draft and the compiler do not have
+it yet, which is #1093. The
+[comparison](../../experiments/generic-expansion/COMPARISON.md) left rule B, a
+fixed number K of vectors per origin and target, for further study. This note
+states why a fixed number is the wrong shape, what is counted instead and what
+#1093 takes over.
 
 ## The fault of a fixed number
 
@@ -18,7 +21,7 @@ argument from the definition of B, not a measurement.
 Exponential growth is a different relation. The vectors outgrow the written
 applications that lead to them.
 
-## The proposed count
+## The count
 
 Nodes are the source function and source nominal templates of FN-6. A written
 application is open when a parameter of its writer occurs in it. Follow only
@@ -32,18 +35,25 @@ open applications from a declaration g at its own parameters.
 - The limit is V(g, d) <= K * W(g, d) for every g and d.
 
 A closed application starts at its target's own row, so it adds nothing to g.
-An operation the prelude declares is no node. It writes no application, so its
-instances are at most the instances of its callers times their written uses.
-The bound below is for source declarations. Prelude instances get this second
-bound.
+A declaration of the prelude is no node. It writes no application, so its
+instances are at most the source instances times the prelude applications
+written, plus those in the types of constants. The bound below is for source
+declarations.
 
 **Only symbolic instances are judged.** An instance reached from a closed
 application f<a> is a vector of f's own row with a substituted. Substitution
 can merge vectors and cannot create one. A function actual is counted where it
-is supplied, so a call through the parameter adds none. With G declarations,
-C closed applications, W open ones and D targets, all source instances are at most
-(G + C)(1 + K W D). This is the bound to prove in Lean. It is polynomial, and
-of one degree more than B's.
+is supplied, so a call through the parameter adds none. With G declaration
+records, C closed applications, W open ones and D targets, all source instances
+are at most (G + C)(1 + K W D). It is polynomial, and of one degree more than
+B's. The Lean theorem `ExpansionCoversInstances` states it for the terms FN-6
+generates and the instances each entry reaches. Its condition `argumentsFit`
+says that each application has the kinds of its target's header and names no
+const parameter but its writer's, which FN-2, FN-3 and MOD-7 judge.
+
+The search needs no finiteness. It stops at the first vector above an allowance,
+so on acceptance and refusal it expands at most 1 + K W D vectors from each
+declaration (`ExpansionWalkBounded`).
 
 **Only g's own paths matter.** A declaration g does not reach changes neither
 number, which is the fault that ruled out C. Repeating a call with the same
@@ -95,3 +105,31 @@ every selected module on the whole graph. A change to a library body can then
 make a client's generic declaration fail at composition, as it already can
 through CONST-1 at a concrete instance. Both graphs are judged, because the
 smaller graph has the smaller allowance too.
+
+## What #1093 takes over
+
+- **Rule.** For each function, struct or enum declaration g and each such
+  declaration d, the distinct argument vectors that reach d from g's own
+  parameters over one or more open written applications are at most 16 times the
+  distinct open written applications on the paths from g to d whose applications
+  are all open. A written application is open when a parameter of its writer
+  occurs in its arguments, and two are the same when their writer, target and
+  arguments are.
+- **Stage.** Semantic, in a module's verdict for its own declarations on its
+  records and the interface records it may read, and again at composition for
+  every selected module's declarations on all records.
+- **Site.** The declaration g.
+- **Payload.** The target d, the count at which the search stopped, the
+  allowance, and for each vector its applications in order with a site that
+  writes each. The search stops at allowance + 1, so the count is no total.
+- **Repair.** Write one of the applications with closed arguments, give the
+  applications at one level the same wrapping type, or move the part that does
+  not depend on the parameter into a function that is not generic. The program
+  is within the limit once no target exceeds its allowance.
+
+## What the bound leaves out
+
+It bounds how many instances are discovered and the work repeated once for each.
+It does not bound the cost of proving one instance, the invariants carried
+through joins (#1097) or the text of types whose shared parts are printed again
+(#1096).
