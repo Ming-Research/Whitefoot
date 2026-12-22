@@ -2365,7 +2365,6 @@ private theorem copiedParent (read : store.get? d = some (.owned old))
   obtain ⟨v, hv, _⟩ := Option.bind_eq_some_iff.mp rest
   exact ⟨parent, rel_get?_of_root found get, v, hv⟩
 
-omit [DecidableEq Ty] in
 /-- A position under a named constant is typed by its declaration alone. -/
 private theorem constant_typed {tc : TypeCells Ty} {path : Path} {k : String}
     (root : q.root = .constant k) : typedAt tc store rt t (q.below path) = true := by
@@ -9008,10 +9007,13 @@ private theorem RowContext.consumedApart (last : d.node.evs.getLast? = some e)
   have all := atLastEvent (R := d.R) compared d.body d.atNode d.state last
   obtain ⟨rows, writes, row⟩ : ∃ rows writes, e.calledRow d.R.prog = some (rows, writes) := by
     cases e with
-    | call f args w =>
-      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
-      obtain ⟨rfl, _⟩ := callee
-      exact ⟨substRow cb args 0, w, by simp [Ev.calledRow, body]⟩
+    | call f args w dest tail =>
+      cases tail with
+      | true => simp [Ev.callee] at callee
+      | false =>
+        simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+        obtain ⟨rfl, _⟩ := callee
+        exact ⟨substRow cb args 0, w, by simp [Ev.calledRow, body]⟩
     | update _ f args w =>
       simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
       obtain ⟨rfl, _⟩ := callee
@@ -9029,8 +9031,7 @@ private theorem RowContext.consumedApart (last : d.node.evs.getLast? = some e)
   intro l hl
   have apart := sets p reference k dep q
     (List.mem_append_right _ (List.mem_filterMap.mpr ⟨(true, q), consumed, by simp⟩)) l hl
-  have clear : _ = false := by simpa using apart
-  exact clear
+  exact (Bool.not_eq_true' _).mp apart
 
 /-- The boundary witnesses share the row's targets in the store there. -/
 private theorem RowContext.sharedAtCut (d : RowContext C P Ty) (boundaries : RowBoundaryWitnesses)
