@@ -65,9 +65,7 @@ theorem binding_scope (source : Selection.InUnit u sc) (path : q ∈ sc.d.paths)
     exact Modules.Selection.imported_interface source.formed source.home home ne allowed
   obtain ⟨src, scope, ref⟩ := Resolution.resolved_scope
     (pr := sc.pr) (l3 := sc.l3) (d := sc.d) (q := q) present source.file hit
-  have selected : SelectsBinding sc pt s [[.name q 0]] r b src :=
-    ⟨_, List.mem_cons_self, q, List.mem_cons_self, target, scope⟩
-  obtain ⟨_, decl, kind, _⟩ := binding_source selected
+  obtain ⟨_, decl, kind, _⟩ := binding_source target scope
   exact ⟨src, scope, ref, source.scope home scope, decl, kind⟩
 
 /-- The two places where a binding member can be supplied. An entry's
