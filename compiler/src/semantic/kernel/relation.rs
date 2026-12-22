@@ -41,8 +41,8 @@ use super::number::Num;
 
 pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
 pub(crate) use form::{
-    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Unanswered, form,
-    form_atoms, form_with_text, written_comparison,
+    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript, Unanswered,
+    WrittenText, form, form_atoms, form_with_text, written_comparison,
 };
 
 /// A formed relation: one plain relation, or a range clause.
@@ -50,18 +50,6 @@ pub(crate) use form::{
 pub(crate) enum Formed<K: Ord> {
     Plain(Relation<K>),
     Forall(RangeClause<K>),
-}
-
-/// What the source text of a relation names, for a payload that spells it.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Texts {
-    /// Each value of the present state the relation reads through a name of
-    /// its scope, with its text as written, a name of its own `define`s
-    /// expanded.
-    pub(crate) reads: Vec<(Read, String)>,
-    /// Each name of the relation's scope that is no parameter's, result's or
-    /// binding's, and what it stands for.
-    pub(crate) names: Vec<(String, Meaning)>,
 }
 
 /// What a name of a contract's own scope stands for in the source.

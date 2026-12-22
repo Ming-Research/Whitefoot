@@ -86,7 +86,7 @@ fn members(walk: &mut Walk<'_>, state: &State<'_>, header: IrBlockId, id: Checke
                     site: entry.site.clone(),
                     spelling: contract.spelling.clone(),
                     relation: relation.clone(),
-                    reads: contract.texts.reads.clone(),
+                    reads: contract.reads.clone(),
                 }),
             },
         }
@@ -102,7 +102,7 @@ fn members(walk: &mut Walk<'_>, state: &State<'_>, header: IrBlockId, id: Checke
                     site: clause.node.clone(),
                     spelling: contract.spelling.clone(),
                     relation: relation.clone(),
-                    reads: contract.texts.reads.clone(),
+                    reads: contract.reads.clone(),
                 }),
             },
         }

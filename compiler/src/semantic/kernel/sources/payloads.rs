@@ -123,6 +123,7 @@ pub(crate) fn payload(
     };
     let (rule, place) = match formed.kind {
         RecordKind::Bounds => ("OP-4", None),
+        RecordKind::RequirementBounds => ("REL-6", Some(Place::Requirement)),
         RecordKind::IntegerDomain | RecordKind::ConversionDomain => ("OP-17", None),
         RecordKind::RangeFormation(_) => ("REF-4", None),
         RecordKind::CallRequirement => ("REL-6", Some(Place::Requirement)),
@@ -132,13 +133,16 @@ pub(crate) fn payload(
         RecordKind::Construction => ("REL-6", Some(Place::TypeInvariant(TypeSite::Formation))),
         RecordKind::HeaderInvariant => ("REL-6", Some(Place::LoopHeaderInvariant)),
         RecordKind::LocalInvariant => ("REL-6", Some(Place::LocalInvariant)),
-        RecordKind::Other => ("REL-6", None),
+        RecordKind::RelationBounds | RecordKind::Other => ("REL-6", None),
     };
     let contract = rule == "REL-6";
     let construct = formed
         .site
         .as_ref()
-        .and_then(|site| node_text(walk, state, site))
+        .and_then(|site| match formed.kind {
+            RecordKind::RequirementBounds => super::contracts::requirement_place(walk, site),
+            _ => node_text(walk, state, site),
+        })
         .unwrap_or_else(|| described("the construct that owes the goal"));
     let obligation = match &formed.goal.claim {
         Claim::Relation(relation) => spell_relation(walk, state, point, relation)?,
@@ -175,10 +179,12 @@ pub(crate) fn payload(
 
 /// The instance a contract's or an invariant's goal is judged of [REL-6,
 /// DIAG-1]: the callee of the call a requirement guards, or the function
-/// whose exit owes a postcondition or whose body owes an invariant.
+/// whose exit owes a postcondition, whose body owes an invariant or whose
+/// own requirement reads a subscript.
 fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<String> {
     match formed.kind {
-        RecordKind::Postcondition
+        RecordKind::RequirementBounds
+        | RecordKind::Postcondition
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
         | RecordKind::HeaderInvariant
@@ -196,11 +202,14 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
     }
 }
 
-/// The routes an unproved goal's repair offers: a guard always, except for a
-/// range clause, which no condition states and a loop before the construct
-/// establishes; a requirement where every value it reads is a parameter's entry value,
-/// spelled as the entry names each, where it does [REL-3]; a loop invariant
-/// inside a loop; a callee's `ensures` for each call result it reads.
+/// The routes an unproved goal's repair offers. A requirement's read is
+/// owed before the body, which no guard reaches: an earlier requirement
+/// gives its bound (decision `out-of-order-requirement-is-moved`). For any
+/// other goal: a guard always, except for a range clause, which no condition
+/// states and a loop before the construct establishes; a requirement where
+/// every value it reads is a parameter's entry value, spelled as the entry
+/// names each, where it does [REL-3]; a loop invariant inside a loop; a
+/// callee's `ensures` for each call result it reads.
 fn routes(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -209,6 +218,14 @@ fn routes(
     construct: &str,
     obligation: &str,
 ) -> Result<Vec<String>, StateFailure> {
+    if let (RecordKind::RequirementBounds, Some(site), Claim::Relation(goal)) =
+        (formed.kind, &formed.site, &formed.goal.claim)
+    {
+        return Ok(vec![match super::contracts::later_requirement(walk, state, point, site, goal)? {
+            Some(clause) => words::move_requirement(&clause, construct, obligation),
+            None => words::add_earlier_requirement(construct, obligation),
+        }]);
+    }
     let mut routes = Vec::new();
     let values = match &formed.goal.claim {
         Claim::Relation(relation) => {
@@ -375,7 +392,7 @@ impl CalledClause<'_> {
             if let Some(position) = self.arguments.iter().position(|(parameter, _)| parameter == name) {
                 return Some(passed(position, through));
             }
-            let (_, meaning) = self.contract.texts.names.iter().find(|(noted, _)| noted == name)?;
+            let (_, meaning) = self.contract.names.iter().find(|(noted, _)| noted == name)?;
             let text = match meaning {
                 Meaning::Define(expression) if depth < 16 => grouped(self.spelled(expression, passed, depth + 1)),
                 Meaning::Define(_) => described("a value the contract defines"),

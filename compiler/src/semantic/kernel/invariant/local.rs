@@ -44,7 +44,7 @@ pub(crate) fn record(
     let (claim, fact) = match relation {
         FormedRelation::Plain(relation) => match (Binder::Body { at: point, results: None }).instance(state, relation)? {
             Ok(instance) => {
-                payloads::name_reads(walk, state, point, &contract.texts.reads)?;
+                payloads::name_reads(walk, state, point, &contract.reads)?;
                 (Claim::Relation(instance.clone()), Fact::Relation(instance))
             }
             Err(unsupported) => {
