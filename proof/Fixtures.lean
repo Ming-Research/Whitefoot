@@ -117,6 +117,8 @@ import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
+import Fixtures.DraftReferenceGaps
+import Fixtures.DraftReferenceGapsTesting
 import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
@@ -140,3 +142,4 @@ import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
 import Fixtures.ProgramNames
+import Fixtures.DeclaredPlaces
