@@ -452,6 +452,13 @@ theorem flatMap {f : α → List γ} {g : β → List δ} {l₁ : List α} {l₂
     rw [List.flatMap_cons, List.flatMap_cons]
     exact (each _ _ r).append ih
 
+theorem reverse {l₁ : List α} {l₂ : List β} (h : Pointwise R l₁ l₂) : Pointwise R l₁.reverse l₂.reverse := by
+  induction h with
+  | nil => exact .nil
+  | cons r _ ih =>
+    rw [List.reverse_cons, List.reverse_cons]
+    exact ih.append (.cons r .nil)
+
 theorem flatten {l₁ : List (List α)} {l₂ : List (List β)} (h : Pointwise (Pointwise R) l₁ l₂) :
     Pointwise R l₁.flatten l₂.flatten := by
   induction h with
@@ -801,8 +808,9 @@ theorem root_header {d : DeclView} {i : Nat} {r : ConstRoot} (h : d.constHeader[
 /-- Each root of an interface declaration has a root of its definition that
 is related to it token by token: a parameter's, a result's or a function
 parameter's type at the same index, and a const parameter's type after the
-applications the definition's body writes. Every token of both roots is one
-the source format admits. -/
+applications the definition's body writes. That root is of the header or a
+const parameter's type, and every token of both roots is one the source
+format admits. -/
 theorem rootsCorrespond {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p : Program}
     {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d dI : DeclView}
     (pair : InterfacePair pr l3 sel p u m f d dI) {root : Nat} {pt : Point} {w : TyW} {s : Modules.Site}
@@ -812,7 +820,8 @@ theorem rootsCorrespond {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p 
         some (none, w', s') ∧
       Pointwise (TokRel (Modules.identity pr p m m.interfaceFile) (typeGens dI.header)
         (Modules.identity pr p m f) (typeGens d.header)) w w' ∧
-      (∀ t ∈ w, SourceToken t) ∧ ∀ t ∈ w', SourceToken t := by
+      (∀ t ∈ w, SourceToken t) ∧ (∀ t ∈ w', SourceToken t) ∧
+      (none, w', s') ∈ d.constHeader ++ constTypes d := by
   have inI := decl_of_decl pair.declared
   have inD := decl_of_decl pair.defined
   have shapeI := pair.pass.source.shape _ _ inI
@@ -858,7 +867,8 @@ theorem rootsCorrespond {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p 
     have none' : pt' = none := rel.point₂
     subst none'
     rw [ite_eq_left lt]
-    exact ⟨rel.point₁, w', s', root_header hit, rel.related, rel.tokens₁, rel.tokens₂⟩
+    exact ⟨rel.point₁, w', s', root_header hit, rel.related, rel.tokens₁, rel.tokens₂,
+      List.mem_append_left _ (List.mem_of_getElem? hit)⟩
   · have le := Nat.le_of_not_lt lt
     rw [List.getElem?_append_right le] at h
     obtain ⟨⟨pt', w', s'⟩, hit, rel⟩ := consts.getElem? h
@@ -871,7 +881,8 @@ theorem rootsCorrespond {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p 
     have at' := root_after hit
     rw [index] at at'
     rw [ite_eq_right lt]
-    exact ⟨rel.point₁, w', s', at', rel.related, rel.tokens₁, rel.tokens₂⟩
+    exact ⟨rel.point₁, w', s', at', rel.related, rel.tokens₁, rel.tokens₂,
+      List.mem_append_right _ (List.mem_of_getElem? hit)⟩
 
 end L3
 end Kernel

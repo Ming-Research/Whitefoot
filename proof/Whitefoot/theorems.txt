@@ -109,14 +109,28 @@ RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
 Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
 
-# #896 StateProof/Extend.lean
+# #896 StateProof/Extend/: the clauses of `TransfersExtend` this piece proves
+ValuesForExtends L8 proved valuesForExtends
+LocalInvariantExtends L8 proved localInvariantExtends
+EntryWellFormed L8 proved entryWellFormed
+
+# #896 StateStatements.lean: the clauses that pieces 3b and 3c prove
+ActsExtend L8 open
+CallExtends L8 open
+HeaderExtends L8 open
+
+# #1711 StateProof/Extend/Join.lean
+JoinExtends L8 proved joinExtends
+
+# #896 StateProof/Extend.lean: proved from the seven clauses
+# (`transfersExtend_of`), once each is proved
 TransfersExtend L8 open
 
 # #903 StateProof/Exit.lean
 ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
 
-# #893 StateProof/Compose.lean: each statement the pieces #894, #895, #897 to
-# #902 and #904 prove under another piece's statement, proved once the
+# #893 StateProof/Compose.lean: each statement the pieces #894, #895, #898 to
+# #902, #904, #1688 and #1689 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
@@ -133,13 +147,27 @@ ValuesForCovered L8 open
 ValueActsCovered L8 open
 EdgeActsCovered L8 open
 
+# #1685 StateProof/Header/: the parts of a loop's header.
+# `headerCoversEveryIteration_of` (StateProof/Header.lean) proves
+# HeaderCoversEveryIteration from HeaderExtends and the last four; the first
+# is what HeaderIterationsKept takes of the overlay
+HeaderOverlayObserved L8 open
+HeaderIterationsKept L8 open
+HeaderSummariesAgree L8 open
+HeaderBinderCovered L8 open
+HeaderInvariantsCovered L8 open
+
 # #1211 StateProof/Described.lean: a symbolic code that describes the machine covers
 # every ready strand of every execution, where a step stays covered
 DescribedRunsCovered L8 proved describedRunsCovered
 
+# #900 StateProof/Described.lean: at those arrivals each bound a join recorded and each
+# form the joins carry is true
+JoinBoundsAtArrivals L8 proved joinBoundsAtArrivals
+
 # #1649 StateProof/Untouched.lean: another source's step that leaves what the state reads
 # untouched keeps a covered arrival covered
-UntouchedKeepsCovered L8 open
+UntouchedKeepsCovered L8 proved untouchedKeepsCovered
 
 # #902 StateProof/Call.lean proves CallContinuationCovered from these two and ReadMapMeans:
 # a call's writes keep the returned arrival covered (piece 9a), and the reads of its
@@ -196,7 +224,8 @@ ModifierRemovesCapability L3 proved modifierRemovesCapability
 # only the two agreement clauses for #1558, which layoutSearchAgreement
 # and layoutReportsExact prove.
 # #1562 TypeProof/CycleFields.lean proves layoutFieldsRetained_of from
-# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic.
+# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic. Only
+# ExpandedArguments is open.
 LayoutFieldsRetained L3 open
 LayoutSearchExact L3 proved layoutSearchExact
 LayoutReportsExact L3 proved layoutReportsExact
@@ -208,20 +237,21 @@ BoundGrantsCapability L3 open
 InstantiationPreservesWellFormed L3 proved instantiationPreservesWellFormed
 AllCallTargetsSelected L3 proved allCallTargetsSelected
 # Part 13f (#1273) TypeProof/InstanceFiniteness.lean proves instancesFinite_of
-# from LookupExtendsResolve, Modules.AcceptedGraphAcyclic and WrittenEdges.
-InstancesFinite L3 open
+# from LookupExtendsResolve, Modules.AcceptedGraphAcyclic and WrittenEdges,
+# which are proved.
+InstancesFinite L3 proved instancesFinite
 # Composed by acceptedClosureEnds_of_parts from the entry walks and the L3 sources below.
 AcceptedClosureEnds L3 open
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
-Chapter6ReadsOnlyInterfaces L3 open
+# #1063 TypeProof/ModuleInputCompose.lean.
+Chapter6ReadsOnlyInterfaces L3 proved chapter6ReadsOnlyInterfaces
 
-# #1555 TypeProof/Interfaces.lean. The candidate judgments read only the
-# comparison scope by ModuleInput.readsOnly_of given #1556's statement, which
+# #1555 TypeProof/Interfaces.lean. The judgments read only the comparison
+# scope by ModuleInput.readsOnly_of given #1556's statement, which
 # TypeProof/ModuleInputView.lean proves.
 ModuleInputDetermined L3 proved moduleInputDetermined
-ModuleInputEntries L3 proved moduleInputEntries
-# moduleInputReportSources_of takes the following reader statements.
+# moduleReportSources_of takes the following reader statements.
 # Expansion precedes the tables, which supply the const environment. #1556
 # proves the lookups in TypeProof/ModuleLookups.lean, and #1557 the
 # expansions in TypeProof/ExpansionRuns.lean.
@@ -259,22 +289,24 @@ ModulePlacementReports L3 proved modulePlacementReports
 # the readers of TypeProof/RecursionReads.lean and the graph transport of
 # TypeProof/RecursionGraph.lean.
 ModuleRecursionSources L3 proved moduleRecursionSources
-ModuleInputReportSources L3 open
 
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
 # four checks and the five laws below, which TypeProof/Arguments.lean
-# proves. The conclusion remains conditional on the three open checks.
+# proves. The conclusion remains conditional on
+# ArgumentKindsAndScope, the one open check.
 # #1416 TypeProof/BindingCycles.lean gives bindingCycleChecks_of from
-# LookupExtendsResolve, InventoryConditionsGiveOnce and Modules.AcceptedGraphAcyclic.
-BindingCycleChecks L3 open
+# LookupExtendsResolve, InventoryConditionsGiveOnce and
+# Modules.AcceptedGraphAcyclic, which are proved.
+BindingCycleChecks L3 proved bindingCycleChecks
 # #1417 TypeProof/ApplicationChecks.lean gives applicationReportChecks_of
 # from ArgumentSubstitution and ArgumentEncoding, both proved below.
 ApplicationReportChecks L3 proved applicationReportChecks
 # #1418 TypeProof/ArgumentWitnesses.lean gives argumentExpansionExists_of
 # from BindingCycleChecks and ApplicationReportChecks. The four witnesses
-# include both ordered lists at each written call.
-ArgumentExpansionExists L3 open
+# include both ordered lists at each written call. ApplicationChecks.lean
+# applies it.
+ArgumentExpansionExists L3 proved argumentExpansionExists
 # #1415 TypeProof/ArgumentComposition.lean gives argumentKindsAndScope_of
 # from ConstructionHeaders.
 ArgumentKindsAndScope L3 open
@@ -288,7 +320,7 @@ ArgumentSubstitution L3 proved argumentSubstitution
 InstantiationArity L3 proved instantiationArity
 ArgumentEncoding L3 proved argumentEncoding
 # #1415 TypeProof/ArgumentComposition.lean gives expandedArguments_of_graph
-# from Modules.AcceptedGraphAcyclic and ConstructionHeaders.
+# from Modules.AcceptedGraphAcyclic, proved, and ConstructionHeaders.
 ExpandedArguments L3 open
 HeapProjection L3 proved heapProjection
 SummaryFixedPoint L3 proved summaryFixedPoint
@@ -303,10 +335,10 @@ ConstArgumentSources L3 proved constArgumentSources
 # from ArgumentExpansionExists and ParameterHeadExpansions (#1418), and
 # constApplicationExpansions_of_checks from BindingCycleChecks and
 # ApplicationReportChecks.
-ConstApplicationExpansions L3 open
+ConstApplicationExpansions L3 proved constApplicationExpansions
 # #1418 parameterHeadExpansions_of has the same premises as
 # argumentExpansionExists_of. It supplies the children omitted by Expands.atom.
-ParameterHeadExpansions L3 open
+ParameterHeadExpansions L3 proved parameterHeadExpansions
 # #1384 TypeProof/ConstPositions.lean uses ConstArgumentSources and
 # ModuleReportSources. The proof needs no open chapter premise.
 ConstApplicationPositions L3 proved constApplicationPositions
@@ -346,7 +378,10 @@ TypedViewsEntryFree L3 proved typedViewsEntryFree
 
 # #1269, piece 11's part 4a, TypeProof/ModuleVerdicts.lean.
 # moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
-# #1327, piece 11's part 4b.
+# #1063 TypeProof/ModuleInputCompose.lean proves ModuleReportSources, the
+# statement of piece 11's part 4b, with moduleReportSources_of. Part 4b's
+# TypeProof/ModuleReports.lean (#1327) supplies the reports a passing verdict
+# clears and the recovery of the source records.
 ModuleReportSources L3 proved moduleReportSources
 # #1328 TypeProof/ModuleResolution.lean proves moduleResolutionSources_of_inventory
 # from InventoryConditionsGiveOnce.
@@ -380,7 +415,7 @@ RootInstanceChecks L3 open
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
-# InventoryConditionsGiveOnce.
+# InventoryConditionsGiveOnce; ConstsTraced and ModuleVerdictSources are open.
 RootArgumentsLiteral L3 open
 # #1552 TypeProof/RootValues.lean proves rootValuesConcrete_of from
 # ConstsTraced, BoundaryConstsQuiet, BoundaryConstTypes,
@@ -392,22 +427,22 @@ RootValuesConcrete L3 open
 # InventoryConditionsGiveOnce and ConstsTraced.
 RootFieldsConcrete L3 open
 # #1322 TypeProof/RootCycles.lean proves rootCycleTransfer_of from
-# LayoutCyclesBelow, ModuleVerdictSources, GeneratedFinite,
-# ExpandedArguments and LookupByRoleOnly.
+# LayoutCyclesBelow, ModuleReportSources, ModuleVerdictSources,
+# GeneratedFinite, ExpandedArguments and LookupByRoleOnly.
 RootCycleTransfer L3 open
 # The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
 # #1553 TypeProof/ConstsTraced.lean proves constsTraced_of from
-# ConstApplicationSources, whose expansions (#1383) and receivers (#1385)
-# are open.
+# ConstApplicationSources, whose receivers (#1385) are open.
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
-# two statements below (#1554).
-BoundaryConstsQuiet L3 open
+# two statements below (#1554), which TypeProof/BoundaryTypes.lean composes
+# (#1658).
+BoundaryConstsQuiet L3 proved boundaryConstsQuiet
 # The slots of the local questions and the groups of a defined function's
 # interface declaration and its definition (#1554). #1607 proves the groups
-# (TypeProof/BoundaryGroups.lean); #1672 proves the cover of the slots and
-# #1658 BoundaryConstsQuiet and BoundaryConstTypes, which need it. #1659
+# (TypeProof/BoundaryGroups.lean); #1672 proved the cover of the slots
+# (TypeProof/BoundarySlots.lean). #1659
 # proved the decoding of equal normal forms (TypeProof/BoundaryDecode.lean)
 # and added the name classes to the source format; #1670 proved the
 # correspondence of the roots and of the items taken from them
@@ -415,18 +450,17 @@ BoundaryConstsQuiet L3 open
 # related tokens alike (TypeProof/BoundaryScopes.lean): a type name and a
 # const term never have one normal form, related heads have one group, one
 # parameter list and one introduction, and related const arguments ask one
-# question. The walk over the slots (#1672) remains.
-L3.InterfaceSlotsCovered L3 open
+# question.
+L3.InterfaceSlotsCovered L3 proved L3.interfaceSlotsCovered
 L3.InterfaceTermsApart L3 proved L3.interfaceTermsApart
 L3.InterfaceHeadsAgree L3 proved L3.interfaceHeadsAgree
 L3.InterfaceConstsAgree L3 proved L3.interfaceConstsAgree
 L3.InterfaceGroupsQuiet L3 proved L3.interfaceGroupsQuiet
-# The const parameter types of that interface declaration and of the
-# definition, position by position, under MOD-15 (#1552). Like
-# BoundaryConstsQuiet it failed on an introduction naming a binding, which
-# #1554's FN-3 correction refuses (`BindingGroup` in
-# Fixtures/RootValuesProbe.lean); #1658 proves it after the slot cover.
-BoundaryConstTypes L3 open
+# The integer const parameter types of that interface declaration and of the
+# definition, position by position, under MOD-15 (#1552). Types that are no
+# integer type can differ in the alias of a const below zero
+# (`NegativeConst` in Fixtures/RootArgumentsProbe.lean, #1658).
+BoundaryConstTypes L3 proved boundaryConstTypes
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
 ClosureWalkExact L3 proved closureWalkExact
@@ -477,13 +511,14 @@ SegmentReadback L3 proved segmentReadback
 # typedUnitOk and successors_of_view.
 # Part 13a (#1274) TypeProof/WrittenCycles.lean
 # writtenCyclesStayInModule_of_lookup gives it from LookupExtendsResolve
-# and Modules.AcceptedGraphAcyclic
-WrittenCyclesStayInModule L3 open
+# and Modules.AcceptedGraphAcyclic, which are proved.
+WrittenCyclesStayInModule L3 proved writtenCyclesStayInModule
 # Part 13b, TypeProof/WrittenUses.lean
 WrittenUsesFinite L3 proved writtenUsesFinite
 # Part 13c, #1276 TypeProof/Generated.lean: generatedFinite_of_parts proves it
-# from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges
-GeneratedFinite L3 open
+# from WrittenCyclesStayInModule, WrittenUsesFinite and WrittenEdges;
+# InstanceFiniteness.lean applies it.
+GeneratedFinite L3 proved generatedFinite
 # Part 13d, TypeProof/Calls.lean (#1277)
 CallsCovered L3 proved callsCovered
 # Part 13e, TypeProof/PartTypes.lean (#1278) proves partTypesFromFields_of
@@ -656,6 +691,18 @@ RowSelectedOccupied L4 open
 # RowEntriesTyped are. What a pending destination holds
 # (RowOwners.dest_holds, #1647) keeps it clear of a storage's slots component.
 RowHeldFit L4 open
+# #930 states, and #1575 proves, the selection and occupancy of every holder
+# valid at an event boundary, which the call proof reads before the call's event,
+# with each reached entry target strictly inside an outside selected place
+# filled, and each reached entry target outside the activation that is a filled
+# slot where the row starts still one at every boundary (the entry-window
+# clause, which entryOccupancyKept proves, #1636). Inferred route for the
+# clause on targets strictly inside a selected place: a holder kept from the
+# row's start fits with no hole in the agreement on entry; a holder bound in the
+# row takes it from its formation source at the boundary before the binding
+# event, by induction over boundaries; and the entry-window clause carries the
+# inner target's membership over each access.
+RowBoundarySelected L4 open
 # The declared type of the open statement's state at a row's end, from the run
 # invariant StatementBindings.bindersTyped_reached (#1620,
 # OwnProofs/StatementBindingsTyped.lean): every statement binding that names an
@@ -830,13 +877,23 @@ AtomicEndStepAgrees L4 open
 WritesUnderRow L4 proved writesUnderRow
 EffectCover L4 proved effectCover
 
-# #930 OwnProofs/CallSteps.lean, block F's part 3
+# #930 OwnProofs/CallSteps.lean, block F's part 3.
+# callEntryAgrees_of_obligations proves CallEntryAgrees's conclusion for every
+# sequential program; the remaining programs belong to #1514.
 CallEntryAgrees L4 open
+# returnAgrees_of_obligations proves ReturnAgrees's conclusion for every
+# sequential program from SuspendedFramesAgree and UpdateReturnAgrees.
 ReturnAgrees L4 open
+# returnAgrees_of_obligations takes UpdateReturnAgrees for the return to a
+# caller waiting at an update. #1674 proves its conclusion for every
+# sequential program; the remaining programs belong to #1514.
+UpdateReturnAgrees L4 open
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
-# #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_selections
-# from the call proof's selection and separation obligations (#930).
+# #1082 OwnProofs/Waiting.lean proves updateEntryApart_of_push and its
+# general corollary updateEntryApart_of_selections. #930 CallSteps.lean
+# proves updateEntryApart_of_sequential from RowBoundaryWitnesses.
+# The remaining programs belong to #1514.
 UpdateEntryApart L4 open
 # #1146 OwnProofs/StackOrder.lean, earlier activations and their references and destinations
 WaitingStackOrder L4 proved waitingStackOrder
@@ -1094,7 +1151,8 @@ Modules.Ch5JudgmentsReadNamedInterfaces L13 open
 Modules.StdVerdictIndependentOfProgram L13 open
 Modules.ProgramOrdinalsStable L13 open
 # #1416 Graph rows of the formed bound unit, including selected library modules.
-Modules.AcceptedGraphAcyclic L13 open
+# #1672 Modules/Acyclic.lean proves it from graph formation.
+Modules.AcceptedGraphAcyclic L13 proved Modules.acceptedGraphAcyclic
 Modules.PackageOrderNoRepeat L13 open
 Modules.LabelsDistinct L13 open
 Modules.OneDirectoryOnePackage L13 proved Modules.oneDirectoryOnePackage

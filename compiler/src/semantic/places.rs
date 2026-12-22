@@ -30,6 +30,8 @@ pub(crate) use offsets::{
     CapturedPlaceId, CapturedPlaceTable, FormalOffsetId, tracked_offset_place,
 };
 
+use std::collections::HashMap;
+
 use crate::DeclarationId;
 use crate::syntax::NodeId;
 
@@ -57,11 +59,15 @@ pub(crate) enum CaptureId {
         call: NodeId,
         position: u32,
     },
+    /// The value a loop header's description of `holder` has at one position,
+    /// the function's own number for a root and the step kinds down to the
+    /// step that holds the value ([`HeaderPositions`]), and one endpoint of
+    /// that step [REF-1]. Alternatives of one holder share it.
     LoopHeader {
         loop_id: CheckedLoopId,
         holder: BindingId,
-        path: u32,
         position: u32,
+        endpoint: u32,
     },
     ValueDetermined,
     SpellingDetermined,
@@ -81,15 +87,38 @@ impl CaptureId {
     const fn loop_carried(
         loop_id: CheckedLoopId,
         holder: BindingId,
-        path: u32,
         position: u32,
+        endpoint: u32,
     ) -> Self {
         Self::LoopHeader {
             loop_id,
             holder,
-            path,
             position,
+            endpoint,
         }
+    }
+}
+
+/// The positions one function's loop-header descriptions hold captured values
+/// at, numbered in the order its structural walk first meets them [REF-1].
+///
+/// A position is a root and the kinds of the steps down to the one that holds
+/// the value. The numbers depend on the function alone, like its bindings' and
+/// loops', so they are the same in every check of it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct HeaderPositions {
+    numbers: HashMap<(PlaceRoot, Vec<PlaceStep>), u32>,
+}
+
+impl HeaderPositions {
+    fn number(
+        &mut self,
+        root: PlaceRoot,
+        kinds: &[PlaceStep],
+    ) -> Result<u32, crate::SemanticCompilerFailure> {
+        let next = u32::try_from(self.numbers.len())
+            .map_err(|_| crate::SemanticCompilerFailure::CounterOverflow)?;
+        Ok(*self.numbers.entry((root, kinds.to_vec())).or_insert(next))
     }
 }
 
@@ -451,6 +480,24 @@ pub(crate) enum PlaceStep {
 }
 
 impl PlaceStep {
+    /// This step without its captured values: its kind [REF-1].
+    const fn kind(self) -> Self {
+        match self {
+            Self::Index(_) => Self::Index(CapturedValue::unknown()),
+            Self::Page(_) => Self::Page(CapturedValue::unknown()),
+            Self::Range(_) => Self::Range(CapturedRange {
+                start: CapturedValue::unknown(),
+                end: CapturedValue::unknown(),
+            }),
+            Self::Descendant(_)
+            | Self::Field(_)
+            | Self::Deref
+            | Self::Payload { .. }
+            | Self::Part(_)
+            | Self::Measure(_) => self,
+        }
+    }
+
     /// [ENT-2] only a terminal page step can name a page-reference
     /// formation's captured extent. Below it the path selects storage, so
     /// the page selector compares by the same rule as an ordinary index.
@@ -617,35 +664,36 @@ impl ResolvedPlace {
     /// endpoint again on each backedge [REF-1]. The source occurrence is not
     /// the runtime generation: retaining it would let a prior iteration's
     /// path consume the affine image formed by the current iteration at that
-    /// same source node. Give every captured position a deterministic opaque
-    /// header identity instead. The root and every non-captured step remain
-    /// exact, so aliases still resolve to the real storage and never become a
-    /// fresh local place. A reference which is not rebound across this loop
-    /// never takes this conversion and keeps its original captures.
+    /// same source node. Give every captured value the opaque identity of its
+    /// loop, holder, position and endpoint instead, where a position is the
+    /// root and the step kinds down to the value's step. The root and every
+    /// non-captured step remain exact, so aliases still resolve to the real
+    /// storage and never become a fresh local place. A reference which is not
+    /// rebound across this loop never takes this conversion and keeps its
+    /// original captures.
     pub(crate) fn loop_carried(
         &self,
         loop_id: CheckedLoopId,
         holder: BindingId,
-        path: u32,
+        positions: &mut HeaderPositions,
     ) -> Result<Self, crate::SemanticCompilerFailure> {
         let mut carried = self.clone();
-        let mut position = 0_u32;
-        let mut next = || {
-            let capture = CaptureId::loop_carried(loop_id, holder, path, position);
-            position = position
-                .checked_add(1)
-                .ok_or(crate::SemanticCompilerFailure::CounterOverflow)?;
-            Ok::<_, crate::SemanticCompilerFailure>(CapturedValue::new(
-                capture,
-                CapturedTerm::Opaque,
-            ))
-        };
+        let mut kinds = Vec::with_capacity(carried.path.len());
         for step in &mut carried.path {
+            kinds.push(step.kind());
+            let mut identity = |endpoint| {
+                let position = positions.number(self.root, &kinds)?;
+                let capture = CaptureId::loop_carried(loop_id, holder, position, endpoint);
+                Ok::<_, crate::SemanticCompilerFailure>(CapturedValue::new(
+                    capture,
+                    CapturedTerm::Opaque,
+                ))
+            };
             match step {
-                PlaceStep::Index(index) | PlaceStep::Page(index) => *index = next()?,
+                PlaceStep::Index(index) | PlaceStep::Page(index) => *index = identity(0)?,
                 PlaceStep::Range(range) => {
-                    range.start = next()?;
-                    range.end = next()?;
+                    range.start = identity(0)?;
+                    range.end = identity(1)?;
                 }
                 PlaceStep::Deref
                 | PlaceStep::Descendant(_)
@@ -949,6 +997,14 @@ impl ResolvedPlace {
                     matches!((left, right), (PlaceStep::Index(_), PlaceStep::Index(_)))
                         || steps_provably_same(*left, *right)
                 }))
+    }
+
+    /// The target of the possible-location cover, when this path is one.
+    pub(crate) fn cover_target(&self) -> Option<DescendantTarget> {
+        self.path.iter().find_map(|step| match step {
+            PlaceStep::Descendant(target) => Some(*target),
+            _ => None,
+        })
     }
 
     /// The known prefix of the possible-location cover. Relative suffixes
@@ -1435,8 +1491,8 @@ pub(crate) enum NamingForm {
     /// A binding named whole: a reference names its referent, any other
     /// binding its own storage.
     Binding(BindingId),
-    /// `r^`, a field projection or a Box-content take, reading the
-    /// storage it names.
+    /// `r^`, a field projection or a take of `Box` content or an enum
+    /// payload, reading the storage it names.
     Read,
     /// A `borrow_expr` written at the expression, a range element's included
     /// [REF-1].
@@ -1783,8 +1839,9 @@ impl PlaceMap {
 #[cfg(test)]
 mod tests {
     use super::{
-        CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceMap,
-        PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, UnprovedSeparations, WindowPart,
+        CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions,
+        PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, UnprovedSeparations,
+        WindowPart,
     };
     use crate::semantic::model::{BindingId, CheckedLoopId, CheckedMeasure, CheckedType};
 
@@ -1862,7 +1919,11 @@ mod tests {
         assert_eq!(CapturedValue::unknown().page_extent(), None);
         assert_eq!(literal(4, 0).goal_identity().page_extent(), None);
         let carried = place(7, &[PlaceStep::Page(literal(14, 0))])
-            .loop_carried(CheckedLoopId(3), BindingId(9), 0)
+            .loop_carried(
+                CheckedLoopId(3),
+                BindingId(9),
+                &mut HeaderPositions::default(),
+            )
             .expect("small carried page identity");
         let Some(PlaceStep::Page(page)) = carried.path.first() else {
             panic!("a carried page keeps its page step: {:?}", carried.path);
@@ -1883,14 +1944,15 @@ mod tests {
                 }),
             ],
         );
+        let mut positions = HeaderPositions::default();
         let carried = original
-            .loop_carried(CheckedLoopId(3), BindingId(9), 1)
+            .loop_carried(CheckedLoopId(3), BindingId(9), &mut positions)
             .expect("small carried identity");
         let repeated = original
-            .loop_carried(CheckedLoopId(3), BindingId(9), 1)
+            .loop_carried(CheckedLoopId(3), BindingId(9), &mut positions)
             .expect("the same header identity is deterministic");
         let other_holder = original
-            .loop_carried(CheckedLoopId(3), BindingId(10), 1)
+            .loop_carried(CheckedLoopId(3), BindingId(10), &mut positions)
             .expect("small carried identity");
 
         assert_eq!(carried, repeated);
@@ -1911,6 +1973,70 @@ mod tests {
         assert_eq!(carried_range.start.term, CapturedTerm::Opaque);
         assert_eq!(carried_range.end.term, CapturedTerm::Opaque);
         assert_ne!(carried_range.start.capture, carried_range.end.capture);
+    }
+
+    /// [REF-1] a header identity stands for one loop, holder, root, sequence
+    /// of step kinds down to the value's step, and endpoint, and for nothing
+    /// else: what the formation captured and which other paths the header
+    /// describes do not enter it.
+    #[test]
+    fn header_identities_are_keyed_by_loop_holder_root_step_kinds_and_endpoint() {
+        let mut positions = HeaderPositions::default();
+        let mut carry = |loop_id: u32, holder: u32, path: &ResolvedPlace| {
+            path.loop_carried(CheckedLoopId(loop_id), BindingId(holder), &mut positions)
+                .expect("few positions")
+        };
+        let index = |path: &ResolvedPlace, at: usize| match path.path[at] {
+            PlaceStep::Index(index) | PlaceStep::Page(index) => index.capture,
+            step => panic!("step {at} holds no index: {step:?}"),
+        };
+        let below = |step: PlaceStep, capture: u32, last: u32| {
+            place(
+                7,
+                &[step, PlaceStep::Index(literal(capture, 1)), PlaceStep::Field(last)],
+            )
+        };
+        let first = carry(3, 9, &below(PlaceStep::Field(2), 11, 0));
+        // Another candidate of the same root: another capture and another
+        // field below it.
+        let second = carry(3, 9, &below(PlaceStep::Field(2), 12, 1));
+        assert_eq!(index(&first, 1), index(&second, 1));
+        assert_eq!(carry(3, 9, &first), first);
+
+        let mut other_root = below(PlaceStep::Field(2), 11, 0);
+        other_root.root = PlaceRoot::Binding(BindingId(8));
+        let page = place(7, &[PlaceStep::Field(2), PlaceStep::Page(literal(11, 1))]);
+        let deeper = place(
+            7,
+            &[
+                PlaceStep::Field(2),
+                PlaceStep::Index(literal(11, 1)),
+                PlaceStep::Index(literal(12, 1)),
+            ],
+        );
+        for (other, at) in [
+            (carry(4, 9, &first), 1),
+            (carry(3, 10, &first), 1),
+            (carry(3, 9, &other_root), 1),
+            (carry(3, 9, &below(PlaceStep::Field(3), 11, 0)), 1),
+            (carry(3, 9, &below(PlaceStep::Deref, 11, 0)), 1),
+            (carry(3, 9, &page), 1),
+            (carry(3, 9, &deeper), 2),
+        ] {
+            assert_ne!(index(&first, 1), index(&other, at), "{other:?}");
+        }
+
+        let range = place(
+            7,
+            &[PlaceStep::Range(CapturedRange {
+                start: literal(12, 0),
+                end: literal(13, 0),
+            })],
+        );
+        let PlaceStep::Range(range) = carry(3, 9, &range).path[0] else {
+            panic!("a carried range keeps its range step");
+        };
+        assert_ne!(range.start.capture, range.end.capture);
     }
 
     /// [ENT-2] a path is exact only where each evaluation reading it names
@@ -1940,7 +2066,11 @@ mod tests {
         assert!(superseded.is_exact_path());
 
         let carried = formed
-            .loop_carried(CheckedLoopId(3), BindingId(9), 0)
+            .loop_carried(
+                CheckedLoopId(3),
+                BindingId(9),
+                &mut HeaderPositions::default(),
+            )
             .expect("small carried identity");
         assert!(!carried.is_exact_path());
         assert!(!place(7, &[PlaceStep::Index(CapturedValue::unknown())]).is_exact_path());
@@ -1957,7 +2087,11 @@ mod tests {
         assert!(!place(7, &[PlaceStep::Page(CapturedValue::unknown())]).is_exact_path());
         assert!(
             !page
-                .loop_carried(CheckedLoopId(3), BindingId(9), 0)
+                .loop_carried(
+                    CheckedLoopId(3),
+                    BindingId(9),
+                    &mut HeaderPositions::default(),
+                )
                 .expect("small carried page identity")
                 .is_exact_path()
         );

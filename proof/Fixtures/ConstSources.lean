@@ -249,7 +249,7 @@ private def memberUseItems : List TyW := [[.fnArg ⟨.here, ["B", "run"]⟩ 0]]
   let bad := nominalRejection (cat 31 34) (.program bundleModule "Tag") [.ty] []
   (expandArgs sc none e.site e.targs).1.isNone &&
     applicationFaults sc d == [bad] && (argumentFaults sc).contains bad &&
-    (moduleStaged sc.pr sc.l3 p sc.m).contains bad
+    (moduleReports sc.pr sc.l3 p sc.m).contains bad
 
 -- The two streams are indistinguishable after flattening. The
 -- malformed one can pass the independent checks, but no use of the
@@ -1027,17 +1027,30 @@ def runOfConst := holder (tyN "Slots" [[.run, .const one], [.const three]])
 -- This view spells the const binder m with a name token. The nominal m
 -- makes that token resolve when applicationFaults checks it as a type.
 -- introductionOf reads either spelling of the binder through itemName.
+-- No source record has this view, since a type-name token of a source
+-- record is a TYPEID and m is an IDENT. Renaming the struct leaves the
+-- binder's token as it is, and that token is what this program tests.
+/-- `Holder`, whose field forwards its binder m to G as the item `binder`. -/
+private def binderHolder (binder : TyW) : DeclView :=
+  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+    header := { generics := [{ name := "G", kind := "interface", group := some (here "G"),
+                               binders := ["m"] }] },
+    fields := [{ name := "x", ty := tyN "Slots" [tyP "u8", tyN "G" [binder]], site := cat 20 30 }] }
+
 def namedBinder : Program :=
   constructed
     [.decl { kind := .struct, name := "m", site := cat 3 5 },
      .decl (ifaceView "G" [] (cat 6 9) [{ name := "n", kind := "const", ty := tyP "u64" }]),
-     .decl { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
-             header := { generics := [{ name := "G", kind := "interface", group := some (here "G"),
-                                        binders := ["m"] }] },
-             fields := [{ name := "x", ty := tyN "Slots" [tyP "u8", tyN "G" [tyN "m"]], site := cat 20 30 }] },
+     .decl (binderHolder (tyN "m")),
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
 #guard argumentsPass fixtureParams l3Fixture namedBinder
+#guard !VerdictInputs.sourceRecords namedBinder
+-- The token alone puts Holder outside the source format, whatever the
+-- struct m is called: with a const term in its place Holder has the shape.
+#guard Kernel.L3.SourceRecord.kindShape (binderHolder (tyN "m")) &&
+  !Kernel.L3.SourceRecord.shape (binderHolder (tyN "m"))
+#guard Kernel.L3.SourceRecord.shape (binderHolder [.const { left := .name "m" }])
 #guard namedBinder.unitModules.any fun modId => (Kernel.moduleDecls namedBinder modId).any fun (f, d) =>
   let sc := Kernel.NameScope.of fixtureParams l3Fixture namedBinder modId f d
   d.name == "Holder" && (d.constSlots sc).isEmpty && match d.constRoots[0]? with
@@ -1105,8 +1118,8 @@ private def shadowedI := boundFieldWith { generics := [{ name := "I" }] }
 
 #guard bindingWidths l3Fixture shadowedI == some (2, 0)
 #guard (slotsOf fixtureParams l3Fixture shadowedI "Holder").isEmpty
-#guard (Kernel.type6Inventory fixtureParams l3Fixture shadowedI Kernel.bundleModule).any fun r =>
-  r.rule == "TYPE-6" && r.payload.take 2 == ["condition 5", "I"]
+#guard (moduleReports fixtureParams l3Fixture shadowedI Kernel.bundleModule).any fun (stage, r) =>
+  stage == .inventory && r.rule == "TYPE-6" && r.payload.take 2 == ["condition 5", "I"]
 
 /-! ## Direct, forwarded and repeated bound arguments of one application -/
 
@@ -1292,7 +1305,7 @@ private def linkedSlots (p : Program) :=
 #guard
   let p := linked true
   linkedSlots p == [(1, outer, { left := .name "n" })] &&
-    (bindingCycleFaults fixtureParams l3Fixture p outer).any fun bad =>
+    (bindingCycleReports fixtureParams l3Fixture p outer).any fun bad =>
       bad.2.rule == "FN-3" && bad.2.payload == ["condition 7", "B"]
 
 -- Both positions are closed. Each visit traverses the whole shared
@@ -1348,7 +1361,7 @@ private def partialReports (m : ModId) : Bool :=
   let p := { p with records := [(f, { r with items }), (first.interfaceFile, p.view first.interfaceFile),
                                 (h, groupRecord h "X" [.const large] [])] }
   let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
-  let reports := Kernel.moduleStaged fixtureParams l3Fixture p m
+  let reports := moduleReports fixtureParams l3Fixture p m
   let missing := fun site name => Kernel.condRej "CONST-1" 1 site
     [name, "const argument", "named const", "const generic"]
   let range := Kernel.condRej "CONST-1" 4 (atF 128 129) ["256", "256", "u8"]

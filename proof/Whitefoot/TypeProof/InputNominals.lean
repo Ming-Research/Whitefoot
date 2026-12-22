@@ -489,7 +489,7 @@ theorem tableAgree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
 name only `key` identities. -/
 theorem constItems_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     {n : ModId} (hn : n = m ∨ n ∈ (read p m).interfaces) (other : ModId → ConstEnv) :
-    ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, known p m c.ty := by
+    ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, Known (key p m) c.ty := by
   intro c hc
   simp only [constProgramWith] at hc
   obtain ⟨c0, hc0, rfl⟩ := List.mem_map.mp hc

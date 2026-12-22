@@ -43,7 +43,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -227,7 +227,7 @@ pub(crate) struct Sources {
 }
 
 /// The source text keys and payloads name things by, and what the walk
-/// reads of the callees beside their rows.
+/// reads of the callees beside their rows and of the instance it goes over.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
     /// The module source of the function.
@@ -241,6 +241,9 @@ pub(crate) struct Names {
     /// The callees whose definitions the build supplies [SCOPE-3], which
     /// give no postcondition a body proves [REL-3].
     pub(crate) supplied: HashSet<FunctionId>,
+    /// Whether the judgments a rule makes of the written body are made at
+    /// another instance of the function and not at this one [FN-2].
+    pub(crate) judged_at_template: bool,
 }
 
 impl Names {
@@ -281,6 +284,7 @@ impl Names {
                 .collect(),
             nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
             supplied,
+            judged_at_template: (inputs.names.judged_at_template)(function.id),
         }
     }
 }
@@ -358,6 +362,7 @@ pub(crate) fn judged<'f>(
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
@@ -441,6 +446,9 @@ pub(crate) struct Walk<'c> {
     /// point where the construct that names it is judged: the length of a
     /// subscripted place, spelled from the subscript's read [OP-4].
     pub(crate) spelled: HashMap<(ValueId, Point), String>,
+    /// The text by which a judged relation reads a value at a point
+    /// ([`payloads::name_reads`]).
+    pub(crate) named: HashMap<(ValueId, Point), String>,
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and the invariant's position in the site's list
     /// [`invariant::boundary`].
@@ -501,6 +509,7 @@ impl<'c> Walk<'c> {
             origins: HashMap::new(),
             checked: HashMap::new(),
             spelled: HashMap::new(),
+            named: HashMap::new(),
             carried: HashSet::new(),
             batches: HashMap::new(),
             #[cfg(test)]
@@ -574,6 +583,15 @@ impl<'c> Walk<'c> {
                     self.note_origin(state, point, *result, Some(*place))?;
                 }
                 measures::read(self, state, point, *result, *place)
+            }
+            IrAnalysisInstruction::Literal { result, value: literal } => {
+                let value = state.class(*result)?;
+                // A const generic is a symbolic constant [MSR-6], which has
+                // one value only where its interval does.
+                if let CheckedValue::Integer { .. } | CheckedValue::Float { .. } | CheckedValue::NumericIdentity { .. } = literal {
+                    state.note_constant(value, literal.clone());
+                }
+                Ok(())
             }
             IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
             IrAnalysisInstruction::Call { result, call } => {
@@ -953,6 +971,24 @@ impl<'c> Walk<'c> {
                 let interval = derivation.interval(state, point, operand)?;
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
+            }
+            IrOperation::NumericConversion {
+                mode: IrConversionMode::Wrap,
+                source_type,
+                destination_type,
+                value,
+            } => {
+                let (Some(CheckedType::Integer(_)), Some(CheckedType::Integer(destination))) =
+                    (state.checked(*source_type), state.checked(*destination_type))
+                else {
+                    return Ok(());
+                };
+                let operand = state.class(*value)?;
+                let result = state.class(result)?;
+                let Some(constant) = operations::one(derivation.interval(state, point, operand)?) else {
+                    return Ok(());
+                };
+                operations::equal(&operations::sum(&[(result, 1)], 0), operations::wrapped(destination, constant))
             }
             _ => return Ok(()),
         };
