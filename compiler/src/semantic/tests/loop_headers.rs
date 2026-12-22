@@ -158,17 +158,22 @@ fn a_rebinding_every_path_replaces_is_no_location_of_the_header() {
     }
     set x = &e^.inner;
 ",
+        "    set x = &z^.inner;
+    loop {
+      set x = &e^.inner;
+      break;
+    }
+",
     ] {
         println!("{body}");
         assert_accepts(&carried_program("reads(z), writes(e)", body));
     }
 }
 
-/// [REF-1, FN-1] Whether FN-1's edge from an ordinary loop to its successor
-/// carries a rebinding past a body that replaces it before its `break` is a
-/// question of the graph. Either answer gives one verdict for a read and a
-/// write through `x`: if `y` is a location of the header, `x` is not valid
-/// there and both are refused by REF-2, and if it is not, both are accepted.
+/// [REF-1, FN-1] control leaves an ordinary loop only through a `break`, so a
+/// rebinding that the body replaces before its `break` is not carried past the
+/// loop: `y` is no location of the header, and a read and a write through `x`
+/// are both accepted.
 #[test]
 fn a_rebinding_replaced_before_a_break_is_judged_alike_for_a_read_and_a_write() {
     let verdict = |use_of_x: &str| {
@@ -196,10 +201,9 @@ fn a_rebinding_replaced_before_a_break_is_judged_alike_for_a_read_and_a_write() 
             other => panic!("expected a verdict, got {other:?}"),
         })
     };
-    let read = verdict("set total = x^;");
-    let write = verdict("set x^ = 1_u64;");
-    assert!(matches!(read, None | Some(SemanticRule::Ref2)), "{read:?}");
-    assert_eq!(read, write, "the read's verdict and the write's");
+    for use_of_x in ["set total = x^;", "set x^ = 1_u64;"] {
+        assert_eq!(verdict(use_of_x), None, "{use_of_x}");
+    }
 }
 
 /// [REF-1] "the procedure runs to completion without a pass count": the inner

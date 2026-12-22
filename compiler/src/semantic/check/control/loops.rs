@@ -52,7 +52,6 @@ struct ReferenceLoopTarget {
     label: Option<DeclarationId>,
     header: ReferenceFlowPoint,
     exit: Option<ReferenceFlowPoint>,
-    has_break: bool,
 }
 
 #[derive(Default)]
@@ -1385,7 +1384,6 @@ impl<'unit> DeclarationInventory<'unit> {
             label,
             header,
             exit: None,
-            has_break: false,
         });
         self.reference_rebinding_block(check_context, statements, Some(header), &mut graph)?;
         let reaching = graph.reaching(header, |_| false);
@@ -1458,7 +1456,7 @@ impl<'unit> DeclarationInventory<'unit> {
             Production::BreakStmt | Production::ContinueStmt => {
                 let uses = self.uses_at_ordered(context, statement, LexicalUseRole::BreakLabel)?;
                 let target = match uses.as_slice() {
-                    [] => graph.loops.last_mut(),
+                    [] => graph.loops.last(),
                     [usage] => {
                         let ResolvedTarget::Source {
                             declaration,
@@ -1469,7 +1467,7 @@ impl<'unit> DeclarationInventory<'unit> {
                         };
                         graph
                             .loops
-                            .iter_mut()
+                            .iter()
                             .rev()
                             .find(|target| target.label == Some(declaration))
                     }
@@ -1480,7 +1478,6 @@ impl<'unit> DeclarationInventory<'unit> {
                     if production == Production::ContinueStmt {
                         Some(target.header)
                     } else {
-                        target.has_break = true;
                         target.exit
                     }
                 });
@@ -1523,19 +1520,17 @@ impl<'unit> DeclarationInventory<'unit> {
                     label,
                     header,
                     exit: normal,
-                    has_break: false,
                 });
                 let body = self.tree.children_with(statement, Production::Stmt)?;
                 let entry = self.reference_rebinding_block(context, &body, Some(header), graph)?;
-                let has_break = graph.loops.pop().is_some_and(|target| target.has_break);
+                graph.loops.pop();
                 graph.edge(ReferenceFlowPoint::Statement(statement), Some(header));
                 graph.edge(header, entry);
+                // An ordinary loop has no edge past its body here. FN-1's edge
+                // to its successor stands for its `break`s, whose own edges
+                // carry what the body rebound before them.
                 if production == Production::ForStmt {
                     graph.edge(header, normal);
-                } else if has_break {
-                    // [FN-1] the direct edge belongs only to loop entry;
-                    // fallthrough and continue still return to the header.
-                    graph.edge(ReferenceFlowPoint::Statement(statement), normal);
                 }
             }
             Production::AtomicStmt => {

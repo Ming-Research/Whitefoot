@@ -319,17 +319,29 @@ pub(super) struct ReferenceInfo {
 pub(super) struct LoopReferenceSummary {
     /// The holder's description in this visit of the header: what enters it,
     /// joined with everything `added` holds.
-    pub(super) paths: Vec<ResolvedPlace>,
+    description: Vec<LoopReferenceLocation>,
     /// What the rebindings that reach the header contributed in every visit
     /// so far. It only grows, across the function's retries too.
-    added: Vec<ResolvedPlace>,
+    added: Vec<LoopReferenceLocation>,
 }
 
-/// One location with its header identities, and the target its root's cover
-/// has if this location makes it one.
-struct LoopReferenceContribution {
+/// One location of a rebound holder with its header identities. `target` is
+/// the holder's at the header, with the restrictions the location's formation
+/// crossed; a cover holds the same target in its path [REF-1].
+#[derive(Clone, Debug)]
+struct LoopReferenceLocation {
     path: ResolvedPlace,
     target: DescendantTarget,
+}
+
+impl LoopReferenceLocation {
+    /// Takes the restrictions of `other` too. Returns whether that adds one.
+    fn restrict(&mut self, other: &DescendantTarget) -> bool {
+        let before = self.target;
+        self.target.readonly |= other.readonly;
+        self.target.frozen_content |= other.frozen_content;
+        self.target != before
+    }
 }
 
 impl LoopReferenceSummary {
@@ -339,118 +351,111 @@ impl LoopReferenceSummary {
     /// description. What the rebindings added joins after them. Nothing of an
     /// earlier visit's description enters it, so the same entering locations
     /// give the same description whether or not the walk has restarted.
-    fn enter(
-        &mut self,
-        entering: Vec<LoopReferenceContribution>,
-        restrictions: impl Fn(&ResolvedPlace) -> Result<(bool, bool), CheckStop>,
-    ) -> Result<(), CheckStop> {
+    fn enter(&mut self, entering: Vec<LoopReferenceLocation>) {
         let covered = entering
             .iter()
             .filter(|location| location.path.has_descendant())
             .map(|location| location.path.root)
             .collect::<Vec<_>>();
-        // Every location of one header has the holder's own target there.
-        let own = entering.first().map(|location| location.target);
-        let mut paths = Vec::new();
-        for LoopReferenceContribution { path, target } in entering {
-            if covered.contains(&path.root) {
-                Self::contribute(&mut paths, path, target, &restrictions)?;
-            } else if !paths.contains(&path) {
-                paths.push(path);
+        let mut description = Vec::<LoopReferenceLocation>::new();
+        for location in entering {
+            if covered.contains(&location.path.root) {
+                Self::contribute(&mut description, location);
+            } else if let Some(same) = description
+                .iter_mut()
+                .find(|current| current.path == location.path)
+            {
+                same.restrict(&location.target);
+            } else {
+                description.push(location);
             }
         }
-        for path in &self.added {
-            let target = match (path.cover_target(), own) {
-                (Some(target), _) => target,
-                (None, Some(own)) if paths.iter().any(|entered| entered.root == path.root) => {
-                    let (readonly, frozen_content) = restrictions(path)?;
-                    DescendantTarget {
-                        readonly,
-                        frozen_content,
-                        ..own
-                    }
-                }
-                // The first location of a root keeps its shape. That root
-                // need not be live here, so its restrictions are not read.
-                _ => {
-                    paths.push(path.clone());
-                    continue;
-                }
-            };
-            Self::contribute(&mut paths, path.clone(), target, &restrictions)?;
+        for location in &self.added {
+            Self::contribute(&mut description, location.clone());
         }
-        self.paths = paths;
-        Ok(())
+        self.description = description;
     }
 
     /// [REF-1] Join what a rebinding that reaches the header contributes.
-    /// Returns whether the header's description changed.
-    fn add(
-        &mut self,
-        LoopReferenceContribution { path, target }: LoopReferenceContribution,
-        restrictions: impl Fn(&ResolvedPlace) -> Result<(bool, bool), CheckStop>,
-    ) -> Result<bool, CheckStop> {
-        if !Self::contribute(&mut self.paths, path.clone(), target, &restrictions)? {
-            return Ok(false);
+    /// Returns whether the header's description changed. The description holds
+    /// everything `added` does, so only a location `added` lacks changes it,
+    /// and `added` can grow only finitely often.
+    fn add(&mut self, location: LoopReferenceLocation) -> bool {
+        if !Self::contribute(&mut self.description, location.clone()) {
+            return false;
         }
-        Self::contribute(&mut self.added, path, target, &restrictions)?;
-        Ok(true)
+        let grew = Self::contribute(&mut self.added, location);
+        debug_assert!(grew, "a header's description holds what was added to it");
+        true
+    }
+
+    fn paths(&self) -> Vec<ResolvedPlace> {
+        self.description
+            .iter()
+            .map(|location| location.path.clone())
+            .collect()
     }
 
     /// [REF-1] Join one location after its selectors have received their
-    /// header identities. Only widening needs the older paths' restrictions.
+    /// header identities. Every location keeps the restrictions recorded for
+    /// it, so the join is the same where its root is not in scope. Returns
+    /// whether `locations` changed.
     fn contribute(
-        paths: &mut Vec<ResolvedPlace>,
-        incoming: ResolvedPlace,
-        mut target: DescendantTarget,
-        restrictions: &impl Fn(&ResolvedPlace) -> Result<(bool, bool), CheckStop>,
-    ) -> Result<bool, CheckStop> {
-        if !incoming.has_descendant()
-            && paths
-                .iter()
-                .any(|current| !current.has_descendant() && path_shapes_agree(current, &incoming))
+        locations: &mut Vec<LoopReferenceLocation>,
+        incoming: LoopReferenceLocation,
+    ) -> bool {
+        let LoopReferenceLocation { path, mut target } = incoming;
+        if !path.has_descendant()
+            && let Some(same) = locations.iter_mut().find(|current| {
+                !current.path.has_descendant() && path_shapes_agree(&current.path, &path)
+            })
         {
-            return Ok(false);
+            return same.restrict(&target);
         }
-        let same_root = paths
+        let same_root = locations
             .iter()
-            .filter(|path| path.root == incoming.root)
+            .filter(|current| current.path.root == path.root)
             .collect::<Vec<_>>();
         // A static path can seed a new root as it stands. A projection
         // below a cover is relative to the sender's previous selection,
         // so even the first cover uses the receiving holder's target.
-        if same_root.is_empty() && !incoming.has_descendant() {
-            paths.push(incoming);
-            return Ok(true);
+        if same_root.is_empty() && !path.has_descendant() {
+            locations.push(LoopReferenceLocation { path, target });
+            return true;
         }
-        let mut prefix = incoming.cover_prefix().to_vec();
+        let mut prefix = path.cover_prefix().to_vec();
         for current in &same_root {
-            let (readonly, frozen) = restrictions(current)?;
-            target.readonly |= readonly;
-            target.frozen_content |= frozen;
+            target.readonly |= current.target.readonly;
+            target.frozen_content |= current.target.frozen_content;
             let shared = prefix
                 .iter()
-                .zip(current.cover_prefix())
+                .zip(current.path.cover_prefix())
                 .take_while(|(left, right)| left == right)
                 .count();
             prefix.truncate(shared);
         }
         prefix.push(PlaceStep::Descendant(target));
         let joined = ResolvedPlace {
-            atomic_aliases: incoming.atomic_aliases,
-            root: incoming.root,
+            atomic_aliases: path.atomic_aliases,
+            root: path.root,
             path: prefix,
         };
-        if same_root.as_slice() == [&joined] {
-            return Ok(false);
+        if matches!(same_root.as_slice(), [current] if current.path == joined) {
+            return false;
         }
-        if let Some(index) = paths.iter().position(|path| path.root == joined.root) {
-            paths.retain(|path| path.root != joined.root);
-            paths.insert(index, joined);
-        } else {
-            paths.push(joined);
-        }
-        Ok(true)
+        let index = locations
+            .iter()
+            .position(|current| current.path.root == joined.root)
+            .unwrap_or(locations.len());
+        locations.retain(|current| current.path.root != joined.root);
+        locations.insert(
+            index,
+            LoopReferenceLocation {
+                path: joined,
+                target,
+            },
+        );
+        true
     }
 }
 
@@ -847,13 +852,10 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<Vec<ResolvedPlace>, CheckStop> {
         let entering =
-            self.loop_reference_contributions(check_context, token, ty, kind, paths, bindings)?;
-        let types = &*self.types;
+            self.loop_reference_locations(check_context, token, ty, kind, paths, bindings)?;
         let summary = self.body.loop_reference_summaries.entry(token).or_default();
-        summary.enter(entering, |path| {
-            types.loop_reference_restrictions(check_context, path, bindings)
-        })?;
-        Ok(summary.paths.clone())
+        summary.enter(entering);
+        Ok(summary.paths())
     }
 
     /// [REF-1] joins a rebinding that reaches the header into its
@@ -875,22 +877,19 @@ impl<'unit> Checker<'_, 'unit> {
             return Ok(false);
         }
         let added =
-            self.loop_reference_contributions(check_context, token, ty, kind, paths, bindings)?;
-        let types = &*self.types;
+            self.loop_reference_locations(check_context, token, ty, kind, paths, bindings)?;
         let Some(summary) = self.body.loop_reference_summaries.get_mut(&token) else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         };
         let mut changed = false;
-        for contribution in added {
-            changed |= summary.add(contribution, |path| {
-                types.loop_reference_restrictions(check_context, path, bindings)
-            })?;
+        for location in added {
+            changed |= summary.add(location);
         }
         Ok(changed)
     }
 
     /// Each path with the identities and the target it has at the header.
-    fn loop_reference_contributions(
+    fn loop_reference_locations(
         &mut self,
         check_context: &CheckContext<'_>,
         token: LoopReferenceToken,
@@ -898,13 +897,13 @@ impl<'unit> Checker<'_, 'unit> {
         kind: ReferenceKind,
         paths: &[ResolvedPlace],
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<Vec<LoopReferenceContribution>, CheckStop> {
-        let mut contributions = Vec::with_capacity(paths.len());
+    ) -> Result<Vec<LoopReferenceLocation>, CheckStop> {
+        let mut locations = Vec::with_capacity(paths.len());
         for path in paths {
             let (readonly, frozen_content) =
                 self.types
                     .loop_reference_restrictions(check_context, path, bindings)?;
-            contributions.push(LoopReferenceContribution {
+            locations.push(LoopReferenceLocation {
                 path: path.loop_carried(
                     token.loop_id,
                     token.owner,
@@ -920,7 +919,7 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             });
         }
-        Ok(contributions)
+        Ok(locations)
     }
 
     /// [REF-2] the validity judgment at one use of a reference binding.
@@ -2745,18 +2744,25 @@ impl<'unit> DeclarationInventory<'unit> {
 
 impl<'unit> TypeContext<'unit> {
     /// Whether forming `path` crosses a readonly member, and whether it
-    /// crosses frozen content, which a cover of it keeps [REF-1].
+    /// crosses frozen content, which a cover of it keeps [REF-1]. A cover
+    /// states what it has crossed, also where its root is not in scope and
+    /// its members cannot be read.
     fn loop_reference_restrictions(
         &self,
         check_context: &CheckContext<'_>,
         path: &ResolvedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(bool, bool), CheckStop> {
+        let cover = path.cover_target();
         Ok((
-            self.readonly_member_on_resolved_path(check_context, path, bindings)?
-                .is_some(),
-            self.frozen_member_on_resolved_path(check_context, path, bindings)?
-                .is_some(),
+            cover.is_some_and(|target| target.readonly)
+                || self
+                    .readonly_member_on_resolved_path(check_context, path, bindings)?
+                    .is_some(),
+            cover.is_some_and(|target| target.frozen_content)
+                || self
+                    .frozen_member_on_resolved_path(check_context, path, bindings)?
+                    .is_some(),
         ))
     }
 
@@ -3393,10 +3399,6 @@ mod tests {
     #[test]
     fn a_new_root_cover_belongs_to_the_receiving_header_holder() {
         let entry = ResolvedPlace::binding(BindingId(0));
-        let mut summary = LoopReferenceSummary {
-            paths: vec![entry.clone()],
-            ..LoopReferenceSummary::default()
-        };
         let sender = DescendantTarget {
             loop_id: CheckedLoopId(1),
             holder: BindingId(2),
@@ -3430,15 +3432,19 @@ mod tests {
             )
             .expect("one captured index");
         anchor.path.push(PlaceStep::Descendant(receiver));
+        let mut summary = LoopReferenceSummary::default();
+        summary.enter(vec![LoopReferenceLocation {
+            path: entry.clone(),
+            target: receiver,
+        }]);
         let expected = [entry, anchor];
         for changed in [true, false] {
-            let contribution = LoopReferenceContribution {
+            let location = LoopReferenceLocation {
                 path: incoming.clone(),
                 target: receiver,
             };
-            let result = summary.add(contribution, |_| Ok((true, true)));
-            assert_eq!(summary.paths, expected);
-            assert!(matches!(result, Ok(actual) if actual == changed));
+            assert_eq!(summary.add(location), changed);
+            assert_eq!(summary.paths(), expected);
         }
     }
 
@@ -3464,35 +3470,21 @@ mod tests {
             path.path.push(PlaceStep::Descendant(target));
             path
         };
+        let at = |path: &ResolvedPlace, target| LoopReferenceLocation {
+            path: path.clone(),
+            target,
+        };
         let described = |entering: &[ResolvedPlace]| {
             let mut summary = LoopReferenceSummary::default();
             let visit = |summary: &mut LoopReferenceSummary| {
-                let entering = entering
-                    .iter()
-                    .map(|path| LoopReferenceContribution {
-                        path: path.clone(),
-                        target: own,
-                    })
-                    .collect();
-                let entered = summary.enter(entering, |path| {
-                    assert_eq!(path.root, shape(&[]).root, "only a live root is read");
-                    Ok((false, false))
-                });
-                assert!(entered.is_ok());
-                summary.paths.clone()
+                summary.enter(entering.iter().map(|path| at(path, own)).collect());
+                summary.paths()
             };
             let first = visit(&mut summary);
             assert_eq!(visit(&mut summary), first);
 
             let ended = ResolvedPlace::binding(BindingId(9));
-            let contribution = LoopReferenceContribution {
-                path: ended.clone(),
-                target: own,
-            };
-            assert!(matches!(
-                summary.add(contribution, |_| Ok((false, false))),
-                Ok(true)
-            ));
+            assert!(summary.add(at(&ended, own)));
             let mut with_ended = first.clone();
             with_ended.push(ended);
             assert_eq!(visit(&mut summary), with_ended);
@@ -3510,6 +3502,43 @@ mod tests {
             let joined = [cover(&prefix, own)];
             assert_eq!(described(&[left.clone(), right.clone()]), joined);
             assert_eq!(described(&[right, left]), joined);
+        }
+    }
+
+    /// [REF-1] a cover keeps every restriction one of its locations crossed,
+    /// in whichever order they came, and later visits of the header keep it,
+    /// so the same rebindings change the description no further.
+    #[test]
+    fn a_cover_keeps_its_restrictions_in_every_visit() {
+        let target = |readonly| DescendantTarget {
+            loop_id: CheckedLoopId(1),
+            holder: BindingId(3),
+            ty: CheckedType::Bool,
+            range: false,
+            readonly,
+            frozen_content: false,
+        };
+        let at = |field, readonly| LoopReferenceLocation {
+            path: ResolvedPlace::fields(BindingId(0), vec![field]),
+            target: target(readonly),
+        };
+        let mut cover = ResolvedPlace::binding(BindingId(0));
+        cover.path.push(PlaceStep::Descendant(target(true)));
+        for (entering, added) in [
+            (at(0, false), at(1, true)),
+            (at(1, true), at(0, false)),
+            // What entered the header a second time lost its restriction.
+            (at(1, false), at(1, true)),
+        ] {
+            let mut summary = LoopReferenceSummary::default();
+            summary.enter(vec![entering.clone()]);
+            assert!(summary.add(added.clone()));
+            for _ in 0..2 {
+                summary.enter(vec![entering.clone()]);
+                assert!(!summary.add(added.clone()));
+            }
+            summary.add(at(2, false));
+            assert_eq!(summary.paths(), [cover.clone()]);
         }
     }
 
