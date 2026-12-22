@@ -339,8 +339,9 @@ parts of `HeaderCoversEveryIteration`: `HeaderOverlayObserved`,
 `HeaderInvariantsCovered` ("Piece 8 split (item 901)").
 `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
-(`StateProof/Exit.lean`), and `EntryWellFormed`, `ValuesForExtends`,
-`LocalInvariantExtends` and `JoinExtends` (`StateProof/Extend/`) are proved;
+(`StateProof/Exit.lean`), `EntryWellFormed`, `ValuesForExtends`,
+`LocalInvariantExtends` and `JoinExtends` (`StateProof/Extend/`), and
+`HeaderOverlayObserved` (`StateProof/Header/Observed.lean`) are proved;
 `theorems.txt` marks each statement proved or open, and groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -3118,15 +3119,41 @@ from the arrival on entering the loop (`headerArrival_first`); that the header
 adds no join and no carried form (`headerSummaries_joins`, `header_carried`);
 and that a valuation which keeps the header's versions and summaries
 (`KeepsHeaderValues`) keeps `SummaryFrom` (`summaryFrom_of_values`). The sizes
-below are estimates, not measurements.
+below are estimates, except where a row says measured.
 
 | Part | Statement and file | Premises | Route and lemmas | Lines |
 | --- | --- | --- | --- | --- |
-| (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Induction over the observation's path and the pattern: the overlay agrees with the later content wherever the two contents agree. An index into a type whose slots are its own parts takes the later tag with its parts, any other step keeps the earlier tag and part count. `layout_stable` carries slots, measures, offsets and layout paths. The two contents agree region by region (`observedEach`); within a region the marks of a group or a sequence stand at its own path, so equal lists divide alike. `headerOverlay_self`, `headerOverlay_of_nil_mem`, `overlayAt_self` | 300 to 500 |
+| (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Proved (`headerOverlayObserved`) in two halves, "The overlay's observations (item 1742)": the overlay is a `Mix` of the two contents (`overlayAt_mix`), and every `Mix` is observed as they are (`observe_mix`) | 1229, measured |
 | (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | `UnwrittenKept` composed from the first arrival to each: for owned contents its conjunct over every earlier content, with the entering content as the earlier one; for a change of presence `HeaderInfo.replacesBinding`, whose `[]` pattern makes the overlay the later content. A stored reference takes the header's own value. A formal's version at the first arrival uses (a), its capture and positions the parameters' clause of `HeaderInfo.formedIn` with `frozenIndex_eq`. `headerArrival_first`, `content_sub`, `formalAgreement_of_lookups` | 500 to 800 |
 | (c) | `HeaderSummariesAgree`, `StateProof/Header/Summaries.lean` | `HeaderExtends` | The valuation is `HeaderInfo.atArrival` of `SummaryInputs`, whose supplied names `HeaderInfo.formedIn` keeps new: `evalAll_supply`, `supply_own`. Each summarized root's version holds the summary's value, the stored reference, by `summaryAgreement`. The facts added are type facts: `typeFacts_hold`. The summaries and their inputs are nodes by the folds of `headerBases` and `headerSummaries` | 600 to 900 |
 | (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | `HeaderExtends`, `ValuesForCovered` on `headerSummaries` | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state. The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 300 to 500 |
 | (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | `HeaderExtends`, `ValuesForCovered` on `headerValues`, `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses | 400 to 700 |
+
+**The overlay's observations (item 1742).** Item 1685 planned (a) as one
+induction over the observation's path and the written pattern. Two facts
+stand against that route, and neither against the statement:
+
+- The pattern and the observation can reach one part at different types.
+  Nothing in `StateLaws` keeps the fields of two variants in different parts,
+  so a loop may write a field of variant `A` where a region reads one of
+  variant `B`. `Mix` therefore names no type: each part of the overlay is one
+  content's or the other's, or mixes both contents' values. Its own tag and
+  number of parts are those of one of the two contents, and the other need
+  not have parts at all, since `overlayPart` empties a part of the entering
+  content where the later one has none.
+- The mark of an element does not say where the element before it ends.
+  Layout words may stand on both sides of the boundary. `observe_divides`
+  takes each element's list off the front with any rest behind it, by which
+  the boundary is known. It leaves out a group, whose list does not give its
+  number of elements (`UncountedGroup`). A region has a group at most once,
+  and never below several elements (`regions_divide`), so nothing follows it
+  and both lists end together.
+
+Two contents whose groups are observed alike may still select an element at
+different positions, so an element of a mix is compared at the position of
+the content whose tag it has (`index_mix`). Part (b) can take `Mix`,
+`overlayAt_mix`, `Mix.at` (the parts along any path mix too), `Mix.at_same`
+(where both contents have one part, so does the overlay) and `Mix.self`.
 
 **A premise (e) cannot always meet.** `ValuesForCovered` takes `HeldAt` in
 `headerValues`. `HeldAt` does not know which reads were requested: where the

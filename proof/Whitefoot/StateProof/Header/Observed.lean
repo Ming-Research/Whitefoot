@@ -906,7 +906,6 @@ theorem index_mix (laws : StateLaws σ) {o : ObservationPath} (ih : Keeps σ idx
     rw [step_index idx i o base ty el (some a) projected he, step_index idx j o base ty el (some b) projected he] at h
     rw [step_index idx i o base ty el (some a) projected he, step_index idx i o base ty el (some c) projected he]
     have h := congrArg (fun l => l ++ ([] : List ObservedPart)) h
-    dsimp only at h
     obtain ⟨h1, h2, h3⟩ := slotTail_divide (layoutWords_descriptor projected base ty _ _)
       (layoutWords_descriptor projected base ty _ _) h
     have hw : layoutWords σ projected base ty (some c) (.slot i) =
