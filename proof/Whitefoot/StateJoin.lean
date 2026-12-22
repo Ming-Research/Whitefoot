@@ -56,9 +56,17 @@ def sameAtoms (a b : Lin) : Bool :=
 def coeffOf (l : Lin) (x : String) : Int :=
   ((l.terms.find? fun (t, _) => t.beq (.name x)).map (·.2)).getD 0
 
-/-- The form with each name the list maps replaced in its atoms. -/
+/-- The term that stands for an atom: the one the list maps its name to,
+where the atom is a name the list maps, and the atom itself otherwise. A name
+inside an atom, as the subscript of an element, is read by a value of its
+own, which stays [STATE-4]. -/
+def renameAtom (m : List (String × Term)) : Term → Term
+  | .name x => (m.lookup x).getD (.name x)
+  | t => t
+
+/-- The form with each atom that is a name the list maps replaced. -/
 def rename (m : List (String × Term)) (l : Lin) : Lin :=
-  { l with terms := l.terms.map fun (t, c) => (t.substMany m, c) }
+  { l with terms := l.terms.map fun (t, c) => (renameAtom m t, c) }
 
 end Lin
 

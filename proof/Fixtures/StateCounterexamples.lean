@@ -6688,11 +6688,13 @@ end OtherStrandWrites
 
 The fork holds `x + a[x] <= 3`. The value of `x` is an atom of its own with
 the coefficient 1, and the subscript of the element the other atom reads.
-The join puts the joined value in place of `x`'s in both atoms, so the form
-it carries reads another element of `a`, which no fact bounds: the margin 0
-accounts only for how far `x` moved. STATE-4 puts `v` in place of `x0`, a
-value of the form, and `a[x0]` is a value of its own, which the form keeps.
-The input taken sets `x` from 1 to 0, and `a` is `[9, 0]`. -/
+STATE-4 puts the joined value `v` in place of `x0`, a value of the form, and
+`a[x0]` is a value of its own, which the form keeps. The join put `v` in place
+of `x0` in both atoms, so the form it carried, `v + a[v] <= 3`, read another
+element of `a`, which no fact bounds: the margin 0 accounts only for how far
+`x` moved. The input taken sets `x` from 1 to 0, and `a` is `[9, 0]`, so
+`v + a[v]` is 9. The join now replaces an atom only where the atom itself is
+the value (`Lin.rename`). -/
 
 namespace SubscriptForm
 
@@ -6725,8 +6727,14 @@ def carriedTrue (st : CxI) : List Bool := st.carried.map fun c =>
 #guard fork.WellFormed && moved.WellFormed && joinFormed "J" fork [moved, fork]
 #guard !basisContradictory cxI moved && fork.carried.isEmpty
 #guard (probsS moved).isEmpty
-#guard joined.carried.any fun c => c.rel.names.contains "va"
-#guard (carriedTrue joined).any (!·)
+-- The form still reads the element at the fork's value of `x`, and is true.
+#guard joined.carried.any fun c => c.rel.names.contains "va" && c.rel.names.contains "vx"
+#guard (carriedTrue joined).all id
+-- With the joined value in the subscript too, it is false.
+def inside : Rel := .cmp .le (.add (n "J x value") (.index (n "va") (n "J x value"))) (lit 3)
+#guard joined.has "J x value"
+#guard decideStated cxI.toRelSetting
+  (frameOf cxI joined (evalAll cxI v joined) a.entry a.store a.history) (.rel inside) == false
 
 end SubscriptForm
 
