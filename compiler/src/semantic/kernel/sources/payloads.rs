@@ -30,7 +30,7 @@ use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Read, Relation, Root, Version};
 use crate::semantic::kernel::state::facts::relation_keys;
-use crate::semantic::kernel::state::values::{Node, ValueId};
+use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure, integer_range};
 use crate::semantic::model::{CheckedType, FloatType, IntegerType};
 
@@ -540,7 +540,19 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         },
         Node::Leaf { .. } | Node::Fresh { .. } => "a value a call or a write left in storage".to_owned(),
         Node::Header { .. } => "the value a loop iteration starts with".to_owned(),
+        Node::Target { .. } => "a part of the place a loop-carried reference names".to_owned(),
         Node::Select { .. } => "the value the branch taken gives".to_owned(),
+        Node::Cond { conditions, .. }
+            if conditions.iter().any(|condition| {
+                matches!(condition, Condition::Taken { .. })
+                    || condition
+                        .operands()
+                        .into_iter()
+                        .any(|operand| matches!(state.node(operand), Node::Target { .. }))
+            }) =>
+        {
+            "the value at the place a reference names".to_owned()
+        }
         Node::Cond { .. } => "the value a storage row hands over".to_owned(),
         Node::Offset { .. } => "a length a storage row moves".to_owned(),
         Node::Operation { .. } => "the result of an operation the program applies".to_owned(),

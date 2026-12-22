@@ -249,20 +249,9 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 )
                 .map_err(|_| BackendFailure::TextEmission);
             }
-            Some(IrType::Address(IrAddressed::Entries { .. })) if measure == IrMeasure::Length => {
-                let count = self.next_temporary()?;
-                return writeln!(
-                    self.output,
-                    "  %{count} = getelementptr inbounds i8, ptr {}, i64 16
-  {} = load i64, ptr %{count}",
-                    self.value_name(container),
-                    self.value_name(result)
-                )
-                .map_err(|_| BackendFailure::TextEmission);
+            Some(IrType::KeySet | IrType::Address(IrAddressed::KeySet)) => {
+                return Err(BackendFailure::InvalidIr);
             }
-            Some(
-                IrType::KeySet | IrType::Address(IrAddressed::KeySet | IrAddressed::Entries { .. }),
-            ) => return Err(BackendFailure::InvalidIr),
             _ => {}
         }
         let container_type = self.run_value_type(container)?;

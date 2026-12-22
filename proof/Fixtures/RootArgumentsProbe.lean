@@ -2,6 +2,7 @@ import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
+import Fixtures.VerdictInputs
 import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Sources
 
@@ -955,10 +956,6 @@ private def reports (p : Program) : List (String × List String) :=
     ((type6Inventory fixtureParams l3Fixture t.untyped rootMod).map fun r => (r.rule, r.payload)) ++
     (moduleStaged fixtureParams l3Fixture t.untyped rootMod).map fun x => (x.2.rule, x.2.payload)
 
-private def source (p : Program) : Bool :=
-  p.records.all fun (f, r) => r.aliases.all SourceRecord.aliasClass && r.decls.all fun d =>
-    SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
-
 /-- The questions each slot of a scope's declaration asks at `ρ`. -/
 private def asks (sc : NameScope) (ρ : List CArg) : List Bool :=
   (sc.d.constSlots sc).map fun b => (slotQuestion ρ b).isSome
@@ -971,7 +968,7 @@ private def group (sc : NameScope) (n : String) : Option (Bool × DeclRef × Str
 private def intro' (sc : NameScope) (items : List TyW) : Option (Nat × Nat) :=
   (introductionOf sc (.decl rootMod "I") items).map fun x => (x.1, (forwardedArgs sc x.1 x.2).length)
 
-#guard source (program "base") && source (program "other")
+#guard VerdictInputs.sourceRecords (program "base") && VerdictInputs.sourceRecords (program "other")
 #guard reports (program "base") == []
 -- Each name reads alike in the two scopes: the struct through its two
 -- aliases, the interface, and the introduction from its own binders, which
@@ -995,6 +992,116 @@ private def intro' (sc : NameScope) (items : List TyW) : Option (Nat × Nat) :=
 #guard reports (program "other") == [("MOD-15", ["parameter 1"])]
 #guard let (sb, sc) := pair (program "other")
   asks sb [.lit 5, .lit 0] == [true] && asks sc [.lit 5, .lit 0] == [false]
+
+/-! ## Every kind of const slot in one pair
+
+`InterfaceSlotsCovered` (`TypeProof/BoundarySlots.lean`) walks the const
+slots of the two declarations together. Each header here has a slot of
+every kind the walk distinguishes. The module adds `struct Keyed<interface
+I<A, c>> { x: u8; }`, `struct Tag<fn h() -> result: u8 pure> { x: u8; }`,
+`binding B: I<u8, base> { run = idle; }` and the functions `work<const k:
+u64>` and `idle`, each with its definition. The interface declaration is
+`fn f<interface I<T, m>, const n: u64, const q: Cell<n - least>>(x: Cell<n
+- least>, y: Keyed<I<T, m>>, z: Keyed<B>, w: Tag<fn work<n - least>>)` and
+the definition the same with `U`, `k`, `Slab` and `low`. Its body returns
+`work::<3>()`, whose root stands before the types of `n` and `q`, so the
+type of `q` is root 6 of the interface declaration and root 7 of the
+definition. No rule of chapters 5 and 6 as modelled asks a const
+parameter's type to be an integer type where it is declared, and nothing
+instantiates `f`. -/
+
+namespace EveryKind
+
+private def holder (name : String) (g : Generic) (a : Nat) : DeclView :=
+  { kind := .struct, name, isPublic := true, generic := true, header := { generics := [g] },
+    fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' (a + 4) (a + 6) }], site := at' a (a + 9) }
+
+private def introduces (ty co : String) : Generic :=
+  { name := "I", kind := "interface", group := some (here "I"), binders := [ty, co] }
+
+private def binding' : DeclView :=
+  { bindingView "B" "I" [tyP "u8", cTerm (.name "base")]
+      [{ member := "run", fn := here "idle", site := at' 124 128 }] (at' 120 129) with isPublic := true }
+
+private def workSig : Sig := { u8Sig with generics := [u64Generic "k"] }
+private def idleSig : Sig := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+
+private def declared (name : String) (header : Sig) (a : Nat) : DeclView :=
+  { kind := .func, name, isPublic := true, doc := true, generic := !header.generics.isEmpty, header,
+    site := at' a (a + 9) }
+
+private def sig (ty co cell least : String) : Sig :=
+  let less := cOp (.name "n") "-" (.name least)
+  { u8Sig with
+    params := [{ name := "x", ty := tyN cell [less] },
+               { name := "y", ty := tyN "Keyed" [tyN "I" [tyN ty, cTerm (.name co)]] },
+               { name := "z", ty := tyN "Keyed" [tyN "B"] },
+               { name := "w", ty := tyN "Tag" [.fnArg (here "work") 1 :: less] }],
+    generics := [introduces ty co, u64Generic "n", { name := "q", kind := "const", ty := tyN cell [less] }] }
+
+private def declaration : DeclView := declared "f" (sig "T" "m" "Cell" "least") 80
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 20 40
+      [stmt (.ret [.call (callW (here "work") (mainAt 30 34) [] [cTerm (.num 3)])]) (mainAt 23 35)]
+      (sig "U" "k" "Slab" "low") with generic := true }
+
+/-- The module, whose definition of `f` writes `alias low = pkg::target;`. -/
+private def program (target : String) : Program :=
+  { TwoScopes.program target with
+    records := [(rootIface, { items := [pathAlias "least" false ["base"] rootIface 0 9,
+                    pathAlias "Cell" true ["Slot"] rootIface 10 19, .decl (konst "base" 1 40),
+                    .decl (konst "other" 0 50), .decl slot, .decl iface, .decl declaration,
+                    .decl (holder "Keyed" (introduces "A" "c") 100), .decl (holder "Tag" (u8Formal "h") 110),
+                    .decl binding', .decl (declared "work" workSig 130), .decl (declared "idle" idleSig 140)] }),
+                (rootMain, { items := [pathAlias "low" false [target] rootMain 0 9,
+                    pathAlias "Slab" true ["Slot"] rootMain 10 19, .decl implementation,
+                    .decl { fnDef "work" rootMain 50 69
+                      [retAtom (lit "0" "u8" (mainAt 60 64)) (mainAt 53 65)] workSig with generic := true },
+                    .decl (fnDef "idle" rootMain 70 89
+                      [retAtom (lit "unit" "" (mainAt 80 84)) (mainAt 73 85)] idleSig)] })] }
+
+private def pair (p : Program) : NameScope × NameScope :=
+  (NameScope.of fixtureParams l3Fixture p rootMod rootIface declaration,
+    NameScope.of fixtureParams l3Fixture p rootMod rootMain implementation)
+
+/-- Each slot's root, the offset of its application's head in that root, its
+position in the head's parameters, and the declaration that wrote it. -/
+private def places (sc : NameScope) : List (Nat × Nat × Nat × String) :=
+  (sc.d.constSlots sc).map fun s => (s.root, s.head, s.position, s.source.d.name)
+
+/-- `InterfaceSlotsCovered` at one vector: where a slot of the interface
+declaration asks a question, one of the definition's does. -/
+private def covered (p : Program) (ρ : List CArg) : Bool :=
+  let (sb, sc) := pair p
+  !(asks sb ρ).any id || (asks sc ρ).any id
+
+#guard VerdictInputs.sourceRecords (program "base") && VerdictInputs.sourceRecords (program "other")
+#guard reports (program "base") == []
+-- A parameter's own application, an introduction's const, the const a
+-- binding supplies, a function argument's item and a const parameter's type.
+#guard let (sb, sc) := pair (program "base")
+  places sb == [(0, 0, 0, "f"), (1, 0, 1, "f"), (2, 0, 1, "B"), (3, 1, 0, "f"), (6, 0, 0, "f")] &&
+    places sc == [(0, 0, 0, "f"), (1, 0, 1, "f"), (2, 0, 1, "B"), (3, 1, 0, "f"), (5, 0, 0, "f"), (7, 0, 0, "f")]
+-- At `n = 0` the slots of `n - least` ask, and the definition's of `n - low`.
+#guard let (sb, sc) := pair (program "base")
+  asks sb [.lit 0, .lit 0, .lit 0] == [true, false, false, true, true] &&
+    asks sc [.lit 0, .lit 0, .lit 0] == [true, false, false, true, false, true]
+-- At a first binder outside `u64` only the introduction's slot asks.
+#guard let (sb, sc) := pair (program "base")
+  asks sb [.lit (2 ^ 64), .lit 1, .lit 0] == [false, true, false, false, false] &&
+    asks sc [.lit (2 ^ 64), .lit 1, .lit 0] == [false, true, false, false, false, false]
+#guard let (sb, sc) := pair (program "base")
+  (asks sb [.lit 0, .lit 1, .lit 0] ++ asks sc [.lit 0, .lit 1, .lit 0]).all not
+#guard covered (program "base") [.lit 0, .lit 0, .lit 0] && covered (program "base") [.lit (2 ^ 64), .lit 1, .lit 0]
+
+-- The control: the definition's `low` names `other`, which is 0. The
+-- definition asks nothing at `n = 0`, so the cover fails, and MOD-15
+-- refuses it.
+#guard (reports (program "other")).map (·.1) == ["MOD-15"]
+#guard !covered (program "other") [.lit 0, .lit 0, .lit 0]
+
+end EveryKind
 
 /-! A type name and a const term have different identities because an alias's
 class is its spelling's (`SourceRecord.aliasClass`). An alias `low` flagged

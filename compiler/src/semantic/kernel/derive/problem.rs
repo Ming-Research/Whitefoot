@@ -872,6 +872,9 @@ impl<'s, 'f> Former<'s, 'f> {
 
     fn range(&mut self, atom: AtomId, (_, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
+            // An index a storage row's cell moves is a sum, not a value of
+            // the program: the one before index 0 lies below its type.
+            AtomKey::Value(value) if matches!(self.state.node(value), Node::Offset { .. }) => return Ok(()),
             AtomKey::Value(value) => match range_of(self.state, value) {
                 Some(range) => range,
                 None => return Ok(()),
@@ -967,6 +970,17 @@ impl<'s, 'f> Former<'s, 'f> {
                     vec![vec![Literal::below(&index, &length)]]
                 }
             }
+            Condition::Taken { join, arm } => {
+                let selector = Lin::atom(self.atom_at(first, AtomKey::Selector(join))?);
+                let selected = self.copy_of(first, AtomKey::Selector(join));
+                self.joins.entry((selected, join.0)).or_default();
+                let arm = Lin::constant(Num::from(arm as i128));
+                if holds {
+                    vec![vec![Literal::equal(&selector, &arm)]]
+                } else {
+                    vec![vec![Literal::unequal(&selector, &arm)]]
+                }
+            }
             Condition::RangePast { start, end, length } => {
                 let (start, end, length) = (one(self, start)?, one(self, end)?, other(self, length)?);
                 if holds {
@@ -996,6 +1010,10 @@ impl<'s, 'f> Former<'s, 'f> {
                 let mut held = vec![vec![Literal::equal(&this, &then)]];
                 let mut alternatives = Vec::new();
                 for condition in &conditions {
+                    if let Condition::Taken { join, .. } = condition {
+                        let selected = self.copy_of(copy, AtomKey::Selector(*join));
+                        self.join_names.entry((selected, *join)).or_default().push(atom);
+                    }
                     let holds = self.condition((copy, copy), condition, true)?;
                     held = held
                         .iter()
@@ -1181,7 +1199,8 @@ impl<'s, 'f> Former<'s, 'f> {
     /// input's conditions give; or the join bypassed. It names the values it
     /// defines and those its inputs' facts name. A join some of whose inputs
     /// did not pass an earlier join, taking one of those inputs or itself
-    /// bypassed, bypassed that earlier join.
+    /// bypassed, bypassed that earlier join; taking another input, it did
+    /// not.
     fn bypasses(&mut self) -> Result<(), StateFailure> {
         for ((copy, join), cases) in std::mem::take(&mut self.joins) {
             let join = IrBlockId(join);
@@ -1249,6 +1268,19 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.problem.rules.push(Rule {
                     guards: vec![guard],
                     conclusions: vec![conclusion],
+                    reaches: false,
+                });
+                let passing = passed
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, passed)| **passed)
+                    .map(|(arm, _)| arm)
+                    .collect::<Vec<_>>();
+                let guard = self.selector_at(*later_copy, *later, passing)?;
+                let selector = Lin::atom(self.atom_at(*earlier_copy, AtomKey::Selector(*earlier))?);
+                self.problem.rules.push(Rule {
+                    guards: vec![guard],
+                    conclusions: vec![Literal::below(&selector, &Lin::constant(Num::from(earlier_arms as i128)))],
                     reaches: false,
                 });
             }

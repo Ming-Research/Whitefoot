@@ -20,10 +20,10 @@ use crate::semantic::kernel::relation::{
     DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
 use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
-use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
+use crate::semantic::kernel::state::compare::{Meet, Overlap, SidedOverlap, compare, compare_sides};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
-use crate::semantic::kernel::state::values::{Condition, Node, Step, ValueId};
+use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
 use crate::semantic::places::{
@@ -189,22 +189,396 @@ fn a_whole_assignment_writes_the_same_place_a_reference_names() {
     });
 }
 
-/// [STATE-1] a write through a reference two arms bound renews, at each
-/// place it may name, every path not disjoint from the write, with no
-/// conditional value; a disjoint path keeps its value (#211's second
-/// candidate).
+/// The value `value` is where each join of `arms` was reached by its arm.
+fn at_arms(state: &State<'_>, mut value: ValueId, arms: &[(IrBlockId, usize)]) -> ValueId {
+    let taken = |join: IrBlockId| arms.iter().find(|(at, _)| *at == join).map(|(_, arm)| *arm);
+    loop {
+        value = match state.node(value) {
+            Node::Cond { conditions, then, otherwise } => {
+                let [Condition::Taken { join, arm }] = conditions.as_slice() else {
+                    return value;
+                };
+                match taken(*join) {
+                    Some(at) if at == *arm => *then,
+                    Some(_) => *otherwise,
+                    None => return value,
+                }
+            }
+            Node::Select { join, arms: passed } => match taken(*join) {
+                Some(arm) => passed[arm],
+                None => return value,
+            },
+            _ => return value,
+        };
+    }
+}
+
+/// The joins the condition of `value` and the values it selects name.
+fn joins_of(state: &State<'_>, value: ValueId, joins: &mut Vec<IrBlockId>) {
+    match state.node(value).clone() {
+        Node::Cond { conditions, then, otherwise } => {
+            for condition in conditions {
+                if let Condition::Taken { join, .. } = condition
+                    && !joins.contains(&join)
+                {
+                    joins.push(join);
+                }
+            }
+            joins_of(state, then, joins);
+            joins_of(state, otherwise, joins);
+        }
+        Node::Select { join, arms } => {
+            if !joins.contains(&join) {
+                joins.push(join);
+            }
+            for arm in arms {
+                joins_of(state, arm, joins);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// [STATE-3] a write through a reference two arms bound writes the place the
+/// arm taken names and leaves the other as it was; a path neither write
+/// meets keeps its value, and a read through the reference gives the
+/// written value whichever arm was taken (#211's second candidate).
 #[test]
-fn a_write_through_a_joined_reference_renews_each_target() {
-    let items = "fn joined(x: u64, y: u8) -> result: u8 pure {\n  let s = Counter(count: 1_u8, other: 2_u8);\n  let t = Counter(count: 1_u8, other: 2_u8);\n  let before = s.other;\n  let r = if x < 10_u64 {\n    give &s;\n  } else {\n    give &t;\n  }\n  set r^.count = y;\n  let v = s.count;\n  let w = t.count;\n  let o = s.other;\n  return v;\n}\n";
+fn a_write_through_a_joined_reference_writes_the_target_its_arm_names() {
+    let items = "fn joined(x: u64, y: u8) -> result: u8 pure {\n  let s = Counter(count: 1_u8, other: 2_u8);\n  let t = Counter(count: 1_u8, other: 2_u8);\n  let before = s.other;\n  let s0 = s.count;\n  let t0 = t.count;\n  let r = if x < 10_u64 {\n    give &s;\n  } else {\n    give &t;\n  }\n  set r^.count = y;\n  let v = s.count;\n  let w = t.count;\n  let back = r^.count;\n  let o = s.other;\n  return v;\n}\n";
     with_state_of(items, "joined", |kept, state| {
-        let before = bound(kept, state, 2);
-        let v = bound(kept, state, 5);
-        let w = bound(kept, state, 6);
-        let o = bound(kept, state, 7);
-        assert!(is_fresh(state, v), "s.count is renewed: {:?}", state.node(v));
-        assert!(is_fresh(state, w), "t.count is renewed: {:?}", state.node(w));
+        let [before, s0, t0] = [2, 3, 4].map(|position| bound(kept, state, position));
+        let [v, w, back, o] = [7, 8, 9, 10].map(|position| bound(kept, state, position));
+        let y = parameter_value(kept, state, "y");
+        let mut joins = Vec::new();
+        joins_of(state, v, &mut joins);
+        let [join] = joins[..] else {
+            panic!("s.count is decided by one join: {:?}", state.node(v));
+        };
+        let mut written = [0, 1].map(|arm| {
+            let at = [(join, arm)];
+            (at_arms(state, v, &at), at_arms(state, w, &at))
+        });
+        written.sort_by_key(|(first, _)| *first != y);
+        assert_eq!(written, [(y, t0), (s0, y)], "each arm writes its own target");
+        for arm in [0, 1] {
+            let read = at_arms(state, back, &[(join, arm)]);
+            assert_eq!(read, y, "r^.count: {:?}", state.node(back));
+        }
         assert_eq!(o, before, "s.other keeps its value: {:?}", state.node(o));
+        assert_eq!(state.validate(), Ok(()));
     });
+}
+
+/// [STATE-3, REF-1] two nested joins name one of three places, and one value
+/// decides both the write and the read: a write through the reference, and
+/// a change of a target between the joins and the read, are read where the
+/// reference is used, not where it was formed.
+#[test]
+fn a_reference_of_nested_joins_reads_its_target_at_the_use() {
+    let items = "fn nested(left: Bool, deep: Bool, y: u64, z: u64) -> result: u64 pure {\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n  let q = &a;\n  if left {\n    if deep {\n      set q = &b;\n    }\n  } else {\n    set q = &c;\n  }\n  set c = z;\n  let first = q^;\n  set q^ = y;\n  let second = q^;\n  let a1 = a;\n  let b1 = b;\n  let c1 = c;\n  return second;\n}\n";
+    with_state_of(items, "nested", |kept, state| {
+        let [first, second, a, b, c] = [6, 8, 9, 10, 11].map(|position| bound(kept, state, position));
+        let (y, z) = (parameter_value(kept, state, "y"), parameter_value(kept, state, "z"));
+        let mut joins = Vec::new();
+        joins_of(state, first, &mut joins);
+        assert_eq!(joins.len(), 2, "two joins decide the target: {:?}", state.node(first));
+        let mut seen = std::collections::BTreeSet::new();
+        let mut reads_z = 0;
+        for outer in 0..2 {
+            for inner in 0..2 {
+                let at = [(joins[0], outer), (joins[1], inner)];
+                let after = [a, b, c].map(|value| at_arms(state, value, &at));
+                let written = after.iter().filter(|value| **value == y).count();
+                assert_eq!(written, 1, "one target is written at {at:?}: {after:?}");
+                let target = after.iter().position(|value| *value == y).expect("a target");
+                seen.insert(target);
+                assert_eq!(at_arms(state, second, &at), y, "the write is read back at {at:?}");
+                let read = at_arms(state, first, &at);
+                assert_eq!(read == z, target == 2, "c is read as it stands at the read");
+                reads_z += usize::from(read == z);
+            }
+        }
+        assert_eq!(seen.len(), 3, "each place is named on some arm");
+        assert!(reads_z > 0, "c's later value is read");
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// The place of the last write through `holder`, with the point it is at.
+fn last_write(form: &IrFunction, holder: IrRootId) -> (Point, crate::ir::IrPlaceId) {
+    instructions(form)
+        .into_iter()
+        .filter_map(|(point, instruction)| match instruction {
+            IrAnalysisInstruction::Write { place, .. } if form.analysis.places[place.index()].base == holder => {
+                Some((point, *place))
+            }
+            _ => None,
+        })
+        .next_back()
+        .expect("a write through the reference")
+}
+
+/// The places the last write through the reference `let` at `position` may
+/// name, each as whether its root is the `let` or parameter it is of and its
+/// path.
+fn written_places(kept: &KeptForm, state: &mut State<'_>, position: usize) -> Vec<(IrRootId, Vec<Step>)> {
+    let holder = root(&kept.form, IrRootKey::Holder(let_binding(&kept.function, position)));
+    let (point, place) = last_write(&kept.form, holder);
+    state
+        .place_paths(point, place)
+        .expect("the places resolve")
+        .expect("the places are known")
+}
+
+/// [REF-1] what a loop header's references settle on: a reference that
+/// follows another through one loop, or through an inner one, names every
+/// place the other named in an earlier iteration, a cursor over elements one
+/// element whose subscript is the iteration's own, and a cursor that descends
+/// its known prefix with unknown steps below it.
+#[test]
+fn loop_headers_settle_on_every_place_their_references_may_name() {
+    let items = "fn passed(n: u64, flag: Bool, l: &Outer, r: &Outer) -> result: unit writes(l), writes(r) {\n  let p = &l^.a.x;\n  let q = &l^.b;\n  let s = &r^.b;\n  for (i in 0_u64..n) {\n    let t = q;\n    if flag {\n      set q = p;\n    } else {\n      set q = s;\n    }\n    set p = t;\n  }\n  set p^ = 0_u64;\n  return unit;\n}\n\nfn inner(n: u64, l: &Outer, r: &Outer) -> result: unit writes(l), writes(r) {\n  let p = &l^.a.x;\n  let q = &l^.b;\n  let s = &r^.b;\n  for (i in 0_u64..n) {\n    for (j in 0_u64..n) {\n      set p = q;\n    }\n    set q = s;\n  }\n  set p^ = 0_u64;\n  return unit;\n}\n\nfn element(n: u64, items: &[Outer]) -> result: unit writes(items) {\n  if items^.len > 0_u64 {\n    let q = &items^[0_u64];\n    for (i in 0_u64..n) {\n      let at = q^.b;\n      if at < items^.len {\n        set q = &items^[at];\n      }\n    }\n    set q^.b = 0_u64;\n  }\n  return unit;\n}\n";
+    for (name, tail_only) in [("passed", true), ("inner", true)] {
+        with_state_of(items, name, |kept, state| {
+            let places = written_places(kept, state, 0);
+            let r = root(&kept.form, storage(parameter(&kept.function, "r")));
+            let l = root(&kept.form, storage(parameter(&kept.function, "l")));
+            let of_r = places.iter().filter(|(at, _)| *at == r).collect::<Vec<_>>();
+            assert!(
+                matches!(of_r.as_slice(), [(_, path)] if path.as_slice() == [Step::Field(1)]),
+                "{name}: r.b: {places:?}"
+            );
+            let of_l = places.iter().filter(|(at, _)| *at == l).collect::<Vec<_>>();
+            assert!(
+                matches!(of_l.as_slice(), [(_, path)] if matches!(path.as_slice(), [Step::Tail(_)]) == tail_only),
+                "{name}: below l: {places:?}"
+            );
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+    with_state_of(items, "element", |kept, state| {
+        let holder = kept
+            .form
+            .analysis
+            .roots
+            .iter()
+            .enumerate()
+            .filter(|(_, root)| matches!(root.key, IrRootKey::Holder(_)))
+            .map(|(index, _)| IrRootId(u32::try_from(index).expect("a root id")))
+            .next_back()
+            .expect("the cursor");
+        let (point, place) = last_write(&kept.form, holder);
+        let places = state.place_paths(point, place).expect("resolves").expect("known");
+        let [(_, path)] = places.as_slice() else {
+            panic!("one shape: {places:?}");
+        };
+        let [Step::Index(at), Step::Field(1)] = path.as_slice() else {
+            panic!("an element's field: {path:?}");
+        };
+        assert!(
+            matches!(state.node(*at), Node::Target { part: TargetPart::Offset { .. }, .. }),
+            "the subscript is the iteration's: {:?}",
+            state.node(*at)
+        );
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [REF-1] a rebound subscript is named by the steps down to it, so two places
+/// of one reference that part below an element share the element's subscript.
+#[test]
+fn places_that_part_below_one_element_share_its_rebound_subscript() {
+    let items = "fn parts(n: u64, flag: Bool, items: &[Outer]) -> result: unit writes(items) {\n  if items^.len > 0_u64 {\n    let q = &items^[0_u64].b;\n    if flag {\n      set q = &items^[0_u64].a.x;\n    }\n    for (i in 0_u64..n) {\n      if i < items^.len {\n        if flag {\n          set q = &items^[i].b;\n        } else {\n          set q = &items^[i].a.x;\n        }\n      }\n    }\n    set q^ = 0_u64;\n  }\n  return unit;\n}\n";
+    with_state_of(items, "parts", |kept, state| {
+        let (point, place) = instructions(&kept.form)
+            .into_iter()
+            .filter_map(|(point, instruction)| match instruction {
+                IrAnalysisInstruction::Write { place, .. } => Some((point, *place)),
+                _ => None,
+            })
+            .next_back()
+            .expect("a write");
+        let places = state.place_paths(point, place).expect("resolves").expect("known");
+        let [(_, first), (_, second)] = places.as_slice() else {
+            panic!("two places: {places:?}");
+        };
+        let (Step::Index(one), Step::Index(other)) = (first[0], second[0]) else {
+            panic!("two places below an element: {places:?}");
+        };
+        assert_eq!(one, other, "{places:?}");
+        assert_ne!(first[1..], second[1..], "{places:?}");
+        assert!(
+            matches!(state.node(one), Node::Target { part: TargetPart::Offset { .. }, .. }),
+            "{:?}",
+            state.node(one)
+        );
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [REF-4] a page reference keeps the length its page had where it was
+/// formed: two references to one page, one formed before the page grew and
+/// one after, have different lengths.
+#[test]
+fn two_references_to_one_page_keep_the_length_each_was_formed_at() {
+    let items = "fn paged(p: &Paged<u64>) -> result: u64 writes(p) contract {\n  requires 0_u64 < p^.pages.len;\n  requires p^.len < p^.cap;\n} {\n  let captured = &p^.pages[0_u64];\n  place_back(window: p, value: 0_u64);\n  if 0_u64 < p^.pages.len {\n    let renewed = &p^.pages[0_u64];\n    let after = renewed^.len;\n    let before = captured^.len;\n    return before;\n  }\n  return 0_u64;\n}\n";
+    with_state_of(items, "paged", |kept, state| {
+        let lengths = instructions(&kept.form)
+            .into_iter()
+            .filter_map(|(_, instruction)| match instruction {
+                IrAnalysisInstruction::Read { result, place, .. } => {
+                    let place = &kept.form.analysis.places[place.index()];
+                    (place.steps == [IrStep::Referent, IrStep::Measure(CheckedMeasure::Length)]).then_some(*result)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(lengths.len(), 2, "the two references' lengths are read");
+        let [after, before] = [0, 1].map(|read| state.class(lengths[read]).expect("a class"));
+        assert_ne!(after, before, "{:?} and {:?}", state.node(after), state.node(before));
+    });
+}
+
+/// A function that exchanges two references on a branch `count` times and
+/// writes through one.
+fn exchanges(count: usize) -> String {
+    let steps = (0..count)
+        .map(|step| format!("  let t{step} = q;\n  if n > {step}_u64 {{\n    set q = r;\n    set r = t{step};\n  }}\n"))
+        .collect::<String>();
+    format!("fn exchanges(n: u64) -> result: u64 pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let q = &a;\n  let r = &b;\n{steps}  set q^ = 5_u64;\n  let read = r^;\n  let kept = a;\n  return kept;\n}}\n")
+}
+
+/// A function whose reference takes one of two fields at each of `count`
+/// levels.
+fn descents(count: usize) -> String {
+    let types = (1..=count)
+        .map(|level| {
+            let below = if level == 1 { "u64".to_owned() } else { format!("T{}", level - 1) };
+            format!("struct T{level} {{\n  a: {below};\n  b: {below};\n}}\n\n")
+        })
+        .collect::<String>();
+    let steps = (0..count)
+        .rev()
+        .map(|level| {
+            let above = level + 1;
+            format!("  let q{level} = &q{above}^.a;\n  if n > {level}_u64 {{\n    set q{level} = &q{above}^.b;\n  }}\n")
+        })
+        .collect::<String>();
+    format!("{types}fn descents(root: &T{count}, n: u64) -> result: unit writes(root) {{\n  let q{count} = root;\n{steps}  set q0^ = 5_u64;\n  return unit;\n}}\n")
+}
+
+/// A function of `depth` nested loops, the innermost of which passes one
+/// reference's place to another.
+fn nested_loops(depth: usize) -> String {
+    let mut body = "set p = q;\n".to_owned();
+    for level in (0..depth).rev() {
+        body = format!("for (i{level} in 0_u64..n) {{\n{body}set q = s;\n}}\n");
+    }
+    let mut indented = String::new();
+    let mut depth = 1;
+    for line in body.lines() {
+        depth -= usize::from(line == "}");
+        indented.push_str(&"  ".repeat(depth));
+        indented.push_str(line);
+        indented.push('\n');
+        depth += usize::from(line.ends_with('{'));
+    }
+    format!("fn nested_loops(n: u64) -> result: u64 pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n  let p = &a;\n  let q = &b;\n  let s = &c;\n{indented}  set p^ = 5_u64;\n  return a;\n}}\n")
+}
+
+/// The state's values and the places the last write through a reference may
+/// name, once every value of the function is formed.
+fn growth(items: &str, name: &str) -> (usize, usize, usize) {
+    let mut grown = (0, 0, 0);
+    with_state_of(items, name, |kept, state| {
+        for (point, instruction) in instructions(&kept.form) {
+            for result in instruction.results() {
+                state.class(result).expect("a class");
+            }
+            if let Some(place) = instruction.place() {
+                state.place_value(point, place).expect("a value");
+            }
+        }
+        state.value_at(return_point(&kept.form), IrRootId(0), &[]).expect("a value");
+        let (point, place) = instructions(&kept.form)
+            .into_iter()
+            .filter_map(|(point, instruction)| match instruction {
+                IrAnalysisInstruction::Write { place, .. }
+                    if kept.form.analysis.places[place.index()].steps.first() == Some(&IrStep::Referent) =>
+                {
+                    Some((point, *place))
+                }
+                _ => None,
+            })
+            .next_back()
+            .expect("a write through a reference");
+        let places = state.place_paths(point, place).expect("resolves").expect("known").len();
+        grown = (state.value_count(), places, state.description_rounds);
+    });
+    grown
+}
+
+/// The state of a function whose references join again and again over two
+/// places grows with the joins, not with the paths through them.
+#[test]
+fn repeated_joins_over_two_places_grow_with_the_joins() {
+    let [few, some, many] = [6, 12, 24].map(|count| growth(&exchanges(count), "exchanges"));
+    assert_eq!((few.1, some.1, many.1), (2, 2, 2), "two places each");
+    assert!(
+        many.0 - some.0 <= 3 * (some.0 - few.0),
+        "values: {} at 6 exchanges, {} at 12, {} at 24",
+        few.0,
+        some.0,
+        many.0
+    );
+}
+
+/// A reference that may name twice as many places at each level gives each
+/// place once: the values grow no faster than the places.
+#[test]
+fn a_descent_through_joins_grows_with_its_places() {
+    let [few, many] = [6, 9].map(|count| growth(&descents(count), "descents"));
+    assert_eq!((few.1, many.1), (64, 512), "two places at each level");
+    assert!(many.0 <= 10 * few.0, "values: {} at 6 levels, {} at 9", few.0, many.0);
+}
+
+/// Loops nested deeper settle in rounds that grow with the depth, since an
+/// inner loop is not solved again from its start for each outer round.
+#[test]
+fn nested_loops_settle_in_rounds_that_grow_with_their_depth() {
+    let rounds = [2, 4, 8].map(|depth| growth(&nested_loops(depth), "nested_loops").2);
+    for (depth, rounds) in [2, 4, 8].into_iter().zip(rounds) {
+        assert!(rounds <= 2 * depth + 4, "{rounds} rounds at depth {depth}");
+    }
+}
+
+/// [OWN-7] the unknown steps of a loop's reference are one place beside the
+/// same steps and may overlap anything else, while a known prefix before
+/// them still separates.
+#[test]
+fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
+    let (one, other) = (ValueId(0), ValueId(1));
+    let below = |field: u32, tail: ValueId, suffix: u32| vec![Step::Field(field), Step::Tail(tail), Step::Field(suffix)];
+    let certain = |meet: Meet| Overlap::Meet {
+        conditions: Vec::new(),
+        meet,
+    };
+    assert_eq!(compare(&below(0, one, 0), &below(0, one, 0)), certain(Meet::Equal));
+    assert_eq!(compare(&below(0, one, 0), &below(0, one, 1)), Overlap::Disjoint);
+    assert_eq!(compare(&below(0, one, 0), &below(0, other, 1)), Overlap::Possible);
+    assert_eq!(compare(&below(0, one, 0), &below(1, one, 0)), Overlap::Disjoint);
+    assert_eq!(
+        compare(&below(0, one, 0), &[Step::Field(0), Step::Deref, Step::Field(1)]),
+        Overlap::Possible
+    );
+    assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
+    assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
+    assert_eq!(
+        compare_sides(&below(0, one, 0), &below(0, one, 1), &|_| false),
+        SidedOverlap::Possible,
+        "two iterations' unknown steps are not one place"
+    );
 }
 
 /// The loop header of `form` that carries `root`.
@@ -885,6 +1259,7 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Measure(measure) => PlaceStep::Measure(measure),
         Step::All => panic!("the active judgment has no `all` step"),
         Step::Tag => panic!("the active judgment has no tag step"),
+        Step::Tail(_) => panic!("the active judgment has no step of a loop header's description"),
     }
 }
 
@@ -901,6 +1276,7 @@ fn question(condition: &Condition) -> Question {
         Condition::AtOrPast { index, .. } => Question::IndexIsLive(captured(index)),
         Condition::RangePast { start, end, .. } => Question::RangeWithinLength(captured_range(start, end)),
         Condition::Less(..) => panic!("no comparison of two paths is a condition `<`"),
+        Condition::Taken { .. } => panic!("no comparison of two paths is a condition on a join"),
     }
 }
 
@@ -1575,10 +1951,9 @@ fn a_write_through_a_reference_a_loop_rebinds_renews_every_target() {
     });
 }
 
-/// [EFF-5] and decision joined-references-forget-each-target: a call
-/// through a reference two arms bound writes its row's paths at either
-/// place, so each place's written path is renewed and its other paths keep
-/// their values.
+/// [EFF-5, STATE-3] a call through a reference two arms bound writes its
+/// row's paths at the place the arm taken names, so neither place's written
+/// path keeps its value on every arm, and their other paths keep theirs.
 #[test]
 fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
     let items = "fn touch(value: &Outer) -> result: unit writes(value.a) {\n  set value^.a = Inner(x: 7_u64);\n  return unit;\n}\n\nfn joined_call(flag: Bool, start: u64) -> result: u64 pure {\n  let i1 = Inner(x: 1_u64);\n  let s = Outer(a: i1, b: start);\n  let i2 = Inner(x: 1_u64);\n  let t = Outer(a: i2, b: start);\n  let s_a = s.a.x;\n  let t_a = t.a.x;\n  let r = if flag {\n    give &s;\n  } else {\n    give &t;\n  }\n  touch(value: r);\n  let s_after = s.a.x;\n  let t_after = t.a.x;\n  let s_b = s.b;\n  let t_b = t.b;\n  return s_b;\n}\n";
@@ -1599,7 +1974,8 @@ fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
 }
 
 /// [OP-10, EFF-5] a window row through a reference two arms bound: each
-/// window's length may have grown, so neither keeps its old length.
+/// window's length may have grown, so neither keeps its old length on every
+/// arm.
 #[test]
 fn a_window_row_through_a_joined_reference_renews_each_windows_length() {
     let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.next), writes(row.len) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";

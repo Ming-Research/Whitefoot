@@ -369,7 +369,7 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
       exact ⟨k, substRow_mem hea (by simpa using hk) hr hx⟩
   · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
       Bool.and_eq_true] at hm
-    obtain ⟨hd, hent⟩ := hm
+    obtain ⟨⟨hd, _⟩, hent⟩ := hm
     obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
     obtain ⟨y, hk', h, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
       (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])

@@ -9,7 +9,9 @@
 //! table does not list may overlap. A condition relates integers only: two
 //! map keys of different classes, or a key beside another step, may overlap
 //! with no condition, since two key sets can hold one key at different
-//! positions. A range's `len` is the difference of the endpoints its
+//! positions. The unknown steps of a loop-carried reference are one place where
+//! both paths take the same ones [REF-1]; beside any other step they may
+//! overlap. A range's `len` is the difference of the endpoints its
 //! formation captured [REF-4], immutable values [OWN-7], so no storage holds
 //! it and no write reaches it.
 
@@ -218,7 +220,9 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
                 Pair::If(Condition::Equal(left, right))
             }
         }
-        (Step::Page(left), Step::Page(right)) | (Step::Key(left), Step::Key(right))
+        (Step::Page(left), Step::Page(right))
+        | (Step::Key(left), Step::Key(right))
+        | (Step::Tail(left), Step::Tail(right))
             if left == right && same(left) =>
         {
             Pair::Same
