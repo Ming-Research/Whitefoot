@@ -236,8 +236,12 @@ part `w` of a window is an entry over the window. -/
 theorem rowPath_part {path : RowPath} {p : RPlace Ty} {t : Ty} {w : WinPart} {n : Nat}
     (h : path.place = (p.extend [.part t w]).take n) (len : n ≤ (p.extend [.part t w]).steps.length) :
     n ≤ p.steps.length ∧ path.place = p.take n := by
-  have steps : (path.place (Ty := Ty)).steps = (p.steps ++ [StepR.part t w]).take n := congrArg RPlace.steps h
-  have root : (path.place (Ty := Ty)).root = p.root := congrArg RPlace.root h
+  have steps : (path.place (Ty := Ty)).steps = (p.steps ++ [StepR.part t w]).take n := by
+    have eq := congrArg RPlace.steps h
+    exact eq
+  have root : (path.place (Ty := Ty)).root = p.root := by
+    have eq := congrArg RPlace.root h
+    exact eq
   have short : n ≤ p.steps.length := by
     by_cases short : n ≤ p.steps.length
     · exact short
