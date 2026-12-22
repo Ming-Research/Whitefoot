@@ -471,17 +471,24 @@ fn probe_status(toolchain: &Toolchain, status: std::process::ExitStatus) -> io::
 /// without optimizing it (`-fverify-intermediate-code`). Whether compiling a
 /// module runs the verifier depends on how that clang was built, so this asks
 /// for it. The module is written into `directory` as `<name>.ll`.
-#[cfg(test)]
+///
+/// This is the one place a test's LLVM verification names clang's arguments:
+/// the backend tests and the conformance walk both call it.
+///
+/// # Errors
+///
+/// Returns the failure to resolve the toolchain, write the module or start
+/// clang. A module the verifier refuses is an unsuccessful output.
 #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-pub(crate) fn verify_llvm(
+pub fn verify_llvm(
     directory: &Path,
     name: &str,
     module: &str,
 ) -> io::Result<std::process::Output> {
     let input = directory.join(format!("{name}.ll"));
-    fs::write(&input, module).expect("write verification module");
+    fs::write(&input, module)?;
     resolved_toolchain()
-        .expect("resolved toolchain")
+        .map_err(io::Error::other)?
         .command()
         .args([
             "-x",
