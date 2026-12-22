@@ -7348,6 +7348,24 @@ That commit is on no branch. It showed the following.
   compare with `type6Inventory` and `moduleStaged` on the whole program.
 * No conformance verdict and no other fixture changed its result.
 
+That trial left 58 lines in 15 other fixtures reading `moduleStaged`,
+most of them to state what a rule reports. Before the switch that list
+was what `chapter6Judgments` filtered. After it no verdict reads the
+list, and `ModuleReportSources` transfers only a passing verdict, so
+nothing tied those guards to the judgments on a rejected program. A
+second trial, `3baf03783`, read them, and three guards on TYPE-6's
+reports, from the judgments in use. The whole `proof` check passed with
+every expected report unchanged
+([run 51072420306](https://github.com/Ming-Research/Whitefoot/actions/runs/51072420306/job/157696179635)).
+A control on top of it, `b52df1ddc`, cut each judgment's list to its
+first report. Every module under `proof/Whitefoot` still built,
+`ModuleInputCompose.lean` included, so the theorems do not see the
+loss. Of the 22 failing checks, 13 are ones the second trial moved: 6 in
+`BindingApplicationProbes.lean`, 5 in `Chapter6Testing.lean` and 2 in
+`ConstSources.lean`. The other 9 already read the judgments in use
+([run 51072417738](https://github.com/Ming-Research/Whitefoot/actions/runs/51072417738/job/157696150937)).
+Both commits are on no branch.
+
 #### One record in two module scopes (#1384)
 
 The second obligation above cannot use the file and declaration alone
