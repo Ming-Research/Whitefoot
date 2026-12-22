@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Second readings for item 1747: what puts compare-firn's depth-16 pieces on their lower level, and which client
-load keeps two server CPUs busy on the NUC.
+"""Hardware counts of the Firn server's threads on the two levels of compare-firn's depth-16 pieces (item 1747).
 
 Usage: probe.py IMAGE SCRATCH. Prints a short report to stderr. It runs inside a compare-firn request on a probe
 commit, on the machine the engine has emptied.
 """
-import os, subprocess, sys, threading, time
+import ctypes, os, struct, subprocess, sys, time
 
 image = sys.argv[1]
 HZ = os.sysconf("SC_CLK_TCK")
@@ -52,87 +51,87 @@ def start(cpus):
     raise SystemExit("probe: the server never answered")
 
 
-def switches(pid):
-    total = [0, 0]
-    for task in os.listdir(f"/proc/{pid}/task"):
-        for line in read(f"/proc/{pid}/task/{task}/status").splitlines():
-            if line.startswith("voluntary_ctxt_switches"):
-                total[0] += int(line.split()[1])
-            elif line.startswith("nonvoluntary_ctxt_switches"):
-                total[1] += int(line.split()[1])
+# name: (perf event type, config, exclude bit: 4 is user space, 5 the kernel)
+EVENTS = {"clock": (1, 1, None), "cyc_u": (0, 0, 5), "cyc_k": (0, 0, 4), "ins_u": (0, 1, 5), "ins_k": (0, 1, 4),
+          "l1i": (3, 0x10001, None), "l2": (4, 0x3F24, None), "llc": (0, 3, None), "br": (0, 5, None)}
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def counters(pid):
+    """One counter per event and thread of the server; the threads exist once the server has answered."""
+    opened = []
+    for tid in os.listdir(f"/proc/{pid}/task"):
+        for name, (kind, config, exclude) in EVENTS.items():
+            flags = 1 << 6 | (1 << exclude if exclude else 0)
+            attr = ctypes.create_string_buffer(struct.pack("IIQQQQQ", kind, 64, config, 0, 0, 3, flags), 64)
+            fd = libc.syscall(298, attr, int(tid), -1, -1, 0)
+            if fd < 0:
+                raise SystemExit(f"probe: perf_event_open {name}: {os.strerror(ctypes.get_errno())}")
+            opened.append((name, fd))
+    return opened
+
+
+def sample(opened):
+    return [struct.unpack("QQQ", os.read(fd, 24)) for _, fd in opened]
+
+
+def counted(opened, before, after):
+    total = dict.fromkeys(EVENTS, 0.0)
+    for (name, fd), b, a in zip(opened, before, after):
+        value, enabled, running = (y - x for x, y in zip(b, a))
+        if running:
+            total[name] += value * enabled / running
+        os.close(fd)
     return total
 
 
-def clients(cpus, test, depth, count, connections):
-    began = time.monotonic()
+def clients(cpus, test, depth, count):
     running = {}
     for cpu in cpus:
-        command = ["taskset", "-c", str(cpu), "redis-benchmark", "-p", str(port), "-c", str(connections),
+        command = ["taskset", "-c", str(cpu), "redis-benchmark", "-p", str(port), "-c", "3",
                    "-n", str(count // len(cpus)), "-r", "100000", "-d", "3", "-P", str(depth), "-t", test, "--csv"]
         child = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         running[child.pid] = child
-    done = []
     while running:
-        pid, status, usage = os.wait4(-1, 0)
+        pid, status = os.wait()
         if pid not in running or status:
             raise SystemExit("probe: a redis-benchmark client or the server failed")
         running.pop(pid).returncode = 0
-        done.append((time.monotonic() - began, usage))
-    return time.monotonic() - began, done
 
 
-def run(server_cpus, client_cpus, test, depth, requests, connections):
-    server = start(server_cpus)
-    subprocess.run(["taskset", "-c", str(client_cpus[0]), "redis-benchmark", "-p", str(port), "-c", "3", "-n", "300000",
+def run(test, requests):
+    server = start([1])
+    client_cpus = [2, 6, 3, 7]
+    subprocess.run(["taskset", "-c", "2", "redis-benchmark", "-p", str(port), "-c", "3", "-n", "300000",
                     "-r", "100000", "-d", "3", "-P", "16", "-t", "set", "--csv"], capture_output=True, check=True)
-    clients(client_cpus, test, depth, requests // 5, connections)
-    used_before, switched = ticks(server.pid), switches(server.pid)
-    wall, each = clients(client_cpus, test, depth, requests, connections)
-    used = ticks(server.pid) - used_before
-    switched = [b - a for a, b in zip(switched, switches(server.pid))]
+    clients(client_cpus, test, 16, requests // 5)
+    opened = counters(server.pid)
+    before, began = sample(opened), time.monotonic()
+    clients(client_cpus, test, 16, requests)
+    wall, after = time.monotonic() - began, sample(opened)
+    total = counted(opened, before, after)
     server.kill()
     server.wait()
-    return {"krps": requests / wall / 1000, "srv": used / wall / len(server_cpus), "us": used / requests * 1e6,
-            "cli": max((u.ru_utime + u.ru_stime) / w for w, u in each),
-            "cus": sum(u.ru_utime + u.ru_stime for _, u in each) / requests * 1e6,
-            "cvs": sum(u.ru_nvcsw for _, u in each) / requests * 1000,
-            "civ": sum(u.ru_nivcsw for _, u in each) / requests * 1000,
-            "svs": switched[0] / requests * 1000, "siv": switched[1] / requests * 1000}
-
-
-def mean(rows, key):
-    return sum(r[key] for r in rows) / len(rows)
-
-
+    row = {name: value / requests for name, value in total.items()}
+    row["ghz"] = (total["cyc_u"] + total["cyc_k"]) / total["clock"]
+    row["krps"] = requests / wall / 1000
+    row["srv"] = total["clock"] / 1e9 / wall
+    return row
 
 
 def brief(rows):
     if not rows:
         return "-"
-    return (f"n{len(rows)} krps {mean(rows, 'krps'):.0f} srv {100 * mean(rows, 'srv'):.0f}% us {mean(rows, 'us'):.3f} "
-            f"cli {100 * mean(rows, 'cli'):.0f}% cus {mean(rows, 'cus'):.3f} cvs {mean(rows, 'cvs'):.2f} "
-            f"civ {mean(rows, 'civ'):.3f} svs {mean(rows, 'svs'):.3f} siv {mean(rows, 'siv'):.3f}")
+    means = {key: sum(r[key] for r in rows) / len(rows) for key in rows[0]}
+    return f"n{len(rows)} " + " ".join(
+        f"{key} {means[key]:.3f}" if key in ("ghz", "srv", "llc", "br", "l2", "l1i") else f"{key} {means[key]:.0f}"
+        for key in ("krps", "srv", "ghz", "clock", "cyc_u", "cyc_k", "ins_u", "ins_k", "l1i", "l2", "llc", "br"))
 
 
-def report(label, rows):
-    out(f"{label}: " + " ".join(f"{r['krps']:.0f}" for r in rows))
-    middle = (min(r["krps"] for r in rows) + max(r["krps"] for r in rows)) / 2
-    out(f"{label} low: " + brief([r for r in rows if r["krps"] < middle]))
-    out(f"{label} high: " + brief([r for r in rows if r["krps"] >= middle]))
-
-
-def series(test, depth, server_cpus, client_cpus, connection_counts, runs, requests):
-    results = {c: [] for c in connection_counts}
-    for _ in range(runs):
-        for c in connection_counts:
-            results[c].append(run(server_cpus, client_cpus, test, depth, requests, c))
-    for c, rows in results.items():
-        report(f"{test}-d{depth}-c{len(server_cpus)} conns{c}", rows)
-
-
-one, four = [1], [2, 6, 3, 7]
-series("set", 16, one, four, (3, 16, 50), 24, 3000000)
-series("get", 16, one, four, (3, 50), 14, 3000000)
-series("mset", 16, one, four, (3, 50), 8, 3000000)
-series("set", 1, one, four, (3, 50), 4, 400000)
-series("get", 1, one, four, (3, 50), 4, 400000)
+for test, runs in (("set", 60), ("get", 40)):
+    rows = [run(test, 3000000) for _ in range(runs)]
+    out(f"{test}: " + " ".join(f"{r['krps']:.0f}" for r in rows))
+    lowest, highest = min(r["krps"] for r in rows), max(r["krps"] for r in rows)
+    middle = (lowest + highest) / 2
+    out(f"{test} low: " + brief([r for r in rows if r["krps"] < middle]))
+    out(f"{test} high: " + brief([r for r in rows if r["krps"] >= middle]))
