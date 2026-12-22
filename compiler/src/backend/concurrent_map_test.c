@@ -3388,13 +3388,15 @@ static void tables_held_selection(void) {
     wf__key_set_new(&set, 2);
     wf__key_set_insert(&set, key, counted_key(300, key));
     wf__key_set_insert(&set, key, counted_key(301, key));
-    uint64_t entries[3];
-    wf__table_held_entries(map, &set, entries, NULL);
-    wf_cmap_holding *selected = (wf_cmap_holding *)(uintptr_t)entries[0];
-    uint64_t *first = wf_cmap_hold_slot(selected, entries[1]);
-    uint64_t *second = wf_cmap_hold_slot(selected, entries[1] + 1);
-    if (entries[2] != 2 || first == second || first[0] != 0 || second[0] != 0)
-        fail("in-block set selection had wrong positions or initial values", entries[2], first == second);
+    struct wf_table_selection entries;
+    wf__table_held_entries(map, &set, &entries);
+    uint64_t *first = wf_cmap_hold_slot(entries.base, entries.first);
+    uint64_t *second = wf_cmap_hold_slot(entries.base, entries.first + 1);
+    if (first == second || first[0] != 0 || second[0] != 0)
+        fail("in-block set selection had wrong positions or initial values", entries.first, first == second);
+    if (wf__table_entries_slot(entries.base, entries.first, &set, 0) != first ||
+        wf__table_entries_slot(entries.base, entries.first, &set, 1) != second)
+        fail("a write selection's entry is not its position's slot", 0, 0);
     first[0] = 1;
     first[1] = 99;
     second[0] = 0;
@@ -3468,15 +3470,10 @@ static void tables_read_selection(void) {
                 fail("a read selection lost a present value", slot == NULL, i);
             if (wf__table_held_entry(map, absent, 6, 0) != NULL)
                 fail("an absent read selection returned a cell", 1, i);
-            wf_cmap_holding selection;
-            uint64_t entries[3];
-            wf__table_held_entries(map, &set, entries, &selection);
-            if (entries[1] != 0 || entries[2] != 2)
-                fail("read-only entries have the wrong extent", entries[1], entries[2]);
             for (uint64_t k = 0; k < set.len; k++) {
                 uint64_t length;
                 const unsigned char *key = wf_cmap_key_set_key(&set, k, &length);
-                slot = wf__table_hold_slot((void *)(uintptr_t)entries[0], k);
+                slot = wf__table_entries_slot(map, WF_TABLE_READ_FIRST, &set, k);
                 int found = length == 7 && memcmp(key, present, 7) == 0;
                 if (slot[0] != (uint64_t)found || (found && slot[1] != 7))
                     fail("read-only entries select the wrong slot", slot[0], found);
@@ -3548,8 +3545,8 @@ static int read_hold_child(unsigned kind) {
             wf__key_set_insert(&set, (const unsigned char *)"a", 1);
             wf__key_set_insert(&set, (const unsigned char *)"b", 1);
         }
-        uint64_t entries[3];
-        wf__table_held_entries(map, &set, entries, NULL);
+        struct wf_table_selection entries;
+        wf__table_held_entries(map, &set, &entries);
     }
     wf__table_hold_release(&hold, 0, 4, 0);
     wf_table_entry entry;
@@ -3598,11 +3595,8 @@ static int read_then_write_child(unsigned unused) {
     wf_key_set set;
     wf__key_set_new(&set, 2);
     wf__key_set_insert(&set, (const unsigned char *)"a", 1);
-    wf_cmap_holding selection;
-    uint64_t entries[3];
-    wf__table_held_entries(map, &set, entries, &selection);
-    slot = wf__table_hold_slot((void *)(uintptr_t)entries[0], 0);
-    if (entries[2] != 1 || slot[0] != 1 || slot[1] != 41) return 12;
+    slot = wf__table_entries_slot(map, WF_TABLE_READ_FIRST, &set, 0);
+    if (slot[0] != 1 || slot[1] != 41) return 12;
     wf__key_set_free(set.store);
     wf__table_hold_release(&hold, 0, 8, 0);
     /* The next statement on the key waits for ever if the read left it locked. */
@@ -3616,8 +3610,9 @@ static int read_then_write_child(unsigned unused) {
     if (slot[0] != 1 || slot[1] != 41) return 14;
     wf_key_set none;
     wf__key_set_new(&none, 1);
-    wf__table_held_entries(map, &none, entries, NULL);
-    if (entries[2] != 0) return 15;
+    struct wf_table_selection entries;
+    wf__table_held_entries(map, &none, &entries);
+    if (entries.base != &hold) return 15;
     wf__key_set_free(none.store);
     slot = wf__table_held_entry(map, (const unsigned char *)"b", 1, 1);
     slot[0] = 1; slot[1] = 7;

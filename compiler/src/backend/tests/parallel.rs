@@ -1760,6 +1760,76 @@ fn pair_trailing(n: u64, x: u64, y: u64, m: u64) -> result: u64 pure {
     assert!(first < addition && addition < second, "{dependent}");
 }
 
+/// [SHARE-2, PAR-1] two calls that each read through their own entries
+/// reference overlap, and the one handed out reads the entries its argument
+/// names, whichever thread runs it.
+#[test]
+fn overlapped_calls_read_through_their_own_entries_references() {
+    let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn weigh(entries: &Entries<u8>, rounds: u64) -> result: u64 reads(entries) {
+  let left = rounds;
+  let sum = 0_u64;
+  loop {
+    if left == 0_u64 {
+      break;
+    }
+    set left = left - 1_u64;
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: byte) => {
+          let wide = cvt::<u8, u64>(byte^);
+          set sum = sum +wrap wide;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return sum;
+}
+
+fn both(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u64 reads(m), reads(first), reads(second) {
+  let one = &m^[first^];
+  let two = &m^[second^];
+  let a = weigh(entries: one, rounds: 1000000_u64);
+  let b = weigh(entries: two, rounds: 1000000_u64);
+  let twice = b +wrap b;
+  return a +wrap twice;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  let other = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &other, key: &names[1_u64..2_u64]);
+  let sum = 0_u64;
+  atomic t = &store {
+    set t^[&names[0_u64..1_u64]] = Some<u8>(value: 3_u8);
+    set t^[&names[1_u64..2_u64]] = Some<u8>(value: 5_u8);
+    set sum = both(m: t, first: &keys, second: &other);
+  }
+  if sum == 13000000_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+"#;
+    let module = emit_with_overlap(source);
+    let both = function_body(&module, "@wf_both");
+    assert_eq!(
+        both.matches("call void @wf__par_publish(").count(),
+        1,
+        "{both}"
+    );
+    let directory = test_directory();
+    let (grants, output) = CountedProgram::link(&module, &directory).run(Some("4"));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(grants > 0, "a worker must run a call: {output:?}");
+    std::fs::remove_dir_all(&directory).expect("remove the test directory");
+}
+
 /// A permitted pair whose first member is a borrowed binding is not handed
 /// out, because promoting that binding reads the call's value at its
 /// definition site — between the offer and the join, where the value does not

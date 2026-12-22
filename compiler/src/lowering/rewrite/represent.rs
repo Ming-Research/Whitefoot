@@ -524,8 +524,8 @@ struct Representation<'f, 'c> {
     callbacks: Vec<Option<Callback>>,
     /// Each helper met, until the completing step files it.
     helpers: Vec<PendingHelper>,
-    /// The records of each borrow of the entries a key set names in a held
-    /// map, by the key set's value.
+    /// Each borrow of the entries a key set names in a held map, by the key
+    /// set's value.
     held_entries: HashMap<IrValueId, HeldEntries>,
     /// The indexed families a chunk reaches through its captures.
     families: Vec<Family>,
@@ -987,7 +987,8 @@ impl Representation<'_, '_> {
         }
     }
 
-    /// The address a holder's content is at `state`, and its referent.
+    /// The address or entries a holder's content is at `state`, and its
+    /// referent.
     fn held_address(
         &self,
         root: IrRootId,
@@ -998,10 +999,8 @@ impl Representation<'_, '_> {
             .copied()
             .flatten()
             .ok_or(RewriteFailure::malformed())?;
-        match self.value_type(content)? {
-            IrType::Address(referent) => Ok((content, referent)),
-            _ => Err(RewriteFailure::unsupported("a holder whose path is not an address")),
-        }
+        self.reference_base(content)?
+            .ok_or(RewriteFailure::unsupported("a holder whose path is not an address"))
     }
 
     /// The object and nominal of the atomic target held at `root`.
@@ -2975,20 +2974,21 @@ impl Representation<'_, '_> {
     }
 
     /// The run-time read of `measure` of the run `container` gives, which
-    /// holds `referent`: a `Segments` count heads its block, and every other
+    /// holds `referent`: a `Segments` count heads its block, an entries
+    /// reference carries its own, the one measure they have, and every other
     /// shape keeps it in its descriptor.
     fn runtime_measure(
         measure: crate::semantic::CheckedMeasure,
         referent: IrAddressed,
         container: IrValueId,
     ) -> IrOperation {
-        if matches!(referent, IrAddressed::Segments { .. }) {
-            IrOperation::SegmentsMeasure { segments: container }
-        } else {
-            IrOperation::ContainerMeasure {
+        match referent {
+            IrAddressed::Segments { .. } => IrOperation::SegmentsMeasure { segments: container },
+            IrAddressed::Entries { .. } => IrOperation::EntriesCount { entries: container },
+            _ => IrOperation::ContainerMeasure {
                 measure: lower_measure(measure),
                 container,
-            }
+            },
         }
     }
 
@@ -3341,10 +3341,9 @@ impl Representation<'_, '_> {
                     .entry_values
                     .get(&IrRootKey::Holder(binding))
                     .ok_or(RewriteFailure::unsupported("storage a local reference names"))?;
-                match self.value_type(value)? {
-                    IrType::Address(referent) => Ok(MemoryBase::Incoming(value, referent)),
-                    _ => Err(RewriteFailure::unsupported("a reference parameter not passed as an address")),
-                }
+                self.reference_base(value)?
+                    .map(|(value, referent)| MemoryBase::Incoming(value, referent))
+                    .ok_or(RewriteFailure::unsupported("a reference parameter not passed as an address"))
             }
             IrRootKey::Storage(CheckedPlaceRoot::Constant(constant)) => {
                 let constant = self
@@ -3451,10 +3450,6 @@ impl Representation<'_, '_> {
                 },
                 element(inner)?,
             ),
-            // [SHARE-2] one entry of the entries a key-set binding names.
-            (IrStep::Index { offset, .. }, IrAddressed::Entries { element: inner }) => {
-                (IrPlaceStep::EntriesElement { offset }, element(inner)?)
-            }
             // [MSR-1, MSR-2] a measure's cell: its descriptor word, or the
             // immutable storage of a constant the type fixes.
             (IrStep::Measure(measure), referent) => {
@@ -3503,26 +3498,22 @@ impl Representation<'_, '_> {
                     if self.map_entry(map).is_some() && self.held_entries.contains_key(offset) =>
                 {
                     let held = *self.held_entries.get(offset).ok_or(RewriteFailure::malformed())?;
-                    self.entries_referent(held)?.0
+                    IrAddressed::Entries {
+                        element: self.entries_element(held)?,
+                    }
                 }
                 (IrStep::Index { .. }, IrAddressed::Nominal(map)) if self.map_entry(map).is_some() => {
                     self.map_entry(map).and_then(IrAddressed::of).ok_or(RewriteFailure::malformed())?
+                }
+                // [SHARE-2] an entry, and the count of the entries.
+                (IrStep::Index { .. }, IrAddressed::Entries { element }) => self.entry_referent(element)?,
+                (IrStep::Measure(measure), IrAddressed::Entries { .. }) => {
+                    self.projection(IrAddressed::KeySet, IrStep::Measure(*measure))?.1
                 }
                 _ => self.projection(referent, *step)?.1,
             };
         }
         Ok(referent)
-    }
-
-    /// What a borrow of held entries addresses, and their element.
-    fn entries_referent(&self, held: HeldEntries) -> Result<(IrAddressed, crate::IrElement), RewriteFailure> {
-        match lowered(held.ty, &self.function.analysis.types, self.context)? {
-            IrType::Entries { element } => Ok((
-                IrAddressed::of(IrType::Entries { element }).ok_or(RewriteFailure::malformed())?,
-                element,
-            )),
-            _ => Err(RewriteFailure::unsupported("the entries of a key set a map holds")),
-        }
     }
 
     /// The instructions that evaluate `place`'s subscript offsets and range
@@ -3609,6 +3600,8 @@ impl Representation<'_, '_> {
 
     /// Projects `steps` as [`Self::project_steps`] does, for an access that
     /// writes when `write`: a map's entry is reached for writing or reading.
+    /// An `address` that names entries [`Self::reference_base`] gave is their
+    /// reference, and so is the result of a path that ends at entries.
     fn project_access(
         &mut self,
         out: &mut Output,
@@ -3629,20 +3622,7 @@ impl Representation<'_, '_> {
                 && let Some(entry) = self.map_entry(map)
             {
                 if let Some(held) = self.held_entries.get(offset).copied() {
-                    let (entries, element) = self.entries_referent(held)?;
-                    let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
-                    address = self.define(
-                        out,
-                        IrType::Address(entries),
-                        IrOperation::TableHeldEntries {
-                            table,
-                            set: *offset,
-                            record: held.record,
-                            read_record: held.read_record,
-                            element,
-                        },
-                    )?;
-                    referent = entries;
+                    (address, referent) = self.hold_entries(out, map, address, *offset, held)?;
                     continue;
                 }
                 let entry = IrAddressed::of(entry).ok_or(RewriteFailure::malformed())?;
@@ -3662,6 +3642,12 @@ impl Representation<'_, '_> {
                 )?;
                 referent = entry;
                 continue;
+            }
+            if let IrAddressed::Entries { element } = referent {
+                (address, referent) = self.below_entries(out, address, element, *step)?;
+                if matches!(step, IrStep::Index { .. }) {
+                    continue;
+                }
             }
             let (projection, next) = self.projection(referent, *step)?;
             address = self.define(

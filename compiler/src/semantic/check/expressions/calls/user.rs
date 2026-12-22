@@ -368,6 +368,7 @@ impl<'unit> Checker<'_, 'unit> {
         // name, in parameter order; none for an argument the callee only reads
         // or takes by value.
         let mut actual_admissions: Vec<Vec<WriteAdmission>> = Vec::with_capacity(fields.len());
+        let mut actual_anchors: Vec<ResolvedPlace> = Vec::new();
         let mut actual_captures = Vec::with_capacity(fields.len());
         let mut actual_modes = Vec::with_capacity(fields.len());
         let call = self.types.declarations.tree.path(node)?.clone();
@@ -542,6 +543,9 @@ impl<'unit> Checker<'_, 'unit> {
             )?);
             argument_nodes.push(self.types.declarations.tree.path(atom)?.clone());
             argument_atoms.push(atom);
+            if let Some(reference) = &argument.reference {
+                actual_anchors.extend(reference.anchors.iter().cloned());
+            }
 
             actual_paths.push(paths);
             actual_admissions.push(admissions);
@@ -592,6 +596,7 @@ impl<'unit> Checker<'_, 'unit> {
                 function,
                 bindings,
                 &actual_paths,
+                &actual_anchors,
                 &actual_modes,
             )?;
         // [EFF-5] substitute, compare pairwise, then project the surviving

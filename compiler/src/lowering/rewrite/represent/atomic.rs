@@ -6,11 +6,11 @@ use super::{
     Capture, CaptureSource, ChunkSignature, Deferred, HelperKind, Output, PendingHelper, Representation, RewriteFailure, lowered,
     represent,
 };
-use crate::lowering::rewrite::expand::Layout;
+use crate::lowering::rewrite::expand::{HeldEntries, Layout};
 use crate::{
     IrAddressed, IrAtomicStep, IrConstant, IrDrop, IrDropSubject, IrInstruction, IrNominalId,
-    IrNominalKind, IrOperation, IrRecord, IrRootId, IrShared, IrTableTake, IrType, IrValueId,
-    IrWakeTest,
+    IrNominalKind, IrOperation, IrRecord, IrRootId, IrShared, IrStep, IrTableTake, IrType,
+    IrValueId, IrWakeTest,
 };
 
 const U64: IrType = IrType::Integer {
@@ -26,8 +26,6 @@ pub(super) struct Table {
     /// The table, read from the target's state.
     table: IrValueId,
     take: IrTableTake,
-    /// The entries record a key-set target's binding names.
-    entries: Option<IrValueId>,
 }
 
 /// A map target's state address, kept from its hold for its table step,
@@ -157,20 +155,9 @@ impl Representation<'_, '_> {
             let key = self.resolve(*key);
             self.define(out, U64, IrOperation::TableHoldKey { record, key })?;
         }
-        if let Some((set, _)) = set {
+        if let Some(set) = set {
             let set = self.resolve(*set);
-            let entries = table.entries.ok_or(RewriteFailure::malformed())?;
-            let position = self.define(out, U64, IrOperation::TableHoldKeys { record, set })?;
-            self.define(
-                out,
-                IrType::Unit,
-                IrOperation::EntriesFill {
-                    entries,
-                    hold: record,
-                    position,
-                    set,
-                },
-            )?;
+            self.define(out, U64, IrOperation::TableHoldKeys { record, set })?;
         }
         if *whole {
             self.define(out, IrType::Unit, IrOperation::TableHoldWhole { record })?;
@@ -438,8 +425,10 @@ impl Representation<'_, '_> {
                     .collect::<Result<Vec<_>, _>>()?;
                 out.push(IrInstruction::Drops(drops));
             }
-            // A map target's table, read from its state, and a key set's
-            // entries record, its binding's content.
+            // A map target's table, read from its state, and a key set
+            // target's entries, its binding's content: the statement reads
+            // its key set when it begins, and its hold takes the set's keys
+            // alone.
             IrAtomicStep::Table { root, take } => {
                 let mut map_state = self.map_states.remove(&root).ok_or(RewriteFailure::malformed())?;
                 let IrType::Address(referent @ IrAddressed::Nominal(map)) = self.value_type(map_state.state)? else {
@@ -455,7 +444,7 @@ impl Representation<'_, '_> {
                 )?;
                 let key = match &take {
                     IrTableTake::Entry { key, .. } | IrTableTake::Hold { key: Some(key), .. } => Some(*key),
-                    IrTableTake::Hold { set, .. } => set.map(|(set, _)| set),
+                    IrTableTake::Hold { set, .. } => *set,
                 };
                 if let Some(key) = key {
                     Self::put_offset(out, &mut map_state.key, key);
@@ -463,39 +452,30 @@ impl Representation<'_, '_> {
                 if !Self::all_put(&map_state.key) {
                     return Err(RewriteFailure::malformed());
                 }
-                let entries = match &take {
-                    IrTableTake::Hold {
-                        set: Some((_, record)),
-                        ..
-                    } => {
-                        let checked = self.function.analysis.roots[root.index()].ty;
-                        let IrType::Entries { element } =
-                            lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?
-                        else {
-                            return Err(RewriteFailure::malformed());
-                        };
-                        self.define_as(
-                            out,
-                            map_state.content,
-                            IrType::Address(IrAddressed::Entries { element }),
-                            IrOperation::EntriesRecord {
-                                record: *record,
-                                element,
-                            },
-                        )?;
-                        Some(map_state.content)
-                    }
-                    _ => None,
-                };
-                self.tables.insert(
-                    root,
-                    Table {
-                        map,
-                        table,
-                        take,
-                        entries,
-                    },
-                );
+                if let IrTableTake::Hold {
+                    record,
+                    set: Some(set),
+                    ..
+                } = &take
+                {
+                    let checked = self.function.analysis.roots[root.index()].ty;
+                    let IrType::Entries { element } =
+                        lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?
+                    else {
+                        return Err(RewriteFailure::malformed());
+                    };
+                    self.define_as(
+                        out,
+                        map_state.content,
+                        IrType::EntriesReference { element },
+                        IrOperation::EntriesOfHold {
+                            hold: *record,
+                            set: self.resolve(*set),
+                            element,
+                        },
+                    )?;
+                }
+                self.tables.insert(root, Table { map, table, take });
             }
             // [SHARE-2] the entry a map entry target names, as the
             // statement reaches it: through its lock, or through its hold's
@@ -526,6 +506,90 @@ impl Representation<'_, '_> {
             }
         }
         Ok(())
+    }
+}
+
+/// References to the entries a key set names in a map [SHARE-2].
+impl Representation<'_, '_> {
+    /// What a place below the reference `value` starts from: the address it
+    /// is and what that holds, or the entries it names [SHARE-2].
+    pub(super) fn reference_base(&self, value: IrValueId) -> Result<Option<(IrValueId, IrAddressed)>, RewriteFailure> {
+        Ok(match self.value_type(value)? {
+            IrType::Address(referent) => Some((value, referent)),
+            IrType::EntriesReference { element } => Some((value, IrAddressed::Entries { element })),
+            _ => None,
+        })
+    }
+
+    /// The element of the entries a borrow of held entries names.
+    pub(super) fn entries_element(&self, held: HeldEntries) -> Result<crate::IrElement, RewriteFailure> {
+        match lowered(held.ty, &self.function.analysis.types, self.context)? {
+            IrType::Entries { element } => Ok(element),
+            _ => Err(RewriteFailure::unsupported("the entries of a key set a map holds")),
+        }
+    }
+
+    /// What one of the entries of element `element` holds.
+    pub(super) fn entry_referent(&self, element: crate::IrElement) -> Result<IrAddressed, RewriteFailure> {
+        self.context
+            .elements
+            .get(element.index())
+            .copied()
+            .and_then(IrAddressed::of)
+            .ok_or(RewriteFailure::malformed())
+    }
+
+    /// The reference a borrow of the entries `set` names gives, in the map
+    /// `map` whose state is at `address` and whose statement holds it whole.
+    pub(super) fn hold_entries(
+        &mut self,
+        out: &mut Output,
+        map: IrNominalId,
+        address: IrValueId,
+        set: IrValueId,
+        held: HeldEntries,
+    ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        let element = self.entries_element(held)?;
+        let table = self.define(
+            out,
+            IrType::Nominal(map),
+            IrOperation::Load {
+                address,
+                referent: IrAddressed::Nominal(map),
+            },
+        )?;
+        let entries = self.define(
+            out,
+            IrType::EntriesReference { element },
+            IrOperation::TableHeldEntries {
+                table,
+                set,
+                write: held.write,
+                element,
+            },
+        )?;
+        Ok((entries, IrAddressed::Entries { element }))
+    }
+
+    /// Where `step` leads from the entries the reference `entries` names, of
+    /// element `element`: to one of them [OP-4], or, for their length, to
+    /// the key set they follow, whose own length it is.
+    pub(super) fn below_entries(
+        &mut self,
+        out: &mut Output,
+        entries: IrValueId,
+        element: crate::IrElement,
+        step: IrStep,
+    ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        let (referent, operation) = match step {
+            IrStep::Index { offset, .. } => (
+                self.entry_referent(element)?,
+                IrOperation::EntriesSlot { entries, offset },
+            ),
+            IrStep::Measure(_) => (IrAddressed::KeySet, IrOperation::EntriesSet { entries }),
+            _ => return Err(RewriteFailure::malformed()),
+        };
+        Ok((self.define(out, IrType::Address(referent), operation)?, referent))
     }
 }
 

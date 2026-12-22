@@ -627,7 +627,7 @@ struct BodyChecker {
     /// the function driver clears this scratch state on every retry.
     deferred_loop_reference_uses: Vec<references::DeferredLoopReferenceUse>,
     loop_reference_summaries:
-        HashMap<references::LoopReferenceToken, references::LoopReferenceSummary>,
+        HashMap<references::LoopReferenceToken, references::LoopHolderSummary>,
     /// [REF-1] the positions the captured values of `loop_reference_summaries`
     /// are identified by, kept with them across the function's retries.
     loop_header_positions: super::places::HeaderPositions,

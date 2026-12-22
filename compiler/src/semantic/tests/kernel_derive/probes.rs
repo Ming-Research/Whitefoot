@@ -738,3 +738,40 @@ fn a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doub
 fn a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("q-steps", steps);
 }
+
+/// `k` branches that each exchange two references, a write through one of
+/// them, and a goal on a place either may name.
+fn exchanged_references(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("n: u64", &[]);
+    for line in ["let a = 1_u64;", "let b = 2_u64;", "let q = &a;", "let r = &b;"] {
+        probe.line(1, line);
+    }
+    for step in 0..k {
+        probe.line(1, &format!("let t{step} = q;"));
+        probe.line(1, &format!("if n > {step}_u64 {{"));
+        probe.line(2, "set q = r;");
+        probe.line(2, &format!("set r = t{step};"));
+        probe.line(1, "}");
+    }
+    probe.line(1, "set q^ = 5_u64;");
+    probe.call(1, "at_least", "a", "1_u64");
+    probe.finish()
+}
+
+/// [DER-1, STATE-3] a write through a reference that repeated joins give one
+/// of two places is proved with splits that grow with the joins, not with
+/// the paths through them.
+#[test]
+fn a_write_through_repeatedly_joined_references_splits_with_the_joins() {
+    let splits = [4, 8].map(|k| {
+        let (source, _) = exchanged_references(k);
+        let walked = judged(&source, Shortcuts::Off);
+        assert!(
+            walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
+            "at {k}: {:?}",
+            walked.invariants
+        );
+        walked.work.splits
+    });
+    assert!(splits[1] <= 4 * splits[0].max(1), "splits at 4 and 8 exchanges: {splits:?}");
+}
