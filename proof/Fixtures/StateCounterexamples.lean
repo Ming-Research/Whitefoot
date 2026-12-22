@@ -2220,6 +2220,63 @@ def v (own : Option Held) : SValuation :=
 
 end StoredReference
 
+/-! ## HeaderCoversEveryIteration: a join a fact's condition names and the state does not record
+
+`TookKept` keeps the input of each join the entering state records. A fact's
+condition may name a join it does not record: the fact holds of no arrival
+that took another input or none, and a later arrival that took the named
+input is asked it. -/
+
+namespace UnrecordedChoice
+
+def entering : Cx := ({} : Cx).addFact "never" [⟨"K", 0⟩] (.rel falsumRel) .branch
+def h : HeaderInfo := { name := "L", writes := [] }
+def hdr : Cx := header cx never entering h
+def a0 : ArrivalAt cx := arriveCx []
+def a1 : ArrivalAt cx := arriveCx [] [("K", 0)]
+
+#guard entering.WellFormed && h.formedIn entering [({} : Cx)] && entering.namesJoin "K"
+#guard covers entering a0 (val a0 []) && covers ({} : Cx) a1 (val a1 [])
+#guard tookKept entering a0 a1
+#guard factBad hdr a1 (val a1 [])
+
+end UnrecordedChoice
+
+/-! ## HeaderCoversEveryIteration: a counted loop's endpoints that are no integers of one type
+
+`HeaderInfo.formedIn` asks of a counted loop's endpoints only that they are
+names in scope. Endpoints that hold pairs make the binder's fact a
+comparison with no truth value. A lower endpoint of a narrower type than the
+upper one gives the binder that narrower type, which a later value of the
+binder leaves. -/
+
+namespace EndpointTypes
+
+def h : HeaderInfo := Binder.h
+def pairs : Cx := stateAtEntry cx (sigOf [("lo", T.pair, false), ("hi", T.pair, false)])
+def p : Owned := pairV 1 2 3
+def aP : ArrivalAt cx := arriveCx [("lo", .owned p), ("hi", .owned p), ("i", .owned p)]
+def vP : SValuation := val aP [("entry lo", p), ("entry hi", p)] [("L i value", .owned p)]
+
+#guard pairs.WellFormed && h.formedIn pairs [pairs]
+#guard covers pairs aP vP
+#guard factBad (header cx never pairs h) aP vP
+
+def b (z : Int) : Owned := .int 8 false z
+def mixed : Cx := stateAtEntry cx (sigOf [("lo", u8, false), ("hi", u64, false)])
+def at_ (z : Int) : ArrivalAt cx :=
+  { arriveCx [("lo", .owned (b 255)), ("hi", o 300), ("i", .owned (b z)), ("i next", .owned (b z))] with
+    entry := storeOf [("lo", .owned (b 255)), ("hi", o 300)] }
+def vM (z : Int) : SValuation :=
+  val (at_ z) [("entry lo", b 255), ("entry hi", u 300)] [("L i value", .owned (b z))]
+
+#guard mixed.WellFormed && h.formedIn mixed [mixed]
+#guard covers mixed (at_ 255) (vM 255) && covers (header cx never mixed h) (at_ 255) (vM 255)
+#guard covers mixed (at_ 256) (vM 256) && nextBinder mixed h (at_ 255) (at_ 256)
+#guard contentBad (header cx never mixed h) (at_ 256) (vM 256)
+
+end EndpointTypes
+
 /-! ## The overlay's agreement of observations: the tag of an overlaid element sequence
 
 At a type whose slots are its own parts, the overlay by an index takes the
