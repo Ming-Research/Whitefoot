@@ -21,6 +21,12 @@ proofs", says what it proves and what it may take.
   (`addMapped_covers`, `foldl_covers`).
 - The inputs `valuesFor` allocates are fresh (`TransfersExtend`), so the
   valuation can supply them (`prepare_inputs`).
+- The roots cover the arrival under the valuation that gives each parameter
+  what its place holds and each referent root what the parameter's capture
+  holds (`entryRoots_covered`); the caller's argument comparison types the
+  observations of a referent the signature names (`compared_typed`). The
+  reads of the clauses are available by `EntryArrival`, and each reaches its
+  referent by the parameter's one path (`entryRoots_sources`).
 -/
 
 namespace Kernel
@@ -29,24 +35,6 @@ namespace StateProof
 variable {σ : StateSetting}
 
 /-! ## The entry state's parts -/
-
-/-- The type invariants the entry state adds, as `stateAtEntry` gives them. -/
-def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
-  let ctx := { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }
-  let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)
-  invs.filterMap fun (x, c, _) =>
-    let (binder, s) := σ.carriedClause c
-    let isRef := sig.params.any fun (y, _, r) => y == x && r
-    let s := s.substMany [(binder, if isRef then Term.deref (.name x) else .name x)]
-    if (statedFailure σ.toRelSetting ctx .requirement s).isNone then some s else none
-
-/-- The clauses the entry state adds as facts. -/
-def entryClauses (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
-  sig.contract.requires ++ entryInvariants σ sig
-
-/-- The reads the entry state requests. -/
-def entryUses (σ : StateSetting) (sig : EntrySig σ) : List ReadUse :=
-  (entryClauses σ sig).flatMap Stated.readUses
 
 /-- The names the entry state maps. -/
 def entryNames (σ : StateSetting) (sig : EntrySig σ) : List String :=
@@ -107,6 +95,49 @@ theorem any_ref_eq {σ' : StateSetting} (ps : List (String × σ'.Ty × Bool)) (
         exact List.mem_map.2 ⟨(x, ty, r), h, rfl⟩
       rw [hne, Bool.false_and, Bool.false_or]
       exact ih hn.2 h
+
+/-- Elements a map keeps apart are one where it gives them one value. -/
+theorem eq_of_name {α β : Type} (f : α → β) : ∀ (l : List α), l.Pairwise (fun p q => f p ≠ f q) →
+    ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
+  | [], _, a, ha, _, _, _ => by simp at ha
+  | c :: l, hp, a, ha, b, hb, he => by
+    rw [List.pairwise_cons] at hp
+    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
+    · rw [ha, hb]
+    · exact absurd (by rw [← ha]; exact he) (hp.1 b hb)
+    · exact absurd (by rw [← hb]; exact he.symm) (hp.1 a ha)
+    · exact eq_of_name f l hp.2 a ha b hb he
+
+/-- Where a map over a list succeeds, it does at each element. -/
+theorem some_of_mapM {α β : Type} {f : α → Option β} : ∀ (l : List α) {r : List β}, l.mapM f = some r →
+    ∀ a ∈ l, ∃ b, f a = some b
+  | [], _, _, _, h => by simp at h
+  | c :: l, r, hr, a, h => by
+    rw [List.mapM_cons] at hr
+    cases hc : f c with
+    | none => simp [hc] at hr
+    | some b =>
+      cases hl : l.mapM f with
+      | none => simp [hc, hl] at hr
+      | some bs =>
+        rcases List.mem_cons.1 h with h | h
+        · exact ⟨b, by rw [h]; exact hc⟩
+        · exact some_of_mapM l hl a h
+
+/-- What a computation that succeeds guards holds. -/
+theorem of_guard {p : Prop} [Decidable p] {β : Type} {g : Unit → Option β} {b : β}
+    (h : (guard p >>= g : Option β) = some b) : p := by
+  by_cases hp : p
+  · exact hp
+  · unfold guard at h
+    rw [ite_eq_right hp] at h
+    have h' : (none : Option β) = some b := h
+    cases h'
+
+theorem two_le_length {α : Type} {a b : α} : ∀ {l : List α}, a ∈ l → b ∈ l → a ≠ b → 2 ≤ l.length
+  | [], h, _, _ => by simp at h
+  | [c], ha, hb, hne => absurd ((List.mem_singleton.1 ha).trans (List.mem_singleton.1 hb).symm) hne
+  | _ :: _ :: _, _, _, _ => by simp
 
 /-! ## Coverage as facts are added -/
 
@@ -218,7 +249,7 @@ the entry frame. -/
 theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a) :
     ∀ s ∈ entryClauses σ sig, (∃ ctx, MapSource σ.toRelSetting ctx .requirement s) ∧
       Holds σ.toRelSetting (entryFrame σ sig a) s := by
-  obtain ⟨hf, -, -, -, -, hreq, hinv⟩ := ha
+  obtain ⟨hf, -, -, -, -, hreq, hinv, -⟩ := ha
   unfold EntrySig.formed at hf
   simp only [Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨hA, hB⟩, -⟩, hD⟩, -⟩, -⟩, -⟩, -⟩ := hf
@@ -444,7 +475,7 @@ theorem addValue_shape (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) (
     ∃ F, st.addValue name v ty = { st with nodes := ⟨name, .val v, ty⟩ :: st.nodes, facts := F } ∧
       ∀ f ∈ F, f ∈ st.facts ∨ TypeFactOf σ name ty f := by
   unfold State.addValue
-  rw [if_neg (by rw [h]; decide), addNode_fresh st name _ ty h]
+  rw [ite_eq_right (by rw [h]; decide), addNode_fresh st name _ ty h]
   exact addTypeFacts_shape _ name name ty
 
 theorem entryStep_val (sig : EntrySig σ) (st : State σ) (x : String) (ty : σ.Ty)
@@ -839,6 +870,85 @@ theorem entryRoots_rootVer {sig : EntrySig σ} (hf : sig.formed = true) :
     ∀ r ver, (entryRoots σ sig).rootVer r = some ver →
       ver = entryVerName r ∧ (entryRoots σ sig).isVer ver = true :=
   fun _ _ h => entryRoots_root_mem hf (mem_of_lookup _ h)
+
+theorem entryRoots_names_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (entryRoots σ sig).names.lookup x = some x := by
+  have sh := entryRoots_shape hf
+  rw [sh.names]
+  refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), List.mem_reverse.2 hp, rfl⟩) ?_
+  intro e he hex
+  obtain ⟨q, -, rfl⟩ := List.mem_map.1 he
+  exact hex
+
+theorem entryRoots_root_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (x, entryVerName x) ∈ (entryRoots σ sig).roots := by
+  have sh := entryRoots_shape hf
+  rw [sh.roots]
+  refine List.mem_flatMap.2 ⟨(x, ty, r), List.mem_reverse.2 hp, ?_⟩
+  cases r <;> simp [paramRoots]
+
+theorem entryRoots_rootVer_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (entryRoots σ sig).rootVer x = some (entryVerName x) := by
+  have sh := entryRoots_shape hf
+  have h2 := (params_apart hf).2.1
+  unfold State.rootVer
+  refine lookup_of_unique _ (entryRoots_root_param hf hp) ?_
+  intro e he hex
+  rw [sh.roots] at he
+  obtain ⟨⟨x', ty', r'⟩, hq, he⟩ := List.mem_flatMap.1 he
+  cases r' <;> simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false] at he
+  · subst he
+    simp only at hex ⊢
+    rw [hex]
+  · rcases he with he | he <;> subst he <;> simp only at hex ⊢
+    · rw [hex]
+    · exact absurd hex.symm (h2 _ hp _ (List.mem_reverse.1 hq) rfl)
+
+/-- A reference parameter's referent root is at its entry version. -/
+theorem entryRoots_rootVer_ref {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    (hp : (x, ty, true) ∈ sig.params) :
+    (entryRoots σ sig).rootVer (referentName x) = some (entryVerName (referentName x)) := by
+  unfold State.rootVer
+  refine lookup_of_unique _ (entryRoots_root_mem_ref hf hp) ?_
+  intro e he hex
+  obtain ⟨r, ver⟩ := e
+  have hv := (entryRoots_root_mem hf he).1
+  have hr : r = referentName x := hex
+  rw [hr] at hv
+  exact hv
+
+/-- A referent root is a formal, known by the reads the signature names. -/
+theorem entry_formal {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    (hp : (x, ty, true) ∈ sig.params) :
+    (referentName x, formalReads σ sig x) ∈ (entryRoots σ sig).known ∧
+      (entryRoots σ sig).formal? (referentName x) = some (formalReads σ sig x) := by
+  have sh := entryRoots_shape hf
+  obtain ⟨-, h2, -⟩ := params_apart hf
+  have hmem : (referentName x, formalReads σ sig x) ∈ (entryRoots σ sig).known := by
+    rw [sh.known]
+    exact List.mem_map.2 ⟨(x, ty, true), List.mem_filter.2 ⟨List.mem_reverse.2 hp, rfl⟩, rfl⟩
+  have hne : (entryRoots σ sig).known.isEmpty = false := by
+    cases hk : (entryRoots σ sig).known with
+    | nil =>
+      rw [hk] at hmem
+      simp at hmem
+    | cons _ _ => rfl
+  have hnames : (entryRoots σ sig).names.any (·.2 == referentName x) = false := by
+    rw [sh.names, List.any_eq_false]
+    intro e he heq
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.1 he
+    exact h2 q (List.mem_reverse.1 hq) _ hp rfl (beq_iff_eq.1 heq)
+  refine ⟨hmem, ?_⟩
+  unfold State.formal?
+  rw [hne, hnames]
+  show (entryRoots σ sig).known.lookup (referentName x) = _
+  refine lookup_of_unique _ hmem ?_
+  intro e he hex
+  rw [sh.known] at he
+  obtain ⟨q, -, rfl⟩ := List.mem_map.1 he
+  have hq : q.1 = x := referentName_inj hex
+  show formalReads σ sig q.1 = _
+  rw [hq]
 
 /-! ## The entry's roots are well formed -/
 
@@ -1288,14 +1398,15 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
         have hv1 : contentValue (evalAll σ (entryValuation σ sig a) (entryRoots σ sig))
             (entryVerName (referentName x)) = some w := by
           simp [contentValue, hc1]
-        simp [hq, hv1, hty1, walkPath, entryValuation]
-      | owned w => simp [captureTyped, hm] at hct
+        have hpq : (entryValuation σ sig a).place (referentName x) = some q := hq
+        simp [hpq, hv1, hty1, walkPath]
+      | owned w => simp [captureTyped] at hct
       | range b es => simp [captureTyped, hm] at hct
     | some m =>
       cases h with
       | range b es =>
         simp [entryValuation, entryOwn_ref hf hp hpl hh]
-      | owned w => simp [captureTyped, hm] at hct
+      | owned w => simp [captureTyped] at hct
       | ref q' => simp [captureTyped, hm] at hct
   rw [hnc]
   simp [Option.filter, inTypeRange_of_typedHeld hty]
@@ -1333,13 +1444,207 @@ theorem entry_param_content (hl : StateLaws σ) {sig : EntrySig σ} {a : Arrival
     show contentIn _ ("&" ++ x) = _
     exact entry_amp_content hl hf hp hrty hpl hh hq hct hty
 
-/-- A referent root agrees with its formal snapshot. -/
+/-- The name of the entry frame's root a parameter gives. -/
+theorem entryFrame_name {sig : EntrySig σ} {a : ArrivalAt σ} {b : RootEntry σ.toRelSetting}
+    (hb : b ∈ (entryFrame σ sig a).roots) : ∃ q ∈ sig.params, b.name = q.1 ∧
+      ∃ p, a.place q.1 = some p ∧ a.store.get? p = some b.held ∧ b.root = p.root ∧ b.ty = q.2.1 := by
+  obtain ⟨⟨x, ty, r⟩, hq, hF⟩ := List.mem_filterMap.1 hb
+  simp only at hF
+  split at hF
+  · rename_i p hp
+    obtain ⟨h, hh, rfl⟩ := Option.map_eq_some_iff.1 hF
+    exact ⟨_, hq, rfl, p, hp, hh, rfl, rfl⟩
+  · cases hF
+
+/-- A parameter's root in the entry frame holds what its place holds. -/
+theorem entryFrame_lookup {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = true) {x : String}
+    {ty : σ.Ty} {r : Bool} {pl : Place} {h : Held} (hp : (x, ty, r) ∈ sig.params) (hpl : a.place x = some pl)
+    (hh : a.store.get? pl = some h) :
+    (entryFrame σ sig a).lookup x = some { name := x, root := pl.root, held := h, ty } := by
+  have h1 := (params_apart hf).1
+  unfold RelFrame.lookup
+  refine find_name_of_unique RootEntry.name _ ?_ ?_ rfl
+  · refine List.mem_filterMap.2 ⟨(x, ty, r), hp, ?_⟩
+    simp [hpl, hh]
+  · intro b hb hbn
+    obtain ⟨q, hq, hbq, p', hp', hh', hroot, hty⟩ := entryFrame_name hb
+    have hqe := eq_of_name (·.1) sig.params h1 q hq (x, ty, r) hp (hbq.symm.trans hbn)
+    subst hqe
+    rw [hpl] at hp'
+    cases hp'
+    rw [hh] at hh'
+    cases b
+    simp only at hbq hh' hroot hty ⊢
+    rw [hbq, ← Option.some.inj hh', hroot, hty]
+
+/-! ## The observations of a referent at entry -/
+
+/-- The argument comparison of an entry arrival types every observation the
+signature's rows and clauses make of a reference parameter's referent, at
+the positions the arguments fix. -/
+theorem compared_typed {sig : EntrySig σ} {a : ArrivalAt σ} {x : String} {ty rty : σ.Ty} {rt : Root} {h : Held}
+    (hc : comparedApart σ sig a.entry (entryFrame σ sig a).roots = true)
+    (hk : (referentName x, formalReads σ sig x) ∈ (entryRoots σ sig).known)
+    (hlk : (entryFrame σ sig a).lookup x = some { name := x, root := rt, held := h, ty })
+    (hrty : σ.referent ty = some rty) :
+    let d := formalReads σ sig x
+    let eval := frozenIndex (entryRoots σ sig) a.entry
+      ((entryFrame σ sig a).roots.map fun e => (entryVerName e.name, some e.held)) d
+    let see := fun path => observePath σ (fun y => eval (.name y)) path [] rty (captureContents a.entry h)
+      (match h with | .range .. => true | _ => false)
+    (∀ row ∈ d.rows, (see (row.region eval)).all (·.typed) = true) ∧
+      ∀ path ∈ ({ d with reads := [], writes := [] } : FormalReads).regions σ eval true,
+        (see path).all (·.typed) = true := by
+  intro d eval see
+  unfold comparedApart at hc
+  cases hcp : comparisonParts σ sig a.entry (entryFrame σ sig a).roots with
+  | none =>
+    rw [hcp] at hc
+    cases hc
+  | some refs =>
+    unfold comparisonParts at hcp
+    obtain ⟨groups, hg, -⟩ := Option.bind_eq_some_iff.1 hcp
+    obtain ⟨g, hg1⟩ := some_of_mapM _ hg _ hk
+    obtain ⟨e, he, hg2⟩ := Option.bind_eq_some_iff.1 hg1
+    have hee : e = { name := x, root := rt, held := h, ty } := Option.some.inj (he.symm.trans hlk)
+    rw [hee] at hg2
+    obtain ⟨ty', hty', hg3⟩ := Option.bind_eq_some_iff.1 hg2
+    have hte : ty' = rty := Option.some.inj (hty'.symm.trans hrty)
+    rw [hte] at hg3
+    obtain ⟨rows, hrows, hg4⟩ := Option.bind_eq_some_iff.1 hg3
+    obtain ⟨contracts, hcs, -⟩ := Option.bind_eq_some_iff.1 hg4
+    refine ⟨fun row hr => ?_, fun path hp => ?_⟩
+    · obtain ⟨b, hb⟩ := some_of_mapM _ hrows row hr
+      exact of_guard hb
+    · obtain ⟨b, hb⟩ := some_of_mapM _ hcs path hp
+      exact of_guard hb
+
+/-- The positions of a formal's observations are the same at the arguments
+of the entry frame and at the contents of the entry's roots. -/
+theorem entry_frozenIndex (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a)
+    (x : String) :
+    frozenIndex (entryRoots σ sig) a.entry (evalAll σ (entryValuation σ sig a) (entryRoots σ sig))
+        (formalReads σ sig x) =
+      frozenIndex (entryRoots σ sig) a.entry
+        ((entryFrame σ sig a).roots.map fun e => (entryVerName e.name, some e.held)) (formalReads σ sig x) := by
+  have hf := ha.1
+  apply frozenIndex_eq
+  intro y hy
+  refine ⟨rfl, ?_⟩
+  obtain ⟨⟨y', ty, r⟩, hp, hye⟩ := List.mem_map.1 hy
+  have hye' : y' = y := hye
+  subst hye'
+  obtain ⟨pl, h, hpl, hh, -⟩ := ha.2.2.2.1 y' ty r hp
+  rw [(entry_param_content hl ha hp hpl hh).1]
+  have hlk : ((entryFrame σ sig a).roots.map fun e => (entryVerName e.name, some e.held)).lookup
+      (entryVerName y') = some (some h) := by
+    refine lookup_of_unique _ (List.mem_map.2 ⟨{ name := y', root := pl.root, held := h, ty },
+      List.mem_of_find?_eq_some (entryFrame_lookup hf hp hpl hh), rfl⟩) ?_
+    intro e he hek
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.1 he
+    obtain ⟨q, hq, hbq, p', hp', hh', -, -⟩ := entryFrame_name hb
+    have hby : b.name = y' := entryVerName_inj hek
+    have hqe := eq_of_name (·.1) sig.params (params_apart hf).1 q hq (y', ty, r) hp (hbq.symm.trans hby)
+    subst hqe
+    rw [hpl] at hp'
+    cases hp'
+    rw [hh] at hh'
+    exact hh'.symm
+  unfold contentIn
+  rw [hlk]
+  rfl
+
+theorem held_same_refl (h : Held) : h.same h = true := by
+  cases h <;> simp [Held.same]
+
+/-- A referent root agrees with its formal snapshot: its version holds what
+the capture holds at entry, which is what it holds now, and the argument
+comparison types each observation of it. -/
 theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) {x : String} {ty : σ.Ty} (hp : (x, ty, true) ∈ sig.params) :
     ∃ q, a.place (referentName x) = some q ∧
       RootAgreement (entryRoots σ sig) (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) a.entry a.store
         (referentName x) (entryVerName (referentName x)) q := by
-  sorry
+  have hf := ha.1
+  have hes := ha.2.1
+  obtain ⟨pl, h, hpl, hh, hty, -, href⟩ := ha.2.2.2.1 x ty true hp
+  obtain ⟨-, q, rty, hq, hrty, hct⟩ := href rfl
+  refine ⟨q, hq, ?_⟩
+  obtain ⟨hk, hformal⟩ := entry_formal hf hp
+  obtain ⟨w, hw⟩ : ∃ w, captureContents a.entry h = some w := by
+    cases h with
+    | ref q' =>
+      simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
+      obtain ⟨⟨-, hqq⟩, hany⟩ := hct
+      subst hqq
+      cases hw : ownedAt a.entry q with
+      | none =>
+        rw [hw] at hany
+        cases hany
+      | some w => exact ⟨w, hw⟩
+    | range b es => exact ⟨_, rfl⟩
+    | owned w => simp [captureTyped] at hct
+  have hmode : (match h with | .range .. => true | _ => false) = (formalReads σ sig x).mode.isSome := by
+    show _ = (sig.ranges.lookup x).isSome
+    cases h with
+    | ref q' =>
+      cases hr : sig.ranges.lookup x with
+      | none => rfl
+      | some m => simp [captureTyped, hr] at hct
+    | range b es =>
+      cases hr : sig.ranges.lookup x with
+      | none => simp [captureTyped, hr] at hct
+      | some m => rfl
+    | owned w => simp [captureTyped] at hct
+  have hamp := entry_amp_content hl hf hp hrty hpl hh hq hct hty
+  have hpar := (entry_param_content hl ha hp hpl hh).1
+  have hn : (⟨entryVerName (referentName x), .ver .base, rty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+    entryRoots_node_of hf hp (by simp [paramNodes, hrty])
+  have htyr : (entryRoots σ sig).tyOf (entryVerName (referentName x)) = some rty := entry_tyOf hl hf hn
+  have hver := (entryRoots_root_mem hf (entryRoots_root_mem_ref hf hp)).2
+  have hcv : contentValue (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) (entryVerName (referentName x)) =
+      captureContents a.entry h := by
+    rw [hw]
+    simp [contentValue, entry_ref_content hl hf hp hrty hpl hh hw]
+  obtain ⟨hrows, hclauses⟩ := compared_typed ha.2.2.1 hk (entryFrame_lookup hf hp hpl hh) hrty
+  have htyped : ((observed (entryRoots σ sig) (formalReads σ sig x)
+      (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) a.entry rty (captureContents a.entry h)).all
+      (·.typed)) = true := by
+    unfold observed
+    rw [entry_frozenIndex hl ha x, ← hmode, List.all_eq_true]
+    intro part hpart
+    obtain ⟨path, hpath, hin⟩ := List.mem_flatMap.1 hpart
+    unfold FormalReads.regions at hpath
+    rcases List.mem_append.1 hpath with hpath | hpath
+    · rcases List.mem_append.1 hpath with hpath | hpath
+      · obtain ⟨row, hrow, rfl⟩ := List.mem_map.1 hpath
+        exact List.all_eq_true.1 (hrows row hrow) part hin
+      · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hpath
+        exact List.all_eq_true.1 (hclauses _ (List.mem_append_left _ (List.mem_append_right _
+          (List.mem_map.2 ⟨u, List.mem_filter.2 ⟨(List.mem_filter.1 hu).1, rfl⟩, rfl⟩)))) part hin
+    · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hpath
+      exact List.all_eq_true.1 (hclauses _ (List.mem_append_right _
+        (List.mem_map.2 ⟨u, List.mem_filter.2 ⟨(List.mem_filter.1 hu).1, rfl⟩, rfl⟩))) part hin
+  unfold RootAgreement
+  rw [hformal, ← hes]
+  show formalAgreement (entryRoots σ sig) (formalReads σ sig x)
+    (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) a.entry a.entry (referentName x)
+    (entryVerName (referentName x)) q = true
+  unfold formalAgreement
+  have hcap : contentIn (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) (formalReads σ sig x).capture =
+      some h := hamp
+  have hpar' : contentIn (evalAll σ (entryValuation σ sig a) (entryRoots σ sig))
+      (entryVerName (formalReads σ sig x).parameter) = some h := hpar
+  simp only [hcap, htyr, hcv, hpar', Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨⟨⟨⟨⟨⟨⟨⟨hver, hver⟩, hl.same_ty_refl rty⟩, held_same_refl h⟩, hct⟩, ?_⟩, ?_⟩, htyped⟩, ?_⟩
+  · first | trivial | rfl
+  · cases h with
+    | range b es =>
+      show ((projectRange a.entry es).partCount == es.length) = true
+      simp [projectRange, Owned.partCount, projectSlots_length]
+    | ref q' => rfl
+    | owned w' => rfl
+  · first | trivial | rfl
 
 theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) : ∃ v, CoversUnder σ (entryRoots σ sig) a v := by
@@ -1402,43 +1707,20 @@ theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
     rw [entry_amp_content hl hf hq hrty2 hpl hh hq2 hct hty]
     rfl
 
-theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) :
-    ReadSources σ (entryRoots σ sig) w a (entryUses σ sig) := by
-  sorry
-
-theorem entryRoots_names_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
-    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (entryRoots σ sig).names.lookup x = some x := by
-  have sh := entryRoots_shape hf
-  rw [sh.names]
-  refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), List.mem_reverse.2 hp, rfl⟩) ?_
-  intro e he hex
-  obtain ⟨q, -, rfl⟩ := List.mem_map.1 he
-  exact hex
-
-theorem entryRoots_root_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
-    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (x, entryVerName x) ∈ (entryRoots σ sig).roots := by
-  have sh := entryRoots_shape hf
-  rw [sh.roots]
-  refine List.mem_flatMap.2 ⟨(x, ty, r), List.mem_reverse.2 hp, ?_⟩
-  cases r <;> simp [paramRoots]
-
-theorem entryRoots_rootVer_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
-    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (entryRoots σ sig).rootVer x = some (entryVerName x) := by
-  have sh := entryRoots_shape hf
-  have h2 := (params_apart hf).2.1
-  unfold State.rootVer
-  refine lookup_of_unique _ (entryRoots_root_param hf hp) ?_
-  intro e he hex
-  rw [sh.roots] at he
-  obtain ⟨⟨x', ty', r'⟩, hq, he⟩ := List.mem_flatMap.1 he
-  cases r' <;> simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false] at he
-  · subst he
-    simp only at hex ⊢
-    rw [hex]
-  · rcases he with he | he <;> subst he <;> simp only at hex ⊢
-    · rw [hex]
-    · exact absurd hex.symm (h2 _ hp _ (List.mem_reverse.1 hq) rfl)
+/-- Under every valuation that covers the entry's roots a parameter's entry
+version holds what its place holds. -/
+theorem entryRoots_root_content {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a)
+    (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) {x : String} {ty : σ.Ty} {r : Bool}
+    {pl : Place} {h : Held} (hp : (x, ty, r) ∈ sig.params) (hpl : a.place x = some pl)
+    (hh : a.store.get? pl = some h) :
+    contentIn (evalAll σ w (entryRoots σ sig)) (entryVerName x) = some h := by
+  have hf := ha.1
+  obtain ⟨p', hp', hra⟩ := hw.2.2.2.1 (x, entryVerName x) (entryRoots_root_param hf hp)
+  have hpp : p' = pl := Option.some.inj (hp'.symm.trans hpl)
+  subst hpp
+  unfold RootAgreement at hra
+  rw [formal?_of_name (entryRoots_names_param hf hp)] at hra
+  exact hra.1.symm.trans hh
 
 /-- A name the entry's roots give a root is a parameter, its own root. -/
 theorem entryRoots_names_mem {sig : EntrySig σ} (hf : sig.formed = true) {x r : String}
@@ -1450,7 +1732,7 @@ theorem entryRoots_names_mem {sig : EntrySig σ} (hf : sig.formed = true) {x r :
   subst h1
   exact ⟨h2.symm, ty, b, List.mem_reverse.1 hp⟩
 
-theorem entryRoots_heldAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+theorem entryRoots_heldAt {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) (xs : List String) :
     HeldAt σ (entryRoots σ sig) a xs := by
   have hf := ha.1
@@ -1486,60 +1768,22 @@ theorem entryRoots_heldAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
         | range b es => rfl
     · rfl
 
-theorem eq_of_name {α β : Type} (f : α → β) : ∀ (l : List α), l.Pairwise (fun p q => f p ≠ f q) →
-    ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
-  | [], _, a, ha, _, _, _ => by simp at ha
-  | c :: l, hp, a, ha, b, hb, he => by
-    rw [List.pairwise_cons] at hp
-    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
-    · rw [ha, hb]
-    · exact absurd (by rw [← ha]; exact he) (hp.1 b hb)
-    · exact absurd (by rw [← hb]; exact he.symm) (hp.1 a ha)
-    · exact eq_of_name f l hp.2 a ha b hb he
-
-/-- The name of the entry frame's root a parameter gives. -/
-theorem entryFrame_name {sig : EntrySig σ} {a : ArrivalAt σ} {b : RootEntry σ.toRelSetting}
-    (hb : b ∈ (entryFrame σ sig a).roots) : ∃ q ∈ sig.params, b.name = q.1 ∧
-      ∃ p, a.place q.1 = some p ∧ a.store.get? p = some b.held ∧ b.root = p.root ∧ b.ty = q.2.1 := by
-  obtain ⟨⟨x, ty, r⟩, hq, hF⟩ := List.mem_filterMap.1 hb
-  simp only at hF
-  split at hF
-  · rename_i p hp
-    obtain ⟨h, hh, rfl⟩ := Option.map_eq_some_iff.1 hF
-    exact ⟨_, hq, rfl, p, hp, hh, rfl, rfl⟩
-  · cases hF
-
 /-- Each name of a parameter of an entry arrival has its root in the entry
 frame, and the point frame of any valuation covering the entry's roots gives
 it the same root; no other name has one in either. -/
-theorem entryRoots_frame (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+theorem entryRoots_frame {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) (y : String) :
     (entryFrame σ sig a).lookup y = (pointFrame σ (entryRoots σ sig) w a).lookup y := by
   have hf := ha.1
   have sh := entryRoots_shape hf
   obtain ⟨h1, h2, h3⟩ := params_apart hf
-  obtain ⟨-, -, -, hplaced, -, -, -⟩ := ha
-  obtain ⟨-, hplace, -, hroots, -⟩ := hw
+  have hplaced := ha.2.2.2.1
+  have hplace := hw.2.1
   by_cases hy : ∃ p ∈ sig.params, p.1 = y
   · obtain ⟨⟨x, ty, r⟩, hp, rfl⟩ := hy
     obtain ⟨pl, h, hpl, hh, -, -, -⟩ := hplaced x ty r hp
-    have hE : (entryFrame σ sig a).lookup x = some { name := x, root := pl.root, held := h, ty } := by
-      unfold RelFrame.lookup
-      refine find_name_of_unique RootEntry.name _ ?_ ?_ rfl
-      · refine List.mem_filterMap.2 ⟨(x, ty, r), hp, ?_⟩
-        simp [hpl, hh]
-      · intro b hb hbn
-        obtain ⟨q, hq, hbq, p', hp', hh', hroot, hty⟩ := entryFrame_name hb
-        have hqe := eq_of_name (·.1) sig.params h1 q hq (x, ty, r) hp (hbq.symm.trans hbn)
-        subst hqe
-        rw [hpl] at hp'
-        cases hp'
-        rw [hh] at hh'
-        cases b
-        simp only at hbq hh' hroot hty ⊢
-        rw [hbq, ← Option.some.inj hh', hroot, hty]
+    have hE := entryFrame_lookup hf hp hpl hh
     have hnames := entryRoots_names_param hf hp
-    have hmemr := entryRoots_root_param hf hp
     have hrv := entryRoots_rootVer_param hf hp
     have hnodeTy : ∀ n ∈ (entryRoots σ sig).nodes, n.name = entryVerName x → n.ty = ty := by
       intro n hn hnn
@@ -1585,21 +1829,8 @@ theorem entryRoots_frame (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt 
         have hm := List.mem_of_find?_eq_some hfind
         have hmn : m.name = entryVerName x := by simpa using List.find?_some hfind
         rw [Option.map_some, hnodeTy m hm hmn]
-    have hany : (entryRoots σ sig).names.any (·.2 == x) = true :=
-      List.any_eq_true.2 ⟨(x, x), mem_of_lookup _ hnames, by simp⟩
-    have hformal : (entryRoots σ sig).formal? x = none := by
-      unfold State.formal?
-      rw [hany, Bool.or_true]
-      rfl
-    obtain ⟨p', hp', hra⟩ := hroots (x, entryVerName x) hmemr
-    have hpp : p' = pl := Option.some.inj (hp'.symm.trans hpl)
-    subst hpp
-    unfold RootAgreement at hra
-    rw [hformal] at hra
-    obtain ⟨hget, -, -⟩ := hra
-    have hcontent : contentIn (evalAll σ w (entryRoots σ sig)) (entryVerName x) = some h :=
-      hget.symm.trans hh
-    have hpe : pointEntry σ (entryRoots σ sig) w x = some { name := x, root := p'.root, held := h, ty } := by
+    have hcontent := entryRoots_root_content ha w hw hp hpl hh
+    have hpe : pointEntry σ (entryRoots σ sig) w x = some { name := x, root := pl.root, held := h, ty } := by
       simp only [pointEntry, hnames, hrv, hplace, hpl, hcontent, hty]
     rw [hE, pointFrame_lookup_of hnames hpe]
   · have hE : (entryFrame σ sig a).lookup y = none := by
@@ -1621,13 +1852,203 @@ theorem entryRoots_frame (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt 
       simp only [pointEntry, hn]
     rw [hE, pointFrame_lookup_none hpe]
 
+/-! ## The reads of the entry's clauses -/
+
+/-- What holds under a prefix of binders in a frame holds in the frame with
+other roots, where each name has the same root. -/
+theorem underBinders_roots {τ : RelSetting} (rs : List (RootEntry τ)) {P Q : RelFrame τ → Prop}
+    (hPQ : ∀ f : RelFrame τ, (∀ y, f.lookup y = ({ f with roots := rs } : RelFrame τ).lookup y) →
+      P f → Q { f with roots := rs }) :
+    ∀ (bs : List Binder) (f : RelFrame τ),
+      (∀ y, f.lookup y = ({ f with roots := rs } : RelFrame τ).lookup y) →
+      underBinders τ P f bs → underBinders τ Q { f with roots := rs } bs
+  | [], f, h, H => hPQ f h H
+  | b :: bs, f, h, H => by
+    simp only [underBinders] at H ⊢
+    intro lo hi hlo hhi z h1 h2
+    have e : ∀ t, evalInt τ f t = evalInt τ { f with roots := rs } t := fun t => by
+      unfold evalInt
+      rw [evalVal_roots f rs t (fun y _ _ => h y)]
+    exact underBinders_roots rs hPQ bs (f.bind b.var z) h
+      (H lo hi ((e b.lo).trans hlo) ((e b.hi).trans hhi) z h1 h2)
+
+/-- A read available in a frame is available in the frame with other roots,
+where each name has the same root. -/
+theorem available_roots {f : RelFrame σ.toRelSetting} (rs : List (RootEntry σ.toRelSetting))
+    (h : ∀ y, f.lookup y = ({ f with roots := rs } : RelFrame σ.toRelSetting).lookup y) {u : ReadUse}
+    (H : u.available σ f) : u.available σ { f with roots := rs } := by
+  unfold ReadUse.available at H ⊢
+  cases hs : u.selection with
+  | none =>
+    simp only [hs] at H ⊢
+    unfold readHolds at H ⊢
+    rw [← readAt_roots f rs (.name u.root) false (fun y _ _ => h y),
+      ← evalVal_roots f rs (.name u.root) (fun y _ _ => h y)]
+    exact H
+  | some b =>
+    simp only [hs] at H ⊢
+    obtain ⟨e, ty, w, he, hv, hty, hcap, hsh, hub⟩ := H
+    refine ⟨e, ty, w, (h _).symm.trans he, hv, hty, hcap, hsh, ?_⟩
+    refine underBinders_roots rs ?_ u.scope f h hub
+    intro g hg hp
+    have e : ∀ t, evalInt σ.toRelSetting { g with roots := rs } t = evalInt σ.toRelSetting g t := fun t => by
+      unfold evalInt
+      rw [evalVal_roots g rs t (fun y _ _ => hg y)]
+    simp only [e]
+    exact hp
+
+/-- The one path of a reference parameter's reference. -/
+def paramTarget (σ : StateSetting) (sig : EntrySig σ) (x : String) : RefTarget :=
+  { cond := [], root := referentName x, ver := entryVerName (referentName x), path := [],
+    capture := ((formalReads σ sig x).mode.map Capture.formal).getD .plain }
+
+theorem entry_canon {sig : EntrySig σ} (hf : sig.formed = true) (x : String) :
+    (entryRoots σ sig).canon x = x := by
+  unfold State.canon
+  rw [(entryRoots_shape hf).aliases]
+  rfl
+
+theorem entry_node? {sig : EntrySig σ} (hf : sig.formed = true) {q : String × σ.Ty × Bool}
+    (hq : q ∈ sig.params) {n : SNode σ} (hn : n ∈ paramNodes σ sig q) :
+    (entryRoots σ sig).node? n.name = some n :=
+  node?_of_mem (entryRoots_noRepeat hf) (entryRoots_node_of hf hq hn)
+
+/-- A by-value parameter's value has no path. -/
+theorem entry_val_targets {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    (hp : (x, ty, false) ∈ sig.params) : ∀ n, (entryRoots σ sig).targetsOf n (entryVerName x) = []
+  | 0 => rfl
+  | n + 1 => by
+    have hn := entry_node? hf hp (n := ⟨entryVerName x, .ver .base, ty⟩) (by simp [paramNodes])
+    simp only at hn
+    simp only [State.targetsOf, State.targetsVia, entry_canon hf, hn]
+    rfl
+
+/-- A reference parameter's value has its one path. -/
+theorem entry_ref_targets {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty rty : σ.Ty}
+    (hp : (x, ty, true) ∈ sig.params) (hrty : σ.referent ty = some rty) :
+    (entryRoots σ sig).targetsOf (entryRoots σ sig).nodes.length (entryVerName x) = [paramTarget σ sig x] := by
+  have m1 : (⟨entryVerName x, .ver (.value ("&" ++ x)), ty⟩ : SNode σ) ∈ paramNodes σ sig (x, ty, true) := by
+    simp [paramNodes, hrty]
+  have m2 : (⟨"&" ++ x, .val (paramRef σ sig x), ty⟩ : SNode σ) ∈ paramNodes σ sig (x, ty, true) := by
+    simp [paramNodes, hrty]
+  have hn1 := entry_node? hf hp m1
+  have hn2 := entry_node? hf hp m2
+  simp only at hn1 hn2
+  have hlen : 2 ≤ (entryRoots σ sig).nodes.length :=
+    two_le_length (entryRoots_node_of hf hp m1) (entryRoots_node_of hf hp m2)
+      (fun h => amp_ne_entry x x (congrArg SNode.name h).symm)
+  obtain ⟨n, hn⟩ : ∃ n, (entryRoots σ sig).nodes.length = n + 1 + 1 :=
+    ⟨(entryRoots σ sig).nodes.length - 2, by omega⟩
+  rw [hn]
+  simp only [State.targetsOf, State.targetsVia, entry_canon hf, hn1, hn2, targetInputs, paramRef,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.isEmpty_nil]
+  rfl
+
+/-- The path of a reference parameter's reference reaches what its place
+holds. -/
+theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a)
+    {w : SValuation} (hw : CoversUnder σ (entryRoots σ sig) a w) {x : String} {ty rty : σ.Ty} {pl q : Place}
+    {h : Held} (hp : (x, ty, true) ∈ sig.params) (hrty : σ.referent ty = some rty)
+    (hpl : a.place x = some pl) (hh : a.store.get? pl = some h) (hq : a.place (referentName x) = some q)
+    (hct : captureTyped σ rty (sig.ranges.lookup x) a.entry q h = true) (s : Store) :
+    targetAt σ (entryRoots σ sig) w s (paramTarget σ sig x) h rty = true := by
+  have hf := ha.1
+  have hplace : w.place (referentName x) = some q := by
+    rw [hw.2.1]
+    exact hq
+  have hrv := entryRoots_rootVer_ref hf hp
+  have hiv := (entryRoots_root_mem hf (entryRoots_root_mem_ref hf hp)).2
+  have hn : (⟨entryVerName (referentName x), .ver .base, rty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+    entryRoots_node_of hf hp (by simp [paramNodes, hrty])
+  have htyq : (entryRoots σ sig).tyOf (entryVerName (referentName x)) = some rty := entry_tyOf hl hf hn
+  have hn1 : (⟨entryVerName x, .ver (.value ("&" ++ x)), ty⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
+    entryRoots_node_of hf hp (by simp [paramNodes, hrty])
+  have hcont : contentIn (evalAll σ w (entryRoots σ sig)) ("&" ++ x) = some h :=
+    (entry_content hl hf w hn1).symm.trans (entryRoots_root_content ha w hw hp hpl hh)
+  have hproj : (entryRoots σ sig).projectionOf (referentName x) =
+      (sig.ranges.lookup x).bind fun _ => some ("&" ++ x) := by
+    unfold State.projectionOf
+    rw [(entry_formal hf hp).2]
+    show ((guard ((sig.ranges.lookup x).isSome = true) >>= fun _ => some ("&" ++ x)) : Option String) = _
+    cases sig.ranges.lookup x <;> rfl
+  unfold targetAt paramTarget
+  cases h with
+  | owned w' => simp [captureTyped] at hct
+  | ref q' =>
+    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
+    obtain ⟨⟨hnone, hqq⟩, -⟩ := hct
+    subst hqq
+    have hm : sig.ranges.lookup x = none := Option.isNone_iff_eq_none.1 hnone
+    have hmd : (formalReads σ sig x).mode = none := hm
+    rw [hm] at hproj
+    simp only [Option.bind_none] at hproj
+    simp [hplace, hrv, hiv, htyq, hproj, hmd, pathTy, selectedPlace, hl.same_ty_refl]
+  | range b es =>
+    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hct
+    obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
+    subst hqq
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 hsome
+    have hmd : (formalReads σ sig x).mode = some m := hm
+    rw [hm] at hproj
+    simp only [Option.bind_some] at hproj
+    cases he : σ.element rty with
+    | none =>
+      rw [he] at hel
+      cases hel
+    | some el =>
+      rw [he] at hel
+      have hall : (es.all fun q' => q.covers q' &&
+          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es)) q').isSome) =
+            true := by
+        rw [List.all_eq_true]
+        intro q' hq'
+        have hcov := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 hel q' hq')).1
+        have hi : es.idxOf q' < es.length := List.idxOf_lt_length_iff.2 hq'
+        rw [hcov, Bool.true_and]
+        simp [State.rangeSource, RangeSource.relative, hproj, hi, hq', guard]
+      simp only [hplace, hrv, hiv, htyq, hproj, hcont, hall, hmd, he, Bool.not_true, Bool.false_eq_true,
+        ↓reduceIte, Option.map_some, Option.getD_some]
+      simp [hnd]
+
+/-- The reads of the entry's clauses have their sources in the entry's roots
+under every valuation that covers them. -/
+theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) :
+    ReadSources σ (entryRoots σ sig) w a (entryUses σ sig) := by
+  have hf := ha.1
+  have hplaced := ha.2.2.2.1
+  have hav := ha.2.2.2.2.2.2.2
+  have hfr := entryRoots_frame ha w hw
+  unfold ReadSources
+  intro f u hu
+  refine ⟨available_roots (f := entryFrame σ sig a) (pointFrame σ (entryRoots σ sig) w a).roots hfr (hav u hu), ?_⟩
+  intro b _ r ver hr hver hrt
+  obtain ⟨hrx, ty, c, hp⟩ := entryRoots_names_mem hf hr
+  subst hrx
+  have hv := Option.some.inj (hver.symm.trans (entryRoots_rootVer_param hf hp))
+  subst hv
+  obtain ⟨pl, h, hpl, hh, -, -, href⟩ := hplaced _ ty c hp
+  cases c with
+  | false =>
+    exfalso
+    unfold State.readsTarget State.singleTarget State.hasAlternatives at hrt
+    rw [entry_val_targets hf hp] at hrt
+    cases hrt
+  | true =>
+    obtain ⟨-, q, rty, hq, hrty, hct⟩ := href rfl
+    refine ⟨_, rty, (hfr u.root).symm.trans (entryFrame_lookup hf hp hpl hh), hrty, ?_⟩
+    unfold SelectedSource
+    refine ⟨paramTarget σ sig u.root, ?_, entry_targetAt hl ha hw hp hrty hpl hh hq hct _⟩
+    rw [entry_ref_targets hf hp hrty]
+    rfl
+
 /-- Piece 5: the entry state covers every entry arrival. -/
 theorem entryCovered_of (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered) :
     EntryCovered := by
   intro σ sig a hl ha
   exact entryCovered_of_roots hT hR hV hl ha (entryRoots_wellFormed hl ha.1) (entryRoots_rootVer ha.1)
-    (entryRoots_apart ha.1 _) (entryRoots_heldAt hl ha _) (entryRoots_covered hl ha)
-    (entryRoots_sources hl ha) (entryRoots_frame hl ha)
+    (entryRoots_apart ha.1 _) (entryRoots_heldAt ha _) (entryRoots_covered hl ha)
+    (entryRoots_sources hl ha) (entryRoots_frame ha)
 
 end StateProof
 end Kernel
