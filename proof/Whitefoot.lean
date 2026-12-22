@@ -476,6 +476,7 @@ import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.Waiting
+import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
 import Whitefoot.OwnProofs.Consequences

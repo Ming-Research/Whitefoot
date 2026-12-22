@@ -191,6 +191,48 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
     fun _ => descriptor_same h (q := ⟨d.root, _⟩) hz
   simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde]
 
+/-- A waiting frame keeps ready the places the frame above it saved for its
+return, where the store agrees at every root the strand reads and the states
+those places lie in are held. -/
+theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable id holding) m.store m'.store)
+    (hids : ∀ g ∈ frames, g.act.1 = id)
+    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
+    ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
+      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
+  have hframes : ∀ g ∈ frames, ∀ n, Readable id holding (.binding g.act n) :=
+    fun g hg _ => hids g hg
+  intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend⟩
+  refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun d hd => ?_⟩
+  · rw [hSame.root _ (hframes g hg z.name)] at hx
+    exact hfree z hz hinv x hx
+  · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend d hd
+    refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
+    have hsub : ∀ x ∈ g :: rest, x ∈ frames := by
+      intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · exact hg
+      · exact hrest x hx
+    have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
+      stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
+        (fun x hx => hframes x (hsub x hx))
+    have hdz : Readable id holding d.root := by
+      have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
+        have hp2 := hpos
+        simp only [pendingPosition, Bool.and_eq_true] at hp2
+        exact hp2.1
+      rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) htyped with
+        ⟨g', hg', n, hroot⟩ | ⟨c, hroot⟩ | ⟨o, hroot⟩
+      · rw [hroot]
+        exact hframes g' (hsub g' hg') n
+      · rw [hroot]
+        exact trivial
+      · have held := hdests above habove d hd
+        rw [hroot] at held ⊢
+        exact held
+    rw [hrt, pendingPosition_same hSame hdz]
+    exact hpos
+
 end ExitOthers
 
 open StrandLocal ExitSeparate
@@ -225,37 +267,7 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
   have stateF := states C P Ty R m t other reach hend hother
   have hval := val_of_kept (R := R) reach.1 reach.2.2.1 step hother hother' hfr
-  have hP : ∀ g ∈ other.frames, ∀ above ∈ other.frames, ∀ rest holes, (∀ x ∈ rest, x ∈ other.frames) →
-      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
-    intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend⟩
-    refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun d hd => ?_⟩
-    · rw [hSame.root _ (hframes g hg z.name)] at hx
-      exact hfree z hz hinv x hx
-    · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend d hd
-      refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
-      have hsub : ∀ x ∈ g :: rest, x ∈ other.frames := by
-        intro x hx
-        rcases List.mem_cons.mp hx with rfl | hx
-        · exact hg
-        · exact hrest x hx
-      have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
-        stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
-          (fun x hx => hframes x (hsub x hx))
-      have hdz : Readable t other.holding d.root := by
-        have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
-          have hp2 := hpos
-          simp only [pendingPosition, Bool.and_eq_true] at hp2
-          exact hp2.1
-        rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) htyped with ⟨g', hg', n, hroot⟩ | ⟨c, hroot⟩ | ⟨o, hroot⟩
-        · rw [hroot]
-          exact hframes g' (hsub g' hg') n
-        · rw [hroot]
-          exact trivial
-        · have held := (stateF above habove).1 d hd
-          rw [hroot] at held ⊢
-          exact held
-      rw [hrt, ExitOthers.pendingPosition_same hSame hdz]
-      exact hpos
+  have hP := pendingHeld_local hSame hids fun above habove => (stateF above habove).1
   refine stackAgrees_local other.frames ?_ ?_ hP old
   · intro g hg holes rel ha
     exact frameAgreesAt_local (holding := other.holding) hSame wf0.2.1 wf1.2.1 hwalk hframes hg
