@@ -1160,37 +1160,27 @@ selection of the same length. A length-only test cannot detect it.
 **LaterIndex.** The route and both clauses pass the formation checks. The
 selected field `bt` supplies either the upper bound of `i` before the
 bound `entry(p)^[i]`, or the index directly in `entry(p)^[bt]`.
-`owedAtEntry` allocates both reads to entry. The parameter-only state
-describes the entry frame. Adding just the field to that frame gives the
-problem `the name bt`. With entry array `[2]`, the prefix succeeds at 1
-and fails at 2. The direct read succeeds at 0 and fails at 1. The
-corresponding selected result substitutions give the same answers with
-exit array `[5,6]`, where the current read at 1 gives 6. On `Jump` the
-tag test for `Branch` is false. An exit admitting only `Jump` owes no
-instance of that routed clause. This last check concerns `owedAtExit`.
-It does not remove the static entry obligation.
+`owedAtExit` owes both reads at the exit that selects the clause, before
+the clause's own instance, and `owedAtEntry` owes neither. The
+parameter-only state describes the entry frame. Adding just the field to
+that frame gives the problem `the name bt`, so the reads could not be
+proved there. With entry array `[2]`, the prefix succeeds at 1 and fails at
+2. The direct read succeeds at 0 and fails at 1. The corresponding selected
+result substitutions give the same answers with exit array `[5,6]`, where
+the current read at 1 gives 6. On `Jump` the tag test for `Branch` is
+false. An exit admitting only `Jump` owes neither the routed clause nor its
+reads.
 
-REL-3 and REL-4 assign the domain of the entry read to entry. MSR-3 and
-`Term.normAt` leave a subscript with its own version in this model.
-[Part L7's reading](LEAN-L7.md#readings-the-model-makes) already records
-the problem for a direct subscript. Neither a list of preceding binders
-nor the result of the call supplies a missing fact at body entry.
-
-The rule question for a separate amendment is whether the bounds of
-such a subscript may use independently proved facts at the selecting
-exit, still checking the selected slot in entry storage, or must follow
-from entry facts alone. Using exit facts can admit a read whose safety
-depends on a branch. Quantifying over every typed returned field can
-require proving the read for a value that branch never returns. The
-draft gives no rule adding those arbitrary result values to the entry
-state. Keep the allocation and report an unavailable dependency as
-undischarged. Neither an implicit move to the exit nor an extra universal
-acceptance test follows from the draft.
-
-The owner chose to defer the general entry-domain proof pending that
-amendment. This also postpones the sufficient implication that uses only
-entry facts and the result type. Even that restricted case has no general
-lemma for the pieces to reuse. No piece assumes such a lemma.
+REL-3 proves the domain of every read of a postcondition in the selected
+exit's state, a read at the entry version included. The route's fields and
+the facts a branch before the return established are there, while the read
+still selects its slot in entry storage: MSR-3 and `Term.normAt` leave a
+subscript with its own version in this model.
+[Part L7's reading](LEAN-L7.md#readings-the-model-makes) says the same of a
+direct subscript. Until item 1715 the draft proved such a read at the
+function's entry, where the returned field has no value, and this record
+left the choice between the two states open. No general lemma yet proves
+such a domain from the facts of an exit, and no piece assumes one.
 
 L7's `ScopedRead` retains the preceding binders and projects to the former
 ordered `owedReads`. `ScopedRead.obligation` keeps an empty scope on
@@ -1201,7 +1191,7 @@ For the first example `bt` is free and `i` is bound. For the direct
 example `bt` is free with no binders. `OwedInstancesHold` consumes a
 derivation and a described frame. It cannot supply either missing input.
 L8's `ExitDerivedGivesReturn` uses `owedAtExit` for the selected bodies
-and their exit reads. The earlier reads still belong to `owedAtEntry`.
+and every read of their selected postconditions, the entry reads included.
 No statement here uses a postcondition to discharge its own domains.
 
 The proposed corrected assertions failed in the old library in two
@@ -2763,8 +2753,8 @@ carries it along `SymRun`: an act keeps the arrival's stores or has
 join changes only which input was taken. At an activation's entry it is a
 premise of `EntryArrival`, which rests on the open second conjunct above.
 
-The deferral of the entry reads that depend on the return stays as
-"Range selections and entry reads that depend on the return" records it.
+The entry reads that depend on the return are owed at the exit, as
+"Range selections and entry reads that depend on the return" records.
 
 ### A type invariant at the entry (item 898)
 
@@ -3495,9 +3485,10 @@ Run 48963639384 on `29b9043c4` built `UnmappedReferent`, `CapturedName`
 and `EntryValidity` on the earlier model. Run 48964681451 on `48d467b73`
 built these examples and all the corrected guards together.
 
-`LaterIndex` checks the full lists from `owedAtEntry` and `owedReads`.
-In both lists the dereference of the entry parameter precedes the indexed
-read, each exactly once. Both entry obligations come from postcondition 0.
+`LaterIndex` checks the full lists from `owedAtExit` and `owedReads`, and
+that `owedAtEntry` is empty. In both lists the dereference of the entry
+parameter precedes the indexed read, each exactly once, and `owedAtExit`
+then owes the routed clause. All three obligations come from postcondition 0.
 In the second range's upper bound both reads have the first binder in
 scope. The direct subscript has no binder.
 
