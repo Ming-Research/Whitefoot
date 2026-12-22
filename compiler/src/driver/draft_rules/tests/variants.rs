@@ -669,6 +669,7 @@ fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
   value: u64;
   invariant bounded(index): index.value < 16_u64;
 }
+
 ";
     let local = "  let limit = 7_u64;\n  invariant small: limit <= 9_u64;\n";
     let range = "  requires forall small(k in 0_u64..cells^.len): cells^[k] < 10_u64;\n";
