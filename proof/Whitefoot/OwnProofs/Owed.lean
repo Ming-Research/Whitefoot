@@ -1,22 +1,54 @@
-import Whitefoot.OwnProofs.ExitFacts
-import Whitefoot.OwnProofs.Store
+import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.OwedBinding
+import Whitefoot.OwnProofs.OwedNoStore
+import Whitefoot.OwnProofs.OwedObject
+import Whitefoot.OwnProofs.OwedRetire
+import Whitefoot.OwnProofs.ReferenceNames
 
 /-!
-# Part L4, block E (#1072): pending releases and ends of life keep the frame invariant
+# Part L4, block E (#1072, #1630): the steps a strand owes keep the frame invariant
 
-`OwedStepAgrees` is still open. Its proof reads `ExitStackOrigins`,
-`PendingHeadOrigin` and `StateRootsHeld`. The last is needed because
-`ExitFacts.accessible` lets a reference be formed through a statement's
-binding to an object's state, so a frame may select a state a release then
-consumes; `StateRootsHeld` gives that a frame selects only states its strand
-holds. A release of the root of an
-object concerns an object whose life has ended
-(`ExitHistory.pendingObjectsEnded`, in `OwnProofs/PendingObjectsEnded.lean`),
-which no strand holds or has begun on (`StatementObjectsLive`). A release of
-a part leaves another release under the same root in the tail. New work from
-handle ends precedes that tail. The release of an unreceived spawn result and
-the retirement of the strand's own activation run with no frame.
+`PendingHeadOrigin` says what the head of a nonempty queue is, and each case
+has its own statement:
 
-The step that releases a place under a binding root is proved in
-`OwnProofs/OwedBinding.lean` (`OwedBindingStepAgrees`).
+* the end of an object's life, which changes no store (`OwedNoStore.lean`);
+* the release of the root of an object whose life has ended (`OwedObject.lean`);
+* the release of a binding of the running frame, or of a part of one
+  (`OwedBinding.lean`), which holds no reference (`ReferenceNames.lean`);
+* the release of a result no binding receives, and the retirement of the
+  strand's last activation, both with no frame left (`OwedRetire.lean`).
+
+`owedStepAgrees_of_stateRootsHeld` puts them together. Its one premise that no
+theorem gives is `StateRootsHeld`: `ExitFacts.accessible` lets a reference be
+formed through a statement's binding to an object's state, so a frame may
+select a state a release then consumes, unless a frame selects only states its
+strand holds.
 -/
+
+namespace Kernel
+
+/-- Block E (#1072, #1630): `OwedStepAgrees`, where every frame selects only
+states its strand holds. -/
+theorem owedStepAgrees_of_stateRootsHeld : StateRootsHeld → OwedStepAgrees := by
+  intro hS C P Ty _ _ R m m' s st hfrom due
+  obtain ⟨reach, _, hst, hstep, _⟩ := id hfrom
+  obtain ⟨_, _, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
+  obtain ⟨hend, _⟩ := stepStrand_next_shape hs
+  cases hp : st.pending with
+  | nil => exact absurd hp due
+  | cons head tail =>
+    have origin := pendingHeadOrigin C P Ty R m s st head tail reach hend hst hp
+    cases head with
+    | endOfLife o r => exact owedEndOfLifeAgrees pendingHeadOrigin C P Ty R m m' s st hfrom ⟨o, r, tail, hp⟩
+    | release p walk =>
+      rcases origin with hobj | ⟨f, callers, hfr, hbr⟩ | ⟨a, hnil, ha, rfl, _⟩
+      · exact owedObjectReleaseAgrees exitStackOrigins hS C P Ty R m m' s st p walk tail hfrom hp hobj
+      · obtain ⟨x, root, _⟩ := hbr
+        exact owedBindingStepAgrees exitStackOrigins wholeBindingReleaseHoldsNoRef C P Ty R m m' s st f callers
+          p walk tail hfrom hp hfr ⟨f.act, x, root⟩
+      · exact owedDiscardAgrees hS C P Ty R m m' s st a walk tail hfrom hp hnil ha
+    | drop a =>
+      obtain ⟨hnil, ha, _⟩ := origin
+      exact owedDropAgrees hS C P Ty R m m' s st a tail hfrom hp hnil ha
+
+end Kernel
