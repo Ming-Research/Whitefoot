@@ -444,6 +444,7 @@ import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.OpenStateRootTyped
+import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
