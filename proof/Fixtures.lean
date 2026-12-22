@@ -142,3 +142,4 @@ import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
 import Fixtures.ProgramNames
+import Fixtures.DeclaredPlaces

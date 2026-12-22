@@ -1,4 +1,7 @@
+import Whitefoot.StateProof.Extend.Call
 import Whitefoot.StateProof.Extend.Entry
+import Whitefoot.StateProof.Extend.Header
+import Whitefoot.StateProof.Extend.Join
 
 /-!
 # Piece 3 of part L8's proofs: every transfer only adds and keeps a state well formed (#896)
@@ -10,13 +13,15 @@ are statements of their own in `StateStatements.lean`, and
 
 This piece proves three of the seven: `ValuesForExtends` and
 `LocalInvariantExtends` (`StateProof/Extend/ValuesFor.lean`) and
-`EntryWellFormed` (`StateProof/Extend/Entry.lean`). `HeaderExtends` is proved
-in `StateProof/Extend/Header.lean` (#1710) and `JoinExtends` in
-`StateProof/Extend/Join.lean` (#1711). The other two, `ActsExtend` and
-`CallExtends`, are a piece of their own over the same
-lemmas: `StateProof/Extend/Base.lean` for the
-operations a transfer is made of, `Reads.lean` for the reads and
-`Writes.lean` for the writes.
+`EntryWellFormed` (`StateProof/Extend/Entry.lean`). The other four are
+pieces of their own over the same lemmas: `StateProof/Extend/Base.lean` for
+the operations a transfer is made of, `Reads.lean` for the reads and
+`Writes.lean` for the writes. `ActsExtend` is proved in
+`StateProof/Extend/Acts.lean` and `CallExtends` in
+`StateProof/Extend/Call.lean` (#1709), `HeaderExtends` in
+`StateProof/Extend/Header.lean` (#1710) and `JoinExtends` in
+`StateProof/Extend/Join.lean` (#1711). `transfersExtend` puts the seven
+together.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what each proves and what it may take.
 -/
@@ -31,4 +36,9 @@ theorem transfersExtend_of (hentry : EntryWellFormed) (hacts : ActsExtend) (hval
     hinvariant σ derives hl, hjoin σ hl⟩
 
 end StateProof
+
+theorem transfersExtend : TransfersExtend :=
+  StateProof.transfersExtend_of entryWellFormed actsExtend valuesForExtends headerExtends callExtends
+    localInvariantExtends joinExtends
+
 end Kernel

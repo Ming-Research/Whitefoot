@@ -4139,13 +4139,15 @@ activation. The activation counter thus bounds both the active numbers
 and every binding in the store, including entries not read by a lookup.
 A call increases the bound before adding any of the new bindings. -/
 
-private def RootBelow (n : Nat) : Root → Prop
+/-- A root no newer than the activations below `n`: a binding of one of
+them, or a root that is no binding. -/
+def RootBelow (n : Nat) : Root → Prop
   | .binding a _ => a.2 < n
   | _ => True
 
 /-- Captured targets can outlive the value at a place. Their binding
 roots still precede the next activation, including an empty range's base. -/
-private def SelectionBelow (n : Nat) : Option Sel → Prop
+def SelectionBelow (n : Nat) : Option Sel → Prop
   | none => True
   | some (.one p) => RootBelow n p.root
   | some (.elems b es) => RootBelow n b.root ∧ ∀ q ∈ es, RootBelow n q.root
@@ -4156,7 +4158,7 @@ private def RefsBelow (n : Nat) (store : Store) : Prop :=
 /-- At each call boundary the part of the store belonging to older
 activations is closed under references. A callee can install references
 in its own bindings, but only values in an older binding. -/
-private def EarlierRefs (n : Nat) (store : Store) : Prop :=
+def EarlierRefs (n : Nat) (store : Store) : Prop :=
   ∀ z ∈ store.roots, RootBelow n z.1 → SelectionBelow n z.2.sel?
 
 private theorem RefsBelow.earlier {n : Nat} {st : Store} (h : RefsBelow n st) :
@@ -7245,7 +7247,7 @@ private theorem Realized.StepFrom.liveBeforeLast (h : R.StepFrom m s st m') {fn 
         name ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).live :=
   fun g hg hv r hr name hroot => h.targetsBeforeLast hb hn ha g hg hv r hr name hroot
 
-private theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
+theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
     (n.noteClaims accs).ended = n.ended
   | [], _ => rfl
   | a :: as, n => by
@@ -7254,7 +7256,7 @@ private theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
 
-private theorem emit_ended (n : Machine P) (x : StrandId) (ks : List EvKind) :
+theorem emit_ended (n : Machine P) (x : StrandId) (ks : List EvKind) :
     (n.emit x ks).ended = n.ended := by
   unfold Machine.emit
   split <;> rfl
@@ -10099,11 +10101,13 @@ private theorem resultRoot {u v : Store} {d : Place} {w : Owned}
 omit [Code C P] [DecidableEq Ty] in
 private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d : Place}
     (hr : EarlierRefs n u) (hd : ¬RootBelow n d.root)
-    (view : BelowView n u m'.store) (safe : Creation.Safe m')
+    (view : BelowView n u m'.store)
+    (recorded : ∀ r w ts, m'.store.root? r = some w → w.targets = some ts →
+      ∃ i, lastBind m'.trace r = some (i, ts, w.base))
     (s a : StrandId) (ht : m'.trace = tr.push ⟨s, Creation.written d, a, false⟩) :
     KeepsHeldValid n u tr m'.trace := by
   intro r below w ts hw targets valid
-  obtain ⟨i, last⟩ := recordedHolder safe ((view.root r below).trans hw) targets
+  obtain ⟨i, last⟩ := recorded r w ts ((view.root r below).trans hw) targets
   rw [ht] at last ⊢
   simp only [Creation.last_push, Creation.written] at last
   have bound := (selection_targets targets).mp (hr _ (ov_root?_mem hw) below)
@@ -10122,6 +10126,49 @@ private theorem resultTrace {ended : Machine P} {d : Place}
   change (ended.emit s [Creation.written d]).trace = _
   simp only [Machine.emit, recOn, ↓reduceIte, List.map_cons, List.map_nil, history_cons]
   simp
+
+omit [Code C P] in
+/-- An owned value written to a declared binding of the frame `above`
+discharges the pending place `d` under that binding for every older frame.
+None of them can refer into `above`, even through a range base, so the
+exemption at `d` covers nothing they read. A return to a local binding and
+the handle a creation writes both end this way. -/
+theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Frame P}
+    {name : String} {v : Owned} {d : Place} {a : StrandId}
+    (root : d.root = .binding above.act name) (user : machineName name = false)
+    (stored : y.store = x.store.setRoot (.binding above.act name) (some (.owned v)))
+    (trace : y.trace = x.trace.push ⟨s, Creation.written d, a, false⟩)
+    (earlier : EarlierRefs above.act.2 x.store)
+    (recorded : ∀ r w ts, y.store.root? r = some w → w.targets = some ts →
+      ∃ i, lastBind y.trace r = some (i, ts, w.base))
+    (ranges : rangesWellFormed x.store = true)
+    (types : R.rootTy frames y.store = R.rootTy frames x.store)
+    (older : ∀ z ∈ fs, z.act.2 < above.act.2)
+    (old : (R.valuedAt m).SuspendedAgree x frames [d] above fs) :
+    (R.valuedAt m).SuspendedAgree y frames [] above fs := by
+  have view : BelowView above.act.2 x.store y.store := by
+    rw [stored]
+    exact BelowView.commit _ _ _ _
+  have away : ¬RootBelow above.act.2 d.root := by
+    rw [root]
+    exact Nat.lt_irrefl _
+  have valid : KeepsHeldValid above.act.2 x.store x.trace y.trace :=
+    earlier.writeValid away view recorded s a trace
+  have outside : BelowView.Outside above.act.2 [d] := by
+    intro p mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact away
+  have formed : rangesWellFormed y.store = true := by
+    rw [stored]
+    apply List.all_eq_true.mpr
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | hz
+    · rfl
+    · exact List.all_eq_true.mp ranges z (List.mem_filter.mp hz).1
+  refine view.suspended (R := R) (above := above) (next := above) (extra := [d]) (holes := [])
+    earlier (fun r _ => congrFun types r) valid formed outside ?_ older rfl rfl rfl old
+  rw [stored]
+  exact localWrites _ _ _ _ user
 
 /-- A return to a binding of the caller, or to a part of that binding,
 discharges the pending destination throughout the older stack. Earlier
@@ -10145,40 +10192,25 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
   rw [hd] at tail
   obtain ⟨z, commit⟩ := resultRoot put
   rw [root] at commit
-  have view : BelowView g.act.2 x.store m'.store := by
-    rw [commit]
-    exact BelowView.commit _ _ _ _
-  have ranges : rangesWellFormed m'.store = true := by
+  have ranges : rangesWellFormed x.store = true := by
     obtain ⟨_, _, _, _, _, _, _, hf⟩ := head
     simp only [frameAgrees, Bool.and_eq_true] at hf
-    rw [commit]
-    exact (Bool.and_eq_true_iff.mp (Creation.held_set (.binding g.act name) z hf.1.2.2)).2
+    exact (Bool.and_eq_true_iff.mp hf.1.2.2).2
   have earlier : EarlierRefs g.act.2 x.store := by
     have cut := (h.rowBound hseq hp hm hs hr).1.earlier g.act.2
       (by rw [hs]; simp [frameCuts])
     exact fun p mem => cut p (List.mem_filter.mp mem).1
-  have away : ¬RootBelow g.act.2 d.root := by
-    rw [root]
-    exact Nat.lt_irrefl _
   have safe := Creation.safe_reached hseq h.1.1 (Creation.origins_at (R := R) hseq h.1.1)
     (h.1.2.2.1.tail (s := .strand s) h.2.2.2.1)
-  have valid : KeepsHeldValid g.act.2 x.store x.trace m'.trace := by
-    apply earlier.writeValid away view safe st.id (ended.originOf st.id)
-    have recOn : ended.record = true := by
-      simp [ended, Machine.emit, afterRow_record h.2.1.1]
-    exact resultTrace (ended := ended) (m' := m') (s := st.id) (d := d) recOn trace
+  have recOn : ended.record = true := by
+    simp [ended, Machine.emit, afterRow_record h.2.1.1]
   obtain ⟨_, _, _, stack⟩ := h.1.stack hseq h.2.2.1
   simp only [hs, StackBelow] at stack
-  have outside : BelowView.Outside g.act.2 [d] := by
-    intro p hmem
-    obtain rfl := List.mem_singleton.mp hmem
-    exact away
-  refine view.suspended (R := R) (x := x) (y := m') (before := g :: fs) (above := g) (next := g)
-    earlier (fun r _ => congrFun (Realized.rootTy_store (R := R) hseq (g :: fs) m'.store x.store) r)
-    valid ranges outside ?_ (StackBelow.lt stack.2.2.2.2.2.2)
-    rfl rfl rfl tail
-  rw [commit]
-  exact localWrites _ _ _ _ user
+  exact localWriteBelow (R := R) (x := x) root user commit
+    (resultTrace (ended := ended) (m' := m') (s := st.id) (d := d) recOn trace) earlier
+    (fun _ _ _ hw ht => recordedHolder safe hw ht) ranges
+    (Realized.rootTy_store (R := R) hseq (g :: fs) m'.store x.store)
+    (StackBelow.lt stack.2.2.2.2.2.2) tail
 
 /-! ## Receiving a result at a whole binding -/
 
