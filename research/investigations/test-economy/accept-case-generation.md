@@ -61,3 +61,19 @@ walk parts.
 
 All six modes without verification took 284 s of user time in run 51062146796
 (the eight parts together), or 247 s with the fast check's cargo settings.
+
+Each walk part was then run with the gate's own command, `shard-tests.pl corpus
+walk-i/3`, on the finished change
+([51079961504](https://github.com/Ming-Research/Whitefoot/actions/runs/51079961504)).
+"Before" is the stage `compiler/test-corpus-walk` in the gate runs the engine
+keeps for the same part and CPU model. "After" is the sum of the part's two test
+processes and leaves out Cargo's own start, so the difference reads slightly
+low. The stage times are of 2026-12-22, in seconds of wall time.
+
+| Part | CPU model | Before: runs, mean, range | After | Added |
+|---|---|---|---|---|
+| 1 | EPYC 9V74 | 19, 71.5, 65.0 to 87.2 | 89.1 | 18 |
+| 2 | EPYC 7763 | 16, 88.4, 83.4 to 92.5 | 106.8 | 18 |
+| 3 | Xeon 8573C | 5, 79.6, 75.7 to 84.2 | 97.0 | 17 |
+
+Each "after" is one run. All three stay below the stage's smallest budget, 215 s.
