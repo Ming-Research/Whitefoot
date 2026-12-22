@@ -157,7 +157,12 @@ jobs:
     # it is about to merge.
     if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The build is stopped by its own limit, the later of 30 minutes and 5
+    # minutes past its budget (.github/proof-check.sh); this is above both.
+    timeout-minutes: 90
+    # Set where a stage was stopped for memory; the job `Test results` says it.
+    outputs:
+      note: ${{ steps.memory.outputs.note }}
     steps:
       # The pull request's head, the revision a merge would take.
       - uses: actions/checkout@v4
@@ -226,6 +231,14 @@ jobs:
       # workflow's check `proof` runs the same script.
       - name: Lean models and proofs
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+
+      - name: Say what was stopped for memory
+        id: memory
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -s "$RUNNER_TEMP/proof-logs/memory" ]; then
+            echo "note=$(paste -sd' ' "$RUNNER_TEMP/proof-logs/memory")" >> "$GITHUB_OUTPUT"
+          fi
 
       # Only a run on main that no engine request started keeps the build
       # directory (a push to main, or a run started by hand on main), so that
@@ -308,6 +321,9 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  note = ((value or {}).get("outputs") or {}).get("note")
+                  if note:
+                      text = f"{note}\n{text}"
                   out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")

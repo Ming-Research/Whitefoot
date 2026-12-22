@@ -40,8 +40,8 @@ namespace Kernel
 
 /-! ## A row's part of `ResultFactsSound` -/
 
-/-- `ResultFactsSound` at one row: each Result fact the row publishes holds of
-the application it publishes it for. -/
+/-- `ResultFactsSound` at one row's facts cell: each Result fact the cell
+publishes holds of the application it publishes it for. -/
 def RowFactsSound (row : ScalarRow) : Prop :=
   ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (rt : Ty) (n : NanRule)
     (lay : Layouts) (c : FactCtx) (vs : List Owned) (v : Owned),

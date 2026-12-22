@@ -14,14 +14,15 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use super::super::branches::truth;
 use super::super::operations::{Family, INTEGER_OPERATIONS, Mode, integer_row, reinterpret_facts};
 use super::{applied, entry_of, forms_of, kept};
 use crate::ir::{IrBooleanOperation, IrConstant, IrIntegerOperation, IrOperation, IrType, IrValueId};
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Relation};
-use crate::semantic::kernel::state::State;
-use crate::semantic::kernel::state::facts::{Fact, FamilySum};
+use crate::semantic::kernel::state::{State, truth_tag};
+use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
 use crate::semantic::kernel::state::values::ValueId;
+use crate::semantic::kernel::truth;
 use crate::semantic::model::{CheckedType, IntegerType};
 
 /// The integer types the rows are applied at.
@@ -341,9 +342,10 @@ impl At<'_, '_> {
     }
 
     /// `Σ c * v + constant`, over mathematical integers.
-    fn sum(&self, terms: &[(ValueId, i128)], constant: i128) -> Result<Wide, String> {
-        terms.iter().try_fold(Wide::from(constant), |total, (value, coefficient)| {
-            Ok(total.add(Wide::product(*coefficient, self.integer(*value)?)))
+    fn sum(&self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Wide, String> {
+        let small = |number: &Num| number.small().ok_or_else(|| format!("{number} is past i128"));
+        terms.iter().try_fold(Wide::from(small(constant)?), |total, (value, coefficient)| {
+            Ok(total.add(Wide::product(small(coefficient)?, self.integer(*value)?)))
         })
     }
 
@@ -373,7 +375,7 @@ impl At<'_, '_> {
                 let args = atom
                     .operands
                     .iter()
-                    .map(|operand| self.sum(&operand.terms, operand.constant)?.narrow())
+                    .map(|operand| self.sum(&operand.terms, &operand.constant)?.narrow())
                     .collect::<Result<Vec<_>, _>>()?;
                 match row_value(operation, *ty, &args) {
                     Some(Concrete::Bool(holds)) => holds == atom.positive,
@@ -390,9 +392,9 @@ impl At<'_, '_> {
         let terms = sum
             .terms
             .iter()
-            .map(|(value, c0, c1)| (*value, c0 + c1 * j))
+            .map(|(value, c0, c1)| (*value, Num::from(c0 + c1 * j)))
             .collect::<Vec<_>>();
-        self.sum(&terms, sum.constant.0 + sum.constant.1 * j)
+        self.sum(&terms, &Num::from(sum.constant.0 + sum.constant.1 * j))
     }
 
     /// Whether `fact` holds at these values: a "when G" clause where G
@@ -401,6 +403,10 @@ impl At<'_, '_> {
     fn holds(&self, fact: &Fact) -> Result<bool, String> {
         match fact {
             Fact::Relation(relation) => self.relation(relation),
+            Fact::Selection { value, selected: Selected::Tag(tag) } => match self.value(*value)? {
+                Concrete::Bool(truth) => Ok(truth_tag(truth) == *tag),
+                other => Err(format!("a variant of {other:?}")),
+            },
             Fact::When { guard, fact } => Ok(!self.holds(guard)? || self.holds(fact)?),
             Fact::Family { when, then } => {
                 let mut js = (0..=300).collect::<Vec<i128>>();
@@ -753,7 +759,7 @@ fn every_branch_fact_holds_where_its_edge_is_taken() {
                 values
             };
             for condition in conditions {
-                let edges = [true, false].map(|holds| (holds, truth(state, condition, holds).expect("the facts form")));
+                let edges = [true, false].map(|holds| (holds, truth::facts(state, condition, holds).expect("the facts form")));
                 for x in &values {
                     for y in &values {
                         if !(range.0..=range.1).contains(x) || !(range.0..=range.1).contains(y) {

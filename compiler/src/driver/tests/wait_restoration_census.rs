@@ -51,7 +51,7 @@ impl Verdict {
 fn signature_annotations(input: &Input) -> &'static [RestorationAnnotation] {
     match (input.corpus, input.id.as_str()) {
         ("programs", "lone_timer_writer.wf") => &[RestorationAnnotation {
-            callable: "timer_writer", parameter: "started", guard_function: "main", guard_line: 34,
+            callable: "timer_writer", parameter: "started", guard_function: "main", guard_line: 36,
         }],
         ("conformance", "share-pos-guard") => &[RestorationAnnotation {
             callable: "produce", parameter: "cell", guard_function: "main", guard_line: 13,

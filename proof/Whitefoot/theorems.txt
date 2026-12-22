@@ -114,9 +114,11 @@ ValuesForExtends L8 proved valuesForExtends
 LocalInvariantExtends L8 proved localInvariantExtends
 EntryWellFormed L8 proved entryWellFormed
 
-# #896 StateStatements.lean: the clauses that pieces 3b and 3c prove
-ActsExtend L8 open
-CallExtends L8 open
+# #1709 StateProof/Extend/Acts.lean and StateProof/Extend/Call.lean
+ActsExtend L8 proved actsExtend
+CallExtends L8 proved callExtends
+
+# #896 StateStatements.lean: the clause that piece 3c proves
 HeaderExtends L8 open
 
 # #1711 StateProof/Extend/Join.lean
@@ -644,6 +646,8 @@ SharedTargetsApart L4 proved sharedTargetsApart
 RowPrefixPositions L4 proved rowPrefixPositions
 RowPrefixBindings L4 proved rowPrefixBindings
 RowPrefixReferences L4 proved rowPrefixReferences
+# OwnProofs/StatesApart.lean: a reference parameter beside a state the function opens
+ParameterStateApart L4 proved parameterStateApart
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 proved rowPrefixCorrespondence
 # Part 5c4d: binding, walk and access proofs in OwnProofs/.
@@ -712,9 +716,7 @@ RowBoundarySelected L4 open
 # OwnProofs/StatementBindingsTyped.lean): every statement binding that names an
 # object is declared alike. The row's entry state need not hold the binding
 # valid: Fixtures/OpenBinderDeadPredecessor.lean has a forward predecessor no
-# label reaches whose join makes it invalid, and with every node forward
-# reachable Fixtures/OpenBinderWriteThroughParam.lean has a write through
-# another reference parameter that ends it (LEAN-L4.md, the results for items
+# label reaches whose join makes it invalid (LEAN-L4.md, the results for items
 # #1648, #1666 and #1620).
 OpenStateRootTyped L4 proved openStateRootTyped
 
@@ -904,8 +906,9 @@ WaitingStackOrder L4 proved waitingStackOrder
 # #1144 Rows and saved update destinations
 SuspendedFramesAgree L4 open
 WaitingDestApart L4 open
-# #1145 The state and handle writes after a creation
-CreateKeepsSuspended L4 open
+# #1145 OwnProofs/WaitingCreate.lean: the state and handle writes after a
+# creation, one at a time, of every program
+CreateKeepsSuspended L4 proved createKeepsSuspended
 
 # #1147 OwnProofs/Aliasing.lean, using the call's selection for its callee (#1148, OwnProofs/CallCover.lean)
 CallAliasing L4 proved callAliasing
