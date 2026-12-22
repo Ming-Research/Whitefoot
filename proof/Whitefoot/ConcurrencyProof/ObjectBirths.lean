@@ -103,7 +103,9 @@ theorem Births.handle (h : Births a m) (ok : endHandle m y x receiver = .ok (n, 
     split at ok
     · cases ok
     · have next : Births a ((m.setObj x { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit
-          y [.handleEnd x]) := (h.touch look rfl).emit y _
+          y [.handleEnd x]) := by
+        apply Births.emit
+        exact h.touch look rfl
       split at ok
       · cases ok
         exact next
@@ -148,7 +150,8 @@ theorem Births.begin (h : Births a m) (ok : beginStatement m y x = .ok n) : Birt
   · rename_i ob look
     split at ok
     · cases ok
-      exact (h.touch look rfl).emit y _
+      apply Births.emit
+      exact h.touch look rfl
     · cases ok
   · cases ok
 
@@ -157,7 +160,9 @@ theorem Births.share (h : Births a m) (ok : Kernel.share m y hs x p = .ok n) : B
   split at ok
   · rename_i ob look
     split at ok
-    · exact Births.write ((h.touch look rfl).emit y _) ok
+    · refine Births.write ?_ ok
+      apply Births.emit
+      exact h.touch look rfl
     · cases ok
   · cases ok
 
@@ -196,7 +201,9 @@ theorem Births.life (h : Births a m) (ok : endOfLife m y x receiver = .ok (n, pe
   · cases ok
   · rename_i ob look
     have next : Births a ((m.setObj x { ob with live := false }).emit y
-        [.endOfLife x receiver.isSome]) := (h.touch look rfl).emit y _
+        [.endOfLife x receiver.isSome]) := by
+      apply Births.emit
+      exact h.touch look rfl
     split at ok
     · cases ok
     · cases receiver with
@@ -264,7 +271,7 @@ theorem Births.claims : ∀ (accs : List Access) {m : Machine P}, Births a m →
       | (rename_i w
          cases look : m.obj? w with
          | none => exact h
-         | some ob => exact h.touch look rfl)
+         | some ob => refine h.touch look ?_ <;> rfl)
 
 theorem Births.launch (y o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
     ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat), Births a m →
@@ -347,7 +354,8 @@ theorem birthWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       rfl rfl rfl
   start := by
     intro a m y o entry args dest walk h _ _ _
-    exact Births.emit (h.keep rfl rfl rfl) y _
+    apply Births.emit
+    exact h.keep rfl rfl rfl
   launch := fun h _ _ => Births.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Births.inOrder _ _ _ _ _ h
   create := fun h _ ok _ => (h.create ok).keep rfl rfl rfl
