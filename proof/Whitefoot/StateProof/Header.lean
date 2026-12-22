@@ -56,30 +56,6 @@ theorem set?_none_of_get? : ∀ (ps : Parts) (i : Nat) (x : Option Owned),
     simp only [Parts.get?] at h
     simp [Parts.set?, set?_none_of_get? r i x h]
 
-/-- Writing at a place the value it holds there gives the value back. -/
-theorem setAt_at_self : ∀ (q : Path) (o x : Owned), q ≠ [] → o.at? q = some x →
-    o.setAt q (some x) = some o
-  | [], _, _, hq, _ => absurd rfl hq
-  | i :: rest, o, x, _, h => by
-    cases o
-    case agg hp tg ps =>
-      cases hg : ps.get? i with
-      | none => simp [Owned.at?, hg] at h
-      | some c =>
-        cases c with
-        | none => simp [Owned.at?, hg] at h
-        | some w =>
-          cases rest with
-          | nil =>
-            simp only [Owned.at?, hg, Option.some.injEq] at h
-            subst h
-            simp [Owned.setAt, set?_get? ps i (some w) hg]
-          | cons j tail =>
-            simp only [Owned.at?, hg] at h
-            have hw := setAt_at_self (j :: tail) w x (List.cons_ne_nil _ _) h
-            simp [Owned.setAt, hg, hw, set?_get? ps i (some w) hg]
-    all_goals simp [Owned.at?] at h
-
 /-- Emptying a part that holds no value changes nothing, and so does
 emptying a part a value does not have. -/
 theorem setAt_vacant_self (o : Owned) (i : Nat) (h : o.at? [i] = none) :
@@ -107,7 +83,7 @@ theorem overlayPart_self (o : Owned) (i : Nat) (k : Owned → Owned → Owned)
   | none => exact setAt_vacant_self o i ha
   | some a =>
     dsimp only
-    rw [hk, setAt_at_self [i] o a (List.cons_ne_nil _ _) ha]
+    rw [hk, Owned.setAt_of_at? [] o i a ha]
     rfl
 
 theorem overlayAt_self : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : σ.Ty),
@@ -155,7 +131,9 @@ theorem overlayAt_self : ∀ (pat : SPath) (projected : Bool) (o : Owned) (ty : 
               intro hnil
               subst hnil
               exact hne rfl
-            rw [setAt_at_self pre o _ hq hp]
+            obtain ⟨j, tail, hcons⟩ := List.exists_cons_of_ne_nil hq
+            subst hcons
+            rw [Owned.setAt_of_at? tail o j _ hp]
             rfl
         all_goals rfl
 
