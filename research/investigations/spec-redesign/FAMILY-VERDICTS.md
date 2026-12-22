@@ -79,16 +79,24 @@ the PRF-1 of each is at its own invariant (run 50809115558):
 - `prf1-pos-binder-multiplicity-comparison-step` (t3), the comparison a result fact of the `*` row [OP-17];
 - `share2-pos-binding-named-only-in-use-step-one-object` (t7). C6's corrected line is this entry.
 
-**Eight entries that need a runtime capacity at a loop header** now target the draft's rejection, each beside a
-`-states-the-capacity` new case that adds `invariant room: <window>.cap == <capacity>` and keeps the original target
-(run 50811135997): `op10-pos-clear-every-shape`, `par2-pos-paged-element-subtree`, `par2-pos-paged-page-subscript`,
-`par2-pos-paged-run-partitions`, `par2-run-emit-fragments-natural`, `par2-run-emit-fragments-reads-the-previous-slot`
-and `ref4-pos-paged-run-reslice` reject REL-6 at `place_back`; `msr1-pos-the-four-measure-readers` rejects OP-17 at
-`sum_two + run_capacity`. `place_back`'s row marks its window left, so the step writes the whole window, its `cap`
-included [EFF-5]; at the header every path the loop may write takes a value of its own and no fact of a next-header
-input enters [STATE-5], the row's `cap(w') == cap(w)` [OP-17] being such a fact; and STATE-2 gives no capacity of a
-`Box<Slots<T>>` or `Box<Paged<T>>`. This follows the recommended option of the owner's question
-`capacity-at-loop-header`, which is not answered yet.
+**Eight entries that append to an allocated window in a loop** keep their targets: `op10-pos-clear-every-shape`,
+`par2-pos-paged-element-subtree`, `par2-pos-paged-page-subscript`, `par2-pos-paged-run-partitions`,
+`par2-run-emit-fragments-natural`, `par2-run-emit-fragments-reads-the-previous-slot`, `ref4-pos-paged-run-reslice` and
+`msr1-pos-the-four-measure-readers`. Stage I broke them through a defect of the new checker, not through the draft. A
+call's accesses are exactly its substituted row's [EFF-5], and the record of `place_back` writes `window.next` and
+`window.len` [PRE-1]; `cap` is another word of the descriptor [EFF-1, OWN-7], so a header keeps the value it had on
+entering the loop [STATE-5]. The Lean model reads EFF-5 the same way (`callAccesses`, `proof/Whitefoot/Effects.lean`).
+The new checker counted every prelude storage row as a write of the whole window (`call_accesses`,
+`compiler/src/semantic/kernel/state/accesses.rs`), so `cap` took a new value at the header. An earlier version of this
+record blamed the draft's rules for it. With the declared row in its place, on trial commit c2441e3e0:
+
+- the eight reach their original targets, and so does every other ledger entry (run
+  [51041364634](https://github.com/Ming-Research/Whitefoot/actions/runs/51041364634); the one failure of its ledger job
+  is a probe of the trial, whose `main` tested a condition a contract already decides, OP-5);
+- the kernel and draft-rules tests (455) and the corpus comparisons (10) pass in the same run;
+- a copy of the standard `deque_rebase` is accepted (run 51042676918), and is rejected REL-6 at `place_back` without
+  the change (run 51042675053);
+- a control that fills a ring with `place_front`, whose record writes the whole window, still rejects REL-6.
 
 **One read of a named constant's field.** `type5-pos-measure-named-source-fields` failed
 `cvt.defined::<u32, u8>(static_len)` with `static_len = fixed.len`: the constant facts did not follow a field step.
@@ -101,12 +109,13 @@ over `Slots<T, n>` and rejected `msr6-pos-a-const-generic-is-an-affine-atom`, `i
 const argument in every state [STATE-2, MSR-1], so `cap == n` survives the header. The new checker read a fixed
 capacity only where the argument is written. Fixed; the entries stay.
 
-### Lines that moved into the ledger (54)
+### Lines that moved into the ledger (52)
 
-From `T3-READY-LINES.jsonl` (41): the 26 lines this stage reaches (`inv1-neg-l0-*`, `prf1-*`), and 15 that #796's
+From `T3-READY-LINES.jsonl` (39): the 26 lines this stage reaches (`inv1-neg-l0-*`, `prf1-*`), and 13 that #796's
 later merges had already brought within reach (`call4-pos-*`, `fn10-neg-*`, `fn8-neg-*`, `fn9-neg-return-*`,
-`rel1-*`, four `type11-*`). On a commit with the lines but without the selection change the 26 fail and the 15 pass
-(run 50807671339).
+`rel1-*`, four `type11-*`). On a commit with the lines but without the selection change the 26 fail and the others pass
+(run 50807671339). Item 891 moved two more of the latter, `fn8-neg-guard-through-rebound-local-holder` and
+`fn8-neg-old-holder-guard-through-original-target`.
 
 From `T1-TARGETS.md` (13): `ent5-pos-header-real-boundary`, `ent5-neg-offset-derived-only` and
 `-delivery-derived-only`, which this stage reaches; `call4-neg-indexed-writable-set-result` and
@@ -233,10 +242,11 @@ definition, which MOD-7 requires.
 | A: the row already leaves `cap` out | 4 (`deque_push_back`, `deque_pop_back`, declaration and definition) | nothing: the clause is redundant under exact rows, and deleting it changes no derivation (inferred, not run) |
 | B-n: a narrower legal row exists | 3 (`grow_vector_remove` ×2, `hash_map_exchange`) | writing the narrower row |
 | B-w: a computed-index element write forces the whole-window row | 31 | EFF-2 path truncation at a computed subscript (proposal 1C in `research/investigations/layout-friction`) |
-| B-p: front operations call `place_front` or `take_front`, which mark the window left | 6 | a narrower row for those operations in the draft's table |
+| B-p: front operations call `place_front` or `take_front`, whose records write the whole window | 6 | a narrower row for those records |
 
 Under the draft, a row's `cap(w') == cap(w)` is a result fact at the call [OP-17]. A library function's clause states
-it again for its own callers. Across a loop header no row fact survives [STATE-5], as the eight entries above show.
+it again for its own callers. Across a loop header no row fact survives [STATE-5]; a capacity survives where no step of
+the loop writes it.
 
 There are two ways to keep the capacity:
 
@@ -251,8 +261,8 @@ A trial checked class A. With the capacity clauses of `deque_push_back` and `deq
 declaration and the definition, a probe that saves the deque's `cap`, calls each and then requires `cap` to equal the
 saved value is accepted under the active rules (`whitefootc --check`, run 50809121028), and the same probe after
 `deque_push_front` and `deque_pop_front`, their clauses removed too, is rejected (FN-8). Under the draft the whole
-program is rejected inside the library, at `deque_rebase`'s `place_back` in its copy loop (REL-6, run 50809147386): the
-loop is of the capacity kind above. Copies of the two back operations with the same rows and no capacity clause, in
+program was rejected inside the library, at `deque_rebase`'s `place_back` in its copy loop (REL-6, run 50809147386), by
+the checker's defect above. Copies of the two back operations with the same rows and no capacity clause, in
 the probe's own file, give the same verdicts under both rule sets: the probe is accepted and the front control
 rejected (runs 50810352072 and 50810348836). The row alone keeps the capacity at the call.
 
@@ -260,8 +270,7 @@ rejected (runs 50810352072 and 50810348836). The row alone keeps the capacity at
 
 - The trial stages printed from a trial selection and mapped failures in their own way; the verdicts of stage I above
   are those of item 842's own code.
-- Under the draft, `deque_rebase` is rejected at its copy loop, as the trial's probe through the standard deque
-  showed; it is of the capacity kind of the owner's question `capacity-at-loop-header`. Other library loops of that
-  kind were not judged.
+- Under the draft, only `deque_rebase` of the standard library was judged after the storage rows' correction, as a
+  copy. Library loops around `place_front` or `take_front` that need a capacity were not judged.
 - The test times the runs print come from different runners, with printing and added lines. They are not a
   measurement of the selection's cost.
