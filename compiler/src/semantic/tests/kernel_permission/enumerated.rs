@@ -182,6 +182,7 @@ fn program(random: &mut Random, name: &str, looped: bool) -> Program {
         .map(|level| format!("  requires x{level} < 3_u64;\n  requires y{level} < 3_u64;\n"))
         .collect::<String>();
     let body = if looped {
+        let body = body.lines().map(|line| format!("  {line}\n")).collect::<String>();
         format!("  for (k in 0_u64..3_u64) {{\n{body}  }}\n")
     } else {
         body
@@ -189,7 +190,7 @@ fn program(random: &mut Random, name: &str, looped: bool) -> Program {
     let ty = "&Array<Array<Array<u64, 3>, 3>, 3>";
     Program {
         source: format!(
-            "fn {name}(a: {ty}, b: {ty}, n: u64{parameters}) -> result: unit {effects} contract {{\n{bounds}}} {{\n{body}  return unit;\n}}\n\n"
+            "fn {name}(a: {ty}, b: {ty}, n: u64{parameters}) -> result: unit {effects} contract {{\n{bounds}}} {{\n{body}  return unit;\n}}\n"
         ),
         expected,
         first: first_statement.to_owned(),
@@ -217,7 +218,7 @@ const CALLEES: &str = "fn clear(row: &Array<u64, 3>) -> result: unit writes(row)
 
 fn judges(looped: bool) {
     let programs = programs(looped, 14);
-    let items = programs.iter().map(|program| program.source.as_str()).collect::<String>();
+    let items = programs.iter().map(|program| program.source.as_str()).collect::<Vec<_>>().join("\n");
     let functions = concrete(&format!("{CALLEES}{items}"));
     let mut wrong = Vec::new();
     for (index, program) in programs.iter().enumerate() {

@@ -141,6 +141,7 @@ fn two_iterations_through_a_descent_grow_with_its_levels() {
         let (head, body) = source.split_once("} {\n").expect("a body");
         let body = body.strip_suffix("  return unit;\n}\n").expect("the return ends the body");
         let body = body.replace("= 5_u64", "= k").replace("= 6_u64", "= k");
+        let body = body.lines().map(|line| format!("  {line}\n")).collect::<String>();
         let looped = format!("{head}}} {{\n  for (k in 0_u64..3_u64) {{\n{body}  }}\n  return unit;\n}}\n");
         counted::take();
         let functions = concrete(&looped);

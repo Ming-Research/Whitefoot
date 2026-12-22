@@ -577,15 +577,61 @@ impl Judge for Valued<'_> {
     }
 }
 
+/// The walk's answer on two nodes under `facts`, held to the storage each
+/// pair of their paths selects: the answer, and how many pairs of paths it
+/// separates that lie in different elements or fields under some valuation.
+fn held_to_storage(
+    graph: &mut Graph,
+    (left, lefts): (PlaceId, &[Listed]),
+    (right, rights): (PlaceId, &[Listed]),
+    facts: &[Values],
+) -> (Stands, usize) {
+    let found = match (stored(graph, left), stored(graph, right)) {
+        (Some(left), Some(right)) => {
+            stands(&mut Valued { graph, facts }, left, right).unwrap_or_else(|never| match never {})
+        }
+        _ => Stands::default(),
+    };
+    let (mut separate, mut meets_always) = (0, false);
+    for (left_root, one) in lefts {
+        for (right_root, other) in rights {
+            if left_root != right_root || *left_root == OWN {
+                continue;
+            }
+            let under = facts
+                .iter()
+                .map(|values| storage(one, other, *values))
+                .collect::<Vec<_>>();
+            assert!(
+                found.overlap
+                    || !under
+                        .iter()
+                        .any(|storage| matches!(storage, Storage::Shared | Storage::Counted)),
+                "{one:?} and {other:?} are separated and share storage under {facts:?}: {under:?}"
+            );
+            separate += usize::from(!found.overlap && under.contains(&Storage::Separate));
+            meets_always |= under
+                .iter()
+                .all(|storage| matches!(storage, Storage::Shared | Storage::Unclaimed));
+        }
+    }
+    assert!(
+        !found.surely || meets_always,
+        "{lefts:?} and {rights:?} are said to meet under {facts:?}"
+    );
+    (found, separate)
+}
+
 /// [OWN-7, WIN-2, REF-4] the walk with its table of steps against the storage
 /// the paths select, element by element, under every valuation the facts
 /// allow: references it separates share storage under none, and where it says
-/// that two surely meet, some pair of their paths does under all.
+/// that two surely meet, some pair of their paths does under all. One path of
+/// each is compared alone as well, where no other pair hides a wrong answer.
 #[test]
 fn the_walk_agrees_with_the_elements_the_places_select() {
     let mut random = Lcg(7);
     let (mut apart, mut by_value, mut sure) = (0, 0, 0);
-    for case in 0..4000 {
+    for _ in 0..4000 {
         let mut graph = Graph::default();
         let [left, right] = references(&mut random, &mut graph);
         let facts = (0..=random.below(4))
@@ -593,52 +639,22 @@ fn the_walk_agrees_with_the_elements_the_places_select() {
                 Values([(); 5].map(|()| u32::try_from(random.below(4)).expect("a small number")))
             })
             .collect::<Vec<_>>();
-        let found = match (
-            stored(&mut graph, left.node),
-            stored(&mut graph, right.node),
-        ) {
-            (Some(one), Some(other)) => stands(
-                &mut Valued {
-                    graph: &graph,
-                    facts: &facts,
-                },
-                one,
-                other,
-            )
-            .unwrap_or_else(|never| match never {}),
-            _ => Stands::default(),
-        };
-        let mut meets_always = false;
-        for (left_root, one) in &left.paths {
-            for (right_root, other) in &right.paths {
-                if left_root != right_root || *left_root == OWN {
-                    continue;
-                }
-                let under = facts
-                    .iter()
-                    .map(|values| storage(one, other, *values))
-                    .collect::<Vec<_>>();
-                assert!(
-                    found.overlap
-                        || !under
-                            .iter()
-                            .any(|storage| matches!(storage, Storage::Shared | Storage::Counted)),
-                    "case {case}: {one:?} and {other:?} are separated and share storage under {facts:?}: {under:?}"
-                );
-                by_value += usize::from(!found.overlap && under.contains(&Storage::Separate));
-                meets_always |= under
-                    .iter()
-                    .all(|storage| matches!(storage, Storage::Shared | Storage::Unclaimed));
-            }
+        let [one, other] = [&left, &right].map(|reference| {
+            let path = &reference.paths[random.below(reference.paths.len())];
+            (graph.path(path.0, &path.1), std::slice::from_ref(path))
+        });
+        for (left, right) in [
+            (
+                (left.node, left.paths.as_slice()),
+                (right.node, right.paths.as_slice()),
+            ),
+            (one, other),
+        ] {
+            let (found, separate) = held_to_storage(&mut graph, left, right, &facts);
+            apart += usize::from(!found.overlap);
+            by_value += separate;
+            sure += usize::from(found.surely);
         }
-        assert!(
-            !found.surely || meets_always,
-            "case {case}: {:?} and {:?} are said to meet under {facts:?}",
-            left.paths,
-            right.paths
-        );
-        apart += usize::from(!found.overlap);
-        sure += usize::from(found.surely);
     }
     eprintln!("{apart} apart, {by_value} pairs of paths separate by their elements, {sure} sure");
     assert!(
