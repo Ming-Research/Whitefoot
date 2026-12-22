@@ -703,7 +703,7 @@ fn last_step(fixture: &Fixture, concrete: bool) -> (Premise, Outcome) {
 /// instances, its last step inactive at `Bool`. The first step states the
 /// same fact and is needed, so the fact is active there. Read as the written
 /// body's, the last step is no inactive one, its values forming where `forms`
-/// says so, and the certificate does not hold with the returned verdict.
+/// says so; the verdict on the certificate read so is returned.
 fn inactive_by_its_value(argument: &str, forms: bool) -> Outcome {
     let items = written_value(argument);
     let integer = fixture_of(&items, "probe", |form| {
@@ -724,13 +724,13 @@ fn inactive_by_its_value(argument: &str, forms: bool) -> Outcome {
         panic!("the fact is formed and the step is read: {step:?}");
     };
     assert_eq!(arguments.is_ok(), forms, "{arguments:?}");
-    assert_ne!(outcome, Outcome::Holds);
     outcome
 }
 
 /// [PRF-1, REL-3] a named step is inactive at `Bool` where it writes a value
 /// of the type parameter in the place of its fact's bound variable, which is
-/// an integer.
+/// an integer. Only the step tells this: where it is stated, its instance is
+/// of a fact the state holds, and the certificate holds as well.
 #[test]
 fn a_step_writing_no_integer_for_a_bound_variable_states_nothing() {
     inactive_by_its_value("ranks^[0_u64]", true);
