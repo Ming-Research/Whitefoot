@@ -131,17 +131,8 @@ theorem matching_access {x z : RowAccess d.toRowRun}
 /-- An end take consumes a slot of its window. -/
 theorem take_below (k : d.toRowRun.TakeAccesses pre p dest s prior) :
     ∃ i, k.take.access.place = k.window.below [Layout.slots, i] := by
-  obtain ⟨last, selected, mem⟩ := k.slot
-  have step := (formation_ok selected).1
-  change ovStep d.R.tc (d.R.val d.m d.f) s (some (.one k.window)) (.part k.windowTy .last) = some last at step
-  rw [ov_step_some] at step
-  cases ht : descriptor s k.window with
-  | none => simp [selStep, ht] at step
-  | some words =>
-    obtain ⟨len, head, cap⟩ := words
-    simp only [selStep, ht, Option.map_some, Option.some.injEq] at step
-    rw [← step] at mem
-    exact ov_slotsOf_slotPlaces _ _ _ _ _ _ mem
+  obtain ⟨_, selected, mem⟩ := k.slot
+  exact last_slot selected mem
 
 private theorem root_before_edit (k : d.toRowRun.TakeAccesses pre p dest s prior)
     {x : RowAccess d.toRowRun} {w : RowSelection Ty}
