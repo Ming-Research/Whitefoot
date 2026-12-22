@@ -1,0 +1,30 @@
+struct Node {
+  value: u64;
+  other: u64;
+  next: Option<Box<Node>>;
+}
+
+fn walk(root: &Node) -> result: u64 writes(root) {
+  let q = root;
+  for (i in 0_u64..2_u64) {
+    match q^.next {
+      Some(value: child) => {
+        set q = &child^.inner;
+      }
+      None() => {
+        break;
+      }
+    }
+  }
+  if q^.value != 0_u64 {
+    for (j in 0_u64..3_u64) {
+      set q^.other = j;
+    }
+    return 10_u64 / q^.value;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
