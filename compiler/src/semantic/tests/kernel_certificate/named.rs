@@ -583,7 +583,7 @@ fn generic(call: &str) -> String {
 }}
 
 fn caller(flag: Bool, words: &Array<u64, 1>, flags: &Array<Bool, 1>, count: u64) -> result: unit pure contract {{
-  requires forall held(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
+  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;
 }} {{
   {call}
   return unit;

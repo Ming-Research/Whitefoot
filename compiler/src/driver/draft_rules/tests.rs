@@ -968,7 +968,7 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
         ("  define below = low < high;\n  define both = band(below, other);\n  requires both;\n", "other"),
         ("  define off = bnot(other);\n  requires off;\n", "other"),
         ("  define named = flag;\n  requires named;\n", "named"),
-        ("  ensures bor(result == 0_u64, flag);\n", "flag"),
+        ("  ensures flag;\n", "flag"),
     ] {
         let source = source(contract);
         if !contract.contains("ensures") {

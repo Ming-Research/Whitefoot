@@ -22,7 +22,6 @@ fn scatter<T: copy>(value: T, order: &[u64], twin: &[u64], mirror: &[u64], pos: 
       }
     ) {
       let e = mirror^[k];
-      invariant room: e < out^.len;
       set out^[e] = k;
     }
   }
