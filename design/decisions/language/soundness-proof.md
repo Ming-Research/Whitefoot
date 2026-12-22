@@ -75,9 +75,14 @@ After one item supplies L8's shared corrections, lemmas and interfaces, twelve p
 L8's `TransfersExtend` is proved from seven clause statements: piece 3 proves the reads', local invariant's and entry's with the shared lemmas; acts with calls, header and join are three later pieces.
 - replaced: piece 3 as one item was on main; the architect changed it for the owner, because four to seven thousand lines, by estimate, would be written in sequence, and two corrected premises other pieces read would reach main only at the end.
 
-### decision l8-header-and-join-conditions-are-checked-at-formation
-A loop header whose counted binder has a known formal's referent root, and a join whose fork aliases a node of its own, are refused by L8's formation checks `HeaderInfo.formedIn` and `joinFormed`.
-- rejected: an agent proposed taking both conditions as premises of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove them, and the header's statement and a merged piece's statement and proof would be reopened.
+### decision l8-header-condition-is-checked-at-formation
+A loop header whose counted binder has a known formal's referent root is refused by L8's formation check `HeaderInfo.formedIn`.
+- rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
+
+### decision lean-join-premises-are-asked-at-the-join
+The Lean model's join formation asks more than well-formed inputs: no bound's id taken, `u64` measures, no whole content of a projected root, and no alias among the fork's nodes.
+- rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
+- rejected: an agent proposed taking the fork's condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and a merged piece's statement and proof would be reopened.
 
 ### decision l8-read-maps-are-proved-in-two-parts
 L8's piece 4 has two parts proved apart: a clause rewritten over values keeps its meaning (`ReadMapMeans`), and taking those values keeps coverage (`ValuesForCovered`).
