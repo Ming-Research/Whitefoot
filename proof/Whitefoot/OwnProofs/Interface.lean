@@ -444,7 +444,7 @@ def waitingRefs (store : Store) (a : AState Ty) (act : ActId) : List Held :=
   a.holders.filterMap fun h =>
     if h.invalid.isSome then none else store.root? (.binding act h.name)
 
-/-- A content write may hit the selected place itself. For a range, even
+/-- A structural write may hit the selected place itself. For a range, even
 an empty one, the base is a proper prefix of its path [REF-2]. -/
 def protectHeld (refs : List Held) (q : Place) : Bool :=
   refs.all fun h =>
@@ -479,18 +479,29 @@ def protectedDest (tc : TypeCells Ty) (b : Body Ty) (act : ActId)
 structure WaitingView where
   act : ActId
   writes : List Place
+  /-- The places of its structural `writes` entries (`Body.structuralRow`). -/
+  structural : List Place
   refs : List Held
   live : List String
   dests : List Place
 
+/-- What the waiting frame asks of every possible write of the frame above. -/
 def WaitingView.allows (v : WaitingView) (q : Place) : Bool :=
-  coverHeld v.act v.writes q && protectHeld v.refs q &&
-    liveHeld v.act v.live q && apartFromDest v.dests q
+  coverHeld v.act v.writes q && liveHeld v.act v.live q && apartFromDest v.dests q
+
+/-- What it asks besides of a structural one. A structural write of the frame
+above the next lies under one of the next frame's, so a frame lower in the
+stack is protected from it by the same clause. A write to a primitive asks no
+prefix question [REF-2]: it can hit storage above another variant's payload,
+whose part has the same index, and changes no tag. -/
+def WaitingView.allowsStructural (v : WaitingView) (q : Place) : Bool :=
+  coverHeld v.act v.structural q && protectHeld v.refs q
 
 /-- The caller can resume at `r` from a call to `fa`, holds no prepared
-reference arguments, and protects its bindings, references and saved results
-against each possible write of the frame above it. The edge witnesses
-resumption only. The destinations come from the actual pushed frame. -/
+reference arguments, and protects its bindings and saved results against
+each possible write of the frame above it, and its references against each
+structural one. The edge witnesses resumption only. The destinations come
+from the actual pushed frame. -/
 def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
     (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place) : Bool :=
   match prog[fn]?, prog[fa]? with
@@ -508,9 +519,11 @@ def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Q
     calls && noPreparedRefs store actg &&
       (match ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
        | some a =>
-         let v : WaitingView := ⟨actg, writeEntryPlaces store bg actg, waitingRefs store a actg,
+         let v : WaitingView := ⟨actg, writeEntryPlaces store bg actg,
+           writeEntryPlaces store (bg.structuralRow tc) actg, waitingRefs store a actg,
            a.live, protectedDest tc bg actg dests⟩
-         (writeEntryPlaces store ba acta).all v.allows
+         (writeEntryPlaces store ba acta).all v.allows &&
+           (writeEntryPlaces store (ba.structuralRow tc) acta).all v.allowsStructural
        | none => false)
   | _, _ => false
 
@@ -2245,7 +2258,9 @@ def RowCoversApart : Prop :=
 /-- The comparison needed by the waiting frame at a call or update.
 The argument binding comes from the machine's call. Compare each
 substituted write against every alternative before choosing witnesses.
-A primitive store asks no prefix question [REF-2]. -/
+Only a structural write is compared: a store to a primitive asks no prefix
+question [REF-2], and the place it selects can be a proper prefix of a
+holder's selection through another variant's payload. -/
 def RowCallApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (e : Ev Ty)
     (fn off i : Nat) (cb : Body Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
@@ -2263,9 +2278,9 @@ def RowCallApart : Prop :=
     r ∈ cb.row → r.cat = .writes → (i, r.cat, r.path.subst p) ∈ substRow cb args off →
     h ∈ a.holders → h ∈ (evStep c a e).1.holders → h.invalid = none →
     d.store.root? (.binding d.f.act h.name) = some held →
-    (((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
-      ∀ l ∈ resolve a p, ∀ t ∈ h.targets,
-        mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
+    ((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
+    (∀ l ∈ resolve a p, ∀ t ∈ h.targets,
+      mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
     ∀ q ∈ heldRowPlaces r.path (some v), (∀ y ∈ held.targets.getD [],
       machineRel.properPrefix q y = false) ∧ ∀ b ∈ held.base, q.covers b = false
 
