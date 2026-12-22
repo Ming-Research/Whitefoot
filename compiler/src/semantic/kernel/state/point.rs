@@ -522,16 +522,20 @@ impl State<'_> {
         self.affine(&terms, &linear.constant)
     }
 
-    /// The value of `terms + constant`, each coefficient 1 or -1, through
-    /// the exact `+` and `-` rows at the integer type of a term whose
-    /// coefficient is 1: one value for one sum, as the program's own
-    /// application of those rows to those operands is [OP-17]. `None` for
-    /// any other sum.
+    /// The value of `terms + constant`, each coefficient 1 or -1: the term
+    /// itself where it is the whole sum, which needs no row and so no type of
+    /// the analysis phase, and any other through the exact `+` and `-` rows at
+    /// the integer type of a term whose coefficient is 1, one value for one
+    /// sum, as the program's own application of those rows to those operands
+    /// is [OP-17]. `None` for any other sum.
     pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
         let Some(start) = terms.iter().position(|(_, coefficient)| *coefficient == Num::ONE) else {
             return Ok(None);
         };
         let first = terms[start].0;
+        if terms.len() == 1 && constant.is_zero() {
+            return Ok(Some(first));
+        }
         let Some(CheckedType::Integer(ty)) = self.values.ty(first) else {
             return Ok(None);
         };
