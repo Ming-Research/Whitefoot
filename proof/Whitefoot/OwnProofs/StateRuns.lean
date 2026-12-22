@@ -442,7 +442,7 @@ def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized
   keepWait hk k := fun fn j b a pt hb ha => origins_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   children _ k := k
   childrenWait _ k := k
-  reheld _ c k := fun fn j b a pt hb ha => tracked_reheld (c fn j b · pt hb) (k fn j b a pt hb ha)
+  reheld _ c _ k := fun fn j b a pt hb ha => tracked_reheld (c fn j b · pt hb) (k fn j b a pt hb ha)
   closed {N sid y} reach live hs hold g hg := by
     obtain ⟨stack, atomic, _⟩ := H _ _ _ R N sid y reach live hs
     have empty : y.holding = [] := by
@@ -461,12 +461,12 @@ def stateTracking (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized
       obtain ⟨held, ts, get, ht, _⟩ := sel
       obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
       cases ht
-  landing reach run stack res input := by
+  landing reach run stack res _ input := by
     obtain ⟨fn, j, b, a, pt, hb, ha⟩ := frame_at reach run res
     exact lands_of pt hb ha (L H _ _ _ R _ _ _ _ _ fn j b a _ _ _ reach run stack pt hb ha
       (input fn j b a pt hb ha) res)
-  call reach run _ res _ reachN hN := call_entry reach run res reachN hN _
-  start reach run _ res _ _ hN := start_entry reach run res hN _
+  call reach run _ res _ reachN hN _ := call_entry reach run res reachN hN _
+  start reach run _ res _ _ hN _ := start_entry reach run res hN _
 
 end Kernel.StateRuns
 
