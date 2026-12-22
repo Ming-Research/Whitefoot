@@ -1,0 +1,36 @@
+name: tmp-carried-limit
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Restore the kept Lake build directory
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-none
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the new modules
+        working-directory: proof
+        run: |
+          status=0
+          for m in $(cat ../.github/workflows/tmp-carried-limit.txt); do
+            echo "== $m"
+            timeout 1200 lake build "+$m:olean" 2>&1 | grep -v '^✔\|^ℹ' || true
+            test "${PIPESTATUS[0]}" = 0 || status=1
+          done
+          exit $status
