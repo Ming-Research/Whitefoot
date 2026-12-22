@@ -1,6 +1,7 @@
 import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.Values
+import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Extend.Base
 import Whitefoot.CoverCheck
 
@@ -540,13 +541,6 @@ theorem covers_of_partsApart {p : Place} {vp : Path} {z : Place} {l : List Obser
     have : p.covers ⟨z.root, z.path ++ s⟩ = true := covers_iff.2 ⟨hr, hp.trans (List.prefix_append _ _)⟩
     rw [h'] at this
     cases this
-
-theorem flatMap_same {α β : Type} {f g : α → List β} :
-    ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.flatMap f = l.flatMap g
-  | [], _ => rfl
-  | x :: l, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
-      flatMap_same l fun y hy => h y (List.mem_cons_of_mem _ hy)]
 
 /-- A put apart from the descriptors of a layout lookup keeps the lookup and
 the descriptors. -/
@@ -1489,17 +1483,6 @@ With no referent read requested (`requests := some []`), `valuesFor` reads
 each name's root and nothing else: it asks for no input of its own, so the
 valuation needs no new assignment. -/
 
-theorem mapLeg_none {st : State σ} {m : ReadMap} (h : m.requests = some []) (x ref : String) (t : RefTarget)
-    (target : σ.Ty) (atEntry activation : Bool) (ver name : String) :
-    st.mapLeg m x ref t target atEntry activation ver name = (st, m, none) := by
-  have hr : m.requested x atEntry = some [] := by simp [ReadMap.requested, h]
-  unfold State.mapLeg
-  simp [hr]
-
-theorem guardRead_none (st : State σ) (ts : List RefTarget) : st.guardRead ts none = (st, none) := by
-  unfold State.guardRead
-  cases ts <;> rfl
-
 /-- A read map that asks for no referent read and gives none. -/
 structure Unasked (m : ReadMap) : Prop where
   requests : m.requests = some []
@@ -1516,14 +1499,17 @@ theorem mapSelections_unasked {st : State σ} {m : ReadMap} (h : Unasked m) (x r
     split
     · rfl
     · exact hf y
+  have hr : ∀ b, m.requested x b = some [] := fun b => by simp [ReadMap.requested, h.requests]
   unfold State.mapSelections
   split
   · cases entry with
     | none =>
-      simp only [mapLeg_none h.requests, guardRead_none, Option.isNone_none, Bool.and_self, Bool.or_true, ↓reduceIte]
+      simp only [mapLeg_unused (hr false), guardRead_unread, Option.isNone_none, Bool.and_self, Bool.or_true,
+        ↓reduceIte]
       exact ⟨trivial, h.requests, h.inputs, both _ h.deref, both _ h.entryDeref⟩
     | some e =>
-      simp only [mapLeg_none h.requests, guardRead_none, Option.isNone_none, Bool.and_self, Bool.or_true, ↓reduceIte]
+      simp only [mapLeg_unused (hr false), mapLeg_unused (hr true), guardRead_unread, Option.isNone_none,
+        Bool.and_self, Bool.or_true, ↓reduceIte]
       exact ⟨trivial, h.requests, h.inputs, both _ h.deref, both _ h.entryDeref⟩
   · exact ⟨rfl, h⟩
 
