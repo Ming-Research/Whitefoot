@@ -385,7 +385,7 @@ theorem open_at (F : Before d pre s) {l : Place}
         refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hopen⟩
         have last := openStateRootTyped C P Ty d y t _ hb hd hs
         rw [F.types]
-        exact (OpenStateRootTyped.state_type_kept d F.noBegin o).symm.trans last
+        exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
 
 /-- The entry target of a reached reference parameter is among the row's
 reached entry targets. -/

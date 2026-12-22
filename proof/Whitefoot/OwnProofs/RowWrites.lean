@@ -154,15 +154,15 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
     cases tail with
     | true =>
       show (argWrites c st before accs n as).length = (((as.flatMap fun
-        | .own l => leafAccesses c st l
-        | .ref p => resolveAccesses c st p) ++ (List.range as.length).map fun i =>
+        | Arg.own l => leafAccesses c st l
+        | Arg.ref p => resolveAccesses c st p) ++ (List.range as.length).map fun i =>
           (⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty)).filter
-            fun a => a.kind == .write).length
+            fun a : SAccess Ty => a.kind == .write).length
       rw [List.filter_append, args, List.nil_append, args_length, binds _ (tempName "arg"), List.length_range]
     | false =>
       show 0 = (((as.flatMap fun
-        | .own l => leafAccesses c st l
-        | .ref p => resolveAccesses c st p) ++ []).filter fun a => a.kind == .write).length
+        | Arg.own l => leafAccesses c st l
+        | Arg.ref p => resolveAccesses c st p) ++ []).filter fun a : SAccess Ty => a.kind == .write).length
       rw [List.append_nil, args]
       rfl
   | transfer f m => exact transfer_length c before accs (List.range m) n
@@ -178,8 +178,8 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
     show 0 = ((resolveAccesses c st p ++
       [(⟨if targetConsumed c p then .consume else .read, Kernel.resolve st p, targetConsumed c p, some p⟩ :
         SAccess Ty)] ++ as.flatMap fun
-          | .own l => leafAccesses c st l
-          | .ref p => resolveAccesses c st p).filter fun a => a.kind == .write).length
+          | Arg.own l => leafAccesses c st l
+          | Arg.ref p => resolveAccesses c st p).filter fun a : SAccess Ty => a.kind == .write).length
     rw [List.filter_append, List.filter_append, resolve, args]
     cases targetConsumed c p <;> rfl
   | read p => simp [evWrites, evAccesses, resolve]

@@ -1248,7 +1248,13 @@ def rangeRead (element : Bool) : Lowered :=
         nd [.init "x" (.leaf (bare (via "r" (if element then [.index "Range<u64>" 0] else []))))] [3],
         nd [.scopeExit [["w", "r", "x"]]] [4],
         nd [retStatus 0] []] }],
-    facts := [(0, .le 0 1), (0, .leLen 1 (B "w")), (0, .ltLen 0 (via "r"))] }
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "w")), (0, .ltLen 0 (via "r"))]
+    -- The lowering has no code for one value read from a whole range.
+    patch := if element then [] else [((0, 2), fun _ =>
+      .read (Place.binding oneAct "r") fun h =>
+        match h with
+        | .range _ (q :: _) => .read q fun v => .write (Place.binding oneAct "x") v (.finish (.goto (0, 3)))
+        | _ => .outside "an empty range")] }
 
 -- The event types a use of the whole range; its step does not realize it.
 #eval expectEq "a bare use of a range's element, and of the range: typed, first unrealized step"

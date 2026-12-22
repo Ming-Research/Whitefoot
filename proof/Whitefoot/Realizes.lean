@@ -920,7 +920,8 @@ shares [EXEC-2]; and an atomic statement's binding declared with the state
 type of the handle it reads, the type of the place its path names, with its
 guard's places typed as an event's are [SHARE-2]; and an exchange's two
 places of one type [OP-11]. An end take names its window and implicitly selects
-the last filled slot, as in `evAccesses` [WIN-2, OP-10, OP-17]. A starting
+the last filled slot, as in `evAccesses` [WIN-2, OP-10, OP-17], and its binding
+has the window's element type. A starting
 call passes one argument for each parameter of its callee, every one a value
 parameter; its binding, for a binding statement, is an own-mode binding of
 its callee's result type; and, as a whole statement, its callee's result type
@@ -970,9 +971,13 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
       let p := base.extend [.range tb lo hi]
       stepsTyped tc b p && tyAgrees tc p tb t
     | _, _ => false
-  | .pop base _ =>
+  | .pop base x =>
     match b.placeTy tc base with
-    | some t => stepsTyped tc b (base.extend [.part t .last])
+    | some t =>
+      stepsTyped tc b (base.extend [.part t .last]) &&
+        (match b.decl? x with
+         | some (tx, .own) => tc.elem t == some tx
+         | _ => false)
     | none => false
   | .selectRef p v bs =>
     fieldBindersFormed bs &&
