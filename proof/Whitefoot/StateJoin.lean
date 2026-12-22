@@ -584,8 +584,14 @@ input extends the fork's nodes and retains its facts, carried forms and
 join choices. Nodes, facts, joins, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
 type; no input names the join, in a join, a condition or a joined version;
-and no input has a node of a name the join gives what it makes, each of which
-begins with the join's name. The join of no inputs is the fork, while
+and no input has a node, a fact or a carried form of a name the join gives
+what it makes, each of which begins with the join's name. What an input has
+beyond the fork names no root's version at the function's entry, which
+would start a comparison with the entry store that the input taken does not
+make; each measure an input reads has the type `u64`, the one a joined
+measure has; and an input reads neither the whole of a version of a range
+formal nor a measure of a read of it, which the formal's capture gives no
+content. The join of no inputs is the fork, while
 STATE-4's join is a point two or more edges reach; one input is enough for
 every statement of part L8. -/
 def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
@@ -607,7 +613,17 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
         match s.tyOf p.2, t.tyOf ver' with
         | some a, some b => σ.sameTy a b
         | _, _ => false)) &&
-    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " "))
+    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " ")) &&
+    inputs.all (fun s => s.facts.all (fun f => !f.id.startsWith (j ++ " ")) &&
+      s.carried.all (fun c => !c.id.startsWith (j ++ " "))) &&
+    inputs.all (fun s => (s.nodes.take (s.nodes.length - fork.nodes.length)).all fun n =>
+      !n.name.startsWith (entryVerName "")) &&
+    inputs.all (fun s => s.nodes.all fun n =>
+      match n.kind with
+      | .val (.measure _ _) => σ.sameTy n.ty (σ.int 64 false)
+      | _ => true) &&
+    inputs.all (fun s => s.roots.all fun (r, ver) =>
+      (s.projectionOf r).isNone || ((s.valueOf ver).isNone && (s.measuresOfVer ver).isEmpty))
 
 /-- What a loop's header reads of a counted loop: the name its binder is read
 by and its root, the names of the binder's value at the header and of its

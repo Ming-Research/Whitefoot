@@ -399,6 +399,10 @@ L4 checks each re-slice against the elements available at formation after earlie
 L4's realization judges each access of a step in the store the step's earlier accesses leave, a reference parameter's root naming the target the step started with.
 - rejected: an agent proposed a program-form premise excluding nodes whose accesses read a binding or measure an earlier event of the node writes; the architect rejected it for the owner, because the theorems would leave such nodes out, and a construct row making them would bring the gap back.
 
+### decision lean-join-premises-are-asked-at-the-join
+The Lean model's join formation asks what its inputs meet beyond well-formedness: no bound's id taken, no entry version's name, `u64` measures, and no whole content of a projected root.
+- rejected: an agent proposed putting the conditions in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
+
 ### decision captured-symbols-are-kept-by-a-premise
 The Lean model's run statements take as a premise that a step keeps the symbols valid references and waiting frames name, and gives a loop head's identities values selecting what rebound ones hold.
 - rejected: an agent proposed that the machine record each captured value in its trace and the valuation be read from it; the owner rejected it, because the machine and its record change, every block's proofs follow, and a symbol read again still needs a rule.
