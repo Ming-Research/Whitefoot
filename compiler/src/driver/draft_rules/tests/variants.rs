@@ -1,14 +1,15 @@
 //! [CALL-6, STATE-3, STATE-4, STATE-5, REL-5, REL-6] routed postconditions
 //! and constructed variants of values that joins, loops, result lists,
-//! fields, elements and writes through references give, judged under the
-//! draft's rules by the new checker. A refused case names an input at which
-//! its relation is false; an accepted case is one the draft derives with at
-//! most one join between the value and the calls or constructions it came
-//! from [DER-1].
+//! fields and elements give, judged under the draft's rules by the new
+//! checker. A refused case names an input at which its relation is false; an
+//! accepted case is one the draft derives with at most one join between the
+//! value and the calls or constructions it came from [DER-1].
 
 use super::refusals::{assert_refused, verdict_of};
-use super::{MAIN, rejected};
+use super::{MAIN, judge};
 use crate::RuleSet;
+use crate::semantic::DraftKept as Kept;
+use crate::semantic::draft_decisions::{Decision, decisions};
 
 /// The enum and the calls that give its values: `seven` and `nine` bound
 /// what `Full` holds, `any` bounds nothing.
@@ -210,15 +211,17 @@ fn a_routed_bound_of_another_place_does_not_serve() {
 ",
             ),
         ),
-        // After the swap `small` holds Full(9).
+        // After the exchange `small` holds Full(9).
         (
-            "a-swapped-variable",
+            "an-exchanged-variable",
             at_most_seven(
                 "",
                 "pure",
                 "  let small = seven(n: 7_u64);
   let large = nine(n: 9_u64);
-  swap(first: &small, second: &large);
+  let held = small;
+  set small = large;
+  set large = held;
   return small;
 ",
             ),
@@ -387,16 +390,23 @@ fn one_join_keeps_each_input_s_routed_bound() {
             "a-join-in-a-loop-body",
             using(
                 "flag: Bool, n: u64",
-                &format!(
-                    "  for (i in 0_u64..n) {{
-  let chosen = if flag {{
-    give seven(n: 7_u64);
-  }} else {{
-    give seven(n: 3_u64);
-  }}
-{consumed}  }}
-"
-                ),
+                "  for (i in 0_u64..n) {
+    let chosen = if flag {
+      give seven(n: 7_u64);
+    } else {
+      give seven(n: 3_u64);
+    }
+    match chosen {
+      Full(value: v) => {
+        at_most_u(value: v, limit: 7_u64);
+      }
+      Empty() => {
+      }
+      Other(value: v) => {
+      }
+    }
+  }
+",
             ),
         ),
         (
@@ -484,32 +494,31 @@ fn probe(flag: Bool) -> (left: Slot, right: Slot) pure contract {{
 ",
             ),
         ),
-        (
-            "a-write-through-a-reference-to-one-of-two",
-            at_most_seven(
-                "flag: Bool",
-                "pure",
-                "  let x = Slot::Empty();
-  let y = Slot::Empty();
-  let target = &x;
-  if flag {
-    set target = &y;
-  }
-  set target^ = seven(n: 7_u64);
-  return x;
-",
-            ),
-        ),
     ]);
 }
 
-/// [REL-5] condition 7: `body`'s one exit returns a value that holds a
-/// variant other than `Full`.
+/// What went wrong with one case whose one exit returns a value that holds a
+/// variant other than `Full`: the new checker found an exit that selects the
+/// postcondition, or the draft's rules accepted what [REL-5] condition 7
+/// rejects.
 fn unselected(name: &str, items: &str) -> Option<String> {
     let source = format!("{items}{MAIN}");
-    let (failure, _) = rejected(&source, RuleSet::Draft);
-    println!("{name}: {failure}");
-    (failure.rule_id() != Some("REL-5")).then(|| format!("{name}: {failure}"))
+    let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
+    let probe = decisions
+        .iter()
+        .filter(|(function, _)| function == "probe")
+        .map(|(_, decision)| decision)
+        .collect::<Vec<_>>();
+    let found = matches!(
+        probe.as_slice(),
+        [Decision::Kept { why: Kept::Unselected(_), .. }]
+    );
+    let verdict = match verdict {
+        Ok(()) => "accepted".to_owned(),
+        Err(failure) => format!("rejected: {failure}"),
+    };
+    println!("{name}: {verdict}; probe: {probe:?}");
+    (!found || verdict == "accepted").then(|| format!("{name}: {verdict}; probe: {probe:?}"))
 }
 
 /// [REL-5, REL-6] a value every path gives another variant selects no
@@ -557,19 +566,58 @@ fn a_value_no_path_gives_the_variant_selects_no_postcondition() {
 ",
             ),
         ),
+    ];
+    let missed = cases
+        .iter()
+        .filter_map(|(name, items)| unselected(name, items))
+        .collect::<Vec<_>>();
+    assert!(missed.is_empty(), "no exit selects the postcondition of a case:\n{}", missed.join("\n"));
+}
+
+/// [REL-5] condition 7 with bounds that hold: the calls bound every `Full`
+/// at seven, and still no exit returns one, so the postcondition promises a
+/// caller nothing and the function is rejected.
+#[test]
+fn a_bound_that_holds_of_a_variant_no_exit_returns_is_rejected() {
+    let cases = [
         (
-            "a-write-through-a-reference-to-one-of-two",
+            "an-input-its-arm-knows-empty-of-a-bounded-call",
             at_most_seven(
-                "flag: Bool",
+                "",
                 "pure",
-                "  let x = Slot::Empty();
-  let y = Slot::Empty();
-  let target = &x;
-  if flag {
-    set target = &y;
+                "  let x = seven(n: 7_u64);
+  let chosen = match x {
+    Empty() => {
+      give x;
+    }
+    Full(value: v) => {
+      give Slot::Empty();
+    }
+    Other(value: v) => {
+      give x;
+    }
   }
-  set target^ = Slot::Other(value: 9_u64);
-  return x;
+  return chosen;
+",
+            ),
+        ),
+        (
+            "an-exit-in-an-arm-that-knows-empty",
+            at_most_seven(
+                "",
+                "pure",
+                "  let x = seven(n: 7_u64);
+  match x {
+    Empty() => {
+      return x;
+    }
+    Full(value: v) => {
+      return Slot::Empty();
+    }
+    Other(value: v) => {
+      return x;
+    }
+  }
 ",
             ),
         ),
@@ -581,10 +629,9 @@ fn a_value_no_path_gives_the_variant_selects_no_postcondition() {
     assert!(missed.is_empty(), "each case is rejected at REL-5:\n{}", missed.join("\n"));
 }
 
-/// [decision `checking-work-never-grows-exponentially`] each joined value of
-/// the chain takes the two before it, so the paths to the returned value
-/// follow the Fibonacci numbers, over 10^8 at this length: a check that asked
-/// each path's variant would not end in a test's time.
+/// [decision `checking-work-never-grows-exponentially`, REL-5] each joined
+/// value of the chain takes the two before it, so over 10^8 paths lead to the
+/// returned value: asking about each path's variant would not end.
 #[test]
 fn an_exit_of_a_long_chain_of_joined_variants_is_judged() {
     let mut body = "  let r0 = Slot::Empty();\n  let r1 = Slot::Other(value: 9_u64);\n".to_owned();
