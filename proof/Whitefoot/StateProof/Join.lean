@@ -920,8 +920,8 @@ theorem rootJoined (h : Take j fork inputs i k st first J v) : ∀ q ∈ joinedR
     | some ver =>
       rcases joinVersions_roots j inputs _ _ h.baseHas (q.1, ver) (mem_of_lookup _ hv) with
         ⟨q', _, he'⟩ | ⟨_, hno⟩
-      · have h1 : q.1 = q'.1 := congrArg Prod.fst he'
-        have h2 : ver = joinedVer j q'.1 := congrArg Prod.snd he'
+      · have h1 : q.1 = q'.1 := (Prod.mk.inj he').1
+        have h2 : ver = joinedVer j q'.1 := (Prod.mk.inj he').2
         rw [h2, h1]
       · exact absurd rfl (hno q hq)
   · have h1 := node_content h.jwf v hnodeJ
@@ -1008,7 +1008,7 @@ theorem baseFacts (h : Take j fork inputs i k st first J v) {a : ArrivalAt σ}
     obtain ⟨hst, hcond⟩ := h.literal hs hh
     have hg' := (List.mem_filter.1 hg).1
     rw [hst] at hg'
-    exact fact_grow v hw h.jwf h.sub hf hg' hcond
+    exact fact_grow (fact := g) v hw h.jwf h.sub hf hg' hcond
 
 end Take
 
