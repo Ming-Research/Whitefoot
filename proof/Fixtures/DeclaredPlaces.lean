@@ -105,7 +105,7 @@ private def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDe
   let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
     { src, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
   let ms := machines code
-  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf (.owned v) == some 0) then []
+  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf v == some 0) then []
     else ["the run does not end with status 0"]
   match ms with
   | [] => ["no starting machine"]
@@ -247,8 +247,8 @@ private def scopeEnds (text : String) : List (List String) :=
 
 /-- A value selection whose arm binds and delivers: a delivery leaves the arm,
 and the value is that of the payload it gives [GIVE-1, OWN-13]. -/
-private def delivers (given : String) := program choiceDecl ["  let m = choose(count: 6_u64);", "  let x = match m {",
-  "    Missing() => {", "      give 1_u64;", "    }", "    Taken(amount: a, spare: b) => {", s!"      give {given};",
+private def delivers (x : String) := program choiceDecl ["  let m = choose(count: 6_u64);", "  let x = match m {",
+  "    Missing() => {", "      give 1_u64;", "    }", "    Taken(amount: a, spare: b) => {", s!"      give {x};",
   "    }", "  };", "  let y = x;"]
 #guard (scopeEnds (delivers "b")).contains ["b", "a"]
 
