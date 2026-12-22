@@ -97,6 +97,12 @@ theorem consume_ordinary {p : Place} {hs : List ObjId}
   | word o => simp [Access.admitted, hr] at h
   | _ => trivial
 
+theorem writeHolding_sub {r : StrandReach} {o : ObjId} (h : o ∈ r.writeHolding) : o ∈ r.holding := by
+  unfold StrandReach.writeHolding at h
+  split at h
+  · cases h
+  · exact h
+
 theorem defined_admitted {a : Access} {s : Store} {hs : List ObjId} (h : a.defined s hs = true) :
     a.admitted hs = true := by
   simp only [Access.defined, Bool.and_eq_true] at h
