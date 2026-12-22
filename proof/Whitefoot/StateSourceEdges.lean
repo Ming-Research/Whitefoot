@@ -71,20 +71,21 @@ def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (established : Lis
 
 /-- The place of a reference formed or read by this edge [REF-1].
 For a bare reference, resolve the holder in the scope of the read. -/
-private def targetOfActs {σ : StateSetting} (referent : String → Option String) (acts : List (Act σ))
+private def targetOfActs {σ : StateSetting} (referent : String → Option (String × SPath)) (acts : List (Act σ))
     (ref : String) : Option (String × SPath) :=
   acts.findSome? fun
     | .form name root path _ _ => if name == ref then some (root, path) else none
-    | .read name holder [] => if name == ref then (referent holder).map (·, []) else none
+    | .read name holder [] => if name == ref then referent holder else none
     | _ => none
 
-/-- The substituted places of writes with a single static path [CALL-6].
-The same paths give the loop header's writes and the whole roots the
-arrival can record. Target 0 is the one unconditional target, checked
-against the evaluated arguments before use in source acceptance. -/
-def callWritePlaces {σ : StateSetting} (referent : String → Option String)
-    (args : List (Act σ)) (info : CallInfo σ) : List (String × String × SPath) :=
-  (callWrites σ info).zipIdx.filterMap fun ((r, row), i) => do
+/-- The substituted place of each write of a call, with its version's name
+[CALL-6], or nothing for one with no single static path. The same places give
+the loop header's writes and the whole roots the arrival can record. Target 0
+is the one unconditional target, checked against the evaluated arguments
+before use in source acceptance. -/
+def callWritePlaces {σ : StateSetting} (referent : String → Option (String × SPath))
+    (args : List (Act σ)) (info : CallInfo σ) : List (Option (String × String × SPath)) :=
+  (callWrites σ info).zipIdx.map fun ((r, row), i) => do
     guard (row.selection == .whole)
     let (root, path) ← targetOfActs referent args r
     return (State.writtenVersion (info.writeName i) 0, root, path ++ row.path ++ row.suffix)
@@ -92,23 +93,16 @@ def callWritePlaces {σ : StateSetting} (referent : String → Option String)
 /-- Only a whole root can supply the written value directly [STATE-3]. -/
 def wholeCallWrites {σ : StateSetting} (rd : ActReads σ) (args : List (Act σ)) (info : CallInfo σ) :
     List (String × String) :=
-  (callWritePlaces rd.referent args info).filterMap fun
-    | (ver, root, []) => some (ver, root)
+  (callWritePlaces (fun r => (rd.referent r).map (·, [])) args info).filterMap fun
+    | some (ver, root, []) => some (ver, root)
     | _ => none
 
-/-- The writes through references on an edge [REF-1, STATE-5]. A
-reference assignment can be among the acts taking a call's result, its
-holder read before the call by an in-place update.
-Resolve its holder and the call's actuals at the same source position. -/
-def SymEdge.referenceWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (String × SPath) :=
-  let referent := referentAt f e.src.pos
-  let made := e.acts ++ (e.call.map (·.after)).getD []
-  let through := fun (acts : List (Act σ)) => acts.filterMap fun
-    | .through ref path _ _ =>
-      (targetOfActs referent made ref).map fun (root, base) => (root, base ++ path)
-    | _ => none
-  through e.acts ++ e.call.toList.flatMap fun c =>
-    (callWritePlaces referent e.acts c.info).map (·.2) ++ through c.after
+/-- The places the call on an edge writes [CALL-6, STATE-5], its references
+resolved at the edge's source, or nothing for a write whose place the code
+does not know. -/
+def SymEdge.callWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) : List (Option (String × SPath)) :=
+  e.call.toList.flatMap fun c =>
+    (callWritePlaces (referentPlaceAt f e.src.pos) e.acts c.info).map (·.map (·.2))
 
 -- spec CALL-6 0e3e423fa1cd6bb3
 /-- Recover the names given to a bound start's arguments by phase 0.

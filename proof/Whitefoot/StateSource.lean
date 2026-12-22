@@ -380,29 +380,32 @@ in its own blocks. -/
 def fnPositions (f : SourceFn) : List SPos :=
   positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []
 
-/-- A whole borrow names its root directly. An alias or a borrow of
-the whole referent names the target of the earlier binding, resolved
-in the scope of this initializer [REF-1]. -/
-private def localReferent (f : SourceFn) (positions : List SPos) (r : String)
-    (through : SPos → String → Option String) : Option String :=
+/-- Where the reference binding `r` gets its reference, and the place that
+refers to, with the payload step below it an arm's binder takes. A `let`
+borrows a place or copies another reference, which is then the place that
+one refers to; an arm's binder refers to a payload of the place its `match`
+selects through a reference [REF-1, OWN-13]. -/
+private def referenceSource (f : SourceFn) (positions : List SPos) (r : String) : Option (SPos × Tree × SPath) :=
   positions.findSome? fun pos => do
     let s := (← stmtAt f.body pos).stmt
-    guard (s.prod == "let_stmt")
-    let _ :: .leaf x :: _ := s.kids | none
-    guard (binderName x.text pos == r)
-    let rhs ← s.kids.find? (·.prod == "ordinary_let_rhs")
-    let e ← rhs.kids.find? (·.prod == "expr")
-    let [.node "atom" [a]] := e.kids | none
-    let (borrow, p) := match a with
-      | .node "borrow_expr" [_, p] => (true, p)
-      | _ => (false, a)
-    let .node "place" (.node "pbase" [.leaf y] :: steps) := p | none
-    let root ← (scopeAt f pos).lookup y.text
-    match borrow, steps with
-    | true, [] => some root
-    | false, [] => through pos root
-    | true, [s] => if isReferentStep s then through pos root else none
-    | _, _ => none
+    let ofLet : Option (SPos × Tree × SPath) := do
+      guard (s.prod == "let_stmt")
+      let _ :: .leaf x :: _ := s.kids | none
+      guard (binderName x.text pos == r)
+      let rhs ← s.kids.find? (·.prod == "ordinary_let_rhs")
+      let e ← rhs.kids.find? (·.prod == "expr")
+      match e.kids with
+      | [.node "atom" [.node "borrow_expr" [_, p]]] => some (pos, p, [])
+      | [.node "atom" [.node "place" [base]]] => some (pos, .node "place" [base, .node "psuffix" [wordLeaf "^"]], [])
+      | _ => none
+    let ofArm : Option (SPos × Tree × SPath) := do
+      let e ← ((valueForm? s).getD s).kids.find? (·.prod == "expr")
+      let p ← scrutineeThrough? e
+      (armsOf s).zipIdx.findSome? fun (a, k) => do
+        let v ← firstLeaf? a.kids
+        let (field, _) ← (armBinders a).find? fun (_, b) => binderName b (pos ++ [k]) == r
+        return (pos, p, [.payload v.text field])
+    ofLet <|> ofArm
 
 /-- An assignment to a reference variable can change its target.
 A write through it changes only the contents [REF-1, STATE-3]. -/
@@ -433,17 +436,38 @@ def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
         else []
       | none => []
 
-/-- Each alias follows a strictly earlier declaration. There are at most
-as many local links as statements, then a parameter or atomic binding.
-An initial target is usable only if every holder on the path is stable. -/
-def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
+/-- The place the reference binding `r` refers to at a position: its root and
+the static path below it, a subscript standing for any offset and a range for
+the run's own elements. Each reference is formed from a strictly earlier one,
+so there are at most as many links as statements, then a parameter or an
+atomic binding. It is known only if every reference on the way is stable. -/
+def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option (String × SPath) :=
   let positions := fnPositions f
-  let rec resolve : Nat → SPos → String → Option String
+  let rec resolve : Nat → SPos → String → Option (String × SPath)
     | 0, _, _ => none
-    | n + 1, atPos, root =>
-      if rebindsRoot f positions root then none
-      else (staticRefs f atPos).lookup root <|> localReferent f positions root (resolve n)
+    | n + 1, atPos, r => do
+      guard !(rebindsRoot f positions r)
+      match (staticRefs f atPos).lookup r with
+      | some root => return (root, [])
+      | none =>
+        let (formed, p, payload) ← referenceSource f positions r
+        let .node "pbase" [.leaf y] :: steps := p.kids | none
+        let base ← (scopeAt f formed).lookup y.text
+        let (root, above, below) : String × SPath × List Tree ← match steps with
+          | s :: rest =>
+            if isReferentStep s then (resolve n formed base).map fun (root, path) => (root, path, rest)
+            else some (base, [], steps)
+          | [] => some (base, [], [])
+        let path ← wildPath (below.filter fun s => !hasNode s.kids "range_tail")
+        return (root, above ++ path ++ payload)
   resolve (positions.length + 1) pos r
+
+/-- The root the reference binding `r` refers to at a position, where it
+refers to the whole of one. -/
+def referentAt (f : SourceFn) (pos : SPos) (r : String) : Option String :=
+  match referentPlaceAt f pos r with
+  | some (root, []) => some root
+  | _ => none
 
 /-- The binding a root reached through a reference is the referent of: the
 binding `x` of a root `x^` (`referentName`), a reference parameter or an

@@ -731,6 +731,55 @@ private def updatePaths (text : String) (pos : SPos) : Option (List (List String
     | .write _ [.field "token"] (.value _) _ => none
     | a => some a)).isEmpty
 
+/-! ### Writes through references in a loop [STATE-5]
+
+Each program holds 1 at a place before its loop, which writes it through a
+reference, and reads it into `e` after the loop. -/
+
+private def nineDecl := "fn nine(slot: &u64) -> result: unit writes(slot) {\n  set slot^ = 9_u64;\n  return unit;\n}\n\n"
+
+/-- Through a binder of a `match`, by the statement `write`. -/
+private def binderLoop (write : String) := program (choiceDecl ++ nineDecl) ["  let m = Taken(amount: 1_u64, spare: 2_u64);",
+  "  let r = &m;", "  for (i in 0_u64..2_u64) {", "    match r^ {", "      Missing() => {", "      }",
+  "      Taken(amount: a, spare: b) => {", s!"        {write}", "      }", "    }", "  }", "  let e = m.Taken.amount;", "  let g = e;"]
+
+/-- In the arm of a value `match`, whose statements have no edge. -/
+private def valueArmLoop := program choiceDecl ["  let m = Taken(amount: 1_u64, spare: 2_u64);", "  let r = &m;",
+  "  for (i in 0_u64..2_u64) {", "    let x = match r^ {", "      Missing() => {", "        give 1_u64;", "      }",
+  "      Taken(amount: a, spare: b) => {", "        set a^ = 9_u64;", "        give 2_u64;", "      }", "    }", "  }",
+  "  let e = m.Taken.amount;", "  let g = e;"]
+
+/-- Through a reference to a field, or a copy of one. -/
+private def fieldLoopBy (write : String) := program (pairDecl ++ nineDecl) ["  let p = Pair(left: 1_u64, right: 2_u64);",
+  "  let h = &p.left;", "  let q = h;", "  for (i in 0_u64..2_u64) {", s!"    {write}", "  }", "  let e = p.left;", "  let g = e;"]
+
+/-- Through a reference bound twice, whose place the code does not know. -/
+private def reboundLoop (write : String) := program nineDecl ["  let c = 0_u64;", "  let n = 1_u64;", "  let r = &c;", "  set r = &n;",
+  "  for (i in 0_u64..2_u64) {", s!"    {write}", "  }", "  let e = n;", "  let g = e;"]
+
+private def loopsWriting : List (String × String × SPos × List (String × List String)) :=
+  ["set a^ = 9_u64;", "nine(slot: a);"].map (fun w =>
+    (s!"binder, {w}", binderLoop w, [2], [(binderName "m" [0], [".Taken.amount"])])) ++
+  ["set q^ = 9_u64;", "nine(slot: h);", "nine(slot: q);", "nine(slot: &p.left);"].map (fun w =>
+    (s!"field, {w}", fieldLoopBy w, [3], [(binderName "p" [0], [".left"])])) ++
+  ["set r^ = 9_u64;", "nine(slot: r);"].map (fun w =>
+    (s!"rebound, {w}", reboundLoop w, [4], [(binderName "n" [1], []), (binderName "c" [0], [])])) ++
+  [("arm of a value", valueArmLoop, [2], [(binderName "m" [0], [".Taken.amount"])])]
+
+/-- The header lists exactly the places the loop may write, so that the state
+after the loop does not keep the 1. The run ends with 9 there. -/
+private def loopProblems : List String :=
+  loopsWriting.flatMap fun (what, text, loop, places) =>
+    let after := loop.map (· + 2)
+    (if headerWrites text loop == some places then []
+      else [s!"{what}: the header lists {headerWrites text loop}"]) ++
+    (if (derivedValues text after "e" [1]).isEmpty then [] else [s!"{what}: the state after the loop derives the old value"]) ++
+    (if endHolds text "e" (loop.map (· + 1)) 9 then [] else [s!"{what}: the run does not hold 9"])
+
+#eval show IO Unit from do
+  let bad := loopProblems
+  unless bad.isEmpty do throw (IO.userError ("writes in a loop: " ++ " | ".intercalate bad))
+
 -- The check sees a binder formed at another payload field.
 #guard (treeOf referentMatch).any fun tree =>
   !(runProblems tree (changed tree fun
