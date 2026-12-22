@@ -1347,7 +1347,7 @@ fn a_match_on_a_reference_reads_the_tag_of_its_referent() {
 #[test]
 fn a_use_through_a_reference_variable_reads_the_variable() {
     let functions = concrete(
-        "struct Pair {\n  left: u64;\n  right: u64;\n}\n\nfn written(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {\n  let p = &a^;\n  set p^ = 3_u64;\n  set p = &b^;\n  set p^ = 1_u64;\n  return unit;\n}\n\nfn loaded(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let after = p^;\n  return before +wrap after;\n}\n\nfn borrowed(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let q = &p^;\n  return before +wrap q^;\n}\n\nfn unchanged(pair: &Pair) -> result: unit writes(pair) {\n  let p = &pair^;\n  set p^.left = 3_u64;\n  set p^.right = 1_u64;\n  return unit;\n}\n",
+        "struct Pair {\n  left: u64;\n  right: u64;\n}\n\nfn written(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {\n  let p = &a^;\n  set p^ = 3_u64;\n  set p = &b^;\n  set p^ = 1_u64;\n  return unit;\n}\n\nfn loaded(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let after = p^;\n  return before +wrap after;\n}\n\nfn borrowed(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let q = &p^;\n  return before +wrap q^;\n}\n\nfn kept(pair: &Pair) -> result: unit writes(pair) {\n  let p = &pair^;\n  set p^.left = 3_u64;\n  set p^.right = 1_u64;\n  return unit;\n}\n",
     );
     for (name, first, second, granted) in [
         ("written", "set p = &b^", "set p^ = 1_u64", false),
@@ -1355,7 +1355,7 @@ fn a_use_through_a_reference_variable_reads_the_variable() {
         ("loaded", "set p = &b^", "let after = p^", false),
         ("loaded", "let before = p^", "set p = &b^", false),
         ("borrowed", "set p = &b^", "let q = &p^", false),
-        ("unchanged", "set p^.left", "set p^.right", true),
+        ("kept", "set p^.left", "set p^.right", true),
     ] {
         assert_eq!(
             grants(&functions, name, first, second),
@@ -1384,15 +1384,15 @@ fn grants(functions: &[FunctionRecord], name: &str, first: &str, second: &str) -
 #[test]
 fn a_page_reference_reads_the_length_its_extent_is_taken_from() {
     let functions = concrete(
-        "fn append(p: &Paged<u64>, other: &u64) -> result: unit writes(p), writes(other) contract {\n  requires 0_u64 < p^.pages.len;\n  requires p^.len < p^.cap;\n} {\n  set other^ = 2_u64;\n  let page = &p^.pages[0_u64];\n  place_back(window: p, value: 1_u64);\n  return unit;\n}\n",
+        "fn extend(p: &Paged<u64>, other: &u64) -> result: unit writes(p), writes(other) contract {\n  requires 0_u64 < p^.pages.len;\n  requires p^.len < p^.cap;\n} {\n  set other^ = 2_u64;\n  let page = &p^.pages[0_u64];\n  place_back(window: p, value: 1_u64);\n  return unit;\n}\n",
     );
     for (first, second, granted) in [
         ("set other^", "let page", true),
         ("let page", "place_back", false),
     ] {
-        assert_eq!(grants(&functions, "append", first, second), granted, "{}", report(&functions, "append"));
+        assert_eq!(grants(&functions, "extend", first, second), granted, "{}", report(&functions, "extend"));
     }
-    assert_eq!(uncovered(&functions, "append"), Vec::<String>::new());
+    assert_eq!(uncovered(&functions, "extend"), Vec::<String>::new());
 }
 
 /// [PAR-1, OP-4, SHARE-1] finding an entry of a shared map reads the bytes

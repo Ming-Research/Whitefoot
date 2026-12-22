@@ -2498,8 +2498,9 @@ fn called(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {
   return unit;
 }
 
-fn written(a: &u64, b: &u64, c: &u64) -> result: unit writes(a), writes(b), writes(c) {
-  let p = &a^;
+fn written(b: &u64, c: &u64) -> result: unit writes(b), writes(c) {
+  let first = 0_u64;
+  let p = &first;
   set p = &b^;
   set p^ = 1_u64;
   bump(x: c);
@@ -2526,6 +2527,51 @@ fn written(a: &u64, b: &u64, c: &u64) -> result: unit writes(a), writes(b), writ
         "the rebinding and the write through it must stay ordered: {:?}",
         written.runs
     );
+}
+
+/// Forming a map's entries under a key set reads the set, and finding an
+/// entry reads its key's bytes, though both are written as borrows: neither
+/// moves past the call that writes them. A call that writes another set
+/// does move [OP-4, PAR-1].
+#[test]
+fn a_maps_entries_read_the_key_set_and_the_bytes_that_select_them() {
+    let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn stamp(bytes: &[u8]) -> result: unit writes(bytes) contract {
+  requires 0_u64 < bytes^.len;
+} {
+  set bytes^[0_u64] = 1_u8;
+  return unit;
+}
+
+fn entries(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), writes(keys), writes(other) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  let same = &m^[keys^];
+  let count = same^.len;
+  key_set_insert(keys: other, key: &names[1_u64..2_u64]);
+  let apart = &m^[keys^];
+  return count +wrap apart^.len;
+}
+
+fn entry(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), writes(bytes) contract {
+  requires 2_u64 <= bytes^.len;
+} {
+  stamp(bytes: bytes);
+  set m^[&bytes^[0_u64..2_u64]] = Some<u8>(value: 1_u8);
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    let eligible = |function: &str| {
+        function_table(&table, function)
+            .pairs
+            .iter()
+            .filter(|pair| pair.second.call.is_none() && pair.second.callee_name != "a return statement")
+            .map(|pair| pair.verdict.is_eligible())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(eligible("entries"), [false, true]);
+    assert_eq!(eligible("entry"), [false]);
 }
 
 /// [PAR-1] a run means every source-ordered pair, including nonadjacent

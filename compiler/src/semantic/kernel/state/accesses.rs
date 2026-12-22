@@ -11,7 +11,7 @@ use super::targets::{Offset, Raw, RawPath, Target};
 use super::values::Path;
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
-use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType};
+use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
 
 /// What an access does to its place [GRAM-13].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -210,12 +210,10 @@ impl State<'_> {
     }
 
     /// Whether the subscript `offset` is a key of a shared map or its key
-    /// set, which names bytes, and no integer.
+    /// set: every other subscript is a `u64` offset [OP-4]. A key's value
+    /// has the type of the bytes it names.
     pub(super) fn is_key(&self, offset: IrValueId) -> bool {
-        !matches!(
-            self.value_type(offset),
-            Some(CheckedType::Integer(_) | CheckedType::GenericInt(_))
-        )
+        self.value_type(offset) != Some(CheckedType::Integer(IntegerType::U64))
     }
 
     /// The read of what the key or the key set `key` names.

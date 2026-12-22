@@ -107,8 +107,8 @@ use super::entailment::Reliance;
 use super::loop_permission::LoopPermission;
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction,
-    CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedSetTarget, CheckedStatePath,
-    CheckedStatement, FunctionId, expression_children,
+    CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedSegmentSource, CheckedSetTarget,
+    CheckedStatePath, CheckedStatement, FunctionId, expression_children,
 };
 use super::places::{
     CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
@@ -2204,6 +2204,7 @@ pub(super) fn set_target_place(
             for step in &target.path {
                 if let CheckedPlaceStep::Subscript(index) = step {
                     collect_operand_reads(places, &index.offset, node, footprint);
+                    collect_key_reads(places, &index.offset, node, footprint);
                 }
             }
             places.resolve(
@@ -2214,6 +2215,7 @@ pub(super) fn set_target_place(
         CheckedSetTarget::Storage(target) => {
             for offset in target.offsets() {
                 collect_operand_reads(places, offset, node, footprint);
+                collect_key_reads(places, offset, node, footprint);
             }
             places.resolve(target.root, &container_steps(target))
         }
@@ -2548,6 +2550,55 @@ pub(super) fn collect_operand_reads(
     for child in expression_children(expression) {
         collect_operand_reads(places, child, node, footprint);
     }
+    for offset in place_offsets(expression) {
+        collect_key_reads(places, offset, node, footprint);
+    }
+}
+
+/// The subscripts of the place `expression` forms or reads.
+fn place_offsets(expression: &CheckedExpression) -> Vec<&CheckedExpression> {
+    match expression {
+        CheckedExpression::BorrowAddressed { root, .. }
+        | CheckedExpression::ContainerMeasure { root, .. }
+        | CheckedExpression::ReadStorage { root, .. } => root.offsets().collect(),
+        CheckedExpression::BorrowSegment {
+            root: CheckedSegmentSource::Storage(root),
+            ..
+        } => root.offsets().collect(),
+        CheckedExpression::RangeElementMeasure { place, .. }
+        | CheckedExpression::RangeIndex { place, .. }
+        | CheckedExpression::BorrowRangeIndex { place, .. }
+        | CheckedExpression::BorrowSegment {
+            root: CheckedSegmentSource::Element(place),
+            ..
+        } => place
+            .path
+            .iter()
+            .filter_map(|step| match step {
+                CheckedPlaceStep::Subscript(index) => Some(&index.offset),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The bytes or the key set a subscript written as a borrow names. Only a
+/// shared map takes one, and it finds its entries by reading them [OP-4],
+/// where forming a reference anywhere else reads no content [REF-1].
+fn collect_key_reads(places: &PlaceMap, offset: &CheckedExpression, node: &NodePath, footprint: &mut Footprint) {
+    let Some(named) = named_place(offset).filter(|named| matches!(named.form, NamingForm::Borrow | NamingForm::Range))
+    else {
+        return;
+    };
+    let resolved = named.resolve(places, false);
+    if resolved.is_empty() {
+        footprint.unresolved.get_or_insert(node.clone());
+    }
+    footprint.operand_reads.extend(resolved.into_iter().map(|place| Access {
+        place,
+        argument: node.clone(),
+    }));
 }
 
 /// The referents whose tags a borrowed dispatch observes [EFF-2, OWN-13].
