@@ -5051,12 +5051,22 @@ parameter [TYPE-6]. `requires n > 0` beside `fn n` corresponded to `requires m
 `fn n, const n: u64` did not correspond to the same clause beside `fn a, const
 n: u64`. Rows and a function parameter's own signature had the same defect.
 `normalize` now reads the whole signature with one list, the one written types
-use. `markCallables` finds a clause's callables by their place in the written
+use. `markNames` finds a clause's callables by their place in the written
 tokens: after `fn`, or before `(` or `::`, a range clause's name excepted. A
 row names no callable. The guards are in the section "Clauses and effect rows"
 of `Fixtures/HeaderFunctionArguments.lean`. Nine of them were red on the model
 before this correction (run 51161414175 on `72c85575c`), and all pass after it
 (run 51161417499 on `2f53a72e1`).
+
+**Names of one clause.** The name of a range clause was read as a const
+parameter or a contract definition of its spelling, though it is an invariant
+name [TYPE-6, REL-3], so renaming only the other one was refused (three guards
+of `Fixtures/HeaderFunctionArgumentsTesting.lean`, red in run 51174306872 on
+`4c26c8b0b`). `rangeName` marks it. A range variable or a route's binder was
+numbered over the whole contract, so two clauses that both bind `x` differed
+from two that bind `x` and `y`; `Names.inClause` numbers them in their clause.
+A one-atom definition of an earlier one-atom definition stopped at the earlier
+name; `contractNames` now follows it to its atom.
 
 The comparison stays on the written form: `S<fn B::run>` and `S<fn h>` differ
 although `B` selects `h`, since an implementation repeats the interface's

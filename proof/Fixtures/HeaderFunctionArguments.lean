@@ -286,6 +286,48 @@ private def rangeName : Program := program (ranged "p") (ranged "q") []
 #guard judged rangeName
 #guard corresponds rangeName
 
+/-! A range clause's variables and a route's binders are visible in their
+clause alone [REL-3], so renaming one in one clause is consistent although
+another clause binds the same spelling. -/
+
+-- `requires forall p(x in 0..n): x >= 0; requires forall r(x in 0..m): x >= 0;`
+-- against the same with `y` as the second clause's variable.
+private def over (name x hi : String) : Clause :=
+  .requires [.lit "forall", .binder name, .lit "(", .binder x, .lit "in", .lit "0", .lit "..", .binder hi, .lit ")",
+    .lit ":", .binder x, .lit ">=", .lit "0"]
+private def rangeVariables : Program :=
+  program (counted [] [over "p" "x" "n", over "r" "x" "m"]) (counted [] [over "p" "x" "n", over "r" "y" "m"]) []
+#guard judged rangeVariables
+#guard corresponds rangeVariables
+
+-- `requires forall p(x in 0..n, y in 0..m): x > y` against `y > x`.
+private def ordered (a b : String) : Clause :=
+  .requires [.lit "forall", .binder "p", .lit "(", .binder "x", .lit "in", .lit "0", .lit "..", .binder "n", .lit ",",
+    .binder "y", .lit "in", .lit "0", .lit "..", .binder "m", .lit ")", .lit ":", .binder a, .lit ">", .binder b]
+private def rangeSwapped : Program := program (counted [] [ordered "x" "y"]) (counted [] [ordered "y" "x"]) []
+#guard judged rangeSwapped
+#guard differsAt "contract clause 1" rangeSwapped
+
+-- `ensures when Some(value: v): v > n; ensures when Some(value: v): v > m;`
+-- against the same with `w` as the second route's binder.
+private def routed (v than : String) : Clause :=
+  .ensures [.lit "when", .path (here "Some"), .lit "(", .lit "value", .lit ":", .binder v, .lit ")", .lit ":",
+    .binder v, .lit ">", .binder than]
+private def routeBinders : Program :=
+  program (counted [] [routed "v" "n", routed "v" "m"]) (counted [] [routed "v" "n", routed "w" "m"]) []
+#guard judged routeBinders
+#guard corresponds routeBinders
+
+-- `define v = n; define w = v; requires w > 0;` against `requires n > 0;`, and
+-- against `requires m > 0;`.
+private def chained : List Clause := [.define "v" [.binder "n"], .define "w" [.binder "v"], positive "w"]
+private def chainedAtom : Program := program (counted [] chained) (counted [] [positive "n"]) []
+#guard judged chainedAtom
+#guard corresponds chainedAtom
+private def chainedOther : Program := program (counted [] chained) (counted [] [positive "m"]) []
+#guard judged chainedOther
+#guard differsAt "contract clause 1" chainedOther
+
 /-! ## A qualifier that names no group
 
 FN-3 condition 1: the qualifier of a member is a group use, and its failed

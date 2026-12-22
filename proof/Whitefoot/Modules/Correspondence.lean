@@ -133,23 +133,30 @@ def Clause.toks : Clause → List STok
   | .ensures e => e
   | .define _ e => e
 
-/-- A clause's tokens with each callable written alone as a
-`functionBinder`, `prev` being the token before them. In a relation a name
-is a callable where it follows `fn` or where `(` or `::` follows it
-[GRAM-3, GRAM-5, REL-1]; the name of a range clause, between `forall` and
-`(`, is none. -/
-def markCallables (prev : Option STok) : List STok → List STok
+/-- A range clause's name among a clause's binders. It is an invariant
+name, a domain apart from the lexical names [TYPE-6, REL-3], and no name
+starts with `%`, so it is no other binder of its spelling. -/
+def rangeName (n : String) : String := "%" ++ n
+
+/-- A clause's tokens with each name that is no value marked by what it is,
+`prev` being the token before them. In a relation the name after `forall`
+is a range clause's, and a name is a callable where it follows `fn` or
+where `(` or `::` follows it [GRAM-3, GRAM-5, REL-1]. -/
+def markNames (prev : Option STok) : List STok → List STok
   | [] => []
   | .binder b :: rest =>
     let applied := rest.head? == some (.lit "(") || rest.head? == some (.lit "::")
-    let callable := prev == some (.lit "fn") || (applied && prev != some (.lit "forall"))
-    .binder (if callable then functionBinder b else b) :: markCallables (some (.binder b)) rest
-  | t :: rest => t :: markCallables (some t) rest
+    let marked :=
+      if prev == some (.lit "forall") then rangeName b
+      else if prev == some (.lit "fn") || applied then functionBinder b
+      else b
+    .binder marked :: markNames (some (.binder b)) rest
+  | t :: rest => t :: markNames (some t) rest
 
 def Clause.marked : Clause → Clause
-  | .requires e => .requires (markCallables none e)
-  | .ensures e => .ensures (markCallables none e)
-  | .define n e => .define n (markCallables none e)
+  | .requires e => .requires (markNames none e)
+  | .ensures e => .ensures (markNames none e)
+  | .define n e => .define n (markNames none e)
 
 def binderNames (ts : List STok) : List String :=
   ts.filterMap fun
@@ -158,31 +165,40 @@ def binderNames (ts : List STok) : List String :=
 
 /-- The names of one contract's clauses `cs`, beside the generic binders
 `gens` and the parameter and result names `named` it may use: its
-definitions whose expression is one atom, and its contract-local binders,
-compound definitions included, in order of first use. A callable is no
-contract-local binder. -/
+definitions whose expression is one atom, each with the atom that earlier
+ones leave of it, and its compound definitions, in written order. -/
 def contractNames (gens named : List String) (cs : List Clause) : Names :=
-  let atoms : List (String × STok) := cs.filterMap fun
-    | .define n [t] => some (n, t)
-    | _ => none
+  let atoms : List (String × STok) := cs.foldl (init := []) fun (earlier : List (String × STok)) c =>
+    match c with
+    | .define n [.binder b] => earlier ++ [(n, (earlier.lookup b).getD (.binder b))]
+    | .define n [t] => earlier ++ [(n, t)]
+    | _ => earlier
   let compound : List String := cs.filterMap fun
     | .define n (_ :: _ :: _) => some n
     | _ => none
-  let candidates := compound ++ cs.flatMap (fun c => binderNames c.toks)
-  let locals := dedup (candidates.filter fun b =>
-    !b.startsWith "#" && !gens.contains b && !named.contains b && !(atoms.any (·.1 == b)))
-  { gens, named, locals, atoms }
+  { gens, named, locals := dedup compound, atoms }
+
+/-- The names of one clause with the tokens `ts`: its contract's, and the
+binders only this clause has, in order of first use. A range clause's name
+and variables and a route's binders are visible in their clause alone
+[REL-3], so one spelling in two clauses is two binders. A callable that is
+no function parameter is none. -/
+def Names.inClause (ns : Names) (ts : List STok) : Names :=
+  let own := (binderNames ts).filter fun b =>
+    !b.startsWith "#" && !ns.gens.contains b && !ns.named.contains b && !ns.locals.contains b &&
+      !(ns.atoms.any (·.1 == b))
+  { ns with locals := ns.locals ++ dedup own }
 
 /-- A contract clause normalized under its contract's names `ns`: a
 definition whose expression is one atom is erased, and a compound
 definition is kept at its position as the contract-local binder it
 defines. -/
 def nclause (res : Path → String) (ns : Names) : Clause → Option NClause
-  | .requires e => some (.requires (e.map (ntok res ns)))
-  | .ensures e => some (.ensures (e.map (ntok res ns)))
+  | .requires e => some (.requires (e.map (ntok res (ns.inClause e))))
+  | .ensures e => some (.ensures (e.map (ntok res (ns.inClause e))))
   | .define n e =>
     if ns.atoms.any (·.1 == n) then none
-    else some (.define (ns.gens.length + indexOf n ns.locals) (e.map (ntok res ns)))
+    else some (.define (ns.gens.length + indexOf n ns.locals) (e.map (ntok res (ns.inClause e))))
 
 /-- A generic parameter's normalized tokens beside its kind and its
 signature: its bound as written, a const parameter's type, and a group
@@ -224,7 +240,7 @@ A type binder is a TYPEID and a const binder an IDENT [TYPE-6, FN-3], and
 spells, so each name meets binders of its own sort alone. Two const binders
 of one spelling compete, so the first binder of a spelling in `gens` is the
 one a name names. A callable is a function argument in a written type, and
-in a clause what `markCallables` finds; an effect row names values alone
+in a clause what `markNames` finds; an effect row names values alone
 [EFF-1]. So a value in a clause or a row, a function parameter's own
 included, never meets a function parameter of its spelling. A contract
 definition is visible only in its contract, so a written type takes no
