@@ -1,4 +1,5 @@
-import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.ExitFrames
+import Whitefoot.OwnProofs.Narrowing
 
 /-!
 # Part L4, block F, part 4: the frames that wait on calls
@@ -263,6 +264,177 @@ theorem updateEntryApart_of_selections
       resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
         some (.one u.dest) → u.writeSelections) : UpdateEntryApart :=
   fun C P Ty _ _ R u => updateEntryApart_of_push u (selections C P Ty R u)
+
+/-! ## The writes of one activation across a step -/
+
+/-- The bindings the entry writes read are those a transfer moves between:
+the names a call binds are distinct, so a row's parameter has one position. -/
+theorem slot_iff {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
+    (names : b.boundNames.Nodup) {e : RowEntry} (he : e ∈ b.row) {x : String} :
+    CallScope.Slot b e x ↔
+      x ∈ entryName e.path.param :: ((b.params.findIdx? (·.1 == e.path.param)).map (tempName "arg")).toList := by
+  have distinct : (b.params.map Prod.fst).Nodup := (List.nodup_append.mp names).1
+  have same : ∀ {i k : Nat} {p q : String × Ty × BindMode}, b.params[i]? = some p → b.params[k]? = some q →
+      p.1 = q.1 → i = k := by
+    have less : ∀ {i k : Nat} {p q : String × Ty × BindMode}, b.params[i]? = some p → b.params[k]? = some q →
+        p.1 = q.1 → ¬ i < k := by
+      intro i k p q hp hq eq lt
+      obtain ⟨hi, ei⟩ := List.getElem?_eq_some_iff.mp hp
+      obtain ⟨hk, ek⟩ := List.getElem?_eq_some_iff.mp hq
+      have ne := List.pairwise_iff_getElem.mp distinct i k (by simpa using hi) (by simpa using hk) lt
+      rw [List.getElem_map, List.getElem_map, ei, ek] at ne
+      exact ne eq
+    intro i k p q hp hq eq
+    have := less hp hq eq
+    have := less hq hp eq.symm
+    omega
+  obtain ⟨⟨y, t, mode⟩, hmem, hy⟩ := List.any_eq_true.mp
+    (List.all_eq_true.mp (List.all_eq_true.mp rows b hb) e he)
+  simp only [Bool.and_eq_true, beq_iff_eq] at hy
+  obtain ⟨rfl, rfl⟩ := hy
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
+  have found : b.params.findIdx? (·.1 == e.path.param) = some i := by
+    cases hf : b.params.findIdx? (·.1 == e.path.param) with
+    | none =>
+      have no := List.findIdx?_eq_none_iff.mp hf _ hmem
+      simp at no
+    | some k =>
+      obtain ⟨lt, hk, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hf
+      exact congrArg some (same (List.getElem?_eq_getElem lt) hi (beq_iff_eq.mp hk))
+  rw [found]
+  simp only [Option.map_some, Option.toList_some, List.mem_cons, List.not_mem_nil, or_false]
+  constructor
+  · rintro (h | ⟨k, u, hk, h⟩)
+    · exact .inl h
+    · obtain rfl := same hk hi rfl
+      exact .inr h
+  · rintro (h | h)
+    · exact .inl h
+    · exact .inr ⟨i, t, hi, h⟩
+
+/-- An entry write is what a `writes` entry selects from one of the two
+bindings of its parameter. -/
+theorem writeEntry_iff {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
+    (names : b.boundNames.Nodup) {s : Store} {act : ActId} {q : Place} :
+    q ∈ writeEntryPlaces s b act ↔ ∃ e ∈ b.row, e.cat = .writes ∧ ∃ x, CallScope.Slot b e x ∧
+      ∃ h, s.root? (.binding act x) = some h ∧ q ∈ ovPlaces (rowSels e.path.steps h.sel?) := by
+  have places (e : RowEntry) (x : String) : q ∈ heldRowPlaces e.path (s.root? (.binding act x)) ↔
+      ∃ h, s.root? (.binding act x) = some h ∧ q ∈ ovPlaces (rowSels e.path.steps h.sel?) := by
+    cases hr : s.root? (.binding act x) with
+    | none => simp
+    | some v =>
+      simp only [Option.some.injEq, exists_eq_left', heldRowPlaces, Option.bind_some]
+      cases rowSels e.path.steps v.sel? <;> simp [ovPlaces]
+  constructor
+  · intro hq
+    obtain ⟨e, he, hm⟩ := List.mem_flatMap.mp hq
+    by_cases hw : e.cat = .writes
+    · simp only [hw, beq_self_eq_true, ↓reduceIte] at hm
+      obtain ⟨x, hx, hp⟩ := List.mem_flatMap.mp hm
+      exact ⟨e, he, hw, x, (slot_iff rows hb names he).mpr hx, (places e x).mp hp⟩
+    · simp [hw] at hm
+  · rintro ⟨e, he, hw, x, slot, found⟩
+    refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
+    simp only [hw, beq_self_eq_true, ↓reduceIte]
+    exact List.mem_flatMap.mpr ⟨x, (slot_iff rows hb names he).mp slot, (places e x).mpr found⟩
+
+theorem narrow_of_within {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
+    (names : b.boundNames.Nodup) {s : Store} {act : ActId} {old : List Place}
+    (h : CallScope.Within (· ∈ old) b act s) : WritesNarrow old (writeEntryPlaces s b act) := by
+  intro q hq
+  obtain ⟨e, he, hw, x, slot, v, root, mem⟩ := (writeEntry_iff rows hb names).mp hq
+  exact h e he hw x slot v root q mem
+
+theorem within_writes {prog : OwnProgram Ty} {b : Body Ty} (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
+    (names : b.boundNames.Nodup) {s : Store} {act : ActId} :
+    CallScope.Within (· ∈ writeEntryPlaces s b act) b act s :=
+  fun e he hw x slot v root q mem =>
+    ⟨q, (writeEntry_iff rows hb names).mpr ⟨e, he, hw, x, slot, v, root, mem⟩, ov_covers_refl q⟩
+
+theorem reached_rows {m : Machine P} (h : R.Reached m) : rowsOnRefParams R.prog = true := by
+  have form := h.1.2.1
+  simp only [programFormed, Bool.and_eq_true] at form
+  exact form.2.1
+
+theorem reached_names {m : Machine P} (h : R.Reached m) {b : Body Ty} (hb : b ∈ R.prog) :
+    b.boundNames.Nodup := by
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := h.1
+  exact of_decide_eq_true (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b hb)).1
+
+/-- What a waiting frame's callee may write only narrows at a step of any
+strand of a reached machine. -/
+theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : ActId} {d : Place}
+    {old new : List Place} (reach : R.Reached m) (step : stepBy R.code R.env m s = some m')
+    (before : R.WaitingWrites m waiting upper lower d old)
+    (after : R.WaitingWrites m' waiting upper lower d new) : WritesNarrow old new := by
+  obtain ⟨st₀, younger, f, g, older, fn, j, b, hs, shape, fa, _, _, point, body, rfl⟩ := before
+  obtain ⟨st₁, younger', f', g', older', fn', j', b', hs', shape', fa', _, _, point', body', rfl⟩ := after
+  have mem : st₀ ∈ m.strands := List.mem_of_find?_eq_some hs
+  have order := StackOrder.activationOrder reach mem
+  rw [shape] at order
+  obtain ⟨_, lower_order, across⟩ := List.pairwise_append.mp order
+  have below := (List.pairwise_cons.mp lower_order).1
+  have pos : 0 < upper.2 := by
+    have lt := (below g List.mem_cons_self).2
+    rw [fa] at lt
+    exact Nat.lt_of_le_of_lt (Nat.zero_le _) lt
+  let w : CallScope.Call := ⟨waiting, (g :: older).length, upper, fn, pos⟩
+  obtain ⟨u, effects, hu⟩ := stepBy_next step
+  have live₀ := (stepStrand_next_shape hu).1
+  have ids := ExitHistory.frame_ids reach live₀
+  have loc : CallScope.Located w R.nodeOf m.strands := by
+    refine ⟨⟨st₀, hs, younger, f, g :: older, shape, rfl, ?_, ?_, fa, j, point⟩, ?_⟩
+    · intro z hz same
+      have lt := (across z hz f List.mem_cons_self).2
+      rw [same, fa] at lt
+      exact Nat.lt_irrefl _ lt
+    · intro z hz same
+      have lt := (below z hz).2
+      rw [same, fa] at lt
+      exact Nat.lt_irrefl _ lt
+    · intro y hy ne z hz same
+      have hid : st₀.id = waiting := (Strands.strandAt_some hs).2
+      have one := ids hy z hz
+      have two := ids mem f (by rw [shape]; simp)
+      rw [same] at one
+      rw [fa] at two
+      exact ne (one.symm.trans (two.trans hid))
+  have deep : CallScope.Deep w m'.strands := by
+    intro y hy
+    have eq : st₁ = y := Option.some.inj (hs'.symm.trans hy)
+    subst eq
+    exact .inr ⟨f', by rw [shape']; simp, fa'⟩
+  have bodies := List.mem_of_getElem? body
+  have rows := reached_rows reach
+  have names := reached_names reach bodies
+  have post : CallScope.Live w R (· ∈ writeEntryPlaces m.store b upper) b m' := by
+    unfold stepBy at step
+    simp only [hu] at step
+    split at step
+    · cases step
+      exact CallScope.strandStep (u := u) reach ⟨within_writes rows bodies names, loc⟩ body hu deep
+    · cases step
+  obtain ⟨within, ⟨y, hy, above, a, rest, stack, _, away, tail, eq, k, here⟩, _⟩ := post
+  have same : st₁ = y := Option.some.inj (hs'.symm.trans hy)
+  subst same
+  have found : f' ∈ above ++ a :: rest := by rw [← stack, shape']; simp
+  have marked : f' = a := by
+    rcases List.mem_append.mp found with h | h
+    · exact (away f' h fa').elim
+    rcases List.mem_cons.mp h with h | h
+    · exact h
+    · exact (tail f' h fa').elim
+  subst marked
+  rw [point'] at here
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj here)
+  obtain rfl := Option.some.inj (body'.symm.trans body)
+  exact narrow_of_within rows bodies names within
+
+/-- Block F (#1144): a saved destination stays apart from what the callee
+above it may write, since that only narrows. -/
+theorem waitingDestApart : WaitingDestApart := by
+  intro C P Ty _ _ R m m' s st waiting upper lower d old new from_ before after apart
+  exact (writes_narrow from_.1 from_.2.2.2.1 before after).apart apart
 
 end
 

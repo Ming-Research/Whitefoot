@@ -886,7 +886,7 @@ UpdateEntryApart L4 open
 WaitingStackOrder L4 proved waitingStackOrder
 # #1144 Rows and saved update destinations
 SuspendedFramesAgree L4 open
-WaitingDestApart L4 open
+WaitingDestApart L4 proved waitingDestApart
 # #1145 The state and handle writes after a creation
 CreateKeepsSuspended L4 open
 
