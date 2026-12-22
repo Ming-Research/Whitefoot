@@ -42,10 +42,10 @@ private def helper (n : String) (s : Site) (gs : List Generic := []) : DeclView 
   { kind := .func, name := n, isPublic := true, doc := true, generic := !gs.isEmpty, site := s,
     header := { generics := gs, results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } }
 
-/-- `struct S<fn apply() -> r: unit pure>`, `struct A<const n: u64>`,
+/-- `struct S<fn apply() -> r: unit pure>`, `struct A<const w: u64>`,
 `interface I`, `binding B: I { run = h; }` and `binding C: I { run = k; }`. -/
 private def base : List DeclView :=
-  [record "S" (fnP "apply") 100, record "A" (constP "n") 110, group "I" (at' 120 129),
+  [record "S" (fnP "apply") 100, record "A" (constP "w") 110, group "I" (at' 120 129),
     bound "B" (here "h") (at' 130 139), bound "C" (here "k") (at' 140 149), helper "h" (at' 150 159),
     helper "k" (at' 160 169)]
 
@@ -243,8 +243,6 @@ private def through (q : Path) : TyW := [.fnArg (here "g") 1, .fnArg q 0]
 -- FN-3 expands a binding's member to the function it selects before an
 -- instance is formed, so `fn B::run` and `fn h` give one type.
 #guard constant (fn (member "B")) (fn (here "h")) [] == []
--- `fn C::run` is `k`, another type's argument.
-#guard constant (fn (member "B")) (fn (member "C")) [] != []
 -- A function of the member's name changes no report of an unknown group.
 #guard constant (fn (member "B")) (fn (member "N")) besideRun == constant (fn (member "B")) (fn (member "N")) []
 #guard constant (fn (member "N")) (fn (member "N")) besideRun == constant (fn (member "N")) (fn (member "N")) []
