@@ -25,14 +25,15 @@ proofs", says what each piece proves and what it may take.
   root's place and of a change under one store root no root reads.
 - `evalAll_place_fresh`: a root no node of a state names can be given a
   place without changing any node's content.
-- `coversUnder_grow` takes the coverage of a state to a larger one whose
-  further roots agree with the store and whose further facts hold.
+- `covers_placed` takes the coverage of a state to one with a new root, whose
+  further facts hold.
 -/
 
 namespace Kernel
 namespace StateProof
 
-open ValueActs (has_of_mem wf_rootVer filter_some_eq fresh_ne_entry typeFacts_names)
+open ValueActs (has_of_mem val_content fresh_ne_entry fresh_parts typeFacts_names wf_canon contentValue_some
+  evalVal_termOf FactTrue rootAgreement_grow coversUnder_grow)
 
 variable {σ : StateSetting}
 
@@ -1067,59 +1068,7 @@ theorem evalAll_place_fresh (v : SValuation) (g : String → Option Place) {root
     evalAll σ { v with place := g } st = evalAll σ v st :=
   foldMemo_place v g hg st.tyOf st.nodes hoff
 
-/-! ## Coverage of a larger state -/
-
-theorem has_sub {st st' : State σ} (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {x : String}
-    (h : st.has x = true) : st'.has x = true := by
-  obtain ⟨n, hn, rfl⟩ := node_of_has h
-  exact has_of_mem (hsub n hn)
-
-theorem node?_sub {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
-    (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {x : String} (h : st.has x = true) : st'.node? x = st.node? x := by
-  obtain ⟨n, hn, rfl⟩ := node_of_has h
-  rw [node?_of_mem (wf_parts hw).1 hn, node?_of_mem (wf_parts hw').1 (hsub n hn)]
-
-/-- A name that is a node of the smaller state, or of neither, has one type
-and one content in both. -/
-theorem same_name (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
-    (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {y : String} (hy : st.has y = true ∨ st'.has y = false) :
-    st'.has y = st.has y ∧ st'.tyOf y = st.tyOf y ∧
-      contentIn (evalAll σ v st') y = contentIn (evalAll σ v st) y := by
-  rcases hy with hy | hy
-  · have hn := node?_sub hw hw' hsub hy
-    refine ⟨by unfold State.has; rw [hn], by unfold State.tyOf; rw [hn], ?_⟩
-    obtain ⟨n, hm, rfl⟩ := node_of_has hy
-    exact content_sub v hw hw' hsub n hm
-  · have hy0 : st.has y = false := by
-      cases hh : st.has y with
-      | false => rfl
-      | true =>
-        rw [has_sub hsub hh] at hy
-        cases hy
-    have none_of : ∀ {s : State σ}, s.has y = false → contentIn (evalAll σ v s) y = none := by
-      intro s hs
-      cases hc : contentIn (evalAll σ v s) y with
-      | none => rfl
-      | some h =>
-        obtain ⟨n, hn, rfl⟩ := node_of_content hc
-        rw [has_of_mem hn] at hs
-        cases hs
-    refine ⟨by rw [hy, hy0], ?_, by rw [none_of hy, none_of hy0]⟩
-    unfold State.tyOf
-    rw [node?_none_of_has hy, node?_none_of_has hy0]
-
-theorem has_of_isVer {st : State σ} {x : String} (h : st.isVer x = true) : st.has x = true := by
-  unfold State.isVer at h
-  unfold State.has
-  cases hn : st.node? x with
-  | none => rw [hn] at h; cases h
-  | some n => rfl
-
-theorem isVer_sub {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
-    (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {x : String} (h : st.isVer x = true) : st'.isVer x = true := by
-  unfold State.isVer at h ⊢
-  rw [node?_sub hw hw' hsub (has_of_isVer h)]
-  exact h
+/-! ## Formal roots -/
 
 /-- A formal root is one `known` lists and no name in scope reads. -/
 theorem formal?_eq (st : State σ) (r : String) :
@@ -1128,122 +1077,6 @@ theorem formal?_eq (st : State σ) (r : String) :
   cases st.known with
   | nil => simp
   | cons k ks => cases st.names.any (·.2 == r) <;> rfl
-
-theorem formal?_parts {st : State σ} (hw : st.WellFormed = true) {r : String} {d : FormalReads}
-    (h : st.formal? r = some d) : st.isVer (entryVerName r) = true ∧ st.isVal d.capture = true := by
-  rw [formal?_eq] at h
-  split at h
-  · cases h
-  · simp only [State.WellFormed, Bool.and_eq_true] at hw
-    have hk := List.all_eq_true.1 hw.2.2.2.2 (r, d) (mem_of_lookup _ h)
-    simp only [Bool.and_eq_true] at hk
-    exact ⟨hk.1.2, hk.2⟩
-
-theorem contentValue_same {memo memo' : List (String × Option Held)} {x y : String}
-    (h : contentIn memo x = contentIn memo' y) : contentValue memo x = contentValue memo' y := by
-  unfold contentValue
-  rw [h]
-
-/-- A root of a state agrees with the stores in a larger one, where the
-nodes added are no parameter's version at entry. -/
-theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
-    (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
-    (hnew : ∀ n ∈ st'.nodes, n ∈ st.nodes ∨ ∀ x, n.name ≠ entryVerName x) {r : String × String}
-    (hr : r ∈ st.roots) (hform : st'.formal? r.1 = st.formal? r.1) {entry now : Store} {p : Place}
-    (h : RootAgreement st (evalAll σ v st) entry now r.1 r.2 p) :
-    RootAgreement st' (evalAll σ v st') entry now r.1 r.2 p := by
-  have hentry : ∀ x, st.has (entryVerName x) = true ∨ st'.has (entryVerName x) = false := by
-    intro x
-    cases hh : st'.has (entryVerName x) with
-    | false => exact Or.inr rfl
-    | true =>
-      obtain ⟨n, hn, hne⟩ := node_of_has hh
-      rcases hnew n hn with hm | hm
-      · rw [← hne]
-        exact Or.inl (has_of_mem hm)
-      · exact absurd hne (hm x)
-  have hver := wf_rootVer hw r hr
-  have hv := same_name v hw hw' hsub (Or.inl (has_of_isVer hver))
-  have he := fun x => same_name v hw hw' hsub (hentry x)
-  unfold RootAgreement at h ⊢
-  rw [hform]
-  cases hf : st.formal? r.1 with
-  | none =>
-    simp only [hf] at h ⊢
-    obtain ⟨h1, h2, h3⟩ := h
-    refine ⟨h1.trans hv.2.2.symm, fun c ty hc hty => h2 c ty hc (hv.2.1.symm.trans hty), fun hhas => ?_⟩
-    obtain ⟨h4, h5⟩ := h3 ((he r.1).1.symm.trans hhas)
-    exact ⟨h4.trans (he r.1).2.2.symm, fun c ty hc hty => h5 c ty hc ((he r.1).2.1.symm.trans hty)⟩
-  | some d =>
-    simp only [hf] at h ⊢
-    obtain ⟨hev, hcv⟩ := formal?_parts hw hf
-    have hcap := same_name v hw hw' hsub (Or.inl (has_of_isVal hcv))
-    exact formalAgreement_of_lookups (st := st) (fun x _ => ⟨(he x).2.1.symm, (he x).2.2.symm⟩)
-      hcap.2.2.symm (he d.parameter).2.2.symm (contentValue_same (he r.1).2.2.symm)
-      (contentValue_same hv.2.2.symm) (he r.1).2.1.symm hv.2.1.symm
-      (isVer_sub hw hw' hsub hev) (isVer_sub hw hw' hsub hver) h
-
-/-- What `FactsHold` asks of one fact whose condition holds. -/
-def FactTrue (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SValuation) (f : Fact) : Prop :=
-  (f.Selected (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
-    Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) f.stated) ∧
-  (f.source = .type → ∀ x ∈ f.stated.names, st.isVal x = true → (contentIn (evalAll σ v st) x).isSome = true)
-
-/-- A fact of a covering state is true in a larger one. -/
-theorem factTrue_grow {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
-    (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {a : ArrivalAt σ} {v : SValuation} {f : Fact} (hf : f ∈ st.facts)
-    (h : FactTrue σ st a v f) : FactTrue σ st' a v f := by
-  have hfs := (wf_parts hw).2.2.2 f hf
-  have hr : st.routeReads f.route = true := by
-    simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true] at hw
-    exact (hw.2.1.2 f hf).1
-  refine ⟨fun hsel => (holds_sub v hw hw' hsub a.entry a.store a.history f.stated hfs.1 hfs.2).1 (h.1 ?_), ?_⟩
-  · unfold Fact.Selected at hsel ⊢
-    cases he : f.route with
-    | none => trivial
-    | some p =>
-      obtain ⟨x, tag⟩ := p
-      rw [he] at hsel hr
-      simp only [State.routeReads, Bool.and_eq_true] at hr
-      exact (holds_sub v hw hw' hsub a.entry a.store a.history (routeTest x tag) hr.2 rfl).2 hsel
-  · intro hty x hx hval
-    have hcase := fact_name_cases hw' hfs.1 x hx
-    have hhas : st.has x = true := by
-      rcases hcase with hh | hh
-      · exact hh
-      · rw [has_of_isVal hval] at hh
-        cases hh
-    rw [(same_name v hw hw' hsub hcase).2.2]
-    refine h.2 hty x hx ?_
-    unfold State.isVal at hval ⊢
-    rw [node?_sub hw hw' hsub hhas] at hval
-    exact hval
-
-/-- A larger state covers an arrival the smaller one covers, where each of
-its roots is the smaller state's, a formal exactly where it was, or agrees
-with the stores, and each of its facts is the smaller state's or true. -/
-theorem coversUnder_grow {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
-    (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
-    (hnew : ∀ n ∈ st'.nodes, n ∈ st.nodes ∨ ∀ x, n.name ≠ entryVerName x) (hjoins : st'.joins = st.joins)
-    {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
-    (hroots : ∀ r ∈ st'.roots, (r ∈ st.roots ∧ st'.formal? r.1 = st.formal? r.1) ∨
-      ∃ p, a.place r.1 = some p ∧ RootAgreement st' (evalAll σ v st') a.entry a.store r.1 r.2 p)
-    (hfacts : ∀ f ∈ st'.facts, f ∈ st.facts ∨ (v.holds f.cond = true → FactTrue σ st' a v f)) :
-    CoversUnder σ st' a v := by
-  obtain ⟨ht, hp, hch, hr, hf⟩ := hc
-  refine ⟨ht, hp, ?_, ?_, ?_⟩
-  · intro e he hh
-    rw [hjoins] at he
-    exact hch e he hh
-  · intro r hm
-    rcases hroots r hm with ⟨hold, hform⟩ | hag
-    · obtain ⟨p, hpl, hag⟩ := hr r hold
-      exact ⟨p, hpl, rootAgreement_grow v hw hw' hsub hnew hold hform hag⟩
-    · exact hag
-  · intro f hm hh
-    rcases hfacts f hm with hold | hnewf
-    · exact factTrue_grow hw hw' hsub hold (hf f hold hh)
-    · exact hnewf hh
 
 /-! ## States that add facts alone -/
 
@@ -1311,7 +1144,7 @@ theorem foldl {α : Type} (g : State σ → α → State σ) :
 /-- Facts true in the frame of the state's values keep the arrival covered. -/
 theorem covers {st st' : State σ} (h : AddsFacts P st st') {a : ArrivalAt σ} {v : SValuation}
     (hc : CoversUnder σ st a v)
-    (hn : ∀ f ∈ st'.facts, st.facts.all (·.id != f.id) = true → P f → FactTrue σ st a v f) :
+    (hn : ∀ f ∈ st'.facts, st.facts.all (·.id != f.id) = true → P f → FactTrue st a v f) :
     CoversUnder σ st' a v := by
   have hnew := h.new
   obtain ⟨fs, rfl⟩ := h.shape
@@ -1320,7 +1153,7 @@ theorem covers {st st' : State σ} (h : AddsFacts P st st') {a : ArrivalAt σ} {
   intro f hm hh
   rcases hnew f hm with hold | ⟨hall, hP⟩
   · exact hf f hold hh
-  · exact hn f hm hall hP
+  · exact hn f hm hall hP hh
 
 end AddsFacts
 
@@ -1388,22 +1221,15 @@ theorem arm_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {s : S
     ∃ w, CoversUnder σ (st.perform (.arm s arms k site)) a' w ∧ ActOutput st (.arm s arms k site) v w := by
   obtain ⟨rfl, hf⟩ := hact
   refine ⟨v, (arm_addsFacts st s arms k site).covers hc fun f hm hall hsrc => ?_, actOutput_same v⟩
-  exact ⟨fun _ => hf f hm hall, fun ht => by rw [hsrc] at ht; cases ht⟩
+  exact fun _ => ⟨fun _ => hf f hm hall, fun ht => by rw [hsrc] at ht; cases ht⟩
 
 /-! ## A branch's edge -/
 
+/-- A name a well-formed state has stands for itself. -/
 theorem canon_of_has {st : State σ} (hw : st.WellFormed = true) {x : String} (h : st.has x = true) :
     st.canon x = x := by
-  unfold State.canon
-  cases hl : st.aliases.lookup x with
-  | none => rfl
-  | some y =>
-    exfalso
-    simp only [State.WellFormed, Bool.and_eq_true] at hw
-    have ha := List.all_eq_true.1 hw.2.2.2.1 (x, y) (mem_of_lookup _ hl)
-    have ha' : (!st.has x) = true := ha
-    rw [h] at ha'
-    cases ha'
+  obtain ⟨n, hn, rfl⟩ := node_of_has h
+  exact wf_canon hw n hn
 
 /-- The root of the frame of a state's values a value with a content gives. -/
 theorem frame_entry {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
@@ -1424,48 +1250,14 @@ theorem frame_entry {st : State σ} (hw : st.WellFormed = true) (v : SValuation)
   rw [hc]
   rfl
 
-theorem content_owned {memo : List (String × Option Held)} {x : String} {w : Owned}
-    (h : contentValue memo x = some w) : contentIn memo x = some (.owned w) := by
-  unfold contentValue at h
-  split at h
-  · rename_i w' hc
-    cases h
-    exact hc
-  · cases h
-
 /-- The term a value is in a relation has the value's content. -/
 theorem termOf_value {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
-    (history : σ.History) {x : String} (hx : st.isVal (st.canon x) = true) {w : Owned}
-    (hc : contentIn (evalAll σ v st) (st.canon x) = some (.owned w)) :
+    (history : σ.History) {x : String} (hx : st.isVal x = true) {w : Owned}
+    (hc : contentValue (evalAll σ v st) x = some w) :
     evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (st.termOf x) =
       some (Val.ofOwned w) := by
-  have name : evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (.name (st.canon x)) =
-      some (Val.ofOwned w) := by
-    obtain ⟨e, he, hh, _⟩ := frame_entry hw v entry now history hx hc
-    have hb : List.lookup (st.canon x) (frameOf σ st (evalAll σ v st) entry now history).bound = none := rfl
-    simp only [evalVal, hb, he, hh]
-  obtain ⟨hnr, hro, _, _⟩ := wf_parts hw
-  obtain ⟨n, hn, hne, sv, hk⟩ := isVal_mem hx
-  have hnode := node?_of_mem hnr hn
-  have hev : contentIn (evalAll σ v st) n.name = evalNode σ v (evalAll σ v st) st.tyOf n :=
-    fold_content v st.tyOf st.nodes hnr hro n hn
-  rw [hne] at hnode hev
-  rw [hc, evalNode_val hk] at hev
-  have hcon := filter_some_eq hev.symm
-  obtain ⟨nm, kind, ty⟩ := n
-  dsimp only at hk
-  subst hk
-  unfold State.termOf
-  rw [hnode]
-  cases sv with
-  | lit u =>
-    cases u with
-    | int b s z =>
-      have hu : some (Held.owned (.int b s z)) = some (.owned w) := hcon
-      cases hu
-      rfl
-    | _ => exact name
-  | _ => exact name
+  obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hx
+  exact evalVal_termOf hw hn hk (contentValue_some hc) entry now history
 
 /-- What `statedBy` gives of a row, `sub` giving its operands' relations. -/
 def rowStated (σ : StateSetting) (st : State σ) (r : String) (args : List String) (c : String)
@@ -1524,9 +1316,7 @@ theorem evalVals_operands {st : State σ} (hw : st.WellFormed = true) (v : SValu
         have hws : ws = x :: xs := by simpa [List.mapM_cons, hx, hr] using h.symm
         subst hws
         have ha := hval a List.mem_cons_self
-        have hcan := canon_of_has hw (has_of_isVal ha)
-        have ht := termOf_value hw v entry now history (x := a) (w := x) (by rw [hcan]; exact ha)
-          (by rw [hcan]; exact content_owned hx)
+        have ht := termOf_value hw v entry now history ha hx
         have ih := evalVals_operands hw v entry now history args xs
           (fun b hb => hval b (List.mem_cons_of_mem _ hb)) hr
         simp only [List.foldr_cons, evalVals, ht, ih, List.map_cons]
@@ -1555,14 +1345,10 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
   | zero => exact fun c b hval hty hc => atom c b hval hty hc
   | succ n ih =>
     intro c b hval hty hc
-    obtain ⟨hnr, hro, _, _⟩ := wf_parts hw
     obtain ⟨nd, hn, hne, sv, hk⟩ := isVal_mem hval
-    have hnode := node?_of_mem hnr hn
-    have hev : contentIn (evalAll σ v st) nd.name = evalNode σ v (evalAll σ v st) st.tyOf nd :=
-      fold_content v st.tyOf st.nodes hnr hro nd hn
-    rw [hne] at hnode hev
-    rw [hc, evalNode_val hk] at hev
-    have hcon := filter_some_eq hev.symm
+    have hnode := node?_of_mem (wf_parts hw).1 hn
+    rw [hne] at hnode
+    have hcon := val_content hw (v := v) (h := .owned (Owned.bool b)) hn hk (by rw [hne]; exact hc)
     obtain ⟨nm, kind, ty⟩ := nd
     dsimp only at hk
     subst hk
@@ -1610,14 +1396,12 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
         · rw [hcan]
           exact htr
         · rw [hcan]
-          exact content_owned hp
+          exact contentValue_some hp
       have term : ∀ a ∈ args, ∀ x, contentValue (evalAll σ v st) a = some x →
           evalVal σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (st.termOf a) =
             some (Val.ofOwned x) := by
         intro a ha x hx
-        have hcan := canon_of_has hw (has_of_isVal (hvals a ha))
-        exact termOf_value hw v entry now history (by rw [hcan]; exact hvals a ha)
-          (by rw [hcan]; exact content_owned hx)
+        exact termOf_value hw v entry now history (hvals a ha) hx
       have two : ∀ a a', args = [a, a'] → ∃ x y, contentValue (evalAll σ v st) a = some x ∧
           contentValue (evalAll σ v st) a' = some y ∧ ws = [x, y] := by
         intro a a' he
@@ -1855,7 +1639,7 @@ theorem binder_covers (hvf : ValuesForCovered) (laws : StateLaws σ) {st : State
     unfold ReadMap.batch at hl
     rw [show m.inputs = [] from hun.inputs] at hl
     cases hl
-  refine hadd.covers hcovT fun f hm hall hsrc => ⟨fun _ => ?_, fun ht => by rw [hsrc] at ht; cases ht⟩
+  refine hadd.covers hcovT fun f hm hall hsrc _ => ⟨fun _ => ?_, fun ht => by rw [hsrc] at ht; cases ht⟩
   rw [← frameOf_of_nodes v hadd.nodes]
   exact hf f hm (List.all_eq_true.2 fun g hg => List.all_eq_true.1 hall g (hkeep g hg))
 
@@ -1901,6 +1685,17 @@ theorem typed_of_storeTyped {st : State σ} {a : ArrivalAt σ} (hs : StoreTyped 
   simp only [hf, hp, Option.bind_some, hg, Option.all_some, ht, Option.any_some, Bool.and_eq_true] at h'
   exact h'.2
 
+theorem has_new {st st' : State σ} (hnew : ∀ n ∈ st'.nodes, n ∈ st.nodes ∨ ∀ x, n.name ≠ entryVerName x)
+    {x : String} (h : st.has (entryVerName x) = false) : st'.has (entryVerName x) = false := by
+  cases hh : st'.has (entryVerName x) with
+  | false => rfl
+  | true =>
+    obtain ⟨n, hn, hne⟩ := node_of_has hh
+    rcases hnew n hn with hm | hm
+    · rw [← hne, has_of_mem hm] at h
+      cases h
+    · exact absurd hne (hm x)
+
 /-- An act that gives the state a new root, `root`, at the place `p`, whose
 version `ver` has the content the store holds there, keeps the arrival
 covered, where the store keeps what the state read. -/
@@ -1916,7 +1711,7 @@ theorem covers_placed {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'
     (hform : ∀ r, r ≠ root → st'.formal? r = st.formal? r) (hformR : st'.formal? root = none)
     (hp : a'.place root = some p) (hcontent : a'.store.get? p = contentIn (evalAll σ v st') ver)
     (htyped : StoreTyped σ st' a') (hentry : st'.has (entryVerName root) = false)
-    (hfacts : ∀ f ∈ st'.facts, f ∈ st.facts ∨ (v.holds f.cond = true → FactTrue σ st' a' v f)) :
+    (hfacts : ∀ f ∈ st'.facts, f ∈ st.facts ∨ FactTrue st' a' v f) :
     ∃ w, CoversUnder σ st' a' w ∧ KeepsInputs st v w ∧ evalAll σ w st' = evalAll σ v st' := by
   have hg : ∀ r, r ≠ root → a'.place r = v.place r := fun r hr => by rw [hplace r hr, hc.2.1]
   have hev := evalAll_place_fresh v a'.place hg st fun n hn => hoff n (hsub n hn)
@@ -1925,11 +1720,18 @@ theorem covers_placed {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'
   have hcov : CoversUnder σ st a' { v with place := a'.place } :=
     coversExcept_none (storeChange σ st a a' v { v with place := a'.place } (fun _ => false) hw hc rfl rfl hev
       hent htook (fun r hr => hplace r.1 (ne_of_rootVer_none st.roots hno r hr)) hconst hreads)
-  refine coversUnder_grow hw hw' hsub hnew hjoins hcov ?_ ?_
+  have hentryOld : ∀ x, st'.has (entryVerName x) = true → st.has (entryVerName x) = true := by
+    intro x hh
+    cases h0 : st.has (entryVerName x) with
+    | true => rfl
+    | false =>
+      rw [has_new hnew h0] at hh
+      cases hh
+  refine coversUnder_grow hw hw' hsub hjoins ?_ ?_ hcov
   · intro r hr
     rw [hroots] at hr
     rcases List.mem_cons.1 hr with rfl | hr
-    · refine Or.inr ⟨p, hp, ?_⟩
+    · refine ⟨p, hp, ?_⟩
       unfold RootAgreement
       simp only [hformR]
       refine ⟨by rw [hev']; exact hcontent, fun h ty hg ht => ?_, fun hh => ?_⟩
@@ -1937,14 +1739,15 @@ theorem covers_placed {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'
       · rw [hentry] at hh
         cases hh
     · obtain ⟨hold, hne⟩ := List.mem_filter.1 hr
-      exact Or.inl ⟨hold, hform r.1 (by simpa using hne)⟩
+      obtain ⟨q, hq, hag⟩ := hcov.2.2.2.1 r hold
+      exact ⟨q, hq, rootAgreement_grow _ hw hw' hsub hentryOld (hform r.1 (by simpa using hne)) hold hag⟩
   · intro f hf
     rcases hfacts f hf with hold | hn
     · exact Or.inl hold
-    · refine Or.inr fun hh => ?_
-      unfold FactTrue
+    · refine Or.inr ?_
+      unfold FactTrue NewFactHolds at hn ⊢
       rw [hev']
-      exact hn hh
+      exact hn
 
 /-! ## A binding's coming to exist -/
 
@@ -1968,22 +1771,6 @@ theorem placementFresh_parts {st : State σ} {root : String} (h : st.placementFr
   unfold offRoot
   exact h'
 
-theorem not_has_of_fresh {st : State σ} {x : String} (h : st.fresh x = true) : st.has x = false := by
-  unfold State.fresh at h
-  simp only [Bool.and_eq_true] at h
-  simpa using h.1.1.1
-
-theorem has_new {st st' : State σ} (hnew : ∀ n ∈ st'.nodes, n ∈ st.nodes ∨ ∀ x, n.name ≠ entryVerName x)
-    {x : String} (h : st.has (entryVerName x) = false) : st'.has (entryVerName x) = false := by
-  cases hh : st'.has (entryVerName x) with
-  | false => rfl
-  | true =>
-    obtain ⟨n, hn, hne⟩ := node_of_has hh
-    rcases hnew n hn with hm | hm
-    · rw [← hne, has_of_mem hm] at h
-      cases h
-    · exact absurd hne (hm x)
-
 theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true)
     {a a' : ArrivalAt σ} {v : SValuation} {x root y ver : String}
     (hform : (Act.declare x root y ver : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
@@ -1998,7 +1785,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
   have hyv : st.isVal (st.canon y) = true := hy
   obtain ⟨m, hm, hmn, _⟩ := isVal_mem hyv
   obtain ⟨ty, hty⟩ := tyOf_of_node ⟨m, hm, hmn⟩
-  have hhas := not_has_of_fresh hver
+  have hhas := (fresh_parts hver).1
   have hst : st.perform (.declare x root y ver) =
       { (st.addNode ver (.ver (.value (st.canon y))) ty).setRoot root ver with names := (x, root) :: st.names } := by
     show st.declare x root y ver = _
@@ -2136,7 +1923,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
   simp only [Bool.and_eq_true] at hform'
   obtain ⟨⟨⟨⟨hver, hpl⟩, hread⟩, _⟩, _⟩ := hform'
   obtain ⟨hno, hnoEntry, hoff⟩ := placementFresh_parts hpl
-  have hhas := not_has_of_fresh hver
+  have hhas := (fresh_parts hver).1
   have hreadNew : st.has (versionReadName ver []) = false := by simpa using hread
   have hneRead : versionReadName ver [] ≠ ver := by
     intro he
@@ -2263,7 +2050,9 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       intro f hf
       rcases hadd.new f hf with hold | ⟨hall, hP⟩
       · exact Or.inl (by rw [← hs0facts]; exact hold)
-      · refine Or.inr fun _ => ⟨fun _ => hhold f hf (by rw [← hs0facts]; exact hall), fun hsrc y hy _ => ?_⟩
+      · refine Or.inr ?_
+        intro _
+        refine ⟨fun _ => hhold f hf (by rw [← hs0facts]; exact hall), fun hsrc y hy _ => ?_⟩
         rw [hP hsrc y hy]
         refine (htaken { name := versionReadName ver [], kind := .val (.read ver []), ty } ?_ hreadNew).1
         rw [hnodes]

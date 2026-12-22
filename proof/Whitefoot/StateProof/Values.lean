@@ -216,14 +216,21 @@ theorem ne_entry_of_made {x : String} (h : State.madeByTransfer x = false) (y : 
   rw [he, entry_madeByTransfer] at h
   cases h
 
-/-- An old root keeps its agreement in a larger state with the same known
-referents and names, where every entry version of the larger state is one
-of the smaller. -/
+/-- A root is the same formal referent, or none, in states with the same
+known referents and names. -/
+theorem formal?_of_eq {st st' : State σ} (hknown : st'.known = st.known) (hnames : st'.names = st.names)
+    (r : String) : st'.formal? r = st.formal? r := by
+  unfold State.formal?
+  rw [hknown, hnames]
+
+/-- An old root keeps its agreement in a larger state where it is the same
+formal referent or none in both, and where every entry version of the larger
+state is one of the smaller. -/
 theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFormed = true)
     (hw' : st'.WellFormed = true) (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes)
-    (hknown : st'.known = st.known) (hnames : st'.names = st.names)
     (hentry : ∀ x, st'.has (entryVerName x) = true → st.has (entryVerName x) = true)
-    {entry now : Store} {root ver : String} {p : Place} (hmem : (root, ver) ∈ st.roots)
+    {entry now : Store} {root ver : String} {p : Place} (hformal : st'.formal? root = st.formal? root)
+    (hmem : (root, ver) ∈ st.roots)
     (h : RootAgreement st (evalAll σ v st) entry now root ver p) :
     RootAgreement st' (evalAll σ v st') entry now root ver p := by
   have hent : ∀ x, st.has (entryVerName x) = true ∨ st'.has (entryVerName x) = false := by
@@ -238,9 +245,6 @@ theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFor
     cases hn : st.node? ver with
     | none => rw [hn] at hverV; cases hverV
     | some _ => rfl
-  have hformal : st'.formal? root = st.formal? root := by
-    unfold State.formal?
-    rw [hknown, hnames]
   unfold RootAgreement at h ⊢
   rw [hformal]
   cases hf : st.formal? root with
@@ -346,7 +350,7 @@ theorem roots_grow {st st' : State σ} {a : ArrivalAt σ} {v : SValuation}
   intro r hr
   rw [hroots] at hr
   obtain ⟨p, hp, hag⟩ := hc.2.2.2.1 r hr
-  exact ⟨p, hp, rootAgreement_grow v hw hw' hsub hknown hnames hentry hr hag⟩
+  exact ⟨p, hp, rootAgreement_grow v hw hw' hsub hentry (formal?_of_eq hknown hnames r.1) hr hag⟩
 
 /-! ### Facts added by folds of `addFact` -/
 
@@ -624,9 +628,8 @@ theorem Kept.trans {a b c : State σ} (h1 : Kept a b) (h2 : Kept b c) : Kept a c
   ⟨h2.roots.trans h1.roots, h2.joins.trans h1.joins, h2.known.trans h1.known, h2.names.trans h1.names,
     fun x h => h1.entry x (h2.entry x h)⟩
 
-theorem Kept.formal? {st st' : State σ} (h : Kept st st') (r : String) : st'.formal? r = st.formal? r := by
-  unfold State.formal?
-  rw [h.known, h.names]
+theorem Kept.formal? {st st' : State σ} (h : Kept st st') (r : String) : st'.formal? r = st.formal? r :=
+  formal?_of_eq h.known h.names r
 
 theorem addFact_kept (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
     (route : Option (String × String)) : Kept st (st.addFact id c s src route) := by
@@ -2440,7 +2443,7 @@ theorem constant_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State 
   · rw [hB.kept.roots, hR.kept.roots] at hq
     rcases hS.roots q hq with h | h
     · obtain ⟨p', hp', hag⟩ := hc.2.2.2.1 q h
-      exact ⟨p', hp', rootAgreement_grow v hw hw' hsub hknown hnames hentryT h hag⟩
+      exact ⟨p', hp', rootAgreement_grow v hw hw' hsub hentryT (formal?_of_eq hknown hnames q.1) h hag⟩
     · subst h
       refine ⟨p, hplace, ?_⟩
       have hformalT : T.formal? (State.constRootName k) = none := by
