@@ -1,0 +1,30 @@
+# Runs the new checker's own tests whole, as a filter that no fast request
+# takes. Removed before the merge.
+name: tmp-1764
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+      - name: Build
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp/build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run 2>&1 | grep -v '^ *Compiling' | head -c 60000
+      - name: Test the new checker
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp/kernel cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- semantic::tests::kernel_ semantic::kernel:: place_graph 2>&1 | grep -v '\.\.\. ok$' | cut -c1-1500 | tail -n 300
