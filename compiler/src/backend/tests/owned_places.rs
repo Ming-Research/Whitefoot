@@ -890,6 +890,101 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
+/// [WIN-3] a payload move ends the enum once: the other affine payload of the
+/// active variant is released first, then the `Box` the path passes through,
+/// and the moved content by its new owner. `Slot` is laid out as a union of
+/// its variants' views, so a release that read another variant's payload would
+/// free a wrong address. The arm that moves nothing releases the whole value.
+#[test]
+fn a_payload_move_releases_the_rest_of_its_enum_once() {
+    let source = br#"enum Slot {
+  Empty();
+  Held(first: Box<u64>, count: u64, second: Box<Box<u64>>);
+  Other(size: u64, wide: u64, spare: Box<u64>);
+}
+
+struct Outer {
+  slot: Slot;
+  tail: Box<u64>;
+}
+
+fn content(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      let taken = move slot.Held.second.inner;
+      return taken.inner;
+    }
+    Other(..) => {
+      return slot.Other.spare.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn whole(outer: Outer) -> result: u64 pure {
+  match &outer.slot {
+    Held(..) => {
+      let taken = move outer.slot.Held.first;
+      return taken.inner;
+    }
+    Other(..) => {
+      return 0_u64;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn held() -> result: Slot pure {
+  let first = box_new::<u64>(value: 11_u64);
+  let inner = box_new::<u64>(value: 12_u64);
+  let second = box_new::<Box<u64>>(value: move inner);
+  return Slot::Held(first: move first, count: 5_u64, second: move second);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let one = held();
+  let got_one = content(slot: move one);
+  if got_one != 12_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let spare = box_new::<u64>(value: 13_u64);
+  let two = Slot::Other(size: 6_u64, wide: 7_u64, spare: move spare);
+  let got_two = content(slot: move two);
+  if got_two != 13_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let slot = held();
+  let tail = box_new::<u64>(value: 14_u64);
+  let outer = Outer(slot: move slot, tail: move tail);
+  let got_three = whole(outer: move outer);
+  if got_three != 11_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {
+        let module = super::emit_lowered(source, overlap);
+        let observed = retain_calls(&module)
+            .replace("@wf__heap_take(", "@wf_test_allocate(")
+            .replace("@wf__heap_give(", "@wf_test_release(");
+        let host = allocation_observer(8, 0);
+        let output = compile_link_and_run(&observed, Some(&host), &[]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        // `second` is released through its content first, then its cell, and
+        // `tail` after the enum it follows; the moved `first` goes last.
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "A1;A2;A3;F1;F3;F2;A4;F4;A5;A6;A7;A8;F6;F7;F8;F5;"
+        );
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+}
+
 /// The RHS reads the old element before allocating the replacement. The
 /// displaced struct then releases both nested fields in declaration order;
 /// scope exit releases the replacement and finally the enclosing Slots Box.

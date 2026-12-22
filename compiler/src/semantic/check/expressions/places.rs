@@ -399,9 +399,10 @@ impl<'unit> Checker<'_, 'unit> {
                         },
                     );
                 }
-                // [TYPE-9, PROV-6] judge owned projections before the
-                // capability stop for payload cleanup. Slot moves stay
-                // under [WIN-3] even if they also cross a field or a Box.
+                // [TYPE-9, PROV-6, WIN-3] a place that selects fields, enum
+                // payloads and Box contents only is a part of its root, which
+                // the move ends. Slot moves stay under [WIN-3] even if they
+                // also cross a field or a Box.
                 let path = &place.resolved.identity.path;
                 if path.iter().all(|step| {
                     matches!(
@@ -419,14 +420,11 @@ impl<'unit> Checker<'_, 'unit> {
                     )?;
                     self.types
                         .reject_nodrop_projection(check_context, place.nodrop_owner, node)?;
-                    if path.iter().any(|step| matches!(step, PlaceStep::Payload { .. })) {
-                        return self
-                            .types
-                            .declarations
-                            .unsupported(UnsupportedSemanticFeature::CompositeValues, use_node);
-                    }
-                    if path.contains(&PlaceStep::Deref) {
-                        return self.types.check_box_unbox(
+                    if path
+                        .iter()
+                        .any(|step| matches!(step, PlaceStep::Deref | PlaceStep::Payload { .. }))
+                    {
+                        return self.types.check_owned_take(
                             check_context,
                             use_node,
                             node,
@@ -1436,10 +1434,31 @@ impl<'unit> TypeContext<'unit> {
                     ty = referent;
                     checked.push(CheckedPlaceStep::BoxReferent(id));
                 }
+                (PlaceStep::Payload { variant, field }, CheckedType::Nominal(id)) => {
+                    ty = *self
+                        .payload_types(id, variant)?
+                        .get(field as usize)
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                    checked.push(CheckedPlaceStep::Payload {
+                        nominal: id,
+                        variant,
+                        field,
+                    });
+                }
                 _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
             }
         }
         Ok(checked)
+    }
+    /// The payload field types of one variant of the enum `id`.
+    fn payload_types(&self, id: NominalId, variant: u32) -> Result<Vec<CheckedType>, CheckStop> {
+        let CheckedNominalKind::Enum { variants } = &self.nominal(id)?.kind else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
+        let variant = variants
+            .get(variant as usize)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        Ok(variant.fields.iter().map(|field| field.ty).collect())
     }
     /// The element type one index or range step selects below `ty`: a range
     /// reference already carries its element type [REF-4], and every other
@@ -1588,19 +1607,19 @@ impl<'unit> TypeContext<'unit> {
         Ok(())
     }
 
-    /// [TYPE-9, WIN-3] `let n = move b.inner;`.
+    /// [TYPE-9, WIN-3] `let n = move b.inner;` and `let n = move e.V.f;`: a
+    /// move of a part of an owned root below a `Box` or an enum payload.
     ///
-    /// [TYPE-9]: "`let n = move b.inner;` consumes the `Box`, yields its
-    /// content, and frees the cell [WIN-3]." [WIN-3] makes the move out of a
-    /// field a consume of the whole owner, so the cell binding dies here and
-    /// the content is this expression's value. A cell has exactly one field,
-    /// so no other part of the owner survives to take a derived release.
+    /// [WIN-3] makes it a consume of the whole root, so the binding dies here
+    /// and the part is this expression's value. What the root still owned is
+    /// released once: a sibling field of each struct and of the active variant
+    /// the path passes through, and the cell of each `Box`.
     ///
     /// [TYPE-9] refuses the same spelling at a runtime-capacity content: its
     /// block is the cell's heap object, and taking the window out of the cell
     /// would leave a `Slots<T>` value in a position the rule admits nowhere.
     #[allow(clippy::too_many_arguments)]
-    fn check_box_unbox(
+    fn check_owned_take(
         &self,
         check_context: &CheckContext<'_>,
         use_node: NodeId,
@@ -1629,7 +1648,14 @@ impl<'unit> TypeContext<'unit> {
                             SemanticIssueKind::LinearValuePartiallyConsumed {
                                 obligation,
                                 residual: self.checked_type_name(ty)?,
-                                mechanical_fix: "destructure the whole value with let N(f: a, ...) = move v;",
+                                mechanical_fix: if path
+                                    .iter()
+                                    .any(|step| matches!(step, CheckedPlaceStep::Payload { .. }))
+                                {
+                                    "match the whole value with match move v and bind every payload field in its arm, consuming each linear one"
+                                } else {
+                                    "destructure the whole value with let N(f: a, ...) = move v;"
+                                },
                             },
                         );
                     }
@@ -1679,6 +1705,36 @@ impl<'unit> TypeContext<'unit> {
         root: CheckedType,
         selected: &[CheckedPlaceStep],
     ) -> Result<Vec<CheckedOwnedTakeCleanup>, CheckStop> {
+        /// The unselected `fields` of one struct or variant, whose field at
+        /// `selected` holds the rest of the path.
+        #[allow(clippy::too_many_arguments)]
+        fn siblings<'a>(
+            checker: &TypeContext<'a>,
+            check_context: &CheckContext<'_>,
+            fields: &[CheckedType],
+            selected: u32,
+            step: impl Fn(u32) -> CheckedPlaceStep,
+            rest: &[CheckedPlaceStep],
+            path: &mut Vec<CheckedPlaceStep>,
+            out: &mut Vec<CheckedOwnedTakeCleanup>,
+        ) -> Result<(), CheckStop> {
+            for (index, ty) in fields.iter().enumerate() {
+                let index =
+                    u32::try_from(index).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
+                path.push(step(index));
+                if index == selected {
+                    walk(checker, check_context, *ty, rest, path, out)?;
+                } else if !checker.is_copy_type(check_context, *ty)? {
+                    out.push(CheckedOwnedTakeCleanup::Drop {
+                        path: path.clone(),
+                        ty: *ty,
+                    });
+                }
+                path.pop();
+            }
+            Ok(())
+        }
+
         fn walk<'a>(
             checker: &TypeContext<'a>,
             check_context: &CheckContext<'_>,
@@ -1695,20 +1751,42 @@ impl<'unit> TypeContext<'unit> {
                     let CheckedNominalKind::Struct { fields } = &checker.nominal(id)?.kind else {
                         return Err(SemanticCompilerFailure::InvalidResolution.into());
                     };
-                    for (index, field) in fields.iter().enumerate() {
-                        let index = u32::try_from(index)
-                            .map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
-                        path.push(CheckedPlaceStep::Field(index));
-                        if index == *selected_field {
-                            walk(checker, check_context, field.ty, &selected[1..], path, out)?;
-                        } else if !checker.is_copy_type(check_context, field.ty)? {
-                            out.push(CheckedOwnedTakeCleanup::Drop {
-                                path: path.clone(),
-                                ty: field.ty,
-                            });
-                        }
-                        path.pop();
-                    }
+                    let fields: Vec<_> = fields.iter().map(|field| field.ty).collect();
+                    siblings(
+                        checker,
+                        check_context,
+                        &fields,
+                        *selected_field,
+                        CheckedPlaceStep::Field,
+                        &selected[1..],
+                        path,
+                        out,
+                    )?;
+                }
+                // [GRAM-5, WIN-3] the active variant is the one the path
+                // names, so its other payload fields are all that remain.
+                (
+                    CheckedType::Nominal(id),
+                    CheckedPlaceStep::Payload {
+                        nominal,
+                        variant,
+                        field: selected_field,
+                    },
+                ) if id == *nominal => {
+                    siblings(
+                        checker,
+                        check_context,
+                        &checker.payload_types(id, *variant)?,
+                        *selected_field,
+                        |field| CheckedPlaceStep::Payload {
+                            nominal: id,
+                            variant: *variant,
+                            field,
+                        },
+                        &selected[1..],
+                        path,
+                        out,
+                    )?;
                 }
                 (CheckedType::Nominal(id), CheckedPlaceStep::BoxReferent(step_id))
                     if id == *step_id =>

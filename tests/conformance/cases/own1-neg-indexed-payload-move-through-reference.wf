@@ -10,8 +10,8 @@ fn steal(window: &Box<Slots<Slot>>, at: u64) -> result: unit reads(window) contr
   requires at < window^.inner.len;
 } {
   match window^.inner[at] {
-    Held(owner: held) => {
-      let stolen = move held^;
+    Held(owner: kept) => {
+      let stolen = move kept^;
     }
     Empty() => {
     }

@@ -2529,8 +2529,8 @@ pub(crate) enum CheckedExpression {
         obligation: NodePath,
         target_domain: CheckedTargetDomainObligation,
     },
-    /// [TYPE-9, WIN-3] move an owned path through Box content. The whole root
-    /// is consumed; the selected value survives while the ordered cleanup
+    /// [TYPE-9, WIN-3] move an owned path through Box content or an enum's
+    /// active payload. The whole root is consumed; the selected value survives while the ordered cleanup
     /// releases its residual parts and enclosing cells.
     BoxTake {
         carrier: NodePath,
