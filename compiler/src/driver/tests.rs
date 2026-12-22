@@ -107,10 +107,9 @@ const ROOT_BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\
 /// declaration and a module with no declarations.
 #[test]
 fn shared_declaration_reads_preserve_each_modules_reached_items() {
-    // Use the program from `a_declaration_reached_through_a_result_type_is_read`,
-    // adding an empty module and a repeated call to exercise independent query
-    // traversal, and a function whose postcondition alone names a constant of
-    // `base`: the resolver holds such a use as provisional [FN-9].
+    // The program of `a_declaration_reached_through_a_result_type_is_read`, with
+    // an empty module, a repeated call for independent queries, and a function
+    // whose postcondition alone names a constant of `base` (provisional, FN-9).
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -167,7 +166,8 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
     let canonical = super::canonical_syntax(&bundle, limits, false).unwrap();
     let resolved = match crate::resolve(canonical) {
         crate::ResolutionOutcome::Complete(resolved) => resolved,
-        other => panic!("the multi-module fixture resolves: {other:?}"),
+        crate::ResolutionOutcome::SourceIssue { issue, .. } => panic!("{issue:?}"),
+        _ => panic!("the multi-module fixture resolves"),
     };
     let reads = super::reads::DeclarationReads::new(&resolved).unwrap();
     let module = |path: &[&str]| {
