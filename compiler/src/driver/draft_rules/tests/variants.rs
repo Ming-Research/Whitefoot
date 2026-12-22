@@ -659,21 +659,23 @@ fn a_postcondition_no_exit_selects_is_cited_at_its_route() {
 }
 
 /// [REL-5, STATE-1] condition 7 asks no exit of an instance whose entry
-/// state is contradictory: the same body under two requirements no value
-/// meets is accepted.
+/// state is contradictory: two bodies it rejects otherwise, one whose exits
+/// select nothing and one with no exit, are accepted under two requirements
+/// no value meets.
 #[test]
 fn a_contradictory_entry_asks_for_no_selected_exit() {
-    let contradictory = at_most_seven("n: u64", "pure", NO_FULL).replacen(
-        "  ensures when Full(value: v): v <= 7_u64;\n} {\n  let x",
-        "  requires n <= 4_u64;\n  requires n >= 6_u64;\n  ensures when Full(value: v): v <= 7_u64;\n} {\n  let x",
-        1,
-    );
-    assert!(contradictory.contains("requires n >= 6_u64;"), "{contradictory}");
-    let source = format!("{contradictory}{MAIN}");
-    let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
-    assert!(verdict.is_ok(), "{verdict:?}");
-    let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-    assert!(matches!(probe.as_slice(), [(_, Decision::Decided { accepted: true })]), "{probe:?}");
+    for body in [NO_FULL, "  loop {\n  }\n"] {
+        let items = at_most_seven("n: u64", "pure", body);
+        let (failure, _) = rejected(&format!("{items}{MAIN}"), RuleSet::Draft);
+        assert_eq!(failure.kind_name(), Some("NoSelectedNormalExit"), "{failure}");
+        let (before, probe) = items.split_once("fn probe(").expect("the function");
+        let probe = probe.replacen("  ensures", "  requires n <= 4_u64;\n  requires n >= 6_u64;\n  ensures", 1);
+        let source = format!("{before}fn probe({probe}{MAIN}");
+        let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
+        assert!(verdict.is_ok(), "{verdict:?}");
+        let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
+        assert!(matches!(probe.as_slice(), [(_, Decision::Decided { accepted: true })]), "{probe:?}");
+    }
 }
 
 /// [decision `checking-work-never-grows-exponentially`, REL-5] each joined

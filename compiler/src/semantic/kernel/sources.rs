@@ -1061,7 +1061,9 @@ impl<'c> Walk<'c> {
 
     /// Lists each record left unanswered, and each postcondition record no
     /// exit selects that condition 7 of [REL-5] asks an exit for: a routed
-    /// postcondition of a type invariant [INV-2] may have none.
+    /// postcondition of a type invariant [INV-2] may have none. Every return
+    /// owes every postcondition, so one owed nowhere is that of a body no
+    /// return of which is reachable, and no exit selects it either.
     fn collect(&mut self, state: &State<'_>) -> Result<(), StateFailure> {
         let function = self.context.function;
         let vacuous = |record: u32| {
@@ -1103,9 +1105,8 @@ impl<'c> Walk<'c> {
                     if exits.len() < owed {
                         let why = self.stops.remove(&record).unwrap_or(Unsupported::Unreached);
                         self.sources.unanswered.push((record, why));
-                    } else if owed > 0
+                    } else if !vacuous(record)
                         && exits.iter().all(|exit| matches!(exit, ExitAnswer::NotSelected { .. }))
-                        && !vacuous(record)
                     {
                         self.sources.unselected.push(record);
                     }
