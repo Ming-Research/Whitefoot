@@ -2158,6 +2158,17 @@ composition the check passed, the recorded totals again unchanged
 ([run 51083184644](https://github.com/Ming-Research/Whitefoot/actions/runs/51083184644)
 on `1e3f443b6`).
 
+Those eight included the group's number, withdrawn since. The merge of main
+that withdrew it also changed one witness of `EntryPosition`, `hidden`: a
+capture must now refer to its referent's type, so the second formal claims a
+root of the type its own capture refers to. Without the test that a
+parameter's root is no formal's referent, that guard fails and no other in
+the fixture
+([run 51102001855](https://github.com/Ming-Research/Whitefoot/actions/runs/51102001855)
+on `75af0339d`). The merged state passes, the recorded totals unchanged
+([run 51099879002](https://github.com/Ming-Research/Whitefoot/actions/runs/51099879002)
+on `3555234bc`).
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
