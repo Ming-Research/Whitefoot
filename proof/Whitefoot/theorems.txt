@@ -148,6 +148,10 @@ ValuesForCovered L8 open
 ValueActsCovered L8 open
 EdgeActsCovered L8 open
 
+# #895 StateProof/Edges.lean: a change of the store that keeps what a state reads keeps the
+# arrival covered, but for the roots left out
+StoreChangeKeepsCovered L8 proved storeChangeKeepsCovered
+
 # #1688 StateProof/ReadMap.lean
 ReadMapMeans L8 proved readMapMeans
 
