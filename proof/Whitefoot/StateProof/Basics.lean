@@ -2058,7 +2058,7 @@ theorem formalAgreement_of_lookups {st st' : State σ}
   have hi := frozenIndex_eq (d := d) entry hp
   unfold formalAgreement at h ⊢
   cases h₃ : st.isVer (entryVerName root) <;> cases h₄ : st.isVer ver <;>
-    simp only [observed, hi, hc, hb, he, hv, ht, hu, h₁, h₂, h₃, h₄,
+    simp only [observedEach, hi, hc, hb, he, hv, ht, hu, h₁, h₂, h₃, h₄,
       Bool.false_and, Bool.true_and] at h ⊢
   all_goals first
     | exact h

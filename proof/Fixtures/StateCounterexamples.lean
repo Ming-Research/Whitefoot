@@ -5059,12 +5059,14 @@ namespace CaptureType
 def target : RefTarget :=
   { cond := [], root := "p^", ver := entryVerName "p^", path := [.index "vi", .field "lo"], projection := some "&p" }
 def st0 : Cx := entryRoots cx { sigOf [("p", T.ref (T.arr T.pair), true)] with ranges := [("p", .contiguous)] }
-def retype (ty : T) (n : SNode cx) : SNode cx := if n.name == "&p" then ⟨n.name, n.kind, T.ref ty⟩ else n
+def retype (ty : T) (n : SNode cx) : SNode cx :=
+  if ["&p", entryVerName "p"].contains n.name then ⟨n.name, n.kind, T.ref ty⟩ else n
 def observed (ty : T) : Cx :=
   { st0 with
     nodes := st0.nodes.map (retype ty)
     known := st0.known.map fun (r, d) => (r, { d with reads := [{ path := [] }] }) }
-/-- The state with the capture `&p` typed as a reference to `ty`. -/
+/-- The state with the capture `&p`, and the parameter's version that holds
+it, typed as a reference to `ty`. -/
 def before (ty : T) : Cx :=
   ((observed ty).addValue "vi" (.lit (u 0)) u64).addNode "r" (.val (.summary [target])) (T.ref u64)
 def slot : Place := (pl "xs").below [Layout.slots, 0]

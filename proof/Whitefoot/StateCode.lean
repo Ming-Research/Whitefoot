@@ -780,7 +780,9 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
 
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names and holds a value, and each logical slot
-must be in it and in the backing root or parent capture.
+must be in it and in the backing root or parent capture. The version of a
+range formal lists the elements of its capture alone, so no slot below one
+of them has a place in it.
 An ordinary path has the type and address given by its source.
 No comparison with a generated read node is made here. -/
 def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
@@ -803,7 +805,8 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     let array := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
     return t.capture != .plain && decide es.Nodup && (σ.element ty).isSome &&
       array == some b && (ownedAt s b).isSome &&
-      es.all fun q => b.covers q && (src.relative (some p) (some parent) q).isSome
+      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+        (src.relative (some p) (some parent) q).isSome
   | _ => return false
 
 /-- The capture in the frame must agree with the unique active
@@ -955,8 +958,8 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
             some (headerOverlay σ (entering.projectionOf r.1).isSome o o' ty
               ((h.writes.filter (·.1 == r.1)).map (·.2)))
           | _, _ => if h.writes.any (·.1 == r.1) then after else before
-        observed entering d (a.inputs d) a.entry ty patched =
-          observed entering d (a.inputs d) a.entry ty after
+        observedEach entering d (a.inputs d) a.entry ty patched =
+          observedEach entering d (a.inputs d) a.entry ty after
     | none =>
       match a.store.get? p, a'.store.get? p, entering.tyOf r.2 with
       | some (.owned o), some (.owned o'), some ty =>
