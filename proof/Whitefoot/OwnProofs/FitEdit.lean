@@ -613,8 +613,11 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
         have slots : fitsTy tc t (.agg false 0 (Parts.ofList ((.int w1 s1 n :: .int w2 s2 c :: .int w3 s3 h :: o4 ::
           rest.filterMap Leaf.lit?).map some))) = true := slots
         unfold fitsTy at slots
-        simp only [fitsF, he, windowShapedExcept, List.map_cons, Parts.ofList] at slots ⊢
-        exact slots
+        cases o4 with
+        | agg h4 t4 xs =>
+          simp only [fitsF, he, windowShapedExcept, List.map_cons, Parts.ofList] at slots ⊢
+          exact slots
+        | _ => simp [fitsF, he, windowShapedExcept, Parts.ofList] at slots
       | use p m =>
         simp only at slots
         cases hu : b.placeTy tc p with
