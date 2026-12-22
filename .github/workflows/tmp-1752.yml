@@ -1,0 +1,34 @@
+name: tmp-1752
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - filter: "semantic::tests::kernel_permission::probe_1752"
+            each: ""
+          - filter: "driver::tests::kernel_corpus::the_permission_judgment driver::tests::kernel_corpus::no_permission driver::tests::kernel_corpus::apart_certificates"
+            each: ""
+          - filter: "driver::tests::kernel_corpus::the_permission_judgment driver::tests::kernel_corpus::no_permission driver::tests::kernel_corpus::apart_certificates semantic::tests::kernel_permission::"
+            each: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+      - run: |
+          set -o pipefail
+          if [ -n "${{ matrix.each }}" ]; then export PROBE_PER_POSITION=1; fi
+          WHITEFOOT_CHECK_TIMEOUT=2100 perl .github/run-check.pl tmp cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- ${{ matrix.filter }} --nocapture --test-threads=1 2>&1 | grep -v ' \.\.\. ok$' | cut -c1-1500 | tail -c 90000

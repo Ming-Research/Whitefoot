@@ -380,6 +380,38 @@ fn disposition(
             (sided.condition, copies)
         })
         .collect::<Vec<_>>();
+    #[cfg(test)]
+    {
+        use crate::semantic::places::counts;
+        if sided.len() > 1 {
+            counts::add("k meeting of several positions", 1);
+            let mut alone = false;
+            for one in &sided {
+                let one = std::slice::from_ref(one);
+                alone |= match decide {
+                    Decide::Standard => matches!(derive::meeting(state, at, counted, one)?.0, Outcome::Proved),
+                    Decide::WithSteps(steps) => matches!(derive::meeting_with(state, at, counted, steps, one)?.0, Outcome::Proved),
+                    Decide::Basis => derive::meeting_basis(state, at, counted, one)?,
+                };
+            }
+            if alone {
+                counts::add("k several positions, one alone proves", 1);
+            } else {
+                let joint = match decide {
+                    Decide::Standard => matches!(derive::meeting(state, at, counted, &sided)?.0, Outcome::Proved),
+                    Decide::WithSteps(steps) => matches!(derive::meeting_with(state, at, counted, steps, &sided)?.0, Outcome::Proved),
+                    Decide::Basis => derive::meeting_basis(state, at, counted, &sided)?,
+                };
+                if joint {
+                    counts::add("k several positions, only together", 1);
+                    eprintln!("ONLY TOGETHER in function {:?} at {at:?}: {sided:?}", state.form().name);
+                    if counts::per_position() {
+                        return Ok(Some(Disposition::Open));
+                    }
+                }
+            }
+        }
+    }
     let (outcome, _) = match decide {
         Decide::Standard => derive::meeting(state, at, counted, &sided)?,
         Decide::WithSteps(steps) => derive::meeting_with(state, at, counted, steps, &sided)?,

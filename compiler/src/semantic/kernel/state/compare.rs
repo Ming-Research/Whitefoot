@@ -114,6 +114,8 @@ pub(crate) fn compare_sides(read: &[Step], written: &[Step], same: &dyn Fn(Value
 /// The comparison, with each condition's orientation and whether it was
 /// followed by a pair that only may overlap.
 fn walk(read: &[Step], written: &[Step], same: &dyn Fn(ValueId) -> bool) -> (Overlap, Vec<(bool, bool)>) {
+    #[cfg(test)]
+    crate::semantic::places::counts::add("k compare", 1);
     if range_length(read) || range_length(written) {
         return (Overlap::Disjoint, Vec::new());
     }
