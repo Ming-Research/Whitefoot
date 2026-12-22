@@ -11,8 +11,9 @@ read, asks no failed const question at a literal vector at which its
 definition asks none (`BoundaryConstsQuiet`). This file locates the two
 declarations (`boundaryPair`) and derives the statement from two of the
 pair, the cover of its local questions' slots and its group part
-(`boundaryConstsQuiet_of`). `interfaceGroupsQuiet` of `BoundaryGroups.lean`
-proves the group part; the cover of the slots is open. -/
+(`boundaryConstsQuiet_of`). `interfaceSlotsCovered` of `BoundarySlots.lean`
+proves the cover and `interfaceGroupsQuiet` of `BoundaryGroups.lean` the
+group part. -/
 
 namespace Kernel
 namespace L3
@@ -338,10 +339,10 @@ structure InterfacePair (pr : Params) (l3 : L3Params) (sel : Modules.Select) (p 
 
 /-- (f) Each slot of the interface declaration that asks a question at a
 literal vector of the definition's length has a slot of the definition that
-asks one. Open: `rootsCorrespond` and `takeItems_rel` of `BoundaryRoots.lean`
+asks one. `rootsCorrespond` and `takeItems_rel` of `BoundaryRoots.lean`
 relate the two declarations' written types token by token and item by item,
-and `BoundaryScopes.lean` gives related tokens one meaning in the two scopes;
-the walk over their slots (#1672) is not proved. -/
+`BoundaryScopes.lean` gives related tokens one meaning in the two scopes, and
+`interfaceSlotsCovered` of `BoundarySlots.lean` walks their slots together. -/
 def InterfaceSlotsCovered : Prop :=
   ∀ pr l3 sel p u m f d dI, InterfacePair pr l3 sel p u m f d dI →
     ∀ ρ : List CArg, ρ.length = (constBinders d.header.generics).length → (∀ c ∈ ρ, ∃ n, c = .lit n) →

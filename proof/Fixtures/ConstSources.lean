@@ -1027,17 +1027,30 @@ def runOfConst := holder (tyN "Slots" [[.run, .const one], [.const three]])
 -- This view spells the const binder m with a name token. The nominal m
 -- makes that token resolve when applicationFaults checks it as a type.
 -- introductionOf reads either spelling of the binder through itemName.
+-- No source record has this view, since a type-name token of a source
+-- record is a TYPEID and m is an IDENT. Renaming the struct leaves the
+-- binder's token as it is, and that token is what this program tests.
+/-- `Holder`, whose field forwards its binder m to G as the item `binder`. -/
+private def binderHolder (binder : TyW) : DeclView :=
+  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+    header := { generics := [{ name := "G", kind := "interface", group := some (here "G"),
+                               binders := ["m"] }] },
+    fields := [{ name := "x", ty := tyN "Slots" [tyP "u8", tyN "G" [binder]], site := cat 20 30 }] }
+
 def namedBinder : Program :=
   constructed
     [.decl { kind := .struct, name := "m", site := cat 3 5 },
      .decl (ifaceView "G" [] (cat 6 9) [{ name := "n", kind := "const", ty := tyP "u64" }]),
-     .decl { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
-             header := { generics := [{ name := "G", kind := "interface", group := some (here "G"),
-                                        binders := ["m"] }] },
-             fields := [{ name := "x", ty := tyN "Slots" [tyP "u8", tyN "G" [tyN "m"]], site := cat 20 30 }] },
+     .decl (binderHolder (tyN "m")),
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
 #guard argumentsPass fixtureParams l3Fixture namedBinder
+#guard !VerdictInputs.sourceRecords namedBinder
+-- The token alone puts Holder outside the source format, whatever the
+-- struct m is called: with a const term in its place Holder has the shape.
+#guard Kernel.L3.SourceRecord.kindShape (binderHolder (tyN "m")) &&
+  !Kernel.L3.SourceRecord.shape (binderHolder (tyN "m"))
+#guard Kernel.L3.SourceRecord.shape (binderHolder [.const { left := .name "m" }])
 #guard namedBinder.unitModules.any fun modId => (Kernel.moduleDecls namedBinder modId).any fun (f, d) =>
   let sc := Kernel.NameScope.of fixtureParams l3Fixture namedBinder modId f d
   d.name == "Holder" && (d.constSlots sc).isEmpty && match d.constRoots[0]? with

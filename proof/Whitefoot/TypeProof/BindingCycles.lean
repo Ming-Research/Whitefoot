@@ -1,4 +1,6 @@
 import Whitefoot.TypeProof.WrittenCycles
+import Whitefoot.Modules.Acyclic
+import Whitefoot.TypeProof.Names
 
 /-! # FN-3 condition 7
 
@@ -522,5 +524,8 @@ theorem bindingCycleChecks_of (res : LookupExtendsResolve) (once : InventoryCond
     obtain ⟨path, get, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨y, tail, rfl, first, rest⟩ := sound hm get
     exact ⟨f, d, hd, k, y, tail, first, rest, rfl⟩
+
+theorem bindingCycleChecks : BindingCycleChecks :=
+  bindingCycleChecks_of lookupExtendsResolve inventoryConditionsGiveOnce Modules.acceptedGraphAcyclic
 
 end Kernel

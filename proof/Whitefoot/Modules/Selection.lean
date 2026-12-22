@@ -182,7 +182,7 @@ private theorem loop_ok {fuel : Nat} {stack : List Frame} {v : Walk}
             · contradiction
             · contradiction
 
-private theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {xs : List (α × β)}
+theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {xs : List (α × β)}
     {x : α} {y : β} (h : xs.lookup x = some y) : (x, y) ∈ xs := by
   induction xs with
   | nil => contradiction
@@ -543,7 +543,7 @@ private theorem std_only (h : graphFormation p p.stdRoot = .ok w) : w.order = [p
       cases hl
       rfl
 
-private theorem listed_dep {m n : ModId} (hb : p.isBundleModule m = false)
+theorem listed_dep {m n : ModId} (hb : p.isBundleModule m = false)
     (hn : n ∈ p.deps m) :
     ∃ r ∈ (p.graphAt m.pkg).rows, r.path.comps = m.path ∧
       ∃ a ∈ r.deps, p.pathModule m.pkg a.1 = some n := by

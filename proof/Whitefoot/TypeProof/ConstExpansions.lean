@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ArgumentWitnesses
+import Whitefoot.TypeProof.ApplicationChecks
 import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.ModuleResolution
@@ -846,5 +847,8 @@ theorem constApplication_read (expand : ArgumentExpansionExists) (heads : Parame
     slot a hel origin pt s dom q items app
   exact ⟨xs, (FullArguments.reads.exactly _ _ _ _ _).mpr exp, exp,
     fun ys other => expands_functional other exp⟩
+
+theorem constApplicationExpansions : ConstApplicationExpansions :=
+  constApplicationExpansions_of argumentExpansionExists parameterHeadExpansions
 
 end Kernel
