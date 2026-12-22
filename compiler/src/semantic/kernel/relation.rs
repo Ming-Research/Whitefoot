@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 use crate::{DeclarationId, NodePath};
 
-use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType, IntegerType};
+use super::super::model::{BindingId, CheckedMeasure, CheckedType, DerivedConstId, FloatType, IntegerType};
 use super::number::Num;
 
 pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
@@ -533,6 +533,10 @@ pub(crate) enum Root {
     /// A const generic whose value this instance does not fix, with its
     /// declared integer type.
     ConstGeneric(DeclarationId, IntegerType),
+    /// A const expression over const generics that no affine sum states, a
+    /// quotient, a remainder or a product of two of them [CONST-1], with the
+    /// integer type its terms are declared with.
+    DerivedConst(DerivedConstId, IntegerType),
     /// A named const of a non-integer type, such as an array.
     Const(DeclarationId),
     /// The result of a pure, total row over its operands; read at the point
@@ -649,10 +653,6 @@ pub(crate) enum Limit {
     /// inside the equality this complements are not among them, while this
     /// formation's payload reads carry their own definedness.
     RangePayloadDisequality,
-    /// A const argument an instance derives by a quotient, a remainder or a
-    /// product of two symbolic consts, which no affine sum over the const
-    /// generics states.
-    DerivedConstArgument,
     /// A product whose constant factor names a const generic this instance
     /// does not fix, such as `n * x` at a generic function's symbolic
     /// instance: a product [REL-2] admits, which no integer coefficient of

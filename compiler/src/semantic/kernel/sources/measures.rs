@@ -13,7 +13,7 @@ use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
-use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType};
+use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, IntegerType};
 
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
     Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
@@ -75,7 +75,7 @@ fn measure_facts(
         Some(CheckedConst::Value(constant)) => vec![holds(&[(value, 1)], Written::Equal, &[], i128::from(constant))],
         // At the symbolic instance the argument may name const generics.
         Some(argument) => {
-            let fixed = state.const_argument(argument)?;
+            let fixed = state.const_argument(argument, IntegerType::U64)?;
             vec![holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0)]
         }
         None => Vec::new(),

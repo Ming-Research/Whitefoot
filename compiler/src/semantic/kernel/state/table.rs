@@ -1372,7 +1372,7 @@ impl State<'_> {
         measure: CheckedMeasure,
     ) -> Result<Option<ValueId>, StateFailure> {
         fixed_measure_const(ty, measure)
-            .map(|constant| self.const_argument(constant))
+            .map(|constant| self.const_argument(constant, IntegerType::U64))
             .transpose()
     }
 

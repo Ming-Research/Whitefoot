@@ -386,6 +386,7 @@ impl Binder<'_> {
             // [MSR-6] the symbolic instance reads a const generic as one
             // symbolic constant, the value its body's reads are too.
             (Root::ConstGeneric(declaration, ty), _) => state.const_generic(*declaration, *ty).map(Some),
+            (Root::DerivedConst(id, ty), _) => state.derived_const(*id, *ty).map(Some),
             (Root::Result(ordinal), _) => {
                 let Some(results) = self.results() else {
                     return Ok(None);

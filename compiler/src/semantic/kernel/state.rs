@@ -49,7 +49,7 @@ use values::{Node, Path, ValueId};
 use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, FunctionId, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
 };
 use crate::DeclarationId;
 use crate::ir::{
@@ -511,18 +511,25 @@ impl<'f> State<'f> {
         Ok(value)
     }
 
-    /// The value of a type's const argument: a written constant, or at the
+    /// The value the const expression `id` over const generics is, `ty` being
+    /// the type its terms are declared with: one value wherever it is read,
+    /// two of them one value exactly when their operation and ordered terms
+    /// are the same [CONST-1].
+    pub(crate) fn derived_const(&mut self, id: DerivedConstId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let value = self.values.intern(Node::DerivedConst(id));
+        self.values.note_type(value, CheckedType::Integer(ty))?;
+        Ok(value)
+    }
+
+    /// The value of a const argument or of a term of one, `ty` being the type
+    /// the argument's terms are declared with: a written constant, or at the
     /// symbolic instance the one value its const generic or its const
     /// expression over const generics is [CONST-1, MSR-6].
-    pub(crate) fn const_argument(&mut self, argument: CheckedConst) -> Result<ValueId, StateFailure> {
+    pub(crate) fn const_argument(&mut self, argument: CheckedConst, ty: IntegerType) -> Result<ValueId, StateFailure> {
         match argument {
             CheckedConst::Value(constant) => Ok(self.values.intern(Node::Constant(i128::from(constant)))),
-            CheckedConst::Parameter(declaration) => self.const_generic(declaration, IntegerType::U64),
-            CheckedConst::Derived(id) => {
-                let value = self.values.intern(Node::DerivedConst(id));
-                self.values.note_type(value, CheckedType::Integer(IntegerType::U64))?;
-                Ok(value)
-            }
+            CheckedConst::Parameter(declaration) => self.const_generic(declaration, ty),
+            CheckedConst::Derived(id) => self.derived_const(id, ty),
         }
     }
 

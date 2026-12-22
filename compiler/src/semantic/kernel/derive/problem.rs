@@ -1085,7 +1085,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
             }
             Node::DerivedConst(id) => {
-                if let Some(computed) = self.derived_const(copy, id)? {
+                if let Some(computed) = self.derived_const(copy, value, id)? {
                     self.give(Literal::equal(&this, &computed), true);
                 }
             }
@@ -1186,7 +1186,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// instance [CONST-1]: `+`, `-`, and `*` by a constant. A quotient, a
     /// remainder and a product of two const generics are no affine sum, so
     /// such an expression is one value of which nothing else is known.
-    fn derived_const(&mut self, copy: u8, id: DerivedConstId) -> Result<Option<Lin>, StateFailure> {
+    fn derived_const(&mut self, copy: u8, value: ValueId, id: DerivedConstId) -> Result<Option<Lin>, StateFailure> {
         let derived = self
             .state
             .types()
@@ -1194,9 +1194,13 @@ impl<'s, 'f> Former<'s, 'f> {
             .get(id.0 as usize)
             .copied()
             .ok_or_else(|| StateFailure(format!("no const expression {id:?}")))?;
-        let left = self.state.const_argument(derived.left)?;
+        // Every term of a const expression has the type the expression has.
+        let Some(CheckedType::Integer(ty)) = self.state.type_of(value) else {
+            return Err(StateFailure(format!("the const expression {id:?} has no integer type")));
+        };
+        let left = self.state.const_argument(derived.left, ty)?;
         let left = self.lin_at(copy, AtomKey::Value(left))?;
-        let right = self.state.const_argument(derived.right)?;
+        let right = self.state.const_argument(derived.right, ty)?;
         let right = self.lin_at(copy, AtomKey::Value(right))?;
         Ok(match derived.operation {
             ConstOperation::Add => Some(left.plus(&right)),

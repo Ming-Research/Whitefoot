@@ -36,7 +36,7 @@ use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Limit, Literal, Name,
+    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
     WrittenComparison, form, form_atoms, form_with_text, written_comparison,
 };
@@ -850,9 +850,8 @@ impl Environment<'_, '_> {
     /// affine sum over the const generics it names. A derived argument, such
     /// as `M + 1` passed on by a generic caller, is formed from the symbolic
     /// const operation the checker interned for it; a product of two
-    /// symbolic consts, a quotient or a remainder is not affine, a compiler
-    /// limit of this formation's instance and no source verdict, since the
-    /// written relation names a const generic [REL-2].
+    /// symbolic consts, a quotient or a remainder is not affine, so the sum
+    /// names that operation itself, one value wherever it is read [CONST-1].
     fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Unanswered> {
         Ok(match value {
             CheckedConst::Value(value) => Sum::constant(Num::from(integer_value(ty, value))),
@@ -883,13 +882,9 @@ impl Environment<'_, '_> {
                     ConstOperation::Multiply => match (left.as_constant(), right.as_constant()) {
                         (Some(scale), _) => right.scaled(scale),
                         (_, Some(scale)) => left.scaled(scale),
-                        (None, None) => {
-                            return Err(Unanswered::Unsupported(Limit::DerivedConstArgument));
-                        }
+                        (None, None) => Sum::term(Root::DerivedConst(id, ty)),
                     },
-                    ConstOperation::Divide | ConstOperation::Remainder => {
-                        return Err(Unanswered::Unsupported(Limit::DerivedConstArgument));
-                    }
+                    ConstOperation::Divide | ConstOperation::Remainder => Sum::term(Root::DerivedConst(id, ty)),
                 }
             }
         })
@@ -957,7 +952,7 @@ impl Env for Environment<'_, '_> {
 
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match (self.site.site, root) {
-            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::Const(_)) => {
+            (_, Root::Bound(_) | Root::ConstGeneric(..) | Root::DerivedConst(..) | Root::Const(_)) => {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),

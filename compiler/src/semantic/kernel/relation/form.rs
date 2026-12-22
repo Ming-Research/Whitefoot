@@ -1520,11 +1520,11 @@ fn product(node: NodeId, left: &Sum<Read>, right: &Sum<Read>) -> Formation<Sum<R
 
 impl Sum<Read> {
     /// Whether every term of the sum is a const generic the instance does not
-    /// fix, so that the sum is a constant expression [REL-2].
+    /// fix or a const expression over such, so that the sum is a constant expression [REL-2].
     fn names_only_const_generics(&self) -> bool {
         self.terms
             .keys()
-            .all(|read| matches!(read.root, Root::ConstGeneric(..)) && read.steps.is_empty())
+            .all(|read| matches!(read.root, Root::ConstGeneric(..) | Root::DerivedConst(..)) && read.steps.is_empty())
     }
 }
 
