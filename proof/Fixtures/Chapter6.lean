@@ -1278,7 +1278,7 @@ def rejectionOf (pr : Probe) : Option Rejection :=
 #guard (rejectionOf eqFloatField).any fun r => r.rule == "OP-7" &&
   r.repair == some (reprStr (Kernel.Repair.eqPart (.float 64)))
 #guard (rejectionOf eqNocopyStruct).any fun r => r.rule == "OP-7" &&
-  r.repair == some (reprStr (Kernel.Repair.eqPart (.named (.program Kernel.bundleModule "EqOwned") [] [])))
+  r.repair == some (reprStr (Kernel.Repair.eqPart (.named (.program Kernel.bundleModule "EqOwned") [] [] [])))
 -- CONST-2: a STRING of another byte length is repaired with its byte length,
 -- five for `café`; a STRING for `u32` elements has no byte length to state.
 #guard (rejectionOf constUtf8Length).any fun r =>
@@ -1847,9 +1847,9 @@ def sigParamDecl : DeclView :=
 -- arguments included.
 #guard
   let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture twoPoints
-  [Kernel.Ty.u64, Kernel.Ty.option (.param 0), .named (.prelude "Box") [Kernel.Ty.option Kernel.Ty.u64] [],
-   .named (.prelude "Slots") [Kernel.Ty.u64] [.lit 4], .named (.program rootMod "Point") [] [],
-   .named (.program dataMod "Point") [] []].all fun t =>
+  [Kernel.Ty.u64, Kernel.Ty.option (.param 0), .named (.prelude "Box") [Kernel.Ty.option Kernel.Ty.u64] [] [],
+   .named (.prelude "Slots") [Kernel.Ty.u64] [.lit 4] [], .named (.program rootMod "Point") [] [] [],
+   .named (.program dataMod "Point") [] [] []].all fun t =>
     ((Kernel.Ty.ofTyRef inv 1 64 (t.toTyRef 1)).map (·.1)) == some t
 
 -- A type's symbolic const argument, an operation over a const parameter or a

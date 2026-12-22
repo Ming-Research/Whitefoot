@@ -47,24 +47,25 @@ theorem Facts.constArgument (facts : Facts e) (reach : e.reaches i)
   · rw [const_length kinds] at le
     exact (Nat.not_lt_of_ge le scope).elim
 
-variable {id : DeclId} {ts : List Ty} {cs : List CArg}
+variable {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
 
-theorem Ready.arg (h : Ready e sc i (.named id ts cs)) (ht : t ∈ ts) :
+theorem Ready.arg (h : Ready e sc i (.named id ts cs fs)) (ht : t ∈ ts) :
     Ready e sc i t := by
-  refine ⟨⟨(applied_named.mp h.domain.1).2 _ ht, (scoped_named.mp h.domain.2).1 _ ht⟩, ?_⟩
+  refine ⟨⟨(applied_named.mp h.domain.1).2.1 _ ht, (scoped_named.mp h.domain.2).1 _ ht⟩, ?_⟩
   have closed := h.closed
   rw [AtInstance, Ty.subst, substList_eq_map] at closed
   exact closed.arg (List.mem_map.mpr ⟨t, ht, rfl⟩)
 
-theorem Ready.named (arity : Arity e.inv id ts cs) (tys : ∀ u ∈ ts, Ready e sc i u)
+theorem Ready.named (arity : Arity e.inv id ts cs []) (tys : ∀ u ∈ ts, Ready e sc i u)
     (args : ∀ a ∈ cs, Constant sc i a)
-    (top : ∀ m n, id = .program m n → Witness e (AtInstance i (.named id ts cs))) :
-    Ready e sc i (.named id ts cs) := by
-  refine ⟨ArgumentType.named arity (fun u hu => (tys u hu).domain) (fun a ha => (args a ha).1), ?_⟩
-  simp only [AtInstance, Ty.subst, substList_eq_map] at top ⊢
-  refine Closed.named ?_ ?_ ?_ top
-  · obtain ⟨d, hd, nt, nc⟩ := arity
-    refine ⟨d, hd, by simpa using nt, ?_⟩
+    (top : ∀ m n, id = .program m n → Witness e (AtInstance i (.named id ts cs []))) :
+    Ready e sc i (.named id ts cs []) := by
+  refine ⟨ArgumentType.named arity (fun u hu => (tys u hu).domain) (fun a ha => (args a ha).1)
+    (fun _ h => nomatch h), ?_⟩
+  simp only [AtInstance, Ty.subst, substList_eq_map, fnSubstList_eq_map, List.map_nil] at top ⊢
+  refine Closed.named ?_ ?_ ?_ (fun _ h => nomatch h) top
+  · obtain ⟨d, hd, nt, nc, nf⟩ := arity
+    refine ⟨d, hd, by simpa using nt, ?_, nf⟩
     rcases nc with count | ⟨rfl, runtime⟩
     · exact .inl (by simpa using count)
     · exact .inr ⟨rfl, runtime⟩
@@ -79,32 +80,32 @@ theorem builders : RootRows.Builders e.inv (Ready e sc i) (Constant sc i) := by
   refine ⟨?_, ?_, ?_, fun n => ⟨True.intro, n, rfl⟩, ?_⟩
   · refine ⟨ArgumentType.unit, ⟨?_, ?_⟩⟩ <;>
       simp [AtInstance, Ty.subst, Concrete, Applied, Inventory.Applies, Scoped,
-        Ty.paramsIn, Ty.namedIn, Ty.withArgs]
+        Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
   · intro b s prim
     refine ⟨?_, ⟨?_, ?_⟩⟩ <;>
       simp [Scope.domain, ArgumentType, AtInstance, Ty.subst, Concrete, Applied, Inventory.Applies,
-        Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, prim]
+        Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, prim]
   · intro b prim
     refine ⟨?_, ⟨?_, ?_⟩⟩ <;>
       simp [Scope.domain, ArgumentType, AtInstance, Ty.subst, Concrete, Applied, Inventory.Applies,
-        Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, prim]
+        Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, prim]
   · intro d us ds fixed arity tys cs
     exact Ready.named arity tys cs fun m n eq => (fixed m n eq).elim
 
-theorem Ready.constArg (h : Ready e sc i (.named id ts cs)) {a} (mem : a ∈ cs) :
+theorem Ready.constArg (h : Ready e sc i (.named id ts cs fs)) {a} (mem : a ∈ cs) :
     Constant sc i a := by
   have c := h.closed.concrete
   rw [AtInstance, Ty.subst] at c
-  exact ⟨(scoped_named.mp h.domain.2).2 a mem,
-    c.2.2.2 _ _ _ List.mem_cons_self _ (List.mem_map.mpr ⟨a, mem, rfl⟩)⟩
+  exact ⟨(scoped_named.mp h.domain.2).2.1 a mem,
+    c.2.2.2 _ _ _ _ List.mem_cons_self _ (List.mem_map.mpr ⟨a, mem, rfl⟩)⟩
 
 theorem Facts.field (facts : Facts e) (reach : e.reaches i)
     (kinds : i.args.map Argument.kind = header sc) {name variant u ro owner}
     (ready : Ready e sc i t) (get : fieldOf e.inv t name variant = some (u, ro, owner)) :
     Ready e sc i u := by
   cases t with
-  | named d us ds =>
-    obtain ⟨⟨decl, hd, nt, nc⟩, _⟩ := applied_named.mp ready.domain.1
+  | named d us ds gas =>
+    obtain ⟨⟨decl, hd, nt, nc, nf⟩, _⟩ := applied_named.mp ready.domain.1
     obtain ⟨f, mem, rfl⟩ := Scope.field_mem hd get
     have row := find_mem hd
     obtain ⟨own, decls⟩ := facts.decls.1
@@ -119,11 +120,12 @@ theorem Facts.field (facts : Facts e) (reach : e.reaches i)
     obtain ⟨app, inScope⟩ := atInstance_domain reach kinds domain
     refine ⟨domain, ?_⟩
     rcases nc with count | ⟨_, _, _, bad, _⟩
-    · have openField := (facts.decls.2.2.2 _ _ (find_mem hd) f mem).2
+    · obtain ⟨openField, fns⟩ := (facts.decls.2.2.2 _ _ (find_mem hd) f mem).2
       rw [← nt, ← count] at openField
+      rw [← nf] at fns
       have receiver := ready.closed
-      rw [AtInstance, Ty.subst, substList_eq_map] at receiver
-      rw [AtInstance, subst_comp _ _ openField] at app inScope ⊢
+      rw [AtInstance, Ty.subst, substList_eq_map, fnSubstList_eq_map] at receiver
+      rw [AtInstance, subst_comp _ _ _ openField fns] at app inScope ⊢
       exact facts.programField receiver hd mem app inScope
     · cases bad
   | _ => cases get
@@ -131,7 +133,7 @@ theorem Facts.field (facts : Facts e) (reach : e.reaches i)
 theorem rules (facts : Facts e) (reach : e.reaches i) (kinds : i.args.map Argument.kind = header sc) :
     Scope.Rules e.inv (Ready e sc i) := by
   refine ⟨builders.unit, builders.int 64 false rfl, ?_, ?_, fun h get => facts.field reach kinds h get⟩
-  · intro d u us ds ready
+  · intro d u us ds gas ready
     exact ready.arg List.mem_cons_self
   · intro b u ready
     exact (ready.closed.concrete.2.2.1 b (AtInstance i u) List.mem_cons_self).elim
@@ -254,14 +256,19 @@ private theorem paramOfReferent {P : Ty → Prop}
   have ordinary (owned : (x.kind == "&") = false) (b : Bool) (u : Ty)
       (eq : elabTy! sc none x.ty = .run b u) : False := by
     apply position owned b u
-    have same := PartTypes.type_site lookupByRoleOnly sc none default s x.ty
+    have same := PartTypes.type_site sc none default s x.ty
     unfold elabTy! at eq
     cases get : elabTy sc none default x.ty <;> rw [get] at eq <;> cases eq
     rw [get] at same
     cases a : elabTy sc none s x.ty <;> rw [a] at same <;> cases same
     rfl
   unfold paramMT
-  generalize elabTy! sc none x.ty = t at *
+  cases read : declaredTy sc x.ty with
+  | none => trivial
+  | some t =>
+  have same := declaredTy_some read
+  rw [same] at h
+  dsimp only
   split
   · rcases h with h | ⟨b, u, rfl, elem⟩
     · cases t <;> first | exact h | exact unwrap h
@@ -269,7 +276,7 @@ private theorem paramOfReferent {P : Ty → Prop}
   · rename_i owned
     rcases h with h | ⟨b, u, rfl, _⟩
     · exact h
-    · exact (ordinary (by simpa using owned) b u rfl).elim
+    · exact (ordinary (by simpa using owned) b u same).elim
 
 /-- An interface result or function formal is checked in its own
 signature, including when the value is subsequently discarded. -/
@@ -282,8 +289,23 @@ theorem Reading.resultNoRun (reading : Reading e sc)
   simp only [List.append_eq_nil_iff] at clean
   obtain ⟨j, get⟩ := List.mem_iff_getElem?.mp mem
   have test := List.flatMap_eq_nil_iff.mp clean.1.1.2 _ (Scope.indexedMem get)
-  cases b <;> simp [signatureType8Faults, ok, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at test
+  have form := form_of_elab ok
+  cases b <;> simp [signatureType8Faults, form, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at test
   all_goals split at test <;> cases test
+
+/-- A header type names only function parameters of its header. -/
+theorem Reading.headerFns (reading : Reading e sc) (facts : Facts e)
+    (mem : x ∈ sc.d.header.params ++ sc.d.header.results) :
+    Scope.Has (fun t => ∀ k ∈ t.fnParams, k < (header sc).count .fn) (paramMT sc x) := by
+  let P := fun t : Ty => ∀ k ∈ t.fnParams, k < (header sc).count .fn
+  have written := Scope.headerItem x mem
+  refine paramOfReferent (P := P) (s := sc.d.site) (fun {b u} h => by simpa [P, Ty.fnParams] using h) ?_
+    (TypingState.headerNoRun reading.reports.typing mem)
+  refine Scope.writtenReferent facts.expanded lookupUnique lookupByRoleOnly reading.checked
+    reading.items written (by simp [P, Ty.fnParams]) (fun k _ => by simp [P, Ty.fnParams]) ?_
+  intro a item u part
+  exact ModuleFields.fnParams_bound
+    (reading.items.full _ a (.inr (.inl ⟨none, x.ty, written, item⟩))) part
 
 theorem Reading.headerType (reading : Reading e sc) (facts : Facts e) (reach : e.reaches i)
     (atDecl : Defined e.pr e.l3 e.p i.fn sc ∨ boundaryScope e.pr e.l3 e.p i.fn = some sc)
@@ -363,7 +385,7 @@ reader's vector afterwards cannot change that result. -/
 theorem Reading.constant (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc) {m n dst}
     (read : (s, dst) ∈ constantSources sc) (found : constantScope sc m n = some dst) :
-    Scope.Target (Ready e sc i) ((elabTy! dst none dst.d.constTy).subst [] []) := by
+    Scope.Target (Ready e sc i) ((elabTy! dst none dst.d.constTy).subst [] [] []) := by
   obtain ⟨_, _, pass⟩ := e.modules
   obtain ⟨_, v⟩ := reading.localRecord.selected
   obtain ⟨record, kind⟩ := Scope.constantRecord found (by
@@ -375,7 +397,7 @@ theorem Reading.constant (reading : Reading e sc) (facts : Facts e)
   · rw [empty]
     exact builders.unit
   have item := Scope.constantItem empty
-  let P := fun t : Ty => Ready e sc i (t.subst [] [])
+  let P := fun t : Ty => Ready e sc i (t.subst [] [] [])
   have h : Scope.Referent P (elabTy! dst none dst.d.constTy) := by
     refine Scope.writtenReferent facts.expanded lookupUnique lookupByRoleOnly others.checked
       others.items item builders.unit ?_ ?_
@@ -394,11 +416,17 @@ theorem Reading.constant (reading : Reading e sc) (facts : Facts e)
     rw [proj] at part
     have openScope : Scoped ([] : List Ty).length ([] : List CArg).length u :=
       Scope.emptyScope noParams dom
-    have ready : Closed e (u.subst [] []) := src.project part
-      (dom.1.subst (σ := []) (by simp) [])
-      (openScope.subst (by simp) (by simp))
+    have ready : Closed e (u.subst [] [] []) := src.project part
+      (dom.1.subst (σ := []) (φ := []) (by simp) [] (by simp))
+      (openScope.subst (φ := []) (by simp) (by simp) (by simp))
+    have noFns : ∀ k ∈ u.fnParams, k < ([] : List FnTy).length := by
+      intro k hk
+      have bound := ModuleFields.fnParams_bound (others.items.full _ _ used) proj k hk
+      rw [← kinds] at bound
+      exact bound
     refine ⟨Scope.closed noParams dom, ?_⟩
-    rw [AtInstance, subst_comp _ _ openScope, List.map_nil, List.map_nil]
+    rw [AtInstance, subst_comp _ _ _ openScope noFns]
+    simp only [List.map_nil]
     exact ready
   rcases h with h | ⟨b, u, eq, elem⟩
   · exact (rules facts reach (RootArguments.definition_facts e facts.checks i sc reach body).2.1).target h
@@ -416,7 +444,7 @@ private def binderArgs (sc : NameScope) (bs : List String) : List Argument :=
 private theorem interfaceHeader {dst : NameScope}
     (legal : ∀ h ∈ dst.d.header.generics, h.kind = "" ∨ h.kind = "const") :
     header dst = dst.d.header.generics.map (fun h => if h.kind == "" then Kind.ty else .const) := by
-  unfold header expandParams
+  unfold header paramHeads
   conv => rhs; rw [← PartTypes.indexed_snd dst.d.header.generics]
   have all : ∀ y ∈ Modules.indexed dst.d.header.generics, y.2.kind = "" ∨ y.2.kind = "const" :=
     fun y hy => legal _ (List.of_mem_zip hy).2
@@ -428,7 +456,7 @@ private theorem interfaceHeader {dst : NameScope}
     have tail := ih fun z hz => all z (List.mem_cons_of_mem _ hz)
     have kind : h.kind = "" ∨ h.kind = "const" := all _ List.mem_cons_self
     rw [List.flatMap_cons, List.map_append, tail]
-    rcases kind with k | k <;> simp [k, kindOf]
+    rcases kind with k | k <;> simp [k, ParamHead.kind]
 
 private theorem binderOrder (sc : NameScope) {gs : List Generic} {bs : List String}
     (len : bs.length = gs.length)
@@ -484,7 +512,7 @@ private theorem Reading.order (reading : Reading e sc) {g : Generic} {r dst}
 /-- A member signature is read at its interface. The introduction
 renames the type and const binders and then appends the members.
 Substitution of a full written argument therefore has every position
-it needs, including positions erased from the type projection. -/
+it needs, function positions included. -/
 theorem Reading.member (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc) {r iface name}
     (get : Scope.resolved sc e.inv (some j) c = some (.member r iface name)) :
@@ -519,11 +547,18 @@ theorem Reading.member (reading : Reading e sc) (facts : Facts e)
       cases k
     rw [List.count_eq_zero_of_not_mem no, Nat.add_zero]
   have kinds := (RootArguments.definition_facts e facts.checks i sc reach body).2.1
-  let P := fun t : Ty => Ready e sc i (t.subst (typeParts args) (constants args))
+  have noFns : (header dst).count .fn = 0 := by
+    rw [← order]
+    apply List.count_eq_zero_of_not_mem
+    intro h
+    obtain ⟨a, ha, k⟩ := List.mem_map.mp h
+    obtain ⟨b, _, eq⟩ := List.mem_map.mp ha
+    split at eq <;> subst eq <;> cases k
+  let P := fun t : Ty => Ready e sc i (t.subst (typeParts args) (constants args) [])
   have result : Scope.Has P (paramMT dst p) := by
     refine paramOfReferent (P := P) (s := mem.site)
       (fun {b u} h => (rules facts reach kinds).run (b := b)
-        (t := u.subst (typeParts args) (constants args)) h) ?_
+        (t := u.subst (typeParts args) (constants args) []) h) ?_
       (fun _ => other.resultNoRun ?_)
     · have written := Scope.memberItem hm p hp
       refine Scope.writtenReferent facts.expanded lookupUnique lookupByRoleOnly other.checked
@@ -547,13 +582,18 @@ theorem Reading.member (reading : Reading e sc) (facts : Facts e)
           List.mem_map.mpr ⟨p, List.mem_append_right _ hp, rfl⟩, item, sub⟩
       have proj := (facts.expanded.2.2.2.1 _ _ _ sub).2
       rw [part] at proj
+      have none : ∀ k ∈ t.fnParams, False := fun k hk =>
+        Nat.not_lt_zero k (noFns ▸ ModuleFields.fnParams_bound full part k hk)
+      change Ready e sc i (t.subst (typeParts args) (constants args) [])
+      rw [subst_no_fns [] (fnParts args) none]
       exact facts.argument reach body reading.items (.inl used) proj
     · exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨mem, hm,
         List.mem_append_right _ (List.mem_map.mpr ⟨p, hp, rfl⟩)⟩)
-  have out : Scope.Has (Ready e sc i) ((paramMT dst p).subst (typeParts args) (constants args)) := by
+  have out : Scope.Has (Ready e sc i) ((paramMT dst p).subst (typeParts args) (constants args) []) := by
     cases h : paramMT dst p with
     | owned => rw [h] at result; exact result
     | ref k => rw [h] at result; cases k <;> exact result
+    | unread _ => trivial
   dsimp only [args] at out
   rw [typeForwards, constants_forwards sc gi g kind] at out
   simpa only [constBinders, kind, beq_self_eq_true, ↓reduceIte, List.flatMap_cons,
@@ -565,19 +605,26 @@ theorem Reading.expand (reading : Reading e sc) (facts : Facts e)
     (mem : ∀ w ∈ ws, w ∈ c.bare ++ c.targs)
     (ok : (expandArgs sc (some j) c.site ws).1 = some xs) :
     ∃ as, Expands sc (some j) c.site ws as ∧ (∀ a ∈ as, ArgumentUse sc c.site a) ∧
-      XArg.types xs = typeParts as ∧ XArg.consts xs = constants as := by
+      XArg.types xs = typeParts as ∧ XArg.consts xs = constants as ∧
+      xs.map XArg.kindOf = as.map Argument.kind ∧
+      ∀ φ, writtenFns sc (some j) c.site ws = some φ → φ = fnParts as := by
   obtain ⟨as, exp, uses⟩ := Scope.callExpansion hc facts.expanded lookupUnique reading.checked
     reading.items reading.clean mem ok
   obtain ⟨ys, exactRead, tys, cs, _⟩ := e.faithful.2.2.2.2.1 _ _ _ _ _ exp
-  rw [exactRead] at ok
+  obtain ⟨zs, again, kinds⟩ := e.faithful.expandedKinds exp
+  rw [exactRead] at ok again
   cases ok
-  exact ⟨as, exp, uses, tys, cs⟩
+  cases again
+  refine ⟨as, exp, uses, tys, cs, kinds, fun φ read => ?_⟩
+  unfold writtenFns at read
+  rw [(FullArguments.reads.exactly _ _ _ _ _).mpr exp] at read
+  exact (Option.some.inj read).symm
 
 theorem Reading.actuals (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (defined : Defined e.pr e.l3 e.p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) : Actuals e sc i j c := by
   intro xs ok
-  obtain ⟨as, _, uses, tys, cs⟩ := reading.expand facts hc (fun _ h => List.mem_append_right _ h) ok
+  obtain ⟨as, _, uses, tys, cs, _⟩ := reading.expand facts hc (fun _ h => List.mem_append_right _ h) ok
   rw [tys, cs]
   constructor
   · intro u hu
@@ -595,13 +642,13 @@ theorem Reading.construct (reading : Reading e sc) (facts : Facts e)
     (hc : (j, c) ∈ sc.d.writtenCalls) {v}
     (get : Scope.resolved sc e.inv (some j) c = some (.construct id v)) :
     Scope.Constructed (Ready e sc i) sc e.inv (some j) c id := by
-  intro _ _ xs read _ _ _
-  obtain ⟨as, exp, _, tys, cs⟩ := reading.expand facts hc (fun _ h => List.mem_append_left _ h) read
+  intro _ _ xs read _ _ _ φ fns
+  obtain ⟨as, exp, _, tys, cs, _, same⟩ := reading.expand facts hc (fun _ h => List.mem_append_left _ h) read
   have result : Construction sc c.site id as := by
     refine ⟨some j, c, .inl ⟨j, rfl, hc⟩, rfl, ⟨v, ?_⟩, exp⟩
     rw [reading.checked.2.2.2.2.2] at get
     exact get
-  rw [tys, cs]
+  rw [tys, cs, same φ fns]
   exact facts.argument reach defined reading.items (.inr (.inr ⟨id, as, result, rfl⟩)) rfl
 
 /-- The caller substitutes into a full function term. The reachable
@@ -610,11 +657,20 @@ theorem Reading.sourceCall (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (defined : Defined e.pr e.l3 e.p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) {m f d xs}
     (get : Scope.resolved sc e.inv (some j) c = some (.source m f d))
-    (ok : (expandArgs sc (some j) c.site c.targs).1 = some xs) :
+    (ok : (expandArgs sc (some j) c.site c.targs).1 = some xs) {φ}
+    (fns : writtenFns sc (some j) c.site c.targs = some φ) :
+    (∀ g ∈ φ, FnType e.inv (boundsOf sc sc.d) (Scope.ncOf sc) g) ∧
+    φ.length = (xs.map XArg.kindOf).count .fn ∧
     ∃ ys, e.reaches ⟨.decl m d.name, ys⟩ ∧
       typeParts ys = (XArg.types xs).map (AtInstance i) ∧
-      constants ys = (XArg.consts xs).map (CArg.subst (constants i.args)) := by
-  obtain ⟨as, exp, uses, tys, cs⟩ := reading.expand facts hc (fun _ h => List.mem_append_right _ h) ok
+      constants ys = (XArg.consts xs).map (CArg.subst (constants i.args)) ∧
+      fnParts ys = φ.map (FnTy.subst (typeParts i.args) (constants i.args) (fnParts i.args)) := by
+  obtain ⟨as, exp, uses, tys, cs, heads, same⟩ :=
+    reading.expand facts hc (fun _ h => List.mem_append_right _ h) ok
+  obtain rfl := same φ fns
+  refine ⟨fun g hg => ?_, by rw [function_count, heads], ?_⟩
+  · obtain ⟨a, ha, part⟩ := PartTypes.mem_fnParts hg
+    exact reading.items.fns _ a (uses a ha) g part
   let r := Modules.DeclRef.decl m d.name
   have call : Call sc c.site (.function r as) := by
     refine ⟨j, c, hc, rfl, ?_⟩
@@ -645,15 +701,20 @@ theorem Ready.call {dst : NameScope} {called : Instance} {xs : List XArg}
     (consts : ∀ a ∈ XArg.consts xs, Constant sc i a)
     (tys : typeParts called.args = (XArg.types xs).map (AtInstance i))
     (cs : constants called.args = (XArg.consts xs).map (CArg.subst (constants i.args)))
-    (h : Ready e dst called t) : Ready e sc i (t.subst (XArg.types xs) (XArg.consts xs)) := by
+    {φ : List FnTy} (fns : ∀ g ∈ φ, FnType e.inv (boundsOf sc sc.d) (Scope.ncOf sc) g)
+    (fs : fnParts called.args =
+      φ.map (FnTy.subst (typeParts i.args) (constants i.args) (fnParts i.args)))
+    (bound : ∀ k ∈ t.fnParams, k < φ.length)
+    (h : Ready e dst called t) : Ready e sc i (t.subst (XArg.types xs) (XArg.consts xs) φ) := by
   obtain ⟨nt, nc⟩ := Scope.lengths agree
   have scope := h.domain.2
   rw [nt, nc] at scope
-  refine ⟨⟨h.domain.1.subst (fun u hu => (types u hu).domain.1) _,
-    scope.subst (fun u hu => (types u hu).domain.2) (fun a ha => (consts a ha).1)⟩, ?_⟩
+  refine ⟨⟨h.domain.1.subst (fun u hu => (types u hu).domain.1) _ (fun g hg => (fns g hg).1),
+    scope.subst (fun u hu => (types u hu).domain.2) (fun a ha => (consts a ha).1)
+      (fun g hg => (fns g hg).2)⟩, ?_⟩
   have result := h.closed
-  rw [AtInstance, tys, cs] at result
-  rw [AtInstance, subst_comp _ _ scope]
+  rw [AtInstance, tys, cs, fs] at result
+  rw [AtInstance, subst_comp _ _ _ scope bound]
   exact result
 
 theorem Reading.source (reading : Reading e sc) (facts : Facts e)
@@ -661,9 +722,9 @@ theorem Reading.source (reading : Reading e sc) (facts : Facts e)
     (hc : (j, c) ∈ sc.d.writtenCalls) {m f d}
     (get : Scope.resolved sc e.inv (some j) c = some (.source m f d)) :
     Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.source m f d)) := by
-  intro xs ok agree mt mem
+  intro xs ok agree φ fns mt mem
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
-  obtain ⟨ys, called, tys, cs⟩ := reading.sourceCall facts reach body hc get ok
+  obtain ⟨types, length, ys, called, tys, cs, fs⟩ := reading.sourceCall facts reach body hc get ok fns
   let dst := NameScope.of sc.pr sc.l3 sc.p m f d
   let callee : Instance := ⟨.decl m d.name, ys⟩
   obtain ⟨_, selected⟩ := reading.localRecord.selected
@@ -681,12 +742,18 @@ theorem Reading.source (reading : Reading e sc) (facts : Facts e)
   have mode := (facts.atScope origin).headerType facts called (.inr boundary) (x := p)
     (List.mem_append_right _ hp)
   have args := reading.actuals facts reach body hc xs ok
-  have sub {u} (h : Ready e dst callee u) :=
-    Ready.call (dst := dst) (called := callee) agree args.1 args.2 tys cs h
-  change Scope.Has (Ready e sc i) ((paramMT dst p).subst (XArg.types xs) (XArg.consts xs))
+  have bounds := (facts.atScope origin).headerFns facts (x := p) (List.mem_append_right _ hp)
+  have count : (header dst).count .fn = φ.length := by
+    rw [length, header_eq]
+    exact congrArg (List.count Kind.fn) (beq_iff_eq.mp agree)
+  have sub {u} (h : Ready e dst callee u) (bound : ∀ k ∈ u.fnParams, k < (header dst).count .fn) :=
+    Ready.call (dst := dst) (called := callee) agree args.1 args.2 tys cs types fs
+      (fun k hk => count ▸ bound k hk) h
+  change Scope.Has (Ready e sc i) ((paramMT dst p).subst (XArg.types xs) (XArg.consts xs) φ)
   cases eq : paramMT dst p with
-  | owned => rw [eq] at mode; exact sub mode
-  | ref k => rw [eq] at mode; cases k <;> exact sub mode
+  | owned => rw [eq] at mode bounds; exact sub mode bounds
+  | ref k => rw [eq] at mode bounds; cases k <;> exact sub mode bounds
+  | unread _ => trivial
 
 theorem binary {op l r site} (program : ProgramInventory e.inv)
     (context : last.sc = sc ∧ last.inv = e.inv)
@@ -755,7 +822,7 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
     (input : externalAt last j (.call c) = true) (args : Actuals e sc i j c)
     (target : Scope.resolved sc e.inv (some j) c = some (.prelude name)) :
     Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.prelude name)) := by
-  intro sig given xs supplied agree mt mem
+  intro sig given xs φ supplied agree mt mem
   simp only [externalAt, Id.run, resolvedAt context target, context.1, given] at input
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
   let dst := preludeScope name sig
@@ -769,7 +836,7 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
   -- arguments, except to the four functions that return only unit.
   have ready : ((∀ u ∈ XArg.types xs, Ready e sc i u) ∧ ∀ a ∈ XArg.consts xs, Constant sc i a) ∨
       x.ty = ([.prim "unit"] : TyW) := by
-    rcases supplied with read | ⟨ms, us, has, ops, rfl⟩
+    rcases supplied with ⟨read, _⟩ | ⟨⟨ms, us, has, ops, rfl⟩, _⟩
     · exact Or.inl (args xs read)
     rcases Scope.inferredTypes (fun ready => ready.arg List.mem_cons_self) has ops with four | tys
     · exact Or.inr (unitResult four given hx)
@@ -790,15 +857,15 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
     rw [ok] at template
     have sizes := Scope.lengths (sc := dst) agree
     have le := Nat.le_trans (Scope.typeBinderBound dst) (Nat.le_of_eq sizes.1)
-    change Scope.Has (Ready e sc i) ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs))
-    simp only [paramMT, ne, Bool.false_eq_true, ↓reduceIte, elabTy!, ok, MT.subst, Scope.Has]
+    change Scope.Has (Ready e sc i) ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ)
+    simp only [paramMT, declaredTy, ok, ne, Bool.false_eq_true, ↓reduceIte, MT.subst, Scope.Has]
     rcases ready with ⟨tys, consts⟩ | unit
     · have valid : resultTemplate e.inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
           true := template
       rw [sizes.2] at valid
       exact RootRows.template builders tys consts le valid
     · have read : elabTy dst none default ([.prim "unit"] : TyW) = .ok .unit := by
-        simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems,
+        simp only [elabTy, shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems,
           show primTy "unit" = some .unit by rfl]
         all_goals rfl
       rw [unit, read] at ok
@@ -855,8 +922,8 @@ theorem Facts.constInteger (facts : Facts e) (reach : e.reaches i)
       obtain ⟨j, atJ⟩ := List.mem_iff_getElem?.mp hx
       obtain ⟨scope, kinds, _⟩ := RootArguments.definition_facts e facts.checks i sc reach body
       have kind : (i.args.map Argument.kind)[j]? = some .const := by
-        rw [kinds]
-        simp [header, atJ, kindOf]
+        rw [kinds, header_eq]
+        simp [atJ, kindOf]
       obtain ⟨m, hm, _, dd, _, _, fn, _⟩ := id scope
       obtain ⟨sc', q, pt, s, d, cls, dst, _, ty', writer, looked, picked, entry, int⟩ :=
         Receivers.reachable facts.expanded.2.2.2.1 facts.checks facts.applications reach m dd.name fn j kind
@@ -926,7 +993,8 @@ theorem Reading.inputs (reading : Reading e sc) (facts : Facts e)
   · intro j stmt pos p use
     refine ⟨params, ?_⟩
     intro m n d get t ty
-    obtain ⟨dst, target, rfl⟩ := Option.map_eq_some_iff.mp ty
+    obtain ⟨dst, target, read⟩ := Option.bind_eq_some_iff.mp ty
+    obtain rfl := declaredTy_some read
     exact reading.constant facts reach body (Scope.constantRead pos use get target) target
   · intro j stmt pos c he hc context
     exact reading.callFacts facts reach body hc context (used pos he)

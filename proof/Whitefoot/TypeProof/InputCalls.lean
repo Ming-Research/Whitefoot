@@ -225,6 +225,14 @@ theorem call_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
         fun _ hx => header_known C L hret (List.mem_append_right _ hx)⟩ :
         SigReads (key p m) _ _ dv)
   targs := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.1
+  targsRead := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.2.2.1
+  targsKinds := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.2.2.2.1
+  targsJudged := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.2.2.2.2
+  targsJudgedKnown xs hx :=
+    judged_known C L h (fun _ hw => raw_covered C.source (decls_file (retained_decls h)).2
+      (call_mem hc (List.mem_append_right _ hw))) xs hx
+  bareKinds := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.2.2.2.1
+  bareRead := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.2.2.1
   bare := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.1
   targsKnown xs hx :=
     expanded_known C L h (fun _ hw => call_mem hc (List.mem_append_right _ hw)) xs hx

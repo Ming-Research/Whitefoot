@@ -161,11 +161,11 @@ theorem Head.ordinary (o : Head sc pt s root pre q k rest) (h : Clean sc)
 
 /-- An atomic head expects no positions. The executable success
 premise is essential because a failed child suppresses the outer FN-2. -/
-theorem emptyKinds {found : Found} {args : List TArg} {as : List XArg} {a : Argument}
+theorem emptyKinds {found : Found} {args : List TArg} {as : List Kind} {a : Argument}
     (hit : lookup sc (typeNameUse q pt s) = .ok found)
-    (atom : ∀ id ts cs, namedTy found args sc ≠ .named id ts cs)
+    (atom : ∀ id ts cs fs, namedTy found args sc ≠ .named id ts cs fs)
     (part : typePart a = some (namedTy found args sc))
-    (success : (expandArgs sc pt s ws).1 = some as)
+    (success : argumentKinds sc pt s ws = some as)
     (ok : typeApplicationFault sc pt s q ws = none) : as = [] := by
   have empty : namedTy found [] sc = .unit ∨ ∃ j, namedTy found [] sc = .param j := by
     cases found with
@@ -173,7 +173,7 @@ theorem emptyKinds {found : Found} {args : List TArg} {as : List XArg} {a : Argu
     | target t cls =>
       cases t with
       | module | variant => exact .inl rfl
-      | decl => exact (atom _ _ _ rfl).elim
+      | decl => exact (atom _ _ _ _ rfl).elim
       | prelude name dom =>
         by_cases run : name = "Run"
         · subst name
@@ -181,7 +181,7 @@ theorem emptyKinds {found : Found} {args : List TArg} {as : List XArg} {a : Argu
         · apply False.elim
           apply atom (.prelude name)
             (args.filterMap fun | .ty t => some t | _ => none)
-            (args.filterMap fun | .c c => some c | _ => none)
+            (args.filterMap fun | .c c => some c | _ => none) []
           simp [namedTy]
           constructor <;> apply congrArg (fun f => args.filterMap f) <;> funext x <;> cases x <;> rfl
   cases as with

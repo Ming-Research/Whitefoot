@@ -94,7 +94,7 @@ private theorem implicit_mem (written : (i, c) ∈ sc.d.writtenCalls)
   intro b ls
   unfold callTy
   refine reportsResolved (cx := ⟨sc, programInv sc, b, ls⟩) found ?_
-  simp only [record, noExtra, Prelude.inferredArgs, implicit, more, Bool.not_true, Bool.not_false,
+  simp only [record, noExtra, Prelude.callArgs, Prelude.inferredArgs, implicit, more, Bool.not_false,
     Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
   exact reportChecked
 
@@ -131,8 +131,8 @@ private theorem extra_mem (written : (i, c) ∈ sc.d.writtenCalls)
       exact reportOnly
   · contradiction
 
-private def mismatchPayload (name : String) (ps : List XParam) (xs : List XArg) :=
-  [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"]
+private def mismatchPayload (name : String) (ps : List XParam) (ks : List Kind) :=
+  [name, s!"{ps.map XParam.kind}", s!"{ks.map Kind.text}"]
 
 private theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d : DeclView}
     {xs ks} (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc)
@@ -145,14 +145,14 @@ private theorem source_mem {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d :
     (Selection.written_callee written) found
   let ps := expandParams (NameScope.of sc.pr sc.l3 sc.p m f d) d.header.generics
   obtain ⟨args, actual, bad⟩ := mismatch (ps := ps) encoding read
-    (Option.some.inj (hdr.symm.trans expected)) wrong
+    ((header_eq _).symm.trans (Option.some.inj (hdr.symm.trans expected))) wrong
   refine ⟨mismatchPayload d.name ps args, fromCall written ?_⟩
   intro b ls
   unfold callTy
   refine reportsResolved (cx := ⟨sc, programInv sc, b, ls⟩) found ?_
   have noExtra := genericArgs (sc := sc) (c := c) (i := i) generic
   unfold ps at bad
-  simp only [noExtra, actual, bad, Bool.not_false, ↓reduceIte]
+  simp only [noExtra, kindMismatch, actual, bad, Bool.false_eq_true, ↓reduceIte]
   exact reportChecked
 
 private theorem prelude_mem {xs ks} (encoding : ArgumentEncoding)
@@ -175,7 +175,7 @@ private theorem prelude_mem {xs ks} (encoding : ArgumentEncoding)
   refine reportsResolved (cx := ⟨sc, programInv sc, b, ls⟩) found ?_
   have noExtra := genericArgs (sc := sc) (c := c) (i := i) nonempty
   unfold ps at bad
-  simp only [record, noExtra, Prelude.inferredArgs, ordinary, actual, bad, Bool.not_false,
+  simp only [record, noExtra, Prelude.callArgs, Prelude.writtenArgs, ordinary, kindMismatch, actual, bad,
     Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
   exact reportChecked
 

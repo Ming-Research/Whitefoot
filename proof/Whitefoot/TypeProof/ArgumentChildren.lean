@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentReplay
+import Whitefoot.TypeProof.ElaboratedShapes
 import Whitefoot.TypeProof.ArgumentStream
 import Whitefoot.TypeProof.ArgumentTraces
 
@@ -18,7 +19,7 @@ variable {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW} {w : TyW}
 its own TYPE-8 judgment, so this path never crosses a function token. -/
 inductive RunPath (sc : NameScope) (pt : Point) : TyW → Prop where
   | here {q : Modules.Path} {k : Nat} {rest : TyW} {b : Bool} {u : Ty} :
-      (∀ s, elabTy sc pt s (.name q k :: rest) = .ok (.run b u)) →
+      (∀ s, shapeTy sc pt s (.name q k :: rest) = .ok (.run b u)) →
       RunPath sc pt (.name q k :: rest)
   | child {q : Modules.Path} {items : List TyW} {item : TyW} :
       (∀ v ∈ items, SourceRecord.arguments 1 v = true) → item ∈ items →
@@ -40,7 +41,7 @@ carries a positive reading, not a default value on an elaboration error. -/
 def ItemResult (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : Prop :=
   (∃ xs, Tracked sc pt s [w] xs) ∨
   ∃ q k rest t, w = WTok.name q k :: rest ∧ k ≠ 0 ∧ groupTarget sc pt s q = none ∧
-    elabTy sc pt s w = .ok t ∧ RunPath sc pt w ∧
+    shapeTy sc pt s w = .ok t ∧ RunPath sc pt w ∧
     Unrepresented (Inventory.ofProgram sc.pr sc.l3 sc.p) t
 
 def Children (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
@@ -50,7 +51,7 @@ def Children (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
 only at a plain type name, where the checker takes a type column. -/
 def PlacedItems (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
   ∀ q k rest, WTok.name q k :: rest ∈ ws → groupTarget sc pt s q = none →
-    ∀ t, elabTy sc pt s (.name q k :: rest) = .ok t → RunPath sc pt (.name q k :: rest) →
+    ∀ t, shapeTy sc pt s (.name q k :: rest) = .ok t → RunPath sc pt (.name q k :: rest) →
       noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = []
 
 /-- Either assemble the ordered list, or retain the position and
@@ -58,7 +59,7 @@ positive type reading of a specific child that prevents assembly. -/
 theorem Children.inspect (each : Children sc pt s ws) :
     (∃ xs, Tracked sc pt s ws xs) ∨
     ∃ q k rest t, WTok.name q k :: rest ∈ ws ∧ groupTarget sc pt s q = none ∧
-      elabTy sc pt s (.name q k :: rest) = .ok t ∧ RunPath sc pt (.name q k :: rest) ∧
+      shapeTy sc pt s (.name q k :: rest) = .ok t ∧ RunPath sc pt (.name q k :: rest) ∧
       noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t ≠ [] := by
   induction ws with
   | nil => exact .inl ⟨[], .nil ..⟩
@@ -97,14 +98,14 @@ theorem Children.binders (each : Children sc pt s ws)
     obtain ⟨_, more⟩ := ih (List.forall_mem_cons.mp each).2 (List.forall_mem_cons.mp names).2
     exact ⟨_, first.cons more⟩
 
-/-- Inputs to the type projection are already derived. A plain type
-that contains a run still has a type reading, even when no Argument
-can represent it. Such a reading occupies one type position. -/
+/-- Inputs to the shape projection are already derived. A plain type
+that contains a run still has a shape, even when no Argument
+can represent it. Such a shape occupies one type position. -/
 inductive TypeInputs (sc : NameScope) (pt : Point) (s : Site) : List TyW → List Ty → Prop where
   | expanded {ws : List TyW} {xs : List Argument} :
-      Expands sc pt s ws xs → TypeInputs sc pt s ws (typeParts xs)
+      Expands sc pt s ws xs → TypeInputs sc pt s ws ((typeParts xs).map strip)
   | plain {q : Modules.Path} {k : Nat} {rest : TyW} {t : Ty} :
-      groupTarget sc pt s q = none → elabTy sc pt s (.name q k :: rest) = .ok t →
+      groupTarget sc pt s q = none → shapeTy sc pt s (.name q k :: rest) = .ok t →
       TypeInputs sc pt s [.name q k :: rest] [t]
   | append {ws vs : List TyW} {ts us : List Ty} :
       TypeInputs sc pt s ws ts → TypeInputs sc pt s vs us →
@@ -134,14 +135,14 @@ private theorem TypeInputs.parsed {ts : List Ty} (inputs : TypeInputs sc pt s ws
     · rw [List.filterMap_append, ta, tb]
 
 theorem TypeInputs.columns {ts : List Ty} (inputs : TypeInputs sc pt s ws ts) :
-    ∃ args, elabArgs sc pt s true ws.length ws.flatten = .ok (args, []) ∧
+    ∃ args, shapeArgs sc pt s true ws.length ws.flatten = .ok (args, []) ∧
       args.filterMap (fun | .ty t => some t | _ => none) = ts := by
   obtain ⟨args, result, types⟩ := inputs.parsed
   exact ⟨args, result.elaborates, types⟩
 
 def ContainsTypes (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) (ts : List Ty) : Prop :=
   ∀ q k rest, WTok.name q k :: rest ∈ ws → groupTarget sc pt s q = none →
-    ∀ t, elabTy sc pt s (.name q k :: rest) = .ok t → t ∈ ts
+    ∀ t, shapeTy sc pt s (.name q k :: rest) = .ok t → t ∈ ts
 
 private theorem contains_cons {ts us : List Ty}
     (first : ContainsTypes sc pt s [w] ts) (later : ContainsTypes sc pt s ws us) :
@@ -151,22 +152,11 @@ private theorem contains_cons {ts us : List Ty}
   · exact List.mem_append_left _ (first q k rest (List.mem_singleton.mpr eq) plain t ok)
   · exact List.mem_append_right _ (later q k rest inside plain t ok)
 
-private theorem contains_expanded (encoding : ArgumentEncoding) {xs : List Argument}
-    (read : Expands sc pt s [w] xs) : ContainsTypes sc pt s [w] (typeParts xs) := by
+private theorem contains_expanded {xs : List Argument}
+    (read : Expands sc pt s [w] xs) : ContainsTypes sc pt s [w] ((typeParts xs).map strip) := by
   intro q k rest mem plain t ok
   obtain rfl := (List.mem_singleton.mp mem).symm
-  obtain ⟨_, law⟩ := encoding
-  obtain ⟨as, hit, types, _⟩ := law.2.2.2.2.1 _ _ _ _ _ read
-  have one : expandItemAt (FullArguments.bound sc.p + 1) sc pt s (.name q k :: rest) =
-      pure (.ok [.ty t]) := by
-    simp only [expandItemAt, plain, ok]
-    rfl
-  have actual : expandArgs sc pt s [.name q k :: rest] = (some [.ty t], []) := by
-    simp only [expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil, one]
-    all_goals rfl
-  rw [actual] at hit
-  cases hit
-  rw [← types]
+  rw [BindingProjection.expanded_shape read (by intro _ _ _ h; cases h; exact plain) ok]
   exact List.mem_cons_self
 
 private theorem width (xs : List Argument) : (typeParts xs).length ≤ xs.length := by
@@ -180,30 +170,33 @@ private theorem width (xs : List Argument) : (typeParts xs).length ≤ xs.length
 memo intact. Reinsert these items around the other arguments, which
 must still share their original memo. The last inequality charges each
 reinserted type to the extra position it supplies. -/
-private theorem Children.stream (each : Children sc pt s ws) (encoding : ArgumentEncoding) (site : Site) :
+private theorem Children.stream (each : Children sc pt s ws) (site : Site) :
     ∃ vs xs ts, Tracked sc pt s vs xs ∧ TypeInputs sc pt s ws ts ∧ ContainsTypes sc pt s ws ts ∧
       ∀ m ys, Scope.fromMemo sc pt site m vs = some ys →
-        ∃ zs, Scope.fromMemo sc pt site m ws = some zs ∧ (zs = [] → vs = ws) ∧
+        ∃ zs, Scope.kindsFrom sc pt site m ws = some zs ∧ (zs = [] → vs = ws) ∧
           ts.length + ys.length ≤ zs.length + xs.length := by
   induction ws with
   | nil =>
     exact ⟨[], [], [], .nil .., .expanded (.nil ..), by intro _ _ _ h; contradiction,
-      fun _ ys ok => ⟨ys, ok, fun _ => rfl, by simp⟩⟩
+      fun m ys ok => ⟨[], Scope.kindsNil m, fun _ => rfl, by
+        rw [Scope.fromNil] at ok
+        cases ok
+        simp⟩⟩
   | cons w ws ih =>
     obtain ⟨vs, xs, ts, more, inputs, contains, insert⟩ :=
       ih (fun v hv => each v (List.mem_cons_of_mem _ hv))
     rcases each w List.mem_cons_self with ⟨bs, head⟩ | ⟨q, k, rest, t, rfl, _, plain, ok, _⟩
-    · refine ⟨w :: vs, bs ++ xs, typeParts bs ++ ts, head.cons more,
-        .append (.expanded head.read) inputs, contains_cons (contains_expanded encoding head.read) contains, ?_⟩
+    · refine ⟨w :: vs, bs ++ xs, (typeParts bs).map strip ++ ts, head.cons more,
+        .append (.expanded head.read) inputs, contains_cons (contains_expanded head.read) contains, ?_⟩
       intro m ys read
       obtain ⟨front, next, tail, first, later, rfl⟩ := Scope.splitExpansion read
       obtain ⟨zs, result, empty, le⟩ := insert next tail later
-      refine ⟨front ++ zs, ?_, fun zero =>
+      refine ⟨front.map XArg.kindOf ++ zs, ?_, fun zero =>
         congrArg (List.cons w) (empty (List.append_eq_nil_iff.mp zero).2), ?_⟩
-      · rw [Scope.fromCons first, result]
+      · rw [Scope.kindsCons first, result]
         rfl
       · have bound := width bs
-        simp only [List.length_append]
+        simp only [List.length_append, List.length_map]
         omega
     · have single : ContainsTypes sc pt s [.name q k :: rest] [t] := by
         intro p n suffix mem _ u read
@@ -217,20 +210,27 @@ private theorem Children.stream (each : Children sc pt s ws) (encoding : Argumen
       obtain ⟨zs, result, _, le⟩ := insert m ys read
       have group : groupTarget sc pt site q = none := plain
       have step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt site (.name q k :: rest)).run m =
-          (.ok [.ty t], m) := by
-        simp only [expandItemAt, group, elabTy_at_site ok site]
+          ((elabTy sc pt site (.name q k :: rest)).map fun a => [XArg.ty a], m) := by
+        simp only [expandItemAt, group]
         rfl
-      refine ⟨.ty t :: zs, ?_, by simp, by simp only [List.length_cons]; omega⟩
-      rw [Scope.fromCons step, result]
+      have kinds : itemKinds sc pt site (.name q k :: rest)
+          ((elabTy sc pt site (.name q k :: rest)).map fun a => [XArg.ty a]) = some [.ty] := by
+        cases elabTy sc pt site (.name q k :: rest) with
+        | ok => rfl
+        | error =>
+          simp only [itemKinds, Except.map, shapeTy_at_site ok site]
+          rfl
+      refine ⟨.ty :: zs, ?_, by simp, by simp only [List.length_cons]; omega⟩
+      rw [Scope.kindsCons step, kinds, result]
       rfl
 
 /-- The named projection law is used only on a list that already
 has a derivation. Every reinserted item would make the result nonempty. -/
 theorem Children.project (each : Children sc pt s ws) (encoding : ArgumentEncoding)
     (site : Site) :
-    ∃ as ts, (expandArgs sc pt site ws).1 = some as ∧ TypeInputs sc pt s ws ts ∧
-      ContainsTypes sc pt s ws ts ∧ ts.length ≤ as.length ∧ (as = [] → Tracked sc pt s ws []) := by
-  obtain ⟨vs, xs, ts, tr, inputs, contains, insert⟩ := each.stream encoding site
+    ∃ ks ts, argumentKinds sc pt site ws = some ks ∧ TypeInputs sc pt s ws ts ∧
+      ContainsTypes sc pt s ws ts ∧ ts.length ≤ ks.length ∧ (ks = [] → Tracked sc pt s ws []) := by
+  obtain ⟨vs, xs, ts, tr, inputs, contains, insert⟩ := each.stream site
   obtain ⟨_, law⟩ := encoding
   obtain ⟨ys, ok, kinds⟩ := law.expandedKinds (expansion_at tr.read site)
   obtain ⟨as, success, all, le⟩ := insert [] ys (congrArg Prod.fst ok)
@@ -240,9 +240,9 @@ theorem Children.project (each : Children sc pt s ws) (encoding : ArgumentEncodi
   subst as
   have same := all rfl
   subst vs
-  change (expandArgs sc pt site ws).1 = some [] at success
-  rw [ok] at success
-  have empty : ys = [] := Option.some.inj success
+  change argumentKinds sc pt site ws = some [] at success
+  rw [Scope.argumentKinds_of (congrArg Prod.fst ok)] at success
+  have empty : ys = [] := List.map_eq_nil_iff.mp (Option.some.inj success)
   subst ys
   have noArgs : xs = [] := by simpa using kinds.symm
   subst xs
@@ -256,10 +256,10 @@ theorem Head.atomic {root : Nat} {pre rest tail : TyW} {q : Modules.Path} {t : T
     (plain : groupTarget sc pt s q = none)
     (take : takeItems (rest.length + 1) ws.length rest = some (ws, tail))
     (children : Children sc pt s ws)
-    (elaborated : elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t)
-    (atom : ∀ d ts cs, t ≠ .named d ts cs) (part : typePart a = some t) :
+    (elaborated : shapeTy sc pt s (.name q ws.length :: ws.flatten) = .ok t)
+    (atom : ∀ d ts cs fs, t ≠ .named d ts cs fs) (part : typePart a = some t) :
     Tracked sc pt s ws [] := by
-  obtain ⟨found, args, lookupOk, rfl⟩ := elabTy_name elaborated
+  obtain ⟨found, args, lookupOk, rfl⟩ := shapeTy_name elaborated
   obtain ⟨_, noFault⟩ := o.ordinary h names plain take
   let site := (sc.d.sitesAt root pre.length s).argument
   have resolved : lookup sc (typeNameUse q pt site) = .ok found := lookupOk

@@ -18,7 +18,7 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 /-- `elabTy!` gives what some site's elaboration gives, or the unit type. -/
 theorem bang_known {key : DeclId → Prop} {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     (h : ∀ t, elabTy sc pt s w = .ok t → Known key t) : Known key (elabTy! sc pt w) := by
-  have e := PartTypes.type_site lookupByRoleOnly sc pt s default w
+  have e := PartTypes.type_site sc pt s default w
   unfold elabTy!
   cases hd : elabTy sc pt default w with
   | error => exact known_unit

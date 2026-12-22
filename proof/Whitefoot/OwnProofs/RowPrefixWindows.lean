@@ -465,7 +465,7 @@ private theorem resolved_before {tc : TypeCells Ty} {val : Valuation} {rt : Root
     | state name =>
       simp only [formationStore, rootSel] at h ⊢
       split at h
-      · rename_i o held
+      · rename_i o ks held
         rw [kept (ts := [⟨.state o, []⟩]) held rfl]
         exact h
       · contradiction

@@ -106,7 +106,7 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
     if let (.ty _ b, .ty t) := (p, x) then guard (b.admits inv ctx t)
   let read := fun (p : Modules.Param) => do
     let t ← (elabTy sc none default p.ty).toOption
-    return t.subst types consts
+    return t.subst types consts []
   let params ← h.params.mapM fun p => do
     let t ← read p
     let mode := if p.kind == "&" then

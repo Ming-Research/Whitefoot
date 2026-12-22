@@ -315,12 +315,13 @@ L3's kinds and scope proof takes as an open statement that every construction a 
 - rejected: an agent proposed rejecting such a callee in the model's argument checks with a rule and condition of its own; the architect rejected it for the owner, because the model would decide language behavior without the specification, and the construction report proof would grow.
 - rejected: an agent proposed a local premise that the constructed type has a header, supplied by four merged consumers; the architect rejected it for the owner, because four merged proofs would change and the scope type proof could not supply it before the draft gives the rule.
 
-### decision lean-instance-key-is-taken-up-to-nominal-function-arguments
-Part L3's instance key and nominal checks identify two instances that differ only in function arguments their nominal arguments write, as the model's types hold none.
-- rejected: an agent proposed giving the model's nominal types their function arguments first, so the key and type agreement tell such instances apart; the architect rejected it for the owner, because it changes about 177 lines in 45 files, part L5's proofs among them, and later parts wait for it.
+### decision lean-types-and-keys-hold-function-arguments
+The Lean model's nominal types hold type, const and function arguments in three lists, and type equality, substitution and instance keys compare all three.
+- replaced: types without function arguments, with L3's key and nominal checks ignoring those in nominal arguments, was on main; the architect changed it for the owner, because the model accepted a table built with one hash function where another's was required, which the specification refuses.
+- rejected: an agent proposed one list of all three kinds in written order; the architect rejected it for the owner, because every definition and proof that takes a type or const argument by position would be rewritten, the operator and property table proofs among them, with no gain for checking.
 
 ### decision lean-instance-identity-assumes-nominal-argument-order
-L3's key stores types and consts separately, so its identity law assumes matching kind order inside nominal arguments of the same declaration and retained length.
+L3's key stores a nominal argument's types, consts and functions separately, so its identity law assumes matching kind order inside nominal arguments of the same declaration and retained length.
 - rejected: an agent proposed storing the kind order in the key; the architect rejected it for the owner, because distinguishing orders FN-2 already refuses would change the type representation and its readers and require their proofs to be checked again.
 
 ### decision lean-reachable-instance-keys-agree-across-views

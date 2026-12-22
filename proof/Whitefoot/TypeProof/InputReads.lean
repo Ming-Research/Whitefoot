@@ -21,7 +21,7 @@ theorem paramAt (E : Expansions pr l3 p m) {n : ModId} {f : FileId} {d : DeclVie
     (h : retained p m n f d) {x : Modules.Param} {s : Modules.Site}
     (mem : (none, x.ty, s) ∈ rawItems d) :
     paramMT (NameScope.of pr l3 (read p m).program n f d) x = paramMT (NameScope.of pr l3 p n f d) x := by
-  simp only [paramMT, bang_eq ((E.scopes n f d h).2.2.1 none x.ty s mem)]
+  simp only [paramMT, declared_eq ((E.scopes n f d h).2.2.1 none x.ty s mem)]
 
 /-! ## Operation results -/
 

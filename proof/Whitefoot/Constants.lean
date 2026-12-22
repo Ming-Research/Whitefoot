@@ -58,7 +58,7 @@ def variantIndex (vs : List Variant) (name : String) : Option Nat :=
 
 /-- The constant capacity of a nominal type that writes one. -/
 def constCapacityOf : Ty → Option Nat
-  | .named _ _ cs => constCapacity cs
+  | .named _ _ cs _ => constCapacity cs
   | _ => none
 
 /-- The value of a STRING: one `u8` element per byte of its UTF-8 encoding. -/
@@ -115,16 +115,16 @@ def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault 
     let fault := CFault.noValue (.construct ty variant names values) t
     if ty != t then .error fault else
     match (rowOf inv t).parts, inv.declOf t, t, variant with
-    | .fieldsOwned, some decl, .named _ ts cs, none =>
+    | .fieldsOwned, some decl, .named _ ts cs fs, none =>
       if names == decl.fields.map (·.name) then
-        (evalFields inv env values (decl.fields.map fun f => f.ty.subst ts cs) fault).map
+        (evalFields inv env values (decl.fields.map fun f => f.ty.subst ts cs fs) fault).map
           fun vs => Owned.agg false 0 (Parts.ofList (vs.map some))
       else .error fault
-    | .payloadFieldsOwned, some decl, .named id ts cs, some vn =>
+    | .payloadFieldsOwned, some decl, .named id ts cs fs, some vn =>
       match variantIndex (decl.variantsByTag id) vn, (decl.variantsByTag id).find? (·.name == vn) with
       | some tag, some v =>
         if names == v.fields.map (·.name) then
-          (evalFields inv env values (v.fields.map fun f => f.ty.subst ts cs) fault).map
+          (evalFields inv env values (v.fields.map fun f => f.ty.subst ts cs fs) fault).map
             fun vs => Owned.agg false tag (Parts.ofList (vs.map some))
         else .error fault
       | _, _ => .error fault

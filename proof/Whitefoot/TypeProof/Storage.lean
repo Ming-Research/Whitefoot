@@ -15,13 +15,13 @@ namespace Kernel
 
 /- The ownership analysis takes a decidable equality on its type
 parameter. Use the equality of the actual type inventory, including
-nested applications and their written const arguments. -/
+nested applications and their written const and function arguments. -/
 mutual
 theorem Ty.beq_iff (t u : Ty) : Ty.beq t u = true ↔ t = u := by
   cases t with
-  | named d ts cs =>
+  | named d ts cs fs =>
     cases u with
-    | named d' us cs' => simp [Ty.beq, Ty.beqList_iff ts us, and_assoc]
+    | named d' us cs' gs => simp [Ty.beq, Ty.beqList_iff ts us, FnTy.beqList_iff fs gs, and_assoc]
     | _ => simp [Ty.beq]
   | run p e =>
     cases u with
@@ -36,6 +36,22 @@ theorem Ty.beqList_iff (ts us : List Ty) : Ty.beqList ts us = true ↔ ts = us :
     cases us with
     | nil => simp [Ty.beqList]
     | cons u us => simp [Ty.beqList, Ty.beq_iff t u, Ty.beqList_iff ts us]
+
+theorem FnTy.beq_iff (f g : FnTy) : FnTy.beq f g = true ↔ f = g := by
+  cases f with
+  | param k => cases g <;> simp [FnTy.beq]
+  | fn r ts cs fs =>
+    cases g with
+    | param k => simp [FnTy.beq]
+    | fn r' us cs' gs => simp [FnTy.beq, Ty.beqList_iff ts us, FnTy.beqList_iff fs gs, and_assoc]
+
+theorem FnTy.beqList_iff (fs gs : List FnTy) : FnTy.beqList fs gs = true ↔ fs = gs := by
+  cases fs with
+  | nil => cases gs <;> simp [FnTy.beqList]
+  | cons f fs =>
+    cases gs with
+    | nil => simp [FnTy.beqList]
+    | cons g gs => simp [FnTy.beqList, FnTy.beq_iff f g, FnTy.beqList_iff fs gs]
 end
 
 def Ty.decEq : DecidableEq Ty := fun t u =>
@@ -88,24 +104,24 @@ def pageFor (inv : Inventory) (t : Ty) : Nat :=
 
 def fieldTypes (inv : Inventory) (t : Ty) : List Ty :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .contentOwned, _, .named _ ts _ => ts.take 1
-  | .fieldsOwned, some d, .named _ ts cs
-  | .payloadFieldsOwned, some d, .named _ ts cs => d.fields.map fun f => f.ty.subst ts cs
+  | .contentOwned, _, .named _ ts _ _ => ts.take 1
+  | .fieldsOwned, some d, .named _ ts cs fs
+  | .payloadFieldsOwned, some d, .named _ ts cs fs => d.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
 def payloadTypes (inv : Inventory) (t : Ty) : List (List Ty) :=
   match (rowOf inv t).parts, inv.declOf t, t with
-  | .fieldsOwned, some d, .named id ts cs
-  | .payloadFieldsOwned, some d, .named id ts cs =>
-    (d.variantsByTag id).map fun v => v.fields.map fun f => f.ty.subst ts cs
+  | .fieldsOwned, some d, .named id ts cs fs
+  | .payloadFieldsOwned, some d, .named id ts cs fs =>
+    (d.variantsByTag id).map fun v => v.fields.map fun f => f.ty.subst ts cs fs
   | _, _, _ => []
 
 /-- The entry type is independent of whether a subscript names a
 byte key of an owned map or an offset in a captured selection. -/
 def slotType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).parts, t with
-  | .entriesOwned, .named _ (v :: _) _
-  | .entriesReached, .named _ (v :: _) _ => some (Ty.option v)
+  | .entriesOwned, .named _ (v :: _) _ _
+  | .entriesReached, .named _ (v :: _) _ _ => some (Ty.option v)
   | _, _ => elementType inv t
 
 /-- A shared handle's state type: the type argument of a row whose release
@@ -114,7 +130,7 @@ ends a handle and whose parts reach a shared state, `Shared<T>` and
 statement reaches, so `Frozen<T>` has none. -/
 def stateType (inv : Inventory) (t : Ty) : Option Ty :=
   match (rowOf inv t).release, (rowOf inv t).parts, t with
-  | .handle, .stateReached, .named _ (s :: _) _ => some s
+  | .handle, .stateReached, .named _ (s :: _) _ _ => some s
   | _, _, _ => none
 
 /-- A type's Drop cell with its declaration test: drop as TYPE-12 decides it,

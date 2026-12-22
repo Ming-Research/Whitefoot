@@ -1269,7 +1269,7 @@ theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = som
         · cases hq : es[z.toNat]? with
           | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq] at h
           | some q0 =>
-            have hrel := relative_projected hs base (b := b) hn hq
+            have hrel := relative_projected hs base (b := b) (ks := ks) hn hq
             cases rest with
             | nil =>
               have h1 : q0 = q ∧ [z.toNat] = k := by
@@ -1292,13 +1292,32 @@ theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = som
                   exact ⟨x, t :: rest, z, q0, c', r, ty', rfl, hz, h0, hq, hc, hw, hu, rfl⟩
         · simp [RangeSource.address, hz, h0, guard, option_failure] at h
 
-theorem slot_lt {V c : Owned} {i : Nat} (h : V.at? [i] = some c) : i < V.partCount := by
-  cases V with
-  | agg hd t ps =>
-    cases hg : ps.get? i with
-    | none => simp [Owned.at?, hg] at h
-    | some o => exact rel_parts_get?_lt ps i o hg
-  | _ => simp [Owned.at?] at h
+/-- Two typed versions that one observation cannot tell apart both hold the
+slot its path selects. -/
+theorem follows_count {idx i : String → Option Int} {o : ObservationPath} {x : String} {z : Int} {rest : SPath}
+    (h : Follows idx o (.index x :: rest)) (hz : idx x = some z) (hz0 : 0 ≤ z) {ty el : σ.Ty}
+    (he : σ.element ty = some el) {P V : Owned} (hn : z.toNat < P.partCount)
+    (heq : observePath σ i o [] ty (some P) true = observePath σ i o [] ty (some V) true)
+    (ht : ∀ part ∈ observePath σ i o [] ty (some P) true, part.typed = true) : z.toNat < V.partCount := by
+  cases h with
+  | whole =>
+    rw [observe_elements i [] ty el P he, observe_elements i [] ty el V he] at heq
+    have hlen := congrArg List.length heq
+    simp only [List.length_map, List.length_range] at hlen
+    omega
+  | @index o' _ _ z' hz' hf =>
+    rw [hz] at hz'
+    cases hz'
+    rw [observe_slot i z o' [] ty el P he, ite_eq_left ⟨hz0, hn⟩] at heq
+    dsimp only at heq
+    rw [observe_slot i z o' [] ty el V he] at heq
+    by_cases hr : 0 ≤ z ∧ z.toNat < V.partCount
+    · exact hr.2
+    · rw [ite_eq_right hr] at heq
+      exact nomatch congrArg ObservedPart.number (List.cons.inj heq).1
+  | missing =>
+    rw [observe_missing] at ht
+    exact nomatch ht _ List.mem_cons_self
 
 /-- The other direction of `version_slot`: what a projected root's version
 holds along a path it may be read along, the store holds at the address the
@@ -1340,9 +1359,16 @@ theorem slot_held {s : State σ} {v : SValuation} {entry S : Store} {root ver re
     rw [hk, hidx y (List.mem_cons_of_mem x hy) k hk]
   obtain ⟨o, ho, hfollow⟩ := versionRead_follows (matchIndex_agrees s s entry (evalAll σ v s) d) hf hread
   obtain ⟨h1, h2⟩ := hag o ho
+  have hlt : z.toNat < V.partCount := by
+    refine follows_count hfollow (hidx x List.mem_cons_self z hz) h0 hel (P := projectRange S es) ?_ h1 h2
+    rw [projectRange_count]
+    rcases Nat.lt_or_ge z.toNat es.length with h | h
+    · exact h
+    · rw [List.getElem?_eq_none h] at hq
+      cases hq
   rw [h1] at h2
   rw [walkPath_congr c el rest hrest] at hwalk
-  obtain ⟨_, c', hW, hc', _, hat'⟩ := follows_slot hfollow (hidx x List.mem_cons_self z hz) h0 hel (slot_lt hc) hc
+  obtain ⟨_, c', hW, hc', _, hat'⟩ := follows_slot hfollow (hidx x List.mem_cons_self z hz) h0 hel hlt hc
     h1.symm h2 hwalk hat
   cases hW
   exact ⟨c', hP.symm.trans hc', hat'⟩

@@ -136,7 +136,7 @@ private def requiresFull (cap : Nat) : Option Bool := do
 -- quantified postcondition must survive the call. Each can fail alone.
 private def arrayType : MT → Option RelProbe.T
   | .owned (.int 64 false) => some RelProbe.u64
-  | .owned (.named (.prelude "Array") [.int 64 false] [.lit 2]) => some (.arr RelProbe.u64)
+  | .owned (.named (.prelude "Array") [.int 64 false] [.lit 2] []) => some (.arr RelProbe.u64)
   | _ => none
 
 private def fillFacts (contents : List Int) : Option (List Bool) := do

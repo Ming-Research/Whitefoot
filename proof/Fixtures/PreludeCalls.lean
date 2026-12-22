@@ -11,7 +11,7 @@ open Kernel.Prelude
 abbrev PC := CallPoint Nat
 private def sharedByte := Ty.prelude "Shared" [Ty.u8]
 private def mapTy := Ty.prelude "ConcurrentHashMap" [sharedByte]
-private def dbTy := Ty.named (.program bundleModule "Databases") [] []
+private def dbTy := Ty.named (.program bundleModule "Databases") [] [] []
 private def inv := Inventory.of [("Databases", {
   fields := [{ name := "dbs", ty := Ty.prelude "Array" [mapTy] [.lit 2] }] })]
 private def here := Place.binding ([], 0)

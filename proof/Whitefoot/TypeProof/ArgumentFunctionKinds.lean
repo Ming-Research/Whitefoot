@@ -66,13 +66,13 @@ theorem const_shape {a b : Argument} (h : Subterm a b) :
   | right o x y a _ ih => intro c _; exact ih y rfl
 
 theorem atom_free {a : Argument} {t : Ty} (part : typePart a = some t)
-    (plain : ∀ d ts cs, t ≠ .named d ts cs) (r : Modules.DeclRef) (ys : List Argument) :
+    (plain : ∀ d ts cs fs, t ≠ .named d ts cs fs) (r : Modules.DeclRef) (ys : List Argument) :
     ¬ Subterm a (.function r ys) := by
   intro sub
   cases a with
   | nominal d xs =>
     simp only [typePart, Option.some.injEq] at part
-    exact plain _ _ _ part.symm
+    exact plain _ _ _ _ part.symm
   | function => simp [typePart] at part
   | constant c =>
     obtain ⟨_, e⟩ := const_shape sub c rfl
@@ -294,7 +294,7 @@ theorem expansion_functions {sc : NameScope} {pt : Point} {s : Site} {ws : List 
     intro _ _ _ _ x hx r ys ks sub
     obtain rfl := List.mem_singleton.mp hx
     exact (atom_free part plain r ys sub).elim
-  | nominal sc pt s q n rest items d ts cs args _ take _ _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args _ take _ _ ih =>
     intro v pass records src x hx r ys ks sub
     obtain rfl := List.mem_singleton.mp hx
     cases sub with
@@ -599,7 +599,7 @@ theorem referent_self {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ys : L
           (hit : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls)) :
           False := by
         obtain ⟨t, ok, other⟩ := ex.name_type (PartTypes.ordinary_target hit)
-        obtain ⟨f, args, eq, rfl⟩ := elabTy_name ok
+        obtain ⟨f, args, eq, rfl⟩ := shapeTy_name ok
         rw [hit] at eq
         cases eq
         exact other true _ rfl

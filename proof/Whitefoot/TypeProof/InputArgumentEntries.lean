@@ -84,15 +84,22 @@ theorem actualBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
   unfold actualBounds
   rw [bf]
 
-/-- The items a kept scope expands name only key identities. -/
-theorem kept_expanded_known (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
-    {site : Site} {items : List Modules.TyW}
-    (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) {xs : List XArg}
-    (hxs : (expandArgs sc pt site items).1 = some xs) : XKnown (key p m) xs := by
-  have hpe : sc.p = p := h.p_eq
-  obtain ⟨n, f, d, ret, rfl⟩ := h
-  exact covered_expanded_known P.C P.L ret
-    (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
+/-- FN-2 condition 2 at a function argument's written list reads alike in a
+kept scope. -/
+theorem writtenActualBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (target : FnArgTarget) (pt : Point) (s : Site) (ps : List XParam) {items : List Modules.TyW}
+    (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
+    writtenActualBounds (onto (read p m).program sc) ((read p m).inventory pr l3) target pt s ps items =
+      writtenActualBounds sc (Inventory.ofProgram pr l3 p) target pt s ps items := by
+  unfold writtenActualBounds
+  rw [judgedArgs_onto P.L P.C.source (supply P.C.source P.hm) h pt s cov]
+  cases hxs : judgedArgs sc pt s items with
+  | none => rfl
+  | some xs =>
+    refine actualBounds_onto P h target s ps ?_
+    have hpe : sc.p = p := h.p_eq
+    obtain ⟨n, f, d, ret, rfl⟩ := h
+    exact judged_known P.C P.L ret (fun w hw tok ht => tokCov_covered hpe (cov w hw tok ht)) xs hxs
 
 /-! ## Binding entries -/
 
@@ -123,7 +130,7 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
   have ecov := kept_entries_cov fmt h e he
   have tcov : ∀ w ∈ e.targs, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t :=
     fun w hw => entry_items_cov fmt h he w (List.mem_append_right _ hw)
-  have hx := (args_agree P.L fmt sp h none e.site tcov).1
+  have hx := argumentKinds_onto P.L fmt sp h none e.site tcov
   unfold entryArgumentFaults
   dsimp only
   rw [fnArgTarget_onto P.L fmt sp h ecov none e.site e.qualifier]
@@ -131,13 +138,9 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
   | error miss =>
     exact fnArgNameFaults_onto P h ecov none e.site (e.qualifierSite.getD e.site) e.qualifier miss
   | ok target =>
-    simp only [extraFnArgs, takes_onto, hx, functionParams_onto P h ecov none e.site, onto_l3, onto_d]
-    have known : ∀ xs, (expandArgs sc none e.site e.targs).1 = some xs → XKnown (key p m) xs :=
-      fun _ hxs => kept_expanded_known P h tcov hxs
-    generalize (expandArgs sc none e.site e.targs).1 = o at known ⊢
-    cases o with
-    | none => rfl
-    | some xs => simp only [actualBounds_onto P h target e.site _ (known xs rfl)] <;> rfl
+    simp only [extraFnArgs, takes_onto, hx, functionParams_onto P h ecov none e.site, onto_l3, onto_d,
+      writtenActualBounds_onto P h target none e.site _ tcov]
+    all_goals rfl
 
 /-! ## Raw function arguments -/
 
@@ -195,20 +198,15 @@ theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
   obtain ⟨qualifier, items, tail⟩ := trip
   dsimp only at items_cov ⊢
   have hxa := (args_agree P.L fmt sp h pt site items_cov).1
-  rw [hxa, fnArgTarget_onto P.L fmt sp h cov pt site qualifier]
+  rw [hxa, argumentKinds_onto P.L fmt sp h pt site items_cov, fnArgTarget_onto P.L fmt sp h cov pt site qualifier]
   cases ht : fnArgTarget sc q pt site qualifier with
   | error miss =>
     dsimp only
     refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
     exact fnArgNameFaults_onto P h cov pt site (qs.getD site) qualifier miss
   | ok target =>
-    simp only [extraFnArgs, takes_onto, functionParams_onto P h cov pt site, onto_l3, onto_d]
-    have known : ∀ xs, (expandArgs sc pt site items).1 = some xs → XKnown (key p m) xs :=
-      fun _ hxs => kept_expanded_known P h items_cov hxs
-    generalize expandArgs sc pt site items = o at known ⊢
-    obtain ⟨o, errors⟩ := o
-    cases o with
-    | none => cases target <;> rfl
-    | some xs => cases target <;> simp only [actualBounds_onto P h _ site _ (known xs rfl)] <;> rfl
+    simp only [extraFnArgs, takes_onto, functionParams_onto P h cov pt site, onto_l3, onto_d,
+      writtenActualBounds_onto P h _ pt site _ items_cov]
+    all_goals rfl
 
 end Kernel.L3.ModuleInput

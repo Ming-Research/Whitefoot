@@ -70,11 +70,11 @@ theorem rootChecks (verdicts : ModuleVerdictSources) (e : SuccessfulEntry) : Roo
   obtain ⟨_, atScope⟩ := functionReadback passed.source decls e.faithful e.view e.entry reach
   refine ⟨?_, ?_⟩
   · intro sc selected
-    obtain ⟨args, eq⟩ := atScope sc selected
+    obtain ⟨args, fns, eq⟩ := atScope sc selected
     have empty : questionsAt sc e.inv i = [] := eq.symm.trans clean
     simp only [questionsAt] at empty
     obtain ⟨consts, places⟩ := List.append_eq_nil_iff.mp empty
-    exact ⟨args, consts, fun q site mem => placementClear places q site mem⟩
+    exact ⟨args, fns, consts, fun q site mem => placementClear places q site mem⟩
   · intro d req
     have faults := nominal d req
     simp only [nominalFaults] at faults
@@ -115,7 +115,7 @@ theorem contentAdmitted (inv : Inventory) (t : Ty) (h : ∀ p e, t ≠ .run p e)
     (rowOf inv t).placement.admits .cellContent = true := by
   cases t with
   | run p e => exact absurd rfl (h p e)
-  | named d ts cs =>
+  | named d ts cs fs =>
     simp only [rowOf]
     split
     · rename_i r hr
@@ -280,13 +280,20 @@ theorem indepInferred {cx pt c n} : Indep (Prelude.inferredArgs cx pt c n) := by
     | with_reducible exact indepOperands
     | indep_step
 
+theorem indepCallArgs {cx pt c n ps} : Indep (Prelude.callArgs cx pt c n ps) := by
+  unfold Prelude.callArgs Prelude.writtenArgs
+  repeat' first
+    | with_reducible exact indepInferred
+    | with_reducible exact indepOperands
+    | indep_step
+
 set_option maxHeartbeats 1000000 in
 theorem indepCall {cx pt c} : Indep (callTy cx pt c) := by
   unfold callTy
   repeat' first
     | with_reducible exact indepResolve
     | with_reducible exact indepConstruction
-    | with_reducible exact indepInferred
+    | with_reducible exact indepCallArgs
     | with_reducible exact indepMember
     | with_reducible exact indepOperands
     | with_reducible exact indepArgs
@@ -341,11 +348,15 @@ theorem memberEq (pt c r iface name) :
 theorem formalEq (g) : formalSig (withLocals cx L) g = formalSig cx g := by
   simp only [formalSig, wSc]
 
-theorem sourceSigEq (m f d σ ρ) : sourceSig (withLocals cx L) m f d σ ρ = sourceSig cx m f d σ ρ := by
+theorem sourceSigEq (m f d σ ρ φ) : sourceSig (withLocals cx L) m f d σ ρ φ = sourceSig cx m f d σ ρ φ := by
   simp only [sourceSig, wSc]
 
 theorem boundFaultsEq (site ps xs) : boundFaults (withLocals cx L) site ps xs = boundFaults cx site ps xs := by
   simp only [boundFaults, wInv, wBounds, ↓boolBranch]
+
+theorem writtenBoundsEq (pt site ps items) :
+    writtenBoundFaults (withLocals cx L) pt site ps items = writtenBoundFaults cx pt site ps items := by
+  simp only [writtenBoundFaults, wSc, boundFaultsEq]
 
 end
 
@@ -386,11 +397,16 @@ theorem constructEq (c id v) :
 
 theorem inferredEq (c : CallW) (n : String) :
     Prelude.inferredArgs (withLocals cx L) pt c n = Prelude.inferredArgs (withLocals cx L') pt c n := by
-  simp only [Prelude.inferredArgs, wSc, atomEq same, checkOperandsEq same]
+  simp only [Prelude.inferredArgs, atomEq same, checkOperandsEq same]
+
+theorem callArgsEq (c : CallW) (n : String) (ps : List XParam) :
+    Prelude.callArgs (withLocals cx L) pt c n ps = Prelude.callArgs (withLocals cx L') pt c n ps := by
+  simp only [Prelude.callArgs, Prelude.writtenArgs, inferredEq same, boundFaultsEq, wSc, writtenBoundsEq,
+    checkOperandsEq same]
 
 theorem callEq (c : CallW) : callTy (withLocals cx L) pt c = callTy (withLocals cx L') pt c := by
-  simp only [callTy, resolveEq, constructEq same, inferredEq same, wSc, memberEq, checkArgsEq same,
-    formalEq, boundFaultsEq, sourceSigEq, checkOperandsEq same, operandsEq same] <;> rfl
+  simp only [callTy, resolveEq, constructEq same, callArgsEq same, wSc, memberEq, checkArgsEq same,
+    formalEq, writtenBoundsEq, sourceSigEq, checkOperandsEq same, operandsEq same] <;> rfl
 
 theorem exprEq (e : ExprW) : exprTy (withLocals cx L) pt e = exprTy (withLocals cx L') pt e := by
   cases e <;> simp only [exprTy, atomEq same, wInv, wBounds, wSc, callEq same]
@@ -644,7 +660,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
       | variant name binds site =>
         try dsimp only
         generalize (match t with
-          | .named d _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
+          | .named d _ _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
               if decl.kind == DeclKind.enum then some (d, decl) else none
           | _ => none) = enumDecl
         split
@@ -664,6 +680,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
           | exact ok
           | dsimp only
           | split
+  · exact returnsAfter fun _ => returnsPure Points.nil
   · exact returnsPure Points.nil
 
 /-- What statement `i` records of the local it binds, read in the locals
@@ -1150,18 +1167,18 @@ end
 /-! ### The questions of a function at an instance -/
 
 section
-variable {cx : TCtx} {σ : List Ty} {ρ : List CArg} {w : Ty}
+variable {cx : TCtx} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} {w : Ty}
 
 theorem stmtInter {i : Nat} {stmt : StmtW} {t : Ty} (get : cx.sc.d.stmts[i]? = some stmt)
-    (h : Covered cx.inv (intermediateQuestions cx i stmt (Ty.subst σ ρ)) t) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ))) t := by
+    (h : Covered cx.inv (intermediateQuestions cx i stmt (Ty.subst σ ρ φ)) t) :
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) t := by
   unfold functionQuestions declarationQuestions
   exact covR (covFlat (indexed_iff.mpr get) (covSort (covR h)))
 
 theorem headerAsked {j : Nat} {x : Modules.Param}
     (mem : (j, x) ∈ indexed (cx.sc.d.header.params ++ cx.sc.d.header.results))
     (hm : paramMT cx.sc x = .owned w) (nr : ∀ p e, w ≠ .run p e) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ))) (Ty.subst σ ρ w) := by
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   unfold functionQuestions declarationQuestions
   refine covL (covHeader (covR (covFlat mem (Or.inl ?_))))
   dsimp only
@@ -1177,7 +1194,7 @@ theorem localBinding {i : Nat} {stmt : StmtW} {n : String} {sk : ScopeKey} {lt :
     (hmt : lt.mt = .owned w) (nr : ∀ p e, w ≠ .run p e)
     (nv : ∀ x inner, stmt.kind ≠ .letValue x inner) (nm : ∀ x p, stmt.kind ≠ .letE x (.atom (.move p)))
     (ng : ∀ e, stmt.kind ≠ .give e) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ))) (Ty.subst σ ρ w) := by
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   unfold functionQuestions declarationQuestions
   refine covR (covFlat (indexed_iff.mpr get) (covSort (covL (covL (covBind ?_)))))
   split
@@ -1199,7 +1216,7 @@ theorem localBinding {i : Nat} {stmt : StmtW} {n : String} {sk : ScopeKey} {lt :
 theorem giveBinding {j : Nat} {g : StmtW} {e : ExprW} (get : cx.sc.d.stmts[j]? = some g)
     (kind : g.kind = .give e) (nm : ∀ p, e ≠ .atom (.move p))
     (hw : (Id.run ((exprTy cx (some j) e).run {})).1 = some (.owned w)) (nr : ∀ p e, w ≠ .run p e) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ))) (Ty.subst σ ρ w) := by
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   unfold functionQuestions declarationQuestions
   refine covR (covFlat (indexed_iff.mpr get) (covSort (covL (covL (covBind ?_)))))
   rw [kind]
@@ -1222,7 +1239,7 @@ theorem giveBinding {j : Nat} {g : StmtW} {e : ExprW} (get : cx.sc.d.stmts[j]? =
 
 theorem localCovered {n : String} {i : Nat} {sk : ScopeKey} {lt : LocalTy}
     (hl : ((n, some i, sk), lt) ∈ cx.locals) (hmt : lt.mt = .owned w) (nr : ∀ p e, w ≠ .run p e)
-    (fin : Final cx i lt) : Covered cx.inv (functionQuestions cx (some (σ, ρ))) (Ty.subst σ ρ w) := by
+    (fin : Final cx i lt) : Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   obtain ⟨s, get, move, value, nogive⟩ := fin
   cases kind : s.kind
   case letE x e =>
@@ -1250,13 +1267,16 @@ theorem covered
     (hdr : ∀ x ∈ cx.locals, x.1.2.1 = none → ∃ prm ∈ cx.sc.d.header.params, x.2.mt = paramMT cx.sc prm)
     (rec : ∀ x ∈ cx.locals, ∀ i, x.1.2.1 = some i → Final cx i x.2)
     (nr : ∀ p e, w ≠ .run p e) (value : ValueType cx w) :
-    Covered cx.inv (functionQuestions cx (some (σ, ρ))) (Ty.subst σ ρ w) := by
+    Covered cx.inv (functionQuestions cx (some (σ, ρ, φ))) (Ty.subst σ ρ φ w) := by
   rcases value with ⟨place, hp⟩ | ⟨i, stmt, get, what⟩
   · rw [fnPlaces, List.mem_append] at hp
     rcases hp with res | loc
     · obtain ⟨x, hx, e⟩ := List.mem_filterMap.mp res
       cases hmx : paramMT cx.sc x with
       | ref k =>
+        rw [hmx] at e
+        cases e
+      | unread _ =>
         rw [hmx] at e
         cases e
       | owned t =>
@@ -1269,6 +1289,9 @@ theorem covered
       dsimp only at e
       cases hmt : lt.mt with
       | ref k =>
+        rw [hmt] at e
+        cases pt <;> cases e
+      | unread _ =>
         rw [hmt] at e
         cases pt <;> cases e
       | owned t =>
@@ -1314,10 +1337,10 @@ theorem rootInstanceChecks_of (verdicts : ModuleVerdictSources) : RootInstanceCh
   obtain ⟨m, f, d, defn, rfl⟩ := defined
   have scope : instanceScope e.pr e.l3 e.p i.fn = some (NameScope.of e.pr e.l3 e.p m f d) := by
     simp only [instanceScope, defn]
-  obtain ⟨_, _, acc⟩ := (rootChecks verdicts e i reach).1 _ scope
+  obtain ⟨_, _, _, acc⟩ := (rootChecks verdicts e i reach).1 _ scope
   have nr : ∀ p e', w ≠ .run p e' := by
     rintro p e' rfl
-    exact notRun concrete p (Ty.subst (typeParts i.args) (constants i.args) e')
+    exact notRun concrete p (Ty.subst (typeParts i.args) (constants i.args) (fnParts i.args) e')
       (by simp only [AtInstance, Ty.subst])
   have fin : ∃ L p, (typeDecl (NameScope.of e.pr e.l3 e.p m f d) e.inv).2 =
       withLocals (TCtx.of (NameScope.of e.pr e.l3 e.p m f d) e.inv) L ∧
@@ -1334,7 +1357,7 @@ theorem rootInstanceChecks_of (verdicts : ModuleVerdictSources) : RootInstanceCh
     have hx0 : x ∈ headerTy (NameScope.of e.pr e.l3 e.p m f d) := good.header x hx pt
     obtain ⟨prm, hprm, rfl⟩ := List.mem_map.mp hx0
     exact ⟨prm, hprm, rfl⟩
-  have cov := covered (σ := typeParts i.args) (ρ := constants i.args) hdr
+  have cov := covered (σ := typeParts i.args) (ρ := constants i.args) (φ := fnParts i.args) hdr
     (fun x hx k pt => (good.body x hx k pt).final) nr value
   exact holds_of_covered (placementDecides_of summaryFixedPoint) decls (fun x hx => acc x.1 x.2 hx)
     ⟨concrete.1, concrete.2.1⟩ (notRun concrete) cov
