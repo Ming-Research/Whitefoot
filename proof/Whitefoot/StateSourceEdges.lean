@@ -19,7 +19,7 @@ root that holds each. Production by production:
   every strand's states;
 * a `return`, with the consumption of each value it releases;
 * a conditional's two edges and a `match`'s one edge for each arm, only where
-  every arm gives one;
+  every arm gives one, which establishes the payload binders of its arm;
 * an ordinary loop's entry, `break`, `continue` and an invariant statement;
 * a counted loop's preheader, header and update;
 * an atomic statement's begin, its block's end and the edge after it.
@@ -54,12 +54,13 @@ structure SymEdge (σ : StateSetting) where
 
 -- spec STATE-3 c439e6559372cdb0
 /-- The edge from `pt` to where `q` goes, if anywhere: its acts or its call,
-then each root that leaves scope on it leaving the state. -/
-def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (k : Nat) (q : Option Arrival) (acts : List (Act σ))
+then each root that leaves scope on it leaving the state, those the edge
+itself establishes, `established`, among them (`leavingRootsBy`). -/
+def mkEdge {σ : StateSetting} (f : SourceFn) (pt : SourcePt) (established : List String) (k : Nat) (q : Option Arrival) (acts : List (Act σ))
     (call : Option (SymCall σ)) (owns : List (String × String)) : List (SymEdge σ) :=
   q.toList.map fun ((pos, phase), passed) =>
     let dst : SourcePt := { fn := pt.fn, pos, phase }
-    let leaves : List (Act σ) := (leavingRootsBy posInfo f pt.pos pt.phase pos phase).map Act.leave
+    let leaves : List (Act σ) := (leavingRootsBy posInfo f pt.pos pt.phase pos phase established).map Act.leave
     match call with
     | some c =>
       ({ src := pt, k, dst, passed, acts, call := some { c with after := c.after ++ leaves }, owns } : SymEdge σ)
@@ -118,6 +119,50 @@ def startInfo {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
   guard info.refs.isEmpty
   return info
 
+-- spec STATE-3 18d539ec46601c5f
+/-- Where an arm reads the payloads it binds: the path of the matched value
+in a root of the state, with the acts that give the value that root and those
+that take it away again. An own place is read where it stands, so that a
+binder is the same value as a later read of its payload by that place. A
+value no place holds, an operation's or a call's result, is held in a root of
+its own meanwhile, OWN-13's owned temporary. -/
+structure Matched (σ : StateSetting) where
+  root : String
+  path : SPath
+  hold : List (Act σ) := []
+  drop : List (Act σ) := []
+
+/-- The value `v`, which no place holds, held in the root `root` while an
+arm reads its payloads. -/
+def Matched.value {σ : StateSetting} (root v : String) : Matched σ :=
+  { root, path := [], hold := [.declare root root v s!"{v} held"], drop := [.leave root] }
+
+/-- What an arm reads its payloads from, for a scrutinee that enters no
+function and whose value is named `v`: its place where it is one, else its
+value. A scrutinee read through a reference has nothing here: its binders
+are references to the payloads [OWN-13], which the rows do not yet bind, so
+an arm that binds a payload of it has no edge. -/
+def matchedOf {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (tmp v : String) (e : Tree) : Option (Matched σ) :=
+  let place := fun (p : Tree) =>
+    (placeActs rd v fuel p).bind fun (_, q) =>
+      match q.root, q.through with
+      | some root, none => some { root, path := q.path }
+      | _, _ => none
+  match e.kids with
+  | [.node "atom" [.leaf _, p]] => place p
+  | [.node "atom" [p]] => if p.prod == "place" then place p else some (.value tmp v)
+  | _ => some (.value tmp v)
+
+/-- The acts that establish an arm's payload binders, `blk` its block: each
+reads its payload from the matched value and gives it a root [OWN-13]. -/
+def bindPayloads {σ : StateSetting} (m : Matched σ) (nm : String → String) (blk : SPos) (arm : Tree) : List (Act σ) :=
+  match arm.kids, armBinders arm with
+  | .leaf t :: _, b :: bs =>
+    m.hold ++ ((b :: bs).flatMap fun (field, x) =>
+      [.read (nm s!"payload {x}") m.root (m.path ++ [.payload t.text field]),
+       .declare x (binderName x blk) (nm s!"payload {x}") (nm s!"version {x}")]) ++ m.drop
+  | _, _ => []
+
 -- spec SHARE-2 1e6eadba342a1a2b
 /-- The edges of a point's row, as `sourceRowWith` makes its steps. -/
 def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
@@ -133,7 +178,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
     let nm0 := fun (tag : String) => s!"{pt.pos}.0 {tag}"
     let next := followingWith f.body pt.pos
     let resume := next.map (stmtContinuation posInfo f pt.pos)
-    let edge := mkEdge (σ := σ) f pt
+    let edge := mkEdge (σ := σ) f pt []
     let again : Option Arrival := some ((pt.pos, 1), [])
     let returned : Option Arrival := some ((pt.pos, 4), [])
     let expr? := fun (n : Tree) => n.kids.find? (·.prod == "expr")
@@ -141,25 +186,25 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
     -- that take its result. Where the rows carry the call out where it
     -- stands, no return gives the result, and the root that takes it holds
     -- it once the edge is taken.
-    let callEdge := fun (k : Nat) (q : Option Arrival) (dc : DeclaredCall σ) (after : List (Act σ))
-        (holder : Option String) =>
+    let callEdgeWith := fun (established : List String) (k : Nat) (q : Option Arrival) (dc : DeclaredCall σ)
+        (after : List (Act σ)) (holder : Option String) =>
       match callInfoOf rd fuel dc nm (nm0 "result") (nm0 "call") with
       | some (acts, info) =>
-        edge k q acts (some { info, after })
+        mkEdge f pt established k q acts (some { info, after })
           (wholeCallWrites rd acts info ++ (if dc.enters then [] else holder.toList.map fun r => (info.result, r)))
       | none => []
+    let callEdge := callEdgeWith []
     let branches := fun (acts : List (Act σ)) (c : String) (blocks : Nat) =>
       edge 0 (enterWith f.body pt.pos 0) (acts ++ [.branch c true (nm "true")]) none [] ++
         edge 1 (if blocks ≥ 2 then enterWith f.body pt.pos 1 else next)
           (acts ++ [.branch c false (nm "false")]) none []
     -- The pattern of a match's arm: the variant it names, `else`, or the
-    -- integer it equals. An arm that binds a payload or names a constant has
-    -- no pattern here, so the match has no edge.
+    -- integer it equals. An arm that names a constant has no pattern here,
+    -- so the match has no edge.
     let armPattern : Tree → Option ArmPattern := fun a =>
       match a.kids with
       | .leaf t :: _ =>
-        if !(armBinders a).isEmpty then none
-        else if t.shape == .upper then some (ArmPattern.variant t.text)
+        if t.shape == .upper then some (ArmPattern.variant t.text)
         else if t.text == "else" then some ArmPattern.other
         else if t.shape == .lower then none
         else
@@ -167,15 +212,24 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           | .ok (.int bits signed z) => some (ArmPattern.literal (.lit bits signed z))
           | _ => none
       | _ => none
-    -- The patterns of all arms, or none where an arm has none: a match
-    -- gives an edge for every arm or for none [STATE-2].
-    let armPats : Option (List ArmPattern) := (armsOf s).mapM armPattern
-    let armEdges := fun (acts : List (Act σ)) (v : String) =>
-      match armPats with
-      | some pats =>
-        (List.range pats.length).flatMap fun k =>
-          edge k (enterWith f.body pt.pos k) (acts ++ [.arm v pats k (nm s!"arm {k}")]) none []
-      | none => []
+    -- What each arm's edge adds once the scrutinee's value `v` is in the
+    -- state, with the roots it establishes: the arm's fact, then its payload
+    -- binders. None where an arm has no pattern, or binds a payload of what
+    -- has nothing to read it from: a match gives an edge for every arm or
+    -- for none [STATE-2].
+    let armSteps := fun (v : String) (m : Option (Matched σ)) =>
+      (((armsOf s).mapM armPattern).bind fun pats =>
+        (armsOf s).zipIdx.mapM fun (a, k) =>
+          let blk := pt.pos ++ [k]
+          let fact : Act σ := .arm v pats k (nm s!"arm {k}")
+          match m, armBinders a with
+          | none, _ :: _ => none
+          | none, [] => some ([fact], [])
+          | some m, _ => some (fact :: bindPayloads m (fun tag => nm s!"arm {k} {tag}") blk a, (boundIn s k blk).map (·.2))).getD []
+    let held := binderName "%scrutinee" pt.pos
+    let armEdges := fun (acts after : List (Act σ)) (v : String) (m : Option (Matched σ)) =>
+      (armSteps v m).zipIdx.flatMap fun ((steps, established), k) =>
+        mkEdge f pt established k (enterWith f.body pt.pos k) (acts ++ steps ++ after) none []
     -- A return's releases: each binding in scope whose value the return
     -- releases is consumed [STOR-3], the activation going on at phase 4.
     let released : List (Act σ) :=
@@ -329,17 +383,21 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
         | some dc =>
           if dc.enters then callEdge 0 again dc [] none
           else
-            match armPats with
-            | some pats =>
-              (List.range pats.length).flatMap fun k =>
-                callEdge k (enterWith f.body pt.pos k) dc [.arm (nm0 "result") pats k (nm s!"arm {k}")] none
-            | none => []
+            (armSteps (nm0 "result") (some (.value held (nm0 "result")))).zipIdx.flatMap
+              fun ((steps, established), k) =>
+                callEdgeWith established k (enterWith f.body pt.pos k) dc steps none
         | none =>
           match exprActs prm sp src rd σ.truth fuel (nm "scrutinee") c with
-          | some (acts, v) => armEdges acts v
+          | some (acts, v) =>
+            -- A `move` ends with its place's consumption, which follows the
+            -- payloads' reads.
+            let after := acts.drop (acts.length - 1) |>.filter fun
+              | .write .. => true
+              | _ => false
+            armEdges (acts.take (acts.length - after.length)) after v (matchedOf rd fuel held v c)
           | none => []
       | none => []
-    | "match_stmt", 1 => armEdges [] (nm0 "result")
+    | "match_stmt", 1 => armEdges [] [] (nm0 "result") (some (.value held (nm0 "result")))
     | "loop_stmt", 0 => edge 0 (enterWith f.body pt.pos 0) [] none []
     | "for_stmt", 0 =>
       -- The preheader evaluates both endpoints into the hidden captures and

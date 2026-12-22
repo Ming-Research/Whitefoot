@@ -11,7 +11,8 @@ read its relations give it comes in as `SourceStateParams`, beside the rows'
 own `Params`. This file gives those parameters and the acts that put the value
 of an atom, a place or an expression in the state, in the order the rows make
 their steps (`withAtom`, `withPlace`, `withSteps`, `withExpr`): a literal, the
-read of a place, its subscript offsets first, a consuming read, a reference's
+read of a place, its subscript offsets first, field and payload steps being
+steps of its path, a consuming read, a reference's
 formation, an operation row named by its spelling with the type arguments its
 call writes, and a construction without fields. A place reached through a
 reference binding whose referent root the code knows reads that root, and a
@@ -190,8 +191,9 @@ def placeActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → T
         | [] => some ([], ({ root := some r, path := [] } : PlaceAt))
     | _ => none
 
-/-- The acts of a place's steps from the `j`th: each a subscript, whose
-offset is an atom. -/
+/-- The acts of a place's steps from the `j`th, with their path: a
+subscript, whose offset is an atom, or a field or payload step, which reads
+nothing. A range or a reference's referent step below another step has none. -/
 def stepsActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Nat → List Tree →
     Option (List (Act σ) × SPath)
   | 0, _, _ => none
@@ -203,7 +205,10 @@ def stepsActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → N
         match atomActs rd s!"{name} offset {j}" fuel a, stepsActs rd name fuel (j + 1) rest with
         | some (as, i), some (bs, path) => some (as ++ bs, SStep.index i :: path)
         | _, _ => none
-      else none
+      else
+        match wildStep s with
+        | some (.index _) | none => none
+        | some step => (stepsActs rd name fuel (j + 1) rest).map fun (as, path) => (as, step :: path)
     | _ => none
 end
 

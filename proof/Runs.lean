@@ -1462,12 +1462,14 @@ def fieldReturnProbe : String :=
 
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
 value, whose arm binds both payload fields, then one that binds one of them in
-an empty arm. -/
+an arm that holds only an invariant on it, which reads the binder before it
+leaves scope [REL-3]. -/
 def payloadProbe (scrutinee first : String) : String :=
   declaredProbeMain [s!"  let m = choose(count: {first});", s!"  let o = wrap(count: {first});", "  let k = 0_u64;",
     s!"  match {scrutinee} \{", "    Missing() => {", "      set k = 1_u64;", "    }",
     "    Taken(amount: a, spare: b) => {", "      set k = a;", "      set k = b;", "    }", "  }",
-    s!"  match {scrutinee} \{", "    Missing() => {", "    }", "    Taken(amount: a, ..) => {", "    }", "  }"]
+    s!"  match {scrutinee} \{", "    Missing() => {", "    }", "    Taken(amount: a, ..) => {",
+    "      invariant bounded: a <= 18446744073709551615_u64;", "    }", "  }"]
 
 /-- A `match` in a loop: its arm reads and sets the payload of the enum it
 matches, by its place, and an empty arm binds a payload each iteration. -/
@@ -1499,6 +1501,54 @@ def declaredTypeProbeProblems : List String :=
     else ["the field probe: a loop header does not list exactly the field its body sets"]) ++
   (if mainHeaderWrites fieldReturnProbe [[1]] == some [[]] then []
     else ["the field probe: a loop header lists a field set only before a return"])
+
+/-- A binder is the same value as a later read of its payload by its place
+[STATE-3]: in the state after `let c = m.Taken.amount`, the versions of `a`
+and `c` hold one value, and that of `b` another. -/
+def payloadValueProblems : List String :=
+  let text := declaredProbeMain ["  let m = choose(count: 6_u64);", "  let k = 0_u64;", "  match m {",
+    "    Missing() => {", "    }", "    Taken(amount: a, spare: b) => {", "      let c = m.Taken.amount;",
+    "      set k = c;", "    }", "  }"]
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let d := Fixture.typeDeclsOf tree
+    let code := Fixture.srcCode src (Fixture.fnInfos tree src d) d
+    let after : SPt := { fn := "main", pos := [2, 1, 1] }
+    let held := fun (root : String) => do
+      let st ← stateAt code Fixture.srcDerives after
+      let node ← (st.rootVer root).bind st.node?
+      match node.kind with
+      | .ver (.value v) => some v
+      | _ => none
+    let a := held (binderName "a" [2, 1])
+    if a.isSome && a == held (binderName "c" [2, 1, 0]) && a != held (binderName "b" [2, 1]) then []
+    else ["the payload value probe: a binder and the read of its payload by its place are not one value"]
+  | _ => ["the payload value probe: part L2's syntactic stages reject its source"]
+
+/-- A `match` on `scrutinee`, over a reference `r`, gives its point these
+many edges, its second arm written `arm`. The fragment's setting forms no
+reference, so the edges are read at the point itself. -/
+def referenceMatchEdges (scrutinee arm : String) : Option Nat :=
+  let text := declaredProbeMain ["  let m = choose(count: 6_u64);", "  let r = &m;", s!"  match {scrutinee} \{",
+    "    Missing() => {", "    }", s!"    {arm} => \{", "    }", "  }"]
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let d := Fixture.typeDeclsOf tree
+    (src.fn? "main").map fun f =>
+      (symEdgesOf Fixture.params (Fixture.sourceParams src (Fixture.fnInfos tree src d) d) src f
+        { fn := "main", pos := [2] }).length
+  | _ => none
+
+/-- A `match` through a reference gives an edge for each arm where no arm
+binds a payload, and none where one does: its binders are references to the
+payloads [OWN-13]. By the own place it gives both. -/
+def referenceMatchProblems : List String :=
+  let got := [referenceMatchEdges "r^" "Taken(..)", referenceMatchEdges "r^" "Taken(amount: a, ..)",
+    referenceMatchEdges "m" "Taken(amount: a, ..)"]
+  if got == [some 2, some 0, some 2] then []
+  else [s!"the reference match probe: the matches give {got} edges, expected 2, 0 and 2"]
 
 /-- What the machine does with the payload binders `a` and `b`, written in
 that order, where the arm that binds them ends, `body` its statements: they
@@ -1750,7 +1800,8 @@ def main : IO UInt32 := do
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
-    matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ armScopeEndProbeProblems.toArray
+    matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ payloadValueProblems.toArray ++
+    referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0

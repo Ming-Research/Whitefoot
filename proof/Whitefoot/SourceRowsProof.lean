@@ -192,10 +192,10 @@ theorem of_propagateCont {outcome : Owned → Except String (Bool × Owned)} {on
   | range _ _ => exact .outside _
 
 theorem of_edge {mk : SourcePt → List Passed → P} {info : PosLookup} {f : SourceFn}
-    {pos : SPos} {ph : Nat} {target : Option Arrival}
+    {pos : SPos} {ph : Nat} {established : List String} {target : Option Arrival}
     (go : ∀ n, Q (.goto n))
     (leave : ∀ ends pt gone n, Q (.scopeExit ends (prm.release pt act gone) n)) :
-    RowFinishes Q (edge mk prm info f act pos ph target) := by
+    RowFinishes Q (edge mk prm info f act pos ph established target) := by
   unfold edge
   repeat' first
     | exact .outside _
