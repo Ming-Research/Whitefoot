@@ -13,13 +13,15 @@ sound where the obligation's reads hold values (`DerivesSound`) and that
 the obligations are derived; a transfer that reads names in scope for
 clauses it adds takes that those reads hold values at the arrival
 (`ReadsHeld`, `HeldAt`), which part L4 gives.
-The entry and a call's continuation ask none: their owed relations are
-derived in other states, the caller's at the call and the callee's at its
+The entry and a call's continuation ask no derivation: their owed relations
+are derived in other states, the caller's at the call and the callee's at its
 exits, so `EntryCovered` and `CallContinuationCovered` take them as holding,
 which part L7's `OwedInstancesHold` gives for the written requirements and
 `ExitDerivedGivesReturn` for the written postconditions; the type invariants
 REL-3 gives as requirements and postconditions (`InvariantsAtEntry`,
-`InvariantsAtReturn`) are premises that no part of the model gives yet. Each
+`InvariantsAtReturn`) are premises that no part of the model gives yet. The
+entry also takes that the reads of its clauses are available in its frame
+(`ReadUse.available`, in `EntryArrival`), which no part gives yet either. Each
 statement over a state takes that the state is well formed
 (`State.WellFormed`) and that what is applied to it is formed in it
 (`Act.formedIn`, `joinFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`),
@@ -73,7 +75,8 @@ def WriteKeepsCovered : Prop :=
 /-- STATE-6 and STATE-2's entry row: the entry state covers every arrival at
 a function's entry whose parameters and referents hold values of their types
 and whose requirements, written and REL-3's type invariants, hold, as the
-call's derived obligations give them. -/
+call's derived obligations give them, where the reads of those clauses are
+available in the entry frame. -/
 def EntryCovered : Prop :=
   ∀ (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ),
     StateLaws σ → EntryArrival σ sig a → Covers σ (stateAtEntry σ sig) a
@@ -228,14 +231,16 @@ def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : Arriv
 
 /-- The frame a call's return reads at an exit: its parameters are the
 function's, in order, each of the parameter's type and holding what the
-activation's entry store holds at the parameter's place, and its result
-binder is the contract's, holding the content of the returned value `r`, of
-the type `r` has in the state and a value of it. The parameter types here
-and the types of their entry versions agree by way of the signature. -/
+activation's entry store holds at the parameter's place, a value of that
+type, and its result binder is the contract's, holding the content of the
+returned value `r`, of the type `r` has in the state and a value of it. The
+parameter types here and the types of their entry versions agree by way of
+the signature. -/
 def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   params.map (fun e => (e.name, e.ty)) = sig.params.map (fun p => (p.1, p.2.1)) ∧
   (∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.entry.get? p = some e.held) ∧
+  (∀ e ∈ params, typedHeld σ e.held e.ty = true) ∧
   result.name = sig.contract.result ∧ contentIn (evalAll σ v st) (st.canon r) = some result.held ∧
   st.tyOf (st.canon r) = some result.ty ∧ typedHeld σ result.held result.ty = true
 
@@ -356,7 +361,10 @@ end State
 /-- A function's entry state is well formed, and each transfer of part L8
 extends the state it is applied to and keeps it well formed, where what it
 is applied to is formed in it: an act, the reads `valuesFor` makes, a loop's
-header, a call's continuation and a local invariant; and a join extends each
+header, a call's continuation and a local invariant; a loop's header does so
+through each state it is computed by, its versions and summaries
+(`headerSummaries`) and then its counted binder (`headerValues`), each
+extending the one before and well formed; and a join extends each
 of its inputs that the basis does not leave out for the valuations that
 took that input, the forms it carries being only those every input carries.
 Proved by piece 3 (#896) from the formation premises and the three naming
@@ -373,6 +381,9 @@ def TransfersExtend : Prop :=
         (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false) ∧
     (∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
       h.formedIn st nexts = true →
+      st.Extends (headerSummaries st h) ∧ (headerSummaries st h).WellFormed = true ∧
+      (headerSummaries st h).Extends (headerValues σ derives st h) ∧
+      (headerValues σ derives st h).WellFormed = true ∧
       st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true) ∧
     (∀ (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
       st.Extends (callContinuation σ st info) ∧ (callContinuation σ st info).WellFormed = true) ∧
@@ -511,13 +522,15 @@ def ValuesForCovered : Prop :=
       ReadMapAgrees σ m s f g
 
 /-- The acts that make values keep a covered arrival covered: a literal, a
-read, a row's application, a measure's read, a constant's read, a value of
-its own, a reference's formation and a payload binder's referent, each
-formed in a well-formed state. Proved by piece 1 (#894). -/
+read, a read through a reference, a row's application, a measure's read, a
+constant's read, a value of its own, a reference's formation and a payload
+binder's referent, each formed in a well-formed state. Proved by piece 1
+(#894). -/
 def ValueActsCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation) (act : Act σ),
     StateLaws σ → st.WellFormed = true → act.formedIn st = true → CoversUnder σ st a v →
     (∃ name w ty, act = .lit name w ty) ∨ (∃ name root path, act = .read name root path) ∨
+      (∃ name ref path, act = .readThrough name ref path) ∨
       (∃ name r args ty, act = .row name r args ty) ∨ (∃ name x m, act = .measure name x m) ∨
       (∃ name k, act = .constant name k) ∨ (∃ name ty, act = .own name ty) ∨
       (∃ name root path ty e, act = .form name root path ty e) ∨

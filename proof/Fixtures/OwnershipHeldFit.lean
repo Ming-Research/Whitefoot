@@ -76,8 +76,12 @@ private def atSecondBegin (L : Lowered) :
       entriesTyped cells s (frameTypes L st.frames s) c.body f.act,
     rowFindings cells L [] m st f, finalFit L L.pr 1 0 "w" q)
 
+-- At length zero the second begin, which the realization refuses, declares
+-- the state a window, and the slot of the parameter's target is no longer
+-- counted filled.
 #eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
-  [some (some "Slots<u64>", true, true, [], some (false, true, false)),
+  [some (some "Slots<u64>", true, true, [("EntryOccupancyKept", "function 1 node 0: boundary 1")],
+     some (false, true, false)),
    some (some "Slots<u64>", true, true, [], some (false, true, true)),
    some (some "WindowRecord", true, true, [], some (false, true, true))]
 -- The window still loses its fit without exemptions (`finalFit` above). The
@@ -733,15 +737,16 @@ def popBesideReached (entry : RowEntry) (ws : List (RPlace T) := [B "v"]) : Lowe
 -- Probe (i): the row writes `p` and reads `r`, and `r`'s argument lies under
 -- `p`'s written entry: the two are not kept apart (`refArgsApart`), the one
 -- premise it misses. The take vacates the slot `r`'s target is, strictly
--- under `p`'s, which `EntryInnerFilled` and the reached entry targets' fit
--- report at the boundary after it.
+-- under `p`'s, which `EntryInnerFilled`, `EntryOccupancyKept` and the reached
+-- entry targets' fit report at the boundary after it.
 #eval expectEq "probe (i): writes(p), reads(r): judged premises, premises missed, boundaries"
   (accepted cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
     programFormed cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
     programArgsApart cells (popBesideReached (rowWrites "p")).pr (popBesideReached (rowWrites "p")).prog,
     premisesMissed (popBesideReached (rowWrites "p")), boundaryAt (popBesideReached (rowWrites "p")) (1, 0))
   (true, true, true, ["refArgsApart"],
-    some [("BoundaryShaped", "function 1 node 0: boundary 1"), ("EntryInnerFilled", "function 1 node 0: boundary 1")])
+    some [("BoundaryShaped", "function 1 node 0: boundary 1"), ("EntryInnerFilled", "function 1 node 0: boundary 1"),
+      ("EntryOccupancyKept", "function 1 node 0: boundary 1")])
 
 /-- Probe (ii)'s program: the row writes only `p`'s `len`, which the call
 records, and reads `r`. -/
@@ -755,6 +760,57 @@ def popBesideLen : Lowered :=
 #eval expectEq "probe (ii): writes(p.len), reads(r): premises missed, rejections"
   (missesOnly popBesideLen ["rowsCover"], rejectionsOf popBesideLen)
   (true, ([] : List String))
+
+/-- The row writes `p`'s `len` and, apart from it, `r`, the last element. -/
+def popBesideParts : Lowered :=
+  popBeside [rowWrites "p" [.measure Layout.len], rowWrites "r"]
+    [at_ "v" [.measure Layout.len], at_ "v" [.index "Slots<u64>" 1]]
+
+-- The two entries together name what the take writes, and none of them covers
+-- the element at a position the descriptor gives: the row does not cover the
+-- take (`rowsCover`), the one premise the program misses, and the take
+-- vacates `r`'s target.
+#eval expectEq "writes(p.len), writes(r), a take of p's last element: premises missed, boundaries"
+  (missesOnly popBesideParts ["rowsCover"], boundaryAt popBesideParts (1, 0))
+  (true,
+    some [("BoundaryShaped", "function 1 node 0: boundary 1"), ("EntryInnerFilled", "function 1 node 0: boundary 1"),
+      ("EntryOccupancyKept", "function 1 node 0: boundary 1")])
+
+/-- `g(&v, &v.1[0])`: `g` writes `p.0`, a ring, and takes its last element;
+`r`'s target is a slot of `p.1`, the ring beside it. -/
+def popBesideNested : Lowered :=
+  { prog := [{
+      locals := [("v", "RingPair", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (strct
+          [storage 2 2 0 [some (u 1), some (u 2)], storage 2 2 0 [some (u 3), some (u 4)]])))] [1],
+        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.field 1, .index "Ring<u64>" 0])]
+          [at_ "v" [.field 0]] none false] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "RingPair", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
+      row := [rowWrites "p" [.field 0], rowReads "r"],
+      nodes := [
+        nd [.pop (via "p" [.field 0]) "y"] [1],
+        nd [.scopeExit [["y"]]] [2],
+        nd [retUnit] []] }] }
+
+/-- Whether `r`'s target at `g`'s node lies strictly under `p`'s and is a
+filled slot. -/
+private def nestedTarget : Option Bool := do
+  let (m, f, _) ← stepAt popBesideNested (1, 0)
+  let (st, _) ← rootFrame m
+  let b ← popBesideNested.prog[1]?
+  let rt := stackRootTy popBesideNested.prog (fun p => some p) st.frames m.store
+  let v := Place.binding (st.frames.getLastD f).act "v"
+  let slot := v.below [1, Layout.slots, 0]
+  let entered := rowEntryTargets m.store b f.act 0
+  return entered.contains v && entered.contains slot && slotFilled cells m.store rt slot
+
+#eval expectEq "a take of a ring beside the one that holds r's target: premises, nested target, run, findings"
+  (premisesHold popBesideNested, nestedTarget, realizedThroughout (checkRun popBesideNested),
+    (checkRun popBesideNested).exit, (checkRun popBesideNested).findings, boundaryAt popBesideNested (1, 0))
+  (true, some true, true, some 0, ([] : List Finding), some [])
 
 /-- Within an atomic statement over an `Outer` state, `x = move v^.0`. -/
 def stateFieldMoved : Lowered :=
@@ -950,5 +1006,72 @@ def opWrittenAs (value : Option Owned) : Lowered :=
   [boundaryAt fieldRewritten (0, 1), boundaryAt stateRewrittenUnderBinding (0, 2)]
   [some [("BoundaryShaped", "function 0 node 1: boundary 1"), ("BoundaryShaped", "function 0 node 1: boundary 2")],
    some [("BoundaryShaped", "function 0 node 2: boundary 1"), ("BoundaryShaped", "function 0 node 2: boundary 2")]]
+
+-- A valid reference to a constant selects a place outside the activation and
+-- under no entry target, so no boundary's holes exempt it. Over a constant
+-- short of one of its type's two parts, `boundaryFindings` reports the
+-- reference at both boundaries of the row that reads it, and over a whole
+-- constant none.
+#eval expectEq "a valid reference to a short and to a whole constant: the boundaries it does not fit at"
+  [boundaryAt { prog := constLocal.prog, consts := [("C", strct [u 1])] } (0, 1), boundaryAt constLocalHeld (0, 1)]
+  [some [("BoundarySelected", "function 0 node 1: boundary 0"), ("BoundarySelected", "function 0 node 1: boundary 1")],
+   some []]
+
+-- A run's report keeps the clause (`Report.rowStatements`), here at the
+-- boundary after the formation.
+#eval expectEq "the boundary clause of a valid reference, read from the reports of the two runs"
+  ([{ prog := constLocal.prog, consts := [("C", strct [u 1])] }, constLocalHeld].map fun L =>
+    (checkRun L).rowStatements.contains ("BoundarySelected", "function 0 node 0: boundary 1"))
+  [true, false]
+
+/-! ### A reference into the destination of the node's own update (#1638)
+
+`r = &x.0`, then `x = f(move x)`, in one node: an update is its node's last
+event, and it reads `x` before it leaves the destination empty for the
+callee's result. So `x` holds its value at the boundary `r` is formed at, and
+only the boundary after the update takes the pending destination as a hole
+(`boundaryHoles`). -/
+
+/-- `x = Outer(Inner(1), 2)`; then, in one node, `r = &x.0` and an atomic
+update of `x` by a callee that returns its argument. With `emptied`, the code
+writes `x` a record of no parts instead. -/
+def formedInUpdateTarget (emptied : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Outer", .own), ("r", "Inner", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.formRef "r" (at_ "x" [.field 0]), .update (B "x") 1 [] []] [2],
+        nd [.scopeExit [["x", "r"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("v", "Outer", .own)], result := some "Outer",
+      nodes := [nd [.ret (some (.leaf (mv (B "v")))) none] []] }],
+    patch := if emptied then [((0, 0), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "x", [], .owned _ => .owned (strct [])
+      | _, _, _ => h) id)] else [] }
+
+/-- Whether the live bindings on entry to the row at point `pt` have their
+declared shapes, with no hole and with the row's pending destination as one. -/
+private def liveOnEntry (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
+  let (m, f, .ok _ _ ctl) ← stepAt L pt | none
+  let b ← L.prog[pt.1]?
+  let a ← ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id
+  return (liveFit cells m.store b f.act [] a, liveFit cells m.store b f.act ctl.pendingDest a)
+
+#eval expectEq "a reference into the update's own destination: premises, realization, exit, findings, the records judged"
+  (premisesHold (formedInUpdateTarget false), realizedThroughout (checkRun (formedInUpdateTarget false)),
+    (checkRun (formedInUpdateTarget false)).exit, (checkRun (formedInUpdateTarget false)).findings,
+    boundaryAt (formedInUpdateTarget false) (0, 1), formedThroughRow (formedInUpdateTarget false) (0, 1))
+  (true, true, some 0, ([] : List Finding), some [], some ([("r", true, true)], []))
+
+-- Over the emptied record, `r` selects a field the store does not have. The
+-- boundaries before the update report `x`'s shape; with the pending
+-- destination as a hole there, `x` would pass.
+#eval expectEq "an emptied update destination: the boundaries its shape fails at, the holes' effect, the records judged"
+  (boundaryAt (formedInUpdateTarget true) (0, 1), liveOnEntry (formedInUpdateTarget true) (0, 1),
+    formedThroughRow (formedInUpdateTarget true) (0, 1))
+  (some [("BoundaryShaped", "function 0 node 1: boundary 0"), ("BoundaryShaped", "function 0 node 1: boundary 1")],
+    some (false, true),
+    some ([("r", false, true)], [("RowFormedPlacesPresent", "function 0 node 1: r")]))
 
 end OwnCounter
