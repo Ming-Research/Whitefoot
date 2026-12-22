@@ -39,6 +39,90 @@ abbrev frz (σ : StateSetting) : RelSetting :=
 def rd (F : RelFrame (frz σ)) (a : Bool) (t : Term) : Option (ReadSoFar σ.toRelSetting) :=
   readAt (frz σ) F a t
 
+/-! ## The steps of a read in the two settings -/
+
+theorem stepField_frz (f : String) :
+    (stepField (frz σ) f : ReadSoFar σ.toRelSetting → Option (ReadSoFar σ.toRelSetting)) =
+      stepField σ.toRelSetting f :=
+  (stepField_eq (σ := frz σ) f).trans (stepField_eq (σ := σ.toRelSetting) f).symm
+
+theorem selPayload_frz (v f : String) :
+    (selPayload (frz σ) v f : σ.Ty → Option Owned → Option (Nat × σ.Ty)) = selPayload σ.toRelSetting v f := by
+  funext ty vo
+  cases h1 : σ.variants ty with
+  | none => simp [selPayload, h1]
+  | some vs =>
+    cases vo with
+    | none => simp [selPayload, h1]
+    | some w =>
+      cases h3 : indexIn v vs with
+      | none => simp [selPayload, h1, h3]
+      | some n =>
+        cases h4 : w.tag? with
+        | none => simp [selPayload, h1, h3, h4]
+        | some tag => cases h5 : σ.payloadField ty v f <;> simp [selPayload, h1, h3, h4, h5]
+
+theorem stepPayload_frz (v f : String) :
+    (stepPayload (frz σ) v f : ReadSoFar σ.toRelSetting → Option (ReadSoFar σ.toRelSetting)) =
+      stepPayload σ.toRelSetting v f := by
+  have h1 := stepPayload_eq (σ := frz σ) v f
+  have h2 := stepPayload_eq (σ := σ.toRelSetting) v f
+  refine h1.trans (Eq.trans ?_ h2.symm)
+  exact congrArg (fun sel : σ.Ty → Option Owned → Option (Nat × σ.Ty) =>
+    partStep (σ := σ.toRelSetting) (fun _ => []) sel) (selPayload_frz v f)
+
+theorem selIndex_frz (z : Int) :
+    (selIndex (frz σ) z : σ.Ty → Option Owned → Option (Nat × σ.Ty)) = selIndex σ.toRelSetting z := by
+  funext ty vo
+  cases h1 : σ.element ty with
+  | none => simp [selIndex, h1]
+  | some el => cases vo <;> simp [selIndex, h1]
+
+theorem plainIndex_frz (z : Int) :
+    (plainIndex (frz σ) z : ReadSoFar σ.toRelSetting → Option (ReadSoFar σ.toRelSetting)) =
+      plainIndex σ.toRelSetting z := by
+  have h1 := plainIndex_eq (σ := frz σ) z
+  have h2 := plainIndex_eq (σ := σ.toRelSetting) z
+  refine h1.trans (Eq.trans ?_ h2.symm)
+  exact congrArg (fun sel : σ.Ty → Option Owned → Option (Nat × σ.Ty) =>
+    partStep (σ := σ.toRelSetting) σ.slotsPath sel) (selIndex_frz z)
+
+theorem stepIndex_frz (z : Int) :
+    (stepIndex (frz σ) z : ReadSoFar σ.toRelSetting → Option (ReadSoFar σ.toRelSetting)) =
+      stepIndex σ.toRelSetting z := by
+  funext r
+  obtain ⟨c, ty, e⟩ := r
+  by_cases hc : ∃ s hd, c = .through s hd
+  · obtain ⟨s, hd, rfl⟩ := hc
+    cases h1 : σ.element ty with
+    | none => simp [stepIndex, h1]
+    | some el =>
+      cases h2 : derefStep hd (.index z.toNat) with
+      | none => simp [stepIndex, h1, h2]
+      | some q => cases q <;> simp [stepIndex, h1, h2]
+  · have hn : ∀ s hd, c ≠ .through s hd := fun s hd h => hc ⟨s, hd, h⟩
+    have h1 := stepIndex_plain (σ := frz σ) z c ty e hn
+    have h2 := stepIndex_plain (σ := σ.toRelSetting) z c ty e hn
+    exact h1.trans ((congrFun (plainIndex_frz z) (c, ty, e)).trans h2.symm)
+
+theorem measure_frz (m : String) (o : Option (ReadSoFar σ.toRelSetting)) :
+    relMeasureOf (frz σ) m o = relMeasureOf σ.toRelSetting m o := by
+  rcases o with _ | ⟨c, ty, e⟩
+  · rfl
+  · cases c <;> rfl
+
+/-- A read at a named constant finds no reference. -/
+theorem const_noHeld {τ : RelSetting} {G : RelFrame τ} {a : Bool} {x : String} {c : Cursor} {ty : τ.Ty} {e : Bool}
+    (h : constRead τ G a x = some (c, ty, e)) : ∀ r hd, c ≠ .held r hd := by
+  intro r hd hc
+  subst hc
+  unfold constRead at h
+  split at h
+  · dsimp only at h
+    repeat' split at h
+    all_goals cases h
+  · cases h
+
 /-! ## The relation of the two reads -/
 
 /-- A read that has no value and gives none after any further step. -/
@@ -510,9 +594,8 @@ theorem const_rel (S : Stores E F) (a : Bool) (x : String) :
   | none =>
     have h1 : constRead σ.toRelSetting E a x = none := by simp only [constRead, hc]
     have h2 : (constRead (frz σ) F a x : Option (ReadSoFar σ.toRelSetting)) = none := by
-      have hc' : (frz σ).constant x = none := hc
       show constRead (frz σ) F a x = none
-      simp only [constRead, hc']
+      simp only [constRead, hc]
     exact Or.inl ⟨h1, h2⟩
   | some q =>
     obtain ⟨ty, k⟩ := q
@@ -530,10 +613,8 @@ theorem const_rel (S : Stores E F) (a : Bool) (x : String) :
     have h2 : (constRead (frz σ) F a x : Option (ReadSoFar σ.toRelSetting)) =
         if (E.entry.get? ⟨.constant x, []⟩).isSome then some (.place E.entry ⟨.constant x, []⟩, ty, false)
         else none := by
-      have hc' : (frz σ).constant x = some (ty, k) := hc
       show constRead (frz σ) F a x = _
-      simp only [constRead, hc', S.now, S.entry, ite_self]
-      rfl
+      simp only [constRead, hc, S.now, S.entry, ite_self] <;> rfl
     rw [h1, h2, hsE]
     cases hg : (E.entry.get? ⟨.constant x, []⟩).isSome with
     | false => exact Or.inl ⟨rfl, rfl⟩
@@ -554,7 +635,7 @@ theorem name_rel (S : Stores E F) (a : Bool) {x : String} (hx : NameGood E F x) 
   · have hF : rd F a (.name x) = some (.held r e.held, e.ty, false) := read_root (lookup_bound S x) h2 a
     rw [read_root hb h1 a, hF]
     refine Or.inr ⟨_, _, e.ty, false, false, rfl, rfl, held_value _ _ _, partless_held _ _, partless_held _ _,
-      fun _ _ h => nomatch h, fun _ _ h => nomatch h⟩
+      (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
 
 /-- A name has one value in the two frames. -/
 theorem name_value (S : Stores E F) {x : String} (hx : NameGood E F x) :
@@ -594,15 +675,7 @@ theorem deref_rel (laws : StateLaws σ) (S : Stores E F) {u : ReadUse} (hx : Nam
   · refine Or.inl ?_
     rw [read_const hb h1 false, deref_noHeld E false]
     · exact gone_none
-    · intro c ty e h r hd hc
-      subst hc
-      unfold constRead at h
-      split at h
-      · dsimp only at h
-        split at h
-        · cases h
-        · cases h
-      · cases h
+    · exact fun c ty e h => const_noHeld h
   · rw [read_root hb h1 false, Option.bind_some]
     cases hty : σ.referent e.ty with
     | none =>
@@ -659,17 +732,10 @@ theorem deref_entry_rel (S : Stores E F) {y : String} (hx : NameGood E F y) (res
   · refine Or.inl ?_
     rw [read_const hb h1 true, deref_noHeld E false]
     · exact gone_none
-    · intro c ty e h r hd hc
-      subst hc
+    · intro c ty e h
       obtain ⟨⟨c0, ty0, e0⟩, h3, h4⟩ := rel_map_some h
       cases h4
-      unfold constRead at h3
-      split at h3
-      · dsimp only at h3
-        split at h3
-        · cases h3
-        · cases h3
-      · cases h3
+      exact const_noHeld h3
   · have hE1 : (readAt σ.toRelSetting E true (.name y)).map (relFlag true) =
         some (.held e.root e.held, e.ty, true) := by
       rw [read_root hb h1 true]
@@ -787,7 +853,9 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
     have ih := read_rel laws S H hw hgw t (.field f :: rest)
       (by simp only [Term.field.sizeOf_spec] at hs; omega) hg he'
     have hF : rd F false (.field t f) = (rd F false t).bind (stepField σ.toRelSetting f) :=
-      rel_readAt_field (frz σ) F false t f
+      (rel_readAt_field (frz σ) F false t f).trans
+        (congrArg (fun k : ReadSoFar σ.toRelSetting → Option (ReadSoFar σ.toRelSetting) => (rd F false t).bind k)
+          (stepField_frz f))
     rw [rel_readAt_field, hF]
     exact rl_field hT ih
   | .payload t v f, rest, hs, hg, he => by
@@ -797,7 +865,9 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
     have ih := read_rel laws S H hw hgw t (.payload v f :: rest)
       (by simp only [Term.payload.sizeOf_spec] at hs; omega) hg he'
     have hF : rd F false (.payload t v f) = (rd F false t).bind (stepPayload σ.toRelSetting v f) :=
-      rel_readAt_payload (frz σ) F false t v f
+      (rel_readAt_payload (frz σ) F false t v f).trans
+        (congrArg (fun k : ReadSoFar σ.toRelSetting → Option (ReadSoFar σ.toRelSetting) => (rd F false t).bind k)
+          (stepPayload_frz v f))
     rw [rel_readAt_payload, hF]
     exact rl_payload ih
   | .index t i, rest, hs, hg, he => by
@@ -817,7 +887,9 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
         simp only [Term.observation, List.append_assoc, List.singleton_append, hp]
       have ih := read_rel laws S H hw hgw t (.index z :: rest) (by omega) hg.index.1 he'
       have hF : rd F false (.index t i) = (rd F false t).bind (stepIndex σ.toRelSetting z) :=
-        rel_readAt_index_some (frz σ) F hzF
+        (rel_readAt_index_some (frz σ) F hzF).trans
+          (congrArg (fun k : ReadSoFar σ.toRelSetting → Option (ReadSoFar σ.toRelSetting) => (rd F false t).bind k)
+            (stepIndex_frz z))
       rw [rel_readAt_index_some σ.toRelSetting E hz, hF]
       exact rl_index ih
   | .deref t, rest, hs, hg, he => by
@@ -850,19 +922,31 @@ theorem typeOf_frz (T : String → Option σ.Ty) : ∀ t : Term,
   | .lit .. => rfl
   | .name _ => rfl
   | .entry t => typeOf_frz T t
-  | .field t f => congrArg (fun o : Option σ.Ty => o.bind fun ty => (σ.field ty f).map (·.2)) (typeOf_frz T t)
+  | .field t f =>
+    congrArg (fun o : Option σ.Ty => o.bind fun ty => (σ.field ty f).map fun p : Nat × σ.Ty => p.2) (typeOf_frz T t)
   | .payload t v f =>
-    congrArg (fun o : Option σ.Ty => o.bind fun ty => (σ.payloadField ty v f).map (·.2)) (typeOf_frz T t)
+    congrArg (fun o : Option σ.Ty => o.bind fun ty => (σ.payloadField ty v f).map fun p : Nat × σ.Ty => p.2)
+      (typeOf_frz T t)
   | .deref t => congrArg (fun o : Option σ.Ty => o.bind σ.referent) (typeOf_frz T t)
   | .index t _ => congrArg (fun o : Option σ.Ty => o.bind σ.element) (typeOf_frz T t)
   | .measure t m =>
     congrArg (fun o : Option σ.Ty => o.bind fun ty => if σ.hasMeasure ty m then some (σ.int 64 false) else none)
       (typeOf_frz T t)
-  | .row r tys args =>
-    congrArg (fun o : Option (List σ.Ty) =>
-      match tys.mapM σ.named, o with
-      | some ts, some ats => σ.rowType r ts ats
-      | _, _ => none) (typesOf_frz T args)
+  | .row r tys args => by
+    have h := typesOf_frz T args
+    cases h1 : tys.mapM σ.named with
+    | none =>
+      have h1' : tys.mapM (frz σ).named = none := h1
+      simp only [typeOf, h1, h1'] <;> rfl
+    | some ts =>
+      have h1' : tys.mapM (frz σ).named = some ts := h1
+      cases h2 : typesOf σ.toRelSetting T args with
+      | none =>
+        have h2' : typesOf (frz σ) T args = none := h.trans h2
+        simp only [typeOf, h1, h1', h2, h2'] <;> rfl
+      | some ats =>
+        have h2' : typesOf (frz σ) T args = some ats := h.trans h2
+        simp only [typeOf, h1, h1', h2, h2'] <;> rfl
   | .add a _ => typeOf_frz T a
   | .sub a _ => typeOf_frz T a
   | .mul a _ => typeOf_frz T a
@@ -967,7 +1051,7 @@ theorem kept_succ (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n :
     rw [rel_evalVal_measure] at hv ⊢
     have hm := read_rel laws S H hs' hg t [.measure m]
       (by simp only [Term.measure.sizeOf_spec] at hs'; omega) hg rfl
-    exact rl_measure (o2 := rd F false t) hm hv
+    exact (measure_frz m (rd F false t)).trans (rl_measure (o2 := rd F false t) hm hv)
   | row r tys args =>
     simp only [Term.row.sizeOf_spec] at hs'
     cases h1 : tys.mapM σ.named with

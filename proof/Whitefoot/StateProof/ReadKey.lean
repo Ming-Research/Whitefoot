@@ -229,7 +229,7 @@ theorem readKey_read {t s : State σ} (hw : s.WellFormed = true) (h0 : Grow t s)
     (hp : ∀ y ∈ p.subscripts, t.has y = true) : ReadName t (t.readKey ver p) ver p := by
   have hcp : p.canonical t.canon = p := canonical_self p fun y hy => h0.canon_self hw (hp y hy)
   cases hh : t.has (t.readKey ver p) with
-  | false => exact Or.inl ⟨rfl, readKey_free t ver p hh⟩
+  | false => exact Or.inl ⟨hh, readKey_free t ver p hh⟩
   | true =>
     have hcase : t.readKey ver p = versionReadName ver p := by
       unfold State.readKey at hh ⊢
@@ -399,8 +399,13 @@ theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} 
       else (t.targetsVia (fun _ => true) k y).map fun u => { u with cond := c ++ u.cond } := by
     unfold State.targetsOf
     rw [hk]
-    unfold State.targetsVia
+    conv =>
+      lhs
+      unfold State.targetsVia
     rw [hself _ (has_of_mem hn), node?_of_mem (wf_parts hw).1 hn]
+    first
+      | done
+      | rfl
   rw [hstart]
   unfold State.targetsOf
   have follow : ∀ (c : Cond) (y : String), y ∈ n.reads →
@@ -411,7 +416,7 @@ theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} 
         else (t.targetsVia (fun _ => true) t.nodes.length y).map fun u => { u with cond := c ++ u.cond }) := by
     intro c y hy
     rw [reach y hy]
-    exact ite_eq_right (by decide)
+    exact ite_eq_right (show ¬ (!true) = true from Bool.false_ne_true)
   obtain ⟨nm, kind, ty⟩ := n
   unfold State.targetInputs
   dsimp only
