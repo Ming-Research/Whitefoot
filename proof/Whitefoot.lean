@@ -116,6 +116,7 @@ import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.ExitView
 import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
@@ -230,6 +231,7 @@ import Whitefoot.ConcurrencyProof.MemberPlaces
 import Whitefoot.ConcurrencyProof.MemberRows
 import Whitefoot.ConcurrencyProof.MemberPending
 import Whitefoot.ConcurrencyProof.MemberTransfer
+import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinAvailable
@@ -241,11 +243,15 @@ import Whitefoot.ConcurrencyProof.ReplaySteps
 import Whitefoot.ConcurrencyProof.ReplayEffects
 import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
+import Whitefoot.ConcurrencyProof.ReplayRows
+import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayEdits
 import Whitefoot.ConcurrencyProof.ReplayOwed
+import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.ReplayAdvance
 import Whitefoot.ConcurrencyProof.SoloHeld
 import Whitefoot.ConcurrencyProof.ReplayCleanup
+import Whitefoot.ConcurrencyProof.ReplayRelease
 import Whitefoot.ConcurrencyProof.ReplayChildWrites
 import Whitefoot.ConcurrencyProof.ReplayStorage
 import Whitefoot.ConcurrencyProof.JoinReplay
@@ -426,6 +432,7 @@ import Whitefoot.OwnProofs.OwedBinding
 import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
+import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallProjection
@@ -465,6 +472,7 @@ import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns
+import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
@@ -671,6 +679,10 @@ import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputConstants
 import Whitefoot.TypeProof.InputConstSlots
+import Whitefoot.TypeProof.InputQuestionInventory
+import Whitefoot.TypeProof.InputQuestionReads
+import Whitefoot.TypeProof.InputQuestionScope
+import Whitefoot.TypeProof.InputPlacement
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
