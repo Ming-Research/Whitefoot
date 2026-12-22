@@ -1,8 +1,7 @@
-//! [OP-17, REL-6] under the draft's rules the new checker's answers decide a
-//! function's operation domains, subscript bounds, range formations, call
-//! requirements and postconditions, where every other record is one the
-//! active checker discharged; a function with a construct the new checker
-//! does not judge yet keeps the active verdict.
+//! [OP-17, REL-6] The draft front end can use the new checker's answers for
+//! operation domains, subscript bounds, range formations, written call
+//! requirements and postconditions. Functions with invariant records or
+//! range clauses keep the active verdict even when the walk answers them.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected};
 use crate::RuleSet;
@@ -70,6 +69,174 @@ fn the_new_checker_decides_the_ready_cases_under_the_draft_rules() {
     }
 }
 
+/// [REF-4, MSR-1, STATE-2] the new checker decides and accepts the cases of
+/// run lengths and window capacities: a range parameter's length across a
+/// call that writes its elements, a loop cursor's length across a write of
+/// an element's field, and `place_back`'s requirement after `take_back`
+/// with no program read of the length. A loop cursor's function was kept
+/// at the active verdict before its length was a value of the reference.
+#[test]
+fn the_new_checker_decides_run_lengths_and_window_capacities() {
+    let cases = [
+        (
+            "ref4-pos-run-length-kept-across-an-element-write-call",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/ref4-pos-run-length-kept-across-an-element-write-call.wf"
+            ),
+            "probe",
+        ),
+        (
+            "ref4-pos-loop-cursor-length-kept-across-a-field-write",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf"
+            ),
+            "probe",
+        ),
+        (
+            "state2-pos-length-below-capacity-at-a-requirement-read",
+            include_str!(
+                "../../../../../tests/conformance/next/cases/state2-pos-length-below-capacity-at-a-requirement-read.wf"
+            ),
+            "again",
+        ),
+    ];
+    for (name, source, owner) in cases {
+        let (verdict, decisions) = decided(source);
+        for (function, decision) in &decisions {
+            println!("{name}: {function}: {decision:?}");
+        }
+        if let Err(failure) = verdict {
+            panic!("{name}: expected acceptance under the draft's rules, got {failure}");
+        }
+        assert_eq!(
+            of(&decisions, owner),
+            [&Decision::Decided { accepted: true }],
+            "{name}: the new checker decides `{owner}`"
+        );
+    }
+}
+
+/// [REF-4, REF-1, MSR-3] a run reference's `len` is that one reference's:
+/// each rebinding of a loop cursor, each arm of a join and the reference a
+/// parameter held at entry has its own, and the new checker decides each
+/// function by it. `None` is acceptance, else the rule of the rejection.
+#[test]
+fn the_new_checker_reads_each_rebinding_s_own_run_length() {
+    let cases: [(&str, &str, &str, Option<&str>); 6] = [
+        (
+            "a guard before the loop does not bound the narrowed cursor after it",
+            "fn probe(items: &[u64], steps: u64) -> result: u64 reads(items) {
+  let cursor = &items^[0_u64..items^.len];
+  if cursor^.len > 3_u64 {
+    for (i in 0_u64..steps) {
+      if cursor^.len != 0_u64 {
+        let length = cursor^.len;
+        set cursor = &cursor^[1_u64..length];
+      }
+    }
+    return cursor^[3_u64];
+  }
+  return 0_u64;
+}",
+            "probe",
+            Some("OP-4"),
+        ),
+        (
+            "a range ending at the len read before the loop is past the narrowed cursor",
+            "fn probe(items: &[u64], steps: u64) -> result: u64 reads(items) {
+  let cursor = &items^[0_u64..items^.len];
+  let length = cursor^.len;
+  for (i in 0_u64..steps) {
+    if length != 0_u64 {
+      set cursor = &cursor^[1_u64..length];
+    }
+  }
+  return 0_u64;
+}",
+            "probe",
+            Some("REF-4"),
+        ),
+        (
+            "one arm of the join rebinds the range to an empty one",
+            "fn probe(items: &[u64], c: Bool) -> result: u64 reads(items) {
+  if items^.len == 0_u64 {
+    return 0_u64;
+  }
+  let r = &items^[0_u64..items^.len];
+  if c {
+    set r = &items^[0_u64..0_u64];
+  }
+  return r^[0_u64];
+}",
+            "probe",
+            Some("OP-4"),
+        ),
+        (
+            "both arms of the join give a nonempty range",
+            "fn probe(items: &[u64], c: Bool) -> result: u64 reads(items) contract {
+  requires 2_u64 <= items^.len;
+} {
+  let r = &items^[0_u64..items^.len];
+  if c {
+    set r = &items^[1_u64..items^.len];
+  }
+  return r^[0_u64];
+}",
+            "probe",
+            None,
+        ),
+        (
+            "a postcondition reads the len of the reference the caller passed, not of the rebound one",
+            "fn pick(items: &[u64], other: &[u64]) -> result: u64 writes(items) contract {
+  requires 0_u64 < items^.len;
+  requires other^.len == 10_u64;
+  ensures result < items^.len;
+} {
+  set items^[0_u64] = 1_u64;
+  set items = &other^[0_u64..10_u64];
+  return 9_u64;
+}",
+            "pick",
+            Some("REL-6"),
+        ),
+        (
+            "a postcondition keeps the entry len after the parameter is rebound to an empty range",
+            "fn keep(items: &[u64], other: &[u64]) -> result: u64 writes(items) contract {
+  requires 0_u64 < items^.len;
+  ensures result < items^.len;
+} {
+  let n = items^.len;
+  set items^[0_u64] = 1_u64;
+  set items = &other^[0_u64..0_u64];
+  return n - 1_u64;
+}",
+            "keep",
+            None,
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, function, owner, expected) in cases {
+        let source = format!("{function}\n{MAIN}");
+        let (verdict, decisions) = decided(&source);
+        let got = match &verdict {
+            Ok(()) => None,
+            Err(failure) => Some(failure.rule_id().unwrap_or("no rule").to_owned()),
+        };
+        let decided_as = of(&decisions, owner);
+        println!("{name}: {got:?}, {owner}: {decided_as:?}");
+        if let Err(failure) = &verdict {
+            println!("{failure}");
+        }
+        let expected_decision = Decision::Decided { accepted: expected.is_none() };
+        if got.as_deref() != expected || decided_as != [&expected_decision] {
+            wrong.push(format!(
+                "{name}: expected {expected:?} decided by the new checker, got {got:?} with {decided_as:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 const AT_MOST: &str = "
 fn at_most(value: i64, limit: i64) -> result: unit pure contract {
   requires value <= limit;
@@ -131,10 +298,9 @@ fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
     }
 }
 
-/// A function with a local invariant [INV-1] keeps the active verdict under
-/// the draft's rules: the new checker does not judge local invariants yet
-/// (#474), so the later guard's quotient is rejected as the active checker
-/// rejects it.
+/// The walk judges the local invariant [INV-1]. Its presence keeps the
+/// active verdict for the whole function, including the rejection of the
+/// call that uses the quotient under the later guard.
 #[test]
 fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_rules() {
     let source = "fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {
@@ -161,11 +327,9 @@ fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_ru
     );
 }
 
-/// [FN-9, REL-6] under the draft's rules a returned call is the value the
-/// exit returns, which the new checker judges the postcondition at; a
-/// function it does not decide, here for a local invariant (#474), is
-/// rejected at the return as the active rules reject it, so no postcondition
-/// the active checker has no datum for is accepted unjudged.
+/// [FN-9, REL-6] The new checker judges the postcondition on the returned
+/// call's value. The local invariant keeps the function's active verdict,
+/// including the rejection of a return with no admitted datum.
 #[test]
 fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
     let source = "fn bounded(n: u64) -> r: u64 pure contract {

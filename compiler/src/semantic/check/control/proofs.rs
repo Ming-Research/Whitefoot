@@ -84,10 +84,10 @@ impl<'unit> Checker<'_, 'unit> {
         }
 
         let allowed_values = bindings.keys().copied().collect::<HashSet<_>>();
-        // Every step is recorded before the active checker judges the
-        // target or any step, since it stops at the first that fails.
-        if certificate_recording::active() {
-            self.shadow_certificate(context, node, &name, bindings);
+        // Every step is kept before the active checker judges the target or
+        // any step, since it stops at the first that fails.
+        if certificate_recording::active() || self.keeps_contracts() {
+            self.shadow_certificate(context, node, &name, bindings, None);
         }
         let shadow = self.shadow_relation(
             RelationSite {
@@ -95,6 +95,7 @@ impl<'unit> Checker<'_, 'unit> {
                 check_context,
                 function: Some(context.function),
                 bindings: Some(bindings),
+                iterations: None,
                 binder: None,
             },
             node,
@@ -206,14 +207,41 @@ impl<'unit> Checker<'_, 'unit> {
         ))
     }
 
-    /// Records the certificate written after the local invariant at `node`
-    /// as the new checker reads it [PRF-1, PRF-2], where a test records.
-    fn shadow_certificate(
+    /// Keeps the separation certificate written on the counted loop's
+    /// `apart` clause at `node` [PAR-3], its two iteration names read as one
+    /// iteration's binder each.
+    pub(super) fn shadow_apart_certificate(
+        &self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) {
+        let Ok(names) = self
+            .types
+            .declarations
+            .declarations_at(node, crate::DeclarationRole::ApartBinder)
+        else {
+            return;
+        };
+        let [first, second] = names.as_slice() else {
+            return;
+        };
+        self.shadow_certificate(context, node, "apart", bindings, Some([first.id(), second.id()]));
+    }
+
+    /// Keeps the certificate written after the local invariant at `node` as
+    /// the new checker reads it [PRF-1, PRF-2]: in the unit's contract table
+    /// where it is filled, and in a test's recording.
+    ///
+    /// A counted loop's separation certificate is kept the same way, where
+    /// `iterations` names its two iterations [PAR-3].
+    pub(super) fn shadow_certificate(
         &self,
         context: FunctionContext<'_, '_>,
         node: NodeId,
         name: &str,
         bindings: &HashMap<DeclarationId, LocalBinding>,
+        iterations: Option<[DeclarationId; 2]>,
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(uses) = tree.children_with(node, Production::ProofUse) else {
@@ -227,6 +255,7 @@ impl<'unit> Checker<'_, 'unit> {
             check_context: context.check_context,
             function: Some(context.function),
             bindings: Some(bindings),
+            iterations,
             binder: None,
         };
         let Ok(invariant) = tree.path(node) else {
@@ -247,11 +276,15 @@ impl<'unit> Checker<'_, 'unit> {
             });
             steps.push(written);
         }
-        certificate_recording::record_certificate(WrittenCertificate {
+        let certificate = WrittenCertificate {
             invariant: invariant.clone(),
             name: name.to_owned(),
             steps,
-        });
+        };
+        if self.keeps_contracts() {
+            self.keep_certificate(context.function.id, certificate.clone());
+        }
+        certificate_recording::record_certificate(certificate);
     }
 
     /// One `proof_use` as written: its premise formed in the local
@@ -291,26 +324,28 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok()?
                 .to_owned();
             let atoms = tree.children_with(list, Production::Atom).ok()?;
-            let values = self.form_atoms_in(site, &atoms);
+            let arguments = self.form_atoms_in(site, &atoms);
             // [PRF-2] A pending argument prevents reading the values, but
             // the first argument's declared type still selects a name.
             // Recover only its type, retaining the original PRF-1 failure.
             let lookup = |operands: &[Operand]| match operands.first() {
-                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => self.struct_of(*nominal),
+                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => {
+                    self.struct_of(*nominal).map(|declaration| (declaration, *nominal))
+                }
                 _ => None,
             };
-            let first_type = match &values {
-                Ok(operands) => lookup(operands),
+            let first_type = match &arguments {
+                Ok(operands) => lookup(&operands.values),
                 Err(FormationFailure::Pending(_)) => {
                     let context = CheckContext { pending_reads: None, ..*site.check_context };
                     let type_site = RelationSite { check_context: &context, ..site };
-                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first))
+                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first.values))
                 }
                 _ => None,
             };
             WrittenPremise::Named {
                 name,
-                values,
+                arguments,
                 lexical: self.lexical_range_fact(site, premise),
                 first_type,
             }

@@ -247,15 +247,17 @@ and a budget row by that:
 |---|---|---|
 | nothing restored | `proof-build` | `proof-build` |
 | restored, with a record of the restored directory's sources, and `3k <= n` | `proof-build-cached` | `proof-build-cached` |
-| restored, and `3k > n` or no record | `proof-build-cached-wide` | `proof-build` (`run-check.pl --row proof-build`) |
+| restored, and `3k > n` or no record | `proof-build-cached-wide` | `proof-build-cached-wide` (item 1610; `proof-build` before) |
 
 `n` is the number of module files (every `*.lean` under `proof/` outside `.lake`, without `lakefile.lean`). `k` counts
 the modules whose source differs from the record or is absent from it, with every module that imports one of them,
 directly or not, read from the `import` lines. The record is `proof/.lake/whitefoot-sources`, one line `SHA-1 PATH` for
 each module file, which a build stage that passed writes and one that failed deletes; it is saved with the directory.
-A wide build is a part of the work of a build from nothing, so the row of a build from nothing bounds it; it keeps its
-own label so that the row of `proof-build` is recomputed from builds from nothing only (`.github/recompute-time-budgets.py`
-groups by label). Lake's own `--no-build` cannot give the count: it exited 3 and named 5 to 13 modules whatever the edit
+A wide build was held to the row of a build from nothing, as a part of its work, and kept its own label so that the row
+of `proof-build` was recomputed from builds from nothing only (`.github/recompute-time-budgets.py` groups by label). Item
+1610 gave it a row of its own: builds from nothing are rare, so that row could never reach the 20 readings a class needs,
+while wide builds are the most frequent stage (402 of 503 readings in 25 hours), so a row of their own follows the model as
+it grows (`lean-stage-budgets.md`, "Lean stage readings after the model grew"). Lake's own `--no-build` cannot give the count: it exited 3 and named 5 to 13 modules whatever the edit
 (above). The threshold is a third of the modules, the owner's choice among the ways to split the row: the replayed merges and
 edits that rebuilt at most a third took 1% to 27% of their machine's build from nothing, those that rebuilt between a third
 and a half 25% to 36%, and more than half 34% to 65% (the table above), so no measured break lies at a third; the share
@@ -843,13 +845,14 @@ The first took [289.51 s](https://github.com/Ming-Research/Whitefoot/actions/run
 and the second [303.45 s](https://github.com/Ming-Research/Whitefoot/actions/runs/49094496386).
 An entry for each request would repeat the same data.
 
-A fast check now tries the exact main key, then one key for its work, runner OS,
-Lean toolchain and lakefile, then the newest compatible main entry. It saves the
-first cold or broad build only when all six stages pass. A narrow build,
-a check without a work number and a hit on the work key save nothing.
-The work entry has no commit suffix. Later edits leave that entry in place
-until GitHub evicts it. Lake still checks the current inputs and the script
-still prunes deleted modules. Formal checks read only the main namespace.
+The first work-cache policy tried the exact main key, then one key for the
+work, runner OS, Lean toolchain and lakefile, then the newest compatible main
+entry. It saved the first cold or broad build after all six stages passed.
+Later edits left that entry in place until GitHub evicted it. The
+[source-specific policy](lean-rebuilds.md#checking-source-specific-work-caches)
+allows several builds for the same work and configuration. Lake checks the
+current inputs, the script prunes deleted modules and formal checks read only
+the main namespace.
 
 To repeat the comparison, dispatch `fast.yml` twice on the same workflow revision
 with `runner=github`, `work=505`, `checks=["proof"]` and distinct call names.

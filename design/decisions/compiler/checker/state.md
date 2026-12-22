@@ -10,3 +10,7 @@ The new checker's state maps places to values over the IR's analysis phase and k
 A read differing from a written path only in integer element subscripts holds the written value where a condition on them holds, else its old value; a key or page subscript renews it.
 - rejected: the owner proposed renewing every path a write may overlap, a read at another subscript included; the owner rejected it, because one element write would lose every other element's facts, and the new checker would refuse programs the active one accepts.
 - rejected: an agent proposed asking the derivation at the write whether the subscripts differ, keeping the old value only where it proves so; the owner rejected it, because the table would wait on the derivation, and every subscripted write would need a proof even when no read uses the element.
+
+### decision run-reference-length-is-a-reference-value
+A run reference's length is a value of the reference, by its type, which no write of storage renews; a window's and a direct page read's lengths stay storage paths.
+- replaced: reading a run reference's length at the storage path it names, kept across writes only where the path ended in a range step, was on main; the architect changed it for the owner, because REF-4 and MSR-1 make the length the reference's own, no place a write changes.

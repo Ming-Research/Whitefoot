@@ -3,7 +3,8 @@
 The new checker's one derivation over the state's values: the obligations it judges beside the active checker, the bounds it records at joins, the join choices it probes, and its shortcut.
 
 ### decision new-derivation-runs-beside-the-active-checker
-The new derivation answers the fact sources' records, call requirements included, beside the active checker, deciding them under the draft's rules; its local invariants and overlaps run in tests.
+The new derivation answers the fact sources' records, local invariants and their certificates included, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
+- replaced: judging certificates on the stand-in's facts in the compiler's tests was on main; the architect changed it for the owner, because the stand-in held no range facts, so a named step's instance could not be judged and the comparison would not show the new checker's verdict.
 - replaced: The derivation judging only in the compiler's tests, through a stand-in for the fact sources, was on main; the owner changed it, because the ledger could guard only verdicts the draft's front end gives.
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
 
@@ -31,6 +32,7 @@ Only an operation row asks whether its point is contradictory before it publishe
 ### decision the-derivation-first-decides-what-connects-to-the-goal
 The new derivation first runs its own decision on the given literals connected to the goal, within the ceilings, and answers only proved from it; a setting turns it off.
 - rejected: an agent proposed porting ENT-6's AUTO and MSR-4's steps to values as written; the owner rejected it, because a second linear prover proves part of what the theory step does, with twice the code and one more Lean ground (data: `research/investigations/derivation-shortcuts/RESULTS.md`).
+- rejected: an agent proposed a difference closure before the shortcut, if it could save 1% of a build; the architect rejected it for the owner, because on Firn, Halo and Snowghost it could save at most 0.84% (data: `research/investigations/derivation-shortcuts/DOWNSTREAM.md`).
 
 ### decision near-values-only-grow
 A join's choice is near through values that only grow along a branch, compared by name, in the draft's DER-1 step 4, its Lean model and the new derivation's search alike.

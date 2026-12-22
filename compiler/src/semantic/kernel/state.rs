@@ -25,6 +25,7 @@ pub(crate) mod loops;
 mod point;
 #[cfg(test)]
 pub(crate) mod recording;
+mod references;
 pub(crate) mod rows;
 mod table;
 pub(crate) mod types;
@@ -109,6 +110,10 @@ pub(crate) struct State<'f> {
     /// The binder content of a counted loop no backedge returns to, which
     /// this state names as one iteration's value [`State::free_binder`].
     freed_binder: Option<IrValueId>,
+    /// The names of the two iterations of the counted loop last asked for
+    /// its iterations [`State::counted_loop`], which a certificate's
+    /// `Iteration` roots read.
+    iteration_names: Option<[ValueId; 2]>,
 }
 
 impl<'f> State<'f> {
@@ -139,6 +144,7 @@ impl<'f> State<'f> {
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
             freed_binder: None,
+            iteration_names: None,
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -185,7 +191,6 @@ impl<'f> State<'f> {
     }
 
     /// The blocks `block`'s terminator may go to.
-    #[cfg_attr(not(test), expect(dead_code, reason = "a certificate's fold walks a block's successors, and certificates are judged beside the active checker, and only the compiler's tests read their verdicts"))]
     pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
         self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
             graph::successors(&body.terminator)
@@ -258,6 +263,12 @@ impl<'f> State<'f> {
     /// The checked type a value is read at, where the table records one.
     pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
         self.values.ty(value)
+    }
+
+    /// A run has a length and subscriptable elements but no checked type
+    /// of its own [MSR-1].
+    pub(crate) fn is_run(&self, value: ValueId) -> bool {
+        matches!(self.values.named(value), Some(types::Named::Run(_)))
     }
 
     /// Records the checked type a value a source formed is read at.

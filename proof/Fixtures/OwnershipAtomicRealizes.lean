@@ -6,6 +6,7 @@ import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.BoundContextSchedules
 import Fixtures.LoweringWalks
+import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.WalkOrder
 
 /-!
@@ -30,8 +31,10 @@ symbol its own number, the program naming none a loop rebinds:
 - the kernel's walk of every interleaving (`firstAtomic_walk`), checked as
   its top to depth 16 (`firstAtomic_top`) and 102 subtrees
   (`OwnershipAtomicRealizesWalk1.lean` to `OwnershipAtomicRealizesWalk6.lean`)
-  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause
-  (`realizes_of_walk`, `WalkRealizes.lean`).
+  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause and,
+  by its test that every object a strand's atomic statement holds or has
+  begun on lives, `StatementObjectsLive` (`realizes_of_walk`,
+  `WalkRealizes.lean`).
 
 Every machine an execution reaches then meets the premises of the
 statements about runs (`firstAtomic_premises`), its trace free of races by
@@ -105,23 +108,23 @@ theorem cells_lawful : LawfulCells cells := by
     change (subscriptOf t).slot h c i = (subscriptOf t).slot h c k at heq
     unfold subscriptOf at heq
     by_cases hring : (row t).ring = true
-    · rw [if_pos hring] at heq
+    · rw [ite_eq_left hring] at heq
       dsimp only at heq
       rw [beq_zero_false (show i < c by omega)] at heq
       simp only [Bool.false_eq_true, ↓reduceIte] at heq
       exact ring_slot_inj (by omega) (by omega) heq
-    · rw [if_neg hring] at heq
+    · rw [ite_eq_right hring] at heq
       exact heq
   · intro t _ h c i hi
     change (subscriptOf t).slot h c i < c
     unfold subscriptOf
     by_cases hring : (row t).ring = true
-    · rw [if_pos hring]
+    · rw [ite_eq_left hring]
       dsimp only
       rw [beq_zero_false hi]
       simp only [Bool.false_eq_true, ↓reduceIte]
       exact Nat.mod_lt _ (by omega)
-    · rw [if_neg hring]
+    · rw [ite_eq_right hring]
       exact hi
   · intro t _
     exact subscriptOf_injective t
@@ -200,16 +203,33 @@ theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m 
     envFree L m = true ∧ m.record = true ∧
       realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m = true := by
   simp only [realizedTest, Bool.and_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  exact ⟨h.1.1.1, h.1.1.2, h.1.2⟩
+
+/-- The test at each machine of the walk gives `statementObjectsLiveB`. -/
+theorem realizedTest_live (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
+    statementObjectsLiveB m = true := by
+  simp only [realizedTest, Bool.and_eq_true] at h
+  exact h.2
+
+/-- The only creating node of the two bodies shares a word. This bound
+comes from the program, independently of the realization proof. -/
+theorem firstAtomic_creationTypes : firstAtomic.prog.creationTypes = ["u64"] := by
+  decide +kernel
 
 /-- The first case's transcription, lowered, realizes its program under
 every environment. -/
 theorem firstAtomic_realizes (env : Env) :
     RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
-    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
-    (realizedTest_parts firstAtomic) ?_ env
+  have checked := realizedTest_parts firstAtomic
+  simp only [firstAtomic_creationTypes] at checked
+  refine realizes_of_walk (types := fun _ => ["u64"]) firstAtomic_static rfl
+    (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful ?_
+    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk checked
+    (realizedTest_live firstAtomic) ?_ env
+  · intro _ _ _ _ created
+    rw [← firstAtomic_creationTypes]
+    exact created.declared
   -- This program supplies no positive answers, at any node.
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -247,6 +267,31 @@ theorem firstAtomic_releaseWalkOrder (env : Env) (m : Machine Pt)
 
 /-! ## Controls -/
 
+-- At the first point inside main's atomic block [SHARE-2], the analysis
+-- keeps the binding valid and the machine holds the object's state there.
+private def atomicSelection : Option (ActId × Root) := do
+  let m := (checkRunUntil firstAtomic (· == (0, 6))).machine
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  guard (m.ended.isNone && f.point == (0, 6))
+  let a ← (firstRealized {}).stateAt 0 6
+  guard (a.holders.any fun h => h.name == valueM && h.invalid.isNone)
+  let held ← m.store.root? (.binding f.act valueM)
+  let [q] ← held.targets | none
+  return (f.act, q.root)
+
+#guard atomicSelection == some (([], 0), .state ([], 0))
+
+-- ExitStackOrigins asks for accessibility of that selection.
+example (act : ActId) (o : ObjId) : ExitFacts.accessible act (.state o) := by
+  simp [ExitFacts.accessible]
+
+-- The shared state is accessible across strands, the other strand's
+-- binding of that state is not. A caller cannot reach a callee's binding.
+example : ¬ ExitFacts.accessible ([], 0) (.binding ([0], 0) valueW) ∧
+    ¬ ExitFacts.accessible ([], 0) (.binding ([], 1) valueM) := by
+  simp [ExitFacts.accessible]
+
 /-- The transcription with the further handle, at node 3 of `main`, written
 to `cell`'s binding in place of `handle`'s, which `stepRealizes` refuses
 (`controlMatches`). -/
@@ -273,10 +318,13 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
 
 #standard_axioms_only OwnFixture.cells_lawful OwnFixture.insOf_eq OwnFixture.firstAtomic_static
   OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
-  OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_realizes OwnFixture.firstAtomic_premises
+  OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_creationTypes OwnFixture.firstAtomic_realizes
+  OwnFixture.firstAtomic_premises
   OwnFixture.firstAtomic_releaseWalkOrder OwnFixture.firstAtomic_top OwnFixture.firstAtomic_subtrees
-  OwnFixture.subtreesFrom_end Kernel.realizes_of_walk Kernel.runPremises_of_walk
+  OwnFixture.subtreesFrom_end OwnFixture.realizedTest_parts OwnFixture.realizedTest_live
+  Kernel.realizes_of_walk Kernel.runPremises_of_walk
   Kernel.capturesKept_const Kernel.stepClause_of_walk Kernel.nodeAtIns_eq Kernel.stepRealizes_eq_at
-  Kernel.walk_of_split Kernel.walk_of_split_at
+  Kernel.walk_of_split Kernel.walk_of_split_at Kernel.statementObjectsLive_of_walk
+  Kernel.statementObjectsLiveB_iff Kernel.terminate_objects
 
 end OwnFixture
