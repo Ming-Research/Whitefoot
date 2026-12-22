@@ -7887,22 +7887,28 @@ binding recursion and its proofs and leave two resolutions to prove equal.
 A type whose shape reads and whose
 argument list does not is unreadable without a report of its own, because
 FN-3 and FN-2 report at the argument.
-Two judgments read the shape where the full type does not read. TYPE-8
+Four judgments read the shape where the full type does not read. TYPE-8
 judges the written form of a type (`formTy`), and `itemKinds` gives the kinds
-of the positions an item fills. Neither depends on what a function argument
-names. `argumentKinds` collects those kinds for a written list, and every
+of the positions an item fills. FN-2's bounds and PROG-5 are described below.
+None of them depends on what an unresolved function argument names. `argumentKinds` collects those kinds for a written list, and every
 comparison of a list with a header reads it: FN-2 condition 1 at a type, a
 call and a binding entry, FN-3 condition 3 at a binding and condition 6 at a
 function argument, TYPE-5 condition 6 at a construction, in a body or in a
 const item, and OP-7's written arity. A binding's entries are then compared
 with its interface (conditions 4 and 5) also where its application does not
-read in full. What needs the arguments themselves, such as FN-2 condition 2
-and FN-4, waits for the full expansion (`expandArgs`).
+read in full. FN-2 condition 2 judges each argument at its
+position (`judgedArgs`), a type that does not read in full by its shape, since no capability depends on a function argument. PROG-5 reads
+every type a written item writes, those inside a function argument
+included, and takes the same shape (`writtenParts`). FN-4 needs the
+arguments themselves: it resolves each function of the list before it fills
+the formal's signature (`formalAt`), because a signature can name an
+earlier function parameter.
 Without the shape a field `Run<Tag<fn missing>>` would lose its TYPE-8 report
 and `Cover<Tag<fn missing>, u8>` its FN-2 report, and a call, a construction
 or a binding with the same list its own. Guards of
-`Fixtures/NominalFunctions.lean` hold each of them. No typed record,
-substitution, key, layout or instance check takes a type from a shape.
+`Fixtures/NominalFunctions.lean` hold each of them. No value's type,
+substitution, key, layout or instance check takes a type from a shape. The
+view's list of written types does, and only PROG-5 reads it.
 
 The sections above that report a run or a commit from before #1284 use the
 names of that time: `elabItems`, `bindingItems` and `bindingStep` in
