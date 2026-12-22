@@ -1,0 +1,29 @@
+fn compare(first: u8, second: u8) -> outcome: Result<u8, u8> pure contract {
+  ensures when Ok(value: kept): first < second;
+} {
+  if first < second {
+    return Ok<u8, u8>(value: first);
+  }
+  return Err<u8, u8>(error: second);
+}
+
+fn gap(first: u8, second: u8, moved: u8) -> d: u8 pure contract {
+  requires first >= 2_u8;
+  requires second <= 9_u8;
+} {
+  doc "compare states x < y only where its result holds Ok; the if lowers x and raises y, which keeps the comparison where it held and gives it nowhere else, so y - x is not derived.";
+  let x = first;
+  let y = second;
+  let outcome = compare(first: x, second: y);
+  if moved == 1_u8 {
+    set x = 1_u8;
+    set y = 9_u8;
+  }
+  let d = y - x;
+  return d;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let d = gap(first: 8_u8, second: 5_u8, moved: 0_u8);
+  return std::process::exit_status(code: d);
+}
