@@ -369,7 +369,7 @@ def formedParts (L : Lowered) : List Bool :=
 
 /-! ## The holding a stack accounts for (`AtomicStackHolds`)
 
-An executable reading of the open statement `AtomicStackHolds` over every
+An executable reading of the statement `AtomicStackHolds` over every
 interleaving: each stack's labels account for its strand's holding, a waiting
 guard holds nothing, and no two strands hold one object. The fixtures'
 lowering maps each point to itself (`nodeOf`). -/
