@@ -70,13 +70,7 @@ theorem child_exists {q : Place} {hp tag} {ps : Parts} {i : Nat} (pq : s.placeEx
     · have e : n = q.path.length := by omega
       rw [e, List.take_left' rfl]
       simp [Store.holds, hg']
-  · show (match (q.path ++ [i]).getLast? with
-      | none => true
-      | some i =>
-        match s.get? ⟨q.root, (q.path ++ [i]).dropLast⟩ with
-        | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
-        | _ => false) = true
-    simp [hg', lt]
+  · simp [Place.below, hg', lt]
 
 /-- A field a fitting value has a type for is one of its parts. -/
 theorem field_exists {q : Place} {t : Ty} {v : Owned} {L : List Place} {i : Nat}

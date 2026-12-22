@@ -143,8 +143,8 @@ private def leavesAt (L : Lowered) (pt : Pt) : Option Bool := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
   return stepLeaves c L.prog Sym.own m.store f.act (stepStoreBefore L m) a node store es ctl
 
-/-- At the first step at `pt`: whether each initialization, assignment and
-creation writes the value its source gives (`writesMatchSources`), and the
+/-- At the first step at `pt`: whether each write leaves the value its
+event gives it (`writesMatchSources`), and the
 value of each of realization's fit clauses, by name. -/
 def writesAndFits (L : Lowered) (pt : Pt) : Option (Bool × List (String × Bool)) := do
   let (m, f, .ok store es ctl) ← stepAt L pt | none
@@ -836,9 +836,11 @@ def retMisfit : Lowered :=
 #guard fitAloneRefuses retMisfit (1, 0) "retFits"
 
 /-- `x` and `y` exchanged, then `x = seven()` over the live word `x`, the
-exchange's row writing `x` a record of no parts: no initialization or
-assignment writes it, so only the clause on a pending destination's shape
-(`pendingFit`) refuses the step, `fitsAfter` exempting the destination. -/
+exchange's row writing `x` a record of no parts. The exchange owes `x` the
+value it read at `y` (`evWrites`), so `writesMatchSources` refuses the step;
+the clause on a pending destination's shape (`pendingFit`) refuses it too,
+and is the only fit clause that does, `fitsAfter` exempting the
+destination. -/
 def pendingMisfit : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own), ("y", "u64", .own)],
@@ -855,8 +857,9 @@ def pendingMisfit : Lowered :=
 
 #guard premisesHold pendingMisfit
 #eval expectEq "pendingMisfit's first unrealized step" (firstUnrealized pendingMisfit)
-  (some "function 0 node 1: what it leaves")
-#guard fitAloneRefuses pendingMisfit (0, 1) "pendingFit"
+  (some "function 0 node 1: what it writes")
+#guard writesAndFits pendingMisfit (0, 1) ==
+  some (false, [("fitsAfter", true), ("pendingFit", false), ("retFits", true), ("openStateFit", true)])
 #guard realizedThroughout (checkRun { pendingMisfit with patch := [] })
 
 /-! ## An owned argument of another shape than its parameter's type
@@ -2972,8 +2975,10 @@ scope exit ended them, so no clause reads `left`. The entry's step releases
 the transfer, `left` is live and holds no `Box<u64>`: the frame does not
 agree. What a step leaves now includes that after a transfer each value
 parameter holds a value of its type and each reference parameter the
-reference its argument temporary held (`transferLeaves`), so the transfer's
-step is the first not to realize its node. -/
+reference its argument temporary held (`transferLeaves`), and what it writes
+that a value parameter receives what its temporary held (`evWrites`), which
+is checked first, so the transfer's step is the first not to realize its
+node. -/
 
 /-- `main` calls `f(true, box)`; `f` releases `left` and, while `more`
 holds, transfers to `f(false, box)`. -/
@@ -3006,7 +3011,7 @@ def misfitTransfer : Lowered :=
 #eval expectEq "releasingTransfer's run"
   ((checkRun releasingTransfer).findings, (checkRun releasingTransfer).exit) ([], some 0)
 #eval expectEq "misfitTransfer's first unrealized step" (firstUnrealized misfitTransfer)
-  (some "function 1 node 3: what it leaves")
+  (some "function 1 node 3: what it writes")
 #eval expectEq "misfitTransfer's frames that do not agree" ((checkRun misfitTransfer).of "FrameAgrees")
   ["function 1 node 0"]
 
@@ -6372,8 +6377,8 @@ private def displacedUndeclared : Lowered :=
   (true, [(0, 0)], true, true)
 
 -- The initialization writes a box where its source is the word 1, which
--- realization refuses at that step (`writesMatchSources`); `pendingMisfit`
--- is the instance only the pending destination's fit refuses.
+-- realization refuses at that step (`writesMatchSources`); in `pendingMisfit`
+-- an exchange writes the misfit instead.
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
   (some "function 0 node 0: what it writes")
 

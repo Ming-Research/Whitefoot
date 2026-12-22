@@ -303,7 +303,7 @@ theorem replay (law : LawfulCells tc) (ss : List (StepR Ty)) {z y : Sel}
 
 /-! ## What the physical edit preserves -/
 
-private theorem below_of_covers {p q : Place} (h : q.covers p = true) :
+theorem below_of_covers {p q : Place} (h : q.covers p = true) :
     ∃ tail, p = q.below tail := by
   obtain ⟨hr, tail, hp⟩ := ov_covers_iff.mp h
   refine ⟨tail, ?_⟩
@@ -323,7 +323,7 @@ private theorem strict_below {q p : Place} {l : Path} (eq : p = q.below l) (hn :
   | nil => contradiction
   | cons j l => simp only [List.length_cons]; omega
 
-private theorem put_at_uncovered {p q : Place} {w : Option Held}
+theorem put_at_uncovered {p q : Place} {w : Option Held}
     (put : s.put p w = some u) (safe : p.covers q = false) :
     u.get? q = s.get? q ∨ ∃ v v' tail x,
       s.get? q = some (.owned v) ∧ u.get? q = some (.owned v') ∧
@@ -356,7 +356,7 @@ private theorem put_at_uncovered {p q : Place} {w : Option Held}
     simp [Place.overlaps, safe, hf]
 
 /-- A proper subpath edit rebuilds its aggregate parents with the same tag. -/
-private theorem partTy_setAt {v v' : Owned} {l : Path} {w : Option Owned}
+theorem partTy_setAt {v v' : Owned} {l : Path} {w : Option Owned}
     (hn : l ≠ []) (h : v.setAt l w = some v') (t : Ty) (i : Nat) :
     partTy tc t v' i = partTy tc t v i := by
   cases l with
@@ -398,7 +398,7 @@ private theorem partAt_put {p q : Place} {w : Option Held} (put : s.put p w = so
 
 /-- A terminal position can itself be rewritten or cleared. Its type
 reads only the parents on the address. -/
-private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = some u)
+theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = some u)
     (safe : p.covers dest = true → dest.path.length ≤ p.path.length) :
     ∀ (l : Path) (q : Place) (t : Ty), dest = q.below l → route tc u q t l = route tc s q t l
   | [], _, _, _ => rfl
@@ -447,7 +447,7 @@ private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = 
           · simp [h]
 termination_by l => l.length
 
-private theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
     (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
     addressTy tc u rt q = addressTy tc s rt q := by
   unfold addressTy

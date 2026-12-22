@@ -928,7 +928,8 @@ has the drop property [WAIT-3]. Whether the callee may wait [WAIT-1] is
 part L6's. What an initialization, an assignment or a creation writes is a
 value of its destination's declared type (`srcTyped`) [TYPE-5, SET-1,
 EXEC-2], where the destination has one: a declared binding, or a place whose
-root and steps give a type. That an initialization's binding is declared and
+root and steps give a type; realization checks that the row writes that
+value, and what the other events write (`evWrites`). That an initialization's binding is declared and
 of own mode is its node's form (`nodeFormed`); a place rooted at an object's
 state has no type here, and a statement's state is written only within the
 statement, through its binding. -/
@@ -2454,7 +2455,8 @@ def holdsFitExcept (tc : TypeCells Ty) (store : Store) (t : Ty) (q : Place) (hol
 parameter holds what the transfer passes it [FN-10]: a value parameter a
 value of its declared type's shape (`holdsFitExcept`, with no place exempt),
 and a reference parameter the reference its argument temporary held in the
-store `st` before the step. The state after the transfer's node holds no
+store `st` before the step. That a value parameter holds what its temporary
+held is `writesMatchSources`'. The state after the transfer's node holds no
 parameter live, so `fitsAfter` reads none of them. -/
 def transferLeaves (c : Ctx Ty) (st store : Store) (act : ActId) (evs : List (Ev Ty)) : Bool :=
   match evs.getLast? with
@@ -2656,23 +2658,35 @@ def openStateFit {P : Type} (c : Ctx Ty) (entry after : Store) (act : ActId)
       holdsFitExcept c.tc after t q holes
     | _, _ => false
 
-/-- The values a source's operands give, in order: a literal's own value,
-and a use's value as the step's access to its place found it, in the store
-just before that access, the operand's last [EXEC-5]. `n` counts the
-accesses the row made before the first operand's, each operand's judged in
+/-- What the access at index `n` of the row found at its place: the value
+there in the store just before it. -/
+def foundAt (before : Nat → Option Store) (accs : List Access) (n : Nat) : Option Held := do
+  let a ← accs[n]?
+  let s ← before n
+  s.get? a.place
+
+/-- What the access at index `n` of the row left at its place: the value
+there in the store just after it. -/
+def leftAt (before : Nat → Option Store) (accs : List Access) (n : Nat) : Option Held := do
+  let a ← accs[n]?
+  let s ← before (n + 1)
+  s.get? a.place
+
+/-- The value an operand gives: a literal's own value, and a use's value as
+the step's access to its place found it, the operand's last access [EXEC-5].
+`n` counts the accesses the row made before the operand's, each judged in
 the event's state `st`, as `evAccesses` judges them. -/
+def leafValue (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) (n : Nat) :
+    Leaf Ty → Option Held
+  | .lit v => some (.owned v)
+  | .use p m => foundAt before accs (n + (leafAccesses c st (.use p m)).length - 1)
+
+/-- The values a source's operands give, in order (`leafValue`). -/
 def leafValues (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) :
     Nat → List (Leaf Ty) → List (Option Held)
   | _, [] => []
   | n, l :: ls =>
-    let k := (leafAccesses c st l).length
-    let v : Option Held := match l with
-      | .lit v => some (.owned v)
-      | .use .. => do
-        let a ← accs[n + k - 1]?
-        let s ← before (n + k - 1)
-        s.get? a.place
-    v :: leafValues c st before accs (n + k) ls
+    leafValue c st before accs n l :: leafValues c st before accs (n + (leafAccesses c st l).length) ls
 
 /-- Whether `w` is the value source `s` gives from its operands' values
 `vs` [SET-1, EXEC-1]: an operand's own value; an aggregate of the operands'
@@ -2694,30 +2708,148 @@ def srcGives (tc : TypeCells Ty) (s : Src Ty) (vs : List (Option Held)) (w : Hel
     | .owned v => fitsTy tc t v
     | _ => false
 
-/-- Whether each initialization, assignment and creation of a node writes
-the value its source gives (`srcGives`) [SET-1, EXEC-2]: the value at the
-place of the event's last access, its write, in the store just after it, or
-the value the step's control creates its object with. Each event's accesses
-are those `evAccesses` gives in the state its predecessors leave, counted
-from the event at index `k` and the access `n`. -/
+/-- The check that judges the reference a write leaves in its binding. Each
+compares the reference itself, its targets and base, with what the node
+forms or passes. -/
+inductive RefCheck where
+  /-- A binding the node forms (`refBindsMatch`, `boundRefsHeld`). -/
+  | bound
+  /-- A self-tail call's argument temporary (`tailArgsHeld`). -/
+  | tailArg
+  /-- A reference parameter a transfer writes (`transferLeaves`). -/
+  | param
+  /-- The binding that keeps such a parameter's entry target (`entryHeld`). -/
+  | entry
+
+/-- What a write of an event leaves at its place: the value a source gives
+from its operands' values (`srcGives`); a value the step's code does not
+choose, `none` where the row found none; or a reference, which the check
+named judges. -/
+inductive Written (Ty : Type) where
+  | source (s : Src Ty) (vs : List (Option Held))
+  | value (h : Option Held)
+  | reference (check : RefCheck)
+
+/-- Whether a write that left `h` at its place left what `Written` says. -/
+def Written.leaves (tc : TypeCells Ty) (h : Option Held) : Written Ty → Bool
+  | .source s vs => h.any (srcGives tc s vs)
+  | .value v => v.isSome && h == v
+  | .reference _ => true
+
+/-- Part `i` of the owned value an operand gave. -/
+def heldPart (h : Option Held) (i : Nat) : Option Held :=
+  match h with
+  | some (.owned v) => (v.at? [i]).map .owned
+  | _ => none
+
+/-- The value one below the integer the length read found, of its width and
+sign [OP-10]. -/
+def heldPred : Option Held → Option Held
+  | some (.owned (.int k s v)) => some (.owned (.int k s (v - 1)))
+  | _ => none
+
+/-- What a self-tail call writes into its argument temporaries [FN-10]: an
+owned argument's value (`leafValue`), and a reference. -/
+def argWrites (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) :
+    Nat → List (Arg Ty) → List (Written Ty)
+  | _, [] => []
+  | n, .own l :: as =>
+    .value (leafValue c st before accs n l) :: argWrites c st before accs (n + (leafAccesses c st l).length) as
+  | n, .ref p :: as =>
+    .reference .tailArg :: argWrites c st before accs (n + (resolveAccesses c st p).length) as
+
+/-- What a transfer writes for the parameters `is` [FN-10]: into an owned one
+what the consumption of its argument temporary just before found, and into a
+reference one and the binding of its entry target a reference. -/
+def transferWrites (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+    Nat → List Nat → List (Written Ty)
+  | _, [] => []
+  | n, i :: is =>
+    match c.body.params[i]? with
+    | some (_, _, .ref) => .reference .param :: .reference .entry :: transferWrites c before accs (n + 3) is
+    | some (_, _, .own) | none => .value (foundAt before accs n) :: transferWrites c before accs (n + 2) is
+
+/-- What each write of an event leaves at its place, one entry for each
+access of `evAccesses` that writes, in order (`evWrites_length`), the event
+being its node's at index `k`, judged in the state `st`, and the row having
+made `n` accesses before it. An initialization and an assignment write their
+source's value [SET-1, EXEC-2], an assignment that displaces a value first
+the one it read there [WIN-4]; an exchange each operand's value at the other
+[OP-11]; an end take the length less one and, at its binding, what its
+consumption found [OP-10]; an owned selection and a destructuring each part
+of their operand that a binder names or `..` covers [OWN-13]; a self-tail
+call its arguments and a transfer what they hold [FN-10]. The binding of a
+formation, a selection through a reference and an atomic statement's begin
+holds a reference. The other events write nothing in their row: the value a
+control writes later is the control's (`Control.pendingDest`). -/
+def evWrites (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) (k n : Nat)
+    (e : Ev Ty) : List (Written Ty) :=
+  let stop := n + (evAccesses c st k e).length
+  let parts := fun (l : Leaf Ty) (bs : List (String × Nat)) (cov : List Nat) =>
+    let part := fun i => Written.value (heldPart (leafValue c st before accs n l) i)
+    bs.map (fun (_, i) => part i) ++ (if l.consumes then cov.map part else [])
+  match e with
+  | .init _ s => [.source s (leafValues c st before accs n s.leaves)]
+  | .assign p s =>
+    let old := match targetJudgment c (useLeaves c st s.leaves).1 p with
+      | .displaces => [.value (foundAt before accs (stop - 3))]
+      | _ => []
+    old ++ [.source s (leafValues c st before accs n s.leaves)]
+  | .swap _ _ => [.value (foundAt before accs (stop - 3)), .value (foundAt before accs (stop - 4))]
+  | .pop _ _ => [.value (heldPred (foundAt before accs (stop - 6))), .value (foundAt before accs (stop - 3))]
+  | .select l _ bs cov => parts l bs cov
+  | .destructure l bs cov => parts l bs cov
+  | .call _ args _ _ tail => if tail then argWrites c st before accs n args else []
+  | .transfer _ m => transferWrites c before accs n (List.range m)
+  | .formRef _ _ => [.reference .bound]
+  | .formRange _ b _ _ => if (c.body.placeTy c.tc b).isSome then [.reference .bound] else []
+  | .selectRef _ _ bs => bs.map fun _ => .reference .bound
+  | .atomicBegin _ _ _ => [.reference .bound]
+  | .update _ _ _ _ | .read _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
+  | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .handle _ _ | .atomicEnd _ => []
+
+/-- Whether each writing access among `sas`, the first at index `n` of the
+row, left what its entry of `ws` says, with one entry for each. -/
+def writesHeld (tc : TypeCells Ty) (before : Nat → Option Store) (accs : List Access) :
+    Nat → List (SAccess Ty) → List (Written Ty) → Bool
+  | _, [], ws => ws.isEmpty
+  | n, sa :: sas, ws =>
+    if sa.kind == .write then
+      match ws with
+      | [] => false
+      | w :: ws => w.leaves tc (leftAt before accs n) && writesHeld tc before accs (n + 1) sas ws
+    else writesHeld tc before accs (n + 1) sas ws
+
+/-- Whether an owned selection's operand is an aggregate of the variant the
+event names, whether or not the arm binds a field: the branch that enters
+the arm tested that variant [OWN-13, TYPE-8]. -/
+def variantHeld (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) (n : Nat) :
+    Ev Ty → Bool
+  | .select l v _ _ =>
+    match leafValue c st before accs n l with
+    | some (.owned (.agg _ tag _)) => tag == v
+    | _ => false
+  | _ => true
+
+/-- Whether each access of a node that writes leaves at its place, in the
+store just after it, what `evWrites` says of it, each owned selection's
+operand holds its variant (`variantHeld`), and a creation's control creates
+the object with its source's value (`srcGives`). Each event's accesses are
+those `evAccesses` gives in the state its predecessors leave, counted from
+the event at index `k` and the access `n`. -/
 def writesMatchSourcesFrom {P : Type} (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access)
     (ctl : Control P) : Nat → Nat → AState Ty → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | k, n, st, e :: es =>
-    let len := (evAccesses c st k e).length
-    let gives := fun (s : Src Ty) (w : Held) => srcGives c.tc s (leafValues c st before accs n s.leaves) w
-    let written : Option Held := do
-      let a ← accs[n + len - 1]?
-      let s ← before (n + len)
-      s.get? a.place
-    let ok := match e with
-      | .init _ s | .assign _ s => written.any (gives s)
+    let created := match e with
       | .share _ s _ =>
         match ctl with
-        | .create _ _ v _ _ => gives s (.owned v)
+        | .create _ _ v _ _ => srcGives c.tc s (leafValues c st before accs n s.leaves) (.owned v)
         | _ => false
       | _ => true
-    ok && writesMatchSourcesFrom c before accs ctl (k + 1) (n + len) (evStep c st e).1 es
+    created && variantHeld c st before accs n e &&
+      writesHeld c.tc before accs n (evAccesses c st k e) (evWrites c st before accs k n e) &&
+      writesMatchSourcesFrom c before accs ctl (k + 1) (n + (evAccesses c st k e).length) (evStep c st e).1 es
 
 /-- `writesMatchSourcesFrom` over a node's events from the first, in the
 state on entry to the node. -/
@@ -2736,8 +2868,8 @@ temporary held and each reference parameter's entry target with it
 are of their types' shapes (`openStateFit`, `callArgsMatch`, `fitsAfter`, `pendingFit`, `retFits`), judged
 against the state after the node's events, and a self-tail call's argument
 temporaries hold what its reference arguments' places name
-(`tailArgsHeld`), and each initialization, assignment and creation writes the
-value its source gives (`writesMatchSources`). A step whose node makes no self-tail call leaves no
+(`tailArgsHeld`), and each access that writes leaves the value its event
+gives it (`writesMatchSources`). A step whose node makes no self-tail call leaves no
 reference prepared for one (`noPreparedRefs`): a self-tail call's node goes
 on at its transfer alone [FN-10], which hands the temporaries to the
 parameters, so no other step, a suspending call's included, runs while one

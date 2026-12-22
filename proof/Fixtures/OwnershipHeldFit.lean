@@ -1003,11 +1003,13 @@ private def liveOnEntry (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
 
 /-! ### What an exchange, an end take and a destructuring write (#1637)
 
-`writesMatchSources` compares the value an initialization, an assignment or a
-creation writes with its source. An exchange, an end take and a destructuring
-write values too: what they read. In each program below the typed node is
-patched so that its code writes a value of another shape, which a later
-assignment of the node replaces. -/
+`writesMatchSources` compares every value a step writes with what its event
+gives it (`evWrites`). An exchange, an end take and a destructuring write
+values they read. In each program below the typed node is patched so that its
+code writes a value of another shape, which a later assignment of the node
+replaces: no check of what the step leaves reads it, and the boundary between
+the two events is not shaped (`BoundaryShaped`). The unpatched twins realize
+their nodes. -/
 
 /-- `x` and `y` exchanged, `r = &x.0`, then `x = Outer(Inner(5), 6)`; the
 code writes `x` a record of no parts at the exchange. -/
@@ -1060,11 +1062,20 @@ def destructureByCode (patched : Bool) : Lowered :=
   ([exchangeByCode, takeByCode, destructureByCode].flatMap fun L => [false, true].map fun k =>
     let r := checkRun (L k)
     (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
-  [(true, none, some 0, []),
-   (true, none, some 0, [("BoundaryShaped", "function 0 node 1: boundary 1"),
-     ("BoundaryShaped", "function 0 node 1: boundary 2"), ("RowFormedPlacesPresent", "function 0 node 1: r")]),
-   (true, none, some 0, []), (true, none, some 0, [("BoundaryShaped", "function 0 node 1: boundary 1")]),
-   (true, none, some 0, []), (true, none, some 0, [("BoundaryShaped", "function 0 node 1: boundary 1")])]
+  ((List.replicate 3 [(true, none, some 0, []),
+    (true, some "function 0 node 1: what it writes", some 0, [])]).flatten)
+
+/-- `takeByCode`'s program with the take's code leaving the length `2`. -/
+def takeKeepsLength : Lowered :=
+  { takeByCode false with
+    patch := [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "v", [0], .owned w => if w == u 1 then .owned (u 2) else h
+      | _, _, _ => h) id)] }
+
+#eval expectEq "a take whose code leaves the length as it was: premises, first unrealized step"
+  (premisesHold takeKeepsLength, firstUnrealized takeKeepsLength)
+  (true, some "function 0 node 1: what it writes")
 
 /-! ### What a node writes into its temporaries (#1637)
 
@@ -1114,29 +1125,43 @@ def transferredByCode (patched : Bool) : Lowered :=
   { releasingTransfer with
     patch := if patched then [((1, 3), otherBoxAt "left" (boxed (u 3)))] else [] }
 
-/-- An owned selection of variant 0 of an `Either` that holds `v`, binding
-its field where `variant` names it. -/
-def selectedByCode (variant : Nat) (v : Owned) : Lowered :=
+/-- An owned selection of variant `variant` of an `Either` that holds `v`,
+its arm covering the field with `..`, or binding it as `w` where `bound`. -/
+def selectedByCode (variant : Nat) (v : Owned) (bound : Bool := false) : Lowered :=
   { prog := [{
       locals := [("e", "Either", .own), ("w", if variant == 0 then "Slots<u8>" else "u64", .own)],
       nodes := [
         nd [.init "e" (.leaf (lit v))] [1],
-        nd [.select (mv (B "e")) variant [("w", 0)] [], .scopeExit []] [2],
-        nd [.scopeExit [["e", "w"]]] [3],
+        nd [.select (mv (B "e")) variant (if bound then [("w", 0)] else []) (if bound then [] else [0]),
+            .scopeExit []] [2],
+        nd [.scopeExit [if bound then ["e", "w"] else ["e"]]] [3],
         nd [retStatus 0] []] }] }
+
+/-- The arm that binds the word 7, its code writing 8 into the binder. -/
+def binderByCode : Lowered :=
+  { selectedByCode 1 eitherWord true with
+    patch := [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "w", [], .owned w => if w == u 7 then .owned (u 8) else h
+      | _, _, _ => h) id)] }
 
 #eval expectEq "values a node writes into its temporaries: premises, first unrealized step, exit, findings"
   ([displacedByCode, coveredByCode, preparedByCode, transferredByCode].flatMap fun L => [false, true].map fun k =>
     let r := checkRun (L k)
     (premisesHold (L k), firstUnrealized (L k), r.exit, r.rowStatements))
-  [(true, none, some 0, []), (true, none, some 0, []),
-   (true, none, some 0, []), (true, none, some 0, []),
-   (true, none, some 0, []), (true, none, some 0, []),
-   (true, none, some 0, []), (true, none, some 0, [])]
+  [(true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 0 node 1: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 1 node 2: what it writes", some 0, []),
+   (true, none, some 0, []), (true, some "function 1 node 3: what it writes", some 0, [])]
 
+-- An arm that binds nothing writes the part it covers, which no check of
+-- what the step leaves reads, so only the operand's tag tells the variant.
 #eval expectEq "an owned selection of the variant the value holds, and of another: premises, first unrealized step"
-  ([(0, eitherWindow), (0, eitherWord), (1, eitherWord), (1, eitherWindow)].map fun (k, v) =>
-    (premisesHold (selectedByCode k v), firstUnrealized (selectedByCode k v)))
-  [(true, none), (true, none), (true, none), (true, none)]
+  ([(0, eitherWindow), (1, eitherWord), (0, eitherWord), (1, eitherWindow)].flatMap fun (k, v) =>
+    [false, true].map fun bound => (premisesHold (selectedByCode k v bound), firstUnrealized (selectedByCode k v bound)))
+  (List.replicate 4 (true, none) ++ List.replicate 4 (true, some "function 0 node 1: what it writes"))
+
+#eval expectEq "an arm whose code writes another word into its binder: premises, first unrealized step"
+  (premisesHold binderByCode, firstUnrealized binderByCode) (true, some "function 0 node 1: what it writes")
 
 end OwnCounter
