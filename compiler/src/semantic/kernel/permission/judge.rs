@@ -16,10 +16,11 @@
 //! among them where the state holds them; two adjacent statements' accesses
 //! are judged with the facts before the first alone, which grants less than
 //! [PAR-1] allows. A loop whose certificate holds needs no judgment of its
-//! pairs [PAR-3]. Two iterations' values are named once per iteration, so a value of the loop is never the same in both. Nor is a
-//! value of a loop inside one of two adjacent statements that both name: that
-//! statement's accesses are every iteration's, and the other statement reads
-//! the last one's.
+//! pairs [PAR-3]. Two iterations' values are named once per iteration, so a
+//! value of the loop is never the same in both. Nor is a value of a loop
+//! inside one of two adjacent statements that both name: that statement's
+//! accesses are every iteration's, and the other statement reads the last
+//! one's.
 
 use std::collections::{HashMap, HashSet};
 
