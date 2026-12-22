@@ -58,6 +58,7 @@ import Fixtures.RenderLexChecks
 import Fixtures.Rows
 import Fixtures.RowsRealized
 import Fixtures.Invariants
+import Fixtures.CarriedLimit
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Lowering
