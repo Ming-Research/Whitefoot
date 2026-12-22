@@ -4437,7 +4437,7 @@ example (direct : Bool) : ¬ bindsRange direct passed passed [] := by
   contradiction
 
 example : EntryArrival cx lookupSig receiving := by
-  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
+  refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_⟩
   · intro x ty isRef h
     have eq : (x, ty, isRef) = ("p", refTy, true) := List.mem_singleton.mp h
     obtain ⟨rfl, rest⟩ := Prod.mk.inj eq
@@ -4453,6 +4453,8 @@ example : EntryArrival cx lookupSig receiving := by
     exact False.elim (List.not_mem_nil hs)
   · intro x c hc
     exact False.elim (List.not_mem_nil hc)
+  · intro u hu
+    exact False.elim (List.not_mem_nil hu)
 
 example (direct : Bool) :
     ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1)
@@ -7330,5 +7332,180 @@ def aRh : ArrivalAt cx := { aR with history := [] }
 #guard !untouchedB cx stN vR aR aRh
 
 end OtherStrandWrites
+
+/-! ## EntryCovered: a range parameter's invariant read through its binder
+
+REL-3 gives a parameter's referent's type invariant as a requirement. The
+entry state requested the reads of the invariant with its binder replaced by
+the parameter's referent, `p^.len`, and then added the clause with the binder
+mapped to the value `valuesFor` gave that referent. For a range parameter
+whose requested reads are all lengths, that value is the capture itself, so
+the fact reads the length of the passed range, while `InvariantsAtEntry`
+asked the invariant of the content at the referent's root, the whole array.
+Here the invariant is `2 <= w.len`, the array holds two elements and the
+range passes one: that premise held and the fact did not. The entry state now
+adds the clause with its binder replaced by the referent, as a requirement,
+and `InvariantsAtEntry` asks that clause in the entry frame: it reads the
+passed range's length, so the arrival passing one element is not an entry
+arrival, and the one passing both is covered. -/
+
+namespace RangeInvariant
+
+/-- `[u64]` carries the one invariant `long`. -/
+def carriesR : T → List String
+  | .arr (.int 64 false) => ["long"]
+  | _ => []
+
+/-- The probes' relations, with `carriesR`. -/
+def relR : RelSetting := { RelProbe.setting with carries := carriesR }
+
+def cxR : StateSetting :=
+  { toRelSetting := relR
+    truth := T.bool
+    rangeCells := some arrayCells
+    projectionTy := projectionType
+    measurePath := tMeasurePath
+    typed := cxTyped
+    range := tRange
+    rowCmp := tRowCmp
+    rowTruth := fun _ => none
+    rowFacts := fun _ _ _ => []
+    apply := tApply
+    measureFacts := fun _ _ _ _ => []
+    constBounds := fun _ => none
+    rowPaths := fun _ _ => []
+    rowWrites := tRowWrites
+    component := fun f => [f]
+    carriedClause := fun _ => ("w", .rel (.cmp .le (lit 2) (len (n "w"))))
+    theoryContra := fun _ => false
+    theorySup := fun _ _ => none }
+
+def refTy : T := T.ref (T.arr u64)
+
+def sigR : EntrySig cxR :=
+  { fn := "f", params := [("p", refTy, true)], ranges := [("p", .contiguous)],
+    ctx := { params := [("p", refTy)] },
+    contract := { params := ["p"], result := "out", requires := [], ensures := [] } }
+
+def st : State cxR := stateAtEntry cxR sigR
+
+def slot (i : Nat) : Place := ⟨rootOf "xs", [Layout.slots, i]⟩
+
+/-- The arrival passing the elements `es` of the two-element array `xs`. -/
+def arrival (es : List Place) : ArrivalAt cxR :=
+  { store := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs") es)],
+    entry := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs") es)],
+    history := [rootOf "p"],
+    place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
+
+def witnessR (es : List Place) : SValuation :=
+  let a := arrival es
+  { base := fun x => if x == "entry p^" then some (projectRange a.store es) else none,
+    own := fun x => if x == "&p" then some (.range (pl "xs") es) else none,
+    took := a.took, place := a.place }
+
+def probsR (es : List Place) : List String :=
+  (checkCovers cxR st (arrival es) (witnessR es) (fun _ => "")).problems
+
+/-- `InvariantsAtEntry`'s frame: the binder holds what the referent's root holds. -/
+def binderHolds (es : List Place) : Bool :=
+  let a := arrival es
+  match a.store.get? (pl "xs") with
+  | some h => decideStated relR
+      { entry := a.entry, now := a.store, history := a.history,
+        roots := [{ name := "w", root := (pl "xs").root, held := h, ty := T.arr u64 }] }
+      (cxR.carriedClause "long").2
+  | none => false
+
+#guard (invariantPositions cxR.toRelSetting sigR.ctx).length == 1
+#guard st.facts.any (·.id == "entry invariant 0")
+/-- The corrected premise: the clause over the referent in the entry frame. -/
+def premise (es : List Place) : Bool :=
+  decideStated relR (entryFrame cxR sigR (arrival es))
+    ((cxR.carriedClause "long").2.substMany [("w", .deref (.name "p"))])
+
+#guard binderHolds [slot 1] && !premise [slot 1]
+#guard !((probsR [slot 1]).any (·.startsWith "the root"))
+#guard (probsR [slot 1]).any (·.startsWith "the fact")
+#guard premise [slot 0, slot 1]
+#guard (probsR [slot 0, slot 1]).isEmpty
+
+end RangeInvariant
+
+/-! ## EntryCovered: a passed range longer than its length's type counts
+
+A clause that reads an element of a range parameter makes the entry state
+name the range's length, a `u64`, with that type's facts. `EntryArrival`
+asked nothing of the number of elements passed. Where it is beyond what the
+type counts the length has no value, so its type facts hold under no
+valuation: every other premise of an entry arrival held and the state covered
+the arrival under none. `StateLaws` leaves the type's range to the setting, so
+this one counts to 1 and passes two elements in place of 2^64. An entry
+arrival now has the reads of the entry's clauses available, which asks that
+the length be a value of its type; one element passed is covered. -/
+
+namespace LongRange
+
+/-- The word type's range is 0 to 1; every other type's is the probes'. -/
+def rangeL : T → Option (Int × Int)
+  | .int 64 false => some (0, 1)
+  | ty => tRange ty
+
+def typedL (w : Owned) (ty : T) : Bool :=
+  cxTyped w ty && match w, ty with
+    | .int _ _ z, .int 64 false => decide (z ≤ 1)
+    | _, _ => true
+
+def cxL : StateSetting := { cx with typed := typedL, range := rangeL }
+
+def refTy : T := T.ref (T.arr u64)
+
+def sigL : EntrySig cxL :=
+  { fn := "f", params := [("p", refTy, true)], ranges := [("p", .contiguous)],
+    ctx := { params := [("p", refTy)] },
+    contract := { params := ["p"], result := "out", ensures := [],
+                  requires := [.rel (.cmp .le (.index (.deref (n "p")) (lit 0)) (lit 1))] } }
+
+def st : State cxL := stateAtEntry cxL sigL
+
+def slot (i : Nat) : Place := ⟨rootOf "xs", [Layout.slots, i]⟩
+
+/-- The arrival passing the elements `es` of the two-element array `xs`. -/
+def arrival (es : List Place) : ArrivalAt cxL :=
+  { store := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs") es)],
+    entry := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs") es)],
+    history := [rootOf "p"],
+    place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
+
+def probs (es : List Place) : List String :=
+  let a := arrival es
+  (checkCovers cxL st a
+    { base := fun x => if x == "entry p^" then some (projectRange a.store es) else none,
+      own := fun x => if x == "&p" then some (.range (pl "xs") es) else none,
+      took := a.took, place := a.place } (fun _ => "")).problems
+
+/-- The premises of an entry arrival before the reads were asked for, those
+the signature and the store decide. -/
+def before (es : List Place) : Bool :=
+  let a := arrival es
+  let fr := entryFrame cxL sigL a
+  sigL.formed && comparedApart cxL sigL a.entry fr.roots &&
+    a.store.get? (pl "p") == some (.range (pl "xs") es) &&
+    typedHeld cxL (.range (pl "xs") es) refTy && cxL.refValid a.history (rootOf "p") &&
+    captureTyped cxL (T.arr u64) (some .contiguous) a.entry (pl "xs") (.range (pl "xs") es) &&
+    sigL.contract.requires.all (decideStated cxL.toRelSetting fr)
+
+/-- What the reads' availability asks of the range's length. -/
+def counted (es : List Place) : Bool :=
+  inTypeRange cxL (.owned (.int 64 false (Int.ofNat es.length))) (cxL.int 64 false)
+
+#guard (invariantPositions cxL.toRelSetting sigL.ctx).isEmpty
+#guard before [slot 0, slot 1] && !counted [slot 0, slot 1]
+#guard !((probs [slot 0, slot 1]).any (·.startsWith "the root"))
+#guard (probs [slot 0, slot 1]).any (·.endsWith "names a value with no content")
+#guard before [slot 0] && counted [slot 0]
+#guard (probs [slot 0]).isEmpty
+
+end LongRange
 
 end StateCounter

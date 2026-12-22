@@ -348,14 +348,13 @@ theorem viewOf
   · intro e mem x kind i cl hi
     exact sites e mem x kind i cl hi
 
-/-- The objects the statement around the site holds live at the end of the
-child's run from varied copies. -/
-theorem heldAtEnd
-    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest) :
-    ∀ o ∈ current.reach.holding, ∃ ob, v.obj? o = some ob ∧ ob.live = true := by
-  obtain ⟨_, birth, _, starts⟩ := ReplaySides.childBirth given
-  obtain ⟨v₀, path₀, _, _, _, objects₀, _⟩ :=
-    ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal given.input.isolated
+/-- The objects the statement around the site holds live along the child's
+actual run. -/
+theorem heldAlong
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u₀ : Machine P} (path : StepsAlone c env.solo z (fun _ => True) b.start u₀) :
+    ∀ o ∈ current.reach.holding, ∃ ob, u₀.obj? o = some ob ∧ ob.live = true := by
+  obtain ⟨_, birth, _, _⟩ := ReplaySides.childBirth given
   obtain ⟨t₀, look₀, empty₀, kept⟩ := SoloHeld.keptAlong given.facts given.ready.live birth
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp given.input.child
   have lt : j < b.entries.length := by
@@ -370,7 +369,17 @@ theorem heldAtEnd
     have h : t₀.reach.holding = t₀.within := by simp [Strand.reach, empty₀]
     rw [← h, holding, given.input.running.2.2.2.2]
   intro o ho
-  obtain ⟨⟨ob, found, live⟩, _⟩ := (kept v₀ path₀).inherited o (by rw [within]; exact ho)
+  exact ((kept u₀ path).inherited o (by rw [within]; exact ho)).1
+
+/-- The same at the end of the child's run from varied copies. -/
+theorem heldAtEnd
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest) :
+    ∀ o ∈ current.reach.holding, ∃ ob, v.obj? o = some ob ∧ ob.live = true := by
+  obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
+  obtain ⟨v₀, path₀, _, _, _, objects₀, _⟩ :=
+    ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal given.input.isolated
+  intro o ho
+  obtain ⟨ob, found, live⟩ := heldAlong given path₀ o ho
   refine ⟨ob, ?_, live⟩
   unfold Machine.obj? at found ⊢
   rw [← objects₀]
