@@ -867,7 +867,9 @@ theorem available_selection {f : RelFrame σ.toRelSetting} {u : ReadUse} {a : Bo
       σ.referent e.ty = some ty ∧ captureContents (if a then f.entry else f.now) e.held = some w ∧
       (match e.held with
        | .ref _ => typedHeld σ (.owned w) ty = true
-       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ (σ.element ty).isSome = true ∧
+       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+          (∀ p ∈ es, ((if a then f.entry else f.now).get? p).isSome =
+            (ownedAt (if a then f.entry else f.now) p).isSome) ∧ (σ.element ty).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False) ∧
       underBinders σ.toRelSetting (fun env =>
@@ -916,7 +918,7 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
     refine ⟨e.held, ty, ⟨e, he, rfl, hty⟩, P.val, P.held, by rw [P.type]; exact hty, hshape, ?_, ?_, ⟨a, hne⟩⟩
     · intro b es hb
       rw [hb] at hmatch
-      exact ⟨hmatch.2.2.1, hmatch.2.2.2⟩
+      exact ⟨hmatch.2.2.2.1, hmatch.2.2.2.2⟩
     · intro a'
       by_cases hne' : reqs (info.returnClauses.flatMap fun p => p.1.readUses) p a' = []
       · exact Or.inl hne'
@@ -1630,7 +1632,8 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
     {h : Held} {W : Owned} {target : σ.Ty} (hW : captureContents (S a) h = some W)
     (hmatch : match (generalizing := false) h with
        | .ref _ => typedHeld σ (.owned W) target = true
-       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ (σ.element target).isSome = true ∧
+       | .range b es => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+          (∀ p ∈ es, ((S a).get? p).isSome = (ownedAt (S a) p).isSome) ∧ (σ.element target).isSome = true ∧
           inTypeRange σ (.owned (.int 64 false (Int.ofNat es.length))) (σ.int 64 false) = true
        | _ => False)
     (hbind : underBinders σ.toRelSetting (fun env =>
@@ -1683,7 +1686,7 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
       exact underBinders_mono (fun env h => ⟨h, rfl⟩) _ _ hbind
   | range b es =>
     have hyes : range = true := hr.2 ⟨b, es, rfl⟩
-    obtain ⟨hnd, _, hel, _⟩ := hmatch
+    obtain ⟨hnd, _, hplaces, hel, _⟩ := hmatch
     have hsome : (m.deref u.root).isSome = true ∨ (m.entryDeref u.root).isSome = true := by
       cases a with
       | true =>
@@ -1709,7 +1712,7 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
       cases h1
       rcases hcase with ⟨rfl, bb, hb⟩ | ⟨rfl, hbelow, hb⟩
       · obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs Hz entry now history
-        refine ⟨e, h1, hnd, hel, hzs, ?_⟩
+        refine ⟨e, h1, hnd, hplaces, hel, hzs, ?_⟩
         rw [hb]
         exact ⟨h3, h2⟩
       · rw [hyes] at hleg
@@ -1720,7 +1723,7 @@ theorem selection_agrees {s : State σ} (hs : s.WellFormed = true) {w : SValuati
           exact absurd h1 (hb bb)
         · cases hW
           obtain ⟨e, h1, h2, h3⟩ := holds1_lookup hs H entry now history
-          refine ⟨e, h1, hnd, hel, hzs, ?_⟩
+          refine ⟨e, h1, hnd, hplaces, hel, hzs, ?_⟩
           have hB : u.term.belowSlot = true ∧ e.ty = σ.projectionTy target ∧
               ∃ ps : Parts, e.held = .owned (.agg false 0 ps) ∧ ps.length = es.length ∧
                 u.sameObservation σ target f (projectRange (S a) es) (.agg false 0 ps) true :=

@@ -185,7 +185,7 @@ theorem coversUnder_callContinuation {st : State σ} {info : CallInfo σ} {a : A
 /-! ## The assembly
 
 `CallContinuationCovered` from the two statements of pieces 9a and 9b and
-piece 4's `ReadMapMeans`. The writes give a valuation covering the state
+piece 4a's `ReadMapMeans`. The writes give a valuation covering the state
 after them (`CallWritesCovered`); the reads give one covering the state of
 the continuation's reads, under which each clause the continuation adds
 reads what it reads in the frame of the return (`CallReadMapAgrees`); a
