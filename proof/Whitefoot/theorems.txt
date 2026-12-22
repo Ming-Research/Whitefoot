@@ -154,6 +154,8 @@ EdgeActsCovered L8 open
 # HeaderCoversEveryIteration from HeaderExtends and the last four; the first
 # is what HeaderIterationsKept takes of the overlay
 HeaderOverlayObserved L8 open
+# #1743 StateProof/Header/Iterations.lean proves it from HeaderExtends and
+# HeaderOverlayObserved (`headerIterationsKept_of`), once both are proved
 HeaderIterationsKept L8 open
 HeaderSummariesAgree L8 open
 HeaderBinderCovered L8 open
