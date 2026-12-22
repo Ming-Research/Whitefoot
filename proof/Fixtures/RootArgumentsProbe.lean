@@ -109,8 +109,8 @@ private def fieldScope : Option Kernel.NameScope :=
 /-- The const arguments of the field's elaborated type at `ρ`. -/
 private def fieldConsts (ρ : List Kernel.CArg) : Option (List Kernel.CArg) :=
   fieldScope.bind fun sc => sc.d.fields.head?.bind fun w =>
-    match (Kernel.elabTy! sc none w.ty).subst [] ρ with
-    | .named _ _ cs fs => some cs
+    match (Kernel.elabTy! sc none w.ty).subst [] ρ [] with
+    | .named _ _ cs _ => some cs
     | _ => none
 
 /-- Whether `S` asks no failed const question at `ρ`. -/
