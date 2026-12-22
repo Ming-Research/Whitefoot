@@ -1316,7 +1316,8 @@ state and of no form a transfer gives what it makes by; each name it reads
 subscript) stands for a value of the state, each root it reads or writes is
 a root of the state and each name in scope it reads is one; each term it
 carries (an arm's literal, a formation's extent) reads only values of the
-state; each operand of a truth row has the truth type; and a binding's root
+state; each operand of a truth row has the truth type; the names a counted
+binder's edge reads are no named constant's [TYPE-6]; and a binding's root
 is no root of the state. No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
@@ -1375,7 +1376,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
     st.fresh ver && st.placementFresh root &&
       !st.has read && (st.aliases.lookup read).isNone &&
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty read c).isSome
-  | .binder x upper _ _ => (st.names.lookup x).isSome && (st.names.lookup upper).isSome
+  | .binder x upper _ _ => (st.names.lookup x).isSome && (st.names.lookup upper).isSome && st.bindingsApart [x, upper]
   | .leave root => (st.rootVer root).isSome
 
 namespace State
