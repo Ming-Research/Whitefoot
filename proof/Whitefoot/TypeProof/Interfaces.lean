@@ -19,6 +19,13 @@ def ModuleInputDetermined : Prop :=
     ScopeView.of closureScope p m = ScopeView.of closureScope q m →
     ModuleInput.read p m = ModuleInput.read q m
 
+namespace L3.ModuleTables
+
+/-- Every nominal a type names, at any depth, is relevant. -/
+def Known (rel : DeclId → Prop) (t : Ty) : Prop := ∀ id ∈ t.namedIn.map Prod.fst, rel id
+
+end L3.ModuleTables
+
 namespace L3.ModuleInput
 
 /-- The full inventory visits each module once, in order, and retains
@@ -38,19 +45,19 @@ theorem fullStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (
       c.perDecl ++ bindingCycleFaults pr l3 p m ++ c.layout ++ c.constants ++ c.recursion := rfl
 
 theorem sameReports (pr : Modules.Params) (l3 : L3Params)
-    (j : Modules.ModuleJudgment) (hj : j ∈ judgments pr l3)
+    (j : Modules.ModuleJudgment) (hj : j ∈ chapter6Judgments pr l3)
     (p q : Modules.Program) (m : ModId) (same : read p m = read q m) :
     j.judge p m = j.judge q m := by
-  simp only [judgments, List.mem_cons, List.not_mem_nil, or_false] at hj
+  simp only [chapter6Judgments, List.mem_cons, List.not_mem_nil, or_false] at hj
   rcases hj with rfl | rfl | rfl <;> simp only [judgment, same]
 
 theorem readsOnly_of (determined : ModuleInputDetermined) (pr : Modules.Params) (l3 : L3Params) :
-    ∀ j ∈ judgments pr l3, Modules.ReadsOnly closureScope j := by
+    ∀ j ∈ chapter6Judgments pr l3, Modules.ReadsOnly closureScope j := by
   intro j hj p q m h
   rw [sameReports pr l3 j hj p q m (determined p q m h)]
 
 /-- The fixture observes every key used by the interface lookup map,
-including misses. The candidate performs no further selection. -/
+including misses. The judgments perform no further selection. -/
 theorem requested (p : Modules.Program) (m : ModId) :
     (read p m).interfaces = (ofView m (ownView (withEntries p []) m)).requests := by
   simp [read, readView, ofView, Function.comp_def]
@@ -86,14 +93,9 @@ end L3.ModuleInput
 
 /-- Exact equality for the two typed inputs of MOD-9, before selection
 of a diagnostic. Normalization works even without graph formation. -/
-def ModuleInputEntries : Prop :=
-  ∀ pr l3 (p : Modules.Program) es,
-    let q := withEntries p es
-    L3.GraphForms p → L3.GraphForms q →
-    ∀ j ∈ ModuleInput.judgments pr l3, ∀ m, j.judge (q.typed pr l3) m = j.judge (p.typed pr l3) m
-
-theorem moduleInputEntries : ModuleInputEntries := by
-  intro pr l3 p es q _ _ j hj m
+theorem entryJudgmentsIndependent (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
+    L3.EntryJudgmentsIndependent pr l3 p := by
+  intro es q _ _ j hj m
   apply ModuleInput.sameReports pr l3 j hj
   rw [ModuleInput.typedRead, ModuleInput.typedRead]
   exact ModuleInput.entries p es m
@@ -104,15 +106,7 @@ open Modules (DeclView BoundUnit Select)
 
 /-! ## Facts available before transport
 
-Only this specialization of the verdict uses the candidate judgments.
-The chapter 5 and chapter 6 selections still see the same typed unit. -/
-
-structure Passed (pr : Modules.Params) (l3 : L3Params) (sel : Select)
-    (p : Modules.Program) (u : BoundUnit) : Prop where
-  source : SourceFormat p
-  selects : Modules.SelectsByContent sel
-  bound : Modules.boundUnit (p.typed pr l3) = .ok u
-  verdict : Modules.unitVerdicts pr sel (judgments pr l3) (p.typed pr l3) u.modules [] = none
+The chapter 5 and chapter 6 selections see the same typed unit. -/
 
 structure Clean (c : ModuleChecks) : Prop where
   perDecl : c.perDecl = []
@@ -140,17 +134,17 @@ structure Checked (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (u
   bound : Modules.boundUnit (p.typed pr l3) = .ok u
   modules : ∀ m ∈ p.unitModules, m ∈ u.modules ∧ LocalChecks pr l3 p m
 
-theorem Passed.checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
-    {p : Modules.Program} {u : BoundUnit} (h : Passed pr l3 sel p u) : Checked pr l3 p u := by
-  refine ⟨h.source, h.bound, ?_⟩
+theorem checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
+    {p : Modules.Program} {u : BoundUnit} (h : ModulesPass pr l3 sel p u) : Checked pr l3 p u := by
+  refine ⟨h.source, h.raw.bound, ?_⟩
   intro m hm
-  have sub := ReportModules.selected h.bound
+  have sub := ReportModules.selected h.raw.bound
   rw [roundTrip pr l3 p h.source] at sub
   have member := sub hm
-  have all := cleanJudgments (u := u) h.selects h.verdict m member
+  have all := cleanJudgments (u := u) h.raw.selects h.raw.verdict m member
   have five : ∀ j ∈ Modules.chapter5Judgments pr, j.judge (p.typed pr l3) m = [] :=
     fun j hj => all j (List.mem_append_left _ hj)
-  have six : ∀ j ∈ judgments pr l3, j.judge p m = [] := by
+  have six : ∀ j ∈ chapter6Judgments pr l3, j.judge p m = [] := by
     intro j hj
     rw [← sameReports pr l3 j hj _ _ _ (typedRead pr l3 p m)]
     exact all j (List.mem_append_right _ hj)
@@ -262,9 +256,6 @@ def key (p : Modules.Program) (m : ModId) : DeclId → Prop
         (f, d) ∈ interfaceDecls p n)
   | _ => True
 
-def known (p : Modules.Program) (m : ModId) (t : Ty) : Prop :=
-  ∀ id ∈ t.namedIn.map Prod.fst, key p m id
-
 /-- The portion of #1558 required by #1557's second statement. The
 initial types come from actual const items: those of the requested
 interfaces and of the module's own interface, which an interface's const
@@ -274,17 +265,18 @@ element or substituted struct or enum field. -/
 structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     (p : Modules.Program) (m : ModId) : Prop where
   find : ∀ id, key p m id → ((read p m).inventory pr l3).find? id = (Inventory.ofProgram pr l3 p).find? id
-  rows : ∀ t, known p m t →
+  rows : ∀ t, ModuleTables.Known (key p m) t →
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
     rowOf a t = rowOf b t ∧ a.declOf t = b.declOf t ∧ elementType a t = elementType b t
   items : ∀ n, (n = m ∨ n ∈ (read p m).interfaces) → ∀ other,
-    ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, known p m c.ty
-  arguments : ∀ t, known p m t → ∀ arg ∈ t.withArgs, known p m arg
-  elements : ∀ t, known p m t → ∀ e, elementType (Inventory.ofProgram pr l3 p) t = some e → known p m e
-  fields : ∀ id ts cs, known p m (.named id ts cs) →
+    ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, ModuleTables.Known (key p m) c.ty
+  arguments : ∀ t, ModuleTables.Known (key p m) t → ∀ arg ∈ t.withArgs, ModuleTables.Known (key p m) arg
+  elements : ∀ t, ModuleTables.Known (key p m) t → ∀ e,
+    elementType (Inventory.ofProgram pr l3 p) t = some e → ModuleTables.Known (key p m) e
+  fields : ∀ id ts cs, ModuleTables.Known (key p m) (.named id ts cs) →
     ∀ d, (Inventory.ofProgram pr l3 p).find? id = some d →
-    ∀ f ∈ d.allFields, known p m (f.ty.subst ts cs)
+    ∀ f ∈ d.allFields, ModuleTables.Known (key p m) (f.ty.subst ts cs)
 
 /-- At a constructed value, a successful candidate lookup suffices for
 the recursive evaluation at each substituted field type. This covers
@@ -292,13 +284,14 @@ both the struct and the selected enum payload in evalCV. -/
 theorem InventoryAgreement.fieldReads {pr : Modules.Params} {l3 : L3Params}
     {p : Modules.Program} {m : ModId} (h : InventoryAgreement pr l3 p m)
     {id : DeclId} {ts : List Ty} {cs : List CArg} {d : Decl} {f : Field}
-    (root : known p m (.named id ts cs))
+    (root : ModuleTables.Known (key p m) (.named id ts cs))
     (hit : ((read p m).inventory pr l3).declOf (.named id ts cs) = some d)
     (field : f ∈ d.allFields) :
     let t := f.ty.subst ts cs
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
-    known p m t ∧ rowOf a t = rowOf b t ∧ a.declOf t = b.declOf t ∧ elementType a t = elementType b t := by
+    ModuleTables.Known (key p m) t ∧ rowOf a t = rowOf b t ∧
+      a.declOf t = b.declOf t ∧ elementType a t = elementType b t := by
   have full := (h.rows _ root).2.1.symm.trans hit
   have child := h.fields id ts cs root d full f field
   exact ⟨child, h.rows _ child⟩
@@ -381,14 +374,13 @@ def ModuleExpansionSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m
 
-/-- #1558 takes only the first of #1557's results. It also takes the
-lookups of every unit module for the composition, but its proof
-(`moduleTableSources`) reads only the module's own: a referenced module's
-TYPE-6 check, which keeps its implementation records from redeclaring an
-interface struct or enum, comes from `Checked`. -/
+/-- #1558 takes only the first of #1557's results and the module's own
+lookups. A referenced module's TYPE-6 check, which keeps its implementation
+records from redeclaring an interface struct or enum, comes from
+`Checked`. -/
 def ModuleTableSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
-    (∀ n ∈ p.unitModules, Lookups pr l3 p n) → Expansions pr l3 p m → Tables pr l3 p m
+    Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m
 
 /-- #1557, after the lookup part of #1558. -/
 def ModuleEnvironmentSources : Prop :=
@@ -410,23 +402,19 @@ def ModuleRecursionSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m → Recursion pr l3 p m
 
-def ModuleInputReportSources : Prop :=
-  ∀ pr l3 sel p u, ModuleInput.Passed pr l3 sel p u → L3.OriginalReports pr l3 p u
-
 /-- Recover the reports in the original scopes with the original
 inventory. No claim about the verdict of a failing unit is needed. -/
-theorem moduleInputReportSources_of (lookupSources : ModuleLookupSources)
+theorem moduleReportSources_of (lookupSources : ModuleLookupSources)
     (expansionSources : ModuleExpansionSources) (tableSources : ModuleTableSources)
     (environmentSources : ModuleEnvironmentSources) (operationSources : ModuleOperationSources)
     (typingSources : ModuleTypingSources) (recursionSources : ModuleRecursionSources) :
-    ModuleInputReportSources := by
+    ModuleReportSources := by
   intro pr l3 sel p u passed m hm
-  have checked := passed.checked
+  have checked := ModuleInput.checked passed
   obtain ⟨member, localChecks⟩ := checked.modules m hm
   have look := lookupSources pr l3 p u checked m hm
   have expand := expansionSources pr l3 p u checked m hm look
-  have tables := tableSources pr l3 p u checked m hm
-    (fun n hn => lookupSources pr l3 p u checked n hn) expand
+  have tables := tableSources pr l3 p u checked m hm look expand
   have env := environmentSources pr l3 p u checked m hm look expand tables.inventory
   have typing := typingSources pr l3 p u checked m hm look expand tables env (operationSources l3)
   have recs := recursionSources pr l3 p u checked m hm look expand

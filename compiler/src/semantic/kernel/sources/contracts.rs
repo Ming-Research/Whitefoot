@@ -47,6 +47,9 @@ pub(crate) struct Contract {
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
+    /// Each place the relation reads in the present state, with its text as
+    /// written.
+    pub(crate) reads: Vec<(Read, String)>,
 }
 
 /// Which clause of a contract, or which invariant of a body, a relation
@@ -369,29 +372,20 @@ impl Binder<'_> {
                     {
                         return Ok(Some(measure));
                     }
-                    let Some((root, path)) = state.window(call, position)? else {
-                        return Ok(None);
-                    };
                     let steps = match read.steps.first() {
                         Some(ReadStep::Referent) => &read.steps[1..],
                         _ => read.steps.as_slice(),
                     };
                     let at = if read.version == Version::Exit { *after } else { *before };
-                    state.read_from(
-                        ReadBase::Root {
-                            root,
-                            path,
-                            entry: false,
-                            at,
-                        },
-                        steps,
-                        &subscripts,
-                    )
+                    state.read_argument((call, position), at, steps, &subscripts)
                 } else {
                     let value = state.class(argument.value)?;
                     state.read_from(ReadBase::Value(value), &read.steps, &subscripts)
                 }
             }
+            // [MSR-6] the symbolic instance reads a const generic as one
+            // symbolic constant, the value its body's reads are too.
+            (Root::ConstGeneric(declaration, ty), _) => state.const_generic(*declaration, *ty).map(Some),
             (Root::Result(ordinal), _) => {
                 let Some(results) = self.results() else {
                     return Ok(None);
@@ -418,6 +412,8 @@ impl Binder<'_> {
                 };
                 state.read_from(ReadBase::Value(applied), &read.steps, &subscripts)
             }
+            // A named const's integers are formed as constants [CONST-2]; its
+            // elements and its values of other types have no value here yet.
             _ => Ok(None),
         }
     }
@@ -957,13 +953,18 @@ pub(crate) fn exit_goal(
             if !may_hold(state, point, result, route.tag)? {
                 return Ok(Ok(None));
             }
-            vec![Fact::Selection {
+            let mut assuming = vec![Fact::Selection {
                 value: result,
                 selected: Selected::Tag(route.tag),
-            }]
+            }];
+            assuming.extend(super::branches::checked_ok(walk, state, result, route.tag)?);
+            assuming
         }
         None => Vec::new(),
     };
+    if matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
+        super::payloads::name_reads(walk, state, point, &contract.reads)?;
+    }
     let claim = match &contract.formed {
         Err(why) => return Ok(Err(Unsupported::Unformed(why.clone()))),
         Ok(FormedRelation::Plain(relation)) => match (Binder::Body {

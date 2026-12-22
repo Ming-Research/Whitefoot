@@ -374,7 +374,7 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$FAST_JUNIT" stages --when-supported --command tests --job tests --unit "$UNIT" \
+          python3 -B "$FAST_JUNIT" stages --when-supported --command tests --job tests --unit="$UNIT" \
             --out-dir "$RUNNER_TEMP/junit" --record "$BUILD_BUDGET_RECORD" ${required[@]+"${required[@]}"}
 
       - name: Hold the tests stages to their budgets

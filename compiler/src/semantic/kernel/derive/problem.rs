@@ -26,7 +26,7 @@ use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrConstant, IrValueId};
-use crate::semantic::model::{CheckedType, IntegerType};
+use crate::semantic::model::{CheckedType, ConstOperation, DerivedConstId, IntegerType};
 
 mod clauses;
 
@@ -847,6 +847,9 @@ impl<'s, 'f> Former<'s, 'f> {
 
     fn range(&mut self, atom: AtomId, (_, key): Key) -> Result<(), StateFailure> {
         let (low, high) = match key {
+            // An index a storage row's cell moves is a sum, not a value of
+            // the program: the one before index 0 lies below its type.
+            AtomKey::Value(value) if matches!(self.state.node(value), Node::Offset { .. }) => return Ok(()),
             AtomKey::Value(value) => match self.state.type_of(value) {
                 Some(CheckedType::Integer(ty)) => integer_range(ty),
                 _ => return Ok(()),
@@ -953,6 +956,17 @@ impl<'s, 'f> Former<'s, 'f> {
                     vec![vec![Literal::below(&index, &length)]]
                 }
             }
+            Condition::Taken { join, arm } => {
+                let selector = Lin::atom(self.atom_at(first, AtomKey::Selector(join))?);
+                let selected = self.copy_of(first, AtomKey::Selector(join));
+                self.joins.entry((selected, join.0)).or_default();
+                let arm = Lin::constant(Num::from(arm as i128));
+                if holds {
+                    vec![vec![Literal::equal(&selector, &arm)]]
+                } else {
+                    vec![vec![Literal::unequal(&selector, &arm)]]
+                }
+            }
             Condition::RangePast { start, end, length } => {
                 let (start, end, length) = (one(self, start)?, one(self, end)?, other(self, length)?);
                 if holds {
@@ -983,6 +997,10 @@ impl<'s, 'f> Former<'s, 'f> {
                 let mut held = vec![vec![Literal::equal(&this, &then)]];
                 let mut alternatives = Vec::new();
                 for condition in &conditions {
+                    if let Condition::Taken { join, .. } = condition {
+                        let selected = self.copy_of(copy, AtomKey::Selector(*join));
+                        self.join_names.entry((selected, *join)).or_default().push(atom);
+                    }
                     let holds = self.condition((copy, copy), condition, true)?;
                     held = held
                         .iter()
@@ -1039,6 +1057,13 @@ impl<'s, 'f> Former<'s, 'f> {
                     self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
                 }
             }
+            Node::DerivedConst(id) => {
+                if matches!(key, AtomKey::Value(_))
+                    && let Some(computed) = self.derived_const(copy, id)?
+                {
+                    self.give(Literal::equal(&this, &computed), true);
+                }
+            }
             Node::Operation { .. } => {
                 if let Some(constant) = self.constant_of(key) {
                     self.give(Literal::equal(&this, &Lin::constant(constant)), true);
@@ -1049,12 +1074,38 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
+    /// What a const expression over const generics computes, exactly in every
+    /// instance [CONST-1]: `+`, `-`, and `*` by a constant. A quotient, a
+    /// remainder and a product of two const generics are no affine sum, so
+    /// such an expression is one value of which nothing else is known.
+    fn derived_const(&mut self, copy: u8, id: DerivedConstId) -> Result<Option<Lin>, StateFailure> {
+        let derived = self
+            .state
+            .types()
+            .derived_consts
+            .get(id.0 as usize)
+            .copied()
+            .ok_or_else(|| StateFailure(format!("no const expression {id:?}")))?;
+        let left = self.state.const_argument(derived.left)?;
+        let left = self.lin_at(copy, AtomKey::Value(left))?;
+        let right = self.state.const_argument(derived.right)?;
+        let right = self.lin_at(copy, AtomKey::Value(right))?;
+        Ok(match derived.operation {
+            ConstOperation::Add => Some(left.plus(&right)),
+            ConstOperation::Subtract => Some(left.minus(&right)),
+            ConstOperation::Multiply if left.terms.is_empty() => Some(right.scaled(&left.constant)),
+            ConstOperation::Multiply if right.terms.is_empty() => Some(left.scaled(&right.constant)),
+            ConstOperation::Multiply | ConstOperation::Divide | ConstOperation::Remainder => None,
+        })
+    }
+
     /// Each join's one choice [DER-1]: for each input, the selector at that
     /// input, each joined value the one that input passes, and the facts that
     /// input's conditions give; or the join bypassed. It names the values it
     /// defines and those its inputs' facts name. A join some of whose inputs
     /// did not pass an earlier join, taking one of those inputs or itself
-    /// bypassed, bypassed that earlier join.
+    /// bypassed, bypassed that earlier join; taking another input, it did
+    /// not.
     fn bypasses(&mut self) -> Result<(), StateFailure> {
         for ((copy, join), cases) in std::mem::take(&mut self.joins) {
             let join = IrBlockId(join);
@@ -1122,6 +1173,19 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.problem.rules.push(Rule {
                     guards: vec![guard],
                     conclusions: vec![conclusion],
+                    reaches: false,
+                });
+                let passing = passed
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, passed)| **passed)
+                    .map(|(arm, _)| arm)
+                    .collect::<Vec<_>>();
+                let guard = self.selector_at(*later_copy, *later, passing)?;
+                let selector = Lin::atom(self.atom_at(*earlier_copy, AtomKey::Selector(*earlier))?);
+                self.problem.rules.push(Rule {
+                    guards: vec![guard],
+                    conclusions: vec![Literal::below(&selector, &Lin::constant(Num::from(earlier_arms as i128)))],
                     reaches: false,
                 });
             }

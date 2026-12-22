@@ -6,7 +6,9 @@
 //! capability, never as a source-language rejection.
 
 mod analysis_form;
+mod cell_content;
 mod check;
+mod constant_conversion;
 mod entailment;
 mod entry;
 mod goal;
@@ -661,6 +663,9 @@ pub enum DerivedDisposition {
     /// A family of the problem has more instances than the derivation's
     /// ceiling.
     OverInstances,
+    /// The rejected form adds no fact the state does not already give
+    /// [DER-3], and the repair deletes it.
+    Redundant,
 }
 
 /// The deterministic [FN-8] ordinary-call rejection payload.
@@ -1332,12 +1337,14 @@ pub enum SemanticIssueKind {
         mechanical_fix: String,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
-    /// range formation's conjunct [REF-4] the new checker does not derive,
-    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// range formation's conjunct [REF-4] the new checker does not derive, or
+    /// a local invariant's certificate it rejects [PRF-1, PRF-2], cited only under the draft's rules [`crate::RuleSet::Draft`].
     UnprovedObligation {
-        /// The obligation, spelled.
+        /// The obligation, spelled; a certificate's payload [PRF-1, PRF-2].
         obligation: String,
-        disposition: DerivedDisposition,
+        /// What the derivation found; none where a certificate fails a
+        /// condition that derives nothing, such as its count of steps.
+        disposition: Option<DerivedDisposition>,
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },
