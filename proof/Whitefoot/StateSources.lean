@@ -538,8 +538,11 @@ def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
       d.requirements.any (names true) || d.postconditions.any (names false)
 
 /-- A position frozen by EFF-5 depends on the versions read in its
-subscript, including the target of each dereference. A widened position
-can use any protected offset and needs no such identity. -/
+subscript, including the target of each dereference. The entry version of
+a target agrees with the store at what its own formal observes alone, so
+that formal must observe the read, and freeze its positions over the same
+parameters. A widened position can use any protected offset and needs no
+such identity. -/
 def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) : Term → Bool
   | .field b _ | .payload b _ _ | .measure b _ => st.positionsKept d req u b
   | .index b i =>
@@ -549,7 +552,8 @@ def positionsKept (st : State σ) (d : FormalReads) (req : Bool) (u : ReadUse) :
         if !d.params.contains y then (st.names.lookup y).isNone && (σ.constant y).isSome
         else (st.names.lookup y).bind st.rootVer == some (entryVerName y) &&
           (dep.selection != some false || st.known.any fun (r, desc) =>
-            desc.parameter == y && st.rootVer r == some (entryVerName r)))
+            desc.parameter == y && st.rootVer r == some (entryVerName r) && desc.params == d.params &&
+              (desc.requirements.any dep.same || desc.postconditions.any dep.same)))
   | _ => true
 
 /-- A contract occurrence can reuse its own activation's descriptor

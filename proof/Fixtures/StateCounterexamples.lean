@@ -6257,12 +6257,13 @@ end ConstantMoved
 
 /-! ## ValuesForCovered: a kept position whose own read no formal observes
 
-The slot `p^[deref q]` reads depends on the referent of `q`. `positionsKept`
-takes that referent as unchanged where its root still has its entry version,
-and that version agrees with the store at what the formal of `q` observes
+The slot `p^[deref q]` reads depends on the referent of `q`. The version of
+that referent agrees with the store at what the formal of `q` observes
 alone. In the state below, which `State.WellFormed` admits, the formal
-observes nothing, so the referent moves from 0 to 1 under its entry version
-and the read gives 7 where the arrival holds 9. A formal that `formalReads`
+observes nothing, so the referent moves from 0 to 1 under its entry version.
+`positionsKept` asked only that the root still have that version, so the
+read took slot 0 of the version of `p^` and gave 7 where the arrival holds 9.
+It now asks that the formal observe the read. A formal that `formalReads`
 gives observes every read of its parameter in the contract, the one of the
 index too, as the state of `MovingIndex` does. -/
 
@@ -6282,7 +6283,7 @@ def observes (st : State env) : Bool :=
 #guard silent.WellFormed && (checkCovers env silent a2 v (fun _ => "")).problems.isEmpty
 #guard silent.bindingsApart ["p", "q"] && heldAt env silent a2 ["p", "q"]
 #guard constantsKept env.toRelSetting a2.entry a2.store
-#guard (silent.valuesFor ["p", "q"] (requests := some clause.readUses)).2.inputs.length < 2
+#guard (silent.valuesFor ["p", "q"] (requests := some clause.readUses)).2.inputs.length == 2
 #guard evalInt setting (pointFrame env silent v a2) element == some 9
 #guard mapped silent a2 == some 9
 #guard observes first && !observes silent
@@ -6296,8 +6297,9 @@ another place. Both formals below list each read of the clause, and the one of
 `q` also lists `N` as a parameter, whose entry version holds 1, where the
 clause reads the constant `N`, 0 in both stores. So that formal compares
 position 1 of `q^`, the clause reads position 0, and position 0 moves from 0
-to 1 under the entry version of `q^`. The read gives 7 where the arrival
-holds 9. Formals of one signature have one parameter list. -/
+to 1 under the entry version of `q^`. The read gave 7 where the arrival
+holds 9 while `positionsKept` did not compare the parameter lists. Formals
+of one signature have one parameter list. -/
 
 namespace ForeignParameters
 
