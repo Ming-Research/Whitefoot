@@ -258,7 +258,7 @@ theorem updateEntryApart_of_selections
     exact ov_apart_of_covers (apart sep) (ov_covers_refl _) cov
   · rename_i copy
     obtain ⟨r, hr, apart⟩ := sel
-    have h := checked.1
+    have h := checked.1.2
     simp only [copyTargetApart, Bool.or_eq_true] at h
     have cmp := List.all_eq_true.mp (List.all_eq_true.mp (h.resolve_left copy) l hl)
       (i, .writes, path) entry

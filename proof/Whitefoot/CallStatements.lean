@@ -160,7 +160,7 @@ def ArgumentsDoNotInterfere : Prop :=
     RowApartHolds c env prog r →
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → (b.node i).callSite? = some site → boundaryOf prog site.callee = some callee →
-    (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) →
+    (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) →
     (x.access.write || y.access.write) = true →
     ∀ p ∈ r.placesAt m fr fn i x.access.path, ∀ q ∈ r.placesAt m fr fn i y.access.path,
       p.overlaps q = false

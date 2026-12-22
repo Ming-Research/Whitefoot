@@ -1451,11 +1451,32 @@ def copyTargetApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty)
         k != .writes || (resolve st q).all fun r => !overlapsLoc c.tc c.proves l r
   | _ => true
 
+/-- The places of a call's or an update's reference arguments. -/
+def Ev.refArgs : Ev Ty → List (RPlace Ty)
+  | .call _ args .. | .update _ _ args _ => args.filterMap fun
+    | .ref p => some p
+    | .own _ => none
+  | _ => []
+
+/-- Whether each key set a reference argument depends on is apart, by the one
+overlap judgment [OWN-7] in the state before the event, from every place the
+substituted row writes and every argument the call consumes, the argument's
+own effects included [EFF-5, PRE-1]. An entry an argument reaches may hold the
+set that selects it. -/
+def argSetsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty)
+    (sub : List (Nat × RowCat × RPlace Ty)) : Bool :=
+  let ends := (sub.filterMap fun (_, k, p) => if k == .writes then some p else none) ++
+    (e.argPlaces c).filterMap fun (k, p) => if k then some p else none
+  e.refArgs.all fun q => (dependenciesOf st q).all fun d =>
+    ends.all fun p => (resolve st p).all fun l => !overlapsLoc c.tc c.proves l d.selector
+
 /-- Whether every call and atomic update keeps each `writes` entry of its
 callee's row apart from every entry of another reference parameter, each
 substituted at the call, by the one overlap judgment [OWN-7] in the state
 before the event [EFF-5], including the first argument of a copying update
-(`copyTargetApart`). Two places rooted at two reference parameters of the caller
+(`copyTargetApart`), and keeps each key set a reference argument depends on
+apart from every write and consumption of the call (`argSetsApart`). Two
+places rooted at two reference parameters of the caller
 are apart where the caller's state answers that they are (`Query.apart`).
 It is a premise of `RealizesProgram`, read over chapter 7's view; once #762
 reads that view and chapter 9's from one program, it follows from EFF-5's
@@ -1464,7 +1485,7 @@ def refArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
   programEvsAll tc pr prog fun _ _ c st e =>
     match e.calledRow prog with
     | some (sub, _) =>
-      copyTargetApart c st e sub &&
+      argSetsApart c st e sub && copyTargetApart c st e sub &&
         sub.all fun (i, k, p) => k != .writes || sub.all fun (i', _, q) => i == i' ||
           (resolve st p).all fun l => (resolve st q).all fun m => !overlapsLoc c.tc c.proves l m
     | none => true

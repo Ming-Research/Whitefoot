@@ -242,7 +242,7 @@ def constructTable : List ConstructRow := [
   plainRow "psuffix" "referent" .always [] .evaluation ["TYPE-8", "TYPE-7"] "TYPE-7",
   -- spec TABLE.construct 2a2bab74ba0fd4d7
   plainRow "infix_tail" "" .always [] .evaluation ["GRAM-6", "OP-17"] "GRAM-6",
-  -- spec TABLE.construct a9367952dde79975
+  -- spec TABLE.construct 2a433c58686fd39b
   { plainRow "call" "" (.callee .function) [.contractRead] .calleeEntry
       ["REL-6", "GRAM-8", "EFF-5"] "EFF-5" with
     interference := .differs ["EFF-5"] },

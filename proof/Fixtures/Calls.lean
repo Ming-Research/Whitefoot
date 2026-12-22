@@ -351,6 +351,26 @@ def contractAlias : Boundary FTy Clause :=
 #guard (eff5Check (overlapAt []) contractAlias { callee := "h", args := [.ref [loc "x"], .ref [loc "x"]] }).isSome
 -- EFF-5: eff5-pos-contract-field-separate.
 #guard (eff5Check (overlapAt []) contractAlias { callee := "h", args := [.ref [loc "x"], .ref [loc "y"]] }).isNone
+-- EFF-5: each key set a reference argument depends on is a read the argument
+-- supplies: `h(a, b)` writes `b`, and argument 0 selects entries of `m` by a
+-- key set.
+private def writesSecond (set : CodePath) : Option Eff5Fail :=
+  eff5Check (overlapAt []) (bnd [refP "a", refP "b"] [ent .reads "a" [], ent .writes "b" []])
+    { callee := "h", args := [.ref [loc "m"], .ref [loc "st"]], selectors := [(0, set)] }
+-- eff5-neg-key-set-written-through-another-argument
+#guard (writesSecond (loc "st" [.field "ks"])).isSome
+-- eff5-pos-key-set-beside-another-argument
+#guard (writesSecond (loc "other")).isNone
+-- eff5-neg-key-set-inside-a-written-entry: the argument's own write is
+-- compared too, since an entry of `m` may hold the set.
+private def writesOwn (set : CodePath) : Option Eff5Fail :=
+  eff5Check (overlapAt []) (bnd [refP "a"] [ent .writes "a" []])
+    { callee := "h", args := [.ref [loc "m"]], selectors := [(0, set)] }
+#guard (writesOwn (loc "m" [.index "i", .field "ks"])).isSome
+#guard (writesOwn (loc "ks")).isNone
+-- A read through another argument leaves the set as it is.
+#guard (eff5Check (overlapAt []) (bnd [refP "a", refP "b"] [ent .reads "a" [], ent .reads "b" []])
+  { callee := "h", args := [.ref [loc "m"], .ref [loc "ks"]], selectors := [(0, loc "ks")] }).isNone
 -- EFF-5: eff5-neg-contract-bound-index-alias, a clause-bound position widens
 -- to its run.
 #guard keepOrWiden [.plain (.field "items"),
@@ -548,8 +568,9 @@ def selfCall (r : CodePath) : CallSite := { callee := "walk", args := [.ref [r],
 private def withSelector (root : SRoot) :=
   fn10Check (bnd [refP "m", refP "ks", refP "es"] [])
     { callee := "walk", args := [.ref [⟨.refParam "m", []⟩], .ref [⟨.refParam "ks", []⟩],
-        .ref [⟨.refParam "m", []⟩]] }
-    { goodTail with selectors := [(2, .refParam "ks"), (2, root)] }
+        .ref [⟨.refParam "m", []⟩]],
+      selectors := [(2, ⟨.refParam "ks", []⟩), (2, ⟨root, []⟩)] }
+    goodTail
 
 #guard withSelector (.binding "local") == some (.argumentRooted 2)
 #guard withSelector (.refParam "ks") == none

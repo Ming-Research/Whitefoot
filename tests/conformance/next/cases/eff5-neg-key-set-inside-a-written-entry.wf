@@ -1,0 +1,23 @@
+struct Group {
+  keys: KeySet,
+}
+
+fn drop_first(entries: &Entries<Group>) -> result: u64 writes(entries) {
+  if 0_u64 < entries^.len {
+    set entries^[0_u64] = None<Group>();
+  }
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<Group>, key: &[u8]) -> result: u64 writes(m), reads(key) {
+  let entry = &m^[key];
+  match entry^ {
+    Some(value: group) => {
+      let entries = &m^[group^.keys];
+      return drop_first(entries: entries);
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}

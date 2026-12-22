@@ -107,16 +107,25 @@ def overlapEverywhere (p q : List RStep) : Bool :=
      | some (a, b) => fixedOverlap a b
      | none => false)
 
+-- spec EFF-5 ce660cfd9a723981
+/-- The key sets the reference arguments of a call depend on [PRE-1], each as
+a read the argument supplies. As the contract-read footprint they serve only
+the comparison of the call's pairs. -/
+def keySetReads (site : CallSite) : List CallEffect :=
+  site.selectors.map fun (i, p) => { arg := i, declared := none, access := { write := false, path := p } }
+
 -- spec EFF-5 bd691178cdbcb835
 -- spec EFF-5 0ad707ae694d1a17
 /-- The compared pairs of a call's effects: every two that different
 arguments supply, and every two that one reference argument supplies whose
 declared paths do not overlap at every position; a footprint read is
-compared only with effects other arguments supply. Two effects of one
+compared only with effects other arguments supply, and a key-set read
+(`keySetReads`) with every effect, since an entry an argument reaches may hold
+the set that selects it. Two effects of one
 argument whose declared paths overlap at every position reach that storage
 through one parameter, and the callee's body is checked against both
 [EFF-2]. -/
-def comparedPairs (effects footprintReads : List CallEffect) : List (CallEffect × CallEffect) :=
+def comparedPairs (effects footprintReads keySets : List CallEffect) : List (CallEffect × CallEffect) :=
   let n := effects.length
   let own := (List.range n).flatMap fun (i : Nat) => (List.range n).filterMap fun (j : Nat) =>
     match (effects[i]? : Option CallEffect), (effects[j]? : Option CallEffect) with
@@ -131,7 +140,7 @@ def comparedPairs (effects footprintReads : List CallEffect) : List (CallEffect 
     | _, _ => none
   let feet := footprintReads.flatMap fun f =>
     (effects.filter fun e => e.arg != f.arg).map fun e => (f, e)
-  own ++ feet
+  own ++ feet ++ keySets.flatMap fun f => effects.map fun e => (f, e)
 
 /-- An EFF-5 rejection, at the call: both substituted paths, and a repair
 [DIAG-5]. -/
@@ -152,7 +161,7 @@ is the one operation whose two arguments may name the same place: it is an
 operation and no call, so it never meets this judgment. -/
 def eff5Check [DecidableEq T] [ContractReads K] (st : OverlapAt T) (callee : Boundary T K) (site : CallSite) :
     Option Eff5Fail :=
-  let pairs := comparedPairs (callAccesses callee site.args) (footprint callee site.args)
+  let pairs := comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site)
   match pairs.find? (fun (a, b) =>
       (a.access.write || b.access.write) && !st.disjoint a.access.path b.access.path) with
   | some (a, b) => some ⟨a.access, b.access⟩
@@ -280,7 +289,7 @@ def fn10Check (self : Boundary T K) (site : CallSite) (facts : TailFacts) : Opti
     let args := (List.range site.args.length).zip site.args
     match args.find? (fun (i, a) => match a with
         | .ref paths => !(paths.all fun p => rooted p.root) ||
-            facts.selectors.any (fun (j, root) => i == j && !rooted root)
+            site.selectors.any (fun (j, p) => i == j && !rooted p.root)
         | _ => false) with
     | some (i, _) => some (.argumentRooted i)
     | none =>
