@@ -83,8 +83,18 @@ pub(crate) fn coverage(
         let Some(owned) = footprint.accesses.as_ref().filter(|_| reached.contains(&index)) else {
             continue;
         };
-        for own in owned {
-            if accesses[index].iter().any(|access| covers(form, access, own)) {
+        let covered = owned
+            .iter()
+            .map(|own| accesses[index].iter().any(|access| covers(form, access, own)))
+            .collect::<Vec<_>>();
+        for (own, by_itself) in owned.iter().zip(&covered) {
+            // A reference names one of its places at a statement.
+            let elsewhere = own.through.is_some()
+                && owned
+                    .iter()
+                    .zip(&covered)
+                    .any(|(other, covered)| *covered && other.written == own.written && other.through == own.through);
+            if *by_itself || elsewhere {
                 coverage.covered += 1;
             } else {
                 coverage.missing.push(Missing {

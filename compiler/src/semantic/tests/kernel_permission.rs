@@ -182,36 +182,36 @@ fn after_loop(functions: &[FunctionRecord], name: &str, second: &str) -> String 
     kind(&pair.verdict)
 }
 
-/// [PAR-1, REF-1, OWN-7] a statement after a loop reads the last iteration's
-/// target, and the loop's accesses are every iteration's: the box an
-/// iteration places in `next` holds the node the cursor names afterwards, so
-/// the two fields below the cursor's unknown steps separate nothing. Below
-/// another field of the root the statement stays apart.
+/// [PAR-1, REF-1] a statement after a loop that goes through the cursor the
+/// loop moved reads that variable, which the loop writes, so the two meet
+/// whatever the cursor names. A statement below another field of the root
+/// that names no cursor stays apart.
 #[test]
 fn a_loop_and_a_write_through_the_cursor_it_moved_are_not_apart() {
     let functions = concrete(
         "struct Node {\n  value: u64;\n  next: Option<Box<Node>>;\n}\n\nstruct Pair {\n  left: Node;\n  right: Node;\n}\n\nfn fresh() -> result: Option<Box<Node>> pure {\n  let end = None<Box<Node>>();\n  let node = Node(value: 0_u64, next: move end);\n  let boxed = box_new::<Node>(value: move node);\n  return Some<Box<Node>>(value: move boxed);\n}\n\nfn descend(root: &Pair) -> result: unit writes(root) {\n  let q = &root^.left;\n  for (i in 0_u64..2_u64) {\n    set q^.next = fresh();\n    match q^.next {\n      Some(value: child) => {\n        set q = &child^.inner;\n      }\n      None() => {\n        break;\n      }\n    }\n  }\n  set q^.value = 1_u64;\n  return unit;\n}\n\nfn beside(root: &Pair) -> result: unit writes(root) {\n  let q = &root^.left;\n  for (i in 0_u64..2_u64) {\n    set q^.next = fresh();\n    match q^.next {\n      Some(value: child) => {\n        set q = &child^.inner;\n      }\n      None() => {\n        break;\n      }\n    }\n  }\n  set root^.right.value = 1_u64;\n  return unit;\n}\n",
     );
     for (name, second, expected) in [
-        ("descend", "set q^.value", "Open"),
+        ("descend", "set q^.value", "Refuted"),
         ("beside", "set root^.right.value", "granted"),
     ] {
         assert_eq!(after_loop(&functions, name, second), expected, "{}", report(&functions, name));
     }
 }
 
-/// [PAR-1, REF-1, OWN-7] a statement after a loop names the last iteration's
-/// range or element: the element at 1 of the range an earlier iteration held
-/// is the element at 0 of the last one. Two fields of the elements are apart
-/// at every subscript.
+/// [PAR-1, REF-1, OWN-7] a statement after a loop that goes through the range
+/// or the element the loop moved reads that variable, which the loop writes.
+/// One that names its element itself stays apart where it selects another
+/// field, at every subscript.
 #[test]
 fn a_loop_and_a_write_at_the_subscript_it_moved_are_not_apart() {
     let functions = concrete(
-        "struct Row {\n  first: u64;\n  second: u64;\n}\n\nfn slide(items: &[u64]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let r = &items^[0_u64..4_u64];\n    for (i in 0_u64..2_u64) {\n      if 1_u64 < r^.len {\n        set r^[1_u64] = 7_u64;\n      }\n      set r = &items^[i..4_u64];\n    }\n    if 0_u64 < r^.len {\n      set r^[0_u64] = 1_u64;\n    }\n  }\n  return unit;\n}\n\nfn fields(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set q^.second = 1_u64;\n  }\n  return unit;\n}\n",
+        "struct Row {\n  first: u64;\n  second: u64;\n}\n\nfn slide(items: &[u64]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let r = &items^[0_u64..4_u64];\n    for (i in 0_u64..2_u64) {\n      if 1_u64 < r^.len {\n        set r^[1_u64] = 7_u64;\n      }\n      set r = &items^[i..4_u64];\n    }\n    if 0_u64 < r^.len {\n      set r^[0_u64] = 1_u64;\n    }\n  }\n  return unit;\n}\n\nfn fields(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set q^.second = 1_u64;\n  }\n  return unit;\n}\n\nfn named(items: &[Row]) -> result: unit writes(items) {\n  if 4_u64 <= items^.len {\n    let q = &items^[0_u64];\n    for (i in 0_u64..2_u64) {\n      set q^.first = 7_u64;\n      set q = &items^[i];\n    }\n    set items^[0_u64].second = 1_u64;\n  }\n  return unit;\n}\n",
     );
     for (name, second, expected) in [
-        ("slide", "if 0_u64 < r^.len", "Open"),
-        ("fields", "set q^.second", "granted"),
+        ("slide", "if 0_u64 < r^.len", "Refuted"),
+        ("fields", "set q^.second", "Refuted"),
+        ("named", "set items^[0_u64].second", "granted"),
     ] {
         assert_eq!(after_loop(&functions, name, second), expected, "{}", report(&functions, name));
     }
@@ -222,7 +222,8 @@ fn a_loop_and_a_write_at_the_subscript_it_moved_are_not_apart() {
 /// length. In each program the loop writes the element at 0 and leaves the
 /// range from 1 to 4, so the statement writes the element at 3 - 3, the same
 /// one, whether the loop stands alone, in a branch or in another loop. An
-/// element of another parameter's storage at that index is apart.
+/// element of another parameter's storage at that index is not apart either:
+/// finding it reads the range the loop moves.
 #[test]
 fn a_loop_and_a_write_at_an_index_the_moved_range_gives_are_not_apart() {
     let counted = "for (i in 0_u64..2_u64) {\n  if 0_u64 < r^.len {\n    set r^[0_u64] = 7_u64;\n  }\n  set r = &items^[i..4_u64];\n}\n";
@@ -243,7 +244,7 @@ fn a_loop_and_a_write_at_an_index_the_moved_range_gives_are_not_apart() {
         )
     };
     for around in [None, Some("if flag"), Some("for (k in 0_u64..1_u64)")] {
-        for (written, expected) in [("items", false), ("others", true)] {
+        for written in ["items", "others"] {
             let functions = concrete(&program(around, written));
             let (record, permissions) = function(&functions, "moved");
             let pair = permissions
@@ -254,7 +255,7 @@ fn a_loop_and_a_write_at_an_index_the_moved_range_gives_are_not_apart() {
                 })
                 .unwrap_or_else(|| panic!("the loop and the write are a pair: {}", report(&functions, "moved")));
             let granted = kind(&pair.verdict) == "granted";
-            assert_eq!(granted, expected, "{around:?} {written}: {}", report(&functions, "moved"));
+            assert!(!granted, "{around:?} {written}: {}", report(&functions, "moved"));
         }
     }
 }
@@ -1346,28 +1347,67 @@ fn a_match_on_a_reference_reads_the_tag_of_its_referent() {
 #[test]
 fn a_use_through_a_reference_variable_reads_the_variable() {
     let functions = concrete(
-        "struct Pair {\n  left: u64;\n  right: u64;\n}\n\nfn written(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {\n  let p = &a^;\n  set p^ = 3_u64;\n  set p = &b^;\n  set p^ = 1_u64;\n  return unit;\n}\n\nfn read(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let after = p^;\n  return before +wrap after;\n}\n\nfn borrowed(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let q = &p^;\n  return before +wrap q^;\n}\n\nfn unchanged(pair: &Pair) -> result: unit writes(pair) {\n  let p = &pair^;\n  set p^.left = 3_u64;\n  set p^.right = 1_u64;\n  return unit;\n}\n",
+        "struct Pair {\n  left: u64;\n  right: u64;\n}\n\nfn written(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {\n  let p = &a^;\n  set p^ = 3_u64;\n  set p = &b^;\n  set p^ = 1_u64;\n  return unit;\n}\n\nfn loaded(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let after = p^;\n  return before +wrap after;\n}\n\nfn borrowed(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let q = &p^;\n  return before +wrap q^;\n}\n\nfn unchanged(pair: &Pair) -> result: unit writes(pair) {\n  let p = &pair^;\n  set p^.left = 3_u64;\n  set p^.right = 1_u64;\n  return unit;\n}\n",
     );
     for (name, first, second, granted) in [
         ("written", "set p = &b^", "set p^ = 1_u64", false),
         ("written", "set p^ = 3_u64", "set p = &b^", false),
-        ("read", "set p = &b^", "let after = p^", false),
-        ("read", "let before = p^", "set p = &b^", false),
+        ("loaded", "set p = &b^", "let after = p^", false),
+        ("loaded", "let before = p^", "set p = &b^", false),
         ("borrowed", "set p = &b^", "let q = &p^", false),
         ("unchanged", "set p^.left", "set p^.right", true),
     ] {
-        let (record, permissions) = function(&functions, name);
-        let pair = permissions
-            .pairs
-            .iter()
-            .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
-            .unwrap_or_else(|| panic!("{first} and {second} are a pair: {}", report(&functions, name)));
         assert_eq!(
-            kind(&pair.verdict) == "granted",
+            grants(&functions, name, first, second),
             granted,
             "{first} and {second}: {}",
             report(&functions, name)
         );
         assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
     }
+}
+
+/// Whether the pair `first`, `second` of `name` is granted.
+fn grants(functions: &[FunctionRecord], name: &str, first: &str, second: &str) -> bool {
+    let (record, permissions) = function(functions, name);
+    let pair = permissions
+        .pairs
+        .iter()
+        .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
+        .unwrap_or_else(|| panic!("{first} and {second} are a pair: {}", report(functions, name)));
+    kind(&pair.verdict) == "granted"
+}
+
+/// [PAR-1, REF-4] forming a page reference reads the length its extent is
+/// taken from, so it cannot change order with an append, which writes that
+/// length. A write of another storage stays apart.
+#[test]
+fn a_page_reference_reads_the_length_its_extent_is_taken_from() {
+    let functions = concrete(
+        "fn append(p: &Paged<u64>, other: &u64) -> result: unit writes(p), writes(other) contract {\n  requires 0_u64 < p^.pages.len;\n  requires p^.len < p^.cap;\n} {\n  set other^ = 2_u64;\n  let page = &p^.pages[0_u64];\n  place_back(window: p, value: 1_u64);\n  return unit;\n}\n",
+    );
+    for (first, second, granted) in [
+        ("set other^", "let page", true),
+        ("let page", "place_back", false),
+    ] {
+        assert_eq!(grants(&functions, "append", first, second), granted, "{}", report(&functions, "append"));
+    }
+    assert_eq!(uncovered(&functions, "append"), Vec::<String>::new());
+}
+
+/// [PAR-1, OP-4, SHARE-1] finding an entry of a shared map reads the bytes
+/// its key names, so it cannot change order with a write of them. A write of
+/// another storage stays apart.
+#[test]
+fn an_entry_of_a_shared_map_reads_the_bytes_of_its_key() {
+    let functions = concrete(
+        "fn find(map: &ConcurrentHashMap<u8>, key: &[u8], other: &u64) -> result: u8 reads(map), writes(key), writes(other) {\n  let seen = 0_u8;\n  if 0_u64 < key^.len {\n    set other^ = 1_u64;\n    match map^[key] {\n      Some(value: found) => {\n        set seen = found^;\n      }\n      None() => {\n      }\n    }\n    set key^[0_u64] = 1_u8;\n  }\n  return seen;\n}\n",
+    );
+    for (first, second, granted) in [
+        ("set other^", "match map^[key]", true),
+        ("match map^[key]", "set key^[0_u64]", false),
+    ] {
+        assert_eq!(grants(&functions, "find", first, second), granted, "{}", report(&functions, "find"));
+    }
+    assert_eq!(uncovered(&functions, "find"), Vec::<String>::new());
 }

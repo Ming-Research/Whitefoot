@@ -2480,6 +2480,54 @@ fn a_rebinding_set_writes_the_reference_it_rebinds() {
     );
 }
 
+/// A `set` that rebinds a reference variable and the next statement that
+/// writes or reads through it stay ordered, in either order: the use reads
+/// the variable the rebinding writes [REF-1, PAR-1].
+#[test]
+fn a_rebinding_set_and_a_use_through_the_reference_stay_ordered() {
+    let source = br#"fn bump(x: &u64) -> result: unit writes(x) {
+  set x^ = 1_u64;
+  return unit;
+}
+
+fn called(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {
+  let p = &a^;
+  bump(x: p);
+  set p = &b^;
+  bump(x: p);
+  return unit;
+}
+
+fn written(a: &u64, b: &u64, c: &u64) -> result: unit writes(a), writes(b), writes(c) {
+  let p = &a^;
+  set p = &b^;
+  set p^ = 1_u64;
+  bump(x: c);
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    let called = function_table(&table, "called");
+    assert!(called.pairs.len() >= 3, "{:?}", called.pairs);
+    assert!(
+        called.pairs.iter().all(|pair| !pair.verdict.is_eligible()),
+        "no use of the variable moves past a write of it: {:?}",
+        called.pairs
+    );
+    let written = function_table(&table, "written");
+    assert!(
+        !written.runs.iter().any(|run| {
+            run.sites
+                .iter()
+                .filter(|site| site.callee_name == "a set statement")
+                .count()
+                > 1
+        }),
+        "the rebinding and the write through it must stay ordered: {:?}",
+        written.runs
+    );
+}
+
 /// [PAR-1] a run means every source-ordered pair, including nonadjacent
 /// members. The benign scalar statement reaches neither range, so the two
 /// calls and that statement form one run only when the first/third captured

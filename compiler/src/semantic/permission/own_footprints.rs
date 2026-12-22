@@ -9,10 +9,10 @@
 
 use super::{
     Access, CheckedFunction, CheckedStatement, Footprint, PermissionSignature, PlaceMap, PlaceRoot, PlaceStep,
-    Program, ResolvedPlace, collect_match_dispatch_reads, push_nested_blocks, set_target_place,
+    Program, ResolvedPlace, collect_match_dispatch_reads, push_nested_blocks, set_target_place, visit_read_bindings,
 };
 use crate::NodePath;
-use crate::semantic::model::{BindingId, CheckedExpression};
+use crate::semantic::model::{BindingId, CheckedExpression, CheckedSetTarget, expression_children};
 
 /// One statement's own accesses.
 #[derive(Clone, Debug)]
@@ -34,6 +34,9 @@ pub(crate) struct OwnAccess {
     /// names both by its binding.
     pub(crate) held: Held,
     pub(crate) path: Vec<PlaceStep>,
+    /// The reference variable of several places the access may go through,
+    /// with the steps below what the variable names.
+    pub(crate) through: Option<(BindingId, Vec<PlaceStep>)>,
 }
 
 /// What a binding used as an access's root names.
@@ -64,7 +67,9 @@ fn own_footprint(program: &Program<'_>, places: &PlaceMap, statement: &CheckedSt
     let mut nodes = vec![node.clone()];
     let mut footprint = Footprint::default();
     let value = |footprint: &mut Footprint, value: &CheckedExpression| {
-        footprint.absorb(&program.value_footprint(places, value, node));
+        let mut own = program.value_footprint(places, value, node);
+        leave_out_named(places, value, false, &mut own);
+        footprint.absorb(&own);
     };
     match statement {
         CheckedStatement::Let { binding, value: written, .. } => {
@@ -83,7 +88,15 @@ fn own_footprint(program: &Program<'_>, places: &PlaceMap, statement: &CheckedSt
         }
         CheckedStatement::Set { target, value: written, .. } => {
             value(&mut footprint, written);
+            let before = footprint.writes.len();
             set_target_place(places, target, node, &mut footprint);
+            if let CheckedSetTarget::Place(target) = target
+                && target.fields.is_empty()
+                && places.reference_holder(target.binding).is_some()
+            {
+                // The variable's own write is the first.
+                footprint.writes.truncate(before + 1);
+            }
         }
         CheckedStatement::Evaluate { value: written, .. }
         | CheckedStatement::DropExpression { value: written, .. }
@@ -100,8 +113,11 @@ fn own_footprint(program: &Program<'_>, places: &PlaceMap, statement: &CheckedSt
             value(&mut footprint, upper);
         }
         CheckedStatement::Atomic { targets, guard, .. } => {
-            for expression in targets.iter().flat_map(|target| target.expressions()).chain(guard.as_deref()) {
-                value(&mut footprint, expression);
+            for expression in targets.iter().flat_map(|target| target.expressions()) {
+                footprint.absorb(&program.value_footprint(places, expression, node));
+            }
+            if let Some(guard) = guard {
+                value(&mut footprint, guard);
             }
         }
         CheckedStatement::Proof(_)
@@ -109,14 +125,87 @@ fn own_footprint(program: &Program<'_>, places: &PlaceMap, statement: &CheckedSt
         | CheckedStatement::Break { .. }
         | CheckedStatement::Continue { .. } => {}
     }
+    let named = several(places, statement);
     let accesses = footprint.unresolved.is_none().then(|| {
         let read = footprint.reads.iter().chain(&footprint.operand_reads).map(|access| (false, access));
         let written = footprint.writes.iter().map(|access| (true, access));
         read.chain(written)
-            .map(|(written, access)| own_access(places, written, &access.place))
+            .map(|(written, access)| own_access(places, &named, written, &access.place))
             .collect()
     });
     OwnFootprint { nodes, accesses }
+}
+
+/// Takes out of `footprint` one read of each place a reference `expression`
+/// names whole has. `key` says that `expression` is a subscript, which only
+/// a shared map takes a reference for.
+fn leave_out_named(places: &PlaceMap, expression: &CheckedExpression, key: bool, footprint: &mut Footprint) {
+    if let CheckedExpression::Binding { binding, .. } = expression
+        && places.is_reference(*binding)
+        && !key
+    {
+        for place in places.resolve(PlaceRoot::Binding(*binding), &[]) {
+            if let Some(found) = footprint.operand_reads.iter().position(|access| access.place == place) {
+                footprint.operand_reads.remove(found);
+            }
+        }
+    }
+    let selects = matches!(
+        expression,
+        CheckedExpression::BorrowAddressed { .. }
+            | CheckedExpression::ReadStorage { .. }
+            | CheckedExpression::ContainerMeasure { .. }
+    );
+    for child in expression_children(expression) {
+        leave_out_named(places, child, selects, footprint);
+    }
+}
+
+/// The reference variables `statement` itself names that name several places
+/// in the function.
+fn several(places: &PlaceMap, statement: &CheckedStatement) -> Vec<BindingId> {
+    let mut named = Vec::new();
+    let mut note = |binding: BindingId| {
+        if places
+            .summary(binding)
+            .is_some_and(|summary| summary.reference_paths.len() > 1)
+        {
+            named.push(binding);
+        }
+    };
+    match statement {
+        CheckedStatement::Set { target, value, .. } => {
+            visit_read_bindings(value, &mut note);
+            match target {
+                CheckedSetTarget::Place(target) => note(target.binding),
+                CheckedSetTarget::RangeIndex(target) => note(target.root.binding),
+                CheckedSetTarget::Storage(target) => target.binding().into_iter().for_each(&mut note),
+            }
+        }
+        CheckedStatement::Let { value, .. }
+        | CheckedStatement::DestructuringLet { value, .. }
+        | CheckedStatement::PropagateLet { scrutinee: value, .. }
+        | CheckedStatement::Evaluate { value, .. }
+        | CheckedStatement::DropExpression { value, .. }
+        | CheckedStatement::Return { value, .. }
+        | CheckedStatement::Give { value, .. }
+        | CheckedStatement::Match { scrutinee: value, .. }
+        | CheckedStatement::ValueMatchLet { scrutinee: value, .. } => visit_read_bindings(value, &mut note),
+        CheckedStatement::CountedRange { lower, upper, .. } => {
+            visit_read_bindings(lower, &mut note);
+            visit_read_bindings(upper, &mut note);
+        }
+        CheckedStatement::Atomic { targets, guard, .. } => {
+            for expression in targets.iter().flat_map(|target| target.expressions()).chain(guard.as_deref()) {
+                visit_read_bindings(expression, &mut note);
+            }
+        }
+        CheckedStatement::Proof(_)
+        | CheckedStatement::Loop { .. }
+        | CheckedStatement::Break { .. }
+        | CheckedStatement::Continue { .. } => {}
+    }
+    named
 }
 
 /// A binding a statement defines is a write path [PAR-1].
@@ -127,7 +216,7 @@ fn define(footprint: &mut Footprint, binding: BindingId, node: &NodePath) {
     });
 }
 
-fn own_access(places: &PlaceMap, written: bool, place: &ResolvedPlace) -> OwnAccess {
+fn own_access(places: &PlaceMap, named: &[BindingId], written: bool, place: &ResolvedPlace) -> OwnAccess {
     let held = match place.root {
         PlaceRoot::Binding(binding) if places.reference_holder(binding).is_some() => {
             // An incoming parameter's entry storage, and an atomic
@@ -140,6 +229,12 @@ fn own_access(places: &PlaceMap, written: bool, place: &ResolvedPlace) -> OwnAcc
         }
         PlaceRoot::Binding(_) | PlaceRoot::Constant(_) => Held::Storage,
     };
+    let through = named.iter().find_map(|binding| {
+        places.summary(*binding)?.reference_paths.iter().find_map(|path| {
+            let below = place.path.strip_prefix(path.path.as_slice())?;
+            (path.root == place.root).then(|| (*binding, below.to_vec()))
+        })
+    });
     OwnAccess {
         written,
         roots: std::iter::once(place.root)
@@ -147,5 +242,6 @@ fn own_access(places: &PlaceMap, written: bool, place: &ResolvedPlace) -> OwnAcc
             .collect(),
         held,
         path: place.path.clone(),
+        through,
     }
 }
