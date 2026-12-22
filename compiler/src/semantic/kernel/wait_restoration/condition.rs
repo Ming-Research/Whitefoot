@@ -3,7 +3,8 @@ use crate::lowering::{WaitSite, WaitSiteKind};
 use crate::semantic::model::{CheckedType, IntegerType};
 
 use super::super::derive::{self, Outcome, Shortcuts, problem::integer_constant};
-use super::super::relation::{Exact, Sum, Written, compare};
+use super::super::number::Num;
+use super::super::relation::{Sum, Written, compare};
 use super::super::sources::operations::{Family, integer_row};
 use super::super::state::facts::{Fact, Selected};
 use super::super::state::values::{Node, Path, Step, ValueId};
@@ -121,7 +122,7 @@ pub(super) fn guard_predicate(state: &mut State<'_>, atomic: &Atomic) -> Result<
         if let Some(path) = state_read(state, value, atomic.content) {
             return Some(Operand::State(path));
         }
-        if let Some(value) = integer_constant(state, value).and_then(|value| value.exact().narrowed()) {
+        if let Some(value) = integer_constant(state, value).and_then(|value| value.small()) {
             return Some(Operand::Integer(value));
         }
         // Another held object is part of this atomic observation. A waiter
@@ -190,13 +191,12 @@ impl Predicate {
                     Operand::State(path) => Sum::term(read(state, path)?),
                     Operand::Waiter { index, .. } => Sum::term(*parameters.get(*index)
                         .ok_or_else(|| StateFailure("no symbol for waiter parameter".to_owned()))?),
-                    Operand::Integer(value) => Sum::constant(Exact::from(*value)),
+                    Operand::Integer(value) => Sum::constant(Num::from(*value)),
                 });
-                let op = if holds { *op } else { super::super::sources::branches::negated(*op) };
+                let op = if holds { *op } else { super::super::truth::negated(*op) };
                 let left: Sum<ValueId> = sum(left)?;
                 let right = sum(right)?;
-                Ok(Fact::Relation(compare(&left, op, &right)
-                    .map_err(|_| StateFailure("condition comparison is too large".to_owned()))?))
+                Ok(Fact::Relation(compare(&left, op, &right)))
             }
         }
     }

@@ -12,20 +12,21 @@
 //! subscripts is a read atom, so reads whose subscripts the equalities make
 //! equal are one value.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow};
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
-use super::super::state::{Point, State, StateFailure};
+use super::super::state::{Point, State, StateFailure, truth_tag};
+use super::super::truth::{self, Stated};
 use super::instances::INSTANCES;
 use super::literal::{AtomId, Lin, Literal, Rel};
-use super::number::Num;
+use super::super::number::Num;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::IrOperation;
-use crate::ir::{IrBlockId, IrConstant, IrValueId};
+use crate::ir::{IrBlockId, IrBooleanOperation, IrConstant, IrValueId};
 use crate::semantic::model::{CheckedType, IntegerType};
 
 mod clauses;
@@ -198,11 +199,18 @@ pub(crate) struct Former<'s, 'f> {
     copy: u8,
     /// Whether each value differs between two iterations.
     varies: HashMap<ValueId, bool>,
+    /// Whether step 2 opens the definitions of computed truth values.
+    truths: bool,
+    /// The relations given with no condition, outside a problem over two
+    /// iterations: what a definition states of them is decided already.
+    held: HashSet<Relation<ValueId>>,
 }
 
 impl<'s, 'f> Former<'s, 'f> {
     pub(crate) fn new(state: &'s mut State<'f>, point: Point) -> Self {
         Self {
+            truths: state.reads_truths(),
+            held: HashSet::new(),
             state,
             point,
             problem: Problem::default(),
@@ -222,6 +230,14 @@ impl<'s, 'f> Former<'s, 'f> {
             copy: 0,
             varies: HashMap::new(),
         }
+    }
+
+    /// This problem with the definitions of computed truth values left out,
+    /// for a question read with no case [OP-18]: a definition no fact
+    /// decides is a choice, which such a question never splits.
+    pub(crate) fn with_no_truths(mut self) -> Self {
+        self.truths = false;
+        self
     }
 
     /// A problem over two iterations of `iterations` [PAR-2], formed at the
@@ -404,16 +420,16 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     /// `constant + sum coefficient * value`, constants folded.
-    fn sum(&mut self, terms: &[(ValueId, i128)], constant: i128) -> Result<Lin, StateFailure> {
-        let mut lin = Lin::constant(Num::from(constant));
+    fn sum(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Lin, StateFailure> {
+        let mut lin = Lin::constant(constant.clone());
         for (value, coefficient) in terms {
-            lin = lin.plus(&self.lin(AtomKey::Value(*value))?.scaled(&Num::from(*coefficient)));
+            lin = lin.plus(&self.lin(AtomKey::Value(*value))?.scaled(coefficient));
         }
         Ok(lin)
     }
 
     fn lin_of(&mut self, linear: &Linear<ValueId>) -> Result<Lin, StateFailure> {
-        self.sum(&linear.terms, linear.constant)
+        self.sum(&linear.terms, &linear.constant)
     }
 
     fn domain(&mut self, atom: &DomainAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
@@ -548,6 +564,12 @@ impl<'s, 'f> Former<'s, 'f> {
             },
         };
         if guards.is_empty() {
+            if let Fact::Relation(relation) = inner
+                && self.truths
+                && self.iterations.is_none()
+            {
+                self.held.insert(relation.clone());
+            }
             self.hold(alternatives, reaches);
             return Ok(());
         }
@@ -1019,6 +1041,11 @@ impl<'s, 'f> Former<'s, 'f> {
                     self.give(Literal::equal(&this, &before), true);
                 }
             }
+            Node::Sub { value: whole, path } if cases && self.truths && path.as_slice() == [Step::Tag] => {
+                let named = std::mem::replace(&mut self.copy, copy);
+                self.define_truth(&this, whole)?;
+                self.copy = named;
+            }
             Node::Offset { value: base, by } => {
                 let base = self.lin_at(copy, AtomKey::Value(base))?;
                 self.give(Literal::equal(&this, &base.plus_constant(&Num::from(i128::from(by)))), true);
@@ -1032,6 +1059,89 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// The definition of `this`, the number of the variant the truth value
+    /// `whole` holds [DER-1]: `True`'s where what `whole` states holds, and
+    /// `False`'s where it does not. A value equality adds one choice for
+    /// each of its parts and one for its complement, so its choices grow
+    /// with its parts, and a truth row reads its operands' own variants,
+    /// whose definitions are theirs to open.
+    fn define_truth(&mut self, this: &Lin, whole: ValueId) -> Result<(), StateFailure> {
+        let is = |tag: &Lin, truth: bool| Literal::equal(tag, &Lin::constant(Num::from(i128::from(truth_tag(truth)))));
+        let stated = truth::stated(self.state, whole)?;
+        match stated.as_ref() {
+            Stated::Unlisted | Stated::Nothing => {}
+            Stated::Row { operation, operands } => {
+                let mut tags = Vec::with_capacity(operands.len());
+                for operand in operands {
+                    let tag = self.state.tag(*operand)?;
+                    tags.push(self.lin(AtomKey::Value(tag))?);
+                }
+                let alternatives = match (operation, tags.as_slice()) {
+                    (IrBooleanOperation::Not, [inner]) => vec![
+                        vec![is(this, true), is(inner, false)],
+                        vec![is(this, false), is(inner, true)],
+                    ],
+                    (IrBooleanOperation::And, [left, right]) => vec![
+                        vec![is(this, true), is(left, true), is(right, true)],
+                        vec![is(this, false), is(left, false)],
+                        vec![is(this, false), is(right, false)],
+                    ],
+                    (IrBooleanOperation::Or, [left, right]) => vec![
+                        vec![is(this, true), is(left, true)],
+                        vec![is(this, true), is(right, true)],
+                        vec![is(this, false), is(left, false), is(right, false)],
+                    ],
+                    (IrBooleanOperation::ExclusiveOr, [left, right]) => [(true, false), (false, true), (true, true), (false, false)]
+                        .map(|(a, b)| vec![is(this, a != b), is(left, a), is(right, b)])
+                        .to_vec(),
+                    _ => return Err(StateFailure(format!("the truth row {operation:?} has {} operands", tags.len()))),
+                };
+                self.hold(alternatives, true);
+            }
+            Stated::Parts { parts, agrees } => {
+                let (agree, differ) = (is(this, *agrees), is(this, !*agrees));
+                if parts.iter().all(|part| part.guards.is_empty() && self.held.contains(&part.relation)) {
+                    self.give(agree, true);
+                    return Ok(());
+                }
+                if let [part] = parts.as_slice()
+                    && part.guards.is_empty()
+                {
+                    if self.held.contains(&part.negation) {
+                        self.give(differ, true);
+                        return Ok(());
+                    }
+                    let mut alternatives = Vec::new();
+                    for (literal, relation) in [(agree, &part.relation), (differ, &part.negation)] {
+                        for mut case in self.alternatives(relation, true)? {
+                            case.push(literal.clone());
+                            alternatives.push(case);
+                        }
+                    }
+                    self.hold(alternatives, true);
+                    return Ok(());
+                }
+                let mut complement = vec![vec![agree]];
+                for part in parts {
+                    let mut holds = vec![vec![differ.clone()]];
+                    let mut apart = vec![Vec::new()];
+                    for guard in &part.guards {
+                        holds.extend(self.alternatives(&guard.denied(), true)?);
+                        apart = both(&apart, &self.alternatives(guard, true)?);
+                    }
+                    holds.extend(self.alternatives(&part.relation, true)?);
+                    complement.extend(both(&apart, &self.alternatives(&part.negation, true)?));
+                    // A part that holds of any two values states nothing.
+                    if !holds.iter().any(Vec::is_empty) {
+                        self.hold(holds, true);
+                    }
+                }
+                self.hold(complement, true);
+            }
         }
         Ok(())
     }
@@ -1115,6 +1225,14 @@ impl<'s, 'f> Former<'s, 'f> {
         }
         Ok(())
     }
+}
+
+/// Each alternative of `left` with each of `right`: the alternatives of
+/// their conjunction.
+fn both(left: &[Vec<Literal>], right: &[Vec<Literal>]) -> Vec<Vec<Literal>> {
+    left.iter()
+        .flat_map(|left| right.iter().map(move |right| [left.as_slice(), right.as_slice()].concat()))
+        .collect()
 }
 
 /// The integer a constant key stands for in `state`: an integer literal's

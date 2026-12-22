@@ -15,8 +15,9 @@ use crate::ir::{
     IrRootId, IrRootKey, IrStep, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    DomainSide, Exact, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
+    DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
 use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
@@ -284,8 +285,7 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
         // entered, and so at its header.
         let limit = parameter_value(kept, state, "limit");
         let bounded = Fact::Relation(
-            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Exact::from(100_i128)))
-                .expect("a relation"),
+            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Num::from(100_i128)))
         );
         state.add(
             Point {

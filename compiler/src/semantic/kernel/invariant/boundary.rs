@@ -15,7 +15,7 @@
 //! carried invariant the site owes is a draft-only goal
 //! ([`DraftKind::CarriedInvariant`]).
 
-use super::super::relation::{Formed as FormedRelation, OverI128, Read, Root, Step, Version};
+use super::super::relation::{Formed as FormedRelation, Read, Root, Step, Version};
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
@@ -87,11 +87,7 @@ fn nested(node: &NodePath, other: &NodePath) -> bool {
 /// The relation `owed` asserts, its invariant lifted to its path below its
 /// subject.
 fn lifted(owed: &Owed) -> Result<FormedRelation<Read>, Unsupported> {
-    match lift(&owed.carried, &owed.subject) {
-        Ok(Ok(formed)) => Ok(formed),
-        Ok(Err(why)) => Err(Unsupported::Unformed(why)),
-        Err(OverI128) => Err(Unsupported::OverI128),
-    }
+    lift(&owed.carried, &owed.subject).map_err(Unsupported::Unformed)
 }
 
 /// The claim `owed` poses under `binder`.

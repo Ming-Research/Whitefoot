@@ -12,7 +12,6 @@
 use std::collections::HashMap;
 
 use super::obligations::{DraftKind, Formed, RecordKind};
-use super::operations::{relation, sum};
 use super::{Claim, Goal, Unsupported, Walk};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
@@ -20,7 +19,8 @@ use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvarian
 use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
-    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Version, Written,
+    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Sum, Version, Written,
+    compare,
 };
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
@@ -443,12 +443,12 @@ impl Binder<'_> {
             let Some(value) = self.resolve(state, read)? else {
                 return Ok(None);
             };
-            terms.push((value, *coefficient));
+            terms.push((value, coefficient.clone()));
         }
         if terms.is_empty() {
             return Ok(None);
         }
-        state.affine(&terms, linear.constant)
+        state.affine(&terms, &linear.constant)
     }
 
     /// The relation over the values its reads name under the binder.
@@ -471,12 +471,7 @@ impl Binder<'_> {
                 None => return Ok(Err(Unsupported::NoValue(format!("{key:?}")))),
             }
         }
-        Ok(relation
-            .map_keys(&mut |read| Linear {
-                terms: vec![(values[read], 1)],
-                constant: 0,
-            })
-            .map_err(|_| Unsupported::OverI128))
+        Ok(Ok(relation.map_keys(&mut |read| Linear::term(values[read]))))
     }
 }
 
@@ -689,12 +684,9 @@ fn requirement_reads(
             let (Some(length), Some(offset)) = (binder.resolve(state, &measured)?, binder.linear(state, offset)?) else {
                 continue;
             };
-            let Some(goal) = relation_of(offset, Written::Less, length) else {
-                continue;
-            };
             goals.push(Formed {
                 kind: RecordKind::Bounds,
-                goal: Goal::relation(goal),
+                goal: Goal::relation(compare(&Sum::term(offset), Written::Less, &Sum::term(length))),
                 guarded: None,
                 site: site.cloned(),
                 clause: None,
@@ -703,10 +695,6 @@ fn requirement_reads(
         }
     }
     Ok(goals)
-}
-
-fn relation_of(left: ValueId, written: Written, right: ValueId) -> Option<Relation<ValueId>> {
-    relation(&sum(&[(left, 1)], 0), written, &sum(&[(right, 1)], 0))
 }
 
 /// [CALL-6] Requirements are owed when the arguments are transferred.

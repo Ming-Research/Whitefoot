@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::derive::number::Num;
+use super::super::number::Num;
 use super::super::derive::{self, search::Work};
 use super::super::relation::{Atom, RangeClause, Read, Relation, Root, Version};
 use super::values::{Step, ValueId};

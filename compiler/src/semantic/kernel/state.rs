@@ -34,6 +34,7 @@ mod validate;
 pub(crate) mod values;
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
@@ -43,6 +44,7 @@ pub(crate) use types::Types;
 use facts::Fact;
 use values::{Node, Path, ValueId};
 
+use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
 use crate::ir::{
@@ -116,6 +118,10 @@ pub(crate) struct State<'f> {
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
     iteration_names: Option<[ValueId; 2]>,
+    /// What each truth value a rule asked for states.
+    truths: HashMap<ValueId, Rc<Stated>>,
+    /// Whether the fact sources publish into this state [`State::note_sources`].
+    sourced: bool,
 }
 
 impl<'f> State<'f> {
@@ -148,6 +154,8 @@ impl<'f> State<'f> {
             edge_added: HashMap::new(),
             freed_binder: None,
             iteration_names: None,
+            truths: HashMap::new(),
+            sourced: false,
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -384,6 +392,41 @@ impl<'f> State<'f> {
         let constant = self.apply_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
+    }
+
+    /// The value of the constant subscript `index`: the program's `u64`
+    /// constant, or, where the phase names no `u64`, an integer constant no
+    /// value of the program is.
+    pub(crate) fn subscript_constant(&mut self, index: i128) -> Result<ValueId, StateFailure> {
+        match self.constant(IntegerType::U64, index)? {
+            Some(constant) => Ok(constant),
+            None => {
+                let constant = self.values.intern(Node::Constant(index));
+                self.values.note_type(constant, CheckedType::Integer(IntegerType::U64))?;
+                Ok(constant)
+            }
+        }
+    }
+
+    pub(crate) fn known_truth(&self, value: ValueId) -> Option<Rc<Stated>> {
+        self.truths.get(&value).cloned()
+    }
+
+    pub(crate) fn keep_truth(&mut self, value: ValueId, stated: Rc<Stated>) {
+        self.truths.insert(value, stated);
+    }
+
+    /// Notes that the fact sources publish into this state.
+    pub(crate) const fn note_sources(&mut self) {
+        self.sourced = true;
+    }
+
+    /// Whether a problem formed over this state reads what a computed truth
+    /// value states. The overlap permission judges states no fact source ran
+    /// on (decision `new-permission-judges-without-fact-sources`), and a
+    /// truth value there stays its own value.
+    pub(crate) const fn reads_truths(&self) -> bool {
+        self.sourced
     }
 
     /// The number of the variant named `name` of the enum `ty`.

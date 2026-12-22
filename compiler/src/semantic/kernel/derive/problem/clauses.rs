@@ -27,7 +27,7 @@ use super::super::super::state::values::ValueId;
 use super::super::super::state::{Point, StateFailure};
 use super::super::instances::{Clause, Conclusion, Key, Template, TemplateLiteral};
 use super::super::literal::{Lin, Literal, Rel};
-use super::super::number::Num;
+use super::super::super::number::Num;
 use super::{AtomKey, Former, Guards};
 use super::super::super::state::fixed_measure;
 use crate::semantic::model::{CheckedMeasure, CheckedType, MeasureCell};
@@ -257,10 +257,10 @@ impl Former<'_, '_> {
             return self.literals(at, roots, relation, true);
         };
         let (terms, constant) = bound.sum.parts();
-        let mut lin = Template::constant(Num::from(constant.clone()));
+        let mut lin = Template::constant(constant.clone());
         for (read, coefficient) in terms {
             let Some(term) = self.read(at, roots, read)? else { return Ok(None) };
-            add_scaled(&mut lin, &term, &Num::from(coefficient.clone()));
+            add_scaled(&mut lin, &term, coefficient);
         }
         let rel = match bound.op {
             CompareOp::Le => Rel::Le,
@@ -323,12 +323,12 @@ impl Former<'_, '_> {
                 Some(all)
             }
             Relation::Atom(Atom::Compare(atom)) => {
-                let mut lin = Template::constant(Num::from(atom.constant()));
+                let mut lin = Template::constant(atom.constant().clone());
                 for (read, coefficient) in atom.terms() {
                     let Some(term) = self.read(at, roots, read)? else {
                         return Ok(None);
                     };
-                    add_scaled(&mut lin, &term, &Num::from(*coefficient));
+                    add_scaled(&mut lin, &term, coefficient);
                 }
                 // Over the integers, `e > 0` is `1 - e <= 0`.
                 let (lin, rel) = match (atom.op(), positive) {
@@ -439,12 +439,12 @@ impl Former<'_, '_> {
 
     /// An affine sum of a clause's reads over the problem's atoms.
     fn linear(&mut self, at: Point, roots: &ClauseRoots, linear: &Linear<Read>) -> Result<Option<Template>, StateFailure> {
-        let mut template = Template::constant(Num::from(linear.constant));
+        let mut template = Template::constant(linear.constant.clone());
         for (read, coefficient) in &linear.terms {
             let Some(term) = self.read(at, roots, read)? else {
                 return Ok(None);
             };
-            add_scaled(&mut template, &term, &Num::from(*coefficient));
+            add_scaled(&mut template, &term, coefficient);
         }
         Ok(Some(template))
     }

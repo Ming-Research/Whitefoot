@@ -7,7 +7,8 @@
 //! of `*` at `(r, b)`, is the state's application of that row to those
 //! operands, the one value the program's own application gives.
 
-use super::super::relation::{Atom, DomainAtom, Exact, Linear, Relation, SelectedRow, Sum, Written, compare};
+use super::super::number::Num;
+use super::super::relation::{Atom, DomainAtom, Linear, Relation, SelectedRow, Sum, Written, compare};
 use super::super::state::facts::{Fact, FamilySum};
 use super::super::state::values::ValueId;
 use super::super::state::{State, StateFailure, integer_range};
@@ -255,13 +256,7 @@ pub(crate) fn domain_atom(
 ) -> Relation<ValueId> {
     Relation::Atom(Atom::Domain(DomainAtom {
         row: SelectedRow { family, types },
-        operands: operands
-            .iter()
-            .map(|operand| Linear {
-                terms: vec![(*operand, 1)],
-                constant: 0,
-            })
-            .collect(),
+        operands: operands.iter().map(|operand| Linear::term(*operand)).collect(),
         positive,
     }))
 }
@@ -300,35 +295,33 @@ pub(crate) fn domain_cell(atom: &DomainAtom<ValueId>) -> DomainCell {
     }
 }
 
-/// `low <= sum <= high`, or false where it does not fit i128.
+/// `low <= sum <= high`.
 fn within_range(sum: &Sum<ValueId>, (low, high): (i128, i128)) -> Relation<ValueId> {
     Relation::And(vec![
-        relation(&number(low), Written::LessEqual, sum).unwrap_or(Relation::False),
-        relation(sum, Written::LessEqual, &number(high)).unwrap_or(Relation::False),
+        relation(&number(low), Written::LessEqual, sum),
+        relation(sum, Written::LessEqual, &number(high)),
     ])
 }
 
 fn integer_cell(family: Family, ty: IntegerType, atom: &DomainAtom<ValueId>, operands: &[Sum<ValueId>]) -> DomainCell {
     let range = integer_range(ty);
-    let compared = |left: &Sum<ValueId>, written: Written, right: i128| {
-        relation(left, written, &number(right)).unwrap_or(Relation::False)
-    };
+    let compared = |left: &Sum<ValueId>, written: Written, right: i128| relation(left, written, &number(right));
     match (family, operands) {
         (Family::Add, [a, b]) => {
             let mut total = a.clone();
-            total.add_scaled(b, &Exact::from(1));
+            total.add_scaled(b, &Num::from(1));
             DomainCell::Relation(within_range(&total, range))
         }
         (Family::Subtract, [a, b]) => {
             let mut total = a.clone();
-            total.add_scaled(b, &Exact::from(-1));
+            total.add_scaled(b, &Num::from(-1));
             DomainCell::Relation(within_range(&total, range))
         }
         (Family::Multiply, [a, b]) => match (a.as_constant(), b.as_constant()) {
             (Some(c), _) => DomainCell::Relation(within_range(&b.scaled(c), range)),
             (_, Some(c)) => DomainCell::Relation(within_range(&a.scaled(c), range)),
             _ => match (atom.operands[0].terms.as_slice(), atom.operands[1].terms.as_slice()) {
-                ([(a, 1)], [(b, 1)]) if atom.operands.iter().all(|operand| operand.constant == 0) => {
+                ([(a, Num::Small(1))], [(b, Num::Small(1))]) if atom.operands.iter().all(|operand| operand.constant.is_zero()) => {
                     DomainCell::Products { a: *a, b: *b, range }
                 }
                 _ => DomainCell::None,
@@ -528,33 +521,32 @@ fn term(value: ValueId) -> Sum<ValueId> {
 }
 
 fn number(value: i128) -> Sum<ValueId> {
-    Sum::constant(Exact::from(value))
+    Sum::constant(Num::from(value))
 }
 
 /// `terms + constant`.
 pub(crate) fn sum(terms: &[(ValueId, i128)], constant: i128) -> Sum<ValueId> {
     let mut sum = number(constant);
     for (value, coefficient) in terms {
-        sum.add_term(*value, &Exact::from(*coefficient));
+        sum.add_term(*value, &Num::from(*coefficient));
     }
     sum
 }
 
-/// `left written right`, or `None` where its canonical form does not fit
-/// i128.
-pub(crate) fn relation(left: &Sum<ValueId>, written: Written, right: &Sum<ValueId>) -> Option<Relation<ValueId>> {
-    compare(left, written, right).ok()
+/// `left written right`.
+pub(crate) fn relation(left: &Sum<ValueId>, written: Written, right: &Sum<ValueId>) -> Relation<ValueId> {
+    compare(left, written, right)
 }
 
-fn nonnegative(value: ValueId) -> Option<Relation<ValueId>> {
+fn nonnegative(value: ValueId) -> Relation<ValueId> {
     relation(&term(value), Written::GreaterEqual, &number(0))
 }
 
-fn at_least(value: ValueId, least: i128) -> Option<Relation<ValueId>> {
+fn at_least(value: ValueId, least: i128) -> Relation<ValueId> {
     relation(&term(value), Written::GreaterEqual, &number(least))
 }
 
-fn ordered(left: ValueId, right: ValueId) -> Option<Relation<ValueId>> {
+fn ordered(left: ValueId, right: ValueId) -> Relation<ValueId> {
     relation(&term(left), Written::LessEqual, &term(right))
 }
 
@@ -574,10 +566,8 @@ pub(crate) struct Out {
 }
 
 impl Out {
-    fn push(&mut self, relation: Option<Relation<ValueId>>) {
-        if let Some(relation) = relation
-            && relation != Relation::True
-        {
+    fn push(&mut self, relation: Relation<ValueId>) {
+        if relation != Relation::True {
             self.facts.push(Fact::Relation(relation));
         }
     }
@@ -598,15 +588,11 @@ impl Out {
     }
 
     /// The conclusions, where every guard holds: a fact after "when G:".
-    fn when(&mut self, guards: Vec<Option<Relation<ValueId>>>, conclusions: Vec<Option<Relation<ValueId>>>) {
-        let guards = guards.into_iter().collect::<Option<Vec<_>>>();
-        let conclusions = conclusions.into_iter().collect::<Option<Vec<_>>>();
-        if let (Some(guards), Some(conclusions)) = (guards, conclusions) {
-            self.facts.push(Fact::When {
-                guard: Box::new(Fact::Relation(conjunction(guards))),
-                fact: Box::new(Fact::Relation(conjunction(conclusions))),
-            });
-        }
+    fn when(&mut self, guards: Vec<Relation<ValueId>>, conclusions: Vec<Relation<ValueId>>) {
+        self.facts.push(Fact::When {
+            guard: Box::new(Fact::Relation(conjunction(guards))),
+            fact: Box::new(Fact::Relation(conjunction(conclusions))),
+        });
     }
 }
 

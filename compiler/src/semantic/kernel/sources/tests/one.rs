@@ -5,7 +5,7 @@
 //! silent where the theory step refutes its point with no split.
 
 use super::super::super::derive::literal::{Lin, Literal};
-use super::super::super::derive::number::Num;
+use super::super::super::number::Num;
 use super::super::super::derive::problem::{AtomKey, Former};
 use super::super::super::derive::{self, Outcome, Shortcuts};
 use super::super::contracts::{ClauseKind, Contract, ContractTable};

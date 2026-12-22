@@ -1,0 +1,31 @@
+# Compiles the work's compiler with clippy; removed before the full check.
+name: tmp-1653-lint
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup show active-toolchain
+          rustup component add clippy
+      - uses: ./.github/actions/fast-cache
+        with:
+          role: static
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: lint
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl tmp/lint cargo clippy --manifest-path compiler/Cargo.toml --all-targets --locked --offline -- -D warnings > lint.log 2>&1 || {
+            grep -c '^error' lint.log || true
+            grep -v '^ *Compiling\|^ *Checking' lint.log | head -c 60000
+            exit 1
+          }
+          tail -3 lint.log

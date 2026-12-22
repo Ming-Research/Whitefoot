@@ -2,10 +2,11 @@
 //! place the table holds a value at [validator rule 2], and how a relation's
 //! read of a `Box`'s `inner` selects the content the table keys it by.
 
-use super::StateFailure;
+use super::super::relation::Parts;
+use super::{StateFailure, truth_tag};
 use super::values::{Step, ValueId};
 use crate::semantic::model::{
-    CheckedElement, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, IntegerType,
+    CheckedConst, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, IntegerType,
     MeasureCell, MeasuredKind,
 };
 
@@ -57,6 +58,31 @@ impl Types<'_> {
             _ => match self.nominal(ty)? {
                 CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
                 _ => None,
+            },
+        }
+    }
+
+    /// The parts a value equality of two values of `ty` relates [OP-16].
+    pub(crate) fn parts(&self, ty: CheckedType) -> Parts {
+        let fields = |fields: &[CheckedField]| {
+            (0..).zip(fields).map(|(ordinal, field)| (ordinal, field.ty)).collect::<Vec<(u32, _)>>()
+        };
+        match ty {
+            CheckedType::Integer(_) | CheckedType::GenericInt(_) => Parts::Integer,
+            CheckedType::Unit => Parts::Struct(Vec::new()),
+            CheckedType::Bool => Parts::Enum([true, false].map(|truth| (truth_tag(truth), Vec::new())).to_vec()),
+            CheckedType::Array { element, length } => match (self.element_type(element), length) {
+                (Some(element), CheckedConst::Value(length)) => Parts::Array(length, element),
+                (Some(element), _) if !matches!(self.parts(element), Parts::Opaque) => Parts::Unlisted,
+                _ => Parts::Opaque,
+            },
+            _ => match self.nominal(ty) {
+                Some(CheckedNominalKind::Struct { fields: parts }) => Parts::Struct(fields(parts)),
+                Some(CheckedNominalKind::Enum { variants }) => {
+                    Parts::Enum(variants.iter().map(|variant| (variant.tag, fields(&variant.fields))).collect())
+                }
+                Some(CheckedNominalKind::Box { referent, .. }) => Parts::Struct(vec![(0, *referent)]),
+                _ => Parts::Opaque,
             },
         }
     }

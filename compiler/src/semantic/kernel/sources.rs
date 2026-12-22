@@ -157,13 +157,13 @@ pub(crate) enum Unsupported {
     NoContract,
     /// The clause's relation was not formed: why.
     Unformed(String),
-    /// The goal's relation does not fit i128.
-    OverI128,
     /// No reachable block holds the record's instruction.
     Unreached,
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
+    /// A computed value equality with more parts than one relation holds.
+    EqualityParts,
     /// A range goal or fact the derivation cannot express.
     RangeClause,
     /// A local invariant with a written certificate the certificate checker
@@ -459,7 +459,8 @@ impl<'c> Walk<'c> {
         self.finish(state)
     }
 
-    fn new(state: &State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
+    fn new(state: &mut State<'_>, context: &'c Context<'c>) -> Result<Self, StateFailure> {
+        state.note_sources();
         let function = context.function;
         // A record owes an answer at each reachable exit, the exits the walk
         // visits.
@@ -602,7 +603,7 @@ impl<'c> Walk<'c> {
             #[cfg(test)]
             IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
                 let value = state.class(*guard)?;
-                let mut facts = branches::truth(state, value, true)?;
+                let mut facts = super::truth::facts(state, value, true)?;
                 facts.push(Fact::Selection { value, selected: super::state::facts::Selected::Tag(super::state::truth_tag(true)) });
                 let after = Point { index: point.index + 1, ..point };
                 Self::publish(state, after, facts);
@@ -953,6 +954,14 @@ impl<'c> Walk<'c> {
                 let interval = derivation.interval(state, point, operand)?;
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
+            }
+            IrOperation::ValueEquality { .. } => {
+                // What it states is read where its truth is.
+                let result = state.class(result)?;
+                if *super::truth::stated(state, result)? == Stated::Unlisted {
+                    self.sources.unformed.push(Unsupported::EqualityParts);
+                }
+                return Ok(());
             }
             _ => return Ok(()),
         };

@@ -32,7 +32,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::literal::{AtomId, Lin, Literal, Rel, gaps};
-use super::number::Num;
+use super::super::number::Num;
 use super::theory::{AtomKind, Tags, Theory, TheoryWork, Unit};
 
 /// A join's choice: which input the join took.

@@ -34,8 +34,9 @@ use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcom
 use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
+use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
+    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Limit, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
     WrittenComparison, form, form_atoms, form_with_bound, written_comparison,
 };
@@ -852,7 +853,7 @@ impl Environment<'_, '_> {
     /// written relation names a const generic [REL-2].
     fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Unanswered> {
         Ok(match value {
-            CheckedConst::Value(value) => Sum::constant(Exact::from(integer_value(ty, value))),
+            CheckedConst::Value(value) => Sum::constant(Num::from(integer_value(ty, value))),
             CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(declaration)),
             CheckedConst::Derived(id) => {
                 let derived = self
@@ -864,9 +865,9 @@ impl Environment<'_, '_> {
                 match derived.operation {
                     ConstOperation::Add | ConstOperation::Subtract => {
                         let sign = if derived.operation == ConstOperation::Add {
-                            Exact::one()
+                            Num::ONE
                         } else {
-                            Exact::from(-1_i128)
+                            Num::from(-1_i128)
                         };
                         let mut sum = left;
                         sum.add_scaled(&right, &sign);
@@ -1067,7 +1068,7 @@ impl Env for Environment<'_, '_> {
                     .map_err(|_| Unanswered::Malformed)?;
                 match &constant.value {
                     CheckedValue::Integer { ty, bits } => Ok(Name::Integer {
-                        value: Sum::constant(Exact::from(integer_value(*ty, *bits))),
+                        value: Sum::constant(Num::from(integer_value(*ty, *bits))),
                         ty: *ty,
                     }),
                     value => Ok(Name::Value {
@@ -1252,49 +1253,17 @@ impl Env for Environment<'_, '_> {
             // read a part, a type parameter's or a symbolic constant's, the
             // parts below decide at this instance.
             _ if self.types.draft_equality_type(ty) == Some(false) => Parts::Opaque,
-            CheckedType::Unit => Parts::Struct(Vec::new()),
-            CheckedType::Bool => Parts::Enum([true, false].map(|truth| (truth_tag(truth), Vec::new())).to_vec()),
-            CheckedType::Array { element, length } => {
-                match (self.types.element_type(element), length) {
-                    (Ok(element), CheckedConst::Value(length)) => Parts::Array(length, element),
-                    (Ok(element), _) if !matches!(self.parts(element), Parts::Opaque) => {
-                        Parts::Unlisted
-                    }
+            CheckedType::Array { element, length } if !matches!(length, CheckedConst::Value(_)) => {
+                match self.types.element_type(element) {
+                    Ok(element) if !matches!(self.parts(element), Parts::Opaque) => Parts::Unlisted,
                     _ => Parts::Opaque,
                 }
             }
-            CheckedType::Nominal(nominal) => match self.types.nominal(nominal).map(|n| &n.kind) {
-                Ok(CheckedNominalKind::Struct { fields }) => Parts::Struct(
-                    fields
-                        .iter()
-                        .enumerate()
-                        .map(|(ordinal, field)| (u32::try_from(ordinal).unwrap_or(u32::MAX), field.ty))
-                        .collect(),
-                ),
-                Ok(CheckedNominalKind::Enum { variants }) => Parts::Enum(
-                    variants
-                        .iter()
-                        .map(|variant| {
-                            (
-                                variant.tag,
-                                variant
-                                    .fields
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(ordinal, field)| {
-                                        (u32::try_from(ordinal).unwrap_or(u32::MAX), field.ty)
-                                    })
-                                    .collect(),
-                            )
-                        })
-                        .collect(),
-                ),
-                Ok(CheckedNominalKind::Box { referent, .. }) => {
-                    Parts::Struct(vec![(0, *referent)])
-                }
-                _ => Parts::Opaque,
-            },
-            _ => Parts::Opaque,
+            _ => super::super::kernel::state::Types {
+                nominals: &self.types.nominals,
+                elements: &self.types.elements,
+            }
+            .parts(ty),
         }
     }
 

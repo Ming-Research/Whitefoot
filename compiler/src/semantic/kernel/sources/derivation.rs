@@ -10,7 +10,7 @@
 //! exhaustive audit runs give them over the types' ranges alone
 //! (`TypeRanges`).
 
-use super::super::derive::number::Num;
+use super::super::number::Num;
 use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};

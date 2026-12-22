@@ -37,12 +37,12 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use super::super::relation::{self, Atom, CompareOp, Exact, Relation, Sum, Written};
+use super::super::relation::{self, Atom, CompareOp, Relation, Sum, Written};
 use super::super::state::facts::{Carried, Fact, Selected};
 use super::super::state::values::{Node, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin, Literal};
-use super::number::Num;
+use super::super::number::Num;
 use super::problem::{AtomKey, Former, integer_range, range_of};
 use super::search::{Given, Work};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
@@ -661,9 +661,9 @@ fn comparisons(relation: &Relation<ValueId>) -> Vec<(Vec<(ValueId, Num)>, Num)> 
         let terms = atom
             .terms()
             .iter()
-            .map(|(value, coefficient)| (*value, Num::from(*coefficient)))
+            .cloned()
             .collect::<Vec<_>>();
-        let constant = Num::from(atom.constant());
+        let constant = atom.constant().clone();
         match atom.op() {
             CompareOp::Le => out.push((terms, constant)),
             CompareOp::Eq => {
@@ -798,10 +798,10 @@ fn record(state: &State<'_>, places: &[Place], candidate: &Candidate, c: &Num) -
         });
     }
     recorded(state, places, candidate, c)?;
-    let mut sum = Sum::constant(Exact::default());
+    let mut sum = Sum::constant(Num::ZERO);
     for (value, coefficient) in &candidate.form {
-        sum.add_term(*value, &coefficient.exact());
+        sum.add_term(*value, coefficient);
     }
-    let relation = relation::compare(&sum, Written::LessEqual, &Sum::constant(c.exact())).ok()?;
+    let relation = relation::compare(&sum, Written::LessEqual, &Sum::constant(c.clone()));
     Some(Fact::Bound { relation })
 }
