@@ -89,8 +89,8 @@ A Run reference lowers as the directory pointer at cell + 24, its lower endpoint
 
 ### decision an-entries-reference-carries-its-hold-position-count-and-key-set
 A reference to the entries a key set names is a value of four words: where they are held, the position of the first there, their count when it was formed and the key set's address.
-- rejected: an agent proposed a frame record for each reference variable, copied on every control-flow edge; the plan rejected it, because each edge pays a copy and a reference to the length would still name an overwritten record.
-- rejected: an agent proposed a reference of three words that reads its length from the key set; the plan rejected it, because a call that also writes that key set, which the compiler still accepts, would then index past the entries selected.
+- rejected: an agent proposed a frame record for each reference variable, copied on every control-flow edge; the owner rejected it, because each edge pays a copy and a reference to the length would still name an overwritten record.
+- rejected: an agent proposed a reference of three words that reads its length from the key set; the owner rejected it, because a call that also writes that key set, which the compiler still accepts, would then index past the entries selected.
 
 ### decision heap-blocks-are-aligned-to-16-bytes
 Every target record states 16 bytes as the alignment of heap blocks, so Box cells, Slots, Ring, Paged and the HashMap hold elements aligned up to 16 through the ordinary heap functions.
