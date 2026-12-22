@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowPop
 
