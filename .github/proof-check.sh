@@ -472,8 +472,8 @@ for stage in "${stages[@]}"; do
         [ -z "${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}" ] \
             || limit_option+=("WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
     fi
-    # The build's estimate scales the budget of a scaled row (run-check.pl).
     [ -z "$no_build" ] || unbuilt_stages="$unbuilt_stages $label"
+    # The build's estimate scales the budget of a scaled row (run-check.pl).
     estimate_option=()
     [ "$label" = "$build_label" ] && [ -n "$build_estimate" ] \
         && estimate_option=(env "WHITEFOOT_BUDGET_ESTIMATE=$build_estimate")
