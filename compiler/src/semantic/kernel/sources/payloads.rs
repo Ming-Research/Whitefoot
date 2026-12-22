@@ -39,7 +39,7 @@ use crate::semantic::kernel::state::constants::ConstantStep;
 use crate::semantic::kernel::state::facts::{ClauseRoots, relation_keys};
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure, integer_range, truth_tag};
-use crate::semantic::model::{CheckedMode, CheckedType, CheckedValue, FloatType, IntegerType};
+use crate::semantic::model::{CheckedMode, CheckedType, CheckedValue, FloatType, FunctionId, IntegerType};
 
 /// Where a value a read or an operation gave comes from.
 #[derive(Clone, Copy, Debug)]
@@ -245,7 +245,10 @@ fn routes(
     }
     let mut callees = values
         .iter()
-        .filter_map(|value| call_result_callee(walk, state, *value))
+        .filter_map(|value| call_result_callee(state, *value))
+        // The program writes no contract of a definition the build supplies.
+        .filter(|callee| !walk.context.names.supplied.contains(callee))
+        .filter_map(|callee| walk.context.names.functions.get(&callee).cloned())
         .collect::<Vec<_>>();
     callees.dedup();
     for callee in callees {
@@ -400,8 +403,8 @@ fn entry_held(state: &State<'_>, value: ValueId, depth: usize) -> bool {
     }
 }
 
-/// The name of the function whose call gave `value`, where a call did.
-fn call_result_callee(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> Option<String> {
+/// The function whose call gave `value`, where a call did.
+fn call_result_callee(state: &State<'_>, value: ValueId) -> Option<FunctionId> {
     let Node::Opaque(result) = state.node(value) else {
         return None;
     };
@@ -409,12 +412,9 @@ fn call_result_callee(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> Opt
         return None;
     };
     match state.form().blocks.get(block)?.instructions.get(index)? {
-        IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
-            walk.context.names.functions.get(&call.callee).cloned()
-        }
+        IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Some(call.callee),
         IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start, .. }) => {
-            let (_, call) = super::contracts::started(state, *start)?;
-            walk.context.names.functions.get(&call.callee).cloned()
+            super::contracts::started(state, *start).map(|(_, call)| call.callee)
         }
         _ => None,
     }
@@ -686,7 +686,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::DerivedConst(_) => "a const expression over the function's const generics".to_owned(),
         Node::NamedConst(_) => "a named constant".to_owned(),
         Node::Entry { .. } => "a value a parameter held at entry".to_owned(),
-        Node::Opaque(_) => match call_result_callee(walk, state, value) {
+        Node::Opaque(_) => match call_result_callee(state, value).and_then(|callee| walk.context.names.functions.get(&callee)) {
             Some(callee) => format!("the result of a call to {callee}"),
             None => "a value the program computes".to_owned(),
         },

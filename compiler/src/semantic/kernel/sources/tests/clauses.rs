@@ -470,7 +470,7 @@ fn hand<const n: u64>(a: &[u64]) -> r: unit writes(a) contract {
 } {
   for (
     i in 0_u64..n,
-    invariant forall small(k in 0_u64..i): a^[k] <= 10_u64
+    invariant forall filled(k in 0_u64..i): a^[k] <= 10_u64
   ) {
     set a^[i] = 1_u64;
   }
@@ -527,7 +527,10 @@ fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
 /// [DIAG-5, REL-1] an unproved range requirement's repair names what the
 /// caller names: a requirement where the caller's entry has a name for each
 /// value the clause reads, never a condition, and always a loop before the
-/// call. Each route, carried out, leaves every goal proved.
+/// call. Each route, carried out, is a valid program and proves the call's
+/// range requirement. The loop's own invariant over the element the body
+/// writes is a goal the derivation does not form yet, which item 1664 gives,
+/// so only the requirement's program has every goal proved.
 #[test]
 fn a_range_requirements_repair_is_in_its_callers_names() {
     use crate::diagnostic_repairs::sources as words;
@@ -576,8 +579,16 @@ fn a_range_requirements_repair_is_in_its_callers_names() {
         });
         for (index, source) in repaired.iter().enumerate() {
             with_sources_of(source, "inner", &mut one(), |_, _, sources| {
+                let called = sources.draft_only.iter()
+                    .filter(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                    .map(|goal| goal.answer.outcome.clone())
+                    .collect::<Vec<_>>();
                 let outcomes = outcomes(sources);
-                if !sources.unformed.is_empty() || outcomes.iter().any(|outcome| *outcome != Outcome::Proved) {
+                let unformed = usize::from(source.contains("  for ("));
+                if called != [Outcome::Proved]
+                    || outcomes.iter().any(|outcome| *outcome != Outcome::Proved)
+                    || sources.unformed.len() != unformed
+                {
                     wrong.push(format!("case {case}, repair {index}: {outcomes:?}; unformed {:?}", sources.unformed));
                 }
             });
@@ -622,8 +633,8 @@ fn a_joined_values_payload_keeps_its_types_invariant() {
     let flat = "    let leaf = Leaf(v: b);\n    give Pick::Just(leaf: leaf);\n";
     let used = |arm: &str, limit: u64| {
         format!(
-            "  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n{called}  }}\n  match r {{\n    {arm} => {{\n      at_most(value: held, limit: {limit}_u64);\n    }}\n    Nothing() => {{\n    }}\n  }}\n  return r;\n"
-        ).replace("held,", if arm.contains("outer") { "outer.leaf.v," } else { "leaf.v," })
+            "  let r = if flag {{\n    give pick(n: a);\n  }} else {{\n{called}  }}\n  match r {{\n    {arm} => {{\n      at_most(value: held, limit: {limit}_u64);\n    }}\n    Nothing() => {{\n    }}\n  }}\n  return Pick::Nothing();\n"
+        ).replace("held,", if arm.starts_with("Just(outer") { "held.leaf.v," } else { "held.v," })
     };
     let mut wrong = Vec::new();
     for (name, items, proved) in [
@@ -631,12 +642,12 @@ fn a_joined_values_payload_keeps_its_types_invariant() {
         ("two calls", format!("{}{}", carriers(false), inner(both, &joined(called))), true),
         ("a call and a construction", format!("{}{}", carriers(false), inner(both, &joined(flat))), true),
         ("no bound of the construction", format!("{}{}", carriers(false), inner("", &joined(flat))), false),
-        ("a match of the join", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: leaf)", 9))), true),
-        ("a match past the bound", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: leaf)", 8))), false),
+        ("a match of the join", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: held)", 9))), true),
+        ("a match past the bound", format!("{}{}", carriers(false), inner(both, &used("Just(leaf: held)", 8))), false),
         ("one call, in a field", format!("{}{}", carriers(true), inner(both, "  return pick(n: a);\n")), true),
         ("two calls, in a field", format!("{}{}", carriers(true), inner(both, &joined(called))), true),
         ("no bound of the construction, in a field", format!("{}{}", carriers(true), inner("", &joined(deep))), false),
-        ("a match of the join, in a field", format!("{}{}", carriers(true), inner(both, &used("Just(outer: outer)", 9))), true),
+        ("a match of the join, in a field", format!("{}{}", carriers(true), inner(both, &used("Just(outer: held)", 9))), true),
     ] {
         with_sources_of(&items, "inner", &mut one(), |_, _, sources| {
             let outcomes = outcomes(sources);

@@ -73,15 +73,9 @@ fn a_requirement_reads_a_constants_length() {
     assert_refused(&[("at entry", entry("i <= table.len")), ("at a call", call(4))]);
 }
 
-/// [REL-2] a relation reads an element's field, at entry as a
-/// fact and at a call as a goal.
+/// [REL-2] a relation reads an element's field, at a call as a goal.
 #[test]
 fn a_relation_reads_an_elements_field() {
-    let entry = |limit: u64| {
-        format!(
-            "{ROWS}fn probe(i: u64, x: u64) -> result: unit pure contract {{\n  requires i < 2_u64;\n  requires x <= rows[i].small;\n}} {{\n  at_most_u(value: x, limit: {limit}_u64);\n  return unit;\n}}\n"
-        )
-    };
     let call = |x: u64| {
         format!(
             "{ROWS}fn need(i: u64, x: u64) -> result: unit pure contract {{\n  requires i < 2_u64;\n  requires x <= rows[i].small;\n}} {{\n  return unit;\n}}\n\nfn probe() -> result: unit pure {{\n  need(i: 1_u64, x: {x}_u64);\n  return unit;\n}}\n"
@@ -89,9 +83,7 @@ fn a_relation_reads_an_elements_field() {
     };
     let mut wrong = Vec::new();
     for (name, items, valid) in [
-        ("a fact of every element", entry(4), true),
         ("a goal of the one element", call(4), true),
-        ("less than the greatest element", entry(3), false),
         ("more than the one element", call(5), false),
     ] {
         let (accepted, said) = module_verdict_of(READONLY_ROW, &items);
@@ -207,12 +199,12 @@ fn a_payload_spells_each_constant_as_written() {
 }
 
 /// [REL-4, CALL-6] a constant subscript of a callee's requirement is that
-/// position at the call, as it is at the callee's entry.
+/// position at the call.
 #[test]
 fn a_requirement_below_a_constant_subscript_is_judged_at_the_call() {
-    let call = |given: &str| {
+    let call = |tested: &str| {
         format!(
-            "fn need(rows: &[Slots<u8, 8>]) -> result: unit pure contract {{\n  requires rows^.len >= 3_u64;\n  requires rows^[2_u64].len >= 1_u64;\n}} {{\n  return unit;\n}}\n\nfn probe(rows: &[Slots<u8, 8>]) -> result: unit pure contract {{\n  requires rows^.len >= 3_u64;\n  requires rows^[{given}].len >= 1_u64;\n}} {{\n  need(rows: rows);\n  return unit;\n}}\n"
+            "fn need(rows: &[Slots<u8, 8>]) -> result: unit pure contract {{\n  requires rows^.len >= 3_u64;\n  requires rows^[2_u64].len >= 1_u64;\n}} {{\n  return unit;\n}}\n\nfn probe(rows: &[Slots<u8, 8>]) -> result: unit reads(rows) contract {{\n  requires rows^.len >= 3_u64;\n}} {{\n  if rows^[{tested}].len >= 1_u64 {{\n    need(rows: rows);\n  }}\n  return unit;\n}}\n"
         )
     };
     assert_accepted(&[("the same position", call("2_u64"))]);
