@@ -353,14 +353,69 @@ def Extends (st st' : State σ) : Prop :=
 
 end State
 
+/-- A function's entry state is well formed. Proved in
+`StateProof/Extend/Entry.lean`. -/
+def EntryWellFormed : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ sig : EntrySig σ, sig.formed = true → (stateAtEntry σ sig).WellFormed = true
+
+/-- An act formed in a state extends it and keeps it well formed. -/
+def ActsExtend : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (act : Act σ), st.WellFormed = true → act.formedIn st = true →
+      st.Extends (st.perform act) ∧ (st.perform act).WellFormed = true
+
+/-- The reads `valuesFor` makes extend a state and keep it well formed and
+its known formals the same, and its private inputs have names of their own,
+none a node of the state. Proved in `StateProof/Extend/ValuesFor.lean`. -/
+def ValuesForExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (xs : List String) (ev : String → Option String) (us : Option (List ReadUse)),
+      st.WellFormed = true → (∀ r ver, ev r = some ver → st.isVer ver = true) →
+      let (t, m) := st.valuesFor xs ev us
+      st.Extends t ∧ t.WellFormed = true ∧ t.sameFormals st = true ∧
+        (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false
+
+/-- A loop's header formed in a state extends it and keeps it well formed. -/
+def HeaderExtends : Prop :=
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
+    ∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
+      h.formedIn st nexts = true →
+      st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true
+
+/-- A call's continuation formed in a state extends it and keeps it well
+formed. -/
+def CallExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
+      st.Extends (callContinuation σ st info) ∧ (callContinuation σ st info).WellFormed = true
+
+/-- A local invariant extends a state and keeps it well formed. Proved in
+`StateProof/Extend/ValuesFor.lean`. -/
+def LocalInvariantExtends : Prop :=
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
+    ∀ (st : State σ) (inv : LocalInvariant) (site : String), st.WellFormed = true →
+      st.Extends (st.localInvariant derives inv site) ∧ (st.localInvariant derives inv site).WellFormed = true
+
+/-- A join of well-formed inputs is well formed, and extends each input the
+basis does not leave out for the valuations that took it. -/
+def JoinExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (j : String) (fork : State σ) (inputs : List (State σ)), joinFormed j fork inputs = true →
+      (∀ s ∈ inputs, s.WellFormed = true) →
+      (join σ j fork inputs).WellFormed = true ∧
+      ∀ i s, inputs[i]? = some s →
+        (basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) →
+        State.ExtendsWhere (fun v => v.took j = some i) s (join σ j fork inputs)
+
 /-- A function's entry state is well formed, and each transfer of part L8
 extends the state it is applied to and keeps it well formed, where what it
 is applied to is formed in it: an act, the reads `valuesFor` makes, a loop's
 header, a call's continuation and a local invariant; and a join extends each
 of its inputs that the basis does not leave out for the valuations that
 took that input, the forms it carries being only those every input carries.
-Proved by piece 3 (#896) from the formation premises and the three naming
-laws of `StateLaws`. -/
+Each conjunct is one of the seven statements above, and
+`StateProof/Extend.lean` proves this one from them. -/
 def TransfersExtend : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
     (∀ sig : EntrySig σ, sig.formed = true → (stateAtEntry σ sig).WellFormed = true) ∧
