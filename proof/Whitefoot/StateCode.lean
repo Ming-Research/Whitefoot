@@ -901,7 +901,10 @@ def ancestorsKept (s t : Store) (q : Place) : Bool :=
 
 /-- Every substituted effect has one selected target. A change must
 be under a resolved write, apart from the other arguments' protected
-observations. The resulting store types those observations. -/
+observations. The resulting store types those observations. The return's
+frame reads the store before the call as its entry store, where the state's
+frame reads the activation's, so the two hold the same constants: no step of
+an execution changes one (`reaches_keeps_constants`). -/
 def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : SValuation)
     (a a' : ArrivalAt σ) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   a.sameBut a' ∧ callCompared σ st info v a.store params = true ∧
@@ -915,7 +918,7 @@ def CallReturned (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
     ∀ q ∈ qs, attributedWrite st a t.root q = true ∧ PlaceApart st a t.root q ∧
       ancestorsKept a.store a'.store q = true) ∧
   CallReadSources σ st info v (returnFrame σ params result a.store a'.store a'.history) ∧
-  StoreTyped σ st a'
+  StoreTyped σ st a' ∧ ConstantsKept σ.toRelSetting a.entry a.store
 
 /-- The roots of a callee's exit frame are the call's arguments: each
 parameter passed by value holds its argument's value before the call, and

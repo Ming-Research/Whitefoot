@@ -4439,7 +4439,7 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
       (entryOf "result" u64 (o 0)) := by
-  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_⟩
   · cases r <;> rfl
   · intro p hp
     apply StateProof.get?_put_apart (put_second r)
@@ -4461,6 +4461,7 @@ example (r : Bool) :
       cases r <;> exact ⟨rfl, rfl, rfl⟩
   · intro s tag h
     exact False.elim (List.not_mem_nil h)
+  · cases r <;> rfl
   · cases r <;> rfl
 
 /-! ### The two statements piece 9 composes, on real-shaped calls
