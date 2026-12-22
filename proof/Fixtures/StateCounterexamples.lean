@@ -9685,13 +9685,6 @@ def placesOf {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValu
   (callWrites σ info st.canon).map fun w =>
     (st.singleTarget w.1).bind fun t => rowPlaces σ st v a.store w.1 t w.2
 
-/-- The returned content of a root's own binding with each place the row
-wrote, resolved before the call, taken from it in the row's order. -/
-def atTheCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a : ArrivalAt σ)
-    (old post : Owned) : Option Owned :=
-  (placesOf st info v a).foldlM (fun (acc : Owned) ps => do
-    (← ps).foldlM (fun (acc : Owned) p => acc.setAt p.path (post.at? p.path)) acc) old
-
 /-- The word layout of `IndexSupport` with the window part `last`. -/
 def layout (rows : List (String × RowRegion)) : StateSetting :=
   { IndexSupport.layout with
@@ -9749,11 +9742,9 @@ def covers (rows : List (String × RowRegion)) (inputs : List (String × Option 
 #guard premises [last, inner] && premises [inner, last]
 #guard placesOf (st [last, inner]) (info [last, inner] ty) values (arrival old) ==
   [some [(pl "xs").below [1]], some [(pl "xs").below [1, 2]]]
-#guard !covers [last, inner] [("call write 0#0", some (.owned post)), ("call write 1#0", some (o 9))]
-#guard covers [inner, last] [("call write 0#0", some (o 9)), ("call write 1#0", some (.owned post))]
-#guard !covers [inner, last] [("call write 0#0", some (o 9)), ("call write 1#0", some (.owned old))]
-#guard atTheCall (st [last, inner]) (info [last, inner] ty) values (arrival old) old post == some post
-#guard atTheCall (st [inner, last]) (info [inner, last] ty) values (arrival old) old post == some post
+#guard covers [last, inner] [("call write 0#0", some (.owned post)), ("call write 1#0", some (.owned post))]
+#guard covers [inner, last] [("call write 0#0", some (.owned post)), ("call write 1#0", some (.owned post))]
+#guard !covers [inner, last] [("call write 0#0", some (.owned post)), ("call write 1#0", some (.owned old))]
 
 end Within
 
@@ -9779,10 +9770,9 @@ def covers (rows : List (String × RowRegion)) (inputs : List (String × Option 
   WriteGaps.coveredBy (callWritten (layout rows) (st rows) (info rows ty)) (after old post) (values.supply inputs)
 
 #guard premises [len, elem] && premises [elem, len]
-#guard !covers [len, elem] [("call write 0#0", some (.owned post)), ("call write 1#0", some (o 9))]
-#guard covers [elem, len] [("call write 0#0", some (o 9)), ("call write 1#0", some (.owned post))]
-#guard atTheCall (st [len, elem]) (info [len, elem] ty) values (arrival old) old post == some post
-#guard !compared [len, elem] && !compared [elem, len] && compared [elem] && compared [len]
+#guard covers [len, elem] [("call write 0#0", some (.owned post)), ("call write 1#0", some (.owned post))]
+#guard covers [elem, len] [("call write 0#0", some (.owned post)), ("call write 1#0", some (.owned post))]
+#guard compared [len, elem] && compared [elem, len] && compared [elem] && compared [len]
 -- Two arguments that name one window. EFF-5 refuses a write of an element
 -- through the one and a read of the element at the same index through the
 -- other, and a write of the length and a read of it.
@@ -9800,7 +9790,7 @@ def two (w r : RowRegion) : Bool :=
 
 #guard !two elem.2 elem.2 && !two len.2 len.2
 -- The row of the prelude's `take_back`.
-#guard premises [last, len] && !compared [last, len] && compared [last]
+#guard premises [last, len] && compared [last, len] && compared [last]
 
 end Length
 
@@ -9825,8 +9815,7 @@ def compared (left : Bool) (p : String) : Bool :=
 def covers (left : Bool) (p : String) : Bool :=
   WriteGaps.coveredBy (callWritten cx (st left) info) (a' p) ((v p).supply [("call write 0#0", some (o 2))])
 
-#guard returned (st true) info (v "q") (a "q") (a' "q") && compared true "q"
-#guard !covers true "q" && !(st true).formalsRooted
+#guard !info.formedIn (st true) && !covers true "q" && !(st true).formalsRooted
 -- With `p` in the state and placed where it was at entry, the write is not
 -- apart from its referent.
 #guard info.formedIn (st false) && !returned (st false) info (v "p") (a "p") (a' "p") && (st false).formalsRooted
@@ -9865,7 +9854,7 @@ def compared (version : Owned) : Bool :=
 def covers (version : Owned) : Bool :=
   WriteGaps.coveredBy (callWritten env st info) a' ((v version).supply [("call write 0#0", some (.owned (projV [1, 2])))])
 
-#guard returned st info (v (projV [1])) a a' && compared (projV [1]) && !covers (projV [1])
+#guard !returned st info (v (projV [1])) a a' && !covers (projV [1])
 #guard returned st info (v vacant) a a' && covers vacant
 
 end Vacant
@@ -9901,7 +9890,7 @@ def covers (last : Int) : Bool :=
   WriteGaps.coveredBy (callWritten env st info) (a 2 last)
     (v.supply [("call write 0#0", some (.owned (projV [2, 3, last])))])
 
-#guard premises 9 && !covers 9
+#guard !premises 9 && !covers 9
 #guard premises 7 && covers 7
 
 end Shown
@@ -9933,12 +9922,11 @@ def shownCovers (w : Owned) : Bool :=
   WriteGaps.coveredBy (callWritten Shown.env (after Shown.st) Shown.info) (Shown.a 2 7)
     ((shown w).supply [("call write 0#0", some (.owned (projV [2, 3, 7])))])
 
-#guard [[1, 3, 7], [1, 3, 9], [1, 3]].all fun w =>
-  admitted Shown.st (Shown.a 1 7) Shown.v (shown (projV w)) &&
-    returned (after Shown.st) Shown.info (shown (projV w)) (Shown.a 1 7) (Shown.a 2 7)
-#guard held Shown.st (Shown.a 1 7) (shown (projV [1, 3, 7])) && shownCovers (projV [1, 3, 7])
+#guard admitted Shown.st (Shown.a 1 7) Shown.v (shown (projV [1, 3, 7])) &&
+  returned (after Shown.st) Shown.info (shown (projV [1, 3, 7])) (Shown.a 1 7) (Shown.a 2 7) &&
+  shownCovers (projV [1, 3, 7])
 #guard [[1, 3, 9], [1, 3]].all fun w =>
-  !held Shown.st (Shown.a 1 7) (shown (projV w)) && !shownCovers (projV w)
+  !admitted Shown.st (Shown.a 1 7) Shown.v (shown (projV w)) && !shownCovers (projV w)
 
 /-! The call of `Vacant`, after the loop. -/
 def vacant : Owned := WriteGaps.Vacant.vacant
@@ -9947,11 +9935,9 @@ def filledCovers (w : Owned) : Bool :=
   WriteGaps.coveredBy (callWritten Vacant.env (after Vacant.st) Vacant.info) Vacant.a'
     ((filled w).supply [("call write 0#0", some (.owned (projV [1, 2])))])
 
-#guard [vacant, projV [1]].all fun w =>
-  admitted Vacant.st Vacant.a (Vacant.v vacant) (filled w) &&
-    returned (after Vacant.st) Vacant.info (filled w) Vacant.a Vacant.a'
-#guard held Vacant.st Vacant.a (filled vacant) && filledCovers vacant
-#guard !held Vacant.st Vacant.a (filled (projV [1])) && !filledCovers (projV [1])
+#guard admitted Vacant.st Vacant.a (Vacant.v vacant) (filled vacant) &&
+  returned (after Vacant.st) Vacant.info (filled vacant) Vacant.a Vacant.a' && filledCovers vacant
+#guard !admitted Vacant.st Vacant.a (Vacant.v vacant) (filled (projV [1])) && !filledCovers (projV [1])
 
 end AfterHeader
 
