@@ -94,6 +94,9 @@ case "$MEASURE_PHASE" in
     . "$MEASURE_CANDIDATE/research/experiments/io-completion-bench/placement.sh"
     image=$MEASURE_SCRATCH/images/firn
     piece=$MEASURE_PIECE
+    python3 "$MEASURE_CANDIDATE/research/experiments/compare-firn-nuc/probe.py" "$image" "$MEASURE_SCRATCH"
+    echo "compare-firn: probe finished, failing on purpose so the log is shown" >&2
+    exit 1
     test=${piece%%-d*}
     rest=${piece#*-d}
     depth=${rest%%-c*}
