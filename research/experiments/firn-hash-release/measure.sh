@@ -21,6 +21,10 @@
 # Firn-wf's research/experiments/hash-map-release, one thread that puts on or looks
 # up a present field, less the time of building its map; `rps` is then operations a
 # second. They have no arm M.
+# The report (Firn-wf run 45631892786) had two server CPUs on the one key myhash:
+# cpus=2 is its configuration. Stated before that run: the loss is reproduced if
+# the interval of B's `rps` lies wholly below A's; it is the library's if D's
+# does too and C's does not, and the compiler's or runtime's if C's does.
 # Arguments: tests= arms= cpus= counters=yes|no thp=default|never|always
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -137,6 +141,8 @@ case "$MEASURE_PHASE" in
       if [ -z "$counter" ] || [ ! -f "$kept" ]; then time_small "$test" "$arm" "$kept"; fi
     elif [ -z "$counter" ] || [ ! -f "$kept" ]; then
       . "$MEASURE_CANDIDATE/research/experiments/io-completion-bench/placement.sh"
+      # Two server cores and four client CPUs need CPU 0's core on a four-core host.
+      if [ "$n" = 2 ]; then export PLACE_KEEP_CPU0=1; fi
       place "$n" "${CLIENTS:-4}"
       port=$((20000 + $$ % 3000))
       requests=${REQUESTS:-5000000}
