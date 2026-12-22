@@ -273,7 +273,7 @@ theorem variant_may {sc : NameScope} {u : NameUse} {k : ModId} {name v : String}
     · grind only
 
 /-- In a record of a unit module, a covered lookup finds a target of the
-bound unit, as `bundle_found` shows for a declaration. -/
+bound unit, as `bundle_found_ref` shows for a declaration. -/
 theorem found_inUnit {v : Modules.BoundUnit} (hu : Modules.boundUnit p = .ok v) {n : ModId}
     (hn : n ∈ v.modules) {f : FileId} (hf : f ∈ p.recordsOf n) {d : DeclView} {u : NameUse}
     (hcov : SourceRecord.roleCovered f (p.view f) u = true) {t : Modules.Target} {c : DeclClass}
@@ -281,13 +281,7 @@ theorem found_inUnit {v : Modules.BoundUnit} (hu : Modules.boundUnit p = .ok v) 
   have hr := lookupExtendsResolve (NameScope.of pr l3 p n f d) u _ _ hl
   split at hr
   · obtain ⟨_, _, hp⟩ := hr
-    have hq : u.path.root = .here ∨ u.path ∈ (p.view f).references := by
-      by_cases hroot : u.path.root = .here
-      · exact .inl hroot
-      · refine .inr (covered_ref hcov hroot fun hnil => ?_)
-        rw [vacuous _ u hroot hnil] at hl
-        cases hl
-    exact Modules.path_selected hu hn hf hq hp
+    exact Modules.path_selected hu hn hf (covered_listed hcov hl) hp
   · rcases hr with ⟨_, _, hres⟩ | ⟨_, e⟩
     · exact Modules.name_selected hu hn hf hres
     · subst e
