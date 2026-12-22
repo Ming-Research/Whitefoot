@@ -392,6 +392,21 @@ private theorem rowPathSame {st' : Store} (path : RowPath)
 
 end
 
+/-- A location the row covers for a write, rooted at a reference parameter,
+selects under what a `writes` entry selected in the store `entry` the row
+starts from. -/
+theorem entryCover {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {pr : Query Ty → Bool} {row : List RowEntry} {entry now : Store} {l : Loc Ty} {a : Place}
+    (hu : underRow tc pr row true l = true)
+    (hc : concretizesB tc val (formationStore entry now act l.known.root) act l a = true) {x : String}
+    (root : l.known.root = .refParam x) :
+    ∃ e ∈ row, e.cat = .writes ∧
+      ∃ q ∈ heldRowPlaces e.path (entry.root? (.binding act (entryName e.path.param))), q.covers a = true := by
+  obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc (.inr ⟨x, root⟩)
+  rw [hroot, rowPathSame (st := formationStore entry now act (.refParam e.path.param)) (st' := entry) e.path
+    (Store.root?_setRoot_self _ _ _), selPlaces_entry] at hq
+  exact ⟨e, he, hcat, q, hq, hqa⟩
+
 /-- The step realizes the accesses of this node, whose locations have
 already passed the program's row check. The two views of the covering
 place agree without assuming the frame invariant. -/
@@ -466,10 +481,7 @@ theorem stateWriteSource {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realiz
     obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
     rw [hb] at hb'
     obtain rfl := Option.some.inj hb'
-    obtain ⟨e, he, hcat, hroot, r, hr, hra⟩ := selectedEntry hu hc (.inr ⟨x, hx⟩)
-    rw [hroot, rowPathSame (st := formationStore m.store now f.act (.refParam e.path.param)) (st' := m.store)
-      e.path (Store.root?_setRoot_self _ _ _), selPlaces_entry] at hr
-    exact ⟨e, he, hcat, r, hr, hra⟩
+    exact entryCover hu hc hx
   · right
     exact ⟨c, st0, node, hat, sa, hsa, l, hl, y, by cases l <;> exact hy⟩
 

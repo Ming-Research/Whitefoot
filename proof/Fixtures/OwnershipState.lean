@@ -558,8 +558,8 @@ private def deadBinder : Lowered :=
   { prog := [
     { locals := [("h", "Shared<Slots<Box<u64>>>", .own), ("k", "Box<u64>", .own), ("go", "bool", .own)],
       nodes := [
-        nd [.share "h" (.leaf (lit (full [boxed (u 1), boxed (u 2)]))) "Slots<Box<u64>>",
-            .init "k" (.leaf (lit (boxed (u 3)))), .init "go" (.leaf (lit (bool true)))] [1],
+        nd [.init "k" (.leaf (lit (boxed (u 3)))), .init "go" (.leaf (lit (bool true))),
+            .share "h" (.leaf (lit (full [boxed (u 1), boxed (u 2)]))) "Slots<Box<u64>>"] [1],
         nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k", B "go"] none false] [2],
         nd [.scopeExit [["h", "k", "go"]]] [3],
         nd [retStatus 0] []] },
@@ -580,6 +580,15 @@ private def deadBinder : Lowered :=
     { params := [("old", "Box<u64>", .own)], result := some "Box<u64>",
       nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
 
+-- TMPDIAG
+#eval IO.println (repr (checkOwnership cells deadBinder.pr deadBinder.prog))
+#eval IO.println (repr (deadBinder.prog.map fun b => (b.edgesFormed, b.atomicsFormed, b.atomicsClosed)))
+#eval IO.println (repr (programNodesFormed cells deadBinder.pr deadBinder.prog, scopesClosed cells deadBinder.pr deadBinder.prog,
+  resultsLandDead cells deadBinder.pr deadBinder.prog, rowsOnRefParams deadBinder.prog))
+#eval IO.println (repr ((analyzeBody cells (deadBinder.pr 1) (deadBinder.prog.getD 1 {})).pass.ins.map fun a =>
+  (a.map fun a => a.holders.map fun h => (h.name, h.invalid, h.targets))))
+#eval IO.println (repr (premisesHold deadBinder, (checkRun deadBinder).exit, (checkRun deadBinder).findings))
+-- TMPEND
 #eval expectEq "statement binding invalid, reference into its state valid"
   (let l := deadBinder
    let an := analyzeBody cells (l.pr 1) (l.prog.getD 1 {})

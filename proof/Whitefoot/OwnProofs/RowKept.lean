@@ -842,11 +842,13 @@ theorem entry_typed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
         simp only [hr, he] at typed
         exact ⟨e, List.all_eq_true.mp typed q target⟩
 
-theorem entry (d : RowContext C P Ty) : Covered d (OutsideRoot d.f.act) d.m.store := by
-  intro a ha hw ho
-  obtain ⟨e, he, _, r, hr, cover⟩ :=
-    writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
-      d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
+/-- A place under what a row entry selected when the row started lies under
+a reached entry target, a typed position of the row's first store. -/
+theorem entry_covered (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) {r a : Place}
+    (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
+    (cover : r.covers a = true) :
+    ∃ q ∈ rowHoles d.m.store d.b d.f.act [], q.covers a = true ∧
+      ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true := by
   obtain ⟨q, hq, eqr⟩ : ∃ q ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)),
       r = q.below e.path.below := by
     unfold heldTargets
@@ -871,6 +873,13 @@ theorem entry (d : RowContext C P Ty) : Covered d (OutsideRoot d.f.act) d.m.stor
   refine ⟨q, ?_, ov_covers_trans (ov_covers_below _ _) cover, entry_typed entries hm inRow hq⟩
   apply List.mem_append_right
   exact List.mem_flatMap.mpr ⟨_, hm, by simpa [inRow] using hq⟩
+
+theorem entry (d : RowContext C P Ty) : Covered d (OutsideRoot d.f.act) d.m.store := by
+  intro a ha hw ho
+  obtain ⟨e, he, _, r, hr, cover⟩ :=
+    writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
+      d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
+  exact entry_covered d he hr cover
 
 theorem edit_of_advance {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
     (adv : RowAdvance r row s a added next t) :
