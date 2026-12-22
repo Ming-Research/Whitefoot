@@ -483,7 +483,7 @@ impl State<'_> {
                 Num::Small(-1) => IrIntegerOperation::SubtractExact,
                 _ => return Ok(None),
             };
-            value = self.apply_row(&row(operation), vec![value, *term]);
+            value = self.apply_row(&row(operation), vec![value, *term])?;
             self.values.note_type(value, CheckedType::Integer(ty))?;
         }
         if !constant.is_zero() {
@@ -498,7 +498,7 @@ impl State<'_> {
             let Some(magnitude) = self.constant(ty, magnitude)? else {
                 return Ok(None);
             };
-            value = self.apply_row(&row(operation), vec![value, magnitude]);
+            value = self.apply_row(&row(operation), vec![value, magnitude])?;
             self.values.note_type(value, CheckedType::Integer(ty))?;
         }
         Ok(Some(value))

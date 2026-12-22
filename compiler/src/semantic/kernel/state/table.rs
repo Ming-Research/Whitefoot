@@ -142,7 +142,7 @@ impl State<'_> {
         for operand in operands {
             classes.push(self.class(operand)?);
         }
-        Ok(self.apply_row(operation, classes))
+        self.apply_row(operation, classes)
     }
 
     fn instruction_class(
@@ -1247,11 +1247,11 @@ impl State<'_> {
                 return Ok(constant);
             }
         }
-        // A joined value's parts are read arm by arm, and its arms may share
-        // one joined value below them, so each is read once.
+        // Joins share their inputs, so the paths to one value can outnumber
+        // the values exponentially: each path below a join is read once.
         let joined = matches!(self.values.node(value), Node::Select { .. } | Node::Cond { .. })
             .then(|| (value, path.clone()));
-        if let Some(below) = joined.as_ref().and_then(|key| self.below.get(key)) {
+        if let Some(below) = joined.as_ref().and_then(|key| self.below_joins.get(key)) {
             return Ok(*below);
         }
         let named = match (self.values.named(value), path.last()) {
@@ -1264,7 +1264,7 @@ impl State<'_> {
             self.values.note_named(below, named)?;
         }
         if let Some(key) = joined {
-            self.below.insert(key, below);
+            self.below_joins.insert(key, below);
         }
         Ok(below)
     }
@@ -1337,6 +1337,10 @@ impl State<'_> {
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
+                #[cfg(test)]
+                {
+                    self.joined_paths_formed += 1;
+                }
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
                     below.push(self.sub(arm, path.clone())?);

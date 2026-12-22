@@ -43,7 +43,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -585,6 +585,15 @@ impl<'c> Walk<'c> {
                 }
                 measures::read(self, state, point, *result, *place)
             }
+            IrAnalysisInstruction::Literal { result, value: literal } => {
+                let value = state.class(*result)?;
+                // A const generic is a symbolic constant [MSR-6], which has
+                // one value only where its interval does.
+                if let CheckedValue::Integer { .. } | CheckedValue::Float { .. } | CheckedValue::NumericIdentity { .. } = literal {
+                    state.note_constant(value, literal.clone());
+                }
+                Ok(())
+            }
             IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::launch(self, state, derivation, point, call)?;
@@ -970,6 +979,24 @@ impl<'c> Walk<'c> {
                     self.sources.unformed.push(Unsupported::EqualityParts);
                 }
                 return Ok(());
+            }
+            IrOperation::NumericConversion {
+                mode: IrConversionMode::Wrap,
+                source_type,
+                destination_type,
+                value,
+            } => {
+                let (Some(CheckedType::Integer(_)), Some(CheckedType::Integer(destination))) =
+                    (state.checked(*source_type), state.checked(*destination_type))
+                else {
+                    return Ok(());
+                };
+                let operand = state.class(*value)?;
+                let result = state.class(result)?;
+                let Some(constant) = operations::one(derivation.interval(state, point, operand)?) else {
+                    return Ok(());
+                };
+                operations::equal(&operations::sum(&[(result, 1)], 0), operations::wrapped(destination, constant))
             }
             _ => return Ok(()),
         };

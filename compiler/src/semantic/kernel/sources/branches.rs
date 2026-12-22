@@ -1,19 +1,24 @@
 //! Branch conditions [STATE-2]: on each edge of a `Bool` test, what the
 //! tested value states where it is that edge's truth (`truth::facts`); on
-//! the edge a checked row's `Ok` takes, the exact row's domain, the payload's
-//! equality with the exact row's value and that row's result facts hold
+//! the edge a checked row's `Ok` takes, and at an exit that returns the
+//! result under a postcondition routed by it, the exact row's domain, the
+//! payload's equality with the exact row's value and that row's result facts
+//! hold, and for a checked conversion the payload's equality with the operand
 //! [OP-17]. Any other match selects its scrutinee's value, which the state
 //! already holds of the edge.
 
+use std::collections::HashSet;
+
 use super::Walk;
 use super::operations::{self, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
-use crate::ir::{IrEnumType, IrOperation, IrTerminator};
+use crate::ir::{IrConversionMode, IrEnumType, IrOperation, IrTerminator};
+use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
-use crate::semantic::kernel::state::facts::Fact;
-use crate::semantic::kernel::state::values::{Step, ValueId};
+use crate::semantic::kernel::state::facts::{Fact, Selected};
+use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{EdgeId, Point, State, StateFailure};
 use crate::semantic::kernel::truth;
-use crate::semantic::model::CheckedType;
+use crate::semantic::model::{CheckedType, CheckedValue};
 
 /// The facts each edge of the terminator ending at `end` holds, added on
 /// the edges.
@@ -48,11 +53,94 @@ pub(crate) fn terminator(
     Ok(())
 }
 
-/// [OP-17] what holds on the edge selecting `tag` of a checked row's result
-/// `value`, where `tag` is its `Ok`: the exact row's domain, the payload's
-/// equality with the exact row's value, and that row's result facts over
-/// the operands' intervals before the checked step.
-fn checked_ok(walk: &Walk<'_>, state: &mut State<'_>, value: ValueId, tag: u32) -> Result<Vec<Fact>, StateFailure> {
+/// [OP-17] what holds where `value` holds the variant `tag`, on a match's
+/// edge or at an exit a routed postcondition is owed at [REL-6]. A checked
+/// result that is an input of the joined value gives its facts under that
+/// input's condition, which a probe of the join reads [DER-1]: that input was
+/// taken, so a step that gives it ran, and the intervals read before its steps
+/// hold. One below a further join gives its facts once, so they grow with the
+/// distinct values reached and not with the paths. Their only condition is
+/// that the value holds the variant, which a later step of the same row at
+/// the same operands meets as well, so they are the facts that hold at every
+/// step of the row and read no interval of a step.
+pub(crate) fn checked_ok(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    value: ValueId,
+    tag: u32,
+) -> Result<Vec<Fact>, StateFailure> {
+    let Node::Select { join, arms } = state.node(value).clone() else {
+        return row_ok(Some(walk), state, value, tag);
+    };
+    let mut facts = Vec::new();
+    let mut below = Vec::new();
+    for (arm, input) in arms.iter().enumerate() {
+        if let Node::Select { arms, .. } = state.node(*input) {
+            below.extend(arms.iter().copied());
+            continue;
+        }
+        let excluded = (0..arms.len()).filter(|other| *other != arm).collect::<Vec<_>>();
+        facts.extend(row_ok(Some(walk), state, *input, tag)?.into_iter().map(|fact| Fact::Guarded {
+            join,
+            excluded: excluded.clone(),
+            fact: Box::new(fact),
+        }));
+    }
+    let mut seen = HashSet::new();
+    while let Some(input) = below.pop() {
+        if !seen.insert(input) {
+            continue;
+        }
+        if let Node::Select { arms, .. } = state.node(input) {
+            below.extend(arms.iter().copied());
+            continue;
+        }
+        for fact in row_ok(None, state, input, tag)? {
+            // A clause with a condition of its own takes no second one.
+            if matches!(fact, Fact::Relation(_)) {
+                facts.push(Fact::When {
+                    guard: Box::new(Fact::Selection {
+                        value: input,
+                        selected: Selected::Tag(tag),
+                    }),
+                    fact: Box::new(fact),
+                });
+            }
+        }
+    }
+    Ok(facts)
+}
+
+/// What holds where the result `value` of a checked row holds its `Ok`: with
+/// the intervals `walk` read before the steps that give it, where one of them
+/// ran, and with no walk at every step of the row at these operands, where an
+/// operand has an interval only if it is a constant.
+fn row_ok(
+    walk: Option<&Walk<'_>>,
+    state: &mut State<'_>,
+    value: ValueId,
+    tag: u32,
+) -> Result<Vec<Fact>, StateFailure> {
+    if let Some(IrOperation::NumericConversion {
+        mode: IrConversionMode::Checked,
+        source_type,
+        destination_type,
+        ..
+    }) = state.row(value).cloned()
+    {
+        let integers = [source_type, destination_type]
+            .iter()
+            .all(|ty| matches!(state.checked(*ty), Some(CheckedType::Integer(_))));
+        let ok = state.type_of(value).and_then(|ty| state.variant_tag(ty, "Ok"));
+        let Some(&operand) = state.operands(value).first() else {
+            return Ok(Vec::new());
+        };
+        if !integers || ok != Some(tag) {
+            return Ok(Vec::new());
+        }
+        let payload = state.sub(value, vec![Step::Payload { variant: tag, field: 0 }])?;
+        return Ok(operations::conversion_facts(operand, payload));
+    }
     let Some(IrOperation::Integer {
         operation,
         operand_type,
@@ -74,12 +162,22 @@ fn checked_ok(walk: &Walk<'_>, state: &mut State<'_>, value: ValueId, tag: u32) 
         return Ok(Vec::new());
     };
     let operands = state.operands(value).to_vec();
-    let intervals = match walk.checked.get(&value) {
-        Some(Some(intervals)) => intervals.clone(),
+    let intervals = match walk.map(|walk| walk.checked.get(&value)) {
+        Some(Some(Some(intervals))) => intervals.clone(),
         // Each step that gives the value was at a point whose row
         // publishes nothing [OP-17].
-        Some(None) => return Ok(Vec::new()),
-        None => vec![None; operands.len()],
+        Some(Some(None)) => return Ok(Vec::new()),
+        Some(None) => vec![None; operands.len()],
+        None => operands
+            .iter()
+            .map(|operand| match state.constant_value(*operand) {
+                Some(CheckedValue::Integer { ty, bits }) => {
+                    let constant = integer_value(ty, bits);
+                    Some((constant, constant))
+                }
+                _ => None,
+            })
+            .collect(),
     };
     let exact_value = state.apply_row(
         &IrOperation::Integer {
@@ -88,7 +186,7 @@ fn checked_ok(walk: &Walk<'_>, state: &mut State<'_>, value: ValueId, tag: u32) 
             arguments: vec![crate::ir::IrValueId(0); operands.len()],
         },
         operands.clone(),
-    );
+    )?;
     state.note_type(exact_value, CheckedType::Integer(ty))?;
     let payload = state.sub(value, vec![Step::Payload { variant: tag, field: 0 }])?;
     let mut facts = vec![Fact::Relation(domain_atom(

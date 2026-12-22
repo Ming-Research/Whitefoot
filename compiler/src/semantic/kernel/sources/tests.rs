@@ -14,7 +14,7 @@ use super::super::derive::instances::Ceiling;
 use super::derivation::{Derivation, Judged, TypeRanges, type_interval};
 use super::obligations::{RecordKind, path_text};
 use super::operations::{
-    Family, INTEGER_OPERATIONS, IntegerStep, Mode, conjunction, domain_atom, float_constant_converts, integer_facts,
+    Family, INTEGER_OPERATIONS, IntegerStep, Mode, conjunction, domain_atom, integer_facts,
     integer_row, reinterpret_facts, relation, sum,
 };
 use super::payloads::Disposition;
@@ -33,11 +33,12 @@ use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, integer_range};
-use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, FloatType, IntegerType};
+use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
 mod clauses;
+mod edges;
 mod invariants;
 mod one;
 mod soundness;
@@ -447,7 +448,7 @@ fn applied(
             arguments: vec![IrValueId(0); operands.len()],
         },
         operands.to_vec(),
-    );
+    ).expect("the row applies");
     let facts = integer_facts(
         state,
         &IntegerStep {
@@ -675,7 +676,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
                 arguments: vec![IrValueId(0); 2],
             },
             vec![a, four],
-        );
+        ).expect("the row applies");
         assert!(
             facts.contains(&holds(&[(r, 1)], Written::Equal, &[(a, 1), (quotient, -4)], 0)),
             "r == a - 4 * q: {facts:?}"
@@ -687,7 +688,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
                 value: IrValueId(0),
             },
             vec![c],
-        );
+        ).expect("the row applies");
         let facts = reinterpret_facts(IntegerType::I64, IntegerType::U64, c, r, Some((-3, -1)));
         let modulus = 1_i128 << 64;
         assert!(
@@ -803,25 +804,6 @@ fn when_g_is_a_when_fact_and_for_each_j_is_a_family() {
             },
         }));
     });
-}
-
-/// [OP-17] `cvt` of a float constant into an integer type is defined
-/// exactly where the constant is finite, integral and in the type's range.
-#[test]
-fn float_constant_conversion_domain_is_decided_exactly() {
-    let f64_bits = |value: f64| value.to_bits();
-    assert!(float_constant_converts(FloatType::F64, f64_bits(255.0), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(256.0), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(3.5), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(-1.0), IntegerType::U8));
-    assert!(float_constant_converts(FloatType::F64, f64_bits(-128.0), IntegerType::I8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(-129.0), IntegerType::I8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(f64::NAN), IntegerType::I64));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(f64::INFINITY), IntegerType::U64));
-    assert!(float_constant_converts(FloatType::F64, f64_bits(9_007_199_254_740_992.0), IntegerType::U64));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(18_446_744_073_709_551_616.0), IntegerType::U64));
-    assert!(float_constant_converts(FloatType::F32, u64::from(2.0_f32.to_bits()), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F32, u64::from(0.5_f32.to_bits()), IntegerType::U8));
 }
 
 /// [OP-17] a partial row's domain record is answered before the step, with
@@ -1772,7 +1754,7 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
             arguments: vec![IrValueId(0); 2],
         },
         vec![a, b],
-    );
+    ).expect("the row applies");
     let mut targets = Vec::new();
     for block in &form.form.blocks {
         if let IrTerminator::Match {

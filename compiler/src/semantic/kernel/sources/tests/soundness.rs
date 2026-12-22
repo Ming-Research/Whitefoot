@@ -582,6 +582,75 @@ fn every_published_row_fact_holds_at_the_values_the_row_computes() {
     });
 }
 
+/// [OP-17] where every operand's interval is one value, the facts of each
+/// row with an integer result leave it the row's value alone: with either
+/// neighbor of the value in its place, or an end of its type's range, some
+/// fact fails. The facts bound one expression over the result from two
+/// sides, so what holds at no neighbor holds nowhere further out. A row
+/// whose product does not fit i128 publishes none.
+#[test]
+fn single_operand_values_leave_each_result_one_value() {
+    with_typed_values(|state, typed, amount| {
+        let mut failures = Vec::new();
+        let mut checked = 0_usize;
+        for ty in TYPES {
+            let ([a, b], operand_type) = typed[&ty];
+            let (least, greatest) = bounds(ty);
+            let k = i128::from(ty.width());
+            let values = [least, least + 1, -7, -1, 0, 1, 2, 3, 7, 100, greatest - 1, greatest]
+                .into_iter()
+                .filter(|x| (least..=greatest).contains(x))
+                .collect::<Vec<_>>();
+            let amounts = vec![0, 1, k - 1, k, k + 3, i128::from(u32::MAX)];
+            for operation in INTEGER_OPERATIONS {
+                let Some((arity, shifts)) = operand_shape(operation, ty) else {
+                    continue;
+                };
+                let seconds = match (arity, shifts) {
+                    (1, _) => vec![0],
+                    (_, true) => amounts.clone(),
+                    _ => values.clone(),
+                };
+                let second_value = if shifts { amount } else { b };
+                for x in &values {
+                    for y in &seconds {
+                        let args = [*x, *y];
+                        let Some(Concrete::Integer(value)) = row_value(operation, ty, &args[..arity]) else {
+                            continue;
+                        };
+                        if arity == 2 && !shifts && x.checked_mul(*y).is_none() {
+                            continue;
+                        }
+                        let (result, facts) = applied(
+                            state,
+                            operation,
+                            ty,
+                            operand_type,
+                            &[a, second_value][..arity],
+                            &[Some((*x, *x)), Some((*y, *y))][..arity],
+                        );
+                        checked += 1;
+                        for other in [value - 1, value + 1, least, greatest] {
+                            if other == value {
+                                continue;
+                            }
+                            let at = At {
+                                state,
+                                known: HashMap::from([(a, *x), (second_value, *y), (result, other)]),
+                            };
+                            if !facts.iter().any(|fact| at.holds(fact) == Ok(false)) {
+                                failures.push(format!("{operation:?} at {ty:?} of {x}, {y}: {other} is left beside {value}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 3000, "the operands check enough rows: {checked}");
+        assert!(failures.is_empty(), "{} results left open:\n{}", failures.len(), failures[..failures.len().min(60)].join("\n"));
+    });
+}
+
 /// [OP-17] `reinterpret` between the integer types of one width: each fact
 /// it publishes holds of wrap_Dst(a) at each value drawn inside a's
 /// interval.
@@ -608,7 +677,7 @@ fn every_reinterpret_fact_holds_at_the_value_it_computes() {
                     value: IrValueId(0),
                 },
                 vec![a],
-            );
+            ).expect("the row applies");
             for _ in 0..200 {
                 let range = interval(&mut draws, bounds(source), &[]);
                 let facts = reinterpret_facts(source, destination, a, r, Some(range));
@@ -654,7 +723,7 @@ fn every_branch_fact_holds_where_its_edge_is_taken() {
                         arguments: vec![IrValueId(0); 2],
                     },
                     vec![a, b],
-                )
+                ).expect("the row applies")
             };
             let boolean = |state: &mut State<'_>, operation: IrBooleanOperation, operands: Vec<ValueId>| {
                 state.apply_row(
@@ -663,7 +732,7 @@ fn every_branch_fact_holds_where_its_edge_is_taken() {
                         arguments: vec![IrValueId(0); operands.len()],
                     },
                     operands,
-                )
+                ).expect("the row applies")
             };
             let mut conditions = Vec::new();
             for (first, second) in comparisons.iter().zip(comparisons.iter().cycle().skip(2)) {

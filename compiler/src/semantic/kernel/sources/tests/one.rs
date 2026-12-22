@@ -214,7 +214,7 @@ fn quotient_of(state: &mut State<'_>, a: ValueId, b: ValueId, unsigned: IrType) 
             arguments: vec![IrValueId(0); 2],
         },
         vec![a, b],
-    );
+    ).expect("the row applies");
     state
         .note_type(r, CheckedType::Integer(IntegerType::U64))
         .expect("the quotient is typed");
@@ -455,6 +455,89 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
     }
 }
 
+/// [OP-17] a conversion's atom over a constant is refuted where it fails at
+/// every admitted pair, and unproved where the pairs differ: the cell of all
+/// pairs together suffices for the atom and does not equal it.
+#[test]
+fn a_constant_conversion_is_refuted_only_where_every_pair_fails() {
+    let cases = [
+        ("<D: Int>", "D", "cvt::<u32, D>(100_u32)", "proved"),
+        ("<D: Int>", "D", "cvt::<u32, D>(200_u32)", "open"),
+        ("<D: Int>", "D", "cvt::<f64, D>(2.5_f64)", "refuted"),
+        ("", "u8", "cvt::<u32, u8>(300_u32)", "refuted"),
+        ("", "f32", "cvt::<u32, f32>(16777217_u32)", "refuted"),
+        ("", "f32", "cvt::<u32, f32>(16777218_u32)", "proved"),
+    ];
+    for (generics, result, expression, expected) in cases {
+        let items = format!("fn row{generics}() -> r: {result} pure {{\n  return {expression};\n}}\n");
+        with_sources_of(&items, "row", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::ConversionDomain);
+            let reached = match answer.outcome {
+                Outcome::Proved => "proved",
+                Outcome::Refuted => "refuted",
+                Outcome::Open { .. } => "open",
+                _ => "over a ceiling",
+            };
+            assert_eq!(reached, expected, "{expression}: {answer:?}");
+        });
+    }
+}
+
+/// [REL-6, DIAG-1] a requirement whose domain query is over constants names
+/// its first conjunct not derived, as it is written: not the whole
+/// conjunction, and not a conjunct the constants prove.
+#[test]
+fn a_constant_domain_conjunct_leaves_the_first_conjunct_not_derived() {
+    let cases = [
+        ("band(fits, low)", "16777218_u32", Outcome::Open { undecided: Vec::new() }, "x <= 9_u64"),
+        ("band(low, fits)", "16777217_u32", Outcome::Refuted, "x <= 9_u64"),
+        ("band(fits, low)", "16777217_u32", Outcome::Refuted, "cvt.defined::<u32, f32>(16777217_u32)"),
+    ];
+    for (clause, constant, expected, first) in cases {
+        let items = format!(
+            "fn need(f: u32, x: u64) -> r: unit pure contract {{\n  define fits = cvt.defined::<u32, f32>(f);\n  define low = x <= 9_u64;\n  requires {clause};\n}} {{\n  return unit;\n}}\n\nfn probe(x: u64) -> r: unit pure {{\n  need(f: {constant}, x: x);\n  return unit;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+            assert_eq!(
+                std::mem::discriminant(&answer.outcome),
+                std::mem::discriminant(&expected),
+                "{clause} at {constant}: {answer:?}"
+            );
+            let payload = answer.payload.as_ref().expect("a goal not proved has a payload");
+            assert_eq!(payload.first_not_derived.as_deref(), Some(first), "{clause} at {constant}");
+        });
+    }
+}
+
+/// [DER-1] joins that share their inputs have many more paths than values;
+/// the facts a routed exit takes from the checked results they reach grow
+/// with the values, and so does the work of naming the payload below them.
+#[test]
+fn checked_facts_of_shared_joins_grow_with_the_values() {
+    let count = |joins: usize| {
+        let mut body = String::from("fn chain(value: u64, c: Bool) -> result: Result<u8, NarrowError> pure contract {\n  ensures when Ok(value: payload): payload < 8_u8;\n} {\n  let r0 = cvt.checked::<u64, u8>(value);\n  let low = iand(value, 3_u64);\n  let r1 = cvt.checked::<u64, u8>(low);\n");
+        for step in 2..joins + 2 {
+            body.push_str(&format!("  let r{step} = if c {{\n    give r{};\n  }} else {{\n    give r{};\n  }}\n", step - 1, step - 2));
+        }
+        body.push_str(&format!("  return r{};\n}}\n", joins + 1));
+        let forms = forms_of(&body, &["chain"]);
+        let form = kept(&forms, "chain");
+        let mut state = form.state().expect("the state forms");
+        let mut derivation = super::Scripted::all(Outcome::Proved);
+        form.sources(&mut state, &mut derivation).expect("the sources form");
+        let facts = derivation.judged.iter().map(|(_, goal)| goal.assuming.len()).max().unwrap_or(0);
+        (facts, state.joined_paths_formed)
+    };
+    let (counts, formed): (Vec<_>, Vec<_>) = [6, 12, 18, 24, 30].map(count).into_iter().unzip();
+    assert!(counts[0] > 1, "the exit takes facts: {counts:?}");
+    assert!(counts.iter().all(|facts| *facts <= counts[0] + 30), "{counts:?}");
+    assert!(formed[0] > 0, "the exit names a payload below the joins: {formed:?}");
+    // Every six joins more add the same work.
+    let added = formed.windows(2).map(|pair| pair[1] - pair[0]).collect::<Vec<_>>();
+    assert!(added.iter().all(|more| *more == added[0]), "paths formed below joined values: {formed:?}");
+}
+
 /// [MSR-6, REL-2] at a generic function's symbolic instance a const generic
 /// is one symbolic constant, read in a local invariant and in the body alike:
 /// the invariant is answered, derived where the requirement bounds the other
@@ -576,7 +659,7 @@ fn a_relation_reads_a_named_constant_s_field() {
 /// [CONST-2] a read of a named constant's struct field is the integer the
 /// constant holds there, a field named `len` included [TYPE-5]: the
 /// narrowing conversion of the read 7 is defined, and of a field holding 300
-/// it is not.
+/// it is refuted, the operand being that one constant [OP-17].
 #[test]
 fn a_named_constant_s_field_read_is_the_integer_it_holds() {
     for (length, defined) in [("7_u32", true), ("300_u32", false)] {
@@ -585,11 +668,8 @@ fn a_named_constant_s_field_read_is_the_integer_it_holds() {
         );
         with_sources_of(&items, "narrowed", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::ConversionDomain);
-            if defined {
-                assert_eq!(answer.outcome, Outcome::Proved, "a field holding {length}: {answer:?}");
-            } else {
-                assert!(matches!(answer.outcome, Outcome::Open { .. }), "a field holding {length}: {answer:?}");
-            }
+            let expected = if defined { Outcome::Proved } else { Outcome::Refuted };
+            assert_eq!(answer.outcome, expected, "a field holding {length}: {answer:?}");
         });
     }
 }
