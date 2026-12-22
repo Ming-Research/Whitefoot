@@ -2830,14 +2830,20 @@ below are estimates, not measurements.
 | (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | `HeaderExtends`, `ValuesForCovered` on `headerSummaries` | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state. The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 300 to 500 |
 | (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | `HeaderExtends`, `ValuesForCovered` on `headerValues`, `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses | 400 to 700 |
 
-**A point (e) has to settle.** `ValuesForCovered` takes that the names it
-reads hold values in `headerValues` (`HeldAt`). `HeaderArrival`'s
-`ReadsHeld` gives that for the state of the incoming edge. The two agree on a
-root's own version. For a clause that reads a reference's referent only at
-entry, `ReadsHeld` of an edge whose version of the reference has no targets
-gives less than the header's version, which has them, asks. This was read
-from the definitions and not run. If (e) finds an instance, the premise of
-`HeaderArrival` is what changes, not the header.
+**A premise (e) cannot always meet.** `ValuesForCovered` takes `HeldAt` in
+`headerValues`. `HeldAt` does not know which reads were requested: where the
+state reads a reference's target, it asks that the target holds a value now,
+even for a clause that reads it only at entry. `HeaderArrival`'s `ReadsHeld`
+gives that for the state of the incoming edge, whose version of the
+reference may have no target, so an entry-only read can leave `HeldAt`
+unproved. This refutes neither (e) nor `HeaderCoversEveryIteration`. With no
+current read requested, `mapLeg` and `mapAlternatives` make no current leg,
+and `header` passes no entry versions, so there is no entry leg: the clause
+does not map and adds no fact. The premise asks more than the conclusion
+needs. All of this was read from the definitions and not run. Two ways are
+open to the item of (e): weaken `HeldAt` in `ValuesForCovered` to the
+requested legs, together with item 897, which proves it, or prove the case
+inside (e) without `ValuesForCovered`.
 
 ## What the checks cover
 
