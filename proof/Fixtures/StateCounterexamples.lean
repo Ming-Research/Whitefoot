@@ -7346,16 +7346,19 @@ end ReusedReadNoContent
 
 A formal's version agrees with the store only at the positions its relations
 observe, which are evaluated from the frozen parameters and the named
-constants. `versionRead` compares a subscript with a row's position by the
-entry version of its name. The state below is well formed and has a version
+constants. `versionRead` compared a subscript with a row's position by the
+entry version of its name alone. The state below is well formed and has a version
 named as the entry version of the constant `N`, which is no parameter of the
 formal. The row `p^[N]` observes position 8, outside the array, while the
 subscript `i` reads that version and holds 1. Position 1 of the store has
 grown from one element to two since entry, so the arrival is covered. Forming
 a reference to `p^[i]` measures the extent 2 in the store, and the length of
-the reference is measured of the version's read, which is 1. `ActTaken` now
-asks that the value measured holds what the store holds there
-(`extentRead`). -/
+the reference was measured of the version's read, which is 1. A position that
+a constant names now grants no read of the version (`positionMatches`), so
+the value measured is an input of its own, which `independentRead` gives the
+store's content. `ActTaken` also asks that the value measured holds what the
+store holds there (`extentRead`), which fails of an input that holds what the
+version does. -/
 
 namespace FormalExtent
 
@@ -7370,27 +7373,33 @@ def before : ArrivalAt cx :=
     history := [rootOf "p"] }
 def later : ArrivalAt cx :=
   { before with store := storeOf [("p", .ref (pl "xs")), ("xs", .owned (rowsV [[3], [3, 7]]))] }
-def v (a : ArrivalAt cx) : SValuation :=
+def path : SPath := [.index "i"]
+/-- The valuation under which the value the formation measures, where it is an
+input of its own, holds the elements `xs`. -/
+def v (a : ArrivalAt cx) (xs : List Int) : SValuation :=
   val a [(entryVerName "p^", rowsV [[3], [3]]), (entryVerName "N", u 1)]
-def act (k : Int) : Act cx := .form "ref" "p^" [.index "i"] refTy (some (lit k))
-def newTyped (k : Int) (a : ArrivalAt cx) : Bool :=
+    [(st.formationTarget "ref", .owned (arrV xs))]
+def act (k : Int) : Act cx := .form "ref" "p^" path refTy (some (lit k))
+def newTyped (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
   let out := st.perform (act k)
   out.nodes.all fun n => st.has n.name ||
-    (contentIn (evalAll cx (v a) out) n.name).any fun h => typedHeld cx h n.ty
+    (contentIn (evalAll cx (v a xs) out) n.name).any fun h => typedHeld cx h n.ty
+/-- What `ActTaken` asks of the formation at an arrival. -/
+def taken (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
+  newTyped k a xs && formalValid st a "p^" && extentAt cx st (v a xs) a "p^" path refTy (some (lit k)) &&
+    independentRead cx st (v a xs) a (st.formationTarget "ref") "p^" path &&
+    extentRead cx st (v a xs) a "ref" "p^" path refTy (some (lit k))
 
-#guard st.WellFormed && (act 2).formedIn st
-#guard covers st before (v before) && covers st later (v later)
--- What `ActTaken` asked first.
-#guard newTyped 2 later && formalValid st later "p^" && st.versionRead "p^" [.index "i"]
-#guard extentAt cx st (v later) later "p^" [.index "i"] refTy (some (lit 2))
-#guard sameHeld (contentIn (evalAll cx (v later) (st.perform (act 2))) "length ref") (some (o 1))
-#guard factBad (st.perform (act 2)) later (v later)
--- What `ActTaken` asks now fails here.
-#guard !extentRead cx st (v later) later "ref" "p^" [.index "i"] refTy (some (lit 2))
--- Before the element grows the version holds the measured extent.
-#guard newTyped 1 before && extentAt cx st (v before) before "p^" [.index "i"] refTy (some (lit 1))
-#guard extentRead cx st (v before) before "ref" "p^" [.index "i"] refTy (some (lit 1))
-#guard covers (st.perform (act 1)) before (v before)
+#guard st.WellFormed && (act 2).formedIn st && !st.versionRead "p^" path
+#guard covers st before (v before [3]) && covers st later (v later [3, 7])
+-- The formation is covered before the element grows and after.
+#guard taken 1 before [3] && covers (st.perform (act 1)) before (v before [3])
+#guard taken 2 later [3, 7] && covers (st.perform (act 2)) later (v later [3, 7])
+#guard sameHeld (contentIn (evalAll cx (v later [3, 7]) (st.perform (act 2))) "length ref") (some (o 2))
+-- An input that holds what the version does gives the length 1.
+#guard newTyped 2 later [3] && extentAt cx st (v later [3]) later "p^" path refTy (some (lit 2))
+#guard factBad (st.perform (act 2)) later (v later [3])
+#guard !extentRead cx st (v later [3]) later "ref" "p^" path refTy (some (lit 2))
 
 end FormalExtent
 

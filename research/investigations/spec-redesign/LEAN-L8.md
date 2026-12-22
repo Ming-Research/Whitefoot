@@ -1594,9 +1594,9 @@ gives its one version's content.
 
 `FormalExtent` (`Fixtures/StateCounterexamples.lean`) refuted
 `ValueActsCovered`. A formal's version agrees with the store only at the
-positions its rows and relations observe, and `versionRead` decides whether
+positions its rows and relations observe, and `versionRead` decided whether
 a path is among them by comparing a subscript with the entry version of the
-position's name. Nothing in a well-formed state keeps that name apart from
+position's name alone. Nothing in a well-formed state keeps that name apart from
 the named constants, whose observation reads the constant instead. In the
 section's state the row `p^[N]` observes position 8 of an array of two,
 while the subscript `i` reads a version named as `N`'s entry version and
@@ -1616,6 +1616,12 @@ the rest of `ActTaken` by SAFE-2's assembly (L14 by the skeleton), from the
 observation of a formal's selected path in the states a program reaches,
 where no parameter is named as a constant. Before the element grows, the
 section's control is covered after the formation.
+
+Item 1681 met the same state at a call (`ConstantPosition` below), and
+`versionRead` no longer grants the read. The section now shows that the
+formation measures an input of its own and is covered before and after the
+element grows, and that `extentRead` fails of an input holding what the
+version does.
 
 ### The return read sources (item 902)
 
