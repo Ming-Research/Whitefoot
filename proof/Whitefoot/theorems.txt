@@ -1022,7 +1022,7 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 # ReplayStorage.lean, over the position as #1169 corrects it (walks and older
 # roots in ReplayStorage).
 MemberReplayEntry L12 proved memberReplayEntry
-MemberReplayAccess L12 open
+MemberReplayAccess L12 proved memberReplayAccess
 MemberReplayControl L12 proved memberReplayControl
 # #1614 ConcurrencyProof/ReplayCleanup.lean proves the cleanup from the paired
 # release, which #1679 proves in ConcurrencyProof/ReplayRelease.lean.
