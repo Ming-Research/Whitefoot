@@ -6,7 +6,7 @@
 //! when the walk answers them, unless no exit selects a postcondition
 //! [REL-5], which `variants` judges.
 
-use super::{MAIN, assert_accepted, cited_span, judge, rejected};
+use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
 use crate::RuleSet;
 use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
@@ -676,6 +676,145 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     assert_ne!(cited, "pick(values: values, at: at)", "{failure}");
     assert!(cited.starts_with("[at]"), "{failure}");
     assert_accepted(&program(bound, bound), RuleSet::Draft);
+}
+
+/// [REL-3, REL-4, REL-6] the new checker answers a subscript a requirement
+/// reads, in the entry state after the earlier requirements, so it decides
+/// the function: accepted where an earlier requirement gives the bound, one
+/// through a `define` included, and rejected at the subscript where none
+/// does, where only a later one does, and where the entry state refutes it.
+#[test]
+fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
+    let probe = |requirements: &str| {
+        format!(
+            "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{\n{requirements}}} {{\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let bound = "  requires at < rows^.len;\n";
+    let read = "  requires rows^[at].len >= 1_u64;\n";
+    for requirements in [
+        format!("{bound}{read}"),
+        "  define last = at;\n  requires last < rows^.len;\n  requires rows^[last].len >= 1_u64;\n".to_owned(),
+    ] {
+        let source = probe(&requirements);
+        let (verdict, decisions) = decided(&source);
+        assert!(verdict.is_ok(), "{requirements}: {}", verdict.map_or_else(|failure| failure.to_string(), |()| String::new()));
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{requirements}: {decisions:?}");
+    }
+    for (requirements, line, disposition, repair) in [
+        (read.to_owned(), 2, "Unproved", "add `requires at < rows^.len;` to the contract ahead of"),
+        (format!("{read}{bound}"), 2, "Unproved", "move `requires at < rows^.len;`"),
+        (format!("  requires rows^.len <= at;\n{read}"), 3, "Refuted", "change what reaches `rows^[at]`"),
+    ] {
+        let source = probe(&requirements);
+        let (verdict, decisions) = decided(&source);
+        let failure = verdict.expect_err("the subscript is not bounded where it is read");
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{requirements}: {decisions:?}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains("\n  place: Requirement\n"), "{text}");
+        let clause = format!("\n  clause: draft.wf:{line}:3 \"requires rows^[at].len >= 1_u64;\"\n");
+        assert!(text.contains(&clause), "{text}");
+        assert!(text.contains(&format!("\n  disposition: {disposition}\n")), "{text}");
+        assert!(text.contains(&format!("\n  mechanical_fix: {repair}")) && !text.contains("if at"), "{text}");
+        assert_eq!(&source[span(&failure)], "[at]", "{text}");
+    }
+}
+
+/// A later requirement that gives the bound is moved only where the
+/// subscripts it reads itself are proved before the one that fails: those of
+/// the subscripted place or of an earlier requirement. One that reads
+/// another subscript would fail where it is moved to, so the bound is added.
+#[test]
+fn a_later_requirement_is_moved_only_where_its_own_subscripts_are_proved_under_the_draft_rules() {
+    for (contract, repair) in [
+        (
+            "  requires i < rows^.len;
+  requires rows^[i][k].len >= 1_u64;
+  requires k < rows^[i].len;
+",
+            "move `requires k < rows^[i].len;`",
+        ),
+        (
+            "  define inside = k < rows^.len;
+  define short = rows^[i].len <= 4_u64;
+  requires i < rows^.len;
+  requires rows^[i].len >= 1_u64;
+  requires rows^[k].len >= 1_u64;
+  requires band(inside, short);
+",
+            "move `requires band(inside, short);`",
+        ),
+        (
+            "  define inside = k < rows^[i].len;
+  define short = rows^[i][k].len <= 4_u64;
+  requires i < rows^.len;
+  requires rows^[i][k].len >= 1_u64;
+  requires band(inside, short);
+",
+            "add `requires k < rows^[i].len;`",
+        ),
+        (
+            "  define inside = k < rows^[i].len;
+  define short = rows^[j].len <= 4_u64;
+  requires i < rows^.len;
+  requires rows^[i][k].len >= 1_u64;
+  requires j < rows^.len;
+  requires band(inside, short);
+",
+            "add `requires k < rows^[i].len;`",
+        ),
+    ] {
+        let source = format!(
+            "fn probe(rows: &[Slots<Slots<u8, 8>, 4>], i: u64, j: u64, k: u64) -> result: unit pure contract {{\n{contract}}} {{\n  return unit;\n}}\n{MAIN}"
+        );
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{contract}{failure}");
+        assert_eq!(cited, "[k]", "{contract}{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains(&format!("\n  mechanical_fix: {repair}")), "{contract}{text}");
+    }
+}
+
+/// [REL-4, OP-4] a subscript a postcondition or an invariant reads keeps its
+/// function's active verdict, cited at REL-6 with the relation's place and
+/// clause, and one the body evaluates is OP-4's.
+#[test]
+fn a_kept_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules() {
+    let probe = |contract: &str, body: &str| {
+        format!(
+            "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: u64 reads(rows){contract} {{\n{body}  return rows^.len;\n}}\n{MAIN}"
+        )
+    };
+    for (source, place, clause) in [
+        (
+            probe(" contract {\n  ensures result <= rows^.len;\n  ensures result <= rows^[at].len;\n}", ""),
+            "Postcondition",
+            "draft.wf:3:3 \"ensures result <= rows^[at].len;\"",
+        ),
+        (
+            probe("", "  invariant row: rows^[at].len <= 8_u64;\n"),
+            "LocalInvariant",
+            "draft.wf:2:3 \"invariant row: rows^[at].len <= 8_u64;\"",
+        ),
+        (
+            probe("", "  for (\n    i in 0_u64..2_u64,\n    invariant row: rows^[at].len <= 8_u64\n  ) {\n  }\n"),
+            "LoopHeaderInvariant",
+            "draft.wf:4:5 \"invariant row: rows^[at].len <= 8_u64\"",
+        ),
+    ] {
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        assert_eq!(cited, "[at]", "{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains(&format!("\n  place: {place}\n")), "{text}");
+        assert!(text.contains(&format!("\n  clause: {clause}\n")), "{text}");
+        let (failure, _) = rejected(&source, RuleSet::Active);
+        assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+    }
+    let (failure, _) = rejected(&probe("", "  let width = rows^[at].len;\n"), RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
 }
 
 /// A generic function whose invariant scales `x <= y` by a factor equal to

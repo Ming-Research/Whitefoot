@@ -431,7 +431,7 @@ impl<'a> Builder<'a> {
     }
 
     /// The entry block: every incoming root's content, the requirements
-    /// holding at entry, and the point where records with no body site go.
+    /// holding at entry, each after the records of its own reads, and the point where records with no body site go.
     fn entry(&mut self) -> Result<(), SemanticCompilerFailure> {
         let entry = self.new_block()?;
         self.current = Some(entry);
@@ -455,6 +455,7 @@ impl<'a> Builder<'a> {
             }
         }
         for (ordinal, requirement) in function.requirements.iter().enumerate() {
+            self.requirement_records(&requirement.clause)?;
             let node = self.node(&requirement.clause)?;
             let ordinal = u32::try_from(ordinal).map_err(|_| self.failure)?;
             self.emit(

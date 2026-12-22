@@ -1,6 +1,7 @@
 //! Under [`crate::RuleSet::Draft`], [`decides`] selects the records whose
 //! answers may decide a function. These cover subscript bounds [OP-4],
-//! operation and conversion domains [OP-17], range formation [REF-4],
+//! in the body or in a requirement of the function [REL-6], operation and
+//! conversion domains [OP-17], range formation [REF-4],
 //! written call requirements and postconditions, and loop header and local
 //! invariants, a local invariant's certificate included [REL-6, PRF-1,
 //! PRF-2], and the range clauses among them, which have no record: a
@@ -9,7 +10,10 @@
 //! [REL-3]. A function with a type invariant's requirement, a carried record
 //! or a type invariant written as a range clause keeps the active verdict
 //! even when the walk answers every record (decision
-//! `draft-shared-state-rules-run-beside-the-active-ones`).
+//! `draft-shared-state-rules-run-beside-the-active-ones`), and so does one
+//! whose written postcondition or invariant reads a subscript, whose bound
+//! the walk does not answer. A kept rejection of a subscript a relation
+//! reads is cited as REL-6 too.
 //!
 //! The front end uses the selected answers only when the walk formed its
 //! fact sources, posed every goal, answered its records and found an exit
@@ -37,11 +41,11 @@ use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind}
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
 use crate::semantic::kernel::sources::{Answer, Drafted, ExitAnswer, Slot, Sources};
 use crate::semantic::model::CheckedFunction;
-use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
+use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::range_judgment::{RangeJudgment, for_each_call};
 use crate::semantic::{
     DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation,
-    SemanticRule,
+    SemanticRule, StaticObligationDisposition,
 };
 
 /// What owes a goal the new checker judges.
@@ -365,14 +369,16 @@ impl TypeContext<'_> {
             RecordKind::Bounds => SemanticRule::Op4,
             RecordKind::IntegerDomain | RecordKind::ConversionDomain => SemanticRule::Op17,
             RecordKind::RangeFormation(_) => SemanticRule::Ref4,
-            RecordKind::CallRequirement
+            RecordKind::RequirementBounds
+            | RecordKind::CallRequirement
             | RecordKind::RangeEndpoints
             | RecordKind::Postcondition
             | RecordKind::HeaderInvariant
             | RecordKind::LocalInvariant => {
                 return self.undischarged_relation(function, failure, payload, location, disposition, mechanical_fix);
             }
-            RecordKind::CarriedRequirement
+            RecordKind::RelationBounds
+            | RecordKind::CarriedRequirement
             | RecordKind::CarriedPostcondition
             | RecordKind::Construction
             | RecordKind::Other => return Err(SemanticCompilerFailure::ObligationContract.into()),
@@ -386,6 +392,43 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+        })
+    }
+
+    /// The active rejection `issue` of `record`, as the draft's rules cite
+    /// it: a subscript a relation reads whose bound is not derived is owed
+    /// under REL-6 in the relation's place, and OP-4 judges the subscripts
+    /// the body evaluates.
+    pub(super) fn cited(&self, record: &ObligationRecord, issue: SemanticIssue) -> Result<SemanticIssue, CheckStop> {
+        if self.declarations.rule_set() != crate::RuleSet::Draft {
+            return Ok(issue);
+        }
+        let Some((place, clause)) = relation_of(record) else {
+            return Ok(issue);
+        };
+        let SemanticIssue { rule, location, kind, request } = issue;
+        Ok(match kind {
+            SemanticIssueKind::UndischargedBoundsObligation {
+                residual,
+                disposition,
+                mechanical_fix,
+            } => SemanticIssue {
+                rule: SemanticRule::Rel6,
+                location,
+                kind: SemanticIssueKind::UndischargedRelation {
+                    place,
+                    clause: self.declarations.node_location(&clause)?,
+                    instance: residual.clone(),
+                    atom: residual,
+                    disposition: match disposition {
+                        StaticObligationDisposition::Refuted => DerivedDisposition::Refuted,
+                        StaticObligationDisposition::Unproved => DerivedDisposition::Unproved,
+                    },
+                    mechanical_fix,
+                },
+                request,
+            },
+            kind => SemanticIssue { rule, location, kind, request },
         })
     }
 
@@ -410,8 +453,9 @@ impl TypeContext<'_> {
         })
     }
 
-    /// [REL-6] a relation's instance not derived: at a call, a requirement
-    /// of the callee; at an exit, a postcondition of the function; at a loop
+    /// [REL-6] a relation's instance or a read's bound not derived: at a
+    /// subscript of the function's own requirement, that requirement; at a
+    /// call, a requirement of the callee; at an exit, a postcondition of the function; at a loop
     /// header's input or at its point, an invariant, its clause being the
     /// invariant itself.
     fn undischarged_relation(
@@ -424,15 +468,20 @@ impl TypeContext<'_> {
         mechanical_fix: String,
     ) -> Result<SemanticIssue, CheckStop> {
         let (place, clause) = match failure.owed {
-            Owed::Range { place, clause, .. } => (place, clause),
+            Owed::Range { place, clause, .. } => (place, clause.clone()),
             Owed::Record(record) => match &record.subject {
-                ObligationSubject::CallRequirement { requires_clause, .. } => (RelationPlace::Requirement, requires_clause),
+                ObligationSubject::Source { .. } => {
+                    relation_of(record).ok_or(SemanticCompilerFailure::ObligationContract)?
+                }
+                ObligationSubject::CallRequirement { requires_clause, .. } => {
+                    (RelationPlace::Requirement, requires_clause.clone())
+                }
                 ObligationSubject::Postcondition { .. } => (
                     RelationPlace::Postcondition,
-                    postcondition_block(function, record).ok_or(SemanticCompilerFailure::ObligationContract)?,
+                    postcondition_block(function, record).ok_or(SemanticCompilerFailure::ObligationContract)?.clone(),
                 ),
-                ObligationSubject::LoopInvariant { .. } => (RelationPlace::LoopHeaderInvariant, &record.site),
-                ObligationSubject::SourceProof => (RelationPlace::LocalInvariant, &record.site),
+                ObligationSubject::LoopInvariant { .. } => (RelationPlace::LoopHeaderInvariant, record.site.clone()),
+                ObligationSubject::SourceProof => (RelationPlace::LocalInvariant, record.site.clone()),
                 _ => return Err(SemanticCompilerFailure::ObligationContract.into()),
             },
         };
@@ -455,8 +504,22 @@ impl TypeContext<'_> {
     }
 }
 
+/// The place and clause of the relation whose read the record is of, where
+/// it is of one: a loop header invariant's own record also names the reads its
+/// inputs form.
+fn relation_of(record: &ObligationRecord) -> Option<(RelationPlace, NodePath)> {
+    match (&record.owed_in, &record.subject) {
+        (OwedIn::Relation { place, clause }, _) => Some((*place, clause.clone())),
+        (_, ObligationSubject::LoopInvariant { .. }) => {
+            Some((RelationPlace::LoopHeaderInvariant, record.site.clone()))
+        }
+        _ => None,
+    }
+}
+
 /// Whether the new checker's answer to a record of `kind` decides it under
-/// the draft's rules: an operation's domain, a subscript's bounds, a range
+/// the draft's rules: an operation's domain, a subscript's bounds in the body
+/// or in a requirement of the function, a range
 /// formation, a call's written requirement, a written postcondition, a loop
 /// header's invariant [STATE-5] and a local invariant with its certificate
 /// [PRF-1]. A carried record of a type invariant [INV-2], which the walk
@@ -465,6 +528,7 @@ impl TypeContext<'_> {
 const fn decides(kind: RecordKind) -> bool {
     match kind {
         RecordKind::Bounds
+        | RecordKind::RequirementBounds
         | RecordKind::IntegerDomain
         | RecordKind::ConversionDomain
         | RecordKind::RangeFormation(_)
@@ -473,7 +537,8 @@ const fn decides(kind: RecordKind) -> bool {
         | RecordKind::Postcondition
         | RecordKind::HeaderInvariant
         | RecordKind::LocalInvariant => true,
-        RecordKind::CarriedRequirement
+        RecordKind::RelationBounds
+        | RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
         | RecordKind::Other => false,

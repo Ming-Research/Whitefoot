@@ -172,19 +172,41 @@ pub(crate) enum Connective {
 /// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
 /// certificate step's `use_premise` comparison [PRF-1].
 pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
-    form_with_text(node, env, &mut None, &mut Vec::new())
+    form_with_text(node, env, &mut WrittenText::default())
 }
 
-/// Also keep a type invariant's integer comparison as DER-1 writes it,
-/// before normalization, for repetition against a comparison step [PRF-1];
-/// and in `reads` each value of the present state the relation reads through
-/// a name of its scope, with its text as written, a name of its own `define`s
-/// expanded.
+/// What a formation keeps of a relation beside its normalized form.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WrittenText {
+    /// A type invariant's integer comparison as DER-1 writes it, before
+    /// normalization, for repetition against a comparison step [PRF-1].
+    pub(crate) type_bound: Option<Box<Bound<Read>>>,
+    /// Each value of the present state the relation reads through a name of
+    /// its scope, with its text as written, a name of its own `define`s
+    /// expanded.
+    pub(crate) reads: Vec<(Read, String)>,
+    /// Each subscript the relation's reads form, its `define`s' included.
+    pub(crate) subscripts: Vec<Subscript>,
+}
+
+/// One subscript of a relation's read, which owes its bound [REL-4] even
+/// where the normalized relation no longer holds the read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Subscript {
+    /// The suffix that writes it.
+    pub(crate) node: NodePath,
+    /// The read it subscripts, and that read's text.
+    pub(crate) base: Read,
+    pub(crate) base_text: String,
+    pub(crate) offset: Linear<Read>,
+    pub(crate) offset_text: String,
+}
+
+/// [`form`], also keeping what `text` holds.
 pub(crate) fn form_with_text(
     node: NodeId,
     env: &dyn Env,
-    type_bound: &mut Option<Box<Bound<Read>>>,
-    reads: &mut Vec<(Read, String)>,
+    text: &mut WrittenText,
 ) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
     let formed = former
@@ -195,8 +217,11 @@ pub(crate) fn form_with_text(
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
-    *type_bound = former.written_bound.map(Box::new);
-    *reads = former.reads;
+    *text = WrittenText {
+        type_bound: former.written_bound.map(Box::new),
+        reads: former.reads,
+        subscripts: former.subscripts,
+    };
     Ok(formed)
 }
 
@@ -414,6 +439,7 @@ struct Former<'env> {
     written_bound: Option<Bound<Read>>,
     /// Each place the relation reads, with its text as written.
     reads: Vec<(Read, String)>,
+    subscripts: Vec<Subscript>,
 }
 
 impl<'env> Former<'env> {
@@ -432,6 +458,7 @@ impl<'env> Former<'env> {
             binder_read: false,
             written_bound: None,
             reads: Vec::new(),
+            subscripts: Vec::new(),
         }
     }
 
@@ -1395,6 +1422,7 @@ impl Former<'_> {
                     continue;
                 }
                 (StepForm::Element(element), Some(offset)) => {
+                    self.note_subscript(pbase, &suffixes[..position], suffix, &read, &offset)?;
                     read.steps.push(Step::Index(offset));
                     selected = element;
                 }
@@ -1480,6 +1508,42 @@ impl Former<'_> {
         self.env.const_field(declaration, &fields).map(Sum::constant)
     }
 
+    /// Keeps the subscript `suffix` of `base`, once for a `define` named
+    /// more than once.
+    fn note_subscript(
+        &mut self,
+        pbase: NodeId,
+        prefix: &[NodeId],
+        suffix: NodeId,
+        base: &Read,
+        offset: &Linear<Read>,
+    ) -> Formation<()> {
+        let tree = self.tree();
+        let PlaceSuffix::Index { offset: written } = tree.place_suffix(suffix)? else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
+        };
+        let subscript = Subscript {
+            node: tree.path(suffix)?.clone(),
+            base: base.clone(),
+            base_text: self.selected_text(pbase, prefix)?,
+            offset: offset.clone(),
+            offset_text: tree.source_spelling(written)?,
+        };
+        if !self.subscripts.contains(&subscript) {
+            self.subscripts.push(subscript);
+        }
+        Ok(())
+    }
+
+    /// The text of the place `pbase` with the suffixes `prefix`.
+    fn selected_text(&self, pbase: NodeId, prefix: &[NodeId]) -> Formation<String> {
+        let mut text = self.tree().source_spelling(pbase)?;
+        for &part in prefix {
+            text.push_str(&self.tree().source_spelling(part)?);
+        }
+        Ok(text)
+    }
+
     /// Record the domain atoms while their source names are available.
     /// A definition can contribute the base and its use further suffixes.
     fn check_selection(&mut self, pbase: NodeId, prefix: &[NodeId], suffix: NodeId, read: &Read) -> Formation<()> {
@@ -1487,10 +1551,7 @@ impl Former<'_> {
             return Ok(());
         };
         let tree = self.tree();
-        let mut base = tree.source_spelling(pbase)?;
-        for &part in prefix {
-            base.push_str(&tree.source_spelling(part)?);
-        }
+        let base = self.selected_text(pbase, prefix)?;
         let name = match tree.place_suffix(suffix)? {
             PlaceSuffix::Index { offset } => tree.source_spelling(offset)?,
             PlaceSuffix::Member(member) => {

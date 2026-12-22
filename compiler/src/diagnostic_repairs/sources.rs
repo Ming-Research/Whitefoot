@@ -20,8 +20,23 @@ pub(crate) fn add_requirement(goal: &str) -> String {
 }
 
 /// An unproved read of a requirement's own ranges: a requirement before it.
-pub(crate) fn add_earlier_requirement(goal: &str, clause: &str) -> String {
+pub(crate) fn add_requirement_before_range(goal: &str, clause: &str) -> String {
     format!("add `requires {goal};` before `{clause}`, so that each caller establishes it and the read in the clause's range is defined")
+}
+
+/// An unproved bound of a subscript a requirement reads: a requirement
+/// before it, since each is judged after the earlier ones alone.
+pub(crate) fn add_earlier_requirement(construct: &str, goal: &str) -> String {
+    format!(
+        "add `requires {goal};` to the contract ahead of the requirement that reads `{construct}`, so that each caller establishes it"
+    )
+}
+
+/// The same bound, stated by the later requirement `clause`.
+pub(crate) fn move_requirement(clause: &str, construct: &str, goal: &str) -> String {
+    format!(
+        "move `requires {clause};`, with any `define` it needs, ahead of the requirement that reads `{construct}`: it already gives `{goal}`"
+    )
 }
 
 /// An unproved goal inside a loop: a loop invariant.
