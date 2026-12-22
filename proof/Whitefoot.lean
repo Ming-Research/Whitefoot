@@ -426,6 +426,7 @@ import Whitefoot.OwnProofs.OwedBinding
 import Whitefoot.OwnProofs.OwedNoStore
 import Whitefoot.OwnProofs.OwedRelease
 import Whitefoot.OwnProofs.OwedObject
+import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallProjection
@@ -462,6 +463,7 @@ import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns
+import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
@@ -668,6 +670,10 @@ import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputConstants
 import Whitefoot.TypeProof.InputConstSlots
+import Whitefoot.TypeProof.InputQuestionInventory
+import Whitefoot.TypeProof.InputQuestionReads
+import Whitefoot.TypeProof.InputQuestionScope
+import Whitefoot.TypeProof.InputPlacement
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
