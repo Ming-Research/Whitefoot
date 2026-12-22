@@ -6893,4 +6893,39 @@ def probsA (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).pr
 
 end ForkAlias
 
+/-! ## JoinBoundsHold: a bound whose name a fact of an input left out has
+
+`JoinBoundsHold` spoke of the join's facts whose names no input holds. The
+input left out here holds a fact named as the join's first bound, so that
+bound is a fact of the join that is no fact of an input kept and of which
+the statement said nothing. `joinFormed` keeps the join's prefix off the
+names of nodes and aliases only. The statement now speaks of the facts
+whose names no input the basis keeps holds. -/
+
+namespace UnclaimedBound
+
+open UntakenValue (cxI CxI)
+
+def sigB : EntrySig cxI :=
+  { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork : CxI := stateAtEntry cxI sigB
+def first : CxI := fork.applyAll [.lit "two" (u 2) u64, .write "x" [] (.value "two") "x1"]
+def second : CxI := fork.applyAll [.lit "three" (u 3) u64, .write "x" [] (.value "three") "x2"]
+def leftOut : CxI := fork.addFact "J bound 0" [] (.rel (.cmp .le (lit 1) (lit 0))) .branch
+def inputs : List CxI := [first, second, leftOut]
+def joined : CxI := join cxI "J" fork inputs
+
+#guard inputs.all (·.WellFormed) && joinFormed "J" fork inputs
+#guard inputs.map (basisContradictory cxI) == [false, false, true]
+#guard joined.facts.any fun f => f.id == "J bound 0" && f.source == .join
+-- The bounds the statement speaks of, by the inputs whose names it excludes.
+def spoken (excluded : List CxI) : List Fact := joined.facts.filter fun f =>
+  f.source == .join && !excluded.any fun s => s.facts.any (·.id == f.id)
+#guard !(spoken inputs).any (·.id == "J bound 0")
+#guard (spoken (inputs.filter fun s => !basisContradictory cxI s)).any (·.id == "J bound 0")
+
+end UnclaimedBound
+
 end StateCounter
