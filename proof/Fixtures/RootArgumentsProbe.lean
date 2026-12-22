@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
@@ -887,5 +888,150 @@ private def notEffects : List (List STok) := [[.lit "waits"], [.lit "u8"], [.pat
   !SourceRecord.kindShape (ifaceView "I" [{ pureMember with sig := { pureMember.sig with row } }] at0)
 
 end KindTable
+
+/-! ## The two scopes of an interface pair
+
+`TypeProof/BoundaryScopes.lean` proves that the scope of an interface
+declaration and the scope of its definition read tokens of one normal form
+alike. The module here declares `public const base: u64 = 1;`, `public const
+other: u64 = 0;`, `public struct Slot<const n: u64> { x: u8; }` and `public
+interface I<T, const n: u64> { fn run() -> r: unit pure; }`. Its interface
+record writes `alias least = pkg::base; alias Cell = pkg::Slot;` and `fn
+f<interface I<T, m>, const n: u64>(x: Cell<n - least>)`, its implementation
+record `alias low = pkg::base; alias Slab = pkg::Slot;` and `fn f<interface
+I<U, k>, const n: u64>(x: Slab<n - low>)`. -/
+
+namespace TwoScopes
+
+open Kernel.L3
+
+private def at' (a b : Nat) : Site := ⟨rootIface, a, b⟩
+
+private def konst (name : String) (value a : Nat) : DeclView :=
+  { kind := .constDecl, name, isPublic := true, constTy := tyP "u64", cvalue := [.num value "u64"],
+    site := at' a (a + 9) }
+
+private def slot : DeclView :=
+  { kind := .struct, name := "Slot", isPublic := true, generic := true,
+    header := { generics := [u64Generic "n"] },
+    fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' 64 66 }], site := at' 60 69 }
+
+private def iface : DeclView :=
+  { ifaceView "I" [{ name := "run", sig := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] },
+                     site := at' 74 76 }] (at' 70 79) [{ name := "T" }, u64Generic "n"] with isPublic := true }
+
+/-- `fn f<interface I<ty, co>, const n: u64>(x: cell<n - least>) -> result: u8 pure`. -/
+private def sig (ty co cell least : String) : Sig :=
+  { u8Sig with
+    params := [{ name := "x", ty := tyN cell [cOp (.name "n") "-" (.name least)] }],
+    generics := [{ name := "I", kind := "interface", group := some (here "I"), binders := [ty, co] },
+                 u64Generic "n"] }
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    header := sig "T" "m" "Cell" "least", site := at' 80 99 }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 20 40 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "U" "k" "Slab" "low") with
+    generic := true }
+
+/-- The module, whose definition writes `alias low = pkg::target;`. -/
+private def program (target : String) : Program :=
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row [] []] })], main := .graph [],
+    records := [(rootIface, { items := [pathAlias "least" false ["base"] rootIface 0 9,
+                    pathAlias "Cell" true ["Slot"] rootIface 10 19, .decl (konst "base" 1 40),
+                    .decl (konst "other" 0 50), .decl slot, .decl iface, .decl declaration] }),
+                (rootMain, { items := [pathAlias "low" false [target] rootMain 0 9,
+                    pathAlias "Slab" true ["Slot"] rootMain 10 19, .decl implementation] })] }
+
+private def pair (p : Program) : NameScope × NameScope :=
+  (NameScope.of fixtureParams l3Fixture p rootMod rootIface declaration,
+    NameScope.of fixtureParams l3Fixture p rootMod rootMain implementation)
+
+private def reports (p : Program) : List (String × List String) :=
+  let t := p.typed fixtureParams l3Fixture
+  ((tagged (chapter5Judgments fixtureParams) t rootMod).map fun x => (x.2.rule, x.2.payload)) ++
+    ((type6Inventory fixtureParams l3Fixture t.untyped rootMod).map fun r => (r.rule, r.payload)) ++
+    (moduleStaged fixtureParams l3Fixture t.untyped rootMod).map fun x => (x.2.rule, x.2.payload)
+
+private def source (p : Program) : Bool :=
+  p.records.all fun (f, r) => r.aliases.all SourceRecord.aliasClass && r.decls.all fun d =>
+    SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+
+/-- The questions each slot of a scope's declaration asks at `ρ`. -/
+private def asks (sc : NameScope) (ρ : List CArg) : List Bool :=
+  (sc.d.constSlots sc).map fun b => (slotQuestion ρ b).isSome
+
+private def group (sc : NameScope) (n : String) : Option (Bool × DeclRef × String) :=
+  (groupTarget sc none sc.d.site (here n)).map fun
+    | .binding r d => (false, r, d.name)
+    | .iface r d => (true, r, d.name)
+
+private def intro' (sc : NameScope) (items : List TyW) : Option (Nat × Nat) :=
+  (introductionOf sc (.decl rootMod "I") items).map fun x => (x.1, (forwardedArgs sc x.1 x.2).length)
+
+#guard source (program "base") && source (program "other")
+#guard reports (program "base") == []
+-- Each name reads alike in the two scopes: the struct through its two
+-- aliases, the interface, and the introduction from its own binders, which
+-- forwards its two binders and its member.
+#guard let (sb, sc) := pair (program "base")
+  (group sb "I", group sb "Cell") == (some (true, .decl rootMod "I", "I"), none) &&
+    (group sc "I", group sc "Slab") == (some (true, .decl rootMod "I", "I"), none)
+#guard let (sb, sc) := pair (program "base")
+  (nominalParams sb (here "Cell") none).map XParam.kind == ["const"] &&
+    (nominalParams sc (here "Slab") none).map XParam.kind == ["const"]
+#guard let (sb, sc) := pair (program "base")
+  intro' sb [tyN "T", cTerm (.name "m")] == some (0, 3) && intro' sc [tyN "U", cTerm (.name "k")] == some (0, 3) &&
+    intro' sb [tyN "T", cTerm (.name "n")] == none && intro' sc [tyN "U", cTerm (.name "n")] == none
+-- At `n = 0` both ask for `0 - 1`, at `n = 1` neither fails.
+#guard let (sb, sc) := pair (program "base")
+  asks sb [.lit 5, .lit 0] == [true] && asks sc [.lit 5, .lit 0] == [true] &&
+    asks sb [.lit 0, .lit 1] == [false] && asks sc [.lit 0, .lit 1] == [false]
+
+-- The control: the definition's `low` names `other`, which is 0. MOD-15
+-- refuses it, and at `n = 0` only the interface declaration asks.
+#guard reports (program "other") == [("MOD-15", ["parameter 1"])]
+#guard let (sb, sc) := pair (program "other")
+  asks sb [.lit 5, .lit 0] == [true] && asks sc [.lit 5, .lit 0] == [false]
+
+/-! A type name and a const term have different identities because an alias's
+class is its spelling's (`SourceRecord.aliasClass`). An alias `low` flagged
+as a TYPEID would name the struct, and the const term `low` would have the
+identity of the type `Slot`. -/
+
+private def flagged (upper : Bool) (target : String) : Program :=
+  { program "base" with
+    records := (program "base").records.map fun (f, r) =>
+      if f == rootMain then (f, { items := [pathAlias "low" upper [target] rootMain 0 9, .decl implementation] })
+      else (f, r) }
+
+private def same (p : Program) : Bool :=
+  identity fixtureParams p rootMod rootMain (here "low") == identity fixtureParams p rootMod rootMain (here "Slot")
+
+private def classed (p : Program) : Bool := p.records.all fun (_, r) => r.aliases.all SourceRecord.aliasClass
+
+#guard same (flagged true "Slot") && !classed (flagged true "Slot")
+#guard !same (flagged false "base") && classed (flagged false "base")
+
+/-! `fn f<I>() -> result: u8 pure` beside the interface `I`: TYPE-6 condition
+5 refuses the type parameter. Without that report a group use of `I` would
+find the interface past the parameter. -/
+
+private def shadowing : DeclView :=
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)]
+      { u8Sig with generics := [{ name := "I" }] } with generic := true }
+
+private def shadowed' : Program :=
+  { program "base" with
+    records := [(rootIface, { items := [.decl iface] }), (rootMain, { items := [.decl shadowing] })] }
+
+#guard (type6Inventory fixtureParams l3Fixture shadowed' rootMod).map (fun r => (r.rule, r.payload.take 2)) ==
+  [("TYPE-6", ["condition 5", "I"])]
+#guard group (NameScope.of fixtureParams l3Fixture shadowed' rootMod rootMain shadowing) "I" ==
+  some (true, .decl rootMod "I", "I")
+
+end TwoScopes
 
 end Kernel.Modules.Fixtures.RootArguments
