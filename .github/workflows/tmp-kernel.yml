@@ -18,6 +18,7 @@ jobs:
       - run: |
           rustup show active-toolchain
           rustup component add clippy
+          cargo fetch --manifest-path compiler/Cargo.toml --locked
           perl .github/run-check.pl tmp-clippy cargo clippy --manifest-path compiler/Cargo.toml --all-targets --locked --offline -- -D warnings
   tests:
     runs-on: ubuntu-24.04
@@ -30,6 +31,7 @@ jobs:
           sh .github/host-toolchain.sh start
           sh .github/host-toolchain.sh wait
           rustup show active-toolchain
+          cargo fetch --manifest-path compiler/Cargo.toml --locked
           perl .github/run-check.pl tmp-kernel-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- kernel --nocapture 2>&1 | grep -v "\.\.\. ok$" | tail -c 60000
           exit ${PIPESTATUS[0]}
         shell: bash

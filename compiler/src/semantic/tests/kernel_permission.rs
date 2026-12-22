@@ -139,6 +139,70 @@ fn a_written_root_reads_as_its_entry_content() {
     );
 }
 
+/// Two statements that each write through a cursor of a loop before them, the
+/// second cursor below `second`, and a loop that writes through a cursor it
+/// moves.
+fn cursors(second: &str) -> String {
+    let descend = |cursor: &str, binder: &str| {
+        format!("  for ({binder} in 0_u64..2_u64) {{\n    match {cursor}^.next {{\n      Some(value: child) => {{\n        set {cursor} = &child^.inner;\n      }}\n      None() => {{\n        break;\n      }}\n    }}\n  }}\n")
+    };
+    format!(
+        "struct Node {{\n  value: u64;\n  next: Option<Box<Node>>;\n}}\n\nstruct Pair {{\n  left: Node;\n  right: Node;\n}}\n\nfn walk(root: &Pair) -> result: unit writes(root) {{\n  let first = &root^.left;\n  let second = &root^.{second};\n{}{}  set first^.value = 1_u64;\n  set second^.value = 2_u64;\n  return unit;\n}}\n",
+        descend("first", "i"),
+        descend("second", "j")
+    )
+}
+
+/// [PAR-1, OWN-7] two writes through cursors loops moved are apart where the
+/// cursors' known prefixes separate, and may meet where both descend one
+/// subtree.
+#[test]
+fn writes_through_loop_cursors_are_apart_by_their_prefixes() {
+    for (second, expected) in [("right", "granted"), ("left", "Open")] {
+        let functions = concrete(&cursors(second));
+        let (record, permissions) = function(&functions, "walk");
+        let pair = permissions
+            .pairs
+            .iter()
+            .find(|pair| record.spell(pair.first).contains("set first^.value"))
+            .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, "walk")));
+        assert_eq!(kind(&pair.verdict), expected, "{second}: {}", report(&functions, "walk"));
+    }
+}
+
+/// [PAR-1] a write through a reference a join gives two places accesses both,
+/// so it is apart only from a statement that meets neither.
+#[test]
+fn a_write_through_a_joined_reference_is_apart_from_what_meets_neither_target() {
+    for (other, expected) in [("a", false), ("b", false), ("c", true)] {
+        let functions = concrete(&format!(
+            "fn joined(left: Bool, y: u64) -> result: u64 pure {{\n  let a = 1_u64;\n  let b = 2_u64;\n  let c = 3_u64;\n  let q = &a;\n  if left {{\n    set q = &b;\n  }}\n  set q^ = y;\n  set {other} = 7_u64;\n  return a;\n}}\n"
+        ));
+        let (record, permissions) = function(&functions, "joined");
+        let pair = permissions
+            .pairs
+            .iter()
+            .find(|pair| record.spell(pair.first).contains("set q^ = y"))
+            .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, "joined")));
+        assert_eq!(kind(&pair.verdict) == "granted", expected, "{other}: {}", report(&functions, "joined"));
+    }
+}
+
+/// [PAR-2] a cursor each iteration moves names another place in the other
+/// iteration, so two iterations' writes through it may meet.
+#[test]
+fn two_iterations_of_a_loop_that_moves_its_cursor_are_not_apart() {
+    let functions = concrete(
+        "struct Entry {\n  value: u64;\n  next: u64;\n}\n\nfn follow(items: &[Entry]) -> result: unit writes(items) {\n  if items^.len > 0_u64 {\n    let q = &items^[0_u64];\n    for (i in 0_u64..4_u64) {\n      set q^.value = i;\n      let at = q^.next;\n      if at < items^.len {\n        set q = &items^[at];\n      }\n    }\n  }\n  return unit;\n}\n",
+    );
+    assert_ne!(
+        kind(&only_loop(&functions, "follow").verdict),
+        "granted",
+        "{}",
+        report(&functions, "follow")
+    );
+}
+
 /// [PAR-1] a member that may wait, one whose call's declared boundary
 /// reaches a one-word cell, and one with an edge that leaves it have no
 /// permission; a `continue` of the loop whose iteration the member is ends

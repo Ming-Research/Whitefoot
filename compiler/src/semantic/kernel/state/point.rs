@@ -136,6 +136,22 @@ impl State<'_> {
             .map(|targets| targets.into_iter().map(|(root, _)| root).collect()))
     }
 
+    /// Every place a place may name at `point`, as a root and a path below it.
+    #[cfg(test)]
+    pub(crate) fn place_paths(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<(IrRootId, Path)>>, StateFailure> {
+        let Some(targets) = self.resolve_place(place, point)? else {
+            return Ok(None);
+        };
+        let mut paths = Vec::with_capacity(targets.len());
+        for target in targets {
+            match self.target_path(&target)? {
+                Some(path) => paths.push((target.0, path)),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(paths))
+    }
+
     /// The value `root` holds at `path` at `point`, where it holds one.
     pub(crate) fn value_at(&mut self, point: Point, root: IrRootId, path: &[Step]) -> Result<Option<ValueId>, StateFailure> {
         match self.content_at(root, point) {

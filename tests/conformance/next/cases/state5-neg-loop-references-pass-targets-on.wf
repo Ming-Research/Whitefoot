@@ -1,0 +1,28 @@
+struct Two {
+  first: u64;
+  second: u64;
+}
+
+fn rotate(n: u64, flag: Bool, l: &Two, r: &Two) -> result: u64 writes(l), writes(r) {
+  let p = &l^.first;
+  let q = &l^.second;
+  let s = &r^.first;
+  for (i in 0_u64..n) {
+    let t = q;
+    if flag {
+      set q = p;
+    } else {
+      set q = s;
+    }
+    set p = t;
+  }
+  if r^.first != 0_u64 {
+    set p^ = 0_u64;
+    return 10_u64 / r^.first;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

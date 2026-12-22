@@ -190,6 +190,12 @@ impl<'f> State<'f> {
         value.index() < self.values.nodes().len()
     }
 
+    /// How many values the state interned.
+    #[cfg(test)]
+    pub(crate) fn value_count(&self) -> usize {
+        self.values.nodes().len()
+    }
+
     /// Whether `block` is reached from the function's entry.
     pub(crate) fn reachable(&self, block: IrBlockId) -> bool {
         self.graph.reachable(block.index())
