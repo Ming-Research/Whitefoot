@@ -1,5 +1,6 @@
 import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Call
+import Whitefoot.StateProof.Values
 import Whitefoot.CoverCheck
 
 /-!
@@ -30,6 +31,8 @@ proofs", says what each piece proves and what it may take.
 
 namespace Kernel
 namespace StateProof
+
+open ValueActs (has_of_mem wf_rootVer filter_some_eq fresh_ne_entry typeFacts_names)
 
 variable {σ : StateSetting}
 
@@ -1066,16 +1069,10 @@ theorem evalAll_place_fresh (v : SValuation) (g : String → Option Place) {root
 
 /-! ## Coverage of a larger state -/
 
-theorem has_of_node {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
-  unfold State.has State.node?
-  cases hf : st.nodes.find? (·.name == n.name) with
-  | none => exact absurd (List.find?_eq_none.1 hf n hn) (by simp)
-  | some m => rfl
-
 theorem has_sub {st st' : State σ} (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {x : String}
     (h : st.has x = true) : st'.has x = true := by
   obtain ⟨n, hn, rfl⟩ := node_of_has h
-  exact has_of_node (hsub n hn)
+  exact has_of_mem (hsub n hn)
 
 theorem node?_sub {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.WellFormed = true)
     (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {x : String} (h : st.has x = true) : st'.node? x = st.node? x := by
@@ -1105,7 +1102,7 @@ theorem same_name (v : SValuation) {st st' : State σ} (hw : st.WellFormed = tru
       | none => rfl
       | some h =>
         obtain ⟨n, hn, rfl⟩ := node_of_content hc
-        rw [has_of_node hn] at hs
+        rw [has_of_mem hn] at hs
         cases hs
     refine ⟨by rw [hy, hy0], ?_, by rw [none_of hy, none_of hy0]⟩
     unfold State.tyOf
@@ -1123,13 +1120,6 @@ theorem isVer_sub {st st' : State σ} (hw : st.WellFormed = true) (hw' : st'.Wel
   unfold State.isVer at h ⊢
   rw [node?_sub hw hw' hsub (has_of_isVer h)]
   exact h
-
-theorem isVer_of_root {st : State σ} (hw : st.WellFormed = true) {r : String × String} (hr : r ∈ st.roots) :
-    st.isVer r.2 = true := by
-  simp only [State.WellFormed, Bool.and_eq_true] at hw
-  have hk := hw.2.1.1.1
-  unfold State.nodeKinds at hk
-  exact List.all_eq_true.1 (Bool.and_eq_true_iff.1 hk).1 r hr
 
 /-- A formal root is one `known` lists and no name in scope reads. -/
 theorem formal?_eq (st : State σ) (r : String) :
@@ -1170,9 +1160,9 @@ theorem rootAgreement_grow (v : SValuation) {st st' : State σ} (hw : st.WellFor
       obtain ⟨n, hn, hne⟩ := node_of_has hh
       rcases hnew n hn with hm | hm
       · rw [← hne]
-        exact Or.inl (has_of_node hm)
+        exact Or.inl (has_of_mem hm)
       · exact absurd hne (hm x)
-  have hver := isVer_of_root hw hr
+  have hver := wf_rootVer hw r hr
   have hv := same_name v hw hw' hsub (Or.inl (has_of_isVer hver))
   have he := fun x => same_name v hw hw' hsub (hentry x)
   unfold RootAgreement at h ⊢
@@ -1401,13 +1391,6 @@ theorem arm_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {s : S
   exact ⟨fun _ => hf f hm hall, fun ht => by rw [hsrc] at ht; cases ht⟩
 
 /-! ## A branch's edge -/
-
-theorem filter_some_eq {α : Type} {p : α → Bool} : ∀ {o : Option α} {a : α}, o.filter p = some a → o = some a
-  | none, _, h => by simp [Option.filter] at h
-  | some b, a, h => by
-    cases hp : p b with
-    | false => simp [Option.filter, hp] at h
-    | true => simpa [Option.filter, hp] using h
 
 theorem canon_of_has {st : State σ} (hw : st.WellFormed = true) {x : String} (h : st.has x = true) :
     st.canon x = x := by
@@ -1894,18 +1877,6 @@ theorem ne_of_rootVer_none {root : String} : ∀ (l : List (String × String)), 
         exact fun he => hne he.symm
       · exact ne_of_rootVer_none l h r hr
 
-/-- A new name is no parameter's version at entry. -/
-theorem fresh_ne_entry {st : State σ} {x : String} (h : st.fresh x = true) (y : String) : x ≠ entryVerName y := by
-  intro he
-  subst he
-  have hs : (entryVerName y).startsWith "entry " = true := by
-    unfold entryVerName
-    rw [String.startsWith_string_iff, String.toList_append]
-    exact ⟨_, rfl⟩
-  unfold State.fresh State.madeByTransfer at h
-  rw [hs] at h
-  simp at h
-
 theorem read_madeByTransfer (ver : String) (p : SPath) : State.madeByTransfer (versionReadName ver p) = true := by
   have hs : (versionReadName ver p).startsWith "v " = true := by
     unfold versionReadName
@@ -2009,7 +1980,7 @@ theorem has_new {st st' : State σ} (hnew : ∀ n ∈ st'.nodes, n ∈ st.nodes 
   | true =>
     obtain ⟨n, hn, hne⟩ := node_of_has hh
     rcases hnew n hn with hm | hm
-    · rw [← hne, has_of_node hm] at h
+    · rw [← hne, has_of_mem hm] at h
       cases h
     · exact absurd hne (hm x)
 
@@ -2092,40 +2063,6 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
   exact ⟨w, hcw, hkw, fun _ _ => by rw [hew]⟩
 
 /-! ## The entry of an atomic statement's block -/
-
-/-- A type's facts of a value read the value alone. -/
-theorem typeFacts_names {x : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ x ty) :
-    ∀ y ∈ s.names, y = x := by
-  have names : ∀ r : Rel, (∀ t ∈ r.reads, t = .name x) → ∀ y ∈ Stated.names (.rel r), y = x := by
-    intro r hr y hy
-    have hy' : y ∈ (r.reads.filterMap Term.root?).eraseDups := hy
-    rw [List.mem_eraseDups, List.mem_filterMap] at hy'
-    obtain ⟨t, ht, hty⟩ := hy'
-    rw [hr t ht] at hty
-    exact (Option.some.inj hty).symm
-  have tag : ∀ (ws : List String) (r : Rel), (∀ t ∈ r.reads, t = .name x) →
-      ∀ t ∈ (ws.foldl (fun r w => .truth2 .bor r (.isV (.name x) false w)) r).reads, t = .name x := by
-    intro ws
-    induction ws with
-    | nil => exact fun r hr => hr
-    | cons w ws ih =>
-      intro r hr
-      rw [List.foldl_cons]
-      apply ih
-      intro t ht
-      have ht' : t ∈ r.reads ++ (Rel.isV (.name x) false w).reads := ht
-      rcases List.mem_append.1 ht' with ht' | ht'
-      · exact hr t ht'
-      · simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht'
-  unfold typeFacts at hs
-  split at hs
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-    rcases hs with rfl | rfl <;>
-      exact names _ (by simp [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads])
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-    subst hs
-    exact names _ (tag _ _ (by simp [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads]))
-  · cases hs
 
 /-- The whole read of a version no older node reads makes one value, with
 its type's facts. -/
@@ -2234,7 +2171,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     rcases List.mem_cons.1 hn with rfl | hn
     · cases hr
     · obtain ⟨m, hm, hmn⟩ := readsOlder_mem st.nodes (wf_parts hw).2.1 n hn ver hr
-      have hh := has_of_node hm
+      have hh := has_of_mem hm
       rw [hmn, hhas] at hh
       cases hh
   have hreadInto := readInto_new (st := s1) (root := root) (ver := ver) (name := versionReadName ver []) (ty := ty)
@@ -2251,7 +2188,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       apply AddsFacts.foldl
       intro s x hxm
       obtain ⟨t, i⟩ := x
-      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names (mem_of_mem_zipIdx hxm)
+      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names _ _ _ (mem_of_mem_zipIdx hxm)
     refine htypes.trans (AddsFacts.foldl _ _ ?_ _)
     intro s x _
     obtain ⟨c, i⟩ := x

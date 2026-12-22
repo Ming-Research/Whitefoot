@@ -638,20 +638,20 @@ RowSelectedOccupied L4 open
 # #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
 # from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the
 # statement below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
-# rowEventsAgree_of_obligations. It stays open while RowSelectedOccupied,
-# RowEntriesTyped and OpenStateRootTyped are. What a pending destination holds
+# rowEventsAgree_of_obligations. It stays open while RowSelectedOccupied and
+# RowEntriesTyped are. What a pending destination holds
 # (RowOwners.dest_holds, #1647) keeps it clear of a storage's slots component.
 RowHeldFit L4 open
-# The declared type of the open statement's state at a row's end.
-# OpenStateRootTyped.open_state_type_of_valid_entry (#1648) proves it of a row
-# whose entry state holds the statement's binding valid. That holds not for
-# every accepted, formed body: Fixtures/OpenBinderDeadPredecessor.lean has a
-# forward predecessor no label reaches whose join makes the binding invalid
-# (LEAN-L4.md, the result for item #1648), and with every node forward
+# The declared type of the open statement's state at a row's end, from the run
+# invariant StatementBindings.bindersTyped_reached (#1620,
+# OwnProofs/StatementBindingsTyped.lean): every statement binding that names an
+# object is declared alike. The row's entry state need not hold the binding
+# valid: Fixtures/OpenBinderDeadPredecessor.lean has a forward predecessor no
+# label reaches whose join makes it invalid, and with every node forward
 # reachable Fixtures/OpenBinderWriteThroughParam.lean has a write through
-# another reference parameter that ends it (the result for item #1666), so the
-# route through validity does not prove this row.
-OpenStateRootTyped L4 open
+# another reference parameter that ends it (LEAN-L4.md, the results for items
+# #1648, #1666 and #1620).
+OpenStateRootTyped L4 proved openStateRootTyped
 
 # #1576 OwnProofs/RowOuterEntry.lean, block D, part 6c2c
 RowOuterEntryOccupied L4 proved rowOuterEntryOccupied
