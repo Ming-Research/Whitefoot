@@ -556,7 +556,7 @@ RowShapeStep L4 open
 # (BoundarySelected, whose fit outside the activation exempts the reached entry
 # targets and the open state, and the pending destination only after the node's
 # last event). formed_present gives the fit without the pending destination.
-RowFormedStep L4 proved rowFormedStep
+RowFormedStep L4 proved RowFormedStep.rowFormedStep
 # #1636 proves that a reached entry target that is a filled slot on entry stays
 # one at each boundary, and from it the narrowed RowOccupied.EntryInnerFilled.
 EntryOccupancyKept L4 open
