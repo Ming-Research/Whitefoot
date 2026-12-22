@@ -64,12 +64,16 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
 ### decision l8-has-parallel-proof-pieces-and-a-separate-composition
-After one item supplies L8's shared corrections, lemmas and interfaces, twelve proof items run in parallel and a separate item composes their proofs once all twelve have merged.
+After one item supplies L8's shared corrections, lemmas and interfaces, twelve proof pieces, piece 9 in three parts, run in parallel and a separate item composes them once all have merged.
 - rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
 - rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
 - rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the item that states it; the architect rejected it for the owner, because the eleven pieces would then wait for that proof as well as for the statement.
 - rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the composition; the architect rejected it for the owner, because that proof would start only once every piece had merged, last on the path, and a wrong comparison would show last.
+
+### decision l8-call-return-is-proved-in-three-parts
+L8's piece 9 has three parts joined by statements: the call's writes (`CallWritesCovered`), its continuation's reads (`CallReadMapAgrees`), and their assembly with `ReadMapMeans`.
+- replaced: piece 9 as one item was on main; the architect changed it for the owner, because an estimated three to five thousand lines would be written in sequence on one account, the longest L8 item, holding up the composition.
 
 ### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
 Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
@@ -97,10 +101,11 @@ L3 has one interface, 21 pieces in `proof/Whitefoot/TypeProof/` using concurrent
 - replaced: the plan to prove the module verdicts in one item was on main; the architect changed it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
 
 ### decision lean-source-typing-requires-source-records
-L3's `ModulesPass` requires raw verdicts, recorded interfaces, unfilled typing results, own-file qualified uses, full token streams, parts by kind, const names unlike foreign keys, IDENT module paths.
+`ModulesPass` needs raw verdicts, recorded interfaces, unfilled typing, own-file qualified uses, full token streams, parts and name classes by kind, const names not foreign keys, IDENT module paths.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
 - rejected: an agent proposed computing const slots by declaration kind instead; the architect rejected it for the owner, because it changes chapter 6's own definitions, every merged proof that reads const slots would need rechecking, and the grammar fact would be hidden in a computation.
 - rejected: an agent proposed the record parts premise for functions only; the architect rejected it for the owner, because the same gap would stay in structs, interfaces and the other forms, whose fields and members the value type and const source proofs read.
+- rejected: an agent proposed deriving the exclusion from the argument-kind check, with no name-class premise; the architect rejected it for the owner, because the premise is a cheap local exclusion on programs the grammar admits, while the derivation costs about 500 more lines.
 
 ### decision lean-source-format-composes-from-items
 The Lean source format proof composes item readers' local obligations over derived files separately from the readers and their integration with execution and conformance.
@@ -150,11 +155,12 @@ L3's proof that layout descendants of a concrete root stay concrete uses the sha
 - rejected: an agent proposed a separate open statement for field consts; the architect rejected it for the owner, because it would state the same fact twice and the field proof would have to switch to `ConstsTraced` later.
 
 ### decision l3-literal-arguments-are-proved-in-three-parts
-L3's literal-argument proof has an item for the constant-type correction, two for the shared statements, and for `BoundaryConstsQuiet` one each for corrections, group part, slot cover and composition.
+L3's literal-argument proof takes an item for the constant-type correction, two for shared statements, and for `BoundaryConstsQuiet` seven: corrections, group part, slot cover in four and composition.
 - rejected: an agent proposed two items, with the nested-const coverage proof in the first; the architect rejected it for the owner, because the correction would reach main only after the longest proof while other items wrote against a definition with a counterexample.
 - rejected: an agent proposed proving everything in one item; the architect rejected it for the owner, because the three proofs would be written one after another, the correction would reach main last and one review would cover them all.
 - replaced: proving `BoundaryConstsQuiet` with its corrections in one item was on main; the architect changed it for the owner, because its remaining proof, estimated at 2,200 to 3,900 lines, exceeded the item's estimate, the corrections should merge soon and `BoundaryConstTypes` reuses its parts.
 - replaced: proving the group part, the slot cover and the composition of `BoundaryConstsQuiet` in one item was on main; the architect changed it for the owner, because the group part alone took 705 lines, twice its estimate, and the slot cover is estimated at 2,000 to 3,000 lines.
+- replaced: proving the slot cover of `BoundaryConstsQuiet` in one item was on main; the architect changed it for the owner, because only the decoding and the name classes were done when the whole was estimated at more than 3,000 lines.
 
 ### decision l3-evaluated-values-are-corrected-before-their-proof
 L3's proof that evaluated root types are concrete follows a separate item that corrects operation results and value binder visibility in the model and guards them.
@@ -245,6 +251,17 @@ Shared fixes and composition let the proofs of binding cycles, reports and origi
 - replaced: one item for all the checks was on main; the architect changed it for the owner, because the model and statement corrections would wait for every proof and a single review would cover all the independent proofs.
 - rejected: an agent proposed three items for the checks, combining cycles with reports and expansion with kinds and scope; the architect rejected it for the owner, because each pair would have to wait for its longer proof before either could merge.
 
+### decision l3-argument-kinds-and-scope-take-complete-records
+L3's function argument kinds and all argument scope conclusions take the program's complete records, from which they read that no binding declares a generic.
+- replaced: a local premise that only the bindings an argument's tokens select declare no generic was on main; the architect changed it for the owner, because it missed a binding entered through another entry's member name and kept a description of entry paths beside the expansion rules.
+- rejected: an agent proposed keeping the local premise and adding the member-name route; the architect rejected it for the owner, because a later route of the expansion could be missed again and relating expansion nodes to written tokens would add several hundred lines.
+- rejected: an agent proposed relating expanded function nodes to written tokens without the record shape; the architect rejected it for the owner, because it adds several hundred to over a thousand lines with no known counterexample and may fail on some malformed record.
+
+### decision l3-argument-kinds-take-construction-headers-as-a-statement
+L3's kinds and scope proof takes as an open statement that every construction a passing declaration makes names an identity with a header, which the draft does not yet give.
+- rejected: an agent proposed rejecting such a callee in the model's argument checks with a rule and condition of its own; the architect rejected it for the owner, because the model would decide language behavior without the specification, and the construction report proof would grow.
+- rejected: an agent proposed a local premise that the constructed type has a header, supplied by four merged consumers; the architect rejected it for the owner, because four merged proofs would change and the scope type proof could not supply it before the draft gives the rule.
+
 ### decision lean-instance-key-is-taken-up-to-nominal-function-arguments
 Part L3's instance key and nominal checks identify two instances that differ only in function arguments their nominal arguments write, as the model's types hold none.
 - rejected: an agent proposed giving the model's nominal types their function arguments first, so the key and type agreement tell such instances apart; the architect rejected it for the owner, because it changes about 177 lines in 45 files, part L5's proofs among them, and later parts wait for it.
@@ -321,6 +338,10 @@ L4's origin of a frame's state selections has three parts: its statements, check
 - replaced: the origin of a state selection as one item was on main; the architect changed it for the owner, because the assembly of `StateRootsHeld` would have no statement to prove against until the end, and one review would cover 1,500 to 2,000 lines.
 - rejected: an agent proposed two items, the statements first and the whole proof after root tracking over state merges; the architect rejected it for the owner, because the proof would wait as one long item, stalling whole where any part stalls.
 
+### decision l4-root-and-state-origin-inductions-share-one-skeleton
+Part L4's run inductions of root tracking and of state origins share one step-by-step case split over a fact of a frame and the frames below it, each an instance with its own obligations.
+- rejected: an agent proposed a copy of the case split for state origins; the architect rejected it for the owner, because the same ~500-line split would be kept twice and every change of a machine step would edit both.
+
 ### decision l4-atomic-backedges-reach-labelled-heads
 In an L4 body with an atomic begin or end, every backedge from a node labelled by the forward pass reaches a labelled head whose input equals the source's output.
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
@@ -385,6 +406,10 @@ The Lean model's run statements take as a premise that a step keeps the symbols 
 - rejected: an agent proposed stating each identity's value, the selector's at its position in the place the edge delivers; the architect rejected it for the owner, because it names the state left and the edge taken, and it implies the premise taken, so no theorem gains from it.
 - rejected: an agent proposed no premise for those identities and a valuation that exists inside the frame invariant; the architect rejected it for the owner, because the invariant's shape and every merged and running block's proofs would change, as against a recorded valuation.
 
+### decision formal-extents-are-kept-by-a-premise
+A step of the Lean model that forms a reference below a formal and takes its extent has as a premise that the value measured holds what the store holds at that place.
+- rejected: an agent proposed that a well-formed state keep a formal's observed positions apart from the named constants; the architect rejected it for the owner, because the piece proving transfers keep states well formed would prove more, and other pieces reading that definition might change.
+
 ### decision lean-header-identities-are-keyed-by-the-path-to-the-selector
 The Lean model keys a loop head's identity of a rebound offset by loop, variable, root, the kinds of the steps down to its selector and endpoint: one identity per position across alternatives.
 - rejected: an agent proposed keying it by the alternative's ordinal among the variable's paths and a count of the captured values along it, as the compiler does; the owner rejected it, because REF-1 names no such ordinal or order, and a verdict would turn on the order of the alternatives.
@@ -412,15 +437,12 @@ At both ends of a realized row, no atomic binding of this activation names the w
 - rejected: an agent proposed requiring an empty holding list at every begin; the architect rejected it for the owner, because using it at later nodes needs a proof relating saved references and stored bindings to continuous holding across calls, transfers and scope exits.
 
 ### decision l4-row-end-shape-takes-the-open-state-type-as-a-statement
-Part L4's `RowHeldFit` proof takes `OpenStateRootTyped`, the stack's type of the open statement's state at a row's end, as an open statement.
+Part L4's `RowHeldFit` proof takes `OpenStateRootTyped`, the stack's type of the open statement's state at a row's end, as a premise that a run invariant over statement bindings proves.
 - rejected: an agent proposed proving in the same item, over the whole run, that each statement binding naming an object's state has the object's creation type; the architect rejected it for the owner, because an induction over begins, calls, returns and scope exits would multiply its size.
 - rejected: an agent proposed leaving `RowHeldFit` unproved and reporting the open state's case as a gap; the architect rejected it for the owner, because block D's composition would lack that part until the gap was settled.
 - rejected: an agent proposed proving here its two row-local lemmas, the open binder valid on entry and the activation's statement records kept over the row; the architect rejected it for the owner, because the item would grow by a few hundred lines and merge later, while block D waits.
-
-### decision l4-row-end-shape-takes-no-slots-component-destination-as-a-statement
-Part L4's `RowHeldFit` proof takes `RowDestsNoSlots`, that no pending destination is a storage's whole slots component, as an open statement.
-- rejected: an agent proposed proving it in the same item from the typing of an update's resolved target; the architect rejected it for the owner, because the item would grow by an unmeasured few hundred lines and merge later, while block D waits.
-- rejected: an agent proposed changing `fitsF` so that a hole at a storage's slots component exempts each of its slots; the architect rejected it for the owner, because it changes a shared definition that every merged fit proof reads, which belongs to an item of its own that this one would wait for.
+- rejected: an agent proposed changing the checker so that a statement's binding stays valid under writes through other parameters, then proving the validity; the architect rejected it for the owner, because it changes REF-2's judgment, a specification change, and is no work of this proof.
+- rejected: an agent proposed proving the type in the same item by adding the statement bindings' types to the shared frame invariant; the architect rejected it for the owner, because it is large, changes several merged blocks, and was not researched.
 
 ### decision l4-header-summaries-keep-what-backedges-add
 The Lean model's loop-header summary of part L4 holds only what the header's backedges add and only grows; a head reads what enters it anew in each round of the summaries.
@@ -455,12 +477,13 @@ Before a nested join, targets stay live with unchanged contents and access right
 - replaced: requiring every child's first activation to remain live until the join was on main; the architect changed it for the owner, because a tail transfer can end it before a defined join (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
 - rejected: an agent proposed keeping each child's first activation until the join in the Lean machine; the architect rejected it for the owner, because this would delay cleanup on a tail transfer and require rechecking the release rules.
 
-### decision one-child-replay-proof-has-eight-parts
-One child's replay on its starter's stack has eight parts: premise correction and composition, position correction, entry, the two runs' shared lemmas, accesses, control, cleanup, return storage.
+### decision one-child-replay-proof-has-nine-parts
+One child's replay on its starter's stack has nine parts: premise correction and composition, position correction, entry, shared lemmas, accesses, control, cleanup, paired release, return storage.
 - rejected: an agent proposed the premise correction and all five proofs in one change; the architect rejected it for the owner, because the other concurrency proofs would wait for the corrected premise, and review and rework would fall on one change.
 - rejected: an agent proposed correcting the replay position in the cleanup part's own change; the architect rejected it for the owner, because the correction would reach main only with a cleanup proof of 2,000 to 3,000 lines, and entry and access proofs written meanwhile would need rework.
 - replaced: one item for the accesses, written after the activation-end correction and the storage facts merge, was on main; the architect changed it for the owner, because the cleanup proof would wait for it or write the shared lemmas again.
 - rejected: an agent proposed three access parts, the shared lemmas, the starter's defined step with the same control and the kept storage, joined by a new statement; the architect rejected it for the owner, because both halves need the same row pairing and a new statement costs more than it saves.
+- rejected: an agent proposed proving the paired release and the facts it needs in the cleanup part; the architect rejected it for the owner, because the proved cleanup would merge later, its work would about double, and the copy store lemmas would be written twice.
 
 ### decision replay-queues-compare-through-the-copys-target
 The one-child replay compares the two release queues with each release place of the child mapped from its copy to the target it stands for; the cleanup statement pairs queue heads by the same map.

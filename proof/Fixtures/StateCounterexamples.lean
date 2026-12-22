@@ -4224,6 +4224,98 @@ def forwardOK (r : Bool) : Bool :=
     ensures := forwarded.contract.ensures.take 1 } }
   !forwarded.formedIn (after r) && current.formedIn (after r)
 
+/-! ### CallContinuationCovered: the return read sources say nothing of a selection
+
+`CallReadSources` asked of each referent read of a selected return clause
+`∃ r e ty, (lookup ∧ lookup ∧ referent ∧ readsTarget) → SelectedSource …`.
+Lean reads the implication inside the existential, so any `e` whose type
+has no referent satisfies it, whatever the call (`oldSelection_holds`).
+The state of `after false` has one target for `&p`, which `readOnly` passes
+as `arg` and whose postcondition reads `arg^`. A return frame whose `arg`
+holds a reference to the second slot is not the place that target selects:
+the old conjunct holds there and the corrected one, which `CallReadSources`
+now asks as `ReturnSelectionSource`, does not (`selection_bad`). On the
+frame the call actually returns, the corrected one holds
+(`selection_returned`), so a real call can give it. -/
+
+def readOnly : CallInfo stSetting :=
+  { forwarded with contract := { forwarded.contract with
+      ensures := forwarded.contract.ensures.take 1 } }
+
+def returnAt (h : Held) : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "arg" (T.ref (T.arr u64)) h] (entryOf "out" u64 (o 0))
+    (left false).store (left false).store [rootOf "arg"]
+
+/-- The selection conjunct `CallReadSources` had, for one read. -/
+def oldSelection (st : St) (info : CallInfo stSetting) (v : SValuation)
+    (f : RelFrame stSetting.toRelSetting) (u : ReadUse) : Prop :=
+  ∀ atEntry, u.selection = some atEntry → ∃ r e ty,
+    info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧ stSetting.referent e.ty = some ty ∧
+    st.readsTarget r = true →
+      SelectedSource stSetting st v (if atEntry then f.entry else f.now) r e.held ty
+
+theorem oldSelection_holds (st : St) (info : CallInfo stSetting) (v : SValuation)
+    (f : RelFrame stSetting.toRelSetting) (u : ReadUse) : oldSelection st info v f u := by
+  intro atEntry _
+  refine ⟨"", entryOf "x" u64 (o 0), u64, fun h => ?_⟩
+  have h3 : stSetting.referent u64 = some u64 := h.2.2.1
+  have hn : stSetting.referent u64 = none := rfl
+  rw [hn] at h3
+  cases h3
+
+def pTarget : RefTarget := { cond := [], root := "p^", ver := "entry p^", path := [] }
+
+-- The clause reads `arg^` at the exit, `&p` has the one target `pTarget`,
+-- which the valuation selects, and it resolves to the frame's reference
+-- only where that reference names the whole array.
+#guard ((readOnly.returnClauses.map (·.1)).flatMap Stated.readUses).any fun u =>
+  u.root == "arg" && u.selection == some false
+#guard (after false).readsTarget "&p"
+#guard ((after false).targetsOf (after false).nodes.length "&p").length == 1
+#guard targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (pl "xs")) (T.arr u64)
+#guard !targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (slot 1)) (T.arr u64)
+
+private theorem p_selected :
+    ((after false).targetsOf (after false).nodes.length "&p").filter
+      (RefTarget.selected (v false) (evalAll stSetting (v false) (after false))) = [pTarget] := rfl
+
+private theorem readOnly_arg : readOnly.refs.lookup "arg" = some "&p" := rfl
+
+theorem selection_bad (u : ReadUse) (hr : u.root = "arg") (hs : u.selection = some false) :
+    oldSelection (after false) readOnly (v false) (returnAt (.ref (slot 1))) u ∧
+      ¬ ReturnSelectionSource stSetting (after false) readOnly (v false) (returnAt (.ref (slot 1))) u := by
+  refine ⟨oldSelection_holds _ _ _ _ _, fun h => ?_⟩
+  obtain ⟨e, ty, he, hty, t, hfilt, hat⟩ :=
+    h false hs "&p" (by rw [hr]; exact readOnly_arg) rfl
+  rw [hr] at he
+  have hf : (returnAt (.ref (slot 1))).lookup "arg" =
+      some (entryOf "arg" (T.ref (T.arr u64)) (.ref (slot 1))) := rfl
+  rw [hf] at he
+  cases he
+  have hty' : stSetting.referent (T.ref (T.arr u64)) = some (T.arr u64) := rfl
+  change stSetting.referent (T.ref (T.arr u64)) = some ty at hty
+  rw [hty'] at hty
+  cases hty
+  rw [p_selected] at hfilt
+  cases hfilt
+  have hbad : targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (slot 1))
+      (T.arr u64) = false := rfl
+  change targetAt stSetting (after false) (v false) (left false).store pTarget (.ref (slot 1))
+      (T.arr u64) = true at hat
+  rw [hbad] at hat
+  cases hat
+
+theorem selection_returned (u : ReadUse) (hr : u.root = "arg") (hs : u.selection = some false) :
+    ReturnSelectionSource stSetting (after false) readOnly (v false) (returnAt (capture false)) u := by
+  intro atEntry hsel r hlook _
+  rw [hs] at hsel
+  cases hsel
+  rw [hr, readOnly_arg] at hlook
+  cases hlook
+  refine ⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, ?_, rfl, pTarget, p_selected, rfl⟩
+  rw [hr]
+  rfl
+
 -- The caller has no node named i. The substituted write uses the
 -- argument it evaluated before the call, including for a range.
 def setAtInfo : CallInfo stSetting :=
@@ -4370,6 +4462,72 @@ example (r : Bool) :
   · intro s tag h
     exact False.elim (List.not_mem_nil h)
   · cases r <;> rfl
+
+/-! ### The two statements piece 9 composes, on real-shaped calls
+
+`CallWritesCovered` (piece 9a) and `CallReadMapAgrees` (piece 9b) are
+premises of `callContinuationCovered_of`. Their computable conclusions are
+checked here on `nested`, which writes through `q` at the site `inner`, and
+on `readOnly`, which writes nothing and whose postcondition reads `arg^`.
+Each check has a control: a wrong value of the new input is rejected.
+`ReadMapAgrees` quantifies over the clause's read uses and their
+selections, so it is not decided whole; the check compares what the
+mapped clause reads in the frame of values with what the clause reads in
+the return frame. -/
+
+-- 9a: the state after the writes covers the returned arrival under a
+-- valuation that keeps every input before the call, and each node the
+-- writes add is named with the call's site.
+def writtenCovered (r : Bool) (written : Held) : Bool :=
+  let st := before r
+  let t := callWritten stSetting st nested
+  let w := (v r).supply [("inner write 0#0", some written)]
+  covered t (left r) w &&
+    t.nodes.all (fun n => st.has n.name || n.name.startsWith "inner ") &&
+    t.nodes.any (fun n => !st.has n.name)
+
+#guard writtenCovered false (o 9) && writtenCovered true (o 9)
+#guard !writtenCovered false (o 7) && !writtenCovered true (o 7)
+
+-- 9b on `nested`: the reads' state covers the returned arrival once the
+-- result and the frame's batch are supplied, and the result holds the
+-- returned value. A wrong written input is not covered, and a wrong
+-- result input does not give the returned value.
+def nestedReads (r : Bool) (written returned : Held) : Bool × Bool :=
+  let (s, m) := callReadMap stSetting (before r) nested
+  let f := returnFrame stSetting (nestedArgs r) (entryOf "out" u64 (o 0))
+    (a r).store (left r).store (left r).history
+  let w := (v r).supply [("inner write 0#0", some written)]
+  let w' := w.supply (("answer", some returned) :: m.batch stSetting f)
+  let g := frameOf stSetting s (evalAll stSetting w' s) (left r).entry (left r).store (left r).history
+  (covered s (left r) w',
+    sameHeld (contentIn (evalAll stSetting w' s) "answer") (some (o 0)) &&
+      (g.lookup "answer").any (fun e => sameHeld (some e.held) (some (o 0))))
+
+#guard [false, true].all fun r => nestedReads r (o 9) (o 0) == (true, true)
+#guard [false, true].all fun r => !(nestedReads r (o 7) (o 0)).1 && !(nestedReads r (o 9) (o 3)).2
+
+-- 9b on `readOnly`: the clause's exit read `arg^[1]` reads 9 in the return
+-- frame, and its mapped read reads 9 in the frame of values when the
+-- input comes from that return frame. Giving the input the entry value
+-- [3, 7] instead makes the two frames disagree, and a return frame whose
+-- `arg` is the second slot does not read 9 at all.
+def exitRead : Term := .index (deref "arg") (lit 1)
+
+def readOnlyReads (f : RelFrame stSetting.toRelSetting) (input : Option (List Int)) :
+    Bool × Option Int × Option Int :=
+  let (s, m) := callReadMap stSetting (after false) readOnly
+  let batch := (m.batch stSetting f).map fun (x, h) =>
+    match input with
+    | some xs => (x, some (.owned (versionOf false xs)))
+    | none => (x, h)
+  let w := (v false).supply (("answer", some (o 0)) :: batch)
+  let g := frameOf stSetting s (evalAll stSetting w s) (left false).entry (left false).store f.history
+  (covered s (left false) w, evalInt setting f exitRead, evalInt setting g (Term.toValues m [] exitRead))
+
+#guard readOnlyReads (returnAt (capture false)) none == (true, some 9, some 9)
+#guard (readOnlyReads (returnAt (capture false)) (some [3, 7])).2 == (some 9, some 7)
+#guard (readOnlyReads (returnAt (.ref (slot 1))) none).2.1 != some 9
 
 -- EFF-5 compares even an entry read with the other argument's
 -- write. A position depending on the result ranges over the array.
@@ -6446,6 +6604,100 @@ def branchWith (w : Owned) : Owned := .agg false 1 (Parts.ofList [some (u 1), so
 #guard !cxTyped (branchWith (arrV [0])) T.insn
 
 end PairParts
+
+/-! ## ValueActsCovered: a read that names an older value with no content
+
+A read of a version along a path that an older value of the state already
+reads names that value again (`readVer`) and publishes its type's facts
+over it, which ask that it has a content. A read that names an older value
+makes no node, so `NewNodesTaken` asks nothing of it, and `ActTaken` asked
+of a read besides only that its root is valid and that it is a version
+read. The state below is well formed and holds the read `r1` of `a`'s
+version at `i` with no fact over it. At the arrival `i` is 5 and `a` holds
+two elements, so `r1` has no content and the arrival is covered. The read
+of `a` at `i` names `r1` again, and the state after it does not cover the
+arrival. `r1` is an old node, so every valuation that keeps the old
+contents (`ActOutput`) gives it none. `ActTaken` now asks that the value a
+read names has a content: the read was made, so its value exists. -/
+
+namespace ReusedReadNoContent
+
+def st0 : Cx := (stateAtEntry cx (sigOf [("a", .arr u64, false)])).perform (.own "i" u64)
+def st : Cx := { st0 with nodes := ⟨"r1", .val (.read "entry a" [.index "i"]), u64⟩ :: st0.nodes }
+def a : ArrivalAt cx := arriveCx [("a", .owned (arrV [1, 2]))]
+def v : SValuation := val a [("entry a", arrV [1, 2])] [("i", o 5)]
+def act : Act cx := .read "x" "a" [.index "i"]
+
+#guard st.WellFormed
+#guard covers st a v
+#guard act.formedIn st
+-- What `ActTaken` asked first: no node is new, the root is no formal, and
+-- the read is a version read.
+#guard (st.perform act).nodes.length == st.nodes.length
+#guard formalValid st a "a" && st.versionRead "a" [.index "i"]
+#guard (st.perform act).canon "x" == "r1"
+#guard (probs (st.perform act) a v).any (·.endsWith "names a value with no content")
+-- What `ActTaken` asks now fails here.
+#guard (contentIn (evalAll cx v (st.perform act)) ((st.perform act).canon "x")).isNone
+-- With `i` at 1 the value has a content and the state after the read covers the arrival.
+def v1 : SValuation := val a [("entry a", arrV [1, 2])] [("i", o 1)]
+#guard covers st a v1
+#guard (contentIn (evalAll cx v1 (st.perform act)) ((st.perform act).canon "x")).isSome
+#guard covers (st.perform act) a v1
+
+end ReusedReadNoContent
+
+/-! ## ValueActsCovered: a formal's version that holds another extent
+
+A formal's version agrees with the store only at the positions its relations
+observe, which are evaluated from the frozen parameters and the named
+constants. `versionRead` compares a subscript with a row's position by the
+entry version of its name. The state below is well formed and has a version
+named as the entry version of the constant `N`, which is no parameter of the
+formal. The row `p^[N]` observes position 8, outside the array, while the
+subscript `i` reads that version and holds 1. Position 1 of the store has
+grown from one element to two since entry, so the arrival is covered. Forming
+a reference to `p^[i]` measures the extent 2 in the store, and the length of
+the reference is measured of the version's read, which is 1. `ActTaken` now
+asks that the value measured holds what the store holds there
+(`extentRead`). -/
+
+namespace FormalExtent
+
+def rowsV (xs : List (List Int)) : Owned := .fullArray (xs.map arrV)
+def refTy : T := T.ref (T.arr u64)
+def st0 : Cx := entryRoots cx (sigOf [("p", T.ref (T.arr (T.arr u64)), true)])
+def observed : Cx :=
+  { st0 with known := st0.known.map fun (r, d) => (r, { d with reads := [{ path := [.index "N"] }] }) }
+def st : Cx := (observed.addNode (entryVerName "N") (.ver .base) u64).addValue "i" (.read (entryVerName "N") []) u64
+def before : ArrivalAt cx :=
+  { arriveCx [("p", .ref (pl "xs")), ("xs", .owned (rowsV [[3], [3]]))] [] [("p^", "xs")] with
+    history := [rootOf "p"] }
+def later : ArrivalAt cx :=
+  { before with store := storeOf [("p", .ref (pl "xs")), ("xs", .owned (rowsV [[3], [3, 7]]))] }
+def v (a : ArrivalAt cx) : SValuation :=
+  val a [(entryVerName "p^", rowsV [[3], [3]]), (entryVerName "N", u 1)]
+def act (k : Int) : Act cx := .form "ref" "p^" [.index "i"] refTy (some (lit k))
+def newTyped (k : Int) (a : ArrivalAt cx) : Bool :=
+  let out := st.perform (act k)
+  out.nodes.all fun n => st.has n.name ||
+    (contentIn (evalAll cx (v a) out) n.name).any fun h => typedHeld cx h n.ty
+
+#guard st.WellFormed && (act 2).formedIn st
+#guard covers st before (v before) && covers st later (v later)
+-- What `ActTaken` asked first.
+#guard newTyped 2 later && formalValid st later "p^" && st.versionRead "p^" [.index "i"]
+#guard extentAt cx st (v later) later "p^" [.index "i"] refTy (some (lit 2))
+#guard sameHeld (contentIn (evalAll cx (v later) (st.perform (act 2))) "length ref") (some (o 1))
+#guard factBad (st.perform (act 2)) later (v later)
+-- What `ActTaken` asks now fails here.
+#guard !extentRead cx st (v later) later "ref" "p^" [.index "i"] refTy (some (lit 2))
+-- Before the element grows the version holds the measured extent.
+#guard newTyped 1 before && extentAt cx st (v before) before "p^" [.index "i"] refTy (some (lit 1))
+#guard extentRead cx st (v before) before "ref" "p^" [.index "i"] refTy (some (lit 1))
+#guard covers (st.perform (act 1)) before (v before)
+
+end FormalExtent
 
 /-! ## UntouchedKeepsCovered: what another strand's step may write
 
