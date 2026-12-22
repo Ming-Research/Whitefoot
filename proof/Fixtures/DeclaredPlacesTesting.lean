@@ -248,8 +248,106 @@ private def headers : List String :=
   expect "a payload's value before the loop is not derived after it"
     (!(derivedValues binderToCallInLoop [4] "e" [1, 9]).contains 1)
 
+/-! ## Other references a loop writes through [STATE-5, REF-1]
+
+Each program holds 1 at a place before its loop, which writes it through a
+reference, and reads it into `e` after the loop. -/
+
+private structure WritingLoop where
+  what : String
+  text : String
+  loop : SPos
+  writes : List (String × List String)
+  /-- The statement that binds `e`; the next one follows it. -/
+  read : Nat
+  held : Int := 9
+
+private def WritingLoop.failures (l : WritingLoop) : List String :=
+  let listed := (headerWrites l.text l.loop).getD []
+  expect s!"{l.what}: the header lists what the loop writes, and it lists {listed}"
+    (listed.length == l.writes.length && l.writes.all listed.contains) ++
+  expect s!"{l.what}: the state after the loop does not keep the old value" (derivedValues l.text [l.read + 1] "e" [1]).isEmpty ++
+  expect s!"{l.what}: the run holds {l.held}" (endHolds l.text "e" [l.read] l.held)
+
+private def taken := "  let m = Taken(amount: 1_u64, spare: 2_u64);"
+
+private def shoreDecl := "enum Shore {\n  Near(gap: u64, dist: u64);\n  Far(span: u64);\n}\n\n"
+
+private def twice (body : List String) : List String := ["  for (i in 0_u64..2_u64) {"] ++ body.map ("  " ++ ·) ++ ["  }"]
+
+private def writingLoops : List WritingLoop := [
+  { what := "loop in the arm", loop := [2, 1, 0], read := 3, writes := [(binderName "m" [0], [".Taken.amount"])],
+    text := program choiceDecl ([taken, "  let r = &m;"] ++ takenArm "r^" ((twice ["  set a^ = 9_u64;"]).map ("    " ++ ·)) ++
+      ["  let e = m.Taken.amount;", "  let g = e;"]) },
+  { what := "binder of a reference the match forms", loop := [1], read := 2, writes := [(binderName "m" [0], [".Taken.amount"])],
+    text := program choiceDecl ([taken] ++ twice (takenArm "&m" ["      set a^ = 9_u64;"]) ++
+      ["  let e = m.Taken.amount;", "  let g = e;"]) },
+  { what := "binder of a match through a binder", loop := [4], read := 5,
+    writes := [(binderName "d" [2], [".Nested.inner", ".Taken.amount"])],
+    text := program (choiceDecl ++ pairDecl ++ deepDecl) ([taken, "  let p = Pair(left: 5_u64, right: 6_u64);",
+      "  let d = Nested(inner: m, pair: p);", "  let r = &d;"] ++
+      twice (["  match r^ {", "    Flat() => {", "    }", "    Nested(inner: c, pair: q) => {"] ++
+        (takenArm "c^" ["      set a^ = 9_u64;"]).map ("    " ++ ·) ++ ["    }", "  }"]) ++
+      ["  let e = d.Nested.inner.Taken.amount;", "  let g = e;"]) },
+  { what := "one name in two arms", loop := [2], read := 3,
+    writes := [(binderName "s" [0], [".Near.dist"]), (binderName "s" [0], [".Far.span"])],
+    text := program shoreDecl (["  let s = Near(gap: 2_u64, dist: 1_u64);", "  let r = &s;"] ++
+      twice ["  match r^ {", "    Near(gap: g, dist: v) => {", "      set v^ = 9_u64;", "    }", "    Far(span: v) => {",
+        "      set v^ = 8_u64;", "    }", "  }"] ++ ["  let e = s.Near.dist;", "  let g = e;"]) },
+  { what := "element", loop := [2], read := 3, writes := [(binderName "v" [0], ["[*]"])],
+    text := program "" (["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let h = &v[1_u64];"] ++ twice ["  set h^ = 9_u64;"] ++
+      ["  let e = v[1_u64];", "  let g = e;"]) },
+  { what := "update through a binder", loop := [2], read := 3, held := 3, writes := [(binderName "m" [0], [".Taken.amount"])],
+    text := program (choiceDecl ++ "fn raised(old: u64) -> made: u64 pure {\n  return old +wrap 1_u64;\n}\n\n")
+      ([taken, "  let r = &m;"] ++ twice (takenArm "r^" ["      set a^ = raised(old: a^);"]) ++
+        ["  let e = m.Taken.amount;", "  let g = e;"]) },
+  { what := "reference set again in the loop", loop := [3], read := 4,
+    writes := [(binderName "r" [2], []), (binderName "n" [1], []), (binderName "c" [0], [])],
+    text := program "" (["  let c = 0_u64;", "  let n = 1_u64;", "  let r = &c;"] ++ twice ["  set r^ = 9_u64;", "  set r = &n;"] ++
+      ["  let e = n;", "  let g = e;"]) }] ++
+  [[2], [2, 0, 0]].map fun loop =>
+    { what := s!"loop in a loop, at {loop}", loop, read := 3, writes := [(binderName "p" [0], [".left"])],
+      text := program pairDecl (["  let p = Pair(left: 1_u64, right: 2_u64);", "  let h = &p.left;"] ++
+        twice (twice ["  set h^ = 9_u64;"]) ++ ["  let e = p.left;", "  let g = e;"]) }
+
+/-- A loop of a callee writes a part of its parameter's referent. -/
+private def parameterLoop := program (pairDecl ++ "fn settle(slot: &Pair) -> result: unit writes(slot) {\n" ++
+  "  let q = &slot^.left;\n  for (i in 0_u64..2_u64) {\n    set q^ = 9_u64;\n  }\n  return unit;\n}\n\n") []
+
+/-! A reference to a run of elements names the run's own: its element 0 is
+the root's element at the run's start, not the root's element 0 [REF-1]. -/
+
+/-- What `let x = part^[0_u64];` reads, where `part` is `borrow`: by root
+and path length. -/
+private def readBelow (borrow : String) : Option (List (String × Nat)) := do
+  let tree ← treeOf (program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);", s!"  let part = {borrow};",
+    "  let x = part^[0_u64];", "  let y = x;"])
+  let .step _ acts := SymCode.into (symOf tree) { fn := "main", pos := [3] } | none
+  return acts.filterMap fun
+    | .read _ r p => some (r, p.length)
+    | _ => none
+
+private def rangeLoop := program "" (["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let part = &v[1_u64..3_u64];"] ++
+  twice ["  set part^[0_u64] = 9_u64;"] ++ ["  let e = v[1_u64];"])
+
+private def otherReferences : List String :=
+  writingLoops.flatMap WritingLoop.failures ++
+  expect "the header lists a part of a parameter's referent"
+    ((treeOf parameterLoop).any fun tree =>
+      match SymCode.into (symOf tree) { fn := "settle", pos := [1], tag := "header" } with
+      | .header _ _ h => h.writes.map (fun (r, p) => (r, pathText p)) == [(referentName "slot", [".left"])]
+      | _ => false) ++
+  expect "a call through a binder outside a loop replaces the payload's value"
+    (derivedValues (program (choiceDecl ++ bumpDecl) ([taken, "  let r = &m;"] ++ takenArm "r^" ["      bump(slot: a);"] ++
+      ["  let e = m.Taken.amount;", "  let g = e;"])) [4] "e" [1]).isEmpty ++
+  expect "the header lists the elements a run may reach" (headerWrites rangeLoop [2] == some [(binderName "v" [0], ["[*]"])]) ++
+  expect "an element of a whole array read through a reference is the array's"
+    ((readBelow "&v").any (·.contains (binderName "v" [0], 1))) ++
+  expect s!"an element of a run is not read at the same offset of its root, and the edge reads {readBelow "&v[1_u64..3_u64]"}"
+    ((readBelow "&v[1_u64..3_u64]").any fun rs => !rs.contains (binderName "v" [0], 1))
+
 #eval show IO Unit from do
-  let bad := (moves ++ values ++ matches_).flatMap Trial.failures ++ ends ++ derived ++ headers
+  let bad := (moves ++ values ++ matches_).flatMap Trial.failures ++ ends ++ derived ++ headers ++ otherReferences
   unless bad.isEmpty do throw (IO.userError ("more declared places: " ++ " | ".intercalate bad))
 
 end DeclaredPlaces
