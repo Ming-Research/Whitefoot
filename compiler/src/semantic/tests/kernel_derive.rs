@@ -498,6 +498,41 @@ fn a_join_bounds_a_measure_its_inputs_change() {
     assert!(bounded_places(&mut state, join).expect("places").contains(&only_value(&goal)));
 }
 
+/// [STATE-4, DER-3] a measure of what a reference names is a place of the
+/// join too: each arm grows the box's window, to 8 or to 16, so the join
+/// records `cell^.inner.cap >= 8` and the basis decides it with no join
+/// probed, and does not decide a bound one arm misses.
+#[test]
+fn a_join_bounds_a_measure_of_a_part_its_inputs_change() {
+    for (least, decided) in [(8, true), (9, false)] {
+        let items = format!("fn grown(cell: &Box<Slots<u64>>, given: Bool) -> r: unit writes(cell) contract {{\n  requires cell^.inner.cap <= 8_u64;\n}} {{\n  if given {{\n    grow(cell: cell, capacity: 8_u64);\n  }} else {{\n    grow(cell: cell, capacity: 16_u64);\n  }}\n  invariant room: cell^.inner.cap >= {least}_u64;\n  return unit;\n}}\n");
+        let (kept, records) = checked(&items, "grown");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "room");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{least}: {:?}", state.facts(point));
+        let join = the_join(&kept.form, &state);
+        assert!(bounded_places(&mut state, join).expect("places").contains(&only_value(&goal)));
+    }
+}
+
+/// [STATE-4, DER-1] a join's bound is strict where an input's facts exclude
+/// its end value: one input passes x, at least 4 and not 4, and the other 5,
+/// so the join records `y >= 5`; without the disequality it records 4.
+#[test]
+fn a_join_s_bound_is_strict_where_its_end_value_is_excluded() {
+    for (excluded, decided) in [("  requires x != 4_u64;\n", true), ("", false)] {
+        let items = format!("fn pick(x: u64, given: Bool) -> r: u64 pure contract {{\n  requires x >= 4_u64;\n{excluded}}} {{\n  let y = 5_u64;\n  if given {{\n    set y = x;\n  }}\n  invariant above: y >= 5_u64;\n  return y;\n}}\n");
+        let (kept, records) = checked(&items, "pick");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "above");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{excluded:?}: {:?}", state.facts(point));
+    }
+}
+
 /// [STATE-4] a measure is a bounded place only where some input reads it,
 /// a fact of a remaining input naming the value that input passes:
 /// `first.len`, read only after the join, is a joined value and no place.

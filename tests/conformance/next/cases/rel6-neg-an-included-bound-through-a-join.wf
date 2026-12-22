@@ -1,18 +1,22 @@
-fn need(n: u64) -> result: unit pure contract {
-  requires n >= 5_u64;
+fn need(a: u64, b: u64) -> result: unit pure contract {
+  requires a + b >= 10_u64;
 } {
   return unit;
 }
 
-fn pick(x: u64, given: Bool) -> result: unit pure contract {
+fn pick(x: u64, first: Bool, second: Bool) -> result: unit pure contract {
   requires x >= 4_u64;
 } {
-  doc "One input of the join gives 5 and the other gives x.";
+  doc "Each join gives 5 or x, which may be 4, so the two results may sum to 8.";
   let y = 5_u64;
-  if given {
+  if first {
     set y = x;
   }
-  need(n: y);
+  let z = 5_u64;
+  if second {
+    set z = x;
+  }
+  need(a: y, b: z);
   return unit;
 }
 
