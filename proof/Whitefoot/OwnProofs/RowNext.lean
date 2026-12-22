@@ -1464,6 +1464,53 @@ theorem refs {h : Held} (hh : d.store.root? (.binding d.act x) = some h) (ref : 
     · obtain ⟨p, _, he⟩ := List.mem_map.mp entry
       exact .inr (.inr ⟨p.1, he.symm⟩)
 
+private theorem at_destination (hx : x ∈ d.c.body.boundNames) {h : Held}
+    (hh : d.store.root? (.binding d.act x) = some h) :
+    (∃ ty, (x, ty, BindMode.own) ∈ d.c.body.params ∧ ∃ v, h = .owned v) ∨
+    (∃ j, d.m.store.root? (.binding d.act (tempName "arg" j)) = some h ∧ h.targets.isSome = true) := by
+  rcases List.mem_append.mp hx with param | entry
+  · obtain ⟨⟨y, ty, mode⟩, hp, he⟩ := List.mem_map.mp param
+    change y = x at he
+    subst y
+    obtain ⟨_, j, _, hj⟩ := d.param hp
+    cases mode with
+    | ref =>
+      obtain ⟨w, hw, bound, _, ok⟩ := d.reference hj
+      rw [hh] at bound
+      cases bound
+      exact .inr ⟨j, hw, ok⟩
+    | own =>
+      have pass := d.passed
+      unfold transferLeaves at pass
+      have fit := List.all_eq_true.mp pass j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
+      refine .inl ⟨ty, hp, ?_⟩
+      cases h with
+      | owned v => exact ⟨v, rfl⟩
+      | _ => simp [hj, holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, hh] at fit
+  · obtain ⟨⟨y, ty, mode⟩, hp, he⟩ := List.mem_map.mp entry
+    obtain ⟨hm, hr⟩ := List.mem_filter.mp hp
+    have eq : mode = .ref := beq_iff_eq.mp hr
+    subst mode
+    change entryName y = x at he
+    subst x
+    obtain ⟨_, j, _, hj⟩ := d.param hm
+    obtain ⟨w, hw, _, held, ok⟩ := d.reference hj
+    rw [hh] at held
+    cases held
+    exact .inr ⟨j, hw, ok⟩
+
+/-- A row that passes the parameters keeps every range reference at distinct
+slots of its base: each reference it writes was one of its arguments. -/
+theorem ranges (old : rangesWellFormed d.m.store = true) : rangesWellFormed d.store = true := by
+  refine List.all_eq_true.mpr ?_
+  rintro ⟨r, h⟩ hm
+  rcases (d.effects r).1 h hm with was | ⟨hh, y, hy, rfl⟩
+  · exact List.all_eq_true.mp old _ was
+  rcases d.at_destination hy hh with ⟨_, _, v, rfl⟩ | ⟨j, hj, _⟩
+  · rfl
+  have ok := List.all_eq_true.mp old _ (ov_root?_mem hj)
+  cases h <;> exact ok
+
 end TransferRow
 
 namespace Handoff
@@ -1515,41 +1562,6 @@ private theorem root_mem {s : Store} {a : ActId} {y : String} {h : Held}
     (hh : s.root? (.binding a y) = some h) : Root.binding a y ∈ s.activationRoots a :=
   List.mem_filterMap.mpr ⟨_, ov_root?_mem hh, by simp⟩
 
-private theorem at_destination (hx : x ∈ d.c.body.boundNames) {h : Held}
-    (hh : d.store.root? (.binding d.act x) = some h) :
-    (∃ ty, (x, ty, BindMode.own) ∈ d.c.body.params ∧ ∃ v, h = .owned v) ∨
-    (∃ j, d.m.store.root? (.binding d.act (tempName "arg" j)) = some h ∧ h.targets.isSome = true) := by
-  rcases List.mem_append.mp hx with param | entry
-  · obtain ⟨⟨y, ty, mode⟩, hp, he⟩ := List.mem_map.mp param
-    change y = x at he
-    subst y
-    obtain ⟨_, j, _, hj⟩ := d.toTransferRow.param hp
-    cases mode with
-    | ref =>
-      obtain ⟨w, hw, bound, _, ok⟩ := d.toTransferRow.reference hj
-      rw [hh] at bound
-      cases bound
-      exact .inr ⟨j, hw, ok⟩
-    | own =>
-      have pass := d.passed
-      unfold transferLeaves at pass
-      have fit := List.all_eq_true.mp pass j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
-      refine .inl ⟨ty, hp, ?_⟩
-      cases h with
-      | owned v => exact ⟨v, rfl⟩
-      | _ => simp [hj, holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, hh] at fit
-  · obtain ⟨⟨y, ty, mode⟩, hp, he⟩ := List.mem_map.mp entry
-    obtain ⟨hm, hr⟩ := List.mem_filter.mp hp
-    have eq : mode = .ref := beq_iff_eq.mp hr
-    subst mode
-    change entryName y = x at he
-    subst x
-    obtain ⟨_, j, _, hj⟩ := d.toTransferRow.param hm
-    obtain ⟨w, hw, _, held, ok⟩ := d.toTransferRow.reference hj
-    rw [hh] at held
-    cases held
-    exact .inr ⟨j, hw, ok⟩
-
 private theorem input_root {r : Root} {h : Held} (hm : (r, h) ∈ d.m.store.roots) :
     passedOutside d.act (r, h) = true ∧ rangeHeldOk (r, h) = true := by
   have hb := d.before
@@ -1576,7 +1588,7 @@ private theorem well_formed : heldWellFormed d.store d.act = true := by
   rintro ⟨r, h⟩ hm
   rcases (d.toTransferRow.effects r).1 h hm with old | ⟨hh, y, hy, rfl⟩
   · exact d.input_root old
-  rcases d.at_destination hy hh with ⟨_, _, v, rfl⟩ | ⟨j, hj, _⟩
+  rcases d.toTransferRow.at_destination hy hh with ⟨_, _, v, rfl⟩ | ⟨j, hj, _⟩
   · simp [passedOutside, Held.targets, Held.base, rangeHeldOk]
   have ho := d.argument_outside hj
   have hr := (d.input_root (ov_root?_mem hj)).2
@@ -1636,7 +1648,7 @@ private theorem owners : ownersLive d.store d.c.body d.act [] [] (entryState d.c
       · exact False.elim (d.old_owner hh (eq.symm.trans hh) work)
       · rw [hh] at empty; cases empty
       · cases eq
-        rcases d.at_destination hz hh with ⟨u, hu, _⟩ | ⟨_, _, ref⟩
+        rcases d.toTransferRow.at_destination hz hh with ⟨u, hu, _⟩ | ⟨_, _, ref⟩
         · have live := (entry_live d.c.body _).mpr ⟨u, hu⟩
           simp [(d.toTransferRow.param hu).1, live]
         · cases h <;> first | cases work | cases ref

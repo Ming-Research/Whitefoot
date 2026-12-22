@@ -163,7 +163,8 @@ def Apart (R : Realized C P Ty) (m : Machine P) (above : Frame P) (gs : List (Fr
   (∃ w, Writes R m above w ∧ w.covers p = true) ∨ ¬ Foot R gs p.root
 
 omit [DecidableEq Ty] in
-private theorem label_of_binder {b : Body Ty} {j : Nat} (h : (b.openBinder j).isSome = true) :
+/-- A node inside a statement is labelled with the statement's binding. -/
+theorem label_of_binder {b : Body Ty} {j : Nat} (h : (b.openBinder j).isSome = true) :
     ∃ x, labelAt b j = some (some x) := by
   obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp h
   refine ⟨x, ?_⟩
@@ -178,7 +179,7 @@ private theorem label_of_binder {b : Body Ty} {j : Nat} (h : (b.openBinder j).is
 
 /-- The waiting condition passes the separation down one frame. -/
 theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m g above fn r b a)
-    (order : Order R (g :: rest)) (fixed : ∀ c, p.root ≠ .constant c) (h : Apart R m above (g :: rest) p) :
+    (order : Order R (g :: rest)) (h : Apart R m above (g :: rest) p) :
     Apart R m g rest p := by
   rcases h with ⟨w, hw, cover⟩ | off
   · have cov := (waits.allows w hw).1
@@ -201,7 +202,7 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : Waits R m
         obtain ⟨y, hy, opened⟩ := foot
         obtain ⟨x, label⟩ := label_of_binder own
         exact (List.pairwise_cons.mp order.opened).1 y hy ⟨fn, r, b, x, waits.point, waits.body, label⟩ opened
-      | constant c => exact fixed c (root.trans hr)
+      | constant c => simp [hr] at own
       | frozen o => rw [root, hr] at foot; exact foot
       | word o => rw [root, hr] at foot; exact foot
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered

@@ -82,15 +82,14 @@ theorem readable_or_nb {id : StrandId} {holding : List ObjId} {a : ActId} {x : S
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A store gives a walk through the roots a strand reads what it needs where
-only bindings hold references and each selects places its activation can
-reach: what a binding of the strand holds selects under its roots, constants
-or states, and a range's elements lie under its base's root. -/
-theorem walkFacts_of_refs {store : Store}
+/-- A store gives a walk under the roots `Z` names what it needs where only
+bindings hold references, each selects places its activation can reach, and
+`Z` names, with a binding, each binding its activation can reach. -/
+theorem walkFacts_of_closed {store : Store}
     (refs : ∀ r v ts, store.root? r = some v → v.targets = some ts →
       ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.base (ExitFacts.accessible a))
-    (id : StrandId) (holding : List ObjId) (hrange : rangesWellFormed store = true) :
-    WalkFacts (Readable id holding) store where
+    (closed : ∀ a x q, Z (.binding a x) → ExitFacts.accessible a q → Z q ∨ NB q)
+    (hrange : rangesWellFormed store = true) : WalkFacts Z store where
   refs := by
     intro r h ts hr ht
     obtain ⟨a, x, eq, _⟩ := refs r h ts hr ht
@@ -101,11 +100,22 @@ theorem walkFacts_of_refs {store : Store}
     | owned v => exact trivial
     | ref p =>
       obtain ⟨a, x, rfl, hacc⟩ := refs r _ [p] hr rfl
-      exact readable_or_nb hz (hacc.1 p (List.mem_singleton_self p))
+      exact closed a x _ hz (hacc.1 p (List.mem_singleton_self p))
     | range b es =>
       obtain ⟨a, x, rfl, hacc⟩ := refs r _ es hr rfl
-      exact readable_or_nb hz (hacc.2 b rfl)
+      exact closed a x _ hz (hacc.2 b rfl)
   ranges := fun r b es hr => range_roots hrange hr
+
+/-- A store gives a walk through the roots a strand reads what it needs where
+only bindings hold references and each selects places its activation can
+reach: what a binding of the strand holds selects under its roots, constants
+or states, and a range's elements lie under its base's root. -/
+theorem walkFacts_of_refs {store : Store}
+    (refs : ∀ r v ts, store.root? r = some v → v.targets = some ts →
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.base (ExitFacts.accessible a))
+    (id : StrandId) (holding : List ObjId) (hrange : rangesWellFormed store = true) :
+    WalkFacts (Readable id holding) store :=
+  walkFacts_of_closed refs (fun _ _ _ hz hq => readable_or_nb hz hq) hrange
 
 /-- The store of a machine a realized run reaches gives a walk what it needs. -/
 theorem walkFacts_readable {R : Realized C P Ty} {m : Machine P} (reach : R.Reached m)
@@ -133,8 +143,8 @@ theorem hloc_of_eq (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} 
 
 /-- A frame of a strand whose reads lie under `Z` agrees after a step that
 leaves the roots `Z` names as they were, appends events none of which names one
-of them, keeps the stack's root types and gives the frame a valuation that keeps or carries the old one's.
-What the frame reads is bounded by the roots it can reach and the states its
+of them, keeps the stack's root types and gives the frame a valuation that
+keeps or carries the old one's. What the frame reads is bounded by the roots it can reach and the states its
 strand holds [SHARE-2]. -/
 theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
@@ -269,8 +279,8 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames ol
     (hsub : ∀ g ∈ older, g ∈ frames)
     (hT : ∀ g ∈ older, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
       R.FrameAgreesAt m' frames g holes rel)
-    (hW : ∀ g ∈ frames, ∀ above ∈ frames, R.WaitsHeldAt m g above → R.WaitsHeldAt m' g above)
-    (hP : ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
+    (hW : ∀ g ∈ older, ∀ above ∈ frames, R.WaitsHeldAt m g above → R.WaitsHeldAt m' g above)
+    (hP : ∀ g ∈ older, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ older) →
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), above ∈ frames →
       (∀ g ∈ rest, g ∈ older) →
@@ -282,8 +292,8 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames ol
     have ho : g ∈ older := hrest g (List.mem_cons_self ..)
     have hg : g ∈ frames := hsub g ho
     have hrest' : ∀ x ∈ rest, x ∈ older := fun x hx => hrest x (List.mem_cons_of_mem _ hx)
-    exact ⟨hT g ho _ _ h1, hW g hg above habove h2,
-      hP g hg above habove rest _ (fun x hx => hsub x (hrest' x hx)) h3,
+    exact ⟨hT g ho _ _ h1, hW g ho above habove h2,
+      hP g ho above habove rest _ hrest' h3,
       suspendedAgree_local hsub hT hW hP rest (holes ++ above.dests) g hg hrest' h4⟩
 
 theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {releasing : List Place} :
@@ -300,7 +310,9 @@ theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {releasing : 
     obtain ⟨h1, h2⟩ := hag
     exact ⟨hT f (List.mem_cons_self ..) [] releasing h1,
       suspendedAgree_local (older := rest) (fun _ hg => List.mem_cons_of_mem _ hg)
-        (fun g hg => hT g (List.mem_cons_of_mem _ hg)) hW hP rest [] f (List.mem_cons_self ..)
+        (fun g hg => hT g (List.mem_cons_of_mem _ hg)) (fun g hg => hW g (List.mem_cons_of_mem _ hg))
+        (fun g hg above ha more holes hm => hP g (List.mem_cons_of_mem _ hg) above ha more holes
+          fun x hx => List.mem_cons_of_mem _ (hm x hx)) rest [] f (List.mem_cons_self ..)
         (fun _ hg => hg) h2⟩
 
 /-! ## The valuation across a step -/

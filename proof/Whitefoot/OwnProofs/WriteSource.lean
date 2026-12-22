@@ -252,12 +252,11 @@ theorem entry_place {s : Store} {b : Body Ty} {act : ActId} {e : RowEntry} (mem 
 
 /-- A location the row covers for a write selects a place of one of the three
 origins, a statement's binding read in the store `st` the location is in. -/
-private theorem location_source (d : RowRun C P Ty) {st : Store} {l : Loc Ty} {p : Place}
+theorem location_source (d : RowRun C P Ty) {st : Store} {l : Loc Ty} {p : Place}
     (under : underRow d.context.tc d.context.proves d.context.body.row true l = true)
     (here : concretizesB d.R.tc (d.R.val d.m d.f) st d.f.act l p = true)
     (entry : ∀ name, l.known.root = .refParam name →
-      rootSel st d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
-    (constant : ∀ c, p.root ≠ .constant c) :
+      rootSel st d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) :
     (∃ e ∈ d.b.row, e.cat = .writes ∧
       ∃ q ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))),
         q.covers p = true) ∨
@@ -291,9 +290,9 @@ private theorem location_source (d : RowRun C P Ty) {st : Store} {l : Loc Ty} {p
     have eq : r = Place.binding d.f.act y := ov_mem_one.mp hr
     exact .inr (.inl ⟨y, same.trans (congrArg Place.root eq)⟩)
   | constant c =>
-    rw [root] at hr
-    have eq : r = ⟨.constant c, []⟩ := ov_mem_one.mp hr
-    exact (constant c (same.trans (congrArg Place.root eq))).elim
+    have h := (Bool.and_eq_true_iff.mp (show (!l.known.hasDeref && _) = true from under)).2
+    rw [show l.root = .constant c by rw [← root]; cases l <;> rfl] at h
+    cases h
   | state y =>
     rw [root] at hr
     simp only [rootSel] at hr
@@ -346,9 +345,18 @@ private theorem binder_step (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b
     have no := List.all_eq_true.mp here y (List.mem_of_getElem? bound)
     simp [binder] at no
 
+/-- A reference a statement's binding holds at a boundary of a row that begins
+no statement is the one it held when the row started. -/
+theorem binder_start (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b.atomicBinders)
+    (noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs)
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) {q : Place}
+    (get : s.root? (.binding d.f.act y) = some (.ref q)) :
+    d.m.store.root? (.binding d.f.act y) = some (.ref q) :=
+  d.boundary_invariant (Q := BinderKept d y) (fun _ _ old _ => old) (binder_step d binder noBegin) cut _ _ get rfl
+
 /-- Each write of a row has an origin. -/
-theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes : x.access.writes = true)
-    (constant : ∀ c, x.access.place.root ≠ .constant c) : Origin d.toRowRun x.access.place := by
+theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes : x.access.writes = true) :
+    Origin d.toRowRun x.access.place := by
   have nonread : x.access.kind ≠ .read := by
     intro read
     simp [Access.writes, read] at writes
@@ -364,7 +372,7 @@ theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes 
   have under := List.all_eq_true.mp covered l loc
   rw [show (sa.kind != .read) = true by simpa using nonread'] at under
   rcases location_source d.toRowRun under here (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _)
-      constant with ⟨e, mem, hw, q, hq, cover⟩ | ⟨y, root⟩ | ⟨y, o, root, proot, bound⟩
+      with ⟨e, mem, hw, q, hq, cover⟩ | ⟨y, root⟩ | ⟨y, o, root, proot, bound⟩
   · exact .entry e mem hw q hq cover
   · exact .own y root
   · obtain ⟨post, left, right, events, inside, _⟩ := at'
@@ -385,7 +393,7 @@ theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes 
 /-- The window of an end take of the row has an origin. -/
 theorem take_origin (d : RowContext C P Ty) {pre post : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store}
     {prior : List RowEvent} (events : d.node.evs = pre ++ .pop op dest :: post) (boundary : d.boundary pre s prior)
-    (k : d.toRowRun.TakeAccesses pre op dest s prior) (constant : ∀ c, k.window.root ≠ .constant c) :
+    (k : d.toRowRun.TakeAccesses pre op dest s prior) :
     Origin d.toRowRun k.window := by
   obtain ⟨G, entry⟩ := d.shares
   have shared := RowShares.shared_of_witnesses
@@ -413,7 +421,7 @@ theorem take_origin (d : RowContext C P Ty) {pre post : List (Ev Ty)} {op : RPla
     (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) _ slot
   have under : underRow d.context.tc d.context.proves d.context.body.row true loc = true :=
     underRow_part (List.all_eq_true.mp covered _ (List.mem_map.mpr ⟨loc, member, rfl⟩))
-  rcases location_source d.toRowRun under here (fun name _ => roots name) constant with
+  rcases location_source d.toRowRun under here (fun name _ => roots name) with
     ⟨e, mem, hw, q, hq, cover⟩ | ⟨y, root⟩ | ⟨y, o, root, proot, bound⟩
   · exact .entry e mem hw q hq cover
   · exact .own y root

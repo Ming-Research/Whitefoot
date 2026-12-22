@@ -509,6 +509,8 @@ import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingWrites
+import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.OwnProofs.Suspended
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops

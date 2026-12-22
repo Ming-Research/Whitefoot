@@ -139,7 +139,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
     (reach : Reach d k x.before) : Step k d.R.tc (startTy d) x.before x.access.place x.after := by
   obtain ⟨types, typed, chain⟩ := reach
   obtain ⟨wr, edit, nc⟩ := nonread_edit x.advance nr
-  have origin := WriteSource.write_origin d x wr nc
+  have origin := WriteSource.write_origin d x wr
   have wf : rangesWellFormed x.before = true :=
     (Bool.and_eq_true_iff.mp
       (show (passedRefsOutside x.before d.f.act && rangesWellFormed x.before) = true from
@@ -202,7 +202,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
           exact ⟨t, at', (Bool.or_eq_false_iff.mp plain).1⟩
         have fixed : ∀ c, take.window.root ≠ .constant c := fun c eq => nc c (by rw [place]; exact eq)
         have away : ∀ z, k.kept z → Protected take.window z := fun z kept =>
-          structural_protected respects typed kept (WriteSource.take_origin d events boundary take fixed) fixed window
+          structural_protected respects typed kept (WriteSource.take_origin d events boundary take) fixed window
         exact ⟨edit, wf, nc,
           fun z kept => protected_below (away z kept) (by rw [place]; exact ov_covers_below _ _), clear, under,
           .inr (.inr ⟨take.window, t, place, storage, away⟩)⟩
@@ -306,7 +306,7 @@ private theorem keeps (respects : Respects d k) (x : RowAccess d.toRowRun) (reac
             rw [reach'.types begins] at storage
             obtain ⟨at', plain, _⟩ := RowEdit.storage_facts storage
             exact structural_protected respects reach'.typed (targets q mem)
-              (WriteSource.take_origin d events boundary take fixed) fixed
+              (WriteSource.take_origin d events boundary take) fixed
               ⟨t, at', (Bool.or_eq_false_iff.mp plain).1⟩
         rw [place] at hit
         have lt : take.window.path.length < q.path.length :=

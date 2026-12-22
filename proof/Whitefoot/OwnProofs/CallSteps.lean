@@ -6654,7 +6654,7 @@ theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
 
 /-- Read the shared event check at the call. The state used by the
 comparison must be the one after the preceding events of this node. -/
-private theorem atLastEvent {fn j : Nat} {b : Body Ty} {node : Node Ty}
+theorem atLastEvent {fn j : Nat} {b : Body Ty} {node : Node Ty}
     {a : AState Ty} {e : Ev Ty}
     {ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool}
     (hg : programEvsAll R.tc R.pr R.prog ok = true) (hb : R.prog[fn]? = some b)

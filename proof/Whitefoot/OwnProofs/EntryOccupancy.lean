@@ -331,13 +331,13 @@ theorem rootSel_targets {st : Store} {act : ActId} {y : String} {x : Sel}
 covers the consumed slot, so a `writes` entry covers the window, and what a
 `writes` entry selects covers no proper ancestor of an entry target. -/
 theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ [])
-    (he : p.below l ∈ rowHoles d.m.store d.b d.f.act []) (nc : ∀ c, p.root ≠ .constant c)
+    (he : p.below l ∈ rowHoles d.m.store d.b d.f.act [])
     {pre post : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
     (events : d.node.evs = pre ++ .pop op dest :: post) (boundary : d.boundary pre s prior)
     (k : d.toRowRun.TakeAccesses pre op dest s prior) (window : k.window = p) : False := by
   obtain ⟨x, _, v, _, row, saved, hz⟩ := entry_parts d he
   subst window
-  cases WriteSource.take_origin d events boundary k nc with
+  cases WriteSource.take_origin d events boundary k with
   | entry e mem writes q hq cover =>
     refine EntriesTyped.covered_protected d row saved hz mem writes hq cover k.window (ov_covers_below _ l) ?_
       (ov_covers_refl _)
@@ -434,7 +434,7 @@ private theorem window_step (d : RowContext C P Ty) {p : Place} {j : Nat}
         simp [Access.writes, read] at wr
       obtain ⟨pre, op, dest, post, s, prior, events, boundary, k, window⟩ :=
         word_write d x nr (by rw [storageAt_root rootEq, storage]; exact hT) word place
-      exact no_take d (by simp) he (fun c h => nc c (by rw [place]; exact h)) events boundary k window
+      exact no_take d (by simp) he events boundary k window
     exact (word_head (edit.head notWord)).symm.trans (words T hT i word)
 
 /-- At each event boundary a reached entry target is counted as a filled slot

@@ -421,7 +421,7 @@ private theorem update_vacant {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
   exact taken_update hm (noWrites_args _ _ _)
 
 omit [DecidableEq Ty] in
-private theorem primitive_quiet {tc : TypeCells Ty} (law : LawfulCells tc)
+theorem primitive_quiet {tc : TypeCells Ty} (law : LawfulCells tc)
     {t : Ty} (ht : tc.primitive t = true) {v : Owned} (hv : fitsTy tc t v = true) :
     v.releaseWork = false := by
   have hh := law.primitive_not_handle t ht
@@ -1007,7 +1007,7 @@ end
 
 /-- An argument temporary of a self-tail call, a name the body does not
 declare. -/
-private def ArgTemp (b : Body Ty) (x : String) : Prop :=
+def ArgTemp (b : Body Ty) (x : String) : Prop :=
   b.decl? x = none ∧ ∃ i < b.params.length, tempName "arg" i = x
 
 /-- A binding whose whole value a node's releases release. -/
@@ -1935,7 +1935,7 @@ private theorem share_quiet (c : Ctx Ty) (n : Nat) (B : AState Ty) (x : String) 
 /-- An event whose control writes its result to binding `y` after the row
 [EXEC-2, WAIT-3, OP-12]: a call that is no self-tail call, a shared object's
 creation, a further handle, or a join of one strand. -/
-private def ResultEv (e : Ev Ty) (y : String) : Prop :=
+def ResultEv (e : Ev Ty) (y : String) : Prop :=
   (∃ f args ws, e = .call f args ws (some y) false) ∨ (∃ src t, e = .share y src t) ∨
     (∃ g, e = .handle y g) ∨ e = .joinOne y
 
@@ -2074,7 +2074,7 @@ private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnP
 /-- The event a pending destination comes from: the binding a call's,
 a creation's, a further handle's or a join's result goes to, or the one
 place the target of an update selects. -/
-private theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
+theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place}
@@ -2362,7 +2362,7 @@ private theorem arg_undeclared {prog : OwnProgram Ty} {b : Body Ty} (hn : namesF
 
 /-- What the frame's agreement on entry to the node says of a root that holds
 release work. -/
-private theorem seed_cases {store : Store} {b : Body Ty} {act : ActId} {a : AState Ty}
+theorem seed_cases {store : Store} {b : Body Ty} {act : ActId} {a : AState Ty}
     {holes releasing : List Place} {x : String} {h : Held}
     (hl : ownersLive store b act holes releasing a = true)
     (hx : store.root? (.binding act x) = some h) (hw : h.releaseWork = true) :
@@ -2385,12 +2385,12 @@ private theorem seed_cases {store : Store} {b : Body Ty} {act : ActId} {a : ASta
   · exact .inr (.inr hq)
 
 /-- `ownersLive` from what each root and each pending destination holds. -/
-private theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes releasing : List Place}
+theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes releasing : List Place}
     {a : AState Ty}
     (hroot : ∀ x h, store.root? (.binding act x) = some h → h.releaseWork = true →
       (∃ t, b.decl? x = some (t, .own) ∧ x ∈ a.live) ∨ ArgTemp b x ∨
         ∃ q ∈ releasing, q.root = .binding act x)
-    (hholes : ∀ q ∈ holes, ∀ h, store.get? q = some h → h.releaseWork = false) :
+    (hholes : ∀ q ∈ holes, ∀ x, q.root = .binding act x → ∀ h, store.get? q = some h → h.releaseWork = false) :
     ownersLive store b act holes releasing a = true := by
   unfold ownersLive
   rw [Bool.and_eq_true]
@@ -2424,7 +2424,11 @@ private theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes rel
     | binding a' x =>
       cases hg : store.get? q with
       | none => simp [hqr, hg]
-      | some h => simp [hqr, hg, hholes q hq h hg]
+      | some h =>
+        by_cases ha : a' = act
+        · subst ha
+          simp [hqr, hg, hholes q hq x hqr h hg]
+        · simp [hqr, ha]
     | _ => simp [hqr]
 
 /-- Only live owners, argument temporaries and places owed release hold
@@ -2576,7 +2580,7 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
         | false =>
           obtain ⟨t, hpt, hpr⟩ := land_update hland d.body d.atNode ins he htc
           exact primitive_quiet law hpr (fit_update hfit' hl htc hpt hpr hh)
-  exact owners_of hroot hholes
+  exact owners_of hroot fun q hq _ _ => hholes q hq
 
 /-- After an ordinary node's step, each pending destination is a binding of
 the activation, holds nothing (a consuming update's target), or holds only
