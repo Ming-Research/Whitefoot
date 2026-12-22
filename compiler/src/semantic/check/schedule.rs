@@ -39,6 +39,7 @@ impl Checker<'_, '_> {
             super::super::kernel::state::Types {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,
+                derived_consts: &self.types.derived_consts,
             },
             &self.types.checked_constants,
             boundaries,
@@ -170,6 +171,9 @@ impl Checker<'_, '_> {
                 let function = |id: crate::semantic::model::FunctionId| names.function(id);
                 let module = |id: crate::ModuleId| names.module(id);
                 let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
+                let judged_at_template = |id: crate::semantic::model::FunctionId| {
+                    !judge_conditions.get(id.0 as usize).copied().unwrap_or(true)
+                };
                 let inputs = AnalysisInputs {
                     callees,
                     contracts: &contracts,
@@ -179,6 +183,7 @@ impl Checker<'_, '_> {
                     cancel_state,
                     nominals: &types.nominals,
                     elements: &types.elements,
+                    derived_consts: &types.derived_consts,
                     names: SourceNames {
                         node: &node,
                         #[cfg(test)]
@@ -186,6 +191,7 @@ impl Checker<'_, '_> {
                         function: &function,
                         module: &module,
                         supplied: &supplied,
+                        judged_at_template: &judged_at_template,
                     },
                 };
                 crate::in_parallel(&fresh, |index| {
@@ -443,6 +449,9 @@ impl Checker<'_, '_> {
                     let function = |id: crate::semantic::model::FunctionId| names.function(id);
                     let module = |id: crate::ModuleId| names.module(id);
                     let supplied = |id: crate::semantic::model::FunctionId| names.supplied(id);
+                    let judged_at_template = |id: crate::semantic::model::FunctionId| {
+                        !judge_conditions.get(id.0 as usize).copied().unwrap_or(true)
+                    };
                     let inputs = AnalysisInputs {
                         callees,
                         contracts: &contracts,
@@ -452,6 +461,7 @@ impl Checker<'_, '_> {
                         cancel_state,
                         nominals: &types.nominals,
                         elements: &types.elements,
+                        derived_consts: &types.derived_consts,
                         names: SourceNames {
                             node: &node,
                             #[cfg(test)]
@@ -459,6 +469,7 @@ impl Checker<'_, '_> {
                             function: &function,
                             module: &module,
                             supplied: &supplied,
+                            judged_at_template: &judged_at_template,
                         },
                     };
                     crate::in_parallel(&fresh, |index| {

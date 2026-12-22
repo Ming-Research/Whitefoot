@@ -408,14 +408,17 @@ pub enum IrAnalysisInstruction {
         in_place: bool,
     },
     /// A move of the value at a place: a consuming binding or projection, or
-    /// a move out of `Box` content with the releases it leaves [WIN-3].
+    /// a move out of `Box` content or an enum payload with the releases it
+    /// leaves [WIN-3].
     Take {
         result: IrValueId,
         place: IrPlaceId,
         in_place: bool,
         /// The projected owner's other parts, released by the move.
         residual_drops: Vec<CheckedProjectedDrop>,
-        /// The cells and parts a `Box` move leaves to release.
+        /// The cells and parts a move out of `Box` content or an enum
+        /// payload leaves to release; empty where a payload has nothing
+        /// beside it to release.
         cleanup: Vec<CheckedOwnedTakeCleanup>,
     },
     /// A literal checked value that is not a scalar constant.
@@ -639,12 +642,12 @@ pub enum IrTableTake {
         stable_absence: bool,
     },
     /// A hold of the table: `whole`, the entry of `key`, or the entries of
-    /// the key set `set`, filled into the entries record beside it.
+    /// the key set `set`.
     Hold {
         record: crate::IrRecord,
         whole: bool,
         key: Option<IrValueId>,
-        set: Option<(IrValueId, crate::IrRecord)>,
+        set: Option<IrValueId>,
         read: bool,
     },
 }
@@ -688,7 +691,7 @@ impl IrAtomicStep {
             Self::Table {
                 take: IrTableTake::Hold { key, set, .. },
                 ..
-            } => key.iter().chain(set.iter().map(|(set, _)| set)).collect(),
+            } => key.iter().chain(set).collect(),
             Self::Begin
             | Self::End
             | Self::Flag { .. }
@@ -712,7 +715,7 @@ impl IrAtomicStep {
             Self::Table {
                 take: IrTableTake::Hold { key, set, .. },
                 ..
-            } => key.iter_mut().chain(set.iter_mut().map(|(set, _)| set)).collect(),
+            } => key.iter_mut().chain(set).collect(),
             Self::Begin
             | Self::End
             | Self::Flag { .. }

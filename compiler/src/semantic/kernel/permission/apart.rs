@@ -34,7 +34,7 @@ use super::super::state::facts::Fact;
 use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::{Point, State, StateFailure};
 use super::accumulate::{Met, Tags, accumulating};
-use super::judge::{Decide, iteration_roots, mets, pairs};
+use super::judge::{Decide, Members, iteration_roots, mets, pairs};
 use super::members::Tree;
 use super::{AccessSite, Apart, Body, Disposition, Overlapping, Program, Verdict};
 use crate::NodePath;
@@ -92,7 +92,7 @@ pub(super) fn judge(
     // The payload is the first pair left overlapping in the order the pairs
     // are judged, refuted or not [PAR-3]; its own disposition selects the
     // repair.
-    let judged = pairs(state, tree, counted.entry, Some(counted), own, (member, member), (&tags, Decide::Standard))?;
+    let judged = pairs(state, tree, counted.entry, Members::Iterations(counted), own, (member, member), (&tags, Decide::Standard))?;
     Ok(Some(match judged.first {
         Some(overlapping) => Apart::Rejects {
             at: certificate.node.clone(),
@@ -191,7 +191,14 @@ fn attempt(
         refuted: false,
     };
     let mut derivation = One::over_iterations(Shortcuts::On, counted.clone());
-    let outcome = certificate::judge_owed(&mut state, &mut derivation, counted.entry, &mut owed, &steps)?;
+    let outcome = certificate::judge_owed(
+        &mut state,
+        &mut derivation,
+        counted.entry,
+        &mut owed,
+        &steps,
+        read.names.judged_at_template,
+    )?;
     let unformed = judged.unformed.first().map(|unsupported| format!("{unsupported:?}"));
     Ok(settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)))
 }
@@ -280,7 +287,7 @@ impl Owed for Separation<'_, '_> {
             state,
             self.tree,
             self.counted.entry,
-            Some(self.counted),
+            Members::Iterations(self.counted),
             self.own,
             (self.member, self.member),
             (self.tags, Decide::Basis),
@@ -299,7 +306,7 @@ impl Owed for Separation<'_, '_> {
             state,
             self.tree,
             self.counted.entry,
-            Some(self.counted),
+            Members::Iterations(self.counted),
             self.own,
             (self.member, self.member),
             (self.tags, Decide::WithSteps(&added)),
@@ -394,7 +401,7 @@ fn carries_invariant(program: &Program<'_>, ty: CheckedType, seen: &mut HashSet<
                     .iter()
                     .flat_map(|variant| &variant.fields)
                     .any(|field| carries_invariant(program, field.ty, seen)),
-                CheckedNominalKind::Box { referent, .. } => carries_invariant(program, *referent, seen),
+                CheckedNominalKind::Box { content, .. } => carries_invariant(program, content.read(), seen),
                 CheckedNominalKind::Shared { state, .. } => carries_invariant(program, *state, seen),
                 CheckedNominalKind::Opaque => false,
             }

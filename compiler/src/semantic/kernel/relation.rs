@@ -36,12 +36,12 @@ use std::sync::Arc;
 
 use crate::{DeclarationId, NodePath};
 
-use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
+use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType, IntegerType};
 
 pub(crate) use exact::Exact;
 pub(crate) use form::{
     Arguments, CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, Unanswered, form,
-    form_atoms, form_with_bound, written_comparison,
+    form_atoms, form_with_text, written_comparison,
 };
 
 /// A formed relation: one plain relation, or a range clause.
@@ -552,8 +552,9 @@ pub(crate) enum Root {
     /// A separation certificate's iteration name, by position: `i` is 0 and
     /// `j` is 1 [PAR-3]. Only a read written in an `apart` clause names one.
     Iteration(u8),
-    /// A const generic whose value this instance does not fix.
-    ConstGeneric(DeclarationId),
+    /// A const generic whose value this instance does not fix, with its
+    /// declared integer type.
+    ConstGeneric(DeclarationId, IntegerType),
     /// A named const of a non-integer type, such as an array.
     Const(DeclarationId),
     /// The result of a pure, total row over its operands; read at the point

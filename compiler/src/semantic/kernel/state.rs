@@ -28,6 +28,7 @@ pub(crate) mod recording;
 mod references;
 pub(crate) mod rows;
 mod table;
+mod targets;
 pub(crate) mod types;
 #[cfg(test)]
 mod validate;
@@ -37,16 +38,19 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
-pub(crate) use table::fixed_measure;
+pub(crate) use table::{fixed_measure, fixed_measure_const};
 pub(crate) use types::Types;
 
 use facts::Fact;
 use values::{Node, Path, ValueId};
 
 use super::super::entailment::EntailmentCallee;
-use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
+use super::super::model::{
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, FunctionId, IntegerType,
+};
+use crate::DeclarationId;
 use crate::ir::{
-    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
+    IrBlockId, IrCheckedType, IrConstant, IrFunction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 
@@ -94,8 +98,20 @@ pub(crate) struct State<'f> {
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
     leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// The value at a path below each joined value asked for.
+    below_joins: HashMap<(ValueId, Path), ValueId>,
+    /// How many times a path below a joined value was formed from the
+    /// join's inputs, which a test holds to the number of joins.
+    #[cfg(test)]
+    pub(crate) joined_paths_formed: usize,
     /// The paths each loop header's loop writes of a root.
     loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
+    /// The places each loop header's references may name, solved together
+    /// once one is asked for.
+    descriptions: Option<targets::Descriptions>,
+    /// How many rounds the descriptions took.
+    #[cfg(test)]
+    pub(crate) description_rounds: usize,
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
@@ -114,6 +130,9 @@ pub(crate) struct State<'f> {
     /// its iterations [`State::counted_loop`], which a certificate's
     /// `Iteration` roots read.
     iteration_names: Option<[ValueId; 2]>,
+    /// The one constant each value a declaration or a literal gives is,
+    /// where no operation row states it [CONST-2, FORM-5].
+    constants: HashMap<ValueId, CheckedValue>,
 }
 
 impl<'f> State<'f> {
@@ -137,7 +156,13 @@ impl<'f> State<'f> {
             values: values::Values::default(),
             classes: HashMap::new(),
             leaves: HashMap::new(),
+            below_joins: HashMap::new(),
+            #[cfg(test)]
+            joined_paths_formed: 0,
             loop_written: HashMap::new(),
+            descriptions: None,
+            #[cfg(test)]
+            description_rounds: 0,
             classing: HashSet::new(),
             looking: HashSet::new(),
             cache: facts::Cache::default(),
@@ -145,6 +170,7 @@ impl<'f> State<'f> {
             edge_added: HashMap::new(),
             freed_binder: None,
             iteration_names: None,
+            constants: HashMap::new(),
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -178,6 +204,12 @@ impl<'f> State<'f> {
     #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests ask whether a value is interned"))]
     pub(crate) fn interned(&self, value: ValueId) -> bool {
         value.index() < self.values.nodes().len()
+    }
+
+    /// How many values the state interned.
+    #[cfg(test)]
+    pub(crate) fn value_count(&self) -> usize {
+        self.values.nodes().len()
     }
 
     /// Whether `block` is reached from the function's entry.
@@ -333,7 +365,45 @@ impl<'f> State<'f> {
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
     /// program applies it.
-    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> Result<ValueId, StateFailure> {
+        if let IrOperation::Integer {
+            operation: IrIntegerOperation::ShiftRightExact,
+            operand_type,
+            ..
+        } = row
+            && let [value, amount] = operands.as_slice()
+            && let Some(CheckedType::Integer(ty)) = self.checked(*operand_type)
+            && !ty.signed()
+        {
+            return self.shifted_quotient(ty, *operand_type, *value, *amount);
+        }
+        Ok(self.interned_row(row, operands))
+    }
+
+    /// [OP-17] the value of an unsigned `ishr` at `(value, amount)`: that of
+    /// `/` at `(value, P)`, `P` the value of `ishl` at `(1, amount)`.
+    fn shifted_quotient(
+        &mut self,
+        ty: IntegerType,
+        operand_type: IrType,
+        value: ValueId,
+        amount: ValueId,
+    ) -> Result<ValueId, StateFailure> {
+        let unit = self
+            .constant(ty, 1)?
+            .ok_or_else(|| StateFailure(format!("the phase names no {ty:?} of a shift")))?;
+        let applied = |operation| IrOperation::Integer {
+            operation,
+            operand_type,
+            arguments: vec![IrValueId(0); 2],
+        };
+        let power = self.interned_row(&applied(IrIntegerOperation::ShiftLeftExact), vec![unit, amount]);
+        self.values.note_type(power, CheckedType::Integer(ty))?;
+        Ok(self.interned_row(&applied(IrIntegerOperation::DivideExact), vec![value, power]))
+    }
+
+    /// The node of `row` applied to `operands`.
+    fn interned_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
         let mut cleared = row.clone();
         for operand in cleared.operands_mut() {
             *operand = IrValueId(0);
@@ -380,9 +450,51 @@ impl<'f> State<'f> {
         let width = u32::from(ty.width());
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
-        let constant = self.apply_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
+    }
+
+    /// Records that `value` is the constant `constant`.
+    pub(crate) fn note_constant(&mut self, value: ValueId, constant: CheckedValue) {
+        self.constants.insert(value, constant);
+    }
+
+    /// The one constant `value` is by the row or the declaration that gives
+    /// it.
+    pub(crate) fn constant_value(&self, value: ValueId) -> Option<CheckedValue> {
+        match (self.row(value), self.type_of(value)) {
+            (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
+                Some(CheckedValue::Integer { ty, bits: *bits })
+            }
+            (Some(IrOperation::Constant(IrConstant::Float { bits, .. })), Some(CheckedType::Float(ty))) => {
+                Some(CheckedValue::Float { ty, bits: *bits })
+            }
+            _ => self.constants.get(&value).cloned(),
+        }
+    }
+
+    /// The symbolic constant the const generic `declaration`, of type `ty`, is
+    /// at the symbolic instance: one value wherever it is read [MSR-6].
+    pub(crate) fn const_generic(&mut self, declaration: DeclarationId, ty: IntegerType) -> Result<ValueId, StateFailure> {
+        let value = self.values.intern(Node::ConstGeneric(declaration));
+        self.values.note_type(value, CheckedType::Integer(ty))?;
+        Ok(value)
+    }
+
+    /// The value of a type's const argument: a written constant, or at the
+    /// symbolic instance the one value its const generic or its const
+    /// expression over const generics is [CONST-1, MSR-6].
+    pub(crate) fn const_argument(&mut self, argument: CheckedConst) -> Result<ValueId, StateFailure> {
+        match argument {
+            CheckedConst::Value(constant) => Ok(self.values.intern(Node::Constant(i128::from(constant)))),
+            CheckedConst::Parameter(declaration) => self.const_generic(declaration, IntegerType::U64),
+            CheckedConst::Derived(id) => {
+                let value = self.values.intern(Node::DerivedConst(id));
+                self.values.note_type(value, CheckedType::Integer(IntegerType::U64))?;
+                Ok(value)
+            }
+        }
     }
 
     /// The number of the variant named `name` of the enum `ty`.
