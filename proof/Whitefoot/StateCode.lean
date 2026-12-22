@@ -265,16 +265,19 @@ def PlaceApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : St
 /-- L6 attributes an actual write under a declared write, including
 a write made by a nested call. Contract reads grant no such authority.
 L4 resolves the address and supplies containment under the substituted
-row. Each frozen position uses the arguments of this activation. -/
+row. Each frozen position uses the arguments of this activation. A step of
+the function's own writes no measure, which no place it writes names, so a
+declared write of one is no authority for it (`step`). A call's row can
+write one. -/
 def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
-    (root : String) (p : Place) : Bool :=
+    (root : String) (p : Place) (step : Bool := false) : Bool :=
   match st.formal? root with
   | none => true
   | some d =>
     match a.capture d, (st.rootVer root).bind st.tyOf with
     | some h, some ty =>
       let eval := frozenIndex st a.entry (a.inputs d) d
-      d.writes.any fun row =>
+      d.writes.any fun row => !(step && row.measured) &&
         (row.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any fun ps =>
           ps.any fun q => q.covers p
     | _, _ => false
@@ -514,7 +517,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .write root place w ver =>
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
-      attributedWrite st a root p = true ∧ PlaceApart st a root p ∧
+      attributedWrite st a root p true = true ∧ PlaceApart st a root p ∧
       StoreTyped σ (st.perform (.write root place w ver)) a'
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true ∧
@@ -522,7 +525,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       referenceValid st a v ref = true ∧
       throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
-      attributedWrite st a t.root p = true ∧ PlaceApart st a t.root p ∧
+      attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
       StoreTyped σ (st.perform (.through ref place w ver)) a'
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
@@ -1361,8 +1364,9 @@ a type lies in its range and holds one of its variants, a range's least value
 is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
-measure `len`, and a named const's
-bounds hold its folded value (L3); `sameTy` is
+measure `len`, the parts of a value lie apart from one another and from the
+words that give its layout, a type with elements has neither fields nor
+payload fields, and a named const's bounds hold its folded value (L3); `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
 `#`, `?`, `^` or `&`, so no node a transfer makes has a const's name (L3). -/
@@ -1418,6 +1422,11 @@ structure StateLaws (σ : StateSetting) : Prop where
   layout_stable : ∀ (ty : σ.Ty) (a b : Owned) (q : LayoutQuery),
     a.tag? = b.tag? → a.partCount = b.partCount →
     (∀ p ∈ layoutPaths σ ty a q, a.at? p = b.at? p) → SameLayout σ ty a b q
+  /-- L3 lays the parts of a value out apart from one another and from the
+  words a lookup reads, so a write of a part changes no other part and
+  no layout; and it gives a type with elements neither fields nor payload
+  fields, so a step into such a value is an index (`layoutApart`). -/
+  layout_apart : ∀ (a : Owned) (ty : σ.Ty) (s t : ObservationStep) (q : LayoutQuery), layoutApart σ a ty s t q = true
   /-- A selector admitted on a range uses the ordered capture and
   positions. Its logical offsets cannot depend on the selected values. -/
   projection_offsets : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
