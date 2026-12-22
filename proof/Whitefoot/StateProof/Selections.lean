@@ -517,61 +517,50 @@ theorem sameStep_position {st : State σ} {eval : Term → Option Int} {idx : St
 
 theorem matches_along {st : State σ} {kept : Term → Bool} {eval : Term → Option Int}
     {idx : String → Option Int} (hi : IndexAgrees st eval idx) :
-    ∀ (t : Term) (steps : List SStep), State.pathNames.matchesSteps st kept t steps = true →
+    ∀ (steps : List SStep) (t : Term), State.pathNames.matchesSteps st kept t steps = true →
       Along idx (t.observation fun i =>
         if kept i then ((eval i).map ObservationStep.index).getD .missing else .every) steps.reverse := by
-  intro t
-  induction t with
-  | deref t _ =>
-    intro steps h
-    cases steps with
-    | nil => exact .nil
-    | cons s steps => cases t <;> simp [State.pathNames.matchesSteps] at h
-  | field t f ih =>
-    intro steps h
-    cases steps with
-    | nil => simp [State.pathNames.matchesSteps] at h
-    | cons s steps =>
+  intro steps
+  induction steps with
+  | nil =>
+    intro t h
+    cases t with
+    | deref t => exact .nil
+    | _ => simp [State.pathNames.matchesSteps] at h
+  | cons s steps ih =>
+    intro t h
+    cases t with
+    | field t f =>
       cases s with
       | field g =>
         simp only [State.pathNames.matchesSteps, Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨rfl, h⟩ := h
         rw [List.reverse_cons]
-        exact (ih steps h).snoc rfl
+        exact (ih t h).snoc rfl
       | payload _ _ => simp [State.pathNames.matchesSteps] at h
       | index _ => simp [State.pathNames.matchesSteps] at h
-  | payload t v f ih =>
-    intro steps h
-    cases steps with
-    | nil => simp [State.pathNames.matchesSteps] at h
-    | cons s steps =>
+    | payload t v f =>
       cases s with
       | payload u g =>
         simp only [State.pathNames.matchesSteps, Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨⟨rfl, rfl⟩, h⟩ := h
         rw [List.reverse_cons]
-        exact (ih steps h).snoc ⟨rfl, rfl⟩
+        exact (ih t h).snoc ⟨rfl, rfl⟩
       | field _ => simp [State.pathNames.matchesSteps] at h
       | index _ => simp [State.pathNames.matchesSteps] at h
-  | index t i ih _ =>
-    intro steps h
-    cases steps with
-    | nil => simp [State.pathNames.matchesSteps] at h
-    | cons s steps =>
+    | index t i =>
       cases s with
       | index y =>
         simp only [State.pathNames.matchesSteps, Bool.and_eq_true] at h
         obtain ⟨⟨hk, hp⟩, h⟩ := h
         rw [List.reverse_cons]
-        refine (ih steps h).snoc ?_
+        refine (ih t h).snoc ?_
         dsimp only
         rw [ite_eq_left hk]
         exact sameStep_position hi hp
       | field _ => simp [State.pathNames.matchesSteps] at h
       | payload _ _ => simp [State.pathNames.matchesSteps] at h
-  | _ =>
-    intro steps h
-    simp [State.pathNames.matchesSteps] at h
+    | _ => simp [State.pathNames.matchesSteps] at h
 
 theorem rowCovers_follows {st : State σ} {eval : Term → Option Int} {idx : String → Option Int}
     (hi : IndexAgrees st eval idx) :
@@ -630,7 +619,7 @@ theorem versionRead_follows {st : State σ} {eval : Term → Option Int} {idx : 
       Follows idx (u.region σ d req eval) path := by
     intro req u hu
     rw [Bool.and_eq_true] at hu
-    have := (matches_along hi u.term path.reverse hu.2).follows
+    have := (matches_along hi path.reverse u.term hu.2).follows
     rw [List.reverse_reverse] at this
     exact this
   have sel : ∀ (u : ReadUse) (b : Bool), (u.selection == some false && b) = true →
@@ -826,8 +815,8 @@ def VersionOf (s : State σ) (memo : List (String × Option Held)) (entry S : St
 
 /-- The held value a reference's path begins from: the capture a range
 formal's root indexes, or the root's own place. -/
-def parentOf (s : State σ) (memo : List (String × Option Held)) (root : String) (p : Place) : Option Held :=
-  match s.projectionOf root with
+def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : Place) : Option Held :=
+  match proj with
   | some r => contentIn memo r
   | none => some (.ref p)
 
@@ -877,6 +866,7 @@ theorem projection_of_formal {s : State σ} {root : String} {d : FormalReads} (h
     s.projectionOf root = if d.mode.isSome then some d.capture else none := by
   unfold State.projectionOf
   rw [hf]
+  simp only [Option.bind_eq_bind, Option.bind_some]
   cases d.mode <;> rfl
 
 /-- The place a path below the root's own place names, by the walk of what
@@ -906,7 +896,7 @@ theorem selected_ref {S : Store} {idx : String → Option Int} {ty : σ.Ty} {p q
         simp only [Option.bind_eq_bind, Option.bind_some, hr] at h
         cases h
         rw [ownedAt_suffix, hW] at hu
-        exact ⟨W, r, ty', rfl, rfl, rfl, hu⟩
+        exact ⟨W, r, ty', rfl, rfl, hr, hu⟩
 
 /-- Below a root with no projection, a version holds at the place a path
 names what the store holds there. -/
@@ -990,7 +980,7 @@ theorem idxOf_nodup : ∀ {es : List Place} {i : Nat} {q : Place}, es.Nodup → 
     have hq : es[i]? = some q := by simpa using h
     have hne : e ≠ q := fun he => (List.nodup_cons.1 hn).1 (he ▸ List.mem_of_getElem? hq)
     have hb : (e == q) = false := beq_eq_false_iff_ne.2 hne
-    rw [List.idxOf_cons, hb, cond_false, idxOf_nodup (List.nodup_cons.1 hn).2 hq]
+    rw [List.idxOf_cons, hb, ite_eq_right Bool.false_ne_true, idxOf_nodup (List.nodup_cons.1 hn).2 hq]
 
 theorem relative_projected {src : RangeSource} {c : String} (hs : src.projection = some c) (base : Option Place)
     {b q : Place} {es : List Place} {i : Nat} (hn : es.Nodup) (hq : es[i]? = some q) :
@@ -1018,13 +1008,15 @@ theorem covers_split {b q : Place} (h : b.covers q = true) : ∃ r, q = ⟨b.roo
 theorem covers_append (b : Place) (r : Path) : b.covers ⟨b.root, b.path ++ r⟩ = true := by
   unfold Place.covers
   simp only [Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix]
-  exact ⟨rfl, r, rfl⟩
+  exact ⟨by first | trivial | rfl, r, rfl⟩
 
 theorem relative_plain {src : RangeSource} (hs : src.projection = none) (b : Place) (parent : Option Held)
     (r : Path) : src.relative (some b) parent ⟨b.root, b.path ++ r⟩ = some r := by
   unfold RangeSource.relative
   rw [hs]
   simp [covers_append, guard, List.drop_left]
+
+theorem option_failure {α : Type} : (failure : Option α) = none := rfl
 
 /-- The place a path names in the elements a range holds. -/
 theorem selected_range {S : Store} {idx : String → Option Int} {ty : σ.Ty} {b q : Place} {es : List Place}
@@ -1054,7 +1046,7 @@ theorem selected_range {S : Store} {idx : String → Option Int} {ty : σ.Ty} {b
               | nil =>
                 have : q0 = q := by simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq] using h
                 subst this
-                exact ⟨x, [], z, el, q0, u, [], el, rfl, hz, h0, hel, hq, hu, rfl, by simp [Owned.at?],
+                exact ⟨x, [], z, el, q0, u, [], el, rfl, hz, h0, rfl, hq, hu, rfl, by simp [Owned.at?],
                   by rw [List.append_nil]⟩
               | cons t rest =>
                 cases hc : ownedAt S q0 with
@@ -1068,8 +1060,8 @@ theorem selected_range {S : Store} {idx : String → Option Int} {ty : σ.Ty} {b
                       simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq, hc, hw] using h
                     subst hqq
                     rw [ownedAt_suffix, hc] at hu
-                    exact ⟨x, t :: rest, z, el, q0, c, r, ty', rfl, hz, h0, hel, hq, hc, hw, hu, rfl⟩
-        · simp [selectedPlace, hz, h0, guard] at h
+                    exact ⟨x, t :: rest, z, el, q0, c, r, ty', rfl, hz, h0, rfl, hq, hc, hw, hu, rfl⟩
+        · simp [selectedPlace, hz, h0, guard, option_failure] at h
 
 /-- The address a range's source gives a path, where the version holds the
 element the path begins from. -/
@@ -1238,8 +1230,7 @@ theorem contents_of {src : RangeSource} {base : Option Place} {parent : Option H
       refine ⟨r, ?_, ?_⟩
       · simp only [derefStep, List.getElem?_eq_getElem hlt, Option.map_some]
         exact h1
-      · dsimp only
-        rw [h2, List.getElem?_eq_getElem hlt]
+      · rw [h2, List.getElem?_eq_getElem hlt]
         rfl)
   have h3 : (List.range es.length).map (fun i => es[i]?.bind (ownedAt S)) = es.map (ownedAt S) := by
     apply List.ext_getElem?
@@ -1253,10 +1244,10 @@ theorem contents_of {src : RangeSource} {base : Option Place} {parent : Option H
   unfold RangeSource.contents
   have hlen : derefStep (.range b es) .len = some (.inr es.length) := rfl
   simp only [Option.bind_eq_bind, Option.bind_some, hlen]
-  rw [show ((List.range es.length).mapM fun i => _) = some ps from h1]
+  refine (congrArg (fun o => Option.bind o fun paths =>
+    some (Owned.agg false 0 (Parts.ofList (paths.map fun p => V.at? p)))) h1).trans ?_
   simp only [Option.bind_some, projectRange, projectSlots]
   rw [h2, h3]
-  rfl
 
 /-- The projection of an ordinary root's version, or of a plain formal's. -/
 theorem range_below {src : RangeSource} (hs : src.projection = none) {p b : Place} {parent : Option Held}
@@ -1320,15 +1311,381 @@ theorem range_whole {t s : State σ} {v : SValuation} {entry S : Store} {root ve
   apply contents_of
   intro i q hq
   have hrel := hin q (List.mem_of_getElem? hq)
-  have hmem : ∃ j, es[j]? = some q := by
+  have hmem : ∃ j : Nat, es[j]? = some q := by
     unfold RangeSource.relative at hrel
     rw [hs] at hrel
     dsimp only at hrel
     by_cases hj : es.idxOf q < es.length
-    · exact List.mem_iff_getElem?.1 (List.idxOf_lt_length_iff.1 hj)
+    · obtain ⟨j, hj'⟩ := List.mem_iff_getElem?.1 (List.idxOf_lt_length_iff.1 hj)
+      exact ⟨j, hj'⟩
     · simp [hj, guard] at hrel
   obtain ⟨j, hj⟩ := hmem
   exact ⟨[j], relative_projected hs base hn hj, hslots j q hj⟩
+
+/-! ### States that only grow
+
+Each step of the selection code adds nodes, names for new reads, and type
+facts, and changes nothing the state had. All contents below are those of
+one later state, so a claim about a step's node is stated once. -/
+
+/-- A state grew into another: its nodes, names and facts are kept, and the
+later aliases name nothing the first state names. -/
+structure Grow (t s : State σ) : Prop where
+  nodes : ∃ new, s.nodes = new ++ t.nodes
+  kept : Kept t s
+  aliases : ∃ new, s.aliases = new ++ t.aliases ∧ ∀ a ∈ new, t.has a.1 = false ∧ t.aliases.lookup a.1 = none
+  facts : ∀ f ∈ t.facts, f ∈ s.facts
+
+theorem Grow.refl (t : State σ) : Grow t t :=
+  ⟨⟨[], rfl⟩, Kept.refl t, ⟨[], rfl, fun _ h => nomatch h⟩, fun _ h => h⟩
+
+theorem Grow.mem {t s : State σ} (h : Grow t s) : ∀ n ∈ t.nodes, n ∈ s.nodes := by
+  obtain ⟨new, hn⟩ := h.nodes
+  intro n hm
+  rw [hn]
+  exact List.mem_append_right _ hm
+
+theorem Grow.has {t s : State σ} (h : Grow t s) {y : String} (hy : t.has y = true) : s.has y = true :=
+  has_of_sub h.mem hy
+
+theorem Grow.trans {a b c : State σ} (h1 : Grow a b) (h2 : Grow b c) : Grow a c := by
+  obtain ⟨n1, e1⟩ := h1.nodes
+  obtain ⟨n2, e2⟩ := h2.nodes
+  obtain ⟨a1, f1, g1⟩ := h1.aliases
+  obtain ⟨a2, f2, g2⟩ := h2.aliases
+  refine ⟨⟨n2 ++ n1, by rw [e2, e1, List.append_assoc]⟩, h1.kept.trans h2.kept,
+    ⟨a2 ++ a1, by rw [f2, f1, List.append_assoc], fun x hx => ?_⟩, fun f hf => h2.facts f (h1.facts f hf)⟩
+  rcases List.mem_append.1 hx with hx | hx
+  · obtain ⟨g3, g4⟩ := g2 x hx
+    constructor
+    · cases hh : a.has x.1
+      · rfl
+      · rw [h1.has hh] at g3
+        cases g3
+    · rw [f1, List.lookup_append] at g4
+      exact (Option.or_eq_none_iff.1 g4).2
+  · exact g1 x hx
+
+theorem noRepeat_suffix : ∀ (a : List String) {b : List String}, noRepeat (a ++ b) = true → noRepeat b = true
+  | [], _, h => h
+  | _ :: a, _, h => noRepeat_suffix a (noRepeat_cons h).2
+
+theorem Grow.distinct {t s : State σ} (h : Grow t s) (hs : noRepeat (s.nodes.map (·.name)) = true) :
+    noRepeat (t.nodes.map (·.name)) = true := by
+  obtain ⟨new, hn⟩ := h.nodes
+  rw [hn, List.map_append] at hs
+  exact noRepeat_suffix _ hs
+
+theorem Grow.node? {t s : State σ} (h : Grow t s) (hw : s.WellFormed = true) {y : String}
+    (hy : t.has y = true) : s.node? y = t.node? y := by
+  obtain ⟨n, hn, rfl⟩ := node_of_has hy
+  rw [node?_of_mem (wf_parts hw).1 (h.mem n hn), node?_of_mem (h.distinct (wf_parts hw).1) hn]
+
+theorem Grow.tyOf {t s : State σ} (h : Grow t s) (hw : s.WellFormed = true) {y : String}
+    (hy : t.has y = true) : s.tyOf y = t.tyOf y := by
+  unfold State.tyOf
+  rw [h.node? hw hy]
+
+theorem Grow.canon {t s : State σ} (h : Grow t s) {y : String}
+    (hy : t.has y = true ∨ (t.aliases.lookup y).isSome = true) : s.canon y = t.canon y := by
+  obtain ⟨new, he, hn⟩ := h.aliases
+  unfold State.canon
+  rw [he, List.lookup_append]
+  cases hl : new.lookup y with
+  | none => rfl
+  | some z =>
+    obtain ⟨h1, h2⟩ := hn _ (mem_of_lookup _ hl)
+    dsimp only at h1 h2
+    rcases hy with hy | hy
+    · rw [h1] at hy; cases hy
+    · rw [h2] at hy; cases hy
+
+/-- A node's name stands for itself in every state that grew into a
+well-formed one. -/
+theorem Grow.canon_self {t s : State σ} (h : Grow t s) (hw : s.WellFormed = true) {y : String}
+    (hy : t.has y = true) : t.canon y = y := by
+  rw [← h.canon (Or.inl hy)]
+  obtain ⟨n, hn, rfl⟩ := node_of_has (h.has hy)
+  exact wf_canon hw n hn
+
+theorem has_of_node? {t : State σ} {y : String} {n : SNode σ} (h : t.node? y = some n) : t.has y = true := by
+  unfold State.has
+  rw [h]
+  rfl
+
+theorem Grow.readable {t s : State σ} (h : Grow t s) (hw : s.WellFormed = true) : Readable t := by
+  refine ⟨fun n hn => h.canon_self hw (has_of_mem hn), fun ver nm y ty hv => ?_, h.distinct (wf_parts hw).1⟩
+  obtain ⟨new, hn⟩ := h.nodes
+  have hmem := List.mem_of_find?_eq_some hv
+  have hold : ∀ ns : List (SNode σ), readsOlder (new ++ ns) = true → readsOlder ns = true := by
+    clear hn
+    induction new with
+    | nil => exact fun _ h => h
+    | cons a new ih => exact fun ns h => ih ns (readsOlder_cons h).2
+  have hr := (wf_parts hw).2.1
+  rw [hn] at hr
+  obtain ⟨m, hm, hmy⟩ := readsOlder_mem _ (hold _ hr) _ hmem y List.mem_cons_self
+  obtain ⟨m', hm', hname, sv, hk⟩ := wf_value hw (h.mem _ hmem)
+  have : m' = m := by
+    have h1 := node?_of_mem (wf_parts hw).1 hm'
+    have h2 := node?_of_mem (wf_parts hw).1 (h.mem _ hm)
+    rw [hname] at h1
+    rw [hmy, h1] at h2
+    exact Option.some.inj h2
+  subst this
+  exact ⟨m', hm, hmy, sv, hk⟩
+
+/-- What a name for a new node must be. -/
+def NameFree (t : State σ) (name : String) : Prop :=
+  t.has name = false → t.aliases.lookup name = none ∧ ∀ x, name ≠ entryVerName x
+
+theorem nameFree_unused (t : State σ) {base : String} (extra : List String) {c : Char} {cs : List Char}
+    (hb : base.toList = c :: cs) (hc : c ≠ 'e') : NameFree t (t.unused base extra) :=
+  fun _ => ⟨(unused_apart t base extra).2.2, unused_ne_entry t extra hb hc⟩
+
+theorem grow_addNode {t : State σ} {name : String} (h : NameFree t name) (k : NodeKind) (ty : σ.Ty) :
+    Grow t (t.addNode name k ty) := by
+  unfold State.addNode
+  split
+  · exact Grow.refl t
+  · next hh =>
+    have hh : t.has name = false := by simpa using hh
+    refine ⟨⟨[_], rfl⟩, ⟨rfl, rfl, rfl, rfl, fun x hx => ?_⟩, ⟨[], rfl, fun _ h => nomatch h⟩, fun _ h => h⟩
+    obtain ⟨n, hn, hname⟩ := node_of_has hx
+    rcases List.mem_cons.1 hn with rfl | hn
+    · exact absurd hname ((h hh).2 x)
+    · rw [← hname]
+      exact has_of_mem hn
+
+theorem grow_addFact (t : State σ) (id : String) (c : Cond) (st : Stated) (src : FactSource)
+    (route : Option (String × String)) : Grow t (t.addFact id c st src route) := by
+  refine ⟨⟨[], ?_⟩, addFact_kept t id c st src route, ⟨[], ?_, fun _ h => nomatch h⟩, fun f hf => ?_⟩
+  · unfold State.addFact; split <;> rfl
+  · unfold State.addFact; split <;> rfl
+  · unfold State.addFact
+    split
+    · exact hf
+    · exact List.mem_append_left _ hf
+
+theorem grow_foldl {α : Type} {g : State σ → α → State σ} (hg : ∀ t x, Grow t (g t x)) :
+    ∀ (l : List α) (t : State σ), Grow t (l.foldl g t)
+  | [], t => Grow.refl t
+  | x :: l, t => (hg t x).trans (grow_foldl hg l (g t x))
+
+theorem grow_addTypeFacts (t : State σ) (site x : String) (ty : σ.Ty) : Grow t (t.addTypeFacts site x ty) :=
+  grow_foldl (fun t _ => grow_addFact t _ _ _ _ _) _ t
+
+theorem grow_addValue {t : State σ} {name : String} (h : NameFree t name) (sv : SVal) (ty : σ.Ty) :
+    Grow t (t.addValue name sv ty) := by
+  unfold State.addValue
+  split
+  · exact Grow.refl t
+  · exact (grow_addNode h _ ty).trans (grow_addTypeFacts _ _ _ _)
+
+theorem grow_alias {t : State σ} {name : String} (h : NameFree t name) (x : String) : Grow t (t.alias name x) := by
+  have hk := alias_kept t name x
+  unfold State.alias at hk ⊢
+  split at hk ⊢
+  · exact Grow.refl t
+  · next hh =>
+    have hh : t.has name = false := by
+      cases hq : t.has name
+      · rfl
+      · rw [hq, Bool.or_true] at hh
+        exact absurd rfl hh
+    refine ⟨⟨[], rfl⟩, hk, ⟨[_], rfl, fun a ha => ?_⟩, fun _ h => h⟩
+    cases List.mem_singleton.1 ha
+    exact ⟨hh, (h hh).1⟩
+
+theorem grow_readVer {t : State σ} {name : String} (h : NameFree t name) (ver : String) (path : SPath) :
+    Grow t (t.readVer name ver path) := by
+  rw [readVer_eq]
+  split
+  · exact Grow.refl t
+  · split
+    · exact (grow_alias h _).trans (grow_addTypeFacts _ _ _ _)
+    · exact grow_addValue h _ _
+
+/-! ### The value a selection's node has -/
+
+/-- A name is a value of a state with an owned content and a type. -/
+structure Holds1 (s : State σ) (v : SValuation) (y : String) (w : Owned) (ty : σ.Ty) : Prop where
+  node : ∃ n ∈ s.nodes, n.name = y ∧ n.ty = ty ∧ ∃ sv, n.kind = .val sv
+  content : contentIn (evalAll σ v s) y = some (.owned w)
+
+/-- A fact of the type of a value that has a content. -/
+def TypeFactOf (s : State σ) (v : SValuation) (fact : Fact) : Prop :=
+  ∃ n ∈ s.nodes, (∃ sv, n.kind = .val sv) ∧ (contentIn (evalAll σ v s) n.name).isSome = true ∧
+    fact.stated ∈ typeFacts σ n.name n.ty
+
+theorem holds1_of_node {s : State σ} (hw : s.WellFormed = true) {v : SValuation} {n : SNode σ}
+    (hn : n ∈ s.nodes) {sv : SVal} (hk : n.kind = .val sv) {w : Owned}
+    (hc : nodeContent σ v (evalAll σ v s) s.tyOf n = some (.owned w))
+    (hr : inTypeRange σ (.owned w) n.ty = true) : Holds1 s v n.name w n.ty := by
+  refine ⟨⟨n, hn, rfl, rfl, sv, hk⟩, ?_⟩
+  rw [node_content hw v hn, evalNode_val hk, hc]
+  exact filter_some_of hr
+
+/-- A node added under a new name is a node of every later state. -/
+theorem addNode_mem {t s : State σ} {name : String} {k : NodeKind} {ty : σ.Ty} (hh : t.has name = false)
+    (hg : Grow (t.addNode name k ty) s) : (⟨name, k, ty⟩ : SNode σ) ∈ s.nodes := by
+  apply hg.mem
+  unfold State.addNode
+  rw [ite_eq_right (by rw [hh]; exact Bool.false_ne_true)]
+  exact List.mem_cons_self
+
+theorem addNode_facts (t : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
+    (t.addNode name k ty).facts = t.facts := by
+  unfold State.addNode
+  split <;> rfl
+
+theorem canonical_self {f : String → String} : ∀ (path : SPath), (∀ y ∈ path.subscripts, f y = y) →
+    path.canonical f = path
+  | [], _ => rfl
+  | .field g :: rest, h => congrArg (SStep.field g :: ·) (canonical_self rest h)
+  | .payload u g :: rest, h => congrArg (SStep.payload u g :: ·) (canonical_self rest h)
+  | .index y :: rest, h => by
+    have h1 : f y = y := h y List.mem_cons_self
+    have h2 := canonical_self (f := f) rest fun z hz => h z (List.mem_cons_of_mem _ hz)
+    show SStep.index (f y) :: SPath.canonical rest f = _
+    rw [h1, h2]
+
+/-- A read of a version along a walked path. -/
+theorem readContent_of {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {ver : String}
+    {path : SPath} {V u : Owned} {r : Path} {ty ty' : σ.Ty} (hV : contentValue memo ver = some V)
+    (hty : tyOf ver = some ty) (hw : walkPath σ (contentIndex memo) V ty path = some (r, ty'))
+    (hu : V.at? r = some u) : readContent σ memo tyOf ver path = some (.owned u) := by
+  unfold readContent
+  cases path with
+  | nil =>
+    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at hw
+    obtain ⟨rfl, _⟩ := hw
+    simp only [Owned.at?, Option.some.injEq] at hu
+    subst hu
+    exact contentValue_some hV
+  | cons t rest => simp [hV, hty, hw, hu]
+
+theorem holdsRead_value {s : State σ} (hw : s.WellFormed = true) {v : SValuation} {ver : String} {p : SPath}
+    {n : SNode σ} (hn : n ∈ s.nodes) (hk : ∃ sv, n.kind = .val sv) (h : HoldsRead s ver p n) {w : Owned}
+    (hc : readContent σ (evalAll σ v s) s.tyOf ver p = some (.owned w))
+    (hr : inTypeRange σ (.owned w) n.ty = true) : Holds1 s v n.name w n.ty := by
+  obtain ⟨sv, hk⟩ := hk
+  rcases h with h | ⟨hp, m, hm, hname, hmk⟩
+  · refine holds1_of_node hw hn h ?_ hr
+    unfold nodeContent
+    rw [h]
+    exact hc
+  · subst hp
+    refine ⟨⟨n, hn, rfl, rfl, sv, hk⟩, ?_⟩
+    have h1 : contentIn (evalAll σ v s) ver = some (.owned w) := hc
+    rw [← hname, node_content hw v hm] at h1
+    unfold evalNode nodeContent at h1
+    rw [hmk] at h1
+    exact h1
+
+/-- What a name a read is given must be: new, or that of the same read. -/
+def ReadName (t : State σ) (name ver : String) (path : SPath) : Prop :=
+  (t.has name = false ∧ t.aliases.lookup name = none ∧ ∀ x, name ≠ entryVerName x) ∨
+    ∃ n ∈ t.nodes, n.name = name ∧ n.kind = .val (.read ver path)
+
+theorem ReadName.free {t : State σ} {name ver : String} {path : SPath} (h : ReadName t name ver path) :
+    NameFree t name := by
+  intro hh
+  rcases h with ⟨_, h⟩ | ⟨n, hn, rfl, _⟩
+  · exact h
+  · rw [has_of_mem hn] at hh
+    cases hh
+
+theorem alias_facts (t : State σ) (name x : String) : (t.alias name x).facts = t.facts := by
+  unfold State.alias
+  split <;> rfl
+
+theorem alias_nodes (t : State σ) (name x : String) : (t.alias name x).nodes = t.nodes := by
+  unfold State.alias
+  split <;> rfl
+
+/-- The value a read of a version names holds the version's content along the
+path, and the facts the read adds are of the type of a value with it. -/
+theorem readVer_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = true) {v : SValuation}
+    {name ver : String} {path : SPath} (hg : Grow (t.readVer name ver path) s) (hname : ReadName t name ver path)
+    (hver : t.has ver = true) (hpath : ∀ y ∈ path.subscripts, t.has y = true) {ty : σ.Ty}
+    (hty : (s.tyOf ver).bind (fun b => pathTy σ b path) = some ty) {w : Owned}
+    (hc : readContent σ (evalAll σ v s) s.tyOf ver path = some (.owned w))
+    (hr : inTypeRange σ (.owned w) ty = true) :
+    Holds1 s v ((t.readVer name ver path).canon name) w ty ∧
+      ∀ f ∈ (t.readVer name ver path).facts, f ∈ t.facts ∨ TypeFactOf s v f := by
+  have h0 : Grow t s := (grow_readVer hname.free ver path).trans hg
+  have hR := h0.readable hw
+  have hcp : path.canonical t.canon = path := canonical_self path fun y hy => h0.canon_self hw (hpath y hy)
+  have hty' : (t.tyOf ver).bind (fun b => pathTy σ b (path.canonical t.canon)) = some ty := by
+    rw [hcp, ← h0.tyOf hw hver]
+    exact hty
+  have older : ∀ x, olderRead t ver path ty = some x → ∃ n ∈ s.nodes, n.name = x ∧ n.ty = ty ∧
+      Holds1 s v x w ty := by
+    intro x hx
+    obtain ⟨n, hn, rfl, ht, hk, hread⟩ := olderRead_spec hl hR hx
+    subst ht
+    exact ⟨n, h0.mem n hn, rfl, rfl, holdsRead_value hw (h0.mem n hn) hk (holdsRead_sub h0.mem hread) hc hr⟩
+  have fact : ∀ {x : String}, Holds1 s v x w ty → ∀ f : Fact, f.stated ∈ typeFacts σ x ty → TypeFactOf s v f := by
+    rintro x ⟨⟨n, hn, rfl, rfl, hk⟩, hcx⟩ f hf
+    exact ⟨n, hn, hk, by rw [hcx]; rfl, hf⟩
+  rcases hname with ⟨hhas, hal, hne⟩ | ⟨n, hn, rfl, hk⟩
+  · obtain ⟨n, hn, hnn, hnt, hk, hread⟩ := readVer_found hl hR hhas hal hty'
+    rw [hcp] at hread
+    subst hnt
+    have hv : Holds1 s v n.name w n.ty := holdsRead_value hw (hg.mem n hn) hk (holdsRead_sub hg.mem hread) hc hr
+    rw [← hnn]
+    refine ⟨hv, fun f hf => ?_⟩
+    rcases (readVer_spec hl hR hhas hal hne ver path).facts f hf with h | ⟨n', hn', _, hname', hf'⟩
+    · exact Or.inl h
+    · have : n' = n := by
+        have h1 := node?_of_mem (wf_parts hw).1 (hg.mem _ hn')
+        have h2 := node?_of_mem (wf_parts hw).1 (hg.mem _ hn)
+        rw [hname', ← hnn, h2] at h1
+        exact (Option.some.inj h1).symm
+      subst this
+      exact Or.inr (fact hv f hf')
+  · have hmem := h0.mem n hn
+    have hnt : n.ty = ty := by
+      have hkinds : s.nodeKinds = true := by
+        have hw' := hw
+        unfold State.WellFormed at hw'
+        simp only [Bool.and_eq_true] at hw'
+        exact hw'.2.1.1.1
+      unfold State.nodeKinds at hkinds
+      rw [Bool.and_eq_true] at hkinds
+      have h1 := List.all_eq_true.1 hkinds.2 n hmem
+      rw [hk] at h1
+      simp only [Bool.and_eq_true] at h1
+      have h2 := h1.2
+      rw [hty] at h2
+      exact (hl.same_ty _ _ h2).symm
+    have hv : Holds1 s v n.name w ty := by
+      rw [← hnt] at hr ⊢
+      exact holdsRead_value hw hmem ⟨_, hk⟩ (Or.inl hk) hc hr
+    have hh : t.has n.name = true := has_of_mem hn
+    have hcan : (t.readVer n.name ver path).canon n.name = n.name :=
+      hg.canon_self hw ((grow_readVer (fun h => by rw [hh] at h; cases h) ver path).has hh)
+    rw [hcan]
+    refine ⟨hv, fun f hf => ?_⟩
+    rw [readVer_eq, hty'] at hf
+    dsimp only at hf
+    rw [hcp] at hf
+    cases ho : olderRead t ver path ty with
+    | none =>
+      rw [ho] at hf
+      dsimp only at hf
+      unfold State.addValue at hf
+      rw [ite_eq_left hh] at hf
+      exact Or.inl hf
+    | some x =>
+      rw [ho] at hf
+      dsimp only at hf
+      obtain ⟨n', hn', hname', _, hv'⟩ := older x ho
+      rcases addTypeFacts_mem _ _ _ _ hf with h | ⟨_, _, _, h⟩
+      · rw [alias_facts] at h
+        exact Or.inl h
+      · exact Or.inr (fact hv' f h)
 
 end StateProof
 end Kernel
