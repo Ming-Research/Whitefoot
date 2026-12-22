@@ -15,9 +15,10 @@ shapes (`BoundaryShaped`), which event typing keeps from event to event
 boundary's own holes).
 
 The statements here speak of one event boundary, so that the boundary
-induction can use them at every binding. `RowShapeStart` and `RowShapeStep`
-(#1637) are open; `RowFormedStep` (#1638) is proved in `RowFormedStep.lean` and
-`EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
+induction can use them at every binding. `RowShapeStep` is proved in
+`RowShape.lean`, which also proves `RowShapeStart` from
+`OpenStateShapedOnEntry`, still open; `RowFormedStep` (#1638) is proved in
+`RowFormedStep.lean` and `EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
 `rowFormedPlacesPresent_of_boundaries` checks that `RowFormedStep` and the
 boundary clauses give `RowFormedPlacesPresent`.
 -/
@@ -76,22 +77,37 @@ def BoundarySelected (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (p
 end Boundaries
 
 /-- The row's first boundary is shaped: the frame's agreement on entry gives
-the live bindings' and the reached entry targets' fits (`fitsIn`) and the
-open statement's binding's (`heldFits`); a begin stands alone in its node,
-which then has no statement open on entry. Item 1637 proves it. -/
+the live bindings' and the reached entry targets' fits (`fitsIn`), and
+`OpenStateShapedOnEntry` the open statement's state's, from which
+`RowShape.rowShapeStart_of_openState` proves it. -/
 def RowShapeStart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (s : Store) (prior : List RowEvent),
     d.boundary [] s prior → BoundaryShaped d [] s
 
+/-- On entry to a row the state of the statement open there has the shape of
+the type its binding declares, every part filled [SHARE-2, WIN-1]. The
+frame's agreement tells it only of a binding that is still a valid holder,
+and an ending statement's edge can invalidate it. `RowShapeStart` follows
+(`RowShape.rowShapeStart_of_openState`). -/
+def OpenStateShapedOnEntry : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : String) (t : Ty) (q : Place),
+    d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
+    d.b.openState d.j d.m.store d.f.act = some q →
+    holdsFitExcept d.R.tc d.m.store t q [] = true
+
 /-- An event keeps the boundary shaped: a value it writes is of its
-destination's declared type (`srcTyped`), and what a use reads there is of
+destination's declared type, since it is the value of a typed source or one
+the event reads (`srcTyped`, `evWrites`), and what a read there finds is of
 its place's shape, by the boundary's own clauses or a valid reference's
-selection [TYPE-5, SET-1, EXEC-2, OWN-17]. Item 1637 proves it. -/
+selection [TYPE-5, SET-1, EXEC-2, OWN-17]. A place the event writes under is
+no vacant slot by the boundary's occupancy (`BoundaryOccupied`)
+[WIN-1]. `RowShape.rowShapeStep` proves it. -/
 def RowShapeStep : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s s' : Store) (prior prior' : List RowEvent),
     d.node.evs = pre ++ e :: post → d.boundary pre s prior → d.boundary (pre ++ [e]) s' prior' →
-    BoundaryShaped d pre s → BoundarySelected d pre s prior → BoundaryShaped d (pre ++ [e]) s'
+    BoundaryShaped d pre s → BoundarySelected d pre s prior → RowOccupied.BoundaryOccupied d pre s →
+    BoundaryShaped d (pre ++ [e]) s'
 
 /-- Where the boundary before an event is shaped and its valid references
 selected, `RowFormedPlacesPresent`'s conclusion holds at each access of the
