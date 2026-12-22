@@ -1051,9 +1051,9 @@ impl Input<'_, '_> {
                     }
                 }
             }
-            CheckedNominalKind::Box { referent, .. } => {
+            CheckedNominalKind::Box { content, .. } => {
                 path.push(PlaceStep::Deref);
-                recursive |= self.collect_measured_paths(*referent, path, ancestors, found);
+                recursive |= self.collect_measured_paths(content.read(), path, ancestors, found);
                 path.pop();
             }
             // A shared object's state is reached only through an atomic
@@ -1075,7 +1075,7 @@ impl Input<'_, '_> {
                 (CheckedNominalKind::Struct { fields }, PlaceStep::Field(field)) => {
                     fields.get(*field as usize)?.ty
                 }
-                (CheckedNominalKind::Box { referent, .. }, PlaceStep::Deref) => *referent,
+                (CheckedNominalKind::Box { content, .. }, PlaceStep::Deref) => content.read(),
                 (CheckedNominalKind::Enum { variants }, PlaceStep::Payload { variant, field }) => {
                     variants
                         .iter()
@@ -1148,9 +1148,9 @@ impl Input<'_, '_> {
                     }
                 }
             }
-            CheckedNominalKind::Box { referent, .. } => {
+            CheckedNominalKind::Box { content, .. } => {
                 path.push(PlaceStep::Deref);
-                recursive |= self.collect_value_paths(*referent, path, ancestors, found);
+                recursive |= self.collect_value_paths(content.read(), path, ancestors, found);
                 path.pop();
             }
             // [SHARE-1] a handle reaches its object's state through no path:
@@ -1177,7 +1177,7 @@ impl Input<'_, '_> {
                 (CheckedNominalKind::Struct { fields }, PlaceStep::Field(field)) => {
                     fields.get(*field as usize)?.ty
                 }
-                (CheckedNominalKind::Box { referent, .. }, PlaceStep::Deref) => *referent,
+                (CheckedNominalKind::Box { content, .. }, PlaceStep::Deref) => content.read(),
                 (CheckedNominalKind::Enum { variants }, PlaceStep::Payload { variant, field }) => {
                     variants
                         .iter()
