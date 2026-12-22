@@ -498,11 +498,12 @@ def singleTarget (st : State σ) (x : String) : Option RefTarget :=
   | _ => none
 
 /-- Compare an index with a fixed argument or literal at its original
-value. A later binding with the same spelling does not match. -/
+value. A later binding with the same spelling does not match, and neither
+does a constant's name, at which an observation reads the constant. -/
 def positionMatches (st : State σ) (actual : String) (expected : Term) : Bool :=
   match st.node? (st.canon actual), expected with
   | some ⟨_, .val (.lit (.int _ _ i)), _⟩, .lit _ _ j => i == j
-  | some ⟨_, .val (.read v []), _⟩, .name x => v == entryVerName x
+  | some ⟨_, .val (.read v []), _⟩, .name x => v == entryVerName x && (σ.constant x).isNone
   | _, _ => false
 
 /-- The written steps needed to reach a selection. Keep the final
