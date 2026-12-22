@@ -167,33 +167,41 @@ of item 1103 (the boundaries and diagnostics of carried invariants), which waits
 
 ## Stage III: range clauses
 
-Stage III breaks 36 more green entries.
+Item 1664 lets the new checker decide a function with range clauses: a callee's range requirement at each call, the
+function's own range postcondition at each exit, a loop's range invariant at each header input, and the reads in the
+ranges of the function's own range requirement at its entry [REL-3, REL-4, REL-6]. The active verdict stays for a
+separation clause, an atomic statement's exits, a function formal's contract, a goal that is unanswered or not formed,
+and a type invariant with a range clause (item 1103).
 
-**25 callee range requirements at calls** (`draft RangeRequirement`, no checker record), for example
-`forall zero(k in 0_u64..1_u64): source^[i] == 0_u64`:
+Deciding these functions with no other change broke 36 green entries. What each came to:
 
-- `eff5-pos-contract-*-separate` (6, with `eff5-pos-contract-definition-measure-beside-element`);
-- `range1-pos-aggregate-*` (10), `range1-pos-equality-nongeneric`, `range1-pos-generic-instance`;
-- `range2-pos-bool-guard-implicit-else`;
-- `range3-pos-aggregate-projections-one-instance`;
-- `range3-pos-ok-routed-postcondition`, `range3-pos-routed-postcondition`, `range3-pos-result-list-postcondition`,
-  `range3-pos-postcondition-producer`;
-- `rel6-pos-atoms-within-the-ceiling`.
+| Entries | Outcome |
+| --- | --- |
+| 25 callee range requirements at calls: `eff5-pos-contract-*-separate` (6, with `eff5-pos-contract-definition-measure-beside-element`); `range1-pos-aggregate-*` (10), `range1-pos-equality-nongeneric`, `range1-pos-generic-instance`; `range2-pos-bool-guard-implicit-else`; `range3-pos-aggregate-projections-one-instance`, `range3-pos-ok-routed-postcondition`, `range3-pos-routed-postcondition`, `range3-pos-result-list-postcondition`, `range3-pos-postcondition-producer`; `rel6-pos-atoms-within-the-ceiling` | derived, target kept |
+| 8 call requirements: `range1-pos-payload-binder-box-content`, `range1-pos-variant-bool-operand`; `range2-pos-bool-guard-binding`, `-payload` and `-then`; `range2-pos-helper-append-affine-frame`, `-boundary` and `-frame` | derived, target kept |
+| `range2-neg-free-empty-requirement` | target corrected from OP-14 to REL-6: the `requires` of the declaration is the obligation's source, as item 1682 decided |
+| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | target corrected to reject PRF-1: the basis decides the invariant, so its certificate is redundant. `-one-object-without-certificate` is accepted, and `share2-pos-binding-named-only-in-inactive-range-use-needed-certificate` keeps the point where the certificate is needed |
+| `type11-neg-range-construction` | rejects, target kept |
 
-**8 call requirements:**
+Two more entries changed. `type11-neg-payload-binder-keeps-debt` was renamed `type11-pos-payload-binder-keeps-a-window-length`:
+its program is safe, and two controls reject. `range5-pos-children-fresh-values` rejects at [REL-6]: its loop invariant
+is a guarded range fact over a write one arm makes, which DER-1 step 4 does not derive, and its run target waits for item
+1749 (T2-TARGETS.md, group G).
 
-- `range1-pos-payload-binder-box-content`, `range1-pos-variant-bool-operand`;
-- `range2-pos-bool-guard-binding`, `-payload` and `-then`;
-- `range2-pos-helper-append-affine-frame`, `-boundary` and `-frame`.
+69 ready lines reached their targets and moved to the ledger, 65 of T2 and 4 of T3, `inv1-neg-false-target-with-range-fact`
+among them. The lines that wait, with the cause run 51168148600 printed:
 
-**3 others:** `range2-neg-free-empty-requirement` (wants OP-14, reaches REL-6),
-`share2-pos-binding-named-only-in-inactive-range-use-one-object` (reaches PRF-1) and `type11-neg-range-construction`.
+| Lines | Stopped by | Waits for |
+| --- | --- | --- |
+| T2 groups B, C, E and `rel1-pos-range-clause-bool-disequality`, `rel2-pos-a-routed-postcondition-reads-one-element`, `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | the active formation refuses the relation at MSR-3, RANGE-1, OP-17 or GRAM-5 before the new checker runs | the switch |
+| `inv1-pos-*-arena-invariant-*` (3), `inv1-neg-arena-invariant-step-names-no-first-value`, `inv1-neg-loop-range-invariant-name-before-loop`, `-after-loop` | the active front end refuses at INV-1 or TYPE-11 | the switch |
+| `range2-neg-call-formal-row-not-narrowed`, `range3-neg-unrelated-formal-index-write`, `-range-write`, and the three `fn4-*` lines of O434 | a function formal's contract: the active verdict stays, or RANGE-1 refuses the formal's clause | the switch |
+| `range2-neg-call-writes-element-length` | the domain of the read `rows^[0_u64].len` in a requirement with no range clause is not answered | item 1669 |
+| `type11-neg-range-writer-exit` | a type invariant with a range clause | item 1103 |
 
-It reaches 1 line, `inv1-neg-false-target-with-range-fact`.
-
-The callee's range requirement at a call needs its own record and a derivation of a `forall` goal from range facts.
-Today it is the draft-only goal `RangeRequirement` and decides nothing. Stage III is item 1664, which also takes O375,
-O406 and O5144.
+The checks behind it: O375's argument forms (a whole array, a slice, a slice of a slice, each named or formed in the
+argument) read the base's elements, since a read through a slice is a read of its base [REF-4]; each has a control that
+rejects.
 
 ## Witness programs
 
@@ -225,13 +233,13 @@ case.
 | --- | --- | --- |
 | #474 stand-ins, #484 counterexamples | stage I checks invariants and certificates on the real derivation. Of #484's type-invariant counterexamples, those stage II reaches are rejected; the C7 container ones are not reached | stages I and II above |
 | O373 | the "unsupported" stop is gone, and a const generic is a value, also where a type fixes a measure at it. The definedness of a read inside an invariant is not answered yet, so O373's index-4 case keeps the active OP-4 and waits as a ready line for item 1669 | witness table |
-| O375 | reproduces on the active checker. The new checker's verdict waits for stage III (item 1664) | witness table |
+| O375 | reproduces on the active checker. The new checker derives the callee's range requirement for each argument form, and the control of each rejects at REL-6 | stage III, `rel6-pos-range-requirement-through-*` |
 | O387 | 44 clauses counted. Precise effects could remove 7 (4 class A, 3 B-n); 37 need EFF-2 row truncation or the prelude's front rows. The class A clauses are redundant under both rule sets (trial below) | O387 table below |
 | O402 | (1) sums of entry lengths in postconditions: REL-2 admits them, the active formation refuses FN-9. (2) `requires p is Some`: REL-1 admits it, the active grammar refuses GRAM-2. (3) an element's field at a returned index: a one-element range states it, REL-2 admits its affine bound, the active grammar refuses GRAM-5. All three wait for the switch | witness table |
 | O403 | gone in the new checker | witness table |
-| O406 | the call site's per-element facts are callee range requirements, so this is stage III, item 1664 (`eff5-pos-contract-definition-measure-beside-element` fails there). Defines are substituted before formation [REL-1] | stage III |
+| O406 | gone in the new checker: the call site's per-element facts are the callee's range requirements, which are derived (`eff5-pos-contract-definition-measure-beside-element`). Defines are substituted before formation [REL-1] | stage III |
 | O5143 | the three certificates and `share2-pos-binding-named-only-in-use-step-one-object` are redundant; their targets change | stage I |
-| O5144 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` reaches PRF-1 at stage III. Whether the certificate is redundant at its one active instance is judged by item 1664 | stage III |
+| O5144 | the certificate of `share2-pos-binding-named-only-in-inactive-range-use-one-object` is redundant at its one active instance: the basis decides the invariant, so the target is reject PRF-1 | stage III |
 | O415 | REL-1 admits a value equality between two values of one non-integer type that has `==`: structs, enums and arrays of equality types [OP-16], and a type parameter at each concrete instance that has `==`, the symbolic instance taking it as an integer [REL-3]. The theory step reads such an equality as its parts' comparisons [DER-1]: a struct's field equalities, an enum's variant and its payload's, an array's elements'. A loop invariant compares with a copy taken before the loop, since `entry(...)` is only in postconditions [MSR-3]. No rule needs adding. The active formation refuses the form under Draft (FN-9), so its witnesses wait for the switch | witness table |
 | O420 | a requirement whose constants' partial sums reach 2^127 is judged exactly at a call, both ways. A merged coefficient beyond i128 makes the relation unformed (`relation/form.rs`, `Limit::BeyondI128`), and the function keeps the active verdict. REL-2 bounds no constant, so this is a remaining deviation, which item 1653 takes (O5505) | witness table, code reading |
 | O434 | REL-6 binds a function formal's contract [FN-4]. The active front end refuses the formal's range clause at RANGE-1, and the new checker stops at `Unsupported::FormalContract`. The three bindings wait for the switch | witness table |

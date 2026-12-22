@@ -36,7 +36,10 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-The 228 cases divide into four sets, which total 229: one id is in two. The ledger
+The 228 cases divide into four sets, which total 230: two ids are in two. The ledger
+entry of `range5-pos-children-fresh-values` holds the rejection the draft
+compiler reaches, [REL-6], and its ready line (section 5, group G) the case's
+own target, a run, which needs a derivation DER-1 does not give yet. The ledger
 entry of `range5-neg-nested-access-outer-element` holds the
 rejection the draft compiler reaches, since the draft front end still judges
 `apart` by the active rules, and its ready line (section 5, group F) holds the
@@ -48,13 +51,13 @@ and then replaces the entry. Every other id is in exactly one set:
 | Set | Cases | Where |
 | --- | --- | --- |
 | entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 187 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 16 | this record |
+| ready line in section 5, a target the draft compiler does not reach | 17 | this record |
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 25 | neither |
 
-`t2.jsonl` also holds 59 new cases whose verdict the draft compiler
-reaches, and section 5 holds 2 new cases whose verdict it does not:
-246 entries in the file and 18 ready lines in all. Item 1664, which let the new
+`t2.jsonl` also holds 60 new cases whose verdict the draft compiler
+reaches, and section 5 holds 3 new cases whose verdict it does not:
+247 entries in the file and 20 ready lines in all. Item 1664, which let the new
 checker decide a function with range clauses, moved 65 ready lines into the
 file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
 1682 decided for the `requires` of a prelude declaration. A one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
@@ -296,6 +299,7 @@ follows; each line's verdict and cause are those of run 51162630894.
 | C, verdict changes | 6 | the active formation refuses five at RANGE-1, and the active operation rule refuses `range2-neg-ordinary-variable-product` at [OP-17] | the switch |
 | E, new cases | 2 | the active formation refuses the guard's field read at RANGE-1 | the switch |
 | F, a certificate the new rules hold | 1 | the active front end judges `apart` | the wiring of C9 (the overlap permission) into the draft front end; its ledger entry is replaced, not added |
+| G, a derivation DER-1 does not give | 2 | an instance of a range fact whose guard no literal settles asserts nothing, and DER-1 step 4 does not try its cases | item 1749, which replaces the full case split of that step by bounded probing; its ledger entry is replaced, not added |
 
 ### Group A: reject at [REL-6] (4)
 
@@ -342,6 +346,24 @@ replaces it.
 
 ```jsonl
 {"id": "range5-neg-nested-access-outer-element", "target": {"kind": "accept"}, "rules": ["PAR-3", "OWN-7", "REL-1", "REL-3", "REL-2"], "class": "derivation-stronger", "why": "Two iterations write rows^[0].entries[i] and rows^[0].entries[j]: complete paths that differ in their last subscript [OWN-7], so the places are disjoint wherever i != j, and the one derivation proves PAR-3's obligation with no step, so the certificate holds. The active rule records only the outermost element, rows^[0], which both iterations reach, and rejects. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
+```
+
+### Group G: a derivation DER-1 does not give (2)
+
+A loop appends a fresh index in one arm of an `if`, and its invariant says that
+each element other than `absent` is below the binder. At the next input of the
+header the join of the two arms is undecided: refuting its old arm needs the
+entry fact's instance, whose guard is settled only within that arm, and a probe
+tries the theory step alone. Splitting on the guard proves it (run
+51168148868, a trial of that split), at a cost that multiplies with the number
+of such instances. The case's ledger entry holds the reached [REL-6] until item
+1749's probing gives the derivation.
+`der1-pos-a-guarded-range-fact-after-one-arm-writes`
+is the same gap in one call, a new case; its control is in the ledger.
+
+```jsonl
+{"id": "range5-pos-children-fresh-values", "target": {"kind": "run", "exit": 0}, "rules": ["REL-1", "REL-3", "DER-1", "PAR-3", "PAR-2"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict is the manifest's and the draft rules reach it. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-3 -> DER-1; RANGE-5 -> PAR-3; PAR-2 keeps its line (the iterations as PAR-1 members); the operation list is OP-17's."}
+{"id": "der1-pos-a-guarded-range-fact-after-one-arm-writes", "target": {"kind": "accept"}, "rules": ["REL-1", "REL-3", "REL-6", "DER-1", "STATE-3", "STATE-4"], "class": "new-case", "why": "Item 1664: a range fact guarded by `v^[k] != 9` holds before an `if` one arm of which writes 1. On the arm that writes, the written element is 1 and each other one is as before; on the other nothing changed, so the callee's requirement holds after the join [STATE-3, STATE-4]. The derivation needs the case where the fact's guard is settled within an arm [DER-1]."}
 ```
 
 ## 6. Pending lines (no target yet)
