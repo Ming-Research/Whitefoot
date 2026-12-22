@@ -61,23 +61,6 @@ def origins (sc : NameScope) : List (Nat × Nat) :=
 def parameters (sc : NameScope) : List (Position × Nat × Nat) :=
   (positions (header sc)).zip (origins sc)
 
-mutual
-/-- The part used for property lookup. It holds no function argument a
-nominal argument writes; instance identity is taken up to the same
-erasure (`Argument.erase`). -/
-def typePart : Argument → Option Ty
-  | .typeParam j => some (.param j)
-  | .int b s => some (.int b s)
-  | .float b => some (.float b)
-  | .unit => some .unit
-  | .nominal d xs => some (.named d (typeParts xs) (constants xs))
-  | _ => none
-
-def typeParts : List Argument → List Ty
-  | [] => []
-  | a :: xs => (typePart a).toList ++ typeParts xs
-end
-
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
 the point of the enclosing use keeps the two substitutions separate.

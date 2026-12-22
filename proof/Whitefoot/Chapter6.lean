@@ -22,26 +22,42 @@ open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW 
 
 /-- A const argument in part L13's prefix order. A literal or name has
 one token, a const parameter follows the `nt` type parameters in the
-numbering, and an operation precedes its two operands. -/
+numbering, and an operation precedes its two operands. A name and an
+operation start with `const `, which starts no type's spelling, so a token
+list tells a const argument from a type. -/
 def CArg.toTyRef (nt : Nat) : CArg → TyRef
   | .lit n => [.const n]
   | .param j => [.param (nt + j)]
-  | .named s => [.head s 0]
+  | .named s => [.head ("const " ++ s) 0]
   | .op o a b => .head ("const " ++ o) 2 :: CArg.toTyRef nt a ++ CArg.toTyRef nt b
 
 mutual
 /-- A type in part L13's prefix order: a primitive or a nominal by its
-spelling with its arguments, type arguments then const arguments, and a type
-parameter by its position. -/
+spelling with its arguments, type arguments, const arguments and then function
+arguments, and a type parameter by its position. -/
 def Ty.toTyRef (nt : Nat) : Ty → TyRef
   | .param k => [.param k]
   | .run p e => .head (if p then "Run" else "[]") 1 :: Ty.toTyRef nt e
-  | .named d ts cs => .head d.text (ts.length + cs.length) :: Ty.toTyRefList nt ts ++ cs.flatMap (CArg.toTyRef nt)
+  | .named d ts cs fs =>
+    .head d.text (ts.length + cs.length + fs.length) ::
+      (Ty.toTyRefList nt ts ++ (cs.flatMap (CArg.toTyRef nt) ++ FnTy.toTyRefList nt fs))
   | t => [.head t.text 0]
 
 def Ty.toTyRefList (nt : Nat) : List Ty → TyRef
   | [] => []
   | t :: ts => Ty.toTyRef nt t ++ Ty.toTyRefList nt ts
+
+/-- A function argument inside a type, in the same order: its function with
+the numbers of its arguments, then the arguments. -/
+def FnTy.toTyRef (nt : Nat) : FnTy → TyRef
+  | .param k => [.fnParam k]
+  | .fn r ts cs fs =>
+    .fn r (ts.length + cs.length) fs.length ::
+      (Ty.toTyRefList nt ts ++ (cs.flatMap (CArg.toTyRef nt) ++ FnTy.toTyRefList nt fs))
+
+def FnTy.toTyRefList (nt : Nat) : List FnTy → TyRef
+  | [] => []
+  | f :: fs => FnTy.toTyRef nt f ++ FnTy.toTyRefList nt fs
 end
 
 /-- Read one const argument in part L13's prefix order and return the
@@ -53,7 +69,7 @@ def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
     match tok with
     | .const n => some (.lit n, rest)
     | .param k => some (.param (k - nt), rest)
-    | .head h 0 => some (.named h, rest)
+    | .head h 0 => if h.startsWith "const " then some (.named (String.ofList (h.toList.drop 6)), rest) else none
     | .head h 2 =>
       if h.startsWith "const " then
         (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
@@ -61,26 +77,54 @@ def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
       else none
     | _ => none
 
-/-- One argument of a nominal's list, after those before it: at the first
-`nT` positions a type, read by `readTy`, and after them a const argument,
-read whole by `CArg.ofTyRef` with `fuel`. -/
-def Ty.readArg (nt nT fuel : Nat) (readTy : TyRef → Option (Ty × TyRef))
-    (acc : Option (List Ty × List CArg × TyRef)) (j : Nat) : Option (List Ty × List CArg × TyRef) :=
-  acc.bind fun (ts, cs, r) =>
-    if j < nT then (readTy r).map fun (t, r') => (ts ++ [t], cs, r')
-    else (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs ++ [c], r')
+/-- Whether a token starts a const argument (`CArg.toTyRef`) and not a type. -/
+def constToken (nt : Nat) : TyTok → Bool
+  | .const _ => true
+  | .param k => decide (nt ≤ k)
+  | .head h _ => h.startsWith "const "
+  | _ => false
 
+/-- One argument of a nominal's list, after those before it: at the first
+`nT` positions a type, read by `readTy`, at the next `nC` a const argument,
+read whole by `CArg.ofTyRef` with `fuel`, and after them a function argument,
+read by `readFn`. -/
+def Ty.readArg (nt nT nC fuel : Nat) (readTy : TyRef → Option (Ty × TyRef)) (readFn : TyRef → Option (FnTy × TyRef))
+    (acc : Option (List Ty × List CArg × List FnTy × TyRef)) (j : Nat) :
+    Option (List Ty × List CArg × List FnTy × TyRef) :=
+  acc.bind fun (ts, cs, fs, r) =>
+    if j < nT then (readTy r).map fun (t, r') => (ts ++ [t], cs, fs, r')
+    else if j < nT + nC then (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs ++ [c], fs, r')
+    else (readFn r).map fun (f, r') => (ts, cs, fs ++ [f], r')
+
+/-- One type or const argument of a function argument's list, as its first
+token tells (`constToken`). -/
+def FnTy.readArg (nt fuel : Nat) (readTy : TyRef → Option (Ty × TyRef))
+    (acc : Option (List Ty × List CArg × TyRef)) (_ : Nat) : Option (List Ty × List CArg × TyRef) :=
+  acc.bind fun (ts, cs, r) =>
+    if (r.head?.map (constToken nt)).getD false then
+      (CArg.ofTyRef nt fuel r).map fun (c, r') => (ts, cs ++ [c], r')
+    else (readTy r).map fun (t, r') => (ts ++ [t], cs, r')
+
+/-- One function argument of a list, after those before it. -/
+def FnTy.readNext (readFn : TyRef → Option (FnTy × TyRef)) (acc : Option (List FnTy × TyRef)) (_ : Nat) :
+    Option (List FnTy × TyRef) :=
+  acc.bind fun (fs, r) => (readFn r).map fun (f, r') => (fs ++ [f], r')
+
+mutual
 /-- A type from part L13's prefix order, with the tokens after it: each head
 read as a primitive, a run, or the nominal of that spelling in the
-inventory, whose type parameters take its first arguments and its const
-parameters the rest, each a whole const argument (`Ty.readArg`). -/
+inventory, whose type parameters take its first arguments, its function
+parameters its last and its const parameters those between, each read whole
+(`Ty.readArg`). A storage shape written without its capacity has fewer
+arguments, so the function arguments are counted from the end. -/
 def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × TyRef)
   | 0, _ => none
   | _ + 1, [] => none
   | fuel + 1, tok :: rest =>
     match tok with
     | .param k => some (.param k, rest)
-    | .const n => some (.named (.prelude s!"#{n}") [] [], rest)
+    | .const n => some (.named (.prelude s!"#{n}") [] [] [], rest)
+    | .fnParam _ | .fn .. => none
     | .head h a =>
       match primTy h with
       | some t => some (t, rest)
@@ -91,8 +135,25 @@ def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × Ty
           match inv.decls.find? (·.1.text == h) with
           | none => none
           | some (d, decl) =>
-            ((List.range a).foldl (Ty.readArg nt decl.tparams.length fuel (fun r => Ty.ofTyRef inv nt fuel r))
-              (some ([], [], rest))).map fun (ts, cs, r) => (.named d ts cs, r)
+            ((List.range a).foldl
+              (Ty.readArg nt decl.tparams.length (a - decl.tparams.length - decl.fparams) fuel
+                (fun r => Ty.ofTyRef inv nt fuel r) (fun r => FnTy.ofTyRef inv nt fuel r))
+              (some ([], [], [], rest))).map fun (ts, cs, fs, r) => (.named d ts cs fs, r)
+
+/-- A function argument inside a type, with the tokens after it. -/
+def FnTy.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (FnTy × TyRef)
+  | 0, _ => none
+  | _ + 1, [] => none
+  | fuel + 1, tok :: rest =>
+    match tok with
+    | .fnParam k => some (.param k, rest)
+    | .fn r tys fns =>
+      ((List.range tys).foldl (FnTy.readArg nt fuel (fun r => Ty.ofTyRef inv nt fuel r))
+        (some ([], [], rest))).bind fun (ts, cs, r1) =>
+          ((List.range fns).foldl (FnTy.readNext (fun r => FnTy.ofTyRef inv nt fuel r)) (some ([], r1))).map
+            fun (fs, r2) => (.fn r ts cs fs, r2)
+    | _ => none
+end
 
 /-- What a reader gives when it reads its whole input: none when tokens are
 left after what it read. -/
@@ -108,6 +169,12 @@ its position. -/
 def instanceArgs (inv : Inventory) (nt : Nat) (tys : List TyRef) : Option (List Ty × List CArg) :=
   ((tys.take nt).mapM fun r => readWhole (Ty.ofTyRef inv 0 (r.length + 1) r)).bind fun σ =>
     ((tys.drop nt).mapM fun r => readWhole (CArg.ofTyRef 0 (r.length + 1) r)).map fun ρ => (σ, ρ)
+
+/-- An instance's function actuals read back as a type holds them. An
+instance's own key holds each as an instance, whose tokens `Inst.toTyRef`
+gives. -/
+def instanceFns (inv : Inventory) (fns : List Inst) : Option (List FnTy) :=
+  fns.mapM fun i => readWhole (FnTy.ofTyRef inv 0 (i.toTyRef.length + 1) i.toTyRef)
 
 /-! ## TYPE-9, MSR-1 and CONST-2 over the view -/
 
@@ -368,7 +435,7 @@ def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Nat × Locate
     | none => []
     | some (_, isc) =>
       let xs := forwardedArgs sc i g
-      let rename := Ty.subst (XArg.types xs) (XArg.consts xs)
+      let rename := Ty.subst (XArg.types xs) (XArg.consts xs) (XArg.formals xs)
       (rawExchanges isc (sub ∘ rename)).map fun (_, _, q) => (i, q)
 
 def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
@@ -384,11 +451,12 @@ def headerQuestions (qs : List LocatedQuestion) (raw : List (Option Nat × Locat
   let ordered := (members ++ formals).mergeSort fun a b => decide (a.1 ≤ b.1)
   ordered.map Prod.snd ++ inSourceOrder (qs ++ other)
 
-/-- Field types lose their function arguments during elaboration. Read
-the exchanges from the declaration and substitute the same type and
-const arguments as for the stored fields [FN-2, TYPE-9]. -/
-def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) : List LocatedQuestion :=
-  let sub := Ty.subst σ ρ
+/-- Read the exchanges a field type's function arguments write from the
+declaration, and substitute the same arguments as for the stored fields
+[FN-2, TYPE-9]. -/
+def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    List LocatedQuestion :=
+  let sub := Ty.subst σ ρ φ
   let fields := sc.d.fields.map fun f =>
     let t := sub (elabTy! sc none f.ty)
     let s := if f.payload then ValuePlace.payloadField else .field
@@ -398,10 +466,10 @@ def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) :
 /-- Interleave raw function arguments with the types enclosing them
 before the body, then with the expressions of each statement. References
 take no place, but their written types can still contain an exchange. -/
-def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
+def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg × List FnTy))
     (fields : List LocatedQuestion) : List LocatedQuestion :=
   let d := cx.sc.d
-  let sub := match args with | some (σ, ρ) => Ty.subst σ ρ | none => id
+  let sub := match args with | some (σ, ρ, φ) => Ty.subst σ ρ φ | none => id
   let at_ := if args.isSome then Type9At.targ else .type
   let ask (t : Ty) (s : ValuePlace) (site : Site) : List LocatedQuestion :=
     match t with
@@ -436,7 +504,7 @@ def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg))
 
 /-- Signature and body placements for a function inspection. Nominal
 fields have their own inspection at an instance. -/
-def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg)) : List LocatedQuestion :=
+def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg × List FnTy)) : List LocatedQuestion :=
   declarationQuestions cx args []
 
 def type9Questions (sc : NameScope) (cx : TCtx) : List LocatedQuestion :=
@@ -453,7 +521,7 @@ def placementReports (inv : Inventory) (qs : List LocatedQuestion) : List Reject
 
 /-- A const declaration has no function parameters. Every written function
 argument must name a target and its own arguments must expand. Walk the
-tokens before projection, since even a nested nominal erases its functions.
+tokens, since a function argument can stand inside any nested nominal.
 FN-3 reports any lookup failures separately at the written occurrences. -/
 def initializerFunctionsResolved (sc : NameScope) (args : List TyW) : Bool :=
   (L3.rawIn none sc.d.site args.flatten).all fun (pt, site, q, n, a, rest) =>
@@ -461,15 +529,16 @@ def initializerFunctionsResolved (sc : NameScope) (args : List TyW) : Bool :=
       ((fnArgumentItems n a rest).bind fun x => (expandArgs sc pt site x.2.1).1).isSome
 
 /-- CONST-2 uses the same lookup as a construction in a statement.
-The value carries the nominal projection. TYPE-5 separately judges the
+The value carries the constructed type. TYPE-5 separately judges the
 complete list, including function positions, at the occurrence's site. -/
 def initializerHead (sc : NameScope) (q : Modules.Path) (args : List TyW) (member : Option String) :
     Option (Ty × Option String) :=
   match typeCallee sc none q member sc.d.site with
   | .ok (some (.construct id variant)) =>
     if initializerFunctionsResolved sc args then
-      (expandArgs sc none sc.d.site args).1.map fun xs =>
-        (.named id (XArg.types xs) (XArg.consts xs), variant)
+      (expandArgs sc none sc.d.site args).1.bind fun xs =>
+        (writtenFns sc none sc.d.site args).map fun φ =>
+          (.named id (XArg.types xs) (XArg.consts xs) φ, variant)
     else none
   | _ => none
 
@@ -1002,11 +1071,11 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (typed : Program
   | none => []
   | some sc =>
     let inv := Inventory.ofProgram pr l3 p
-    match instanceArgs inv (typeBinders sc.d.header.generics).length i.tys with
-    | none => []
-    | some (σ, ρ) =>
+    match instanceArgs inv (typeBinders sc.d.header.generics).length i.tys, instanceFns inv i.fns with
+    | some (σ, ρ), some φ =>
       L3.constQuestions sc ρ ++
-        placementReports inv (functionQuestions (typeDecl sc inv).2 (some (σ, ρ)))
+        placementReports inv (functionQuestions (typeDecl sc inv).2 (some (σ, ρ, φ)))
+    | _, _ => []
 
 /-! ## The view fields typing fills -/
 

@@ -301,6 +301,13 @@ structure FieldView where
 /-- Whether a field is a payload field of a variant. -/
 def FieldView.payload (f : FieldView) : Bool := f.variant.isSome
 
+/-- A declaration's identity: its module and its name, or a prelude
+declaration's name. -/
+inductive DeclRef where
+  | decl (m : ModId) (name : String)
+  | prel (name : String)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A part of a type as typing gives it: a type parameter of the enclosing
 function, by position, or a type former, named by its identity, with how many
 arguments follow it in prefix order. -/
@@ -310,6 +317,14 @@ inductive TyTok where
   /-- A const argument's value, which a const parameter's position takes in
   an instance as a type parameter's position takes a type. -/
   | const (n : Nat)
+  /-- A function argument inside a nominal type that is a function parameter
+  of the enclosing declaration, counted among its function parameters alone. -/
+  | fnParam (k : Nat)
+  /-- A function argument inside a nominal type: a function, how many type and
+  const arguments follow it, its types first, and how many function arguments
+  follow those. A declaration's identity stands here rather than its text, so
+  no other head can equal it. -/
+  | fn (r : DeclRef) (tys fns : Nat)
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A type in prefix order. The type `Box<T>` written in a function with one
@@ -318,13 +333,6 @@ parameters are numbered in one sequence, its type parameters first and then
 its const parameters, so an instance's actuals are its type arguments and
 then its const arguments. -/
 abbrev TyRef := List TyTok
-
-/-- A declaration's identity: its module and its name, or a prelude
-declaration's name. -/
-inductive DeclRef where
-  | decl (m : ModId) (name : String)
-  | prel (name : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A function-kind argument: a function-kind formal of the enclosing
 function, by position; or a function with its type arguments, type then

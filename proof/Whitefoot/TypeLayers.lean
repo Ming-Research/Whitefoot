@@ -20,18 +20,50 @@ inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop wher
   | refl (x : α) : Walk step x x
   | next (x y z : α) : step x y → Walk step y z → Walk step x z
 
-/-- Structural induction with one hypothesis per type argument. -/
+private theorem inList {α : Type} {P : α → Prop} (a : α) (l : List α) (ha : P a)
+    (hl : ∀ x ∈ l, P x) : ∀ x ∈ a :: l, P x :=
+  fun _ h => (List.mem_cons.mp h).elim (fun e => e.symm ▸ ha) (hl _)
+
+/-- Structural induction with one hypothesis per type argument and none for a
+function argument. -/
 theorem tyInduction {P : Ty → Prop}
     (int : ∀ b s, P (.int b s)) (float : ∀ b, P (.float b)) (unit : P .unit)
-    (named : ∀ d ts cs, (∀ t ∈ ts, P t) → P (.named d ts cs))
+    (named : ∀ d ts cs fs, (∀ t ∈ ts, P t) → P (.named d ts cs fs))
     (param : ∀ j, P (.param j)) (run : ∀ b t, P t → P (.run b t)) (t : Ty) : P t :=
-  @Ty.rec P (fun ts => ∀ x ∈ ts, P x) int float unit named param run
-    (fun _ h => nomatch h)
-    (fun _ _ ih rest y h => (List.mem_cons.mp h).elim (fun e => e.symm ▸ ih) (rest y)) t
+  @Ty.rec P (fun _ => True) (fun ts => ∀ x ∈ ts, P x) (fun _ => True) int float unit
+    (fun d ts cs fs ih _ => named d ts cs fs ih) param run
+    (fun _ => trivial) (fun _ _ _ _ _ _ => trivial)
+    (fun _ h => nomatch h) (fun a l => inList a l)
+    trivial (fun _ _ _ _ => trivial) t
 
-theorem substList_eq_map (σ : List Ty) (ρ : List CArg) (ts : List Ty) :
-    Ty.substList σ ρ ts = ts.map (Ty.subst σ ρ) := by
+/-- Structural induction over types and the function arguments inside them. -/
+theorem tyFnInduction {P : Ty → Prop} {Q : FnTy → Prop}
+    (int : ∀ b s, P (.int b s)) (float : ∀ b, P (.float b)) (unit : P .unit)
+    (named : ∀ d ts cs fs, (∀ t ∈ ts, P t) → (∀ f ∈ fs, Q f) → P (.named d ts cs fs))
+    (param : ∀ j, P (.param j)) (run : ∀ b t, P t → P (.run b t))
+    (fnParam : ∀ j, Q (.param j))
+    (fn : ∀ r ts cs fs, (∀ t ∈ ts, P t) → (∀ f ∈ fs, Q f) → Q (.fn r ts cs fs)) :
+    (∀ t, P t) ∧ ∀ f, Q f :=
+  ⟨fun t => @Ty.rec P Q (fun ts => ∀ x ∈ ts, P x) (fun fs => ∀ x ∈ fs, Q x) int float unit
+      named param run fnParam fn (fun _ h => nomatch h) (fun a l => inList a l)
+      (fun _ h => nomatch h) (fun a l => inList a l) t,
+   fun f => @FnTy.rec P Q (fun ts => ∀ x ∈ ts, P x) (fun fs => ∀ x ∈ fs, Q x) int float unit
+      named param run fnParam fn (fun _ h => nomatch h) (fun a l => inList a l)
+      (fun _ h => nomatch h) (fun a l => inList a l) f⟩
+
+theorem substList_eq_map (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (ts : List Ty) :
+    Ty.substList σ ρ φ ts = ts.map (Ty.subst σ ρ φ) := by
   induction ts <;> simp [Ty.substList, *]
+
+theorem fnSubstList_eq_map (σ : List Ty) (ρ : List CArg) (φ : List FnTy) (fs : List FnTy) :
+    FnTy.substList σ ρ φ fs = fs.map (FnTy.subst σ ρ φ) := by
+  induction fs <;> simp [FnTy.substList, *]
+
+theorem closedList_eq (ts : List Ty) : Ty.closedList ts = ts.all Ty.closed := by
+  induction ts <;> simp [Ty.closedList, *]
+
+theorem fnClosedList_eq (fs : List FnTy) : FnTy.closedList fs = fs.all FnTy.closed := by
+  induction fs <;> simp [FnTy.closedList, *]
 
 theorem withArgsList_eq (ts : List Ty) :
     Ty.withArgsList ts = ts.flatMap Ty.withArgs := by
@@ -158,10 +190,37 @@ end Rank
 
 end GeneratedProof
 
+/-- No substitution changes a closed type or a closed function argument. -/
+theorem closed_substs (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    (∀ t : Ty, t.closed = true → t.subst σ ρ φ = t.subst [] [] []) ∧
+    ∀ f : FnTy, f.closed = true → f.subst σ ρ φ = f.subst [] [] [] := by
+  apply tyFnInduction
+  case int | float | unit => intros; rfl
+  case param => intro _ h; simp [Ty.closed] at h
+  case fnParam => intro _ h; simp [FnTy.closed] at h
+  case run =>
+    intro b t ih h
+    rw [Ty.closed] at h
+    rw [Ty.subst, Ty.subst, ih h]
+  case named =>
+    intro d ts cs fs iht ihf h
+    simp only [Ty.closed, closedList_eq, fnClosedList_eq, Bool.and_eq_true, List.all_eq_true] at h
+    simp only [Ty.subst, substList_eq_map, fnSubstList_eq_map]
+    rw [List.map_congr_left fun t ht => iht t ht (h.1.1 t ht),
+      List.map_congr_left fun c hc => GeneratedProof.const_closed ρ c (h.1.2 c hc),
+      List.map_congr_left fun f hf => ihf f hf (h.2 f hf)]
+  case fn =>
+    intro r ts cs fs iht ihf h
+    simp only [FnTy.closed, closedList_eq, fnClosedList_eq, Bool.and_eq_true, List.all_eq_true] at h
+    simp only [FnTy.subst, substList_eq_map, fnSubstList_eq_map]
+    rw [List.map_congr_left fun t ht => iht t ht (h.1.1 t ht),
+      List.map_congr_left fun c hc => GeneratedProof.const_closed ρ c (h.1.2 c hc),
+      List.map_congr_left fun f hf => ihf f hf (h.2 f hf)]
+
 mutual
 theorem same_type (t : Ty) : t.beq t = true := by
   cases t with
-  | named id ts cs => simp [Ty.beq, same_types ts]
+  | named id ts cs fs => simp [Ty.beq, same_types ts, same_functions fs]
   | run p e => simp [Ty.beq, same_type e]
   | _ => simp [Ty.beq]
 
@@ -169,6 +228,16 @@ theorem same_types (ts : List Ty) : Ty.beqList ts ts = true := by
   cases ts with
   | nil => rfl
   | cons t ts => simp [Ty.beqList, same_type t, same_types ts]
+
+theorem same_function (f : FnTy) : f.beq f = true := by
+  cases f with
+  | param => simp [FnTy.beq]
+  | fn r ts cs fs => simp [FnTy.beq, same_types ts, same_functions fs]
+
+theorem same_functions (fs : List FnTy) : FnTy.beqList fs fs = true := by
+  cases fs with
+  | nil => rfl
+  | cons f fs => simp [FnTy.beqList, same_function f, same_functions fs]
 end
 
 end Kernel.L3

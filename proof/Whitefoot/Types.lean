@@ -4,8 +4,8 @@ import Whitefoot.Modules.View
 # Types and declarations (part L3)
 
 The types of chapter 6 of the draft and the declarations they name. A type is
-a primitive, a nominal type named by its declaration with its type and const
-arguments, a type parameter, or the referent of a reference kind, the run a
+a primitive, a nominal type named by its declaration with its type, const and
+function arguments, a type parameter, or the referent of a reference kind, the run a
 `&[T]` or a `&Run<T>` names. Every nominal type, a program's own, a prelude
 opaque struct such as `Box` or a host module's opaque struct such as
 `std::time::Clock`, is `Ty.named` of its declaration, so a rule reads its
@@ -89,21 +89,34 @@ inductive CArg where
   | op (o : String) (a b : CArg)
   deriving DecidableEq, Repr
 
+mutual
 /-- A type. `int bits signed` and `float bits` are the primitives of 8 to 64
-bits; `named d targs cargs` is a nominal type at its type and const arguments,
-a storage shape written without its const argument being the form whose
-capacity its construction gives it; `param k` is the `k`-th type parameter of
+bits; `named d targs cargs fargs` is a nominal type at its type, const and
+function arguments [FN-2], a storage shape written without its const argument
+being the form whose capacity its construction gives it; `param k` is the `k`-th type parameter of
 the enclosing declaration; `run paged elem` is the run a `&[T]` (`paged =
 false`) or a `&Run<T>` names, which no value has: it is only the referent of a
-reference [TYPE-8]. -/
+reference [TYPE-8].
+
+The three lists keep the order of their own kind. The order between kinds is
+the declaration's header, so it is no part of the type. -/
 inductive Ty where
   | int (bits : Nat) (signed : Bool)
   | float (bits : Nat)
   | unit
-  | named (d : DeclId) (targs : List Ty) (cargs : List CArg)
+  | named (d : DeclId) (targs : List Ty) (cargs : List CArg) (fargs : List FnTy)
   | param (k : Nat)
   | run (paged : Bool) (elem : Ty)
   deriving Repr, Inhabited
+
+/-- A function argument inside a nominal type: the `k`-th function parameter
+of the enclosing declaration, or a function with its own complete type, const
+and function arguments [FN-3]. -/
+inductive FnTy where
+  | param (k : Nat)
+  | fn (r : Modules.DeclRef) (targs : List Ty) (cargs : List CArg) (fargs : List FnTy)
+  deriving Repr, Inhabited
+end
 
 mutual
 /-- Whether two types are the same type, constructor by constructor. Lean's
@@ -113,7 +126,8 @@ def Ty.beq : Ty → Ty → Bool
   | .int b s, .int b' s' => b == b' && s == s'
   | .float b, .float b' => b == b'
   | .unit, .unit => true
-  | .named d ts cs, .named d' ts' cs' => d == d' && Ty.beqList ts ts' && cs == cs'
+  | .named d ts cs fs, .named d' ts' cs' fs' =>
+    d == d' && Ty.beqList ts ts' && cs == cs' && FnTy.beqList fs fs'
   | .param k, .param k' => k == k'
   | .run p e, .run p' e' => p == p' && Ty.beq e e'
   | _, _ => false
@@ -123,9 +137,23 @@ def Ty.beqList : List Ty → List Ty → Bool
   | [], [] => true
   | t :: ts, u :: us => Ty.beq t u && Ty.beqList ts us
   | _, _ => false
+
+/-- Whether two function arguments are the same function at the same
+arguments, or the same parameter. -/
+def FnTy.beq : FnTy → FnTy → Bool
+  | .param k, .param k' => k == k'
+  | .fn r ts cs fs, .fn r' ts' cs' fs' =>
+    r == r' && Ty.beqList ts ts' && cs == cs' && FnTy.beqList fs fs'
+  | _, _ => false
+
+def FnTy.beqList : List FnTy → List FnTy → Bool
+  | [], [] => true
+  | f :: fs, g :: gs => FnTy.beq f g && FnTy.beqList fs gs
+  | _, _ => false
 end
 
 instance : BEq Ty := ⟨Ty.beq⟩
+instance : BEq FnTy := ⟨FnTy.beq⟩
 
 /-- A field of a struct or a payload field of a variant. -/
 structure Field where
@@ -155,6 +183,8 @@ structure Decl where
   modifier : Modifier := .none
   tparams : List Bound := []
   cparams : Nat := 0
+  /-- The number of its function parameters after FN-3's expansion. -/
+  fparams : Nat := 0
   fields : List Field := []
   variants : List Variant := []
   changes : Bool := false
@@ -210,26 +240,40 @@ def text : CArg → String
 end CArg
 
 mutual
-/-- A type with the enclosing declaration's type parameters replaced by `σ`
-and its const parameters by `ρ`: a type read at a form's arguments. -/
-def Ty.subst (σ : List Ty) (ρ : List CArg) : Ty → Ty
+/-- A type with the enclosing declaration's type parameters replaced by `σ`,
+its const parameters by `ρ` and its function parameters by `φ`: a type read
+at a form's arguments. -/
+def Ty.subst (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : Ty → Ty
   | .param k => σ.getD k (.param k)
-  | .named d ts cs => .named d (Ty.substList σ ρ ts) (cs.map (CArg.subst ρ))
-  | .run p e => .run p (Ty.subst σ ρ e)
+  | .named d ts cs fs =>
+    .named d (Ty.substList σ ρ φ ts) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ fs)
+  | .run p e => .run p (Ty.subst σ ρ φ e)
   | .int b s => .int b s
   | .float b => .float b
   | .unit => .unit
 
 /-- `Ty.subst` over a list. -/
-def Ty.substList (σ : List Ty) (ρ : List CArg) : List Ty → List Ty
+def Ty.substList (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : List Ty → List Ty
   | [] => []
-  | t :: ts => Ty.subst σ ρ t :: Ty.substList σ ρ ts
+  | t :: ts => Ty.subst σ ρ φ t :: Ty.substList σ ρ φ ts
+
+/-- The same substitution inside a function argument. -/
+def FnTy.subst (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : FnTy → FnTy
+  | .param k => φ.getD k (.param k)
+  | .fn r ts cs fs =>
+    .fn r (Ty.substList σ ρ φ ts) (cs.map (CArg.subst ρ)) (FnTy.substList σ ρ φ fs)
+
+/-- `FnTy.subst` over a list. -/
+def FnTy.substList (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : List FnTy → List FnTy
+  | [] => []
+  | f :: fs => FnTy.subst σ ρ φ f :: FnTy.substList σ ρ φ fs
 end
 
 mutual
-/-- The nesting depth of a type. -/
+/-- The nesting depth of a type's own type arguments. A function argument
+has no part a value of the type holds, so it adds no depth. -/
 def Ty.depth : Ty → Nat
-  | .named _ ts _ => Ty.depthList ts + 1
+  | .named _ ts _ _ => Ty.depthList ts + 1
   | .run _ e => Ty.depth e + 1
   | _ => 1
 
@@ -240,10 +284,11 @@ def Ty.depthList : List Ty → Nat
 end
 
 mutual
-/-- Each nominal type a type names, at any depth, with its numbers of type and
-const arguments. -/
+/-- Each nominal type a type names, at any depth of its type arguments, with
+its numbers of type and const arguments. A nominal written inside a function
+argument is judged at its own written use. -/
 def Ty.namedIn : Ty → List (DeclId × Nat × Nat)
-  | .named d ts cs => (d, ts.length, cs.length) :: Ty.namedInList ts
+  | .named d ts cs _ => (d, ts.length, cs.length) :: Ty.namedInList ts
   | .run _ e => Ty.namedIn e
   | _ => []
 
@@ -254,10 +299,10 @@ def Ty.namedInList : List Ty → List (DeclId × Nat × Nat)
 end
 
 mutual
-/-- The type parameters a type names, at any depth. -/
+/-- The type parameters a type names, at any depth of its type arguments. -/
 def Ty.paramsIn : Ty → List Nat
   | .param k => [k]
-  | .named _ ts _ => Ty.paramsInList ts
+  | .named _ ts _ _ => Ty.paramsInList ts
   | .run _ e => Ty.paramsIn e
   | _ => []
 
@@ -280,7 +325,7 @@ def find? (inv : Inventory) (d : DeclId) : Option Decl :=
 
 /-- The declaration a nominal type names. -/
 def declOf (inv : Inventory) : Ty → Option Decl
-  | .named d _ _ => inv.find? d
+  | .named d _ _ _ => inv.find? d
   | _ => none
 
 /-- The modifier of the declaration a type names; `none` for a type that names
@@ -318,9 +363,10 @@ def Ty.u64 : Ty := .int 64 false
 /-- `u8`. -/
 def Ty.u8 : Ty := .int 8 false
 
-/-- A prelude type at its type arguments, written without const arguments. -/
+/-- A prelude type at its type arguments, written without const arguments. No
+prelude nominal has a function parameter [PRE-1]. -/
 def Ty.prelude (name : String) (targs : List Ty := []) (cargs : List CArg := []) : Ty :=
-  .named (.prelude name) targs cargs
+  .named (.prelude name) targs cargs []
 
 /-- The prelude's `Bool`. -/
 def Ty.bool : Ty := Ty.prelude "Bool"
@@ -412,10 +458,10 @@ def decls : List (DeclId × Decl) :=
     (.host "std::time::Instant", { isOpaque := true, fields := [{ name := "ticks", ty := Ty.u64 }] }),
     (.host "std::time::CancelSource",
       { isOpaque := true,
-        fields := [{ name := "state", ty := Ty.prelude "Shared" [.named (.host "std::time::CancelState") [] []] }] }),
+        fields := [{ name := "state", ty := Ty.prelude "Shared" [.named (.host "std::time::CancelState") [] [] []] }] }),
     (.host "std::time::CancelWatch",
       { isOpaque := true,
-        fields := [{ name := "state", ty := Ty.prelude "SharedRead" [.named (.host "std::time::CancelState") [] []] }] }),
+        fields := [{ name := "state", ty := Ty.prelude "SharedRead" [.named (.host "std::time::CancelState") [] [] []] }] }),
     (.host "std::time::CancelState", { isOpaque := true, fields := [{ name := "fired", ty := Ty.bool }] }),
     (.host "std::io::HandleFactory", handle .nocopy true),
     (.host "std::io::OutputStream", handle .nocopy),
