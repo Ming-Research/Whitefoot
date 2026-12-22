@@ -75,7 +75,7 @@ private theorem split_run {α β : Type} {m m' : Memo}
   | ok pair => rw [h] at ok; exact ⟨pair.1, pair.2, rfl, ok⟩
 
 abbrev scan (sc : NameScope) (pt : Point) (site : Site) (inside : Bool) :=
-  elabItems (read (stable sc)) sc pt site inside
+  shapeItems (read (stable sc)) sc pt site inside
 
 structure Parsed (sc : NameScope) (pt : Point) (site : Site) (inside : Bool)
     (n : Nat) (ts : TyW) (xs : List TArg) (rest : TyW) : Prop where
@@ -125,7 +125,7 @@ theorem continues {m m' : Memo}
       cases ts with
       | nil => cases ok
       | cons tok ts =>
-        rw [elabItems.eq_def] at ok
+        rw [shapeItems.eq_def] at ok
         intro extra more ys tail next
         rw [Nat.succ_add, List.cons_append]
         cases tok with
@@ -141,7 +141,7 @@ theorem continues {m m' : Memo}
             have right := ih got extra next
             apply after_head (Nat.le_refl _) right
             intro f hf
-            simp only [scan, elabItems, ec, pure_bind]
+            simp only [scan, shapeItems, ec, pure_bind]
             exact Runs.bind (right.run f hf) (Runs.ret _)
         | prim kw =>
           dsimp only at ok
@@ -154,7 +154,7 @@ theorem continues {m m' : Memo}
             have right := ih got extra next
             apply after_head (Nat.le_refl _) right
             intro f hf
-            simp only [scan, elabItems, e]
+            simp only [scan, shapeItems, e]
             exact Runs.bind (right.run f hf) (Runs.ret _)
         | run =>
           dsimp only at ok
@@ -168,7 +168,7 @@ theorem continues {m m' : Memo}
             have right := ih got extra next
             apply after_head left.bound right
             intro f hf
-            rw [scan, elabItems]
+            rw [scan, shapeItems]
             apply Runs.bind (left.run f hf)
             exact Runs.bind (right.run f (Nat.lt_of_le_of_lt left.bound hf)) (Runs.ret _)
           · cases done
@@ -185,7 +185,7 @@ theorem continues {m m' : Memo}
                 exact Nat.add_le_add_right (remaining take) _
               apply after_head le right
               intro f hf
-              rw [scan, elabItems]
+              rw [scan, shapeItems]
               have bound : ts.length ≤ f + 1 := by simp only [List.length_append] at hf; omega
               simp only [take_more take extra bound, ↓reduceIte]
               exact right.run _ (Nat.lt_of_le_of_lt le hf)
@@ -204,7 +204,7 @@ theorem continues {m m' : Memo}
               have right := ih got extra next
               apply after_head (Nat.le_refl _) right
               intro f hf
-              simp only [scan, elabItems, target, arity, List.append_assoc]
+              simp only [scan, shapeItems, target, arity, List.append_assoc]
               have known : Runs (read (stable sc) u b) own :=
                 fun _ => read_ok.mpr ⟨(read_ok.mp child).1, rfl⟩
               exact Runs.bind known (Runs.bind (right.run f hf) (Runs.ret _))
@@ -223,7 +223,7 @@ theorem continues {m m' : Memo}
                 apply after_head le right
                 intro f hf
                 have bound : ts.length ≤ f + 1 := by simp only [List.length_append] at hf; omega
-                simp only [scan, elabItems, target, take_more take extra bound, introEq, List.append_assoc]
+                simp only [scan, shapeItems, target, take_more take extra bound, introEq, List.append_assoc]
                 exact Runs.bind (right.run f (Nat.lt_of_le_of_lt le hf)) (Runs.ret _)
             · cases ok
           · rename_i target
@@ -238,7 +238,7 @@ theorem continues {m m' : Memo}
               have right := ih got extra next
               apply after_head left.bound right
               intro f hf
-              simp only [scan, elabItems, target, lookupEq]
+              simp only [scan, shapeItems, target, lookupEq]
               apply Runs.bind (left.run f hf)
               exact Runs.bind (right.run f (Nat.lt_of_le_of_lt left.bound hf)) (Runs.ret _)
 

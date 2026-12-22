@@ -42,7 +42,7 @@ theorem fullInventory (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
 theorem fullStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     moduleStaged pr l3 p m =
       let c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
-      c.perDecl ++ bindingCycleFaults pr l3 p m ++ c.layout ++ c.constants ++ c.recursion := rfl
+      c.perDecl ++ bindingCycleFaults pr l3 p m ++ c.layout ++ c.const2 ++ c.recursion := rfl
 
 theorem sameReports (pr : Modules.Params) (l3 : L3Params)
     (j : Modules.ModuleJudgment) (hj : j ∈ chapter6Judgments pr l3)
@@ -117,8 +117,14 @@ structure Clean (c : ModuleChecks) : Prop where
 
 theorem clean_iff (c : ModuleChecks) : Clean c ↔ c.staged = [] := by
   simp only [ModuleChecks.staged, List.append_eq_nil_iff]
-  exact ⟨fun h => ⟨⟨⟨⟨h.perDecl, h.bindings⟩, h.layout⟩, h.constants⟩, h.recursion⟩,
-    fun ⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩ => ⟨a, b, c, d, e⟩⟩
+  constructor
+  · intro h
+    refine ⟨⟨⟨⟨h.perDecl, h.bindings⟩, h.layout⟩, ?_⟩, h.recursion⟩
+    rw [ModuleChecks.const2, h.perDecl, h.bindings]
+    exact h.constants
+  · rintro ⟨⟨⟨⟨per, bindings⟩, layout⟩, consts⟩, recursion⟩
+    rw [ModuleChecks.const2, per, bindings] at consts
+    exact ⟨per, bindings, layout, consts, recursion⟩
 
 structure LocalChecks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
   aliases : Modules.mod4 pr p m = []
@@ -217,16 +223,19 @@ structure Lookups (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
 
 def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List Modules.TyW) : Prop :=
   expandArgs a pt s xs = expandArgs b pt s xs ∧
-  (resolveFns a pt s xs).run [] = (resolveFns b pt s xs).run []
+  (resolveFns a pt s xs).run [] = (resolveFns b pt s xs).run [] ∧
+  FullArguments.read a pt s xs = FullArguments.read b pt s xs ∧
+  argumentKinds a pt s xs = argumentKinds b pt s xs ∧
+  judgedArgs a pt s xs = judgedArgs b pt s xs
 
 /-- A forwarded constant retains its owner, token position and value.
 Only the owner's program changes. Member reads observe the whole result
 list, including the memo produced by repeated references and failures.
-Each read runs at the depth its readers give it (`elabArgs`, `expandArgs`). -/
+Each read runs at the depth its readers give it (`shapeArgs`, `expandArgs`). -/
 def bindingReads (a b : NameScope) (n : ModId) (d : DeclView) : Prop :=
   let r := Modules.DeclRef.decl n d.name
-  (bindingItems (FullArguments.bound a.p) a r d).run [] =
-    (bindingItems (FullArguments.bound b.p) b r d).run [] ∧
+  (bindingShapes (FullArguments.bound a.p) a r d).run [] =
+    (bindingShapes (FullArguments.bound b.p) b r d).run [] ∧
   (bindingArgsAt (FullArguments.bound a.p + 1) a r d).run [] =
     (bindingArgsAt (FullArguments.bound b.p + 1) b r d).run [] ∧
   ∀ j, (bindingConst (FullArguments.bound a.p) a j).map
@@ -242,10 +251,13 @@ structure Expansions (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (d.kind = .constDecl → namedConstInt a (.decl n d.name) d = namedConstInt b (.decl n d.name) d) ∧
     (d.kind = .binding → bindingReads a b n d) ∧
     (∀ pt w s, (pt, w, s) ∈ rawItems d → elabTy a pt s w = elabTy b pt s w) ∧
-    (∀ f ∈ d.fields, elabTy! a none f.ty = elabTy! b none f.ty) ∧
+    (∀ f ∈ d.fields, declaredTy a f.ty = declaredTy b f.ty) ∧
     (∀ j c, (j, c) ∈ d.writtenCalls →
       argumentsAgree a b (some j) c.site c.targs ∧ argumentsAgree a b (some j) c.site c.bare) ∧
     ∀ c ∈ d.initializerCalls, argumentsAgree a b none c.site c.bare
+  shapes : ∀ n f d, retained p m n f d → ∀ pt w s, (pt, w, s) ∈ rawItems d →
+    shapeTy (NameScope.of pr l3 (read p m).program n f d) pt s w =
+      shapeTy (NameScope.of pr l3 p n f d) pt s w
 
 /-- Include misses in both the own and foreign modules. A foreign
 nominal, if declared, must be visible in the retained interface.
@@ -274,26 +286,26 @@ structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
   arguments : ∀ t, ModuleTables.Known (key p m) t → ∀ arg ∈ t.withArgs, ModuleTables.Known (key p m) arg
   elements : ∀ t, ModuleTables.Known (key p m) t → ∀ e,
     elementType (Inventory.ofProgram pr l3 p) t = some e → ModuleTables.Known (key p m) e
-  fields : ∀ id ts cs, ModuleTables.Known (key p m) (.named id ts cs) →
+  fields : ∀ id ts cs fs, ModuleTables.Known (key p m) (.named id ts cs fs) →
     ∀ d, (Inventory.ofProgram pr l3 p).find? id = some d →
-    ∀ f ∈ d.allFields, ModuleTables.Known (key p m) (f.ty.subst ts cs)
+    ∀ f ∈ d.allFields, ModuleTables.Known (key p m) (f.ty.subst ts cs fs)
 
 /-- At a constructed value, a successful candidate lookup suffices for
 the recursive evaluation at each substituted field type. This covers
 both the struct and the selected enum payload in evalCV. -/
 theorem InventoryAgreement.fieldReads {pr : Modules.Params} {l3 : L3Params}
     {p : Modules.Program} {m : ModId} (h : InventoryAgreement pr l3 p m)
-    {id : DeclId} {ts : List Ty} {cs : List CArg} {d : Decl} {f : Field}
-    (root : ModuleTables.Known (key p m) (.named id ts cs))
-    (hit : ((read p m).inventory pr l3).declOf (.named id ts cs) = some d)
+    {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl} {f : Field}
+    (root : ModuleTables.Known (key p m) (.named id ts cs fs))
+    (hit : ((read p m).inventory pr l3).declOf (.named id ts cs fs) = some d)
     (field : f ∈ d.allFields) :
-    let t := f.ty.subst ts cs
+    let t := f.ty.subst ts cs fs
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
     ModuleTables.Known (key p m) t ∧ rowOf a t = rowOf b t ∧
       a.declOf t = b.declOf t ∧ elementType a t = elementType b t := by
   have full := (h.rows _ root).2.1.symm.trans hit
-  have child := h.fields id ts cs root d full f field
+  have child := h.fields id ts cs fs root d full f field
   exact ⟨child, h.rows _ child⟩
 
 /-- Release work has no summary table: `releaseSearch` reads the types themselves. -/
@@ -344,8 +356,8 @@ structure Typing (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m 
     let i := read p m
     let a := NameScope.of pr l3 i.program n f d
     let b := NameScope.of pr l3 p n f d
-    ∀ σ ρ, sourceSig (TCtx.of a (i.inventory pr l3)) n f d σ ρ =
-      sourceSig (TCtx.of b (Inventory.ofProgram pr l3 p)) n f d σ ρ
+    ∀ σ ρ φ, sourceSig (TCtx.of a (i.inventory pr l3)) n f d σ ρ φ =
+      sourceSig (TCtx.of b (Inventory.ofProgram pr l3 p)) n f d σ ρ φ
   declarations : ∀ f d, (f, d) ∈ moduleDecls p m →
     let i := read p m
     declarationReads (NameScope.of pr l3 i.program m f d) (NameScope.of pr l3 p m f d)

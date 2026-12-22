@@ -240,7 +240,7 @@ private theorem ready (e : Expands sc pt s ws xs) : Ready sc pt ws := by
     intro q n ts h
     rw [← group_site sc pt s]
     exact plain q n ts h
-  | nominal sc pt s q _ _ _ _ _ _ _ plain _ _ _ _ =>
+  | nominal sc pt s q _ _ _ _ _ _ _ _ plain _ _ _ _ =>
     rw [group_site] at plain
     exact ordinary (by rintro _ _ _ ⟨⟩; exact plain)
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst _ _ _ _ ih _ =>
