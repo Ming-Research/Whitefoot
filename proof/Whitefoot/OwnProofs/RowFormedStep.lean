@@ -356,7 +356,7 @@ theorem open_at (F : Before d pre s) {l : Place}
     have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
       have h := d.stepChecks.2
       simp only [stepLeaves, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.1.1.1
+      exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
     unfold openStateFit at ofit
     simp only [RowRun.context, ctxAt, hb, hs] at ofit
     cases hd : d.b.decl? y with
@@ -387,7 +387,7 @@ theorem entry_mem {n : String} {x : Sel} (hs : rootSel d.m.store d.f.act (.refPa
   unfold rowHoles
   rw [List.nil_append]
   refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
-  have saved := rootSel_param hs
+  obtain ⟨ks, saved⟩ := rootSel_param hs
   cases x <;> simpa [row, heldTargets, saved, Held.targets, Sel.places] using hz
 
 /-- At or under a reached entry target or the open statement's state, a place
@@ -774,8 +774,10 @@ theorem captured_selectors (d : RowContext C P Ty) : ∀ (n : Nat) (pre : List (
     simp [RowRun.captures, capturesThrough] at found
   | succ n ih =>
     intro pre len s prior cut r b found held ts root targets
-    rcases List.eq_nil_or_concat pre with rfl | ⟨before, e, rfl⟩
-    · simp at len
+    obtain ⟨before, e, rfl⟩ : ∃ before e, pre = before ++ [e] := by
+      rcases List.eq_nil_or_concat pre with rfl | ⟨before, e, rfl⟩
+      · simp at len
+      · exact ⟨before, e, by simp⟩
     obtain ⟨post, whole⟩ := cut.1
     have split : d.node.evs = before ++ e :: post := by rw [← whole]; simp
     obtain ⟨s0, prior0, cut0⟩ := d.toRowRun.boundary_exists before ⟨e :: post, split.symm⟩

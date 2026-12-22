@@ -776,7 +776,8 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       else
         match v.place t.root, contentValue memo t.ver, tyOf t.ver with
         | some p, some w, some ty =>
-          (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) => Held.ref ⟨p.root, p.path ++ q⟩
+          (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) =>
+            Held.ref ⟨p.root, p.path ++ q⟩ (((v.own n.name).map Held.selectors).getD [])
         | _, _, _ => none
     | none => none
   | .ver .base => (v.base n.name).map Held.owned

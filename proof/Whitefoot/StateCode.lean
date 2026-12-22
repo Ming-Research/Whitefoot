@@ -1037,7 +1037,7 @@ the rest of the page without changing this capture. -/
 def savedPage {Ty : Type} (tc : TypeCells Ty) (ty : Ty) (s : Store) (base : Place)
     (index : Option Int) (saved : Held) : Bool := Id.run do
   let some k := index | return false
-  let .range b es := saved | return false
+  let .range b es _ := saved | return false
   let some (n, head, cap) := descriptor s base | return false
   let width := tc.pageSize ty
   let lo := k.toNat * width

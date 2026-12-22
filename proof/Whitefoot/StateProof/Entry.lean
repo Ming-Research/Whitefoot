@@ -1325,7 +1325,7 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
     cases hm : sig.ranges.lookup x with
     | none =>
       cases h with
-      | ref q' =>
+      | ref q' ks =>
         simp only [captureTyped, hm, Option.isNone_none, Bool.true_and, Bool.and_eq_true, beq_iff_eq] at hct
         obtain ⟨hqq, hany⟩ := hct
         subst hqq
@@ -1338,7 +1338,8 @@ theorem entry_amp_content (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
             (entryVerName (referentName x)) = some w := by
           simp [contentValue, hc1]
         have hpq : (entryValuation σ sig a).place (referentName x) = some q := hq
-        simp [hpq, hv1, hty1, walkPath]
+        have own : (entryValuation σ sig a).own ("&" ++ x) = some (.ref q ks) := entryOwn_ref hf hp hpl hh
+        simp [hpq, hv1, hty1, walkPath, own, Held.selectors]
       | owned w => simp [captureTyped] at hct
       | range b es => simp [captureTyped, hm] at hct
     | some m =>
@@ -1928,7 +1929,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     rw [hm] at hproj
     simp only [Option.bind_none] at hproj
     simp [hplace, hrv, hiv, htyq, hproj, hmd, pathTy, selectedPlace, hl.same_ty_refl]
-  | range b es =>
+  | range b es ks =>
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hct
     obtain ⟨⟨⟨hsome, hqq⟩, hnd⟩, hel⟩ := hct
     subst hqq
@@ -1943,7 +1944,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     | some el =>
       rw [he] at hel
       have hall : (es.all fun q' => q.covers q' &&
-          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es)) q').isSome) =
+          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es ks)) q').isSome) =
             true := by
         rw [List.all_eq_true]
         intro q' hq'

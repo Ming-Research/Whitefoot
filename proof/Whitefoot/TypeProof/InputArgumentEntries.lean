@@ -85,7 +85,7 @@ theorem actualBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
   rw [bf]
 
 /-- The items a kept scope expands name only key identities. -/
-theorem expanded_known (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
+theorem kept_expanded_known (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point}
     {site : Site} {items : List Modules.TyW}
     (cov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) {xs : List XArg}
     (hxs : (expandArgs sc pt site items).1 = some xs) : XKnown (key p m) xs := by
