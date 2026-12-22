@@ -320,6 +320,7 @@ impl Owed for Separation<'_, '_> {
                 outcome: derive::Outcome::Open { undecided: Vec::new() },
                 residual: Vec::new(),
                 endpoint: None,
+                conclusion: None,
             })
         })
     }

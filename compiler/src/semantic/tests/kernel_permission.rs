@@ -808,6 +808,7 @@ fn a_fact_not_formed_leaves_what_a_fact_could_change_unproved() {
             outcome: derive::Outcome::Open { undecided: Vec::new() },
             residual: Vec::new(),
             endpoint: None,
+            conclusion: None,
         })
     };
     let settle = |outcome, unformed: Option<&str>| {

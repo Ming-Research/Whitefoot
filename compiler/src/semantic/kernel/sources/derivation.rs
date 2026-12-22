@@ -97,6 +97,25 @@ pub(crate) struct One {
 }
 
 impl One {
+    /// What a range clause's goal, one of its instances or one of its reads'
+    /// conditions gives in the state at `point`.
+    fn range(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        goal: &Goal,
+        posed: derive::Posed<'_>,
+    ) -> Result<Option<Judged>, StateFailure> {
+        let Some(judgment) = derive::decide_goal_in(state, point, self.iterations.as_ref(), &goal.assuming, posed, self.shortcuts)? else {
+            return Ok(None);
+        };
+        self.work = derive::add(self.work, judgment.work);
+        Ok(Some(Judged {
+            endpoint: judgment.endpoint,
+            ..Judged::whole(judgment.outcome, goal)
+        }))
+    }
+
     pub(crate) fn new(shortcuts: Shortcuts) -> Self {
         Self {
             shortcuts,
@@ -329,22 +348,12 @@ impl Derivation for One {
     /// cells as well [OP-17]; what remains is spelled as the goal is. An
     /// instance of a range clause at written values is derived whole [PRF-2].
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
-        let mut range = |posed| -> Result<Option<Judged>, StateFailure> {
-            let Some(judgment) = derive::decide_goal_in(state, point, self.iterations.as_ref(), &goal.assuming, posed, self.shortcuts)? else {
-                return Ok(None);
-            };
-            self.work = derive::add(self.work, judgment.work);
-            Ok(Some(Judged {
-                endpoint: judgment.endpoint,
-                ..Judged::whole(judgment.outcome, goal)
-            }))
-        };
         let relation = match &goal.claim {
             Claim::Relation(relation) => relation,
-            Claim::Defined(check) => return range(derive::Posed::Argument(check)),
-            Claim::Instance(instance) => return range(derive::Posed::Instance(instance)),
+            Claim::Defined(check) => return self.range(state, point, goal, derive::Posed::Argument(check)),
+            Claim::Instance(instance) => return self.range(state, point, goal, derive::Posed::Instance(instance)),
             Claim::Clause { clause, at, roots } => {
-                let Some(mut judged) = range(derive::Posed::Clause(clause, *at, roots))? else {
+                let Some(mut judged) = self.range(state, point, goal, derive::Posed::Clause(clause, *at, roots))? else {
                     return Ok(None);
                 };
                 // The clause is derived whole. What remains of one that is
@@ -356,7 +365,8 @@ impl Derivation for One {
                             conclusion_reads: clause.conclusion_reads.get(index..=index).map_or_else(Vec::new, <[_]>::to_vec),
                             ..clause.clone()
                         };
-                        if range(derive::Posed::Clause(&one, *at, roots))?.is_some_and(|one| one.outcome != Outcome::Proved) {
+                        let posed = derive::Posed::Clause(&one, *at, roots);
+                        if self.range(state, point, goal, posed)?.is_some_and(|judged| judged.outcome != Outcome::Proved) {
                             judged.conclusion = Some(index);
                             break;
                         }
