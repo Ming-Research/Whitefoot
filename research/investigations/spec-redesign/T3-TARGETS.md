@@ -214,7 +214,7 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
 | `inv2-neg-one-of-two-fields-broken` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
-| `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103 |
+| `inv2-neg-segment-element-broken-handed-on-whole` | `new-case` | reject REL-6 | C7 invariants (INV-2): the active checker carries no invariant there, and a function with a carried record keeps its verdict until #1103; the derivation also gives no answer yet for a range clause over storage a write has replaced part of (`compiler/src/semantic/kernel/derive/problem/clauses.rs`) |
 | `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |

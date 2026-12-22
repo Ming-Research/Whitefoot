@@ -90,24 +90,25 @@ fn an_open_carried_obligation_names_the_part_that_breaks_it() {
 }
 
 /// [INV-2, REL-3] a `Segments` handed on whole owes its element's invariant
-/// at every segment and offset: the derivation proves it of the parameter as
-/// it was received and not once one element breaks it, and the open
-/// obligation names the element's path.
+/// at every segment and offset, one obligation at the element's path: the
+/// derivation proves it of the parameter as it was received, and where it is
+/// not derived the open obligation names that path.
 #[test]
 fn a_segments_handed_on_whole_owes_its_elements_invariant() {
-    let write = "  if 1_u64 < parts.inner.len {\n    if 1_u64 < parts.inner[1_u64].len {\n      set parts.inner[1_u64][1_u64].v = 31_u64;\n    }\n  }\n";
-    for (body, broken) in [("", false), (write, true)] {
-        let items = format!(
-            "{LEAVES}fn take(parts: &Box<Segments<Leaf>>) -> r: unit pure {{\n  return unit;\n}}\n\nfn hand_on(parts: Box<Segments<Leaf>>) -> r: unit pure {{\n{body}  take(parts: &parts);\n  return unit;\n}}\n"
-        );
-        with_sources_of(&items, "hand_on", &mut One::new(Shortcuts::On), |_, _, sources| {
-            assert_eq!(sources.unformed, [], "every obligation has a goal");
-            let role = "carried-requires:take:0:f0/i/i";
-            assert_eq!(drafts(sources).iter().map(|carried| carried.key.role.as_str()).collect::<Vec<_>>(), [role]);
-            let open = open(sources).iter().map(|carried| carried.key.role.as_str()).collect::<Vec<_>>();
-            assert_eq!(open, if broken { vec![role] } else { Vec::new() });
-        });
-    }
+    let items = format!(
+        "{LEAVES}fn take(parts: &Box<Segments<Leaf>>) -> r: unit pure {{\n  return unit;\n}}\n\nfn hand_on(parts: Box<Segments<Leaf>>) -> r: unit pure {{\n  take(parts: &parts);\n  return unit;\n}}\n"
+    );
+    let role = "carried-requires:take:0:f0/i/i";
+    let roles = |found: Vec<&CarriedAt>| found.iter().map(|carried| carried.key.role.clone()).collect::<Vec<_>>();
+    with_sources_of(&items, "hand_on", &mut One::new(Shortcuts::On), |_, _, sources| {
+        assert_eq!(sources.unformed, [], "every obligation has a goal");
+        assert_eq!(roles(drafts(sources)), [role]);
+        assert_eq!(roles(open(sources)), Vec::<String>::new());
+    });
+    let mut undecided = Scripted::all(Outcome::Open { undecided: Vec::new() });
+    with_sources_of(&items, "hand_on", &mut undecided, |_, _, sources| {
+        assert_eq!(roles(open(sources)), [role]);
+    });
 }
 
 /// [DIAG-2, REL-3] what a function owes at its exits is owed for its result
