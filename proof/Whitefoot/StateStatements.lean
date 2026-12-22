@@ -415,7 +415,8 @@ def ValuesForExtends : Prop :=
 
 /-- A loop's header formed in a state extends it and keeps it well formed,
 through each state it is computed by: its versions and summaries
-(`headerSummaries`) and then its counted binder (`headerValues`). -/
+(`headerSummaries`) and then its counted binder (`headerValues`). Proved in
+`StateProof/Extend/Header.lean`. -/
 def HeaderExtends : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
     ∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →

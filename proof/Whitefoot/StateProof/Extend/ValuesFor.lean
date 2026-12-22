@@ -14,7 +14,8 @@ the captured length (`mapSelections_inv`) and a choice of targets
 (`mapAlternatives_inv`). The last four take any state and map that keep
 `MapInv` and both values of `activation`, so a call's continuation and a
 loop's next header take them too. Only the first maps a name, and to a value
-of the state (`valuesFor_name_isVal`).
+of the state (`valuesFor_name_isVal`). `valuesFor_empty` says what names read
+with no request add, as a counted loop's header reads its endpoints.
 -/
 
 namespace Kernel
@@ -689,6 +690,227 @@ gives. -/
 theorem valuesFor_name_isVal (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String)
     (entryVers : String → Option String) (requests : Option (List ReadUse)) :
     NamesInv (st.valuesFor xs entryVers requests) := (valuesFor_step hl w xs entryVers requests).2
+
+/-! ## Names read with no request
+
+A counted loop's header reads the names of its endpoints and requests no read
+of a referent. Such a read adds nothing but the values of the names, under
+names of a form `State.madeByTransfer` holds of, so a name of no such form
+that was free stays free. -/
+
+/-- The name is no node and no alias of the state. -/
+structure Unused (st : State σ) (x : String) : Prop where
+  new : st.has x = false
+  free : st.aliases.lookup x = none
+
+theorem has_eq_of_node? {st T : State σ} {x : String} (h : T.node? x = st.node? x) : T.has x = st.has x := by
+  unfold State.has
+  rw [h]
+
+theorem Unused.same {st T : State σ} {x : String} (h : Unused st x) (hn : T.nodes = st.nodes)
+    (ha : T.aliases = st.aliases) : Unused T x := by
+  have hq : T.node? x = st.node? x := by
+    unfold State.node?
+    rw [hn]
+  exact ⟨by rw [has_eq_of_node? hq]; exact h.new, by rw [ha]; exact h.free⟩
+
+theorem Unused.addValue {st : State σ} {x : String} (h : Unused st x) {name : String} (hx : x ≠ name) (sv : SVal)
+    (ty : σ.Ty) : Unused (st.addValue name sv ty) x :=
+  ⟨by rw [has_eq_of_node? (addValue_node?_ne st name sv ty hx)]; exact h.new,
+    by rw [addValue_aliases]; exact h.free⟩
+
+theorem Unused.readVer {st : State σ} {x : String} (h : Unused st x) {name : String} (hx : x ≠ name) (ver : String)
+    (path : SPath) : Unused (st.readVer name ver path) x := by
+  rw [readVer_eq]
+  split
+  · exact h
+  · split
+    · next y _ =>
+      have h1 : Unused (st.alias name y) x := by
+        refine ⟨by rw [has_eq_of_node? (alias_node? st name y x)]; exact h.new, ?_⟩
+        unfold State.alias
+        split
+        · exact h.free
+        · show ((name, st.canon y) :: st.aliases).lookup x = none
+          rw [List.lookup_cons, beq_eq_false_iff_ne.2 hx]
+          exact h.free
+      exact h1.same (addTypeFacts_nodes _ _ _ _) (addTypeFacts_aliases _ _ _ _)
+    · exact h.addValue hx _ _
+
+theorem Unused.readInto {st : State σ} {x : String} (h : Unused st x) {name : String} (hx : x ≠ name) (root : String)
+    (path : SPath) : Unused (st.readInto name root path) x := by
+  unfold State.readInto
+  repeat' split
+  all_goals first
+    | exact h.readVer hx _ _
+    | exact h.addValue hx _ _
+    | exact h
+
+theorem made_of_v {x : String} (h : x.startsWith "v " = true) : State.madeByTransfer x = true := by
+  unfold State.madeByTransfer
+  simp [h]
+
+theorem made_of_alternate {x : String} (h : x.startsWith (State.alternateReadName "v ") = true) :
+    State.madeByTransfer x = true := by
+  unfold State.madeByTransfer
+  simp [h]
+
+theorem unused_begins (st : State σ) (base : String) (extra : List String) :
+    ∃ s, (st.unused base extra).toList = base.toList ++ s :=
+  go_prefix (extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
+    st.roots.map (·.1) ++ st.facts.map (·.id)) ((extra ++ st.nodes.map (·.name) ++ st.aliases.map (·.1) ++
+    st.roots.map (·.1) ++ st.facts.map (·.id)).length + 1) base
+
+/-- The name a read of a version is given has a form a transfer makes. -/
+theorem readKey_made (st : State σ) (ver : String) (p : SPath) : State.madeByTransfer (st.readKey ver p) = true := by
+  unfold State.readKey
+  dsimp only
+  split
+  · apply made_of_alternate
+    rw [String.startsWith_string_iff]
+    generalize hk : versionReadName ver (p.canonical st.canon) = key
+    have hv : key.startsWith "v " = true := by
+      rw [← hk]
+      exact versionReadName_v _ _
+    obtain ⟨t, ht⟩ := String.startsWith_string_iff.1 hv
+    obtain ⟨s, h1⟩ := unused_begins st (State.alternateReadName key) []
+    refine ⟨t ++ s, ?_⟩
+    rw [h1]
+    unfold State.alternateReadName
+    rw [String.toList_append, String.toList_append, ← ht]
+    simp only [List.append_assoc]
+  · exact made_of_v (versionReadName_v _ _)
+
+/-- A map that requests no read, and so names no referent. -/
+structure NoRequest (m : ReadMap) : Prop where
+  requests : m.requests = some []
+  deref : ∀ y, m.deref y = none
+  entryDeref : ∀ y, m.entryDeref y = none
+
+theorem NoRequest.empty {m : ReadMap} (h : NoRequest m) (x : String) (atEntry : Bool) :
+    (m.requested x atEntry).any List.isEmpty = true := by
+  unfold ReadMap.requested
+  rw [h.requests]
+  rfl
+
+theorem mapLeg_none {st : State σ} {m : ReadMap} (h : NoRequest m) (x ref : String) (t : RefTarget) (target : σ.Ty)
+    (atEntry activation : Bool) (ver name : String) :
+    st.mapLeg m x ref t target atEntry activation ver name = (st, m, none) := by
+  unfold State.mapLeg
+  dsimp only
+  rw [ite_eq_left (by rw [h.empty x atEntry, Bool.true_or])]
+
+theorem guardRead_none (st : State σ) (ts : List RefTarget) : st.guardRead ts none = (st, none) := by
+  cases ts <;> rfl
+
+/-- A step that leaves the state as it is. -/
+structure Idle (st : State σ) (r : State σ × ReadMap) : Prop where
+  state : r.1 = st
+  noRequest : NoRequest r.2
+
+theorem mapSelections_idle {st : State σ} {m : ReadMap} (h : NoRequest m) (x ref : String) (t : RefTarget)
+    (name : String) (activation : Bool) : Idle st (st.mapSelections m x ref t none name activation) := by
+  unfold State.mapSelections
+  split
+  · dsimp only
+    rw [mapLeg_none h]
+    simp only [Option.isNone_none, Bool.and_self, Bool.or_true, ↓reduceIte, guardRead_none]
+    refine ⟨rfl, h.requests, fun y => ?_, fun y => ?_⟩
+    · show (if (y == x) = true then none else m.deref y) = none
+      split
+      · rfl
+      · exact h.deref y
+    · show (if (y == x) = true then none else m.entryDeref y) = none
+      split
+      · rfl
+      · exact h.entryDeref y
+  · exact ⟨rfl, h⟩
+
+theorem mapAlternatives_idle {st : State σ} {m : ReadMap} (h : NoRequest m) (x ref : String)
+    (entryVers : String → Option String) : Idle st (st.mapAlternatives m x ref entryVers) := by
+  rw [mapAlternatives_eq]
+  split
+  · exact ⟨rfl, h⟩
+  · split
+    · exact ⟨rfl, h⟩
+    · dsimp only
+      have hs : ∀ (ts : List RefTarget) (ty : σ.Ty) (b : Bool),
+          alternativeStep st x ref entryVers ts ty (st, m) b = (st, m) := by
+        intro ts ty b
+        unfold alternativeStep
+        dsimp only
+        rw [ite_eq_left (by rw [h.empty x b, Bool.true_or])]
+      rw [List.foldl_cons, List.foldl_cons, List.foldl_nil, hs, hs]
+      unfold alternativeLength
+      dsimp only
+      rw [ite_eq_left (by rw [h.deref, h.entryDeref]; simp)]
+      exact ⟨rfl, h⟩
+
+/-- What the reads of names with no request keep: a name no transfer makes
+stays free. -/
+structure EmptyInv (st0 : State σ) (r : State σ × ReadMap) : Prop where
+  wf : WF r.1
+  noRequest : NoRequest r.2
+  unused : ∀ x, State.madeByTransfer x = false → Unused st0 x → Unused r.1 x
+
+theorem EmptyInv.idle {st0 st : State σ} {m : ReadMap} (h : EmptyInv st0 (st, m)) {r : State σ × ReadMap}
+    (i : Idle st r) : EmptyInv st0 r := by
+  obtain ⟨s, n⟩ := r
+  have hs : s = st := i.state
+  subst hs
+  exact ⟨h.wf, i.noRequest, h.unused⟩
+
+theorem nameStep_empty (hl : StateLaws σ) {st0 : State σ} {acc : State σ × ReadMap} (h : EmptyInv st0 acc)
+    (x : String) : EmptyInv st0 (nameStep (fun _ => none) acc x) := by
+  obtain ⟨st, m⟩ := acc
+  have w : WF st := h.wf
+  unfold nameStep
+  dsimp only
+  cases hx : st.names.lookup x with
+  | none => exact h
+  | some r =>
+    dsimp only
+    cases hr : st.rootVer r with
+    | none => exact h
+    | some ver =>
+      dsimp only
+      split
+      · exact h
+      next =>
+      have hp : st.projectionOf r = none := by
+        unfold State.projectionOf
+        rw [formal?_of_name hx]
+        rfl
+      have R := readInto_wf hl w (name := st.readKey ver []) (root := r) (path := [])
+        (fun ver' hv' => by
+          rw [hr] at hv'
+          rw [← Option.some.inj hv']
+          exact readKey_name hl w ver []) (Or.inl hp) (fun i hi => by cases hi)
+      have hun : ∀ y, State.madeByTransfer y = false → Unused st y →
+          Unused (st.readInto (st.readKey ver []) r []) y := by
+        intro y hy hu
+        refine hu.readInto (fun he => ?_) r []
+        rw [he, readKey_made] at hy
+        cases hy
+      generalize st.readInto (st.readKey ver []) r [] = st1 at R hun ⊢
+      generalize st1.canon (st.readKey ver []) = ref
+      have h1 : EmptyInv st0 (st1, { m with name := fun y => if y == x then some ref else m.name y }) := by
+        exact ⟨R.wf, ⟨h.noRequest.requests, h.noRequest.deref, h.noRequest.entryDeref⟩,
+          fun y hy hu => hun y hy (h.unused y hy hu)⟩
+      cases hs : st1.singleTarget ref with
+      | none => exact h1.idle (mapAlternatives_idle h1.noRequest x ref _)
+      | some t =>
+        dsimp only
+        cases ht : st1.rootVer t.root with
+        | none => exact h1
+        | some tv => exact h1.idle (mapSelections_idle h1.noRequest x ref t _ true)
+
+/-- The names read with no request, over any well-formed state. -/
+theorem valuesFor_empty (hl : StateLaws σ) {st : State σ} (w : WF st) (xs : List String) :
+    EmptyInv st (st.valuesFor xs (fun _ => none) (some [])) := by
+  rw [valuesFor_eq]
+  refine foldl_inv (EmptyInv st) _ (fun r x _ hr => nameStep_empty hl hr x) _ ?_
+  exact ⟨w, ⟨rfl, fun _ => rfl, fun _ => rfl⟩, fun _ _ h => h⟩
 
 end Extend
 end StateProof
