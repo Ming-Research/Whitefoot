@@ -181,11 +181,15 @@ theorem fault8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
+  -- Abstract inventories keep the kernel from unfolding them to compare.
+  generalize (read p m).inventory pr l3 = ia at R ⊢
+  generalize Inventory.ofProgram pr l3 p = ib at R ⊢
+  simp only [onto_d]
   cases htk : takeItems (w.length + 1) 1 w with
-  | none => simp only [Option.bind_none]
+  | none => simp only [Option.bind_eq_bind, Option.bind_none]
   | some y =>
     obtain ⟨items, tl⟩ := y
-    simp only [Option.bind_some]
+    simp only [Option.bind_eq_bind, Option.bind_some]
     cases hh : items.head? with
     | none => simp only [Option.bind_none]
     | some item =>
@@ -194,7 +198,7 @@ theorem fault8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
         cov t ((take_sub _ _ _ htk).2 item (List.mem_of_mem_head? hh) t ht)
       rw [ty_onto P.L fmt h none _ icov]
       cases he : elabTy sc none (sc.d.sitesAt root tok parent).argument item with
-      | error _ => rfl
+      | error _ => dsimp only
       | ok t =>
         have known : ModuleTables.Known (key p m) t := by
           obtain ⟨n, f, d, ret, rfl⟩ := h
@@ -243,27 +247,275 @@ theorem signatureType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
       (Inventory.ofProgram pr l3 p) := by
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact P.reads ret
+  have tailcov : ∀ x ∈ w.tail, TokCov sc.f (p.view sc.f) x := fun x hx => cov x (List.mem_of_mem_tail hx)
+  have nested := nested8_onto P h root parent w.tail.length 1 w.tail tailcov
+  generalize (read p m).inventory pr l3 = ia at R nested ⊢
+  generalize Inventory.ofProgram pr l3 p = ib at R nested ⊢
   unfold signatureType8Faults
   dsimp only
   rw [ty_onto P.L fmt h none parent cov]
   cases he : elabTy sc none parent w with
-  | error _ => rfl
+  | error _ => dsimp only
   | ok t =>
     have known : ModuleTables.Known (key p m) t := by
       obtain ⟨n, f, d, ret, rfl⟩ := h
       exact covered_written_known P.C P.L ret (fun tok ht => tokCov_covered rfl (cov tok ht)) he
     dsimp only
-    have outer : (position.bind fun pos => type8Fault ((read p m).inventory pr l3) pos
+    have outer : (position.bind fun pos => type8Fault ia pos
         ((onto (read p m).program sc).d.sitesAt root 0 parent).argument t).toList =
-        (position.bind fun pos => type8Fault (Inventory.ofProgram pr l3 p) pos
-        (sc.d.sitesAt root 0 parent).argument t).toList := by
+        (position.bind fun pos => type8Fault ib pos (sc.d.sitesAt root 0 parent).argument t).toList := by
       cases position with
-      | none => rfl
-      | some pos => simp only [Option.bind_some, InputInventory.type8Fault_eq R.inv known]; rfl
-    have forms : argumentForms ((read p m).inventory pr l3) t =
-        argumentForms (Inventory.ofProgram pr l3 p) t := InputInventory.argumentForms_eq R.inv known
+      | none => simp only [Option.bind_none]
+      | some pos => simp only [Option.bind_some, onto_d, InputInventory.type8Fault_eq R.inv known]
+    have forms : argumentForms ia t = argumentForms ib t := InputInventory.argumentForms_eq R.inv known
     simp only [outer, forms]
-    have tailcov : ∀ x ∈ w.tail, TokCov sc.f (p.view sc.f) x := fun x hx => cov x (List.mem_of_mem_tail hx)
-    rw [nested8_onto P h root parent _ 1 w.tail tailcov]
+    rw [nested]
+
+/-! ## Const parameters' types -/
+
+theorem constType8At_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (tok : Nat)
+    (site : Site) {w : Modules.TyW} (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t) :
+    constType8At (onto (read p m).program sc) ((read p m).inventory pr l3) tok site w =
+      constType8At sc (Inventory.ofProgram pr l3 p) tok site w := by
+  have fmt := P.C.source
+  have R : Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
+      (Inventory.ofProgram pr l3 p) := by
+    obtain ⟨n, f, d, ret, rfl⟩ := h
+    exact P.reads ret
+  generalize (read p m).inventory pr l3 = ia at R ⊢
+  generalize Inventory.ofProgram pr l3 p = ib at R ⊢
+  unfold constType8At
+  rw [args_onto P.L fmt h none site false 1 cov]
+  cases he : elabArgs sc none site false 1 w with
+  | error _ => dsimp only
+  | ok r =>
+    obtain ⟨xs, tail⟩ := r
+    cases xs with
+    | nil => rfl
+    | cons a as =>
+      cases as with
+      | cons b bs => cases a <;> rfl
+      | nil =>
+        cases a with
+        | ty t =>
+          have known : ModuleTables.Known (key p m) t := by
+            obtain ⟨n, f, d, ret, rfl⟩ := h
+            exact covered_args_known P.C P.L ret (fun tok ht => tokCov_covered rfl (cov tok ht)) he t
+              List.mem_cons_self
+          dsimp only
+          rw [InputInventory.type8Fault_eq R.inv known]
+        | c b => rfl
+
+theorem constVisit_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (root rawStart : Nat) :
+    ∀ (w : Modules.TyW) (tok : Nat) (spans : List (Nat × Nat × Site)) (seen : ConstType8),
+      (∀ t ∈ w, TokCov sc.f (p.view sc.f) t) →
+      constType8Faults.visit (onto (read p m).program sc) ((read p m).inventory pr l3) root rawStart
+          tok spans seen w =
+        constType8Faults.visit sc (Inventory.ofProgram pr l3 p) root rawStart tok spans seen w := by
+  intro w
+  induction w with
+  | nil => intro tok spans seen _; simp only [constType8Faults.visit]
+  | cons head rest ih =>
+    intro tok spans seen cov
+    have covr : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t := fun t ht => cov t (List.mem_cons_of_mem _ ht)
+    cases head
+    case fnArg q k a =>
+      simp only [constType8Faults.visit, onto_d]
+      exact ih _ _ _ covr
+    all_goals
+      simp only [constType8Faults.visit, onto_d]
+      rw [constType8At_onto P h _ _ cov]
+      exact ih _ _ _ covr
+
+theorem constType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (root rawStart : Nat) {w : Modules.TyW} (cov : ∀ t ∈ w, TokCov sc.f (p.view sc.f) t)
+    (acc : ConstType8) :
+    constType8Faults (onto (read p m).program sc) ((read p m).inventory pr l3) root rawStart w acc =
+      constType8Faults sc (Inventory.ofProgram pr l3 p) root rawStart w acc := by
+  unfold constType8Faults
+  exact constVisit_onto P h root rawStart w 0 [] acc cov
+
+theorem foldl_congr_mem {α β : Type} {f g : β → α → β} :
+    ∀ (l : List α) (b : β), (∀ x ∈ l, ∀ b, f b x = g b x) → l.foldl f b = l.foldl g b
+  | [], _, _ => rfl
+  | x :: xs, b, h => by
+    rw [List.foldl_cons, List.foldl_cons, h x List.mem_cons_self]
+    exact foldl_congr_mem xs _ fun y hy => h y (List.mem_cons_of_mem _ hy)
+
+/-- The const parameters' walk. -/
+def checked8 (sc : NameScope) (inv : Inventory) (cs rs : Nat) (formals : List Modules.Generic) :
+    ConstType8 :=
+  (Modules.indexed formals).foldl (fun acc (i, g) => constType8Faults sc inv (cs + i) rs g.ty acc) {}
+
+theorem checked8_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (cs rs : Nat)
+    {formals : List Modules.Generic}
+    (cov : ∀ g ∈ formals, ∀ t ∈ g.ty, TokCov sc.f (p.view sc.f) t) :
+    checked8 (onto (read p m).program sc) ((read p m).inventory pr l3) cs rs formals =
+      checked8 sc (Inventory.ofProgram pr l3 p) cs rs formals := by
+  unfold checked8
+  refine foldl_congr_mem _ _ fun x hx acc => ?_
+  obtain ⟨i, g⟩ := x
+  exact constType8Faults_onto P h _ _ (cov g (List.of_mem_zip hx).2) acc
+
+/-! ## The written types of a declaration -/
+
+/-- The items judged whole. -/
+def wholeItems (d : DeclView) : List (Point × Modules.TyW × Site) :=
+  d.writtenCalls.flatMap (fun (i, c) => (c.bare ++ c.targs).map fun w => (some i, w, c.site)) ++
+  (Modules.indexed d.stmts).flatMap (fun (i, s) =>
+    match s.kind with
+    | .letDestr _ bare _ _ _ _ => bare.map fun w => (some i, w, s.site)
+    | _ => []) ++
+  ((d.bindsTo.map Prod.snd).getD []).map (fun w => (none, w, d.site)) ++
+  d.entries.flatMap (fun e => e.targs.map fun w => (none, w, e.site)) ++
+  d.initializerCalls.flatMap (fun c => c.bare.map fun w => (none, w, c.site))
+
+/-- The arguments of raw function actuals. -/
+def rawJudge (sc : NameScope) (inv : Inventory)
+    (tokens : List (Point × Site × Modules.Path × Nat × Nat × Modules.TyW)) : List Staged :=
+  tokens.flatMap fun (pt, site, _, k, a, rest) =>
+    ((((fnArgumentItems k a rest).map fun (_, items, _) => items).getD []).map fun w =>
+      (pt, w, site)).flatMap (judge8 sc inv (some "type argument"))
+
+/-- The signature types' reports. -/
+def sigFaults (sc : NameScope) (inv : Inventory) (start : Nat) : List Staged :=
+  (Modules.indexed sc.d.signatureTypeRoots).flatMap fun (i, site, p, isResult) =>
+    (signatureType8Faults sc inv (start + i) site
+      (if isResult then some "result" else type8ParameterPosition p) p.ty).map fun r =>
+        (Modules.Stage.semantic, r)
+
+theorem writtenType8_shape (sc : NameScope) (inv : Inventory) :
+    writtenType8Faults sc inv =
+      (let d := sc.d
+       let rawStart := if (d.header.generics.filter (·.kind == "const")).isEmpty then 0 else
+         ((d.header.params ++ d.header.results).flatMap fun p => L3.rawIn none d.site p.ty).length
+       let checked := checked8 sc inv (d.constHeader.length + d.applicationRoots.length) rawStart
+         (d.header.generics.filter (·.kind == "const"))
+       (wholeItems d).flatMap (judge8 sc inv (some "type argument")) ++
+         rawJudge sc inv ((L3.rawTokens d).take rawStart) ++
+         (checked.raw.toList.flatMap List.reverse).map (fun r => (Modules.Stage.semantic, r)) ++
+         rawJudge sc inv ((L3.rawTokens d).drop (rawStart + checked.raw.size)) ++
+         sigFaults sc inv d.constHeaderPrefix.length ++
+         checked.types.reverse.map (fun r => (Modules.Stage.semantic, r)) ++
+         (if d.constTy.isEmpty then [] else judge8 sc inv none (none, d.constTy, d.site))) := by
+  rfl
+
+theorem rawJudge_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
+    (tokens : List (Point × Site × Modules.Path × Nat × Nat × Modules.TyW))
+    (sub : ∀ x ∈ tokens, x ∈ L3.rawTokens sc.d) :
+    rawJudge (onto (read p m).program sc) ((read p m).inventory pr l3) tokens =
+      rawJudge sc (Inventory.ofProgram pr l3 p) tokens := by
+  have fmt := P.C.source
+  unfold rawJudge
+  refine flatMap_congr' fun x hx => ?_
+  obtain ⟨pt, site, q, k, a, rest⟩ := x
+  have restcov := raw_rest_cov fmt h (sub _ hx)
+  dsimp only
+  refine judges_onto P h _ _ fun y hy => ?_
+  obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hy
+  cases hf : fnArgumentItems k a rest with
+  | none =>
+    rw [hf] at hw
+    exact absurd hw List.not_mem_nil
+  | some trip =>
+    obtain ⟨qualifier, items, tail⟩ := trip
+    rw [hf] at hw
+    exact fun t ht => restcov t (fnArgument_sub hf w hw t ht)
+
+theorem signature_root_item {d : DeclView} {site : Site} {par : Modules.Param} {isResult : Bool}
+    (h : (site, par, isResult) ∈ d.signatureTypeRoots) :
+    ∃ s, ((none : Point), par.ty, s) ∈ rawItems d := by
+  unfold Modules.DeclView.signatureTypeRoots at h
+  dsimp only at h
+  have inSig : ∀ (s : Site) (sig : Modules.FnSigW),
+      (site, par, isResult) ∈ (sig.params.map fun p => (s, p, false)) ++
+        (sig.results.map fun p => (s, p, true)) → par ∈ sig.params ++ sig.results := by
+    intro s sig hm
+    rcases List.mem_append.mp hm with hm | hm
+    · obtain ⟨x, hx, e⟩ := List.mem_map.mp hm
+      cases e
+      exact List.mem_append_left _ hx
+    · obtain ⟨x, hx, e⟩ := List.mem_map.mp hm
+      cases e
+      exact List.mem_append_right _ hx
+  rcases List.mem_append.mp h with h | h
+  · obtain ⟨sig, hsig, hm⟩ := List.mem_flatMap.mp h
+    obtain ⟨g, hg, hs⟩ := List.mem_filterMap.mp hsig
+    exact ⟨_, InputTyping.formalMem hg hs (inSig _ _ hm)⟩
+  · obtain ⟨mm, hmm, hm⟩ := List.mem_flatMap.mp h
+    exact ⟨_, InputTyping.memberMem hmm (inSig _ _ hm)⟩
+
+theorem sigFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) (start : Nat) :
+    sigFaults (onto (read p m).program sc) ((read p m).inventory pr l3) start =
+      sigFaults sc (Inventory.ofProgram pr l3 p) start := by
+  have fmt := P.C.source
+  unfold sigFaults
+  rw [onto_d]
+  refine flatMap_congr' fun x hx => ?_
+  obtain ⟨i, site, par, isResult⟩ := x
+  obtain ⟨s, mem⟩ := signature_root_item (List.of_mem_zip hx).2
+  dsimp only
+  rw [signatureType8Faults_onto P h _ _ _ (kept_items fmt h _ _ _ mem)]
+
+theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
+    writtenType8Faults (onto (read p m).program sc) ((read p m).inventory pr l3) =
+      writtenType8Faults sc (Inventory.ofProgram pr l3 p) := by
+  have fmt := P.C.source
+  have wcov : ∀ x ∈ wholeItems sc.d, ∀ t ∈ x.2.1, TokCov sc.f (p.view sc.f) t := by
+    intro x hx
+    obtain ⟨pt, w, s⟩ := x
+    simp only [wholeItems, List.mem_append] at hx
+    rcases hx with (((ha | hb) | hc) | hd) | he
+    · obtain ⟨⟨i, c⟩, hc, hm⟩ := List.mem_flatMap.mp ha
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hm
+      cases e
+      exact written_call_cov fmt h hc v hv
+    · obtain ⟨⟨i, st⟩, hi, hm⟩ := List.mem_flatMap.mp hb
+      have listed : (pt, w, s) ∈ sc.d.writtenTypes := by
+        simp only [Modules.DeclView.writtenTypes]
+        refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(i, st), hi, ?_⟩))
+        refine List.mem_append_right _ ?_
+        exact hm
+      exact kept_items fmt h pt w s (rawItems_of_written listed)
+    · obtain ⟨v, hv, e⟩ := List.mem_map.mp hc
+      cases e
+      cases hb : sc.d.bindsTo with
+      | none =>
+        rw [hb] at hv
+        exact absurd hv List.not_mem_nil
+      | some y =>
+        obtain ⟨target, args⟩ := y
+        rw [hb] at hv
+        exact tokCov_of ((kept_args fmt h hb).1 v hv)
+    · obtain ⟨en, hen, hm⟩ := List.mem_flatMap.mp hd
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hm
+      cases e
+      exact entry_items_cov fmt h hen v (List.mem_append_right _ hv)
+    · obtain ⟨c, hc, hm⟩ := List.mem_flatMap.mp he
+      obtain ⟨v, hv, e⟩ := List.mem_map.mp hm
+      cases e
+      exact init_cov fmt h hc v hv
+  have fcov : ∀ g ∈ sc.d.header.generics.filter (·.kind == "const"), ∀ t ∈ g.ty,
+      TokCov sc.f (p.view sc.f) t := by
+    intro g hg
+    obtain ⟨hg', hk⟩ := List.mem_filter.mp hg
+    exact kept_items fmt h _ _ _ (InputTyping.constGenericMem hg' hk)
+  have ccov : sc.d.constTy.isEmpty = false → ∀ t ∈ sc.d.constTy, TokCov sc.f (p.view sc.f) t := by
+    intro ne
+    have listed : ((none : Point), sc.d.constTy, sc.d.site) ∈ sc.d.writtenTypes := by
+      simp only [Modules.DeclView.writtenTypes]
+      refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
+      simp [ne]
+    exact kept_items fmt h _ _ _ (rawItems_of_written listed)
+  rw [writtenType8_shape, writtenType8_shape]
+  dsimp only [onto_d]
+  simp only [checked8_onto P h _ _ fcov]
+  refine app_eq (app_eq (app_eq (app_eq (app_eq (app_eq ?_ ?_) rfl) ?_) ?_) rfl) ?_
+  · exact judges_onto P h _ _ wcov
+  · exact rawJudge_onto P h _ (fun x hx => List.mem_of_mem_take hx)
+  · exact rawJudge_onto P h _ (fun x hx => List.mem_of_mem_drop hx)
+  · exact sigFaults_onto P h _
+  · exact ite_congr rfl (fun _ => rfl) (fun ne => judge8_onto P h none (ccov (Bool.eq_false_iff.mpr ne)))
 
 end Kernel.L3.ModuleInput

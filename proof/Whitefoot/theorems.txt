@@ -240,7 +240,7 @@ ModuleOperationSources L3 proved moduleOperationSources
 ModuleTypingSources L3 open
 ModuleDeclarationReports L3 open
 # #1660 the argument reports of each declaration, for every typed list.
-ModuleArgumentReports L3 open
+ModuleArgumentReports L3 proved moduleArgumentReports
 # #1661 the const slot reports and CONST-2.
 ModuleConstantReports L3 open
 # #1662 the TYPE-9 questions and their placement verdict.

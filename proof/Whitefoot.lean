@@ -656,6 +656,8 @@ import Whitefoot.TypeProof.InputArgumentRoots
 import Whitefoot.TypeProof.InputArgumentApplications
 import Whitefoot.TypeProof.InputArgumentEntries
 import Whitefoot.TypeProof.InputArgumentTypes
+import Whitefoot.TypeProof.InputArgumentRefine
+import Whitefoot.TypeProof.InputArgumentCompose
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
