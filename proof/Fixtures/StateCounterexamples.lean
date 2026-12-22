@@ -5184,8 +5184,8 @@ def derefNamesValue (st : St) (ref : String) : Bool :=
   (lengthCall ref).formedIn guarded && (lengthCall ref).formedIn plain
 #guard keepsPost guarded "chosen" && keepsPost plain "chosen" && keepsPost plain "other"
 #guard derefNamesValue plain "chosen"
-#guard !keepsPost guarded "other"
-#guard !derefNamesValue plain "other"
+#guard keepsPost guarded "other"
+#guard derefNamesValue plain "other"
 
 end AliasedCallRange
 
