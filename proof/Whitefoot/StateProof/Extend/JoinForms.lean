@@ -223,10 +223,8 @@ theorem raw_ok {T : State σ} {bs : List Bounded} (hv : ∀ b ∈ bs, T.isVal b.
   dsimp only at he
   split at he
   · cases he
-  · have he' : ({ F := Lin.rename (Bounds.renOf bs l) { l with k := 0 }, state := true, const := -l.k,
-        sources } : Form) = f := Option.some.inj he
-    have hlo := asBounds_ok hr hl
-    rw [← he']
+  · have hlo := asBounds_ok hr hl
+    rw [← Option.some.inj he]
     intro p hp
     have hp' : p ∈ l.terms.map fun p => (Lin.renameAtom (Bounds.renOf bs l) p.1, p.2) := hp
     obtain ⟨q, hq, e⟩ := List.mem_map.1 hp'
@@ -384,7 +382,8 @@ theorem armForms_ok {T fork : State σ} {rem : List (Nat × State σ)} {bs : Lis
     split at hf
     · obtain ⟨l, hl, e⟩ := List.mem_map.1 hf
       rw [← e]
-      exact asBounds_ok (relOk_of_fact (h.facts i s hs x hx1) hsx) hl
+      intro p hp
+      exact asBounds_ok (relOk_of_fact (h.facts i s hs x hx1) hsx) hl p hp
     · cases hf
 
 theorem joinForms_ok {T fork : State σ} {rem : List (Nat × State σ)} {bs : List Bounded}
