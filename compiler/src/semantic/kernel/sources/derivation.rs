@@ -15,6 +15,7 @@ use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::{self, Outcome, Shortcuts};
 use super::super::relation::{Atom, Relation};
+use super::super::state::loops::CountedLoop;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::operations::{DomainCell, domain_cell};
@@ -82,6 +83,10 @@ pub(crate) struct One {
     pub(crate) shortcuts: Shortcuts,
     /// Every judgment's and contradiction's work so far.
     pub(crate) work: Work,
+    /// The two iterations of a counted loop every goal is judged over, where
+    /// there are any [PAR-3]: a goal's values name each iteration's own
+    /// binder, within the loop's range, and the two differ.
+    iterations: Option<CountedLoop>,
 }
 
 impl One {
@@ -89,6 +94,15 @@ impl One {
         Self {
             shortcuts,
             work: Work::default(),
+            iterations: None,
+        }
+    }
+
+    /// The derivation over the two iterations of `counted`.
+    pub(crate) fn over_iterations(shortcuts: Shortcuts, counted: CountedLoop) -> Self {
+        Self {
+            iterations: Some(counted),
+            ..Self::new(shortcuts)
         }
     }
 }
@@ -186,7 +200,7 @@ impl Derivation for One {
     /// instance of a range clause at written values is derived whole [PRF-2].
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         let mut range = |posed| -> Result<Option<Judged>, StateFailure> {
-            let Some(judgment) = derive::decide_goal(state, point, &goal.assuming, posed, self.shortcuts)? else {
+            let Some(judgment) = derive::decide_goal_in(state, point, self.iterations.as_ref(), &goal.assuming, posed, self.shortcuts)? else {
                 return Ok(None);
             };
             self.work = derive::add(self.work, judgment.work);
@@ -213,7 +227,7 @@ impl Derivation for One {
             Relation::And(_) => Relation::And(derived.clone()),
             _ => derived[0].clone(),
         };
-        let Some(judgment) = derive::try_judge_with(state, point, &goal.assuming, &posed, self.shortcuts)? else {
+        let Some(judgment) = derive::try_judge_in(state, point, self.iterations.as_ref(), &goal.assuming, &posed, self.shortcuts)? else {
             return Ok(None);
         };
         self.work = derive::add(self.work, judgment.work);
