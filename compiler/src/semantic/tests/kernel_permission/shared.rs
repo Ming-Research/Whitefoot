@@ -129,3 +129,32 @@ fn two_statements_through_a_descent_grow_with_its_levels() {
         before = Some(work);
     }
 }
+
+/// [PAR-2, PAR-3] the iterations of a loop that descends by two-way choices,
+/// each access beside itself in both orders of the iterations, are judged
+/// with work that grows with the levels as well.
+#[test]
+fn two_iterations_through_a_descent_grow_with_its_levels() {
+    let mut before = None;
+    for levels in [4, 6, 8] {
+        let source = elements(levels);
+        let (head, body) = source.split_once("} {\n").expect("a body");
+        let body = body.strip_suffix("  return unit;\n}\n").expect("the return ends the body");
+        let body = body.replace("= 5_u64", "= k").replace("= 6_u64", "= k");
+        let looped = format!("{head}}} {{\n  for (k in 0_u64..3_u64) {{\n{body}  }}\n  return unit;\n}}\n");
+        counted::take();
+        let functions = concrete(&looped);
+        let work = counted::take();
+        let shown = report(&functions, "elements");
+        assert_ne!(kind(&only_loop(&functions, "elements").verdict), "granted", "{shown}");
+        eprintln!("{levels} levels: {work:?}");
+        assert!(work.pairs > 0 && work.problems > 0, "{levels} levels: {work:?}");
+        if let Some(counted::Work { pairs, problems }) = before {
+            assert!(
+                2 * work.pairs <= 5 * pairs && 2 * work.problems <= 5 * problems,
+                "{levels} levels: {work:?} after {before:?} at two levels fewer"
+            );
+        }
+        before = Some(work);
+    }
+}

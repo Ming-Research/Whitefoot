@@ -355,3 +355,317 @@ fn two_keys_and_two_iterations_unknown_steps_stay_open() {
         assert_eq!(walked(&mut graph, left, right, false), open);
     }
 }
+
+/// One value of each number, value 3 having one on each side.
+#[derive(Clone, Copy, Debug)]
+struct Values([u32; 5]);
+
+impl Values {
+    fn of(self, value: ValueId, right: bool) -> u32 {
+        let at = value.0 as usize;
+        self.0[if right && !same(value) { 4 } else { at }]
+    }
+
+    /// Whether `condition` holds, its first operand group of the right step
+    /// if `swapped`.
+    fn hold(self, condition: &Condition, swapped: bool) -> bool {
+        let first = |value| self.of(value, swapped);
+        let second = |value| self.of(value, !swapped);
+        match *condition {
+            Condition::Equal(one, other) => first(one) == second(other),
+            Condition::Less(one, other) => first(one) < second(other),
+            Condition::Within { index, start, end } => {
+                second(start) <= first(index) && first(index) < second(end)
+            }
+            Condition::RangesMeet { left, right } => {
+                first(left.0).max(second(right.0)) < first(left.1).min(second(right.1))
+            }
+            Condition::AtOrPast { index, length } => first(index) >= second(length),
+            Condition::RangePast { start, end, length } => {
+                first(end) > second(length) && first(end) > first(start)
+            }
+            Condition::Taken { .. } => panic!("no two steps meet by a join's arm"),
+        }
+    }
+}
+
+/// How many elements each array and window has room for.
+const ROOM: u32 = 8;
+
+/// What a step, or a run and the steps into it, selects under one valuation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Selected {
+    Field(u32),
+    Payload(u32, u32),
+    Tag,
+    Deref,
+    Length,
+    Key(u32),
+    /// The unknown steps of one captured reference.
+    Tail(ValueId),
+    /// The elements from the first number to before the second, of the run the
+    /// other two bound.
+    Elements(u32, u32, (u32, u32)),
+}
+
+/// What `path` selects, position by position; `None` where no program forms
+/// it with these values, or where it is an empty run.
+fn selected(path: &[Step], values: Values, right: bool) -> Option<Vec<Selected>> {
+    let of = |value| values.of(value, right);
+    let mut found = Vec::new();
+    // The bounds of the run the next step selects within.
+    let mut run: Option<(u32, u32)> = None;
+    for step in path {
+        let (within, inside) = match run.take() {
+            Some(bounds) => (bounds, true),
+            None => ((0, ROOM), false),
+        };
+        let elements = |from: u32, to: u32| {
+            let (from, to) = (within.0 + from, within.0 + to);
+            (from < to && to <= within.1).then_some((from, to))
+        };
+        let part = |length: u32, part| match part {
+            WindowPart::Next => Some((length, length + 1)),
+            WindowPart::Last => length.checked_sub(1).map(|last| (last, length)),
+            WindowPart::Filled => Some((0, length)),
+            WindowPart::Free => Some((length, ROOM)),
+        };
+        let (bounds, is_run) = match *step {
+            Step::Index(value) => (elements(of(value), of(value) + 1)?, false),
+            Step::Range { start, end } => (elements(of(start), of(end))?, true),
+            Step::Page(value) if !inside => (elements(2 * of(value), 2 * of(value) + 2)?, true),
+            Step::All if !inside => (elements(0, ROOM)?, true),
+            Step::Part {
+                part: which,
+                length: Some(length),
+            } if !inside => {
+                let (from, to) = part(of(length), which)?;
+                (elements(from, to)?, true)
+            }
+            _ if inside => return None,
+            Step::Field(field) => {
+                found.push(Selected::Field(field));
+                continue;
+            }
+            Step::Payload { variant, field } => {
+                found.push(Selected::Payload(variant, field));
+                continue;
+            }
+            Step::Tag => {
+                found.push(Selected::Tag);
+                continue;
+            }
+            Step::Deref => {
+                found.push(Selected::Deref);
+                continue;
+            }
+            Step::Measure(_) => {
+                found.push(Selected::Length);
+                continue;
+            }
+            Step::Key(value) => {
+                found.push(Selected::Key(of(value)));
+                continue;
+            }
+            Step::Tail(value) => {
+                found.push(Selected::Tail(value));
+                continue;
+            }
+            _ => return None,
+        };
+        if is_run {
+            run = Some(bounds);
+        }
+        if inside {
+            if let Some(Selected::Elements(from, to, _)) = found.last_mut() {
+                (*from, *to) = bounds;
+            }
+        } else {
+            found.push(Selected::Elements(bounds.0, bounds.1, bounds));
+        }
+    }
+    Some(found)
+}
+
+/// How the storage of two paths stands under one valuation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Storage {
+    Shared,
+    /// OWN-7 counts them as overlapping, whatever the layout.
+    Counted,
+    Separate,
+    /// Nothing is claimed: no program forms one of them, or the two lie in
+    /// runs that meet at elements that do not.
+    Unclaimed,
+}
+
+fn storage(left: &[Step], right: &[Step], values: Values) -> Storage {
+    let (Some(left), Some(right)) = (selected(left, values, false), selected(right, values, true))
+    else {
+        return Storage::Unclaimed;
+    };
+    for pair in left.iter().zip(&right) {
+        match pair {
+            (Selected::Elements(from, to, run), Selected::Elements(low, high, other)) => {
+                if from.max(low) < to.min(high) {
+                    continue;
+                }
+                return if run.0.max(other.0) < run.1.min(other.1) {
+                    Storage::Unclaimed
+                } else {
+                    Storage::Separate
+                };
+            }
+            (Selected::Payload(one, _), Selected::Payload(other, _)) if one != other => {
+                return Storage::Counted;
+            }
+            (Selected::Tail(one), Selected::Tail(other)) if one == other && same(*one) => {}
+            (Selected::Tail(_), Selected::Tail(_)) => return Storage::Counted,
+            (Selected::Field(_), Selected::Field(_))
+            | (Selected::Payload(..), Selected::Payload(..))
+            | (Selected::Key(_), Selected::Key(_)) => {
+                if pair.0 != pair.1 {
+                    return Storage::Separate;
+                }
+            }
+            (Selected::Tag, Selected::Tag)
+            | (Selected::Deref, Selected::Deref)
+            | (Selected::Length, Selected::Length) => {}
+            (Selected::Tag, Selected::Payload(..))
+            | (Selected::Payload(..), Selected::Tag)
+            | (Selected::Length, Selected::Elements(..))
+            | (Selected::Elements(..), Selected::Length) => return Storage::Separate,
+            // Steps into two kinds of value, which one place never takes.
+            _ => return Storage::Unclaimed,
+        }
+    }
+    Storage::Shared
+}
+
+/// The walk's reader where the facts are that one of `facts` holds.
+struct Valued<'g> {
+    graph: &'g Graph,
+    facts: &'g [Values],
+}
+
+impl Judge for Valued<'_> {
+    type Root = IrRootId;
+    type Step = Step;
+    type Failure = Infallible;
+
+    fn graph(&self) -> &Graph {
+        self.graph
+    }
+
+    fn shares(&self, root: IrRootId) -> bool {
+        root != OWN
+    }
+
+    fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
+        position(left, right, &same, |condition, left_first| {
+            let held = self
+                .facts
+                .iter()
+                .filter(|values| values.hold(&condition, !left_first))
+                .count();
+            Ok(match held {
+                0 => Answer::Fails,
+                all if all == self.facts.len() => Answer::Holds,
+                _ => Answer::Open,
+            })
+        })
+    }
+}
+
+/// [OWN-7, WIN-2, REF-4] the walk with its table of steps against the storage
+/// the paths select, element by element, under every valuation the facts
+/// allow: references it separates share storage under none, and where it says
+/// that two surely meet, some pair of their paths does under all.
+#[test]
+fn the_walk_agrees_with_the_elements_the_places_select() {
+    let mut random = Lcg(7);
+    let (mut apart, mut by_value, mut sure) = (0, 0, 0);
+    for case in 0..4000 {
+        let mut graph = Graph::default();
+        let [left, right] = references(&mut random, &mut graph);
+        let facts = (0..=random.below(4))
+            .map(|_| {
+                Values([(); 5].map(|()| u32::try_from(random.below(4)).expect("a small number")))
+            })
+            .collect::<Vec<_>>();
+        let found = match (
+            stored(&mut graph, left.node),
+            stored(&mut graph, right.node),
+        ) {
+            (Some(one), Some(other)) => stands(
+                &mut Valued {
+                    graph: &graph,
+                    facts: &facts,
+                },
+                one,
+                other,
+            )
+            .unwrap_or_else(|never| match never {}),
+            _ => Stands::default(),
+        };
+        let mut meets_always = false;
+        for (left_root, one) in &left.paths {
+            for (right_root, other) in &right.paths {
+                if left_root != right_root || *left_root == OWN {
+                    continue;
+                }
+                let under = facts
+                    .iter()
+                    .map(|values| storage(one, other, *values))
+                    .collect::<Vec<_>>();
+                assert!(
+                    found.overlap
+                        || !under
+                            .iter()
+                            .any(|storage| matches!(storage, Storage::Shared | Storage::Counted)),
+                    "case {case}: {one:?} and {other:?} are separated and share storage under {facts:?}: {under:?}"
+                );
+                by_value += usize::from(!found.overlap && under.contains(&Storage::Separate));
+                meets_always |= under
+                    .iter()
+                    .all(|storage| matches!(storage, Storage::Shared | Storage::Unclaimed));
+            }
+        }
+        assert!(
+            !found.surely || meets_always,
+            "case {case}: {:?} and {:?} are said to meet under {facts:?}",
+            left.paths,
+            right.paths
+        );
+        apart += usize::from(!found.overlap);
+        sure += usize::from(found.surely);
+    }
+    eprintln!("{apart} apart, {by_value} pairs of paths separate by their elements, {sure} sure");
+    assert!(
+        apart >= 100 && by_value >= 100 && sure >= 100,
+        "{apart}, {by_value}, {sure}"
+    );
+}
+
+/// [OWN-7] a descent that may stop at any level names places of every length,
+/// so nodes of different depths meet; the pairs still grow with the levels.
+#[test]
+fn the_pairs_met_grow_with_the_levels_of_a_descent_that_may_stop() {
+    let [short, long] = [16_u32, 32].map(|levels| {
+        let mut graph = Graph::default();
+        let mut at = graph.root(IrRootId(0));
+        for level in 0..levels {
+            let below = graph.step(at, Step::Index(ValueId(4 + level)));
+            at = graph.join([at, below]).expect("two arms");
+        }
+        counted::take();
+        let found = walked(&mut graph, at, at, false);
+        assert!(found.surely, "a place meets itself");
+        counted::take().pairs
+    });
+    eprintln!("{short} pairs at 16 levels, {long} at 32");
+    assert!(
+        long <= 5 * short,
+        "{short} pairs at 16 levels, {long} at 32"
+    );
+}
