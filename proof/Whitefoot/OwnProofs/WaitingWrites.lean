@@ -1,5 +1,7 @@
+import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.OpenBelow
+import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.RowEdits
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.StackOrder
@@ -41,17 +43,21 @@ def Foot (R : Realized C P Ty) (gs : List (Frame P)) : Root → Prop
   | .constant _ => True
   | _ => False
 
-theorem Foot.up {r : Root} (h : Foot R rest r) : Foot R (g :: rest) r := by
+/-- More frames name more roots. -/
+theorem Foot.mono {xs ys : List (Frame P)} (sub : ∀ x ∈ xs, x ∈ ys) {r : Root} (h : Foot R xs r) : Foot R ys r := by
   cases r with
   | binding a x =>
     obtain ⟨y, hy, k⟩ := h
-    exact ⟨y, List.mem_cons_of_mem _ hy, k⟩
+    exact ⟨y, sub y hy, k⟩
   | state o =>
     obtain ⟨y, hy, k⟩ := h
-    exact ⟨y, List.mem_cons_of_mem _ hy, k⟩
+    exact ⟨y, sub y hy, k⟩
   | constant c => exact True.intro
   | frozen o => exact (show False from h).elim
   | word o => exact (show False from h).elim
+
+theorem Foot.up {r : Root} (h : Foot R rest r) : Foot R (g :: rest) r :=
+  h.mono fun _ mem => List.mem_cons_of_mem _ mem
 
 theorem Foot.own (n : String) : Foot R (g :: rest) (.binding g.act n) :=
   ⟨g, List.mem_cons_self, rfl, Nat.le_refl _⟩
@@ -112,6 +118,7 @@ structure Waits (R : Realized C P Ty) (m : Machine P) (g above : Frame P) (fn r 
     (a : AState Ty) : Prop where
   point : R.nodeOf g.point = some (fn, r)
   body : R.prog[fn]? = some b
+  inside : r < b.nodes.length
   state : R.stateAt fn r = some a
   unprepared : noPreparedRefs m.store g.act = true
   allows : ∀ w, Writes R m above w →
@@ -119,7 +126,7 @@ structure Waits (R : Realized C P Ty) (m : Machine P) (g above : Frame P) (fn r 
       protectHeld (waitingRefs m.store a g.act) w = true ∧ liveHeld g.act a.live w = true ∧
       apartFromDest (protectedDest R.tc b g.act above.dests) w = true
 
-theorem waits_of (h : R.WaitsHeldAt m g above) : ∃ fn r b a, Waits R m g above fn r b a := by
+theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r b a, Waits R m g above fn r b a := by
   obtain ⟨fn, r, fa, ja, point, pointA, held⟩ := h
   unfold waitsHeld at held
   cases hb : R.prog[fn]? with
@@ -129,12 +136,19 @@ theorem waits_of (h : R.WaitsHeldAt m g above) : ∃ fn r b a, Waits R m g above
     | none => simp [hb, hba] at held
     | some ba =>
       simp only [hb, hba, Bool.and_eq_true] at held
-      obtain ⟨⟨_, unprepared⟩, view⟩ := held
+      obtain ⟨⟨calls, unprepared⟩, view⟩ := held
+      have inside : r < b.nodes.length := by
+        obtain ⟨j, _, call⟩ := List.any_eq_true.mp calls
+        cases hn : b.nodes[j]? with
+        | none => simp [hn] at call
+        | some node =>
+          simp only [hn, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at call
+          exact ExitHistory.edge_lt (R := R) reach.1.2.1 hb hn (call.1.imp List.contains_iff_mem.mp id)
       cases ha : ((analyzeBody R.tc (R.pr fn) b).pass.ins[r]?).bind id with
       | none => simp [ha] at view
       | some a =>
         simp only [ha] at view
-        refine ⟨fn, r, b, a, point, hb, ?_, unprepared, ?_⟩
+        refine ⟨fn, r, b, a, point, hb, inside, ?_, unprepared, ?_⟩
         · simp [Realized.stateAt, Realized.analysis, hb, ha]
         · rintro w ⟨fa', ja', ba', pointA', body', hw⟩
           rw [pointA] at pointA'
@@ -236,6 +250,19 @@ theorem named_open (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
     (List.mem_of_find?_eq_some run.2.2.1)
   have held : NamesHeld R m.trace st.holding g rest := stack_at (ready.running run.2.2.2.2.1) suf
   exact (held o named).2
+
+/-- A binding of the frame that holds a reference is a reference variable, an
+entry copy or an argument temporary. -/
+theorem reference_name (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (suf : (g :: rest) <:+ st.frames) {fn j : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, j))
+    (body : R.prog[fn]? = some b) {x : String} {v : Held} {ts : List Place}
+    (root : m.store.root? (.binding g.act x) = some v) (ht : v.targets = some ts) :
+    ReferenceNames.MayHoldRef b x := by
+  have ready := FrameSteps.ready (ReferenceNames.nameTracking R) reach run.2.1
+    (List.mem_of_find?_eq_some run.2.2.1)
+  have names : ReferenceNames.NamesAt R m.store g := stack_at (ready.running run.2.2.2.2.1) suf
+  obtain ⟨r, sel⟩ := ReferenceNames.selects_some ht
+  exact names fn j b point body x r ⟨v, ts, root, ht, sel⟩
 
 /-- The entry target of a parameter lies in a root the frame names. -/
 theorem entry_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)

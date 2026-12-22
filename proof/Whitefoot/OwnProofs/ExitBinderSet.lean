@@ -194,16 +194,16 @@ theorem whole_of_match {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
 
 /-! ## A row keeps the roots of the atomic statements' bindings -/
 
-/-- A row at a self transfer keeps a root that is a binder of the running
-body where it is the running activation's. -/
-theorem transfer_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {r : Root}
+/-- A row at a self transfer writes and consumes only whole bindings of the
+running activation, and leaves no place for a control to write. -/
+theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
+    {node : Node Ty}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (tr : node.transfers = true)
-    (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders) :
-    RootKept.Same r m.store u := by
+    (hn : b.nodes[j]? = some node) (tr : node.transfers = true) :
+    (∀ a ∈ RowEvent.accesses es, a.kind ≠ .read → ∃ y, a.place = Place.binding f.act y ∧
+      WholeNames.Ev.WholeName b (Ev.transfer fn b.params.length) y) ∧ ctl.pendingDest = [] := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   obtain ⟨h1, h2⟩ := pair
@@ -221,24 +221,52 @@ theorem transfer_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have hcb : c.body = b := by
     subst hc
     rfl
-  have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
   have one := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr
   simp only [stepActs, Bool.and_eq_true] at acts
   have hm := acts.1.2
+  constructor
+  · intro a ha nr
+    obtain ⟨sa, hsa, now, hmatch⟩ := accessesMatch_mem hm a ha
+    obtain ⟨e, he, k', st', hse⟩ := mem_nodeAccessesFrom c node.evs 0 a0 sa hsa
+    rw [one] at he
+    have e_eq : e = Ev.transfer fn b.params.length := List.mem_singleton.mp he
+    subst e_eq
+    have place := transfer_place c st' k' fn b.params.length sa hse
+    have whole := WholeNames.allWhole_event c st' k' (Ev.transfer fn b.params.length) sa hse
+    obtain ⟨y, hy, hname⟩ := whole_of_match whole place hmatch nr
+    rw [hcb] at hname
+    exact ⟨y, hy, hname⟩
+  · have cm := acts.2
+    rw [one] at cm
+    unfold controlMatches at cm
+    generalize nodeReleases c a0 [Ev.transfer fn b.params.length] = rel at cm
+    obtain ⟨_, _⟩ := rel
+    cases ctl with
+    | create kind w v d n => cases kind <;> simp at cm
+    | call => simp at cm
+    | share => simp at cm
+    | joinOne => simp at cm
+    | _ => rfl
+
+/-- A row at a self transfer keeps a root that is a binder of the running
+body where it is the running activation's. -/
+theorem transfer_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
+    {node : Node Ty} {r : Root}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es ctl)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (tr : node.transfers = true)
+    (hbin : ∀ y, r = Root.binding f.act y → y ∈ b.atomicBinders) :
+    RootKept.Same r m.store u := by
+  have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
+  have exec := res
+  unfold Realized.result at exec
   refine RootKept.execRow_same _ _ exec r ?_
   intro a ha nr
-  obtain ⟨sa, hsa, now, hmatch⟩ := accessesMatch_mem hm a ha
-  obtain ⟨e, he, k', st', hse⟩ := mem_nodeAccessesFrom c node.evs 0 a0 sa hsa
-  rw [one] at he
-  have e_eq : e = Ev.transfer fn b.params.length := List.mem_singleton.mp he
-  subst e_eq
-  have place := transfer_place c st' k' fn b.params.length sa hse
-  have whole := WholeNames.allWhole_event c st' k' (Ev.transfer fn b.params.length) sa hse
-  obtain ⟨y, hy, hname⟩ := whole_of_match whole place hmatch nr
+  obtain ⟨y, hy, hname⟩ := (transfer_whole reach run res point body hn tr).1 a ha nr
   intro hroot
   have heq : r = Root.binding f.act y := hroot.symm.trans (congrArg Place.root hy)
   have hyb := hbin y heq
-  rw [hcb] at hname
   rcases hname with hv | hr | ⟨hh, gg, hbeg⟩ | hmach | ⟨f0, n0, i, t, md, _, hp⟩
   · simp [Ev.valueWrites] at hv
   · simp [Ev.boundRefs] at hr

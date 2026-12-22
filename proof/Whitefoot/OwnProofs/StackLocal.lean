@@ -133,14 +133,14 @@ theorem hloc_of_eq (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} 
 
 /-- A frame of a strand whose reads lie under `Z` agrees after a step that
 leaves the roots `Z` names as they were, appends events none of which names one
-of them, and gives the frame a valuation that keeps or carries the old one's.
+of them, keeps the stack's root types and gives the frame a valuation that keeps or carries the old one's.
 What the frame reads is bounded by the roots it can reach and the states its
 strand holds [SHARE-2]. -/
-theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
-    (hframes : ∀ g' ∈ frames, ∀ n, Z (.binding g'.act n)) (hg : g ∈ frames)
+    (hact : ∀ n, Z (.binding g.act n)) (hrt : R.rootTy frames m'.store = R.rootTy frames m.store)
     (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (origins : ExitFacts.atFrame R g fun b a =>
@@ -155,11 +155,8 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act)
     (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing := by
   obtain ⟨fn, j, b, a, hn, hb, hs, hag⟩ := ha
-  have hact : ∀ n, Z (.binding g.act n) := hframes g hg
   obtain ⟨hpar, hrec⟩ := origins fn j b a hn hb hs
   obtain ⟨hhold, hpass⟩ := hstates fn j b a hn hb hs
-  have hrt : R.rootTy frames m'.store = R.rootTy frames m.store :=
-    stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames hframes
   have hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
       NamedIn Z m.store g.act (entryName x) := by
     intro x t mem hrow
@@ -207,6 +204,29 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
   refine ⟨fn, j, b, a, hn, hb, hs, ?_⟩
   rw [hrt]
   exact key
+
+/-- The case where `Z` names the bindings of every frame of the stack, which
+keeps the stack's root types. -/
+theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {g : Frame P} {holes releasing : List Place} {holding : List ObjId}
+    (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
+    (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
+    (hframes : ∀ g' ∈ frames, ∀ n, Z (.binding g'.act n)) (hg : g ∈ frames)
+    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
+    (origins : ExitFacts.atFrame R g fun b a =>
+      ExitFacts.parameterRoots m.store g.act b ∧
+        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act))
+    (hstates : ExitFacts.atFrame R g (ExitFacts.frameStatesHeld m.store holding g.act))
+    (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
+      (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
+    (hval : ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
+      R.stateAt fn j = some a →
+      R.val m' g = R.val m g ∨
+        CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act)
+    (ha : R.FrameAgreesAt m frames g holes releasing) : R.FrameAgreesAt m' frames g holes releasing :=
+  frameAgreesAt_roots h nd nd' hf (hframes g hg)
+    (stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) h frames hframes) hz hrange origins hstates hnew hval ha
 
 omit [Code C P] in
 theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Frame P}

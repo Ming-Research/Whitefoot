@@ -307,14 +307,15 @@ theorem rootTy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
     (Q := fun u => d.R.rootTy d.st.frames u z.root = d.R.rootTy d.st.frames d.m.store z.root) rfl
     (fun a before => (rootTy_step d a row saved hz).trans before) cut
 
-/-- A write the row check places under a `writes` entry replaces no proper
-ancestor of an entry target. -/
-theorem covered_protected (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
-    (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
-    (hz : z ∈ v.targets.getD []) {e : RowEntry} (he : e ∈ d.b.row) (hcat : e.cat = .writes) {r p : Place}
-    (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
+/-- In a frame whose entries are apart where one writes (`rowsApartHeld`), a
+place under one a `writes` entry selects replaces no proper ancestor of an
+entry target. -/
+theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApartHeld s b act = true)
+    (wf : heldWellFormed s act = true) {x : String} (row : b.inRow x = true) {v : Held}
+    (saved : s.root? (.binding act (entryName x)) = some v) {z : Place} (hz : z ∈ v.targets.getD [])
+    {e : RowEntry} (he : e ∈ b.row) (hcat : e.cat = .writes) {r p : Place}
+    (hr : r ∈ heldRowPlaces e.path (s.root? (.binding act (entryName e.path.param))))
     (cover : r.covers p = true) : RowKept.Protected p z := by
-  obtain ⟨apart, _, wf⟩ := inputFacts d
   by_cases hp : e.path.param = x
   · rw [hp, saved] at hr
     obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hr
@@ -332,10 +333,19 @@ theorem covered_protected (d : RowContext C P Ty) {x : String} (row : d.b.inRow 
     have h3 := List.all_eq_true.mp h2 e' he'
     have h4 := (Bool.or_eq_true_iff.mp h3).resolve_left (by rw [hx, beq_iff_eq]; exact fun h => hp h.symm)
     have h5 := List.all_eq_true.mp h4 (entryName e.path.param, entryName e'.path.param) (by simp)
-    have h6 : rowApartFrom r (d.m.store.root? (.binding d.f.act (entryName e'.path.param))) e'.path = true :=
+    have h6 : rowApartFrom r (s.root? (.binding act (entryName e'.path.param))) e'.path = true :=
       List.all_eq_true.mp h5 r hr
     rw [hx, saved] at h6
     exact rowApartFrom_protected h6 cover hz
+
+/-- A write the row check places under a `writes` entry replaces no proper
+ancestor of an entry target. -/
+theorem covered_protected (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
+    (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v) {z : Place}
+    (hz : z ∈ v.targets.getD []) {e : RowEntry} (he : e ∈ d.b.row) (hcat : e.cat = .writes) {r p : Place}
+    (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
+    (cover : r.covers p = true) : RowKept.Protected p z :=
+  entry_protected (inputFacts d).1 (inputFacts d).2.2 row saved hz he hcat hr cover
 
 /-- No write of the row replaces a proper ancestor of an entry target. -/
 theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = true) {v : Held}
