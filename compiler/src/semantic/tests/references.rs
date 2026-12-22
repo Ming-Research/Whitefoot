@@ -2897,3 +2897,17 @@ fn probe_dead_local_read() {
 fn probe_dead_local_write() {
     assert_accepts(&dead_local_program("set x^ = 1_u64;"));
 }
+
+/// The inner loop is entered with `x` joined from a projection of the outer
+/// cover and from `z`, and rebinds `x` to the shape of `z` it entered with, so
+/// no rebinding changes the header's description after the entry seeds it.
+#[test]
+fn probe_entry_cover_kept_by_an_unchanged_summary() {
+    let source = String::from_utf8(rebind_first_program("&z^.inner"))
+        .expect("text")
+        .replace(
+            "    let x = &q^.inner;\n",
+            "    let x = if total == 0_u64 {\n      give &q^.inner;\n    } else {\n      give &z^.inner;\n    }\n",
+        );
+    assert_accepts(source.as_bytes());
+}
