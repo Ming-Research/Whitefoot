@@ -117,7 +117,7 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
         let length = character_literal(rest).unwrap_or_else(|| {
             // A run of word characters, or one of others up to a literal.
             symbols(rest)
-                .find(|(at, symbol)| symbol.starts_with(word) != word(first) || (*at > 0 && symbol.len() > 1 && symbol.starts_with('\''))
+                .find(|(at, symbol)| symbol.starts_with(word) != word(first) || (*at > 0 && character_literal(symbol).is_some()))
                 .map_or(rest.len(), |(at, _)| at)
         });
         let (piece, after) = rest.split_at(length);
