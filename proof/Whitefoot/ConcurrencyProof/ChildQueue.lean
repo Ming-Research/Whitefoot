@@ -82,7 +82,7 @@ theorem afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : L
   unfold Machine.strand? Machine.afterRow
   rw [Machine.noteClaims_strands, Machine.emit_strands]
 
-theorem emit_trace {m : Machine P} (rec : m.record = true) (s : StrandId) (ks : List EvKind) :
+theorem emit_trace (m : Machine P) (s : StrandId) (ks : List EvKind) (rec : m.record = true) :
     (m.emit s ks).trace.toList =
       m.trace.toList ++ ks.map (fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)) := by
   unfold Machine.emit
@@ -159,7 +159,7 @@ theorem endOfLife_shape {m u : Machine P} {s : StrandId} {o : ObjId} {ps : List 
   cases ok
   refine ⟨ob, walk, rfl, ?_, Machine.emit_strands _ _ _⟩
   have rec' : (m.setObj o { ob with live := false }).record = true := rec
-  have tr := emit_trace rec' s [EvKind.endOfLife o false]
+  have tr := emit_trace _ s [EvKind.endOfLife o false] rec'
   exact tr
 
 /-- The release of a root consumes it with the strand's own event first and
@@ -176,8 +176,8 @@ theorem release_shape {walk : Owned → List ObjId} {m u : Machine P} {s : Stran
       [EvKind.access { kind := .consume, place := p }]).record = true := by
     unfold Machine.emit
     split <;> simp [rec]
-  have first := emit_trace (m := ({ m with store } : Machine P)) rec s
-    [EvKind.access { kind := .consume, place := p }]
+  have first := emit_trace ({ m with store } : Machine P) s
+    [EvKind.access { kind := .consume, place := p }] rec
   have changed : Adds NonAcc
       (({ m with store } : Machine P).emit s [EvKind.access { kind := .consume, place := p }])
       (({ m with store } : Machine P).emit s [EvKind.access { kind := .consume, place := p }]) :=

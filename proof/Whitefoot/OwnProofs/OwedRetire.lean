@@ -155,12 +155,12 @@ theorem owedDiscardAgrees : OwedDiscardAgrees := by
   refine OwedRetire.frameless_step_agrees hS hfrom ?_ ?_ ?_ ?_ ?_ ?_
   · intro st' hst'
     obtain ⟨b, _, hb⟩ := ConsumeKeeps.strand?_replace hX hext.strands (by rw [hm'] at hst'; exact hst')
-    rw [if_pos rfl] at hb
+    rw [ite_eq_left rfl] at hb
     rw [hb]
     exact hnil
   · intro t st' hts hst'
     obtain ⟨b, hmb, hb⟩ := ConsumeKeeps.strand?_replace hX hext.strands (by rw [hm'] at hst'; exact hst')
-    rw [if_neg hts] at hb
+    rw [ite_eq_right hts] at hb
     rw [hb]
     exact hmb
   · intro t holding hts
@@ -202,12 +202,12 @@ theorem owedDropAgrees : OwedDropAgrees := by
   refine OwedRetire.frameless_step_agrees hS hfrom ?_ ?_ ?_ ?_ ?_ ?_
   · intro st' hst'
     obtain ⟨b, _, hb⟩ := ConsumeKeeps.strand?_replace hX hstrands (by rw [hm'] at hst'; exact hst')
-    rw [if_pos rfl] at hb
+    rw [ite_eq_left rfl] at hb
     rw [hb, hXf]
     exact hnil
   · intro t st' hts hst'
     obtain ⟨b, hmb, hb⟩ := ConsumeKeeps.strand?_replace hX hstrands (by rw [hm'] at hst'; exact hst')
-    rw [if_neg hts] at hb
+    rw [ite_eq_right hts] at hb
     rw [hb]
     exact hmb
   · intro t holding hts

@@ -92,6 +92,7 @@ theorem Old.moved {y : Strand P} (hy : y ∈ m.strands) {g c : Frame P} (hg : g 
   obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj h)
   exact ⟨j, hpt⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A head frame moved within its function, above the frames it had below it. -/
 theorem head_moved {st : Strand P} {f c c' : Frame P} {callers : List (Frame P)}
     (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers) (hc : c' ∈ c :: callers)
@@ -101,6 +102,7 @@ theorem head_moved {st : Strand P} {f c c' : Frame P} {callers : List (Frame P)}
   · exact Old.moved hmem (by rw [hfr]; exact List.mem_cons_self) ha hpt hn
   · exact Old.self hmem (by rw [hfr]; exact List.mem_cons_of_mem _ hc)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem frames_set {u : Machine P} {st' : Strand P} (hs : u.strands = setL m.strands st')
     (hf : ∀ c ∈ st'.frames, Old R m c ∨ Fresh R u.store c) : Frames R m u := by
   intro y hy c hc
@@ -109,6 +111,7 @@ theorem frames_set {u : Machine P} {st' : Strand P} (hs : u.strands = setL m.str
   · exact hf c hc
   · exact Or.inl (Old.self hy' hc)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem frames_set_add {u : Machine P} {st' S : Strand P} (hs : u.strands = setL (m.strands ++ [S]) st')
     (hf : ∀ c ∈ st'.frames, Old R m c ∨ Fresh R u.store c) (hS : ∀ c ∈ S.frames, Fresh R u.store c) :
     Frames R m u := by
@@ -121,9 +124,9 @@ theorem frames_set_add {u : Machine P} {st' S : Strand P} (hs : u.strands = setL
     · rw [List.mem_singleton.mp hy''] at hc
       exact Or.inr (hS c hc)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A record of the next machine is a record of the machine, or its binding is one the
 step may write (`E`). -/
-omit [Code C P] [DecidableEq Ty] in
 theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String → Prop}
     (roots : ∀ g b x q, BinderSet.Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
       m.store.root? (.binding g.act x) = some (.ref q) ∨ E g.act x)
@@ -147,6 +150,7 @@ def Back (R : Realized C P Ty) (m u : Machine P) : Prop :=
     ∃ t, t0 = some (o, t) ∧ d = some (t, .ref) ∧ CreatedAs R.code R.env R.prog R.nodeOf m o t ∧
       ∀ d', BinderNames R m o d' → d' = d
 
+omit [DecidableEq Ty] in
 theorem back_of {u : Machine P} (fr : Frames R m u)
     (roots : ∀ g b x q, BinderSet.Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
       m.store.root? (.binding g.act x) = some (.ref q)) : Back R m u := by
@@ -163,8 +167,8 @@ section Row
 variable {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent} {ctl : Control P}
   {fn j : Nat} {b : Body Ty} {node : Node Ty}
 
-/-- A node's events end their step only last, so a begin is its last event. -/
 omit [Code C P] [DecidableEq Ty] in
+/-- A node's events end their step only last, so a begin is its last event. -/
 theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e ∈ node.evs) {y : String}
     {h : RPlace Ty} {gd : List (RPlace Ty)} (hb : e = Ev.atomicBegin y h gd) :
     node.evs.getLast? = some e := by
@@ -651,6 +655,7 @@ theorem names_congr {m₂ u : Machine P} (hs : m₂.strands = u.strands) (hst : 
   obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, h1, h2, h3⟩, hr, hd⟩ := h
   exact ⟨g, b, x, ⟨y, by rw [← hs]; exact hy, hg, fn, j, h1, h2, h3⟩, by rw [← hst]; exact hr, hd⟩
 
+omit [DecidableEq Ty] in
 theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back R m u)
     (hs : m₂.strands = u.strands) (hst : m₂.store = u.store)
     (carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
@@ -670,8 +675,8 @@ theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back
       obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj ht')
       rw [hd, hd']
 
-/-- The start of a run holds no reference. -/
 omit [DecidableEq Ty] in
+/-- The start of a run holds no reference. -/
 theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
   have none : ∀ o d, ¬ BinderNames R (Machine.start R.code : Machine P) o d := by
     intro o d h
