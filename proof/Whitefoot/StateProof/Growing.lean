@@ -98,7 +98,7 @@ theorem wf_known {st : State σ} (hw : st.WellFormed = true) :
   have h := List.all_eq_true.1 hk e he
   obtain ⟨r, d⟩ := e
   simp only [Bool.and_eq_true] at h
-  exact ⟨h.1.2, h.2⟩
+  exact ⟨h.1.1.2, h.1.2⟩
 
 /-- Each root of a well-formed state names a version. -/
 theorem wf_rootVer {st : State σ} (hw : st.WellFormed = true) :
@@ -808,7 +808,7 @@ theorem olderRead_spec (hl : StateLaws σ) {st : State σ} (hr : Readable st) {v
   unfold olderRead at h
   rcases orElse_cases h with h | h
   · split at h
-    · next nm y t hnode =>
+    · next nm y t hnode _ =>
       split at h
       · next hsame =>
         have hyx : y = x := Option.some.inj h
@@ -831,7 +831,6 @@ theorem olderRead_spec (hl : StateLaws σ) {st : State σ} (hr : Readable st) {v
       rw [hfind] at h
       have hname : n.name = x := Option.some.inj h
       have hprop := List.find?_some hfind
-      dsimp only at hprop
       split at hprop
       · next u q hk =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hprop
