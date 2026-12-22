@@ -1,0 +1,140 @@
+import Fixtures.Chapter6Testing
+import Fixtures.VerdictInputs
+
+/-! # MOD-15 on function arguments of a header's types
+
+A public function's declaration and its definition write the same function
+argument inside a parameter's type, or two different ones. MOD-15 compares
+them after resolving every alias to its identity and renaming the generic
+binders consistently. So a member `B::run` is known by its group and its own
+name, whatever other function of the module is called `run`, and a function
+parameter is known by its position.
+
+Every program is written in the source format, and the other judgments of
+chapters 5 and 6 report nothing on it, so each verdict is MOD-15's. -/
+
+namespace Kernel.Modules.Fixtures.HeaderFunctionArguments
+
+open Kernel.Modules
+open Kernel.Modules.Fixtures
+open Kernel.Modules.Fixtures.Chapter6Testing
+open Kernel.L3
+
+private def at' (a b : Nat) : Site := ⟨rootIface, a, b⟩
+
+private def callable : FnSigW := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+
+/-- `struct S<fn apply() -> r: unit pure> { public x: u8 }`. -/
+private def holder : DeclView :=
+  { kind := .struct, name := "S", isPublic := true, generic := true, site := at' 0 9,
+    header := { generics := [{ name := "apply", kind := "fn", fnSig := some callable }] },
+    fields := [{ name := "x", ty := tyP "u8", isPublic := true, site := at' 2 4 }] }
+
+/-- `interface n { fn run() -> r: unit pure; }`. -/
+private def group (n : String) (a : Nat) : DeclView :=
+  { ifaceView n [{ name := "run", sig := callable, site := at' (a + 2) (a + 6) }] (at' a (a + 9)) with
+    isPublic := true }
+
+/-- `binding n: I { run = h; }`. -/
+private def bound (n h : String) (a : Nat) : DeclView :=
+  { bindingView n "I" [] [{ member := "run", fn := here h, site := at' (a + 2) (a + 5) }] (at' a (a + 9)) with
+    isPublic := true }
+
+/-- `fn n() -> r: unit pure`. -/
+private def helper (n : String) (a : Nat) : DeclView :=
+  { kind := .func, name := n, isPublic := true, doc := true, site := at' a (a + 9),
+    header := { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } }
+
+/-- A module that declares `f` with the header `declared` and defines it with
+`defined`. `extra` are further declarations of the interface record, and
+`aliases` the alias header of the implementation record. -/
+private def program (declared defined : Sig) (extra : List DeclView) (aliases : List ItemView := []) : Program :=
+  let declaration : DeclView :=
+    { kind := .func, name := "f", isPublic := true, doc := true, generic := !declared.generics.isEmpty,
+      header := declared, site := at' 90 99 }
+  let definition : DeclView :=
+    { fnDef "f" rootMain 50 70 [retAtom (lit "0" "u8" (mainAt 80 84)) (mainAt 73 85)] defined with
+      generic := !defined.generics.isEmpty }
+  let decls : List DeclView :=
+    [holder, group "I" 10, bound "B" "h" 20, bound "C" "k" 30, helper "h" 40, helper "k" 50] ++ extra ++ [declaration]
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row [] []] })], main := .graph [],
+    records := [(rootIface, { items := decls.map ItemView.decl }),
+      (rootMain, { items := aliases ++ [.decl definition] })] }
+
+/-- `fn f<gs>(x: S<fn q>) -> result: u8 pure`. -/
+private def taking (gs : List Generic) (q : Path) : Sig :=
+  { u8Sig with params := [{ name := "x", ty := [.name (here "S") 1, .fnArg q 0] }], generics := gs }
+
+private def run (g : String) : Path := ⟨.here, [g, "run"]⟩
+private def parameter (n : String) : Generic := { name := n, kind := "fn", fnSig := some callable }
+private def introduction (i : String) : Generic := { name := i, kind := "interface", group := some (here i) }
+
+private def judged (p : Program) : Bool :=
+  let t := p.typed fixtureParams l3Fixture
+  (p.records.all fun (f, r) => r.decls.all fun d =>
+    SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d) &&
+  ((tagged (chapter5Judgments fixtureParams) t rootMod).all fun x => x.2.rule == "MOD-15") &&
+  (moduleStaged fixtureParams l3Fixture t.untyped rootMod).isEmpty &&
+  (type6Inventory fixtureParams l3Fixture t.untyped rootMod).isEmpty
+
+private def corresponds (p : Program) : Bool := (mod15 fixtureParams p rootMod).isEmpty
+
+/-- The definition is refused at its first parameter. -/
+private def differs (p : Program) : Bool :=
+  (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) ==
+    [("MOD-15", mainAt 50 70, ["parameter 1"])]
+
+/-! ## Members of a group -/
+
+private def same : Program := program (taking [] (run "B")) (taking [] (run "B")) [helper "run" 60]
+#guard judged same
+#guard corresponds same
+
+-- `S<fn B::run>` against `S<fn C::run>`, with no function `run`.
+private def members : Program := program (taking [] (run "B")) (taking [] (run "C")) []
+#guard judged members
+#guard differs members
+
+-- The same two headers beside a function `run`.
+private def membersBesideRun : Program :=
+  program (taking [] (run "B")) (taking [] (run "C")) [helper "run" 60]
+#guard judged membersBesideRun
+#guard differs membersBesideRun
+
+-- `S<fn B::run>` against `S<fn run>`.
+private def memberAndFunction : Program :=
+  program (taking [] (run "B")) (taking [] (here "run")) [helper "run" 60]
+#guard judged memberAndFunction
+#guard differs memberAndFunction
+
+-- `S<fn B::run>` against `S<fn D::run>`, where the definition's record has
+-- `alias D = pkg::B;`.
+private def aliasedMember : Program :=
+  program (taking [] (run "B")) (taking [] (run "D")) [] [pathAlias "D" true ["B"] rootMain 0 18]
+#guard judged aliasedMember
+#guard corresponds aliasedMember
+
+-- `f<interface I, interface J>(x: S<fn I::run>)` against
+-- `f<interface I, interface J>(x: S<fn J::run>)`, beside a function `run`.
+private def forwardedMembers : Program :=
+  let gs := [introduction "I", introduction "J"]
+  program (taking gs (run "I")) (taking gs (run "J")) [group "J" 70, helper "run" 60]
+#guard judged forwardedMembers
+#guard differs forwardedMembers
+
+/-! ## Function parameters -/
+
+-- `f<fn a, fn b>(x: S<fn a>)` against `f<fn b, fn a>(x: S<fn a>)`.
+private def swapped : Program :=
+  program (taking [parameter "a", parameter "b"] (here "a")) (taking [parameter "b", parameter "a"] (here "a")) []
+#guard judged swapped
+#guard differs swapped
+
+-- `f<fn a>(x: S<fn a>)` against `f<fn b>(x: S<fn b>)`.
+private def renamed : Program :=
+  program (taking [parameter "a"] (here "a")) (taking [parameter "b"] (here "b")) []
+#guard judged renamed
+#guard corresponds renamed
+
+end Kernel.Modules.Fixtures.HeaderFunctionArguments
