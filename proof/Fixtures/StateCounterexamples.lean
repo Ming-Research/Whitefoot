@@ -6280,6 +6280,52 @@ def observes (st : State env) : Bool :=
 
 end UnobservedPosition
 
+/-! ## ValuesForCovered: two formals that freeze a name at different values
+
+A kept position's own read can be observed by the formal of its reference at
+another place. Both formals below list each read of the clause, and the one of
+`q` also lists `N` as a parameter, whose entry version holds 1, where the
+clause reads the constant `N`, 0 in both stores. So that formal compares
+position 1 of `q^`, the clause reads position 0, and position 0 moves from 0
+to 1 under the entry version of `q^`. The read gives 7 where the arrival
+holds 9. Formals of one signature have one parameter list. -/
+
+namespace ForeignParameters
+
+def element : Term := .index (deref "p") (.index (deref "q") (n "N"))
+def clause : Stated := .rel (.cmp .le (lit 0) element)
+def params : List (String × T × Bool) := [("p", T.ref (T.arr u64), true), ("q", T.ref (T.arr u64), true)]
+def plain : Cx := (entryRoots cx (sigOf params [clause])).addNode (entryVerName "N") (.ver .base) u64
+def foreign : Cx :=
+  { plain with known := plain.known.map fun (r, d) =>
+      (r, if d.parameter == "q" then { d with params := ["q", "N"] } else d) }
+def at' (first second : Int) : Store :=
+  { roots := (.constant "N", o 0) ::
+      (storeOf [("p", .ref (pl "xs")), ("q", .ref (pl "ys")), ("xs", .owned (arrV [3, second])),
+        ("ys", .owned (arrV [first, 0]))]).roots }
+def a : ArrivalAt cx :=
+  { store := at' 1 9, entry := at' 0 7, history := [rootOf "p", rootOf "q"],
+    place := fun r => some (pl (if r == "p^" then "xs" else if r == "q^" then "ys" else r)), took := fun _ => none }
+def v : SValuation :=
+  val a [("entry p^", arrV [3, 7]), ("entry q^", arrV [0, 0]), (entryVerName "N", u 1)]
+def mapped : Option Int :=
+  let f := pointFrame cx foreign v a
+  let (t, m) := foreign.valuesFor ["p", "q", "N"] (requests := some clause.readUses)
+  let w := v.supply (m.batch cx f)
+  let g := frameOf cx t (evalAll cx w t) a.entry a.store a.history
+  evalInt cx.toRelSetting g (Term.toValues m [] element)
+def index : List ReadUse := (Term.index (deref "q") (n "N")).readUses []
+
+#guard foreign.WellFormed && covers foreign a v && !covers plain a v
+#guard foreign.bindingsApart ["p", "q", "N"] && heldAt cx foreign a ["p", "q", "N"]
+#guard constantsKept cx.toRelSetting a.entry a.store
+#guard foreign.known.any fun (_, d) => d.parameter == "q" && index.all fun u =>
+  u.selection == none || d.requirements.any u.same
+#guard evalInt cx.toRelSetting (pointFrame cx foreign v a) element == some 9
+#guard mapped == some 7
+
+end ForeignParameters
+
 /-! ## The address of an element reborrow from a formal range -/
 namespace ElementAddress
 
