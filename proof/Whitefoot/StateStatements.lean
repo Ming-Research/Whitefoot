@@ -560,11 +560,19 @@ def Stated.hasUnchanged : Stated → Bool
 
 /-- Formation evidence for the clause fed to the checked rewrite.
 A selected postcondition has already undergone L7's simultaneous
-substitution. Its source is the formed clause under the route binders. -/
+substitution. Its source is the formed clause under the route binders. A type
+invariant read over a value has its binder replaced by the parameter or
+result that holds the value, or by a reference parameter's referent. Its
+source is the clause formed under a binder of that value's type. -/
 def MapSource (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated) : Prop :=
   statedFailure σ ctx k s = none ∨
     (k = .postcondition ∧ ∃ (e : Ensures) (result : String) (ty : σ.Ty),
-      ctx.results = [(result, ty)] ∧ e.formedForMap σ ctx = true ∧ (e.atResult result).1 = s)
+      ctx.results = [(result, ty)] ∧ e.formedForMap σ ctx = true ∧ (e.atResult result).1 = s) ∨
+    ∃ (binder : String) (ty : σ.Ty) (clause : Stated) (value : Term),
+      statedFailure σ { ctx with binder := some (binder, ty) } .typeInvariant clause = none ∧
+      ((∃ x, value = .name x ∧ (ctx.params.lookup x = some ty ∨ ctx.results = [(x, ty)])) ∨
+        ∃ x rty, value = .deref (.name x) ∧ ctx.params.lookup x = some rty ∧ σ.referent rty = some ty) ∧
+      clause.substMany [(binder, value)] = s
 
 /-- A successful, capture-avoiding rewrite has the source meaning.
 The frames need agree only on the reads being replaced. A paired
@@ -632,7 +640,8 @@ def ValueActsCovered : Prop :=
 /-- Two arrivals agree on what a state reads of the store, the roots of
 `except` left out: the later store holds at an ordinary root's place what
 the earlier one held there, and gives a formal referent's observations what
-the earlier one gave them, through the capture the contents `memo` name. An
+the earlier one gave them, region by region as `formalAgreement` compares
+them, through the capture the contents `memo` name. An
 observation is compared with all it depends on, the tags and descriptors
 met on its path among them, so a write inside a referent keeps it where it
 is apart from those (`StateProof.readsKept_put`). -/
@@ -642,8 +651,8 @@ def ReadsKept {σ : StateSetting} (st : State σ) (memo : List (String × Option
     match st.formal? r.1 with
     | none => a'.store.get? p = a.store.get? p
     | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName r.1) = some ty →
-        observed st d memo a.entry ty (captureContents a'.store h) =
-          observed st d memo a.entry ty (captureContents a.store h)
+        observedEach st d memo a.entry ty (captureContents a'.store h) =
+          observedEach st d memo a.entry ty (captureContents a.store h)
 
 /-- `CoversUnder` with the roots of `except` left out: nothing is said of
 the store at those roots' places. With none left out it is `CoversUnder`
@@ -698,14 +707,25 @@ def CallWritesCovered : Prop :=
     ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧
       ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
 
+/-- What the statement of a call's reads asks of one clause of its
+continuation, with the variant its route names: where the return frame's
+result holds that variant and the map rewrites the clause, it reads the same
+in the frame of the state's values as in the frame of the return. A clause
+the map leaves a read of without a value, such as the referent of a
+reference of several paths, adds no fact, so nothing is asked of it. -/
+def ReturnClauseAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSetting)
+    (result : String) (c : Stated × Option String) : Prop :=
+  (∀ variant ∈ c.2, evalRel σ.toRelSetting f (.isV (.name result) false variant) = some true) →
+    ∀ avoid body, c.1.checkedValues σ m avoid = some body → ReadMapAgrees σ m c.1 f g
+
 /-- The reads of a call's continuation agree with the frame of its return:
 where the state after the writes covers the returned arrival, the state of
 the continuation's reads (`callReadMap`) covers it under a valuation that
 keeps the nodes of the state before the call, gives the call's result the
-returned value, and under which each written postcondition its route
-selects in the frame of the return, and each type invariant REL-3 gives as a
-postcondition over the value its binder reads, reads in the frame of the
-state's values what it reads in the frame of the return (`ReadMapAgrees`).
+returned value, and under which each clause the continuation adds, a written
+postcondition its route selects in the frame of the return or a type
+invariant REL-3 gives as a postcondition, reads in the frame of the state's
+values what it reads in the frame of the return (`ReturnClauseAgrees`).
 Piece 9b proves it. -/
 def CallReadMapAgrees : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
@@ -722,20 +742,7 @@ def CallReadMapAgrees : Prop :=
       contentIn (evalAll σ w' s) info.result = some result.held ∧
       let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
       (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
-      (∀ e ∈ info.contract.ensures,
-        (∀ variant ∈ (e.atResult info.contract.result).2,
-          evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
-        ReadMapAgrees σ m (e.atResult info.contract.result).1 f g) ∧
-      ∀ x c y, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
-        (if x == info.contract.result then some info.result else m.deref x) = some y →
-        ∃ e ∈ f.roots, e.name = x ∧ ∃ h bty,
-          (match e.held with
-           | .ref q => f.now.get? q
-           | h' => some h') = some h ∧
-          (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty ∧
-          ReadMapAgrees σ { name := fun z => if z == (σ.carriedClause c).1 then some y else none }
-            (σ.carriedClause c).2
-            { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] } g
+      ∀ c ∈ info.returnClauses, ReturnClauseAgrees σ m f g info.contract.result c
 
 /-- A step of another source keeps a covered arrival covered: where it leaves
 the activation's entry, its roots' places and the edges its joins took as

@@ -34,7 +34,7 @@ namespace Kernel
 namespace StateProof
 namespace Extend
 
-open ValueActs
+open Growing ValueActs
 
 variable {σ : StateSetting}
 
@@ -341,6 +341,28 @@ structure KnownOk (st : State σ) (names : List (String × String)) (e : String 
   unnamed : names.any (·.2 == e.1) = false
   entry : st.isVer (entryVerName e.1) = true
   capture : st.isVal e.2.capture = true
+  typed : (((st.tyOf e.2.capture).bind σ.referent).any fun ty =>
+    (st.tyOf (entryVerName e.1)).any (σ.sameTy ty)) = true
+
+/-- A capture refers to its referent's type in each state that keeps the
+nodes. -/
+theorem captureOf_mono {st T : State σ} (hn : NodesKept st T) {c v : String}
+    (h : (((st.tyOf c).bind σ.referent).any fun ty => (st.tyOf v).any (σ.sameTy ty)) = true) :
+    (((T.tyOf c).bind σ.referent).any fun ty => (T.tyOf v).any (σ.sameTy ty)) = true := by
+  cases ho : (st.tyOf c).bind σ.referent with
+  | none =>
+    rw [ho] at h
+    simp at h
+  | some ty =>
+    rw [ho] at h
+    have h' : (st.tyOf v).any (σ.sameTy ty) = true := h
+    rw [bind_mono hn.tyOf ty ho]
+    show (T.tyOf v).any (σ.sameTy ty) = true
+    exact any_mono hn.tyOf h'
+
+theorem KnownOk.mono {st T : State σ} (hn : NodesKept st T) {names : List (String × String)}
+    {e : String × FormalReads} (h : KnownOk st names e) : KnownOk T names e :=
+  ⟨h.unnamed, hn.isVer h.entry, hn.isVal h.capture, captureOf_mono hn h.typed⟩
 
 /-- The conditions of `State.WellFormed`, one by one. -/
 structure WF (st : State σ) : Prop where
@@ -369,9 +391,9 @@ theorem wellFormed_iff {st : State σ} : st.WellFormed = true ↔ WF st := by
       exact this
     · obtain ⟨r, d⟩ := e
       have := h11 (r, d) he
-      obtain ⟨⟨k1, k2⟩, k3⟩ := this
+      obtain ⟨⟨⟨k1, k2⟩, k3⟩, k4⟩ := this
       rw [Bool.not_eq_true'] at k1
-      exact ⟨k1, k2, k3⟩
+      exact ⟨k1, k2, k3, k4⟩
   · intro w
     simp only [State.WellFormed, Bool.and_eq_true, List.all_eq_true]
     refine ⟨⟨⟨⟨w.nodup, w.older⟩, w.noConst⟩, fun f hf => ⟨(w.facts f hf).reads, (w.facts f hf).inScope⟩⟩,
@@ -383,7 +405,7 @@ theorem wellFormed_iff {st : State σ} : st.WellFormed = true ↔ WF st := by
       exact w.aliases a ha
     · obtain ⟨r, d⟩ := e
       have k := w.known (r, d) he
-      refine ⟨⟨?_, k.entry⟩, k.capture⟩
+      refine ⟨⟨⟨?_, k.entry⟩, k.capture⟩, k.typed⟩
       rw [Bool.not_eq_true']
       exact k.unnamed
 
@@ -418,7 +440,7 @@ theorem WF.sameNodes {st T : State σ} (w : WF st) (hn : T.nodes = st.nodes) (hf
   refine ⟨by rw [hn]; exact w.nodup, by rw [hn]; exact w.older, hnc, fun f h => (hf f h).mono kept hnc,
     fun rv h => kept.isVer (hr rv h), fun n h => ?_, fun n h => ?_,
     fun c h => ⟨(hc c h).1, readsValues_mono kept hnc (hc c h).2⟩, hk, fun a h => ?_,
-    fun e h => ⟨(hkn e h).unnamed, kept.isVer (hkn e h).entry, kept.isVal (hkn e h).capture⟩⟩
+    fun e h => (hkn e h).mono kept⟩
   · rw [hn] at h
     exact kindOk_mono kept (w.kinds n h)
   · rw [hn] at h
@@ -754,8 +776,7 @@ theorem addNode_wf {st : State σ} (w : WF st) {name : String} {k : NodeKind} {t
       · exact has_false_iff.1 (w.aliases a ha) n hn
     · rw [addNode_known] at he
       rw [addNode_names]
-      have k' := w.known e he
-      exact ⟨k'.unnamed, kept.isVer k'.entry, kept.isVal k'.capture⟩
+      exact (w.known e he).mono kept
 
 theorem addNode_isVal {st : State σ} {name : String} {sv : SVal} {ty : σ.Ty}
     (h : st.has name = true → st.isVal name = true) : (st.addNode name (.val sv) ty).isVal name = true := by
@@ -885,7 +906,7 @@ theorem addName_wf {st : State σ} (w : WF st) (x : String) {root : String}
     (h : ∀ e ∈ st.known, e.1 ≠ root) : WF { st with names := (x, root) :: st.names } := by
   refine w.sameNodes rfl w.facts w.rootsVer w.carried w.knownNodup w.aliases fun e he => ?_
   have k := w.known e he
-  refine ⟨?_, k.entry, k.capture⟩
+  refine ⟨?_, k.entry, k.capture, k.typed⟩
   show ((x, root) :: st.names).any (·.2 == e.1) = false
   rw [List.any_cons, k.unnamed, Bool.or_false]
   exact beq_eq_false_iff_ne.2 fun hr => h e he hr.symm
@@ -900,7 +921,7 @@ theorem leave_wf {st : State σ} (w : WF st) (root : String) : Adds st (st.leave
       ((List.filter_sublist (p := fun (e : String × FormalReads) => e.1 != root)).map _)
   · intro e he
     have k := w.known e (List.mem_filter.1 he).1
-    refine ⟨?_, k.entry, k.capture⟩
+    refine ⟨?_, k.entry, k.capture, k.typed⟩
     rw [List.any_eq_false]
     intro p hp hpe
     exact (List.any_eq_false.1 k.unnamed) p (List.mem_filter.1 hp).1 hpe

@@ -33,8 +33,9 @@ proofs", says what each piece proves and what it may take.
 namespace Kernel
 namespace StateProof
 
-open ValueActs (has_of_mem val_content fresh_ne_entry fresh_parts typeFacts_names wf_canon contentValue_some
-  evalVal_termOf FactTrue rootAgreement_grow coversUnder_grow)
+open Growing (has_of_mem val_content fresh_parts typeFacts_names wf_canon contentValue_some FactTrue
+  rootAgreement_grow coversUnder_grow)
+open ValueActs (fresh_ne_entry evalVal_termOf)
 open Extend (foldl_inv addNode_known addNode_names)
 
 variable {σ : StateSetting}
@@ -51,7 +52,8 @@ observations. -/
 theorem formalAgreement_store {st : State σ} {d : FormalReads} {memo : List (String × Option Held)}
     {entry now now' : Store} {root ver : String} {p : Place}
     (hk : ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName root) = some ty →
-      observed st d memo entry ty (captureContents now' h) = observed st d memo entry ty (captureContents now h))
+      observedEach st d memo entry ty (captureContents now' h) =
+        observedEach st d memo entry ty (captureContents now h))
     (h : formalAgreement st d memo entry now root ver p = true) :
     formalAgreement st d memo entry now' root ver p = true := by
   unfold formalAgreement at h ⊢
@@ -75,8 +77,8 @@ theorem rootAgreement_store {st : State σ} {memo : List (String × Option Held)
     (hk : match st.formal? root with
       | none => now'.get? p = now.get? p
       | some d => ∀ h ty, contentIn memo d.capture = some h → st.tyOf (entryVerName root) = some ty →
-          observed st d memo entry ty (captureContents now' h) =
-            observed st d memo entry ty (captureContents now h))
+          observedEach st d memo entry ty (captureContents now' h) =
+            observedEach st d memo entry ty (captureContents now h))
     (h : RootAgreement st memo entry now root ver p) : RootAgreement st memo entry now' root ver p := by
   unfold RootAgreement at h ⊢
   cases hf : st.formal? root with
@@ -982,14 +984,15 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
     have hidx := frozenIndex_eq (st := st) (st' := st) (d := d) a.entry
       fun x hx => ⟨rfl, inputs_content (fun y hy => hins y (List.mem_cons_of_mem _ hy)) x hx⟩
     unfold protectedApart at hap
-    simp only [hacap, hcur, observed, hidx, List.all_eq_true, List.mem_flatMap, Bool.and_eq_true] at hap
-    unfold observed
+    simp only [hacap, hcur, observed, observedEach, hidx, List.all_eq_true, List.mem_flatten, List.mem_map,
+      Bool.and_eq_true] at hap
+    unfold observedEach
     dsimp only
-    apply flatMap_same
+    apply List.map_congr_left
     intro path hpath
     apply captured_put laws hw _ path hct
     intro part hm z hz
-    have hpart := (hap part ⟨path, hpath, hm⟩).2
+    have hpart := (hap part ⟨_, ⟨path, hpath, rfl⟩, hm⟩).2
     rw [hz] at hpart
     unfold PartApart
     split

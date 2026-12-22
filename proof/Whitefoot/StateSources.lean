@@ -498,21 +498,24 @@ def singleTarget (st : State σ) (x : String) : Option RefTarget :=
   | _ => none
 
 /-- Compare an index with a fixed argument or literal at its original
-value. A later binding with the same spelling does not match. -/
+value. A later binding with the same spelling does not match, and neither
+does a constant's name, at which an observation reads the constant. -/
 def positionMatches (st : State σ) (actual : String) (expected : Term) : Bool :=
   match st.node? (st.canon actual), expected with
   | some ⟨_, .val (.lit (.int _ _ i)), _⟩, .lit _ _ j => i == j
-  | some ⟨_, .val (.read v []), _⟩, .name x => v == entryVerName x
+  | some ⟨_, .val (.read v []), _⟩, .name x => v == entryVerName x && (σ.constant x).isNone
   | _, _ => false
 
 /-- The written steps needed to reach a selection. Keep the final
-operation, so that a measure never grants the whole aggregate. -/
-def pathNames (st : State σ) (path : SPath) (t : Term) : Bool :=
+operation, so that a measure never grants the whole aggregate. A position
+matches only where it is `kept`: a widened one is observed at the offsets
+below the length alone. -/
+def pathNames (st : State σ) (kept : Term → Bool) (path : SPath) (t : Term) : Bool :=
   let rec matchesSteps : Term → List SStep → Bool
     | .deref (.name _), [] => true
     | .field b f, .field g :: tail => f == g && matchesSteps b tail
     | .payload b v f, .payload u g :: tail => v == u && f == g && matchesSteps b tail
-    | .index b i, .index x :: tail => st.positionMatches x i && matchesSteps b tail
+    | .index b i, .index x :: tail => kept i && st.positionMatches x i && matchesSteps b tail
     | _, _ => false
   matchesSteps t path.reverse
 
@@ -530,8 +533,9 @@ def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
   | none => true
   | some d =>
     (d.rows.any fun row => row.selection == .whole && st.rowCovers (row.path ++ row.suffix) path) ||
-      (d.requirements ++ d.postconditions).any fun u =>
-        u.selection == some false && st.pathNames path u.term
+      let names := fun (req : Bool) (u : ReadUse) =>
+        u.selection == some false && st.pathNames (u.keepPosition σ d req) path u.term
+      d.requirements.any (names true) || d.postconditions.any (names false)
 
 /-- A position frozen by EFF-5 depends on the versions read in its
 subscript, including the target of each dereference. A widened position
@@ -644,10 +648,13 @@ def mapSelections (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
   | _, _ => (st, m)
 
 /-- Several header paths can name different root versions.
-Only a checked choice permits a frame observation in that case. -/
+Only a checked choice permits a frame observation in that case, and only
+where the paths are all of one kind, whole values or ranges: the type of the
+observation and whether it has a length do not depend on the path taken. -/
 def hasAlternatives (st : State σ) (ref : String) : Bool :=
   match st.targetsOf st.nodes.length ref with
-  | t :: u :: ts => (t :: u :: ts).all fun a => a.choice.isSome
+  | t :: u :: ts => (t :: u :: ts).all fun a =>
+    a.choice.isSome && (a.capture == .plain) == (t.capture == .plain)
   | _ => false
 
 def readsTarget (st : State σ) (ref : String) : Bool :=
@@ -921,16 +928,12 @@ def entryRoots (σ : StateSetting) (sig : EntrySig σ) : State σ :=
 
 /-- The type invariants the entry state adds: for each REL-3 gives a parameter
 as a requirement, its clause with the binder replaced by the parameter, a
-reference parameter's by its referent, where that clause is formed as a
-requirement of the signature's parameters. -/
+reference parameter's by its referent. The clause is formed where its type
+declares it, whatever its size after the replacement. -/
 def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
-  let ctx := { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }
-  let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)
-  invs.filterMap fun (x, c, _) =>
-    let (binder, s) := σ.carriedClause c
-    let isRef := sig.params.any fun (y, _, r) => y == x && r
-    let s := s.substMany [(binder, if isRef then Term.deref (.name x) else .name x)]
-    if (statedFailure σ.toRelSetting ctx .requirement s).isNone then some s else none
+  ((invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)).map fun (x, c, _) =>
+    (σ.carriedClause c).2.substMany [((σ.carriedClause c).1,
+      if sig.params.any fun (y, _, r) => y == x && r then Term.deref (.name x) else .name x)]
 
 /-- The clauses the entry state adds as facts. -/
 def entryClauses (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
@@ -949,9 +952,7 @@ there. A parameter's type invariant is its clause with the binder replaced by
 the parameter, a reference parameter's by its referent, read as a
 requirement is: the reads `valuesFor` gives the clause are the ones it was
 asked for, and the names it maps are those the clauses read and the root of
-each read requested. Only a substituted clause formed as a requirement of the
-signature's parameters is added: formation in the binder's frame does not
-carry over a rewrite that changes the clause's size. A clause that reads what
+each read requested. A clause that reads what
 the state has no value of, such as the referent of a reference of several
 paths, adds no fact (`State.addRead`). -/
 def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
@@ -1452,8 +1453,9 @@ truth type (`nodeKinds`), no node
 has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,
 each bound variable where a binder before the read binds it
-(`Stated.scoped`), and a node whose name has the form `valuesFor` gives a
-read is that read. Every statement of part L8 over a state takes it. A fact
+(`Stated.scoped`), a node whose name has the form `valuesFor` gives a
+read is that read, and a formal's capture refers to a value of the type its
+referent's root has. Every statement of part L8 over a state takes it. A fact
 reads a named const by its name, so a node of that name, in this state or
 in a later one, would make the fact read the node instead; and a range read
 of a bound variable no binder has bound yet reads the root of its name. -/
@@ -1467,7 +1469,9 @@ def WellFormed (st : State σ) : Bool :=
         noRepeat (st.known.map (·.1)) &&
         (st.aliases.all (fun a => !st.has a.1) &&
           st.known.all fun (r, d) => !(st.names.any (·.2 == r)) &&
-            st.isVer (entryVerName r) && st.isVal d.capture)))
+            st.isVer (entryVerName r) && st.isVal d.capture &&
+            ((st.tyOf d.capture).bind σ.referent).any fun ty =>
+              (st.tyOf (entryVerName r)).any (σ.sameTy ty))))
 
 end State
 
