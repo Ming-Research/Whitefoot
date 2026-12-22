@@ -1,0 +1,656 @@
+//! [OWN-7, REF-2, EFF-5, HOLD-1, OP-10] what the structural checker asks of
+//! two sets of places, answered on the graph that holds them, against
+//! comparing each place of one with each place of the other.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use crate::semantic::model::{
+    BindingId, CheckedCallSeparationPositions as Position, CheckedLoopId, CheckedMeasure,
+    CheckedType,
+};
+use crate::semantic::place_graph::Side;
+use crate::semantic::places::compare::{
+    BelowWindow, Comparison, Known, Meeting, below_window, separable_by_position,
+};
+use crate::semantic::places::sets::{Listing, OrderedPath};
+use crate::semantic::places::{
+    CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceRoot, PlaceSets,
+    PlaceStep, Places, ResolvedPlace, SeparationOracle, UnprovedSeparations, WindowPart,
+    places_overlap,
+};
+
+const LEVELS: usize = 5;
+
+struct Lcg(u64);
+
+impl Lcg {
+    fn below(&mut self, count: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from((self.0 >> 33) % count as u64).expect("a small number")
+    }
+
+    fn value(&mut self) -> CapturedValue {
+        let source = |at, term| CapturedValue::new(CaptureId::source(at), term);
+        match self.below(9) {
+            0 | 1 => source(1, CapturedTerm::Literal(0)),
+            2 => source(2, CapturedTerm::Literal(1)),
+            3 => source(3, CapturedTerm::Binding(BindingId(8))),
+            4 => source(4, CapturedTerm::Binding(BindingId(8))),
+            5 => source(5, CapturedTerm::Binding(BindingId(9))),
+            6 => source(5, CapturedTerm::Superseded(BindingId(9))),
+            7 => source(6, CapturedTerm::Opaque),
+            _ => CapturedValue::unknown(),
+        }
+    }
+
+    fn range(&mut self) -> PlaceStep {
+        PlaceStep::Range(CapturedRange {
+            start: self.value(),
+            end: self.value(),
+        })
+    }
+
+    /// A step into what `kind` names; `row` where a row may supply it.
+    fn step(&mut self, kind: usize, row: bool) -> PlaceStep {
+        let small = u32::from(self.below(3) == 0);
+        match kind {
+            0 => PlaceStep::Field(small),
+            1 => PlaceStep::Payload {
+                variant: small,
+                field: u32::from(self.below(3) == 0),
+            },
+            2 => PlaceStep::Deref,
+            _ => match self.below(12) {
+                0 => PlaceStep::Page(self.value()),
+                1 | 2 => self.range(),
+                3 => PlaceStep::Measure(
+                    [CheckedMeasure::Length, CheckedMeasure::Capacity][self.below(2)],
+                ),
+                4..=6 if row => PlaceStep::Part(
+                    [
+                        WindowPart::Next,
+                        WindowPart::Last,
+                        WindowPart::Filled,
+                        WindowPart::Free,
+                    ][self.below(4)],
+                ),
+                4 => PlaceStep::Descendant(DescendantTarget {
+                    loop_id: CheckedLoopId(small),
+                    holder: BindingId(7),
+                    ty: CheckedType::Unit,
+                    range: false,
+                    readonly: false,
+                    frozen_content: false,
+                }),
+                _ => PlaceStep::Index(self.value()),
+            },
+        }
+    }
+}
+
+/// One reference: its set, the set a join that drops its last arm would give,
+/// and its places as joining and extending lists of them gives them.
+#[derive(Clone)]
+struct Reference {
+    set: Places,
+    lacking: Places,
+    list: Vec<ResolvedPlace>,
+}
+
+impl Reference {
+    fn extended(&self, step: PlaceStep, supplied: bool) -> Self {
+        let set = |set: &Places| {
+            if supplied {
+                set.supplied([step])
+            } else {
+                set.below([step])
+            }
+        };
+        let list = self.list.iter().cloned().map(|mut place| {
+            place.path.push(step);
+            place
+        });
+        Self {
+            set: set(&self.set),
+            lacking: set(&self.lacking),
+            list: list.collect(),
+        }
+    }
+}
+
+fn joined(arms: &[Reference]) -> Reference {
+    let mut seen = HashSet::new();
+    let kept = arms.len().saturating_sub(1).max(1);
+    Reference {
+        set: Places::join(arms.iter().map(|arm| arm.set.clone())),
+        lacking: Places::join(arms[..kept].iter().map(|arm| arm.lacking.clone())),
+        list: arms
+            .iter()
+            .flat_map(|arm| arm.list.clone())
+            .filter(|place| seen.insert(place.clone()))
+            .collect(),
+    }
+}
+
+/// Two random references by the same kinds of step, and the steps a callee's
+/// row appends to each.
+fn references(random: &mut Lcg, sets: &Arc<PlaceSets>) -> [(Reference, usize); 2] {
+    let kinds = (0..LEVELS).map(|_| random.below(7)).collect::<Vec<_>>();
+    let several = random.below(3) == 0;
+    [(); 2].map(|()| {
+        let root = |random: &mut Lcg| {
+            let at = if several { random.below(3) } else { 0 };
+            let root = u32::try_from(at).expect("a small number");
+            let mut place = ResolvedPlace::binding(BindingId(root));
+            if root == 1 {
+                place.atomic_aliases = vec![BindingId(0)];
+            }
+            Reference {
+                set: sets.one(&place),
+                lacking: sets.one(&place),
+                list: vec![place],
+            }
+        };
+        let mut before = vec![root(random), root(random)];
+        for kind in &kinds[..random.below(LEVELS)] {
+            let level = [(); 2].map(|()| {
+                let arms = (0..=random.below(3))
+                    .map(|_| {
+                        let above = before[random.below(before.len())].clone();
+                        if random.below(6) == 0 {
+                            return above;
+                        }
+                        above.extended(random.step(*kind, false), false)
+                    })
+                    .collect::<Vec<_>>();
+                joined(&arms)
+            });
+            before = Vec::from(level);
+        }
+        let mut one = before.swap_remove(0);
+        let supplied = random.below(3);
+        for _ in 0..supplied {
+            let step = random.step(3, true);
+            one = one.extended(step, true);
+        }
+        (one, supplied)
+    })
+}
+
+/// The oracle of two entries of a call, by the listed places.
+struct Entries<'p>([(&'p ResolvedPlace, usize); 2]);
+
+impl Entries<'_> {
+    fn formed(&self, window: &ResolvedPlace, step: PlaceStep) -> bool {
+        let depth = window.path.len();
+        self.0
+            .iter()
+            .all(|(place, formed)| depth < *formed || place.path.get(depth) != Some(&step))
+    }
+}
+
+impl SeparationOracle for Entries<'_> {
+    fn indices_distinct(&self, _: CapturedValue, _: CapturedValue) -> bool {
+        false
+    }
+    fn ranges_disjoint(&self, _: CapturedRange, _: CapturedRange) -> bool {
+        false
+    }
+    fn index_is_live(&self, window: &ResolvedPlace, index: CapturedValue) -> bool {
+        self.formed(window, PlaceStep::Index(index))
+    }
+    fn index_outside_range(&self, _: CapturedValue, _: CapturedRange) -> bool {
+        false
+    }
+    fn range_within_length(&self, window: &ResolvedPlace, range: CapturedRange) -> bool {
+        self.formed(window, PlaceStep::Range(range))
+    }
+    fn window_length_is_shared(&self, window: &ResolvedPlace) -> bool {
+        UnprovedSeparations.window_length_is_shared(window)
+    }
+}
+
+/// The oracle of two places of a block, by the listed places.
+struct InBlock;
+
+impl SeparationOracle for InBlock {
+    fn indices_distinct(&self, _: CapturedValue, _: CapturedValue) -> bool {
+        false
+    }
+    fn ranges_disjoint(&self, _: CapturedRange, _: CapturedRange) -> bool {
+        false
+    }
+    fn index_is_live(&self, _: &ResolvedPlace, _: CapturedValue) -> bool {
+        false
+    }
+    fn index_outside_range(&self, _: CapturedValue, _: CapturedRange) -> bool {
+        false
+    }
+    fn range_within_length(&self, _: &ResolvedPlace, _: CapturedRange) -> bool {
+        false
+    }
+    fn window_length_is_shared(&self, _: &ResolvedPlace) -> bool {
+        false
+    }
+}
+
+/// What a caller does with one pair of places.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Decision {
+    Separated,
+    Open,
+    Refused,
+}
+
+fn decided(overlap: bool, open: bool) -> Decision {
+    match (overlap, open) {
+        (false, _) => Decision::Separated,
+        (true, true) => Decision::Open,
+        (true, false) => Decision::Refused,
+    }
+}
+
+/// One caller's rule, on the graph and on two listed places.
+struct Rule<'r> {
+    name: &'static str,
+    comparison: Comparison<'r>,
+    outer: Side,
+    /// Whether a met pair counts, and whether it is open.
+    met: &'r dyn Fn(Meeting) -> bool,
+    open: &'r dyn Fn(Meeting) -> bool,
+    listed: &'r dyn Fn(&ResolvedPlace, &ResolvedPlace) -> Decision,
+}
+
+type Pairs = Vec<(ResolvedPlace, ResolvedPlace)>;
+
+fn listed(rule: &Rule<'_>, left: &[ResolvedPlace], right: &[ResolvedPlace], asked: Decision) -> Pairs {
+    let pair = |one: &ResolvedPlace, other: &ResolvedPlace| {
+        ((rule.listed)(one, other) == asked).then(|| (one.clone(), other.clone()))
+    };
+    match rule.outer {
+        Side::Left => left
+            .iter()
+            .flat_map(|one| right.iter().filter_map(move |other| pair(one, other)))
+            .collect(),
+        Side::Right => right
+            .iter()
+            .flat_map(|other| left.iter().filter_map(move |one| pair(one, other)))
+            .collect(),
+    }
+}
+
+fn places(pairs: Vec<(OrderedPath, OrderedPath)>) -> Pairs {
+    pairs
+        .into_iter()
+        .map(|(one, other)| (one.path.place, other.path.place))
+        .collect()
+}
+
+/// The answers of `rule` on the graph: the open pairs, and the first refused.
+fn walked(rule: &Rule<'_>, left: &Places, right: &Places) -> (Pairs, Pairs) {
+    let open = |meeting| (rule.met)(meeting) && (rule.open)(meeting);
+    let refused = |meeting| (rule.met)(meeting) && !(rule.open)(meeting);
+    let list = |asked: &dyn Fn(Meeting) -> bool, one| {
+        let pairs = left.pairs(right, &rule.comparison, rule.outer, asked, one, Listing::Questions);
+        assert_eq!(
+            pairs.is_empty(),
+            !left.any(right, &rule.comparison, asked),
+            "{}: the answer and the pairs agree",
+            rule.name
+        );
+        places(pairs)
+    };
+    (list(&open, false), list(&refused, true))
+}
+
+/// The storage depth that counts a run as a whole step, which is wrong.
+fn whole_levels(place: &ResolvedPlace) -> usize {
+    2 * place.path.len()
+}
+
+fn stable(value: CapturedValue) -> CapturedValue {
+    match value.term {
+        CapturedTerm::Literal(_) => value,
+        CapturedTerm::Binding(binding) if binding == BindingId(8) => value,
+        _ => CapturedValue::unknown(),
+    }
+}
+
+/// [HOLD-1] a step as the block reads it, `None` where the path ends.
+fn in_block(step: PlaceStep) -> Option<PlaceStep> {
+    Some(match step {
+        PlaceStep::Descendant(_) => return None,
+        PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
+        PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
+        PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
+            start: stable(range.start),
+            end: stable(range.end),
+        }),
+        other => other,
+    })
+}
+
+fn block_place(place: &ResolvedPlace) -> ResolvedPlace {
+    ResolvedPlace {
+        path: place.path.iter().map_while(|step| in_block(*step)).collect(),
+        ..place.clone()
+    }
+}
+
+fn held(region: &ResolvedPlace, write: &ResolvedPlace) -> Decision {
+    let (region, write) = (block_place(region), block_place(write));
+    let support = region.path.iter().enumerate().any(|(depth, step)| {
+        matches!(
+            step,
+            PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)
+        ) && [CheckedMeasure::Length, CheckedMeasure::Capacity, CheckedMeasure::Head]
+            .into_iter()
+            .any(|measure| {
+                let mut support = region.clone();
+                support.path.truncate(depth);
+                support.path.push(PlaceStep::Measure(measure));
+                places_overlap(&InBlock, &support, &write)
+            })
+    });
+    decided(
+        support || places_overlap(&InBlock, &region, &write),
+        !support && matches!(separable_by_position(&region, &write), Some((_, None))),
+    )
+}
+
+fn atomic_position(position: Position) -> bool {
+    let Position::Indices(left, right) = position else {
+        return true;
+    };
+    !(left.provably_same(right)
+        || matches!(
+            (left.term, right.term),
+            (CapturedTerm::Binding(first), CapturedTerm::Binding(second)) if first == second
+        ))
+}
+
+/// What [OP-10] does with a reference to one listed place at a call that may
+/// move the window's boundary: nothing, a bound question, or invalidation.
+fn bound(window: &ResolvedPlace, path: &ResolvedPlace) -> Decision {
+    if !window.may_be_prefix_of(&UnprovedSeparations, path, false) {
+        return Decision::Separated;
+    }
+    match below_window(path.path.get(window.path.len()).copied()) {
+        Ok(_) => Decision::Open,
+        Err(BelowWindow::Measure) => Decision::Separated,
+        Err(_) => Decision::Refused,
+    }
+}
+
+fn unbound(window: &ResolvedPlace, path: &ResolvedPlace) -> Decision {
+    let descriptor = path.path.len() == window.path.len() + 1
+        && matches!(path.path.last(), Some(PlaceStep::Measure(_)));
+    decided(
+        !descriptor && window.may_be_prefix_of(&UnprovedSeparations, path, false),
+        false,
+    )
+}
+
+/// Every caller's decision on the graph, with the pairs it asks about and the
+/// pair it reports, is the one the listed places give, in their order.
+#[test]
+fn every_decision_on_the_graph_is_that_of_the_listed_places() {
+    let mut random = Lcg(1765);
+    let mut told = std::collections::BTreeMap::<&str, [usize; 4]>::new();
+    let mut whole = 0;
+    for case in 0..6000 {
+        let sets = Arc::new(PlaceSets::default());
+        let [(left, one), (right, other)] = references(&mut random, &sets);
+        assert_eq!(left.set.list(Listing::Judgment), left.list, "case {case}");
+        let any = |_: Meeting| true;
+        let never = |_: Meeting| false;
+        let admitted = Meeting::admitted;
+        let prefix = |meeting: Meeting| meeting.may_be_prefix(false);
+        let or_equal = |meeting: Meeting| meeting.may_be_prefix(true);
+        let unsafe_exchange = |meeting: Meeting| !meeting.exchange_safe();
+        let held_open = |meeting: Meeting| {
+            !meeting.reaches_support() && meeting.admitted() && !meeting.beside_part()
+        };
+        let bound_met = |meeting: Meeting| {
+            meeting.may_be_prefix(false) && meeting.below() != BelowWindow::Measure
+        };
+        let bound_open = |meeting: Meeting| meeting.below() == BelowWindow::Bounded;
+        let not_descriptor =
+            |meeting: Meeting| meeting.may_be_prefix(false) && !meeting.is_descriptor();
+        let entries = |one_place: &ResolvedPlace, other_place: &ResolvedPlace| {
+            let oracle = Entries([
+                (one_place, one_place.path.len() - one),
+                (other_place, other_place.path.len() - other),
+            ]);
+            places_overlap(&oracle, one_place, other_place)
+        };
+        let named = |one: &ResolvedPlace, other: &ResolvedPlace| {
+            separable_by_position(one, other).is_some_and(|(positions, _)| {
+                positions.iter().any(|position| position.names_its_values())
+            })
+        };
+        let positions =
+            |one: &ResolvedPlace, other: &ResolvedPlace| separable_by_position(one, other).is_some();
+        let preserved = |one: &ResolvedPlace, other: &ResolvedPlace, equal| {
+            decided(
+                one.may_be_prefix_of(&UnprovedSeparations, other, equal),
+                positions(one, other),
+            )
+        };
+        let rules = [
+            Rule {
+                name: "call",
+                comparison: Comparison {
+                    admits: &Position::names_its_values,
+                    ..Comparison::of(Known::CallEntry)
+                },
+                outer: Side::Left,
+                met: &any,
+                open: &admitted,
+                listed: &|one, other| decided(entries(one, other), named(one, other)),
+            },
+            Rule {
+                name: "exchange",
+                comparison: Comparison {
+                    admits: &Position::names_its_values,
+                    ..Comparison::of(Known::CallEntry)
+                },
+                outer: Side::Left,
+                met: &unsafe_exchange,
+                open: &admitted,
+                listed: &|one, other| {
+                    decided(
+                        entries(one, other)
+                            && !one.exchange_safe(&UnprovedSeparations, other),
+                        named(one, other),
+                    )
+                },
+            },
+            Rule {
+                name: "write",
+                comparison: Comparison::prefix(Known::OneState),
+                outer: Side::Left,
+                met: &prefix,
+                open: &admitted,
+                listed: &|one, other| preserved(one, other, false),
+            },
+            Rule {
+                name: "move",
+                comparison: Comparison::prefix(Known::OneState),
+                outer: Side::Left,
+                met: &or_equal,
+                open: &admitted,
+                listed: &|one, other| preserved(one, other, true),
+            },
+            Rule {
+                name: "held",
+                comparison: Comparison {
+                    reading: Some(&in_block),
+                    support: true,
+                    ..Comparison::of(Known::Block)
+                },
+                outer: Side::Right,
+                met: &any,
+                open: &held_open,
+                listed: &held,
+            },
+            Rule {
+                name: "atomic",
+                comparison: Comparison {
+                    admits: &atomic_position,
+                    ..Comparison::of(Known::OneState)
+                },
+                outer: Side::Left,
+                met: &any,
+                open: &admitted,
+                listed: &|one, other| {
+                    decided(
+                        places_overlap(&UnprovedSeparations, one, other),
+                        separable_by_position(one, other).is_some_and(|(positions, _)| {
+                            positions.iter().any(|position| atomic_position(*position))
+                        }),
+                    )
+                },
+            },
+            Rule {
+                name: "window bound",
+                comparison: Comparison::WINDOW,
+                outer: Side::Left,
+                met: &bound_met,
+                open: &bound_open,
+                listed: &bound,
+            },
+            Rule {
+                name: "window boundary",
+                comparison: Comparison::WINDOW,
+                outer: Side::Left,
+                met: &not_descriptor,
+                open: &never,
+                listed: &unbound,
+            },
+        ];
+        for rule in &rules {
+            let open = listed(rule, &left.list, &right.list, Decision::Open);
+            let refused = listed(rule, &left.list, &right.list, Decision::Refused);
+            let first = refused.iter().take(1).cloned().collect::<Vec<_>>();
+            let found = walked(rule, &left.set, &right.set);
+            assert_eq!(
+                found,
+                (open.clone(), first.clone()),
+                "case {case}, {}: {:?} beside {:?}",
+                rule.name,
+                left.list,
+                right.list
+            );
+            let counts = told.entry(rule.name).or_default();
+            counts[0] += usize::from(open.is_empty() && refused.is_empty());
+            counts[1] += usize::from(!open.is_empty());
+            counts[2] += usize::from(!refused.is_empty());
+            counts[3] += usize::from(walked(rule, &left.lacking, &right.lacking) != found);
+        }
+        for one in &left.list {
+            for other in &right.list {
+                let wrong = places_overlap(&UnprovedSeparations, one, other)
+                    && whole_levels(one) < whole_levels(other);
+                whole += usize::from(
+                    !one.has_descendant()
+                        && !other.has_descendant()
+                        && wrong != one.may_be_prefix_of(&UnprovedSeparations, other, false),
+                );
+            }
+        }
+    }
+    eprintln!("separated, open, refused, a dropped arm told apart: {told:?}; whole levels {whole}");
+    for (name, [separated, open, refused, lacking]) in told {
+        assert!(
+            separated >= 100 && refused >= 100 && lacking > 0,
+            "{name}: {separated}, {open}, {refused}, {lacking}"
+        );
+        assert!(name == "window boundary" || open >= 100, "{name}: {open}");
+    }
+    assert!(whole > 0, "a depth in whole levels is told apart");
+}
+
+/// What the graph makes of a set is what the same change makes of each of its
+/// places.
+#[test]
+fn every_change_of_a_set_is_that_of_its_places() {
+    let mut random = Lcg(17);
+    let mut changed = 0;
+    for case in 0..3000 {
+        let sets = Arc::new(PlaceSets::default());
+        let [(one, _), (other, _)] = references(&mut random, &sets);
+        let unique = |places: Vec<ResolvedPlace>| {
+            let mut seen = HashSet::new();
+            places
+                .into_iter()
+                .filter(|place| seen.insert(place.clone()))
+                .collect::<Vec<_>>()
+        };
+        let each = |change: &dyn Fn(&mut ResolvedPlace)| {
+            let mut places = one.list.clone();
+            places.iter_mut().for_each(change);
+            unique(places)
+        };
+        let step = |step: PlaceStep| match step {
+            PlaceStep::Index(_) => PlaceStep::Index(CapturedValue::unknown()),
+            other => other,
+        };
+        let mapped = one.set.map(step).list(Listing::Judgment);
+        changed += usize::from(mapped != one.list);
+        assert_eq!(
+            mapped,
+            each(&|place| place.path.iter_mut().for_each(|at| *at = step(*at))),
+            "case {case}"
+        );
+        assert_eq!(
+            one.set.with_aliases(&[BindingId(5)]).list(Listing::Judgment),
+            each(&|place| place.atomic_aliases = vec![BindingId(5)]),
+            "case {case}"
+        );
+        // A cut may bring a later place's result before an earlier one's.
+        let cut = one
+            .set
+            .above(|step| matches!(step, PlaceStep::Index(_)))
+            .list(Listing::Judgment)
+            .into_iter()
+            .collect::<HashSet<_>>();
+        let expected = each(&|place| {
+            if let Some(at) = place
+                .path
+                .iter()
+                .position(|step| matches!(step, PlaceStep::Index(_)))
+            {
+                place.path.truncate(at);
+            }
+        });
+        assert_eq!(cut, expected.into_iter().collect(), "case {case}");
+        assert_eq!(
+            one.set.or(&other.set).list(Listing::Judgment),
+            unique(one.list.iter().chain(&other.list).cloned().collect()),
+            "case {case}"
+        );
+        let single = (one.list.len() == 1).then(|| one.list[0].clone());
+        assert_eq!(one.set.single(), single, "case {case}");
+        let edges = |places: &[ResolvedPlace]| {
+            places
+                .iter()
+                .flat_map(|place| place.path.clone())
+                .collect::<HashSet<_>>()
+        };
+        let covering = one.set.covering();
+        assert!(covering.iter().all(|place| one.list.contains(place)), "case {case}");
+        assert_eq!(edges(&covering), edges(&one.list), "case {case}");
+        assert_eq!(covering.first(), one.list.first(), "case {case}");
+        assert_eq!(
+            one.set.steps().into_iter().collect::<HashSet<_>>(),
+            edges(&one.list),
+            "case {case}"
+        );
+    }
+    assert!(changed >= 100, "{changed} sets changed");
+}
