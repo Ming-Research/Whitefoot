@@ -2112,9 +2112,8 @@ those roots; before, an invariant's constants were requested and not named.
 
 `EntryArrival` named no premise for the reads of the clauses the entry adds,
 while a local invariant takes `ReadsAvailable` and a return `CallReadSources`,
-and `ValuesForCovered` asks `ReadSources` of the entry too. All of it but one
-part follows from the other premises. The part that does not is the length of
-a passed range. A clause that reads an element of a range parameter makes the
+and `ValuesForCovered` asks `ReadSources` of the entry too. One part of it
+does not follow from the other premises, the length of a passed range. A clause that reads an element of a range parameter makes the
 state name the range's length, a `u64`, with its type's facts
 (`mapSelections`). Where the range has more elements than the type counts, the
 length lies outside its type's range, so it has no value (`evalNode`) and its
