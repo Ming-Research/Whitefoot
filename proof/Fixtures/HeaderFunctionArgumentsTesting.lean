@@ -243,6 +243,10 @@ private def through (q : Path) : TyW := [.fnArg (here "g") 1, .fnArg q 0]
 -- FN-3 expands a binding's member to the function it selects before an
 -- instance is formed, so `fn B::run` and `fn h` give one type.
 #guard constant (fn (member "B")) (fn (here "h")) [] == []
+-- `B` selects `h` and `C` selects `k`, so `S<fn B::run>` and `S<fn C::run>` are
+-- two types, whatever function has the member's name.
+#guard constant (fn (member "B")) (fn (member "C")) [] != []
+#guard constant (fn (member "B")) (fn (member "C")) besideRun == constant (fn (member "B")) (fn (member "C")) []
 -- A function of the member's name changes no report of an unknown group.
 #guard constant (fn (member "B")) (fn (member "N")) besideRun == constant (fn (member "B")) (fn (member "N")) []
 #guard constant (fn (member "N")) (fn (member "N")) besideRun == constant (fn (member "N")) (fn (member "N")) []
@@ -378,5 +382,56 @@ private def rangeBesideAtom : Program :=
   program (contracted [] [.define "p" [.binder "n"], range [.binder "p"]]) (contracted [] [range [.binder "n"]])
 #guard judged rangeBesideAtom
 #guard difference rangeBesideAtom == []
+
+/-! ## The binders of one clause beside the contract's definitions
+
+A range variable is visible in its clause alone, and a definition in the later
+definitions and clauses of its contract [REL-3]. -/
+
+/-- `requires forall name(x in 0..hi): x >= 0;`. -/
+private def bounded (name x hi : String) : Clause :=
+  .requires [.lit "forall", .binder name, .lit "(", .binder x, .lit "in", .lit "0", .lit "..", .binder hi, .lit ")",
+    .lit ":", .binder x, .lit ">=", .lit "0"]
+private def plusOne (d v : String) : Clause := .define d [.binder v, .lit "+", .lit "1"]
+private def pair (a b : List Clause) : Program := program (contracted [] a) (contracted [] b)
+
+-- `forall x(x in 0..n): x >= 0` against `forall x(y in 0..n): y >= 0`: the
+-- clause's name is not its variable.
+private def nameAndVariable : Program := pair [bounded "x" "x" "n"] [bounded "x" "y" "n"]
+#guard judged nameAndVariable
+#guard difference nameAndVariable == []
+
+-- Two definitions and a range that ends at one of them: the definitions
+-- renamed, then the range ending at the other.
+private def ending (d e hi x : String) : List Clause := [plusOne d "n", plusOne e "m", bounded "p" "z" d, bounded "r" x hi]
+private def endingRenamed : Program := pair (ending "d" "e" "e" "z") (ending "u" "v" "v" "y")
+#guard judged endingRenamed
+#guard difference endingRenamed == []
+private def endingOther : Program := pair (ending "d" "e" "e" "z") (ending "d" "e" "d" "z")
+#guard judged endingOther
+#guard difference endingOther == [["contract clause 4"]]
+
+-- `define d = n + 1; define e = m + 1; define w = d; requires w > n;` against
+-- the same without `w`, and against `define w = e`.
+private def sharing (w : String) : List Clause :=
+  [plusOne "d" "n", plusOne "e" "m", .define "w" [.binder w], .requires (over [.binder "w"] "n")]
+private def compoundShared : Program :=
+  pair (sharing "d") [plusOne "d" "n", plusOne "e" "m", .requires (over [.binder "d"] "n")]
+#guard judged compoundShared
+#guard difference compoundShared == []
+private def compoundSharedOther : Program := pair (sharing "d") (sharing "e")
+#guard judged compoundSharedOther
+#guard difference compoundSharedOther == [["contract clause 3"]]
+
+-- `f<fn c(n: u64) -> r: unit pure requires forall p(x in 0..n): x >= 0; requires
+-- forall r(x in 0..n): x >= 0>`: the second variable renamed in a function
+-- parameter's own contract.
+private def innerRanges (x : String) : Sig :=
+  let c : FnSigW := { callable [{ name := "n", ty := tyP "u64" }] with
+    clauses := [bounded "p" "x" "n", bounded "q" x "n"] }
+  head [{ name := "c", kind := "fn", fnSig := some c }] []
+private def innerRangesRenamed : Program := program (innerRanges "x") (innerRanges "y")
+#guard judged innerRangesRenamed
+#guard difference innerRangesRenamed == []
 
 end Kernel.Modules.Fixtures.HeaderFunctionArgumentsTesting
