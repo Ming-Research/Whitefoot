@@ -112,6 +112,7 @@ import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header

@@ -415,21 +415,139 @@ values they name, which are among the facts [STATE-2]. -/
 def basisContradictory (σ : StateSetting) (st : State σ) : Bool :=
   σ.theoryContra (.cmp .gt (.lit 128 true 1) (.lit 128 true 0) :: st.plainRels)
 
+/-- The inputs of a join, each with its position. -/
+def joinInputs {σ : StateSetting} (inputs : List (State σ)) : List (Nat × State σ) :=
+  inputs.zipIdx.map fun (st, i) => (i, st)
+
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 1e8d68e3d0b01f5f
+/-- The inputs that remain: each input at whose end the basis decides
+`1 <= 0` is left out. -/
+def joinRemaining (σ : StateSetting) (inputs : List (State σ)) : List (Nat × State σ) :=
+  (joinInputs inputs).filter fun (_, st) => !basisContradictory σ st
+
+/-- The inputs a join's state is made from: those that remain, and every
+input where none remains. -/
+def liveInputs (σ : StateSetting) (inputs : List (State σ)) : List (Nat × State σ) :=
+  if (joinRemaining σ inputs).isEmpty then joinInputs inputs else joinRemaining σ inputs
+
+/-- The roots every input has, at the first input's versions. -/
+def commonRoots {σ : StateSetting} (live : List (Nat × State σ)) (first : State σ) : List (String × String) :=
+  first.roots.filter fun p => live.all fun (_, st) => st.roots.lookup p.1 |>.isSome
+
+/-- The roots that take a joined version: those the inputs do not all pass
+at one version. -/
+def joinedRoots {σ : StateSetting} (live : List (Nat × State σ)) (first : State σ) : List (String × String) :=
+  (commonRoots live first).filter fun (r, ver) => !(live.all fun (_, st) => st.rootVer r == some ver)
+
+/-- The name of a root's joined version. -/
+def joinedVer (j r : String) : String := j ++ " " ++ r
+
+-- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-4 7982d9f9a850afe7
-/-- The state at a join `j`, any point other than a loop header that two or
-more edges reach, from the state where its inputs fork and each input's
-state at its end. Each input at whose end the basis decides `1 <= 0` is
-left out (`joins` records the rest, so that a valuation takes one of them,
-and none where every input is left out). A root keeps its version where
-every remaining input passes that version, and every other root takes a
-joined version, whose read is the read of the version the input taken
-passes. A fact every remaining input holds stays as it is, and each other
-fact of a remaining input holds under that input's literal. A form every
-input carries stays carried: the joins that carry it dominate every input,
-so they dominate this join. The places the join bounds are each binding
-whose value is an integer or a truth value and whose remaining inputs pass
+/-- What a join takes from its inputs, before it makes anything: the nodes
+of all of them, the roots and names they share, each root at the first
+input's version, the facts and joins every input holds as they are and each
+other fact and join of an input under that input's literal, the join itself
+with the inputs that remain, and the forms every input carries. The joins
+that carry such a form dominate every input, so they dominate this join. -/
+def joinBase {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ))
+    (remaining live : List (Nat × State σ)) (first : State σ) : State σ :=
+  let commonFact := fun (f : Fact) => live.all fun (_, st) => st.facts.any (·.id == f.id)
+  let commonJoin := fun (e : Cond × String × List Nat) => live.all fun (_, st) => st.joins.any (·.2.1 == e.2.1)
+  { nodes := State.unionNodes fork inputs,
+    roots := commonRoots live first,
+    names := first.names.filter fun p => live.all fun (_, st) => st.names.contains p,
+    aliases := (live.flatMap fun (_, st) => st.aliases).eraseDups,
+    facts := first.facts.filter commonFact ++
+      live.flatMap fun (i, st) =>
+        (st.facts.filter (!commonFact ·)).map fun f => { f with cond := { join := j, input := i } :: f.cond },
+    joins := ([], j, remaining.map (·.1)) :: first.joins.filter commonJoin ++
+      live.flatMap fun (i, st) =>
+        (st.joins.filter (!commonJoin ·)).map fun (c, j', ins) => ({ join := j, input := i } :: c, j', ins),
+    known := fork.known,
+    carried := first.carried.filter fun c => (joinInputs inputs).all fun (_, st) => st.carried.any (·.id == c.id) }
+
+/-- A root's joined version, whose read is the read of the version the input
+taken passes. -/
+def joinVersion {σ : StateSetting} (j : String) (inputs : List (State σ)) (st : State σ) (rv : String × String) :
+    State σ :=
+  match st.tyOf rv.2 with
+  | some ty =>
+    (st.addNode (joinedVer j rv.1) (.ver (.joined j (inputs.map fun s => (s.rootVer rv.1).getD rv.2))) ty).setRoot
+      rv.1 (joinedVer j rv.1)
+  | none => st
+
+-- spec STATE-4 73dcbbad95f56c9a
+/-- The joined version of each root whose inputs pass different versions. -/
+def joinVersions {σ : StateSetting} (j : String) (inputs : List (State σ)) (joined : List (String × String))
+    (base : State σ) : State σ :=
+  joined.foldl (joinVersion j inputs) base
+
+/-- What a join has made while it goes through its places: the state, the
+places it bounds, and the values at the fork of the places it makes no
+joined value for (`stateForms`). -/
+abbrev JoinPlaced (σ : StateSetting) := State σ × List Bounded × List String
+
+/-- The value of a joined binding at the end of each remaining input that
+has one and holds its type's facts with no condition (`readPlain`). -/
+def bindingEnds {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) : List (Nat × String) :=
+  remaining.filterMap fun (i, s) =>
+    ((s.rootVer r).bind s.valueOf).bind fun e => if s.readPlain e then some (i, e) else none
+
+/-- A joined binding as a bounded place, where its value is an integer or a
+truth value: its joined value where every remaining input has a value for
+it, else its value at the fork among those that give no state form. -/
+def bindingPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ))
+    (acc : JoinPlaced σ) (r : String) (ty : σ.Ty) : JoinPlaced σ :=
+  if σ.isInteger ty || σ.sameTy ty σ.truth then
+    let x0 := (fork.rootVer r).bind fork.valueOf
+    if (bindingEnds remaining r).length == remaining.length then
+      let name := acc.1.unused (joinedVer j r ++ " value")
+      let st := acc.1.readInto name r []
+      (st, acc.2.1 ++ [({ x0, v := st.canon name, ends := bindingEnds remaining r } : Bounded)], acc.2.2)
+    else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
+  else acc
+
+/-- Each measure some remaining input reads of a read of a root's version,
+with the path of that read. -/
+def measuredPlaces {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) : List (SPath × String) :=
+  (remaining.flatMap fun (_, s) => ((s.rootVer r).map s.measuresOfVer).getD []).eraseDups
+
+/-- The value of a measured place at the end of each remaining input that
+has one and holds its type's facts with no condition. -/
+def measureEnds {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) (p : SPath) (m : String) :
+    List (Nat × String) :=
+  remaining.filterMap fun (i, s) =>
+    ((s.rootVer r).bind fun e => s.measureAt? e p m).bind fun y =>
+      if s.readPlain y then some (i, y) else none
+
+/-- A measured place as a bounded place: the measure of the joined version's
+read along the path where every remaining input has a value for it, else
+its value at the fork among those that give no state form. -/
+def measurePlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) (pm : SPath × String) : JoinPlaced σ :=
+  let x0 := (fork.rootVer r).bind fun fv => fork.measureAt? fv pm.1 pm.2
+  if (measureEnds remaining r pm.1 pm.2).length == remaining.length then
+    let name := acc.1.unused (joinedVer j r ++ SPath.key pm.1 ++ " value")
+    let st := acc.1.readInto name r pm.1
+    let measured := st.unused (name ++ "." ++ pm.2)
+    let st := st.measureRead measured name pm.2
+    (st, acc.2.1 ++ [({ x0, v := st.canon measured, ends := measureEnds remaining r pm.1 pm.2 } : Bounded)], acc.2.2)
+  else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
+
+/-- The bounded places of one joined root: its binding, and each measure of
+a read of its version. -/
+def joinPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ))
+    (acc : JoinPlaced σ) (rv : String × String) : JoinPlaced σ :=
+  match acc.1.tyOf rv.2 with
+  | some ty =>
+    (measuredPlaces remaining rv.1).foldl (measurePlace j fork remaining rv.1)
+      (bindingPlace j fork remaining acc rv.1 ty)
+  | none => acc
+
+-- spec STATE-4 1e8d68e3d0b01f5f
+/-- The places the join bounds, with their joined values: each binding whose
+value is an integer or a truth value and whose remaining inputs pass
 different versions, and each measure that some remaining input reads of the
 read of a joined root's version along a path, the whole value among them,
 whatever the root's type. Where every remaining input has at its end a value
@@ -441,77 +559,34 @@ gives no state form, the rule recording no bound of that place. A joined
 value's type facts enter with no condition, so it must have a content at
 each arrival [STATE-2's type row]: the input taken gives it one where that
 input read the place on every path, and nothing gives one where it did not,
-a consumed binding or a part the arrival does not have. A join splits no
-case, and its joined versions are opened only by the one derivation, which
-probes them. -/
+a consumed binding or a part the arrival does not have. -/
+def joinPlaces {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ))
+    (joined : List (String × String)) (st : State σ) : JoinPlaced σ :=
+  joined.foldl (joinPlace j fork remaining) (st, [], [])
+
+-- spec STATE-4 73dcbbad95f56c9a
+-- spec STATE-4 1e8d68e3d0b01f5f
+-- spec STATE-4 7982d9f9a850afe7
+/-- The state at a join `j`, any point other than a loop header that two or
+more edges reach, from the state where its inputs fork and each input's
+state at its end. The inputs that remain (`joinRemaining`) give what they
+share as it is and the rest under each input's literal (`joinBase`), so that
+a valuation takes one of them, and none where every input is left out. A
+root keeps its version where every remaining input passes that version, and
+every other root takes a joined version (`joinVersions`). The places whose
+inputs differ then get their joined values (`joinPlaces`), over which the
+join records its bounds and carries its forms (`joinBounds`). A join splits
+no case, and its joined versions are opened only by the one derivation,
+which probes them. -/
 def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) : State σ :=
-  let all := inputs.zipIdx.map fun (st, i) => (i, st)
-  let remaining := all.filter fun (_, st) => !basisContradictory σ st
-  let live := if remaining.isEmpty then all else remaining
-  match live with
+  match liveInputs σ inputs with
   | [] => fork
   | (_, first) :: _ =>
-    let inAll := fun (p : String × String) => live.all fun (_, st) => st.roots.lookup p.1 |>.isSome
-    let roots := first.roots.filter inAll
-    let joined := roots.filter fun (r, ver) => !(live.all fun (_, st) => st.rootVer r == some ver)
-    let commonFact := fun (f : Fact) => live.all fun (_, st) => st.facts.any (·.id == f.id)
-    let commonJoin := fun (e : Cond × String × List Nat) => live.all fun (_, st) => st.joins.any (·.2.1 == e.2.1)
-    let base : State σ :=
-      { nodes := State.unionNodes fork inputs,
-        roots := roots,
-        names := first.names.filter fun p => live.all fun (_, st) => st.names.contains p,
-        aliases := (live.flatMap fun (_, st) => st.aliases).eraseDups,
-        facts := first.facts.filter commonFact ++
-          live.flatMap fun (i, st) =>
-            (st.facts.filter (!commonFact ·)).map fun f => { f with cond := { join := j, input := i } :: f.cond },
-        joins := ([], j, remaining.map (·.1)) :: first.joins.filter commonJoin ++
-          live.flatMap fun (i, st) =>
-            (st.joins.filter (!commonJoin ·)).map fun (c, j', ins) => ({ join := j, input := i } :: c, j', ins),
-        known := fork.known,
-        carried := first.carried.filter fun c => all.all fun (_, st) => st.carried.any (·.id == c.id) }
-    let base := joined.foldl (fun (st : State σ) (r, ver) =>
-      match st.tyOf ver with
-      | some ty =>
-        let jv := j ++ " " ++ r
-        let vers := inputs.map fun s => (s.rootVer r).getD ver
-        (st.addNode jv (.ver (.joined j vers)) ty).setRoot r jv
-      | none => st) base
-    -- The places the join bounds, with their values, and the values at the
-    -- fork of the places no joined value is made for.
-    let bounded := joined.foldl (fun (acc : State σ × List Bounded × List String) (r, ver) =>
-      let (st, bs, barred) := acc
-      match st.tyOf ver with
-      | some ty =>
-        -- The binding's own place.
-        let (st, bs, barred) :=
-          if σ.isInteger ty || σ.sameTy ty σ.truth then
-            let x0 := (fork.rootVer r).bind fork.valueOf
-            let ends := remaining.filterMap fun (i, s) =>
-              ((s.rootVer r).bind s.valueOf).bind fun e => if s.readPlain e then some (i, e) else none
-            if ends.length == remaining.length then
-              let vName := st.unused (j ++ " " ++ r ++ " value")
-              let st := st.readInto vName r []
-              (st, bs ++ [({ x0, v := st.canon vName, ends } : Bounded)], barred)
-            else (st, bs, barred ++ x0.toList)
-          else (st, bs, barred)
-        -- Each measure some remaining input reads of a read of the root's version.
-        let ms := (remaining.flatMap fun (_, s) => ((s.rootVer r).map s.measuresOfVer).getD []).eraseDups
-        let atFork := fun (p : SPath) (m : String) => (fork.rootVer r).bind fun fv => fork.measureAt? fv p m
-        ms.foldl (fun (acc : State σ × List Bounded × List String) (p, m) =>
-          let (st, bs, barred) := acc
-          let endsM := remaining.filterMap fun (i, s) =>
-            ((s.rootVer r).bind fun e => s.measureAt? e p m).bind fun y =>
-              if s.readPlain y then some (i, y) else none
-          if endsM.length == remaining.length then
-            let rName := st.unused (j ++ " " ++ r ++ SPath.key p ++ " value")
-            let st := st.readInto rName r p
-            let vm := st.unused (rName ++ "." ++ m)
-            let st := st.measureRead vm rName m
-            (st, bs ++ [({ x0 := atFork p m, v := st.canon vm, ends := endsM } : Bounded)], barred)
-          else (st, bs, barred ++ (atFork p m).toList)) (st, bs, barred)
-      | none => (st, bs, barred)) (base, [], [])
-    let (st, bs, barred) := bounded
-    if remaining.isEmpty then st else joinBounds σ j fork remaining bs barred st
+    let remaining := joinRemaining σ inputs
+    let joined := joinedRoots (liveInputs σ inputs) first
+    let placed := joinPlaces j fork remaining joined
+      (joinVersions j inputs joined (joinBase j fork inputs remaining (liveInputs σ inputs) first))
+    if remaining.isEmpty then placed.1 else joinBounds σ j fork remaining placed.2.1 placed.2.2 placed.1
 
 /-- Whether two relations are written identically. -/
 def Rel.same : Rel → Rel → Bool

@@ -2342,6 +2342,15 @@ statements and `ReadMapMeans`, the facts the continuation adds holding by
 `coversUnder_callContinuation`. Both statements are listed `open` in
 `theorems.txt` until their items prove them.
 
+`join` is a composition of named stages (`StateJoin.lean`): `joinBase` takes
+what the inputs share and the rest under each input's literal, `joinVersions`
+makes the joined versions, `joinPlaces` the joined values of the places whose
+inputs differ, and `joinBounds` the bounds and carried forms.
+`StateProof/JoinStages.lean` says what each stage changes of the nodes,
+roots, names, names of older values, facts, joins, known referents and
+carried forms, and gives what `joinFormed` checks as propositions. A piece
+that reads a join takes these lemmas instead of unfolding `join`.
+
 A piece reads what item 510 proved (`StateProof/Basics.lean`, the two
 theorems) directly, and another piece's statement only as the premise of an
 implication: it proves "if that statement holds, this one does", and the
@@ -2352,7 +2361,8 @@ composition, as in part L9.
 Piece 11's implications are `uninhabitedBodyDerivesAll_of : TransfersExtend
 → UninhabitedBodyDerivesAll` and `localInvariantHolds_of : TransfersExtend →
 ValuesForCovered → ReadMapMeans → LocalInvariantHolds`. The join case of the
-first reads `join`'s own first recorded join, over the inputs the basis keeps.
+first reads `join`'s own first recorded join, over the inputs the basis keeps
+(`JoinStages.join_head`).
 `TransfersExtend` gives the extension for each of those inputs and, where the
 basis finds every input contradictory, for every input. It does not say which
 input a valuation takes, so the proof reads that from the recorded join. The
