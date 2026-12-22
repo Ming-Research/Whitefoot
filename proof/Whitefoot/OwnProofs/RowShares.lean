@@ -316,13 +316,6 @@ theorem edit_roots {d : RowContext C P Ty} (k : RowEditAccess.Case d) (nr : k.x.
   obtain ⟨evs, _, cert⟩ := k.certificate
   exact placed_roots nr k.event_mem (fun y p g he => nr (k.beginReads y p g he)) (k.place_cases cert nr)
 
-private theorem matching_access {d : RowRun C P Ty} {x z : RowAccess d}
-    (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
-    x.before = z.before ∧ x.access = z.access := by
-  have access := x.traceAccess
-  rw [index] at access
-  exact ⟨(x.path.same_cut d.f.point z.path index).1, Option.some.inj (access.symm.trans z.traceAccess)⟩
-
 /-- The root types `RowPopShares` asks of an end take's slot consumption, at
 a typed address, and of its length write, below the window. -/
 theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
@@ -334,7 +327,7 @@ theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace 
       ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n := by
   obtain ⟨k⟩ := d.toRowRun.take_accesses pre p dest post events s prior boundary
   rcases k.accesses x sa atEvent nonread place with take | shorten
-  · obtain ⟨before, access⟩ := matching_access (take.trans k.takeIndex.symm)
+  · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
     obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
     obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
       (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
@@ -344,7 +337,7 @@ theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace 
     intro n hn eq
     exact typed_apart d.toRowRun typed ((congrArg Place.path eq).trans rfl) d.f (frame_mem d.toRowRun) d.b
       (frame_body d.toRowRun) n hn ((congrArg Place.root eq).trans rfl)
-  · obtain ⟨_, access⟩ := matching_access (shorten.trans k.shortenIndex.symm)
+  · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
     have eq := (congrArg Access.place access).trans k.shortenPlace
     have nonempty : x.access.place.path ≠ [] := by rw [eq]; simp [Place.below]
     have nr : x.access.kind ≠ .read := by rw [access, k.shortenKind]; decide
@@ -352,15 +345,10 @@ theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace 
     intro n _ hit
     exact nonempty ((congrArg Place.path hit).trans rfl)
 
-/-- A row whose node begins no atomic statement has at each event boundary the
-root types it started with. -/
-theorem boundary_types (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
-    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) :
-    d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames d.m.store := by
-  refine d.toRowRun.boundary_invariant
-    (Q := fun u => d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames d.m.store) rfl ?_ cut
-  intro x before
-  refine Eq.trans ?_ before
+/-- An access of a row whose node begins no atomic statement keeps the root
+types. -/
+theorem access_types (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
+    (x : RowAccess d.toRowRun) : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before := by
   by_cases read : x.access.kind = .read
   · rw [x.advance.read_store read]
   rcases RowEditAccess.access_place x read with ⟨e, mem, place⟩ | ⟨pre', p, dest, post, sa, events, at', nonread, place⟩
@@ -370,6 +358,15 @@ theorem boundary_types (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = 
     exact no rfl
   · obtain ⟨u, prior', boundary⟩ := d.toRowRun.boundary_exists pre' ⟨_, events.symm⟩
     exact (pop_roots events boundary at' nonread place).1
+
+/-- A row whose node begins no atomic statement has at each event boundary the
+root types it started with. -/
+theorem boundary_types (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) :
+    d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames d.m.store :=
+  d.toRowRun.boundary_invariant
+    (Q := fun u => d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames d.m.store) rfl
+    (fun x before => (access_types d noBegin x).trans before) cut
 
 end Stack
 

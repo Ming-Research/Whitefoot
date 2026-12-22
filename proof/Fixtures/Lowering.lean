@@ -979,10 +979,12 @@ statement open on entry does not have its declared shape but, after the
 node's last event, at the row's pending destination (`boundaryHoles`),
 `BoundarySelected` where the reference a valid reference variable of that state
 holds does not fit outside the activation but at the same boundary's holes
-(`boundarySelectionHoles`), and `EntryInnerFilled` where a place
+(`boundarySelectionHoles`), `EntryInnerFilled` where a place
 of the entry target of a parameter the row reaches, strictly under a reached
 entry target or in the activation, is not a filled slot
-(`RowOccupied.EntryInnerFilled`). The store at the boundary after `n` events
+(`RowOccupied.EntryInnerFilled`), and `EntryOccupancyKept` where a reached
+entry target outside the activation is a filled slot in the row's entry store
+and is not one there. The store at the boundary after `n` events
 is the one before the access those events end at (`rowAccesses`), or the
 row's last store after its last access. -/
 def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
@@ -1031,9 +1033,14 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
                 heldFits cells s (rowHoles m.store b f.act holes ++
                   referentHoles (ctl.waitingBinder node) h.name (b.openState j m.store f.act).toList) b h.name v
             | none => false
+          let kept := entered.all fun t =>
+            !(outsideAct f.act t &&
+              slotFilled cells m.store (stackRootTy L.prog (fun p => some p) st.frames m.store) t) ||
+              slotFilled cells s rt t
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
             (if selectedFits then [] else [("BoundarySelected", s!"{here}: boundary {n}")]) ++
-            (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")])
+            (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")]) ++
+            (if kept then [] else [("EntryOccupancyKept", s!"{here}: boundary {n}")])
     | _, _ => []
 
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
@@ -1633,8 +1640,8 @@ def Report.of (r : Report) (kind : String) : List String :=
 `rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["BoundaryShaped", "EntryInnerFilled", "RowLastBinding", "RowBindingOccupied", "RowFormedPlacesPresent",
-      "RowInvalidationSound", "RowSelectionKept"].contains k
+    ["BoundaryShaped", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding", "RowBindingOccupied",
+      "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status

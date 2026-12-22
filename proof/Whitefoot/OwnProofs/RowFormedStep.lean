@@ -306,7 +306,7 @@ position it had on entry. -/
 theorem entry_at (F : Before d pre s) {l : Place} (hl : l ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ t, holdsFitExcept d.R.tc s t l [] = true ∧
       typedAt d.R.tc s (d.R.rootTy d.st.frames s) t l = true := by
-  obtain ⟨p, tp, v, hp, row, saved, hz⟩ := OuterEntry.entry_parts d hl
+  obtain ⟨p, tp, v, hp, row, saved, hz⟩ := EntryOccupancy.entry_parts d hl
   have fit : selFitsExcept d.R.tc s [] tp (rootSel d.m.store d.f.act (.refParam p)) = true := by
     have h := List.all_eq_true.mp F.entries _ hp
     rw [← F.params p]

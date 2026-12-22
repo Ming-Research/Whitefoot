@@ -3969,3 +3969,27 @@ full local gate, warm, in about three.
 - The unit job's two builds of one 243,000-line crate remain the largest
   cost and grow with the compiler; the budget makes that growth visible and
   forces the decision when it arrives.
+
+## The fast check's test build, and readings of 2026-12-22
+
+### The fast check's test build
+
+The job `tests` of `fast.yml` runs four stages under `run-check.pl`: the build of the test programs that hold the named tests, a listing of the named tests, and one run each for the named tests and the named conformance cases. It reported no stage seconds and no `fast/` row existed. [fast-tests-stages-2026-12-22.tsv](fast-tests-stages-2026-12-22.tsv) holds the stage lines of 323 `tests` jobs that ended from 2026-12-16 13:36 to 2026-12-22 10:40 UTC, read from their logs (run 51040733481).
+
+The rule over the builds that ended with exit 0, the latest 50 of each class, gives the row `fast/test-build`: 305 s on EPYC 7763 (61 builds in the sample), 365 s on EPYC 9V74 (68), 225 s on EPYC 9V45 (45), 315 s on Xeon 8573C (31) and 250 s on Xeon 6975P (98).
+
+The other three stages have no row and report no seconds. What they take follows the names a request gives: with exit 0 the named tests took from 0.04 to 19.35 s (median 1.15) and the cases at most 18.99 s, and a run with another status took up to 610 s. The engine compares the seconds of one step and unit between runs, and its store asks for steps whose seconds do not depend on the tests named; it also judges each test by its own time and limits the time of all of them. Holding all four to rows would check each stage's total, and would report a request that names many tests as over budget.
+
+The build follows the change's size and the programs built. Where the job then ran only cases, the builds with exit 0 had a median of 8.0 s (65 builds, at most 74.4 s); only tests, 94.3 s (180, at most 162.1 s); both, 116.9 s (72, at most 209.8 s). The unit of the reported seconds is therefore the programs built (for example `--lib --test=corpus`), so that builds of different programs are not compared, and the one row is loose for a build of the corpus program alone.
+
+### repository-invariants after the self-test CPU cut
+
+The rule asks for 20 readings of a class since the stage changed (`b590d9c47`). The engine's `timed_steps` on 2026-12-22, counting once each run whose `static` job passed and whose commit holds `b590d9c47`, has: EPYC 7763 10 readings (33.2 to 38.0 s), EPYC 9V74 8 (27.8 to 36.1), EPYC 9V45 5 (24.3 to 28.5), Xeon 8573C 4 (30.7 to 41.6), Xeon 6975P 10 (21.0 to 22.2), and, with no column, Xeon 6973P 2 and Xeon 8370C 1. No column has 20, so the cells stay; the row is to be recomputed when each column has 20. The stage is not clearly faster on every class: EPYC 7763 still exceeds its 35 s cell in some runs.
+
+### The proof stages of about 31 s
+
+In run 50843827823 `lake build` failed, and the log shows `lake exe theorems` elaborating the same modules (`ExitWholeNames`, `Fixtures/OwnershipCounterexamples`) again and failing again; run 51036353971 shows four later stages of about 141 s each after a failed build. Lake keeps no record of a failed module. In `timed_steps` over the readings after 22862, `proof-theorems` took at most 4.229 s in the 612 jobs that passed, and all 85 readings over 10 s were in jobs that failed. So the rows are not changed. `proof-check.sh` now runs the stages after a build that exits 1 as `lake --no-build exe`, which in a small project on Lean 4.35.0 with `precompileModules` (run 51043849146) exits 3 at once when a module it needs failed and runs an executable that is up to date, with the same pass or fail as `lake exe`. After a build with another status, or one that never ran, the later stages build as before.
+
+### test-proof-check.sh
+
+It was not shortened: without removing cases, the remaining way was to replace the POSIX calls of `run-check.pl`, which every CI stage runs, Windows ones included, for a gain that the stage's own times, which vary by up to a third between runs of one class, would not show.
