@@ -57,8 +57,21 @@ rows() {
     echo "shared-guards shared good -DCASE=9,-DDUE=2,-DAGED rc11 1700 ok"
     echo "shared-unwritten shared good -DCASE=13,-DDUE=2 rc11 1500 ok"
     echo "shared-unwritten shared good -DCASE=13,-DDUE=2,-DAGED rc11 1500 ok"
-    echo "trial shared good -DCASE=11,-DDUE=2 rc11 2400 ok"
-    echo "trial shared good -DCASE=11,-DDUE=2,-DAGED rc11 2400 ok"
+    local race='Error: Non-atomic race!' inliner
+    for inliner in "" ,-DGENMC_INLINER; do
+        for case in 6 7; do
+            echo "trial-take shared good -DCASE=$case,-DDUE=2$inliner rc11 400 ok"
+            echo "trial-take shared shared-lent-twice -DCASE=$case,-DDUE=2$inliner rc11 400 $race"
+        done
+        echo "trial-twice shared good -DCASE=12,-DDUE=2$inliner rc11 400 ok"
+        echo "trial-twice shared good -DCASE=12,-DDUE=2,-DAGED$inliner rc11 400 ok"
+        echo "trial-twice shared shared-turn-lost -DCASE=12,-DDUE=2,-DAGED$inliner rc11 400 Error: Liveness violation!"
+        echo "trial-guard shared good -DCASE=11,-DDUE=2$inliner rc11 1700 ok"
+        echo "trial-guard shared good -DCASE=11,-DDUE=2,-DAGED$inliner rc11 1700 ok"
+    done
+    echo "trial-map map good -DCASE=9 imm 1700 ok"
+    echo "trial-map map good -DHASTY,-DCASE=9 rc11 1700 ok"
+    echo "trial-map map good -DHASTY,-DCASE=9 imm 1700 ok"
     # Each property's planted fault must be found, for its own reason.
     local race='Error: Non-atomic race!'
     echo "faults map first-claim -DCASE=1 rc11 300 $race"
@@ -162,6 +175,7 @@ one() { # NUMBER: runs that row and writes its log, table line and verdict
         # whose endless turning --check-liveness reports.
         passes='--disable-spin-assume --disable-loop-jump-threading'
         [ "$source" = shared ] && passes='--check-liveness --disable-function-inliner'
+        [[ $flags == *GENMC_INLINER* ]] && passes='--check-liveness'
         # GenMC's own compile flags, then only what main reaches: its passes
         # do not finish on the whole of bridge.c in minutes.
         # shellcheck disable=SC2086

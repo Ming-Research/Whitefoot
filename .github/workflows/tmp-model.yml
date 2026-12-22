@@ -5,17 +5,19 @@ on:
 permissions:
   contents: read
 jobs:
-  all:
-    uses: ./.github/workflows/runtime-model.yml
   trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [trial-take, trial-twice, trial-guard, trial-map]
+    name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 40
     env:
       IMAGE: genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709
-      WHITEFOOT_CHECK_TIMEOUT: 2700
     steps:
       - uses: actions/checkout@v4
       - run: docker pull -q "$IMAGE"
       - run: |
           perl .github/run-check.pl model-trial docker run --rm -v "$PWD:/w:ro" --entrypoint bash "$IMAGE" \
-            /w/compiler/src/backend/model/run.sh trial
+            /w/compiler/src/backend/model/run.sh ${{ matrix.part }}

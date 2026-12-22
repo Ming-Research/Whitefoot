@@ -40,6 +40,15 @@ static int model_test_and_set(atomic_flag *flag) {
 #undef atomic_flag_test_and_set_explicit
 #define atomic_flag_test_and_set_explicit(flag, order) model_test_and_set(flag)
 #endif
+/* What the runtime's waits call, inlined: GenMC sees a loop as a wait, which
+ * it need not turn again, only when the loop calls nothing. */
+#define INLINED __attribute__((always_inline))
+typedef struct wf_shared wf_shared;
+typedef struct wf_shared_take_claim wf_shared_take_claim;
+INLINED void wf_prim_yield(void);
+INLINED static void wf_shared_spin(unsigned *spins);
+INLINED static int wf_shared_lendable(wf_shared *shared, int exact);
+INLINED static void wf_shared_take_witness_missed(void *object, wf_shared_take_claim *claim);
 #include "completion/bridge.c"
 #include <assert.h>
 #include <pthread.h>
