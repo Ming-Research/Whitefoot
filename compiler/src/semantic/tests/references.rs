@@ -2637,13 +2637,18 @@ fn demanded_bystander_preservations_retain_derivations() {
 /// names, unless the description keeps the element step of `xs`, which no
 /// measure shares.
 fn loop_cover_program(n: &str, first: &str, second: &str, body: &str) -> Vec<u8> {
+    let row = if first.contains("ys^") || second.contains("ys^") {
+        "writes(xs), writes(ys)"
+    } else {
+        "writes(xs)"
+    };
     format!(
         r#"struct Pair {{
   a: Box<u64>;
   b: Box<u64>;
 }}
 
-fn probe(xs: &Array<Pair, 4>, ys: &Array<Pair, 4>, pick: u64) -> result: u64 writes(xs), writes(ys) {{
+fn probe(xs: &Array<Pair, 4>, ys: &Array<Pair, 4>, pick: u64) -> result: u64 {row} {{
   let n = {n};
   let r = if pick == 1_u64 {{
     give {first};

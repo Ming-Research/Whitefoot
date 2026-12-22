@@ -560,8 +560,7 @@ def carriedRebinding : List Lowered := loopUses.map (rebindingLoop · [])
 #guard replacedRebinding.all premisesHold
 #eval expectEq "replacedRebinding's runs"
   (replacedRebinding.map fun L => ((checkRun L).findings, (checkRun L).exit)) [([], some 0), ([], some 0)]
-#eval expectEq "the roots of x at replacedRebinding's head"
-  (replacedRebinding.map fun L => (locationsAt L 2 "x").map (·.root)) [[.binding "e"], [.binding "e"]]
+#guard replacedRebinding.all fun L => (locationsAt L 2 "x").map (·.root) == [.binding "e"]
 #eval expectEq "carriedRebinding's rejections, read and write" (carriedRebinding.map rejectionsOf)
   [["REF-2 at node 3"], ["REF-2 at node 3"]]
 
@@ -571,9 +570,15 @@ writes through `x`, reads `q^.1` and rebinds `x = &z.0`, a shape `x` entered
 with. The inner head holds `x` as its own cover of `e`, with no suffix below
 `q`'s target [REF-1], so the write may replace a proper prefix of the place
 `q` names and the read after it is refused [REF-2]. With a read of `x^` in
-place of the write the program is accepted and its run is clean. -/
+place of the write the program is accepted and its run is clean. The write is
+refused too where `x` enters on `q^.0` alone, although it then never reaches a
+prefix of the place `q` names: the inner head's description keeps no relation
+to `q`'s target, a loss of precision REF-1 has (`LEAN-L4.md`, "What a header's
+cover forgets"). -/
 
-def enteringProjection (use : Ev T) : Lowered :=
+/-- `use` is the inner body's use of `x`, and `second` the location the
+untaken arm enters `x` on. -/
+def enteringProjection (use : Ev T) (second : RPlace T := at_ "z" [.field 0]) : Lowered :=
   { prog := [{
       locals := [("e", "OuterPair", .own), ("z", "Outer", .own), ("more", "bool", .own), ("first", "bool", .own),
         ("pick", "bool", .own), ("inner", "bool", .own), ("q", "Outer", .ref), ("x", "Inner", .ref)],
@@ -588,7 +593,7 @@ def enteringProjection (use : Ev T) : Lowered :=
         nd [.assign (B "first") (.leaf (lit (bool false))), .scopeExit []] [] (some 1),
         nd [.branch (B "pick")] [6, 7],
         nd [.formRef "x" (via "q" [.field 0])] [8],
-        nd [.formRef "x" (at_ "z" [.field 0])] [8],
+        nd [.formRef "x" second] [8],
         nd [.branch (B "inner")] [9, 13],
         nd [use, .scopeExit []] [10],
         nd [.read (via "q" [.field 1])] [11],
@@ -601,6 +606,9 @@ def enteringProjection (use : Ev T) : Lowered :=
 
 #eval expectEq "enteringProjection's rejections with the write"
   (rejectionsOf (enteringProjection (.assign (via "x") (.leaf (lit (strct [u 9])))))) ["REF-2 at node 10"]
+#eval expectEq "enteringProjection's rejections with the write, entered below q's target alone"
+  (rejectionsOf (enteringProjection (.assign (via "x") (.leaf (lit (strct [u 9])))) (via "q" [.field 0])))
+  ["REF-2 at node 10"]
 #eval expectEq "enteringProjection's rejections with the read"
   (rejectionsOf (enteringProjection (.read (via "x" [.field 0])))) []
 #guard premisesHold (enteringProjection (.read (via "x" [.field 0])))

@@ -11,7 +11,7 @@ A loop-carried reference has one finite description per root: the entering stati
 - replaced: Refusing every path that extends itself around a loop, and so every iterative descent, was on main; the owner changed it, because recursion and indexed pools do not give the iterative cursor edits that owned lists and trees need.
 - rejected: an agent proposed promising convergence after one more visit of the body; the owner rejected it, because shortening prefixes over finite roots gives checking that is deterministic and ends, without losing the separations of the entering shapes.
 - rejected: an agent proposed treating targets with equal descendant covers as equal; the owner rejected it, because two cursors can select different nodes under the same root, so a cover shows possible interference but never equal targets.
-- rejected: an agent proposed keeping, in an inner loop's header, the steps below an outer holder's target when every path there shares them; the owner rejected it, because the rule would grow for a loss no known program meets.
+- rejected: an agent proposed letting a projection keep, at an inner loop's header, its suffix below an outer holder's target; the owner rejected it, because it reworks how holder identities pass through the draft, the compiler and the Lean model to accept a few more programs.
 
 ### decision reference-passed-as-an-argument
 A reference is passed in the ordinary argument form and checked against the callee's effect row with the argument paths substituted.

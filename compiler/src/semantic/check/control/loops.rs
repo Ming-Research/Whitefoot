@@ -1412,7 +1412,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 graph
                     .reaching(header, rebinds)
                     .iter()
-                    .filter(|point| rebinds(*point))
+                    .filter(|point| rebinds(point))
                     .filter_map(|point| targets.get(point).map(|(set, _)| *set)),
             );
         }
