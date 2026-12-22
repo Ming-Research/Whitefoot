@@ -3,15 +3,19 @@
 //! operation and conversion domains [OP-17], range formation [REF-4],
 //! written call requirements and postconditions, and loop header and local
 //! invariants, a local invariant's certificate included [REL-6, PRF-1,
-//! PRF-2]. A function with a type invariant's requirement, a carried record
-//! or a range clause keeps the active verdict even when the walk answers
-//! every record (decision `draft-shared-state-rules-run-beside-the-active-ones`).
+//! PRF-2]. These answers do not decide a function with a type invariant's
+//! requirement, a carried record or a range clause, even when the walk
+//! answers every record (decision
+//! `draft-shared-state-rules-run-beside-the-active-ones`).
 //!
 //! The front end uses the selected answers only when the walk formed its
 //! fact sources, answered its records and found an exit for each
-//! postcondition [REL-5]. The active checker must have discharged every
-//! remaining condition or source record. A certified loop or an inconclusive
-//! range check also keeps the active verdict.
+//! postcondition [REL-5]. A postcondition no exit selects rejects a function
+//! the active checker accepts, one with type invariants or range clauses too:
+//! that checker counts an exit whose value it does not know to hold another
+//! variant. The active checker must have discharged every remaining condition
+//! or source record. Where every postcondition has its exit, a certified loop
+//! or an inconclusive range check also keeps the active verdict.
 //!
 //! The callee's own records check reads in its requirements at entry after
 //! the earlier requirements [REL-3, REL-4]. The walk's draft-only goals
@@ -58,8 +62,8 @@ pub(crate) enum Kept {
     Unanswered(u32),
     /// A fact source it could not form.
     Unformed,
-    /// A postcondition no exit of the body selects, which the active rules
-    /// reject [REL-5].
+    /// A postcondition no exit of the body selects: the function is rejected
+    /// [REL-5], by the active verdict where that rejects it.
     Unselected(u32),
     /// The ordinal of a requirement from a parameter's type invariant [INV-2].
     TypeInvariant(usize),
@@ -92,8 +96,20 @@ impl TypeContext<'_> {
         if let Err(kept) = &deciding {
             log::kept(self, function, kept);
         }
-        let Ok(sources) = deciding else {
-            return self.unadmitted_return(function).map(Err);
+        let sources = match deciding {
+            Ok(sources) => sources,
+            Err(kept) => {
+                if let Some(stop) = self.unadmitted_return(function) {
+                    return Some(Err(stop));
+                }
+                let Kept::Unselected(record) = kept else {
+                    return None;
+                };
+                return Some(
+                    self.active_rejection(function, discharged, inconclusive)
+                        .and_then(|()| Err(self.unselected(function, record))),
+                );
+            }
         };
         if !sources.unrecorded.is_empty() || sources.answers.len() != function.obligations.len() {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
@@ -165,6 +181,27 @@ impl TypeContext<'_> {
             .flat_map(|postcondition| &postcondition.unadmitted)
             .min_by(|left, right| left.components().cmp(right.components()))
             .map(|path| self.declarations.invalid_postcondition_return_stop(path))
+    }
+
+    /// [REL-5] the rejection of the postcondition of `record`, which no exit
+    /// selects.
+    fn unselected(&self, function: &CheckedFunction, record: u32) -> CheckStop {
+        let postcondition = function
+            .obligations
+            .get(record as usize)
+            .and_then(|record| match record.subject {
+                ObligationSubject::Postcondition { relation_ordinal } => {
+                    function.postconditions.get(relation_ordinal as usize)
+                }
+                _ => None,
+            });
+        let Some(postcondition) = postcondition else {
+            return SemanticCompilerFailure::ObligationContract.into();
+        };
+        match self.no_selected_exit(SemanticRule::Rel5, &postcondition.selector.selector) {
+            Ok(issue) => CheckStop::source_issue(issue),
+            Err(stop) => stop,
+        }
     }
 
     /// The new checker's sources of `function` where they decide it, and
@@ -345,7 +382,8 @@ impl TypeContext<'_> {
 /// formation, a call's written requirement, a written postcondition, a loop
 /// header's invariant [STATE-5] and a local invariant with its certificate
 /// [PRF-1]. A carried record of a type invariant [INV-2], which the walk
-/// answers too, keeps its function's whole active verdict.
+/// answers too, keeps its function's active verdict unless a postcondition
+/// has no exit that selects it [REL-5].
 const fn decides(kind: RecordKind) -> bool {
     match kind {
         RecordKind::Bounds
