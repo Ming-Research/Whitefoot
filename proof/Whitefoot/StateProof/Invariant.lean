@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Call
 
 /-!
 # Piece 11 of part L8's proofs: local invariants, and the states that have no arrival (#904)
@@ -18,8 +18,9 @@ reads' fresh inputs, the read map carries it to the frame of the state's
 values, and the state with that fact covers the arrival under the same
 valuation, which keeps every node of the state before it.
 
-Each reads the lemmas of `StateProof/Basics.lean` directly and the other
-pieces' statements only as premises
+Each reads the lemmas of `StateProof/Basics.lean` and piece 9's lemmas on
+adding a fact (`StateProof/Call.lean`) directly, and the other pieces'
+statements only as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). Only the accessor lemmas below read the conjuncts of
 `TransfersExtend`, and the conclusions of `ValuesForCovered` are used only
@@ -170,21 +171,6 @@ private theorem mem_joins_of {S T : State σ} {x : Cond × String × List Nat} (
   rw [h]
   exact hT
 
-private theorem zipIdx_mem_inv {α : Type} : ∀ {l : List α} {n i : Nat} {a : α},
-    (a, i) ∈ l.zipIdx n → n ≤ i ∧ l[i - n]? = some a
-  | [], _, _, _, h => by simp at h
-  | _ :: _, n, i, a, h => by
-    rw [List.zipIdx_cons, List.mem_cons] at h
-    rcases h with h | h
-    · cases h; simp
-    · obtain ⟨le, he⟩ := zipIdx_mem_inv h
-      rw [show i - n = i - (n + 1) + 1 by omega, List.getElem?_cons_succ]
-      exact ⟨by omega, he⟩
-
-private theorem zipIdx_get_inv {α : Type} {l : List α} {i : Nat} {a : α} (h : (a, i) ∈ l.zipIdx) :
-    l[i]? = some a := by
-  simpa using (zipIdx_mem_inv h).2
-
 /-- The positions of the inputs the basis did not leave out. -/
 private def kept (inputs : List (State σ)) : List Nat :=
   ((inputs.zipIdx.map fun p => (p.2, p.1)).filter fun p => !basisContradictory σ p.2).map (·.1)
@@ -199,7 +185,7 @@ private theorem kept_mem {inputs : List (State σ)} {i : Nat} (h : i ∈ kept in
   have hki' : k = i := hki
   refine ⟨s, ?_, by simpa using hm2⟩
   rw [← hki', ← hk, ← hs]
-  exact zipIdx_get_inv hz
+  exact List.mk_mem_zipIdx_iff_getElem?.1 hz
 
 /-- The join a join's state records first is the join itself, over the
 inputs the basis did not leave out. -/
@@ -476,26 +462,6 @@ private theorem rel_readUses_root : ∀ (r : Rel) (u : ReadUse),
   | .unchanged t, _, h => terms2_readUses_root t (Term.entry t) h
   | .bare t, _, h => term_readUses_root t h
 
-/-- The state with a fact that holds under a covering valuation covers the
-arrival under it. -/
-private theorem coversUnder_addFact {t : State σ} {a : ArrivalAt σ} {w : SValuation} {id : String}
-    {body : Stated} {route : Option (String × String)} (hc : CoversUnder σ t a w)
-    (hb : Holds σ.toRelSetting (frameOf σ t (evalAll σ w t) a.entry a.store a.history) body) :
-    CoversUnder σ (t.addFact id [] body .invariant route) a w := by
-  unfold State.addFact
-  split
-  · exact hc
-  · obtain ⟨h1, h2, h3, h4, h5⟩ := hc
-    refine ⟨h1, h2, h3, h4, ?_⟩
-    intro fact hf hcond
-    rcases List.mem_append.1 hf with hf | hf
-    · exact h5 fact hf hcond
-    · rw [List.mem_singleton] at hf
-      subst hf
-      refine ⟨fun _ => hb, ?_⟩
-      intro hsrc
-      cases hsrc
-
 end Piece11
 end StateProof
 
@@ -567,31 +533,24 @@ theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (h
       (fun r ver (h : (fun _ => (none : Option String)) r = some ver) => by cases h)
       hroots hcw hheldAt hRS hown
     refine ⟨w, ?_, hkeep⟩
-    unfold State.addMapped
-    split
-    · rename_i body hbody
-      unfold State.addRead
-      split
-      · apply StateProof.Piece11.coversUnder_addFact hct
-        obtain ⟨ctx, k, hsf⟩ := havail1 (Stated.rel inv.rel) (List.mem_cons.2 (Or.inl rfl))
-        have hag := hagree (Stated.rel inv.rel) body _ (by intro u hu; exact hu) hbody
-        have hiff := hR σ ctx k m (Stated.rel inv.rel) body _ (pointFrame σ st w a)
-          (frameOf σ t (evalAll σ w t) a.entry a.store a.history) laws (Or.inl hsf) hbody hag
-        apply hiff.1
-        have ho : Obligation.holds .localInvariant 0 (Stated.rel inv.rel) inv.certificate ∈
-            owedAtInvariant inv := by
-          simp [owedAtInvariant]
-        have hdo := List.all_eq_true.1 hder _ ho
-        have hfo : frameReads σ (pointFrame σ st w a) (Stated.rel inv.rel).rootReads = true := by
-          unfold frameReads at hfrw ⊢
-          rw [List.all_eq_true] at hfrw ⊢
-          intro t' ht'
-          apply hfrw
-          unfold State.readsFor
-          exact List.mem_append.2 (Or.inr (List.mem_flatMap.2 ⟨_, List.mem_cons.2 (Or.inl rfl), ht'⟩))
-        exact hsound st _ (pointFrame σ st w a) hdo ⟨w, StateProof.coversUnder_models hcw⟩ hfo
-      · exact hct
-    · exact hct
+    refine StateProof.coversUnder_addMapped hct (fun body hbody _ => ⟨fun _ => ?_, fun hsrc => by cases hsrc⟩)
+    obtain ⟨ctx, k, hsf⟩ := havail1 (Stated.rel inv.rel) (List.mem_cons.2 (Or.inl rfl))
+    have hag := hagree (Stated.rel inv.rel) body _ (by intro u hu; exact hu) hbody
+    have hiff := hR σ ctx k m (Stated.rel inv.rel) body _ (pointFrame σ st w a)
+      (frameOf σ t (evalAll σ w t) a.entry a.store a.history) laws (Or.inl hsf) hbody hag
+    apply hiff.1
+    have ho : Obligation.holds .localInvariant 0 (Stated.rel inv.rel) inv.certificate ∈
+        owedAtInvariant inv := by
+      simp [owedAtInvariant]
+    have hdo := List.all_eq_true.1 hder _ ho
+    have hfo : frameReads σ (pointFrame σ st w a) (Stated.rel inv.rel).rootReads = true := by
+      unfold frameReads at hfrw ⊢
+      rw [List.all_eq_true] at hfrw ⊢
+      intro t' ht'
+      apply hfrw
+      unfold State.readsFor
+      exact List.mem_append.2 (Or.inr (List.mem_flatMap.2 ⟨_, List.mem_cons.2 (Or.inl rfl), ht'⟩))
+    exact hsound st _ (pointFrame σ st w a) hdo ⟨w, StateProof.coversUnder_models hcw⟩ hfo
   · exact ⟨v, hcov, fun _ _ => rfl⟩
 
 end Kernel
