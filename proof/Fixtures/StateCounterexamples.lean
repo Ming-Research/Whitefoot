@@ -7256,17 +7256,17 @@ end FormalExtent
 
 Between two arrivals of one activation, other strands step. `SymRun.others`
 keeps a run at its point across such a step where it leaves what the state
-reads untouched (`untouchedB`): an ordinary root's place, a formal
-referent's captured places, the targets of the valid references a fact or
-carried form reads, and the validity of each value. A write to
+reads untouched (`untouchedB`): an ordinary root's place and the places of a
+formal referent's capture. A write to
 another strand's binding, with that strand's events added to the history,
 leaves the state covering the arrival. A write to a root's place or to a
 captured place does not, and neither does a write to another strand's
 binding that the state also gives a root of its own there: a second
-description cannot take in the other strand's write. A write through a
-reference value that a fact reads touches the state; the same write through
-one that no clause reads does not; and a value's validity changing touches
-it. -/
+description cannot take in the other strand's write. A fact may name a
+reference value but, in a well-formed state, cannot read through it, so a
+write to that value's target, or a change of its validity, touches nothing.
+The last instance has the reference parameter's own root out of scope: the
+comparison takes the capture from the state, as the cover does. -/
 
 namespace OtherStrandWrites
 
@@ -7297,7 +7297,7 @@ def aX : ArrivalAt cx := { a with store := storeWith (o 2) (.owned (pairV 1 2 0)
 
 -- (c) A write to the referent's captured place.
 def aP : ArrivalAt cx := { a with store := storeWith (o 1) (.owned (pairV 1 3 0)) (o 4) }
-#guard (coverPlaces cx st a).contains (pl "obj")
+#guard (coverPlaces cx st v a).contains (pl "obj")
 #guard !untouchedB cx st v a aP
 
 -- (d) The state gives the other strand's binding a root of its own, `w`.
@@ -7319,15 +7319,19 @@ def vR : SValuation := { v with own := fun x => if x == "r" then some (.ref bY) 
 def aR : ArrivalAt cx := { a with history := [rootOf "r"] }
 def aR' : ArrivalAt cx := { aR with store := storeWith (o 1) (.owned (pairV 1 2 0)) (o 5) }
 
--- (e) A fact reads `r`, so the frame reads `y` through it: writing `y` touches.
-#guard valueRefPlaces cx stR vR aR == [bY]
-#guard !untouchedB cx stR vR aR aR'
--- (f) No fact or carried form reads `r`: the same write leaves it untouched.
-#guard valueRefPlaces cx stN vR aR == []
-#guard untouchedB cx stN vR aR aR'
--- (g) Only the history changes, and `r` is no longer valid: touched.
+-- (e) A fact names `r`, and another strand writes its target: untouched,
+-- and the state with `r` still covers the arrival.
+#guard stR.WellFormed && untouchedB cx stR vR aR aR'
+#guard covers stN aR vR && covers stN aR' vR
+-- (f) A fact that would read `y` through `r` is no fact of a well-formed state.
+def throughR : Fact :=
+  { readsR with stated := .rel (.cmp .eq (.field (.deref (n "r")) "lo") (.field (.deref (n "r")) "lo")) }
+#guard !({ st with nodes := rNode :: st.nodes, facts := throughR :: st.facts } : Cx).WellFormed
+-- (g) Only the history changes, and `r` is no longer valid: untouched, and
+-- still covered.
 def aRh : ArrivalAt cx := { aR with history := [] }
-#guard !untouchedB cx stN vR aR aRh
+#guard cx.refValid aR.history (rootOf "r") && !cx.refValid aRh.history (rootOf "r")
+#guard untouchedB cx stR vR aR aRh && covers stN aRh vR
 
 /-- The state after the reference parameter's own root has left scope. The
 referent's root stays, and a row observes its whole content. -/
