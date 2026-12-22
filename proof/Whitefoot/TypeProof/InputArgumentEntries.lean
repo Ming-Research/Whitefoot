@@ -133,7 +133,7 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
   | ok target =>
     simp only [extraFnArgs, takes_onto, hx, functionParams_onto P h ecov none e.site, onto_l3, onto_d]
     have known : ∀ xs, (expandArgs sc none e.site e.targs).1 = some xs → XKnown (key p m) xs :=
-      fun _ hxs => expanded_known P h tcov hxs
+      fun _ hxs => kept_expanded_known P h tcov hxs
     generalize (expandArgs sc none e.site e.targs).1 = o at known ⊢
     cases o with
     | none => rfl
@@ -204,7 +204,7 @@ theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
   | ok target =>
     simp only [extraFnArgs, takes_onto, functionParams_onto P h cov pt site, onto_l3, onto_d]
     have known : ∀ xs, (expandArgs sc pt site items).1 = some xs → XKnown (key p m) xs :=
-      fun _ hxs => expanded_known P h items_cov hxs
+      fun _ hxs => kept_expanded_known P h items_cov hxs
     generalize expandArgs sc pt site items = o at known ⊢
     obtain ⟨o, errors⟩ := o
     cases o with
