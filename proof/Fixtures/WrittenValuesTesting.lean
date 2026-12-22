@@ -168,7 +168,8 @@ def displacedTwice : Probe where
 head and capacity, and the displaced element is read after them. -/
 def displacedInRing : Probe where
   name := "an assignment between a ring's elements"
-  low := { prog := [{
+  low := {
+    prog := [{
     locals := [("v", "Ring<u64>", .own)],
     nodes := [
       nd [.init "v" (.leaf (lit (storage 2 2 1 [some (u 7), some (u 8)])))] [1],
@@ -244,7 +245,8 @@ refused. -/
 reference to it. -/
 def readsConstant : Probe where
   name := "reads of a named constant"
-  low := { prog := [{
+  low := {
+    prog := [{
       consts := [("C", "Pair")],
       locals := [("x", "Pair", .own), ("y", "u64", .own), ("z", "u64", .own), ("r", "Pair", .ref)],
       nodes := [
@@ -258,7 +260,8 @@ def readsConstant : Probe where
 /-- An enum's payload read through a reference to the enum. -/
 def readsPayload : Probe where
   name := "a read of a payload through a reference"
-  low := { prog := [{
+  low := {
+    prog := [{
       locals := [("e", "Either", .own), ("r", "Either", .ref), ("x", "u64", .own)],
       nodes := [
         nd [.init "e" (.leaf (lit eitherWord)), .formRef "r" (B "e")] [1],
@@ -271,7 +274,8 @@ def readsPayload : Probe where
 reference to the range. -/
 def readsSelected : Probe where
   name := "reads through a page and a range"
-  low := { prog := [{
+  low := {
+    prog := [{
       locals := [("w", "Paged<u64>", .own), ("s", "Slots<u64>", .own), ("r", "Range<u64>", .ref),
         ("x", "u64", .own), ("y", "u64", .own)],
       nodes := [
