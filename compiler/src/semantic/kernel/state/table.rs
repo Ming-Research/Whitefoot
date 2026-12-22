@@ -218,7 +218,7 @@ impl State<'_> {
                 let whole = self.class(*whole)?;
                 let start = self.values.named(whole);
                 let path = match Raw::of(*step) {
-                    Some(step) => self.convert(start, &[step], Subscripts::Classes, None)?,
+                    Some(step) => self.convert(start, &[step], None)?,
                     None => None,
                 };
                 match path {
@@ -534,7 +534,7 @@ impl State<'_> {
             return Ok(None);
         }
         let start = self.root_named(root)?;
-        let Some(written) = self.convert(start, raw, Subscripts::Classes, previous)? else {
+        let Some(written) = self.convert(start, raw, previous)? else {
             return Ok(None);
         };
         let value = self.class(value)?;
@@ -727,7 +727,7 @@ impl State<'_> {
             .and_then(|callee| callee.parameter_writes.get(position))
             .map_or(&[][..], Vec::as_slice);
         Ok(self
-            .row_paths(call, entries, target, Subscripts::Classes, previous)?
+            .row_paths(call, entries, target, previous)?
             .map(|paths| paths.into_iter().map(|written| (written, None)).collect()))
     }
 
@@ -1109,9 +1109,8 @@ impl State<'_> {
         }
     }
 
-    /// A path whose subscripts are values: each subscript's class, or the
-    /// one unspecified value; a row's window part against the length the
-    /// window had in `previous`. `None` where `start` names nothing.
+    /// A path whose subscripts are values: each subscript's class; a row's
+    /// window part against the length the window had in `previous`. `None` where `start` names nothing.
     ///
     /// `start` is what the path's root names. The path is walked down it as
     /// it is converted, so that a subscript of a shared map becomes a
@@ -1120,7 +1119,6 @@ impl State<'_> {
         &mut self,
         start: Option<Named>,
         raw: &[Raw],
-        subscripts: Subscripts,
         previous: Option<IrValueId>,
     ) -> Result<Option<Path>, StateFailure> {
         let Some(mut at) = start else {
@@ -1128,19 +1126,19 @@ impl State<'_> {
         };
         let mut path = Vec::with_capacity(raw.len());
         for step in raw {
-            let length = match (step, subscripts, previous) {
-                (Raw::Part(_), Subscripts::Classes, Some(previous)) => Some(self.length(previous, &path)?),
+            let length = match (step, previous) {
+                (Raw::Part(_), Some(previous)) => Some(self.length(previous, &path)?),
                 _ => None,
             };
-            let (step, below) = self.convert_step(at, *step, subscripts, length)?;
+            let (step, below) = self.convert_step(at, *step, Subscripts::Classes, length)?;
             at = below;
             path.push(step);
         }
         Ok(Some(path))
     }
 
-    /// One step below what `at` names, as [`Self::convert`] gives it, with
-    /// what it names; `length` is the length a window part stands against.
+    /// One step below what `at` names, its subscripts as `subscripts` gives
+    /// them, with what it names; `length` is the length a window part stands against.
     pub(super) fn convert_step(
         &mut self,
         at: Named,

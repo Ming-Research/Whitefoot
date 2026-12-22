@@ -346,7 +346,6 @@ impl State<'_> {
         call: &IrAnalysisCall,
         entries: &[Vec<CheckedEffectStep>],
         (root, base): &Target,
-        subscripts: Subscripts,
         previous: Option<crate::ir::IrValueId>,
     ) -> Result<Option<Vec<Path>>, StateFailure> {
         let callees = self.callees;
@@ -354,7 +353,7 @@ impl State<'_> {
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
         if entries.is_empty() {
-            return self.converted(*root, std::slice::from_ref(base), subscripts, previous);
+            return self.converted(*root, std::slice::from_ref(base), previous);
         }
         let substituted = entries
             .iter()
@@ -367,7 +366,7 @@ impl State<'_> {
             })
             .collect::<Option<Vec<_>>>();
         match substituted {
-            Some(raws) => self.converted(*root, &raws, subscripts, previous),
+            Some(raws) => self.converted(*root, &raws, previous),
             None => Ok(None),
         }
     }
@@ -377,13 +376,12 @@ impl State<'_> {
         &mut self,
         root: IrRootId,
         raws: &[RawPath],
-        subscripts: Subscripts,
         previous: Option<crate::ir::IrValueId>,
     ) -> Result<Option<Vec<Path>>, StateFailure> {
         let start = self.root_named(root)?;
         let mut paths = Vec::with_capacity(raws.len());
         for raw in raws {
-            match self.convert(start, raw, subscripts, previous)? {
+            match self.convert(start, raw, previous)? {
                 Some(path) => paths.push(path),
                 None => return Ok(None),
             }

@@ -725,7 +725,7 @@ impl State<'_> {
     /// The path of the place `target` with its subscripts' values.
     pub(super) fn target_path(&mut self, (root, raw): &Target) -> Result<Option<Path>, StateFailure> {
         let start = self.root_named(*root)?;
-        self.convert(start, raw, Subscripts::Classes, None)
+        self.convert(start, raw, None)
     }
 
     /// The value at `below` the place `naming` names, as the place's root

@@ -335,10 +335,10 @@ impl Pairing<'_, '_, '_> {
         let (Some(left), Some(right)) = (stored(places, left), stored(places, right)) else {
             return Ok(None);
         };
-        let one_access = one.point == other.point
+        let one_argument = one.point == other.point
             && one.access.argument == other.access.argument
             && one.access.kind == other.access.kind;
-        let either_order = one_access && matches!(self.members, Members::Iterations(_));
+        let either_order = one_argument && matches!(self.members, Members::Iterations(_));
         let stands = place_graph::stands(&mut Walked { pairing: self, either_order }, left, right)?;
         Ok(if !stands.overlap {
             None
@@ -435,9 +435,11 @@ impl Pairing<'_, '_, '_> {
 /// One comparison of two accesses.
 struct Walked<'p, 's, 'f, 'a> {
     pairing: &'p mut Pairing<'s, 'f, 'a>,
-    /// Whether the two are one access of an instruction in two iterations,
-    /// so that which iteration takes which place is no matter: a certificate
-    /// whose steps name the two in one order separates them in either.
+    /// Whether the two are accesses of one kind that one instruction makes in
+    /// two iterations through one argument, or both through none: an access
+    /// with itself, or two entries of the argument's row. Which iteration
+    /// takes which place is then no matter: a certificate whose steps name
+    /// the two in one order separates them in either.
     either_order: bool,
 }
 
