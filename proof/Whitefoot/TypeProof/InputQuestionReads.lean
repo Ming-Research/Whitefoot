@@ -414,12 +414,6 @@ theorem exprPlaces_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.
 theorem intermediateQuestions_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     (Q : PlaceReads key a cx.sc) {i : Nat} {s : StmtW} (hs : (i, s) ∈ indexed cx.sc.d.stmts) :
     intermediateQuestions (lift a ia cx) i s id = intermediateQuestions cx i s id := by
-  have exprs : ∀ y : TCtx, (s.exprs.flatMap fun e => match e with
-        | .atom x => exprPlaces y i (moveDestination s.kind) (.atom x)
-        | .infix op l r site => exprPlaces y i (moveDestination s.kind) (.infix op l r site)
-        | .call c => exprPlaces y i (moveDestination s.kind) (.call c)) =
-      s.exprs.flatMap (exprPlaces y i (moveDestination s.kind)) := fun y =>
-    flatMap_congr' fun e _ => by cases e <;> rfl
   have same : s.exprs.flatMap (exprPlaces (lift a ia cx) i (moveDestination s.kind)) =
       s.exprs.flatMap (exprPlaces cx i (moveDestination s.kind)) :=
     flatMap_congr' fun e he => exprPlaces_eq R L Q hs he _
@@ -427,11 +421,16 @@ theorem intermediateQuestions_eq (R : Reads key a cx.sc ia cx.inv) (L : KnownLoc
       | .letDestr _ _ _ _ p true => operandPlaces y i .binding (.move p)
       | _ => s.exprs.flatMap (exprPlaces y i (moveDestination s.kind)) := by
     intro y
-    rw [← exprs y]
-    rfl
+    unfold intermediateQuestions
+    cases s.kind with
+    | letDestr q bare bs rest p moved =>
+      cases moved with
+      | true => rfl
+      | false => exact flatMap_congr' fun e _ => by cases e <;> rfl
+    | _ => exact flatMap_congr' fun e _ => by cases e <;> rfl
   rw [form, form, same]
   split
-  · exact operandPlaces_eq R L True.intro .binding
+  · exact operandPlaces_eq (x := .move _) R L True.intro .binding
   · rfl
 
 /-! ## The whole list -/
@@ -475,7 +474,10 @@ theorem boundPlaces_eq (d : a.d = cx.sc.d) {i : Nat} {kind : StmtKind}
     cases e with
     | atom x => cases x <;> simp only [boundPlaces, lift_sc, d, same]
     | _ => simp only [boundPlaces, lift_sc, d, same]
-  | letE x e => simp only [boundPlaces, lift_sc, lift_locals, d]
+  | letE x e =>
+    cases e with
+    | atom x => cases x <;> simp only [boundPlaces, lift_sc, lift_locals, d]
+    | _ => simp only [boundPlaces, lift_sc, lift_locals, d]
   | _ => simp only [boundPlaces, lift_sc, lift_locals, d]
 
 theorem boundPlaces_known (L : KnownLocals key cx.locals) {i : Nat} {kind : StmtKind}
@@ -580,6 +582,6 @@ theorem questions_known (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key c
       cases rs with
       | none => exact True.intro
       | some ms => exact fun m hm => hasKnown (rk m hm)
-    destr := fun _ _ _ _ _ _ _ _ _ => whenHas ((atomKnown R L True.intro).run {}) }
+    destr := fun _ _ _ _ _ _ _ _ _ => whenHas ((atomKnown (x := .move _) R L True.intro).run {}) }
 
 end Kernel.L3.InputTyping
