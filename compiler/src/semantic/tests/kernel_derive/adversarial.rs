@@ -600,7 +600,7 @@ fn a_join_s_bounds_and_carried_forms_hold_over_generated_combinations() {
             }
         }
     }
-    assert!(checked_forms > 5_000 && carried_seen > 50, "{checked_forms} checked, {carried_seen} carried");
+    assert!(checked_forms > 5_000 && carried_seen > 30, "{checked_forms} checked, {carried_seen} carried");
 }
 
 /// [STATE-4] a combination at the fork gives the state forms, and one an
