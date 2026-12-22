@@ -66,6 +66,11 @@ impl LoadedProgram {
         Ok(())
     }
 
+    /// The names of the program's entries, in graph order [MOD-9].
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &str> {
+        self.graph.entries().iter().map(|entry| entry.name())
+    }
+
     /// The compiled module of the entry named `entry`.
     pub(crate) fn compile(
         &self,

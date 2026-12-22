@@ -6,6 +6,7 @@
 //! capability, never as a source-language rejection.
 
 mod analysis_form;
+mod cell_content;
 mod check;
 mod constant_conversion;
 mod entailment;

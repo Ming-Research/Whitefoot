@@ -497,7 +497,7 @@ impl Input<'_, '_> {
         };
         let nominal = self.context.nominals.get(id.0 as usize)?;
         match nominal.kind {
-            CheckedNominalKind::Box { referent, .. } => Some(referent),
+            CheckedNominalKind::Box { content, .. } => Some(content.read()),
             // [SHARE-1] a shared object's `^` reaches its state.
             CheckedNominalKind::Shared {
                 state,

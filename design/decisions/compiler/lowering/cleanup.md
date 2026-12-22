@@ -12,7 +12,7 @@ A checked assignment carries whether it displaces a live value, and lowering rel
 - rejected: an agent proposed working out source liveness again in lowering; the owner rejected it, because the same typed target may still hold a value, may have been consumed by the right-hand side, or may be a dead binding being set again.
 
 ### decision destructuring-and-box-moves-carry-their-residual-releases
-A destructuring carries its field ordinals and the releases of the parts it covers, and a move out of a Box carries its path and the cleanup of the enclosing owner, apart from an ordinary read.
+A destructuring carries its field ordinals and the releases of what it covers, and a move out of a Box or an enum payload carries its path and the cleanup of its root, apart from an ordinary read.
 - rejected: an agent proposed hidden binders whose cleanup waits until scope exit; the owner rejected it, because skipped fields are not positional binders, and consuming the whole owner must release its left-over parts and enclosing cells exactly once.
 - rejected: an agent proposed a flag on the read node; the owner rejected it, because every later reader of the node would have to interpret it.
 
