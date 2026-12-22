@@ -307,12 +307,12 @@ def shifted (ls : List Lit) : List Affine :=
 
 /-- The literals over `es` that the solutions `sol` of `ls` already decide
 (`Der.Inert`): the equality of an expression zero at every solution, the
-disequality of one that is not, and the bound of one the solutions fix at or
+disequality of one that is not and is held apart, and the bound of one the solutions fix at or
 below zero or write as they write a bound of `ls`. -/
 def inertLits (sol : Sol) (ls : List Lit) (es : List Affine) : List Lit :=
   es.flatMap (fun e =>
     let a := sol.apply e
-    (if a == 0 then [Lit.eq e] else [Lit.ne e]) ++
+    (if a == 0 then [Lit.eq e] else if heldApart sol ls e then [Lit.ne e] else []) ++
       (if (a.isConst && decide (a.const ≤ 0)) ||
           ls.any (fun l => match l with
             | .le f => sol.apply f == a
@@ -321,10 +321,12 @@ def inertLits (sol : Sol) (ls : List Lit) (es : List Affine) : List Lit :=
 
 -- The detectors see what they look for: the solutions of `x == 1` fix
 -- `x - 1` at zero and those of no literal do not, and of `x == 1` the
--- equality and the bound of `x - 1` and the disequality of `y` are inert.
+-- equality and the bound of `x - 1` and the disequality and the bound of
+-- `x - 2` are inert, while the disequality of `y` is not.
 #guard match solve TheoryChoice.first [] [.eq (ax - 1)], solve TheoryChoice.first [] [] with
   | some s, some s' => loses s s' [ax - 1] && fixesMore s' s [ax - 1] && !loses s' s [ax - 1] &&
-      inertLits s [.eq (ax - 1)] [ax - 1, ay] == [.eq (ax - 1), .le (ax - 1), .ne ay]
+      inertLits s [.eq (ax - 1)] [ax - 1, ax - 2, ay] ==
+        [.eq (ax - 1), .le (ax - 1), .ne (ax - 2), .le (ax - 2)]
   | _, _ => false
 #guard within [0, 1] (ax - ay) && !within [0] (ax - ay)
 

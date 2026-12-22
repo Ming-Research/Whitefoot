@@ -9,8 +9,9 @@
 //! at every solution, an excluded expression is fixed to a member of its set
 //! (or an included one outside it), a domain atom holds with both
 //! polarities, or the inequalities, each tightened over the integers as it
-//! is written, have no rational solution: Fourier-Motzkin elimination, in
-//! any order, tightening nothing it derives.
+//! is written and made strict where its end value is excluded, have no
+//! rational solution: Fourier-Motzkin elimination, in any order, tightening
+//! nothing it derives.
 //!
 //! Ported from the range judgment's solver (`range_judgment/solver.rs`),
 //! over exact numbers. Each literal carries the splits it rests on, so a
@@ -289,6 +290,7 @@ impl Theory<'_> {
         }
         let mut domains: BTreeMap<(u32, bool), Tags> = BTreeMap::new();
         let mut inequalities = Vec::new();
+        let mut exclusions = Exclusions::default();
         for unit in units {
             let (lin, used) = solved.substituted(&unit.literal.lin);
             let mut why = unit.tags.clone();
@@ -299,11 +301,13 @@ impl Theory<'_> {
                     if lin.is_constant() && lin.constant.is_zero() {
                         return Some(why);
                     }
+                    exclusions.insert(lin, &ZERO, why);
                 }
                 Rel::Excluded(set) => {
                     if lin.is_constant() && set.binary_search(&lin.constant).is_ok() {
                         return Some(why);
                     }
+                    exclusions.insert(lin, set, why);
                 }
                 Rel::Included(set) => {
                     if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
@@ -320,6 +324,7 @@ impl Theory<'_> {
                 Rel::Le => inequalities.push((tightened(lin), why)),
             }
         }
+        exclusions.strengthen(&mut inequalities);
         eliminate(inequalities, None).err()
     }
 
@@ -336,6 +341,7 @@ impl Theory<'_> {
         }
         let mut domains: BTreeSet<(u32, bool)> = BTreeSet::new();
         let mut inequalities = Vec::new();
+        let mut exclusions = Exclusions::default();
         for unit in units {
             let (lin, _) = solved.substituted(&unit.literal.lin);
             match &unit.literal.rel {
@@ -344,11 +350,13 @@ impl Theory<'_> {
                     if lin.is_constant() && lin.constant.is_zero() {
                         return None;
                     }
+                    exclusions.insert(lin, &ZERO, Tags::default());
                 }
                 Rel::Excluded(set) => {
                     if lin.is_constant() && set.binary_search(&lin.constant).is_ok() {
                         return None;
                     }
+                    exclusions.insert(lin, set, Tags::default());
                 }
                 Rel::Included(set) => {
                     if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
@@ -364,6 +372,7 @@ impl Theory<'_> {
                 Rel::Le => inequalities.push((tightened(lin), Tags::default())),
             }
         }
+        exclusions.strengthen(&mut inequalities);
         // The form over the free atoms: k + g * m, m with coprime
         // coefficients. A literal `form <= c - 1` tightens to
         // `m <= floor((c - 1 - k) / g)`, contradictory exactly when that is
@@ -395,9 +404,104 @@ impl Theory<'_> {
             Err(_) => return None,
             Ok(range) => range,
         };
+        // The literal `m <= v - 1` is made strict past each excluded value
+        // too, so the least value is the first from there on that no literal
+        // excludes, and the greatest the last.
+        let (least, greatest) = (
+            least.map(|value| exclusions.admitted(&reduced, value, &Num::ONE)),
+            greatest.map(|value| exclusions.admitted(&reduced, value, &Num::ONE.neg())),
+        );
         let scale = |value: Num| form.constant.plus(&divisor.times(&value));
         Some((least.map(scale), greatest.map(scale)))
     }
+}
+
+/// The one value a disequality excludes.
+static ZERO: [Num; 1] = [Num::ZERO];
+
+/// The disequalities and exclusions of a set of literals, by the direction
+/// their terms point: their coefficients over the common divisor, the first
+/// of them positive.
+#[derive(Default)]
+struct Exclusions<'u>(BTreeMap<Vec<(AtomId, Num)>, Vec<Exclusion<'u>>>);
+
+/// `divisor * m + constant` is no member of `set`, `m` the direction it is
+/// kept under.
+struct Exclusion<'u> {
+    divisor: Num,
+    constant: Num,
+    set: &'u [Num],
+    why: Tags,
+}
+
+impl<'u> Exclusions<'u> {
+    /// `lin` is no member of `set`, which is sorted.
+    fn insert(&mut self, lin: Lin, set: &'u [Num], why: Tags) {
+        if lin.is_constant() {
+            return;
+        }
+        let (direction, flipped) = direction(&lin);
+        let divisor = lin.divisor();
+        self.0.entry(direction).or_default().push(Exclusion {
+            divisor: if flipped { divisor.neg() } else { divisor },
+            constant: lin.constant,
+            set,
+            why,
+        });
+    }
+
+    /// Each tightened bound `e <= 0` made `e + 1 <= 0` while the value `e`
+    /// ends at is excluded.
+    fn strengthen(&self, inequalities: &mut [(Lin, Tags)]) {
+        if self.0.is_empty() {
+            return;
+        }
+        for (bound, why) in inequalities {
+            // The bound's coefficients are coprime, so its terms take the
+            // value `-constant` where it ends.
+            let (direction, flipped) = direction(bound);
+            while let Some(exclusion) = self.excluding(&direction, flipped, &bound.constant.neg()) {
+                bound.constant = bound.constant.plus(&Num::ONE);
+                why.union(&exclusion.why);
+            }
+        }
+    }
+
+    /// The first value from `value` on, going by `step`, that no literal
+    /// excludes of the terms of `form`, whose coefficients are coprime.
+    fn admitted(&self, form: &Lin, mut value: Num, step: &Num) -> Num {
+        let (direction, flipped) = direction(form);
+        while self.excluding(&direction, flipped, &value).is_some() {
+            value = value.plus(step);
+        }
+        value
+    }
+
+    /// The literal that excludes `value` of terms with coprime coefficients
+    /// that point along `direction`, or against it where `flipped`.
+    fn excluding(&self, direction: &[(AtomId, Num)], flipped: bool, value: &Num) -> Option<&Exclusion<'u>> {
+        let along = if flipped { value.neg() } else { value.clone() };
+        self.0.get(direction)?.iter().find(|exclusion| {
+            exclusion
+                .set
+                .binary_search(&exclusion.divisor.times(&along).plus(&exclusion.constant))
+                .is_ok()
+        })
+    }
+}
+
+/// The terms of `lin` over their common divisor with the first coefficient
+/// positive, and whether that turned their signs.
+fn direction(lin: &Lin) -> (Vec<(AtomId, Num)>, bool) {
+    let divisor = lin.divisor();
+    let flipped = lin.terms.first().is_some_and(|(_, coefficient)| coefficient.is_negative());
+    let divisor = if flipped { divisor.neg() } else { divisor };
+    let terms = lin
+        .terms
+        .iter()
+        .map(|(atom, coefficient)| (*atom, coefficient.div_exact(&divisor).unwrap_or_default()))
+        .collect();
+    (terms, flipped)
 }
 
 /// `lin <= 0` divided by its coefficients' common divisor, the bound

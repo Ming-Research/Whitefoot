@@ -313,6 +313,43 @@ fn derived_inequalities_are_not_tightened_again() {
     assert!(contradictory(&written));
 }
 
+/// [DER-1] step 3: a bound whose end value a disequality or an exclusion
+/// excludes is strict, whichever way either is written, and again where the
+/// next value is excluded too. A disequality that holds of every integer
+/// makes no bound strict.
+#[test]
+fn a_bound_whose_end_value_is_excluded_is_strict() {
+    let (v, w) = (0, 1);
+    let atoms = plain(2);
+    let theory = Theory { atoms: &atoms };
+    let bounds = |literals: Vec<Literal>, form: Lin| {
+        let units = literals.into_iter().map(Unit::given).collect::<Vec<_>>();
+        theory.bounds(&units, &form, &mut TheoryWork::default()).expect("consistent facts")
+    };
+    let at_most_one = Literal::at_most(&x(v), &c(1));
+    let highest = |excluded: Literal| bounds(vec![at_most_one.clone(), excluded], x(v)).1;
+    // 2v != 2 is v != 1, written either way; 2v != 3 always holds.
+    assert_eq!(highest(Literal::unequal(&lin(&[(v, 2)], 0), &c(2))), Some(n(0)));
+    assert_eq!(highest(Literal::unequal(&c(2), &lin(&[(v, 2)], 0))), Some(n(0)));
+    assert_eq!(highest(Literal::unequal(&lin(&[(v, 2)], 0), &c(3))), Some(n(1)));
+    // 2v <= 3 is v <= 1 before it is made strict.
+    let halved = Literal::at_most(&lin(&[(v, 2)], 0), &c(3));
+    assert_eq!(bounds(vec![halved, Literal::unequal(&x(v), &c(1))], x(v)).1, Some(n(0)));
+    // An excluded set takes the bound past 1 and 0, and not past -2.
+    assert_eq!(highest(Literal::excluded(x(v), [n(1), n(0), n(-2)])), Some(n(-1)));
+    assert_eq!(highest(Literal::excluded(lin(&[(v, -3)], 1), [n(-2), n(5)])), Some(n(0)));
+    // A lower bound, over two atoms, is raised.
+    let sum = lin(&[(v, 1), (w, 1)], 0);
+    let least = bounds(vec![Literal::at_most(&c(4), &sum), Literal::unequal(&sum, &c(4))], sum.clone()).0;
+    assert_eq!(least, Some(n(5)));
+    // The theory step alone finds the two contradictory, with no split.
+    let units = [at_most_one, Literal::unequal(&x(v), &c(1)), Literal::at_most(&c(1), &x(v))].map(Unit::given);
+    assert!(theory.contradiction(&units, &mut TheoryWork::default()).is_some());
+    let loose = [Literal::at_most(&x(v), &c(1)), Literal::unequal(&lin(&[(v, 2)], 0), &c(3)), Literal::at_most(&c(1), &x(v))]
+        .map(Unit::given);
+    assert!(theory.contradiction(&loose, &mut TheoryWork::default()).is_none());
+}
+
 /// [DER-1] step 4: a disequality splits as `<` and `>`.
 #[test]
 fn a_disequality_splits_into_its_two_sides() {
