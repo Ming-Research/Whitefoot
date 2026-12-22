@@ -67,13 +67,6 @@ fn referent_type(
     state.argument_type(call, position)
 }
 
-/// The source node of the instruction at `point`.
-fn site_at(state: &State<'_>, point: Point) -> Option<NodePath> {
-    let form = state.form();
-    let node = form.blocks.get(point.block.index())?.origins.get(point.index)?.node;
-    form.analysis.nodes.get(node.index()).cloned()
-}
-
 /// Whether one of two nodes is at or below the other: a record names an
 /// invariant by the node its relation is formed at or one around it, and a
 /// construct by its carrier.
@@ -158,7 +151,7 @@ fn draft_unclaimed(
     binder: &Binder<'_>,
 ) -> Result<(), StateFailure> {
     let (block, index) = site.key;
-    let node = site_at(state, site.point);
+    let node = state.site(site.point);
     for (position, owed) in owed.iter().enumerate() {
         if walk.carried.contains(&(block, index, position)) {
             continue;
@@ -675,7 +668,7 @@ pub(crate) fn construction_goal(
             block: point.block,
             index,
         };
-        if !site_at(state, at).is_some_and(|node| nested(&node, &record.site)) {
+        if !state.site(at).is_some_and(|node| nested(&node, &record.site)) {
             continue;
         }
         let owed = formed_value(walk, state, *nominal);

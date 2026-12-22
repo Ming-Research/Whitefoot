@@ -487,3 +487,91 @@ fn inner<const m: u64>(a: &[u64]) -> r: unit pure {
         });
     }
 }
+
+/// A callee whose range clause names its parameters and a `define`.
+const VALID: &str = "fn need(cells: &Array<u64, 4>, m: u64) -> r: unit pure contract {
+  define limit = 4_u64;
+  requires m <= limit;
+  requires forall valid(j in 0_u64..m): cells^[j] < limit;
+} {
+  return unit;
+}
+";
+
+/// The outcome of every goal the sources judged, the records' and the
+/// draft-only ones.
+fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
+    use super::super::{ExitAnswer, Slot};
+    let mut outcomes = sources.draft_only.iter().map(|goal| goal.answer.outcome.clone()).collect::<Vec<_>>();
+    for slot in &sources.answers {
+        match slot {
+            Slot::One(answer) => outcomes.push(answer.outcome.clone()),
+            Slot::Inputs(answers) => outcomes.extend(answers.iter().map(|(_, answer)| answer.outcome.clone())),
+            Slot::Exits(exits) => outcomes.extend(exits.iter().filter_map(|exit| match exit {
+                ExitAnswer::Judged { answer, .. } => Some(answer.outcome.clone()),
+                _ => None,
+            })),
+            other => panic!("an unanswered record: {other:?}"),
+        }
+    }
+    outcomes
+}
+
+/// [DIAG-5, REL-1] an unproved range requirement's repair names what the
+/// caller names: a requirement where the caller's entry has a name for each
+/// value the clause reads, never a condition, and always a loop before the
+/// call. Each route, carried out, leaves every goal proved.
+#[test]
+fn a_range_requirements_repair_is_in_its_callers_names() {
+    use crate::diagnostic_repairs::sources as words;
+    let program = |head: &str, body: &str| format!("{VALID}\nfn inner({head} {{\n{body}  return unit;\n}}\n");
+    let passed = "rows: &Array<u64, 4>, n: u64) -> r: unit pure contract {\n  requires n <= 4_u64;\n}";
+    let written = "rows: &Array<u64, 4>, n: u64) -> r: unit writes(rows) contract {\n  requires n <= 4_u64;\n}";
+    let own = "v: u64, n: u64) -> r: unit pure contract {\n  requires n <= 4_u64;\n}";
+    let filled = "  let rows = array_filled::<u64, 4>(value: v);\n";
+    let establish = |place: &str| {
+        format!("  for (\n    i in 0_u64..t,\n    invariant forall small(j in 0_u64..i): {place}[j] < 4_u64\n  ) {{\n    set {place}[i] = 0_u64;\n  }}\n")
+    };
+    let cases = [
+        (
+            program(passed, "  let t = n;\n  need(cells: rows, m: t);\n"),
+            vec![
+                words::add_requirement("forall valid(j in 0_u64..n): rows^[j] < 4_u64"),
+                words::add_range_loop("need(cells: rows, m: t)", "forall valid(j in 0_u64..t): rows^[j] < 4_u64"),
+            ],
+            vec![
+                program(
+                    &passed.replace("\n}", "\n  requires forall valid(j in 0_u64..n): rows^[j] < 4_u64;\n}"),
+                    "  let t = n;\n  need(cells: rows, m: t);\n",
+                ),
+                program(written, &format!("  let t = n;\n{}  need(cells: rows, m: t);\n", establish("rows^"))),
+            ],
+        ),
+        (
+            program(own, &format!("  let t = n;\n{filled}  need(cells: &rows, m: t);\n")),
+            vec![words::add_range_loop("need(cells: &rows, m: t)", "forall valid(j in 0_u64..t): rows[j] < 4_u64")],
+            vec![program(own, &format!("  let t = n;\n{filled}{}  need(cells: &rows, m: t);\n", establish("rows")))],
+        ),
+    ];
+    for (rejected, repairs, repaired) in &cases {
+        with_sources_of(rejected, "inner", &mut one(), |_, _, sources| {
+            let goal = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                .expect("the range requirement is judged");
+            let payload = goal.answer.payload.as_ref().unwrap_or_else(|| panic!("not proved: {goal:?}"));
+            assert_eq!(payload.disposition, Disposition::Unproved);
+            assert_eq!(payload.instance.as_deref(), Some("need"));
+            assert_eq!(&payload.repairs, repairs);
+        });
+        for source in repaired {
+            with_sources_of(source, "inner", &mut one(), |_, _, sources| {
+                assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
+                let outcomes = outcomes(sources);
+                assert!(outcomes.iter().all(|outcome| *outcome == Outcome::Proved), "{outcomes:?}\n{source}");
+            });
+            crate::semantic::tests::with_semantics(format!("{source}{}", super::MAIN).as_bytes(), |outcome| {
+                assert!(matches!(outcome, crate::SemanticOutcome::Complete(_)), "{outcome:?}\n{source}");
+            });
+        }
+    }
+}

@@ -577,6 +577,12 @@ impl<'f> State<'f> {
         }
     }
 
+    /// The source node of the instruction at `point`.
+    pub(crate) fn site(&self, point: Point) -> Option<crate::NodePath> {
+        let node = self.form.blocks.get(point.block.index())?.origins.get(point.index)?.node;
+        self.form.analysis.nodes.get(node.index()).cloned()
+    }
+
     /// Where `value` is defined: its block and, for an instruction, its index.
     pub(crate) fn definition(&self, value: IrValueId) -> Option<(usize, Option<usize>)> {
         match self.graph.defs.get(value.index()).copied().flatten()? {

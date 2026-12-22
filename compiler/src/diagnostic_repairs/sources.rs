@@ -41,6 +41,14 @@ pub(crate) fn add_match(construct: &str, goal: &str) -> String {
     format!("move `{construct}` into the arms of a `match` where `{goal}` holds, so that it is reached only there")
 }
 
+/// An unproved range clause, which no condition states [REL-1]: a loop
+/// before the construct establishes it.
+pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
+    format!(
+        "establish `{clause}` before `{construct}` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another"
+    )
+}
+
 /// A goal over a ceiling of the derivation [DER-2]: the computation that
 /// reaches the construct moves into a function of its own, whose `ensures`
 /// hands over only what the goal reads, so that fewer facts reach it.

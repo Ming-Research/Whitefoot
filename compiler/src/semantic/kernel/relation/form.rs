@@ -20,8 +20,8 @@ use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, Integer
 use super::super::number::Num;
 use super::super::state::truth_tag;
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear,
-    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear, Meaning,
+    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Texts, Version,
     Written, WrittenComparison, bound, compare, equality_parts,
 };
 
@@ -169,19 +169,17 @@ pub(crate) enum Connective {
 /// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
 /// certificate step's `use_premise` comparison [PRF-1].
 pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
-    form_with_text(node, env, &mut None, &mut Vec::new())
+    form_with_text(node, env, &mut None, &mut Texts::default())
 }
 
 /// Also keep a type invariant's integer comparison as DER-1 writes it,
 /// before normalization, for repetition against a comparison step [PRF-1];
-/// and in `reads` each value of the present state the relation reads through
-/// a name of its scope, with its text as written, a name of its own `define`s
-/// expanded.
+/// and in `texts` what the relation's source text names.
 pub(crate) fn form_with_text(
     node: NodeId,
     env: &dyn Env,
     type_bound: &mut Option<Box<Bound<Read>>>,
-    reads: &mut Vec<(Read, String)>,
+    texts: &mut Texts,
 ) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
     let formed = former
@@ -193,7 +191,7 @@ pub(crate) fn form_with_text(
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
     *type_bound = former.written_bound.map(Box::new);
-    *reads = former.reads;
+    *texts = former.texts;
     Ok(formed)
 }
 
@@ -407,8 +405,7 @@ struct Former<'env> {
     /// The current integer comparison of a type invariant or a range
     /// clause, before the common divisor is removed [PRF-1].
     written_bound: Option<Bound<Read>>,
-    /// Each place the relation reads, with its text as written.
-    reads: Vec<(Read, String)>,
+    texts: Texts,
 }
 
 impl<'env> Former<'env> {
@@ -425,7 +422,7 @@ impl<'env> Former<'env> {
             binder: env.binder(),
             binder_read: false,
             written_bound: None,
-            reads: Vec::new(),
+            texts: Texts::default(),
         }
     }
 
@@ -1195,9 +1192,16 @@ impl Former<'_> {
                 if !entry {
                     self.note_read(place, following, &value)?;
                 }
+                let text = match &value {
+                    Value::Integer(sum, _) => sum.as_constant().map(|constant| format!("{constant}_{}", ty.name())),
+                    _ => None,
+                };
+                self.note_name(pbase, Meaning::Constant(text))?;
                 Ok(value)
             }
             Name::Define(expression) => {
+                let text = self.tree().source_spelling(expression)?;
+                self.note_name(pbase, Meaning::Define(text))?;
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
@@ -1237,10 +1241,20 @@ impl Former<'_> {
             Value::Relation(_) => None,
         };
         if let Some(read) = read.filter(|_| following.is_empty())
-            && !self.reads.iter().any(|(noted, _)| *noted == read)
+            && !self.texts.reads.iter().any(|(noted, _)| *noted == read)
         {
             let text = self.tree().source_spelling(place)?;
-            self.reads.push((read, text));
+            self.texts.reads.push((read, text));
+        }
+        Ok(())
+    }
+
+    /// Keeps what the name `pbase` stands for, where the name is one of the
+    /// relation's own scope and no parameter's or result's.
+    fn note_name(&mut self, pbase: NodeId, meaning: Meaning) -> Formation<()> {
+        let name = self.tree().source_spelling(pbase)?;
+        if !self.texts.names.iter().any(|(noted, _)| *noted == name) {
+            self.texts.names.push((name, meaning));
         }
         Ok(())
     }

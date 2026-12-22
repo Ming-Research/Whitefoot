@@ -52,6 +52,28 @@ pub(crate) enum Formed<K: Ord> {
     Forall(RangeClause<K>),
 }
 
+/// What the source text of a relation names, for a payload that spells it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Texts {
+    /// Each value of the present state the relation reads through a name of
+    /// its scope, with its text as written, a name of its own `define`s
+    /// expanded.
+    pub(crate) reads: Vec<(Read, String)>,
+    /// Each name of the relation's scope that is no parameter's, result's or
+    /// binding's, and what it stands for.
+    pub(crate) names: Vec<(String, Meaning)>,
+}
+
+/// What a name of a contract's own scope stands for in the source.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Meaning {
+    /// The expression a `define` writes.
+    Define(String),
+    /// An integer named const or a const generic: its literal, where the
+    /// instance fixes it.
+    Constant(Option<String>),
+}
+
 /// `forall` over bounded variables, each `lower <= v < upper`, of every
 /// conclusion where the guards hold. Each conclusion is its own claim, held
 /// where its own reads and those of the ranges and guards are defined.

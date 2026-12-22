@@ -144,6 +144,53 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
+        name: "draft-source-bounds-of-a-local-unproved.wf",
+        rejected: br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
+  let t = at;
+  let got = values^[t];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-4",
+        sentences: &[
+            "]: UnprovedObligation\n",
+            "\n  obligation: t < values^.len\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires at < values^.len;` to the function, so that each caller establishes it; or guard `values^[t]` with `if t < values^.len { ... }`, so that it is reached only where `t < values^.len` holds\n",
+        ],
+        repaired: &[
+            br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) contract {
+  requires at < values^.len;
+} {
+  let t = at;
+  let got = values^[t];
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) {
+  let t = at;
+  if t < values^.len {
+    let got = values^[t];
+    return got;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
         name: "draft-source-bounds-refuted.wf",
         rejected: br#"fn pick(values: &[u64], at: u64) -> result: u64 reads(values) contract {
   requires values^.len <= at;

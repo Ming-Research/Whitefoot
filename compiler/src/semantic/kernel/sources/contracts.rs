@@ -19,7 +19,7 @@ use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvarian
 use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
-    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Sum, Version, Written,
+    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Sum, Texts, Version, Written,
     compare,
 };
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
@@ -47,9 +47,8 @@ pub(crate) struct Contract {
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
-    /// Each place the relation reads in the present state, with its text as
-    /// written.
-    pub(crate) reads: Vec<(Read, String)>,
+    /// What the clause's source text names.
+    pub(crate) texts: Texts,
 }
 
 /// Which clause of a contract, or which invariant of a body, a relation
@@ -734,7 +733,9 @@ pub(crate) fn launch(
         if recorded && !range {
             continue;
         }
-        if let Ok(formed) = call_requirement(state, &binder_at(None), contract, None)? {
+        let site = state.site(point);
+        if let Ok(mut formed) = call_requirement(state, &binder_at(None), contract, site)? {
+            formed.guarded = Some((point.block.index(), point.index));
             let kind = if range {
                 DraftKind::RangeRequirement
             } else {
@@ -996,7 +997,7 @@ pub(crate) fn exit_goal(
         None => Vec::new(),
     };
     if matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
-        super::payloads::name_reads(walk, state, point, &contract.reads)?;
+        super::payloads::name_reads(walk, state, point, &contract.texts.reads)?;
     }
     let claim = match &contract.formed {
         Err(why) => return Ok(Err(Unsupported::Unformed(why.clone()))),
