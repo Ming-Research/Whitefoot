@@ -143,11 +143,12 @@ theorem release_pending {walk : Owned → List ObjId} {m u : Machine P} {s : Str
     | exact endHandles_pending ok
 
 /-- The end of life of an object no close receives queues the release of its
-root and ends in its own record. -/
+root, ends in its own record and leaves the strands as they were. -/
 theorem endOfLife_shape {m u : Machine P} {s : StrandId} {o : ObjId} {ps : List Pending}
     (rec : m.record = true) (ok : endOfLife m s o none = .ok (u, ps)) :
     ∃ (ob : Obj) (w : Owned → List ObjId), ps = [Pending.release ⟨ob.kind.root o, []⟩ w] ∧
-      u.trace.toList = m.trace.toList ++ [⟨s, EvKind.endOfLife o false, m.originOf s, false⟩] := by
+      u.trace.toList = m.trace.toList ++ [⟨s, EvKind.endOfLife o false, m.originOf s, false⟩] ∧
+      u.strands = m.strands := by
   simp only [endOfLife] at ok
   split at ok <;> try contradiction
   rename_i ob _
@@ -156,7 +157,7 @@ theorem endOfLife_shape {m u : Machine P} {s : StrandId} {o : ObjId} {ps : List 
   split at ok <;> try contradiction
   rename_i walk _
   cases ok
-  refine ⟨ob, walk, rfl, ?_⟩
+  refine ⟨ob, walk, rfl, ?_, Machine.emit_strands _ _ _⟩
   have rec' : (m.setObj o { ob with live := false }).record = true := rec
   have tr := emit_trace rec' s [EvKind.endOfLife o false]
   exact tr
@@ -399,7 +400,7 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
         split at raw <;> try contradiction
         rename_i m' qs run
         cases raw
-        obtain ⟨ob, wk, hqs, htr⟩ := endOfLife_shape rec run
+        obtain ⟨ob, wk, hqs, htr, _⟩ := endOfLife_shape rec run
         subst hqs
         intro t' ht'
         have eq := strand?_setStrand (by rw [← tid]) ht'

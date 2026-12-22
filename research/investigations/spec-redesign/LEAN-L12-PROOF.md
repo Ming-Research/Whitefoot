@@ -2537,8 +2537,8 @@ lines) walks the child's run alone from the actual launch with the child's
 reach fixed, and `JoinChildSources.lean` proves `own`, `held`, `kept` and
 `cells` from it and composes `memberChildSources`; the theorem table marks
 `MemberChildSources` proved. The walk is its own case split over a step, in
-the form of `ReplayChildWrites.lean`'s `keepStep` (#1170), whose lifecycle and
-trace lemmas it reuses; `ChildLocal.walk` (#1596) is not extended but read at
+the form of #1600's `ChildEvents.stepClass`, whose lifecycle and trace lemmas
+it reuses; `ChildLocal.walk` (#1596) is not extended but read at
 every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
 - each event after the launch is no access, an access at a place the child's
   redirects give whose object state the child's reach holds (`Good`), the
