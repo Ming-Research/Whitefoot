@@ -16,6 +16,25 @@ open ExitFacts BinderSet Pr Strands ControlSame
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
+/-- No frame has the activation the next call of an origin begins. -/
+theorem act_ne_called (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
+    (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o, (m.counts o).acts) := by
+  intro hact
+  have hc := StackOrder.counted reach hy hg
+  rw [hact] at hc
+  exact Nat.lt_irrefl _ hc
+
+/-- No frame has the first activation of the strand an origin starts next. -/
+theorem act_ne_started (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
+    (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o ++ [(m.counts o).started], 0) := by
+  intro hact
+  have e1 : g.act.1 = y.id := ((reached_inv1 reach.1 reach.2.2.1).2.2 y hy g hg).1
+  rw [hact] at e1
+  have hid : y.id = o ++ [(m.counts o).started] := e1.symm
+  have r := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids y hy
+  rw [hid] at r
+  exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
+
 /-- A frame open at a statement whose head frame was moved along an edge with the label
 it had was open before the move. -/
 theorem openAt_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty} {x : String}
@@ -70,11 +89,8 @@ theorem call_inv {entry resume : P} {args : List (String × Held)} {dests : List
   have hr : ∀ a x, Pr R m a x →
       ∀ y, Root.binding a x ≠ Root.binding (f.origin, (M1.counts f.origin).acts) y := by
     intro a x hp y heq
-    obtain ⟨hay, _⟩ := Root.binding.inj heq
     obtain ⟨y0, hy0, g, hg, hact, _⟩ := hp
-    have hc := StackOrder.counted reach hy0 hg
-    rw [hact, hay, S.hM1c] at hc
-    exact Nat.lt_irrefl _ hc
+    exact act_ne_called reach hy0 hg f.origin (by rw [hact, (Root.binding.inj heq).1, S.hM1c])
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
     intro a x hp
     have hc := call_same hss (hr a x hp)
@@ -260,19 +276,8 @@ theorem start_inv {entry n : P} {args : List (String × Held)} {dest : Option Pl
   have hr : ∀ a x, Pr R m a x →
       ∀ y, Root.binding a x ≠ Root.binding (f.origin ++ [(M1.counts f.origin).started], 0) y := by
     intro a x hp y heq
-    obtain ⟨hay, _⟩ := Root.binding.inj heq
     obtain ⟨y0, hy0, g, hg, hact, _⟩ := hp
-    have o1 := (reached_inv1 reach.1 reach.2.2.1).2.2 y0 hy0 g hg
-    have e1 : g.act.1 = y0.id := o1.1
-    rw [hact, hay] at e1
-    have hid0 : y0.id = f.origin ++ [(m.counts f.origin).started] := by
-      have e2 := e1.symm
-      rw [S.hM1c] at e2
-      exact e2
-    have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
-    have r := inv.ids y0 hy0
-    rw [hid0] at r
-    exact Nat.lt_irrefl _ (r f.origin (m.counts f.origin).started (List.prefix_refl _))
+    exact act_ne_started reach hy0 hg f.origin (by rw [hact, (Root.binding.inj heq).1, S.hM1c])
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
     intro a x hp
     have hc := start_same hss (hr a x hp)
