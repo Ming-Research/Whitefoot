@@ -44,7 +44,13 @@ theorem readComponent_code : ∃ f : Char → List Char, (∀ x, (readComponent 
     all_goals first
       | decide
       | assumption
-  · split at h <;> split at h <;> simp_all
+  · split at h <;> split at h <;> first
+      | (simp_all; done)
+      | (simp only [List.cons_append, List.nil_append, List.cons.injEq] at h
+         obtain ⟨h1, _⟩ := h
+         subst h1
+         simp_all
+         done)
 
 theorem code_inj {f : Char → List Char} (hd : ∀ c, ∃ d t, f c = d :: t ∧ d ≠ '.' ∧ d ≠ '@' ∧ d ≠ '[')
     (hi : ∀ c c' r r', f c ++ r = f c' ++ r' → c = c' ∧ r = r') {r : List Char}
