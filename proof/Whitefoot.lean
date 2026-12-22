@@ -245,6 +245,8 @@ import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplayRows
 import Whitefoot.ConcurrencyProof.ReplayKeep
+import Whitefoot.ConcurrencyProof.ReplayTurn
+import Whitefoot.ConcurrencyProof.ReplayMatch
 import Whitefoot.ConcurrencyProof.ReplayEdits
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.ObjectBirths
@@ -444,6 +446,7 @@ import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
+import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.RowOuterEntry
@@ -452,6 +455,7 @@ import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.OpenStateRootTyped
+import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
@@ -470,6 +474,7 @@ import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.OwnProofs.StateOrigins
 import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StateRuns
+import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.Numeric
 import Whitefoot.Float
@@ -675,12 +680,21 @@ import Whitefoot.TypeProof.RecursionReads
 import Whitefoot.TypeProof.RecursionSources
 import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
+import Whitefoot.TypeProof.InputArgumentReports
+import Whitefoot.TypeProof.InputArgumentBindings
+import Whitefoot.TypeProof.InputArgumentRoots
+import Whitefoot.TypeProof.InputArgumentApplications
+import Whitefoot.TypeProof.InputArgumentEntries
+import Whitefoot.TypeProof.InputArgumentTypes
+import Whitefoot.TypeProof.InputArgumentRefine
+import Whitefoot.TypeProof.InputArgumentCompose
 import Whitefoot.TypeProof.InputConstants
 import Whitefoot.TypeProof.InputConstSlots
 import Whitefoot.TypeProof.InputQuestionInventory
 import Whitefoot.TypeProof.InputQuestionReads
 import Whitefoot.TypeProof.InputQuestionScope
 import Whitefoot.TypeProof.InputPlacement
+import Whitefoot.TypeProof.InputDeclCompose
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView

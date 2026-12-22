@@ -18,9 +18,9 @@ statement bindings, since the binding of a statement that has ended stays in
 the store until its scope exits.
 
 `StateOriginsLanding` is what one row must leave for that to hold at the next
-point of each control. Both are premised only on `AtomicStackHolds`, which is
-already the premise of the whole of `StateRootsHeld`. The proofs of the two
-statements are the work that follows this file. Here are the statements, the
+point of each control. Both are premised only on `AtomicStackHolds`. They are
+proved in `StateRuns.lean` and `StateLanding.lean`, and `StateHeld.lean` reads
+the first to prove `StateRootsHeld`. Here are the statements, the
 fact their proofs share about where a resolved selection's states come from,
 and the check that a call's reference arguments have no referent step left to
 resolve.
@@ -207,10 +207,11 @@ theorem selStep_uses {tc : TypeCells Ty} {val : Valuation} {st : Store} {z y : S
 
 /-- Resolution steps without a referent step use a state only where the
 selection they start from does. -/
-theorem fold_uses {tc : TypeCells Ty} {val : Valuation} {st : Store} {o : ObjId} :
+theorem fold_uses {tc : TypeCells Ty} {val : Valuation} {st : Store} {o : ObjId}
+    {step : Sel → StepR Ty → Option Sel}
+    (as : ∀ z a y, step z a = some y → selStep tc val st z a = some y) :
     ∀ (steps : List (StepR Ty)) (z x : Sel), .deref ∉ steps →
-      steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val st sel a)
-        (some z) = some x →
+      steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => step sel a) (some z) = some x →
       ExitFacts.SelUses x o → ExitFacts.SelUses z o
   | [], z, x, _, h, u => by
     have same : z = x := Option.some.inj h
@@ -220,13 +221,13 @@ theorem fold_uses {tc : TypeCells Ty} {val : Valuation} {st : Store} {o : ObjId}
     have ha : a ≠ .deref := fun e => hd (by rw [← e]; exact List.mem_cons_self)
     have hrest : .deref ∉ rest := fun m => hd (List.mem_cons_of_mem _ m)
     simp only [List.foldl_cons, Option.bind_some] at h
-    cases hy : formationStep tc val st z a with
+    cases hy : step z a with
     | none =>
-      rw [hy, foldl_none (formationStep tc val st)] at h
+      rw [hy, foldl_none step] at h
       cases h
     | some y =>
       rw [hy] at h
-      exact selStep_uses ha (formation_sel hy) (fold_uses rest y x hrest h u)
+      exact selStep_uses ha (as _ _ _ hy) (fold_uses as rest y x hrest h u)
 
 /-- A reference's selection uses the states its targets and base are in. -/
 theorem held_uses {h : Held} {z : Sel} {o : ObjId} (hz : h.sel? = some z)
@@ -275,26 +276,28 @@ theorem rootSel_state_held {st : Store} {act : ActId} {x : String} {z : Sel} {o 
   · cases h
 
 /-- The states a resolved selection uses come from where its start gets them,
-when the place has no referent step below its holder. -/
-theorem resolved_states {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+when the place has no referent step below its holder and each step selects
+what `selStep` does. -/
+theorem resolved_with {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {o : ObjId}
+    {step : Sel → StepR Ty → Option Sel}
+    (as : ∀ z a y, step z a = some y → selStep c.tc val st z a = some y)
     (nd : .deref ∉ (writtenSteps c p).2)
-    (res : resolveFormation c val st act refs p = some sel) (u : ExitFacts.SelUses sel o) :
+    (res : resolvePlaceWith step c.body st act refs p = some sel) (u : ExitFacts.SelUses sel o) :
     (∃ r s, holderOf c p = some r ∧ refs.lookup r = some (some s) ∧ ExitFacts.SelUses s o) ∨
     (∃ r, holderOf c p = some r ∧ refs.lookup r = none ∧ ExitFacts.selectsState st act r o) ∨
     (∃ x, holderOf c p = none ∧ p.root = .refParam x ∧
       ExitFacts.selectsState st act (entryName x) o) ∨
     (∃ x, holderOf c p = none ∧ p.root = .state x ∧
       st.root? (.binding act x) = some (.ref ⟨.state o, []⟩)) := by
-  unfold resolveFormation at res
   rw [resolve_split] at res
   cases hz : startSel c st act refs p with
   | none =>
-    rw [hz, foldl_none (formationStep c.tc val st)] at res
+    rw [hz, foldl_none step] at res
     cases res
   | some z =>
     rw [hz] at res
-    have uz : ExitFacts.SelUses z o := fold_uses _ z sel nd res u
+    have uz : ExitFacts.SelUses z o := fold_uses as _ z sel nd res u
     unfold startSel at hz
     obtain ⟨r, hh⟩ | hh : (∃ r, holderOf c p = some r) ∨ holderOf c p = none := by
       cases h : holderOf c p with
@@ -339,6 +342,19 @@ theorem resolved_states {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId
         simp [ExitFacts.SelUses] at uz
       · rw [hr] at hz
         exact Or.inr (Or.inr (Or.inr ⟨x, hh, hr, rootSel_state_held hz uz⟩))
+
+/-- The same of a place resolved as a formation resolves it. -/
+theorem resolved_states {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+    {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {o : ObjId}
+    (nd : .deref ∉ (writtenSteps c p).2)
+    (res : resolveFormation c val st act refs p = some sel) (u : ExitFacts.SelUses sel o) :
+    (∃ r s, holderOf c p = some r ∧ refs.lookup r = some (some s) ∧ ExitFacts.SelUses s o) ∨
+    (∃ r, holderOf c p = some r ∧ refs.lookup r = none ∧ ExitFacts.selectsState st act r o) ∨
+    (∃ x, holderOf c p = none ∧ p.root = .refParam x ∧
+      ExitFacts.selectsState st act (entryName x) o) ∨
+    (∃ x, holderOf c p = none ∧ p.root = .state x ∧
+      st.root? (.binding act x) = some (.ref ⟨.state o, []⟩)) :=
+  resolved_with (step := formationStep c.tc val st) (fun _ _ _ h => formation_sel h) nd res u
 
 end Selections
 

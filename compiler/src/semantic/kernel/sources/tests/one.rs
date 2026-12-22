@@ -451,3 +451,139 @@ fn checked_facts_of_shared_joins_grow_with_the_values() {
     let added = formed.windows(2).map(|pair| pair[1] - pair[0]).collect::<Vec<_>>();
     assert!(added.iter().all(|more| *more == added[0]), "paths formed below joined values: {formed:?}");
 }
+
+/// [MSR-6, REL-2] at a generic function's symbolic instance a const generic
+/// is one symbolic constant, read in a local invariant and in the body alike:
+/// the invariant is answered, derived where the requirement bounds the other
+/// term and not derived where it does not [REL-6]. The postcondition makes
+/// the symbolic instance one the check analyzes.
+#[test]
+fn a_const_generic_is_one_symbolic_constant_at_the_symbolic_instance() {
+    for (requirement, holds_there) in [("index <= 3_u64", true), ("index == 4_u64", false)] {
+        let items = format!(
+            "fn probe<const n: u64>(index: u64) -> r: u64 pure contract {{\n  requires {requirement};\n  ensures r == n;\n}} {{\n  invariant within: n + index <= n + 3_u64;\n  return n;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+            assert!(sources.unanswered.is_empty(), "under {requirement}: {:?}", sources.unanswered);
+            let invariant = answer_of(kept, sources, RecordKind::LocalInvariant);
+            assert_eq!(invariant.outcome == Outcome::Proved, holds_there, "under {requirement}: {invariant:?}");
+            if holds_there {
+                let Some(Slot::Exits(exits)) = kept
+                    .function
+                    .obligations
+                    .iter()
+                    .position(|record| super::super::obligations::kind(&kept.function, record) == RecordKind::Postcondition)
+                    .map(|index| &sources.answers[index])
+                else {
+                    panic!("one postcondition record");
+                };
+                assert!(
+                    exits.iter().all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
+                    "the returned const generic is the one the postcondition reads: {exits:?}"
+                );
+            }
+        });
+    }
+}
+
+/// [MSR-1, MSR-6] a window whose type fixes its capacity at a const generic
+/// has that capacity in every state [STATE-2]: at the symbolic instance its
+/// `cap` is the const generic, in an invariant with no read before it and in
+/// a body read alike, after a loop whose `place_front` writes the whole
+/// window too, where no row fact enters the header [EFF-5, STATE-5].
+#[test]
+fn a_fixed_capacity_named_by_a_const_generic_is_the_const_generic() {
+    let items = "fn probe<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  let built = ring_new::<u8, n>();\n  for @fill (\n    at in 0_u64..n,\n    invariant spare: built.cap - built.len + at >= n\n  ) {\n    place_front(window: &built, value: 7_u8);\n  }\n  invariant whole: built.cap == n;\n  let capacity = built.cap;\n  return capacity;\n}\n";
+    with_sources_of(items, "probe", &mut one(), |kept, _, sources| {
+        let whole = answer_of(kept, sources, RecordKind::LocalInvariant);
+        assert_eq!(whole.outcome, Outcome::Proved, "the capacity the invariant names: {whole:?}");
+        let Some(Slot::Exits(exits)) = kept
+            .function
+            .obligations
+            .iter()
+            .position(|record| super::super::obligations::kind(&kept.function, record) == RecordKind::Postcondition)
+            .map(|index| &sources.answers[index])
+        else {
+            panic!("one postcondition record");
+        };
+        assert!(
+            exits.iter().all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
+            "the capacity read is the const generic: {exits:?}"
+        );
+    });
+}
+
+/// [STATE-2, TYPE-12] a capacity fixed by a const expression over a const
+/// generic is what the expression computes, where a relation names it and
+/// where the body reads it. A quotient is one value of which nothing else is
+/// known.
+#[test]
+fn a_fixed_capacity_named_by_a_const_expression_is_its_value() {
+    for (argument, right, holds_there) in [
+        ("n * 2", "2_u64 * n", true),
+        ("2 * n", "n + n", true),
+        ("n + 1", "n + 1_u64", true),
+        ("8 - n", "8_u64 - n", true),
+        ("n * 2", "n", false),
+        ("n / 2", "n", false),
+    ] {
+        for left in ["w.cap", "read"] {
+            let items = format!(
+                "fn probe<const n: u64>(w: Slots<u8, {argument}>) -> r: u64 pure contract {{\n  ensures r >= 0_u64;\n}} {{\n  let read = w.cap;\n  invariant whole: {left} == {right};\n  return read;\n}}\n"
+            );
+            with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+                let whole = answer_of(kept, sources, RecordKind::LocalInvariant);
+                assert_eq!(whole.outcome == Outcome::Proved, holds_there, "{left} at {argument}: {whole:?}");
+            });
+        }
+    }
+}
+
+/// [CONST-2, REL-2] a relation that names a named constant's struct field
+/// reads the integer the constant holds there, below a nested field too: a
+/// requirement gives it to the body, and owes it at a call.
+#[test]
+fn a_relation_reads_a_named_constant_s_field() {
+    let declared = "struct Pair {\n  low: u64;\n  high: u64;\n}\n\nstruct Limits {\n  most: u64;\n  span: Pair;\n}\n\nconst limits: Limits = Limits(most: 7_u64, span: Pair(low: 2_u64, high: 9_u64));\n\n";
+    for (required, stated, holds_there) in [
+        ("limits.most", "7_u64", true),
+        ("limits.most", "6_u64", false),
+        ("limits.span.high", "9_u64", true),
+    ] {
+        let items = format!(
+            "{declared}fn probe(x: u64) -> r: u64 pure contract {{\n  requires x <= {required};\n}} {{\n  invariant within: x <= {stated};\n  return x;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+            assert!(sources.unanswered.is_empty(), "{required}, {stated}: {:?}", sources.unanswered);
+            let within = answer_of(kept, sources, RecordKind::LocalInvariant);
+            assert_eq!(within.outcome == Outcome::Proved, holds_there, "{required}, {stated}: {within:?}");
+        });
+    }
+    for (argument, holds_there) in [("7_u64", true), ("8_u64", false)] {
+        let items = format!(
+            "{declared}fn need(x: u64) -> r: u64 pure contract {{\n  requires x <= limits.most;\n}} {{\n  return x;\n}}\n\nfn caller() -> r: u64 pure {{\n  let given = need(x: {argument});\n  return given;\n}}\n"
+        );
+        with_sources_of(&items, "caller", &mut one(), |kept, _, sources| {
+            let owed = answer_of(kept, sources, RecordKind::CallRequirement);
+            assert_eq!(owed.outcome == Outcome::Proved, holds_there, "need(x: {argument}): {owed:?}");
+        });
+    }
+}
+
+/// [CONST-2] a read of a named constant's struct field is the integer the
+/// constant holds there, a field named `len` included [TYPE-5]: the
+/// narrowing conversion of the read 7 is defined, and of a field holding 300
+/// it is refuted, the operand being that one constant [OP-17].
+#[test]
+fn a_named_constant_s_field_read_is_the_integer_it_holds() {
+    for (length, defined) in [("7_u32", true), ("300_u32", false)] {
+        let items = format!(
+            "struct Span {{\n  len: u32;\n  cap: u16;\n}}\n\nconst fixed: Span = Span(len: {length}, cap: 9_u16);\n\nfn narrowed() -> r: u8 pure {{\n  let read = fixed.len;\n  let narrow = cvt::<u32, u8>(read);\n  return narrow;\n}}\n"
+        );
+        with_sources_of(&items, "narrowed", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::ConversionDomain);
+            let expected = if defined { Outcome::Proved } else { Outcome::Refuted };
+            assert_eq!(answer.outcome, expected, "a field holding {length}: {answer:?}");
+        });
+    }
+}
