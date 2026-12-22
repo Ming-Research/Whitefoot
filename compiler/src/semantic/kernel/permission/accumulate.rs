@@ -439,7 +439,7 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
         Node::Offset { value, .. } => operands.push(*value),
-        Node::Opaque(_) | Node::Constant(_) | Node::Unspecified => {}
+        Node::Opaque(_) | Node::Constant(_) | Node::Unspecified | Node::Iteration(_) => {}
         #[cfg(test)]
         Node::WaitParameter(_) => {}
     }
