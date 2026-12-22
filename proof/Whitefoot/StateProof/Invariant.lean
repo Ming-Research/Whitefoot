@@ -260,14 +260,6 @@ private theorem join_contradictory (hT : TransfersExtend) (laws : StateLaws σ) 
 
 /-! ## The reads of a local invariant -/
 
-private theorem has_of_mem_nodes {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
-  unfold State.has State.node?
-  cases hf : st.nodes.find? (·.name == n.name) with
-  | none =>
-    have hno := List.find?_eq_none.1 hf n hn
-    simp at hno
-  | some m => rfl
-
 private theorem lookup_map_none {st : State σ} (f : RelFrame σ.toRelSetting) {x : String}
     (hx : st.has x = true) :
     ∀ (l : List ReadInput), (∀ i ∈ l, st.has i.name = false) →
@@ -292,7 +284,7 @@ has. -/
 private theorem batch_lookup_none {st : State σ} {m : ReadMap} (f : RelFrame σ.toRelSetting)
     (hin : ∀ i ∈ m.inputs, st.has i.name = false) :
     ∀ n ∈ st.nodes, (m.batch σ f).lookup n.name = none := fun _ hn =>
-  lookup_map_none f (has_of_mem_nodes hn) m.inputs hin
+  lookup_map_none f (has_of_mem hn) m.inputs hin
 
 /-- A valuation supplied with fresh inputs finds the same read sources. -/
 private theorem readSources_supply {st : State σ} {v : SValuation} {a : ArrivalAt σ}

@@ -2893,7 +2893,7 @@ first reads `join`'s own first recorded join, over the inputs the basis keeps.
 `TransfersExtend` gives the extension for each of those inputs and, where the
 basis finds every input contradictory, for every input. It does not say which
 input a valuation takes, so the proof reads that from the recorded join. The
-second reads piece 9's merged `coversUnder_addMapped` directly. It supplies
+second reads `coversUnder_addMapped` of `Basics.lean` directly. It supplies
 the reads' fresh inputs to the covering valuation, so it carries `ReadsAvailable`'s read sources to that
 valuation and proves that each use a relation makes reads one of the names
 it reads.

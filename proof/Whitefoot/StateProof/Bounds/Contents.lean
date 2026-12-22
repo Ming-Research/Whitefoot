@@ -67,10 +67,6 @@ theorem node_eta {n : SNode σ} {y : String} {k : NodeKind} (h1 : n.name = y) (h
   subst h2
   rfl
 
-theorem node?_mem {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) :
-    n ∈ st.nodes ∧ n.name = x :=
-  ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
-
 /-- The value a whole-root version holds is its written value or a read. -/
 theorem valueOf_cases {st : State σ} {ver y : String} (h : st.valueOf ver = some y) :
     (∃ x t, (⟨ver, .ver (.value x), t⟩ : SNode σ) ∈ st.nodes ∧ y = st.canon x) ∨

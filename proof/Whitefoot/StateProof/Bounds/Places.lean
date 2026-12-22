@@ -229,14 +229,6 @@ theorem wf_kinds {st : State σ} (h : st.WellFormed = true) : st.nodeKinds = tru
   simp only [State.WellFormed, Bool.and_eq_true] at h
   exact h.2.1.1.1
 
-theorem has_of_mem {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
-  unfold State.has State.node?
-  cases hf : st.nodes.find? (·.name == n.name) with
-  | none =>
-    have hno := List.find?_eq_none.1 hf n hn
-    simp at hno
-  | some m => rfl
-
 theorem node_unique {st : State σ} (h : st.WellFormed = true) {n m : SNode σ} (hn : n ∈ st.nodes)
     (hm : m ∈ st.nodes) (e : n.name = m.name) : n = m := by
   have h1 := node?_of_mem (wf_parts h).1 hn
@@ -409,14 +401,6 @@ theorem grown_measureRead (st : State σ) (name x m : String) : Grown st (st.mea
     obtain ⟨f, i⟩ := a
     exact grown_addFact _ _ _ _ (by decide)
   · exact Grown.refl _
-
-theorem addTypeFacts_nodes (st : State σ) (site value : String) (ty : σ.Ty) :
-    (st.addTypeFacts site value ty).nodes = st.nodes := by
-  unfold State.addTypeFacts
-  apply foldl_preserves State.nodes
-  intro s a
-  obtain ⟨x, i⟩ := a
-  exact addFact_nodes _ _ _ _ _
 
 theorem addTypeFacts_canon (st : State σ) (site value : String) (ty : σ.Ty) (x : String) :
     (st.addTypeFacts site value ty).canon x = st.canon x := by

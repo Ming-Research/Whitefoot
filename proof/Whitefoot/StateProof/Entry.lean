@@ -88,18 +88,6 @@ theorem any_ref_eq {σ' : StateSetting} (ps : List (String × σ'.Ty × Bool)) (
       rw [hne, Bool.false_and, Bool.false_or]
       exact ih hn.2 h
 
-/-- Elements a map keeps apart are one where it gives them one value. -/
-theorem eq_of_name {α β : Type} (f : α → β) : ∀ (l : List α), l.Pairwise (fun p q => f p ≠ f q) →
-    ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
-  | [], _, a, ha, _, _, _ => by simp at ha
-  | c :: l, hp, a, ha, b, hb, he => by
-    rw [List.pairwise_cons] at hp
-    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
-    · rw [ha, hb]
-    · exact absurd (by rw [← ha]; exact he) (hp.1 b hb)
-    · exact absurd (by rw [← hb]; exact he.symm) (hp.1 a ha)
-    · exact eq_of_name f l hp.2 a ha b hb he
-
 /-- Where a map over a list succeeds, it does at each element. -/
 theorem some_of_mapM {α β : Type} {f : α → Option β} : ∀ (l : List α) {r : List β}, l.mapM f = some r →
     ∀ a ∈ l, ∃ b, f a = some b
@@ -241,13 +229,12 @@ theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArri
       have h' := hD
       try simp only [decide_eq_true_eq] at h'
       exact (List.nodup_append.1 h').1
-    have hpw : sig.params.Pairwise (fun p q => p.1 ≠ q.1) := List.pairwise_map.1 hnd
     have hlk : (sig.params.map fun (x, ty, _) => (x, ty)).lookup x = some ty := by
       refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), hy, rfl⟩) ?_
       intro e he hex
       obtain ⟨⟨z, tz, rz⟩, hz, rfl⟩ := List.mem_map.1 he
       exact congrArg (fun q : String × σ.Ty × Bool => q.2.1)
-        (eq_of_name (·.1) sig.params hpw (z, tz, rz) hz (x, ty, r) hy hex)
+        (eq_of_name (·.1) hnd (a := (z, tz, rz)) (b := (x, ty, r)) hz hy hex)
     dsimp only
     rw [any_ref_eq sig.params x ty r hnd hy]
     · refine ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }, Or.inr (Or.inr ?_)⟩,
@@ -1255,7 +1242,7 @@ theorem entryBase_val {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = 
   intro ⟨y, ty', r⟩ hy
   by_cases hyx : y = x
   · subst hyx
-    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    have he := eq_of_name (·.1) (List.pairwise_map.2 h1) hy hp rfl
     cases he
     right
     simp [hpl, hh]
@@ -1277,7 +1264,7 @@ theorem entryBase_ref {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = 
   intro ⟨y, ty', r⟩ hy
   by_cases hyx : y = x
   · subst hyx
-    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    have he := eq_of_name (·.1) (List.pairwise_map.2 h1) hy hp rfl
     cases he
     right
     simp [hpl, hh, hw]
@@ -1299,7 +1286,7 @@ theorem entryOwn_ref {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.formed = t
   intro ⟨y, ty', r⟩ hy
   by_cases hyx : y = x
   · subst hyx
-    have he := eq_of_name (·.1) sig.params h1 _ hy _ hp rfl
+    have he := eq_of_name (·.1) (List.pairwise_map.2 h1) hy hp rfl
     cases he
     right
     simp [hpl, hh]
@@ -1440,7 +1427,7 @@ theorem entryFrame_lookup {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.forme
     simp [hpl, hh]
   · intro b hb hbn
     obtain ⟨q, hq, hbq, p', hp', hh', hroot, hty⟩ := entryFrame_name hb
-    have hqe := eq_of_name (·.1) sig.params h1 q hq (x, ty, r) hp (hbq.symm.trans hbn)
+    have hqe := eq_of_name (·.1) (List.pairwise_map.2 h1) hq hp (hbq.symm.trans hbn)
     subst hqe
     rw [hpl] at hp'
     cases hp'
@@ -1522,7 +1509,7 @@ theorem entry_frozenIndex (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt
     obtain ⟨b, hb, rfl⟩ := List.mem_map.1 he
     obtain ⟨q, hq, hbq, p', hp', hh', -, -⟩ := entryFrame_name hb
     have hby : b.name = y' := entryVerName_inj hek
-    have hqe := eq_of_name (·.1) sig.params (params_apart hf).1 q hq (y', ty, r) hp (hbq.symm.trans hby)
+    have hqe := eq_of_name (·.1) (List.pairwise_map.2 (params_apart hf).1) hq hp (hbq.symm.trans hby)
     subst hqe
     rw [hpl] at hp'
     cases hp'
@@ -1771,7 +1758,7 @@ theorem entryRoots_frame {sig : EntrySig σ} {a : ArrivalAt σ}
       obtain ⟨q, hq, hnq⟩ := List.mem_flatMap.1 hn
       have hq' := List.mem_reverse.1 hq
       rcases name_of_paramNodes hnq with h | ⟨hr, h | h⟩ <;> rw [h] at hnn
-      · have hqe := eq_of_name (·.1) sig.params h1 q hq' (x, ty, r) hp (entryVerName_inj hnn)
+      · have hqe := eq_of_name (·.1) (List.pairwise_map.2 h1) hq' hp (entryVerName_inj hnn)
         subst hqe
         cases r with
         | false =>

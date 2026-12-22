@@ -1736,13 +1736,6 @@ theorem mapLeg_grow {t : State σ} {m : ReadMap} {x ref : String} {tg : RefTarge
             · exact ⟨grow_addNode (nameFree_prefix t "selection " name (by decide)) _ _, [], rfl⟩
             · exact ⟨grow_readVer hk _ _, [], rfl⟩
 
-theorem has_of_isVer {t : State σ} {x : String} (h : t.isVer x = true) : t.has x = true := by
-  unfold State.isVer at h
-  unfold State.has
-  cases hn : t.node? x with
-  | none => rw [hn] at h; cases h
-  | some _ => rfl
-
 theorem versionRead_none {t : State σ} {root : String} (path : SPath) (h : t.formal? root = none) :
     t.versionRead root path = true := by
   unfold State.versionRead
@@ -2575,21 +2568,6 @@ theorem mapSelections_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFor
 `State.mapAlternatives` gives each leg an input of its own, guarded by the
 paths, so its value holds the content the reference selects wherever one path
 is the active one. -/
-
-/-- One leg of `State.mapAlternatives`. -/
-def alternativeStep (t : State σ) (ts : List RefTarget) (x ref : String) (ty : σ.Ty)
-    (entryVers : String → Option String) (acc : State σ × ReadMap) (atEntry : Bool) : State σ × ReadMap :=
-  let (s, m) := acc
-  let version := if atEntry then entryVers else t.rootVer
-  if (m.requested x atEntry).any List.isEmpty ||
-      !ts.all (fun u => (version u.root).any t.isVer) then acc
-  else
-    let name := s.unused ("observation " ++ ref)
-    let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
-    let m := if atEntry then
-        { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
-      else { m with deref := fun y => if y == x then some name else m.deref y }
-    (s.addNode name (.val (.guarded ts none)) ty, m)
 
 theorem mapAlternatives_eq {t : State σ} {m : ReadMap} {x ref : String} {entryVers : String → Option String}
     {target : σ.Ty} (ha : t.hasAlternatives ref = true)

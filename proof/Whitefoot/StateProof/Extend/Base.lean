@@ -40,14 +40,6 @@ variable {σ : StateSetting}
 
 /-! ## Lists -/
 
-theorem noRepeat_cons_of {x : String} {xs : List String} (h : x ∉ xs) (hs : noRepeat xs = true) :
-    noRepeat (x :: xs) = true := by
-  show (!xs.contains x && noRepeat xs) = true
-  rw [hs, Bool.and_true, Bool.not_eq_true']
-  cases hc : xs.contains x with
-  | false => rfl
-  | true => exact absurd (List.contains_iff_mem.1 hc) h
-
 theorem noRepeat_iff : ∀ {l : List String}, noRepeat l = true ↔ l.Nodup
   | [] => ⟨fun _ => List.nodup_nil, fun _ => rfl⟩
   | x :: l => by
@@ -126,10 +118,6 @@ theorem has_false_iff {st : State σ} {x : String} : st.has x = false ↔ ∀ n 
       obtain ⟨n, hn, hx⟩ := has_iff.1 hh
       exact absurd hx (h n hn)
 
-theorem node?_mem {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) :
-    n ∈ st.nodes ∧ n.name = x := by
-  exact ⟨List.mem_of_find?_eq_some h, name_of_node? h⟩
-
 theorem isVal_iff {st : State σ} {x : String} :
     st.isVal x = true ↔ ∃ n sv, st.node? x = some n ∧ n.kind = .val sv := by
   constructor
@@ -172,10 +160,6 @@ theorem isVer_iff {st : State σ} {x : String} :
     cases hk
     simp [State.isVer, hn]
 
-theorem has_of_isVer {st : State σ} {x : String} (h : st.isVer x = true) : st.has x = true := by
-  obtain ⟨n, _, hn, _⟩ := isVer_iff.1 h
-  exact has_of_node? hn
-
 theorem tyOf_of_node? {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) :
     st.tyOf x = some n.ty := by
   simp [State.tyOf, h]
@@ -190,10 +174,6 @@ theorem node?_of_tyOf {st : State σ} {x : String} {ty : σ.Ty} (h : st.tyOf x =
   | some n =>
     rw [hf] at h
     exact ⟨n, rfl, by simpa using h⟩
-
-theorem has_of_tyOf {st : State σ} {x : String} {ty : σ.Ty} (h : st.tyOf x = some ty) : st.has x = true := by
-  obtain ⟨n, hn, _⟩ := node?_of_tyOf h
-  exact has_of_node? hn
 
 /-- Each name that is a node of `st` is the same node in `T`. -/
 def NodesKept (st T : State σ) : Prop :=
@@ -657,7 +637,7 @@ theorem addTypeFacts_wf {st : State σ} (w : WF st) (site : String) {value : Str
   unfold State.readsValues
   rw [List.all_eq_true]
   intro y hy
-  rw [typeFacts_names value ty t hm y hy, hs.kept.isVal hv]
+  rw [typeFacts_names hm y hy, hs.kept.isVal hv]
   rfl
 
 /-! ## Adding a node -/

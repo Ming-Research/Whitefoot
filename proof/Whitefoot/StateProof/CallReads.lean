@@ -419,13 +419,6 @@ theorem readsOlder_suffix : ∀ (new : List (SNode σ)) {ns : List (SNode σ)}, 
   | [], _, h => h
   | _ :: new, _, h => readsOlder_suffix new (readsOlder_cons h).2
 
-theorem has_of_tyOf {t : State σ} {y : String} {ty : σ.Ty} (h : t.tyOf y = some ty) : t.has y = true := by
-  unfold State.tyOf at h
-  unfold State.has
-  cases hn : t.node? y with
-  | none => rw [hn] at h; cases h
-  | some _ => rfl
-
 /-- The state after the writes is well formed, since it lies between two
 well-formed states: its values, facts and names are those of the state
 before, and its versions those of a state it grew into. -/

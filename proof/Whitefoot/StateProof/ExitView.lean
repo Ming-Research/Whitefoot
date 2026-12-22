@@ -32,19 +32,6 @@ variable {σ : StateSetting}
 
 /-! ## Names the views make -/
 
-/-- A fresh name begins with the name it was asked for. -/
-theorem go_prefix (U : List String) : ∀ (n : Nat) (x : String),
-    ∃ s, (freshName.go U n x).toList = x.toList ++ s
-  | 0, x => ⟨[], by rw [List.append_nil]; first | rfl | simp [freshName.go]⟩
-  | n + 1, x => by
-    rw [RelSubst.go_succ]
-    split
-    · obtain ⟨s, hs⟩ := go_prefix U n (x ++ "'")
-      have hq : "'".toList = ['\''] := by decide
-      refine ⟨'\'' :: s, ?_⟩
-      rw [hs, String.toList_append, hq, List.append_assoc] <;> rfl
-    · exact ⟨[], (List.append_nil _).symm⟩
-
 theorem unused_prefix (st : State σ) (base : String) (extra : List String) :
     ∃ s, (st.unused base extra).toList = base.toList ++ s := by
   unfold State.unused freshName
@@ -136,48 +123,11 @@ theorem find?_append_none {α : Type} (N l : List α) (p : α → Bool) (h : ∀
     simp only [List.cons_append, List.find?_cons, hb]
     exact ih (fun m hm => h m (List.mem_cons_of_mem _ hm))
 
-theorem noRepeat_cons_of {x : String} {xs : List String} (hx : x ∉ xs) (h : noRepeat xs = true) :
-    noRepeat (x :: xs) = true := by
-  have hc : xs.contains x = false := by
-    cases hc : xs.contains x
-    · rfl
-    · exact absurd (List.contains_iff_mem.1 hc) hx
-  show (!xs.contains x && noRepeat xs) = true
-  rw [hc, h]
-  rfl
-
-/-- Two members of a list with distinct names are one where they have one
-name. -/
-theorem eq_of_name {α : Type} (name : α → String) {l : List α} (hn : (l.map name).Nodup)
-    {a b : α} (ha : a ∈ l) (hb : b ∈ l) (he : name a = name b) : a = b := by
-  induction l with
-  | nil => cases ha
-  | cons c l ih =>
-    rw [List.map_cons, List.nodup_cons] at hn
-    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
-    · rw [ha, hb]
-    · rw [ha] at he
-      exact absurd (List.mem_map.2 ⟨b, hb, he.symm⟩) hn.1
-    · rw [hb] at he
-      exact absurd (List.mem_map.2 ⟨a, ha, he⟩) hn.1
-    · exact ih hn.2 ha hb
-
 theorem has_false {st : State σ} {y : String} (h : y ∉ st.nodes.map (·.name)) : st.has y = false := by
   cases hh : st.has y
   · rfl
   · obtain ⟨n, hn, hne⟩ := node_of_has hh
     exact absurd (List.mem_map.2 ⟨n, hn, hne⟩) h
-
-theorem has_of_isVer {st : State σ} {x : String} (h : st.isVer x = true) : st.has x = true := by
-  unfold State.isVer at h
-  unfold State.has
-  cases hn : st.node? x with
-  | none => rw [hn] at h; simp at h
-  | some n => rfl
-
-theorem has_of_mem {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
-  show (st.nodes.find? (·.name == n.name)).isSome = true
-  exact List.find?_isSome.2 ⟨n, hn, by simp⟩
 
 /-- A name no node of a state has has no content. -/
 theorem content_none {st : State σ} {v : SValuation} {y : String} (h : st.has y = false) :
@@ -917,50 +867,6 @@ theorem walk_payload {idx : String → Option Int} {w w' : Owned} {ty t : σ.Ty}
 
 /-! ## What a view adds to the exit's state -/
 
-/-- A clause of a type's facts names the value alone. -/
-theorem typeFacts_names {nm : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ nm ty) :
-    ∀ y ∈ s.names, y = nm := by
-  have hfold : ∀ (ws : List String) (r : Rel), (∀ t ∈ r.reads, t = .name nm) →
-      ∀ t ∈ (ws.foldl (fun r w => Rel.truth2 .bor r (.isV (.name nm) false w)) r).reads, t = .name nm := by
-    intro ws
-    induction ws with
-    | nil => exact fun _ h => h
-    | cons w ws ih =>
-      intro r h
-      refine ih _ (fun t ht => ?_)
-      have ht' : t ∈ r.reads ∨ t = .name nm := by
-        simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht
-      exact ht'.elim (h t) id
-  have key : ∃ r, s = .rel r ∧ ∀ t ∈ r.reads, t = .name nm := by
-    unfold typeFacts at hs
-    cases hr : σ.range ty with
-    | some p =>
-      obtain ⟨lo, hi⟩ := p
-      rw [hr] at hs
-      simp at hs
-      rcases hs with hs | hs <;> subst hs <;>
-        exact ⟨_, rfl, fun t ht => by
-          simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht⟩
-    | none =>
-      rw [hr] at hs
-      cases hv : σ.variants ty with
-      | none => rw [hv] at hs; simp at hs
-      | some vs =>
-        rw [hv] at hs
-        cases vs with
-        | nil => simp at hs
-        | cons v vs =>
-          simp at hs
-          subst hs
-          exact ⟨_, rfl, hfold vs _ (fun t ht => by
-            simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht)⟩
-  obtain ⟨r, rfl, hr⟩ := key
-  intro y hy
-  have hy' : y ∈ (r.reads.filterMap Term.root?).eraseDups := hy
-  obtain ⟨t, ht, hty⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 hy')
-  rw [hr t ht] at hty
-  exact (Option.some.inj hty).symm
-
 /-- A type fact of the value of a field binder. -/
 def FieldFact (W variant : String) (s : State σ) (fact : Fact) : Prop :=
   fact.cond = [] ∧ fact.route = none ∧
@@ -1284,28 +1190,6 @@ theorem exitView_modelsUnder (hl : StateLaws σ) {sig : EntrySig σ} {st : State
 
 /-! ## The view on a route describes the frame of its fields -/
 
-theorem addFact_names (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
-    (st.addFact id c s src).names = st.names := by
-  unfold State.addFact
-  split <;> rfl
-
-theorem addFact_known (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
-    (st.addFact id c s src).known = st.known := by
-  unfold State.addFact
-  split <;> rfl
-
-theorem addFact_mem {st : State σ} {id : String} {c : Cond} {s : Stated} {src : FactSource} {fact : Fact}
-    (h : fact ∈ (st.addFact id c s src).facts) :
-    fact ∈ st.facts ∨ (fact.cond = c ∧ fact.route = none ∧ fact.source = src ∧ fact.stated = s) := by
-  unfold State.addFact at h
-  split at h
-  · exact Or.inl h
-  · rcases List.mem_append.1 h with h | h
-    · exact Or.inl h
-    · rw [List.mem_singleton] at h
-      subst h
-      exact Or.inr ⟨rfl, rfl, rfl, rfl⟩
-
 /-- A part of a state that adding a fact or a node keeps, entering a value
 keeps. -/
 theorem addValue_part {β : Type} (Q : State σ → β)
@@ -1320,16 +1204,6 @@ theorem addValue_part {β : Type} (Q : State σ → β)
     obtain ⟨s, i⟩ := a
     exact hF _ _ _ _ _
 
-theorem foldl_facts_mem {α : Type} {g : State σ → α → State σ} (Q : Fact → α → Prop)
-    (hg : ∀ st a fact, fact ∈ (g st a).facts → fact ∈ st.facts ∨ Q fact a) :
-    ∀ (l : List α) (st : State σ) (fact : Fact), fact ∈ (l.foldl g st).facts → fact ∈ st.facts ∨ ∃ a ∈ l, Q fact a
-  | [], _, _, h => Or.inl h
-  | a :: l, st, fact, h => by
-    rw [List.foldl_cons] at h
-    rcases foldl_facts_mem Q hg l (g st a) fact h with h | ⟨b, hb, hq⟩
-    · exact (hg st a fact h).imp id (fun hq => ⟨a, List.mem_cons_self, hq⟩)
-    · exact Or.inr ⟨b, List.mem_cons_of_mem _ hb, hq⟩
-
 /-- Entering a value adds the facts of its type. -/
 theorem addValue_mem {st : State σ} {name : String} {v : SVal} {ty : σ.Ty} {fact : Fact}
     (h : fact ∈ (st.addValue name v ty).facts) :
@@ -1338,9 +1212,10 @@ theorem addValue_mem {st : State σ} {name : String} {v : SVal} {ty : σ.Ty} {fa
   split at h
   · exact Or.inl h
   · rcases foldl_facts_mem (fun fact (a : Stated × Nat) => fact.cond = [] ∧ fact.route = none ∧ fact.stated = a.1)
-      (fun st' a fact hf => by
+      _ _ (fun st' a _ fact hf => by
         obtain ⟨s, i⟩ := a
-        exact (addFact_mem hf).imp id (fun h => ⟨h.1, h.2.1, h.2.2.2⟩)) _ _ _ h with h | ⟨⟨s, i⟩, hm, h1, h2, h3⟩
+        exact (addFact_mem st' _ _ _ _ none hf).imp id (fun h => by subst h; exact ⟨rfl, rfl, rfl⟩)) _ _ h
+      with h | ⟨⟨s, i⟩, hm, h1, h2, h3⟩
     · rw [addNode_facts] at h
       exact Or.inl h
     · refine Or.inr ⟨h1, h2, ?_⟩
@@ -1539,8 +1414,10 @@ theorem ViewInv.addCall {st V s : State σ} {x W variant : String} {ty : σ.Ty} 
   have hr := addFact_roots s id [] (.rel (.isV (.name x) false variant)) .call
   have hm := addFact_names s id [] (.rel (.isV (.name x) false variant)) .call
   have hrv := addFact_rootVer s id [] (.rel (.isV (.name x) false variant)) .call
-  have hmem := fun (fact : Fact) => addFact_mem (st := s) (id := id) (c := [])
-    (s := .rel (.isV (.name x) false variant)) (src := .call) (fact := fact)
+  have hmem : ∀ fact ∈ (s.addFact id [] (.rel (.isV (.name x) false variant)) .call).facts, fact ∈ s.facts ∨
+      (fact.cond = [] ∧ fact.route = none ∧ fact.source = .call ∧
+        fact.stated = .rel (.isV (.name x) false variant)) := fun fact hf =>
+    (addFact_mem s id [] _ .call none hf).imp id (fun h => by subst h; exact ⟨rfl, rfl, rfl, rfl⟩)
   have ha := addFact_aliases s id [] (.rel (.isV (.name x) false variant)) .call
   have hj := addFact_joins s id [] (.rel (.isV (.name x) false variant)) .call
   have hk := addFact_known s id [] (.rel (.isV (.name x) false variant)) .call

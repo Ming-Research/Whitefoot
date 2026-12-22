@@ -122,7 +122,7 @@ theorem addValue_covers (hl : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
         rw [hnodes]
         exact List.mem_cons_self
       exact typeFacts_hold hl hw' v a.entry a.store a.history hn rfl fact.stated hs
-    · rw [typeFacts_names name ty fact.stated hs x hx]
+    · rw [typeFacts_names hs x hx]
       exact hcontent
 
 /-- What `TransfersExtend` gives of a formed act. -/
