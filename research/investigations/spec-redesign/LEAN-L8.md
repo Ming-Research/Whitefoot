@@ -316,8 +316,9 @@ with part L8: the twelve statements of the part's sentences,
 `Call6RejectsContradictoryRoute`, with `ContradictoryHasNoArrival`; and the
 five the pieces take of one another, `TransfersExtend`, `ReadMapMeans`,
 `ValuesForCovered`, `ValueActsCovered` and `EdgeActsCovered`.
-`ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute` are proved
-(`StateProof/Basics.lean`); the others are open. `theorems.txt` groups the
+`ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
+(`StateProof/Basics.lean`) and `ExitDerivedGivesReturn`
+(`StateProof/Exit.lean`) are proved; the others are open. `theorems.txt` groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
 `HeaderArrival` of every iteration, and `CallContinuationCovered`, whose
@@ -1579,11 +1580,10 @@ reads `bt` from the `Branch` payload and the continuation covers a `Jump`.
 ### The roots of the exit's view and the parameters' contents (item 903)
 
 Proving piece 10 found two faults in shared definitions, `ExitViewRoot` and
-`ExitParameterContent`. In both, every
-premise of `ExitDerivedGivesReturn` held and the exit's view described no
-frame, so a sound derivation could derive anything in it. The sections of
-`Fixtures/StateCounterexamples.lean` take the postcondition `result <= 4`
-at a returned 5.
+`ExitParameterContent`. In both, every premise of `ExitDerivedGivesReturn`
+held and the exit's view described no frame, so a sound derivation could
+derive anything in it. The sections of `Fixtures/StateCounterexamples.lean`
+take the postcondition `result <= 4` at a returned 5.
 
 - **`ExitViewRoot`.** `exitView` and `State.onRoute` named their roots
   apart from the roots the state holds. A root that left scope is not among

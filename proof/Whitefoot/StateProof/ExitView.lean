@@ -75,12 +75,6 @@ theorem exitName_unused (st : State σ) {base : String} (h : ExitName base) (ext
   obtain ⟨s, hs⟩ := unused_prefix st base extra
   exact ⟨u ++ s, by rw [hs, hu] <;> rfl⟩
 
-theorem exitName_parameter : ExitName "exit parameter " :=
-  ⟨"parameter ".toList, by first | decide | decide +kernel⟩
-
-theorem exitName_result : ExitName "exit result" :=
-  ⟨"result".toList, by first | decide | decide +kernel⟩
-
 theorem exitName_resultVersion : ExitName "exit result version" :=
   ⟨"result version".toList, by first | decide | decide +kernel⟩
 
@@ -117,16 +111,6 @@ theorem exitName_not_const (hl : StateLaws σ) {s : String} (h : ExitName s) : (
     exact absurd List.mem_cons_self (hl.const_names s (by rw [hc]; rfl) ' ' hsp)
 
 /-! ## Lists -/
-
-theorem lookup_none_of_not_mem {β : Type} {l : List (String × β)} {k : String} (h : k ∉ l.map (·.1)) :
-    l.lookup k = none := by
-  cases hl : l.lookup k with
-  | none => rfl
-  | some b => exact absurd (List.mem_map.2 ⟨(k, b), mem_of_lookup _ hl, rfl⟩) h
-
-theorem key_of_lookup {β : Type} {l : List (String × β)} {k : String} {b : β} (h : l.lookup k = some b) :
-    k ∈ l.map (·.1) :=
-  List.mem_map.2 ⟨(k, b), mem_of_lookup _ h, rfl⟩
 
 theorem lookup_isSome_of_mem {β : Type} {l : List (String × β)} {k : String} {b : β}
     (h : (k, b) ∈ l) : (l.lookup k).isSome = true := by
@@ -582,9 +566,6 @@ theorem nodeRoots_of_nodes {s t : State σ} (h : s.nodes = t.nodes) : s.nodeRoot
   unfold State.nodeRoots
   rw [h]
 
-theorem rootVer_key {s : State σ} {k v : String} (h : s.rootVer k = some v) : k ∈ s.roots.map (·.1) :=
-  key_of_lookup h
-
 theorem pinv_step {st s : State σ} {ps : List (String × σ.Ty × Bool)} (hs : PInv st s ps)
     {p : String × σ.Ty × Bool} (hp : p ∈ ps) :
     PInv st (paramStep s p) ps ∧ (∀ q ∈ s.names, q ∈ (paramStep s p).names) ∧
@@ -594,7 +575,7 @@ theorem pinv_step {st s : State σ} {ps : List (String × σ.Ty × Bool)} (hs : 
   have hstep : paramStep s p = { s.setRoot R (entryVerName p.1) with names := (p.1, R) :: s.names } := by
     unfold paramStep
     rw [hR]
-  have hsR : s.rootVer R = none := lookup_none_of_not_mem hfr
+  have hsR : s.rootVer R = none := RelSubst.lookup_none_of hfr
   have hstR : st.rootVer R = none := by
     cases h : st.rootVer R with
     | none => rfl
@@ -702,7 +683,7 @@ theorem exitView_shape (sig : EntrySig σ) (st : State σ) (r : String) {ty : σ
   rw [declare_eq S1 _ R0 r V0 htyS1, hcanon]
   have hhas : S1.has V0 = false := has_false hfn1
   have hv0 : V0 ∉ st.nodes.map (·.name) := by rw [← hP.nodes]; exact hfn1
-  have hsR0 : S1.rootVer R0 = none := lookup_none_of_not_mem hfr0
+  have hsR0 : S1.rootVer R0 = none := RelSubst.lookup_none_of hfr0
   have hstR0 : st.rootVer R0 = none := by
     cases h : st.rootVer R0 with
     | none => rfl
@@ -1418,7 +1399,7 @@ theorem not_alias_of_unused (st : State σ) (base : String) (extra : List String
 
 theorem canon_of_not_alias {st : State σ} {y : String} (h : y ∉ st.aliases.map (·.1)) : st.canon y = y := by
   unfold State.canon
-  rw [lookup_none_of_not_mem h]
+  rw [RelSubst.lookup_none_of h]
   rfl
 
 theorem nodeRoots_mono {s t : State σ} (h : ∀ n ∈ s.nodes, n ∈ t.nodes) {R : String} (hR : R ∈ s.nodeRoots) :
@@ -1494,7 +1475,7 @@ theorem routeStep_spec {site W variant : String} (hsite : ExitName site) {s : St
       simp [State.addNode, has_false hf3]
     rw [hstep0, declare_eq s2 b.bound R nm ver (by rw [hc2]; exact ht2), hc2, hadd] <;> rfl
   have hsR : s.rootVer R = none := by
-    have h := lookup_none_of_not_mem hfr
+    have h := RelSubst.lookup_none_of hfr
     rw [hr2] at h
     exact h
   refine ⟨nm, ver, R, hx1, hx3, hf1, ?_, hsR, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
