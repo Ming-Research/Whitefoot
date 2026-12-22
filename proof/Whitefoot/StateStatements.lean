@@ -160,7 +160,7 @@ def JoinBoundsHold : Prop :=
 entering the loop, which the entering state covers, and each arrival from a
 next-header input whose state covers it, which differs from the previous
 header arrival only at the places the header lists as written and keeps the
-input each join before the loop took, with the counted binder at the lower
+input each join the entering state names took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
 endpoint. The incoming state supplies a path for each live holder.
 An expired binding keeps its contents without a usable path. The reads
