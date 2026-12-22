@@ -674,10 +674,10 @@ fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
         assert!(verdict.is_ok(), "{requirements}: {}", verdict.map_or_else(|failure| failure.to_string(), |()| String::new()));
         assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{requirements}: {decisions:?}");
     }
-    for (requirements, disposition, repair) in [
-        (read.to_owned(), "Unproved", "add `requires at < rows^.len;` to the contract ahead of"),
-        (format!("{read}{bound}"), "Unproved", "move `requires at < rows^.len;`"),
-        (format!("  requires rows^.len <= at;\n{read}"), "Refuted", "change what reaches `rows^[at]`"),
+    for (requirements, line, disposition, repair) in [
+        (read.to_owned(), 2, "Unproved", "add `requires at < rows^.len;` to the contract ahead of"),
+        (format!("{read}{bound}"), 2, "Unproved", "move `requires at < rows^.len;`"),
+        (format!("  requires rows^.len <= at;\n{read}"), 3, "Refuted", "change what reaches `rows^[at]`"),
     ] {
         let source = probe(&requirements);
         let (verdict, decisions) = decided(&source);
@@ -687,6 +687,8 @@ fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
         assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains("\n  place: Requirement\n"), "{text}");
+        let clause = format!("\n  clause: draft.wf:{line}:3 \"requires rows^[at].len >= 1_u64;\"\n");
+        assert!(text.contains(&clause), "{text}");
         assert!(text.contains(&format!("\n  disposition: {disposition}\n")), "{text}");
         assert!(text.contains(&format!("\n  mechanical_fix: {repair}")) && !text.contains("if at"), "{text}");
         let (_, span) = cited_span(&source, RuleSet::Draft);
@@ -750,8 +752,8 @@ fn a_later_requirement_is_moved_only_where_its_own_subscripts_are_proved_under_t
 }
 
 /// [REL-4, OP-4] a subscript a postcondition or an invariant reads keeps its
-/// function's active verdict, cited at REL-6 in the relation's place, and
-/// one the body evaluates is OP-4's.
+/// function's active verdict, cited at REL-6 with the relation's place and
+/// clause, and one the body evaluates is OP-4's.
 #[test]
 fn a_kept_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules() {
     let probe = |contract: &str, body: &str| {
@@ -759,12 +761,21 @@ fn a_kept_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules(
             "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: u64 reads(rows){contract} {{\n{body}  return rows^.len;\n}}\n{MAIN}"
         )
     };
-    for (source, place) in [
-        (probe(" contract {\n  ensures result <= rows^[at].len;\n}", ""), "Postcondition"),
-        (probe("", "  invariant row: rows^[at].len <= 8_u64;\n"), "LocalInvariant"),
+    for (source, place, clause) in [
+        (
+            probe(" contract {\n  ensures result <= rows^.len;\n  ensures result <= rows^[at].len;\n}", ""),
+            "Postcondition",
+            "draft.wf:3:3 \"ensures result <= rows^[at].len;\"",
+        ),
+        (
+            probe("", "  invariant row: rows^[at].len <= 8_u64;\n"),
+            "LocalInvariant",
+            "draft.wf:2:3 \"invariant row: rows^[at].len <= 8_u64;\"",
+        ),
         (
             probe("", "  for (\n    i in 0_u64..2_u64,\n    invariant row: rows^[at].len <= 8_u64\n  ) {\n  }\n"),
             "LoopHeaderInvariant",
+            "draft.wf:4:5 \"invariant row: rows^[at].len <= 8_u64\"",
         ),
     ] {
         let (failure, cited) = rejected(&source, RuleSet::Draft);
@@ -772,6 +783,7 @@ fn a_kept_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules(
         assert_eq!(cited, "[at]", "{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains(&format!("\n  place: {place}\n")), "{text}");
+        assert!(text.contains(&format!("\n  clause: {clause}\n")), "{text}");
         let (failure, _) = rejected(&source, RuleSet::Active);
         assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
     }
