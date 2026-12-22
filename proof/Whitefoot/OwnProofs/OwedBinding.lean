@@ -28,10 +28,11 @@ The consumed-root lemma needs the consumed root to hold no reference
 (`ConsumeKeeps.NoRef`). A release of a part of a binding succeeds only where the
 binding holds an owned value, so it follows (`noRef_of_part`). A release of a
 whole binding is defined for a reference too (`release` in `Objects.lean`), and
-no statement on main says that the binding a scope exit queued for release holds
-none: `ExitFacts.bindingRelease` constrains the valid holders and the places
-references select, not the value the binding holds. It is the open statement
-`WholeBindingReleaseHoldsNoRef`.
+`ExitFacts.bindingRelease` constrains the valid holders and the places
+references select, not the value the binding holds. That the binding a scope
+exit queued for release holds none is the statement
+`WholeBindingReleaseHoldsNoRef`, proved in `OwnProofs/ReferenceNames.lean`
+(#1630).
 -/
 
 namespace Kernel
@@ -96,8 +97,8 @@ end OwedBinding
 
 /-- Block E (#1634): a binding the running frame owes a release of, whole, holds
 no reference. The release of a whole binding is defined for a reference too, and
-the origins of references and pending work say nothing of the value the binding
-holds. A release of a part needs no such statement (`OwedBinding.noRef_of_part`). -/
+`ExitFacts.bindingRelease` says nothing of the value the binding holds. A release
+of a part needs no such statement (`OwedBinding.noRef_of_part`). -/
 def WholeBindingReleaseHoldsNoRef : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (p : Place) (walk : Owned → List ObjId)
