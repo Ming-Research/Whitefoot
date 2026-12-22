@@ -92,6 +92,10 @@ theorem has_of_mem {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has
   unfold State.has State.node?
   exact List.find?_isSome.2 ⟨n, hn, by simp⟩
 
+theorem name_of_node? {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) : n.name = x := by
+  unfold State.node? at h
+  simpa using List.find?_some h
+
 theorem has_of_sub {st st' : State σ} (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {y : String}
     (h : st.has y = true) : st'.has y = true := by
   obtain ⟨n, hn, rfl⟩ := node_of_has h
@@ -1280,7 +1284,8 @@ theorem olderRead_spec (hl : StateLaws σ) {st : State σ} (hr : Readable st) {v
     {x : String} (h : olderRead st ver p ty = some x) :
     ∃ n ∈ st.nodes, n.name = x ∧ ty = n.ty ∧ (∃ sv, n.kind = .val sv) ∧ HoldsRead st ver p n := by
   unfold olderRead at h
-  rcases orElse_cases h with h | h
+  replace h := orElse_cases h
+  rcases h with h | h
   · split at h
     · next nm y t hnode =>
       split at h
@@ -1288,12 +1293,10 @@ theorem olderRead_spec (hl : StateLaws σ) {st : State σ} (hr : Readable st) {v
         have hyx : y = x := Option.some.inj h
         subst hyx
         obtain ⟨n, hn, hname, sv, hk⟩ := hr.value _ _ _ _ hnode
-        refine ⟨n, hn, hname, ?_, ⟨sv, hk⟩, Or.inr ⟨rfl, ⟨nm, .ver (.value y), t⟩, List.mem_of_find?_eq_some hnode,
-          ?_, by rw [hname]⟩⟩
-        · rw [← hname, tyOf_of_mem hr.distinct hn] at hsame
-          exact hl.same_ty _ _ hsame
-        · have h1 := List.find?_some hnode
-          exact beq_iff_eq.1 h1
+        refine ⟨n, hn, hname, ?_, ⟨sv, hk⟩, Or.inr ⟨rfl, _, List.mem_of_find?_eq_some hnode,
+          name_of_node? hnode, by rw [hname]⟩⟩
+        rw [← hname, tyOf_of_mem hr.distinct hn] at hsame
+        exact hl.same_ty _ _ hsame
       · cases h
     · cases h
   · cases hfind : st.nodes.find? (fun m =>
@@ -1305,7 +1308,6 @@ theorem olderRead_spec (hl : StateLaws σ) {st : State σ} (hr : Readable st) {v
       rw [hfind] at h
       have hname : n.name = x := Option.some.inj h
       have hprop := List.find?_some hfind
-      dsimp only at hprop
       split at hprop
       · next u q hk =>
         simp only [Bool.and_eq_true, beq_iff_eq] at hprop
@@ -1531,7 +1533,6 @@ theorem readThrough_spec (hl : StateLaws σ) {st : State σ} (hr : Readable st) 
     | exact addValue_readSpec hhas hal hne _ _
     | (refine alias_find_readSpec hl hr hhas (by assumption) ?_
        intro m hm
-       dsimp only at hm
        split at hm
        · next rs sel hk =>
          simp only [Bool.and_eq_true] at hm
@@ -1793,8 +1794,8 @@ theorem referencePath_spec {st : State σ} {root : String} {path : SPath} {ty : 
 
 /-- The state with the reference a formation makes. -/
 def withRef (st : State σ) (name root : String) (path : SPath) (ty : σ.Ty) (ver : String) : State σ :=
-  st.addValue name (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-    projection := st.projectionOf root }]) ty
+  st.addValue name
+    (.ref [{ cond := [], root, ver, path := path.canonical st.canon, projection := st.projectionOf root }]) ty
 
 theorem form_none_eq {st : State σ} {name root : String} {path : SPath} {ty : σ.Ty} {ver : String}
     (hv : st.rootVer root = some ver) :
@@ -1846,7 +1847,7 @@ theorem node?_of_sub {S T : State σ} (hsub : ∀ n ∈ S.nodes, n ∈ T.nodes)
     cases h1
   | some m =>
     have hm : m ∈ S.nodes := List.mem_of_find?_eq_some h
-    have hname : m.name = n.name := beq_iff_eq.1 (List.find?_some h)
+    have hname : m.name = n.name := name_of_node? h
     have h1 := node?_of_mem hT (hsub m hm)
     have h2 := node?_of_mem hT (hsub n hn)
     rw [hname, h2] at h1
@@ -1967,11 +1968,10 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     exact addValue_canon st name _ ty y
   have hspec1 := readPlace_spec hl hr1 hsel hsal (target_ne_entry st name) root path
   obtain ⟨nx, hnx, hxname, hxty, ⟨svx, hkx⟩, hxread⟩ := readPlace_found hl hr1 hsel hsal hv1 hty1
-  have hrT : (⟨name, .val (.ref [{ cond := [], root, ver, path := path.canonical st.canon,
-      projection := st.projectionOf root }]), ty⟩ : SNode σ) ∈ (withRef st name root path ty ver).nodes := by
+  obtain ⟨svr, hrT⟩ : ∃ svr, (⟨name, .val svr, ty⟩ : SNode σ) ∈ (withRef st name root path ty ver).nodes := by
     unfold withRef
     rw [addValue_new_nodes st name _ ty hhas]
-    exact List.mem_cons_self
+    exact ⟨_, List.mem_cons_self⟩
   have hf1 : ∀ f ∈ (withRef st name root path ty ver).facts, f ∈ st.facts ∨ f.stated ∈ typeFacts σ name ty := by
     intro f hm
     rcases addValue_facts_mem st name _ ty hm with h | ⟨_, _, _, h⟩
@@ -2094,10 +2094,10 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     obtain ⟨svr, hp⟩ : ∃ svr, st.perform (.formRange name len root path ty sel e) =
         ((st.addValue name svr ty).addValue len .own (σ.int 64 false)).addFact s!"{name}:formation" []
           (.rel (.cmp .eq (.name len) e)) .formation := by
-      refine ⟨_, ?_⟩
-      show st.formRange name len root path ty sel e = _
+      show ∃ svr, st.formRange name len root path ty sel e = _
       unfold State.formRange
       rw [hv]
+      exact ⟨_, rfl⟩
     generalize st.perform (.formRange name len root path ty sel e) = T at hn hw' hsub hp ⊢
     have hlen1 : (st.addValue name svr ty).has len = false := by
       cases h : (st.addValue name svr ty).has len with
@@ -2236,7 +2236,7 @@ theorem constRoot_spec (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed =
   have hold : ∀ nm t, st.node? (State.constVersion k) = some ⟨nm, .ver .base, t⟩ → σ.sameTy t ty = true →
       (⟨State.constVersion k, .ver .base, ty⟩ : SNode σ) ∈ st.nodes := by
     intro nm t h1 h2
-    have h3 : nm = State.constVersion k := beq_iff_eq.1 (List.find?_some h1)
+    have h3 : nm = State.constVersion k := name_of_node? h1
     have h4 := List.mem_of_find?_eq_some h1
     rw [h3, hl.same_ty _ _ h2] at h4
     exact h4
