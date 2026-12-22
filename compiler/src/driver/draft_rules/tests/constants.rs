@@ -73,7 +73,8 @@ fn a_requirement_reads_a_constants_length() {
     assert_refused(&[("at entry", entry("i <= table.len")), ("at a call", call(4))]);
 }
 
-/// [REL-2] a relation reads an element's field, at a call as a goal.
+/// [REL-2] a relation reads an element's field, at a call as a goal and at
+/// the function's entry as a fact.
 #[test]
 fn a_relation_reads_an_elements_field() {
     let call = |x: u64| {
@@ -81,10 +82,17 @@ fn a_relation_reads_an_elements_field() {
             "{ROWS}fn need(i: u64, x: u64) -> result: unit pure contract {{\n  requires i < 2_u64;\n  requires x <= rows[i].small;\n}} {{\n  return unit;\n}}\n\nfn probe() -> result: unit pure {{\n  need(i: 1_u64, x: {x}_u64);\n  return unit;\n}}\n"
         )
     };
+    let entry = |limit: u64| {
+        format!(
+            "{ROWS}fn below(x: u64) -> result: unit pure contract {{\n  requires x <= {limit}_u64;\n}} {{\n  return unit;\n}}\n\nfn probe(x: u64) -> result: unit pure contract {{\n  requires x <= rows[1_u64].small;\n}} {{\n  below(x: x);\n  return unit;\n}}\n"
+        )
+    };
     let mut wrong = Vec::new();
     for (name, items, valid) in [
         ("a goal of the one element", call(4), true),
         ("more than the one element", call(5), false),
+        ("a fact of the one element", entry(4), true),
+        ("less than the one element", entry(3), false),
     ] {
         let (accepted, said) = module_verdict_of(READONLY_ROW, &items);
         if accepted != valid || !said.contains(&format!("[Decided {{ accepted: {valid} }}]")) {

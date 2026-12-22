@@ -129,6 +129,9 @@ it, and `ent2-pos-indexed-aggregate-goal-datum` and `rel1-pos-requirement-bool-`
 All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-postcondition` and
 `rel3-neg-no-later-postcondition-after-a-generic-route`, reach REL-6 only by the active refusal of their form and wait.
 
+#1669 gives a read below a page selector its value, and `ent2-pos-placement-page-writable-field` moved into `t3.jsonl`
+(run 51178228769).
+
 ### 4.1 Cases of the manifest (30)
 
 | Case | Class | Target | Reached by |
@@ -164,7 +167,7 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (91)
+### 4.2 New cases (90)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -174,7 +177,6 @@ All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-
 | `eff5-pos-ordinary-element-selector-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `ent2-pos-counted-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
 | `ent2-pos-placement-entries-writable-payload-field` | `new-case` | accept | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write, so `cell^.value +defined 254_u8` is not derived; waits for C4 |
-| `ent2-pos-placement-page-writable-field` | `new-case` | accept | rejected at [OP-2] as the active checker rejects it: `probe` keeps the active verdict because the state forms no value of a read below a page selector, so its requirement over `cells^.pages[0_u64].len` is no fact; waits for that read's value (C4) |
 | `ent2-pos-writable-field-below-subscript-endpoint` | `new-case` | accept | rejected at [ENT-2]'s counted endpoint (`InvalidCountedEndpoint`), which the front end applies under the draft's rules too; waits for the draft's front end to drop it [STATE-5] |
 | `ent5-neg-element-array-replacement-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-consumed-owner-reset` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |

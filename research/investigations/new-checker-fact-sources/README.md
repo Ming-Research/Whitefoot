@@ -105,11 +105,12 @@ another constant subscript, as STATE-5 states and decision
 The new checker now answers the subscripts a function's own requirements read,
 each in the entry state after the earlier requirements, and that line is in the
 ledger with those whose target is REL-6 at a relation's subscript (item 1656).
-A function whose postcondition, loop header invariant, local invariant or
-certificate step reads a subscript still keeps the active verdict, since the
-walk forms no goal for that bound; item 1669 is to answer them.
-So does one whose requirement reads through a page selector, of which the
-state forms no value (`ReadStep::Pages` in `state/point.rs`).
+It also answers those a loop header invariant reads, at each input of the
+header before the invariant, those a local invariant reads, at its point, and
+those a certificate's comparison step reads, with the certificate, and a read
+through a page selector has a value (item 1669). A function whose
+postcondition reads a subscript still keeps the active verdict, since the walk
+forms no goal for that bound.
 
 ## Cause H: variants and routed bounds through joins (item 1654)
 

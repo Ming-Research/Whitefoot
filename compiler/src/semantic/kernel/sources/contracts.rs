@@ -651,7 +651,7 @@ pub(crate) fn call_requirement(
         Ok(goal) => goal,
         Err(unsupported) => return Ok(Err(unsupported)),
     };
-    let drafts = requirement_reads(walk, state, binder, contract, site.as_ref())?;
+    let drafts = called_reads(walk, state, binder, contract, site.as_ref())?;
     Ok(Ok(Formed {
         kind: RecordKind::CallRequirement,
         goal: Goal::relation(goal),
@@ -665,7 +665,7 @@ pub(crate) fn call_requirement(
 /// [REL-4] each subscript a callee's requirement reads lies below the length
 /// of what it subscripts, where the call owes the requirement. A subscript
 /// whose bound has no value is listed as unformed.
-fn requirement_reads(
+fn called_reads(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     binder: &Binder<'_>,

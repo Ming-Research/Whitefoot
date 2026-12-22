@@ -1939,7 +1939,7 @@ fn a_record_no_instruction_guards_is_listed_as_unsupported() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Unanswered | Slot::Other => false,
+            Slot::Inputs(_) | Slot::Certified | Slot::Unanswered | Slot::Other => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }
