@@ -3,7 +3,7 @@
 Item 796 put the new checker's answers behind the draft's rules: under
 `RuleSet::Draft` a function whose records the new checker answers takes its
 verdict from them (`compiler/src/semantic/check/draft_acceptance.rs`). The
-ledger entries below, 84 at first and 28 now, then missed their target in the ledger test
+ledger entries below, 84 at first and 22 now, then missed their target in the ledger test
 (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`),
 each because the new checker does not derive a fact the active checker gives;
 none because it accepts what its target rejects. The owner chose to merge #796
@@ -89,26 +89,6 @@ Releasing a window with `free_empty` whose length is not proved zero: the new ch
 | --- | --- | --- | --- |
 | `op14-neg-free-empty-nonempty-window` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a call or a write left in storage == 0_u64` |
 | `prov6-neg-an-empty-run-release-needs-a-proof` | `t5.jsonl` | Reject("OP-14") | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == 0_u64` |
-
-### A boolean's origin (5)
-
-A boolean's origin: a `Bool` a comparison or a `bor` computed, passed to a requirement that names it, is not related to the comparison it holds, so `requires value;` or a disjunctive requirement is not derived.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-| `ent4-pos-origin-affine-child` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `bnot(a part of a value the program computes == 0_u32)` |
-| `ent4-pos-origin-boolean` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `a part of a value the program computes == 0_u32` |
-| `ent4-pos-origin-nested` | `t1.jsonl` | Accept | reject [REL-6] UndischargedRelation: `band(a part of a value the program computes == 0_u32, a relation that always holds)` |
-| `fn8-pos-disjunctive-guard-through-exact-alias` | `t3.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `bor(i < a value a parameter held at entry, i == 0_u64)` |
-| `fn8-pos-opaque-guard-survives-holder-rebinding` | `t3.jsonl` | Accept | reject [REL-6] UndischargedRelation: `bor(a^ == 1_u64, a^ == 3_u64)` |
-
-### A value equality over a struct (1)
-
-A value equality over a struct [OP-16]: the requirement `left == right` over two struct parameters is not derived from the caller's equal arguments.
-
-| Case | Ledger file | Target | Under the draft's rules now |
-| --- | --- | --- | --- |
-| `op16-pos-requires-struct` | `t5.jsonl` | Run(0) | reject [REL-6] UndischargedRelation: `a value a parameter held at entry == a value a parameter held at entry` |
 
 ### A variant or payload fact across a join or a routed result (8)
 

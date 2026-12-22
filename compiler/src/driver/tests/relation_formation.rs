@@ -1078,6 +1078,22 @@ fn a_negative_literal_denotes_its_value() {
     assert_eq!(formed("x <= -1_i64"), formed("x < 0_i64"));
 }
 
+/// [REL-2] equal terms are merged into one exact coefficient with no bound on
+/// its size: each product below is `(2^63 - 1)^2 * x`, which `i128` holds, and
+/// their sum `3 * (2^63 - 1)^2 * x` is beyond it.
+#[test]
+fn a_merged_coefficient_beyond_i128_is_formed() {
+    let term = "(x * 9223372036854775807_i64) * 9223372036854775807_i64";
+    let record = record_in(
+        &contract("x: i64, y: i64", &format!("  requires {term} + {term} + {term} <= y;\n")),
+        "<= y",
+    );
+    let Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom)))) = &record.new else {
+        panic!("one comparison: {:?}", record.new);
+    };
+    assert_eq!(atom.terms().len(), 2, "{atom:?}");
+}
+
 /// [OP-16] a Bool formed as a relation, such as a `define` of a comparison,
 /// equals a Bool value where both hold or neither does, and `!=` is the
 /// complement of that.
