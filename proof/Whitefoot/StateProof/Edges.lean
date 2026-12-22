@@ -680,7 +680,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
         | none => rfl
         | some offs =>
           rw [ho] at H
-          unfold offsetParts
+          simp only [offsetParts]
           congr 1
           exact flatMap_same _ fun i hi => index _ (partsApart_mono H fun _ hx =>
             List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hx⟩)))
@@ -785,11 +785,14 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
     have hv : (projectRange t es).at? [i] = (projectRange s es).at? [i] := by
       apply projectRange_put_apart hw es i []
       intro q hq
-      refine partApart_overlaps (part := { path := [] ++ [i], value := (projectRange s es).at? [i],
-        typed := ((projectRange s es).at? [i]).all fun x => typedHeld σ (.owned x) el }) (H _ ?_ _ ?_) rfl
+      let elt : ObservedPart :=
+        { path := [] ++ [i]
+          value := (projectRange s es).at? [i]
+          typed := ((projectRange s es).at? [i]).all fun x => typedHeld σ (.owned x) el }
+      refine partApart_overlaps (part := elt) (H elt ?_ _ ?_) rfl
       · simp only [observePath, he, ↓reduceIte]
         exact List.mem_map.2 ⟨i, hi, rfl⟩
-      · simp only [physicalObservation, List.nil_append, hq, Option.map_some]
+      · simp only [elt, physicalObservation, List.nil_append, hq, Option.map_some]
     simp only [hv]
   | cons step rest =>
     have index : ∀ i, (∀ part ∈ observePath σ idx (.index i :: rest) [] ty (some (projectRange s es)) true, ∀ z,
@@ -857,7 +860,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       | none => rfl
       | some offs =>
         rw [ho] at H
-        unfold offsetParts
+        simp only [offsetParts]
         congr 1
         exact flatMap_same _ fun i hi => index _ fun part hm =>
           H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))
@@ -1134,7 +1137,7 @@ theorem formal?_eq (st : State σ) (r : String) :
   unfold State.formal?
   cases st.known with
   | nil => simp
-  | cons k ks => simp
+  | cons k ks => cases st.names.any (·.2 == r) <;> rfl
 
 theorem formal?_parts {st : State σ} (hw : st.WellFormed = true) {r : String} {d : FormalReads}
     (h : st.formal? r = some d) : st.isVer (entryVerName r) = true ∧ st.isVal d.capture = true := by
@@ -1831,9 +1834,9 @@ theorem valuesFor_unasked (st : State σ) (xs : List String) (ev : String → Op
           fun g => ⟨hm.requests, hm.inputs, hm.deref, hm.entryDeref⟩
         split
         · split
-          · have hs := mapSelections_unasked (st := s.readInto (s.readKey ver []) r []) (hm' _)
-            refine ⟨?_, (hs _ _ _ _ _ _).2⟩
-            rw [(hs _ _ _ _ _ _).1]
+          · have hs := fun g => mapSelections_unasked (st := s.readInto (s.readKey ver []) r []) (hm' g)
+            refine ⟨?_, (hs _ _ _ _ _ _ _).2⟩
+            rw [(hs _ _ _ _ _ _ _).1]
             exact hf'
           · exact ⟨hf', hm' _⟩
         · rw [mapAlternatives_unasked (hm' _)]
@@ -1862,10 +1865,12 @@ theorem binder_covers (hvf : ValuesForCovered) (laws : StateLaws σ) {st : State
     · exact AddsFacts.addFact _ _ _ _ _ _ rfl
     · exact AddsFacts.refl _
   have hcovT : CoversUnder σ (st.valuesFor [x, upper] (fun _ => none) (some [])).1 a' v := by
+    generalize st.valuesFor [x, upper] (fun _ => none) (some []) = T at hcov hun ⊢
+    obtain ⟨t, m⟩ := T
     refine (hcov ?_).1
     intro y h hl
     unfold ReadMap.batch at hl
-    rw [hun.inputs] at hl
+    rw [show m.inputs = [] from hun.inputs] at hl
     cases hl
   refine hadd.covers hcovT fun f hm hall hsrc => ⟨fun _ => ?_, fun ht => by rw [hsrc] at ht; cases ht⟩
   rw [← frameOf_of_nodes v hadd.nodes]
