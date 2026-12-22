@@ -846,7 +846,7 @@ def HeaderSummariesAgree : Prop :=
 /-- STATE-5's counted binder: a valuation under which the header's versions
 and summaries cover an arrival extends, by the binder's value there and the
 endpoints' reads, to one under which the state with the binder and its
-endpoint facts covers it. -/
+endpoint facts covers it. Proved in `StateProof/Header/Binder.lean`. -/
 def HeaderBinderCovered : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
     (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation),

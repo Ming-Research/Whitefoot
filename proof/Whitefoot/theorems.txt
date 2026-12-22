@@ -164,8 +164,10 @@ HeaderOverlayObserved L8 open
 # HeaderOverlayObserved (`headerIterationsKept_of`), once both are proved
 HeaderIterationsKept L8 open
 HeaderSummariesAgree L8 proved headerSummariesAgree
-HeaderBinderCovered L8 open
 HeaderInvariantsCovered L8 open
+
+# #1745 StateProof/Header/Binder.lean
+HeaderBinderCovered L8 proved headerBinderCovered
 
 # #1211 StateProof/Described.lean: a symbolic code that describes the machine covers
 # every ready strand of every execution, where a step stays covered
