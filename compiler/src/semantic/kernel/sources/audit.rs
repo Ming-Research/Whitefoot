@@ -112,7 +112,17 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         if !DRAFT_ONLY_KINDS.contains(&drafted.kind) {
             audit.defects.push(format!("a {:?} goal is listed as draft-only", drafted.kind));
         }
-        check_claim(state, &drafted.answer.goal.claim, &mut audit.defects);
+        // The goal of a requirement's ranges is the one clause that states
+        // ranges alone [REL-4].
+        match (drafted.kind, &drafted.answer.goal.claim) {
+            (DraftKind::RangeEndpoints, Claim::Clause { clause, at, .. }) => {
+                check_read(state, *at, &mut audit.defects);
+                if !clause.conclusions.is_empty() || clause.endpoints.is_empty() {
+                    audit.defects.push("a goal of a requirement's ranges states other than their reads".to_owned());
+                }
+            }
+            (_, claim) => check_claim(state, claim, &mut audit.defects),
+        }
     }
     audit.draft_only = sources.draft_only.len();
     audit.carried = sources
@@ -200,11 +210,16 @@ fn check_claim(state: &State<'_>, claim: &Claim, defects: &mut Vec<String>) {
 }
 
 fn check_clause(state: &State<'_>, clause: &RangeClause<Read>, at: Point, defects: &mut Vec<String>) {
-    if !state.reachable(at.block) {
-        defects.push(format!("a range clause is read at block {}, which is not reached", at.block.0));
-    }
+    check_read(state, at, defects);
     if clause.conclusions.is_empty() {
         defects.push("a range clause concludes nothing".to_owned());
+    }
+}
+
+/// A range clause is read where the walk arrives.
+fn check_read(state: &State<'_>, at: Point, defects: &mut Vec<String>) {
+    if !state.reachable(at.block) {
+        defects.push(format!("a range clause is read at block {}, which is not reached", at.block.0));
     }
 }
 
