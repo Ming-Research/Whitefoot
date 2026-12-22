@@ -2,8 +2,8 @@
 //! reads [CONST-2]: a measure read is the constant its cell fixes; a formed
 //! range's length is its upper endpoint less its lower, once both its
 //! formation records are proved, and an entries view's is its key set's; a
-//! read of a named integer constant lies between the least and greatest
-//! integer the constant holds at the read's path.
+//! read of a named constant lies between the least and greatest integer the
+//! constant holds at the read's path.
 
 use super::Walk;
 use super::super::derive::Outcome;
@@ -15,8 +15,8 @@ use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::ValueId;
-use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure};
-use crate::semantic::model::{CheckedConstant, CheckedMeasure, CheckedType, CheckedValue};
+use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
+use crate::semantic::model::{CheckedConst, CheckedConstant, CheckedMeasure, CheckedType, CheckedValue};
 
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Option<Fact> {
     relation(&sum(left, 0), written, &sum(right, constant)).map(Fact::Relation)
@@ -55,7 +55,8 @@ pub(crate) fn read(
 
 /// [CONST-2] a read of a named constant at `steps` lies between the least
 /// and greatest integer the constant holds there: each subscript selects
-/// any element.
+/// any element, and each field step the field it names, a field named as a
+/// measure word included [TYPE-5].
 fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) -> Vec<Fact> {
     let mut held = vec![&constant.value];
     for step in steps {
@@ -65,6 +66,13 @@ fn constant_facts(constant: &CheckedConstant, steps: &[IrStep], value: ValueId) 
                 .flat_map(|value| match value {
                     CheckedValue::Array { elements, .. } => elements.iter().collect(),
                     _ => Vec::new(),
+                })
+                .collect(),
+            IrStep::Field(ordinal) => held
+                .into_iter()
+                .filter_map(|value| match value {
+                    CheckedValue::Struct { fields, .. } => fields.get(*ordinal as usize),
+                    _ => None,
                 })
                 .collect(),
             _ => return Vec::new(),
@@ -112,10 +120,16 @@ fn measure_facts(
     let Some(ty) = state.path_type(root, &path)? else {
         return Ok(Vec::new());
     };
-    Ok(fixed_measure(ty, measure)
-        .and_then(|constant| holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)))
-        .into_iter()
-        .collect())
+    let fact = match fixed_measure_const(ty, measure) {
+        Some(CheckedConst::Value(constant)) => holds(&[(value, 1)], Written::Equal, &[], i128::from(constant)),
+        // At the symbolic instance the argument may name const generics.
+        Some(argument) => {
+            let fixed = state.const_argument(argument)?;
+            holds(&[(value, 1)], Written::Equal, &[(fixed, 1)], 0)
+        }
+        None => None,
+    };
+    Ok(fact.into_iter().collect())
 }
 
 /// The length of a reference formed at `point` into `result`, a value of the

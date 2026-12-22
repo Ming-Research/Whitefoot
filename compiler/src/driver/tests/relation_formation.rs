@@ -800,7 +800,7 @@ fn a_derived_const_argument_forms_its_value() {
             atom.constant() == -50
                 && matches!(
                     atom.terms(),
-                    [(read, 1)] if matches!(read.root, Root::ConstGeneric(_))
+                    [(read, 1)] if matches!(read.root, Root::ConstGeneric(..))
                 )
         }),
         "the instance at n = m * 2 forms m - 50 <= 0: {atoms:?}; the check: {outcome}"

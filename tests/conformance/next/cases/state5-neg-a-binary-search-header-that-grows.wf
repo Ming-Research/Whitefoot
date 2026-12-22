@@ -1,0 +1,27 @@
+fn lower_bound(keys: &[u64], target: u64) -> found: u64 reads(keys) contract {
+  ensures found <= keys^.len;
+} {
+  let low = 0_u64;
+  let high = keys^.len;
+  loop (
+    invariant ordered: low <= high,
+    invariant bounded: high <= keys^.len
+  ) {
+    let open = low < high;
+    if open {
+      let span = high - low;
+      let half = span / 2_u64;
+      let mid = low + half;
+      let key = keys^[mid];
+      let below = key < target;
+      if below {
+        set low = mid + 1_u64;
+      } else {
+        set high = target;
+      }
+    } else {
+      break;
+    }
+  }
+  return low;
+}
