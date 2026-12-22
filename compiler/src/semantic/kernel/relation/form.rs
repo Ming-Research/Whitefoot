@@ -228,11 +228,11 @@ pub(crate) fn form_with_text(
 
 /// One value a named certificate step writes [PRF-2]: an affine integer
 /// sum at its integer type, or a non-integer value read through its
-/// projections.
+/// projections, with the atom that writes it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Operand {
     Integer(Linear<Read>, CheckedType),
-    Place(Read, CheckedType),
+    Place(Read, CheckedType, NodePath),
 }
 
 /// A named step owes its arguments' reads at the step, even where the
@@ -241,6 +241,18 @@ pub(crate) enum Operand {
 pub(crate) struct Arguments {
     pub(crate) values: Vec<Operand>,
     pub(crate) checks: Vec<ReadCheck<Read>>,
+}
+
+impl Arguments {
+    /// The atom of the first value from position `first` on that is no
+    /// integer, `first` being that of the value written for a range fact's
+    /// first bound variable, which is an integer [REL-3].
+    pub(crate) fn non_integer(&self, first: usize) -> Option<&NodePath> {
+        self.values.iter().skip(first).find_map(|value| match value {
+            Operand::Place(_, _, node) => Some(node),
+            Operand::Integer(..) => None,
+        })
+    }
 }
 
 /// Forms the values `atoms` of a named certificate step, in order, each as
@@ -464,7 +476,7 @@ impl<'env> Former<'env> {
     fn written_value(&mut self, node: NodeId) -> Formation<Operand> {
         match self.atom(node)? {
             Value::Integer(sum, ty) => Ok(Operand::Integer(sum.linear(), ty)),
-            Value::Place(read, ty) => Ok(Operand::Place(read, ty)),
+            Value::Place(read, ty) => Ok(Operand::Place(read, ty, self.tree().path(node)?.clone())),
             // A truth value is no value a step writes [REL-2].
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
         }

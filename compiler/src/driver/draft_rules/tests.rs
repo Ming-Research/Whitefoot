@@ -1018,22 +1018,6 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
     }
 }
 
-/// [PRF-1, REL-3, FN-2] a step that writes a value of type `Bool` in the
-/// place of a fact's integer variable is wrong as written, whatever the type
-/// argument: no concrete instance makes it inactive for the written body.
-#[test]
-fn draft_rules_reject_a_step_that_no_type_argument_makes_right() {
-    let source = |argument: &str| {
-        format!(
-            "fn probe<T: copy>(value: T, flag: Bool, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{\n  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;\n}} {{\n  invariant enough: 5_u64 <= count {{\n    use within(0_u64);{argument}\n  }}\n  return unit;\n}}\n\nfn caller(flag: Bool, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{\n  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;\n}} {{\n  probe::<Bool>(value: flag, flag: flag, words: words, count: count);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
-        )
-    };
-    assert_accepted(&source(""), RuleSet::Draft);
-    let source = source("\n    use within(flag);");
-    let (failure, cited) = rejected(&source, RuleSet::Draft);
-    assert!(cited.contains("flag"), "{cited}: {failure}");
-}
-
 /// [REL-3, REL-4, MSR-3, REL-6] the subscript of an entry read is proved at
 /// each exit that selects the clause, against the entry length: a guard
 /// tested after the append bounds the subscript by the longer length alone,

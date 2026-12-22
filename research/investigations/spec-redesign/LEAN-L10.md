@@ -154,6 +154,11 @@ REL-3's type sites; the lookup reads none of them.
   `inv1-neg-loop-range-invariant-name-before-loop` reads the same: the
   failure "rejects at the step [PRF-2], before any judgment of the
   certificate".
+- **A value for a bound variable is an integer.** REL-3 makes a range
+  clause's bound variable an integer, so a named step that writes a value of
+  another type for one fails formation [REL-5], once its name is found at the
+  right count of values (`boundValueFailure`). The first value of a fact
+  found by type stands for its binder and may have any type.
 - **A repeated step compares written terms.** Two steps repeat when DER-1's
   writing of their comparisons, or of their instances' comparisons, is the
   same term once formed (`Term.norm`), compared structurally: `x <= y` and

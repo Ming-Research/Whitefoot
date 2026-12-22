@@ -228,8 +228,8 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
                 name: "low".to_owned(),
                 arguments: Ok(Arguments {
                     values: vec![
-                        Operand::Place(value, ty),
-                        Operand::Place(index.clone(), CheckedType::Integer(IntegerType::U64)),
+                        Operand::Place(value, ty, NodePath { components: vec![9, 0] }),
+                        Operand::Integer(Linear::term(index.clone()), CheckedType::Integer(IntegerType::U64)),
                     ],
                     checks: Vec::new(),
                 }),
@@ -384,7 +384,7 @@ fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
         spelling: spelling.to_owned(),
         premise: Premise::Named(Named {
             name: "small".to_owned(),
-            arguments: Ok(Arguments { values: vec![Operand::Place(value, ty)], checks }),
+            arguments: Ok(Arguments { values: vec![Operand::Place(value, ty, NodePath { components: vec![9, 0] })], checks }),
             lexical: None,
             by_type,
         }),
@@ -703,8 +703,8 @@ fn last_step(fixture: &Fixture, concrete: bool) -> (Premise, Outcome) {
 /// instances, its last step inactive at `Bool`. The first step states the
 /// same fact and is needed, so the fact is active there. Read as the written
 /// body's, the last step is no inactive one, its values forming where `forms`
-/// says so; the verdict on the certificate read so is returned.
-fn inactive_by_its_value(argument: &str, forms: bool) -> Outcome {
+/// says so, and it fails formation.
+fn inactive_by_its_value(argument: &str, forms: bool) {
     let items = written_value(argument);
     let integer = fixture_of(&items, "probe", |form| {
         form.function.parameters[0].ty == CheckedType::Integer(IntegerType::U64)
@@ -724,13 +724,12 @@ fn inactive_by_its_value(argument: &str, forms: bool) -> Outcome {
         panic!("the fact is formed and the step is read: {step:?}");
     };
     assert_eq!(arguments.is_ok(), forms, "{arguments:?}");
-    outcome
+    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
 }
 
 /// [PRF-1, REL-3] a named step is inactive at `Bool` where it writes a value
 /// of the type parameter in the place of its fact's bound variable, which is
-/// an integer. Only the step tells this: where it is stated, its instance is
-/// of a fact the state holds, and the certificate holds as well.
+/// an integer [REL-3].
 #[test]
 fn a_step_writing_no_integer_for_a_bound_variable_states_nothing() {
     inactive_by_its_value("ranks^[0_u64]", true);
@@ -740,8 +739,32 @@ fn a_step_writing_no_integer_for_a_bound_variable_states_nothing() {
 /// subscripted by a value of the type parameter, which does not form there.
 #[test]
 fn a_step_whose_written_value_does_not_form_at_an_instance_states_nothing() {
-    let outcome = inactive_by_its_value("words^[ranks^[0_u64]]", false);
-    assert_eq!(prf1(&outcome).condition, Condition::Formation, "{outcome:?}");
+    inactive_by_its_value("words^[ranks^[0_u64]]", false);
+}
+
+/// [PRF-1, REL-3, FN-2] a named step that writes a value of type `Bool` in
+/// the place of its fact's bound variable fails formation, at that value, in
+/// a generic function's written body as in a nongeneric function: no type
+/// argument makes it right, so it is not inactive there. The active checker
+/// refuses each source too, after the certificate is recorded.
+#[test]
+fn a_written_truth_value_for_a_bound_variable_rejects() {
+    for generics in ["<T: copy>", ""] {
+        let parameter = if generics.is_empty() { "" } else { "value: T, " };
+        let source = |argument: &str| {
+            format!(
+                "fn probe{generics}({parameter}flag: Bool, words: &Array<u64, 1>, count: u64) -> result: unit pure contract {{\n  requires forall within(q in 0_u64..1_u64): 5_u64 <= words^[q], words^[q] <= count;\n}} {{\n  invariant enough: 5_u64 <= count {{\n    use within(0_u64);\n    use within({argument});\n  }}\n  return unit;\n}}\n{}",
+                super::MAIN
+            )
+        };
+        assert_eq!(super::step_formation(&source("0_u64"), "enough", 2), None);
+        let outcome = super::step_formation(&source("flag"), "enough", 2).expect("the step does not form");
+        let payload = prf1(&outcome);
+        assert_eq!(payload.condition, Condition::Formation, "{outcome:?}");
+        assert_eq!(payload.step.as_deref(), Some("use within(flag);"));
+        let step = super::step_formation(&source("flag, 0_u64"), "enough", 2).expect("two values for one variable");
+        assert!(matches!(step, Outcome::Rejected(Rejection::Prf2(_))), "{step:?}");
+    }
 }
 
 /// [PRF-1] a nongeneric function's comparison of two `Bool` values rejects:

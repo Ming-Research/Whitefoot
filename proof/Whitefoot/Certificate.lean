@@ -295,6 +295,15 @@ def certScaledFails (sc : Scope σ) (i : Nat) (m : String) (op : Cmp) (a b : Ter
     | none =>
       if op == Cmp.ne || !integerSides sc a b then [PrfRejection.atStep i (.scaledComparison op)] else [])
 
+/-- The formation failure of a named step whose name was found and which
+writes as many values as its instance takes: the first value written for a
+bound variable that is no integer. A bound variable is an integer [REL-3],
+and the first value of a fact found by type stands for its binder. -/
+def boundValueFailure (sc : Scope σ) (name : String) (args : List Term) : Option Failure :=
+  let values := if (lexicalLookup sc name).isSome then args else args.drop 1
+  if values.all fun t => (typeOf σ (sc.ctx.rootTy .localInvariant []) t).any σ.isInteger then none
+  else some (fail .localInvariant 1 "a value written for a bound variable that is no integer")
+
 -- spec PRF-1 5dd46bff47c13006
 -- spec PRF-1 cdb18b89d119050d
 -- spec PRF-1 716bbbdba59ddb7a
@@ -309,7 +318,7 @@ failure of an earlier stage comes first [DIAG-4], and within one stage they
 come in source order, as PRF-1 orders formation and multiplicity: the
 multiplicity, written first, before its comparison. A named step forms each
 written value, and then its name is found and its instance stated by PRF-2's
-lookups (`lookupNamed`). A formation failure keeps REL-5's stage. -/
+lookups (`lookupNamed`), whose values for bound variables are integers. A formation failure keeps REL-5's stage. -/
 def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Except PrfRejection FormedStep
   | .cmp op a b =>
     match relFailure σ sc.ctx .localInvariant [] (.cmp op a b) with
@@ -327,7 +336,10 @@ def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Exc
     | none =>
       match lookupNamed C sc name args with
       | .error nf => .error { rule := "PRF-2", node := .step i, condition := .named nf, stage := nf.stage }
-      | .ok s => .ok (.of i s)
+      | .ok s =>
+        match boundValueFailure sc name args with
+        | some e => .error (.atStep i (.formation e) e.stage)
+        | none => .ok (.of i s)
 
 -- spec PRF-1 ae736e85554c87af
 -- spec PRF-1 ff4e81a734c899b8

@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{Arguments, FormationFailure, Formed, Operand, Read, WrittenComparison};
+use super::super::relation::{Arguments, FormationFailure, Formed, Read, WrittenComparison};
 use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
@@ -194,9 +194,7 @@ fn inactive(premise: &WrittenPremise, lookups: &dyn Lookups) -> bool {
         WrittenPremise::Comparison { formed, .. } => matches!(formed, Err(FormationFailure::Refused { .. })),
         WrittenPremise::Named { arguments, lexical, .. } => {
             let unfit = match arguments {
-                Ok(arguments) => {
-                    lexical.is_some() && arguments.values.iter().any(|value| matches!(value, Operand::Place(..)))
-                }
+                Ok(arguments) => arguments.non_integer(usize::from(lexical.is_none())).is_some(),
                 Err(failure) => matches!(failure, FormationFailure::Refused { .. }),
             };
             unfit

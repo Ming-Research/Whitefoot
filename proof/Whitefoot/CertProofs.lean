@@ -393,9 +393,12 @@ theorem cert_formStep_some_scaled {C : CertSetting σ D} {sc : Scope σ} {i : Na
       cases hl : lookupNamed C sc name args with
       | error nf => simp [formStep, hfs, hl] at h
       | ok s' =>
-        simp only [formStep, hfs, hl] at h
-        cases h
-        simp [FormedStep.of] at hs
+        cases hb : boundValueFailure sc name args with
+        | some e' => simp [formStep, hfs, hl, hb] at h
+        | none =>
+          simp only [formStep, hfs, hl, hb] at h
+          cases h
+          simp [FormedStep.of] at hs
   | scaled m' op a b =>
     obtain ⟨hs', -⟩ := cert_scaled_ok h
     subst hs'
@@ -618,7 +621,14 @@ theorem cert_formStep_error_cond {C : CertSetting σ D} {sc : Scope σ} {i : Nat
         cases h
         intro hc
         cases hc
-      | ok s => simp [formStep, hfs, hl] at h
+      | ok s =>
+        cases hb : boundValueFailure sc name args with
+        | none => simp [formStep, hfs, hl, hb] at h
+        | some e =>
+          simp only [formStep, hfs, hl, hb] at h
+          cases h
+          intro hc
+          cases hc
   | scaled m op a b =>
     rw [cert_formStep_scaled] at h
     cases hf : firstOfEarliestStage PrfRejection.stage (certScaledFails sc i m op a b) with

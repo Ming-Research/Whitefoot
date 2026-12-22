@@ -649,7 +649,7 @@ fn named(
     let mut written = Vec::with_capacity(values.len());
     for operand in values {
         let value = match operand {
-            Operand::Place(read, _) => state.value_of(point, read)?,
+            Operand::Place(read, _, _) => state.value_of(point, read)?,
             Operand::Integer(linear, CheckedType::Integer(ty)) if linear.terms.is_empty() => match linear.constant.small() {
                 Some(constant) => state.constant(*ty, constant)?,
                 None => None,
@@ -1093,6 +1093,15 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
                 takes,
             },
         ));
+    }
+    // The values after a type invariant's first stand for bound variables,
+    // which are integers [REL-3, REL-5].
+    if let Some(node) = arguments.non_integer(takes - bound) {
+        let refused = FormationFailure::Refused {
+            node: node.clone(),
+            reason: Refusal::NotAnInteger,
+        };
+        formation::<Arguments>(step, Err(&refused))?;
     }
     Ok(Shape::Named { found, lexical, bound: written, arguments })
 }

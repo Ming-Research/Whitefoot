@@ -154,6 +154,18 @@ def isKept : ProofUse → Bool
 #guard atPlace (atInstance namedBeside isKept) == "none"
 #guard atPlace (atInstance { namedBeside with target := rel .lt (v "p") (v "n") } isKept) == "REL-6"
 
+/-- A named range fact at a value of an enum type, for its bound variable. As
+written the step does not form, whatever the instance, and where it is
+inactive the certificate states `j < n` alone. The first value of a fact
+found by type stands for its binder, which need be no integer. -/
+def enumForBound (name : String) (args : List Term) : Case :=
+  { state := termState, target := fitsTarget, steps := [.named name args, jn] }
+#guard failsAt (run (enumForBound "kept" [v "op"])) "PRF-1" (.step 0) "formation"
+#guard failsAt (run (enumForBound "small" [v "values", v "op"])) "PRF-1" (.step 0) "formation"
+#guard failsAt (run (enumForBound "kept" [v "i"])) "PRF-1" (.step 0) "not derived"
+#guard failsAt (run (enumForBound "small" [v "values", v "i"])) "PRF-1" (.step 0) "not derived"
+#guard acceptsWith (atInstance (enumForBound "kept" [v "op"]) isKept) [rel .lt (v "j") (v "n")]
+
 /-! ## A type relation's instance asserts its conclusion where its reads are defined
 
 PRF-2: "The instance asserts each conclusion where its ranges and its
