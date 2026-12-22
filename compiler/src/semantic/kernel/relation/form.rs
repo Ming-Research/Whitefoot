@@ -581,10 +581,11 @@ impl Former<'_> {
     }
 
     /// The relation the form at `node` states as a clause or as a truth
-    /// row's operand: a relation or, where a bare truth value is admitted, a
-    /// `Bool` value.
+    /// row's operand: a relation, a row's truth result or, where a bare truth
+    /// value is admitted, a read of a `Bool` value.
     fn stated(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
-        if matches!(value, Value::Place(_, CheckedType::Bool)) && !self.env.admits_bare_truth() {
+        let bare = matches!(&value, Value::Place(read, CheckedType::Bool) if !matches!(read.root, Root::Apply(_)));
+        if bare && !self.env.admits_bare_truth() {
             return Err(Failure::refused(node, Refusal::BareTruth));
         }
         self.truth(node, value)

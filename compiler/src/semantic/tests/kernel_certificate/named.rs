@@ -593,8 +593,8 @@ fn instance(call: &str, ty: CheckedType) -> Fixture {
     fixture_of(&generic(call), "probe", |form| form.function.parameters[0].ty == ty)
 }
 
-const INTEGER: &str = "probe::<u64, 5_u64>(value: 7_u64, count: 9_u64);";
-const TRUTH: &str = "probe::<Bool, 0_u64>(value: flag, count: 9_u64);";
+const INTEGER: &str = "probe::<u64, 5>(value: 7_u64, count: 9_u64);";
+const TRUTH: &str = "probe::<Bool, 0>(value: flag, count: 9_u64);";
 
 /// [PRF-1, PRF-2, REL-3] at an integer type the named step states the
 /// requirement's instance, which the target needs. At `Bool` the requirement
@@ -608,7 +608,7 @@ fn a_step_naming_an_inactive_instance_states_nothing() {
     let (without, _) = integer.judge("enough", Vec::clear);
     assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
     assert_eq!(instance(TRUTH, CheckedType::Bool).walked().1, [Outcome::Holds]);
-    let unmet = TRUTH.replace("0_u64>", "5_u64>");
+    let unmet = TRUTH.replace("0>", "5>");
     let outcomes = instance(&unmet, CheckedType::Bool).walked().1;
     assert!(matches!(outcomes.as_slice(), [Outcome::TargetNotDerived(_)]), "{outcomes:?}");
 }
@@ -623,16 +623,16 @@ fn with_refused_comparison(fixture: &Fixture, concrete: bool) -> Outcome {
     let mut written = fixture.kept.contracts.certificate(function, &node).expect("a certificate").clone();
     assert!(written.concrete, "a concrete instance of a generic function");
     written.concrete = concrete;
-    let refused = NodePath { components: vec![8, 1] };
+    let refused = FormationFailure::Refused {
+        node: NodePath { components: vec![8, 1] },
+        reason: Refusal::NotAnInteger,
+    };
     written.steps.insert(0, WrittenStep {
         node: NodePath { components: vec![8] },
         spelling: "use (value <= value);".to_owned(),
         premise: WrittenPremise::Comparison {
-            formed: Err(FormationFailure::Refused {
-                node: refused,
-                reason: Refusal::NotAnInteger,
-            }),
-            shape: None,
+            formed: Err(refused.clone()),
+            shape: Err(refused),
         },
         multiplicity: None,
     });

@@ -168,6 +168,24 @@ active [OP-4] rejection at the same site (`ent2-neg-requirement-names-append-slo
 `ent2-neg-requirement-place-offset-through-definition-unbounded`, and `-readonly-field-unbounded-subscript`, a
 module-form case the probe did not read, by the same kind); the three `ent5-neg-grow-*` cases keep RANGE-3 (C6).
 
+### A bare `Bool` in a contract
+
+REL-2 admits a truth value in a relation only as the operand of a variant atom, and #1715 made the draft's rules
+refuse a bare one at REL-5. The six `ent4-*` entries of `t1.jsonl` and `pre1-pos-prelude-enums` of `t8.jsonl` have that
+target. Each of the lines below is one of those cases with `is True` written, and keeps its point and its former
+verdict. The active grammar has no `is` in these clauses, so the draft front end reaches them at the switch (C13,
+#480); the last line belongs in `t8.jsonl`.
+
+```jsonl
+{"id": "ent4-neg-origin-join-is-true", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-1", "OP-17", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-neg-origin-join with its bare `Bool` written with `is True` [REL-1, REL-2]. One reaching input writes the place the saved comparison read, so after the join a bound on its present value does not prove the saved truth value."}
+{"id": "ent4-neg-origin-refuted-is-true", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-1", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-neg-origin-refuted with its bare `Bool` written with `is True` [REL-1, REL-2]. The branch gives the negation of the saved comparison, so the requirement that it is True is refuted."}
+{"id": "ent4-neg-origin-write-is-true", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-1", "OP-17", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-neg-origin-write with its bare `Bool` written with `is True` [REL-1, REL-2]. The comparison was saved before the write, and what is known of the value after it proves nothing about the saved truth value."}
+{"id": "ent4-pos-origin-affine-child-is-true", "target": {"kind": "accept"}, "rules": ["DER-1", "OP-17", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-pos-origin-affine-child with its bare `Bool` written with `is True` [REL-1, REL-2]. The requirement that a saved comparison is not True follows from the affine bounds of its operands."}
+{"id": "ent4-pos-origin-boolean-is-true", "target": {"kind": "accept"}, "rules": ["DER-1", "STATE-2", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-pos-origin-boolean with its bare `Bool` written with `is True` [REL-1, REL-2]. A stronger bound learned later proves the saved comparison, so the truth value is True."}
+{"id": "ent4-pos-origin-nested-is-true", "target": {"kind": "accept"}, "rules": ["DER-1", "STATE-2", "REL-6", "REL-1", "REL-2"], "class": "new-case", "why": "ent4-pos-origin-nested with its bare `Bool` written with `is True` [REL-1, REL-2]. A copied comparison joined with a true one by `band` is True once the stronger bound is known, and the requirement states its parts through definitions."}
+{"id": "pre1-pos-prelude-enums-is-true", "target": {"kind": "run", "exit": 7}, "rules": ["PRE-1", "REL-1", "REL-2", "REL-6"], "class": "new-case", "why": "pre1-pos-prelude-enums with its bare `Bool` written with `is True` [REL-1, REL-2]: the prelude's enums are used with no declaration in the unit, and the checked sum is the exit status."}
+```
+
 What each block gives: C4 states that a value keeps its facts when it moves ([STATE-3], [STATE-4]) and the
 state's fact sources ([STATE-2], [STATE-5], [STATE-6]); C3 is the one derivation ([DER-1]); C5 is the relation
 language ([REL-2], [REL-4], [REL-6]), which also moves the eight existing rejections whose rule changes to REL-6

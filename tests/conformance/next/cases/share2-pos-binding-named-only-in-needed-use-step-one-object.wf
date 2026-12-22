@@ -11,7 +11,7 @@ fn certify(scale: u64, low: u64, high: u64) -> result: u8 pure waits contract {
   atomic t = &store {
     invariant ordered: bottom <= top {
       use scale times (low <= high);
-      use (0_u64 <= t^.len);
+      use (t^.len <= t^.len);
     }
   }
   return 0_u8;
