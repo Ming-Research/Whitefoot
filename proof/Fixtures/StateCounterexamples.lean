@@ -4316,6 +4316,22 @@ theorem selection_returned (u : ReadUse) (hr : u.root = "arg") (hs : u.selection
   rw [hr]
   rfl
 
+/-- The frame the call returns gives the whole premise: its one clause is
+selected, so all it reads is available. -/
+theorem sources_returned :
+    CallReadSources stSetting (after false) readOnly (v false) (returnAt (capture false)) := by
+  let read := Term.index (deref "arg") (lit 1)
+  intro s tag hm u hu
+  have hm' : (s, tag) ∈ [((.rel (.cmp .eq read (lit 9)) : Stated), (none : Option String))] := hm
+  cases List.mem_singleton.mp hm'
+  have hu' : u ∈ [(⟨[], "arg", read, some false⟩ : ReadUse)] := hu
+  obtain rfl := List.mem_singleton.mp hu'
+  refine ⟨?_, selection_returned _ rfl rfl, fun _ => ?_⟩
+  · intro atEntry hsel r hr _
+    cases hsel
+    exact ⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, _, rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨entryOf "arg" (T.ref (T.arr u64)) (capture false), T.arr u64, _, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 -- The caller has no node named i. The substituted write uses the
 -- argument it evaluated before the call, including for a range.
 def setAtInfo : CallInfo stSetting :=
