@@ -135,6 +135,7 @@ fn run(
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
