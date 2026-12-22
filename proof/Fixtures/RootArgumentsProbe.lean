@@ -1111,7 +1111,8 @@ pure`, and the definition the same `f` with `low`, where `least` and `low` are
 the two records' aliases of `base`. `elabCTerm` keeps the written name of a
 const below zero, which no literal argument holds, so the two headers expand
 to different types of `q` though MOD-15 finds one header. Nothing
-instantiates `f`: at each instance `n + least` leaves `u64` [CONST-1]. -/
+instantiates `f`: each instance is refused, since `least` lies outside `u64`
+[CONST-1]. So `BoundaryConstTypes` speaks of integer types alone, as at `n`. -/
 
 namespace NegativeConst
 
