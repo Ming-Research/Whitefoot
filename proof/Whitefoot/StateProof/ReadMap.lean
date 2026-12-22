@@ -1,12 +1,12 @@
 import Whitefoot.StateProof.Basics
 
 /-!
-# Piece 4 of part L8's proofs: a relation over the names a point reads, rewritten over values (#897)
+# Reads of a clause and of its rewrite over values, step by step
 
-This file will hold the proof of `ReadMapMeans` and `ValuesForCovered`. It reads the lemmas of
-`StateProof/Basics.lean` directly, and may take `TransfersExtend` as the premise of an
-implication. `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces
-of the proofs", says what it proves and what it may take.
+Lemmas toward `ReadMapMeans`: a clause over the names a point reads and its rewrite over values
+have the same meaning. They take a read apart one step at a time and relate what each step reads
+in the source's frame to what it reads in the rewrite's frame, for the referent of a reference,
+a range against its private vector, a root's value, and a read that reads nothing at the source.
 
 ## Observations
 

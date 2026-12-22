@@ -1564,6 +1564,34 @@ case. The two laws are owed by L3 with the other laws above. The element
 condition is owed by whoever supplies `ReadsAvailable` for a frame: a
 range's element place that holds anything holds an owned value.
 
+What the corrections mean for the other pieces:
+
+- `paired`: only a clause that compares values of different kinds changes
+  its value.
+- `element_len` and `int_no_referent`: two more laws for every piece that
+  takes `StateLaws`. L3 owes them, and the composition (#893) claims them.
+- `ReadUse.available`: one more fact for a piece that takes `ReadsAvailable`,
+  `ReadSources` or `CallReadSources`, and one more obligation for whoever
+  supplies them.
+- `ReadUse.selectionAgrees`: one more premise for `ReadMapMeans`, and one
+  more conclusion for `ValuesForCovered` and `CallReadMapAgrees`.
+
+`StateProof/ReadMap.lean` (959 lines) holds lemmas toward `ReadMapMeans`
+that follow a read one step at a time in the source's frame and in the
+rewrite's:
+
+- equal observations of a referent and of the value standing for it give
+  equal observations after a field, payload, subscript or measure step
+  (`ObsRel`, `obs_field` to `obs_deref`);
+- an element of a range reads as the same element of its private vector
+  (`RangeRel`, `range_index`);
+- two reads of one root's value stay alike under each step (`VRel`);
+- a read that reads nothing at the source stays so (`Dead`).
+
+They and the four corrections pass the `proof` check together with item
+902's proof ([run 51040747256](https://github.com/Ming-Research/Whitefoot/actions/runs/51040747256)
+on `0a5562579`).
+
 ### The return read sources (item 902)
 
 `CallReadSources` asked of each referent read of a selected return clause
@@ -2262,7 +2290,8 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 1 | 894 | `Values.lean` | `ValueActsCovered` | `TransfersExtend` |
 | 2 | 895 | `Edges.lean` | `WriteKeepsCovered`, `EdgeActsCovered` | `TransfersExtend`, `ValuesForCovered` |
 | 3 | 896 | `Extend.lean` | `TransfersExtend`, from the formation premises (`Act.formedIn`, `HeaderInfo.formedIn`, `CallInfo.formedIn`, `joinFormed`) and the three naming laws | none |
-| 4 | 897 | `ReadMap.lean` | `ReadMapMeans`, `ValuesForCovered` | `TransfersExtend` |
+| 4a | 1688 | `ReadMap.lean` | `ReadMapMeans` | `TransfersExtend` |
+| 4b | 1689 | `ValuesFor.lean` | `ValuesForCovered`; it starts once item 1681 (9b) has merged, whose lemmas on the shared read map it uses | `TransfersExtend` |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered` |
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
 | 7 | 900 | `Bounds.lean` | `JoinBoundsHold` | `TransfersExtend` |
@@ -2274,6 +2303,11 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 11 | 904 | `Invariant.lean` | `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
 | 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
 | composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above, `UntouchedKeepsCovered` among them |
+
+Piece 4 is proved in two parts, the architect's answer for the owner to
+item 897's question `split-piece-4`. Item 897 supplied four corrections of
+shared definitions and the lemmas in `ReadMap.lean` that 4a builds on
+("Read maps of piece 4" above). Neither part needs the other's statement.
 
 Piece 9 is proved in three parts, the owner's answer to item 902's
 question `split9`: 9a and 9b prove the writes and the reads of a call's

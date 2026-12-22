@@ -112,8 +112,8 @@ Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
 # #896 StateProof/Extend.lean
 TransfersExtend L8 open
 
-# #893 StateProof/Compose.lean: each statement the pieces #894, #895 and #897
-# to #904 prove under another piece's statement, proved once the
+# #893 StateProof/Compose.lean: each statement the pieces #894, #895, #898
+# to #904, #1688 and #1689 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
