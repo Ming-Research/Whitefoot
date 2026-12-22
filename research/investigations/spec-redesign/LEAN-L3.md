@@ -320,7 +320,7 @@ supply, so its row names piece 11 as a whole.
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
 | 1 #505 | `Interface.lean` | Domains, operations and all shared statement types, including their sources and the checked segment extent computation | None |
-| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings. See the split under #1050, nested actuals under #1281 and the laws under #1282. The checks and composition belong to #1283. | None |
+| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity by the complete argument lists (#1284), arity and substitution including nested function bindings. See the split under #1050, nested actuals under #1281 and the laws under #1282. The checks and composition belong to #1283. | None |
 | 3 #1051 | `Rows.lean` | `TableNamesDistinct`, `EveryTypeOneRow`, `CellsCommuteWithSubstitution`, `CopyImpliesDrop`, `EqualityTypeIsCopy`, `ModifierRemovesCapability`, `HeapProjection` for Storage and Parts | None |
 | 4 #1052 | `FixedPoint.lean` | `SummaryFixedPoint` gives monotonicity, exhaustion and stability for the finite fact domains | None |
 | 5 #1053 | `Capabilities.lean` | `CopyDecides`, `DropDecides`, `EqTypeDecides`, `ConstAdmittedDecides`, `BoundGrantsCapability`, `InstantiationPreservesWellFormed` | The first five take `SummaryFixedPoint` from 4. The last is closed. Uses the merged substitution lemmas and 13e's `find_mem`. |
@@ -396,10 +396,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   and checks indices in the writer's scope. A property query uses the
   type projection and its own `Applied` and `Scoped` evidence. It needs
   the children of a function argument even when its function header
-  is unavailable. The key keeps the instance's own
-  function arguments and is taken up to `Argument.erase`, which drops those
-  a nominal argument writes (section "What the argument statements need
-  (#1050)"). Only `fullCall` omits the type of a direct exchange (OP-10). A raw
+  is unavailable. The key keeps every function argument, those a
+  nominal argument writes included (section "Function arguments in types
+  (#1284)"). Only `fullCall` omits the type of a direct exchange (OP-10). A raw
   `fn swap::<T>` and a binding selecting `swap::<T>` use PRE-1's type
   parameter. A partial `fn helper` inside `take::<fn helper>` fails FN-3
   condition 6 at the argument. The record view carries individual
@@ -568,8 +567,8 @@ The shared files imported by `Interface.lean` divide the remaining work.
   the function and field checks to `Modules.runEntry`. The latter pairs
   each inspected request with its result, including an empty result.
   `Modules.entryConditions` consumes the reports of this run.
-  `CheckedNominals` requires exactly one visit per key in `Needed` after
-  applying `Argument.erase` to both sets of keys (#1050).
+  `CheckedNominals` requires exactly one visit per key in `Needed`,
+  comparing complete keys (#1284).
   `CheckedReports` relates each row to the template faults and
   requesting call. Once the walks end, increasing fuel must preserve the
   functions, keys, sites and individual results. An empty list of instance reports must
@@ -1366,6 +1365,9 @@ faithful, and touches the 177 lines that write `.named` in 45 files under
 which substitutes the same actuals into types read from `Ty`.
 
 The owner split #1050 into four parts and took the first direction for P2.
+#1284 later took the second (section "Function arguments in types (#1284)"),
+so the model has no `Argument.erase` now and the statements below that
+mention it describe the model before that.
 Part 1, #1050 itself, corrected the model and the statements:
 
 - P6: the draft's FN-3 gained condition 8, an interface header parameter
@@ -1514,7 +1516,7 @@ What changed:
   in the writer's scope. A group with header parameters writes the forwarded
   binders as leaves. A group without them is itself a leaf and can still
   forward function parameters. Reading the leaves at every depth also
-  covers function arguments that the nominal type projection erases.
+  covers function arguments inside nominal arguments.
 - `L3.encoding` is the concrete key, made of `keyTys` (types in prefix order,
   then consts) and `encodeFns` (each function argument's key, at every
   depth). `EncodingFaithful` has a further conjunct: a closed instance's key's
@@ -4020,7 +4022,7 @@ the result template too [TYPE-9, DIAG-1]. In `Pair<T>`, a field of type
 the scheduled visit both missed the exchange operand after substituting
 `Array<u8>`. Read the written exchange in the declaring scope and apply
 the same type and const substitution as for fields [FN-2, TYPE-9].
-The visit key can still erase function arguments. The two boxed controls
+The visit key could still erase function arguments. The two boxed controls
 passed in the original run.
 
 The [payload and interface probes at `d264465c7`](https://github.com/Ming-Research/Whitefoot/actions/runs/49744025845/job/153239242344)
@@ -4137,7 +4139,7 @@ statements open for their respective proofs and the eventual L3 join.
   `Needed` for a nominal's open instance. Its formal vector is a seed.
   `GeneratedFinite` (13c) gives finitely many such terms without a
   call-target premise. Use the full vector to follow written uses and
-  project only for the type. Do not invert the erased instance key.
+  project only for the type. Do not invert the instance key.
   `PartTypesFromFields` (13e) is stated for every `Applied` type, so it
   also gives the finitely many owned parts of an open instance.
 
@@ -4415,7 +4417,7 @@ now infers the term `substitute []` gives from the constant's written
 item, and `Discovery.constantsRead` in `TypeProof/EntryRequests.lean`
 enumerates the same terms. The merged proofs that take `Inferred` apart
 carry the substitution: `mem_inferred`, `inferredUse` in
-`TypeProof/ErasedRequests.lean`, and `good_inferred` in
+`TypeProof/RequestCoverage.lean`, and `good_inferred` in
 `TypeProof/Generated.lean` through `good_root_nil`, which bounds a root
 substituted at the empty vector by `layer_subst`. The guards of
 `proof/Fixtures/RootArgumentsProbe.lean` now expect the request for
@@ -6417,7 +6419,7 @@ over programs, entries and fuel, as `EntryChecksExact` requires.
 | 4. Expansion (#1344) | `FullArguments.lean` proves `fullArgumentsRead`. The returned list agrees in both directions with `Expands`. |
 | 5. Request sources | `entryRequestOps` enumerates call edges, direct requests and one field step. `ReadsArguments.exactly` and transport of expansion between scopes equal after clearing entries give equal reader results, including failed reads. The mapped demand lists retain the full arguments and the original request site. |
 | 6. Closure rows | Recover reachable full instances along the recorded parent edges. One faithful view must relate the whole list to its keys. |
-| 7. Erased keys | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all erased `Needed` keys. Requests with equal erased keys give equal template faults. |
+| 7. Request coverage | Given genuine requests, direct keys from the recovered rows and field closure from retained representatives cover all `Needed` keys. Requests with equal keys give equal template faults. |
 | 8. Schedule | Prove the fuel bound, stability, uniqueness and closure for `inspectedNominals`. For each actual visit, prove `RequestAt` at its recorded index in every faithful view. |
 | 9. Reports and success | Given function and nominal coverage and fault equality, prove `CheckedReports` and both directions of the `EntrySuccess` equivalence for that run. |
 
@@ -6552,16 +6554,16 @@ with `entryRequestOps`, including on graphs with entries cleared.
    all nominal subterms of the input arguments. In
    `TypeProof/Generated.lean`, `GeneratedProof.origin` splits off
    subterms copied from those arguments. For a written head, repeat the
-   substitution at the representative and prove agreement after erasure
-   using the type and const projections. Apply this argument along calls
+   substitution at the representative and prove that the complete terms
+   agree. Apply this argument along calls
    and again along fields. A nested request inherits the outer site.
    For faults, prove uniqueness of the declaring record by TYPE-6,
    then use the two projections in `nominalFaults`. The request site
    is attached afterwards.
-3. Mark an erased key on insertion into the queue, across all rows of
+3. Mark a key on insertion into the queue, across all rows of
    this entry. Charge a step to processing a fresh key.
-   `FiniteSet (Needed …)` bounds **full** terms. Its image under erasure bounds
-   the number of inspections, including ones that produce no report.
+   `FiniteSet (Needed …)` bounds the terms, and since the keys are complete
+   terms (#1284) also the number of inspections, including ones that produce no report.
    Prove stability of the complete array from queue exhaustion. No
    finite-set premise enters the proof for a run that has ended.
 4. Read the rows actually produced by `Modules.inspectVisits`. For a
@@ -6659,7 +6661,7 @@ that the typed view emits the second spelling.
 `i`. The producer of `ViewSources` (#1271) can discharge this clause by
 reflexivity for the concrete encoder and still has to establish the rest
 of the view. `ViewOf.agree` transports the requesting instance across
-views. The laws for arbitrary inputs in `EncodingFaithful`, the erased
+views. The laws for arbitrary inputs in `EncodingFaithful`, the
 identity of nominals, the call and type equivalences, and the schedule
 and report statements stay intact.
 
@@ -6670,7 +6672,7 @@ prefix. Looking up a key in that stream selects the same full request
 as looking it up in the queue. `EntryVisits.first_at` carries this
 fact through grouping by row and restoration of the program to the
 actual inspections. Grouping can change the order between rows.
-The erased image of `Needed` bounds the number of steps. Only the
+`Needed` bounds the number of steps. Only the
 eventual completion argument uses its finiteness.
 
 ### Symbolic const arguments after module checking (#1379)
@@ -7624,6 +7626,52 @@ CONST-2's evaluation of the const's own module gives that const.
   `ConstNameValues` itself leaves no chapter premise.
 - Size: `ConstNames.lean` has 1,374 lines and the fixture 167, against
   the estimate of 600 to 1,100 for the proof.
+
+### Function arguments in types (#1284)
+
+FN-2 and FN-3 make two applications of one nominal one instance only at
+equal types, consts and functions. Until #1284 the model's `Ty` had no
+place for the functions, and the type reader skipped them. The model then
+accepted a `Tag<fn two>` for a parameter of type `Tag<fn one>`, which TYPE-5
+condition 4 refuses, and gave the two instances one key. The six guards of
+`Fixtures/NominalFunctions.lean` for these cases failed on `663345a94`
+([run 51035501239](https://github.com/Ming-Research/Whitefoot/actions/runs/51035501239)),
+and the same programs with equal functions passed.
+
+**Representation.** `Ty.named` holds three lists: types, consts and
+functions. A function argument `FnTy` is a function parameter of the
+enclosing declaration or a function with its own three lists. Substitution
+takes a third list, and neither it nor the constructor has a default.
+A `Decl` counts its function parameters, and `Applied` compares the count.
+The kinds' interleaving is still not in the type, so key identity keeps
+its premise `sameKinds`, now at every depth.
+
+**Reading.** `paramHeads` expands a generic list once, before any type is
+read. `shapeTy` reads a type's head, types and consts and leaves its
+function list empty. `FullArguments.read` starts from that shape, and
+`elabTy` takes the type from the full reader's argument, so a function
+argument is resolved in one place. A type whose shape reads and whose
+argument list does not is unreadable without a report of its own, because
+FN-3 and FN-2 report at the argument.
+Two judgments use the shape of such a type. TYPE-8 judges the written
+form of a reference's or a value's type (`TCtx.form`), which does not
+depend on what a function argument names, and FN-2's count of positions
+(`itemKinds`) does not either. Without the fallback a program with an
+unresolved function lost its TYPE-8 or FN-2 report.
+
+**Keys.** `Argument.erase` and what was defined through it are gone.
+`EncodingFaithful` states `enc.pack i = enc.pack j ↔ i = j` for closed
+instances of one function with equal kinds, and readback also gives the
+instance's functions (`instanceFns`). `CheckedNominals` compares complete
+keys, so `Holder<fn act::<Left>, 0>` and `Holder<fn act::<Right>, 0>` are
+two visits, each with its own report. A `TyTok` for a function carries the
+declaration's identity, so no type name can equal it.
+
+**Layout search.** A closed function argument is a value of the finite cover
+like a closed type, a bare parameter is copied, and an open argument that
+is neither blocks a returning arc. In `struct S<fn w>` a field `S<fn w>`
+returns to the start, a field `S<fn one>` closes a cycle below it, and a
+field `S<fn via::<fn w>>` is blocked and refused by FN-6.
 
 ## Cost of visiting instances
 

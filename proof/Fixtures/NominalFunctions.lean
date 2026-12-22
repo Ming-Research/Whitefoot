@@ -170,19 +170,19 @@ private def counted (ty : TyW) : Program :=
     .decl (fnView "count" { u8Sig with generics := [{ name := "n", kind := "const", ty }] }
       [retAtom (lit "0" "u8" (cat 73 76)) (cat 72 77)] (cat 70 71))]
 
--- A const parameter's type is no integer type, with or without a function
--- argument in it.
+-- The model reports nothing for a const parameter's type that is no integer
+-- type, and a function argument in that type changes nothing.
 #guard reported (counted (tyP "u8")) == []
-#eval reported (counted (tyN "Tag" [fnW "one"]))
-#eval reported (counted (tyN "Option" [tyP "u8"]))
+#guard reported (counted (tyN "Tag" [fnW "one"])) == []
+#guard reported (counted (tyN "Option" [tyP "u8"])) == []
 
 /-- `fn f<T>(x: &T<Run<u8>>)`. -/
 private def applied (args : List TyW) : Program :=
   withMain [takes "f" [{ name := "T" }] (tyN "T" args)]
 
--- A type parameter takes no argument, and a run in the argument leaves
--- that report as it is.
-#eval reported (applied [tyP "u8"])
-#eval reported (applied [tyN "Run" [tyP "u8"]])
+-- A type parameter takes no argument [FN-2 condition 1], and a run in the
+-- argument leaves that report as it is.
+#guard reported (applied [tyP "u8"]) == [("FN-2", some "condition 1")]
+#guard reported (applied [tyN "Run" [tyP "u8"]]) == [("FN-2", some "condition 1")]
 
 end Kernel.Modules.Fixtures.NominalFunctions

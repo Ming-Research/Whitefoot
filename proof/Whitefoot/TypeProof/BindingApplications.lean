@@ -3,9 +3,9 @@ import Whitefoot.TypeProof.Shapes
 
 /-! # The application projection of FN-3 expansion
 
-The shape reader gives each type without its function arguments. A binding's application supplies type and const arguments. Its entries
-are functions, so they contribute nothing to this projection. The stable
-table lets us follow the derivation in the scope of each declaration.
+The shape reader gives each type without its function arguments. A
+binding's application supplies type and const arguments. Its entries are
+functions, so they contribute nothing to this projection. The stable table lets us follow the derivation in the scope of each declaration.
 -/
 
 namespace Kernel.L3.BindingProjection

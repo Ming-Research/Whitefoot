@@ -242,19 +242,19 @@ theorem actualSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
     (a : XArg) (good : ∀ k n args o, a = .entry (.decl k n) args o → RetainedFn p m k n) :
     actualSignature (onto (read p m).program sc) a = actualSignature sc a := by
   cases a with
-  | ty t => rfl
-  | c a => rfl
-  | raw q items => rfl
+  | ty t => simp only [actualSignature]
+  | c a => simp only [actualSignature]
+  | raw q items => simp only [actualSignature]
   | formal k => exact fnFormalSignature_onto P h k []
   | entry r args o =>
     cases r with
-    | prel n => rfl
+    | prel n => simp only [actualSignature, onto_pr, onto_l3]
     | decl k n =>
       have ref := good k n args o rfl
       rw [actualSignature_decl, actualSignature_decl, onto_pr, onto_l3, onto_p, h.p_eq,
         find_fn_eq P.L ref]
       cases hf : (Modules.inventory p k).find? (fun x => x.2.name == n && x.2.kind == .func) with
-      | none => rfl
+      | none => simp only [Option.bind_none]
       | some x =>
         have ret := found_fn_retained ref hf
         simp only [Option.bind_some]
@@ -270,8 +270,7 @@ theorem refineActual_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
     refineActual (onto (read p m).program sc) site name formal a =
       refineActual sc site name formal a := by
   unfold refineActual
-  rw [actualSignature_onto P h a good]
-  rfl
+  simp only [actualSignature_onto P h a good, onto_l3]
 
 /-! ## The function a function argument selects -/
 

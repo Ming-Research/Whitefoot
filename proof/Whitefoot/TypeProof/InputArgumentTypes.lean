@@ -55,16 +55,18 @@ theorem init_reads (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m 
       source := fun hf => by rw [hty] at hf; cases hf
       typed := fun _ x hx => ?_
       callee := fun hf => by rw [hty] at hf; cases hf
-      targs := ?_
+      targs := by
+        rw [targs]
+        exact (args_agree P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw).1
       bare := bareAgree
       targsKnown := ?_
       bareKnown := ?_
-      targsRead := ?_
+      targsRead := by
+        rw [targs]
+        exact read_onto P.L fmt sp h fun w hw => nomatch hw
       bareRead := read_onto P.L fmt sp h icov }
   · obtain ⟨n, f, d, ret, rfl⟩ := h
     exact typed_reads P.C P.L P.E P.hm ret cov hx
-  · rw [targs]
-    exact (args_agree P.L fmt sp h none c.site (items := []) fun w hw => nomatch hw).1
   · intro xs hx
     rw [targs] at hx
     obtain ⟨n, f, d, ret, rfl⟩ := h
@@ -73,8 +75,6 @@ theorem init_reads (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m 
     obtain ⟨n, f, d, ret, rfl⟩ := h
     exact covered_expanded_known P.C P.L ret
       (fun w hw tok ht => tokCov_covered rfl (icov w hw tok ht)) xs hx
-  · rw [targs]
-    exact read_onto P.L fmt sp h fun w hw => nomatch hw
 
 theorem initializerArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
     initializerArgumentFaults (onto (read p m).program sc) ((read p m).inventory pr l3) =

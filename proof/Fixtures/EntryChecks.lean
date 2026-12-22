@@ -720,18 +720,4 @@ private def graph := moduleProgram [[]] [] (mainGraph "main" false) []
       (inspectedNominals seen).all fun x => (namedEntries x.2.scope.p).length == 1
   | _, _ => false
 
-#eval
-  let p := both.typed fixtureParams l3Fixture
-  let run := runEntry fixtureParams probeFuel (entryChecks actualVisits fixtureParams l3Fixture both)
-    p (.decl bundleModule "main")
-  (trace (inspectedNominals run), run.checked.map fun x => x.2.map fun y => y.2)
-#eval
-  let p := siblings.typed fixtureParams l3Fixture
-  let vs := closure fixtureParams probeFuel p (.decl bundleModule "main")
-  let checks := entryChecks actualVisits fixtureParams l3Fixture siblings
-  trace (inspectedNominals (inspectVisits checks p vs (checks.schedule 9 p vs).1))
-#eval
-  let q := withEntries graph []
-  trace ((indexed (cycleVisits fixtureParams l3Fixture 9 q cycleRows).1.toList).flatMap fun (k, ds) => ds.map (k, ·))
-
 end Kernel.Modules.Fixtures.EntryChecks
