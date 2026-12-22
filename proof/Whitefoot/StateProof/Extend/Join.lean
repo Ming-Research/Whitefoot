@@ -29,7 +29,7 @@ namespace StateProof
 namespace Extend
 
 open JoinStages (placesOf versionsOf mem_joinInputs mem_joinRemaining mem_liveInputs liveInputs_ne fact_same_eq
-  sameFormals_eq)
+  rel_same_eq sameFormals_eq mem_unionNodes unionNodes_name)
 
 variable {σ : StateSetting}
 
@@ -92,7 +92,7 @@ theorem inputs_of (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : L
     exact hg
   · obtain ⟨d, hd, e⟩ := List.any_eq_true.1 ((h3 s hs).1.2 c hc)
     rw [Bool.and_eq_true] at e
-    exact ⟨d, hd, (Bounds.rel_same_eq _ _ e.2).symm⟩
+    exact ⟨d, hd, (rel_same_eq _ _ e.2).symm⟩
   · have hm' := node?_of_mem (hw t ht).nodup hm
     rw [← List.take_append_drop (s.nodes.length - fork.nodes.length) s.nodes] at hn
     rcases List.mem_append.1 hn with hn | hn
@@ -206,12 +206,12 @@ theorem base_kept {j : String} {fork : State σ} {inputs : List (State σ)} (F :
   obtain ⟨h1, h2⟩ := union_shape inputs fork.nodes hw hnd hol
   have h3 : ∀ n ∈ State.unionNodes fork inputs, ∃ s ∈ inputs, n ∈ s.nodes := by
     intro n hn
-    rcases Bounds.union_mem fork inputs fork.nodes hn with h | h
+    rcases mem_unionNodes hn with h | h
     · exact ⟨s0, hs0, hfork n h⟩
     · exact h
   have h4 : ∀ s ∈ inputs, ∀ n ∈ s.nodes, n ∈ State.unionNodes fork inputs := by
     intro s hs n hn
-    obtain ⟨m, hm, hmn⟩ := Bounds.union_has hn inputs fork.nodes hs
+    obtain ⟨m, hm, hmn⟩ := unionNodes_name (fork := fork) hs hn
     obtain ⟨t, ht, hmt⟩ := h3 m hm
     rw [I.node s hs t ht n hn m hmt hmn.symm]
     exact hm

@@ -58,7 +58,7 @@ theorem append_inj_right {a b : String} (c : String) (h : a ++ c = b ++ c) : a =
 abbrev versionName (h : HeaderInfo) (r : String) : String := h.name ++ " " ++ r
 
 theorem versionName_inj (h : HeaderInfo) {r r' : String} (e : versionName h r = versionName h r') : r = r' :=
-  Bounds.jv_inj (j := h.name) e
+  JoinStages.joinedVer_inj (j := h.name) e
 
 theorem summaryName_inj (h : HeaderInfo) {r r' : String} (e : h.summaryName r = h.summaryName r') : r = r' :=
   versionName_inj h (append_inj_right " summary" e)

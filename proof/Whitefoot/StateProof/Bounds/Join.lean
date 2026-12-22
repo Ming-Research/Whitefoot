@@ -14,7 +14,7 @@ namespace Kernel
 namespace StateProof
 namespace Bounds
 
-open JoinStages (versionsOf placesOf mem_joinInputs mem_joinRemaining)
+open JoinStages (versionsOf placesOf mem_joinInputs mem_joinRemaining mem_unionNodes unionNodes_name joinBounds_nodes)
 
 variable {σ : StateSetting}
 
@@ -181,7 +181,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
   have hBfresh : ∀ n ∈ B.nodes, n.name.startsWith (j ++ " ") = false := by
     intro n hn
     rw [hBnodes] at hn
-    rcases union_mem fork inputs fork.nodes hn with h | ⟨s, hs, h⟩
+    rcases mem_unionNodes hn with h | ⟨s, hs, h⟩
     · rw [F.forkNodes first hff] at h
       exact F.fresh first hff n (List.mem_of_mem_drop h)
     · exact F.fresh s hs n h
@@ -215,7 +215,7 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     intro x hx
     obtain ⟨ty, n, hn, hnn, hnt, hall⟩ := hty x hx
     refine ⟨ty, ?_, hall⟩
-    obtain ⟨m, hm, hmn⟩ := union_has hn inputs fork.nodes hff
+    obtain ⟨m, hm, hmn⟩ := unionNodes_name (fork := fork) hff hn
     have hmB : m ∈ B.nodes := by rw [hBnodes]; exact hm
     have e := node_unique hJ (LB.nodes m hmB) (hkeep i0 first hfirst n hn) hmn
     subst e

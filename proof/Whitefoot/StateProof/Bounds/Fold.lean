@@ -1,5 +1,4 @@
 import Whitefoot.StateProof.Bounds.Contents
-import Whitefoot.StateProof.JoinStages
 
 /-!
 # The two folds of a join (piece 7 of part L8's proofs)
@@ -22,7 +21,7 @@ namespace Kernel
 namespace StateProof
 namespace Bounds
 
-open JoinStages (versionsOf placesOf mem_joinInputs mem_joinRemaining)
+open JoinStages (versionsOf placesOf mem_joinRemaining joinedVer_inj)
 
 variable {σ : StateSetting}
 
@@ -41,55 +40,7 @@ theorem joinRemaining_unique {inputs : List (State σ)} {i : Nat} {s s' : State 
     (h : (i, s) ∈ joinRemaining σ inputs) (h' : (i, s') ∈ joinRemaining σ inputs) : s' = s :=
   Option.some.inj ((mem_joinRemaining.1 h').1.symm.trans (mem_joinRemaining.1 h).1)
 
-/-! ## The union of the inputs' nodes -/
-
-theorem union_mem (fork : State σ) {n : SNode σ} : ∀ (inputs : List (State σ)) (acc : List (SNode σ)),
-    n ∈ inputs.foldl (fun acc st => st.nodes.filter (fun n => !acc.any (·.name == n.name)) ++ acc) acc →
-      n ∈ acc ∨ ∃ s ∈ inputs, n ∈ s.nodes
-  | [], _, h => Or.inl h
-  | s :: inputs, acc, h => by
-    rcases union_mem fork inputs _ h with h | ⟨t, ht, hn⟩
-    · rcases List.mem_append.1 h with h | h
-      · exact Or.inr ⟨s, List.mem_cons_self, (List.mem_filter.1 h).1⟩
-      · exact Or.inl h
-    · exact Or.inr ⟨t, List.mem_cons_of_mem _ ht, hn⟩
-
-theorem union_acc : ∀ (inputs : List (State σ)) (acc : List (SNode σ)) (n : SNode σ), n ∈ acc →
-    n ∈ inputs.foldl (fun acc st => st.nodes.filter (fun n => !acc.any (·.name == n.name)) ++ acc) acc
-  | [], _, _, h => h
-  | _ :: inputs, _, n, h => union_acc inputs _ n (List.mem_append.2 (Or.inr h))
-
-theorem union_has {s : State σ} {n : SNode σ} (hn : n ∈ s.nodes) :
-    ∀ (inputs : List (State σ)) (acc : List (SNode σ)), s ∈ inputs →
-      ∃ m ∈ inputs.foldl (fun acc st => st.nodes.filter (fun n => !acc.any (·.name == n.name)) ++ acc) acc,
-        m.name = n.name
-  | [], _, h => by cases h
-  | t :: inputs, acc, h => by
-    rcases List.mem_cons.1 h with rfl | h
-    · cases ha : acc.any (·.name == n.name) with
-      | true =>
-        obtain ⟨m, hm, hmn⟩ := List.any_eq_true.1 ha
-        exact ⟨m, union_acc inputs _ m (List.mem_append.2 (Or.inr hm)), by simpa using hmn⟩
-      | false =>
-        exact ⟨n, union_acc inputs _ n (List.mem_append.2 (Or.inl (List.mem_filter.2 ⟨hn, by simp [ha]⟩))), rfl⟩
-    · exact union_has hn inputs _ h
-
 /-! ## What the bounds leave of a state -/
-
-theorem carry_fields (st : State σ) (id : String) (r : Rel) :
-    (st.carry id r).nodes = st.nodes ∧ (st.carry id r).facts = st.facts := by
-  unfold State.carry
-  split <;> exact ⟨rfl, rfl⟩
-
-theorem joinBounds_nodes (j : String) (fork : State σ) (inputs : List (Nat × State σ))
-    (bs : List Bounded) (barred : List String) (st : State σ) :
-    (joinBounds σ j fork inputs bs barred st).nodes = st.nodes := by
-  unfold Kernel.joinBounds
-  dsimp only
-  rw [foldl_preserves State.nodes]
-  intro st' a
-  obtain ⟨⟨f, c, k⟩, n⟩ := a
-  cases c <;> cases k <;> simp only [(carry_fields _ _ _).1, addFact_nodes]
 
 theorem joinBounds_aliases (j : String) (fork : State σ) (inputs : List (Nat × State σ))
     (bs : List Bounded) (barred : List String) (st : State σ) :
@@ -175,7 +126,7 @@ theorem versions_fold {j : String} {inputs : List (State σ)} {B : State σ}
             · have h2 := hB n h1
               rw [e, jv_starts] at h2
               cases h2
-            · exact hrd x hx (jv_inj (e'.symm.trans e))
+            · exact hrd x hx (joinedVer_inj (e'.symm.trans e))
         have hnodes := addNode_nodes T (j ++ " " ++ r)
           (.ver (.joined j (inputs.map fun s => (s.rootVer r).getD ver))) ty hfree
         have hfields : ∀ (S : State σ) (k : NodeKind), (S.addNode (j ++ " " ++ r) k ty).names = S.names ∧
@@ -268,7 +219,7 @@ theorem JoinedAt.inj {j : String} {J : State σ} (hJ : J.WellFormed = true) {k k
     obtain ⟨t', h'⟩ := h'
     have e := congrArg SNode.kind (node_unique hJ h h' rfl)
     simp only [NodeKind.val.injEq, SVal.read.injEq] at e
-    rw [jv_inj e.1]
+    rw [joinedVer_inj e.1]
   · obtain ⟨t, h⟩ := h
     obtain ⟨y', t', _, h'⟩ := h'
     have e := congrArg SNode.kind (node_unique hJ h h' rfl)
@@ -286,7 +237,7 @@ theorem JoinedAt.inj {j : String} {J : State σ} (hJ : J.WellFormed = true) {k k
     subst em
     have e := congrArg SNode.kind (node_unique hJ h1 h1' rfl)
     simp only [NodeKind.val.injEq, SVal.read.injEq] at e
-    rw [jv_inj e.1, e.2]
+    rw [joinedVer_inj e.1, e.2]
 
 /-- The places recorded so far, each of a place already passed. -/
 structure Recorded (j : String) (fork : State σ) (rem : List (Nat × State σ)) (roots : List (String × String))

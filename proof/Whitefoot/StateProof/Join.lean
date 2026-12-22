@@ -24,7 +24,7 @@ the input's state covers, is covered by the join under the same valuation.
 - `JoinBoundsHold` gives the bounds and the carried forms.
 
 The file reads the lemmas of `StateProof/JoinStages.lean`,
-`StateProof/Growing.lean`, `StateProof/Values.lean` and
+`StateProof/Bounds/`, `StateProof/Growing.lean`, `StateProof/Values.lean` and
 `StateProof/Basics.lean`.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what the piece may take.
@@ -35,6 +35,7 @@ namespace StateProof
 namespace JoinCovered
 
 open Growing ValueActs JoinStages
+open Bounds (nodup_of_noRepeat wf_alias wf_kinds node_unique canonical_id measureAt_node measuresOf_of_at)
 
 variable {σ : StateSetting}
 
@@ -46,10 +47,6 @@ theorem noRepeat_suffix : ∀ (xs : List String) {ys : List String}, noRepeat (x
   | x :: xs, ys, h => by
     rw [List.cons_append] at h
     exact noRepeat_suffix xs (noRepeat_cons h).2
-
-theorem nodup_of_noRepeat : ∀ {xs : List String}, noRepeat xs = true → xs.Nodup
-  | [], _ => List.nodup_nil
-  | _ :: _, h => List.nodup_cons.2 ⟨(noRepeat_cons h).1, nodup_of_noRepeat (noRepeat_cons h).2⟩
 
 theorem readsOlder_suffix : ∀ (xs : List (SNode σ)) {ys : List (SNode σ)}, readsOlder (xs ++ ys) = true →
     readsOlder ys = true
@@ -64,13 +61,6 @@ theorem read_has {st : State σ} (hw : st.WellFormed = true) {n : SNode σ} (hn 
   obtain ⟨m, hm, he⟩ := readsOlder_mem _ (wf_parts hw).2.1 n hn y hy
   rw [← he]
   exact has_of_mem hm
-
-theorem same_node {J : State σ} (hJ : J.WellFormed = true) {m n : SNode σ} (hm : m ∈ J.nodes) (hn : n ∈ J.nodes)
-    (he : m.name = n.name) : m = n := by
-  have h1 := node?_of_mem (wf_parts hJ).1 hm
-  have h2 := node?_of_mem (wf_parts hJ).1 hn
-  rw [he, h2] at h1
-  exact (Option.some.inj h1).symm
 
 theorem node_eq {m : SNode σ} {k : NodeKind} (h : m.kind = k) : m = ⟨m.name, k, m.ty⟩ := by
   obtain ⟨_, _, _⟩ := m
@@ -99,13 +89,6 @@ theorem within_tyOf {S J : State σ} (hJ : J.WellFormed = true) (hsub : ∀ n �
   unfold State.tyOf
   rw [within_node? hJ hsub hx]
 
-theorem wf_alias {st : State σ} (hw : st.WellFormed = true) : ∀ e ∈ st.aliases, st.has e.1 = false := by
-  intro e he
-  unfold State.WellFormed at hw
-  simp only [Bool.and_eq_true] at hw
-  have h := List.all_eq_true.1 hw.2.2.2.1 e he
-  simpa using h
-
 /-- A state a larger one is grown from names no older value by the name of
 a node of the larger. -/
 theorem canon_within {S J : State σ} (hJ : J.WellFormed = true) (hS : Grows S J) {x : String}
@@ -128,7 +111,7 @@ theorem readable_within {S J : State σ} (hJ : J.WellFormed = true) (hS : Grows 
     obtain ⟨xs, hxs⟩ := hS.nodes
     have hro : readsOlder S.nodes = true := readsOlder_suffix xs (by rw [hxs]; exact (wf_parts hJ).2.1)
     obtain ⟨n', hn', he'⟩ := readsOlder_mem _ hro _ hm y List.mem_cons_self
-    have hs : n' = n := same_node hJ (hsub _ hn') hn (he'.trans he.symm)
+    have hs : n' = n := node_unique hJ (hsub _ hn') hn (he'.trans he.symm)
     rw [hs] at hn'
     exact ⟨n, hn', he, hk⟩
   · obtain ⟨xs, hxs⟩ := hS.nodes
@@ -142,16 +125,6 @@ theorem termOf_within {S J : State σ} (hJ : J.WellFormed = true) (hS : Grows S 
   unfold State.termOf
   rw [canon_within hJ hS hx, canon_within hJ (Grows.refl J) hx,
     within_node? hJ (fun _ h => hS.nodes.subset h) (has_of_mem hn)]
-
-theorem canonical_self (f : String → String) : ∀ p : SPath, (∀ x ∈ p.subscripts, f x = x) → p.canonical f = p
-  | [], _ => rfl
-  | .field g :: rest, h => congrArg (List.cons (SStep.field g)) (canonical_self f rest h)
-  | .payload u g :: rest, h => congrArg (List.cons (SStep.payload u g)) (canonical_self f rest h)
-  | .index y :: rest, h => by
-    have h1 : f y = y := h y List.mem_cons_self
-    have h2 := canonical_self f rest fun x hx => h x (List.mem_cons_of_mem _ hx)
-    show SStep.index (f y) :: SPath.canonical rest f = SStep.index y :: rest
-    rw [h1, h2]
 
 /-! ### What an input reads of a place -/
 
@@ -182,14 +155,9 @@ theorem readContent_at {memo : List (String × Option Held)} {tyOf : String → 
   unfold readContent
   rw [hc, hv, ht]
 
-theorem wf_nodeKinds {st : State σ} (hw : st.WellFormed = true) : st.nodeKinds = true := by
-  unfold State.WellFormed at hw
-  simp only [Bool.and_eq_true] at hw
-  exact hw.2.1.1.1
-
 theorem wf_valueTy (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) {nm y : String} {t : σ.Ty}
     (hn : (⟨nm, .ver (.value y), t⟩ : SNode σ) ∈ st.nodes) : st.tyOf y = some t := by
-  have hk := wf_nodeKinds hw
+  have hk := wf_kinds hw
   unfold State.nodeKinds at hk
   simp only [Bool.and_eq_true] at hk
   have h1 : (st.isVal y && (st.tyOf y).any (σ.sameTy t)) = true := List.all_eq_true.1 hk.2 _ hn
@@ -203,7 +171,7 @@ theorem wf_valueTy (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = tru
 theorem wf_readTy (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) {nm u : String} {p : SPath}
     {t : σ.Ty} (hn : (⟨nm, .val (.read u p), t⟩ : SNode σ) ∈ st.nodes) :
     st.isVer u = true ∧ (st.tyOf u).bind (fun ty => pathTy σ ty p) = some t := by
-  have hk := wf_nodeKinds hw
+  have hk := wf_kinds hw
   unfold State.nodeKinds at hk
   simp only [Bool.and_eq_true] at hk
   have h1 : (st.isVer u && ((st.tyOf u).bind fun ty => pathTy σ ty p).any fun ty => σ.sameTy ty t) = true :=
@@ -297,37 +265,6 @@ theorem valueOf_read (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = t
         by rw [← hx]; exact tyOf_of_mem (wf_parts hw).1 hm⟩
     · cases hp
 
-/-- The node of a measure a state names of a read of a version, with the
-value it measures. -/
-theorem measureAt_parts {st : State σ} {e y m : String} {p : SPath} (h : st.measureAt? e p m = some y) :
-    ∃ y0 t, (⟨y, .val (.measure y0 m), t⟩ : SNode σ) ∈ st.nodes ∧
-      ((p = [] ∧ st.valueOf e = some y0) ∨
-        (p ≠ [] ∧ ∃ nm t0, st.node? y0 = some ⟨nm, .val (.read e p), t0⟩)) := by
-  unfold State.measureAt? at h
-  obtain ⟨n, hf, hx⟩ := Option.map_eq_some_iff.1 h
-  have hp := List.find?_some hf
-  have hm := List.mem_of_find?_eq_some hf
-  split at hp
-  · next y0 m0 hk =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at hp
-    obtain ⟨hm0, hp⟩ := hp
-    rw [hm0] at hk
-    rw [node_eq hk, hx] at hm
-    refine ⟨y0, n.ty, hm, ?_⟩
-    cases p with
-    | nil => exact Or.inl ⟨rfl, by simpa using hp⟩
-    | cons s rest =>
-      refine Or.inr ⟨by simp, ?_⟩
-      split at hp
-      · next he => simp at he
-      · split at hp
-        · next nm u q t0 hnode =>
-          simp only [Bool.and_eq_true, beq_iff_eq] at hp
-          rw [hp.1, hp.2] at hnode
-          exact ⟨nm, t0, hnode⟩
-        · cases hp
-  · cases hp
-
 /-- A measure a state names of a read of a version is a measure of that
 read's content. -/
 theorem measureAt_read (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) {v : SValuation}
@@ -336,20 +273,17 @@ theorem measureAt_read (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed =
     (hc : (contentIn (evalAll σ v st) y).isSome = true) :
     ∃ w ty z, InputValue st v e p (.owned w) ty ∧ σ.measure ty m w = some z ∧
       inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true := by
-  obtain ⟨y0, t, hn, hp⟩ := measureAt_parts h
+  obtain ⟨y0, t, hn, hp⟩ := measureAt_node h
   have ht : t = σ.int 64 false := hl.same_ty _ _ (hms _ hn y0 m rfl)
   rw [ht] at hn
   obtain ⟨w, ty, z, hw1, hty, hz, hh⟩ := measure_content hw hn hc
   refine ⟨w, ty, z, ?_, hz, content_ranged hw hn rfl hh⟩
-  rcases hp with ⟨hp, hv⟩ | ⟨_, nm, t0, hnode⟩
+  rcases hp with ⟨hp, hv⟩ | ⟨t0, hm0⟩
   · obtain ⟨ty', hi, ht'⟩ := valueOf_read hl hw hv hw1
     rw [hty] at ht'
     rw [hp, Option.some.inj ht']
     exact hi
-  · have hm0 := List.mem_of_find?_eq_some hnode
-    have hnm : nm = y0 := name_of_node? hnode
-    rw [hnm] at hm0
-    have hT : st.tyOf y0 = some t0 := tyOf_of_mem (wf_parts hw).1 hm0
+  · have hT : st.tyOf y0 = some t0 := tyOf_of_mem (wf_parts hw).1 hm0
     rw [hty] at hT
     rw [← Option.some.inj hT] at hm0
     obtain ⟨h1, h2⟩ := wf_readTy hl hw hm0
@@ -358,27 +292,8 @@ theorem measureAt_read (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed =
 
 theorem measureAt_isVal {st : State σ} (hw : st.WellFormed = true) {e y m : String} {p : SPath}
     (h : st.measureAt? e p m = some y) : st.isVal y = true := by
-  obtain ⟨y0, t, hn, _⟩ := measureAt_parts h
+  obtain ⟨y0, t, hn, _⟩ := measureAt_node h
   exact isVal_of_node (n := ⟨y, .val (.measure y0 m), t⟩) (wf_parts hw).1 hn rfl
-
-/-- A measure at a place is among those the state names of the version. -/
-theorem measureAt_listed {st : State σ} {e y m : String} {p : SPath} (h : st.measureAt? e p m = some y) :
-    st.measuresOfVer e ≠ [] := by
-  obtain ⟨y0, t, hn, hp⟩ := measureAt_parts h
-  intro he
-  unfold State.measuresOfVer at he
-  have h1 := List.filterMap_eq_nil_iff.1 he _ hn
-  dsimp only at h1
-  split at h1
-  · cases h1
-  · next hno =>
-    rcases hp with ⟨_, hv⟩ | ⟨hne, nm, t0, hnode⟩
-    · rw [hv] at hno
-      simp at hno
-    · rw [hnode] at h1
-      cases p with
-      | nil => exact hne rfl
-      | cons s rest => simp at h1
 
 /-- A value whose type's facts a state holds with no condition has a content
 at each arrival the state covers. -/
@@ -455,7 +370,7 @@ theorem read_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SVa
     dsimp only
     rw [hprojS]
   have hcan : p.canonical S.canon = p :=
-    canonical_self _ p fun x hx => canon_within hP.jwf hS (has_of_sub hP.sub (hi.subs x hx))
+    canonical_id p fun x hx => canon_within hP.jwf hS (has_of_sub hP.sub (hi.subs x hx))
   obtain ⟨m, hm, hmn, ins, hmk⟩ := hr.node
   have hmS : m ∈ S.nodes := hV.nodes.subset hm
   have hSt : S.tyOf (joinedVer j r) = st.tyOf e := by
@@ -477,7 +392,7 @@ theorem read_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SVa
         exact hi.read
       rw [node_content hP.jwf v (hsubT n hn), evalNode_val hrk, hnc]
       exact filter_some_of (by rw [hnty]; exact hi.ranged)
-    · have h1 := same_node hP.jwf (hsubS m hmS) (hsubT m' hm') (hmn.trans hmn'.symm)
+    · have h1 := node_unique hP.jwf (hsubS m hmS) (hsubT m' hm') (hmn.trans hmn'.symm)
       rw [h1, hmk'] at hmk
       cases hmk
   refine ⟨hfound, fun f hf => ?_⟩
@@ -485,7 +400,7 @@ theorem read_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SVa
   rcases (readInto_spec hP.laws (readable_within hP.jwf hS) hhas hal hne r p).facts f hf with
     h | ⟨n', hn', ⟨sv, hk⟩, hname', hs⟩
   · exact Or.inl h
-  · have he : n' = n := same_node hP.jwf (hsubT n' hn') (hsubT n hn) (hname'.trans hname.symm)
+  · have he : n' = n := node_unique hP.jwf (hsubT n' hn') (hsubT n hn) (hname'.trans hname.symm)
     refine Or.inr (typeFact_true hP.laws hP.jwf a (hsubT n' hn') hk ?_ hs)
     rw [he, hc]
     rfl
@@ -632,7 +547,7 @@ theorem measurePlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {
       cases hpr : st.projectionOf r with
       | none => rfl
       | some _ =>
-        exact absurd (hr.projected (by rw [hpr]; exact fun h => by cases h)).2 (measureAt_listed hy')
+        exact absurd (hr.projected (by rw [hpr]; exact fun h => by cases h)).2 (measuresOf_of_at hy')
     have hnamed : Named j name := by
       rw [hname]
       exact named_unused _ (named_append (named_append (named_joinedVer j r) _) _)
