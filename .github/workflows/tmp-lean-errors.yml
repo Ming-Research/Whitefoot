@@ -1,0 +1,139 @@
+# Temporary, for work 1284 only: every Lean error of the draft model in one
+# run. Lake stops below a module that fails; this driver writes the module's
+# `.olean` anyway, so the modules above it are elaborated too. Built files are
+# keyed by their source and imports and pass from run to run as an artifact.
+name: tmp-lean-errors
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  errors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+      - name: Fetch the built files of the latest run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/store"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tmp-1284-oleans&per_page=20" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          if [ -n "$id" ]; then
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n tmp-1284-oleans -D "$RUNNER_TEMP/dl" &&
+              tar -C "$RUNNER_TEMP/store" --zstd -xf "$RUNNER_TEMP/dl/store.tar.zst" || true
+          fi
+          ls "$RUNNER_TEMP/store" | wc -l
+      - name: Elaborate every module
+        env:
+          STORE: ${{ runner.temp }}/store
+          OUT: ${{ runner.temp }}/out
+        run: |
+          cat > "$RUNNER_TEMP/Drive.lean" <<'LEAN'
+          import Lean
+          open Lean Elab
+          unsafe def main (args : List String) : IO UInt32 := do
+            let [mod, file, out, dir] := args | return 2
+            enableInitializersExecution
+            searchPathRef.set [dir, (← findSysroot) / "lib" / "lean"]
+            let input ← IO.FS.readFile file
+            let opts := (({} : Options).setBool `autoImplicit false).setBool `Elab.async false
+            let ictx := Parser.mkInputContext input file
+            let (header, ps, msgs) ← Parser.parseHeader ictx
+            let (env, msgs) ← processHeader header opts msgs ictx
+            let env := env.setMainModule mod.toName
+            let s ← IO.processCommands ictx ps (Command.mkState env msgs opts)
+            for m in s.commandState.messages.toList do
+              if m.severity == .error then
+                IO.println s!"@@ {file}:{m.pos.line}:{m.pos.column}"
+                IO.println (← m.data.toString)
+            writeModule s.commandState.env out
+            return 0
+          LEAN
+          cat > "$RUNNER_TEMP/drive.py" <<'PY'
+          import concurrent.futures as cf, hashlib, os, re, shutil, subprocess, time
+          store, out = os.environ["STORE"], os.environ["OUT"]
+          drive = os.environ["RUNNER_TEMP"] + "/Drive.lean"
+          os.chdir("proof")
+          mods, todo = {}, ["WhitefootProof", "Whitefoot"]
+          if os.path.exists("tmp-fixtures"):
+              todo += open("tmp-fixtures").read().split()
+          while todo:
+              m = todo.pop()
+              if m in mods: continue
+              path = m.replace(".", "/") + ".lean"
+              if not os.path.exists(path): continue
+              src = open(path).read()
+              mods[m] = (path, src, [i for i in re.findall(r"^import (\S+)", src, re.M)
+                                     if os.path.exists(i.replace(".", "/") + ".lean")])
+              todo += mods[m][2]
+          keys = {}
+          def key(m):
+              if m not in keys:
+                  p, s, imps = mods[m]
+                  keys[m] = hashlib.sha256((s + "|".join(key(i) for i in imps)).encode()).hexdigest()[:32]
+              return keys[m]
+          import sys; sys.setrecursionlimit(10000)
+          for m in mods: key(m)
+          def build(m):
+              path, _, _ = mods[m]
+              dst = f"{out}/{m.replace('.', '/')}.olean"
+              os.makedirs(os.path.dirname(dst), exist_ok=True)
+              k = f"{store}/{keys[m]}"
+              if os.path.exists(k + ".olean") and os.path.exists(k + ".txt"):
+                  os.link(k + ".olean", dst)
+                  return m, open(k + ".txt").read(), 0
+              t = time.time()
+              try:
+                  r = subprocess.run(["lean", "--run", drive, m, path, dst, out], capture_output=True, text=True, timeout=900)
+                  text = r.stdout + ("@@ CRASH " + path + "\n" + r.stderr[-3000:] if r.returncode else "")
+              except subprocess.TimeoutExpired:
+                  text = "@@ TIMEOUT " + path + "\n"
+              if os.path.exists(dst):
+                  os.link(dst, k + ".olean")
+                  open(k + ".txt", "w").write(text)
+              return m, text, time.time() - t
+          t0, done, running, res = time.time(), set(), {}, {}
+          with cf.ThreadPoolExecutor(4) as ex:
+              left = set(mods)
+              while left or running:
+                  for m in sorted(left):
+                      if all(i in done for i in mods[m][2]):
+                          left.discard(m); running[ex.submit(build, m)] = m
+                  if not running: print("no progress", left); break
+                  for f in cf.wait(running, return_when=cf.FIRST_COMPLETED).done:
+                      m, text, sec = f.result(); running.pop(f); done.add(m); res[m] = (text, sec)
+          order = list(res)
+          bad = [m for m in order if "@@" in res[m][0]]
+          print(f"{len(mods)} modules, {sum(1 for m in order if res[m][1])} built, {time.time()-t0:.0f} s, {len(bad)} with errors")
+          print("SLOW", sorted(((round(res[m][1]), m) for m in order), reverse=True)[:12])
+          for m in bad: print("ERRORS", res[m][0].count("@@"), m)
+          for m in bad:
+              for e in res[m][0].split("@@ ")[1:]:
+                  ls = e.split("\n")
+                  if len(ls) > 60: ls = ls[:25] + ["  ..."] + ls[-32:]
+                  print("@@ " + "\n".join(l[:600] for l in ls))
+          live = {keys[m] for m in mods}
+          for f in os.listdir(store):
+              if f.split(".")[0] not in live: os.remove(f"{store}/{f}")
+          PY
+          python3 "$RUNNER_TEMP/drive.py"
+          tar -C "$STORE" --zstd -cf "$RUNNER_TEMP/store.tar.zst" .
+          ls -lh "$RUNNER_TEMP/store.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tmp-1284-oleans
+          path: ${{ runner.temp }}/store.tar.zst
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
