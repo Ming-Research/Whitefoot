@@ -123,6 +123,28 @@ fn frozen_content_consumes_follow_diag1_rule_definition_order() {
     }
 }
 
+/// [SHARE-1, WIN-3] a payload move ends its whole root, and a frozen value
+/// anywhere on the path still belongs to its other handles: the payload may
+/// lie inside the frozen value, or the frozen value inside the payload.
+#[test]
+fn a_payload_move_never_crosses_a_frozen_value() {
+    for source in [
+        "fn denied(value: Frozen<Option<Box<u8>>>) -> result: u8 pure {\n  match &value.inner {\n    Some(..) => {\n      let taken = move value.inner.Some.value;\n      return taken.inner;\n    }\n    None() => {\n      return 0_u8;\n    }\n  }\n}\n",
+        "fn denied(value: Option<Frozen<Box<u8>>>) -> result: u8 pure {\n  match &value {\n    Some(..) => {\n      let taken = move value.Some.value.inner;\n      return taken.inner;\n    }\n    None() => {\n      return 0_u8;\n    }\n  }\n}\n",
+    ] {
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue } = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert_eq!(issue.rule_id(), "SHARE-1");
+            assert!(matches!(
+                issue.kind(),
+                SemanticIssueKind::FrozenContentConsume { .. }
+            ));
+        });
+    }
+}
+
 #[test]
 fn frozen_storage_measure_reads_are_copy_observations() {
     let source = b"fn length(value: &Frozen<Box<Array<u8>>>) -> result: u64 reads(value) {\n  return value^.inner.inner.len;\n}\n";

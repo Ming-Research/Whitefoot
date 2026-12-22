@@ -410,6 +410,20 @@ impl<'unit> Checker<'_, 'unit> {
                         PlaceStep::Field(_) | PlaceStep::Deref | PlaceStep::Payload { .. }
                     )
                 }) {
+                    // [SHARE-1] `reject_frozen_consume` follows field names
+                    // only; a payload on either side of the frozen value is
+                    // known once the whole path is resolved.
+                    if self
+                        .types
+                        .frozen_member_on_resolved_path(
+                            check_context,
+                            &place.resolved.identity,
+                            bindings,
+                        )?
+                        .is_some()
+                    {
+                        return self.frozen_consume_issue(node);
+                    }
                     self.types.reject_runtime_content_move(
                         check_context,
                         use_node,
