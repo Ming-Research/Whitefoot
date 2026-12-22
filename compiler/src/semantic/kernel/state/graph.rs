@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use super::StateFailure;
 use super::facts::Selected;
-use crate::ir::{IrFunction, IrInstruction, IrParameterOf, IrRootId, IrTerminator, IrValueId};
+use crate::ir::{IrEnumType, IrFunction, IrInstruction, IrParameterOf, IrRootId, IrTerminator, IrValueId};
 
 /// Where one value is defined, by block and position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -118,15 +118,21 @@ impl Graph {
                     },
                 )?,
                 IrTerminator::Match {
-                    scrutinee, targets, ..
+                    scrutinee,
+                    enum_type,
+                    targets,
                 } => {
                     for (slot, target) in targets.iter().enumerate() {
+                        let tag = match enum_type {
+                            IrEnumType::Bool => super::truth_tag(target.tag == 1),
+                            IrEnumType::Nominal(_) | IrEnumType::Source(_) => target.tag,
+                        };
                         add(
                             target.block.index(),
                             Edge {
                                 from: block,
                                 arguments: Vec::new(),
-                                selects: Some((*scrutinee, Selected::Tag(target.tag))),
+                                selects: Some((*scrutinee, Selected::Tag(tag))),
                                 back: false,
                                 slot,
                             },

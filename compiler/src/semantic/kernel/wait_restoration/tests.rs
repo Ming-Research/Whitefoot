@@ -109,6 +109,38 @@ fn restoration_uses_the_held_value_and_distinguishes_preserving_from_establishin
     panic!("the constructor is reached by the test");
 }
 
+/// [SHARE-2, STATE-2] a block is entered only where its guard is True, so
+/// one whose guard a literal makes False has no arrival and restores every
+/// condition; one whose guard a literal makes True is judged by its writes.
+#[test]
+fn a_block_a_literal_guard_never_enters_restores_every_condition() {
+    let condition = integer_condition(Written::NotEqual, 0);
+    for (guard, enters) in [
+        ("no", false),
+        ("bnot(yes)", false),
+        ("band(yes, no)", false),
+        ("yes", true),
+        ("bor(yes, no)", true),
+    ] {
+        let source = FIRST
+            .replace("  atomic value = &cell when", "  let yes = True();\n  let no = False();\n  atomic value = &cell when")
+            .replace("value^ != 0_u64", guard)
+            .replace("2_u64;", "0_u64;");
+        let forms = forms(&source, &["wait_until_set"]);
+        let [form] = forms.as_slice() else { panic!("one waiting function") };
+        let sites = wait_sites(&form.form, &form.function).expect("the program's wait sites");
+        let mut state = prepared_state(form).expect("the fact state forms");
+        let atomics = atomics(&mut state, &sites).expect("the program's atomic statements");
+        let [atomic] = atomics.as_slice() else { panic!("one atomic statement") };
+        assert!(atomic.guard.is_some(), "the statement has a guard");
+        assert_eq!(
+            prove_block(&mut state, atomic, &condition).expect("the atomic block is judged"),
+            Proof { keeps: !enters, establishes: !enters },
+            "{guard}"
+        );
+    }
+}
+
 #[test]
 fn obligations_reach_the_first_cases_join_on_the_paths_that_still_owe_them() {
     let protocol = Protocol {
