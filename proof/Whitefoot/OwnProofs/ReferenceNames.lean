@@ -410,7 +410,7 @@ theorem wholeBindingReleaseHoldsNoRef : WholeBindingReleaseHoldsNoRef := by
       exfalso
       rw [root] at hv
       obtain ⟨r, sel⟩ := selects_some ht
-      rcases names fn j b pt hb x r ⟨v, ts, hv, ht, sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩ | ⟨i, eq⟩
+      rcases names fn j b pt hb x r ⟨v, ts, hv, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩ | ⟨i, eq⟩
       · exact own t decl
       · exact entry y eq
       · exact arg i eq

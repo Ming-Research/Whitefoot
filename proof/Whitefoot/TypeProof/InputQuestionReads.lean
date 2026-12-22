@@ -119,7 +119,7 @@ theorem resultTemplates_eq (R : Reads key a cx.sc ia cx.inv) {callee : Option Ca
         (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
       simp only [resultTemplates, lift_sc, R.pr, R.l3]
       exact results_eq fun x hx => S.sig x (List.mem_append_right _ hx)
-    | prelude n => simp only [resultTemplates, lift_sc, R.pr, R.l3]
+    | prelude n => rfl
     | member r iface name =>
       have M : MemberReads key a cx.sc r iface := ok
       simp only [resultTemplates, lift_sc]
@@ -151,10 +151,10 @@ theorem resultTemplates_known (R : Reads key a cx.sc ia cx.inv) {callee : Option
         (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
       exact results_known S.known
     | prelude n =>
-      simp only [resultTemplates]
-      cases hs : cx.sc.l3.prelSig n with
+      simp only [resultTemplates, Prelude.signature]
+      cases hf : Prelude.function? n with
       | none => exact fun _ h => nomatch h
-      | some sig => exact results_known (R.preludeKnown n sig hs)
+      | some f => exact results_known (R.preludeKnown n f hf)
     | member r iface name =>
       have M : MemberReads key a cx.sc r iface := ok
       simp only [resultTemplates]
@@ -312,7 +312,7 @@ def callPlaces (y : TCtx) (i : Nat) (c : CallW) : List LocatedQuestion :=
   let exchange : List LocatedQuestion :=
     match callee with
     | some (.prelude n) =>
-      if !y.sc.l3.exchange n || (y.sc.l3.prelSig n).isSome then [] else
+      if !y.sc.l3.exchange n then [] else
       (exchangeOperand y i c).toList.map fun t =>
         (⟨.value (id t), .exchangeOperand, .call⟩, c.site)
     | _ => []
