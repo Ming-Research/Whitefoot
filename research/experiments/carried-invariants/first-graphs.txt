@@ -1,0 +1,215 @@
+## synthetic matrix
+name	V	E	D	prefixes	model_prefixes	items	direct	M	Dr	max_m	K_A	K_B	K_C	prune	shared_states	queue_pops
+fork-plain-0	2	1	0	2	2	0	0	0	0	0	None	None	None	0	0	0
+fork-leaf-0	2	1	1	2	2	1	1	0	0	0	None	None	None	1	1	1
+structs-0	2	1	1	2	2	1	1	0	0	0	None	None	None	1	1	1
+chain-0	2	1	1	2	2	1	1	0	0	0	None	None	None	1	1	1
+one-branch-0	2	1	1	2	2	1	1	0	0	0	None	None	None	1	1	1
+fork-plain-1	4	4	0	7	7	0	0	0	0	0	None	None	None	0	0	0
+fork-leaf-1	4	4	1	7	7	2	0	2	1	2	2	2	2	5	3	5
+structs-1	3	3	1	5	5	2	0	2	1	2	2	2	2	3	2	3
+chain-1	3	2	1	3	3	1	0	1	1	1	1	1	1	2	2	2
+one-branch-1	6	6	1	7	7	1	0	1	1	1	1	1	1	3	3	3
+fork-plain-2	6	7	0	17	17	0	0	0	0	0	None	None	None	0	0	0
+fork-leaf-2	6	7	1	17	17	4	0	4	1	4	4	4	4	13	5	13
+structs-2	4	5	1	11	11	4	0	4	1	4	4	4	4	7	3	7
+chain-2	4	3	1	4	4	1	0	1	1	1	1	1	1	3	3	3
+one-branch-2	10	12	1	17	17	1	0	1	1	1	1	1	1	5	5	5
+fork-plain-3	8	10	0	37	37	0	0	0	0	0	None	None	None	0	0	0
+fork-leaf-3	8	10	1	37	37	8	0	8	1	8	8	8	8	29	7	29
+structs-3	5	7	1	23	23	8	0	8	1	8	8	8	8	15	4	15
+chain-3	5	4	1	5	5	1	0	1	1	1	1	1	1	4	4	4
+one-branch-3	14	18	1	37	37	1	0	1	1	1	1	1	1	7	7	7
+fork-plain-4	10	13	0	77	77	0	0	0	0	0	None	None	None	0	0	0
+fork-leaf-4	10	13	1	77	77	16	0	16	1	16	16	16	16	61	9	61
+structs-4	6	9	1	47	47	16	0	16	1	16	16	16	16	31	5	31
+chain-4	6	5	1	6	6	1	0	1	1	1	1	1	1	5	5	5
+one-branch-4	18	24	1	77	77	1	0	1	1	1	1	1	1	9	9	9
+fields-1-1-1	5	6	3	7	7	3	0	3	3	1	3	1	1	4	4	4
+fields-3	3	4	1	7	7	3	0	3	1	3	3	3	3	4	2	4
+fields-3-1	4	6	2	9	9	4	0	4	2	3	4	3	2	5	3	5
+fields-3-unreached	3	4	1	7	7	3	0	3	1	3	3	3	3	4	2	4
+fields-2-2	4	6	2	9	9	4	0	4	2	2	4	2	2	5	3	5
+fields-1	3	2	1	3	3	1	0	1	1	1	1	1	1	2	2	2
+arguments-equal	3	3	1	5	5	2	0	2	1	2	2	2	2	3	2	3
+arguments-distinct	4	4	2	5	5	2	0	2	2	1	2	1	1	3	3	3
+cycle-blocked	5	6	1	9	9	2	0	2	1	2	2	2	2	7	7	5
+blocked-fork	7	12	1	65	65	2	0	2	1	2	2	2	2	65	7	3
+mixed-binders	4	3	2	4	4	1	0	1	1	1	1	1	1	4	4	4
+linked-list	4	4	1	4	4	1	1	0	0	0	None	None	None	3	3	1
+subscripts-0-own-0	3	2	1	3	3	1	0	1	1	1	1	1	1	2	2	2
+subscripts-0-own-1	3	2	1	3	3	1	0	1	1	1	1	1	1	2	2	2
+subscripts-0-own-2	3	2	1	3	3	1	0	1	1	1	1	1	1	2	2	2
+subscripts-1-own-0	4	3	1	4	4	1	0	1	1	1	1	1	1	3	3	3
+subscripts-1-own-1	4	3	1	4	4	1	0	1	1	1	1	1	1	3	3	3
+subscripts-1-own-2	4	3	1	4	4	0	0	0	0	0	None	None	None	0	0	0
+subscripts-2-own-0	5	4	1	5	5	1	0	1	1	1	1	1	1	4	4	4
+subscripts-2-own-1	5	4	1	5	5	0	0	0	0	0	None	None	None	0	0	0
+subscripts-2-own-2	5	4	1	5	5	0	0	0	0	0	None	None	None	0	0	0
+subscripts-3-own-0	6	5	1	4	4	0	0	0	0	0	None	None	None	0	0	0
+subscripts-3-own-1	6	5	1	4	4	0	0	0	0	0	None	None	None	0	0	0
+subscripts-3-own-2	6	5	1	4	4	0	0	0	0	0	None	None	None	0	0	0
+array-of-nodes	3	3	1	4	3	1	0	1	1	1	1	1	1	3	3	2
+payloads	4	6	3	8	8	4	0	4	3	2	4	2	2	4	3	4
+inactive	6	6	1	5	5	0	0	0	0	0	None	None	None	0	0	0
+## transitions at K = 2
+input	multiplicities	M	Dr	A	B	C
+1-1-1	(1, 1, 1)	3	3	refuse	admit	admit
+3	(3,)	3	1	refuse	refuse	refuse
+3-1	(3, 1)	4	2	refuse	refuse	admit
+3+unreached	(3,)	3	1	refuse	refuse	refuse
+2	(2,)	2	1	admit	admit	admit
+1-1	(1, 1)	2	2	admit	admit	admit
+2-2	(2, 2)	4	2	refuse	admit	admit
+## empty variant: pruning arms' counters by depth
+arm	counter	0	1	2	3	4	5	6	7	8	9	10	11	12	max growth	judged
+prune	construction	3	8	13	18	23	28	33	38	43	48	53	58	63	2.667	False
+prune	probes	1	1	1	1	1	1	1	1	1	1	1	1	1	1.000	True
+CRITERION holds: empty variant: prune probes grows at most 1.000 times in one level
+prune	total without construction	1	1	1	1	1	1	1	1	1	1	1	1	1	1.000	True
+CRITERION holds: empty variant: prune total without construction grows at most 1.000 times in one level
+queue	construction	3	8	13	18	23	28	33	38	43	48	53	58	63	2.667	False
+queue	probes	1	1	1	1	1	1	1	1	1	1	1	1	1	1.000	True
+CRITERION holds: empty variant: queue probes grows at most 1.000 times in one level
+queue	total without construction	1	1	1	1	1	1	1	1	1	1	1	1	1	1.000	True
+CRITERION holds: empty variant: queue total without construction grows at most 1.000 times in one level
+saturated	probes	3	12	21	30	39	48	57	66	75	84	93	102	111	4.000	False
+saturated	setup	4	11	18	25	32	39	46	53	60	67	74	81	88	2.750	False
+saturated	states	6	12	18	24	30	36	42	48	54	60	66	72	78	2.000	False
+saturated	total without construction	13	35	57	79	101	123	145	167	189	211	233	255	277	2.692	False
+shared	construction	3	8	13	18	23	28	33	38	43	48	53	58	63	2.667	False
+shared	probes	1	1	1	1	1	1	1	1	1	1	1	1	1	1.000	True
+CRITERION holds: empty variant: shared probes grows at most 1.000 times in one level
+shared	total without construction	1	1	1	1	1	1	1	1	1	1	1	1	1	1.000	True
+CRITERION holds: empty variant: shared total without construction grows at most 1.000 times in one level
+stack	construction	3	8	13	18	23	28	33	38	43	48	53	58	63	2.667	False
+stack	probes	1	1	1	1	1	1	1	1	1	1	1	1	1	1.000	True
+CRITERION holds: empty variant: stack probes grows at most 1.000 times in one level
+stack	total without construction	1	1	1	1	1	1	1	1	1	1	1	1	1	1.000	True
+CRITERION holds: empty variant: stack total without construction grows at most 1.000 times in one level
+walk	prefixes	2	7	17	37	77	157	317	637	1277	2557	5117	10237	20477	3.500	False
+## refusal at fixed K on the fork with a leaf declaration, depths 1..16
+candidate	K	arm	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	16	max growth from 4
+A	1	queue	64	119	185	261	340	423	518	621	729	841	961	1085	1217	1353	1501	1657	1.303
+CRITERION FAILS: refusal work of queue A K=1 grows at most 1.303 times in one level from depth 4
+A	1	stack	48	78	108	138	168	198	228	258	288	318	348	378	408	438	468	498	1.217
+CRITERION FAILS: refusal work of stack A K=1 grows at most 1.217 times in one level from depth 4
+A	1	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated A K=1 grows at most 1.218 times in one level from depth 4
+A	2	queue	61	147	227	319	414	507	612	729	851	973	1103	1237	1379	1525	1683	1853	1.298
+CRITERION FAILS: refusal work of queue A K=2 grows at most 1.298 times in one level from depth 4
+A	2	stack	50	96	128	160	192	224	256	288	320	352	384	416	448	480	512	544	1.200
+CRITERION holds: refusal work of stack A K=2 grows at most 1.200 times in one level from depth 4
+A	2	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated A K=2 grows at most 1.218 times in one level from depth 4
+A	4	queue	61	145	301	423	550	669	794	935	1085	1231	1381	1535	1697	1863	2041	2235	1.300
+CRITERION FAILS: refusal work of queue A K=4 grows at most 1.300 times in one level from depth 4
+A	4	stack	50	110	168	204	240	276	312	348	384	420	456	492	528	564	600	636	1.176
+CRITERION holds: refusal work of stack A K=4 grows at most 1.176 times in one level from depth 4
+A	4	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated A K=4 grows at most 1.218 times in one level from depth 4
+B	1	queue	64	119	185	261	340	423	518	621	729	841	961	1085	1217	1353	1501	1657	1.303
+CRITERION FAILS: refusal work of queue B K=1 grows at most 1.303 times in one level from depth 4
+B	1	stack	48	78	108	138	168	198	228	258	288	318	348	378	408	438	468	498	1.217
+CRITERION FAILS: refusal work of stack B K=1 grows at most 1.217 times in one level from depth 4
+B	1	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated B K=1 grows at most 1.218 times in one level from depth 4
+B	2	queue	61	147	227	319	414	507	612	729	851	973	1103	1237	1379	1525	1683	1853	1.298
+CRITERION FAILS: refusal work of queue B K=2 grows at most 1.298 times in one level from depth 4
+B	2	stack	50	96	128	160	192	224	256	288	320	352	384	416	448	480	512	544	1.200
+CRITERION holds: refusal work of stack B K=2 grows at most 1.200 times in one level from depth 4
+B	2	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated B K=2 grows at most 1.218 times in one level from depth 4
+B	4	queue	61	145	301	423	550	669	794	935	1085	1231	1381	1535	1697	1863	2041	2235	1.300
+CRITERION FAILS: refusal work of queue B K=4 grows at most 1.300 times in one level from depth 4
+B	4	stack	50	110	168	204	240	276	312	348	384	420	456	492	528	564	600	636	1.176
+CRITERION holds: refusal work of stack B K=4 grows at most 1.176 times in one level from depth 4
+B	4	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated B K=4 grows at most 1.218 times in one level from depth 4
+C	1	queue	64	119	185	261	340	423	518	621	729	841	961	1085	1217	1353	1501	1657	1.303
+CRITERION FAILS: refusal work of queue C K=1 grows at most 1.303 times in one level from depth 4
+C	1	stack	48	78	108	138	168	198	228	258	288	318	348	378	408	438	468	498	1.217
+CRITERION FAILS: refusal work of stack C K=1 grows at most 1.217 times in one level from depth 4
+C	1	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated C K=1 grows at most 1.218 times in one level from depth 4
+C	2	queue	61	147	227	319	414	507	612	729	851	973	1103	1237	1379	1525	1683	1853	1.298
+CRITERION FAILS: refusal work of queue C K=2 grows at most 1.298 times in one level from depth 4
+C	2	stack	50	96	128	160	192	224	256	288	320	352	384	416	448	480	512	544	1.200
+CRITERION holds: refusal work of stack C K=2 grows at most 1.200 times in one level from depth 4
+C	2	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated C K=2 grows at most 1.218 times in one level from depth 4
+C	4	queue	61	145	301	423	550	669	794	935	1085	1231	1381	1535	1697	1863	2041	2235	1.300
+CRITERION FAILS: refusal work of queue C K=4 grows at most 1.300 times in one level from depth 4
+C	4	stack	50	110	168	204	240	276	312	348	384	420	456	492	528	564	600	636	1.176
+CRITERION holds: refusal work of stack C K=4 grows at most 1.176 times in one level from depth 4
+C	4	saturated	35	57	79	101	123	145	167	189	211	233	255	277	299	321	343	365	1.218
+CRITERION FAILS: refusal work of saturated C K=4 grows at most 1.218 times in one level from depth 4
+arm	depth	counters of A at K = 2
+queue	4	{'construction': 23, 'setup': 95, 'probes': 20, 'pops': 15, 'retained': 88, 'comparisons': 46, 'outputs': 3, 'witness': 24, 'queue': 5}
+queue	5	{'construction': 28, 'setup': 117, 'probes': 23, 'pops': 17, 'retained': 126, 'comparisons': 64, 'outputs': 3, 'witness': 30, 'queue': 6}
+queue	8	{'construction': 43, 'setup': 183, 'probes': 32, 'pops': 23, 'retained': 276, 'comparisons': 112, 'outputs': 3, 'witness': 48, 'queue': 9}
+queue	16	{'construction': 83, 'setup': 359, 'probes': 56, 'pops': 39, 'retained': 940, 'comparisons': 260, 'outputs': 3, 'witness': 96, 'queue': 17}
+saturated	4	{'setup': 32, 'states': 30, 'probes': 39}
+saturated	5	{'setup': 39, 'states': 36, 'probes': 48}
+saturated	8	{'setup': 60, 'states': 54, 'probes': 75}
+saturated	16	{'setup': 116, 'states': 102, 'probes': 147}
+stack	4	{'construction': 23, 'setup': 53, 'probes': 20, 'pops': 15, 'retained': 17, 'reconstruct': 24, 'outputs': 3, 'queue': 5}
+stack	5	{'construction': 28, 'setup': 65, 'probes': 23, 'pops': 17, 'retained': 20, 'reconstruct': 30, 'outputs': 3, 'queue': 6}
+stack	8	{'construction': 43, 'setup': 101, 'probes': 32, 'pops': 23, 'retained': 29, 'reconstruct': 48, 'outputs': 3, 'queue': 9}
+stack	16	{'construction': 83, 'setup': 197, 'probes': 56, 'pops': 39, 'retained': 53, 'reconstruct': 96, 'outputs': 3, 'queue': 17}
+0 failures; criteria: 14 hold, 21 fail
+## the model's carried against the tool
+graph	items	model_prefixes	inv2_prefixes	agree
+g_fork_plain_0	0	2	2	True
+g_fork_leaf_0	1	2	2	True
+g_structs_0	1	2	2	True
+g_chain_0	1	2	2	True
+g_one_branch_0	1	2	2	True
+g_fork_plain_1	0	7	7	True
+g_fork_leaf_1	2	7	7	True
+g_structs_1	2	5	5	True
+g_chain_1	1	3	3	True
+g_one_branch_1	1	7	7	True
+g_fork_plain_2	0	17	17	True
+g_fork_leaf_2	4	17	17	True
+g_structs_2	4	11	11	True
+g_chain_2	1	4	4	True
+g_one_branch_2	1	17	17	True
+g_fork_plain_3	0	37	37	True
+g_fork_leaf_3	8	37	37	True
+g_structs_3	8	23	23	True
+g_chain_3	1	5	5	True
+g_one_branch_3	1	37	37	True
+g_fork_plain_4	0	77	77	True
+g_fork_leaf_4	16	77	77	True
+g_structs_4	16	47	47	True
+g_chain_4	1	6	6	True
+g_one_branch_4	1	77	77	True
+g_fields_1_1_1	3	7	7	True
+g_fields_3	3	7	7	True
+g_fields_3_1	4	9	9	True
+g_fields_3_unreached	3	7	7	True
+g_fields_2_2	4	9	9	True
+g_fields_1	1	3	3	True
+g_arguments_equal	2	5	5	True
+g_arguments_distinct	2	5	5	True
+g_cycle_blocked	2	9	9	True
+g_blocked_fork	2	65	65	True
+g_mixed_binders	1	4	4	True
+g_linked_list	1	4	4	True
+g_subscripts_0_own_0	1	3	3	True
+g_subscripts_0_own_1	1	3	3	True
+g_subscripts_0_own_2	1	3	3	True
+g_subscripts_1_own_0	1	4	4	True
+g_subscripts_1_own_1	1	4	4	True
+g_subscripts_1_own_2	0	4	4	True
+g_subscripts_2_own_0	1	5	5	True
+g_subscripts_2_own_1	0	5	5	True
+g_subscripts_2_own_2	0	5	5	True
+g_subscripts_3_own_0	0	4	4	True
+g_subscripts_3_own_1	0	4	4	True
+g_subscripts_3_own_2	0	4	4	True
+g_array_of_nodes	1	3	4	True
+g_payloads	4	8	8	True
+g_inactive	0	5	5	True
+0 failures; criteria: 0 hold, 0 fail

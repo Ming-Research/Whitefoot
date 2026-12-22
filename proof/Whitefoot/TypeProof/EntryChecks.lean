@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.EntryViews
+import Whitefoot.TypeProof.ModuleReports
 
 /-!
 # Entry checks under a change of entries, L3 piece 14's part 5
@@ -135,7 +136,7 @@ theorem nominalParamsEq (q : Modules.Path) (pt : Point) :
   all_goals rfl
 
 theorem functionParamsEq (u : NameUse) : functionParams (inScope es sc) u = functionParams sc u := by
-  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scL3]
+  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scPr, scL3]
 
 theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
     constSteps (inScope es sc) pt start items = (constSteps sc pt start items).map (stepIn es) := by
@@ -147,7 +148,7 @@ theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
   · rfl
   · cases tok with
     | prim _ => rfl
-    | fnArg _ _ => rfl
+    | fnArg _ _ _ => rfl
     | run => rfl
     | const c => cases rest <;> rfl
     | name q k =>
@@ -189,24 +190,33 @@ theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
                   rcases a with _ | ⟨_ | _ | _ | _ | _, _ | _⟩ <;> rfl
                 all_goals rfl
 
-theorem bindingConstEq (n : Nat) (src : NameScope) (j : Nat) :
-    bindingConst n (inScope es src) j = (bindingConst n src j).map fun x => (inScope es x.1, x.2) := by
-  induction n generalizing src j with
+theorem bindingConstFromEq (n : Nat) (seen : List L3.FullArguments.Key) (src : NameScope) (j : Nat) :
+    bindingConstFrom n seen (inScope es src) j =
+      (bindingConstFrom n seen src j).map fun x => (inScope es x.1, x.2) := by
+  induction n generalizing seen src j with
   | zero => rfl
   | succ n ih =>
-    simp only [bindingConst, scDecl, constStepsEq]
-    cases src.d.bindsTo with
-    | none => rfl
-    | some y =>
-      obtain ⟨w, args⟩ := y
-      simp only [Option.bind_eq_bind, Option.bind_some, List.getElem?_map]
-      cases (constSteps src none 1 args)[j]? with
+    have same : L3.FullArguments.key (inScope es src) = L3.FullArguments.key src := rfl
+    simp only [bindingConstFrom, scDecl, constStepsEq, same]
+    by_cases hs : L3.FullArguments.key src ∈ seen
+    · simp only [hs, ↓reduceIte, Option.map_none]
+    · simp only [hs, ↓reduceIte]
+      cases src.d.bindsTo with
       | none => rfl
-      | some s =>
-        cases s with
-        | direct tok c => rfl
-        | binding t nxt k => exact ih nxt k
-        | other => rfl
+      | some y =>
+        obtain ⟨w, args⟩ := y
+        simp only [Option.bind_eq_bind, Option.bind_some, List.getElem?_map]
+        cases (constSteps src none 1 args)[j]? with
+        | none => rfl
+        | some s =>
+          cases s with
+          | direct tok c => rfl
+          | binding t nxt k => exact ih _ nxt k
+          | other => rfl
+
+theorem bindingConstEq (n : Nat) (src : NameScope) (j : Nat) :
+    bindingConst n (inScope es src) j = (bindingConst n src j).map fun x => (inScope es x.1, x.2) :=
+  bindingConstFromEq es n [] src j
 
 theorem applicationSlotsEq (pt : Point) (parent : Modules.Site) (root head : Nat) (ps : List XParam)
     (items : List TyW) :
@@ -219,8 +229,8 @@ theorem applicationSlotsEq (pt : Point) (parent : Modules.Site) (root head : Nat
   cases s with
   | direct tok c => rfl
   | binding tok src k =>
-    simp only [Function.comp_apply, stepIn, stepSlot, scDecl, scProgram, countEq, bindingConstEq]
-    cases bindingConst (declCount sc.p) src k with
+    simp only [Function.comp_apply, stepIn, stepSlot, scDecl, scProgram, bindingBoundEq, bindingConstEq]
+    cases bindingConst (L3.FullArguments.bound sc.p) src k with
     | none => rfl
     | some y =>
       obtain ⟨o, t, c⟩ := y
@@ -237,10 +247,13 @@ theorem slotsInEq (pt : Point) (site : Modules.Site) (root head : Nat) (w : TyW)
       simp only [slotsIn, slotsAt, List.map_append, ih, groupTargetEq, nominalParamsEq, applicationSlotsEq]
       congr 1
       split <;> (try split) <;> (try split) <;> rfl
-    | fnArg q k =>
-      simp only [slotsIn, slotsAt, List.map_append, ih, functionParamsEq, applicationSlotsEq]
-      congr 1
-      split <;> (try split) <;> rfl
+    | fnArg q k a =>
+      cases a with
+      | zero =>
+        simp only [slotsIn, slotsAt, List.map_append, ih, functionParamsEq, applicationSlotsEq]
+        congr 1
+        split <;> (try split) <;> rfl
+      | succ => simp [slotsIn, slotsAt, ih]
     | prim _ => simp only [slotsIn, List.map_append, ih] <;> rfl
     | const _ => simp only [slotsIn, List.map_append, ih] <;> rfl
     | run => simp only [slotsIn, List.map_append, ih] <;> rfl
@@ -291,6 +304,17 @@ theorem placesAt (inv : Inventory) :
   rw [typeDeclEq]
   exact placesEq es _
 
+theorem untypedEntries (p : Program) :
+    (withEntries p es).untyped = withEntries p.untyped es := by
+  cases h : p.main <;> simp [withEntries, Modules.Program.untyped, h]
+
+theorem untypedForms {p : Program} (h : L3.GraphForms p) : L3.GraphForms p.untyped := by
+  have same : L3.GraphForms p.untyped = L3.GraphForms p := by
+    cases main : p.main <;>
+      simp only [L3.GraphForms, show p.untyped.main = p.main from rfl, main,
+        ReportModules.formation]
+  exact same.symm ▸ h
+
 theorem instanceScopeEq (p : Program) (pr : Params) (l3 : L3Params) (r : DeclRef) :
     L3.instanceScope pr l3 (withEntries p es) r =
       (L3.instanceScope pr l3 p r).map (inScope es) := by
@@ -302,10 +326,11 @@ theorem instanceScopeEq (p : Program) (pr : Params) (l3 : L3Params) (r : DeclRef
 /-- The instance selects the same definition or callable declaration.
 Both its const checks and its ordered placement questions agree. -/
 theorem instanceCheckEq (p : Program) (pr : Params) (l3 : L3Params)
-    (hi : Inventory.ofProgram pr l3 (withEntries p es) = Inventory.ofProgram pr l3 p) (i : Inst) :
+    (hi : Inventory.ofProgram pr l3 (withEntries p.untyped es) = Inventory.ofProgram pr l3 p.untyped)
+    (i : Inst) :
     chapter6InstanceCheck pr l3 (withEntries p es) i = chapter6InstanceCheck pr l3 p i := by
-  simp only [chapter6InstanceCheck, instanceScopeEq, hi]
-  cases L3.instanceScope pr l3 p i.fn with
+  simp only [chapter6InstanceCheck, untypedEntries, instanceScopeEq, hi]
+  cases L3.instanceScope pr l3 p.untyped i.fn with
   | none => rfl
   | some src => simp only [Option.map_some, scDecl, constQuestionsEq, functionQuestionsAt]
 
@@ -415,11 +440,13 @@ theorem allEntryChecksIndependent : AllEntryChecksIndependent := by
   intro hp hq
   have views := typedViewsEntryFree pr l3 p es hp hq
   try dsimp only at views
-  obtain ⟨hi, ht, hu⟩ := views
-  rw [ht] at hu
-  have hT : Inventory.ofProgram pr l3 (Modules.withEntries (p.typed pr l3) es) =
-      Inventory.ofProgram pr l3 (p.typed pr l3) :=
-    programInventoryEq _ es pr l3 (by simp only [Modules.Program.unitModules, ← hu])
+  obtain ⟨hi, ht, _⟩ := views
+  have hT : Inventory.ofProgram pr l3 (Modules.withEntries (p.typed pr l3).untyped es) =
+      Inventory.ofProgram pr l3 (p.typed pr l3).untyped := by
+    rw [L3.untypedTyped]
+    have forms := untypedForms hq
+    rw [untypedEntries] at forms
+    exact (typedViewsEntryFree pr l3 p.untyped es (untypedForms hp) forms).1.symm
   rw [ht, runIs, runIs, endsIs, endsIs, ownRootEq, closureEq, scheduleIs, scheduleIs, twice]
   generalize Modules.closure pr fuel (p.typed pr l3)
     (Modules.entryFunction (p.typed pr l3).ownRoot e) = vs

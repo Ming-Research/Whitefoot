@@ -208,7 +208,7 @@ private theorem startedPoints {P : Type} (m : Machine P) (st o : StrandId) (site
     obtain ⟨pt, args⟩ := e
     simp only [startMembers, ih]
     unfold Machine.emit
-    split <;> simp [Machine.setCounts, List.append_assoc]
+    split <;> simp [Machine.setCounts, Machine.noteBindings, List.append_assoc]
 
 /-- Every successful launch is a single finish with no operand accesses.
 The declined choice puts the first statement on top of the stack. The

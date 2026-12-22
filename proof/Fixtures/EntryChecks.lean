@@ -1,5 +1,9 @@
+import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.EntryVisits
+import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
-import Whitefoot
 
 /-! Independent CONST-1 checks, closure rows and nominal instance keys. -/
 
@@ -65,6 +69,80 @@ private def gActual : Kernel.L3.Instance := ⟨g, [.constant bad, .constant (.li
       questionsAt sc inv gActual == [condRej "CONST-1" 4 (cat 205 210) ["k - 1", "-1", "u64"]]
   | none => false
 #guard agrees mixed gActual gKey
+
+-- FN-2 keeps type arguments in order even when a const separates them.
+-- The callee reads n from the const suffix and reports its own subtraction.
+private def ordered : Program :=
+  constructed [unitGeneric "h" [intParam "z"] 100,
+    unitGeneric "g" [{ name := "T" }, intParam "n", { name := "U" }] 200
+      [callStmt "h" [cOp (.name "n") "-" (.num 1)] 205],
+    unitGeneric "f" [{ name := "T" }] 300,
+    mainWith [callStmt "f" [tyP "u8"] 800,
+      callStmt "g" [tyP "u8", cTerm (.num 0), tyP "u64"] 810]]
+
+#guard cleanModules ordered
+#guard
+  let k : Inst := ⟨.decl bundleModule "f", [[.head "u8" 0]], []⟩
+  let inv := Inventory.ofProgram fixtureParams l3Fixture ordered
+  reached ordered (.decl bundleModule "main") k &&
+    instanceArgs inv 1 k.tys == some ([Ty.u8], []) &&
+    agrees ordered ⟨k.fn, [.int 8 false]⟩ k
+
+#guard
+  let k : Inst := ⟨g, [[.head "u8" 0], [.head "u64" 0], [.const 0]], []⟩
+  let inv := Inventory.ofProgram fixtureParams l3Fixture ordered
+  reached ordered (.decl bundleModule "main") k &&
+    instanceArgs inv 2 k.tys == some ([Ty.u8, Ty.u64], [.lit 0]) &&
+    agrees ordered ⟨g, [.int 8 false, .constant (.lit 0), .int 64 false]⟩ k &&
+    chapter6InstanceCheck fixtureParams l3Fixture (ordered.typed fixtureParams l3Fixture) k ==
+      [condRej "CONST-1" 4 (cat 205 210) ["n - 1", "-1", "u64"]]
+
+-- TYPE-8, TYPE-9 and FN-2. The references take no place. Only the
+-- swap in the body puts the substituted type in an exchange operand.
+private def exchangeProgram (withSwap : Bool) (concrete : Option TyW := none) : Program :=
+  let t := concrete.getD (tyN "T")
+  let gs : List Generic := if concrete.isSome then [] else [{ name := "T", bound := some "drop" }]
+  let refs : List Param := ["target", "incoming"].map fun x => { name := x, kind := "&", ty := t }
+  let call := callW (here "swap") (cat 102 118)
+    [("first", rd "target" (cat 105 109)), ("second", rd "incoming" (cat 112 117))]
+  let body := if withSwap then [stmt (.call call) (cat 102 119)] else []
+  constructed [unitGeneric "exchange" gs 100 body refs
+    [.lit "writes", .binder "target", .lit "writes", .binder "incoming"], mainWith []]
+
+private def exchangeReports (withSwap : Bool) (t : Ty) : Option (List Rejection) := do
+  let p := exchangeProgram withSwap
+  let k : Inst := ⟨.decl bundleModule "exchange", [t.toTyRef 0], []⟩
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  guard (definitionOf p k.fn).isSome
+  guard (instanceArgs inv 1 k.tys == some ([t], []))
+  return chapter6InstanceCheck fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) k
+
+private def slotsU64 := Ty.prelude "Slots" [Ty.u64]
+
+private def swapFault : Rejection :=
+  { rule := "TYPE-9", site := cat 102 118,
+    payload := ["call", reprStr (Kernel.Payload.placement slotsU64 .exchangeOperand [.cellContent])],
+    repair := some (reprStr Kernel.Repair.given) }
+
+-- With a concrete signature, typing the very same body identifies the
+-- operand and its site independently of either instance reader.
+#guard
+  let p := exchangeProgram true (some (tyN "Slots" [tyP "u64"]))
+  moduleReports fixtureParams l3Fixture p bundleModule == [(.semantic, swapFault)]
+
+#guard cleanModules (exchangeProgram true)
+#guard (exchangeReports true slotsU64).isSome
+#guard exchangeReports false slotsU64 == some []
+#guard exchangeReports true (Ty.prelude "ConcurrentHashMap" [Ty.u8]) == some []
+
+-- Both readers can miss the same operand. Check the instance against
+-- the concrete swap diagnostic independently of their agreement.
+#guard exchangeReports true slotsU64 != some []
+#guard exchangeReports true slotsU64 == some [swapFault]
+
+#guard
+  let k : Inst := ⟨.decl bundleModule "exchange", [slotsU64.toTyRef 0], []⟩
+  agrees (exchangeProgram true) ⟨k.fn, [.nominal (.prelude "Slots") [.int 64 false]]⟩ k
 
 private def originalFault (typed : Program) : Bool :=
   chapter6InstanceCheck fixtureParams l3Fixture typed ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==

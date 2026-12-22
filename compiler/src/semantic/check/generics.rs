@@ -2113,8 +2113,8 @@ impl<'unit> TypeContext<'unit> {
                             }
                             concrete
                         }
-                        CheckedNominalKind::Box { referent, .. } => {
-                            self.concrete_type_identity(*referent)?
+                        CheckedNominalKind::Box { content, .. } => {
+                            self.concrete_type_identity(content.read())?
                         }
                         CheckedNominalKind::Shared { state, .. } => {
                             self.concrete_type_identity(*state)?
@@ -2377,7 +2377,7 @@ impl<'unit> TypeContext<'unit> {
                     }
                     out.push_str(if ordering { "])" } else { ")" });
                 } else if let CheckedNominalKind::Box {
-                    referent, region, ..
+                    content, region, ..
                 } = self.nominal(id)?.kind
                 {
                     if ordering {
@@ -2385,7 +2385,7 @@ impl<'unit> TypeContext<'unit> {
                     } else {
                         out.push_str("Box<");
                     }
-                    self.write_type_identity(referent, out, ordering, visiting)?;
+                    self.write_type_identity(content.read(), out, ordering, visiting)?;
                     out.push_str(if ordering { " }" } else { ">" });
                 } else {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());

@@ -1,17 +1,26 @@
 //! What the fact sources ask of the one derivation (C3) [DER-1]: the
 //! interval of a value [OP-18], the outcome of a goal with what remains of
-//! it, and whether a point's state is contradictory [STATE-1].
+//! it, whether a point's facts are contradictory with no split, which an
+//! operation row asks before it publishes [OP-17], and whether a point's
+//! state is contradictory [STATE-1].
 //!
 //! An outcome and a residual are those of the one derivation's own
-//! [`Judgment`](super::super::derive::Judgment). Nothing implements this
-//! interface over the one derivation ([`super::super::derive`]) yet, so the
-//! compiler's tests give the answers.
+//! [`Judgment`](super::super::derive::Judgment): [`One`] gives them over the
+//! one derivation ([`super::super::derive`]), and the corpus test's
+//! exhaustive audit runs give them over the types' ranges alone
+//! (`TypeRanges`).
 
-use super::super::derive::Outcome;
-use super::super::relation::Relation;
+use super::super::derive::number::Num;
+use super::super::derive::search::Work;
+use super::super::derive::problem::{AtomKey, constant_of};
+use super::super::derive::{self, Outcome, Shortcuts};
+use super::super::relation::{Atom, DomainAtom, Relation};
+use super::super::state::loops::CountedLoop;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
+use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked, one};
 use super::{Claim, Goal};
+use crate::semantic::model::{CheckedType, IntegerType};
 
 /// One goal judged: its outcome and what remains of it [DIAG-1], as the one
 /// derivation's judgment holds them.
@@ -22,6 +31,9 @@ pub(crate) struct Judged {
     /// conjunction, and otherwise the goal; a range clause's goal, which no
     /// relation over values states, leaves nothing.
     pub(crate) residual: Vec<Relation<ValueId>>,
+    /// A failed endpoint atom can name bound variables, which have no
+    /// state value. Keep its source spelling for REL-6.
+    pub(crate) endpoint: Option<String>,
 }
 
 impl Judged {
@@ -29,10 +41,10 @@ impl Judged {
     /// proved.
     pub(crate) fn whole(outcome: Outcome, goal: &Goal) -> Self {
         let residual = match (&outcome, &goal.claim) {
-            (Outcome::Proved, _) | (_, Claim::Clause { .. }) => Vec::new(),
+            (Outcome::Proved, _) | (_, Claim::Clause { .. } | Claim::Instance(_) | Claim::Defined(_)) => Vec::new(),
             (_, Claim::Relation(relation)) => vec![relation.clone()],
         };
-        Self { outcome, residual }
+        Self { outcome, residual, endpoint: None }
     }
 }
 
@@ -48,11 +60,315 @@ pub(crate) trait Derivation {
     ) -> Result<Option<(i128, i128)>, StateFailure>;
 
     /// The outcome of `goal` in the state at `point`, with what remains of
-    /// it [DER-1].
-    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Judged, StateFailure>;
+    /// it [DER-1]. A fact or goal the problem cannot express gives
+    /// `None`, which the walk records as an unsupported stop.
+    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure>;
+
+    /// Whether the facts at `point` are contradictory by the theory step
+    /// with no branch split [OP-18], where an operation row publishes
+    /// nothing [OP-17].
+    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
+
+    /// Whether the basis at `point` decides `relation` [DER-3], which makes
+    /// a certificate written for it redundant [PRF-1].
+    fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure>;
 
     /// Whether the state at `point` is contradictory [STATE-1].
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure>;
+}
+
+/// The one derivation [DER-1], with the work it did for the sources.
+#[derive(Debug)]
+pub(crate) struct One {
+    pub(crate) shortcuts: Shortcuts,
+    /// Every judgment's and contradiction's work so far.
+    pub(crate) work: Work,
+    /// The two iterations of a counted loop every goal is judged over, where
+    /// there are any [PAR-3]: a goal's values name each iteration's own
+    /// binder, within the loop's range, and the two differ.
+    iterations: Option<CountedLoop>,
+}
+
+impl One {
+    pub(crate) fn new(shortcuts: Shortcuts) -> Self {
+        Self {
+            shortcuts,
+            work: Work::default(),
+            iterations: None,
+        }
+    }
+
+    /// The derivation over the two iterations of `counted`.
+    pub(crate) fn over_iterations(shortcuts: Shortcuts, counted: CountedLoop) -> Self {
+        Self {
+            iterations: Some(counted),
+            ..Self::new(shortcuts)
+        }
+    }
+}
+
+impl One {
+    /// `relation` with each positive domain atom it states in a positive
+    /// place derived by its row's Domain cell as well as by a fact [OP-17]:
+    /// the atom or the cell's relation, or the cell alone where every operand
+    /// is constant and the cell equals the domain, the atom then having the
+    /// cell's value. A multiplication
+    /// of two values is derived where the products of their intervals'
+    /// endpoints lie in the type's range.
+    fn with_cells(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        relation: &Relation<ValueId>,
+    ) -> Result<Relation<ValueId>, StateFailure> {
+        Ok(match relation {
+            Relation::Atom(Atom::Domain(atom)) if atom.positive => {
+                // An operand is constant where each value it names is a
+                // literal's, as the problem folds it [REL-2].
+                let constant = atom.operands.iter().all(|operand| {
+                    operand
+                        .terms
+                        .iter()
+                        .all(|(value, _)| constant_of(state, AtomKey::Value(*value)).is_some())
+                });
+                let cell = match domain_cell(atom) {
+                    DomainCell::Relation(cell) => Some(cell),
+                    DomainCell::Products { a, b, range } => {
+                        let (ia, ib) = (self.interval(state, point, a)?, self.interval(state, point, b)?);
+                        let within = ia.zip(ib).is_some_and(|((a0, a1), (b0, b1))| {
+                            [(a0, b0), (a0, b1), (a1, b0), (a1, b1)].iter().all(|(x, y)| {
+                                x.checked_mul(*y)
+                                    .is_some_and(|product| (range.0..=range.1).contains(&product))
+                            })
+                        });
+                        within.then_some(Relation::True)
+                    }
+                    DomainCell::None => None,
+                };
+                match cell {
+                    Some(cell) if constant && cell_decides(atom) => cell,
+                    Some(cell) => Relation::Or(vec![relation.clone(), cell]),
+                    None => relation.clone(),
+                }
+            }
+            Relation::And(parts) => Relation::And(
+                parts
+                    .iter()
+                    .map(|part| self.with_cells(state, point, part))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Relation::Or(parts) => Relation::Or(
+                parts
+                    .iter()
+                    .map(|part| self.with_cells(state, point, part))
+                    .collect::<Result<_, _>>()?,
+            ),
+            other => other.clone(),
+        })
+    }
+}
+
+impl One {
+    /// `relation` with each domain atom over constant operands as its value,
+    /// of either sign [OP-17]: an operand is constant where the state holds
+    /// it as one value.
+    fn with_constants(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        relation: &Relation<ValueId>,
+    ) -> Result<Relation<ValueId>, StateFailure> {
+        Ok(match relation {
+            Relation::Atom(Atom::Domain(atom)) => match self.constant_atom(state, point, atom)? {
+                Some(holds) if holds == atom.positive => Relation::True,
+                Some(_) => Relation::False,
+                None => relation.clone(),
+            },
+            Relation::Not(inner) => Relation::Not(Box::new(self.with_constants(state, point, inner)?)),
+            Relation::And(parts) => Relation::And(
+                parts
+                    .iter()
+                    .map(|part| self.with_constants(state, point, part))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Relation::Or(parts) => Relation::Or(
+                parts
+                    .iter()
+                    .map(|part| self.with_constants(state, point, part))
+                    .collect::<Result<_, _>>()?,
+            ),
+            other => other.clone(),
+        })
+    }
+
+    fn constant_atom(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        atom: &DomainAtom<ValueId>,
+    ) -> Result<Option<bool>, StateFailure> {
+        let mut values = Vec::with_capacity(atom.operands.len());
+        for operand in &atom.operands {
+            if let ([(value, 1)], 0) = (operand.terms.as_slice(), operand.constant)
+                && let Some(constant) = state.constant_value(*value)
+            {
+                values.push(constant);
+                continue;
+            }
+            let mut total = operand.constant;
+            for (value, coefficient) in &operand.terms {
+                let Some(part) = one(self.interval(state, point, *value)?).and_then(|part| part.checked_mul(*coefficient)) else {
+                    return Ok(None);
+                };
+                let Some(sum) = total.checked_add(part) else {
+                    return Ok(None);
+                };
+                total = sum;
+            }
+            let Some(CheckedType::Integer(ty)) = atom.row.types.first() else {
+                return Ok(None);
+            };
+            // An amount is of `u32`, and any other operand of the row's type.
+            let shift = matches!(atom.row.family, "ishl.defined" | "ishr.defined") && values.len() == 1;
+            let ty = if shift { IntegerType::U32 } else { *ty };
+            let (least, greatest) = super::super::state::integer_range(ty);
+            if !(least..=greatest).contains(&total) {
+                return Ok(None);
+            }
+            values.push(integer_checked(ty, total));
+        }
+        Ok(constant_domain_value(atom, &values))
+    }
+}
+
+impl One {
+    /// The judgment of `form`, which is `relation` or has some of its atoms
+    /// as their values, under what `goal` assumes. What remains is spelled as
+    /// `relation` is, conjunct by conjunct.
+    fn judge_as(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        goal: &Goal,
+        relation: &Relation<ValueId>,
+        form: &Relation<ValueId>,
+    ) -> Result<Option<Judged>, StateFailure> {
+        let conjuncts = |relation: &Relation<ValueId>| match relation {
+            Relation::And(parts) => parts.clone(),
+            other => vec![other.clone()],
+        };
+        let parts = conjuncts(relation);
+        let mut derived = Vec::with_capacity(parts.len());
+        for part in conjuncts(form) {
+            derived.push(self.with_cells(state, point, &part)?);
+        }
+        let posed = match relation {
+            Relation::And(_) => Relation::And(derived.clone()),
+            _ => derived[0].clone(),
+        };
+        let Some(judgment) = derive::try_judge_in(state, point, self.iterations.as_ref(), &goal.assuming, &posed, self.shortcuts)? else {
+            return Ok(None);
+        };
+        self.work = derive::add(self.work, judgment.work);
+        // The conjuncts left are in the goal's order, and two may have one
+        // derived form, so each is looked for after the one before it.
+        let mut from = 0;
+        let residual = judgment
+            .residual
+            .into_iter()
+            .map(|left| match derived.iter().skip(from).position(|part| *part == left) {
+                Some(offset) => {
+                    from += offset + 1;
+                    parts[from - 1].clone()
+                }
+                None => relation.clone(),
+            })
+            .collect();
+        Ok(Some(Judged {
+            outcome: judgment.outcome,
+            residual,
+            endpoint: None,
+        }))
+    }
+}
+
+impl Derivation for One {
+    /// The interval [OP-18] the one derivation gives the value, each side
+    /// within the range of its integer type.
+    fn interval(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        value: ValueId,
+    ) -> Result<Option<(i128, i128)>, StateFailure> {
+        let Some(CheckedType::Integer(ty)) = state.type_of(value) else {
+            return Ok(None);
+        };
+        let (least, greatest) = super::super::state::integer_range(ty);
+        let Some((low, high)) = derive::interval(state, point, value)? else {
+            return Ok(None);
+        };
+        // An integer type is at most 64 bits wide, so a side within its
+        // range fits i128; a side past it is the range's end.
+        let side = |bound: Option<Num>, missing: i128| match bound {
+            None => missing,
+            Some(Num::Small(value)) => value.clamp(least, greatest),
+            Some(big) if big.is_negative() => least,
+            Some(_) => greatest,
+        };
+        let (low, high) = (side(low, least), side(high, greatest));
+        Ok((low <= high).then_some((low, high)))
+    }
+
+    /// The goal's positive domain atoms are derived by their rows' Domain
+    /// cells as well [OP-17]; what remains is spelled as the goal is. An
+    /// instance of a range clause at written values is derived whole [PRF-2].
+    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
+        let mut range = |posed| -> Result<Option<Judged>, StateFailure> {
+            let Some(judgment) = derive::decide_goal_in(state, point, self.iterations.as_ref(), &goal.assuming, posed, self.shortcuts)? else {
+                return Ok(None);
+            };
+            self.work = derive::add(self.work, judgment.work);
+            Ok(Some(Judged {
+                endpoint: judgment.endpoint,
+                ..Judged::whole(judgment.outcome, goal)
+            }))
+        };
+        let relation = match &goal.claim {
+            Claim::Relation(relation) => relation,
+            Claim::Defined(check) => return range(derive::Posed::Argument(check)),
+            Claim::Instance(instance) => return range(derive::Posed::Instance(instance)),
+            Claim::Clause { clause, at, roots } => return range(derive::Posed::Clause(clause, *at, roots)),
+        };
+        let judged = self.judge_as(state, point, goal, relation, relation)?;
+        if judged.as_ref().is_none_or(|judged| judged.outcome == Outcome::Proved) {
+            return Ok(judged);
+        }
+        let folded = self.with_constants(state, point, relation)?;
+        if folded == *relation {
+            return Ok(judged);
+        }
+        self.judge_as(state, point, goal, relation, &folded)
+    }
+
+    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        let (contradictory, theory) = derive::contradictory_with_no_split(state, point)?;
+        self.work = derive::add(self.work, Work { theory, ..Work::default() });
+        Ok(contradictory)
+    }
+
+    fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        let (contradictory, work) = derive::contradictory(state, point)?;
+        self.work = derive::add(self.work, work);
+        Ok(contradictory)
+    }
+
+    fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
+        let facts = state.facts(point)?;
+        let (decided, theory) = derive::basis_with(state, point, &facts, Some(relation))?;
+        self.work = derive::add(self.work, Work { theory, ..Work::default() });
+        Ok(decided)
+    }
 }
 
 /// The derivation the corpus test runs the sources under: each integer value
@@ -74,11 +390,20 @@ impl Derivation for TypeRanges {
         Ok(type_interval(state, value))
     }
 
-    fn judge(&mut self, _: &mut State<'_>, _: Point, goal: &Goal) -> Result<Judged, StateFailure> {
-        Ok(Judged::whole(self.outcome.clone(), goal))
+    fn judge(&mut self, _: &mut State<'_>, _: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
+        Ok(Some(Judged::whole(self.outcome.clone(), goal)))
+    }
+
+    fn contradictory_with_no_split(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
     }
 
     fn contradictory(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+        Ok(false)
+    }
+
+    /// The types' ranges alone decide no target of a certificate.
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, StateFailure> {
         Ok(false)
     }
 }

@@ -91,7 +91,7 @@ def ConstEvalTyped : Prop :=
     (name, t, v) ∈ evalConsts inv seed items → HasType inv t v
 
 /-- TYPE-12, the column Release does work: where it says a type's release
-does no work, releasing any value of the type does none [EXEC-1]. -/
+does no work, releasing any value of the type does none [EXEC-6]. -/
 def ReleaseCellCovers : Prop :=
   ∀ (inv : Inventory) (t : Ty) (v : Owned),
     L3.Declarations inv → HasType inv t v →

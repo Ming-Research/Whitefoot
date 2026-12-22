@@ -553,6 +553,174 @@ fn linked_definitions_return_their_declared_register_results() {
     );
 }
 
+/// The linked bodies that can meet their result's storage at a by-value
+/// input: each returns a stored aggregate through memory, a waiting one
+/// through its entry's destination, and takes by value an aggregate of the
+/// result's type or of a field of a struct result. `ordinary_values.h` has
+/// such a body read its inputs before it writes; a name added here needs a
+/// probe that calls it with one address for both.
+#[test]
+fn no_linked_body_takes_an_input_its_result_may_overlay() {
+    with_ir(
+        b"alias SocketAddress = std::net::SocketAddress;\nalias Reserve = std::snapshot::Reserve;\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+        |program| {
+            let mut linked = 0;
+            let mut overlaid = Vec::new();
+            for function in program.functions() {
+                let result = FunctionAbi::build(program, function)
+                    .expect("callable ABI")
+                    .result();
+                let through_memory = result.uses_destination()
+                    || matches!(result, ResultAbi::StoredValue(_)) && function.waits();
+                if !function.blocks().is_empty() || !through_memory {
+                    continue;
+                }
+                linked += 1;
+                if overlays_an_input(program, function) {
+                    overlaid.push(function.name());
+                }
+            }
+            assert!(linked > 20, "the host modules' bodies are linked: {linked}");
+            assert_eq!(overlaid, Vec::<&str>::new());
+        },
+    );
+}
+
+/// The judgment above finds an input of the result's own type and one of a
+/// field of it, and passes a reference and an unrelated type.
+#[test]
+fn the_overlay_judgment_reads_the_results_type_and_its_fields() {
+    with_ir(LINKED_ROTATION.as_bytes(), |program| {
+        for (name, expected) in [
+            ("rotate", true),
+            ("paired", true),
+            ("copied", false),
+            ("counted", false),
+        ] {
+            let function = program
+                .functions()
+                .iter()
+                .find(|function| function.name() == name)
+                .expect("overlay fixture");
+            assert_eq!(overlays_an_input(program, function), expected, "{name}");
+        }
+    });
+}
+
+fn overlays_an_input(program: &IrProgram, function: &crate::IrFunction) -> bool {
+    let result = function.result();
+    let mut places = vec![result];
+    if let crate::IrType::Nominal(id) = result
+        && let crate::IrNominalKind::Struct { fields } =
+            program.nominal(id).expect("result nominal").kind()
+    {
+        places.extend(fields.iter().map(|field| field.ty()));
+    }
+    function.parameters().iter().any(|(_, ty)| {
+        places.contains(ty)
+            && crate::backend::storage::is_stored_aggregate(program, *ty).expect("parameter type")
+    })
+}
+
+const LINKED_ROTATION: &str = r#"struct Wide {
+  a: u64;
+  b: u64;
+  c: u64;
+  d: u64;
+}
+
+struct Pair {
+  wide: Wide;
+  count: u64;
+}
+
+fn rotate(value: Wide) -> result: Wide pure {
+  return Wide(a: value.b, b: value.c, c: value.d, d: value.a);
+}
+
+fn paired(value: Wide) -> result: Pair pure {
+  return Pair(wide: value, count: 1_u64);
+}
+
+fn copied(value: &Wide) -> result: Wide reads(value) {
+  return value^;
+}
+
+fn counted(value: Pair) -> result: Wide pure {
+  return value.wide;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let start = Wide(a: 1_u64, b: 2_u64, c: 3_u64, d: 4_u64);
+  let once = rotate(value: start);
+  let twice = rotate(value: once);
+  if twice.a != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if twice.b != 4_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if twice.c != 1_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  if twice.d != 2_u64 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// A linked C body called with one address for its by-value input and its
+/// result gives the right fields when it reads before it writes, as
+/// `ordinary_values.h` requires, and a wrong one when it does not. The C body
+/// stands in for `rotate`, whose emitted definition is removed.
+#[test]
+fn a_linked_body_reads_an_input_that_shares_its_results_storage() {
+    use super::BoundedOutput;
+    let module = compile(LINKED_ROTATION.as_bytes());
+    let main = emitted_body(&module, "main");
+    let overlaid = main
+        .lines()
+        .filter_map(|line| line.split_once("call void @wf_rotate(")?.1.split_once(')'))
+        .any(|(arguments, _)| {
+            let addresses: Vec<_> = arguments
+                .split(',')
+                .filter_map(|argument| argument.split_whitespace().next_back())
+                .collect();
+            matches!(addresses[..], [result, value] if result == value)
+        });
+    assert!(overlaid, "one call shares its input's storage:\n{main}");
+    let linked = module.replacen(
+        emitted_function(&module, "rotate"),
+        "declare void @wf_rotate(ptr, ptr)\n\n",
+        1,
+    );
+    for (body, right) in [
+        (
+            "wide input = *value; for (int i = 0; i < 4; i++) result->word[i] = input.word[(i + 1) % 4];",
+            true,
+        ),
+        // `word[0]` is written before `word[3]` reads it.
+        (
+            "for (int i = 0; i < 4; i++) result->word[i] = value->word[(i + 1) % 4];",
+            false,
+        ),
+    ] {
+        let host = format!(
+            "#include <stdint.h>\ntypedef struct {{ uint64_t word[4]; }} wide;\nvoid wf_rotate(wide *result, const wide *value) {{ {body} }}\n"
+        );
+        let directory = super::test_directory();
+        let executable =
+            super::build_linked_executable_with_library_defines(&linked, Some(&host), &[], &[], &directory);
+        let output = std::process::Command::new(executable)
+            .bounded_output()
+            .expect("run the linked rotation");
+        let code = output.status.code().expect("the rotation exits");
+        assert_eq!(code == 0, right, "{output:?}");
+        std::fs::remove_dir_all(directory).expect("remove the linked rotation");
+    }
+}
+
 /// Every stored result is by value exactly when the leaves of the type the
 /// module emits for it fit three integer-class words and two floating
 /// leaves. The count is taken from the text, not from the classifier.

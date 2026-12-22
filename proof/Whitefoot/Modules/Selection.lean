@@ -182,7 +182,7 @@ private theorem loop_ok {fuel : Nat} {stack : List Frame} {v : Walk}
             · contradiction
             · contradiction
 
-private theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {xs : List (α × β)}
+theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {xs : List (α × β)}
     {x : α} {y : β} (h : xs.lookup x = some y) : (x, y) ∈ xs := by
   induction xs with
   | nil => contradiction
@@ -543,7 +543,7 @@ private theorem std_only (h : graphFormation p p.stdRoot = .ok w) : w.order = [p
       cases hl
       rfl
 
-private theorem listed_dep {m n : ModId} (hb : p.isBundleModule m = false)
+theorem listed_dep {m n : ModId} (hb : p.isBundleModule m = false)
     (hn : n ∈ p.deps m) :
     ∃ r ∈ (p.graphAt m.pkg).rows, r.path.comps = m.path ∧
       ∃ a ∈ r.deps, p.pathModule m.pkg a.1 = some n := by
@@ -558,7 +558,7 @@ private theorem listed_dep {m n : ModId} (hb : p.isBundleModule m = false)
 def stdList (p : Program) (seeds : Paths) : List ModId :=
   (stdClose p seeds).map fun c => ⟨p.stdRoot, c⟩
 
-private theorem std_dep {m n : ModId} (hs : ∃ z, stdFormation p (stdList p seeds) = .ok z)
+theorem std_dep {m n : ModId} (hs : ∃ z, stdFormation p (stdList p seeds) = .ok z)
     (hm : m ∈ stdList p seeds) (hb : p.isBundleModule m = false)
     (hn : n ∈ p.deps m) : n ∈ stdList p seeds := by
   obtain ⟨z, hz⟩ := hs
@@ -628,9 +628,43 @@ private theorem own_dep {m n : ModId} {root : DirId} (hg : graphFormation p root
     exact List.mem_append.mpr (Or.inl (List.mem_flatMap.mpr ⟨t, horder, List.mem_map.mpr ⟨_, hc, he⟩⟩))
   | here => simp [e, Program.rootPackage] at he
 
-private theorem bundle_ne_std {files : List FileId} (h : p.main = .bundle files) :
+theorem bundle_ne_std {files : List FileId} (h : p.main = .bundle files) :
     p.stdRoot ≠ p.ownRoot := by
   cases hs : p.stdRoot <;> simp [Program.ownRoot, h, hs]
+
+/-- A reference outside its module reads a module with an interface.
+In a bundle, even a dependency of a selected library module stays in
+the library. -/
+theorem foreign_module {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
+    (hm : m ∈ u.modules) (allowed : p.mayName m n = true) (ne : n ≠ m) :
+    p.isBundleModule n = false := by
+  cases main : p.main with
+  | graph => simp [Program.isBundleModule, main]
+  | bundle files =>
+    have dep : n ∈ p.deps m := by simpa [Program.mayName, ne] using allowed
+    rw [boundUnit, main] at hu
+    obtain ⟨rs, _, hu⟩ := bind_ok hu
+    obtain ⟨z, hs, hu⟩ := bind_ok hu
+    obtain ⟨_, _, hu⟩ := bind_ok hu
+    cases hu
+    change m ∈ (⟨p.ownRoot, []⟩ : ModId) :: stdList p (bundleSeeds p rs) at hm
+    have lib : n.pkg = p.stdRoot := by
+      cases hb : p.isBundleModule m with
+      | true =>
+        simp only [Program.deps, hb, ↓reduceIte] at dep
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp dep
+        rfl
+      | false =>
+        have mem := (List.mem_cons.mp hm).resolve_left (by
+          intro eq; subst m; simp [Program.isBundleModule, main] at hb)
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp (std_dep ⟨z, hs⟩ mem hb dep)
+        rfl
+    apply Bool.eq_false_iff.mpr
+    intro bundle
+    rw [Program.isBundleModule, main] at bundle
+    have eq : n = ⟨p.ownRoot, []⟩ := modId_eq_of_beq bundle
+    subst n
+    exact bundle_ne_std main lib.symm
 
 /-- A module a record actually names and may name belongs to the unit.
 Only the bundle's own module needs the written occurrence as evidence. -/
@@ -695,5 +729,77 @@ theorem selected {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
       next e =>
         rw [ite_eq_right e] at hs ⊢
         exact std_dep ⟨z, hs⟩ hm hb hn
+
+/-- A successful traversal read the records of every input module. -/
+theorem ok_mapM {α β : Type} {g : α → Formed β} {xs : List α} {ys : List β}
+    (h : xs.mapM g = .ok ys) : ∀ x ∈ xs, ∃ y, g x = .ok y := by
+  letI : LawfulMonad Formed := LawfulMonad.mk' _
+    (id_map := by intro α x; cases x <;> rfl)
+    (pure_bind := by intros; rfl)
+    (bind_assoc := by intro α β γ x f k; cases x <;> rfl)
+  induction xs generalizing ys with
+  | nil => simp
+  | cons a xs ih =>
+    rw [List.mapM_cons] at h
+    obtain ⟨b, hb, h⟩ := bind_ok h
+    obtain ⟨_, hbs, _⟩ := bind_ok h
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨b, hb⟩
+    · exact ih hbs x hx
+
+theorem interface_present {m : ModId} {rs : List FileId}
+    (hb : p.isBundleModule m = false) (h : moduleRecords p m = .ok rs) :
+    m.interfaceFile ∈ p.recordsOf m := by
+  have present : ((p.host.files.filter (·.1 == m.dir)).map (·.2)).contains "module.wfm" = true := by
+    simp only [moduleRecords, hb, Bool.false_eq_true, ↓reduceIte] at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h
+    · contradiction
+    · rename_i ok
+      simpa using ok
+  simp only [Program.recordsOf, hb, Bool.false_eq_true, ↓reduceIte, present]
+  exact List.mem_append_left _ List.mem_cons_self
+
+/-- A lookup across module boundaries reads an interface recorded by
+the bound unit. In a bundle only other library modules can be imported,
+even when the host lists additional files at the bundle's root. -/
+theorem imported_interface {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
+    (hm : m ∈ u.modules) (hn : n ∈ u.modules) (different : n ≠ m)
+    (allowed : p.mayName m n = true) : n.interfaceFile ∈ p.recordsOf n := by
+  unfold boundUnit at hu
+  cases main : p.main with
+  | graph root =>
+    simp only [main] at hu
+    obtain ⟨_, _, hu⟩ := bind_ok hu
+    obtain ⟨_, _, hu⟩ := bind_ok hu
+    obtain ⟨_, recs, hu⟩ := bind_ok hu
+    cases hu
+    obtain ⟨_, ok⟩ := ok_mapM recs n hn
+    obtain ⟨_, records, _⟩ := bind_ok ok
+    exact interface_present (by simp [Program.isBundleModule, main]) records
+  | bundle files =>
+    simp only [main] at hu
+    obtain ⟨rs, _, hu⟩ := bind_ok hu
+    obtain ⟨z, hs, hu⟩ := bind_ok hu
+    obtain ⟨_, recs, hu⟩ := bind_ok hu
+    change Formed.ok _ = Formed.ok u at hu
+    cases hu
+    have std : n ∈ stdList p (bundleSeeds p rs) := by
+      by_cases own : m = ⟨p.ownRoot, []⟩
+      · subst m
+        exact (List.mem_cons.mp hn).resolve_left different
+      · have dep : n ∈ p.deps m := by
+          simpa [Program.mayName, different] using allowed
+        exact std_dep ⟨z, hs⟩ ((List.mem_cons.mp hm).resolve_left own)
+          (by simp [Program.isBundleModule, main, own]) dep
+    obtain ⟨_, ok⟩ := ok_mapM recs n std
+    obtain ⟨_, records, _⟩ := bind_ok ok
+    apply interface_present _ records
+    obtain ⟨c, _, rfl⟩ := List.mem_map.mp std
+    have ne : (⟨p.stdRoot, c⟩ : ModId) ≠ ⟨p.ownRoot, []⟩ :=
+      fun h => bundle_ne_std main (congrArg ModId.pkg h)
+    simp [Program.isBundleModule, main, ne]
 
 end Kernel.Modules.Selection

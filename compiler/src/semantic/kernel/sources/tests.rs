@@ -14,7 +14,7 @@ use super::super::derive::instances::Ceiling;
 use super::derivation::{Derivation, Judged, TypeRanges, type_interval};
 use super::obligations::{RecordKind, path_text};
 use super::operations::{
-    Family, INTEGER_OPERATIONS, IntegerStep, Mode, conjunction, domain_atom, float_constant_converts, integer_facts,
+    Family, INTEGER_OPERATIONS, IntegerStep, Mode, conjunction, domain_atom, integer_facts,
     integer_row, reinterpret_facts, relation, sum,
 };
 use super::payloads::Disposition;
@@ -32,12 +32,16 @@ use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, integer_range};
-use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, FloatType, IntegerType};
+use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod clauses;
+mod edges;
 mod invariants;
+mod one;
 mod soundness;
+mod spawn;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -47,9 +51,13 @@ const TYPES: &str = "struct Inner {\n  x: u64;\n}\n\nenum Slot {\n  Empty();\n  
 /// `items`, each with the contracts the relation formation formed.
 fn forms_of(items: &str, names: &[&str]) -> Vec<KeptForm> {
     let source = format!("{TYPES}{items}{MAIN}");
+    forms_from_source(source.as_bytes(), names)
+}
+
+fn forms_from_source(source: &[u8], names: &[&str]) -> Vec<KeptForm> {
     let relations = Relations::start();
     let recording = Recording::keeping(names);
-    let outcome = with_semantics(source.as_bytes(), |outcome| match outcome {
+    let outcome = with_semantics(source, |outcome| match outcome {
         SemanticOutcome::Complete(_) => "accepted".to_owned(),
         other => format!("{other:?}"),
     });
@@ -89,12 +97,15 @@ fn with_sources_of(
 type Residual = Box<dyn FnMut(&Goal) -> Option<Vec<Relation<ValueId>>>>;
 
 /// A derivation whose intervals, outcomes, residuals and contradictions a
-/// test writes, keeping each goal it judged.
+/// test writes, keeping each goal it judged: `contradictory` answers both
+/// questions of contradiction, and `no_split`, where it is given, the
+/// theory step's with no split alone.
 struct Scripted {
     outcome: Box<dyn FnMut(&Goal) -> Outcome>,
     residual: Residual,
     intervals: HashMap<ValueId, (i128, i128)>,
     contradictory: bool,
+    no_split: Option<bool>,
     judged: Vec<(Point, Goal)>,
 }
 
@@ -105,6 +116,7 @@ impl Scripted {
             residual: Box::new(|_: &Goal| None),
             intervals: HashMap::new(),
             contradictory: false,
+            no_split: None,
             judged: Vec::new(),
         }
     }
@@ -129,13 +141,21 @@ impl Derivation for Scripted {
         _: &mut State<'_>,
         point: Point,
         goal: &Goal,
-    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
+    ) -> Result<Option<Judged>, crate::semantic::kernel::state::StateFailure> {
         self.judged.push((point, goal.clone()));
         let mut judged = Judged::whole((self.outcome)(goal), goal);
         if let Some(residual) = (self.residual)(goal) {
             judged.residual = residual;
         }
-        Ok(judged)
+        Ok(Some(judged))
+    }
+
+    fn contradictory_with_no_split(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(self.no_split.unwrap_or(self.contradictory))
     }
 
     fn contradictory(
@@ -144,6 +164,10 @@ impl Derivation for Scripted {
         _: Point,
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         Ok(self.contradictory)
+    }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
     }
 }
 
@@ -183,8 +207,16 @@ impl Derivation for Narrowing {
         _: &mut State<'_>,
         _: Point,
         goal: &Goal,
-    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
-        Ok(Judged::whole(Outcome::Proved, goal))
+    ) -> Result<Option<Judged>, crate::semantic::kernel::state::StateFailure> {
+        Ok(Some(Judged::whole(Outcome::Proved, goal)))
+    }
+
+    fn contradictory_with_no_split(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
     }
 
     fn contradictory(
@@ -192,6 +224,10 @@ impl Derivation for Narrowing {
         _: &mut State<'_>,
         _: Point,
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
+    }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         Ok(false)
     }
 }
@@ -218,9 +254,18 @@ impl Derivation for Reading {
         state: &mut State<'_>,
         point: Point,
         goal: &Goal,
-    ) -> Result<Judged, crate::semantic::kernel::state::StateFailure> {
+    ) -> Result<Option<Judged>, crate::semantic::kernel::state::StateFailure> {
         state.facts(point)?;
-        Ok(Judged::whole(Outcome::Proved, goal))
+        Ok(Some(Judged::whole(Outcome::Proved, goal)))
+    }
+
+    fn contradictory_with_no_split(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        state.facts(point)?;
+        Ok(false)
     }
 
     fn contradictory(
@@ -228,6 +273,11 @@ impl Derivation for Reading {
         state: &mut State<'_>,
         point: Point,
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        state.facts(point)?;
+        Ok(false)
+    }
+
+    fn basis(&mut self, state: &mut State<'_>, point: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         state.facts(point)?;
         Ok(false)
     }
@@ -396,7 +446,7 @@ fn applied(
             arguments: vec![IrValueId(0); operands.len()],
         },
         operands.to_vec(),
-    );
+    ).expect("the row applies");
     let facts = integer_facts(
         state,
         &IntegerStep {
@@ -624,7 +674,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
                 arguments: vec![IrValueId(0); 2],
             },
             vec![a, four],
-        );
+        ).expect("the row applies");
         assert!(
             facts.contains(&holds(&[(r, 1)], Written::Equal, &[(a, 1), (quotient, -4)], 0)),
             "r == a - 4 * q: {facts:?}"
@@ -636,7 +686,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
                 value: IrValueId(0),
             },
             vec![c],
-        );
+        ).expect("the row applies");
         let facts = reinterpret_facts(IntegerType::I64, IntegerType::U64, c, r, Some((-3, -1)));
         let modulus = 1_i128 << 64;
         assert!(
@@ -654,7 +704,10 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
 }
 
 /// [OP-17] a fact whose computation does not fit i128 is not published, and
-/// nothing is published at a point whose state is contradictory.
+/// a row publishes nothing at a point whose facts the theory step finds
+/// contradictory with no split, and publishes where only the whole state is
+/// contradictory [STATE-1]; a branch's facts, which are no row's, are
+/// published on its edges at a point contradictory either way [STATE-2].
 #[test]
 fn a_row_publishes_nothing_over_i128_or_at_a_contradictory_point() {
     with_row_state(|state, [a, b, _, _, _, _], [unsigned, _]| {
@@ -662,18 +715,30 @@ fn a_row_publishes_nothing_over_i128_or_at_a_contradictory_point() {
         let (_, facts) = applied(state, IrIntegerOperation::MultiplyExact, IntegerType::U64, unsigned, &[a, b], &[big, big]);
         assert!(facts.is_empty(), "a product hull beyond i128 publishes nothing: {facts:?}");
     });
-    let items = "fn wrapped(a: u64, b: u64) -> r: u64 pure {\n  let s = a +wrap b;\n  return s;\n}\n";
-    let mut derivation = Scripted::all(Outcome::Proved);
-    derivation.contradictory = true;
-    with_sources_of(items, "wrapped", &mut derivation, |kept, state, _| {
-        let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddWrap);
-        let result = state.class(result).expect("a class");
-        let facts = state.facts(next(at)).expect("facts");
-        assert!(
-            !facts.iter().any(|fact| fact.values().contains(&result)),
-            "a contradictory point publishes nothing: {facts:?}"
-        );
-    });
+    let items = "fn summed(a: u64, b: u64) -> r: u64 pure {\n  let s = a + b;\n  if a < b {\n    return s;\n  }\n  return a;\n}\n";
+    for (whole, no_split, published) in [(true, true, false), (true, false, true), (false, false, true)] {
+        let mut derivation = Scripted::all(Outcome::Proved);
+        derivation.contradictory = whole;
+        derivation.no_split = Some(no_split);
+        with_sources_of(items, "summed", &mut derivation, |kept, state, _| {
+            let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
+            let result = state.class(result).expect("a class");
+            let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
+            let facts = state.facts(next(at)).expect("facts");
+            let sum = holds(&[(result, 1)], Written::Equal, &[(a, 1), (b, 1)], 0);
+            assert_eq!(
+                facts.contains(&sum),
+                published,
+                "whole {whole}, with no split {no_split}: {facts:?}"
+            );
+            let (yes, _) = bool_targets(&kept.form, None);
+            let taken = state.facts(point(yes, 0)).expect("facts");
+            assert!(
+                taken.contains(&holds(&[(a, 1)], Written::Less, &[(b, 1)], 0)),
+                "the branch's edge holds its fact: {taken:?}"
+            );
+        });
+    }
 }
 
 const SUM: &str = "fn sum(a: u64, b: u64) -> r: u64 pure contract {\n  requires a <= 10_u64;\n  requires b <= 10_u64;\n} {\n  let s = a + b;\n  return s;\n}\n";
@@ -739,25 +804,6 @@ fn when_g_is_a_when_fact_and_for_each_j_is_a_family() {
     });
 }
 
-/// [OP-17] `cvt` of a float constant into an integer type is defined
-/// exactly where the constant is finite, integral and in the type's range.
-#[test]
-fn float_constant_conversion_domain_is_decided_exactly() {
-    let f64_bits = |value: f64| value.to_bits();
-    assert!(float_constant_converts(FloatType::F64, f64_bits(255.0), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(256.0), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(3.5), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(-1.0), IntegerType::U8));
-    assert!(float_constant_converts(FloatType::F64, f64_bits(-128.0), IntegerType::I8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(-129.0), IntegerType::I8));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(f64::NAN), IntegerType::I64));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(f64::INFINITY), IntegerType::U64));
-    assert!(float_constant_converts(FloatType::F64, f64_bits(9_007_199_254_740_992.0), IntegerType::U64));
-    assert!(!float_constant_converts(FloatType::F64, f64_bits(18_446_744_073_709_551_616.0), IntegerType::U64));
-    assert!(float_constant_converts(FloatType::F32, u64::from(2.0_f32.to_bits()), IntegerType::U8));
-    assert!(!float_constant_converts(FloatType::F32, u64::from(0.5_f32.to_bits()), IntegerType::U8));
-}
-
 /// [OP-17] a partial row's domain record is answered before the step, with
 /// the positive domain atom over its operands' values.
 #[test]
@@ -807,13 +853,16 @@ fn a_constant_operand_is_one_valued_interval() {
     });
 }
 
-/// [MSR-1] a constant array's `len` is its length, a window's at most its
-/// capacity.
+/// [MSR-1] a constant array's `len` is its length where it is read. A
+/// window's length at most its capacity is no fact of the read: the
+/// derivation gives it at every read of a length, a contract's included
+/// (`a_length_has_a_capacity_beside_it_only_in_a_window`), so the source
+/// states it once.
 #[test]
 fn measure_reads_state_their_cells() {
     let items = "fn sized(a: Array<u64, 4>) -> r: u64 pure {\n  let n = a.len;\n  return n;\n}\n\nfn filled(row: &Slots<u64, 4>) -> r: u64 reads(row) {\n  let n = row^.len;\n  return n;\n}\n";
     let forms = forms_of(items, &["sized", "filled"]);
-    for (name, expect) in [("sized", 4), ("filled", -1)] {
+    for (name, expect) in [("sized", Some(4)), ("filled", None)] {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
         form.sources(&mut state, &mut proved()).expect("the sources form");
@@ -833,20 +882,15 @@ fn measure_reads_state_their_cells() {
             .expect("a measure read");
         let n = state.class(result).expect("a class");
         let facts = state.facts(next(at)).expect("facts");
-        if expect >= 0 {
-            assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], expect)), "{name}: {facts:?}");
-        } else {
-            // `n <= cap`, the capacity being the window's own measure value.
-            let bounded = facts.iter().any(|fact| match fact {
-                Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
-                    compare.op() == crate::semantic::kernel::relation::CompareOp::Le
-                        && compare.terms().len() == 2
-                        && compare.terms().contains(&(n, 1))
-                        && compare.constant() == 0
-                }
-                _ => false,
-            });
-            assert!(bounded, "{name}: len <= cap: {facts:?}");
+        let mentions = facts.iter().any(|fact| match fact {
+            Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
+                compare.terms().contains(&(n, 1))
+            }
+            _ => false,
+        });
+        match expect {
+            Some(length) => assert!(facts.contains(&holds(&[(n, 1)], Written::Equal, &[], length)), "{name}: {facts:?}"),
+            None => assert!(!mentions, "{name}: no fact of the read names its length: {facts:?}"),
         }
     }
 }
@@ -878,6 +922,87 @@ fn range_formation_states_its_length_after_its_records() {
             assert_eq!(length, published, "len == j - i: {facts:?}");
         });
     }
+}
+
+/// [REF-4, OWN-7, STATE-3] a range's `len` is the difference of the
+/// endpoints its formation captured, so a call that writes through the
+/// range leaves it the value it had before the call, while the element the
+/// call writes is a value of its own.
+#[test]
+fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements() {
+    let items = "fn fill(destination: &[u64]) -> r: unit writes(destination) contract {\n  requires 1_u64 <= destination^.len;\n} {\n  set destination^[0_u64] = 7_u64;\n  return unit;\n}\n\nfn caller() -> r: u64 pure {\n  let a = array_filled::<u64, 8>(value: 1_u64);\n  let window = &a[2_u64..6_u64];\n  fill(destination: window);\n  let n = window^.len;\n  let x = window^[0_u64];\n  return x;\n}\n";
+    with_sources_of(items, "caller", &mut proved(), |kept, state, _| {
+        let found = instructions(&kept.form);
+        let borrow = found
+            .iter()
+            .find_map(|(at, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { .. }) => Some(*at),
+                _ => None,
+            })
+            .expect("a range borrow");
+        let call = found
+            .iter()
+            .find_map(|(at, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })
+                    if at.block == borrow.block && at.index > borrow.index =>
+                {
+                    Some(*at)
+                }
+                _ => None,
+            })
+            .expect("the call of fill after the borrow");
+        // The body's one measure read, `window^.len`, and its one element
+        // read, `window^[0_u64]`, each by the last step of its place.
+        let read = |last: &dyn Fn(&crate::ir::IrStep) -> bool| {
+            found
+                .iter()
+                .find_map(|(at, instruction)| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
+                        if kept.form.analysis.places[place.index()].steps.last().is_some_and(last) =>
+                    {
+                        Some((*at, *result, *place))
+                    }
+                    _ => None,
+                })
+                .expect("the read")
+        };
+        let steps = |place: crate::ir::IrPlaceId| kept.form.analysis.places[place.index()].steps.len();
+
+        let (length_at, length, place) =
+            read(&|step| matches!(step, crate::ir::IrStep::Measure(CheckedMeasure::Length)));
+        let (root, mut path) = state
+            .place_path(length_at, place, steps(place) - 1)
+            .expect("the place resolves")
+            .expect("window names one place");
+        path.push(Step::Measure(CheckedMeasure::Length));
+        assert!(
+            matches!(path.as_slice(), [Step::Range { .. }, Step::Measure(CheckedMeasure::Length)]),
+            "{path:?}"
+        );
+        let before = state.value_at(call, root, &path).expect("a value").expect("a's length before the call");
+        let after = state.value_at(length_at, root, &path).expect("a value").expect("a's length after the call");
+        assert_eq!(after, before, "the call keeps the range's len");
+        let formed = found
+            .iter()
+            .find_map(|(at, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { result, .. }) if *at == borrow => Some(*result),
+                _ => None,
+            })
+            .expect("the range borrow's result");
+        let own = state
+            .reference_measure(formed, CheckedMeasure::Length)
+            .expect("a value")
+            .expect("a range reference has its own len");
+        assert_eq!(state.class(length).expect("a class"), own, "window^.len reads the reference's own len");
+
+        let (element_at, element, place) = read(&|step| matches!(step, crate::ir::IrStep::Index { .. }));
+        let (root, path) = state
+            .place_path(element_at, place, steps(place))
+            .expect("the place resolves")
+            .expect("window names one place");
+        let old = state.value_at(call, root, &path).expect("a value").expect("the element before the call");
+        assert_ne!(state.class(element).expect("a class"), old, "the element the call writes is new");
+    });
 }
 
 /// [CONST-2] a read of a named constant lies between the least and
@@ -1457,8 +1582,9 @@ fn payloads_spell_values_as_written() {
                 Outcome::OverCeiling(ceiling) => {
                     assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
                     // Every unproved route adds a fact, which keeps the
-                    // problem over the ceiling.
-                    assert_eq!(payload.repairs, Vec::<String>::new(), "no unproved route over a ceiling");
+                    // problem over the ceiling; the one route moves the
+                    // computation out.
+                    assert_eq!(payload.repairs, vec![words::move_computation_out("a + b", "a +defined b")]);
                 }
                 _ => {
                     assert_eq!(payload.disposition, Disposition::Unproved);
@@ -1506,6 +1632,7 @@ fn payloads_spell_values_as_written() {
             contracts: &form.contracts,
             constants: &form.constants,
             names: &form.names,
+            vacuity: super::Vacuity::Unasked,
         };
         let text = super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
         assert_eq!(text, spelled, "{name}");
@@ -1570,6 +1697,7 @@ fn payloads_spell_values_as_written() {
         contracts: &form.contracts,
         constants: &form.constants,
         names: &form.names,
+        vacuity: super::Vacuity::Unasked,
     };
     for (relation, spelled) in [
         (atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0), "2_u64 * (x + 1_u64) <= x"),
@@ -1627,7 +1755,7 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
             arguments: vec![IrValueId(0); 2],
         },
         vec![a, b],
-    );
+    ).expect("the row applies");
     let mut targets = Vec::new();
     for block in &form.form.blocks {
         if let IrTerminator::Match {
@@ -1779,12 +1907,21 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record whose goal reads a value the state does not name, as
-/// a const generic the instance does not fix, is listed as an unsupported
-/// stop, never passed over: a postcondition owed at the exits, and a call
-/// requirement owed once.
+/// [STATE-2] a record no instruction of the body guards, as a subscript read
+/// inside a local invariant, is listed as an unsupported stop, never passed
+/// over; and a const generic is a value [MSR-6], so a postcondition owed at
+/// the exits and a call requirement owed once that read one are answered.
 #[test]
-fn an_unmapped_read_lists_its_record_as_unsupported() {
+fn a_record_no_instruction_guards_is_listed_as_unsupported() {
+    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n} {\n  invariant same: rows^[index].len == rows^[index].len;\n  return index;\n}\n";
+    with_sources_of(items, "probe", &mut proved(), |_, _, sources| {
+        assert_eq!(
+            sources.unanswered.iter().map(|(_, why)| why).collect::<Vec<_>>(),
+            [&Unsupported::NoInstruction, &Unsupported::NoInstruction],
+            "the invariant's two subscripts: {:?}",
+            sources.unanswered
+        );
+    });
     let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n\nfn over<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  return i;\n}\n\nfn caller<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  let got = over::<n>(i: i);\n  return got;\n}\n";
     let forms = forms_of(items, &["under", "caller"]);
     for (name, kind) in [("under", RecordKind::Postcondition), ("caller", RecordKind::CallRequirement)] {
@@ -1797,13 +1934,15 @@ fn an_unmapped_read_lists_its_record_as_unsupported() {
             .iter()
             .position(|record| super::obligations::kind(&form.function, record) == kind)
             .unwrap_or_else(|| panic!("{name} has a {kind:?} record"));
-        let record = u32::try_from(record).expect("a record number");
-        assert!(
-            sources.unanswered.iter().any(|(listed, why)| *listed == record
-                && matches!(why, Unsupported::NoValue(_) | Unsupported::Unformed(_))),
-            "{name}: {:?}",
-            sources.unanswered
-        );
+        assert!(sources.unanswered.is_empty(), "{name}: {:?}", sources.unanswered);
+        let proved = match &sources.answers[record] {
+            Slot::One(answer) => answer.outcome == Outcome::Proved,
+            Slot::Exits(exits) => exits
+                .iter()
+                .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
+            Slot::Inputs(_) | Slot::Unanswered | Slot::Other => false,
+        };
+        assert!(proved, "{name}: {:?}", sources.answers[record]);
     }
 }
 

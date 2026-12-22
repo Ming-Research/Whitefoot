@@ -1176,13 +1176,13 @@ impl<'unit> DeclarationInventory<'unit> {
             CaptureId::LoopHeader {
                 loop_id,
                 holder,
-                path,
                 position,
+                endpoint,
             } => ReceiptCapture::LoopHeader {
                 loop_id,
                 holder,
-                path,
                 position,
+                endpoint,
             },
             CaptureId::ValueDetermined => ReceiptCapture::ValueDetermined,
             CaptureId::SpellingDetermined => ReceiptCapture::SpellingDetermined,
@@ -1203,13 +1203,13 @@ impl<'unit> DeclarationInventory<'unit> {
             ReceiptCapture::LoopHeader {
                 loop_id,
                 holder,
-                path,
                 position,
+                endpoint,
             } => CaptureId::LoopHeader {
                 loop_id: *loop_id,
                 holder: *holder,
-                path: *path,
                 position: *position,
+                endpoint: *endpoint,
             },
             ReceiptCapture::ValueDetermined => CaptureId::ValueDetermined,
             ReceiptCapture::SpellingDetermined => CaptureId::SpellingDetermined,

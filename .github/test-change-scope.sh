@@ -98,11 +98,10 @@ expect 'sanitizers, its own file' true 'touches .github/workflows/sanitizers.yml
 : > "$work/out"
 sh "$script" --rows > "$work/rows" || fail 'the table could not be printed'
 header=$(sed -n 1p "$work/rows" | awk '{ $1 = $1; print }')
-[ "$header" = 'path sanitizers io-hosts' ] ||
-    fail "the table's first line names the path and the columns sanitizers and io-hosts: $header"
+[ "$header" = 'path sanitizers io-hosts gate' ] || fail "unexpected scope columns: $header"
 for workflow in $workflows; do
     # The loop runs in a subshell, so its failures reach the count by a file.
-    sed 1d "$work/rows" | while read -r entry sanitizers io_hosts; do
+    sed 1d "$work/rows" | while read -r entry sanitizers io_hosts gate; do
         case "$workflow" in
             sanitizers) mark=$sanitizers ;;
             io-hosts) mark=$io_hosts ;;
@@ -277,10 +276,14 @@ done
 grep -v -E '^[[:space:]]*#' compiler/Makefile |
     grep -oE "(^|[[:space:](=\"'])\\.\\./[A-Za-z0-9_./-]+" |
     sed -E "s#^[[:space:](=\"']?##; s#^(\\.\\./)+##" > "$work/package"
+cp "$work/package" "$work/makefile-paths"
 grep -E '^compiler/.*\.(rs|c|h)$' "$work/tracked" > "$work/sources"
+grep -E '^compiler/tests/' "$work/sources" > "$work/test-sources" || true
+grep -v -E '^compiler/tests/' "$work/sources" > "$work/other-sources" || true
 # Each source is read line by line: a chain of `.join` may go on over the
 # next lines, each beginning with `.join`.
-# shellcheck disable=SC2046
+# The repository paths the given sources name outside the package.
+package_reads() { # package_reads SOURCE...
 awk -v tracked="$work/tracked" -v top="$top" '
     # The path a relative path names from a directory, or "" above the root.
     function resolve(directory, relative,   parts, n, i, out, m, path) {
@@ -366,9 +369,74 @@ awk -v tracked="$work/tracked" -v top="$top" '
         }
     }
     END { if (pending != "") chain(pending) }
-' $(cat "$work/sources") >> "$work/package"
+' "$@"
+}
+# shellcheck disable=SC2046
+package_reads $(cat "$work/sources") >> "$work/package"
 for workflow in $workflows; do
     reads "$workflow" 'the compiler package' < "$work/package"
+done
+
+# The gate table lets a change to a path skip the groups that never read it:
+# a path marked static is read by no group's tests, and a path marked corpus
+# only by the corpus group, which runs the integration tests and the binaries
+# (`cargo test --bins --test '*'`). The library tests (unit), the build script
+# and the compiler Makefile's recipes (runtime) belong to groups that a change
+# to such a path would skip, so none of them may name one.
+# audit_gate WHERE ALLOWED: paths on standard input; ALLOWED is corpus where
+# the corpus group runs the reader and none where another group does.
+audit_gate() {
+    sh "$script" --gate-groups > /dev/null 2> "$work/audit-err" || return 2
+    marks=static
+    [ "$2" = corpus ] || marks='static|corpus'
+    sed -n -E "s/^  (.*): gate ($marks)\$/\\1/p" "$work/audit-err" > "$work/audit-bad"
+    [ ! -s "$work/audit-bad" ] && return 0
+    while read -r path; do
+        echo "change-scope: $1 names $path, which the gate table marks for fewer groups than read it" >&2
+    done < "$work/audit-bad"
+    return 1
+}
+# shellcheck disable=SC2046
+package_reads $(cat "$work/test-sources") | audit_gate 'the integration tests' corpus ||
+    fail 'the integration tests name a path the gate table marks static'
+# shellcheck disable=SC2046
+package_reads $(cat "$work/other-sources") | audit_gate 'the library or the build script' none ||
+    fail 'the library or the build script names a path the gate table marks static or corpus'
+audit_gate 'compiler/Makefile' none < "$work/makefile-paths" ||
+    fail 'compiler/Makefile names a path the gate table marks static or corpus'
+
+# The audit must fail on a reader the table does not cover. Each source below
+# reads a tracked path as a compiler source would, and the verdicts are the
+# ones the table gives its group.
+mkdir "$work/synthetic"
+printf '%s\n' 'const GUIDE: &str = include_str!("../docs/guide/README.md");' > "$work/synthetic/guide.rs"
+printf '%s\n' 'const PROOF: &str = include_str!("../proof/Whitefoot.lean");' > "$work/synthetic/proof.rs"
+printf '%s\n' 'const CASES: &str = include_str!("../tests/conformance/manifest.jsonl");' > "$work/synthetic/cases.rs"
+package_reads "$work/synthetic/guide.rs" | grep -qxF docs/guide/README.md || fail 'the audit fixture does not name the guide'
+if package_reads "$work/synthetic/guide.rs" | audit_gate 'a library test' none 2> /dev/null; then
+    fail 'the audit accepted a library test that reads the guide'
+fi
+package_reads "$work/synthetic/guide.rs" | audit_gate 'an integration test' corpus ||
+    fail 'the audit refused an integration test that reads the guide'
+if package_reads "$work/synthetic/proof.rs" | audit_gate 'an integration test' corpus 2> /dev/null; then
+    fail 'the audit accepted an integration test that reads the proof directory'
+fi
+package_reads "$work/synthetic/cases.rs" | audit_gate 'a library test' none ||
+    fail 'the audit refused a library test that reads the conformance cases'
+# The same read in the other shapes a source gives a path: a chain of joins on
+# one line, a chain over several lines, and a bare file name joined to the
+# repository root. A library test that reads any of them must be refused, since
+# a change to the guide, the manual or a README skips the unit group.
+printf '%s\n' 'let guide = repository.join("docs").join("guide").join("README.md");' > "$work/synthetic/chain.rs"
+printf '%s\n' 'let manual = repository' '    .join("docs")' '    .join("manual");' > "$work/synthetic/lines.rs"
+printf '%s\n' 'let readme = repository.join("README.md");' > "$work/synthetic/readme.rs"
+printf '%s\n' 'let research = repository.join("research").join("experiments");' > "$work/synthetic/research.rs"
+for shape in chain lines readme research; do
+    package_reads "$work/synthetic/$shape.rs" > "$work/synthetic/$shape.paths"
+    [ -s "$work/synthetic/$shape.paths" ] || fail "the audit does not see the read in the $shape shape"
+    if audit_gate "a library test ($shape)" none < "$work/synthetic/$shape.paths" 2> /dev/null; then
+        fail "the audit accepted a library test that reads a corpus-only or static-only path in the $shape shape"
+    fi
 done
 
 if [ "$failures" -gt 0 ]; then

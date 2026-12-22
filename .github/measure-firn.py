@@ -13,8 +13,9 @@
 script gives it besides is the compiler of the side: `$MEASURE_SCRATCH/compiler-tree` names the tree
 `.github/measure-build-cache.sh` built for the side's commit.
 
-The programs are a table below: Firn's `firn-test` and Halo's end-to-end program, which live in their own repositories and
-are fetched at the commits `.github/measure-programs.pin` names. Every side builds the same source, read at one path, with
+The programs are a table below: Firn's `firn-test`, Halo's end-to-end program and Snowghost's layout oracle, which live in
+their own repositories and are fetched at the commits `.github/measure-programs.pin` names. Snowghost's has no edits: a
+request for it names only scenarios that edit nothing (`cold-build`, `cold-check`, `none`). Every side builds the same source, read at one path, with
 the compiler of its own commit. The `source` command gives that path to the scripts that are not of this file's two
 measurements and build or check `firn-test` all the same: `measure/compare-firn`, `measure/firn-check-time` and the
 manual workflow `.github/workflows/io-bench.yml`; it reads the pin file of the checkout `$MEASURE_CANDIDATE` names and
@@ -38,9 +39,10 @@ the compiler's own uncertainty, the candidate's are what its change did.
 
 Every step a phase takes is timed (`Account`): each line it prints on standard error says what the step was, and its
 seconds by the clock and, for a run of the compiler, the processor seconds of the compiler's process tree; the same rows
-are added to `steps.tsv` in the directory the sides of a slice share, and the rows of a prepare call are appended to the
-run's step summary (`$GITHUB_STEP_SUMMARY`) where the harness gives one. The harness prints a measurement's output only
-when the measurement fails, so a successful run shows these seconds on the run page's summary only.
+are added to `details/steps.tsv` in the directory the sides of a slice share. After timing succeeds, a request with
+`publish_details` set to `yes` can publish the file in the slice's separate details artifact if time remains. A staging
+or upload failure produces a warning and leaves a valid timing CSV usable by the engine. The rows of a prepare call
+also go to the run's step summary (`$GITHUB_STEP_SUMMARY`) where the harness gives one.
 
 An argument the request gives and this file does not know is refused with the words it knows.
 """
@@ -142,9 +144,11 @@ class Program(NamedTuple):
     entry: str
     # The flags of a build of the program; a check takes none of them.
     flags: tuple
+    # The edit of each kind (`EDIT_OF`'s values) the program has; a scenario whose kind it lacks is refused.
     edits: dict
-    # The file, text and the values (as the text's `{value}`) of the edit that makes the cache grow, one a build.
-    growth: tuple
+    # The file, text and the values (as the text's `{value}`) of the edit that makes the cache grow, one a build; None
+    # for a program without one, for which `ten-builds` is refused.
+    growth: object
     submodules: tuple
 
 
@@ -203,6 +207,8 @@ PROGRAMS = {
         "firn/modules.wfg", "firn", ("--par", "--par-call-grain", "off"), _FIRN_TEST[0], _FIRN_TEST[1], ("deps/halo-wf",)
     ),
     "halo-e2e": Program("tests/halo-e2e/modules.wfg", "test", (), _HALO[0], _HALO[1], ()),
+    # The entry of Snowghost's renderer that reaches the most of it: layout, style, fonts, the HTML tree and the page.
+    "snowghost": Program("renderer/modules.wfg", "layout_oracle", (), {}, None, ()),
 }
 DEFAULT_PROGRAM = "firn-test"
 MEASURES = ("firn-build", "firn-bytes")
@@ -252,6 +258,12 @@ def parse_arguments(text: str, measure: str) -> Arguments:
             if value not in ("1", "4"):
                 raise Failure(f"{measure}: cpus={value} is neither 1 nor 4: the compiler is held to one CPU or to the CPUs 0 to 3")
             cpus = int(value)
+    chosen = PROGRAMS[program]
+    for name in scenarios:
+        if (name in EDIT_OF and EDIT_OF[name] not in chosen.edits) or (name == "ten-builds" and chosen.growth is None):
+            takes = [name for name in scenarios_of if not (name in EDIT_OF and EDIT_OF[name] not in chosen.edits)
+                     and not (name == "ten-builds" and chosen.growth is None)]
+            raise Failure(f"{measure}: program={program} has no edit for the scenario {name}; name scenarios= among {', '.join(takes)}")
     return Arguments(program, fragments, scenarios, cpus)
 
 
@@ -429,12 +441,12 @@ class Step(NamedTuple):
 
 class Account:
     """The seconds of the steps of one call of a phase, in the order they ended. Each step is printed on standard error
-    and added to `steps.tsv` in `shared`, the directory the sides of one slice share, as a row of tab-separated side,
+    and added to `steps.tsv` in the slice's details directory as a row of tab-separated side,
     phase, call (the round and piece of a time call, else empty), step, wall seconds, processor seconds (empty for none)
     and the parts as `name=seconds` words."""
 
-    def __init__(self, measure: str, side: str, phase: str, call: str, shared: Path):
-        self.measure, self.side, self.phase, self.call, self.shared = measure, side, phase, call, shared
+    def __init__(self, measure: str, side: str, phase: str, call: str, details: Path):
+        self.measure, self.side, self.phase, self.call, self.details = measure, side, phase, call, details
         self.steps = []
 
     def record(self, what: str, wall: float, cpu=None, parts=None) -> None:
@@ -445,7 +457,7 @@ class Account:
         print(f"measure-firn: {self.side}, {self.phase}{self.named()}: {shown}: {words}", file=sys.stderr, flush=True)
         cells = [self.side, self.phase, self.call, what, f"{wall:.3f}", "" if cpu is None else f"{cpu:.3f}",
                  " ".join(f"{name}={seconds:.3f}" for name, seconds in step.parts.items())]
-        with open(self.shared / "steps.tsv", "a", encoding="utf-8") as handle:
+        with open(self.details / "steps.tsv", "a", encoding="utf-8") as handle:
             handle.write("\t".join(cell.replace("\t", " ").replace("\n", " ") for cell in cells) + "\n")
 
     def named(self) -> str:
@@ -502,7 +514,10 @@ def accounted(measure: str, phase: str):
         def call(env, *rest, **named):
             global ACCOUNT
             call_of = f"round {env['MEASURE_ROUND']}, {env['MEASURE_PIECE']}" if phase == "time" and "MEASURE_PIECE" in env and "MEASURE_ROUND" in env else ""
-            account = Account(measure, env["MEASURE_SIDE"], phase, call_of, Path(env["MEASURE_SCRATCH"]).parent)
+            details = Path(env["MEASURE_SCRATCH"]).parent / "details"
+            if phase == "prepare":
+                details.mkdir(exist_ok=True)
+            account = Account(measure, env["MEASURE_SIDE"], phase, call_of, details)
             earlier, ACCOUNT = ACCOUNT, account
             started = time.monotonic()
             try:
@@ -1013,6 +1028,7 @@ class SelfTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
+        self.compiler_text_ids = {}
         patch = mock.patch.dict(os.environ, {"MEASURE_CACHE_ROOT": str(self.tmp / "kept")})
         patch.start()
         self.addCleanup(patch.stop)
@@ -1062,7 +1078,8 @@ class SelfTest(unittest.TestCase):
         """The environment of one side of a run, whose compiler tree holds the stand-in compiler."""
         scratch = self.tmp / "scratch" / "m" / name
         scratch.mkdir(parents=True, exist_ok=True)
-        tree = self.tmp / "trees" / f"tree-{name}-{abs(hash(compiler_text)) % 1000}" / "tree"
+        compiler_id = self.compiler_text_ids.setdefault(compiler_text, len(self.compiler_text_ids))
+        tree = self.tmp / "trees" / f"tree-{name}-{compiler_id}" / "tree"
         compiler = tree / "compiler" / "target" / "gate" / "whitefootc"
         compiler.parent.mkdir(parents=True, exist_ok=True)
         compiler.write_text(compiler_text)
@@ -1088,6 +1105,10 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(DEFAULT_BYTES_SCENARIOS, tuple(name for name in BYTES_SCENARIOS if name != "ten-builds"))
         self.assertNotIn("ten-builds", DEFAULT_BYTES_SCENARIOS)
         self.assertEqual(parse_arguments("scenarios=ten-builds", "firn-bytes").scenarios, ("ten-builds",))
+        got = parse_arguments("program=snowghost", "firn-build")
+        self.assertEqual((got.program, got.scenarios), ("snowghost", ("cold-check",)))
+        self.assertEqual(parse_arguments("program=snowghost scenarios=cold-build,none", "firn-build").scenarios, ("cold-build", "none"))
+        self.assertEqual(parse_arguments("program=snowghost scenarios=cold-build", "firn-bytes").scenarios, ("cold-build",))
 
     def test_arguments_refused(self):
         for text in ("cpus=2", "cpus=0", "cpus=x", "cpus=1 cpus=4", "scenarios=nothing", "scenarios=none,none", "scenarios=ten-builds",
@@ -1096,6 +1117,14 @@ class SelfTest(unittest.TestCase):
                 parse_arguments(text, "firn-build")
         for text in ("cpus=1", "scenarios=cold-check", "scenarios=", "pairs=3", "program=apps-firn"):
             with self.assertRaises(Failure, msg=text):
+                parse_arguments(text, "firn-bytes")
+        # Snowghost's program has no edits, so every scenario that edits is refused for it, the default of `firn-bytes`
+        # included.
+        for text in ("program=snowghost scenarios=edit-line", "program=snowghost scenarios=cold-build,edit-function-body"):
+            with self.assertRaisesRegex(Failure, "has no edit for the scenario", msg=text):
+                parse_arguments(text, "firn-build")
+        for text in ("program=snowghost", "program=snowghost scenarios=ten-builds", "program=snowghost scenarios=none,edit-doc-body"):
+            with self.assertRaisesRegex(Failure, "has no edit for the scenario", msg=text):
                 parse_arguments(text, "firn-bytes")
         with self.assertRaises(Failure):
             parse_arguments("", "rust-build")
@@ -1119,7 +1148,8 @@ class SelfTest(unittest.TestCase):
 
     # the pins
     def test_pins(self):
-        good = "# c\nfirn-test https://example.org/f " + "a" * 40 + "\nhalo-e2e https://example.org/h " + "b" * 40 + "\n"
+        good = ("# c\nfirn-test https://example.org/f " + "a" * 40 + "\nhalo-e2e https://example.org/h " + "b" * 40
+                + "\nsnowghost https://example.org/s " + "d" * 40 + "\n")
         self.assertEqual(parse_pins(good)["halo-e2e"], ("https://example.org/h", "b" * 40))
         for bad in (good + "apps-firn https://x " + "c" * 40, good.replace("a" * 40, "a" * 39), good.replace("https", "http"),
                     good + "firn-test https://x " + "c" * 40, "firn-test https://x " + "c" * 40 + "\n", good + "word\n"):
@@ -1146,6 +1176,8 @@ class SelfTest(unittest.TestCase):
 
     def test_the_growth_edit_gives_other_text_each_build(self):
         for name, program in PROGRAMS.items():
+            if program.growth is None:
+                continue
             texts = {growth_edit(program, n).new for n in range(1, GROWTH_BUILDS + 1)}
             self.assertEqual(len(texts), GROWTH_BUILDS, name)
 
@@ -1273,14 +1305,21 @@ class SelfTest(unittest.TestCase):
 
     # the kept build from nothing
     def test_the_kept_build_is_named_by_compiler_program_commit_and_split(self):
-        env = self.side("base", "program=firn-test")
+        with mock.patch("builtins.hash", return_value=632):
+            place = place_of(self.side("base", "program=firn-test"))
+            other_text = STAND_IN_COMPILER + "# other\n"
+            other = place_of(self.side("base", "program=firn-test", compiler_text=other_text))
+            self.assertNotEqual(place.tree, other.tree)
+            self.assertEqual(place.compiler.read_text(encoding="utf-8"), STAND_IN_COMPILER)
+            self.assertEqual(other.compiler.read_text(encoding="utf-8"), other_text)
+            repeated = place_of(self.side("base", "program=firn-test", compiler_text=STAND_IN_COMPILER))
+        self.assertEqual(place.compiler.read_text(encoding="utf-8"), STAND_IN_COMPILER)
+        self.assertEqual(place.tree, repeated.tree)
         args = parse_arguments("program=firn-test", "firn-build")
-        place = place_of(env)
         key = warm_key(place, args, Source(Path("."), "a" * 40))
         self.assertNotEqual(key, warm_key(place, args, Source(Path("."), "b" * 40)))
         self.assertNotEqual(key, warm_key(place, args._replace(fragments="function"), Source(Path("."), "a" * 40)))
         self.assertNotEqual(key, warm_key(place, args._replace(program="halo-e2e"), Source(Path("."), "a" * 40)))
-        other = place_of(self.side("base", "program=firn-test", compiler_text=STAND_IN_COMPILER + "# other\n"))
         self.assertNotEqual(key, warm_key(other, args, Source(Path("."), "a" * 40)))
         # base and twin hold one compiler tree, so they share the kept build.
         self.assertEqual(key, warm_key(place._replace(side="twin"), args, Source(Path("."), "a" * 40)))
@@ -1400,7 +1439,7 @@ class SelfTest(unittest.TestCase):
     def account_rows(self, env: dict) -> list:
         """The rows of `steps.tsv` of the slice the environment's side works in."""
         rows = []
-        for line in (Path(env["MEASURE_SCRATCH"]).parent / "steps.tsv").read_text(encoding="utf-8").splitlines():
+        for line in (Path(env["MEASURE_SCRATCH"]).parent / "details" / "steps.tsv").read_text(encoding="utf-8").splitlines():
             side, phase, call, what, wall, cpu, parts = line.split("\t")
             rows.append({"side": side, "phase": phase, "call": call, "what": what, "wall": float(wall), "cpu": float(cpu) if cpu else None, "parts": parts})
         return rows
@@ -1582,7 +1621,9 @@ class SelfTest(unittest.TestCase):
 
     def test_the_time_phase_of_bytes_refuses_a_piece_it_has_no_value_for(self):
         env = self.side("base", "program=firn-test")
-        (Path(env["MEASURE_SCRATCH"]) / "bytes.json").write_text(json.dumps({"none:program_bytes": 3}))
+        scratch = Path(env["MEASURE_SCRATCH"])
+        (scratch.parent / "details").mkdir()
+        (scratch / "bytes.json").write_text(json.dumps({"none:program_bytes": 3}))
         self.assertEqual(time_bytes(dict(env, MEASURE_PIECE="none:program_bytes")), {"bytes": 3})
         with self.assertRaisesRegex(Failure, "no value"):
             time_bytes(dict(env, MEASURE_PIECE="none:fragment_text"))

@@ -38,13 +38,23 @@ structure Subscript where
   reads : Bool
   slot : Nat → Nat → Nat → Nat
 
+/-- The Drop cell [TYPE-12] with the declaration test retained. A declaration
+that removes drop takes precedence even if an owned part also lacks drop. -/
+inductive DropStatus where
+  | allowed
+  | declaredNodrop
+  | unavailable
+  deriving DecidableEq, Repr
+
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
 `variants` an enum's payload field types for each variant; `elem` is a
-storage shape's element type or a map's owned entry type; `window` says whether the row gives both `len`
-and `cap` [WIN-1]; `handle` says whether a value of the type names an object,
-whose state is a root of its own [OWN-15]; `primitive` says whether a place of
-the type has no place under it [TYPE-1]; `releaseAction` says whether the
+storage shape's element type or a map's owned entry type. `canHoldElements`
+says whether a value can hold a part of the type given by `elem`. `window`
+says whether the row gives both `len` and `cap` [WIN-1]; `handle` says whether
+a value of the type names an object whose state is a root of its own [OWN-15];
+`primitive` says whether a place of the type has no place under it [TYPE-1];
+`releaseAction` says whether the
 type's own release action does work, apart from its owned parts: ending a
 handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
@@ -57,7 +67,7 @@ type that names no shared object [SHARE-1]: the type of the place an atomic
 statement's binding names [SHARE-2]. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
-  drop : Ty → Bool
+  dropStatus : Ty → DropStatus
   fields : Ty → List Ty
   variants : Ty → List (List Ty)
   elem : Ty → Option Ty
@@ -72,6 +82,18 @@ structure TypeCells (Ty : Type) where
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
+  canHoldElements : Ty → Bool := fun _ => true
+
+def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.dropStatus t == .allowed
+
+def TypeCells.declaredNodrop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.dropStatus t == .declaredNodrop
+
+theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) :
+    tc.declaredNodrop t = true → tc.drop t = false := by
+  unfold TypeCells.declaredNodrop TypeCells.drop
+  cases tc.dropStatus t <;> decide
 
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds
