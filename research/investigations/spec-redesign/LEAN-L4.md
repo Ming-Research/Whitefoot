@@ -3979,9 +3979,8 @@ once every event boundary is shaped and selected
 #1611 `BoundaryShaped` exempted the row's pending destination at every
 boundary. A node may form a reference to a part of the place its last event
 updates (`r = &x.0`, then `x = f(move x)`, `formedInUpdateTarget` in
-`Fixtures/OwnershipHeldFit.lean`). With `x` exempt before the update, nothing
-said that `x.0` exists where `r` is formed, and the step would have been false
-of the stores its premises admit. A call and an update are their node's last
+`Fixtures/OwnershipHeldFit.lean`). With `x` exempt before the update, the
+premises admitted a store in which `x.0` does not exist where `r` is formed. A call and an update are their node's last
 event, and they read their operands before the destination is emptied, so
 before that event the destination holds its value. `boundaryHoles` is the
 pending destination after the last event and nothing before it, and
