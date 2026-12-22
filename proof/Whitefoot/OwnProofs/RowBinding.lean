@@ -1487,7 +1487,8 @@ theorem take_location {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
   have checked := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem).1
   have typed : stepsTyped d.context.tc d.context.body (p.extend [.part t .last]) = true := by
     change stepsTyped d.R.tc d.b (p.extend [.part t .last]) = true
-    simpa only [evTyped, type] using checked
+    simp only [evTyped, type, Bool.and_eq_true] at checked
+    exact checked.1
   have good := RowEdit.prefix_good (d := d.toRowRun) boundary.1
   obtain ⟨row, path, _⟩ := boundary.2.2
   have lookup (name : String) (sel : Sel) (_ : p.root = .binding name)
