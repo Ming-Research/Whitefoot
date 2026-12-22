@@ -1930,6 +1930,34 @@ fn growth_keeps_the_length_and_the_elements_and_renews_the_capacity() {
     });
 }
 
+/// A loop whose iterations grow a cell keeps, at its header, the length and
+/// the elements the cell had on entering it, as the row itself keeps them
+/// (decision growth-keeps-filled-facts); another write of the same loop
+/// still renews what it writes.
+#[test]
+fn a_loop_that_grows_a_cell_keeps_what_no_other_write_of_it_reaches() {
+    let push = "    if cell^.inner.len < cell^.inner.cap {\n      place_back(window: &cell^.inner, value: k);\n    }\n";
+    let store = "    if k < cell^.inner.len {\n      set cell^.inner[k] = 7_u64;\n    }\n";
+    for (also, length_kept, element_kept) in [("", true, true), (push, false, false), (store, true, false)] {
+        let items = format!(
+            "fn widen(cell: &Box<Slots<u64>>, capacity: u64, rounds: u64, k: u64) -> result: u64 writes(cell) contract {{\n  requires capacity >= cell^.inner.cap;\n}} {{\n  for (\n    round in 0_u64..rounds,\n    invariant admitted: capacity >= cell^.inner.cap\n  ) {{\n    grow(cell: cell, capacity: capacity);\n{also}  }}\n  return k;\n}}\n"
+        );
+        with_state_of(&items, "widen", |kept, state| {
+            let cell = root(&kept.form, storage(parameter(&kept.function, "cell")));
+            let k = parameter_value(kept, state, "k");
+            let exit = return_point(&kept.form);
+            let mut entered = |step: Step| {
+                let value = state.value_at(exit, cell, &[Step::Deref, step]).expect("a value").expect("cell holds a value");
+                matches!(state.node(value), Node::Entry { .. })
+            };
+            assert_eq!(entered(Step::Measure(CheckedMeasure::Length)), length_kept, "the length after `{also}`");
+            assert_eq!(entered(Step::Index(k)), element_kept, "the element after `{also}`");
+            assert!(!entered(Step::Measure(CheckedMeasure::Capacity)), "the capacity after `{also}`");
+            assert_eq!(state.validate(), Ok(()));
+        });
+    }
+}
+
 /// [REF-1, STATE-1] a reference the loop rebinds names, at its write in the
 /// body, what it named on entry or what the previous iteration rebound it
 /// to: after the loop, both targets' written field may have changed, and

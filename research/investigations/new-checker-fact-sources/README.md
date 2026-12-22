@@ -112,6 +112,18 @@ through a page selector has a value (item 1669). A function whose
 postcondition reads a subscript still keeps the active verdict, since the walk
 forms no goal for that bound.
 
+Answering an invariant's subscript made the new checker decide
+`ent5-pos-grow-loop-filled-measure`, a counted loop that grows a cell each
+iteration, and reject it (run 51180242529): the growth row writes the whole
+cell, so by the text of STATE-5 the header knew neither the cell's length nor
+its elements. The owner's decision `growth-keeps-filled-facts` keeps both, and
+refused proving them again in the loop. The checker's header therefore treats
+a growth as writing the capacity alone, as the state after the row does, while
+any other write of the loop renews what it writes; the row's effects, which
+decide reference validity and parallel permission, stay the whole cell. The
+draft's STATE-5 and its Lean model do not say so yet; a separate item states it
+there.
+
 ## Cause H: variants and routed bounds through joins (item 1654)
 
 Runs: 51052994307 (before, `8622c553f`), 51052995691 (prototype, `69af5a03d`),

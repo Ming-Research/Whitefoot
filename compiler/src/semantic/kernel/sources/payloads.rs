@@ -554,7 +554,13 @@ pub(crate) fn name_reads(
             version: Version::AtPoint,
             ..read.clone()
         };
-        let entry = entry_point(state).filter(|_| !matches!(read.root, Root::Local(_)));
+        // A body's relation reads a parameter as a local, and only a
+        // parameter is bound where the body is entered.
+        let bound = match read.root {
+            Root::Local(binding) => walk.context.function.parameters.iter().any(|parameter| parameter.binding == binding),
+            _ => true,
+        };
+        let entry = entry_point(state).filter(|_| bound);
         for at in std::iter::once(point).chain(entry) {
             if let Some(value) = (Binder::Body { at, results: None }).resolve(state, &read)? {
                 walk.named.entry((value, at)).or_insert_with(|| text.clone());

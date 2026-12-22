@@ -766,9 +766,17 @@ fn a_header_subscript_at_the_loops_binder_is_repaired_with_a_range_clause() {
         .find(|pair| pair.name == "loop-invariant-element-at-the-binder.wf")
         .expect("the active pair is pinned");
     let fix = pair.sentences.last().expect("the pair pins its repair");
-    for (written, fixed) in [("main", "main"), ("rows: &Slots<Slots<u8, 8>, 8>", "rows: &Array<Slots<u8, 8>, 8>")] {
+    // The bound fails where the loop is entered, and, over an array whose
+    // first element fits, only after an iteration.
+    let first_fits = " reads(table) contract {\n  requires rows^[0_u64].len <= 4_u64;\n} {\n  let n";
+    for array in [false, true] {
         let check = |source: &[u8]| {
-            let source = String::from_utf8(source.to_vec()).expect("a source is text").replace(written, fixed);
+            let mut source = String::from_utf8(source.to_vec()).expect("a source is text");
+            if array {
+                source = source
+                    .replace("rows: &Slots<Slots<u8, 8>, 8>", "rows: &Array<Slots<u8, 8>, 8>")
+                    .replace(" reads(table) {\n  let n", first_fits);
+            }
             decisions(|| {
                 check_under(&[SourceInput::new(pair.name, source.as_bytes())], CompilerLimits::default(), RuleSet::Draft)
             })

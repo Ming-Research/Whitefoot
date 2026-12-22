@@ -39,10 +39,10 @@ fn a_call_owes_the_bound_of_every_subscript_its_requirements_write() {
     });
 }
 
-/// A derivation that answers the first goal and declines every later one.
+/// A derivation that declines every goal under facts of its own: a
+/// counted loop's next input has the binder's successor.
 struct Declining {
     ranges: TypeRanges,
-    asked: bool,
 }
 
 impl Derivation for Declining {
@@ -51,7 +51,7 @@ impl Derivation for Declining {
     }
 
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
-        if std::mem::replace(&mut self.asked, true) {
+        if !goal.assuming.is_empty() {
             return Ok(None);
         }
         self.ranges.judge(state, point, goal)
@@ -75,7 +75,7 @@ impl Derivation for Declining {
 #[test]
 fn an_invariant_with_an_input_not_judged_is_unanswered() {
     let items = "fn turn() -> r: u64 pure {\n  let n = 0_u64;\n  for (\n    i in 0_u64..4_u64,\n    invariant few: n <= 9_u64\n  ) {\n    set n = 1_u64;\n  }\n  return n;\n}\n";
-    let mut declining = Declining { ranges: proved(), asked: false };
+    let mut declining = Declining { ranges: proved() };
     with_sources_of(items, "turn", &mut declining, |kept, _, sources| {
         let record = kept
             .function
