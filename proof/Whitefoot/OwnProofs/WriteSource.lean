@@ -120,7 +120,7 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
     have hr := h y hy
     cases y <;> exact hr
   have covered (l : Leaf Ty) (cov : List Nat) : Rooted allow (if l.consumes then
-      cov.map fun i => ⟨.write, [bindingLoc (coverName k i)], false, none⟩ else []) := by
+      cov.map fun i => (⟨.write, [bindingLoc (coverName k i)], false, none⟩ : SAccess Ty) else []) := by
     split
     · exact .map fun i _ _ => binder _
     · exact .nil
@@ -528,7 +528,10 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
   | transfer f n =>
     simp only [evAccesses]
     refine .flatMap fun i _ => .cons ?_ ?_
-    · exact fun _ _ => .inr fun l hl => ⟨_, by rw [List.mem_singleton.mp hl]; rfl⟩
+    · exact fun _ _ => .inr fun l hl => ⟨tempName "arg" i, by
+        have eq : l = bindingLoc (tempName "arg" i) := List.mem_singleton.mp hl
+        subst eq
+        rfl⟩
     · split
       · exact .cons (taken_other (by simp)) (.cons (taken_other (by simp)) .nil)
       · exact .cons (taken_other (by simp)) .nil
@@ -597,7 +600,7 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
   rw [kind] at kind'
   rw [mark] at mark'
   obtain ⟨post, left, right, events, inside, count⟩ := id at'
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input (d.captures pre).index e := by rw [inside]; simp
+  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by rw [inside]; simp
   have binding : ∀ y, l.known.root = .binding y → l.known.hasDeref = false →
       ∃ y, x.access.place.root = .binding d.f.act y := by
     intro y root nd
@@ -637,7 +640,7 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
       rw [← access, kind] at write
       cases write
   · left
-    rcases taken_event d.context (d.captures pre).input (d.captures pre).index e
+    rcases taken_event d.context (d.captures pre).input pre.length e
         (fun b z eq => pop ⟨b, z, eq⟩) sa mem kind'.symm mark'.symm with ⟨p, moved, locs⟩ | own
     · have good := RowEdit.prefix_good (d := d.toRowRun) ⟨e :: post, events.symm⟩
       have ok := Occupancy.moved_operands_ok d.context _ good.liveNodup e (RowBinding.event_clean events) p moved
