@@ -24,7 +24,7 @@ private def actual (q : Place) (ks : List Place) : Actual PC :=
 private def share (f : Func) (next : PC) : Definition PC :=
   objectDefinition f param .share (.enter 0) next
 
-private def site (f : Func) : CallSite := ⟨f.name, [.ref [path]], false⟩
+private def site (f : Func) : CallSite := { callee := f.name, args := [.ref [path]] }
 
 private def bindings (q : Place) (ks : List Place) : List (String × Held) :=
   [("shared", .ref q ks), (entryName "shared", .ref q ks)]

@@ -750,10 +750,13 @@ impl<'unit> Checker<'_, 'unit> {
         if self.types.declarations.rule_set() == crate::RuleSet::Draft {
             // [EFF-5, PRE-1] each key set a reference argument depends on is
             // a read the argument supplies.
-            for (argument, anchor) in actual_anchors
-                .iter()
-                .enumerate()
-                .flat_map(|(argument, anchors)| anchors.iter().map(move |anchor| (argument, anchor)))
+            for (argument, anchor) in
+                actual_anchors
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(argument, anchors)| {
+                        anchors.iter().map(move |anchor| (argument, anchor))
+                    })
             {
                 // An anchor ends one step inside its set, so that a write of
                 // the set itself ends the reference; compare the set.
