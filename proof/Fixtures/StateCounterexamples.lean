@@ -8470,20 +8470,28 @@ namespace RowStorage
 
 def offsets : T → Owned → SRowSelection → (String → Option Int) → Option (List Nat) := fun _ w sel idx =>
   match sel with
-  | .window "next" => match w.at? [Layout.len] with
-    | some (.int _ _ n) => some [n.toNat]
-    | _ => none
+  | .window "next" => match w.at? [Layout.len], w.at? [Layout.cap], w.at? [Layout.head] with
+    | some (.int _ _ n), some (.int _ _ c), some (.int _ _ h) => some [(h.toNat + n.toNat) % c.toNat]
+    | _, _, _ => none
   | .segment i => (idx i).map fun z => [2 * z.toNat, 2 * z.toNat + 1]
   | .all => match w.at? [Layout.cap] with
     | some (.int _ _ n) => some (List.range n.toNat)
     | _ => none
   | _ => none
-def env : StateSetting := { cx with rowOffsets := offsets }
+def env : StateSetting :=
+  { cx with
+    rowOffsets := offsets
+    layoutSupport := fun _ _ q => match q with
+      | .offsets _ => [[Layout.cap], [Layout.head]]
+      | _ => [] }
 def unbounded : StateSetting :=
   { env with toRelSetting := { env.toRelSetting with slot := fun _ _ z => if 0 ≤ z then some z.toNat else none } }
 /-- One filled slot of two. -/
 def window : Owned := .agg false 0 (Parts.ofList
   [some (u 1), some (u 2), some (u 0), some (.agg false 0 (Parts.ofList [some (u 5), none]))])
+/-- One filled slot of two, whose elements start at the second. -/
+def ring : Owned := .agg false 0 (Parts.ofList
+  [some (u 1), some (u 2), some (u 1), some (.agg false 0 (Parts.ofList [none, some (u 5)]))])
 /-- Two segments of two elements each. -/
 def segments : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 4), some (u 0), some (projV [1, 2, 3, 4])])
 def places (σ : StateSetting) (w : Owned) (ty : σ.Ty) (sel : SRowSelection) : Option (List Place) :=
@@ -8494,9 +8502,10 @@ def at' (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
 #guard [(window, (1 : Int)), (segments, 2)].all fun (w, n) =>
   env.measure T.wordStorage "len" w == some n &&
     [-1, 0, 1, 2, 3, 4].all fun z => (env.slot T.wordStorage w z).isSome == decide (0 ≤ z ∧ z < n)
-#guard places env window T.wordStorage (.window "next") == some []
-#guard places env segments T.wordStorage (.segment "k") == some []
-#guard places env segments T.wordStorage .all == some [at' 0, at' 1]
+#guard places env window T.wordStorage (.window "next") == some [at' 1]
+#guard places env ring T.wordStorage (.window "next") == some [at' 0]
+#guard places env segments T.wordStorage (.segment "k") == some [at' 2, at' 3]
+#guard places env segments T.wordStorage .all == some [at' 0, at' 1, at' 2, at' 3]
 #guard places unbounded window T.wordStorage (.window "next") == some [at' 1]
 #guard places unbounded segments T.wordStorage (.segment "k") == some [at' 2, at' 3]
 
