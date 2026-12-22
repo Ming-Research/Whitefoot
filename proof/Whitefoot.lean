@@ -445,6 +445,7 @@ import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.RowFormed
+import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation
@@ -723,7 +724,9 @@ import Whitefoot.TypeProof.CycleSearch
 import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.BoundaryDecode
 import Whitefoot.TypeProof.BoundaryGroups
+import Whitefoot.TypeProof.BoundaryNames
 import Whitefoot.TypeProof.BoundaryRoots
+import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 
