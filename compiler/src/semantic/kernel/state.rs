@@ -28,6 +28,7 @@ pub(crate) mod recording;
 mod references;
 pub(crate) mod rows;
 mod table;
+mod targets;
 pub(crate) mod types;
 #[cfg(test)]
 mod validate;
@@ -105,12 +106,17 @@ pub(crate) struct State<'f> {
     pub(crate) joined_paths_formed: usize,
     /// The paths each loop header's loop writes of a root.
     loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
+    /// The places each loop header's references may name, solved together
+    /// once one is asked for.
+    descriptions: Option<targets::Descriptions>,
+    /// How many rounds the descriptions took.
+    #[cfg(test)]
+    pub(crate) description_rounds: usize,
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
-    /// How many times a part of a value, a reference's measure or the places
-    /// a reference variable names were resolved, each input of a join
-    /// counted.
+    /// How many times a part of a value, a reference's measure or the place a
+    /// reference names were resolved, each input of a join counted.
     parts: usize,
     /// Each block's facts where it begins, formed for the first blocks of
     /// the reverse postorder, and the bounds each join recorded.
@@ -157,6 +163,9 @@ impl<'f> State<'f> {
             #[cfg(test)]
             joined_paths_formed: 0,
             loop_written: HashMap::new(),
+            descriptions: None,
+            #[cfg(test)]
+            description_rounds: 0,
             classing: HashSet::new(),
             looking: HashSet::new(),
             parts: 0,
@@ -199,6 +208,12 @@ impl<'f> State<'f> {
     #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests ask whether a value is interned"))]
     pub(crate) fn interned(&self, value: ValueId) -> bool {
         value.index() < self.values.nodes().len()
+    }
+
+    /// How many values the state interned.
+    #[cfg(test)]
+    pub(crate) fn value_count(&self) -> usize {
+        self.values.nodes().len()
     }
 
     /// Whether `block` is reached from the function's entry.

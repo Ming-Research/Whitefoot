@@ -864,8 +864,8 @@ pub(super) fn lower_parameter_type(
 ///
 /// A borrow addresses the owner's storage, including a Box's pointer slot.
 /// Ordinary opaque values and runtime-capacity descriptor headers use the
-/// same address path. Range and Run references retain their dedicated
-/// nonowning descriptor representations [REF-1, REF-4, TYPE-9].
+/// same address path. Range, Run and Entries references have dedicated
+/// nonowning descriptor representations [REF-1, REF-4, TYPE-9, SHARE-2].
 pub(super) fn lower_borrow_mode_type(
     mode: CheckedMode,
     ty: IrType,
@@ -873,6 +873,9 @@ pub(super) fn lower_borrow_mode_type(
 ) -> Result<IrType, LoweringFailure> {
     if mode == CheckedMode::Own || matches!(ty, IrType::Range { .. } | IrType::Run { .. }) {
         return Ok(ty);
+    }
+    if let IrType::Entries { element } = ty {
+        return Ok(IrType::EntriesReference { element });
     }
     let Some(referent) = IrAddressed::of(ty) else {
         return Ok(ty);

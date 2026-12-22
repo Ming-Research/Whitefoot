@@ -153,11 +153,11 @@ theorem split {ts : TyW} {fuel n m : Nat}
         · rw [List.flatten_cons, append one]
           exact wsOk
 
-/-- At a nested name the pending count includes the name itself
+/-- At a nested token the pending count includes the token's own items
 and the siblings still outstanding in its enclosing prefixes. -/
-theorem name_tail {q : Modules.Path} {k n : Nat} {pre rest : TyW}
-    (ok : arguments n (pre ++ WTok.name q k :: rest) = true) :
-    ∃ m, arguments (m + k) rest = true := by
+theorem token_tail {t : WTok} {n : Nat} {pre rest : TyW}
+    (ok : arguments n (pre ++ t :: rest) = true) :
+    ∃ m, arguments (m + children t) rest = true := by
   induction pre generalizing n with
   | nil =>
     cases n with
@@ -171,6 +171,10 @@ theorem name_tail {q : Modules.Path} {k n : Nat} {pre rest : TyW}
     | succ m =>
       rw [List.cons_append, head, Bool.and_eq_true] at ok
       exact ih ok.2
+
+theorem name_tail {q : Modules.Path} {k n : Nat} {pre rest : TyW}
+    (ok : arguments n (pre ++ WTok.name q k :: rest) = true) :
+    ∃ m, arguments (m + k) rest = true := token_tail ok
 
 /-- Completeness of each stored item recovers the original list, even
 when another item follows the list in the same token stream. -/
