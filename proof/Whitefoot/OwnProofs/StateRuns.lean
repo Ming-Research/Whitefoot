@@ -297,7 +297,8 @@ private theorem binder_param {fn : Nat} {b : Body Ty} (reach : R.Reached m) (bod
   have any : b.params.any (·.1 == x) = true := List.any_eq_true.mpr ⟨_, par, by simp⟩
   simp [any] at apart
 
-private theorem names_nodup {fn : Nat} {b : Body Ty} (reach : R.Reached m) (body : R.prog[fn]? = some b) :
+/-- The names a call of a function of the program binds are distinct. -/
+theorem names_nodup {fn : Nat} {b : Body Ty} (reach : R.Reached m) (body : R.prog[fn]? = some b) :
     b.boundNames.Nodup := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reach.1
   have h := List.all_eq_true.mp names b (List.mem_of_getElem? body)

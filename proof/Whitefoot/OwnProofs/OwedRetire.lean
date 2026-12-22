@@ -1,5 +1,7 @@
 import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.ExitOthers
+import Whitefoot.OwnProofs.ExitRootKept
+import Whitefoot.OwnProofs.RowNext
 
 /-!
 # Part L4, block E (#1630): the steps a strand owes once it has no frame left
@@ -44,8 +46,6 @@ theorem frameless_step_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
     simp [Realized.StackAgrees]
   have hother := hothers t other hts hother'
   have old := agree.2 hend t other hother
-  have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
-  have hidt : other.id = t := ExitOthers.strand_id hother
   cases hfr : other.frames with
   | nil => simp [Realized.StackAgrees]
   | cons g0 rest =>
@@ -60,31 +60,13 @@ theorem frameless_step_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
       rw [List.all_eq_true] at hrangeOld ⊢
       exact fun x hx => hrangeOld x (hroots x hx)
     rw [← hfr]
-    have hSame := hsame t other.holding hts
-    have wf0 := reachableWellFormed C P R.code R.env m reach.2.2.1
-    have reach' : Reaches R.code R.env (Machine.start R.code) m' :=
-      Reaches.tail (s := StepSource.strand s) reach.2.2.1 step
-    have wf1 := reachableWellFormed C P R.code R.env m' reach'
-    have hwalk : WalkFacts (Readable t other.holding) m.store :=
-      walkFacts_readable reach t other.holding hrangeOld
-    have hids : ∀ g ∈ other.frames, g.act.1 = t :=
-      fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans hidt
-    have hframes : ∀ g ∈ other.frames, ∀ n, Readable t other.holding (.binding g.act n) :=
-      fun g hg _ => hids g hg
-    have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
-    have stateF := hS C P Ty R m t other reach hend hother
-    have hval := val_of_kept (R := R) reach.1 reach.2.2.1 step hother hother' rfl
     have hadd : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
         (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
         ∀ e ∈ new1, EvApart (Readable t other.holding) e := by
       obtain ⟨new, htrace, hapart⟩ := hnew
       exact ⟨new, [], by simpa using htrace, hapart t other.holding hts, by simp⟩
-    refine stackAgrees_local other.frames ?_ ?_ old
-    · intro g hg holes rel ha
-      exact frameAgreesAt_local (holding := other.holding) hSame wf0.2.1 wf1.2.1 hwalk hframes hg
-        (readable_of_accessible (hids g hg)) hrange (origins g hg) (stateF g hg).2 hadd (hval g hg) ha
-    · intro g hg above habove hw
-      exact waitsHeldAt_local hSame wf0.2.1 wf1.2.1 (hframes g hg) (hframes above habove) hw
+    exact ExitOthers.stackAgrees_of_unread hS reach hend step hother hother' rfl (hsame t other.holding hts)
+      hrangeOld hrange hadd old
 
 end
 
@@ -121,31 +103,6 @@ theorem activationEnd_own {P : Type} {m : Machine P} {act : ActId} {k : EvKind}
     rw [← hl] at hr
     obtain ⟨n, e, _⟩ := (SameOn.mem_activationRoots m.store act r).mp (List.mem_filter.mp hr).1
     exact ⟨n, e⟩
-
-theorem find?_filter_of_imp {α : Type} {keep f : α → Bool} (h : ∀ x, f x = true → keep x = true) :
-    ∀ l : List α, (l.filter keep).find? f = l.find? f
-  | [] => rfl
-  | x :: xs => by
-    have ih := find?_filter_of_imp h xs
-    by_cases hf : f x = true
-    · simp [h x hf, hf]
-    · by_cases hk : keep x = true
-      · simp [hk, hf, ih]
-      · simp [hk, hf, ih]
-
-/-- The retirement of an activation leaves every root but its bindings. -/
-theorem root?_dropActivation_other (u : Store) (act : ActId) {r : Root} (hr : ∀ x, r ≠ .binding act x) :
-    (u.dropActivation act).root? r = u.root? r := by
-  unfold Store.root? Store.dropActivation
-  refine congrArg (Option.map Prod.snd) (find?_filter_of_imp ?_ u.roots)
-  rintro ⟨q, v⟩ hq
-  have e : q = r := beq_iff_eq.mp hq
-  subst e
-  cases q with
-  | binding a x =>
-    have hne : a ≠ act := fun e => hr x (by rw [e])
-    simpa using hne
-  | _ => rfl
 
 /-- The step that retires an activation: the activation's end and its removal,
 and the strand after it, with the frames it had. -/
@@ -255,7 +212,7 @@ theorem owedDropAgrees : OwedDropAgrees := by
     exact hmb
   · intro t holding hts
     rw [hstore]
-    refine ⟨fun r hr => OwedRetire.root?_dropActivation_other m.store a ?_, fun b n hb => ?_⟩
+    refine ⟨fun r hr => RootKept.dropActivation_same m.store a ?_, fun b n hb => ?_⟩
     · rintro x rfl
       exact OwedRetire.own_unread ha hts hr
     · have hne : b ≠ a := by
@@ -271,9 +228,7 @@ theorem owedDropAgrees : OwedDropAgrees := by
       obtain ⟨n, rfl⟩ := hown x hx
       exact OwedRetire.own_unread ha hts
   · rw [hm']
-    show (m.emit s (activationEnd m a)).record = m.record
-    unfold Machine.emit
-    split <;> rfl
+    exact Machine.emit_record m s (activationEnd m a)
   · intro x hx
     rw [hstore] at hx
     exact (List.mem_filter.mp hx).1

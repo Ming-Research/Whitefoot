@@ -334,9 +334,7 @@ theorem start_names {entry n : P} {args : List (String × Held)} {dest : Option 
   simp only [Option.map_some, Option.getD_some] at names
   have nodup : (args.map Prod.fst).Nodup := by
     rw [names]
-    obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
-    have h := List.all_eq_true.mp formed b (List.mem_of_getElem? hb)
-    exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
+    exact StateRuns.names_nodup reach hb
   have ne : ((f.origin ++ [(m.counts f.origin).started], 0) : ActId) ≠ f.act := by
     intro eq
     have same : f.origin ++ [(m.counts f.origin).started] = f.origin :=

@@ -10230,7 +10230,8 @@ so its own stack agrees. Both steps change only bindings of the strand's own
 activations and record only a consumption of one of them or the end of their
 scope. No other strand reads such a binding (`StrandLocal.Readable`), so the
 other stacks keep their agreement by the lemmas a scope exit uses for them
-(#1586). `frameless_step_agrees` states that once for both. The premise is
+(#1586), `ExitOthers.stackAgrees_of_unread`. `frameless_step_agrees` states
+the case of a strand with no frame once for both. The premise is
 `StateRootsHeld`, as for a scope exit. Whether the discarded result holds a
 reference does not matter here.
 
