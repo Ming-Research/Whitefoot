@@ -10,11 +10,10 @@ use super::super::obligations::{self, RecordKind};
 use super::super::{Answer, ExitAnswer, Slot};
 use super::with_sources_of;
 
-/// Holds `probe` of `items` to `expected`: every goal proved, or the goals not
-/// proved all of the one kind.
-fn judge(name: &str, items: &str, expected: Option<RecordKind>) -> Result<(), String> {
+/// How many goals `probe` of `items` has, and the kind of each one not proved.
+fn judged(name: &str, items: &str) -> (usize, Vec<RecordKind>) {
     let mut left = Vec::new();
-    let mut judged = 0_usize;
+    let mut goals = 0_usize;
     with_sources_of(items, "probe", &mut One::new(Shortcuts::On), |kept, _, sources| {
         assert!(
             sources.unanswered.is_empty() && sources.unformed.is_empty() && sources.unselected.is_empty(),
@@ -35,19 +34,26 @@ fn judge(name: &str, items: &str, expected: Option<RecordKind>) -> Result<(), St
                     .collect(),
                 _ => continue,
             };
-            judged += answers.len();
+            goals += answers.len();
             let kind = obligations::kind(&kept.function, record);
             left.extend(answers.into_iter().filter(|answer| answer.outcome != Outcome::Proved).map(|_| kind));
         }
     });
+    (goals, left)
+}
+
+/// Holds `probe` of `items` to `expected`: every goal proved, or the goals not
+/// proved all of the one kind.
+fn judge(name: &str, items: &str, expected: Option<RecordKind>) -> Result<(), String> {
+    let (goals, left) = judged(name, items);
     let reached = match expected {
         None => left.is_empty(),
         Some(kind) => !left.is_empty() && left.iter().all(|found| *found == kind),
     };
-    if judged > 0 && reached {
+    if goals > 0 && reached {
         return Ok(());
     }
-    Err(format!("{name}: of {judged} goals these are not proved: {left:?}; expected {expected:?}"))
+    Err(format!("{name}: of {goals} goals these are not proved: {left:?}; expected {expected:?}"))
 }
 
 fn judge_all(cases: &[(&str, Option<RecordKind>, &str)]) {
@@ -94,10 +100,6 @@ fn probe(a: u64) -> result: unit pure {
   }
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // Two arms take one row at the same operands under different bounds: each arm's payload is inside the hull of both, 81 at most.
@@ -126,10 +128,6 @@ fn probe(a: u64) -> result: unit pure {
     }
   }
   return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -160,10 +158,6 @@ fn probe(a: u64) -> result: unit pure {
   }
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // A checked result carried out of a loop is the one of the last iteration, so the first result's bound does not hold of it.
@@ -189,10 +183,6 @@ fn probe() -> result: unit pure {
     }
   }
   return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -231,10 +221,6 @@ fn probe(start: u64) -> result: unit pure {
   }
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // A checked conversion's z == a and its domain hold on the edge that selects Ok alone: on the Err edge of a joined result the operand is not bounded by the destination.
@@ -263,10 +249,6 @@ fn probe(value: u64, narrow: Bool) -> result: unit pure {
   }
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // Only the checked input of a joined result has the conversion's bound: a constructed Ok beside it holds 200.
@@ -284,10 +266,6 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   return outcome;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // Only the checked input of a joined result has the conversion's bound: a parameter's result beside it has none.
@@ -304,10 +282,6 @@ fn main() -> status: std::process::ExitStatus pure {
     give given;
   }
   return outcome;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -334,10 +308,6 @@ fn probe(value: u64, narrow: Bool) -> result: Result<unit, NarrowError> pure con
   at_most(value: small, limit: 7_u8);
   return Ok<unit, NarrowError>(value: unit);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // The control of op17-pos-checked-join-propagate: a bound the second input's payload may exceed is not proved.
@@ -363,10 +333,6 @@ fn probe(value: u64, narrow: Bool) -> result: Result<unit, NarrowError> pure con
   at_most(value: small, limit: 6_u8);
   return Ok<unit, NarrowError>(value: unit);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // A signed operand's checked conversion returned as the second result: where it holds Ok, z == a bounds the payload.
@@ -380,10 +346,6 @@ fn main() -> status: std::process::ExitStatus pure {
 } {
   let narrowed = cvt.checked::<i64, u8>(value);
   return 3_u8, narrowed;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -399,10 +361,6 @@ fn main() -> status: std::process::ExitStatus pure {
   let narrowed = cvt.checked::<i64, u8>(value);
   return 3_u8, narrowed;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // A checked magnitude returned as Ok is the exact row's value with its hull: at least 0.
@@ -413,10 +371,6 @@ fn main() -> status: std::process::ExitStatus pure {
   ensures when Ok(value: payload): 0_i8 <= payload;
 } {
   return iabs.checked(a);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -429,10 +383,6 @@ fn main() -> status: std::process::ExitStatus pure {
 } {
   return iabs.checked(a);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // A checked remainder returned as Ok is the exact row's value with its facts: below its divisor.
@@ -444,10 +394,6 @@ fn main() -> status: std::process::ExitStatus pure {
 } {
   return a %checked b;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // The control of op17-pos-checked-remainder-exit: no fact puts the remainder strictly below the dividend.
@@ -458,10 +404,6 @@ fn main() -> status: std::process::ExitStatus pure {
   ensures when Ok(value: payload): payload < a;
 } {
   return a %checked b;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -504,10 +446,6 @@ fn probe(a: u64, b: u8) -> result: unit pure {
   narrow(value: bit);
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // The control of op17-pos-shift-extreme-amounts: the top bit may be set.
@@ -524,10 +462,6 @@ fn probe(a: u64) -> result: unit pure {
   let top = ishr(a, 63_u32);
   at_most(value: top, limit: 0_u64);
   return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -548,10 +482,6 @@ fn probe(a: u64) -> result: unit pure {
   same(value: rest, limit: a % 8_u64);
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // The control of op17-pos-shift-and-remainder-agree: the remainder by 7 is another value.
@@ -570,10 +500,6 @@ fn probe(a: u64) -> result: unit pure {
   let rest = a - back;
   same(value: rest, limit: a % 7_u64);
   return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -594,10 +520,6 @@ fn a_conversion_is_judged_at_its_constant_and_at_every_admitted_pair() {
 } {
   return cvt::<u64, D>(value);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // 2^24 + 1 is not exact in f32, so a bound past 2^24 does not convert to every float type.
@@ -609,10 +531,6 @@ fn main() -> status: std::process::ExitStatus pure {
 } {
   return cvt::<u64, D>(value);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // 2^24 + 2 is past the derived range and exact in both float types.
@@ -621,10 +539,6 @@ fn main() -> status: std::process::ExitStatus pure {
             None,
             r#"fn probe<D: Float>() -> result: D pure {
   return cvt::<u64, D>(16777218_u64);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -635,10 +549,6 @@ fn main() -> status: std::process::ExitStatus pure {
             r#"fn probe<D: Float>() -> result: D pure {
   return cvt::<u64, D>(16777217_u64);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // 127 is integral and in every integer type's range.
@@ -647,10 +557,6 @@ fn main() -> status: std::process::ExitStatus pure {
             None,
             r#"fn probe<D: Int>() -> result: D pure {
   return cvt::<f64, D>(127.0_f64);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -661,10 +567,6 @@ fn main() -> status: std::process::ExitStatus pure {
             r#"fn probe<D: Int>() -> result: D pure {
   return cvt::<f64, D>(128.0_f64);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // The f64 nearest 0.1 is not exact in f32, though it is in f64.
@@ -674,10 +576,6 @@ fn main() -> status: std::process::ExitStatus pure {
             r#"fn probe<D: Float>() -> result: D pure {
   return cvt::<f64, D>(0.1_f64);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // A type parameter's float may be an f64 that f32 does not hold.
@@ -686,10 +584,6 @@ fn main() -> status: std::process::ExitStatus pure {
             Some(RecordKind::ConversionDomain),
             r#"fn probe<T: Float>(value: T) -> result: f32 pure {
   return cvt::<T, f32>(value);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -701,10 +595,6 @@ fn main() -> status: std::process::ExitStatus pure {
   requires value <= 1_T;
 } {
   return cvt::<T, D>(value);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -718,10 +608,6 @@ fn main() -> status: std::process::ExitStatus pure {
 } {
   return cvt::<T, D>(value);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // -0.0 is finite and integral with the value 0.
@@ -730,10 +616,6 @@ fn main() -> status: std::process::ExitStatus pure {
             None,
             r#"fn probe() -> result: u8 pure {
   return cvt::<f64, u8>(-0.0_f64);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -747,10 +629,6 @@ fn main() -> status: std::process::ExitStatus pure {
   }
   return 0.0_f32;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // The control of op17-pos-branch-constant-to-float: f32 does not hold 2^24 + 1.
@@ -762,10 +640,6 @@ fn main() -> status: std::process::ExitStatus pure {
     return cvt::<u32, f32>(value);
   }
   return 0.0_f32;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -792,10 +666,6 @@ fn probe() -> result: u8 pure {
   let read = pair.whole;
   return cvt::<f64, u8>(read);
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // The control of op17-pos-struct-constant-float-field: the other field holds 3.5.
@@ -812,10 +682,6 @@ const pair: Pair = Pair(whole: 3.0_f64, half: 3.5_f64);
 fn probe() -> result: u8 pure {
   let read = pair.half;
   return cvt::<f64, u8>(read);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -843,10 +709,6 @@ fn probe(i: u64) -> result: unit pure contract {
   at_most(value: read, limit: 3_u32);
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // The control of op17-pos-constant-rows-field: the second element's field is 3.
@@ -873,10 +735,6 @@ fn probe(i: u64) -> result: unit pure contract {
   at_most(value: read, limit: 2_u32);
   return unit;
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
 "#,
         ),
         // An element read at an unknown subscript is no one value: the second is 1.5.
@@ -890,10 +748,6 @@ fn probe(i: u64) -> result: u8 pure contract {
 } {
   let read = weights[i];
   return cvt::<f64, u8>(read);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
 }
 "#,
         ),
@@ -924,7 +778,7 @@ fn a_wrapping_conversion_of_a_constant_is_its_residue_between_every_two_types() 
     };
     let mut requirements = String::new();
     let mut right = String::new();
-    let mut wrong = Vec::new();
+    let mut wrong = String::new();
     for (index, (source, source_width, source_signed)) in TYPES.into_iter().enumerate() {
         requirements.push_str(&format!(
             "fn same_{source}(value: {source}, limit: {source}) -> result: unit pure contract {{\n  requires value == limit;\n}} {{\n  return unit;\n}}\n\n"
@@ -941,19 +795,16 @@ fn a_wrapping_conversion_of_a_constant_is_its_residue_between_every_two_types() 
                 };
                 right.push_str(&line(wrapped));
                 if nth == 2 {
-                    wrong.push(line(if wrapped == low { wrapped + 1 } else { wrapped - 1 }));
+                    wrong.push_str(&line(if wrapped == low { wrapped + 1 } else { wrapped - 1 }));
                 }
             }
         }
     }
     let program = |body: &str| format!("{requirements}fn probe() -> result: unit pure {{\n{body}  return unit;\n}}\n");
-    let mut failures = judge("every residue", &program(&right), None).err().into_iter().collect::<Vec<_>>();
-    failures.extend(
-        wrong
-            .iter()
-            .filter_map(|line| judge(line, &program(line), Some(RecordKind::CallRequirement)).err()),
-    );
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    let (goals, left) = judged("every residue", &program(&right));
+    assert_eq!((goals, left.len()), (192, 0), "each residue is proved");
+    let (goals, left) = judged("a neighbor of each residue", &program(&wrong));
+    assert_eq!((goals, left.len()), (64, 64), "no neighbor of a residue is proved");
 }
 
 /// [DER-1] a result below forty joins that share their inputs is judged by the
