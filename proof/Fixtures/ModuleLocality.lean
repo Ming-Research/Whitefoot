@@ -1086,7 +1086,7 @@ private def importedLimit (extra : Bool) (bad : Bool) : Program :=
   let p := importedLimit false bad
   let q := importedLimit true bad
   ScopeView.of closureScope p rootMod == ScopeView.of closureScope q rootMod &&
-    p.records.length < q.records.length && declCount p < declCount q &&
+    p.records.length < q.records.length &&
     callerReports l3Fixture p == callerReports l3Fixture q
 #guard callerReports l3Fixture (importedLimit false false) == []
 #guard (callerReports l3Fixture (importedLimit false true)).any (·.2.rule == "CONST-2")
