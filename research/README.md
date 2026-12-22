@@ -137,6 +137,10 @@ the work-branch and merge boundary.
   keyed concurrent index in the trusted runtime under atomic statements on one
   key, its standalone measurement against other languages' concurrent maps,
   and the criteria fixed before measuring.
+- [Model checking the runtime's protocols](investigations/runtime-model-checking/README.md):
+  the concurrent map and the shared objects' hand-off checked from their C
+  source over every execution of small clients, what that leaves open, and
+  which protocols to check next.
 - [Enumerating and clearing a concurrent hash map](investigations/map-enumeration/DESIGN.md):
   a scan in steps from a cursor in a position order every map shares, its
   exactly-once guarantee across moves and other contexts' writes, a clear
