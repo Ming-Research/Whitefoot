@@ -429,14 +429,17 @@ def writeEntryPlaces (store : Store) (b : Body Ty) (act : ActId) : List Place :=
     else []
 
 /-- One possible write of the frame above is local to the waiting
-activation, has neither a binding nor a constant root, or is covered by
-its own writes. A write rooted at a named constant is covered only by a
-write of the frame below, and the root frame writes nothing, so no frame
-writes a constant [CONST-2]. -/
-def coverHeld (act : ActId) (writes : List Place) (q : Place) : Bool :=
+activation or is covered by its own writes. In the state of a shared object
+the waiting frame can also have a statement open (`opened`), which holds the
+object: no frame below then reads a state, so nothing further down needs the
+cover. A write rooted at a named constant is covered only by a write of the
+frame below, and the root frame writes nothing, so no frame writes a
+constant [CONST-2]. A root of another kind holds no place a frame names. -/
+def coverHeld (act : ActId) (opened : Bool) (writes : List Place) (q : Place) : Bool :=
   (match q.root with
    | .binding a _ => a == act
    | .constant _ => false
+   | .state _ => opened
    | _ => true) || writes.any (·.covers q)
 
 /-- The selections of the references the waiting frame holds valid. -/
@@ -478,13 +481,14 @@ def protectedDest (tc : TypeCells Ty) (b : Body Ty) (act : ActId)
 /-- The part of the waiting frame needed for checking an upper write. -/
 structure WaitingView where
   act : ActId
+  opened : Bool
   writes : List Place
   refs : List Held
   live : List String
   dests : List Place
 
 def WaitingView.allows (v : WaitingView) (q : Place) : Bool :=
-  coverHeld v.act v.writes q && protectHeld v.refs q &&
+  coverHeld v.act v.opened v.writes q && protectHeld v.refs q &&
     liveHeld v.act v.live q && apartFromDest v.dests q
 
 /-- The caller can resume at `r` from a call to `fa`, holds no prepared
@@ -508,7 +512,7 @@ def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Q
     calls && noPreparedRefs store actg &&
       (match ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
        | some a =>
-         let v : WaitingView := ⟨actg, writeEntryPlaces store bg actg, waitingRefs store a actg,
+         let v : WaitingView := ⟨actg, (bg.openBinder r).isSome, writeEntryPlaces store bg actg, waitingRefs store a actg,
            a.live, protectedDest tc bg actg dests⟩
          (writeEntryPlaces store ba acta).all v.allows
        | none => false)
@@ -2539,7 +2543,9 @@ under a place a `writes` entry of the running frame's row selects
 frame's activation or under one of its own `writes` entries' places, is no
 proper prefix of a place a reference it holds valid selects, and is in no
 binding it holds dead (`waitsHeld`); and the written place is a part of the
-writer's parameter's type in every value that contains it (`refsTyped`). The
+writer's parameter's type in every value that contains it (`refsTyped`). A
+descriptor word on the way to a held target is told apart from such a write
+by the storage types the second invariant gives (`Realized.AllShare`). The
 frames are valued as at the step's machine (`Realized.valuedAt`): a frame that
 waits keeps every symbol's value across the step (`CapturesKept`). -/
 def SuspendedFramesAgree : Prop :=
@@ -2547,7 +2553,7 @@ def SuspendedFramesAgree : Prop :=
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
     R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
-    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers →
+    R.FrameAgreesAt m st.frames f [] [] → R.SuspendedAgree m st.frames [] f callers → R.AllShare m →
     R.result m st f = .ok store evs ctl →
     (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames ctl.pendingDest f callers
 

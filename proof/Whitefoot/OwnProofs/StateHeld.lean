@@ -486,6 +486,39 @@ def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Track
       cases ht
     · exact absurd mem List.not_mem_nil
 
+/-- No statement is open in a program with no concurrent event. -/
+theorem sequential_closed (seq : R.prog.sequential = true) (g : Frame P) : ¬ Opened R g := by
+  rintro ⟨fn, j, b, x, _, body, label⟩
+  refine label_closed (b := b) ?_ j x label
+  have plain := List.all_eq_true.mp seq b (List.mem_of_getElem? body)
+  cases atomic : b.hasAtomic with
+  | false => rfl
+  | true =>
+    unfold Body.hasAtomic at atomic
+    obtain ⟨node, hn, some_event⟩ := List.any_eq_true.mp atomic
+    obtain ⟨e, he, kind⟩ := List.any_eq_true.mp some_event
+    have none_of := List.all_eq_true.mp plain node hn
+    rw [Bool.not_eq_true', List.any_eq_false] at none_of
+    have no := none_of e he
+    cases e <;> simp [Ev.concurrent] at kind no
+
+/-- A call of a sequential program passes no reference into the state of an
+object: a statement of the caller, or of a frame below it, would be open. -/
+theorem call_stateless (seq : R.prog.sequential = true) (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    {entry n : P} {args : List (String × Held)} {dests : List Place}
+    (res : R.result m st f = .ok u es (.call entry args dests n)) {y : String} {v : Held} {ts : List Place}
+    (mem : (y, v) ∈ args) (ht : v.targets = some ts) : ∀ q ∈ ts, ∀ o, q.root ≠ .state o := by
+  intro q hq o root
+  rcases (row_leaves atomicStackHolds reach run stack res).calls entry args dests n rfl o
+      (.inl ⟨y, v, ts, mem, ht, .inl ⟨q, hq, root⟩⟩) with ⟨_, opened⟩ | named
+  · exact sequential_closed seq _ opened
+  · have ready := FrameSteps.ready (heldTracking atomicStackHolds R) reach run.2.1
+      (List.mem_of_find?_eq_some run.2.2.1)
+    obtain ⟨_, k⟩ := (ready.running run.2.2.2.2.1).mem f (by rw [stack]; exact List.mem_cons_self)
+    obtain ⟨_, x, _, opened⟩ := (show NamesHeld R _ _ _ _ from k) o named
+    exact sequential_closed seq x opened
+
 /-- Every frame of a strand names only states the strand holds. -/
 theorem named_held (H : AtomicStackHolds) (reach : R.Reached m) (live : m.ended = none)
     (hs : m.strand? s = some st) : ∀ g ∈ st.frames, ∀ o, Names m.trace g o → o ∈ st.holding := by

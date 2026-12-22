@@ -388,7 +388,7 @@ theorem scopeExitStepAgrees_of_obligations
     rw [hfr] at stack ⊢
     exact stack
   have hw : (R.valuedAt m).SuspendedAgree (m.afterRow s store evs) st.frames [] f callers :=
-    waiting C P Ty R m s st f callers store evs (.scopeExit es rs n) hfrom.1 run hfr both.1 both.2 hres
+    waiting C P Ty R m s st f callers store evs (.scopeExit es rs n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := both.1
   obtain ⟨g, i, hg, hz⟩ := realizes_at real run
   rw [hj] at hg

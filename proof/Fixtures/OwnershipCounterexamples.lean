@@ -6883,7 +6883,7 @@ only reads. -/
       (match st.frames with
        | _ :: g :: _ =>
          let covered := fun s =>
-           (writeEntryPlaces s bg f.act).all (coverHeld g.act (writeEntryPlaces s bf g.act))
+           (writeEntryPlaces s bg f.act).all (coverHeld g.act false (writeEntryPlaces s bf g.act))
          covered m.store &&
            !covered (m.store.setRoot (.binding f.act (entryName "q")) (some (.ref (Place.binding ([], 0) "y"))))
        | _ => false)

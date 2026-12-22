@@ -18,6 +18,7 @@ import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
+import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.RelProofs
@@ -4005,7 +4006,7 @@ theorem Realized.StepFrom.waitingAfterRow {rest : List (Frame P)} {ctl : Control
     (R.valuedAt m).SuspendedAgree (m.afterRow st.id store evs) st.frames ctl.pendingDest f rest := by
   obtain ⟨ha, hb⟩ := h.beforeRow hp hm hs
   rw [h.strandId]
-  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb hr
+  exact hw C P Ty R m s st f rest store evs ctl h.1 (h.running hp hm hs) hs ha hb h.2.2.2.2 hr
 
 /-- Realization at the actual running frame of this step needs only the
 reached machine and the step, including when no race premise is available. -/
@@ -7059,6 +7060,7 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     (hcov : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
       OutsideActivation act q ∨ (∃ c, q.root = .constant c) →
         ∃ p ∈ writeEntryPlaces store b act, p.covers q = true)
+    (hstate : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh, ∀ o, q.root ≠ .state o)
     (hprot : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
       ∀ z ∈ u.holders, z.invalid = none → ∀ w, store.root? (.binding act z.name) = some w →
         (∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false) ∧
@@ -7089,6 +7091,7 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
       · simp [hx]
       · exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr (hcov q hq (.inl ⟨a, x, eq, hx⟩))))
     | constant c => exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr (hcov q hq (.inr ⟨c, eq⟩))))
+    | state o => exact (hstate q hq o eq).elim
     | _ => rfl
   · apply List.all_eq_true.mpr
     intro w hw
@@ -9277,7 +9280,7 @@ lost the suffix that justified the test. -/
 private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a u : AState Ty} {e : Ev Ty} {ws : List (RPlace Ty)}
     {written : List (Arg Ty)} {off : Nat} {fresh : ActId}
-    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true) (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
@@ -9326,6 +9329,16 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
     obtain ⟨d, i, p, v, l, _, _, sel, hx, _, under, _⟩ := call.writeActual bind params attr hq
     obtain ⟨w, hw, cat, z, hz, covers⟩ := attributedCover sel.holds hx under outside
     exact ⟨z, entryWrite hw cat hz, covers⟩
+  have stateless : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh, ∀ o, q.root ≠ .state o := by
+    intro q hq o root
+    obtain ⟨d, i, p, v, l, _, _, _, hx, _, _, bound⟩ := call.writeActual bind params attr hq
+    obtain ⟨x, target, rfl⟩ := heldRowPlaces_target hx
+    cases ht : v.targets with
+    | none => simp [ht] at target
+    | some ts =>
+      rw [ht] at target
+      exact StateHeld.call_stateless hseq h.1 (h.running hp hm hs) hs hr (List.mem_of_getElem? bound) ht
+        x target o root
   obtain ⟨node', hn', formed, ctrl, leaves⟩ := h.realizedNode hp hm hs hr hfn hb ha
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
   subst node'
@@ -9349,7 +9362,7 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
       he hc pass sel.resolved localName initial)⟩
   have sep := h.callDestination hp hm hs hr hfn hb hn ha he hc hcb hen ctrl updates bound pushed
     (fun q hq name root => (localLive q hq name root).1)
-  refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep cover ?_
+  refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep cover stateless ?_
     (fun q hq name root => (localLive q hq name root).2)
   · intro q hq z hz valid w hw
     obtain ⟨d, i, p, v, l, hd, cat, sel, hx, mem, _, bound⟩ :=
@@ -10846,7 +10859,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
   obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
-  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha hed hu he hc hcb
+  have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
     (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
     (h.callProtect apart hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)
@@ -10962,7 +10975,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     bind outside (CheckedCall.entryApart (d := ctx) call hseq boundaries he hc hcb sub bind)
   obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
-  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha hed hu he hc hcb
+  have waits := h.waitsForCall hseq hp hm hs hr hfn hb hn ha hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
     (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
     (h.callProtect apart hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)

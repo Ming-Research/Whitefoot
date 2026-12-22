@@ -28,8 +28,8 @@ private theorem properPrefix_of_cover {t : Place} (h : p.covers q = true)
     List.isPrefixOf_iff_prefix] at ht ⊢
   exact ⟨⟨hr.symm.trans ht.1.1, Nat.lt_of_le_of_lt hp.length_le ht.1.2⟩, ov_prefix_trans hp ht.2⟩
 
-theorem coverHeld_of_cover {act : ActId} {ws : List Place} (h : p.covers q = true)
-    (hc : coverHeld act ws p = true) : coverHeld act ws q = true := by
+theorem coverHeld_of_cover {act : ActId} {opened : Bool} {ws : List Place} (h : p.covers q = true)
+    (hc : coverHeld act opened ws p = true) : coverHeld act opened ws q = true := by
   unfold coverHeld at hc ⊢
   rw [(ov_covers_iff.mp h).1]
   rcases Bool.or_eq_true_iff.mp hc with localRoot | covered
@@ -70,7 +70,7 @@ theorem apartFromDest_of_cover {d : List Place} (h : p.covers q = true)
 
 /-- Each conjunct can be used independently at a step. -/
 theorem WaitingView.parts {v : WaitingView} (h : v.allows p = true) :
-    coverHeld v.act v.writes p = true ∧ protectHeld v.refs p = true ∧
+    coverHeld v.act v.opened v.writes p = true ∧ protectHeld v.refs p = true ∧
       liveHeld v.act v.live p = true ∧ apartFromDest v.dests p = true := by
   simpa only [WaitingView.allows, Bool.and_eq_true, and_assoc] using h
 
