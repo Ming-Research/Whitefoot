@@ -1,4 +1,4 @@
-import Fixtures.Modules
+import Fixtures.Chapter6Testing
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.ModuleInputs
 
@@ -37,8 +37,8 @@ private def wrapId := DeclId.program dataMod "Wrap"
 #guard
   let p := client true
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
-  let s := Ty.named sId [] []
-  let w := fun t => Ty.named wrapId [t] []
+  let s := Ty.named sId [] [] []
+  let w := fun t => Ty.named wrapId [t] [] []
   p.unitModules == [dataMod, rootMod] && ordinalsOf p dataIface < ordinalsOf p rootMain &&
     layoutFieldSteps inv s == [(w s, some "w")] &&
     layoutFieldSteps inv (w s) == [(s.option, some "value")] &&
@@ -104,7 +104,7 @@ private def noGrowthFault (p : Program) :=
   let p := raw s
   let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain (growth s)
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
-  let g := fun t => Ty.named (.program rootMod "Grow") [t] []
+  let g := fun t => Ty.named (.program rootMod "Grow") [t] [] []
   p.unitModules == [rootMod] && (type6Inventory fixtureParams l3Fixture p rootMod).isEmpty &&
     !L3.SourceRecord.shape (growth s) && !(L3.argumentFaults sc).isEmpty &&
     layoutStepTys inv (g (.param 0)) == [g (g (.param 0)), .param 0, .unit] &&
@@ -116,7 +116,7 @@ private def noGrowthFault (p : Program) :=
 #guard
   let inv := Inventory.ofProgram fixtureParams l3Fixture (raw (signAt 13 39))
   let id := DeclId.program rootMod "Grow"
-  let g := fun t => Ty.named id [t] []
+  let g := fun t => Ty.named id [t] [] []
   let ids := inv.decls.map Prod.fst
   let names := ids.map DeclId.text
   ids == (Prelude.decls ++ Host.decls).map Prod.fst ++ [id] &&
@@ -127,11 +127,11 @@ private def noGrowthFault (p : Program) :=
         d.allFields.map (·.ty) == [g (g (.param 0)), .param 0, .unit]
 
 private def growId := DeclId.program rootMod "Grow"
-private def growTy (a : Ty) := Ty.named growId [a] []
+private def growTy (a : Ty) := Ty.named growId [a] [] []
 private def growRow : Decl :=
   { tparams := [.none],
     fields := [{ name := "more", ty := growTy (growTy (.param 0)) },
-               { name := "value", ty := .param 0 }, { name := "other", ty := .unit }] }
+               { name := "value", ty := .param 0 }, { name := "other", ty := .unit, reads := false }] }
 
 -- The failed elaboration contributes unit. The projected declarations
 -- satisfy the inventory premise even though source formation failed.
@@ -143,33 +143,35 @@ example : L3.Declarations (Inventory.ofProgram fixtureParams l3Fixture (raw (sig
     rw [rows]
     rfl
   have fields : ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
-      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty := by
+      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty ∧
+        ∀ k ∈ f.ty.fnParams, k < d.fparams := by
     intro id d hd f hf
     rw [rows] at hd
     rcases List.mem_append.mp hd with fixed | own
     · exact L3.ModuleFields.fixed_field fixed hf
     cases List.mem_singleton.mp own
     have app (t : Ty) (h : L3.Applied inv t) : L3.Applied inv (growTy t) :=
-      L3.applied_named.mpr ⟨⟨growRow, get, rfl, .inl rfl⟩, by simpa using h⟩
+      L3.applied_named.mpr ⟨⟨growRow, get, rfl, .inl rfl, rfl⟩, by simpa using h, by simp⟩
     have scope (t : Ty) (h : L3.Scoped 1 0 t) : L3.Scoped 1 0 (growTy t) :=
-      L3.scoped_named.mpr ⟨by simpa using h, by simp⟩
+      L3.scoped_named.mpr ⟨by simpa using h, by simp, by simp⟩
     have param : L3.Applied inv (.param 0) := by
-      simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
+      simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs]
     have paramScope : L3.Scoped 1 0 (.param 0) := by
-      simp [L3.Scoped, Ty.paramsIn, Ty.withArgs]
+      simp [L3.Scoped, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
     simp only [growRow, Decl.allFields, List.flatMap_nil, List.append_nil,
       List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl
-    · exact ⟨app _ (app _ param), scope _ (scope _ paramScope)⟩
-    · exact ⟨param, paramScope⟩
-    · simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, L3.Scoped, Ty.paramsIn]
+    · exact ⟨app _ (app _ param), scope _ (scope _ paramScope), by simp [growTy, Ty.fnParams, Ty.fnParamsList, FnTy.fnParamsList]⟩
+    · exact ⟨param, paramScope, by simp [Ty.fnParams]⟩
+    · simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Ty.fnArgs, L3.Scoped, Ty.paramsIn,
+        Ty.fnParams]
   refine ⟨⟨[(rootMod, "Grow", growRow)], rows⟩, ⟨?_, ?_⟩, ?_, fields⟩
   · change (inv.decls.map Prod.fst).Nodup
     rw [rows]
     decide
   · intro id d hd f hf
     have checked := fields id d hd f hf
-    exact ⟨checked.1.1, checked.2.1⟩
+    exact ⟨checked.1.1, checked.2.1.1⟩
   · change (inv.decls.map fun x => x.1.text).Nodup
     rw [rows]
     decide
@@ -229,11 +231,11 @@ private def inputAgrees (p : Program) : Bool :=
 -- from Grow back to Grow. The other fields remain traversable.
 #guard
   let inv := Inventory.ofProgram fixtureParams l3Fixture (raw (signAt 13 39))
-  let g := fun t => Ty.named (.program rootMod "Grow") [t] []
+  let g := fun t => Ty.named (.program rootMod "Grow") [t] [] []
   let t := g (.param 0)
   search inv .belowRoot t == .blocked ⟨t, 0, ⟨g t, .ty t, []⟩⟩
 
-private def ex (arg : Ty) := Ty.named sId [arg] []
+private def ex (arg : Ty) := Ty.named sId [arg] [] []
 private def single (ty : Ty) : Inventory :=
   Inventory.of [("S", { tparams := [.none], fields := [{ name := "w", ty }] })]
 
@@ -249,8 +251,8 @@ private def single (ty : Ty) : Inventory :=
 
 -- An unrelated return must not hide the later exact return.
 #guard
-  let s := Ty.named sId [] []
-  let c := Ty.named (.program rootMod "C") [] []
+  let s := Ty.named sId [] [] []
+  let c := Ty.named (.program rootMod "C") [] [] []
   let inv := Inventory.of
     [("S", { fields := [{ name := "far", ty := c }, { name := "near", ty := s }] }),
      ("C", { fields := [{ name := "far", ty := c }] })]
@@ -261,11 +263,11 @@ private def single (ty : Ty) : Inventory :=
 #guard
   let child := Ty.option Ty.u8
   let inv := Inventory.of [("S", { fields := [{ name := "a", ty := child }, { name := "b", ty := child }] })]
-  search inv .belowRoot (.named sId [] []) == .done
+  search inv .belowRoot (.named sId [] [] []) == .done
 
 -- TYPE-12 reads the element's layout even at constant capacity zero.
 #guard
-  let s := Ty.named sId [] []
+  let s := Ty.named sId [] [] []
   let array := Ty.prelude "Array" [s] [.lit 0]
   let inv := Inventory.of [("S", { fields := [{ name := "items", ty := array }] })]
   search inv .exactRoot s == .found ⟨[], [⟨s, 0, array⟩, ⟨array, 0, s⟩]⟩
@@ -293,5 +295,49 @@ private def single (ty : Ty) : Inventory :=
   (L3.LayoutReports.eligible src steps).map (·.field.name) == ["first", "second"] &&
     (L3.LayoutReports.first src steps).any (·.field.name == "first") &&
     L3.cycleNames steps == [sId.text, sId.text, "Option"]
+
+/-! ## Function arguments on a cycle
+
+`struct S<fn w> { next: S<...>; }`. The walk substitutes function arguments
+as it does types [FN-2]. -/
+
+private def fnArg (name : String) (args : List TyW := []) : TyW := .fnArg (here name) args.length :: args.flatten
+
+private def selecting (arg : TyW) : Program :=
+  bundleProgram rootMain { items := [
+    .decl (fnDef "one" rootMain 40 41 [retAtom (lit "1" "u8" (mainAt 43 46)) (mainAt 42 47)] u8Sig),
+    .decl (Chapter6Testing.applyDef "via" 60),
+    .decl { kind := .struct, name := "S", site := mainAt 0 10, generic := true,
+            header := { generics := [Chapter6Testing.u8Formal "w"] },
+            fields := [{ name := "next", ty := tyN "S" [arg], site := mainAt 11 33 }] }] }
+
+private def sOf (f : FnTy) : Ty := .named sId [] [] [f]
+private def fnRef (name : String) (fs : List FnTy := []) : FnTy := .fn (.decl rootMod name) [] [] fs
+
+private def walked (arg : TyW) :=
+  search (Inventory.ofProgram fixtureParams l3Fixture (selecting arg)) .belowRoot (sOf (.param 0))
+
+private def selectingReports (arg : TyW) : List (String × Option String) :=
+  (reports (selecting arg) rootMod).map fun (_, r) => (r.rule, r.payload.head?)
+
+-- The field has its own declaration's application: the start returns.
+#guard
+  let s := sOf (.param 0)
+  walked (fnArg "w") == .found ⟨[], [⟨s, 0, s⟩]⟩
+#guard selectingReports (fnArg "w") == [("TYPE-2", some "condition 4")]
+
+-- A selected function resets the walk below its open start.
+#guard
+  let s := sOf (.param 0)
+  let one := sOf (fnRef "one")
+  walked (fnArg "one") == .found ⟨[⟨s, 0, one⟩], [⟨one, 0, one⟩]⟩
+#guard selectingReports (fnArg "one") == [("TYPE-2", some "condition 4")]
+
+-- A function argument that wraps the parameter grows at each step [FN-6].
+#guard
+  let s := sOf (.param 0)
+  let grown := fnRef "via" [.param 0]
+  walked (fnArg "via" [fnArg "w"]) == .blocked ⟨s, 0, ⟨sOf grown, .fn grown, []⟩⟩
+#guard (selectingReports (fnArg "via" [fnArg "w"])).map Prod.fst == ["FN-6"]
 
 end Kernel.Modules.Fixtures.LayoutCycles

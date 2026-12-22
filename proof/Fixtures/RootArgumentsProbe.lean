@@ -111,8 +111,8 @@ private def fieldScope : Option Kernel.NameScope :=
 /-- The const arguments of the field's elaborated type at `ρ`. -/
 private def fieldConsts (ρ : List Kernel.CArg) : Option (List Kernel.CArg) :=
   fieldScope.bind fun sc => sc.d.fields.head?.bind fun w =>
-    match (Kernel.elabTy! sc none w.ty).subst [] ρ with
-    | .named _ _ cs => some cs
+    match (Kernel.elabTy! sc none w.ty).subst [] ρ [] with
+    | .named _ _ cs _ => some cs
     | _ => none
 
 /-- Whether `S` asks no failed const question at `ρ`. -/
@@ -1187,7 +1187,7 @@ private def types (p : Program) (j : Nat) : Option (Option Ty × Option Ty) := d
   return (slotReceiver (expandParams sc sc.d.header.generics) j,
     slotReceiver (expandParams sb sb.d.header.generics) j)
 
-private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "Counter") [] [c])
+private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "Counter") [] [c] [])
 
 #guard VerdictInputs.sourceRecords (program (-1)) && VerdictInputs.sourceRecords (program 1)
 #guard match boundUnit ((program (-1)).typed fixtureParams l3Fixture) with

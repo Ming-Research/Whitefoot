@@ -92,7 +92,7 @@ theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Poin
       ∀ memo, MemoOK key memo → ∀ xs memo', (binding r b).run memo = .ok (xs, memo') →
         ArgsKnown key xs ∧ MemoOK key memo') :
     ∀ fuel inArgs n ts, (∀ tok ∈ ts, Cov tok) → ∀ memo, MemoOK key memo →
-      ∀ xs rest memo', (elabItems binding sc pt site inArgs fuel n ts).run memo = .ok ((xs, rest), memo') →
+      ∀ xs rest memo', (shapeItems binding sc pt site inArgs fuel n ts).run memo = .ok ((xs, rest), memo') →
         ArgsKnown key xs ∧ (∀ tok ∈ rest, Cov tok) ∧ MemoOK key memo' :=
   items_hold (P := Known key) (Q := Known key) (leaves_known prel look) (fun _ h => h) bind
 

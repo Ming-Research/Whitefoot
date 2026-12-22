@@ -80,7 +80,7 @@ The prefix and suffix put that atom back at its original root and offset. -/
 def HeadItems (sc : NameScope) (pt : Point) (s : Site) (ts : TyW) : Prop :=
   ∀ pre q k rest post items, ts = pre ++ (WTok.name q k :: rest) ++ post →
     groupTarget sc pt s q = none → takeItems (rest.length + 1) k rest = some (items, []) →
-    (∃ t a, elabTy sc pt s (.name q k :: rest) = .ok t ∧ (∀ d ts cs, t ≠ .named d ts cs) ∧
+    (∃ t a, shapeTy sc pt s (.name q k :: rest) = .ok t ∧ (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧
         typePart a = some t) → ∃ ys, Expands sc pt s items ys
 
 section
@@ -168,7 +168,7 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           obtain ⟨ys, exp⟩ := heads [] q k rest [] its (by simp) (ordinary _ _ _ rfl)
             take ⟨t, a, read, ne, part⟩
           exact ⟨its, [], ys, take, exp⟩
-        | callable => exact absurd read (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _)
+        | callable => exact absurd read (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _)
       | cons p0 pre' =>
         simp only [List.cons_append] at h
         subst h
@@ -183,13 +183,13 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           rw [flat]
           simp only [List.length_cons] at short
           omega
-        | fnArg q0 k0 a0 => exact absurd read (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _)
+        | fnArg q0 k0 a0 => exact absurd read (shapeTy_fnArg_ne_ok _ _ _ _ _ _ _ _)
         | run =>
           rw [ArgumentExpansion.Prefix.head _ _ 0] at cw
           simp at cw
         | prim kw => simp [children, takeItems_zero] at take
         | const c => simp [children, takeItems_zero] at take
-    | nominal sc pt s q0 n0 rest0 items0 d ts cs args _ take0 _ e0 ih0 =>
+    | nominal sc pt s q0 n0 rest0 items0 d ts cs fs args _ take0 _ e0 ih0 =>
       intro heads complete short pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at heads h short
       have cw := complete _ (List.mem_singleton_self _)
@@ -462,7 +462,7 @@ theorem header_not_interface {pr : Params} {l3 : L3Params} {p : Modules.Program}
   by_cases iface : d.kind = .interface
   · exact no_interface_head clean.arguments (.inr iface) hw other grp
   have elabs := headerElabs clean.typing
-  have noReport : ∀ bad, elabTy (NameScope.of pr l3 p m f d) none s (.name q k :: rest) ≠
+  have noReport : ∀ bad, formTy (NameScope.of pr l3 p m f d) none s (.name q k :: rest) ≠
       .error (some bad) := by
     rcases mem with header | formal
     · rcases header_checked (src.shape f d (RootFields.record_of hd).2) elabs header with empty | ok
@@ -470,7 +470,7 @@ theorem header_not_interface {pr : Params} {l3 : L3Params} {p : Modules.Program}
       · exact ok
     · exact elabs.2.2.2 (s, .name q k :: rest) formal
   obtain ⟨bad, err⟩ := group_head_reported src checks hd hw typeRoot grp
-  exact noReport bad err
+  exact noReport bad (by simp only [formTy, err])
 
 /-- Use the original inventory, the argument checks of that program and
 the shape of its own files to recover the written expansions. -/

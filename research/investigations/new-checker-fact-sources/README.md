@@ -68,7 +68,7 @@ rule cites it is the draft's choice.
 | O370, a rebound reference and its target | Not reproduced: the guard through the rebound holder proves the call through the target, and the reverse; the ready lines `fn8-neg-guard-through-rebound-local-holder` and `fn8-neg-old-holder-guard-through-original-target` reach their accept targets; `fn8-neg-guard-before-holder-rebinding`, `fn8-neg-guard-on-one-target-of-joined-holder` and `inv1-pos-header-invariant-through-rebound-reference` (the `walk` the report names) keep theirs. The disjunctive form, ready line `fn8-neg-disjunctive-guard-through-rebound-alias`, was rejected by cause G and reaches its target since that is fixed | `rebind-guard-target-call-holder` accepted |
 | O371, a reference that names one of two windows | Reproduced at the time of the probes: the new checker resolved a call's reference argument only when it named one place, so the record was unanswered and the active rejection (`FN-8`) stood. Since #1655 a write or read through the reference is decided for the window each branch names (`state/targets.rs` `fold`), and `state3-pos-write-through-joined-reference-keeps-each-window` is accepted; one full window is still refused | `joined-slots-place-back` rejected at FN-8; `joined-slots-one-full` rejected |
 | O381, a ring moved into a box | The draft gives no fact through `box_new`, which has no postcondition [STATE-3: a call's result is a value of its own], so the rejection is the draft's; `box_ring_new` publishes the boxed ring's empty length | `boxed-ring-length-zero` rejected; `box-ring-new-length-zero`, `unboxed-ring-length-zero` accepted |
-| O385, call arguments resolved by a function-wide inventory | The new checker reads each argument's paths at the call (`state/accesses.rs` `argument_rows` reads the reference's value at that point), and its parallel permission reads the same state's accesses; only the IR's list of roots a call may write falls back to every published origin where the flow shows none (`analysis_form/roots.rs` `current_roots`). A reference with several targets is O371's, answered by #1655 | code |
+| O385, call arguments resolved by a function-wide inventory | The new checker reads each argument's paths at the call (`state/accesses.rs` `row_accesses` resolves the reference's value at that point to its places, through `argument_naming` and `named_node`), and its parallel permission reads the same state's accesses; only the IR's list of roots a call may write falls back to every published origin where the flow shows none (`analysis_form/roots.rs` `current_roots`). A reference with several targets is O371's, answered by #1655 | code |
 | O412, an effect row naming one segment | Not reproduced: `writes(s[k])` and `writes(values.inner[item])` are admitted, and a fact about another segment survives the call | `segment-row-one-segment`, `boxed-segment-row-one-segment` accepted |
 | O422, a field's bound written back | Not reproduced: an element's field (`ent6-neg-field-image-element-field`, accept), an integer reference `p^` and a box's content field keep a requirement's bound through the write back; a write of another element at an unproved index refutes it | `reference-integer-bound-write-back`, `box-content-field-bound` accepted; `element-field-bound-other-write` rejected |
 | O423, a field difference or product | Not reproduced: `span.end - span.start` under a requirement, through a reference, under a guard and under a type invariant, and `stride * header^.height` under two bounds, are accepted; a write of the field and a write through a local reference to it refute the difference | the six `field-*` probes as their targets |
@@ -91,13 +91,25 @@ target reach it and 10 have none: `call4-pos-indexed-writable-set-result`,
 `type11-pos-nested-inner-outer`, `type11-pos-received-value-sealed` and
 `const2-neg-enum-const-with-a-window-payload` reach theirs.
 
-Eighteen with a reject target are accepted by the draft front end: six
+Eighteen with a reject target were accepted by the draft front end: six
 `prf1-pos-*` lines whose PRF-1 target is the redundancy judgment, eleven
 `type11-neg-*` lines whose functions keep the active verdict, and
-`ent5-neg-loop-head-sibling-element-measure`, whose target reasons from ENT-5
-that a loop's write of `rows^[1_u64]` overlaps `rows^[2_u64].len` at the
-header, while STATE-5 takes "each subscript standing for any of its values",
-and the constant 1 has the one value 1.
+`ent5-neg-loop-head-sibling-element-measure`. The new checker did not answer
+the subscript of that case's requirement `rows^[2_u64].len >= 1_u64`, so
+`probe` kept the active verdict. With the same fact given by an `if` instead,
+the new checker decided `probe` and rejected the inner read at OP-4
+(run 51118687017): its loop header already keeps no fact of a place written at
+another constant subscript, as STATE-5 states and decision
+`head-kill-without-facts` chose.
+
+The new checker now answers the subscripts a function's own requirements read,
+each in the entry state after the earlier requirements, and that line is in the
+ledger with those whose target is REL-6 at a relation's subscript (item 1656).
+A function whose postcondition, loop header invariant, local invariant or
+certificate step reads a subscript still keeps the active verdict, since the
+walk forms no goal for that bound; item 1669 is to answer them.
+So does one whose requirement reads through a page selector, of which the
+state forms no value (`ReadStep::Pages` in `state/point.rs`).
 
 ## Cause H: variants and routed bounds through joins (item 1654)
 
