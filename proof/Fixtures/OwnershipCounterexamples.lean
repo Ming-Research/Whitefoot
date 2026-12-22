@@ -3301,7 +3301,9 @@ makes `r` live, and a node entered with a live binding that is no own-mode
 binding is not formed (`nodeFormed`), so the three programs do not meet
 `programFormed`: the clause refuses the node after the write, not the write.
 A destructuring's binders are own-mode bindings of their fields' types
-(`evTyped`), so `destructureIntoRefVar`'s events are not typed either.
+(`evTyped`), so `destructureIntoRefVar`'s events are not typed either, and
+since item 1637 an end take's binding is an own-mode binding of the window's
+element type, so `popIntoRefVar`'s are not.
 `swapRefVars` exchanges `r` and `s`, written with no referent step, after
 `r = &x` and `s = &y`: each binding then holds the other's reference, written
 unchanged from what the step read, while the analysis keeps `r` at `x` and
@@ -3380,7 +3382,7 @@ def writeProbe (L : Lowered) : Bool × Bool × List String × List String :=
 #eval expectEq "initIntoRefVar: formed, typed, unrealized steps and frames that do not agree"
   (writeProbe initIntoRefVar) (false, true, [], ["function 0 node 3"])
 #eval expectEq "popIntoRefVar: formed, typed, unrealized steps and frames that do not agree"
-  (writeProbe popIntoRefVar) (false, true, [], ["function 0 node 3"])
+  (writeProbe popIntoRefVar) (false, false, [], ["function 0 node 3"])
 #eval expectEq "destructureIntoRefVar: formed, typed, unrealized steps and frames that do not agree"
   (writeProbe destructureIntoRefVar) (false, false, [], ["function 0 node 3"])
 #eval expectEq "swapRefVarsUnlowered's run: whether it stops at the exchange, and its findings"

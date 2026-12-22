@@ -487,7 +487,8 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
         obtain ⟨r2, p2⟩ := ov_covers_iff.mp (ov_covers_below q l)
         rcases ov_prefix_total _ _ _ p1 p2 with p | p
         · exact c' (ov_covers_iff.mpr ⟨r1, p⟩)
-        · rw [ov_covers_iff.mpr ⟨r1.symm, p⟩] at above
+        · have over : q.covers A = true := ov_covers_iff.mpr ⟨r1.symm, p⟩
+          rw [over] at above
           cases above
       simp [Place.overlaps, a1, a2]
     exact fit_of_same ((StateProof.get?_put_apart shorten (apart _)).trans
@@ -499,7 +500,7 @@ omit [DecidableEq Ty] in
 /-- Parts that are one fitting value for each field fit the fields. -/
 theorem parts_build {F : Ty → Owned → List Path → Bool} :
     ∀ (fs : List Ty) (os : List Owned) (k : Nat), os.length = fs.length →
-      (∀ i f o, fs[i]? = some f → os[i]? = some o → F f o [] = true) →
+      (∀ (i : Nat) (f : Ty) (o : Owned), fs[i]? = some f → os[i]? = some o → F f o [] = true) →
       partsFitF F [] k fs (Parts.ofList (os.map some)) = true
   | [], [], _, _, _ => rfl
   | [], _ :: _, _, h, _ => by simp at h
@@ -532,7 +533,7 @@ theorem parts_to_slots {F : Ty → Owned → List Path → Bool} {e : Ty} :
 /-- The values the operands of an aggregate gave, one for each. -/
 theorem gathered {f : Option Held → Option Owned} (hf : ∀ h o, f h = some o → h = some (.owned o)) :
     ∀ (vs : List (Option Held)) (os : List Owned), vs.mapM f = some os →
-      os.length = vs.length ∧ ∀ i o, os[i]? = some o → vs[i]? = some (some (.owned o))
+      os.length = vs.length ∧ ∀ (i : Nat) (o : Owned), os[i]? = some o → vs[i]? = some (some (Held.owned o))
   | [], os, h => by
     obtain rfl : os = [] := by simpa using h.symm
     exact ⟨rfl, fun i o ho => by simp at ho⟩
@@ -563,7 +564,7 @@ theorem literals : ∀ (ls : List (Leaf Ty)) (os : List Owned), os.length = ls.l
   | _ :: _, [], h, _, _ => by simp at h
   | .use p m :: ls, _ :: _, _, all, _ => by
     have := List.length_filterMap_le Leaf.lit? ls
-    simp [Leaf.lit?] at all
+    rw [List.filterMap_cons_none (by rfl), List.length_cons] at all
     omega
   | .lit v :: ls, o :: os, h, all, each => by
     simp only [List.filterMap_cons, Leaf.lit?, List.length_cons, Nat.succ.injEq] at all ⊢
@@ -607,11 +608,13 @@ theorem storage_fit {b : Body Ty} {t e : Ty} {parts : List (Leaf Ty)} {os : List
       cases sl with
       | lit v =>
         obtain rfl := lits 3 _ _ rfl rfl
-        refine ⟨_, ?_⟩
-        rotate_left
-        · unfold fitsTy at slots
-          simp only [fitsF, he, windowShapedExcept, List.map_cons, Parts.ofList] at slots ⊢
-          exact slots
+        refine ⟨(Owned.agg false 0 (Parts.ofList ((.int w1 s1 n :: .int w2 s2 c :: .int w3 s3 h :: o4 ::
+          rest.filterMap Leaf.lit?).map some))).size + 1, ?_⟩
+        have slots : fitsTy tc t (.agg false 0 (Parts.ofList ((.int w1 s1 n :: .int w2 s2 c :: .int w3 s3 h :: o4 ::
+          rest.filterMap Leaf.lit?).map some))) = true := slots
+        unfold fitsTy at slots
+        simp only [fitsF, he, windowShapedExcept, List.map_cons, Parts.ofList] at slots ⊢
+        exact slots
       | use p m =>
         simp only at slots
         cases hu : b.placeTy tc p with
@@ -675,7 +678,7 @@ theorem source_fit {b : Body Ty} {t : Ty} {src : Src Ty} {vs : List (Option Held
         cases h with
         | none => simp
         | some h => cases h <;> simp) vs os hos
-      refine ⟨_, ?_⟩
+      refine ⟨.agg heap tag (Parts.ofList (os.map some)), ?_⟩
       have olen : os.length = parts.length := len'.trans len
       have uses' : ∀ (i : Nat) l o u, parts[i]? = some l → os[i]? = some o → leafTyped tc b u l = true →
           ∃ m, fitsF tc m u o [] = true := by
@@ -737,8 +740,8 @@ theorem arm_fit {b : Body Ty} {q : RPlace Ty} {um : Spell} {v : Option Nat} {bs 
   cases m with
   | zero => simp [fitsF] at fit
   | succ m =>
-    have shape : ∃ fs hp tag ps, o = .agg hp tag ps ∧ tc.elem T = none ∧
-        (∀ j, partTy tc T (.agg hp tag ps) j = fs[j]?) ∧
+    have shape : ∃ (fs : List Ty) (hp : Bool) (tag : Nat) (ps : Parts), o = .agg hp tag ps ∧ tc.elem T = none ∧
+        (∀ j : Nat, partTy tc T (.agg hp tag ps) j = fs[j]?) ∧
         bs.all (fun (x, i) =>
           match b.decl? x with
           | some (t, .own) => fs[i]? == some t

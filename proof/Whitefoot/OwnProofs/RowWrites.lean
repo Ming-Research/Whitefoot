@@ -160,11 +160,13 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
             fun a : SAccess Ty => a.kind == .write).length
       rw [List.filter_append, args, List.nil_append, args_length, binds _ (tempName "arg"), List.length_range]
     | false =>
-      show 0 = (((as.flatMap fun
+      have none : ((as.flatMap fun
         | Arg.own l => leafAccesses c st l
-        | Arg.ref p => resolveAccesses c st p) ++ []).filter fun a : SAccess Ty => a.kind == .write).length
-      rw [List.append_nil, args]
-      rfl
+        | Arg.ref p => resolveAccesses c st p) ++ ([] : List (SAccess Ty))).filter
+          (fun a : SAccess Ty => a.kind == AccessKind.write) = [] := by
+        rw [List.append_nil]
+        exact args as
+      exact (congrArg List.length none).symm
   | transfer f m => exact transfer_length c before accs (List.range m) n
   | formRef r p => simp [evWrites, evAccesses, resolve]
   | formRange r b lo hi =>
