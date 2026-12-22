@@ -6991,9 +6991,10 @@ end ForkAlias
 `JoinBoundsHold` spoke of the join's facts whose names no input holds. The
 input left out here holds a fact named as the join's first bound, so that
 bound is a fact of the join that is no fact of an input kept and of which
-the statement said nothing. `joinFormed` keeps the join's prefix off the
-names of nodes and aliases only. The statement now speaks of the facts
-whose names no input the basis keeps holds. -/
+the statement says nothing. `joinFormed` kept the join's prefix off the
+names of nodes and aliases only; it now keeps it off those of facts and
+carried forms too, so the statement speaks of every bound the join
+records. -/
 
 namespace UnclaimedBound
 
@@ -7006,18 +7007,22 @@ def sigB : EntrySig cxI :=
 def fork : CxI := stateAtEntry cxI sigB
 def first : CxI := fork.applyAll [.lit "two" (u 2) u64, .write "x" [] (.value "two") "x1"]
 def second : CxI := fork.applyAll [.lit "three" (u 3) u64, .write "x" [] (.value "three") "x2"]
-def leftOut : CxI := fork.addFact "J bound 0" [] (.rel (.cmp .le (lit 1) (lit 0))) .branch
-def inputs : List CxI := [first, second, leftOut]
-def joined : CxI := join cxI "J" fork inputs
+def leftOut (id : String) : CxI := fork.addFact id [] (.rel (.cmp .le (lit 1) (lit 0))) .branch
+def inputs (id : String) : List CxI := [first, second, leftOut id]
+def joined (id : String) : CxI := join cxI "J" fork (inputs id)
 
-#guard inputs.all (·.WellFormed) && joinFormed "J" fork inputs
-#guard inputs.map (basisContradictory cxI) == [false, false, true]
-#guard joined.facts.any fun f => f.id == "J bound 0" && f.source == .join
--- The bounds the statement speaks of, by the inputs whose names it excludes.
-def spoken (excluded : List CxI) : List Fact := joined.facts.filter fun f =>
-  f.source == .join && !excluded.any fun s => s.facts.any (·.id == f.id)
-#guard !(spoken inputs).any (·.id == "J bound 0")
-#guard (spoken (inputs.filter fun s => !basisContradictory cxI s)).any (·.id == "J bound 0")
+/-- The bounds the statement speaks of. -/
+def spoken (id : String) : List Fact := (joined id).facts.filter fun f =>
+  f.source == .join && !(inputs id).any fun s => s.facts.any (·.id == f.id)
+
+#guard (inputs "J bound 0").all (·.WellFormed) && !joinFormed "J" fork (inputs "J bound 0")
+#guard (inputs "J bound 0").map (basisContradictory cxI) == [false, false, true]
+#guard (joined "J bound 0").facts.any fun f => f.id == "J bound 0" && f.source == .join
+#guard !(first.facts ++ second.facts).any (·.id == "J bound 0")
+#guard !(spoken "J bound 0").any (·.id == "J bound 0")
+-- The same inputs, where the fact has a name of its own.
+#guard (inputs "absurd").all (·.WellFormed) && joinFormed "J" fork (inputs "absurd")
+#guard (spoken "absurd").any (·.id == "J bound 0")
 
 end UnclaimedBound
 
@@ -7027,8 +7032,7 @@ A join gives a joined measure the type `u64` and its type's facts with no
 condition, and takes it where each input has a value of that measure whose
 type's facts it holds. An input's node of the measure can have any type: at
 `i64` it holds a measure of -1, which `u64` does not. `measureRead` gives
-each measure the type `u64`, which `State.WellFormed` now asks
-(`State.nodeKinds`), so these inputs are not well formed. -/
+each measure the type `u64`, which `joinFormed` now asks of the inputs. -/
 
 namespace WideMeasure
 
@@ -7055,10 +7059,10 @@ def v : SValuation :=
   { base := fun x => [("entry s", arrV [])].lookup x, own := fun _ => none, took := a.took, place := a.place }
 def probsM (st : CxM) : List String := (checkCovers cxM st a v (fun _ => "")).problems
 
-#guard (inputs i64).all (!·.WellFormed) && joinFormed "J" fork (inputs i64)
+#guard (inputs i64).all (·.WellFormed) && !joinFormed "J" fork (inputs i64)
 #guard (inputs u64).all (·.WellFormed) && joinFormed "J" fork (inputs u64)
 #guard (probsM (input "A" "s1" [1] i64)).isEmpty
-#guard (joined i64).has "J s value.len"
+#guard (joined i64).has "J s value.len" && (joined i64).WellFormed
 #guard (probsM (joined i64)).any (·.startsWith "the fact")
 
 end WideMeasure
@@ -7068,9 +7072,8 @@ end WideMeasure
 The join reads a root of a range formal by its capture (`.slot`), which
 gives a content only at an index. An input that reads such a root's version
 whole, and a measure of that read, gave the join a measured place whose own
-read has no content. `readInto` makes no such read, and neither
-`State.WellFormed` nor `joinFormed` says so. The join now bounds no place of
-such a root. -/
+read has no content. `readInto` makes no such read, and `joinFormed` now
+asks that no input has one. -/
 
 namespace WholeReadOfRange
 
@@ -7101,13 +7104,15 @@ def v : SValuation :=
 def probsP (st : CxP) : List String := (checkCovers cxP st a v (fun _ => "")).problems
 
 #guard sigP.formed && (fork.projectionOf "s^").isSome && (probsP fork).isEmpty
-#guard inputs.all (·.WellFormed) && joinFormed "J" fork inputs
+#guard inputs.all (·.WellFormed) && !joinFormed "J" fork inputs
 #guard (probsP (input "A" "s1")).isEmpty
-#guard !joined.has "J s^ value.len" && joined.WellFormed
-#guard (probsP joined).isEmpty
--- The place as the join made it: its measure is a value with no content.
-def before : CxP := (joined.readInto "J s^ value" "s^" []).measureRead "J s^ value.len" "J s^ value" "len"
-#guard before.has "J s^ value.len" && (probsP before).any (·.startsWith "the fact")
+#guard joined.has "J s^ value.len" && joined.WellFormed
+#guard (probsP joined).any (·.startsWith "the fact")
+-- An input that writes an element of the same root, as a program does.
+def written : CxP :=
+  fork.applyAll [.lit "i" (u 0) u64, .lit "n" (u 5) u64, .write "s^" [.index "i"] (.value "n") "s1"]
+#guard written.WellFormed && written.rootVer "s^" == some "s1" && joinFormed "J" fork [written, fork]
+#guard !(join cxP "J" fork [written, fork]).has "J s^ value.len"
 
 end WholeReadOfRange
 

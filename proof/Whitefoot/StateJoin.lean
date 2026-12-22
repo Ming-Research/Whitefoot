@@ -440,9 +440,7 @@ so they dominate this join. The places the join bounds are each binding
 whose value is an integer or a truth value and whose remaining inputs pass
 different versions, and each measure that some remaining input reads of the
 read of a joined root's version along a path, the whole value among them,
-whatever the root's type. A root that a range formal projects is none: its
-version is read only at an element, by the capture (`State.readInto`), so no
-input reads it or a measure of it. Where every remaining input has at its end a value
+whatever the root's type. Where every remaining input has at its end a value
 of the place whose type's facts it holds with no condition (`readPlain`),
 the join makes the place's joined value, the read of the joined version or
 the measure of its read along the path; where some has none, it makes none,
@@ -488,8 +486,7 @@ def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Stat
       | none => st) base
     -- The places the join bounds, with their values, and the values at the
     -- fork of the places no joined value is made for.
-    let places := joined.filter fun (r, _) => (base.projectionOf r).isNone
-    let bounded := places.foldl (fun (acc : State σ × List Bounded × List String) (r, ver) =>
+    let bounded := joined.foldl (fun (acc : State σ × List Bounded × List String) (r, ver) =>
       let (st, bs, barred) := acc
       match st.tyOf ver with
       | some ty =>
@@ -595,9 +592,13 @@ input extends the fork's nodes and retains its facts, carried forms and
 join choices. Nodes, facts, joins, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
 type; no input names the join, in a join, a condition or a joined version;
-no input has a node of a name the join gives what it makes, each of which
-begins with the join's name; and no node of the fork is an alias there, as in
-a well-formed state, so that the value it gives a place is a node. The join
+no input has a node, a fact or a carried form of a name the join gives what it
+makes, each of which begins with the join's name; no node of the fork is an
+alias there, as in a well-formed state, so that the value it gives a place is
+a node; each measure an input names is a `u64` [MSR-1], the type the join
+gives a joined measure; and no input names the whole value of a version of a
+root a range formal projects, or a measure of a read of it, as `readInto`
+reads such a root only at an element, by its capture. The join
 of no inputs is the fork, while STATE-4's join is a point two or more edges
 reach; one input is enough for every statement of part L8. -/
 def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
@@ -620,7 +621,15 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
         match s.tyOf p.2, t.tyOf ver' with
         | some a, some b => σ.sameTy a b
         | _, _ => false)) &&
-    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " "))
+    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " ")) &&
+    inputs.all (fun s => s.facts.all (fun f => !f.id.startsWith (j ++ " ")) &&
+      s.carried.all (fun c => !c.id.startsWith (j ++ " "))) &&
+    inputs.all (fun s => s.nodes.all fun n =>
+      match n.kind with
+      | .val (.measure _ _) => σ.sameTy n.ty (σ.int 64 false)
+      | _ => true) &&
+    inputs.all (fun s => s.roots.all fun (r, ver) =>
+      (s.projectionOf r).isNone || ((s.valueOf ver).isNone && (s.measuresOfVer ver).isEmpty))
 
 /-- What a loop's header reads of a counted loop: the name its binder is read
 by and its root, the names of the binder's value at the header and of its

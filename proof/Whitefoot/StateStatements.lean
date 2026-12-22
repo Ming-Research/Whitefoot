@@ -136,8 +136,8 @@ const at its folded value, by which a form's coefficients are computed
 [REL-2]: the theory step's supremum of a bounded form bounds it in every remaining input, and a state form whose
 margin is at most 0 is bounded by the fact or carried form it comes from
 and the bounds the join records of its places' moves. The bounds this join
-records are its facts of the join's source that no input the basis keeps
-holds: a fact of an input it leaves out is no fact of the join. -/
+records are its facts of the join's source that no input holds, since no
+input holds a fact of a name the join gives a bound (`joinFormed`). -/
 def JoinBoundsHold : Prop :=
   ∀ (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
     (a : ArrivalAt σ) (v : SValuation),
@@ -147,7 +147,7 @@ def JoinBoundsHold : Prop :=
     ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
     basisContradictory σ st = false →
     (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
-      (∀ s ∈ inputs, basisContradictory σ s = false → s.facts.all (·.id != fact.id) = true) →
+      (∀ s ∈ inputs, s.facts.all (·.id != fact.id) = true) →
       Holds σ.toRelSetting
         (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history)
         fact.stated) ∧

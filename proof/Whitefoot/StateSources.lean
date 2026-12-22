@@ -1403,9 +1403,7 @@ variable {σ : StateSetting}
 its name would change the root's content. A branch expands a row's
 operands and a whole read reuses a stored value directly. Both can put
 these names in facts, so they must name values. A reusable read, including
-one occupying its canonical name, must carry the selected type. A measure is
-a `u64` [MSR-1], which is the type a join gives a joined measure whatever
-the inputs' have. -/
+one occupying its canonical name, must carry the selected type. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
@@ -1415,7 +1413,6 @@ def nodeKinds (st : State σ) : Bool :=
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
       | .val (.refRead reads _) => reads.all fun r =>
         st.isVer r.version && ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty)
-      | .val (.measure _ _) => σ.sameTy n.ty (σ.int 64 false)
       | _ => true
 
 -- spec STATE-1 6b86ef172e8ca499
