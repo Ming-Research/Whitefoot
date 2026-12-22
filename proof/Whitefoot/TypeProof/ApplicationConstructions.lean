@@ -141,7 +141,7 @@ theorem outer (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :
   · let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
     have selected := selectedId_construct (cx := TCtx.of sc inv) unit
       (Selection.written_callee written) found
-    obtain ⟨args, hdr, payload, actual, header, bad⟩ := construction_mismatch encoding read expected wrong
+    obtain ⟨_, hdr, payload, actual, header, bad⟩ := construction_mismatch encoding read expected wrong
     obtain ⟨decl, row⟩ := constructorRow (sc := sc) selected header
     refine ⟨payload, fromCall written ?_⟩
     intro b ls
@@ -154,7 +154,7 @@ theorem outer (encoding : ArgumentEncoding) (unit : Selection.InUnit u sc) :
     split
     · simp only [actual, header, Option.bind_eq_bind, Option.bind_some, bad]
       exact afterStep fun _ => reportOnly
-    · simp only [actual, header, bad]
+    · simp only [actual, header, Option.bind_some, bad]
       exact afterStep fun _ => reportChecked
   · exact (initializer_refusal sc encoding c init).2 id xs ks ⟨⟨v, found⟩, read⟩ expected wrong
 

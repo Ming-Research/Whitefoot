@@ -370,7 +370,7 @@ structure SubscriptSite where
 selecting it names, subscripted as every base is. -/
 def subscriptBase (inv : Inventory) (t : Ty) : Ty :=
   match isCell inv t, t with
-  | true, .named _ (c :: _) _ => c
+  | true, .named _ (c :: _) _ _ => c
   | _, _ => t
 
 -- spec OP-4 1c0cac0e07344a56

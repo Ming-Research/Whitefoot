@@ -30,11 +30,11 @@ inductive WinShape where
 /-- The shape of a window type: `Slots<T, n>`, `Slots<T>`, `Ring<T, n>`,
 `Ring<T>` or `Paged<T>`. -/
 def shapeOf : Ty → Option WinShape
-  | .named (.prelude "Slots") [_] [_] => some .slotsConst
-  | .named (.prelude "Slots") [_] [] => some .slots
-  | .named (.prelude "Ring") [_] [_] => some .ringConst
-  | .named (.prelude "Ring") [_] [] => some .ring
-  | .named (.prelude "Paged") [_] [] => some .paged
+  | .named (.prelude "Slots") [_] [_] _ => some .slotsConst
+  | .named (.prelude "Slots") [_] [] _ => some .slots
+  | .named (.prelude "Ring") [_] [_] _ => some .ringConst
+  | .named (.prelude "Ring") [_] [] _ => some .ring
+  | .named (.prelude "Paged") [_] [] _ => some .paged
   | _ => none
 
 /-- Whether a shape is a ring, whose head the rows keep or move. -/
@@ -44,12 +44,12 @@ def WinShape.isRing : WinShape → Bool
 
 /-- A window type's element type. -/
 def winElem : Ty → Option Ty
-  | .named _ (e :: _) _ => some e
+  | .named _ (e :: _) _ _ => some e
   | _ => none
 
 /-- The content type of a `Box<X>`. -/
 def boxContent : Ty → Option Ty
-  | .named (.prelude "Box") [x] [] => some x
+  | .named (.prelude "Box") [x] [] _ => some x
   | _ => none
 
 /-- A cell's content, `Box`'s one part. -/
