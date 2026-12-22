@@ -470,7 +470,7 @@ theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Ke
     · obtain ⟨⟨i, c⟩, hc, hm⟩ := List.mem_flatMap.mp ha
       obtain ⟨v, hv, e⟩ := List.mem_map.mp hm
       cases e
-      exact written_call_cov fmt h hc v hv
+      exact written_call_cov fmt h hc _ hv
     · obtain ⟨⟨i, st⟩, hi, hm⟩ := List.mem_flatMap.mp hb
       have listed : (pt, w, s) ∈ sc.d.writtenTypes := by
         simp only [Modules.DeclView.writtenTypes]
@@ -487,15 +487,15 @@ theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Ke
       | some y =>
         obtain ⟨target, args⟩ := y
         rw [hb] at hv
-        exact tokCov_of ((kept_args fmt h hb).1 v hv)
+        exact tokCov_of ((kept_args fmt h hb).1 _ hv)
     · obtain ⟨en, hen, hm⟩ := List.mem_flatMap.mp hd
       obtain ⟨v, hv, e⟩ := List.mem_map.mp hm
       cases e
-      exact entry_items_cov fmt h hen v (List.mem_append_right _ hv)
+      exact entry_items_cov fmt h hen _ (List.mem_append_right _ hv)
     · obtain ⟨c, hc, hm⟩ := List.mem_flatMap.mp he
       obtain ⟨v, hv, e⟩ := List.mem_map.mp hm
       cases e
-      exact init_cov fmt h hc v hv
+      exact init_cov fmt h hc _ hv
   have fcov : ∀ g ∈ sc.d.header.generics.filter (·.kind == "const"), ∀ t ∈ g.ty,
       TokCov sc.f (p.view sc.f) t := by
     intro g hg
