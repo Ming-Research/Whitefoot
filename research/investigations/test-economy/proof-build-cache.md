@@ -879,3 +879,11 @@ has 24 minutes. A build that uses its whole limit then leaves 3 minutes for the 
 179 s seen. `proof.yml` sets no `WHITEFOOT_CHECK_TIMEOUT`, so its stages keep `run-check.pl`'s 1,800 s in a job of
 30 minutes, and it is unchanged. A job that runs its whole 24 minutes, followed by the `Test results` job (up to 47 s after up to 63 s of queue),
 can pass the engine's 25-minute limit for the whole request; only a build that is close to its own limit does that.
+
+**The stop now follows the budget (item 1737, 2026-12-22).** A restored build's budget is a cell times its estimate
+plus 30 s over 100 s, so it grows with the rebuild: the largest cell, 245 s, at the whole model's estimate of 1,133 s
+gives 2,850 s, far past the 1,260 s above, and run 51087839293 built for 1,226.6 s against a budget of 1,993 s. The
+build stage now stops at the later of its workflow's limit (1,260 s here, 1,800 s in `proof.yml`) and 300 s past its
+budget, so that a slow build is reported over budget before it is stopped. A fixed larger stop would be passed by the
+budget after about 5% more model. The `proof` jobs of both workflows have 90 minutes, and the engine waits 95 minutes
+for a fast request and 100 for a full workflow.

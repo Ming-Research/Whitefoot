@@ -63,7 +63,7 @@ theorem headerOk_of {st : State σ} {h : HeaderInfo} {nexts : List (State σ)} (
     HeaderOk h st := by
   unfold HeaderInfo.formedIn at hf
   simp only [Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, _⟩, _⟩, _⟩, _⟩, c8⟩, c9⟩, _⟩, _⟩, _⟩, _⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, _⟩, _⟩, _⟩, _⟩, c8⟩, c9⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hf
   refine ⟨noRepeat_iff.1 c1, fun x hx => List.all_eq_true.1 c2 x hx, fun b hb e he => ?_,
     fun r ts hp g hg u hu y hy => ?_, fun r ts hp t ht => ?_⟩
   · rw [hb] at c3
@@ -583,7 +583,8 @@ theorem headerValues_wf (hl : StateLaws σ) (derives : State σ → Obligation �
     dsimp only
     have hE := valuesFor_empty hl hm.wf [b.lower, b.upper]
     have hQ := valuesFor_inv hl hm.wf [b.lower, b.upper] (fun _ => none) (some [])
-    generalize (headerSummaries st h).valuesFor [b.lower, b.upper] (fun _ => none) (some []) = R at hE hQ ⊢
+    have hN := valuesFor_name_isVal hl hm.wf [b.lower, b.upper] (fun _ => none) (some [])
+    generalize (headerSummaries st h).valuesFor [b.lower, b.upper] (fun _ => none) (some []) = R at hE hQ hN ⊢
     obtain ⟨s, m⟩ := R
     have hq : Adds (headerSummaries st h) s := hQ.quiet.adds
     have hw : WF s := hQ.wf
@@ -634,8 +635,8 @@ theorem headerValues_wf (hl : StateLaws σ) (derives : State σ → Obligation �
           have hk := h2.1.known.trans (h1.1.known.trans (hQ.quiet.known.trans hm.rooted.known))
           have h3 := bindName_wf h2.2 b.name (root := b.root) fun e he => ok.binder b hc e (by rw [← hk]; exact he)
           have h4 := binderFacts_wf h3.2
-            (h3.1.kept.isVal (h2.1.adds.kept.isVal (h1.1.adds.kept.isVal (hE.value _ _ hlo))))
-            (h3.1.kept.isVal (h2.1.adds.kept.isVal (h1.1.adds.kept.isVal (hE.value _ _ hhi))))
+            (h3.1.kept.isVal (h2.1.adds.kept.isVal (h1.1.adds.kept.isVal (hN _ _ hlo))))
+            (h3.1.kept.isVal (h2.1.adds.kept.isVal (h1.1.adds.kept.isVal (hN _ _ hhi))))
             (h3.1.kept.isVal (h2.1.adds.kept.isVal v1)) (h.name ++ " binder lower") (h.name ++ " binder upper")
             (derives st (.holds .headerInvariant 0 (.rel (.cmp .le (.name b.lower) (.name b.upper))) none))
           exact ⟨hq.trans (h1.1.adds.trans (h2.1.adds.trans (h3.1.trans h4.1.quiet.adds))), h4.2⟩
