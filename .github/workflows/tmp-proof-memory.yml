@@ -1,0 +1,86 @@
+name: tmp-proof-memory
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The new tests against the old implementation
+        run: |
+          base=7d67651f95bd4e1e50babf6bae82a33415220cea
+          old() { for f in "$@"; do git show "$base:$f" > "$f"; done; }
+          show() { local status=0; "$@" > out.log 2>&1 || status=$?; echo "exit $status: $*"; grep -E 'test-proof-check:|check runner:|^FAIL|^ERROR|^Ran |^OK|FAILED|Error:' out.log | head -20; }
+
+          old .github/run-check.pl
+          show sh .github/test-run-check.sh
+          git checkout -q -- .
+          old .github/proof-check.sh
+          show bash .github/test-proof-check.sh
+          # past the margin case, to the memory cases
+          python3 - <<'PY'
+          p = '.github/test-proof-check.sh'
+          s = open(p).read()
+          a = s.index('# The build stage alone is stopped no earlier')
+          b = s.index('# The workflows set WHITEFOOT_PROOF_CACHE=restored')
+          open(p, 'w').write(s[:a] + s[b:])
+          PY
+          show bash .github/test-proof-check.sh
+          git checkout -q -- .
+
+          # junit.py holds its own tests: the new ones are put into the old file.
+          python3 - <<'PY'
+          import subprocess
+          base = '7d67651f95bd4e1e50babf6bae82a33415220cea'
+          new = open('.github/junit.py').read()
+          s = subprocess.check_output(['git', 'show', base + ':.github/junit.py'], text=True)
+          a = new.index('    def test_a_note_leads_the_error')
+          b = new.index('    def test_a_binary_that_stopped_early')
+          s = s.replace('    def test_a_binary_that_stopped_early', new[a:b] + '    def test_a_binary_that_stopped_early')
+          a = new.index("        # A failed job's `note` output")
+          b = new.index('failed.format("proof", "failure")])\n', a) + len('failed.format("proof", "failure")])\n')
+          s = s.replace('        self.assertEqual(text, NEEDS_XML)\n', '        self.assertEqual(text, NEEDS_XML)\n' + new[a:b])
+          open('.github/junit.py', 'w').write(s)
+          PY
+          for f in io-hosts sanitizers proof design-readiness map-sanitizers; do old ".github/workflows/$f.yml"; done
+          grep -n 'self-test' Makefile | grep junit
+          show python3 -B .github/junit.py --self-test
+          git checkout -q -- .
+  wide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+          nproc; grep -m1 'model name' /proc/cpuinfo
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: The changed tree's build under the check's limit, sampled
+        env:
+          WHITEFOOT_PROOF_CACHE: restored
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1300
+        run: |
+          python3 -B research/investigations/test-economy/proof-module-memory.py "$RUNNER_TEMP/stop" "$RUNNER_TEMP/memory.txt" &
+          sampler=$!
+          status=0
+          bash .github/proof-check.sh "$RUNNER_TEMP/logs" > "$RUNNER_TEMP/check.log" 2>&1 || status=$?
+          touch "$RUNNER_TEMP/stop"; wait "$sampler"
+          grep -E 'modules to rebuild|estimated|memory|✖|error:|== (START|END)|SecondCaseProof|OverlapCaseProof.Judged' "$RUNNER_TEMP/check.log" | cut -c1-200 | head -50
+          cat "$RUNNER_TEMP/memory.txt"
+          grep -E 'Parses|Judged' "$RUNNER_TEMP/memory.txt" | head
+          echo "status $status"
+          exit "$status"
