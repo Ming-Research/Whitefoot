@@ -144,6 +144,7 @@ fn run(
         constants: inputs.constants,
         names,
         vacuity,
+        alone: None,
     };
     if phased {
         phases::start();
