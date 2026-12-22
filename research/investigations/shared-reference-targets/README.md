@@ -17,10 +17,12 @@ choices through nested structs. Runs 51121283921 (commit `86910d3e2`) and
 | Part | n=3 | n=4 | n=5 | n=6 | n=7 | per level |
 | --- | --- | --- | --- | --- | --- | --- |
 | Structural checker, path pairs compared at joins | 108 | 410 | 1608 | 6390 | 25508 | 4 times |
-| New permission, derivation problems for two statements with subscripts | 320 | 1728 | 8448 | 39168 | 176128 | 4.5 to 5.4 times |
+| New permission, path pairs of two subscripted statements left to the derivation under conditions at several positions | 64 | 352 | 1664 | 7296 | 30720 | 4.2 to 5.5 times |
 
-One reference written and read back also makes the new checker's state fold
-about 2 * 4^n pairs of places (32,895 at n=7).
+The probe judged the permission twice, so its row holds twice one judgment's
+pairs. One reference written and read back also makes the new checker's state
+visit about 2 * 4^n nodes while it folds the write over the read's places
+(32,895 at n=7).
 
 ## The graph gives the lists' answers (model)
 
