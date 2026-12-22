@@ -132,7 +132,7 @@ TransfersExtend L8 open
 ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
 
 # #893 StateProof/Compose.lean: each statement the pieces #894, #895, #898 to
-# #902, #904, #1688 and #1689 prove under another piece's statement, proved once the
+# #902, #904 and #1689 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
 UninhabitedBodyDerivesAll L8 open
 WriteKeepsCovered L8 open
@@ -144,7 +144,6 @@ JoinBoundsHold L8 open
 HeaderCoversEveryIteration L8 open
 CallContinuationCovered L8 open
 StepStaysCovered L8 open
-ReadMapMeans L8 open
 ValuesForCovered L8 open
 ValueActsCovered L8 open
 EdgeActsCovered L8 open
@@ -152,6 +151,9 @@ EdgeActsCovered L8 open
 # #895 StateProof/Edges.lean: a change of the store that keeps what a state reads keeps the
 # arrival covered, but for the roots left out
 StoreChangeKeepsCovered L8 proved storeChangeKeepsCovered
+
+# #1688 StateProof/ReadMap.lean
+ReadMapMeans L8 proved readMapMeans
 
 # #1685 StateProof/Header/: the parts of a loop's header.
 # `headerCoversEveryIteration_of` (StateProof/Header.lean) proves
