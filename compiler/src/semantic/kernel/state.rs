@@ -96,6 +96,10 @@ pub(crate) struct State<'f> {
     leaves: HashMap<(IrValueId, Path), ValueId>,
     /// The value at a path below each joined value asked for.
     below_joins: HashMap<(ValueId, Path), ValueId>,
+    /// How many times a path below a joined value was formed from the
+    /// join's inputs, which a test holds to the number of joins.
+    #[cfg(test)]
+    pub(crate) joined_paths_formed: usize,
     /// The paths each loop header's loop writes of a root.
     loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
     /// Classes and lookups under way, to stop a cycle.
@@ -143,6 +147,8 @@ impl<'f> State<'f> {
             classes: HashMap::new(),
             leaves: HashMap::new(),
             below_joins: HashMap::new(),
+            #[cfg(test)]
+            joined_paths_formed: 0,
             loop_written: HashMap::new(),
             classing: HashSet::new(),
             looking: HashSet::new(),

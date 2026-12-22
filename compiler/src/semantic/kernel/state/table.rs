@@ -1305,6 +1305,10 @@ impl State<'_> {
                 if let Some(known) = self.below_joins.get(&key) {
                     return Ok(*known);
                 }
+                #[cfg(test)]
+                {
+                    self.joined_paths_formed += 1;
+                }
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
                     below.push(self.sub(arm, key.1.clone())?);

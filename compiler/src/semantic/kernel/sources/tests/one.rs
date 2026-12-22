@@ -426,7 +426,7 @@ fn a_constant_domain_conjunct_leaves_the_first_conjunct_not_derived() {
 
 /// [DER-1] joins that share their inputs have many more paths than values;
 /// the facts a routed exit takes from the checked results they reach grow
-/// with the values.
+/// with the values, and so does the work of naming the payload below them.
 #[test]
 fn checked_facts_of_shared_joins_grow_with_the_values() {
     let count = |joins: usize| {
@@ -440,9 +440,14 @@ fn checked_facts_of_shared_joins_grow_with_the_values() {
         let mut state = form.state().expect("the state forms");
         let mut derivation = super::Scripted::all(Outcome::Proved);
         form.sources(&mut state, &mut derivation).expect("the sources form");
-        derivation.judged.iter().map(|(_, goal)| goal.assuming.len()).max().unwrap_or(0)
+        let facts = derivation.judged.iter().map(|(_, goal)| goal.assuming.len()).max().unwrap_or(0);
+        (facts, state.joined_paths_formed)
     };
-    let counts = [6, 12, 18, 24, 30].map(count);
+    let (counts, formed): (Vec<_>, Vec<_>) = [6, 12, 18, 24, 30].map(count).into_iter().unzip();
     assert!(counts[0] > 1, "the exit takes facts: {counts:?}");
     assert!(counts.iter().all(|facts| *facts <= counts[0] + 30), "{counts:?}");
+    assert!(formed[0] > 0, "the exit names a payload below the joins: {formed:?}");
+    // Every six joins more add the same work.
+    let added = formed.windows(2).map(|pair| pair[1] - pair[0]).collect::<Vec<_>>();
+    assert!(added.iter().all(|more| *more == added[0]), "paths formed below joined values: {formed:?}");
 }
