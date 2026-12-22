@@ -447,6 +447,7 @@ import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowHeldFit
+import Whitefoot.OwnProofs.StatementBindingsTyped
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover

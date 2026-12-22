@@ -6605,6 +6605,100 @@ def branchWith (w : Owned) : Owned := .agg false 1 (Parts.ofList [some (u 1), so
 
 end PairParts
 
+/-! ## ValueActsCovered: a read that names an older value with no content
+
+A read of a version along a path that an older value of the state already
+reads names that value again (`readVer`) and publishes its type's facts
+over it, which ask that it has a content. A read that names an older value
+makes no node, so `NewNodesTaken` asks nothing of it, and `ActTaken` asked
+of a read besides only that its root is valid and that it is a version
+read. The state below is well formed and holds the read `r1` of `a`'s
+version at `i` with no fact over it. At the arrival `i` is 5 and `a` holds
+two elements, so `r1` has no content and the arrival is covered. The read
+of `a` at `i` names `r1` again, and the state after it does not cover the
+arrival. `r1` is an old node, so every valuation that keeps the old
+contents (`ActOutput`) gives it none. `ActTaken` now asks that the value a
+read names has a content: the read was made, so its value exists. -/
+
+namespace ReusedReadNoContent
+
+def st0 : Cx := (stateAtEntry cx (sigOf [("a", .arr u64, false)])).perform (.own "i" u64)
+def st : Cx := { st0 with nodes := ⟨"r1", .val (.read "entry a" [.index "i"]), u64⟩ :: st0.nodes }
+def a : ArrivalAt cx := arriveCx [("a", .owned (arrV [1, 2]))]
+def v : SValuation := val a [("entry a", arrV [1, 2])] [("i", o 5)]
+def act : Act cx := .read "x" "a" [.index "i"]
+
+#guard st.WellFormed
+#guard covers st a v
+#guard act.formedIn st
+-- What `ActTaken` asked first: no node is new, the root is no formal, and
+-- the read is a version read.
+#guard (st.perform act).nodes.length == st.nodes.length
+#guard formalValid st a "a" && st.versionRead "a" [.index "i"]
+#guard (st.perform act).canon "x" == "r1"
+#guard (probs (st.perform act) a v).any (·.endsWith "names a value with no content")
+-- What `ActTaken` asks now fails here.
+#guard (contentIn (evalAll cx v (st.perform act)) ((st.perform act).canon "x")).isNone
+-- With `i` at 1 the value has a content and the state after the read covers the arrival.
+def v1 : SValuation := val a [("entry a", arrV [1, 2])] [("i", o 1)]
+#guard covers st a v1
+#guard (contentIn (evalAll cx v1 (st.perform act)) ((st.perform act).canon "x")).isSome
+#guard covers (st.perform act) a v1
+
+end ReusedReadNoContent
+
+/-! ## ValueActsCovered: a formal's version that holds another extent
+
+A formal's version agrees with the store only at the positions its relations
+observe, which are evaluated from the frozen parameters and the named
+constants. `versionRead` compares a subscript with a row's position by the
+entry version of its name. The state below is well formed and has a version
+named as the entry version of the constant `N`, which is no parameter of the
+formal. The row `p^[N]` observes position 8, outside the array, while the
+subscript `i` reads that version and holds 1. Position 1 of the store has
+grown from one element to two since entry, so the arrival is covered. Forming
+a reference to `p^[i]` measures the extent 2 in the store, and the length of
+the reference is measured of the version's read, which is 1. `ActTaken` now
+asks that the value measured holds what the store holds there
+(`extentRead`). -/
+
+namespace FormalExtent
+
+def rowsV (xs : List (List Int)) : Owned := .fullArray (xs.map arrV)
+def refTy : T := T.ref (T.arr u64)
+def st0 : Cx := entryRoots cx (sigOf [("p", T.ref (T.arr (T.arr u64)), true)])
+def observed : Cx :=
+  { st0 with known := st0.known.map fun (r, d) => (r, { d with reads := [{ path := [.index "N"] }] }) }
+def st : Cx := (observed.addNode (entryVerName "N") (.ver .base) u64).addValue "i" (.read (entryVerName "N") []) u64
+def before : ArrivalAt cx :=
+  { arriveCx [("p", .ref (pl "xs")), ("xs", .owned (rowsV [[3], [3]]))] [] [("p^", "xs")] with
+    history := [rootOf "p"] }
+def later : ArrivalAt cx :=
+  { before with store := storeOf [("p", .ref (pl "xs")), ("xs", .owned (rowsV [[3], [3, 7]]))] }
+def v (a : ArrivalAt cx) : SValuation :=
+  val a [(entryVerName "p^", rowsV [[3], [3]]), (entryVerName "N", u 1)]
+def act (k : Int) : Act cx := .form "ref" "p^" [.index "i"] refTy (some (lit k))
+def newTyped (k : Int) (a : ArrivalAt cx) : Bool :=
+  let out := st.perform (act k)
+  out.nodes.all fun n => st.has n.name ||
+    (contentIn (evalAll cx (v a) out) n.name).any fun h => typedHeld cx h n.ty
+
+#guard st.WellFormed && (act 2).formedIn st
+#guard covers st before (v before) && covers st later (v later)
+-- What `ActTaken` asked first.
+#guard newTyped 2 later && formalValid st later "p^" && st.versionRead "p^" [.index "i"]
+#guard extentAt cx st (v later) later "p^" [.index "i"] refTy (some (lit 2))
+#guard sameHeld (contentIn (evalAll cx (v later) (st.perform (act 2))) "length ref") (some (o 1))
+#guard factBad (st.perform (act 2)) later (v later)
+-- What `ActTaken` asks now fails here.
+#guard !extentRead cx st (v later) later "ref" "p^" [.index "i"] refTy (some (lit 2))
+-- Before the element grows the version holds the measured extent.
+#guard newTyped 1 before && extentAt cx st (v before) before "p^" [.index "i"] refTy (some (lit 1))
+#guard extentRead cx st (v before) before "ref" "p^" [.index "i"] refTy (some (lit 1))
+#guard covers (st.perform (act 1)) before (v before)
+
+end FormalExtent
+
 /-! ## UntouchedKeepsCovered: what another strand's step may write
 
 Between two arrivals of one activation, other strands step. `SymRun.others`
