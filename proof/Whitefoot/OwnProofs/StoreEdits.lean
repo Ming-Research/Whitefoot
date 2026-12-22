@@ -79,6 +79,26 @@ theorem Step.root {r : Root} (h : Step k tc rt s p t) (kept : k.kept ⟨r, []⟩
   obtain ⟨a, mem, cover, _⟩ := h.under _ kept eq
   exact free a mem ((ov_covers_iff.mp cover).1.symm.trans eq)
 
+omit [DecidableEq Ty] in
+private theorem no_shorter (h : Protected p z) (above : p.covers z = true) : z.path.length ≤ p.path.length :=
+  Nat.le_of_not_lt fun lt => h p above lt (ov_covers_refl p)
+
+/-- A kept place keeps its address type. -/
+theorem Step.address (h : Step k tc rt s p t) (kept : k.kept z) :
+    RowEdit.addressTy tc t rt z = RowEdit.addressTy tc s rt z := by
+  rcases h.edit with rfl | ⟨w, put⟩
+  · rfl
+  · exact RowEdit.addressTy_put put (no_shorter (h.protect z kept))
+
+/-- A storage of which a kept place is a part keeps its type. -/
+theorem Step.storage (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} (kept : k.kept (q.below (i :: l))) :
+    RowEdit.storageAt tc t rt q = RowEdit.storageAt tc s rt q := by
+  rcases h.edit with rfl | ⟨w, put⟩
+  · rfl
+  · refine RowEdit.storageAt_put put fun cover => ?_
+    rw [not_covers (h.protect _ kept) (ov_covers_below q _) below_lt] at cover
+    cases cover
+
 /-- An edit covers no word of a storage of which a kept place is a part. -/
 theorem Step.word (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} {T : Ty}
     (kept : k.kept (q.below (i :: l))) (storage : RowEdit.storageAt tc s rt q = some T)
@@ -202,6 +222,18 @@ theorem Chain.typed (h : Chain k tc rt s t) (kept : k.kept z) {rt' : Root → Op
   induction h with
   | refl => exact old
   | step _ st ih => exact st.edit.typed (st.protect z kept) ih
+
+theorem Chain.address (h : Chain k tc rt s t) (kept : k.kept z) :
+    RowEdit.addressTy tc t rt z = RowEdit.addressTy tc s rt z := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact (st.address kept).trans ih
+
+theorem Chain.storage (h : Chain k tc rt s t) {q : Place} {i : Nat} {l : Path} (kept : k.kept (q.below (i :: l))) :
+    RowEdit.storageAt tc t rt q = RowEdit.storageAt tc s rt q := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact (st.storage kept).trans ih
 
 theorem Chain.filled (h : Chain k tc rt s t) (kept : k.kept z) :
     slotFilled tc t rt z = slotFilled tc s rt z := by

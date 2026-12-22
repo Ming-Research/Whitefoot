@@ -128,7 +128,8 @@ theorem matching_access {x z : RowAccess d.toRowRun}
   rw [index] at access
   exact ⟨(x.path.same_cut d.f.point z.path index).1, Option.some.inj (access.symm.trans z.traceAccess)⟩
 
-private theorem take_below (k : d.toRowRun.TakeAccesses pre p dest s prior) :
+/-- An end take consumes a slot of its window. -/
+theorem take_below (k : d.toRowRun.TakeAccesses pre p dest s prior) :
     ∃ i, k.take.access.place = k.window.below [Layout.slots, i] := by
   obtain ⟨last, selected, mem⟩ := k.slot
   have step := (formation_ok selected).1
@@ -302,7 +303,8 @@ private theorem slots_below {tc : TypeCells Ty} {now : Store} {rt : Root → Opt
   intro z mem hit
   exact List.any_eq_false.mp misses z mem (ov_covers_trans covers hit)
 
-private theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
+/-- The window an end take shortens is a storage when its length is written. -/
+theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
     ∃ t, RowEdit.storageAt d.R.tc k.shorten.before (d.R.rootTy d.st.frames k.shorten.before) k.window = some t := by
   obtain ⟨sel, _, member, fresh, _⟩ := k.shortenOperand (p.extend [.measure Layout.len]) rfl
   obtain ⟨q, fits, rfl⟩ := RowKept.fresh_measure (root := p.root) (ys := p.steps) fresh

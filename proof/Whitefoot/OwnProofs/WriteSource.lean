@@ -430,5 +430,225 @@ theorem take_origin (d : RowContext C P Ty) {pre post : List (Ev Ty)} {op : RPla
       (binder_step d.toRowRun binder noBegin) boundary
     exact .statement y binder o proot (kept _ _ bound rfl)
 
+/-! ## What a row consumes -/
+
+section Consumed
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- An unmarked consumption takes an operand of `ls`, or whole bindings. -/
+private def Taken (a : AState Ty) (ls : List (Leaf Ty)) (sa : SAccess Ty) : Prop :=
+  sa.kind = .consume → sa.updateTarget = false →
+    (∃ p, Leaf.use p .move ∈ ls ∧ sa.locs = resolve a p) ∨ ∀ l ∈ sa.locs, ∃ y, l.known.root = .binding y
+
+omit [DecidableEq Ty] in
+private theorem taken_other {a : AState Ty} {ls : List (Leaf Ty)} {sa : SAccess Ty} (h : sa.kind ≠ .consume) :
+    Taken a ls sa := fun eq => (h eq).elim
+
+private theorem taken_resolve (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
+    RowShares.AllOf (Taken a ls) (resolveAccesses c st p) :=
+  .reads (fun _ h => taken_other (by rw [h]; decide)) (RowEditEvents.allRead_resolveAccesses c st p)
+
+private theorem taken_leaf (c : Ctx Ty) (a : AState Ty) {ls : List (Leaf Ty)} {l : Leaf Ty} (mem : l ∈ ls) :
+    RowShares.AllOf (Taken a ls) (leafAccesses c a l) := by
+  cases l with
+  | lit => exact .nil
+  | use p mode =>
+    cases mode with
+    | bare =>
+      simp only [leafAccesses]
+      exact .append (taken_resolve c a ls a p) (.cons (taken_other (by simp)) .nil)
+    | move =>
+      simp only [leafAccesses]
+      exact .append (taken_resolve c a ls a p) (.cons (fun _ _ => .inl ⟨p, mem, rfl⟩) .nil)
+
+private theorem taken_leaves (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
+    RowShares.AllOf (Taken a ls) (ls.flatMap (leafAccesses c a)) :=
+  .flatMap fun _ hl => taken_leaf c a hl
+
+private theorem taken_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) :
+    RowShares.AllOf (Taken a (ownOperands args)) (args.flatMap fun
+      | .own l => leafAccesses c a l
+      | .ref p => resolveAccesses c a p) := by
+  refine .flatMap fun arg mem => ?_
+  cases arg with
+  | own l => exact taken_leaf c a (List.mem_filterMap.mpr ⟨.own l, mem, rfl⟩)
+  | ref q => exact taken_resolve c a _ a q
+
+private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (np : ∀ b x, e ≠ .pop b x) :
+    RowShares.AllOf (Taken a e.operands) (evAccesses c a k e) := by
+  have writes {α : Type} (xs : List α) (f : α → SAccess Ty) (h : ∀ x, (f x).kind = .write) (ls : List (Leaf Ty)) :
+      RowShares.AllOf (Taken a ls) (xs.map f) := .map fun x _ => taken_other (by rw [h x]; decide)
+  cases e with
+  | pop b x => exact (np b x rfl).elim
+  | init x s =>
+    simp only [evAccesses, Ev.operands]
+    exact .append (taken_leaves c a _) (.cons (taken_other (by simp)) .nil)
+  | assign p s =>
+    simp only [evAccesses, Ev.operands]
+    refine .append (.append (.append (taken_leaves c a _) (taken_resolve c a _ _ p)) ?_)
+      (.cons (taken_other (by simp)) .nil)
+    split
+    · exact .cons (taken_other (by simp)) (.cons (taken_other (by simp)) .nil)
+    · exact .nil
+  | update p f args ws =>
+    simp only [evAccesses, Ev.operands]
+    refine .append (.append (taken_resolve c a _ a p) (.cons ?_ .nil)) (taken_args c a args)
+    intro kind mark
+    simp only at kind mark
+    rw [mark] at kind
+    cases kind
+  | share x s t =>
+    simp only [evAccesses, Ev.operands]
+    exact taken_leaves c a _
+  | start f args dest =>
+    simp only [evAccesses, Ev.operands]
+    exact taken_leaves c a _
+  | ret s r =>
+    cases s with
+    | none => exact .nil
+    | some s => exact taken_leaves c a s.leaves
+  | select l v bs cov =>
+    simp only [evAccesses, Ev.operands]
+    refine .append (.append (taken_leaf c a (List.mem_singleton_self l)) (writes _ _ (fun _ => rfl) _)) ?_
+    split
+    · exact writes _ _ (fun _ => rfl) _
+    · exact .nil
+  | destructure l bs cov =>
+    simp only [evAccesses, Ev.operands]
+    refine .append (.append (taken_leaf c a (List.mem_singleton_self l)) (writes _ _ (fun _ => rfl) _)) ?_
+    split
+    · exact writes _ _ (fun _ => rfl) _
+    · exact .nil
+  | call f args ws dest tail =>
+    simp only [evAccesses, Ev.operands]
+    refine .append (taken_args c a args) ?_
+    split
+    · exact writes _ _ (fun _ => rfl) _
+    · exact .nil
+  | transfer f n =>
+    simp only [evAccesses]
+    refine .flatMap fun i _ => .cons ?_ ?_
+    · exact fun _ _ => .inr fun l hl => ⟨_, by rw [List.mem_singleton.mp hl]; rfl⟩
+    · split
+      · exact .cons (taken_other (by simp)) (.cons (taken_other (by simp)) .nil)
+      · exact .cons (taken_other (by simp)) .nil
+      · exact .cons (taken_other (by simp)) .nil
+  | selectRef p v bs =>
+    simp only [evAccesses]
+    exact .append (taken_resolve c a _ a p) (writes _ _ (fun _ => rfl) _)
+  | swap p q =>
+    simp only [evAccesses]
+    exact .append (.append (taken_resolve c a _ a p) (taken_resolve c a _ a q))
+      (.cons (taken_other (by simp)) (.cons (taken_other (by simp)) (.cons (taken_other (by simp))
+        (.cons (taken_other (by simp)) .nil))))
+  | formRange r b lo hi =>
+    simp only [evAccesses]
+    split
+    · exact .append (taken_resolve c a _ a _) (.cons (taken_other (by simp)) .nil)
+    · exact .nil
+  | atomicBegin x p guard =>
+    simp only [evAccesses]
+    exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) (.cons (taken_other (by simp)) .nil))
+  | read p | test p v | branch p | handle x p | formRef r p =>
+    simp only [evAccesses]
+    exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) .nil)
+  | storeRef | scopeExit | join | joinOne | atomicEnd => exact .nil
+
+omit [DecidableEq Ty] in
+/-- A place an operand of an event names is a place of the event. -/
+private theorem operand_place {e : Ev Ty} {p : RPlace Ty} {mode : Spell} (h : Leaf.use p mode ∈ e.operands) :
+    p ∈ e.places := by
+  have args {xs : List (Arg Ty)} (h : Leaf.use p mode ∈ ownOperands xs) : Arg.own (.use p mode) ∈ xs := by
+    obtain ⟨arg, mem, eq⟩ := List.mem_filterMap.mp h
+    cases arg with
+    | own l => cases eq; exact mem
+    | ref q => cases eq
+  cases e with
+  | init x s | share x s t =>
+    exact List.mem_filterMap.mpr ⟨_, h, rfl⟩
+  | assign q s => exact List.mem_cons_of_mem _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
+  | update q f xs ws => exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, args h, rfl⟩)
+  | call f xs ws dest tail => exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, args h, rfl⟩)
+  | start f xs dest => exact List.mem_filterMap.mpr ⟨_, h, rfl⟩
+  | ret s r =>
+    cases s with
+    | none => simp [Ev.operands] at h
+    | some s => exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨_, h, rfl⟩)
+  | select l v bs cov | destructure l bs cov =>
+    rw [← List.mem_singleton.mp h]
+    exact List.mem_singleton_self p
+  | _ => simp [Ev.operands] at h
+
+end Consumed
+
+/-- A row consumes, besides the target of an atomic update, only parts of the
+activation's own bindings and the slots its end takes empty: a move takes from
+an own-mode binding [OWN-1]. -/
+theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind : x.access.kind = .consume)
+    (mark : x.access.updateTarget = false) :
+    (∃ y, x.access.place.root = .binding d.f.act y) ∨
+    ∃ pre op dest post s prior, d.node.evs = pre ++ .pop op dest :: post ∧ d.boundary pre s prior ∧
+      ∃ k : d.toRowRun.TakeAccesses pre op dest s prior, ∃ i,
+        x.access.place = k.window.below [Layout.slots, i] := by
+  obtain ⟨⟨pre, e, sa, at'⟩, facts⟩ := x.positions
+  obtain ⟨_, matched, _, _⟩ := facts pre e sa at'
+  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
+  obtain ⟨⟨⟨kind', mark'⟩, _⟩, l, loc, here, _⟩ := matched
+  rw [kind] at kind'
+  rw [mark] at mark'
+  obtain ⟨post, left, right, events, inside, count⟩ := id at'
+  have mem : sa ∈ evAccesses d.context (d.captures pre).input (d.captures pre).index e := by rw [inside]; simp
+  have binding : ∀ y, l.known.root = .binding y → l.known.hasDeref = false →
+      ∃ y, x.access.place.root = .binding d.f.act y := by
+    intro y root nd
+    obtain ⟨r, hr, cover⟩ := rootCovers nd here
+    rw [root] at hr
+    have eq : r = Place.binding d.f.act y := ov_mem_one.mp hr
+    exact ⟨y, (ov_covers_iff.mp cover).1.trans (congrArg Place.root eq)⟩
+  have nd : l.known.hasDeref = false := by
+    obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
+    have covered := List.all_eq_true.mp
+      (nodeAccessesUnderRow (RowEditEvents.node_at d.toRowRun) rowsCovered) sa (List.mem_of_getElem? (x.static_at at'))
+    have under := List.all_eq_true.mp covered l loc
+    unfold underRow at under
+    simpa using (Bool.and_eq_true_iff.mp under).1
+  by_cases pop : ∃ b z, e = .pop b z
+  · obtain ⟨op, dest, rfl⟩ := pop
+    right
+    obtain ⟨s, prior, boundary⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
+    obtain ⟨k⟩ := d.toRowRun.take_accesses pre op dest post events s prior boundary
+    refine ⟨pre, op, dest, post, s, prior, events, boundary, k, ?_⟩
+    have type : d.context.body.placeTy d.context.tc op = some k.windowTy := k.type
+    have placed : sa.place ≠ none := by
+      intro none
+      simp only [evAccesses, type, Option.map_some, List.mem_append, List.mem_cons, List.not_mem_nil,
+        or_false] at mem
+      rcases mem with mem | rfl | rfl | rfl | rfl | rfl | rfl
+      · have read := RowEditEvents.allRead_resolveAccesses _ _ _ sa mem
+        rw [← kind'] at read
+        cases read
+      all_goals first | (simp [wordRead] at kind'; done) | (simp at none; done)
+    rcases k.accesses x sa at' (by rw [← kind']; decide) placed with take | shorten
+    · obtain ⟨_, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
+      obtain ⟨i, place⟩ := RowPop.take_below k
+      exact ⟨i, by rw [access]; exact place⟩
+    · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
+      have write := k.shortenKind
+      rw [← access, kind] at write
+      cases write
+  · left
+    rcases taken_event d.context (d.captures pre).input (d.captures pre).index e
+        (fun b z eq => pop ⟨b, z, eq⟩) sa mem kind'.symm mark'.symm with ⟨p, moved, locs⟩ | own
+    · have good := RowEdit.prefix_good (d := d.toRowRun) ⟨e :: post, events.symm⟩
+      have ok := Occupancy.moved_operands_ok d.context _ good.liveNodup e (RowBinding.event_clean events) p moved
+      rcases RowTail.consume_none ok with ⟨y, own⟩ | ⟨z, state⟩
+      · rw [locs, RowEditEvents.resolve_own own, List.mem_singleton] at loc
+        subst loc
+        exact binding y (RowTail.ownRoot_some own).1 nd
+      · have named : p ∈ e.places := operand_place moved
+        exact (RowTail.place_not_state d.toRowRun (by rw [events]; simp) named z state).elim
+    · obtain ⟨y, root⟩ := own l loc
+      exact binding y root nd
+
 end WriteSource
 end Kernel
