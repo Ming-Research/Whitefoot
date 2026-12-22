@@ -269,14 +269,7 @@ impl TypeContext<'_> {
         if let Some(record) = sources.unselected.first() {
             return Err(Kept::Unselected(*record));
         }
-        // [REL-3, FN-2] The symbolic instance takes every value of a type
-        // parameter as an integer, so only a concrete instance settles
-        // whether a range clause is active and owes a selected exit.
-        let symbolic = self
-            .signatures
-            .get(function.id.0 as usize)
-            .is_some_and(|signature| signature.substitution.is_symbolic());
-        if let (false, Some(clause)) = (symbolic, sources.unselected_ranges.first()) {
+        if let Some(clause) = sources.unselected_ranges.first() {
             return Err(Kept::UnselectedRange(clause.clone()));
         }
         if let Some(ordinal) = function

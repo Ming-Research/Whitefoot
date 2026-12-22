@@ -110,6 +110,10 @@ In a generic function a range clause is formed at the symbolic instance, type-pa
 - rejected: an agent proposed a bound that admits only integer types; the owner rejected it, because a generic container's elements need not be integers, and value equality keeps `result[k] == value` meaningful for every equality type.
 - rejected: an agent proposed a rule only for the fill constructors, their elements taken as copies of the value; the owner rejected it, because a user's generic function stating `result[k] == value` would still say nothing for a struct.
 
+### decision range-clauses-judged-at-symbolic-instances
+Under the draft's rules a generic function's range clauses are judged at its symbolic instance as at each concrete one, a range postcondition's selected exit included.
+- rejected: an agent proposed asking a range postcondition for a selected exit at concrete instances only; the architect rejected it for the owner, because FN-2 makes such a judgment at every instance and REL-5 condition 7 names no kind of postcondition apart.
+
 ### decision range-judgment-discharges-leftovers
 In a function with range facts, an ordinary comparison obligation that ordinary entailment leaves open is proved by the range judgment at the same point, and rejected only if that fails too.
 - replaced: bounding a subscript at a stored position by a runtime guard was on main; the owner changed it, because a run-time test standing in for a fact the writer has stated is a workaround of the kind the language exists to remove.

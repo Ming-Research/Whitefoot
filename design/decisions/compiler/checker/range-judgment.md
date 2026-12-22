@@ -63,7 +63,7 @@ Ordinary entailment runs first; the walk then proves each undischarged deferred 
 - rejected: an agent proposed deferring every shape of record and reporting the ones the walk cannot express as unsupported; the owner rejected it, because that turned ordinary rejections into checker gaps.
 
 ### decision range-scope-symbolic-or-concrete
-The range walk takes its scope explicitly: symbolic validation still discharges deferred ordinary obligations, while range-clause obligations are judged only at concrete instances.
+The active range walk takes its scope explicitly: symbolic validation still discharges deferred ordinary obligations, while range-clause obligations are judged only at concrete instances.
 - rejected: an agent proposed rejecting a generic body for a range clause; the owner rejected it, because [RANGE-1] forms the clause symbolically while a concrete substitution decides what it states, and its concrete instance may omit it.
 - rejected: an agent proposed turning the symbolic range walk off; the owner rejected it, because deferred ordinary obligations need it.
 

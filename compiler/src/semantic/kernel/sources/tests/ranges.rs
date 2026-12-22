@@ -184,11 +184,11 @@ fn a_range_requirement_that_is_not_formed_is_reported() {
 /// that owes it and a requirement at the entry, and neither is dropped.
 #[test]
 fn an_own_range_clause_that_is_not_formed_is_reported() {
-    let items = "fn kept(a: &Array<u64, 4>) -> r: unit pure contract {
+    let items = "fn kept(a: &Array<u64, 4>) -> r: u64 pure contract {
   requires forall low(k in 0_u64..4_u64): a^[k] < 3_u64;
   ensures forall small(k in 0_u64..4_u64): a^[k] < 4_u64;
 } {
-  return unit;
+  return 0_u64;
 }
 ";
     for unformed in [ClauseKind::Requires, ClauseKind::Ensures] {

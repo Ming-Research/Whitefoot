@@ -55,9 +55,9 @@ and then replaces the entry. Every other id is in exactly one set:
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 25 | neither |
 
-`t2.jsonl` also holds 60 new cases whose verdict the draft compiler
+`t2.jsonl` also holds 64 new cases whose verdict the draft compiler
 reaches, and section 5 holds 3 new cases whose verdict it does not:
-247 entries in the file and 20 ready lines in all. Item 1664, which let the new
+251 entries in the file and 20 ready lines in all. Item 1664, which let the new
 checker decide a function with range clauses, moved 65 ready lines into the
 file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
 1682 decided for the `requires` of a prelude declaration. A one-off script over the manifest, `t2.jsonl` and this record (not kept) checked

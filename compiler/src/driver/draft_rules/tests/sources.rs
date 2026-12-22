@@ -536,11 +536,11 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
 fn a_range_clause_of_the_contract_that_is_not_formed_keeps_the_active_verdict() {
     let guarded = |clause: &str| {
         format!(
-            "fn probe(rows: &[Array<u32, 5000>], marks: &[u64], row: Array<u32, 5000>) -> result: unit pure contract {{
+            "fn probe(rows: &[Array<u32, 5000>], marks: &[u64], row: Array<u32, 5000>) -> result: u64 pure contract {{
   requires rows^.len == marks^.len;
   {clause} forall wrong(k in 0_u64..marks^.len) when rows^[k] == row: marks^[k] == 0_u64;
 }} {{
-  return unit;
+  return 0_u64;
 }}
 {MAIN}"
         )

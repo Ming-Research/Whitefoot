@@ -184,10 +184,11 @@ Deciding these functions with no other change broke 36 green entries. What each 
 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` | target corrected to reject PRF-1: the basis decides the invariant, so its certificate is redundant. `-one-object-without-certificate` is accepted, and `share2-pos-binding-named-only-in-inactive-range-use-needed-certificate` keeps the point where the certificate is needed |
 | `type11-neg-range-construction` | rejects, target kept |
 
-Two more entries changed. `type11-neg-payload-binder-keeps-debt` was renamed `type11-pos-payload-binder-keeps-a-window-length`:
+Three more entries changed. `type11-neg-payload-binder-keeps-debt` was renamed `type11-pos-payload-binder-keeps-a-window-length`:
 its program is safe, and two controls reject. `range5-pos-children-fresh-values` rejects at [REL-6]: its loop invariant
 is a guarded range fact over a write one arm makes, which DER-1 step 4 does not derive, and its run target waits for item
-1749 (T2-TARGETS.md, group G).
+1749 (T2-TARGETS.md, group G). `range1-pos-generic-unformed-postcondition` rejects at [REL-5]: no exit selects its range
+postcondition at the symbolic instance, which FN-2 judges like any other instance, as an ordinary postcondition's is.
 
 69 ready lines reached their targets and moved to the ledger, 65 of T2 and 4 of T3, `inv1-neg-false-target-with-range-fact`
 among them. The lines that wait, with the cause run 51168148600 printed:
