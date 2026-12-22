@@ -61,7 +61,7 @@ theorem Realized.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : Realized C P
   obtain ⟨_, _, _, _, _, _, _, hf⟩ := hstack.1
   simp only [frameAgrees, Bool.and_eq_true] at hf
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
-  exact ov_disjoint hcells (hprov m s st f fn j hrun hn) hf.1.2.2 p q hj hbp hbq hsp hsq
+  exact ov_disjoint hcells (hprov m s st f fn j hrun hn _ (KeyVals.refl _)) hf.1.2.2 p q hj hbp hbq hsp hsq
 
 /-! ## The names and values bound on entry -/
 
@@ -111,7 +111,7 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
 
 private theorem sameRef_eq {v w : Held} (h : v.sameRef w = true) :
     v = w ∧ v.targets.isSome = true := by
-  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base] at h ⊢ <;> grind
+  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
 
 private theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
@@ -1139,16 +1139,35 @@ private theorem TypedArgument.slotBase {p : RPlace Ty} {t u a : Ty} {n : Nat}
   subst w
   exact ⟨he, hbase⟩
 
+/-- A key set's selection is introduced by a formation's record of entries,
+never written in a place an argument names [REF-4]. -/
+private theorem TypedArgument.noKeys {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
+    (ht : TypedArgument c t p) (hs : p.steps[n]? = some (.keys i))
+    (hp : ArgumentPoint c val store act (p.take n) u sel) : False := by
+  have check := (slot_path_typed ht.storage (List.any_eq_true.mpr ⟨_, List.mem_of_getElem? hs, rfl⟩)).2 n
+    (List.getElem?_eq_some_iff.mp hs).1
+  simp [slotStepTyped, hp.type, hs] at check
+
+/-- A byte key steps from a map [PRE-1]. -/
+private theorem TypedArgument.keyedBase {p : RPlace Ty} {t u : Ty} {n : Nat} {i : Sym} {sel : Sel}
+    (ht : TypedArgument c t p) (hs : p.steps[n]? = some (.key i))
+    (hp : ArgumentPoint c val store act (p.take n) u sel) : c.tc.keyed u = true := by
+  have check := (slot_path_typed ht.storage (List.any_eq_true.mpr ⟨_, List.mem_of_getElem? hs, rfl⟩)).2 n
+    (List.getElem?_eq_some_iff.mp hs).1
+  simp only [slotStepTyped, hp.type, hs, Bool.and_eq_true] at check
+  exact check.1.1
+
 /-- Even an empty selection has an element type at its written base. -/
 private theorem TypedArgument.element {p : RPlace Ty} {t u : Ty} {n : Nat}
     {s : StepR Ty} {sel : Sel} (ht : TypedArgument c t p)
     (hs : p.steps[n]? = some s) (he : s.selectsElems = true)
     (hp : ArgumentPoint c val store act (p.take n) u sel) :
     ∃ e, c.tc.elem u = some e := by
-  have base : ∃ a, s.baseTy? = some a := by
-    cases s <;> simp [StepR.selectsElems] at he <;> exact ⟨_, rfl⟩
-  obtain ⟨a, hb⟩ := base
-  exact Option.isSome_iff_exists.mp (ht.slotBase hs hb hp).1
+  cases s with
+  | keys _ => exact (ht.noKeys hs hp).elim
+  | range | page | segment | segAll | part =>
+    exact Option.isSome_iff_exists.mp (ht.slotBase hs rfl hp).1
+  | _ => simp [StepR.selectsElems] at he
 
 omit [DecidableEq Ty] in
 /-- The filled offsets of a storage of [WIN-1]'s shape end within its
@@ -1299,22 +1318,6 @@ private theorem field_at_fit {ts : List Ty} {ps : Parts} {k i : Nat} {u : Ty}
       | succ i => exact ih (ps := r) (k := k + 1) (i := i) hf.2 hi
 
 omit [DecidableEq Ty] in
-private theorem occupied_fit {e : Ty} {ps : Parts} {k i : Nat} {v : Owned}
-    (hf : slotsFitF (fitsF tc n e) [] k ps = true) (hg : ps.get? i = some (some v)) :
-    fitsTy tc e v = true := by
-  induction i generalizing ps k with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at hg
-    subst v
-    simp [slotsFitF, pathsUnder] at hf
-    exact RowKept.transport tc n e [] _ _ (.inl rfl) hf.1 _ (Nat.lt_succ_self _)
-  | succ i ih =>
-    cases ps with
-    | nil => cases hg
-    | vacant r => exact ih (ps := r) (k := k + 1) hf hg
-    | full w r => exact ih (ps := r) (k := k + 1) (Bool.and_eq_true_iff.mp hf).2 hg
-
-omit [DecidableEq Ty] in
 /-- A part that no exemption names holds a value that fits its type but
 at the exemptions under it. -/
 private theorem field_at_except {ex : List Path} {ts : List Ty} {ps : Parts} {k i : Nat} {u : Ty}
@@ -1402,6 +1405,10 @@ private theorem aggregate_field_fit
   | nil =>
     simp only [partTy, hv] at hi
     simp only [hv] at hb
+    by_cases ks : tc.keySet t = true ∧ (tc.fields t).isEmpty = true
+    · have none : tc.fields t = [] := by simpa using ks.2
+      simp [none] at hi
+    rw [ite_eq_right ks] at hb
     obtain ⟨w, hget, hfit⟩ := field_at_fit hb hi
     exact ⟨w, by simp [Owned.at?, hget], hfit⟩
   | cons fs rest =>
@@ -1412,25 +1419,6 @@ private theorem aggregate_field_fit
       simp only [hv, ht] at hb
       obtain ⟨w, hget, hfit⟩ := field_at_fit hb hi
       exact ⟨w, by simp [Owned.at?, hget], hfit⟩
-
-omit [DecidableEq Ty] in
-private theorem storage_fit (hf : fitsTy tc t (.agg heap tag ps) = true) (he : tc.elem t = some e) :
-    windowShaped tc t (.agg heap tag ps) = true ∧
-    ∀ j w, (Owned.agg heap tag ps).at? [Layout.slots, j] = some w → fitsTy tc e w = true := by
-  simp only [fitsTy, fitsF, show ([] : List Path).contains [] = false from rfl,
-    Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at hf
-  obtain ⟨hw, hs⟩ := hf.2
-  refine ⟨hw, ?_⟩
-  intro j w ha
-  split at hs
-  · simp only [Layout.slots, Owned.at?, Parts.get?] at ha
-    split at ha
-    · rename_i a hg
-      have eq : a = w := Option.some.inj ha
-      subst w
-      exact occupied_fit hs hg
-    · cases ha
-  · cases hs
 
 omit [DecidableEq Ty] in
 /-- `aggregate_field_fit` for a value that fits but at the relative paths
@@ -1446,6 +1434,10 @@ private theorem part_fit_except {n : Nat} {ex : List Path}
   | nil =>
     simp only [partTy, hv] at hi
     simp only [hv] at hb
+    by_cases ks : tc.keySet t = true ∧ (tc.fields t).isEmpty = true
+    · have none : tc.fields t = [] := by simpa using ks.2
+      simp [none] at hi
+    rw [ite_eq_right ks] at hb
     obtain ⟨w, hget, hfit⟩ := field_at_except (k := 0) hb hi (by simpa using kept)
     exact ⟨w, by simp [Owned.at?, hget], by simpa using hfit⟩
   | cons fs rest =>
@@ -1458,20 +1450,71 @@ private theorem part_fit_except {n : Nat} {ex : List Path}
       exact ⟨w, by simp [Owned.at?, hget], by simpa using hfit⟩
 
 omit [DecidableEq Ty] in
-/-- `storage_fit` for a value that fits but at the relative paths `ex`:
-the window exempts exactly the slots `ex` names, and a slot none of them
-names fits the element type but at the exemptions under it. -/
+/-- A map that fits but at the relative paths `ex` has the parts of a map. The
+entry of a key it does not store fits, and so does each entry it stores that
+`ex` does not name [PRE-1]. -/
+private theorem keyed_fit_except {n : Nat} {ex : List Path}
+    (hf : fitsF tc (n + 1) t (.agg heap tag ps) ex = true) (top : ex.contains [] = false)
+    (he : tc.elem t = some e) (keyed : tc.keyed t = true) :
+    ∃ cap s, ps = RowKept.mapParts cap s ∧ fitsF tc n e (.agg false 0 .nil) [] = true ∧
+      s.fits (fitsF tc n e) (pathsUnder ex Layout.slots) 0 = true := by
+  simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, keyed] at hf
+  have shape := hf.2
+  obtain ⟨cap, s, rfl⟩ : ∃ cap s, ps = RowKept.mapParts cap s := by
+    split at shape
+    · first | exact ⟨_, _, rfl⟩ | (refine ⟨_, _, ?_⟩; assumption)
+    · contradiction
+  simp only [RowKept.mapParts, Bool.and_eq_true] at shape
+  exact ⟨cap, s, rfl, shape.1.2, shape.2⟩
+
+private theorem map_read {cap : Int} {s : Sparse} {j : Nat} :
+    (Owned.agg heap tag (RowKept.mapParts cap s)).at? [Layout.slots, j] = s.get j := by
+  simp only [RowKept.mapParts, Layout.slots, Owned.at?, Parts.get?]
+  cases s.get j <;> rfl
+
+omit [DecidableEq Ty] in
+/-- An entry read from a map fits but at the exemptions under it, stored or
+not. -/
+private theorem entry_fit_except {n j : Nat} {holes : List Path} {s : Sparse}
+    (absent : fitsF tc n e (.agg false 0 .nil) [] = true) (fits : s.fits (fitsF tc n e) holes 0 = true)
+    (read : s.get j = some w) (kept : (pathsUnder holes j).contains [] = false) :
+    fitsF tc n e w (pathsUnder holes j) = true := by
+  cases hq : s.find? j with
+  | none =>
+    have eq : some (Owned.agg false 0 .nil) = some w := by
+      rw [← read]; simp [Sparse.get, hq, Sparse.unpack]
+    rw [← Option.some.inj eq]
+    exact fitsF_with_holes tc n e _ _ absent
+  | some qs =>
+    have found := RowKept.find_of_fits s 0 fits j qs hq
+    rw [Nat.zero_add] at found
+    obtain ⟨ne, fit⟩ := found.resolve_left (by rw [kept]; exact Bool.false_ne_true)
+    have eq : some (Owned.agg false 1 qs) = some w := by
+      rw [← read]
+      cases qs with
+      | nil => exact absurd rfl ne
+      | vacant _ | full _ _ => simp [Sparse.get, hq, Sparse.unpack]
+    rw [← Option.some.inj eq]
+    exact fit
+
+omit [DecidableEq Ty] in
+/-- A storage that fits but at the relative paths `ex` is a map, or its window
+exempts exactly the slots `ex` names. A slot none of them names fits the
+element type but at the exemptions under it. -/
 private theorem storage_fit_except {n : Nat} {ex : List Path}
     (hf : fitsF tc (n + 1) t (.agg heap tag ps) ex = true) (top : ex.contains [] = false)
     (he : tc.elem t = some e) :
-    windowShapedExcept tc t (.agg heap tag ps)
-        (fun j => (pathsUnder (pathsUnder ex Layout.slots) j).contains []) = true ∧
+    (tc.keyed t = true ∨ windowShapedExcept tc t (.agg heap tag ps)
+        (fun j => (pathsUnder (pathsUnder ex Layout.slots) j).contains []) = true) ∧
     ∀ j w, (Owned.agg heap tag ps).at? [Layout.slots, j] = some w →
       (pathsUnder (pathsUnder ex Layout.slots) j).contains [] = false →
       fitsF tc n e w (pathsUnder (pathsUnder ex Layout.slots) j) = true := by
-  simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he] at hf
+  by_cases keyed : tc.keyed t = true
+  · obtain ⟨cap, s, rfl, absent, fits⟩ := keyed_fit_except hf top he keyed
+    exact ⟨.inl keyed, fun j w ha kept => entry_fit_except absent fits (map_read.symm.trans ha) kept⟩
+  simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, he, keyed] at hf
   obtain ⟨hw, hs⟩ := hf.2
-  refine ⟨hw, ?_⟩
+  refine ⟨.inr hw, ?_⟩
   intro j w ha kept
   split at hs
   · simp only [Layout.slots, Owned.at?, Parts.get?] at ha
@@ -1482,6 +1525,24 @@ private theorem storage_fit_except {n : Nat} {ex : List Path}
       simpa using slot_at_except (k := 0) hs hg (by simpa using kept)
     · cases ha
   · cases hs
+
+omit [DecidableEq Ty] in
+/-- `storage_fit_except` for a value that fits everywhere. -/
+private theorem storage_fit (hf : fitsTy tc t (.agg heap tag ps) = true) (he : tc.elem t = some e) :
+    (tc.keyed t = true ∨ windowShaped tc t (.agg heap tag ps) = true) ∧
+    ∀ j w, (Owned.agg heap tag ps).at? [Layout.slots, j] = some w → fitsTy tc e w = true := by
+  obtain ⟨shape, fits⟩ := storage_fit_except (ex := []) hf rfl he
+  exact ⟨shape, fun j w read =>
+    RowKept.transport tc _ e [] w w (.inl rfl) (fits j w read rfl) _ (Nat.lt_succ_self _)⟩
+
+omit [DecidableEq Ty] in
+/-- Every key of a map that fits names an entry, which fits [PRE-1]. -/
+private theorem keyed_present (hf : fitsTy tc t (.agg heap tag ps) = true) (he : tc.elem t = some e)
+    (keyed : tc.keyed t = true) (j : Nat) :
+    ∃ w, (Owned.agg heap tag ps).at? [Layout.slots, j] = some w ∧ fitsTy tc e w = true := by
+  obtain ⟨cap, s, rfl, absent, fits⟩ := keyed_fit_except (ex := []) hf rfl he keyed
+  obtain ⟨w, read, fit⟩ := Sparse.fits_get absent s 0 j fits
+  exact ⟨w, map_read.trans read, RowKept.transport tc _ e [] w w (.inl rfl) fit _ (Nat.lt_succ_self _)⟩
 
 private theorem TargetAt.value (h : TargetAt tc store rt t q) :
     ∃ v, store.get? q = some (.owned v) ∧ fitsTy tc t v = true := by
@@ -1526,6 +1587,7 @@ private theorem child_present (h : store.placeExists q = true)
         have bound := rel_parts_get?_lt ps i (some a) ha
         simp [Place.below, hg, bound]
       · cases hw
+    | keyed _ => simp [Place.below, hg]
     | _ => cases hw
 
 omit [DecidableEq Ty] in
@@ -1586,7 +1648,12 @@ private theorem TargetAt.storage {len head cap : Nat} (h : TargetAt tc store rt 
   unfold wordAt at hl
   rw [ov_get_below hg] at hl
   cases v with
-  | agg heap tag ps => exact ⟨_, hg, storage_fit hf he⟩
+  | agg heap tag ps =>
+    obtain ⟨shape, fits⟩ := storage_fit hf he
+    refine ⟨_, hg, shape.resolve_left fun keyed => ?_, fits⟩
+    obtain ⟨_, _, rfl, _⟩ := keyed_fit_except (ex := []) hf rfl he keyed
+    simp [RowKept.mapParts, Layout.len, Owned.at?, Parts.get?] at hl
+  | keyed _ => simp [fitsTy, fitsF] at hf
   | _ => simp [Owned.at?] at hl
 
 private theorem TargetAt.slot {len head cap k : Nat} (h : TargetAt tc store rt t q)
@@ -1601,6 +1668,7 @@ private theorem TargetAt.slot {len head cap k : Nat} (h : TargetAt tc store rt t
     subst same
     cases v0 with
     | agg heap tag ps => exact fitsTy_agg_steps hf0
+    | keyed _ => simp [fitsTy, fitsF] at hf0
     | _ => simp [Owned.at?] at hget
   exact h.project hg hget (fit _ w hget) (by simp [typeAtPath, steps, he])
 
@@ -1627,6 +1695,7 @@ private theorem occupied_slot_except {j : Nat} {free : Nat → Bool}
       rw [shape.1.1.1] at bound
       have hit := shape.2 j (List.mem_range.mpr bound)
       rw [kept, Bool.false_or, hx] at hit
+      refine Bool.or_eq_true_iff.mpr (.inr ?_)
       simpa [descriptor, wordAt, ov_get_below get, Layout.len, Layout.head, Layout.cap,
         Owned.at?, Parts.get?] using hit
     · contradiction
@@ -1655,6 +1724,10 @@ private theorem TargetAt.inheritedSlot {j : Nat} (h : TargetAt tc store rt t q)
   obtain ⟨hp, hh⟩ := Bool.or_eq_false_iff.mp outer
   obtain ⟨heap, tag, ps, get, full⟩ := h.aggregate hp hh
   obtain ⟨shape, fits⟩ := storage_fit full el
+  by_cases keyed : tc.keyed t = true
+  · obtain ⟨x, atSlot, fit⟩ := keyed_present full el keyed j
+    exact ⟨h.project get atSlot fit (by simp [typeAtPath, hp, hh, el]), SlotFilled.keyed_slot base keyed j⟩
+  have shape := shape.resolve_left keyed
   rcases ready with read | filled
   · rw [Store.holds, CallFill.below get] at read
     obtain ⟨_, hit⟩ := Option.isSome_iff_exists.mp read
@@ -1666,6 +1739,7 @@ private theorem TargetAt.inheritedSlot {j : Nat} (h : TargetAt tc store rt t q)
   simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
     List.nil_append, List.cons_append, List.reverse_reverse,
     show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base] at filled
+  have filled := (Bool.or_eq_true_iff.mp filled).resolve_left keyed
   cases hd : descriptor store q with
   | none => simp [hd] at filled
   | some triple =>
@@ -1706,8 +1780,9 @@ private theorem slotOfFit {j : Nat} : ∀ (l : Path) {q : Place} {t : Ty} {n : N
           Bool.eq_false_iff.mpr fun mem =>
             free _ (mem_pathsUnder.mp (mem_pathsUnder.mp (List.contains_iff_mem.mp mem)))
               (List.prefix_refl _)
-        simpa [Place.below] using
-          occupied_slot_except hb get (storage_fit_except fit top el).1 kept (by simpa using hw)
+        rcases (storage_fit_except fit top el).1 with keyed | shape
+        · exact SlotFilled.keyed_slot hb keyed j
+        · simpa [Place.below] using occupied_slot_except hb get shape kept (by simpa using hw)
       | _ => simp [fitsF, hp, hh, show ([] : Path) ∉ ex from fun mem => free [] mem ⟨_, rfl⟩] at fit
   | i :: rest, q, t, n, v, ex, get, fit, free, addr, route, base, read => by
     have top : ex.contains [] = false :=
@@ -2143,6 +2218,20 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
     | one q =>
       obtain ⟨r, rfl, hq⟩ := ht.indexAt arg hl hs hp hw hx h
       exact hq
+  | key i =>
+    cases sel with
+    | elems _ _ => cases hx
+    | one q =>
+      obtain ⟨hpr, hh⟩ := hp.elemBase ht.layout hs rfl
+      have el : c.tc.elem u = some w := hw
+      obtain ⟨heap, tag, ps, get, fit⟩ := TargetAt.aggregate h hpr hh
+      obtain ⟨x, read, inner⟩ := keyed_present fit el (ht.keyedBase hs hp) (val i)
+      rcases ov_sel_key (tc := c.tc) (val := val) (st := store) q i with no | pick
+      · rw [no] at hx; contradiction
+      rw [pick] at hx
+      obtain rfl := Option.some.inj hx
+      exact TargetAt.project h get read inner (by simp [typeAtPath, hpr, hh, el])
+  | keys i => exact (ht.noKeys hs hp).elim
   | range a lo hi =>
     have ew : u = w := Option.some.inj hw
     subst w
@@ -2276,6 +2365,15 @@ private theorem copiedParent (read : store.get? d = some (.owned old))
   obtain ⟨v, hv, _⟩ := Option.bind_eq_some_iff.mp rest
   exact ⟨parent, rel_get?_of_root found get, v, hv⟩
 
+omit [DecidableEq Ty] in
+/-- A position under a named constant is typed by its declaration alone. -/
+private theorem constant_typed {tc : TypeCells Ty} {path : Path} {k : String}
+    (root : q.root = .constant k) : typedAt tc store rt t (q.below path) = true := by
+  obtain ⟨r, p⟩ := q
+  change r = _ at root
+  subst r
+  rfl
+
 private theorem CopyAt.slot {tc : TypeCells Ty} (read : store.get? d = some (.owned old))
     (atBase : CopyAt tc store rt d u (.one q)) (k : Nat)
     (under : (q.below [Layout.slots, k]).covers d = true) (el : tc.elem u = some w)
@@ -2293,8 +2391,11 @@ private theorem CopyAt.slots {tc : TypeCells Ty} {es : List Place}
   obtain ⟨k, rfl⟩ := slots x mem
   exact CopyAt.slot read atBase k under el steps
 
+/-- `there` gives the destination's address: a field step above it leaves a
+value with parts, not the entries of a map. -/
 private theorem CopyAt.advance {s : StepR Ty}
     (read : store.get? d = some (.owned old))
+    (there : (∀ k, d.root ≠ .constant k) → ∃ e, RowEdit.addressTy c.tc store rt d = some e)
     (layout : argumentLayoutTyped c.tc c.body p = true)
     (tags : variantsProved (fun r => r.holds c.tc val store act) p = true)
     (kept : p.steps.any StepR.isMeasure = false) (hnp : namesPart p = false)
@@ -2319,10 +2420,22 @@ private theorem CopyAt.advance {s : StepR Ty}
       intro under
       obtain ⟨hpr, hh, he, part⟩ := hp.field layout hs hw
       obtain ⟨v, get, child, present⟩ := copiedParent read under
+      have cover := ov_covers_trans (ov_covers_below _ _) under
       cases v with
       | agg heap tag ps =>
-        exact CallFill.typed_below (h (ov_covers_trans (ov_covers_below _ _) under)) get
+        exact CallFill.typed_below (h cover) get
           (by simp [typeAtPath, hpr, hh, he, part heap tag ps])
+      | keyed _ =>
+        have root : d.root = q.root := (ov_covers_iff.mp cover).1
+        by_cases const : ∃ k, q.root = .constant k
+        · obtain ⟨k, eq⟩ := const
+          exact constant_typed eq
+        have named : ∀ k, q.root ≠ .constant k := fun k eq => const ⟨k, eq⟩
+        obtain ⟨e, addr⟩ := there fun k eq => named k (root.symm.trans eq)
+        have above := CallFill.address_prefix named (h cover) cover addr
+        obtain ⟨v, get', part'⟩ := CallFill.address_part above he under addr
+        obtain rfl := Held.owned.inj (Option.some.inj (get.symm.trans get'))
+        simp [partTy] at part'
       | _ => simp [Owned.at?] at present
   | payload tag i =>
     cases sel with
@@ -2348,6 +2461,26 @@ private theorem CopyAt.advance {s : StepR Ty}
         rw [ov_sel_index hd] at hx
         obtain rfl := Option.some.inj hx
         exact fun under => CopyAt.slot read h _ under hw (hp.elemBase layout hs rfl)
+  | key i =>
+    cases sel with
+    | elems _ _ => cases hx
+    | one q =>
+      rcases ov_sel_key (tc := c.tc) (val := val) (st := store) q i with no | pick
+      · rw [no] at hx; contradiction
+      rw [pick] at hx
+      obtain rfl := Option.some.inj hx
+      exact fun under => CopyAt.slot read h _ under hw (hp.elemBase layout hs rfl)
+  | keys i =>
+    have ew : u = w := Option.some.inj hw
+    subst w
+    cases sel with
+    | elems _ _ => cases hx
+    | one q =>
+      rcases ov_sel_keys (tc := c.tc) (val := val) (st := store) q i with no | ⟨es, pick, slots, _⟩
+      · rw [no] at hx; contradiction
+      rw [pick] at hx
+      obtain rfl := Option.some.inj hx
+      exact CopyAt.slots read h slots (hp.elemBase layout hs rfl)
   | segment a k =>
     have ew : u = w := Option.some.inj hw
     subst w
@@ -2393,6 +2526,7 @@ private theorem CopyAt.advance {s : StepR Ty}
         exact CopyAt.slots read h (ov_slotsOf_slotPlaces _ _ _ _ _) (hp.elemBase layout hs rfl)
 
 private theorem copiedPosition (read : store.get? d = some (.owned old))
+    (there : (∀ k, d.root ≠ .constant k) → ∃ e, RowEdit.addressTy c.tc store rt d = some e)
     (ty : c.body.placeTy c.tc p = some t)
     (layout : argumentLayoutTyped c.tc c.body p = true)
     (tags : variantsProved (fun r => r.holds c.tc val store act) p = true)
@@ -2407,7 +2541,7 @@ private theorem copiedPosition (read : store.get? d = some (.owned old))
     ⟨ty, concretize_of_resolvePlace pick⟩
   have result := finish.propagate (CopyAt c.tc store rt d) start hlen hbase
     (fun lo step point a b prev =>
-      CopyAt.advance read layout tags kept hnp step (hnd _ _ lo step) point a b prev)
+      CopyAt.advance read there layout tags kept hnp step (hnd _ _ lo step) point a b prev)
   exact result (ov_covers_refl _)
 
 end
@@ -2529,7 +2663,7 @@ private theorem EarlierSources.invalidate {a : AState Ty} (h : EarlierSources sa
   · intro x
     refine Eq.trans ?_ (h.targets x)
     let mark := fun g : Holder Ty =>
-      if g.invalid.isNone && g.targets.any (invalidates (staticRel c) e) then
+      if g.invalid.isNone && g.endedBy c e then
         { g with invalid := some why } else g
     have name (g : Holder Ty) : (mark g).name = g.name := by unfold mark; split <;> rfl
     have same (g : Holder Ty) : (mark g).targets = g.targets := by unfold mark; split <;> rfl
@@ -2605,8 +2739,9 @@ private theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     cases hv
   · rename_i no
     subst g
-    have miss : y.targets.any (invalidates (staticRel c) (.write w)) = false := by
-      simpa [hv] using no
+    have kept : y.endedBy c (.write w) = false := by simpa [hv] using no
+    unfold Holder.endedBy at kept
+    have miss := (Bool.or_eq_false_iff.mp kept).1
     refine ⟨hy, fun l hl => ?_⟩
     simpa [invalidates, staticRel] using List.any_eq_false.mp miss l hl
 
@@ -6874,7 +7009,7 @@ private theorem entry_carried {tc : TypeCells Ty} {val : Valuation} {store : Sto
     (hf : frameAgrees tc val store trace rt b act [] [] (entryState b) = true) :
     CapturesCarried tc rb a val val store act := by
   intro g hg hv
-  refine ⟨fun _ _ => ?_, fun _ _ _ _ _ => rfl⟩
+  refine ⟨fun _ _ => ?_, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
   obtain ⟨y, hy, hn, hyv, hret⟩ := ht.refs g hg hv
   obtain ⟨y0, hy0, rfl⟩ := List.mem_map.mp hy
   rw [Holder.atHeader_invalid] at hyv
@@ -6898,7 +7033,7 @@ private theorem entry_carried {tc : TypeCells Ty} {val : Valuation} {store : Sto
       have has : Joins.Has (fun l => Joins.Resolved l ∧ locHolds tc val store act l ts held.base = true)
           (Holder.atHeader 0 rb _).targets :=
         ⟨_, hmem, fun _ hs => by simp [Loc.known] at hs, by simpa [← hx] using hloc⟩
-      obtain ⟨l', hl', _, hh⟩ := hret (Joins.stable_holds tc val store act ts held.base) has
+      obtain ⟨l', hl', _, hh⟩ := hret.1 (Joins.stable_holds tc val store act ts held.base) has
       exact List.any_eq_true.mpr ⟨l', hl', hh⟩
     · cases h0
   · cases h0
@@ -7390,7 +7525,7 @@ private def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
       ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
       point := hfn, body := hb, atNode := hn, ordinary, state := ha,
       out := ho, result := hr, agrees := entryAgrees,
-      shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
+      shared := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
 
 section
 
@@ -7590,7 +7725,7 @@ private theorem CopyAt.of_entry {tc : TypeCells Ty} {rt : Root → Option Ty}
     (entries : entriesTyped tc store rt b act = true)
     (param : (name, t, BindMode.ref) ∈ b.params) (hit : b.inRow name = true)
     (root : rootSel store act (.refParam name) = some sel) :
-    CopyAt tc store rt dest t sel := by
+    CopyAt tc store rt dest t sel ∧ ∀ b es, sel = .elems b es → (tc.elem t).isSome = true := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   have ok := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   simp only [hi, hit, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
@@ -7603,13 +7738,20 @@ private theorem CopyAt.of_entry {tc : TypeCells Ty} {rt : Root → Option Ty}
     | ref q =>
       simp [rootSel, get] at root
       subst sel
-      exact fun _ => by simpa only [bindingTyped, get] using typed
+      exact ⟨fun _ => by simpa only [bindingTyped, get] using typed, fun _ _ eq => nomatch eq⟩
     | range base es =>
       simp [rootSel, get] at root
       subst sel
-      intro q mem _ e el
-      simp only [bindingTyped, get, el] at typed
-      exact List.all_eq_true.mp typed q mem
+      constructor
+      · intro q mem _ e el
+        simp only [bindingTyped, get, el] at typed
+        exact List.all_eq_true.mp typed q mem
+      · intro _ _ _
+        simp only [bindingTyped, get] at typed
+        split at typed
+        · rename_i el
+          simp [el]
+        · cases typed
 
 /-- A resolved parameter used as an update target has an entry in
 the enclosing row. Consequently its saved binding is among those
@@ -7620,7 +7762,8 @@ private theorem RowContext.copyEntry (row : RowEventsAgreeShared)
     (last : d.node.evs.getLast? = some (.update ⟨.refParam name, steps⟩ fa actuals ws))
     (point : ArgumentPoint d.context (d.R.val d.m d.f) d.store d.f.act
       ⟨.refParam name, []⟩ t sel) :
-    CopyAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) dest t sel := by
+    CopyAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) dest t sel ∧
+      ∀ b es, sel = .elems b es → (d.R.tc.elem t).isSome = true := by
   obtain ⟨_, formed, _, _, _, cover, _, _, names, _⟩ := d.reached.1
   unfold rowsCover at cover
   have all := atLastEvent (R := d.R) cover d.body d.atNode d.state last
@@ -7646,7 +7789,7 @@ private theorem RowContext.copyEntry (row : RowEventsAgreeShared)
   subst t
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-    d.state d.out d.agrees d.shares d.result
+    d.state d.out d.agrees d.shared d.result
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at ag
   exact CopyAt.of_entry ag.1.2.1.2.1 hm (List.any_eq_true.mpr ⟨entry, mem, by simp⟩) point.selection
 
@@ -7733,21 +7876,77 @@ private theorem RowContext.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
     obtain ⟨_, _, checked, _⟩ := CallAccess.target (r := d.toRowRun)
       (split_last last) cut pending selected matched
     exact RowBinding.fresh_suffix checked
+  -- the steps the target access formed in the store before the event, which
+  -- give the destination's address there and so at the call
+  obtain ⟨z, _, formed, inside, _⟩ := CallAccess.target (r := d.toRowRun)
+    (split_last last) cut pending selected matched
+  have noParts : ∀ t w, StepR.part t w ∉ p.steps := by
+    intro t w mem
+    have bad : namesPart p = true := List.any_eq_true.mpr ⟨_, mem, rfl⟩
+    rw [noPart] at bad
+    cases bad
+  have noWord : ∀ i, StepR.measure i ∉ p.steps :=
+    fun _ mem => List.any_eq_false.mp kept _ mem rfl
+  have address (q : Place) (root : dest.root = q.root) :
+      RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) q =
+        RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) q := by
+    rw [Realized.rootTy_store seq _ d.store before]
+    exact (CallFill.position_root (tc := d.R.tc) (t := ty) (d := q) (by rw [← root]; exact same)).1
   cases ref : holderOf d.context p with
   | none =>
     have plain : .deref ∉ p.steps := by simpa [writtenSteps, ref] using nd
-    refine copiedPosition (c := d.context) read type layout tags kept noPart selected 0
-      (Nat.zero_le _) ?_ (fun _ _ _ hs eq => plain (eq ▸ List.mem_of_getElem? hs))
-    intro t sel point
-    obtain ⟨root, steps⟩ := p
-    cases root with
-    | binding x => exact RowContext.copyLocal (d := d) last plain point
-    | refParam x => exact RowContext.copyEntry (d := d) row last point
-    | state x => simp [Body.placeTy] at type
-    | constant x =>
-      have eq : Sel.one ⟨.constant x, []⟩ = sel := Option.some.inj point.selection
-      subst sel
-      exact fun _ => rfl
+    have base : ∀ t sel, ArgumentPoint d.context (d.R.val d.m d.f) d.store d.f.act (p.take 0) t sel →
+        CopyAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) dest t sel ∧
+          ∀ b es, sel = .elems b es → (d.R.tc.elem t).isSome = true := by
+      clear formed inside
+      intro t sel point
+      obtain ⟨root, steps⟩ := p
+      cases root with
+      | binding x =>
+        have eq : Sel.one (Place.binding d.f.act x) = sel := Option.some.inj point.selection
+        exact ⟨RowContext.copyLocal (d := d) last plain point,
+          fun _ _ range => nomatch eq.trans range⟩
+      | refParam x => exact RowContext.copyEntry (d := d) row last point
+      | state x => simp [Body.placeTy] at type
+      | constant x =>
+        have eq : Sel.one ⟨.constant x, []⟩ = sel := Option.some.inj point.selection
+        subst sel
+        exact ⟨fun _ => rfl, fun _ _ range => nomatch range⟩
+    have there : (∀ k, dest.root ≠ .constant k) → ∃ e,
+        RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) dest = some e := by
+      intro named
+      obtain ⟨u, sel, point⟩ := ArgumentPoint.atPrefix (c := d.context) (p := p) (t := ty)
+        (target := .one dest) ⟨type, concretize_of_resolvePlace selected⟩ 0
+      obtain ⟨copy, elems⟩ := base u sel point
+      have chosen : rootSel d.store d.f.act p.root = some sel := point.selection
+      have start : rootSel (formationStore d.m.store before d.f.act p.root) d.f.act p.root = some sel := by
+        rw [← chosen]
+        cases root : p.root with
+        | refParam x =>
+          rw [(rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1 x]
+          simp [formationStore, rootSel, Store.root?_setRoot_self]
+        | binding | constant => rfl
+        | state x => simp [Body.placeTy, root] at type
+      unfold RowEdit.fresh at formed
+      rw [RowBinding.direct_resolution plain, start] at formed
+      rw [address dest rfl]
+      refine FormedFit.addressed p.steps sel formed noParts noWord ?_ dest inside (ov_covers_refl _)
+      intro q mem under
+      have root : dest.root = q.root := (ov_covers_iff.mp under).1
+      have typed : ∃ a, typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) a q = true := by
+        cases sel with
+        | one q' =>
+          obtain rfl := List.mem_singleton.mp mem
+          exact ⟨_, copy under⟩
+        | elems b es =>
+          obtain ⟨e, el⟩ := Option.isSome_iff_exists.mp (elems b es rfl)
+          exact ⟨e, copy q mem under e el⟩
+      obtain ⟨a, typed⟩ := typed
+      exact ⟨a, (address q root).symm.trans
+        (CallFill.typed_place_address (fun k eq => named k (root.trans eq)) typed)⟩
+    exact copiedPosition (c := d.context) read there type layout tags kept noPart selected 0
+      (Nat.zero_le _) (fun t sel point => (base t sel point).1)
+      (fun _ _ _ hs eq => plain (eq ▸ List.mem_of_getElem? hs))
   | some name =>
     obtain ⟨g, found, valid⟩ := (FirstEvent.access access).1 name ref
     have named : g.name = name := by simpa using List.find?_some found
@@ -7764,19 +7963,41 @@ private theorem RowContext.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
     have callee : (Ev.update (Ty := Ty) ⟨.binding g.name, .deref :: xs⟩ fa actuals ws).callee =
         some (fa, ws) := rfl
     have beforeHeld := RowContext.holderBefore (d := d) last callee cut held
-    refine copiedPosition (c := d.context) read type layout tags kept noPart selected 1 (by simp) ?_ ?_
+    obtain ⟨a, decl, typed⟩ : ∃ a, d.b.decl? g.name = some (a, .ref) ∧
+        RowEdit.selectionTyped d.R.tc before (d.R.rootTy d.st.frames before) a x = true := by
+      obtain ⟨v, root, pick⟩ := Option.bind_eq_some_iff.mp beforeHeld
+      have targets : v.targets = some x.places := by
+        cases v <;> simp [Held.sel?] at pick <;> subst x <;> rfl
+      have hit := List.all_eq_true.mp shared g (List.mem_of_find?_eq_some found)
+      cases hd : d.b.decl? g.name with
+      | none => simp [Body.isRef, hd] at actRef
+      | some pair =>
+        obtain ⟨u, mode⟩ := pair
+        cases mode with
+        | own => simp [Body.isRef, hd] at actRef
+        | ref =>
+          simp only [valid, Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true,
+            Held.qualified, hd, pick] at hit
+          exact ⟨u, rfl, hit.1⟩
+    have there : ∃ e,
+        RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) dest = some e := by
+      have walk : xs.foldl (fun o a => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f)
+          before (d.R.rootTy d.st.frames before) y a) (some x) = some z := by
+        rcases RowBinding.bound_lookup (d := d) cut beforeHeld with missing | captured
+        · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, missing, beforeHeld] using formed
+        · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, captured] using formed
+      obtain ⟨e, _, each⟩ := RowFormedStep.typed_places typed
+      rw [address dest rfl]
+      exact FormedFit.addressed xs x walk (fun t w m => noParts t w (List.mem_cons_of_mem _ m))
+        (fun i m => noWord i (List.mem_cons_of_mem _ m)) (fun q mem _ => ⟨e, each q mem⟩)
+        dest inside (ov_covers_refl _)
+    refine copiedPosition (c := d.context) read (fun _ => there) type layout tags kept noPart selected 1
+      (by simp) ?_ ?_
     · intro t sel point
-      have decl : d.b.decl? g.name = some (t, .ref) := by
+      have same' : a = t := by
         have ht : d.b.placeTy d.R.tc ⟨.binding g.name, [.deref]⟩ = some t := point.type
-        cases hd : d.b.decl? g.name with
-        | none => simp [Body.isRef, hd] at actRef
-        | some pair =>
-          obtain ⟨u, mode⟩ := pair
-          cases mode with
-          | own => simp [Body.isRef, hd] at actRef
-          | ref =>
-            have eq : u = t := by simpa [Body.placeTy, hd, stepsTy, stepTy] using ht
-            rw [eq]
+        simpa [Body.placeTy, decl, stepsTy, stepTy] using ht
+      subst a
       have picked : x = sel := by
         obtain ⟨v, hv, pick⟩ := Option.bind_eq_some_iff.mp held
         have atRef : concretize d.R.tc (d.R.val d.m d.f) d.store d.f.act
@@ -7788,14 +8009,8 @@ private theorem RowContext.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
             selStep, Place.binding, Store.get?_root, hv] at atRef
           exact Option.some.inj (pick.symm.trans atRef)
       subst sel
-      obtain ⟨v, root, pick⟩ := Option.bind_eq_some_iff.mp beforeHeld
-      have targets : v.targets = some x.places := by
-        cases v <;> simp [Held.sel?] at pick <;> subst x <;> rfl
-      have hit := List.all_eq_true.mp shared g (List.mem_of_find?_eq_some found)
-      simp only [valid, Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true,
-        Held.qualified, decl, pick] at hit
       rw [Realized.rootTy_store seq _ d.store before]
-      exact CopyAt.of_qualified hit.1 same read
+      exact CopyAt.of_qualified typed same read
     · intro n s lo step eq
       subst s
       cases n with
@@ -8281,7 +8496,7 @@ private theorem CheckedCall.localArgument
   have after : holdsFitExcept d.R.tc d.store a (Place.binding d.f.act x) d.ctl.pendingDest = true := by
     have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
       d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-      d.state d.out d.agrees d.shares d.result
+      d.state d.out d.agrees d.shared d.result
     simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at ag
     have fit := ag.1.1.1.1.1 x survives
     rw [decl] at fit
@@ -8625,10 +8840,12 @@ private theorem RowContext.consumedApart (last : d.node.evs.getLast? = some e)
   obtain ⟨rows, writes, row⟩ : ∃ rows writes, e.calledRow d.R.prog = some (rows, writes) := by
     cases e with
     | call f args w =>
-      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj callee)
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+      obtain ⟨rfl, _⟩ := callee
       exact ⟨substRow cb args 0, w, by simp [Ev.calledRow, body]⟩
     | update _ f args w =>
-      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj callee)
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+      obtain ⟨rfl, _⟩ := callee
       exact ⟨substRow cb args 1, w, by simp [Ev.calledRow, body]⟩
     | _ => simp [Ev.callee] at callee
   simp only [row] at all
@@ -8643,7 +8860,8 @@ private theorem RowContext.consumedApart (last : d.node.evs.getLast? = some e)
   intro l hl
   have apart := sets p reference k dep q
     (List.mem_append_right _ (List.mem_filterMap.mpr ⟨(true, q), consumed, by simp⟩)) l hl
-  simpa using apart
+  have clear : _ = false := by simpa using apart
+  exact clear
 
 /-- The boundary witnesses share the row's targets in the store there. -/
 private theorem RowContext.sharedAtCut (d : RowContext C P Ty) (boundaries : RowBoundaryWitnesses)
@@ -9066,7 +9284,7 @@ private theorem RowContext.entryTargetAt (d : RowContext C P Ty) (row : RowEvent
       holdsFitExcept d.R.tc d.store t E d.ctl.pendingDest = true := by
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
     d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
-    d.state d.out d.agrees d.shares d.result
+    d.state d.out d.agrees d.shared d.result
   simp only [frameAgrees, fitsIn, refsTyped, Bool.and_eq_true] at ag
   have fit := ag.1.1.1.1.2
   have typed := ag.1.2.1.2.1
@@ -9298,7 +9516,8 @@ private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.s
           cases hr : q.root with
           | binding act' y =>
             rw [if_pos (by simp [Root.isConstant])]
-            have addrE := CallFill.address_prefix (rootE.symm.trans hr) typedE cover addr
+            have addrE := CallFill.address_prefix
+              (fun _ eq => nomatch (rootE.symm.trans hr).symm.trans eq) typedE cover addr
             have full := TargetAt.of_fit bound addrE fitE
             exact (full.follow law addrE cover addr (slotsReady_of_exists present last)).1.fits
           | constant _ =>
@@ -10468,7 +10687,7 @@ private theorem Realized.StepFrom.localReturnBelow {r : List Owned} {d : Place} 
     exact fun p mem => cut p (List.mem_filter.mp mem).1
   have keys : KeysBelow g.act.2 x.store := by
     intro r w below found
-    have dropped := root?_of_dropActivation found
+    have dropped := Store.root?_of_dropActivation found
     exact keysAfterRow h.1 (h.running hp hm hs) hr _ r w below dropped
   have away : ¬RootBelow g.act.2 d.root := by
     rw [root]

@@ -209,16 +209,38 @@ private theorem route_prefix {tail : Path} : ∀ (p : Path) {q : Place} {a : Ty}
           exact route_prefix rest short long
         · contradiction
 
-theorem address_prefix [DecidableEq Ty] {act : ActId} {name : String}
-    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true)
+theorem address_prefix [DecidableEq Ty] (root : ∀ k, q.root ≠ .constant k) (here : typedAt tc s rt t q = true)
     (under : q.covers d = true) (there : RowEdit.addressTy tc s rt d = some e) :
     RowEdit.addressTy tc s rt q = some t := by
   obtain ⟨same, tail, path⟩ := ov_covers_iff.mp under
-  obtain ⟨a, decl, short⟩ := typed_binding root here
+  obtain ⟨a, decl, short⟩ := typed_root root here
   unfold RowEdit.addressTy at there ⊢
   rw [same, ← path, decl, Option.bind_some] at there
   rw [decl, Option.bind_some]
   exact route_prefix (tail := tail) q.path short there
+
+/-- An address that goes on through a component of a place whose type is no
+storage goes through a part of the value there. A map's entries have none. -/
+theorem address_part {i : Nat} (addr : RowEdit.addressTy tc s rt q = some t) (el : tc.elem t = none)
+    (under : (q.below [i]).covers d = true) (there : RowEdit.addressTy tc s rt d = some e) :
+    ∃ v, s.get? q = some (.owned v) ∧ (partTy tc t v i).isSome = true := by
+  obtain ⟨same, tail, path⟩ := ov_covers_iff.mp under
+  obtain ⟨a, decl, short⟩ := Option.bind_eq_some_iff.mp addr
+  have root : Place.below ⟨q.root, []⟩ q.path = q := by cases q; rfl
+  unfold RowEdit.addressTy at there
+  rw [same, ← path] at there
+  change (rt q.root).bind (fun b => RowEdit.route tc s ⟨q.root, []⟩ b ((q.path ++ [i]) ++ tail)) =
+    some e at there
+  rw [decl, Option.bind_some, List.append_assoc, RowEdit.route_append short, root,
+    List.singleton_append, RowEdit.route] at there
+  split at there
+  · contradiction
+  simp only [el] at there
+  split at there
+  · rename_i v get
+    obtain ⟨u, part, _⟩ := Option.bind_eq_some_iff.mp there
+    exact ⟨v, get, by simp [part]⟩
+  · contradiction
 
 /-- A field step the walk takes is a step of the physical route. -/
 private theorem route_field {a : Place} {ty u : Ty} {i : Nat} (he : tc.elem ty = none) (l : Path)
@@ -276,16 +298,20 @@ theorem walk_route : ∀ (l : Path) {a : Place} {ty e : Ty},
         exact walk_route rest h
       · contradiction
 
-/-- A typed position under a binding has its physical address, of the type
-the position test gives it: the walk and the route step from the same types
-through the same parents. -/
-theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
-    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true) :
-    RowEdit.addressTy tc s rt q = some t := by
-  obtain ⟨a, decl, short⟩ := typed_binding root here
+/-- A typed position outside the named constants has its physical address, of
+the type the position test gives it: the walk and the route step from the same
+types through the same parents. -/
+theorem typed_place_address [DecidableEq Ty] (root : ∀ k, q.root ≠ .constant k)
+    (here : typedAt tc s rt t q = true) : RowEdit.addressTy tc s rt q = some t := by
+  obtain ⟨a, decl, short⟩ := typed_root root here
   unfold RowEdit.addressTy
   rw [decl, Option.bind_some]
   exact walk_route q.path short
+
+theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
+    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true) :
+    RowEdit.addressTy tc s rt q = some t :=
+  typed_place_address (fun _ eq => nomatch root.symm.trans eq) here
 
 /-- A projection of a typed position has its relative type also when
 read from the declaration. Only the parent needs to be present. -/

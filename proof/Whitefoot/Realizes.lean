@@ -840,8 +840,8 @@ def argumentLayoutTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool
         !tc.primitive t && !tc.handle t && (tc.elem t).isNone && (tc.variants t).isEmpty
     | some (.payload ..) =>
       (b.placeTy tc (p.take n)).any fun t => !tc.primitive t && !tc.handle t && (tc.elem t).isNone
-    | some (.index ..) | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _)
-    | some (.part ..) =>
+    | some (.index ..) | some (.key _) | some (.keys _) | some (.range ..) | some (.page ..)
+    | some (.segment ..) | some (.segAll _) | some (.part ..) =>
       (b.placeTy tc (p.take n)).any fun t => !tc.primitive t && !tc.handle t
     | _ => true
 

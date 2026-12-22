@@ -1226,17 +1226,27 @@ theorem covered_here (x : RowAccess d.toRowRun) : Covered d x.before ∧ x.acces
   · rw [eq]; simp
 
 
+/-- Outside the named constants a typed position is reached from the declared
+type of its root. -/
+theorem typed_root (hr : ∀ k, q.root ≠ .constant k) (ht : typedAt tc s rt ty q = true) :
+    ∃ u, rt q.root = some u ∧ walk tc s ⟨q.root, []⟩ u q.path = some ty := by
+  obtain ⟨r, p⟩ := q
+  have typed : (match rt r with
+      | some t => typeUnder tc s t ⟨r, []⟩ ⟨r, p⟩ == some ty
+      | none => false) = true := by
+    cases r <;> first
+      | exact (hr _ rfl).elim
+      | exact ht
+  cases hu : rt r with
+  | none => simp [hu] at typed
+  | some u =>
+    have h : typeUnder tc s u ⟨r, []⟩ ⟨r, p⟩ = some ty := by simpa [hu] using typed
+    exact ⟨u, hu, (walk_root tc s ⟨r, p⟩ u).symm.trans h⟩
+
 theorem typed_binding {act : ActId} {name : String}
     (hr : q.root = .binding act name) (ht : typedAt tc s rt ty q = true) :
-    ∃ u, rt q.root = some u ∧ walk tc s ⟨q.root, []⟩ u q.path = some ty := by
-  unfold typedAt at ht
-  rw [hr] at ht ⊢
-  cases hu : rt (.binding act name) with
-  | none => simp [hu] at ht
-  | some u =>
-    refine ⟨u, rfl, ?_⟩
-    have h : typeUnder tc s u ⟨q.root, []⟩ q = some ty := by simpa [hr, hu] using ht
-    rw [← hr, ← walk_root]; exact h
+    ∃ u, rt q.root = some u ∧ walk tc s ⟨q.root, []⟩ u q.path = some ty :=
+  typed_root (fun _ eq => nomatch hr.symm.trans eq) ht
 
 theorem relative {a : Place} {act : ActId} {name : String} {e : Ty} {v : Owned}
     (hr : q.root = .binding act name) (hq : typedAt tc s rt ty q = true)
