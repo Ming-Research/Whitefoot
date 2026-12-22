@@ -45,6 +45,7 @@ namespace Kernel
 namespace JoinWords
 
 open ObjectPlaces JoinFrozen
+open StorePut (agrees_symm agrees_trans)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env}
 
@@ -443,10 +444,10 @@ theorem joinWordsAgree : JoinWordsAgree := by
       (fun cl hcl => JoinFrozen.apart_of hp (JoinFrozen.cellRoot inputs.available hcl).2)
   by_cases hchild : ∃ z ∈ ids, z <+: o.1
   · obtain ⟨z, hz, hzo⟩ := hchild
-    exact JoinFrozen.agrees_trans (JoinFrozen.agrees_symm unchanged)
+    exact StorePut.agrees_trans (StorePut.agrees_symm unchanged)
       (JoinWords.wordChild roots absent fresh inputs toStart toAfter hz hzo hp liveM pre liveU hout)
   · have hnc : ∀ z ∈ ids, ¬ z <+: o.1 := fun z hz h => hchild ⟨z, hz, h⟩
-    exact JoinFrozen.agrees_trans (JoinFrozen.agrees_symm unchanged)
+    exact StorePut.agrees_trans (StorePut.agrees_symm unchanged)
       (JoinWords.wordOlder roots inputs toStart toAfter hnc hp liveN pre liveU hout)
 
 end Kernel

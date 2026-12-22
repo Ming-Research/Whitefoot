@@ -40,7 +40,7 @@
 
 use crate::backend::emitter::{WindowAddressFacts, emit_llvm_with_window_address_facts};
 use crate::target::{
-    TargetLayout, TargetLayoutFailure, TargetObject, TargetStorageType, validate_program,
+    TargetLayout, TargetLayoutFailure, TargetStorageType, validate_program,
     validate_static_storage,
 };
 
@@ -848,7 +848,7 @@ void *wf_observe_window_allocate(uint64_t size) {
 }
 
 /// A stored type whose language ceiling exceeds u64 reaches target
-/// qualification, which reports its unrepresentable concrete element layout
+/// qualification where a function materializes it, which reports its unrepresentable concrete element layout
 /// [STOR-6], rather than an internal compiler failure.
 #[test]
 fn an_above_u64_zero_count_reaches_target_qualification() {
@@ -868,14 +868,9 @@ fn an_above_u64_zero_count_reaches_target_qualification() {
                 let host = TargetLayout::host().expect("the test host is supported");
                 let failure = validate_program(host, program);
                 if !invoked && !generic.is_empty() {
-                    // The uninstantiated generic has no allocating IR body;
-                    // its otherwise-unused nominal still must be qualified.
-                    assert_eq!(
-                        failure,
-                        Err(TargetLayoutFailure::Unrepresentable(
-                            TargetObject::Representation
-                        ))
-                    );
+                    // The uninstantiated generic has no IR body, so nothing
+                    // materializes its nominal and no layout is asked for.
+                    assert_eq!(failure, Ok(()));
                 } else {
                     assert!(matches!(
                         failure,
@@ -1909,10 +1904,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// [REF-1, PRE-1, MSR-2] a measure borrow reaches its real descriptor word,
-/// including the distinct Ring-head and Entries-count positions. Derived
-/// observations never reach this projection. Type-constant fields use
-/// immutable target storage, checked separately below. The Entries row reads
-/// only its descriptor but must retain its implicit `Option<u8>` element
+/// including the distinct Ring-head position. Derived observations never
+/// reach this projection. Type-constant fields use immutable target storage,
+/// checked separately below. The length of entries is their key set's own
+/// word, which the Entries row reaches through the set its reference
+/// carries; the reference must retain its implicit `Option<u8>` element
 /// nominal through signature preflight and ordinary activation [SHARE-2].
 #[test]
 fn measure_references_project_actual_descriptor_words() {
@@ -1930,7 +1926,7 @@ fn measure_references_project_actual_descriptor_words() {
         ("&Box<Paged<u8>>", "source^.inner", "len", 0),
         ("&Box<Paged<u8>>", "source^.inner", "cap", 1),
         ("&KeySet", "source^", "len", 0),
-        ("&Entries<u8>", "source^", "len", 2),
+        ("&Entries<u8>", "source^", "len", 0),
         ("&Array<u8>", "source^", "len", 0),
         ("&Slots<u8>", "source^", "len", 0),
         ("&Slots<u8>", "source^", "cap", 1),
@@ -1961,12 +1957,24 @@ fn measure_references_project_actual_descriptor_words() {
                 .iter()
                 .find(|function| function.name() == "observe")
                 .expect("observer");
-            if ty.starts_with('&') {
-                assert!(
-                    matches!(function.parameters()[0].1, IrType::Address(_)),
-                    "{ty}: borrow parameters carry their actual descriptor address"
-                );
-            }
+            let entries = match function.parameters()[0].1 {
+                IrType::EntriesReference { element } => {
+                    let Some(IrType::Nominal(option)) = program.element(element) else {
+                        panic!("Entries retains its implicit Option element")
+                    };
+                    assert!(program.nominal(option).is_some());
+                    true
+                }
+                IrType::Address(_) => false,
+                _ => {
+                    assert!(
+                        !ty.starts_with('&'),
+                        "{ty}: borrow parameters carry their actual descriptor address"
+                    );
+                    false
+                }
+            };
+            assert_eq!(entries, ty.starts_with("&Entries"), "{ty}");
             let (result, address, projection) = function
                 .blocks()
                 .iter()
@@ -1987,11 +1995,8 @@ fn measure_references_project_actual_descriptor_words() {
             let Some(IrType::Address(base)) = function.value_type(address) else {
                 panic!("descriptor owner address")
             };
-            if let IrType::Entries { element } = base.ty() {
-                let Some(IrType::Nominal(option)) = program.element(element) else {
-                    panic!("Entries retains its implicit Option element")
-                };
-                assert!(program.nominal(option).is_some());
+            if entries {
+                assert_eq!(base.ty(), IrType::KeySet, "the length is the key set's");
             }
             assert_eq!(
                 projection.descriptor_field(base.ty()),

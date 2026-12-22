@@ -5,7 +5,9 @@
 # exits 1 when any failed, and prints no such line and exits 0 when none did. The
 # stand-in fails the commands that FAKE_LAKE_FAILS names, joined by commas, and prints Lake's
 # progress lines and an error for a failed `lake build`, and runs a child that
-# needs FAKE_LAKE_HOG MiB in the build. The build stage's
+# needs FAKE_LAKE_HOG MiB in the build. It takes a leading `--no-build`, which
+# the check passes after a build that finished with failures, and
+# FAKE_LAKE_BUILD_STATUS ends `lake build` with that status. The build stage's
 # label and budget row follow how much of the model a restored directory
 # rebuilds. Small models with a budget table of their own check this with and
 # without prior module timings. The memory limit of each stage, which costs
@@ -24,7 +26,9 @@ cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
+stage=${stage#--no-build }
 if [ "$stage" = build ]; then
+    [ -z "${FAKE_LAKE_BUILD_STATUS:-}" ] || exit "$FAKE_LAKE_BUILD_STATUS"
     echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
     if [ -n "${FAKE_LAKE_HOG:-}" ]; then
         # A `lean` that needs FAKE_LAKE_HOG MiB, as a child, as Lake runs it.
@@ -876,6 +880,17 @@ last_line=$(wc -l < "$work/bad.txt")
 [ "$(tail -n 1 "$work/bad.txt")" = "proof check failed in: proof-build-unestimated (exit 1), proof-theorems (exit 1)" ] \
     || fail "the last line of a failed check does not name the failed stages: $(tail -n 1 "$work/bad.txt")"
 [ -s "$work/logs-bad/proof-build-unestimated.log" ] || fail "the build's output was not kept"
+# After a build that finished with failures (status 1) no later stage builds
+# again what failed; after one that was stopped, here with the status of a
+# killed process, the later stages finish the build.
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,--no-build exe theorems,--no-build exe conformance,--no-build exe runs,--no-build exe syntax," ] \
+    || fail "the stages after a failed build built again: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+: > "$FAKE_LAKE_LOG"
+status=0
+FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=137 bash "$script" "$work/logs-stopped" > "$work/stopped.txt" 2>&1 || status=$?
+[ "$status" -eq 1 ] || fail "a check whose build was stopped exited $status, not 1"
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build,exe theorems,exe conformance,exe runs,exe syntax," ] \
+    || fail "the stages after a stopped build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 
 # The memory limit of each stage. Where the host can give it (Linux with
 # cgroup v2, the memory controller enabled for the root's children and sudo
@@ -959,6 +974,25 @@ proof-syntax 0" ] || fail "the stages file of a failed theorem table under the m
     [ "$(tail -n 1 "$work/limit-row.txt")" = "proof check failed in: proof-theorems (exit 1)" ] || fail "the last line after a failed theorem table under the memory limit does not name it"
     [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a failed stage: $(leftover)"
     rm -rf proof/.lake
+
+    # A build stage whose limit cannot be made, or whose process cannot be moved
+    # into it, never ran `lake build`, so the later stages build what they need.
+    # The second ends with status 1, as a build with failures does.
+    for refused in '"-n mkdir "*-proof-build*' '"-n tee "*-proof-build*/cgroup.procs'; do
+        mkdir -p "$work/nobuildcgroup"
+        printf '#!/bin/sh\ncase "$*" in %s) exit 1 ;; esac\nexec %s "$@"\n' "$refused" "$(command -v sudo)" > "$work/nobuildcgroup/sudo"
+        chmod +x "$work/nobuildcgroup/sudo"
+        : > "$FAKE_LAKE_LOG"
+        status=0
+        PATH=$work/nobuildcgroup:$PATH WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_FAILS= \
+            bash "$script" "$work/logs-no-cgroup" > "$work/no-cgroup.txt" 2>&1 || status=$?
+        [ "$status" -eq 1 ] || fail "a build stage with no memory limit ($refused) exited $status, not 1"
+        grep -Eq '^proof-check: could not (make the memory limit of proof-build|move the stage into its memory limit)' "$work/no-cgroup.txt" \
+            || fail "the build stage was given its memory limit ($refused)"
+        [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,exe theorems,exe conformance,exe runs,exe syntax," ] \
+            || fail "the stages after a build that never ran ($refused) did not build: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+        [ -z "$(leftover)" ] || fail "a cgroup of the check was left after a limit that could not be used: $(leftover)"
+    done
 
     # A setting that is no positive integer stops the check before any stage.
     : > "$FAKE_LAKE_LOG"

@@ -16,7 +16,7 @@ pub(crate) mod local;
 use super::relation::{Application, DomainSide, Formed, Linear, OverI128, RangeClause, Read, Root, Step, Version};
 use super::sources::contracts::{Contract, ContractTable};
 use super::state::Types;
-use crate::semantic::model::{CheckedNominalKind, CheckedReleaseClass, CheckedType, NominalId};
+use crate::semantic::model::{CheckedNominalKind, CheckedType, NominalId};
 
 /// The most bound variables an invariant lifted to a path may have, its
 /// own and one for each subscript on the path [INV-2].
@@ -189,11 +189,9 @@ fn owned_parts(ty: CheckedType, subscripts: usize, types: Types<'_>) -> Vec<(Ste
                 })
                 .collect(),
             // A read keys a `Box`'s `inner` as its field 0.
-            Some(CheckedNominalKind::Box {
-                referent,
-                release: CheckedReleaseClass::General,
-                ..
-            }) => vec![(Step::Field(0), *referent)],
+            Some(CheckedNominalKind::Box { content, .. }) if !content.is_frozen() => {
+                vec![(Step::Field(0), content.read())]
+            }
             _ => Vec::new(),
         },
         CheckedType::Array { element, .. } | CheckedType::Buffer { element } | CheckedType::Window { element, .. } => {

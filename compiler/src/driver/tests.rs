@@ -18,6 +18,7 @@ mod receipts;
 mod recursive_postconditions;
 mod redundancy_corpus;
 mod redundant_deletion;
+mod rejection_texts;
 mod relation_formation;
 mod shortcut_study;
 mod split_advice;
@@ -26,6 +27,8 @@ mod wait_sites;
 mod wait_restoration_census;
 #[cfg(unix)]
 mod spellings;
+
+mod materialized_types;
 
 mod mechanical_repairs;
 
@@ -103,12 +106,13 @@ const ROOT_BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\
 
 /// One resolved unit serves every module query without sharing traversal
 /// state. The expected sets distinguish direct uses, transitive result-type
-/// uses, an unused declaration and a module with no declarations.
+/// uses, a constant that only a routed postcondition names, an unused
+/// declaration and a module with no declarations.
 #[test]
 fn shared_declaration_reads_preserve_each_modules_reached_items() {
-    // Use the complete program from
-    // `a_declaration_reached_through_a_result_type_is_read`, adding an empty
-    // module and a repeated call to exercise independent query traversal.
+    // The program of `a_declaration_reached_through_a_result_type_is_read`, with
+    // an empty module, a repeated call for independent queries, and a function
+    // whose postcondition alone names a constant of `base` (provisional, FN-9).
     let graph = crate::form_module_graph(
         SourceInput::new(
             "modules.wfg",
@@ -128,7 +132,7 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
         ),
         (
             "base/module.wfm",
-            b"public fn pick() -> shade: pkg::leaf::Shade pure doc \"Picks a shade.\";\n",
+            b"public const limit: u8 = 10_u8;\n\npublic fn pick() -> shade: pkg::leaf::Shade pure doc \"Picks a shade.\";\n",
         ),
         (
             "base/pick.wf",
@@ -136,7 +140,11 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
         ),
         (
             "user/module.wfm",
-            b"public fn tone() -> result: u8 pure doc \"Tells the picked shade apart.\";\n",
+            b"alias limit = pkg::base::limit;\n\npublic fn tone() -> result: u8 pure doc \"Tells the picked shade apart.\";\n\npublic fn bounded() -> result: Result<u8, u8> pure contract {\n  ensures when Ok(value: seven): seven <= limit;\n} doc \"Answers a value within the base limit.\";\n",
+        ),
+        (
+            "user/bounded.wf",
+            b"alias limit = pkg::base::limit;\n\nfn bounded() -> result: Result<u8, u8> pure contract {\n  ensures when Ok(value: seven): seven <= limit;\n} {\n  return Ok<u8, u8>(value: 7_u8);\n}\n",
         ),
         (
             "user/tone.wf",
@@ -159,8 +167,10 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
     )
     .unwrap();
     let canonical = super::canonical_syntax(&bundle, limits, false).unwrap();
-    let crate::ResolutionOutcome::Complete(resolved) = crate::resolve(canonical) else {
-        panic!("the multi-module fixture resolves");
+    let resolved = match crate::resolve(canonical) {
+        crate::ResolutionOutcome::Complete(resolved) => resolved,
+        crate::ResolutionOutcome::SourceIssue { issue, .. } => panic!("{issue:?}"),
+        _ => panic!("the multi-module fixture resolves"),
     };
     let reads = super::reads::DeclarationReads::new(&resolved).unwrap();
     let module = |path: &[&str]| {
@@ -181,7 +191,12 @@ fn shared_declaration_reads_preserve_each_modules_reached_items() {
     let expected = [
         (
             user,
-            [item(base, "fn", "pick"), item(leaf, "enum", "Shade")].into(),
+            [
+                item(base, "const", "limit"),
+                item(base, "fn", "pick"),
+                item(leaf, "enum", "Shade"),
+            ]
+            .into(),
         ),
         (base, [item(leaf, "enum", "Shade")].into()),
         (leaf, std::collections::BTreeSet::new()),
@@ -3437,227 +3452,6 @@ fn retired_program_kind_spellings_reject_in_parsing_with_form1() {
             "{name}: published diagnostic omitted FORM-1: {failure}"
         );
     }
-}
-
-// -----------------------------------------------------------------------
-// Batch 0100: the payloads the verification re-writer of 2026-08-28 asked
-// for, each pinned by the exact rendered text a writer reads. A change to
-// any of these sentences is a change to what the compiler teaches, and has
-// to be made here on purpose.
-// -----------------------------------------------------------------------
-
-/// The complete record of one compilation that must fail, exactly as
-/// `whitefootc` prints it: its summary line cites `error[RULE]`, and every
-/// field is one `\n  label: value` line.
-fn rejection(name: &str, source: &[u8]) -> String {
-    compile(&[SourceInput::new(name, source)], CompilerLimits::default())
-        .expect_err("this fixture exists to be rejected")
-        .to_string()
-}
-
-/// [EFF-1] states the condition the row failed and the row that repairs it.
-///
-/// Retired subject: the v0.59 defect this case showed was `writes(cwd),
-/// writes(out)` — two occurrences of one category, which that version's
-/// row forbade. v0.60 admits a category more than once in one row, so
-/// that source is no longer a defect and the sentence it published no
-/// longer exists. The successor pinned here is the condition the rule
-/// does still state: a row lists each path at most once per category.
-#[test]
-fn an_effect_row_defect_names_its_condition_and_the_row_that_repairs_it() {
-    let detail = rejection(
-            "row.wf",
-            br#"fn probe(cwd: &u64, out: &u64) -> status: std::process::ExitStatus writes(cwd), writes(cwd), writes(out) {
-  set cwd^ = 1_u64;
-  set out^ = 2_u64;
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        );
-    assert!(detail.contains("[EFF-1]"), "{detail}");
-    assert!(
-            detail.contains(
-                "\n  reason: a row lists each path at most once per category, and this entry repeats one\n"
-            ),
-            "{detail}"
-        );
-    assert!(
-        detail.contains("\n  mechanical_fix: delete the repeated entry"),
-        "{detail}"
-    );
-}
-
-/// [EFF-2] publishes both rows and the exact difference between them.
-///
-/// Four blind-writer rounds met a bare `EffectMismatch`: the writer was
-/// told two rows differ and had to derive both sides by hand.
-#[test]
-fn an_effect_mismatch_publishes_both_rows_and_the_exact_difference() {
-    let detail = rejection(
-        "effects.wf",
-        br#"fn count(data: &[u8]) -> lines: u64 reads(data) {
-  return 0_u64;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-    );
-    assert!(detail.contains("[EFF-2]"), "{detail}");
-    assert!(
-            detail.contains(
-                "\n  expected_row: pure\n  found_row: reads(data)\n  missing: []\n  extra: [\"reads(data)\"]\n"
-            ),
-            "{detail}"
-        );
-    assert!(
-            detail.ends_with(
-                "\n  mechanical_fix: declare the row as `pure`, which covers every access the body makes and no other"
-            ),
-            "{detail}"
-        );
-}
-
-/// [TYPE-5] publishes the two sides it compared.
-#[test]
-fn a_type_mismatch_publishes_the_type_required_and_the_type_written() {
-    let detail = rejection(
-        "types.wf",
-        br#"fn main() -> status: std::process::ExitStatus pure {
-  let a = 1_u64;
-  let b = 2_u32;
-  let c = a <= b;
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-    );
-    assert!(detail.contains("[TYPE-5]"), "{detail}");
-    assert!(
-        detail.starts_with("types.wf:4:16: error[TYPE-5]: TypeMismatch\n"),
-        "{detail}"
-    );
-    assert!(
-        detail.ends_with("\n  expected: own u64\n  found: own u32"),
-        "{detail}"
-    );
-}
-
-/// A generic form written with no type arguments names both spellings that
-/// carry them.
-///
-/// A writer meeting this at `Ok(value: v)` sees a constructor name and no
-/// type anywhere, so naming the type spelling alone would not locate the
-/// repair.
-#[test]
-fn a_generic_form_without_type_arguments_names_both_spellings() {
-    let detail = rejection(
-        "result.wf",
-        br#"fn helper(value: u8) -> out: Result<u8, unit> pure {
-  return Ok(value: value);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-    );
-    assert!(detail.contains("[TYPE-5]"), "{detail}");
-    assert!(
-            detail.contains(
-                "\n  expected: Result with both type arguments written: as a type `Result<u64, IoError>`, and as a variant constructor `Ok<u64, IoError>(value: v)`\n  found: Result with no written type-argument list"
-            ),
-            "{detail}"
-        );
-    // And the spelling it names is accepted.
-    compile(
-        &[SourceInput::new(
-            "result-repaired.wf",
-            br#"fn helper(value: u8) -> out: Result<u8, unit> pure {
-  return Ok<u8, unit>(value: value);
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        )],
-        CompilerLimits::default(),
-    )
-    .expect("the constructor spelling TYPE-5 names must be accepted");
-}
-
-/// A reference is never a result, and the grammar says so at the result
-/// type.
-///
-/// Retired subject: [OWN-10]'s `InvalidBorrowLifetime` sentence, which
-/// named a region, the binder whose storage it outlived, and the
-/// `region 'r { .. }` repair. v0.60 has no regions, no region parameters
-/// and no lifetimes, so that rule, that sentence and that repair all left
-/// the language. The successor pinned here is [REF-3]'s own refusal,
-/// which the grammar reaches first: `type` has no reference production
-/// [GRAM-3], so a written reference result stops at the result type with
-/// the spelling the position does admit, including a qualified type's
-/// leading module alias or `pkg` [GRAM-3, MOD-3].
-#[test]
-fn a_reference_result_is_refused_at_the_result_type() {
-    let detail = rejection(
-        "reference-result.wf",
-        br#"fn caller(anchor: &u64) -> out: &u64 pure {
-  return anchor;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-    );
-    assert!(detail.contains("[GRAM-3]"), "{detail}");
-    assert!(
-            detail.contains(
-                r#"expected: ["IDENT", "TYPEID", "pkg", "std", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "unit"]"#
-            ),
-            "{detail}"
-        );
-    assert!(
-            detail.contains(
-                "reference-result.wf:1:33: error[GRAM-3]: UnexpectedToken\n  source: fn caller(anchor: &u64) -> out: &u64 pure {\n"
-            ),
-            "{detail}"
-        );
-}
-
-/// [FORM-2] quotes the line its offending bytes are in.
-///
-/// The coordinate is the trivia gap between two terminals, and a gap that
-/// carries a line break starts at the end of the line *before* the one the
-/// writer must edit: the verification writer was shown the enclosing item's
-/// header with a byte offset two lines further down.
-#[test]
-fn a_canonical_gap_quotes_the_line_its_offending_bytes_are_in() {
-    let detail = rejection(
-            "indent.wf",
-            b"fn helper(value: u64) -> out: u64 pure {\n  let a = value +wrap 1_u64;\n    let b = a +wrap 2_u64;\n  return b;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        );
-    assert!(detail.contains("[FORM-2]"), "{detail}");
-    assert!(
-            detail.starts_with("indent.wf:3:1: error[FORM-2]: NonCanonicalTrivia\n  source:     let b = a +wrap 2_u64;\n  marker: ^^^^\n"),
-            "{detail}"
-        );
-
-    // A gap that stays inside one line is unchanged: the reader is sent to
-    // the first byte of the gap, which is where the wrong bytes begin.
-    let inline = rejection(
-            "spacing.wf",
-            b"fn helper(value: u64) -> out: u64 pure {\n  let a = value +wrap 1_u64;\n  let b = a  +wrap 2_u64;\n  return b;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        );
-    assert!(
-            inline.starts_with(&format!(
-                "spacing.wf:3:12: error[FORM-2]: NonCanonicalTrivia\n  source:   let b = a  +wrap 2_u64;\n  marker: {}^^\n",
-                " ".repeat(11)
-            )),
-            "{inline}"
-        );
 }
 
 /// [MOD-10] the standard library's module table the compiler carries is
