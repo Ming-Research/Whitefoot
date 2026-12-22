@@ -151,6 +151,19 @@ def twoTakes : Probe where
       nd [retStatus 0] []] }] }
   wrong := [crossed (u 7) (u 8), writes 1 (u 8), writes 3 (u 7)]
 
+/-- A take from `v`, which the same node then assigns, so no shape the step
+leaves shows a wrong length. -/
+def takenThenAssigned : Probe where
+  name := "a take from a window the node then assigns"
+  low := { prog := [{
+    locals := [("v", "Slots<u64>", .own), ("y", "u64", .own)],
+    nodes := [
+      nd [.init "v" (.leaf (lit (full [u 7, u 8])))] [1],
+      nd [.pop (B "v") "y", .assign (B "v") (.leaf (lit (full [u 9]))), .scopeExit []] [2],
+      nd [.scopeExit [["v", "y"]]] [3],
+      nd [retStatus 0] []] }] }
+  wrong := [writes 0 (u 2)]
+
 /-- Two boxes displaced from one binding in one node, each kept in a
 temporary of its own. -/
 def displacedTwice : Probe where
@@ -306,8 +319,8 @@ def readsState : Probe where
       nd [retStatus 0] []] }] }
 
 def writers : List Probe :=
-  [oneSlotTwice, exchangedTwice, exchangedFields, exchangedState, twoTakes, displacedTwice, displacedInRing,
-    boundAndCovered, selectedField, boxesChangedOver false, boxesChangedOver true]
+  [oneSlotTwice, exchangedTwice, exchangedFields, exchangedState, twoTakes, takenThenAssigned, displacedTwice,
+    displacedInRing, boundAndCovered, selectedField, boxesChangedOver false, boxesChangedOver true]
 
 def readers : List Probe := [readsConstant, readsPayload, readsSelected, readsState]
 
