@@ -1081,6 +1081,20 @@ class Tests(unittest.TestCase):
                     self.assertEqual(list(csv.reader(handle)), [
                         ["command", "step", "unit", column],
                         ["tests", "fast/test-build", "--lib --test=corpus", value]])
+            # A selection of one program is one flag, which the step must hand over as the unit's
+            # value: the library, a binary, and the corpus test each take that form.
+            for unit in ("--lib", "--bin=whitefootc", "--test=corpus"):
+                with self.subTest(unit=unit):
+                    done = execute(publisher, root, RUNNER_TEMP=directory, BUILD_BUDGET_RECORD=record,
+                                   FAST_JUNIT=os.path.join(root, ".github", "junit.py"), STAGE="success",
+                                   UNIT=unit, GITHUB_OUTPUT=outputs, RUNNER_ENVIRONMENT="")
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    for kind, column, value in (("seconds", "seconds", "93.500"), ("budgets", "budget", "305")):
+                        path = os.path.join(directory, "junit", "tests", f"tests.{kind}.csv")
+                        with open(path, encoding="utf-8") as handle:
+                            self.assertEqual(list(csv.reader(handle)), [
+                                ["command", "step", "unit", column],
+                                ["tests", "fast/test-build", unit, value]])
 
     def test_fast_static_and_runtime_upload_their_stage_times_with_junit(self):
         # The engine reads the seconds of a fast check's stages from the CSV files its job
