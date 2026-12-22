@@ -223,11 +223,15 @@ read premise of `DerivesSound`.
 - **Conditions at the fork.** `stateForms` uses the fork's unconditional
   facts other than join bounds and its carried forms, as STATE-4 says: a
   state form comes from a comparison that a fact states under no route, no
-  "when G:" and no condition that depends on a join. A guarded fact cannot
+  "when G:" and no condition that depends on a join. STATE-4 defines which
+  comparisons a relation states: its own, those of a conjunction's members,
+  and the opposites of those its negation is over, at any depth
+  (`Rel.asBounds`). A guarded fact cannot
   justify an unconditional margin (`ConditionalFact`): with state forms from
   guarded facts too, that section and `UntakenRange` fail (run 51001150535)
   and `lake exe runs` reports a false bound at arrivals of `joinProbe` (run
-  51041078591). The checker makes the same distinction in
+  51041078591). The checker makes the same distinction (`stated`) and reads
+  the same comparisons (`comparisons`) in
   `compiler/src/semantic/kernel/derive/join.rs`. An arm comparison can
   still mention a value made on another path (`ArmOverUntaken`).
 - **Facts name values.** STATE-3 keeps facts through writes.
@@ -607,11 +611,10 @@ holds of every state and step the transfers make.
     these properties.
 12. **Only unconditional fork facts give state forms** (`StateJoin.lean`).
     `ConditionalFact` and `UntakenRange` exercise STATE-4's condition on a
-    state form's source. A fact that is a conjunction gives a form for each
-    comparison of its members (`Rel.asBounds`), and a disjunction gives
-    none. `ConjoinedFact` checks both, and the form is lost without that
-    case ([run 51054442319](https://github.com/Ming-Research/Whitefoot/actions/runs/51054442319)
-    on `8779440b6`). `UnreadForm` uses an arm comparison in one input to test
+    state form's source. `CombinedFact` checks which comparisons a
+    combination gives (`Rel.asBounds`): a nested conjunction, a branch's
+    false edge and a denied disjunction give theirs, and a disjunction and a
+    denied conjunction give none. `UnreadForm` uses an arm comparison in one input to test
     `sup_holds` independently of the fork filter.
 13. **Reads reach values** (`State.lean`, `StateSources.lean`,
     `StateCode.lean`, `StateStatements.lean`). OWN-17 and REF-2 supply the

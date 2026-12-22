@@ -81,26 +81,48 @@ def Term.lin (σ : RelSetting) : Term → Option Lin
     | _, _ => none
   | t => some { terms := [(t, 1)] }
 
+/-- The opposite of a comparison, which holds where it does not. -/
+def Cmp.opposite : Cmp → Cmp
+  | .eq => .ne
+  | .ne => .eq
+  | .lt => .ge
+  | .ge => .lt
+  | .gt => .le
+  | .le => .gt
+
 /-- A comparison written over the integers as bounds `e <= 0` [DER-1]: `a < b`
 as `a - b + 1 <= 0`, `a <= b` as `a - b <= 0`, `a > b` and `a >= b` the
-other way, and `a == b` as both; a disequality is no bound. A conjunction
-states each comparison its members state [REL-1]; a comparison under another
-truth row is not stated. -/
-def Rel.asBounds (σ : RelSetting) : Rel → List Lin
-  | .cmp op a b =>
-    match Term.lin σ a, Term.lin σ b with
-    | some x, some y =>
-      let d := x.plus (Lin.scale (-1) y)
-      match op with
-      | .le => [d]
-      | .lt => [{ d with k := d.k + 1 }]
-      | .ge => [Lin.scale (-1) d]
-      | .gt => [{ Lin.scale (-1) d with k := (Lin.scale (-1) d).k + 1 }]
-      | .eq => [d, Lin.scale (-1) d]
-      | .ne => []
-    | _, _ => []
-  | .truth2 .band a b => a.asBounds σ ++ b.asBounds σ
-  | _ => []
+other way, and `a == b` as both; a disequality is no bound. -/
+def Cmp.asBounds (σ : RelSetting) (op : Cmp) (a b : Term) : List Lin :=
+  match Term.lin σ a, Term.lin σ b with
+  | some x, some y =>
+    let d := x.plus (Lin.scale (-1) y)
+    match op with
+    | .le => [d]
+    | .lt => [{ d with k := d.k + 1 }]
+    | .ge => [Lin.scale (-1) d]
+    | .gt => [{ Lin.scale (-1) d with k := (Lin.scale (-1) d).k + 1 }]
+    | .eq => [d, Lin.scale (-1) d]
+    | .ne => []
+  | _, _ => []
+
+-- spec STATE-4 a04921a51d519b9a
+/-- The comparisons a relation states, or those it denies where the flag is
+false, as bounds. A comparison states itself and denies its opposite; a
+conjunction states what a member states; a disjunction denies what a member
+denies; and a negation states what the relation it negates denies and denies
+what that states. No other combination states or denies a comparison. -/
+def Rel.boundsWhere (σ : RelSetting) : Bool → Rel → List Lin
+  | true, .cmp op a b => op.asBounds σ a b
+  | false, .cmp op a b => op.opposite.asBounds σ a b
+  | true, .truth2 .band a b => a.boundsWhere σ true ++ b.boundsWhere σ true
+  | false, .truth2 .bor a b => a.boundsWhere σ false ++ b.boundsWhere σ false
+  | holds, .truth1 .bnot a => a.boundsWhere σ (!holds)
+  | _, _ => []
+
+/-- The comparisons a relation states [STATE-4], as bounds `e <= 0`. -/
+def Rel.asBounds (σ : RelSetting) (r : Rel) : List Lin :=
+  r.boundsWhere σ true
 
 /-- The values and the facts connected to a set of values: a value is
 connected when it is one of them or a value that a connected fact of `facts`
@@ -204,7 +226,7 @@ def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
 
 end State
 
--- spec STATE-4 725be36c1ddc9547
+-- spec STATE-4 f15e60574af8aa40
 /-- The state forms: each comparison (`Rel.asBounds`) that a fact of the
 state at the fork, other than a join's bound, states under no condition and
 no route (`Fact.plain`), and each form carried by a join that dominates

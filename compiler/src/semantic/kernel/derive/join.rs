@@ -9,9 +9,9 @@
 //!
 //! The candidate forms:
 //! - A state form is a comparison that a fact at the fork other than a
-//!   join's bound states, by itself or in a conjunction, under no route, no
-//!   "when G:" and no condition that depends on a join, or a form a join that
-//!   dominates the fork carries, naming the x0 of a bounded place with the
+//!   join's bound states ([`comparisons`]), under no route, no "when G:" and
+//!   no condition that depends on a join, or a form a join that dominates the
+//!   fork carries, naming the x0 of a bounded place with the
 //!   coefficient 1 or -1, with the joined value in its place.
 //! - The transition forms are v - x0 and x0 - v, and v - E and E - v for each
 //!   input whose value E is affine over values at the fork and names x0.
@@ -656,39 +656,43 @@ fn exists_everywhere(state: &State<'_>, value: ValueId) -> bool {
     }
 }
 
-/// The bound comparisons a relation states with no case, each `terms <=
-/// -constant` as its terms and constant: a bound once, an equality as its two
-/// directions.
-fn comparisons(relation: &Relation<ValueId>) -> Vec<(Vec<(ValueId, Num)>, Num)> {
-    let mut out = Vec::new();
-    let atoms = match relation {
-        Relation::And(parts) => parts.iter().collect::<Vec<_>>(),
-        other => vec![other],
-    };
-    for atom in atoms {
-        let Relation::Atom(Atom::Compare(atom)) = atom else {
-            continue;
-        };
-        let terms = atom
-            .terms()
-            .iter()
-            .map(|(value, coefficient)| (*value, Num::from(*coefficient)))
-            .collect::<Vec<_>>();
-        let constant = Num::from(atom.constant());
-        match atom.op() {
-            CompareOp::Le => out.push((terms, constant)),
-            CompareOp::Eq => {
-                let negated = terms
-                    .iter()
-                    .map(|(value, coefficient)| (*value, coefficient.neg()))
-                    .collect();
-                out.push((negated, constant.neg()));
-                out.push((terms, constant));
+/// The comparisons other than disequalities that `relation` states, or that
+/// it denies where `holds` is false [STATE-4], each `terms + constant <= 0`
+/// as its terms and constant: a bound once, an equality as its two
+/// directions. A conjunction states what a member states, a disjunction
+/// denies what a member denies, and a negation exchanges the two.
+fn comparisons(relation: &Relation<ValueId>, holds: bool, out: &mut Vec<(Vec<(ValueId, Num)>, Num)>) {
+    let atom = match (relation, holds) {
+        (Relation::Not(inner), _) => return comparisons(inner, !holds, out),
+        (Relation::And(parts), true) | (Relation::Or(parts), false) => {
+            for part in parts {
+                comparisons(part, holds, out);
             }
-            CompareOp::Ne => {}
+            return;
         }
+        (Relation::Atom(Atom::Compare(atom)), _) => atom,
+        _ => return,
+    };
+    let terms = atom
+        .terms()
+        .iter()
+        .map(|(value, coefficient)| (*value, Num::from(*coefficient)))
+        .collect::<Vec<_>>();
+    let constant = Num::from(atom.constant());
+    let negated = terms
+        .iter()
+        .map(|(value, coefficient)| (*value, coefficient.neg()))
+        .collect::<Vec<_>>();
+    match (atom.op(), holds) {
+        (CompareOp::Le, true) => out.push((terms, constant)),
+        // Not e <= 0 is -e + 1 <= 0 over the integers.
+        (CompareOp::Le, false) => out.push((negated, constant.neg().plus(&Num::ONE))),
+        (CompareOp::Eq, true) | (CompareOp::Ne, false) => {
+            out.push((negated, constant.neg()));
+            out.push((terms, constant));
+        }
+        (CompareOp::Ne, true) | (CompareOp::Eq, false) => {}
     }
-    out
 }
 
 /// The comparisons other than disequalities a fact states, each
@@ -697,7 +701,11 @@ fn comparisons(relation: &Relation<ValueId>) -> Vec<(Vec<(ValueId, Num)>, Num)> 
 /// sides [STATE-2].
 fn stated(fact: &Fact) -> Vec<(Vec<(ValueId, Num)>, Num)> {
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } => comparisons(relation),
+        Fact::Relation(relation) | Fact::Bound { relation } => {
+            let mut out = Vec::new();
+            comparisons(relation, true, &mut out);
+            out
+        }
         Fact::Selection {
             value,
             selected: Selected::Integer(literal),
