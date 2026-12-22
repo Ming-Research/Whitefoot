@@ -250,6 +250,7 @@ import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.ReplayAdvance
 import Whitefoot.ConcurrencyProof.SoloHeld
 import Whitefoot.ConcurrencyProof.ReplayCleanup
+import Whitefoot.ConcurrencyProof.ReplayRelease
 import Whitefoot.ConcurrencyProof.ReplayChildWrites
 import Whitefoot.ConcurrencyProof.ReplayStorage
 import Whitefoot.ConcurrencyProof.JoinReplay
