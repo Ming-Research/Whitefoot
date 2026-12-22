@@ -27,7 +27,6 @@ use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrStep, IrValueId,
 };
 use crate::semantic::entailment::integer_value;
-use crate::semantic::kernel::invariant::boundary::entry_index;
 use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Read, Relation, Root, Version};
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::kernel::state::values::{Node, ValueId};
@@ -374,11 +373,20 @@ pub(crate) fn name_reads(
     Ok(())
 }
 
-/// The point where the body is entered, after the written requirements,
-/// which write nothing: the state a requirement of the function reads.
+/// The point where the body is entered, once every parameter has its entry
+/// content: the state a requirement of the function reads.
 pub(crate) fn entry_point(state: &State<'_>) -> Option<Point> {
     let block = *state.order().first()?;
-    let index = entry_index(state.form().blocks.get(block)?);
+    let index = state
+        .form()
+        .blocks
+        .get(block)?
+        .instructions
+        .iter()
+        .rposition(|instruction| {
+            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { .. }))
+        })
+        .map_or(0, |last| last + 1);
     Some(Point { block: IrBlockId::from_index(block)?, index })
 }
 
