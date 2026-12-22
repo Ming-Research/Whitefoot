@@ -11,6 +11,7 @@ use crate::semantic::kernel::sources::derivation::One;
 use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, path_text};
 use crate::semantic::kernel::sources::{CarriedAt, Goal, Sources};
 use crate::semantic::kernel::state::values::Step;
+use crate::semantic::model::{CheckedExpression, CheckedStatement};
 
 /// A struct of two `Leaf`s and one whose type declares two invariants, each
 /// handed to a call.
@@ -19,6 +20,18 @@ const PARTS: &str = "struct Twin {\n  left: Leaf;\n  right: Leaf;\n}\n\nstruct C
 /// A function that writes a part of a reference and leaves by two returns,
 /// with a result whose part carries the same invariant.
 const TWO_EXITS: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn swap_out(cell: &Held, early: Bool) -> old: Held writes(cell) {\n  let old = cell^;\n  if early {\n    return old;\n  }\n  set cell^.leaf.v = 0_u64;\n  return old;\n}\n";
+
+/// A formation of a struct that declares an invariant over a part whose type
+/// declares one.
+const BUILD: &str = "fn build(leaf: Leaf) -> made: Mid pure {\n  let made = Mid(pad: 1_u64, leaf: leaf);\n  return made;\n}\n";
+
+/// An atomic statement whose second target's state alone declares
+/// invariants, its block left by a return and at its end.
+const SETTLE: &str = "fn settle(first: Shared<u64>, capped: Shared<Capped>, early: Bool) -> r: u64 pure waits {\n  atomic a = &first, c = &capped {\n    set c^.a = 0_u64;\n    if early {\n      return 0_u64;\n    }\n    set a^ = 1_u64;\n  }\n  return 0_u64;\n}\n";
+
+/// A function that breaks a part's invariant, leaves by a propagation and,
+/// once it has mended the part, by a return.
+const MEND_PART: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn mend(held: &Held, outcome: Result<u8, unit>) -> result: Result<u8, unit> writes(held.leaf.v) {\n  set held^.leaf.v = 99_u64;\n  let inner = propagate outcome;\n  set held^.leaf.v = 0_u64;\n  return Ok<u8, unit>(value: inner);\n}\n";
 
 fn drafts(sources: &Sources) -> Vec<&CarriedAt> {
     sources.draft_only.iter().filter_map(|goal| goal.carried.as_ref()).collect()
@@ -152,6 +165,99 @@ fn an_exits_carried_obligation_has_one_key_and_an_answer_for_each_return() {
         open.len() == 2 && open.iter().all(|carried| carried.exit.as_ref() == Some(&exits[2])),
         "the open goals name the second return: {open:?}"
     );
+}
+
+/// [DIAG-2, ERR-3] a propagation leaves the function as a return does: the
+/// part's invariant, which no record owes, has one key at both exits, and the
+/// goal that is open names the propagation.
+#[test]
+fn an_exits_carried_obligation_names_the_propagation_it_is_open_at() {
+    let items = format!("{LEAVES}{MEND_PART}");
+    with_sources_of(&items, "mend", &mut One::new(Shortcuts::On), |kept, _, sources| {
+        let body = kept.function.body.as_ref().expect("a body");
+        let leaves = |wanted: fn(&CheckedStatement) -> bool| {
+            body.iter().find(|statement| wanted(statement)).expect("the statement").statement_path()
+        };
+        let propagation = leaves(|statement| matches!(statement, CheckedStatement::PropagateLet { .. }));
+        let returned = leaves(|statement| matches!(statement, CheckedStatement::Return { .. }));
+        let found = drafts(sources);
+        let node = path_text(&kept.function.parameters[0].node_path);
+        for carried in &found {
+            let key = &carried.key;
+            assert_eq!((&key.node, key.role.as_str(), key.n), (&node, "carried-ensures:parameter:0:f0", 0));
+        }
+        let mut exits = found.iter().map(|carried| carried.exit.as_ref().map(path_text)).collect::<Vec<_>>();
+        exits.sort();
+        let mut expected = vec![Some(path_text(propagation)), Some(path_text(returned))];
+        expected.sort();
+        assert_eq!(exits, expected, "one answer for each exit");
+        let open = open(sources).iter().map(|carried| carried.exit.as_ref()).collect::<Vec<_>>();
+        assert_eq!(open, [Some(propagation)], "the part is broken at the propagation alone");
+    });
+}
+
+/// [DIAG-2, REL-3] a formation's obligations are the forming construct's: the
+/// record of the struct's own invariant has the empty path, and the goal of
+/// its part's, which no record owes, the part's.
+#[test]
+fn a_formations_carried_obligations_are_the_constructs() {
+    let items = format!("{LEAVES}{BUILD}");
+    with_sources_of(&items, "build", &mut Scripted::all(Outcome::Proved), |kept, _, sources| {
+        let construct = kept
+            .function
+            .body
+            .iter()
+            .flatten()
+            .find_map(|statement| match statement {
+                CheckedStatement::Let { value: CheckedExpression::ConstructStruct { carrier, .. }, .. } => Some(carrier),
+                _ => None,
+            })
+            .expect("a formation");
+        let spelled = |key: &ObligationKey| (key.node.clone(), key.role.clone(), key.n);
+        let recorded = records_of(kept, RecordKind::Construction)
+            .into_iter()
+            .map(|record| spelled(&sources.keys[record as usize]))
+            .collect::<Vec<_>>();
+        let node = path_text(construct);
+        assert_eq!(recorded, [(node.clone(), "carried-formation:-".to_owned(), 0)]);
+        let drafted = drafts(sources)
+            .into_iter()
+            .filter(|carried| carried.exit.is_none())
+            .map(|carried| spelled(&carried.key))
+            .collect::<Vec<_>>();
+        assert_eq!(drafted, [(node, "carried-formation:f1".to_owned(), 0)]);
+    });
+}
+
+/// [DIAG-2, SHARE-2] what an atomic statement owes at each edge that leaves
+/// its block is the statement's: each invariant of its second target's state
+/// has one key on the records of both edges.
+#[test]
+fn an_atomic_statements_carried_obligation_has_one_key_at_every_leaving_edge() {
+    let items = format!("{LEAVES}{PARTS}{SETTLE}");
+    with_sources_of(&items, "settle", &mut Scripted::all(Outcome::Proved), |kept, _, sources| {
+        let statement = kept
+            .function
+            .body
+            .iter()
+            .flatten()
+            .find(|statement| matches!(statement, CheckedStatement::Atomic { .. }))
+            .expect("an atomic statement")
+            .statement_path();
+        let records = records_of(kept, RecordKind::AtomicExit);
+        let sites = records.iter().map(|record| &kept.function.obligations[*record as usize].site).collect::<Vec<_>>();
+        assert!(
+            sites.len() == 4 && sites[0] == sites[1] && sites[1] != statement && sites[2..] == [statement, statement],
+            "two invariants at the return, then at the block's end: {sites:?}"
+        );
+        let keys = records
+            .iter()
+            .map(|record| &sources.keys[*record as usize])
+            .map(|key| (key.node.clone(), key.role.clone(), key.n))
+            .collect::<Vec<_>>();
+        let key = |n: u32| (path_text(statement), "carried-atomic:1:-".to_owned(), n);
+        assert_eq!(keys, [key(0), key(1), key(0), key(1)]);
+    });
 }
 
 /// [DIAG-2, FN-9] a read a postcondition forms is owed at each return that
