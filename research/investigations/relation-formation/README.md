@@ -50,7 +50,7 @@ and value equality.
 At commit `8635dddca`, the test passed
 ([run 47663591880](https://github.com/Ming-Research/Whitefoot/actions/runs/47663591880)).
 341,492 relations were formed by both formations, no relation formed
-otherwise under another site's environment, and exactly the two expected
+otherwise under another site's environment, and exactly the three expected
 limits stopped.
 
 The lists below come from side commit `98cd8b322`, which is `8635dddca` with
@@ -133,17 +133,20 @@ type7-neg-range-referent-range-move.wf	Requires range clause	old Refused("TYPE-7
 
 ### New formation stopped at a compiler limit where the active checker refused: 0
 
-### Active checker formed, new formation stopped at a compiler limit: 2
+### Active checker formed, new formation stopped at a compiler limit: 3
 
-These are the two stops the test expects by case, spelling and limit; one
-more or one fewer fails it.
+These are the three stops the test expected at that commit by case, spelling
+and limit; one more or one fewer fails it. Since #1653 removed the `i128`
+limit, the first forms its relation and the test expects the other two.
 
 ```
+ent4-pos-offset-mathematical-minimum.wf	Requires	old Formed	new unsupported BeyondI128	x != offset_limit_low * offset_limit_high + offset_limit_low * offset_limit_high + offset_limit_low + offset_limit_low
 range3-neg-aggregate-atom-ceiling.wf	Requires range clause	old Formed	new unsupported EqualityParts	forall same(k in 0_u64..targets^.len): targets^[k] == value
 range3-pos-vacuous-aggregate-expansion.wf	Requires range clause	old Formed	new unsupported EqualityParts	forall same(k in 0_u64..0_u64): targets^[k] == value
 ```
 
-The two compare values of
+The first folds to `x + 2^127 != 0`, whose constant lies outside `i128`. The
+other two compare values of
 `Array<u32, 1000000000>` and of `Array<u8, 4097>`, which expand into more than
 4,096 parts; the second is accepted today because its range is empty.
 
@@ -162,7 +165,7 @@ these cases, so a line is a reading and not a measured line.
 | `rel1-pos-range-clause-bool-disequality` | Requires range clause | refused at RANGE-1 | `NoSiteAdmits` (note 6) | both refused, as `range1-neg-equality-bool-disequality`; REL-1 admits the shape, so the case is a ready line that waits for the formation |
 
 No row of "Active checker formed, new formation stopped at a compiler limit" is added: the four shapes the active
-checker forms and the new formation refuses are the two of that list and the range clause of note 6, which the
+checker forms and the new formation refuses are the three of that list and the range clause of note 6, which the
 active checker refuses too.
 
 ## Rejections under the draft's rules (item 479)
