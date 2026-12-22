@@ -516,9 +516,7 @@ theorem alternativeStep_name (st : State σ) (x ref : String) (entryVers : Strin
   obtain ⟨s, m⟩ := acc
   unfold alternativeStep
   dsimp only
-  split
-  · rfl
-  · cases atEntry <;> rfl
+  repeat' (first | rfl | split)
 
 theorem alternativeLength_name (x ref : String) (ts : List RefTarget) (isRange : Bool) (r : State σ × ReadMap) :
     (alternativeLength x ref ts isRange r).2.name = r.2.name := by
@@ -641,7 +639,7 @@ theorem nameStep_inv (hl : StateLaws σ) {st0 : State σ} (entryVers : String �
         cases ht : st1.rootVer t.root with
         | none => exact ⟨h1, n1⟩
         | some tv =>
-          have h2 := mapSelections_step hl h1 (singleTarget_ok w1 hs) href
+          have h2 := mapSelections_step hl h1 (x := x) (singleTarget_ok w1 hs) href
             ((entryVers t.root).map fun ev => (ev, versionReadName ev t.path)) (versionReadName tv t.path) true
             fun ha => by cases ha
           exact ⟨h2.1, n1.step h2.2 (mapSelections_name st1 _ x ref t _ _ true)⟩
