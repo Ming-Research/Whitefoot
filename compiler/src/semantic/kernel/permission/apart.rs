@@ -401,7 +401,7 @@ fn carries_invariant(program: &Program<'_>, ty: CheckedType, seen: &mut HashSet<
                     .iter()
                     .flat_map(|variant| &variant.fields)
                     .any(|field| carries_invariant(program, field.ty, seen)),
-                CheckedNominalKind::Box { referent, .. } => carries_invariant(program, *referent, seen),
+                CheckedNominalKind::Box { content, .. } => carries_invariant(program, content.read(), seen),
                 CheckedNominalKind::Shared { state, .. } => carries_invariant(program, *state, seen),
                 CheckedNominalKind::Opaque => false,
             }

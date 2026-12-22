@@ -748,7 +748,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .iter()
                 .any(|entry| entry != path && Checker::effect_path_covers(entry, path));
             if !covered {
-                suggested.add_write(path.clone());
+                suggested.add_declared_write(path.clone());
             }
         }
         for path in &exhibited.reads {
@@ -2901,10 +2901,10 @@ impl<'unit> TypeContext<'unit> {
         let CheckedType::Nominal(nominal) = ty else {
             return Ok(false);
         };
-        let CheckedNominalKind::Box { referent, .. } = self.nominal(nominal)?.kind else {
+        let CheckedNominalKind::Box { content, .. } = self.nominal(nominal)?.kind else {
             return Ok(false);
         };
-        self.satisfies_referent_requirement(referent, required)
+        self.satisfies_referent_requirement(content.read(), required)
     }
     pub(super) fn satisfies_referent_requirement(
         &self,

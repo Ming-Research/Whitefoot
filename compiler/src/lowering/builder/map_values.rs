@@ -36,8 +36,8 @@ pub(super) fn refuse_map_values(
                 .flat_map(|variant| &variant.fields)
                 .any(|field| holds_map(data, field.ty))
                 .then_some("a map in the payload of an enum variant"),
-            CheckedNominalKind::Box { referent, .. } => {
-                holds_map(data, *referent).then_some("a map in a Box or a Frozen value")
+            CheckedNominalKind::Box { content, .. } => {
+                holds_map(data, content.read()).then_some("a map in a Box or a Frozen value")
             }
             CheckedNominalKind::Shared {
                 state,

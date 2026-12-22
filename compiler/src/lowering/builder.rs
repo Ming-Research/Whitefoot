@@ -609,11 +609,9 @@ fn lower_nominals(
                         })
                         .collect::<Result<Vec<_>, LoweringFailure>>()?,
                 },
-                CheckedNominalKind::Box {
-                    referent, release, ..
-                } => IrNominalKind::Box {
-                    referent: lower_type(erasure, *referent)?,
-                    release: lower_release_class(*release),
+                CheckedNominalKind::Box { content, .. } => IrNominalKind::Box {
+                    referent: lower_type(erasure, content.read())?,
+                    release: lower_release_class(content.release()),
                 },
                 CheckedNominalKind::Shared { state, shape } => IrNominalKind::Shared {
                     state: lower_type(erasure, *state)?,

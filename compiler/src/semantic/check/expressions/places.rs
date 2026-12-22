@@ -19,12 +19,14 @@ use crate::{
 
 use super::super::super::model::{
     CheckedContainerRoot, CheckedExpression, CheckedMeasure, CheckedMode, CheckedNominalKind,
-    CheckedOwnedTakeCleanup, CheckedPlaceStep, CheckedType, IntegerType, NominalId,
+    CheckedOwnedTakeCleanup, CheckedPlaceStep, CheckedType, ExclusiveContent,
+    IntegerType, NominalId,
 };
 use super::super::super::places::{
     CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace, WindowPart,
 };
 use super::super::references::{OWN1_ROOTED_CONSUME, ReferenceSelection, WIN3_NO_TAKE};
+use super::super::write_admission::WriteAdmission;
 
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
 use super::{PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
@@ -853,11 +855,13 @@ impl<'unit> Checker<'_, 'unit> {
                 if !place.range_referent
                     && self.types.declarations.tree.is_prelude_node(suffix)?
                     && let CheckedType::Nominal(nominal) = place.ty
-                    && let CheckedNominalKind::Box { referent, .. } =
+                    && let CheckedNominalKind::Box { content, .. } =
                         self.types.nominal(nominal)?.kind
                     && super::super::expressions::flat_storage::measured_kind_of(place.ty).is_none()
-                    && super::super::expressions::flat_storage::measured_kind_of(referent).is_some()
+                    && super::super::expressions::flat_storage::measured_kind_of(content.read())
+                        .is_some()
                 {
+                    let referent = content.read();
                     place.expression = CheckedExpression::BoxDeref {
                         carrier: self.types.declarations.tree.path(carrier)?.clone(),
                         nominal,
@@ -1239,9 +1243,9 @@ impl<'unit> TypeContext<'unit> {
             return Ok(None);
         };
         Ok(match &self.nominal(nominal)?.kind {
-            CheckedNominalKind::Box { referent, .. } => Some(PlaceMember::BoxContent {
+            CheckedNominalKind::Box { content, .. } => Some(PlaceMember::BoxContent {
                 nominal,
-                ty: *referent,
+                ty: content.read(),
             }),
             CheckedNominalKind::Struct { fields } => fields
                 .iter()
@@ -1442,10 +1446,7 @@ impl<'unit> TypeContext<'unit> {
                     checked.push(CheckedPlaceStep::Field(field));
                 }
                 (PlaceStep::Deref, CheckedType::Nominal(id)) => {
-                    let CheckedNominalKind::Box { referent, .. } = self.nominal(id)?.kind else {
-                        return Err(SemanticCompilerFailure::InvalidResolution.into());
-                    };
-                    ty = referent;
+                    ty = self.exclusive_content(id)?.referent();
                     checked.push(CheckedPlaceStep::BoxReferent(id));
                 }
                 (PlaceStep::Payload { variant, field }, CheckedType::Nominal(id)) => {
@@ -1464,6 +1465,21 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(checked)
     }
+
+    /// The content of the cell `id` for a move out of it. A move that crosses a
+    /// frozen value is refused before its path is formed
+    /// ([`Checker::reject_frozen_consume`] and, for a payload or cell path, the
+    /// owned take), so one that arrives here is a missing judgment and stops
+    /// the check.
+    fn exclusive_content(&self, id: NominalId) -> Result<ExclusiveContent, CheckStop> {
+        let CheckedNominalKind::Box { content, .. } = self.nominal(id)?.kind else {
+            return Err(SemanticCompilerFailure::InvalidResolution.into());
+        };
+        content
+            .exclusive()
+            .ok_or_else(|| SemanticCompilerFailure::InvalidResolution.into())
+    }
+
     /// The payload field types of one variant of the enum `id`.
     fn payload_types(&self, id: NominalId, variant: u32) -> Result<Vec<CheckedType>, CheckStop> {
         let CheckedNominalKind::Enum { variants } = &self.nominal(id)?.kind else {
@@ -1805,16 +1821,21 @@ impl<'unit> TypeContext<'unit> {
                 (CheckedType::Nominal(id), CheckedPlaceStep::BoxReferent(step_id))
                     if id == *step_id =>
                 {
-                    let CheckedNominalKind::Box { referent, .. } = checker.nominal(id)?.kind else {
-                        return Err(SemanticCompilerFailure::InvalidResolution.into());
-                    };
+                    let content = checker.exclusive_content(id)?;
                     path.push(CheckedPlaceStep::BoxReferent(id));
-                    walk(checker, check_context, referent, &selected[1..], path, out)?;
+                    walk(
+                        checker,
+                        check_context,
+                        content.referent(),
+                        &selected[1..],
+                        path,
+                        out,
+                    )?;
                     path.pop();
                     out.push(CheckedOwnedTakeCleanup::BoxShell {
                         path: path.clone(),
                         nominal: id,
-                        referent,
+                        content,
                     });
                 }
                 _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
@@ -1874,17 +1895,18 @@ impl<'unit> TypeContext<'unit> {
     /// aliases, reborrows and reference-root projections [REF-1]. Walking
     /// that path, rather than the immediate argument syntax, therefore keeps
     /// the readonly provenance that the reference spelling itself no longer
-    /// exposes.
+    /// exposes. The result admits each of those paths.
     pub(in crate::semantic::check) fn check_written_reference_argument(
         &self,
         check_context: &CheckContext<'_>,
         atom: NodeId,
         argument: &TypedExpression,
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
+    ) -> Result<Vec<WriteAdmission>, CheckStop> {
         let Some(reference) = &argument.reference else {
-            return Ok(());
+            return Ok(Vec::new());
         };
+        let mut admissions = Vec::with_capacity(reference.paths.len());
         for path in &reference.paths {
             let immutable = match path.root {
                 PlaceRoot::Constant(id) => {
@@ -1911,56 +1933,9 @@ impl<'unit> TypeContext<'unit> {
                     },
                 );
             }
-            self.reject_readonly_resolved_write(check_context, atom, path, bindings)?;
+            admissions.push(self.admit_write(check_context, atom, path, bindings)?);
         }
-        Ok(())
-    }
-    /// Read authority belongs to the resolved atomic root, not an alias's type.
-    pub(in crate::semantic::check) fn reject_shared_read_write(
-        &self,
-        target: NodeId,
-        path: &ResolvedPlace,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
-        if bindings
-            .values()
-            .any(|local| local.read_only_state && path.root == PlaceRoot::Binding(local.binding))
-        {
-            return self.declarations.issue_node(
-                SemanticRule::Share2,
-                target,
-                SemanticIssueKind::ReadonlyWriteTarget {
-                    spelling: "SharedRead state".to_owned(),
-                    mechanical_fix: "read this state without writing or consuming it; to update an ordinary shared object, use a target of a mutable Shared handle if one is available; fire cancellation through cancel_fire outside the atomic statement",
-                },
-            );
-        }
-        Ok(())
-    }
-    /// [TYPE-2] applies the readonly provenance carried by one resolved path
-    /// to either a direct write through a reference or a written-reference
-    /// call argument.
-    pub(in crate::semantic::check) fn reject_readonly_resolved_write(
-        &self,
-        check_context: &CheckContext<'_>,
-        target: NodeId,
-        path: &ResolvedPlace,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
-        self.reject_shared_read_write(target, path, bindings)?;
-        let Some(spelling) =
-            self.readonly_member_on_resolved_path(check_context, path, bindings)?
-        else {
-            return Ok(());
-        };
-        self.declarations.issue_node(
-            SemanticRule::Type2,
-            target,
-            SemanticIssueKind::ReadonlyWriteTarget {
-                spelling,
-                mechanical_fix: Checker::READONLY_WRITE_TARGET_FIX,
-            },
-        )
+        Ok(admissions)
     }
     /// [TYPE-2, REF-1] the first readonly declaration member crossed by one resolved origin
     /// path. Every reference alias retains this path, while its referent type
@@ -2151,14 +2126,14 @@ impl<'unit> TypeContext<'unit> {
                     let CheckedType::Nominal(nominal) = current else {
                         return Err(SemanticCompilerFailure::InvalidResolution.into());
                     };
-                    let CheckedNominalKind::Box { referent, .. } = self.nominal(nominal)?.kind
+                    let CheckedNominalKind::Box { content, .. } = self.nominal(nominal)?.kind
                     else {
                         return Err(SemanticCompilerFailure::InvalidResolution.into());
                     };
-                    if self.is_frozen_type(current)? {
+                    if content.is_frozen() {
                         return Ok(Some("Frozen.inner".to_owned()));
                     }
-                    ty = PathType::Value(referent);
+                    ty = PathType::Value(content.read());
                 }
                 PlaceStep::Payload { variant, field } => {
                     let PathType::Value(current) = ty else {

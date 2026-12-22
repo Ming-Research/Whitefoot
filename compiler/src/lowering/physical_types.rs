@@ -94,7 +94,7 @@ impl ReachedTypes {
                                 .flat_map(|variant| &variant.fields)
                                 .map(|field| field.ty),
                         ),
-                        CheckedNominalKind::Box { referent, .. } => pending.push(*referent),
+                        CheckedNominalKind::Box { content, .. } => pending.push(content.read()),
                         CheckedNominalKind::Shared { state, shape } => {
                             pending.push(*state);
                             if let CheckedShared::Map { entry } = shape {
@@ -319,11 +319,9 @@ impl<'a> PhysicalTypes<'a> {
                     })
                     .collect::<Result<_, LoweringFailure>>()?,
             },
-            CheckedNominalKind::Box {
-                referent, release, ..
-            } => IrNominalKind::Box {
-                referent: self.ty(referent)?,
-                release: lower_release_class(release),
+            CheckedNominalKind::Box { content, .. } => IrNominalKind::Box {
+                referent: self.ty(content.read())?,
+                release: lower_release_class(content.release()),
             },
             CheckedNominalKind::Shared { state, shape } => IrNominalKind::Shared {
                 state: self.ty(state)?,
@@ -423,21 +421,13 @@ impl<'a> PhysicalTypes<'a> {
                         .kind;
                     match (left, right) {
                         (
-                            CheckedNominalKind::Box {
-                                referent: lt,
-                                release: lc,
-                                ..
-                            },
-                            CheckedNominalKind::Box {
-                                referent: rt,
-                                release: rc,
-                                ..
-                            },
+                            CheckedNominalKind::Box { content: left, .. },
+                            CheckedNominalKind::Box { content: right, .. },
                         ) => {
-                            if lc != rc {
+                            if left.release() != right.release() {
                                 return Ok(false);
                             }
-                            pending.push((*lt, *rt));
+                            pending.push((left.read(), right.read()));
                         }
                         (
                             CheckedNominalKind::Struct { fields: left },
