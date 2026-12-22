@@ -481,7 +481,16 @@ fn selected(path: &[Step], values: Values, right: bool) -> Option<Vec<Selected>>
                 (*from, *to) = bounds;
             }
         } else {
-            found.push(Selected::Elements(bounds.0, bounds.1, bounds));
+            // [WIN-2] no live element lies at or past the length, and the
+            // append slot's answers are the free slots'.
+            let run = match step {
+                Step::Part {
+                    part: WindowPart::Next,
+                    ..
+                } => (bounds.0, ROOM),
+                _ => bounds,
+            };
+            found.push(Selected::Elements(bounds.0, bounds.1, run));
         }
     }
     Some(found)

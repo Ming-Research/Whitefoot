@@ -148,14 +148,14 @@ fn program(random: &mut Random, name: &str, looped: bool) -> Program {
     let first_statement = if looped { "set u3^ = k" } else { "set u3^ = 5_u64" };
     let (statement, written) = match random.below(3) {
         0 => (if looped { "set v3^ = k".to_owned() } else { "set v3^ = 6_u64".to_owned() }, second.clone()),
-        1 => ("clear(row: v2)".to_owned(), rows[1].1.clone()),
+        1 => ("fill_row(row: v2)".to_owned(), rows[1].1.clone()),
         _ => {
             let at = random.subscript(3, looped);
             let places = rows[1].1.iter().cloned().map(|(root, mut path)| {
                 path.push(at);
                 (root, path)
             });
-            (format!("put(row: v2, m: {})", at.spelled()), places.collect())
+            (format!("fill_cell(row: v2, m: {})", at.spelled()), places.collect())
         }
     };
     body.push_str(&format!("  {first_statement};\n  {statement};\n"));
@@ -214,7 +214,7 @@ fn programs(looped: bool, each: usize) -> Vec<Program> {
     kept
 }
 
-const CALLEES: &str = "fn clear(row: &Array<u64, 3>) -> result: unit writes(row) {\n  set row^[0_u64] = 7_u64;\n  set row^[1_u64] = 8_u64;\n  return unit;\n}\n\nfn put(row: &Array<u64, 3>, m: u64) -> result: unit writes(row[m]) contract {\n  requires m < 3_u64;\n} {\n  set row^[m] = 9_u64;\n  return unit;\n}\n\n";
+const CALLEES: &str = "fn fill_row(row: &Array<u64, 3>) -> result: unit writes(row) {\n  set row^[0_u64] = 7_u64;\n  set row^[1_u64] = 8_u64;\n  return unit;\n}\n\nfn fill_cell(row: &Array<u64, 3>, m: u64) -> result: unit writes(row[m]) contract {\n  requires m < 3_u64;\n} {\n  set row^[m] = 9_u64;\n  return unit;\n}\n\n";
 
 fn judges(looped: bool) {
     let programs = programs(looped, 14);
