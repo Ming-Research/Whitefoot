@@ -14,8 +14,6 @@
 //! and a loop header keeps the entry value of a path no write in the loop
 //! may reach.
 
-use std::collections::HashMap;
-
 use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare};
 use super::graph::Def;
@@ -1237,32 +1235,6 @@ impl State<'_> {
     /// fixes, that constant, as [`Self::leaf`] gives it below a root
     /// [MSR-1, TYPE-12].
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
-        self.sub_in(value, path, &mut HashMap::new())
-    }
-
-    /// [`Self::sub`], where `found` holds the parts one lookup found so far:
-    /// a value several inputs of its joins share is resolved once.
-    fn sub_in(
-        &mut self,
-        value: ValueId,
-        path: Path,
-        found: &mut HashMap<(ValueId, Path), ValueId>,
-    ) -> Result<ValueId, StateFailure> {
-        let key = (value, path);
-        if let Some(below) = found.get(&key) {
-            return Ok(*below);
-        }
-        let below = self.sub_named(value, key.1.clone(), found)?;
-        found.insert(key, below);
-        Ok(below)
-    }
-
-    fn sub_named(
-        &mut self,
-        value: ValueId,
-        path: Path,
-        found: &mut HashMap<(ValueId, Path), ValueId>,
-    ) -> Result<ValueId, StateFailure> {
         if let (Some(start), Some((step @ Step::Measure(_), prefix))) = (self.values.named(value), path.split_last()) {
             let measured = self.types.walk(start, prefix, |key| self.values.ty(key))?;
             if let Some(constant) = self.fixed_constant(Some(measured), step) {
@@ -1274,7 +1246,7 @@ impl State<'_> {
             (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
             (None, _) => None,
         };
-        let below = self.sub_of(value, path, found)?;
+        let below = self.sub_of(value, path)?;
         if let Some(named) = named {
             self.values.note_named(below, named)?;
         }
@@ -1298,12 +1270,7 @@ impl State<'_> {
         self.parts
     }
 
-    fn sub_of(
-        &mut self,
-        value: ValueId,
-        path: Path,
-        found: &mut HashMap<(ValueId, Path), ValueId>,
-    ) -> Result<ValueId, StateFailure> {
+    fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
         self.parts += 1;
         if path.is_empty() {
             return Ok(value);
@@ -1335,14 +1302,14 @@ impl State<'_> {
                 then,
                 otherwise,
             } => {
-                let then = self.sub_in(then, path.clone(), found)?;
-                let otherwise = self.sub_in(otherwise, path, found)?;
+                let then = self.sub(then, path.clone())?;
+                let otherwise = self.sub(otherwise, path)?;
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    below.push(self.sub_in(arm, path.clone(), found)?);
+                    below.push(self.sub(arm, path.clone())?);
                 }
                 self.select(join.index(), below)
             }
@@ -1357,7 +1324,7 @@ impl State<'_> {
                     _ => None,
                 };
                 match field.and_then(|field| fields.get(field as usize).copied()) {
-                    Some(field) => self.sub_in(field, path[1..].to_vec(), found),
+                    Some(field) => self.sub(field, path[1..].to_vec()),
                     None => Ok(self.values.intern(Node::Sub { value, path })),
                 }
             }
