@@ -56,9 +56,17 @@ def sameAtoms (a b : Lin) : Bool :=
 def coeffOf (l : Lin) (x : String) : Int :=
   ((l.terms.find? fun (t, _) => t.beq (.name x)).map (·.2)).getD 0
 
-/-- The form with each name the list maps replaced in its atoms. -/
+/-- The term that stands for an atom: the one the list maps its name to,
+where the atom is a name the list maps, and the atom itself otherwise. A name
+inside an atom, as the subscript of an element, is read by a value of its
+own, which stays [STATE-4]. -/
+def renameAtom (m : List (String × Term)) : Term → Term
+  | .name x => (m.lookup x).getD (.name x)
+  | t => t
+
+/-- The form with each atom that is a name the list maps replaced. -/
 def rename (m : List (String × Term)) (l : Lin) : Lin :=
-  { l with terms := l.terms.map fun (t, c) => (t.substMany m, c) }
+  { l with terms := l.terms.map fun (t, c) => (renameAtom m t, c) }
 
 end Lin
 
@@ -584,9 +592,13 @@ input extends the fork's nodes and retains its facts, carried forms and
 join choices. Nodes, facts, joins, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
 type; no input names the join, in a join, a condition or a joined version;
-no input has a node of a name the join gives what it makes, each of which
-begins with the join's name; and no node of the fork is an alias there, as in
-a well-formed state, so that the value it gives a place is a node. The join
+no input has a node, a fact or a carried form of a name the join gives what it
+makes, each of which begins with the join's name; no node of the fork is an
+alias there, as in a well-formed state, so that the value it gives a place is
+a node; each measure an input names is a `u64` [MSR-1], the type the join
+gives a joined measure; and no input names the whole value of a version of a
+root a range formal projects, or a measure of a read of it, as `readInto`
+reads such a root only at an element, by its capture. The join
 of no inputs is the fork, while STATE-4's join is a point two or more edges
 reach; one input is enough for every statement of part L8. -/
 def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
@@ -609,7 +621,15 @@ def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List
         match s.tyOf p.2, t.tyOf ver' with
         | some a, some b => σ.sameTy a b
         | _, _ => false)) &&
-    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " "))
+    inputs.all (fun s => !s.namesJoin j && s.nodes.all fun n => !n.name.startsWith (j ++ " ")) &&
+    inputs.all (fun s => s.facts.all (fun f => !f.id.startsWith (j ++ " ")) &&
+      s.carried.all (fun c => !c.id.startsWith (j ++ " "))) &&
+    inputs.all (fun s => s.nodes.all fun n =>
+      match n.kind with
+      | .val (.measure _ _) => σ.sameTy n.ty (σ.int 64 false)
+      | _ => true) &&
+    inputs.all (fun s => s.roots.all fun (r, ver) =>
+      (s.projectionOf r).isNone || ((s.valueOf ver).isNone && (s.measuresOfVer ver).isEmpty))
 
 /-- What a loop's header reads of a counted loop: the name its binder is read
 by and its root, the names of the binder's value at the header and of its
