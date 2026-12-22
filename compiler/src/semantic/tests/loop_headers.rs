@@ -18,14 +18,17 @@ fn main() -> status: std::process::ExitStatus pure {
 /// `x` enters the loop on `e`. Each iteration writes through `x` and then
 /// runs `body`, which rebinds `x`. `n` names a part of the box at `z.inner`,
 /// which the write replaces exactly where the header holds `x` on `z`.
-fn carried_program(body: &str) -> Vec<u8> {
+///
+/// `row` declares the access of `z`: a write through a holder on `z` needs
+/// `writes(z)`, and the read of `n` alone needs `reads(z)`.
+fn carried_program(row: &str, body: &str) -> Vec<u8> {
     format!(
         "struct Part {{
   inner: Box<u64>;
   tag: u64;
 }}
 
-fn probe(e: &Part, z: &Part, c: u64) -> result: u64 reads(z), writes(e) {{
+fn probe(e: &Part, z: &Part, c: u64) -> result: u64 {row} {{
   let n = &z^.inner.inner;
   let x = &e^.inner;
   for @outer (i in 0_u64..2_u64) {{
@@ -114,7 +117,11 @@ fn a_rebinding_some_path_carries_is_a_location_of_the_header() {
 ",
     ] {
         println!("{body}");
-        assert_rule_at(&carried_program(body), SemanticRule::Ref2, "n^");
+        assert_rule_at(
+            &carried_program("writes(e), writes(z)", body),
+            SemanticRule::Ref2,
+            "n^",
+        );
     }
 }
 
@@ -153,7 +160,7 @@ fn a_rebinding_every_path_replaces_is_no_location_of_the_header() {
 ",
     ] {
         println!("{body}");
-        assert_accepts(&carried_program(body));
+        assert_accepts(&carried_program("reads(z), writes(e)", body));
     }
 }
 
@@ -179,7 +186,7 @@ fn a_rebinding_replaced_before_every_break_is_no_location_of_the_outer_header() 
 ",
     ] {
         println!("{body}");
-        assert_accepts(&carried_program(body));
+        assert_accepts(&carried_program("reads(z), writes(e)", body));
     }
 }
 
@@ -187,9 +194,16 @@ fn a_rebinding_replaced_before_every_break_is_no_location_of_the_outer_header() 
 /// header takes `x` on `y`, a local of the inner body that is not live there,
 /// both from the outer header, as a cover, and from its own backedge. `y.len`
 /// is readonly. `x` is formed again before its next use, so the program is
-/// accepted. A walk that never settles fails after the time limit.
+/// accepted. `y[1_u64]`, which is not readonly, is the control. A walk that
+/// never settles fails after the time limit.
 #[test]
 fn a_header_with_a_readonly_location_of_a_dead_local_settles() {
+    for location in ["y[1_u64]", "y.len"] {
+        assert_settles(location);
+    }
+}
+
+fn assert_settles(location: &str) {
     let source = format!(
         "fn probe(e: &u64, c: u64) -> result: u64 reads(e) {{
   let x = &e^;
@@ -200,7 +214,7 @@ fn a_header_with_a_readonly_location_of_a_dead_local_settles() {
         set x = &y[0_u64];
         break;
       }}
-      set x = &y.len;
+      set x = &{location};
     }}
   }}
   set x = &e^;
@@ -218,7 +232,9 @@ fn a_header_with_a_readonly_location_of_a_dead_local_settles() {
         })
         .expect("a thread for the check");
     match settled.recv_timeout(Duration::from_secs(8)) {
-        Err(mpsc::RecvTimeoutError::Timeout) => panic!("the header descriptions do not settle"),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("{location}: the header descriptions do not settle")
+        }
         _ => check.join().expect("the program is accepted"),
     }
 }
@@ -250,7 +266,7 @@ fn a_dead_location_may_enter_an_inner_header() {
 
 /// `r` enters on `first` or `second`, where `p` and `q` are two ranges of
 /// `xs`, and the body writes through it before it takes another field of an
-/// element of `p`.
+/// element of a range formed there.
 fn range_program(second: &str) -> Vec<u8> {
     format!(
         "struct Pair {{
@@ -269,7 +285,8 @@ fn probe(xs: &Array<Pair, 4>, c: u64) -> result: u64 writes(xs) {{
   }}
   for (k in 0_u64..2_u64) {{
     set r^ = box_new::<u64>(value: 5_u64);
-    set r = &p^[k].a;
+    let t = &xs^[0_u64..2_u64];
+    set r = &t^[k].a;
   }}
   return n^;
 }}
