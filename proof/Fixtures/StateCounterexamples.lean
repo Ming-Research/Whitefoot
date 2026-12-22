@@ -4602,9 +4602,9 @@ def usesOf {σ : StateSetting} (info : CallInfo σ) : List ReadUse :=
   info.returnClauses.flatMap fun p => p.1.readUses
 
 /-- A callee that writes nothing and reads its one reference parameter `q`. -/
-def look (ref : String) (ty : T) (ensures : List Ensures) (resultTy : T := u64) : CallInfo cx :=
+def look (ref : String) (ty : T) (posts : List Ensures) (resultTy : T := u64) : CallInfo cx :=
   { callee := "look", values := [], refs := [("q", ref)], ctx := { params := [("q", T.ref ty)] },
-    contract := { params := ["q"], result := "out", requires := [], ensures },
+    contract := { params := ["q"], result := "out", requires := [], ensures := posts },
     result := "answer", resultTy, site := "look" }
 
 /-! ### A reference two arms of a branch gave
@@ -4619,7 +4619,7 @@ def before : St := StateProbe.S2.joined.applyAll [.read "vr" "r" []]
 def info : CallInfo stSetting :=
   { callee := "look", values := [], refs := [("q", "vr")], ctx := { params := [("q", T.ref T.pair)] },
     contract := { params := ["q"], result := "out", requires := [],
-      ensures := [{ route := none, body := .rel (.cmp .eq (.field (deref "q") "lo") (lit 1)) }] },
+                  ensures := [{ route := none, body := .rel (.cmp .eq (.field (deref "q") "lo") (lit 1)) }] },
     result := "answer", resultTy := u64, site := "look" }
 def a : ArrivalAt stSetting :=
   { arrive [("x", o 5), ("y", o 9), ("s", .owned (pairV 1 0 0)), ("t", .owned (pairV 1 0 0)), ("r", .ref (pl "s"))]
@@ -4679,7 +4679,7 @@ namespace ConstantAtEntry
 def info : CallInfo cx :=
   { callee := "k", values := [], result := "answer", resultTy := u64, site := "call k",
     contract := { params := [], result := "out", requires := [],
-      ensures := [{ route := none, body := .rel (.cmp .le (n "out") (n "N")) }] } }
+                  ensures := [{ route := none, body := .rel (.cmp .le (n "out") (n "N")) }] } }
 def a : ArrivalAt cx := { arriveCx [] with store := { roots := [(.constant "N", .owned (u 8))] } }
 def frame : RelFrame cx.toRelSetting := returnFrame cx [] (entryOf "out" u64 (o 0)) a.store a.store a.history
 
@@ -4700,7 +4700,7 @@ namespace RangeInvariantAtReturn
 
 def settingOf (clause : Stated) : StateSetting :=
   { cx with
-    toRelSetting := { RelProbe.setting with carries := fun t => if t == T.arr u64 then ["held"] else [] }
+    toRelSetting := { RelProbe.setting with carries := fun (t : T) => if t == T.arr u64 then ["held"] else [] }
     carriedClause := fun _ => ("w", clause) }
 
 def element : Stated := .rel (.cmp .le (lit 1) (.index (n "w") (lit 0)))
