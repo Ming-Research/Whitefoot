@@ -164,7 +164,6 @@ impl Checker<'_, '_> {
                             && reference
                                 .paths
                                 .iter()
-                                .chain(&reference.anchors)
                                 .any(|path| path.root == PlaceRoot::Binding(owner.binding))
                     })
             });
