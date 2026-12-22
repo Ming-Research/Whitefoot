@@ -154,6 +154,7 @@ theorem kids_alive (hg : Sound g) {p : Prefix Ty} (hp : Fine g.size p) (alive : 
   show ((g.stepsAt p.last).filterMap _).map _ = _
   refine filterMap_filter_of ?_
   intro s hs
+  show (childOf (searchTable g (p.last :: p.before)) p s).map (·.2) = _
   cases h : childOf (searchTable g (p.last :: p.before)) p s with
   | some q =>
     obtain ⟨hc, h2, hm⟩ := (child_eq_some hg hp hs).1 h

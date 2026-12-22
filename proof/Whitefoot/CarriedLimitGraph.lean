@@ -415,7 +415,7 @@ theorem graph_facts (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (hcl : C
       ((nodesC inp inp.instances.length 0 [T]).cost.add {}) := rfl
   have htys : (carryGraph inp T).nodes.toList.map GNode.ty = fin := by
     rw [hg, F.tys, List.drop_zero]
-  have hget : ∀ v, ((carryGraph inp T).nodes[v]?).map GNode.ty = fin[v]? := by
+  have hget : ∀ v : Nat, ((carryGraph inp T).nodes[v]?).map GNode.ty = fin[v]? := by
     intro v
     rw [← htys, List.getElem?_map, Array.getElem?_toList]
   have hsize : (carryGraph inp T).size = fin.length := by

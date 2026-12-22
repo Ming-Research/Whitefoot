@@ -151,6 +151,8 @@ import Whitefoot.CarriedLimitSearch
 import Whitefoot.CarriedLimitPaths
 import Whitefoot.CarriedLimitGraph
 import Whitefoot.CarriedLimitFork
+import Whitefoot.CarriedLimitLink
+import Whitefoot.CarriedLimitDecide
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange

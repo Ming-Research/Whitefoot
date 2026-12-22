@@ -122,8 +122,8 @@ theorem from_struct (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (hf : Is
       rw [nextLevel_eq, nextLevel_eq, List.flatMap_cons]
     rw [hall, hone]
     refine ⟨?_, ?_⟩
-    · rw [List.length_append, ih1, List.length_cons]
-      show 2 + _ = _
+    · rw [List.length_append, ih1]
+      show 2 + rs.length * 2 = (rs.length + 1) * 2
       omega
     · intro q hq
       have htys : ∀ u ∈ r.tys ++ [b k],
@@ -167,8 +167,8 @@ theorem from_box (hsame : ∀ a b, base.sameTy a b = true ↔ a = b) (hf : IsFor
       rw [nextLevel_eq, nextLevel_eq, List.flatMap_cons]
     rw [hall, hone]
     refine ⟨?_, ?_⟩
-    · rw [List.length_append, ih1, List.length_cons]
-      show 1 + _ = _
+    · rw [List.length_append, ih1]
+      show 1 + rs.length = rs.length + 1
       omega
     · intro q hq
       rcases List.mem_append.1 hq with hq | hq
@@ -394,8 +394,9 @@ theorem fork_down (hf : IsFork base inp f b n) :
   | k + 1, hk => by
     refine .step (s := .field "left" (b k))
       (by rw [hf.fields k (by omega)]; exact List.mem_cons.2 (Or.inl rfl)) ?_
-    exact .step (s := .field "inner" (f k))
+    have hb : PartLeads base inp (b k) (f 0) := .step (s := .field "inner" (f k))
       (by rw [hf.box k (by omega)]; exact List.mem_cons.2 (Or.inl rfl)) (fork_down hf k (by omega))
+    exact hb
 
 theorem fork_reach (hf : IsFork base inp f b n) :
     ∀ d k, k + d = n → PartLeads base inp (f n) (f k) ∧ (k < n → PartLeads base inp (f n) (b k))
