@@ -12,10 +12,10 @@ jobs:
         run: docker pull -q genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709
       - name: tool
         run: |
-          docker run --rm --entrypoint bash genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709 -c 'which genmc clang patch; genmc --version; genmc --help | head -120; find / -name genmc.h -not -path "/proc/*" 2>/dev/null; ls /usr/include/linux/io_uring.h'
+          docker run --rm --entrypoint bash genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709 -c 'ls /usr/bin/opt* /usr/bin/clang*'
       - name: run
         run: |
-          docker run --rm -v "$PWD:/w" --entrypoint bash genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709 /w/research/investigations/runtime-model-checking/run.sh /tmp/out 150 \
+          docker run --rm -v "$PWD:/w" --entrypoint bash genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709 /w/research/investigations/runtime-model-checking/run.sh /tmp/out 100 \
             map:good:-DCASE=1 map:first-claim:-DCASE=1 map:good:-DCASE=2 map:first-claim:-DCASE=2 \
             map:good:-DCASE=3 map:good:-DCASE=4 map:good:-DCASE=5 map:good:-DCASE=6 \
             shared:good:-DCASE=1,-DDUE=0,-DNOW=1 shared:good:-DCASE=2,-DDUE=2,-DNOW=1 \

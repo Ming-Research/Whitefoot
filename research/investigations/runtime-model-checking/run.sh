@@ -15,8 +15,15 @@ one() {
     name=$(tr -c 'A-Za-z0-9\n' _ <<< "$1")
     live=; [ "$source" = shared ] && live=--check-liveness
     begin=$(date +%s)
-    timeout "$limit" genmc --rc11 $live --disable-estimation --disable-load-annotation -- -D_GNU_SOURCE \
-        -I"$out/$variant" ${flags//,/ } "$here/$source.c" > "$out/$name.log" 2>&1
+    # GenMC's own compile flags, then only what main reaches: its passes do
+    # not finish on the whole of bridge.c in minutes.
+    clang-19 -fno-discard-value-names -Xclang -disable-O0-optnone -g -D_GNU_SOURCE \
+        -I/usr/local/include/genmc/runtime -I"$out/$variant" ${flags//,/ } -w \
+        -S -emit-llvm -o "$out/$name.raw.ll" "$here/$source.c" > "$out/$name.log" 2>&1 &&
+    opt-19 -S -passes=internalize,globaldce -internalize-public-api-list=main \
+        "$out/$name.raw.ll" -o "$out/$name.ll" >> "$out/$name.log" 2>&1 &&
+    timeout "$limit" genmc --rc11 $live --disable-estimation --disable-load-annotation \
+        "$out/$name.ll" >> "$out/$name.log" 2>&1
     echo "exit $? in $(( $(date +%s) - begin )) s" >> "$out/$name.log"
 }
 export -f one; export out limit here
@@ -24,5 +31,5 @@ printf '%s\n' "$@" | xargs -P 4 -I{} bash -c 'one {}'
 for f in "$out"/*.log; do
     echo "===== $(basename "$f")"
     lines=$(wc -l < "$f")
-    if [ "$lines" -gt 130 ]; then head -60 "$f"; echo ...; tail -60 "$f"; else cat "$f"; fi
+    if [ "$lines" -gt 110 ]; then head -30 "$f"; echo ...; tail -75 "$f"; else cat "$f"; fi
 done

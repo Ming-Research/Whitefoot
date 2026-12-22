@@ -32,13 +32,17 @@
 
 static _Alignas(64) uint64_t map_storage[(sizeof(struct wf_cmap) + 64) / 8 + 1];
 
-static void *model_take(size_t bytes) { return bytes >= sizeof(struct wf_cmap) ? (void *)map_storage : malloc(bytes); }
-static void model_give(void *p) {
-    if (p != (void *)map_storage)
+/* Read through a variable: GenMC's passes refuse a global's address in the
+ * condition of a wait. */
+static void *map_memory = map_storage;
+
+static void *model_take(size_t bytes) { return bytes >= sizeof(struct wf_cmap) ? map_memory : malloc(bytes); }
+static void model_give(void *p, size_t bytes) {
+    if (bytes < sizeof(struct wf_cmap))
         free(p);
 }
 static inline void model_zero(void *p, size_t bytes) {
-    if ((uintptr_t)p >= (uintptr_t)map_storage && (uintptr_t)p < (uintptr_t)map_storage + sizeof map_storage)
+    if (bytes >= sizeof(struct wf_cmap))
         return; /* static storage is zero already */
     for (size_t i = 0; i < bytes / 8; i++)
         ((uint64_t *)p)[i] = 0;
@@ -64,7 +68,7 @@ static inline int model_differ(const void *a, const void *b, size_t bytes) {
 #define madvise(p, n, a) 0
 
 #define WF_CMAP_TAKE(bytes) model_take(bytes)
-#define WF_CMAP_GIVE(block, bytes) model_give(block)
+#define WF_CMAP_GIVE(block, bytes) model_give((block), (bytes))
 #define WF_CMAP_YIELD() ((void)0)
 #define WF_CMAP_EXHAUSTED() abort()
 #define WF_CMAP_HEAP_CHANGE(delta) ((void)(delta))
