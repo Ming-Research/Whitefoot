@@ -62,6 +62,27 @@ walk parts.
 All six modes without verification took 284 s of user time in run 51062146796
 (the eight parts together), or 247 s with the fast check's cargo settings.
 
+## Why the walk, and why two modes
+
+The generation sits in the walk, not in a corpus test of its own, because such
+a test would check every case a second time and a fast check could not name one
+of its cases.
+
+Of the six overlap modes the walk runs two, to keep the added time small. The
+two times above are different quantities and cannot be divided: 284 s is the
+whole user time of six modes, their checks included and LLVM verification left
+out, with eight parts run in turn on several threads each; 43 s is the time two
+modes add over the old check, verification included, one case after another.
+The modes left out adjust how parallel work is handed out and have tests of
+their own.
+
+For the parallel mode, `--par` lowers as the mode that offers every permitted
+call does and then withdraws offers, so it emits less hand-out code. The walk
+runs the one that emits more. The withdrawing step, which users get, is then
+not run on an accept-only case. The sanitizer walk runs it on the `run` cases.
+
+## Added time of each walk part
+
 Each walk part was then run with the gate's own command, `shard-tests.pl corpus
 walk-i/3`, on the finished change
 ([51079961504](https://github.com/Ming-Research/Whitefoot/actions/runs/51079961504)).

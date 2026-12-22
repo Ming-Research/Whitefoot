@@ -10,4 +10,3 @@ A `Frozen<T>` handle points at its value in one runtime pool block whose header 
 ### decision a-frozen-value-gives-no-permission-to-write-or-move
 The checker writes a place or empties a cell only with a permission that the writability judgment, or the content of a cell that is not frozen, gives; reads share one path.
 - replaced: Each place that writes or moves testing the release class by itself was on main; the architect changed it for the owner, because code that leaves the test out still built and would accept a write or a move of a frozen value.
-- rejected: an agent proposed a separate kind of type for frozen handles; the architect rejected it for the owner, because each of its cases would repeat the cell's read path (decision a-frozen-handle-is-a-counted-pool-block-without-a-lock).

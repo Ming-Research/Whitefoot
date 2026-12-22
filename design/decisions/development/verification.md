@@ -192,9 +192,7 @@ Accept and reject cases take their verdict from the front-end continuation full 
 
 ### decision accept-cases-are-generated-in-the-walk
 The conformance walk generates each accept case that has an entry [MOD-9] with overlap off and with every permitted call offered, verifies its LLVM and reports a failure beside its verdict.
-- rejected: an agent proposed a corpus test of its own; the architect rejected it for the owner, because it would check each case twice and a fast check could not name one of its cases.
-- rejected: an agent proposed all six overlap modes; the architect rejected it for the owner, because they cost about 284 processor seconds against about 43 for the two (data: `research/investigations/test-economy/accept-case-generation.md`).
-- rejected: an agent proposed the mode `--par` selects in place of offering every permitted call; the architect rejected it for the owner, because it lowers the same way and then withdraws offers, so it emits less hand-out code, although users get it.
+- replaced: Checking accept cases without generating code for them was on main; the architect changed it for the owner, because the gate could then miss an accepted program that stops in generation.
 
 ### decision conformance-rejections-pin-their-span
 A single-source conformance rejection may assert a half-open byte span, and the ordinary and cached adapters compare its source, span and cited rule from the same rejection.
