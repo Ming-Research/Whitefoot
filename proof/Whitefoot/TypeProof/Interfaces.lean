@@ -42,7 +42,7 @@ theorem fullInventory (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
 theorem fullStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     moduleStaged pr l3 p m =
       let c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
-      c.perDecl ++ bindingCycleFaults pr l3 p m ++ c.layout ++ c.constants ++ c.recursion := rfl
+      c.perDecl ++ bindingCycleFaults pr l3 p m ++ c.layout ++ c.const2 ++ c.recursion := rfl
 
 theorem sameReports (pr : Modules.Params) (l3 : L3Params)
     (j : Modules.ModuleJudgment) (hj : j ∈ chapter6Judgments pr l3)
@@ -117,8 +117,14 @@ structure Clean (c : ModuleChecks) : Prop where
 
 theorem clean_iff (c : ModuleChecks) : Clean c ↔ c.staged = [] := by
   simp only [ModuleChecks.staged, List.append_eq_nil_iff]
-  exact ⟨fun h => ⟨⟨⟨⟨h.perDecl, h.bindings⟩, h.layout⟩, h.constants⟩, h.recursion⟩,
-    fun ⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩ => ⟨a, b, c, d, e⟩⟩
+  constructor
+  · intro h
+    refine ⟨⟨⟨⟨h.perDecl, h.bindings⟩, h.layout⟩, ?_⟩, h.recursion⟩
+    rw [ModuleChecks.const2, h.perDecl]
+    exact h.constants
+  · rintro ⟨⟨⟨⟨per, bindings⟩, layout⟩, consts⟩, recursion⟩
+    rw [ModuleChecks.const2, per] at consts
+    exact ⟨per, bindings, layout, consts, recursion⟩
 
 structure LocalChecks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
   aliases : Modules.mod4 pr p m = []
@@ -245,7 +251,7 @@ structure Expansions (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (d.kind = .constDecl → namedConstInt a (.decl n d.name) d = namedConstInt b (.decl n d.name) d) ∧
     (d.kind = .binding → bindingReads a b n d) ∧
     (∀ pt w s, (pt, w, s) ∈ rawItems d → elabTy a pt s w = elabTy b pt s w) ∧
-    (∀ f ∈ d.fields, elabTy! a none f.ty = elabTy! b none f.ty) ∧
+    (∀ f ∈ d.fields, declaredTy a f.ty = declaredTy b f.ty) ∧
     (∀ j c, (j, c) ∈ d.writtenCalls →
       argumentsAgree a b (some j) c.site c.targs ∧ argumentsAgree a b (some j) c.site c.bare) ∧
     ∀ c ∈ d.initializerCalls, argumentsAgree a b none c.site c.bare

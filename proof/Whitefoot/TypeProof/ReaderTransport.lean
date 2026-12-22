@@ -444,15 +444,18 @@ theorem scopes_types (fmt : SourceFormat p) (sp : Supply p m) {n : ModId} {f : F
 /-- The fields of a kept declaration. -/
 theorem scopes_fields (fmt : SourceFormat p) (sp : Supply p m) {n : ModId} {f : FileId} {d : DeclView}
     (h : retained p m n f d) :
-    ∀ fl ∈ d.fields, elabTy! (NameScope.of pr l3 (read p m).program n f d) none fl.ty =
-      elabTy! (NameScope.of pr l3 p n f d) none fl.ty := by
+    ∀ fl ∈ d.fields, declaredTy (NameScope.of pr l3 (read p m).program n f d) fl.ty =
+      declaredTy (NameScope.of pr l3 p n f d) fl.ty := by
   intro fl hf
   have mem : ((none : Point), fl.ty, fl.site) ∈ rawItems d :=
     List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
         (List.mem_append_right _ (List.mem_map.mpr ⟨fl, hf, rfl⟩)))))))))
-  exact tyOr_onto look fmt sp (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ none
-    (kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ _ _ _ mem)
+  unfold declaredTy
+  rw [show elabTy (NameScope.of pr l3 (read p m).program n f d) none default fl.ty =
+      elabTy (NameScope.of pr l3 p n f d) none default fl.ty from
+    ty_onto look fmt sp (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ none default
+    (kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ _ _ _ mem)]
 
 end Types
 

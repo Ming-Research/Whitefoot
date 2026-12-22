@@ -485,6 +485,9 @@ theorem tyOrUnitEq (pt : Point) (t : TyW) :
     elabTy! (inScope es sc) pt t = elabTy! sc pt t := by
   simp only [elabTy!, tyEq]
 
+theorem declaredTyEq (t : TyW) : declaredTy (inScope es sc) t = declaredTy sc t := by
+  simp only [declaredTy, tyEq]
+
 theorem paramsEq (gs : List Generic) :
     expandParams (inScope es sc) gs = expandParams sc gs := by
   simp only [expandParams, headsEq, List.map_map]
@@ -506,7 +509,7 @@ private theorem namedConstEq (m : ModId) (n : String) :
   | none => rfl
   | some x =>
     obtain ⟨f, d⟩ := x
-    exact congrArg some (tyOrUnitEq es (NameScope.of sc.pr sc.l3 sc.p m f d) none d.constTy)
+    exact declaredTyEq es (NameScope.of sc.pr sc.l3 sc.p m f d) d.constTy
 
 theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
@@ -596,7 +599,7 @@ private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) :
   simp only [resolveFns, scProgram, bindingBoundEq, expand, resolve]
 
 theorem elaborateEq (d : DeclView) : elaborate (inScope es sc) d = elaborate sc d := by
-  simp only [elaborate, tyOrUnitEq, boundsEq, headKinds]
+  simp only [elaborate, tyOrUnitEq, declaredTyEq, boundsEq, headKinds]
 
 /-! ## Typing at a fixed inventory -/
 
@@ -639,7 +642,7 @@ private theorem resolveEq (pt : Point) (c : CallW) :
 
 private theorem paramEq : paramMT (inScope es sc) = paramMT sc := by
   funext x
-  simp only [paramMT, tyOrUnitEq]
+  simp only [paramMT, declaredTyEq]
 
 private theorem writtenArgsEq (pt : Point) (site : Site) (ts : List TyW) :
     writtenCallArgs (inContext es cx) pt site ts = writtenCallArgs cx pt site ts := by
@@ -739,7 +742,7 @@ private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
 
 private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List ArmW) :
     matchTy (inContext es cx) i block e arms = matchTy cx i block e arms := by
-  simp only [matchTy, exprEq, cxInv, cxScope, lookupEq]
+  simp only [matchTy, armNameTy, exprEq, cxInv, cxScope, lookupEq]
 
 private theorem destrEq (i : Nat) (block : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :

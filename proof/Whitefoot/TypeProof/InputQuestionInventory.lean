@@ -170,7 +170,7 @@ theorem bindingTemplates_eq (kind : Modules.StmtKind) {results : List Ty}
       | named d ts cs fs =>
         have hk : Known key (.named d ts cs fs) := hr _ List.mem_cons_self
         have hd := A.find d (known_named.mp hk).1
-        simp only [bindingTemplates, hd, fieldOf_eq A hk]
+        simp only [bindingTemplates, hd, fieldOf_eq A hk, fieldMode_eq A hk]
       | _ => rfl
     · cases r <;> rfl
   | letProp x e =>

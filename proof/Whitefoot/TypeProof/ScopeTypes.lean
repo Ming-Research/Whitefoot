@@ -229,6 +229,14 @@ theorem part (decls : Declarations inv) (h : ArgumentType inv ctx nc t)
 become the type of a value through a place step. -/
 def Has (P : Ty → Prop) : MT → Prop
   | .owned u | .ref (.one u) | .ref (.run _ u) => P u
+  | .unread _ => True
+
+theorem fieldHas {P : Ty → Prop} {t ft : Ty} {name : String} {v : Option String} (h : P ft) :
+    Has P (fieldMode inv t name v ft) := by
+  unfold fieldMode
+  split
+  · exact h
+  · trivial
 
 abbrev Mode (inv : Inventory) (ctx : List Bound) (nc : Nat) :=
   Has (ArgumentType inv ctx nc)
@@ -236,10 +244,14 @@ abbrev Mode (inv : Inventory) (ctx : List Bound) (nc : Nat) :=
 theorem paramMode {sc : NameScope} {x : Param}
     (h : ArgumentType inv ctx nc (elabTy! sc none x.ty)) : Mode inv ctx nc (paramMT sc x) := by
   unfold paramMT
-  generalize elabTy! sc none x.ty = u at *
-  split
-  · cases u <;> first | exact h | exact ArgumentType.run.mp h
-  · exact h
+  cases read : declaredTy sc x.ty with
+  | none => trivial
+  | some u =>
+    rw [declaredTy_some read] at h
+    dsimp only
+    split
+    · cases u <;> first | exact h | exact ArgumentType.run.mp h
+    · exact h
 
 variable {ts : List Ty} {cs : List CArg} {fs : List FnTy}
 
@@ -256,6 +268,7 @@ theorem modeSubst {m : MT} {src : List Bound} {n : Nat} (h : Mode inv src n m)
   cases m with
   | owned u => exact sub u h
   | ref k => cases k <;> exact sub _ h
+  | unread _ => trivial
 
 theorem signatureMode {pr : Modules.Params} {l3 : L3Params} {n : String} {sig : Modules.Sig}
     (h : SignatureTypes inv pr l3 n sig) (x : Param) (hx : x ∈ sig.params ++ sig.results) :
@@ -499,6 +512,20 @@ private abbrev PlaceAcc := PlaceTy × Bool × Nat
 private def PlaceMode (P : Ty → Prop) : MT → Prop
   | .owned u => Target P u
   | .ref k => Has P (.ref k)
+  | .unread _ => True
+
+private theorem fieldPlace {t ft : Ty} {name : String} {v : Option String} (h : Target P ft) :
+    PlaceMode P (fieldMode inv t name v ft) := by
+  unfold fieldMode
+  split
+  · exact h
+  · trivial
+
+private theorem constPlace {o : Option Ty} (h : ∀ t, o = some t → Target P (t.subst [] [] [])) :
+    PlaceMode P (constMode o) := by
+  cases o with
+  | none => trivial
+  | some t => exact h t rfl
 
 theorem Rules.target (rules : Rules inv P) {t : Ty} (h : P t) : Target P t := by
   cases t <;> first | exact h | exact rules.run h
@@ -507,6 +534,7 @@ private theorem Rules.placeMode (rules : Rules inv P) {m : MT} (h : Has P m) : P
   cases m with
   | owned => exact rules.target h
   | ref => exact h
+  | unread => trivial
 
 private theorem Rules.selected (rules : Rules inv P) {t name variant u ro owner}
     (h : Target P t) (get : fieldOf inv t name variant = some (u, ro, owner)) : Target P u := by
@@ -551,8 +579,8 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
           cases initial
           exact rules.placeMode (locals.lookup hlt)
         · cases initial
-    · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
-      exact roots.item _ _ _ get u hu
+    · cases initial
+      exact constPlace (roots.item _ _ _ get)
     · cases initial
   refine returnsBind (loop (P := placeOK P) base ?_) ?_
   · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
@@ -569,12 +597,13 @@ private theorem place {p : PlaceW} {writing : Bool} (rules : Rules cx.inv P)
         | exact rules.target valid
         | exact rules.element valid
         | exact rules.target (rules.element valid)
+        | exact True.intro
         | dsimp only [Next, placeOK]
         | split
       · rename_i selected _ _
-        exact rules.selected valid selected
+        exact fieldPlace (rules.selected valid selected)
       · rename_i selected _
-        exact rules.selected valid selected
+        exact fieldPlace (rules.selected valid selected)
     · exact returnsPure valid
   · rintro ⟨pl, ok, k⟩ h
     apply returnsPure
@@ -603,6 +632,7 @@ private theorem readValue {pl : PlaceTy} (h : PlaceMode P pl.mt)
   obtain ⟨mt, r, w⟩ := pl
   cases mt with
   | ref => exact h
+  | unread => trivial
   | owned t =>
     exact placeValue h fun b u eq => by subst t; exact no b u r w rfl
 
@@ -917,6 +947,7 @@ private theorem operands (rules : Rules cx.inv P) (locals : Valid P cx.locals)
       subst e
       exact h
     | ref k => simp [MT.ownedTy?] at get
+    | unread _ => simp [MT.ownedTy?] at get
 
 set_option maxHeartbeats 1600000 in
 private theorem call (rules : Rules cx.inv P) (ext : Extends cx last)
@@ -1141,7 +1172,7 @@ private theorem destructure {i scope site q binds rest src}
   intro x hx
   obtain ⟨⟨fld, name⟩, _, selected⟩ := List.mem_filterMap.mp hx
   obtain ⟨⟨ft, ro, owner⟩, get, rfl⟩ := Option.map_eq_some_iff.mp selected
-  exact rules.field (by assumption) get
+  exact fieldHas (rules.field (by assumption) get)
 
 private theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → Prop}
     (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
@@ -1179,7 +1210,7 @@ private theorem matchArms {i scope e arms}
             try dsimp only
             split
             · rename_i ft ro owner get
-              exact returnsPure (valid.append (Valid.one (rules.field ht get)))
+              exact returnsPure (valid.append (Valid.one (fieldHas (rules.field ht get))))
             · exact returnsAfter fun _ => returnsPure valid
         · exact returnsPure ok
       | _ =>
@@ -1189,6 +1220,7 @@ private theorem matchArms {i scope e arms}
           | exact ok
           | dsimp only
           | split
+  · exact returnsAfter fun _ => returnsPure noLocals
   · exact returnsPure noLocals
 
 private theorem listed {xs : List String} {ms : List MT} {pt : Point} {scope}
@@ -1458,6 +1490,7 @@ private theorem ownedIn {P : Ty → Prop} {m : Option MT} {u : Ty} (hm : WhenSom
       subst hu
       exact hm
     | ref k => simp [ownedTypeOf] at hu
+    | unread _ => simp [ownedTypeOf] at hu
 
 private theorem resultIn {P : Ty → Prop} {rs : Option (List MT)} {u : Ty}
     (hr : WhenSome (Results P) rs) (hu : u ∈ ownedResultTypes rs) : P u := by
@@ -1471,6 +1504,7 @@ private theorem resultIn {P : Ty → Prop} {rs : Option (List MT)} {u : Ty}
       cases e
       exact v
     | ref k => cases e
+    | unread _ => cases e
 
 /-- A moved operand asks about its own type at the destination. -/
 private theorem movePlaced {P : Ty → Prop} {m : Option MT} {dest : ValuePlace} {site : Site}
@@ -1522,6 +1556,7 @@ theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
         cases eq
         exact hx
     | ref k => first | exact nomatch hy | simp at hy
+    | unread _ => first | exact nomatch hy | simp at hy
   · intro y hy u eq
     obtain ⟨⟨o, z⟩, hz, rfl⟩ := List.mem_map.mp hy
     obtain ⟨⟨p, o', q', site⟩, hq, e⟩ := List.mem_filterMap.mp hz
@@ -1563,7 +1598,8 @@ theorem questionsIn {P : Ty → Prop} {cx : TCtx} (R : QuestionReads P cx) :
                · obtain rfl := List.mem_singleton.mp hy
                  cases eq
                  exact hv
-             | ref k => first | exact nomatch hy | simp at hy)
+             | ref k => first | exact nomatch hy | simp at hy
+             | unread _ => first | exact nomatch hy | simp at hy)
     · intro y hy u eq
       obtain ⟨⟨o, z⟩, hz, rfl⟩ := List.mem_map.mp hy
       obtain ⟨⟨p, o', q', site⟩, hq, e⟩ := List.mem_filterMap.mp hz
@@ -3055,7 +3091,8 @@ private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.
       (p : PlaceW) (use : WritesRoot stmt p) : Roots (domain sc inv) sc (some i) p := by
     refine ⟨fun n => (domainRules sc decls).target (constParameter reads groups n), ?_⟩
     intro m n d get t ty
-    obtain ⟨dst, target, rfl⟩ := Option.map_eq_some_iff.mp ty
+    obtain ⟨dst, target, read⟩ := Option.bind_eq_some_iff.mp ty
+    obtain rfl := declaredTy_some read
     obtain ⟨other, none⟩ := constants _ dst (constantRead mem use get target) m n target
     exact (domainRules sc decls).target (closed none other.constant)
   refine inputsOf reads.header roots (fun _ _ pos _ he _ _ _ ha => reads.suffix pos he ha)

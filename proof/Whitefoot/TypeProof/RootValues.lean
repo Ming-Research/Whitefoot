@@ -263,7 +263,12 @@ private theorem paramOfReferent {P : Ty → Prop}
     cases a : elabTy sc none s x.ty <;> rw [a] at same <;> cases same
     rfl
   unfold paramMT
-  generalize elabTy! sc none x.ty = t at *
+  cases read : declaredTy sc x.ty with
+  | none => trivial
+  | some t =>
+  have same := declaredTy_some read
+  rw [same] at h
+  dsimp only
   split
   · rcases h with h | ⟨b, u, rfl, elem⟩
     · cases t <;> first | exact h | exact unwrap h
@@ -271,7 +276,7 @@ private theorem paramOfReferent {P : Ty → Prop}
   · rename_i owned
     rcases h with h | ⟨b, u, rfl, _⟩
     · exact h
-    · exact (ordinary (by simpa using owned) b u rfl).elim
+    · exact (ordinary (by simpa using owned) b u same).elim
 
 /-- An interface result or function formal is checked in its own
 signature, including when the value is subsequently discarded. -/
@@ -588,6 +593,7 @@ theorem Reading.member (reading : Reading e sc) (facts : Facts e)
     cases h : paramMT dst p with
     | owned => rw [h] at result; exact result
     | ref k => rw [h] at result; cases k <;> exact result
+    | unread _ => trivial
   dsimp only [args] at out
   rw [typeForwards, constants_forwards sc gi g kind] at out
   simpa only [constBinders, kind, beq_self_eq_true, ↓reduceIte, List.flatMap_cons,
@@ -747,6 +753,7 @@ theorem Reading.source (reading : Reading e sc) (facts : Facts e)
   cases eq : paramMT dst p with
   | owned => rw [eq] at mode bounds; exact sub mode bounds
   | ref k => rw [eq] at mode bounds; cases k <;> exact sub mode bounds
+  | unread _ => trivial
 
 theorem binary {op l r site} (program : ProgramInventory e.inv)
     (context : last.sc = sc ∧ last.inv = e.inv)
@@ -806,7 +813,7 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
     have sizes := Scope.lengths (sc := dst) agree
     have le := Nat.le_trans (Scope.typeBinderBound dst) (Nat.le_of_eq sizes.1)
     change Scope.Has (Ready e sc i) ((paramMT dst x).subst (XArg.types xs) (XArg.consts xs) φ)
-    simp only [paramMT, ne, Bool.false_eq_true, ↓reduceIte, elabTy!, ok, MT.subst, Scope.Has]
+    simp only [paramMT, declaredTy, ok, ne, Bool.false_eq_true, ↓reduceIte, MT.subst, Scope.Has]
     have valid : resultTemplate e.inv (typeBinders dst.d.header.generics).length (Scope.ncOf dst) u =
         true := template
     rw [sizes.2] at valid
@@ -933,7 +940,8 @@ theorem Reading.inputs (reading : Reading e sc) (facts : Facts e)
   · intro j stmt pos p use
     refine ⟨params, ?_⟩
     intro m n d get t ty
-    obtain ⟨dst, target, rfl⟩ := Option.map_eq_some_iff.mp ty
+    obtain ⟨dst, target, read⟩ := Option.bind_eq_some_iff.mp ty
+    obtain rfl := declaredTy_some read
     exact reading.constant facts reach body (Scope.constantRead pos use get target) target
   · intro j stmt pos c he hc context
     exact reading.callFacts facts reach body hc context (used pos he)

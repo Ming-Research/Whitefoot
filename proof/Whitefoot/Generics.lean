@@ -176,13 +176,16 @@ def Modules.DeclView.constArgs (sc : NameScope) (d : DeclView) : List (ConstW ×
   (d.constSlots sc).map fun a => (a.value, a.receiver, a.point, a.sites.argument)
 
 /-- A const argument's term's type: a literal is a bare `u64`; a name the
-written type of the const generic or named const it names. -/
+written type of the const generic or named const it names. A const generic has
+an integer type, whose spelling always reads, so a const whose declared type
+does not read has another type than any receiver. -/
 def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .num _ => some Ty.u64
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .ok (.local l) => constParamTy sc l.name
-    | .ok (.target (.decl (.decl m n) _) .namedConst) => namedConstTy sc m n
+    | .ok (.target (.decl (.decl m n) _) .namedConst) =>
+      (constantScope sc m n).map fun source => elabTy! source none source.d.constTy
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/
@@ -845,6 +848,7 @@ def MT.fnParams : MT → List Nat
   | .owned t => t.fnParams
   | .ref (.one t) => t.fnParams
   | .ref (.run _ t) => t.fnParams
+  | .unread _ => []
 
 /-- The signature of function parameter `k` at an application's arguments,
 which its types can name [FN-4]. While an argument names no function, a

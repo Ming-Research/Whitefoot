@@ -59,4 +59,15 @@ theorem bang_eq {a b : NameScope} {pt : Point} {s : Modules.Site} {w : Modules.T
   revert e
   cases elabTy a pt default w <;> cases elabTy b pt default w <;> simp [Except.toOption]
 
+/-- `declaredTy` reads no site. -/
+theorem declared_eq {a b : NameScope} {s : Modules.Site} {w : Modules.TyW}
+    (h : elabTy a none s w = elabTy b none s w) : declaredTy a w = declaredTy b w := by
+  have ha := PartTypes.type_site a none s default w
+  have hb := PartTypes.type_site b none s default w
+  rw [h] at ha
+  have e : (elabTy a none default w).toOption = (elabTy b none default w).toOption := ha.symm.trans hb
+  unfold declaredTy
+  revert e
+  cases elabTy a none default w <;> cases elabTy b none default w <;> simp [Except.toOption]
+
 end Kernel.L3.ModuleInput

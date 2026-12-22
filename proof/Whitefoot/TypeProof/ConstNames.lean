@@ -511,7 +511,7 @@ private theorem cterm_of {sc : NameScope} {s : String} {pt : Point} {site : Site
     (hl : lookup sc (constNameUse s pt site) = .ok (.target (.decl (.decl n k) d') .namedConst))
     (hs : constantScope sc n k = some src) :
     ctermTy sc pt site (.name s) = some (elabTy! src none src.d.constTy) := by
-  simp only [ctermTy, hl, namedConstTy, hs, Option.map_some]
+  simp only [ctermTy, hl, hs, Option.map_some]
 
 private theorem from_candidates {xs acc : List Found} {x : Found}
     (h : x ∈ xs.foldl (fun (l : List Found) y =>

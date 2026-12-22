@@ -7910,6 +7910,22 @@ or a binding with the same list its own. Guards of
 substitution, key, layout or instance check takes a type from a shape. The
 view's list of written types does, and only PROG-5 reads it.
 
+**Uses of a declared type that does not read.** The fault is reported where
+the type is written, and what the parameter, result, field or const holds is
+then not known. `declaredTy` says so, `MT.unread` is the mode and type of such
+a place, and it agrees with every other, so a call, a field read, a `match`, a
+construction and an assignment form no report from it. Giving these places the
+type `unit` instead made each use a second report at the same stage, which
+could be selected in place of the fault. Two judgments still use a const of
+such a type. CONST-1 refuses it as a const argument, which has an integer
+type. CONST-2 leaves out the items that have no value for this reason
+(`ConstProgram.withoutUnjudged`), in a module that reports a declaration. It
+does not leave out a const whose value needs a type or a const that does not
+read in another module: that const is refused for having no value, beside the
+other module's own report. To leave it out, a passing module's CONST-2 would
+rest on the reports of every module it reaches, and `const_accept` reads one
+module's.
+
 The sections above that report a run or a commit from before #1284 use the
 names of that time: `elabItems`, `bindingItems` and `bindingStep` in
 `Declarations.lean` are now `shapeItems`, `bindingShapes` and

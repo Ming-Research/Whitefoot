@@ -265,27 +265,33 @@ theorem const_mem {d : DeclView} (h : d.constTy.isEmpty = false) :
 /-- A retained const's declared type reads the same in both programs and is known. -/
 theorem const_ty (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     {k : ModId} {g : FileId} {d : DeclView} (hret : retained p m k g d) :
-    elabTy! (NameScope.of pr l3 (read p m).program k g d) none d.constTy =
-      elabTy! (NameScope.of pr l3 p k g d) none d.constTy ∧
+    declaredTy (NameScope.of pr l3 (read p m).program k g d) d.constTy =
+      declaredTy (NameScope.of pr l3 p k g d) d.constTy ∧
     Known (key p m) (elabTy! (NameScope.of pr l3 p k g d) none d.constTy) := by
   cases he : d.constTy.isEmpty with
   | true =>
     have nil : d.constTy = [] := List.isEmpty_iff.mp he
-    rw [nil, bang_nil, bang_nil]
-    exact ⟨rfl, known_unit⟩
+    rw [nil, bang_nil]
+    refine ⟨?_, known_unit⟩
+    unfold declaredTy
+    rw [elab_nil, elab_nil]
   | false =>
     have mem := const_mem he
-    exact ⟨bang_eq ((E.scopes k g d hret).2.2.1 none d.constTy d.site mem), bang_written C L hret mem⟩
+    exact ⟨declared_eq ((E.scopes k g d hret).2.2.1 none d.constTy d.site mem), bang_written C L hret mem⟩
 
-/-- A named constant that a covered use of a retained declaration finds
-has one declared type in both programs, and it is known. -/
-theorem named_const (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
+/-- The scope a named constant's declared type is read in, for a constant that a
+covered use of a retained declaration finds: missing in both programs, or that
+of one retained declaration. -/
+theorem const_scope (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     (hm : m ∈ p.unitModules) {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d)
     {u : NameUse} (cov : SourceRecord.roleCovered f (p.view f) u = true) {mm : ModId} {nn : String}
     {dv : DeclView} (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl mm nn) dv) .namedConst)) :
-    namedConstTy (NameScope.of pr l3 (read p m).program n f d) mm nn =
-      namedConstTy (NameScope.of pr l3 p n f d) mm nn ∧
-    ∀ t, namedConstTy (NameScope.of pr l3 p n f d) mm nn = some t → Known (key p m) t := by
+    (constantScope (NameScope.of pr l3 (read p m).program n f d) mm nn = none ∧
+      constantScope (NameScope.of pr l3 p n f d) mm nn = none) ∨
+    ∃ g d', retained p m mm g d' ∧
+      constantScope (NameScope.of pr l3 (read p m).program n f d) mm nn =
+        some (NameScope.of pr l3 (read p m).program mm g d') ∧
+      constantScope (NameScope.of pr l3 p n f d) mm nn = some (NameScope.of pr l3 p mm g d') := by
   obtain ⟨named, _, place⟩ := found_retained C L h cov hl rfl
   have kind : dv.kind = .constDecl := const_kind (lookup_class hl)
   have dkey : Names.key dv = (nn, false) := by
@@ -320,23 +326,56 @@ theorem named_const (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expans
     (fun x hx e => by rw [const_accept hx] at e; cases e)
     (fun x y hx hy => by rw [const_accept hx, const_accept hy])
     (fun x hx t => (found x hx t).1)
-  unfold namedConstTy constantScope
-  show (L3.inventoryScope pr l3 (read p m).program mm nn (· == .constDecl)).map _ =
-      (L3.inventoryScope pr l3 p mm nn (· == .constDecl)).map _ ∧
-    ∀ t, (L3.inventoryScope pr l3 p mm nn (· == .constDecl)).map
-      (fun source => elabTy! source none source.d.constTy) = some t → Known (key p m) t
-  rw [scope, Option.map_map]
+  unfold constantScope
+  show (L3.inventoryScope pr l3 (read p m).program mm nn (· == .constDecl) = none ∧
+      L3.inventoryScope pr l3 p mm nn (· == .constDecl) = none) ∨
+    ∃ g d', retained p m mm g d' ∧
+      L3.inventoryScope pr l3 (read p m).program mm nn (· == .constDecl) =
+        some (NameScope.of pr l3 (read p m).program mm g d') ∧
+      L3.inventoryScope pr l3 p mm nn (· == .constDecl) = some (NameScope.of pr l3 p mm g d')
+  rw [scope]
   cases hs : L3.inventoryScope pr l3 p mm nn (· == .constDecl) with
-  | none => exact ⟨by simp only [Option.map_none], fun t ht => by cases ht⟩
+  | none => exact .inl ⟨rfl, rfl⟩
   | some s =>
     obtain ⟨g, d', rfl, hd, named', kind'⟩ := scope_found hs
-    have hret := (found (g, d') hd (Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr named', kind'⟩)).2
+    exact .inr ⟨g, d',
+      (found (g, d') hd (Bool.and_eq_true_iff.mpr ⟨beq_iff_eq.mpr named', kind'⟩)).2, rfl, rfl⟩
+
+/-- A named constant that a covered use of a retained declaration finds
+has one declared type in both programs, and it is known. -/
+theorem named_const (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
+    (hm : m ∈ p.unitModules) {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d)
+    {u : NameUse} (cov : SourceRecord.roleCovered f (p.view f) u = true) {mm : ModId} {nn : String}
+    {dv : DeclView} (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl mm nn) dv) .namedConst)) :
+    namedConstTy (NameScope.of pr l3 (read p m).program n f d) mm nn =
+      namedConstTy (NameScope.of pr l3 p n f d) mm nn ∧
+    ∀ t, namedConstTy (NameScope.of pr l3 p n f d) mm nn = some t → Known (key p m) t := by
+  unfold namedConstTy
+  rcases const_scope C L hm h cov hl with ⟨a, b⟩ | ⟨g, d', hret, a, b⟩
+  · rw [a, b]
+    exact ⟨rfl, fun t ht => by cases ht⟩
+  · rw [a, b]
     obtain ⟨same, known⟩ := const_ty C L E hret
-    refine ⟨?_, fun t ht => ?_⟩
-    · simp only [Option.map, Function.comp_def]
-      exact congrArg some same
-    · simp only [Option.map] at ht
-      cases ht
-      exact known
+    refine ⟨same, fun t ht => ?_⟩
+    rw [declaredTy_some (show declaredTy (NameScope.of pr l3 p mm g d') d'.constTy = some t from ht)] at known
+    exact known
+
+/-- The type CONST-1 compares a named constant at is the same in both programs. -/
+theorem named_const_type (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
+    (hm : m ∈ p.unitModules) {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d)
+    {u : NameUse} (cov : SourceRecord.roleCovered f (p.view f) u = true) {mm : ModId} {nn : String}
+    {dv : DeclView} (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl mm nn) dv) .namedConst)) :
+    (constantScope (NameScope.of pr l3 (read p m).program n f d) mm nn).map
+        (fun source => elabTy! source none source.d.constTy) =
+      (constantScope (NameScope.of pr l3 p n f d) mm nn).map
+        (fun source => elabTy! source none source.d.constTy) := by
+  rcases const_scope C L hm h cov hl with ⟨a, b⟩ | ⟨g, d', hret, a, b⟩
+  · rw [a, b]
+    rfl
+  · rw [a, b]
+    refine congrArg some ?_
+    show elabTy! (NameScope.of pr l3 (read p m).program mm g d') none d'.constTy =
+      elabTy! (NameScope.of pr l3 p mm g d') none d'.constTy
+    rw [elabTy!_declared, elabTy!_declared, (const_ty C L E hret).1]
 
 end Kernel.L3.ModuleInput

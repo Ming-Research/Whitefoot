@@ -79,11 +79,11 @@ def secondCaseRelSetting : RelSetting where
     match t with
     | .owned (.int ..) => true
     | .owned t => t == Ty.bool
-    | .ref _ => false
+    | .ref _ | .unread _ => false
   variants t :=
     match t with
     | .owned t => if t == Ty.bool then some ["False", "True"] else none
-    | .ref _ => none
+    | .ref _ | .unread _ => none
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
@@ -261,7 +261,7 @@ def secondCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
     (secondCasePlaceTy env p).bind fun t =>
       match t with
       | .owned t => some (MT.ref (.one t))
-      | .ref _ => none
+      | .ref _ | .unread _ => none
   | [.leaf _, p] => secondCasePlaceTy env p
   | [p] => secondCasePlaceTy env p
   | _ => none

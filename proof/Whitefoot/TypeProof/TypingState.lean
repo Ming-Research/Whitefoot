@@ -210,10 +210,17 @@ private theorem growsJump {cx i label site} : Grows (jumpTy cx i label site) := 
   unfold jumpTy
   repeat' grow_step
 
+private theorem growsArmName {cx i site s} : Grows (armNameTy cx i site s) := by
+  unfold armNameTy
+  repeat' grow_step
+
 set_option maxHeartbeats 600000 in
 private theorem growsMatch {cx i scope e arms} : Grows (matchTy cx i scope e arms) := by
   unfold matchTy
-  repeat' first | with_reducible exact growsExpr | grow_step
+  repeat' first
+    | with_reducible exact growsExpr
+    | with_reducible exact growsArmName
+    | grow_step
 
 private theorem growsOperand {id site actual} : Grows (destructureOperand id site actual) := by
   unfold destructureOperand
@@ -1245,7 +1252,9 @@ private theorem reportsMatch {cx i c scope arms} (hit : Reports (callTy cx (some
     Reports (matchTy cx i scope (.call c) arms) bad := by
   unfold matchTy
   refine reportsLeft (reportsExpr hit) (fun _ => ?_)
-  repeat' grow_step
+  repeat' first
+    | with_reducible exact growsArmName
+    | grow_step
 
 private def Same (sc : NameScope) (inv : Inventory) (acc : Acc) : Prop :=
   acc.1.sc = sc ∧ acc.1.inv = inv

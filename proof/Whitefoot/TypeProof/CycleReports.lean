@@ -721,7 +721,8 @@ theorem written_step {inv : Inventory} (program : ProgramInventory inv) {u : Ty}
 /-- The ordinal of an elaborated field is the ordinal of its written field. -/
 theorem elaborate_allFields (sc : NameScope) (d : DeclView) :
     (elaborate sc d).allFields = (writtenFields d).map fun x =>
-      ({ name := x.name, ty := elabTy! sc none x.ty, readonly := x.readonly } : Field) := by
+      ({ name := x.name, ty := elabTy! sc none x.ty, readonly := x.readonly,
+         reads := (declaredTy sc x.ty).isSome } : Field) := by
   simp [Decl.allFields, elaborate, writtenFields, List.map_append, List.flatMap_map,
     List.map_flatMap]
 

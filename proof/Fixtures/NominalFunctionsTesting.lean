@@ -497,8 +497,9 @@ private def item (name : String) (ty : TyW) (value : List CVTok) (a : Nat) : Ite
   [stmt (.assign (place "c" (cat 802 803) [.field "value"]) (.atom (one1 805)) true) (cat 800 809)])).any (·.1 == "CONST-2")
 
 /-- Module `data` publishes `one`, `Tag` and `struct Holder { inner: Tag<fn
-one::<args>>; }`; the root module builds a `Holder` in a const and in `main`. -/
-private def heldElsewhere (args : List TyW) : Program :=
+one::<args>>; }`; the root module builds a `Holder` in `main` and, `named`, in a
+const. -/
+private def heldElsewhere (args : List TyW) (named : Bool) : Program :=
   let name := fun n : String => pkgP ["data", n]
   let at_ := fun a => (⟨dataIface, a, a + 5⟩ : Site)
   let oneW : TyW := [.fnArg (name "one") 0]
@@ -511,16 +512,18 @@ private def heldElsewhere (args : List TyW) : Program :=
         .decl { kind := .struct, name := "Holder", isPublic := true, site := at_ 30,
                 fields := [{ name := "inner", isPublic := true, ty := tagW (fnW "one" args), site := at_ 36 }] }] }),
      (dataSign, { items := [.decl (fnDef "one" dataSign 0 10 [retAtom (lit "2" "u8" (signAt 12 16)) (signAt 11 17)])] }),
-     (rootMain, { items := [exitAlias rootMain 0 4, exitFnAlias rootMain 5 9,
-        .decl { kind := .constDecl, name := "d", constTy := [.name (name "Holder") 0], cvalue := held, site := mainAt 20 40 },
-        .decl (mainDef rootMain 50 51
+     (rootMain, { items := [exitAlias rootMain 0 4, exitFnAlias rootMain 5 9] ++
+        (if named then
+          [.decl { kind := .constDecl, name := "d", constTy := [.name (name "Holder") 0], cvalue := held, site := mainAt 20 40 }]
+         else []) ++
+        [.decl (mainDef rootMain 50 51
           [letCall "t" { callW (name "Tag") (mainAt 61 68) [("value", lit "1" "u8" (mainAt 63 66))] with bare := [oneW] } (mainAt 60 69),
            letCall "h" (callW (name "Holder") (mainAt 71 78) [("inner", rd "t" (mainAt 73 75))]) (mainAt 70 79),
            exitWith "0" (mainAt 80 90)])] }),
      (rootIface, rootInterface rootIface)]
 
-#guard Chapter6Testing.accepted (heldElsewhere [])
-#guard !Chapter6Testing.accepted (heldElsewhere [tyP "u8"])
-#guard (reports (heldElsewhere [tyP "u8"])).isEmpty
+#guard [false, true].all fun named => Chapter6Testing.accepted (heldElsewhere [] named)
+#guard !Chapter6Testing.accepted (heldElsewhere [tyP "u8"] false)
+#guard (reports (heldElsewhere [tyP "u8"] false)).isEmpty
 
 end Kernel.Modules.Fixtures.NominalFunctionsTesting

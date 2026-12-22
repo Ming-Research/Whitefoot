@@ -503,7 +503,7 @@ private def typingAgrees (p : Program) (m : ModId) : Bool :=
   let o := originalChecks p m
   declarationParts i.program (invOf p m) m ==
       declarationParts p (Inventory.ofProgram fixtureParams l3Fixture p) m &&
-    c.perDecl == o.perDecl && c.constants == o.constants
+    c.perDecl == o.perDecl && c.constants == o.constants && c.const2 == o.const2
 
 /-- The rules of `m`'s per-declaration reports in the source program. -/
 private def declRules (p : Program) (m : ModId) : List String :=

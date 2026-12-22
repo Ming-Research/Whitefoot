@@ -29,20 +29,28 @@ open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW 
 -- spec TYPE-4 e8de327fa5b8af3f
 /-- The mode and type an expression produces or a position fixes: an owned
 value of a type, or a reference of a kind [TYPE-8]. Two agree exactly when
-they are one mode and one type: nothing converts. -/
+they are one mode and one type: nothing converts.
+
+`unread` is what a declared type that does not read in full gives, with
+whether the declaration writes a reference. The fault is reported where the
+type is written. Nothing is known here to disagree with, so it agrees with
+every pair and no use of it forms a report [DIAG-4]. -/
 inductive MT where
   | owned (t : Ty)
   | ref (k : RefKind)
+  | unread (isRef : Bool)
 
 def MT.agrees : MT → MT → Bool
   | .owned a, .owned b => a.agrees b
   | .ref a, .ref b => a.agrees b
+  | .unread _, _ | _, .unread _ => true
   | _, _ => false
 
 def MT.subst (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : MT → MT
   | .owned t => .owned (t.subst σ ρ φ)
   | .ref (.one t) => .ref (.one (t.subst σ ρ φ))
   | .ref (.run p e) => .ref (.run p (e.subst σ ρ φ))
+  | .unread r => .unread r
 
 def RefKind.text : RefKind → String
   | .one t => s!"&{t.text}"
@@ -52,15 +60,17 @@ def RefKind.text : RefKind → String
 def MT.text : MT → String
   | .owned t => t.text
   | .ref k => k.text
+  | .unread _ => "a type that does not read"
 
 def MT.isRef : MT → Bool
   | .ref _ => true
-  | _ => false
+  | .unread r => r
+  | .owned _ => false
 
 /-- The owned type of a mode and type, if it is one. -/
 def MT.ownedTy? : MT → Option Ty
   | .owned t => some t
-  | .ref _ => none
+  | .ref _ | .unread _ => none
 
 /-- A rejection that cites a rule's condition. -/
 def condRej (rule : String) (k : Nat) (site : Site) (payload : List String) : Rejection :=
@@ -264,6 +274,32 @@ def fieldOf (inv : Inventory) (t : Ty) (name : String) (variant : Option String 
       (fs.find? fun (f : Field) => f.name == name).map fun (f : Field) => (f.ty.subst ts cs fas, f.readonly, d)
   | _ => none
 
+/-- A field's mode and type at its nominal's arguments. -/
+def Field.mode (f : Field) (ts : List Ty) (cs : List CArg) (fas : List FnTy) : MT :=
+  if f.reads then .owned (f.ty.subst ts cs fas) else .unread false
+
+/-- Whether the declared type of the field `fieldOf` finds reads in full. -/
+def fieldReads (inv : Inventory) (t : Ty) (name : String) (variant : Option String := none) : Bool :=
+  match t with
+  | .named d _ _ _ =>
+    ((inv.find? d).bind fun decl =>
+      let fs : List Field := match variant with
+        | none => decl.fields
+        | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
+      fs.find? fun (f : Field) => f.name == name).all (·.reads)
+  | _ => true
+
+/-- The mode and type of a field `fieldOf` finds at the type `ft`. -/
+def fieldMode (inv : Inventory) (t : Ty) (name : String) (variant : Option String) (ft : Ty) : MT :=
+  if fieldReads inv t name variant then .owned ft else .unread false
+
+/-- The mode and type a named constant's declared type gives a place. A named
+constant has no binders, so its value is read at the empty substitution,
+leaving its declaration available as written. -/
+def constMode : Option Ty → MT
+  | some t => .owned (t.subst [] [] [])
+  | none => .unread false
+
 -- spec TYPE-2 264fe9b2a76659a7
 /-- Whether a readonly field of a declaration is ordinary where a module
 writes: inside the module that declares a source struct, and nowhere for a
@@ -294,7 +330,8 @@ window part is a name rules read, never a place a program forms, and the
 page selector `pages` is admitted as the base of its length measure or of a
 page subscript. `writing` marks an assignment's target, where a step
 through a readonly field not ordinary there, or through a measure, is
-TYPE-2's condition 3. -/
+TYPE-2's condition 3. A step from a place whose declared type does not read
+selects a place with no type either. -/
 def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option PlaceTy) := do
   let use := placeBaseUse p pt
   match lookup cx.sc use with
@@ -317,10 +354,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                      else .ownedValue }
           | none => none
       | .target (.decl (.decl m n) _) .namedConst =>
-        -- A named constant has no binders. Read its value at the empty
-        -- substitution, leaving its declaration available as written.
-        (namedConstTy cx.sc m n).map fun t =>
-          { mt := .owned (t.subst [] [] []), root := .constItem, writable := false }
+        some { mt := constMode (namedConstTy cx.sc m n), root := .constItem, writable := false }
       | .target _ _ => none
     match start with
     | none => pure none
@@ -357,7 +391,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                 if writing && ro && !readonlyOrdinary cx.sc.m owner then
                   emit .semantic (condRej "TYPE-2" 3 p.site [owner.text, name])
                   ok := false
-                else cur := { cur with mt := .owned ft }
+                else cur := { cur with mt := fieldMode cx.inv t name none ft }
               | none =>
                 match t with
                 | .run _ _ =>
@@ -378,7 +412,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
             match fieldOf cx.inv t f (some v) with
             | some (ft, _, owner) =>
               note cx.sc owner (fun r => .field r f) p.site
-              cur := { cur with mt := .owned ft }
+              cur := { cur with mt := fieldMode cx.inv t f (some v) ft }
             | none =>
               emit .semantic (condRej "TYPE-5" 3 p.site [t.text, s!"{v}.{f}"])
               ok := false
@@ -389,6 +423,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
           | _, .ref k' =>
             emit .semantic (condRej "TYPE-7" 1 p.site [k'.text])
             ok := false
+          | _, .unread _ => cur := { cur with mt := .unread false }
         k := k + 1
       pure (if ok then some cur else none)
 
@@ -458,6 +493,7 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
         pure none
     | some { mt := .owned t, .. } => pure (some (.ref (.one t)))
     | some { mt := .ref k, .. } => pure (some (.ref k))
+    | some { mt := .unread _, .. } => pure (some (.unread true))
     | none => pure none
 
 -- spec TYPE-5 d1703ff197075d0e
@@ -580,8 +616,9 @@ structure CallSig where
 
 /-- A written parameter's mode and type in a scope. -/
 def paramMT (sc : NameScope) (x : Param) : MT :=
-  let t := elabTy! sc none x.ty
-  if x.kind == "&" then .ref (RefKind.ofReferent t) else .owned t
+  match declaredTy sc x.ty with
+  | some t => if x.kind == "&" then .ref (RefKind.ofReferent t) else .owned t
+  | none => .unread (x.kind == "&")
 
 /-- The type, const and function arguments a written list gives after FN-3's expansion,
 elaborated in the caller. Chapter 6 reports each failed lookup at its
@@ -656,7 +693,7 @@ def checkArgs (cx : TCtx) (pt : Point) (formals : List (String × MT)) (row : Li
     | some actual => expect a.site fp.2 actual
     | none => pure ()
     match a, fp.2 with
-    | .borrow pl, .ref _ =>
+    | .borrow pl, .ref _ | .borrow pl, .unread true =>
       if rowWrites row fp.1 then
         match ← placeTy cx pt pl true with
         | some t =>
@@ -728,7 +765,7 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
       let fields : List Field := match variant with
         | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
         | none => decl.fields
-      let formals := fields.map fun (f : Field) => (f.name, MT.owned (f.ty.subst ts cs fas))
+      let formals := fields.map fun (f : Field) => (f.name, f.mode ts cs fas)
       checkArgs cx pt formals [] c.args
       pure (some (.owned t))
 
@@ -1093,7 +1130,8 @@ def setConditions (target : PlaceW) (pl : PlaceTy) (rootLive : Bool) : Option Re
 by its base's lookup and declaring nothing, then the target's writability.
 An assignment to a reference variable rebinds it when its right side forms
 a reference and is TYPE-7's condition 4 otherwise; any other target takes
-a right side of the owned mode of its selected type. -/
+a right side of the owned mode of its selected type. A reference variable
+whose declared type does not read has no pair to state in a report. -/
 def assignTy (cx : TCtx) (pt : Point) (target : PlaceW) (e : ExprW) (rootLive : Bool) : TM Unit := do
   let rhs ← exprTy cx pt e
   match ← placeTy cx pt target true with
@@ -1106,6 +1144,7 @@ def assignTy (cx : TCtx) (pt : Point) (target : PlaceW) (e : ExprW) (rootLive : 
       match rhs with
       | some (.ref _) => pure ()
       | _ => emit .semantic (condRej "TYPE-7" 4 target.site [pl.mt.text])
+    | .unread true, [] => pure ()
     | mt, _ =>
       match setConditions target pl rootLive with
       | some r => emit .semantic r
@@ -1151,6 +1190,17 @@ def armVariant? (d : DeclId) (decl : Decl) (name : String) : Option String := do
   guard (decl.variants.any (·.name == vname))
   return vname
 
+/-- An integer arm's name is a const's, by its lookup [TYPE-6]. -/
+def armNameTy (cx : TCtx) (i : Nat) (site : Site) (s : String) : TM Unit := do
+  let use : NameUse := { path := ⟨.here, [s]⟩, domain := .lexical, admits := [.namedConst, .constGeneric],
+                         role := "integer arm header name", point := some i, site }
+  match lookup cx.sc use with
+  | .ok _ => pure ()
+  | .error miss =>
+    match missRejection use miss with
+    | some r => emit .resolution r
+    | none => pure ()
+
 -- spec TYPE-6 062f021334b206ec
 -- spec TYPE-6 09b5f729e36b16dd
 -- spec TYPE-5 d1703ff197075d0e
@@ -1158,7 +1208,8 @@ def armVariant? (d : DeclId) (decl : Decl) (name : String) : Option String := do
 resolves among its scrutinee's enum's variants, and an arm whose variant
 names another enum is condition 10 of TYPE-6; an arm's field binders take
 the variant's payload fields' types; an integer arm's name is a const's,
-whose lookup is TYPE-6's. -/
+whose lookup is TYPE-6's. A scrutinee whose declared type does not read names
+no enum, so its arms' variants and binders have none. -/
 def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List ArmW) :
     TM (List ((String × Point × ScopeKey) × LocalTy)) := do
   let st ← exprTy cx (some i) e
@@ -1181,18 +1232,17 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
           | some vname =>
             for (fld, b) in binds do
               match fieldOf cx.inv t fld (some vname) with
-              | some (ft, _, _) => out := out ++ [((b, some i, .block (scope ++ [a.inner])), ({ mt := .owned ft } : LocalTy))]
+              | some (ft, _, _) =>
+                out := out ++ [((b, some i, .block (scope ++ [a.inner])),
+                  ({ mt := fieldMode cx.inv t fld (some vname) ft } : LocalTy))]
               | none => emit .semantic (condRej "TYPE-5" 3 a.site [t.text, fld])
         | none => pure ()
-      | .name s =>
-        let use : NameUse := { path := ⟨.here, [s]⟩, domain := .lexical, admits := [.namedConst, .constGeneric],
-                               role := "integer arm header name", point := some i, site := a.site }
-        match lookup cx.sc use with
-        | .ok _ => pure ()
-        | .error miss =>
-          match missRejection use miss with
-          | some r => emit .resolution r
-          | none => pure ()
+      | .name s => armNameTy cx i a.site s
+      | _ => pure ()
+  | some (.unread _) =>
+    for a in arms do
+      match a.head with
+      | .name s => armNameTy cx i a.site s
       | _ => pure ()
   | _ => pure ()
   pure out
@@ -1210,6 +1260,7 @@ def destructureOperand (id : DeclId) (site : Site) (actual : MT) : TM (Option Ty
   | .owned (.run pg e) =>
     emit .semantic (condRej "TYPE-7" 2 site [(Ty.run pg e).text])
     return none
+  | .unread _ => return none
   | _ => pure ()
   emit .semantic (condRej "TYPE-5" 4 site [id.text, actual.text])
   return none
@@ -1245,7 +1296,7 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
         let some ty ← destructureOperand id src.site pl.mt | return []
         pure (binds.filterMap fun (fld, b) =>
           (fieldOf cx.inv ty fld).map fun (ft, _, _) =>
-            ((b, some i, .block scope), ({ mt := .owned ft } : LocalTy)))
+            ((b, some i, .block scope), ({ mt := fieldMode cx.inv ty fld none ft } : LocalTy)))
     | none => pure []
   | .ok _ => pure []
 

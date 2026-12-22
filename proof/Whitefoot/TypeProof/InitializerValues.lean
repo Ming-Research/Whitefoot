@@ -103,18 +103,10 @@ private theorem item_value {cp : ConstProgram} {c : ConstItem}
 theorem const_accept (checks : ModuleReports pr l3 p m) :
     let inv := Inventory.ofProgram pr l3 p
     ∃ writes, judgeConst2 inv (constProgramOf pr l3 p inv m writes) = .accept := by
-  have h := checks.staged
-  simp only [moduleStaged, ModuleChecks.staged, moduleChecks, List.append_eq_nil_iff] at h
-  have clean := h.1.2
-  split at clean <;> try contradiction
-  rename_i no
-  have accepted {inv : Inventory} {cp : ConstProgram}
-      (h : ∀ r st s pl repair, judgeConst2 inv cp ≠ .reject r st s pl repair) :
-      judgeConst2 inv cp = .accept := by
-    cases eq : judgeConst2 inv cp with
-    | accept => rfl
-    | reject => exact (h _ _ _ _ _ eq).elim
-  exact ⟨_,accepted no⟩
+  have clean := ModuleChecks.constants_nil
+    (c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal) checks.staged
+  simp only [moduleChecks] at clean
+  exact ⟨_, constReports_nil.mp clean⟩
 
 theorem inventory_mem (mem : (f,d) ∈ moduleDecls p m) (kind : d.kind ≠ .func) :
     (f,d) ∈ Modules.inventory p m := by

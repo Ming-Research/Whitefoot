@@ -314,7 +314,7 @@ def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
         | some v => binds.filterMap fun (field, _) =>
           match fieldOf inv (.named d ts cs fs) field (some v) with
           | some (.run _ _, _, _) | none => none
-          | some (t, _, _) => some t
+          | some (t, _, _) => (fieldMode inv (.named d ts cs fs) field (some v) t).ownedTy?
       | _ => []
   | .letProp .., [.named _ (success :: _) _ _] => [success]
   | _, _ => results
@@ -669,6 +669,30 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : In
 
 /-! ## The judgments of a module -/
 
+/-- Whether a const item has no value to judge: its declared type does not
+read, or a construction it writes names a type or a list that does not read,
+or a nominal type with a field whose declared type does not. Each has its own
+report where it is written. -/
+def constUnjudged (sc : NameScope) (inv : Inventory) : Bool :=
+  (declaredTy sc sc.d.constTy).isNone ||
+    sc.d.cvalue.any fun
+      | .construct q args member _ =>
+        match initializerHead sc q args member with
+        | some (.named id _ _ _, _) => (inv.find? id).any fun decl => decl.allFields.any (!·.reads)
+        | _ => true
+      | _ => false
+
+/-- A const program without the items that have no value to judge, nor those
+that name one of them through some chain of consts, where CONST-2 refuses a
+`cvalue`. Its other refusals do not read a value and stay as they are. -/
+def ConstProgram.withoutUnjudged (cp : ConstProgram) (inv : Inventory) (unjudged : List String) :
+    ConstProgram :=
+  match judgeConst2 inv cp with
+  | .reject _ _ _ (.constCondition (.noValue _ _)) _ =>
+    { cp with items := cp.items.filter fun c =>
+        !(constReach cp.items cp.items.length [c.name]).any unjudged.contains }
+  | _ => cp
+
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/
 def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
@@ -944,16 +968,60 @@ def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : L
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names
 
 /-- The components of the resolution and semantic stages, before filtering.
-Their boundaries let a transport proof account for each report once. -/
+Their boundaries let a transport proof account for each report once.
+`constants` is CONST-2 of every const item, and `judged` CONST-2 without the
+items that have no value to judge (`constUnjudged`). -/
 structure ModuleChecks where
   perDecl : List Staged
   bindings : List Staged
   layout : List Staged
   constants : List Staged
+  judged : List Staged
   recursion : List Staged
 
+/-- The CONST-2 reports. A module whose declarations have no report writes no
+type that does not read, so each of its items is judged. -/
+def ModuleChecks.const2 (c : ModuleChecks) : List Staged :=
+  if c.perDecl.isEmpty then c.constants else c.judged
+
 def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
-  c.perDecl ++ c.bindings ++ c.layout ++ c.constants ++ c.recursion
+  c.perDecl ++ c.bindings ++ c.layout ++ c.const2 ++ c.recursion
+
+/-- A module with no report has none of CONST-2 on every const item. -/
+theorem ModuleChecks.constants_nil {c : ModuleChecks} (h : c.staged = []) : c.constants = [] := by
+  simp only [ModuleChecks.staged, List.append_eq_nil_iff] at h
+  obtain ⟨⟨⟨⟨per, _⟩, _⟩, consts⟩, _⟩ := h
+  rw [ModuleChecks.const2, per] at consts
+  exact consts
+
+/-- CONST-2's report on a const program of the declarations `ds`, with the
+sites `written` of the targets and arguments that write a const item. -/
+def constReports (inv : Inventory) (ds : List (FileId × DeclView)) (written : List (String × Site))
+    (cp : ConstProgram) : List Staged :=
+  let constSite (name : String) : Site :=
+    ((ds.find? fun (_, d) => d.kind == .constDecl && d.name == name).map (·.2.site)).getD default
+  match judgeConst2 inv cp with
+  | .reject rule st at_ payload repair =>
+    -- the site its condition names: the IDENT's use, the const item, the
+    -- `cvalue`'s item, or the target or argument that writes a const item
+    let site : Site := match payload with
+      | .lookup x _ _ _ =>
+        ((ds.find? fun (_, d) => d.kind == .constDecl && d.cvalue.contains (.ident x)).map (·.2.site)).getD default
+      | .constCondition (.typeNotAdmitted n _) => constSite n
+      | .constCondition (.cycle n) => constSite n
+      | .constCondition (.noValue _ _) =>
+        ((firstFaultItem inv (evalConsts inv cp.visible cp.items) cp.items).map fun (c, _) => constSite c.name).getD default
+      | .constCondition (.written _) => (written.head?.map (·.2)).getD default
+      | _ => default
+    [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
+  | _ => []
+
+theorem constReports_nil {inv : Inventory} {ds : List (FileId × DeclView)}
+    {written : List (String × Site)} {cp : ConstProgram} :
+    constReports inv ds written cp = [] ↔ judgeConst2 inv cp = .accept := by
+  unfold constReports
+  dsimp only
+  cases judgeConst2 inv cp <;> simp
 
 /-- `inv` is the inventory of the nominal declarations `nominals`, which
 also supply TYPE-2's starts and source fields; `order` ranks their records
@@ -972,25 +1040,10 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let cycles := (layoutCycleFaults pr l3 p inv nominals order m).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written
-  let constSite (name : String) : Site :=
-    ((ds.find? fun (_, d) => d.kind == .constDecl && d.name == name).map (·.2.site)).getD default
-  let const2 : List Staged := match judgeConst2 inv cp with
-    | .reject rule st at_ payload repair =>
-      -- the site its condition names: the IDENT's use, the const item, the
-      -- `cvalue`'s item, or the target or argument that writes a const item
-      let site : Site := match payload with
-        | .lookup x _ _ _ =>
-          ((ds.find? fun (_, d) => d.kind == .constDecl && d.cvalue.contains (.ident x)).map (·.2.site)).getD default
-        | .constCondition (.typeNotAdmitted n _) => constSite n
-        | .constCondition (.cycle n) => constSite n
-        | .constCondition (.noValue _ _) =>
-          ((firstFaultItem inv (evalConsts inv cp.visible cp.items) cp.items).map fun (c, _) => constSite c.name).getD default
-        | .constCondition (.written _) => (written.head?.map (·.2)).getD default
-        | _ => default
-      [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
-    | _ => []
+  let unjudged := (scopes.filter fun (sc, d) => d.kind == .constDecl && constUnjudged sc inv).map (·.2.name)
   let fn6 := L3.WrittenGraph.faults (L3.WrittenGraph.build pr l3 p [m]) m
-  ⟨perDecl, bindingCycles scopes, cycles, const2, fn6⟩
+  ⟨perDecl, bindingCycles scopes, cycles, constReports inv ds written cp,
+    constReports inv ds written (cp.withoutUnjudged inv unjudged), fn6⟩
 
 /-- The original program's staged reports, with its own inventory. The
 judgments read the module's input instead (`ModuleInput.checks`), and

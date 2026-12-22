@@ -54,12 +54,34 @@ def elabTy (sc : NameScope) (pt : Point) (site : Site) (t : TyW) : Except (Optio
 def writtenFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) : Option (List FnTy) :=
   (L3.FullArguments.read sc pt site items).map L3.fnParts
 
-/-- A written type's elaboration where its lookups have already been judged:
-the unit type when it does not elaborate. -/
+/-- A written type's elaboration, with `unit` standing where the type does not
+read in full. The stand-in is no fact about the type: what compares a declared
+type reads `declaredTy`, which says whether there is one. -/
 def elabTy! (sc : NameScope) (pt : Point) (t : TyW) : Ty :=
   match elabTy sc pt default t with
   | .ok ty => ty
   | .error _ => .unit
+
+/-- The type a declaration writes for a parameter, a result, a field or a
+const, or none where it does not read in full. The fault is reported where the
+type is written, so a use of what it declares has no type to disagree with
+[DIAG-4]. -/
+def declaredTy (sc : NameScope) (t : TyW) : Option Ty :=
+  match elabTy sc none default t with
+  | .ok ty => some ty
+  | .error _ => none
+
+theorem declaredTy_some {sc : NameScope} {w : TyW} {t : Ty} (h : declaredTy sc w = some t) :
+    elabTy! sc none w = t := by
+  unfold declaredTy at h
+  unfold elabTy!
+  split at h <;> cases h
+  rfl
+
+theorem elabTy!_declared (sc : NameScope) (w : TyW) :
+    elabTy! sc none w = (declaredTy sc w).getD .unit := by
+  unfold elabTy! declaredTy
+  cases elabTy sc none default w <;> rfl
 
 /-! ## FN-3's expansion of generic lists and argument lists -/
 
@@ -161,9 +183,10 @@ def constParamTy (sc : NameScope) (name : String) : Option Ty :=
     | .c n t => if n == name then some t else none
     | _ => none
 
-/-- The declared type of a named constant in a place or a const term. -/
+/-- The declared type of a named constant in a place or a const term, where it
+reads. -/
 def namedConstTy (sc : NameScope) (m : ModId) (n : String) : Option Ty :=
-  (constantScope sc m n).map fun source => elabTy! source none source.d.constTy
+  (constantScope sc m n).bind fun source => declaredTy source source.d.constTy
 
 theorem fnBinders_eq (sc : NameScope) :
     fnBinders sc = (expandParams sc sc.d.header.generics).filterMap fun
@@ -437,11 +460,12 @@ end
 property table reads it: a struct's fields in declaration order, an enum's
 variants each with its payload fields, the capability modifier the
 declaration carries, whether a struct is `opaque`, which fields are
-`readonly`, its type parameters' bounds and its numbers of const
-parameters and of function parameters. The Copy and Drop cells read the
-modifier (TYPE-12). -/
+`readonly` and which have a declared type that reads, its type parameters'
+bounds and its numbers of const parameters and of function parameters. The
+Copy and Drop cells read the modifier (TYPE-12). -/
 def elaborate (sc : NameScope) (d : DeclView) : Decl :=
-  let fld (x : FieldView) : Field := { name := x.name, ty := elabTy! sc none x.ty, readonly := x.readonly }
+  let fld (x : FieldView) : Field :=
+    { name := x.name, ty := elabTy! sc none x.ty, readonly := x.readonly, reads := (declaredTy sc x.ty).isSome }
   { kind := if d.kind == .enum then .enum else .struct,
     isOpaque := d.isOpaque,
     modifier := d.modifier,

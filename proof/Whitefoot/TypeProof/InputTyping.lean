@@ -59,6 +59,20 @@ theorem lift_localTy (l : LocalDecl) : (lift a ia cx).localTy l = cx.localTy l :
 
 def KnownMT (key : DeclId → Prop) : MT → Prop
   | .owned t | .ref (.one t) | .ref (.run _ t) => Known key t
+  | .unread _ => True
+
+theorem fieldMode_known {inv : Inventory} {t ft : Ty} {name : String} {v : Option String}
+    (h : Known key ft) : KnownMT key (fieldMode inv t name v ft) := by
+  unfold fieldMode
+  split
+  · exact h
+  · trivial
+
+theorem constMode_known {o : Option Ty} (h : ∀ t, o = some t → Known key t) :
+    KnownMT key (constMode o) := by
+  cases o with
+  | none => trivial
+  | some t => exact ModuleTables.known_subst (σ := []) (fun _ h => nomatch h) _ (h t rfl)
 
 abbrev Locals := List ((String × Point × ScopeKey) × LocalTy)
 
@@ -90,16 +104,21 @@ theorem KnownLocals.nil : KnownLocals key [] := fun _ h => nomatch h
 theorem paramKnown {sc : NameScope} {x : Param} (h : Known key (elabTy! sc none x.ty)) :
     KnownMT key (paramMT sc x) := by
   unfold paramMT
-  generalize elabTy! sc none x.ty = u at *
-  split
-  · cases u <;> first | exact h | exact known_run.mp h
-  · exact h
+  cases read : declaredTy sc x.ty with
+  | none => trivial
+  | some u =>
+    rw [declaredTy_some read] at h
+    dsimp only
+    split
+    · cases u <;> first | exact h | exact known_run.mp h
+    · exact h
 
 theorem KnownMT.subst {m : MT} {σ : List Ty} {ρ : List CArg} {φ : List FnTy} (h : KnownMT key m)
     (args : ∀ u ∈ σ, Known key u) : KnownMT key (m.subst σ ρ φ) := by
   cases m with
   | owned t => exact ModuleTables.known_subst args _ h
   | ref k => cases k <;> exact ModuleTables.known_subst args _ h
+  | unread _ => trivial
 
 /-! ## The reads of a declaration's scope -/
 
@@ -254,12 +273,13 @@ macro_rules
         | exact element_known $valid
         | exact known_run.mpr (element_known $valid)
         | exact known_run.mpr (known_run.mp $valid)
+        | exact True.intro
         | dsimp only [Next, placeOK]
         | split
       · rename_i selected _ _
-        exact fieldOf_known $A $valid selected
+        exact fieldMode_known (fieldOf_known $A $valid selected)
       · rename_i selected _
-        exact fieldOf_known $A $valid selected
+        exact fieldMode_known (fieldOf_known $A $valid selected)
     · exact returnsPure $valid))
 
 /-- One step of a place's walk agrees in the two runs at a known
@@ -274,7 +294,7 @@ macro_rules
       repeat' first
         | with_reducible rfl
         | simp only [isWindow_eq $A valid, measuresOf_eq $A valid, fieldOf_eq $A valid,
-            ($A).element _ valid]
+            fieldMode_eq $A valid,            ($A).element _ valid]
         | split
     · place_step_known $A valid))
 
@@ -305,9 +325,8 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
           cases initial
           exact L.lookup hlt
         · cases initial
-    · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
-      exact ModuleTables.known_subst (σ := []) (fun _ h => nomatch h) _
-        ((R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2 u hu)
+    · cases initial
+      exact constMode_known (R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2
     · cases initial
   refine returnsBind (Scope.loop (P := placeOK key) base ?_) ?_
   · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
@@ -354,13 +373,8 @@ theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
           dsimp only
           have nc := R.namedConst (placeBaseUse p pt) rfl mm nn dv get
           rw [nc.1]
-          split
-          · rfl
-          · rename_i s0 initial
-            obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
-            congr 1
-            exact loop_congr (P := placeOK key)
-              (ModuleTables.known_subst (σ := []) (fun _ h => nomatch h) _ (nc.2 u hu)) (by place_step A)
+          congr 1
+          exact loop_congr (P := placeOK key) (constMode_known nc.2) (by place_step A)
         all_goals rfl
       · rfl
     · rfl
@@ -783,6 +797,7 @@ theorem operandKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.l
       subst e
       exact h
     | ref k => simp [MT.ownedTy?] at get
+    | unread r => simp [MT.ownedTy?] at get
 
 def CallResult (key : DeclId → Prop) (out : Option (List MT) × Bool) : Prop :=
   WhenSome (Results key) out.1
@@ -1012,14 +1027,16 @@ theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
   unfold matchTy
   rw [exprEq R L E]
   refine bind_congr' (exprKnown R L E) fun st kst => ?_
-  rcases st with _ | (t | k)
+  rcases st with _ | (t | k | r)
   · rfl
   · have kt : Known key t := kst
     cases t with
     | named d ts cs fs =>
-      simp only [lift_inv, lift_sc, fieldOf_eq A kt, R.singleMk, A.find d (known_named.mp kt).1]
-    | _ => simp only [lift_sc, R.singleMk]
+      simp only [armNameTy, lift_inv, lift_sc, fieldOf_eq A kt, fieldMode_eq A kt, R.singleMk,
+        A.find d (known_named.mp kt).1]
+    | _ => simp only [armNameTy, lift_sc, R.singleMk]
   · rfl
+  · simp only [armNameTy, lift_sc, R.singleMk]
 
 set_option maxHeartbeats 2000000 in
 theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
@@ -1054,7 +1071,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
             try dsimp only
             split
             · rename_i ft ro owner get
-              exact returnsPure (valid.append (KnownLocals.one (fieldOf_known A ht get)))
+              exact returnsPure (valid.append (KnownLocals.one (fieldMode_known (fieldOf_known A ht get))))
             · exact returnsAfter fun _ => returnsPure valid
         · exact returnsPure ok
       | _ =>
@@ -1064,6 +1081,7 @@ theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
           | exact ok
           | dsimp only
           | split
+  · exact returnsAfter fun _ => returnsPure KnownLocals.nil
   · exact returnsPure KnownLocals.nil
 
 theorem operandOK {id : DeclId} {site : Site} {mt : MT} (ok : KnownMT key mt) :
@@ -1099,7 +1117,7 @@ theorem destrEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
       | with_reducible rfl
       | (refine bind_congr' (operandOK (by assumption)) fun ty kty => ?_)
       | (refine bind_right fun _ => ?_)
-      | simp only [fieldOf_eq A kty]
+      | simp only [fieldOf_eq A kty, fieldMode_eq A kty]
       | split
   · rfl
 
@@ -1121,7 +1139,7 @@ theorem destrKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loc
   intro x hx
   obtain ⟨⟨fld, name⟩, _, selected⟩ := List.mem_filterMap.mp hx
   obtain ⟨⟨ft, ro, owner⟩, get, rfl⟩ := Option.map_eq_some_iff.mp selected
-  exact fieldOf_known A (by assumption) get
+  exact fieldMode_known (fieldOf_known A (by assumption) get)
 
 
 /-! ## The body -/

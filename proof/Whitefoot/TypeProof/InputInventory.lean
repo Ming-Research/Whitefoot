@@ -87,6 +87,12 @@ theorem fieldOf_eq {t : Ty} (h : Known key t) (name : String) (v : Option String
   | named d ts cs fs => simp only [fieldOf, A.find d (known_named.mp h).1]
   | _ => rfl
 
+theorem fieldMode_eq {t : Ty} (h : Known key t) (name : String) (v : Option String) (ft : Ty) :
+    fieldMode ia t name v ft = fieldMode ib t name v ft := by
+  cases t with
+  | named d ts cs fs => simp only [fieldMode, fieldReads, A.find d (known_named.mp h).1]
+  | _ => rfl
+
 theorem fieldOf_known {t : Ty} (h : Known key t) {name : String} {v : Option String}
     {ft : Ty} {ro : Bool} {owner : DeclId} (hf : fieldOf ib t name v = some (ft, ro, owner)) :
     Known key ft := by

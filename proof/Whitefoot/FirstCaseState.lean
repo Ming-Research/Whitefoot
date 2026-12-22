@@ -79,11 +79,11 @@ def firstCaseRelSetting : RelSetting where
     match t with
     | .owned (.int ..) => true
     | .owned t => t == Ty.bool
-    | .ref _ => false
+    | .ref _ | .unread _ => false
   variants t :=
     match t with
     | .owned t => if t == Ty.bool then some ["False", "True"] else none
-    | .ref _ => none
+    | .ref _ | .unread _ => none
   field _ _ := none
   payloadField _ _ _ := none
   accessible _ _ := true
@@ -262,7 +262,7 @@ def firstCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
     (firstCasePlaceTy env p).bind fun t =>
       match t with
       | .owned t => some (MT.ref (.one t))
-      | .ref _ => none
+      | .ref _ | .unread _ => none
   | [.leaf _, p] => firstCasePlaceTy env p
   | [p] => firstCasePlaceTy env p
   | _ => none
@@ -302,7 +302,7 @@ def firstCaseStateOf : MT → Option MT
 /-- The type of a reference to a value of a type. -/
 def firstCaseRefOf : MT → Option MT
   | .owned t => some (MT.ref (.one t))
-  | .ref _ => none
+  | .ref _ | .unread _ => none
 
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, a counted

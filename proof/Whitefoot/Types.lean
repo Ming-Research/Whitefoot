@@ -159,11 +159,14 @@ end
 instance : BEq Ty := ⟨Ty.beq⟩
 instance : BEq FnTy := ⟨FnTy.beq⟩
 
-/-- A field of a struct or a payload field of a variant. -/
+/-- A field of a struct or a payload field of a variant. `reads` is whether
+its declared type reads in full: where it does not, `ty` is a stand-in no use
+of the field is compared with. -/
 structure Field where
   name : String
   ty : Ty
   readonly : Bool := false
+  reads : Bool := true
   deriving Repr
 
 /-- A variant of an enum and its payload fields. -/

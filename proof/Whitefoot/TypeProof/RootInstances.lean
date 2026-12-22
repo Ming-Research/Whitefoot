@@ -657,6 +657,7 @@ theorem matchPoints {cx : TCtx} {i : Nat} {scope : List Nat} {e : ExprW} {arms :
           | exact ok
           | dsimp only
           | split
+  · exact returnsAfter fun _ => returnsPure Points.nil
   · exact returnsPure Points.nil
 
 /-- What statement `i` records of the local it binds, read in the locals
@@ -1252,6 +1253,9 @@ theorem covered
       | ref k =>
         rw [hmx] at e
         cases e
+      | unread _ =>
+        rw [hmx] at e
+        cases e
       | owned t =>
         rw [hmx] at e
         have tw : t = w := (Prod.mk.inj (Option.some.inj e)).1
@@ -1262,6 +1266,9 @@ theorem covered
       dsimp only at e
       cases hmt : lt.mt with
       | ref k =>
+        rw [hmt] at e
+        cases pt <;> cases e
+      | unread _ =>
         rw [hmt] at e
         cases pt <;> cases e
       | owned t =>
