@@ -211,21 +211,43 @@ theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Fr
 /-! ## The stack -/
 
 omit [Code C P] in
+/-- A place typed against a stack's roots lies under a binding of one of the
+stack's activations, a constant or a state. -/
+theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {t : Ty} {d : Place}
+    (h : typedAt tc s (stackRootTy prog nodeOf frames s) t d = true) :
+    (∃ g ∈ frames, ∃ n, d.root = .binding g.act n) ∨ (∃ c, d.root = .constant c) ∨
+      ∃ o, d.root = .state o := by
+  cases hr : d.root with
+  | binding a n =>
+    cases hf : frames.find? (·.act == a) with
+    | none => simp [typedAt, hr, stackRootTy, hf] at h
+    | some g =>
+      have he : g.act = a := by simpa using List.find?_some hf
+      exact .inl ⟨g, List.mem_of_find?_eq_some hf, n, by rw [he]⟩
+  | constant c => exact .inr (.inl ⟨c, rfl⟩)
+  | state o => exact .inr (.inr ⟨o, rfl⟩)
+  | frozen o => simp [typedAt, hr, stackRootTy] at h
+  | word o => simp [typedAt, hr, stackRootTy] at h
+
+omit [Code C P] in
 theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames : List (Frame P)}
     (hT : ∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
       R.FrameAgreesAt m' frames g holes rel)
-    (hW : ∀ g ∈ frames, ∀ above ∈ frames, R.WaitsHeldAt m g above → R.WaitsHeldAt m' g above) :
+    (hW : ∀ g ∈ frames, ∀ above ∈ frames, R.WaitsHeldAt m g above → R.WaitsHeldAt m' g above)
+    (hP : ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
+      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), above ∈ frames →
       (∀ g ∈ rest, g ∈ frames) →
       R.SuspendedAgree m frames holes above rest → R.SuspendedAgree m' frames holes above rest
   | [], _, _, _, _, _ => by simp [Realized.SuspendedAgree]
   | g :: rest, holes, above, habove, hrest, hs => by
     simp only [Realized.SuspendedAgree] at hs ⊢
-    obtain ⟨h1, h2, h3⟩ := hs
+    obtain ⟨h1, h2, h3, h4⟩ := hs
     have hg : g ∈ frames := hrest g (List.mem_cons_self ..)
-    exact ⟨hT g hg _ _ h1, hW g hg above habove h2,
-      suspendedAgree_local hT hW rest (holes ++ above.dests) g hg
-        (fun x hx => hrest x (List.mem_cons_of_mem _ hx)) h3⟩
+    have hrest' : ∀ x ∈ rest, x ∈ frames := fun x hx => hrest x (List.mem_cons_of_mem _ hx)
+    exact ⟨hT g hg _ _ h1, hW g hg above habove h2, hP g hg above habove rest _ hrest' h3,
+      suspendedAgree_local hT hW hP rest (holes ++ above.dests) g hg hrest' h4⟩
 
 omit [Code C P] in
 theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {releasing : List Place} :
@@ -233,13 +255,15 @@ theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {releasing : 
       (∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
         R.FrameAgreesAt m' frames g holes rel) →
       (∀ g ∈ frames, ∀ above ∈ frames, R.WaitsHeldAt m g above → R.WaitsHeldAt m' g above) →
+      (∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
+        R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above) →
       R.StackAgrees m releasing frames → R.StackAgrees m' releasing frames
-  | [], _, _, _ => by simp [Realized.StackAgrees]
-  | f :: rest, hT, hW, hag => by
+  | [], _, _, _, _ => by simp [Realized.StackAgrees]
+  | f :: rest, hT, hW, hP, hag => by
     simp only [Realized.StackAgrees] at hag ⊢
     obtain ⟨h1, h2⟩ := hag
     exact ⟨hT f (List.mem_cons_self ..) [] releasing h1,
-      suspendedAgree_local hT hW rest [] f (List.mem_cons_self ..)
+      suspendedAgree_local hT hW hP rest [] f (List.mem_cons_self ..)
         (fun g hg => List.mem_cons_of_mem _ hg) h2⟩
 
 /-! ## The valuation across a step -/

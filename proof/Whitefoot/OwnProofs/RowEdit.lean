@@ -18,6 +18,34 @@ namespace Kernel.RowEdit
 
 variable {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {s u : Store}
 
+/-- Walking an address depends only on the contents of its root.
+Binding a reference or removing a newer activation leaves every walk
+in an unchanged root intact. -/
+theorem route_eq (q : Place) (t : Ty) (ps : Path)
+    (same : ∀ p : Place, p.root = q.root → u.get? p = s.get? p) :
+    route tc u q t ps = route tc s q t ps := by
+  cases ps with
+  | nil => rfl
+  | cons i rest =>
+    simp only [RowEdit.route, same q rfl]
+    split
+    · rfl
+    · split
+      · split <;> try rfl
+        rename_i v _
+        cases h : partTy tc t v i with
+        | none => rfl
+        | some child =>
+          exact route_eq (q.below [i]) child rest (fun p hp => same p hp)
+      · cases rest with
+        | nil => rfl
+        | cons j tail =>
+          by_cases hi : (i == Layout.slots) = true
+          · simp only [hi, ite_true]
+            exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
+          · simp [hi]
+termination_by ps.length
+
 /-- A successfully typed prefix can be factored out of any longer route,
 including a route that fails after that prefix. -/
 theorem route_append {p : Path} {q : Place} {t a : Ty}
@@ -447,7 +475,7 @@ private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = 
           · simp [h]
 termination_by l => l.length
 
-private theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
     (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
     addressTy tc u rt q = addressTy tc s rt q := by
   unfold addressTy
@@ -582,7 +610,7 @@ private theorem descriptor_apart {rt : Root → Option Ty} {a : Access}
     exact ov_below_apart q [] (j :: rest) [] (Ne.symm word)
 
 omit [DecidableEq Ty] in
-private theorem segment_before {q : Place} {t : Ty} {i : Sym} {y : Sel}
+theorem segment_before {q : Place} {t : Ty} {i : Sym} {y : Sel}
     (ok : formationStep tc val s (.one q) (.segment t i) = some y) :
     tc.segmented t = true ∧ ∃ v, s.get? q = some (.owned v) := by
   unfold formationStep at ok
@@ -640,6 +668,25 @@ private theorem observe_slot {rt : Root → Option Ty} {a : Access}
   · obtain ⟨j, rest, rfl⟩ := edit_below_storage base here classified wr eq hn
     have slot : SegmentSlotEdit x x' := .inr ⟨j, rest, z, ed⟩
     exact ⟨x, x', before, after, slot, slot.extent law ht (val i)⟩
+
+/-- Application of the slot observation to the inverse of a marked
+take. The restored store may use a different order of root bindings. -/
+theorem observed_restore {rt : Root → Option Ty} {d q : Place} {t e : Ty}
+    {step : StepR Ty} {y : Sel} {v : Held} {original : Store}
+    (law : LawfulCells tc) (base : storageAt tc s rt q = some t)
+    (typed : addressTy tc s rt d = some e) (safe : d.covers q = false)
+    (put : s.put d (some v) = some u) (same : ∀ p, u.get? p = original.get? p)
+    (ok : formationStep tc val s (.one q) step = some y) :
+    Observed s original q step := by
+  have h := observe_slot (a := {kind := .write, place := d}) (uses := fun _ _ => True)
+    (step := step) (u := u) law base trivial (.inr (.inr (.inl ⟨e, typed⟩)))
+    (fun _ => safe) (.inr ⟨_, put, fun h => nomatch h⟩) ok
+  obtain ⟨_, len, head, cap, seg⟩ := h
+  have word (i) : wordAt original q i = wordAt u q i := by simp only [wordAt, same]
+  refine ⟨(word _).trans len, (word _).trans head, (word _).trans cap, ?_⟩
+  intro a i ha
+  obtain ⟨x, x', get, get', edit, _⟩ := seg a i ha
+  exact ⟨x, x', get, (same q).symm.trans get', edit⟩
 
 /-! ## A walk from a resolved selection -/
 
@@ -1465,14 +1512,6 @@ theorem witness_resolved {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty}
     .deref ∉ l.known.steps ∧ l.suffixResolved := by
   have facts := (prefix_good hp).holders.paths h hm l hl
   exact ⟨fun he => facts.known _ he rfl, facts.suffix⟩
-
-theorem selected_resolved {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent}
-    (hm : h ∈ d.output.holders) (hs : RowSelected d h s es w) : .deref ∉ w.loc.known.steps := by
-  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
-  have ho := d.out
-  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at ho
-  exact fun he => ((pass.outGood hj ho).holders.paths h hm w.loc hs.member).known _ he rfl
 
 theorem selected_known {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent}
     (hs : RowSelected d h s es w) :

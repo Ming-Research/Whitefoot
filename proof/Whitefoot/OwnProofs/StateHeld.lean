@@ -278,7 +278,7 @@ private theorem ordinary_calls (tin : TrackedIn d) {entry n : P} {args : List (S
     · have cm := (stepLeaves_parts d.stepChecks.2).callArgsMatch
       rw [ctl] at cm
       simp only [callArgsMatch, last, Bool.and_eq_true] at cm
-      have taken := cm.1
+      have taken := cm.1.1
       split at taken
       · have target := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp taken).1).2
         unfold updateMatches at target

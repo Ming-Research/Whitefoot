@@ -47,18 +47,6 @@ theorem place_below {t p : Place} {l : Path} (hr : t.root = p.root) (hp : t.path
   simp only [Place.below, Place.mk.injEq]
   exact ⟨hr, hp⟩
 
-/-- Two places that cover each other are the same place. -/
-theorem covers_antisymm {a b : Place} (hab : a.covers b = true) (hba : b.covers a = true) : a = b := by
-  obtain ⟨r1, p1⟩ := ov_covers_iff.mp hab
-  have p2 := (ov_covers_iff.mp hba).2
-  have eq : a.path = b.path := p1.eq_of_length (Nat.le_antisymm p1.length_le p2.length_le)
-  cases a
-  cases b
-  simp only at r1 eq
-  subst r1
-  subst eq
-  rfl
-
 /-- A place covering a child of `p` covers `p` or is that child. -/
 theorem cover_one {t p : Place} {a : Nat} (h : t.covers (p.below [a]) = true) :
     t.covers p = true ∨ t = p.below [a] := by
@@ -249,10 +237,11 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
     cases n with
     | zero => simp [fitsF] at fit
     | succ n =>
+      have hg := typeAtPath_steps ty
       cases he : tc.elem T with
-      | some e => simp [typeAtPath, he] at ty
+      | some e => simp [typeAtPath, hg, Bool.false_eq_true, ↓reduceIte, he] at ty
       | none =>
-        simp only [typeAtPath, he] at ty
+        simp only [typeAtPath, hg, Bool.false_eq_true, ↓reduceIte, he] at ty
         cases v with
         | agg hp tag ps => exact ⟨n, part_of_fit fit he ty (agg_get hat)⟩
         | _ => simp [Owned.at?] at hat
@@ -260,6 +249,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
     cases n with
     | zero => simp [fitsF] at fit
     | succ n =>
+      have hg := typeAtPath_steps ty
       have hs := ov_at?_append v [i, j] rest
       rw [show [i, j] ++ rest = i :: j :: rest from rfl, hat] at hs
       cases h1 : v.at? [i, j] with
@@ -269,7 +259,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
         have h2 : w1.at? rest = some w := hs.symm
         cases he : tc.elem T with
         | some e =>
-          simp only [typeAtPath, he] at ty
+          simp only [typeAtPath, hg, Bool.false_eq_true, ↓reduceIte, he] at ty
           by_cases hi : i = Layout.slots
           · subst hi
             have f1 := slot_child fit he h1
@@ -285,7 +275,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
               exact fit_project (k :: ks) f1 ty2 h2
           · simp [hi] at ty
         | none =>
-          simp only [typeAtPath, he] at ty
+          simp only [typeAtPath, hg, Bool.false_eq_true, ↓reduceIte, he] at ty
           obtain ⟨ft, hft, ty'⟩ := Option.bind_eq_some_iff.mp ty
           obtain ⟨w0, hw0, ty''⟩ := Option.bind_eq_some_iff.mp ty'
           cases v with

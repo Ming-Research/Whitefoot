@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.Reachability
+import Whitefoot.OwnProofs.RowTailSelections
 
 /-!
 # The other strands' stacks at a scope exit (#1586)
@@ -179,6 +180,17 @@ theorem scopeExit_node {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine 
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
   exact ⟨node, _, hnd, ordinary, Realized.outAt_of (R := R) hb (pass.atNode lt).after⟩
 
+/-- Whether a waiting call can install its result at a place reads the store
+only under the place's root. -/
+theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s s') {tc : TypeCells Ty}
+    {rt : Root → Option Ty} {t : Ty} {d : Place} (hz : Z d.root) :
+    pendingPosition tc s' rt t d = pendingPosition tc s rt t d := by
+  have hst : ∀ path, RowEdit.storageAt tc s' rt ⟨d.root, path⟩ = RowEdit.storageAt tc s rt ⟨d.root, path⟩ :=
+    fun _ => RowTail.storageAt_congr (h.root _ hz) rfl
+  have hde : ∀ path, descriptor s' ⟨d.root, path⟩ = descriptor s ⟨d.root, path⟩ :=
+    fun _ => descriptor_same h (q := ⟨d.root, _⟩) hz
+  simp only [pendingPosition, slotFilled, typedAt_congr h hz, hst, hde]
+
 end ExitOthers
 
 open StrandLocal ExitSeparate
@@ -213,7 +225,38 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
   have stateF := states C P Ty R m t other reach hend hother
   have hval := val_of_kept (R := R) reach.1 reach.2.2.1 step hother hother' hfr
-  refine stackAgrees_local other.frames ?_ ?_ old
+  have hP : ∀ g ∈ other.frames, ∀ above ∈ other.frames, ∀ rest holes, (∀ x ∈ rest, x ∈ other.frames) →
+      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
+    intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend⟩
+    refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun d hd => ?_⟩
+    · rw [hSame.root _ (hframes g hg z.name)] at hx
+      exact hfree z hz hinv x hx
+    · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend d hd
+      refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
+      have hsub : ∀ x ∈ g :: rest, x ∈ other.frames := by
+        intro x hx
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact hg
+        · exact hrest x hx
+      have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
+        stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
+          (fun x hx => .of_all (hframes x (hsub x hx)))
+      have hdz : Readable t other.holding d.root := by
+        have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
+          have hp2 := hpos
+          simp only [pendingPosition, Bool.and_eq_true] at hp2
+          exact hp2.1
+        rcases typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) htyped with ⟨g', hg', n, hroot⟩ | ⟨c, hroot⟩ | ⟨o, hroot⟩
+        · rw [hroot]
+          exact hframes g' (hsub g' hg') n
+        · rw [hroot]
+          exact trivial
+        · have held := (stateF above habove).1 d hd
+          rw [hroot] at held ⊢
+          exact held
+      rw [hrt, ExitOthers.pendingPosition_same hSame hdz]
+      exact hpos
+  refine stackAgrees_local other.frames ?_ ?_ hP old
   · intro g hg holes rel ha
     exact frameAgreesAt_local (holding := other.holding) hSame wf0.2.1 wf1.2.1 hwalk hframes hg
       (readable_of_accessible (hids g hg)) hrange (origins g hg) (stateF g hg).2 hnew (hval g hg) ha
