@@ -289,14 +289,17 @@ theorem roots_kept (d : RowRun C P Ty) {x : RowAccess d} (nr : x.access.kind ≠
   · rw [same]
   · exact stackRootTy_put put apart
 
-/-- The root types `RowEditShares` asks of an access that is not a read: its
-place is a typed address or a whole binding of the running activation that
-is no atomic statement's binder (`RowEditAccess.Case.place_cases`). -/
-theorem edit_roots {d : RowContext C P Ty} (k : RowEditAccess.Case d) (nr : k.x.access.kind ≠ .read) :
-    d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before := by
-  obtain ⟨evs, _, cert⟩ := k.certificate
+/-- An access that is not a read, at a typed address or at a whole binding an
+event other than a begin writes, keeps the stack's root types: its place is no
+binder of an atomic statement. -/
+theorem placed_roots {d : RowContext C P Ty} {x : RowAccess d.toRowRun} (nr : x.access.kind ≠ .read)
+    {e : Ev Ty} (mem : e ∈ d.node.evs) (notBegin : ∀ y p guard, e ≠ .atomicBegin y p guard)
+    (place : (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before)
+        x.access.place = some t) ∨
+      ∃ y0, x.access.place = Place.binding d.f.act y0 ∧ RowEditEvents.BindingWrite d.b e y0) :
+    d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before := by
   apply roots_kept d.toRowRun nr
-  rcases k.place_cases cert nr with ⟨t, typed⟩ | ⟨y0, place, write⟩
+  rcases place with ⟨t, typed⟩ | ⟨y0, place, write⟩
   · exact typed_apart d.toRowRun typed
   · intro _ g hg b hb n hn eq
     rw [place] at eq
@@ -304,14 +307,14 @@ theorem edit_roots {d : RowContext C P Ty} (k : RowEditAccess.Case d) (nr : k.x.
     obtain ⟨act, name⟩ := Root.binding.inj same
     obtain rfl := frames_unique d.toRowRun d.f (frame_mem d.toRowRun) g hg act
     obtain rfl := frame_body_eq d.toRowRun hb
-    exact (k.binder_ne nr write).2.2 n hn name
+    exact RowEditAccess.binding_write_apart mem notBegin write n hn name
 
-private theorem matching_access {d : RowRun C P Ty} {x z : RowAccess d}
-    (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
-    x.before = z.before ∧ x.access = z.access := by
-  have access := x.traceAccess
-  rw [index] at access
-  exact ⟨(x.path.same_cut d.f.point z.path index).1, Option.some.inj (access.symm.trans z.traceAccess)⟩
+/-- The root types `RowEditShares` asks of an access that is not a read
+(`RowEditAccess.Case.place_cases`). -/
+theorem edit_roots {d : RowContext C P Ty} (k : RowEditAccess.Case d) (nr : k.x.access.kind ≠ .read) :
+    d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before := by
+  obtain ⟨evs, _, cert⟩ := k.certificate
+  exact placed_roots nr k.event_mem (fun y p g he => nr (k.beginReads y p g he)) (k.place_cases cert nr)
 
 /-- The root types `RowPopShares` asks of an end take's slot consumption, at
 a typed address, and of its length write, below the window. -/
@@ -324,7 +327,7 @@ theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace 
       ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n := by
   obtain ⟨k⟩ := d.toRowRun.take_accesses pre p dest post events s prior boundary
   rcases k.accesses x sa atEvent nonread place with take | shorten
-  · obtain ⟨before, access⟩ := matching_access (take.trans k.takeIndex.symm)
+  · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
     obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
     obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
       (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
@@ -334,13 +337,36 @@ theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace 
     intro n hn eq
     exact typed_apart d.toRowRun typed ((congrArg Place.path eq).trans rfl) d.f (frame_mem d.toRowRun) d.b
       (frame_body d.toRowRun) n hn ((congrArg Place.root eq).trans rfl)
-  · obtain ⟨_, access⟩ := matching_access (shorten.trans k.shortenIndex.symm)
+  · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
     have eq := (congrArg Access.place access).trans k.shortenPlace
     have nonempty : x.access.place.path ≠ [] := by rw [eq]; simp [Place.below]
     have nr : x.access.kind ≠ .read := by rw [access, k.shortenKind]; decide
     refine ⟨roots_kept d.toRowRun nr (fun empty => absurd empty nonempty), ?_⟩
     intro n _ hit
     exact nonempty ((congrArg Place.path hit).trans rfl)
+
+/-- An access of a row whose node begins no atomic statement keeps the root
+types. -/
+theorem access_types (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
+    (x : RowAccess d.toRowRun) : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before := by
+  by_cases read : x.access.kind = .read
+  · rw [x.advance.read_store read]
+  rcases RowEditAccess.access_place x read with ⟨e, mem, place⟩ | ⟨pre', p, dest, post, sa, events, at', nonread, place⟩
+  · refine placed_roots read mem (fun y p guard he => ?_) place
+    have no := List.any_eq_false.mp noBegin e mem
+    rw [he] at no
+    exact no rfl
+  · obtain ⟨u, prior', boundary⟩ := d.toRowRun.boundary_exists pre' ⟨_, events.symm⟩
+    exact (pop_roots events boundary at' nonread place).1
+
+/-- A row whose node begins no atomic statement has at each event boundary the
+root types it started with. -/
+theorem boundary_types (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) :
+    d.R.rootTy d.st.frames s = d.R.rootTy d.st.frames d.m.store :=
+  d.toRowRun.boundary_invariant
+    (Q := fun u => d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames d.m.store) rfl
+    (fun x before => (access_types d noBegin x).trans before) cut
 
 end Stack
 
@@ -1995,17 +2021,14 @@ theorem keeps_of (ob : Obligations d G)
   rw [out]
   exact shared_of_witnesses atEnd
 
-/-- A holder valid at an event boundary after a non-read access at a cover
-location, and that no record after the access rebinds, is carried by the
-access's event: that event writes no reference (`refWrites_of_cover`), and a
-later event before the boundary that wrote it would have recorded its binding
-after the access (`RowRun.source_records`). -/
-theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
-    (atEvent : x.atEvent pre e sa) (nonread : sa.kind ≠ .read)
-    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} (cover : Loc.cover a t suf ∈ sa.locs)
+/-- A holder valid at an event boundary after an access of an event that
+writes no reference, and that no record after the access rebinds, is carried
+by that event: a later event before the boundary that wrote it would have
+recorded its binding after the access (`RowRun.source_records`). -/
+theorem carried_of_unwritten {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
+    (atEvent : x.atEvent pre e sa) (noWrites : refWrites e = [])
     {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
-  have noWrites : refWrites e = [] := refWrites_of_cover d.context _ _ e inside nonread cover
   obtain ⟨pre', s', prior', ⟨⟨rest', whole'⟩, counted', row', cut', exec'⟩, member', valid, tail, htail,
     unbound⟩ := survives
   have xCount : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses prior').length := by
@@ -2079,6 +2102,16 @@ theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e :
         obtain ⟨ev, hev, w⟩ := List.mem_flatMap.mp hit
         exact members ev (List.mem_cons_of_mem _ hev) w) valid member'
   exact ⟨before, valid, after, by rw [noWrites]; simp⟩
+
+/-- A holder valid at an event boundary after a non-read access at a cover
+location, and that no record after the access rebinds, is carried by the
+access's event: that event writes no reference (`refWrites_of_cover`). -/
+theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
+    (atEvent : x.atEvent pre e sa) (nonread : sa.kind ≠ .read)
+    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} (cover : Loc.cover a t suf ∈ sa.locs)
+    {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
+  obtain ⟨_, _, _, _, inside, _⟩ := id atEvent
+  exact carried_of_unwritten atEvent (refWrites_of_cover d.context _ _ e inside nonread cover) survives
 
 /-- `RowCoversApart` under the obligations: an access whose static access
 has a cover location passes REF-2's tests for any selection of a holder

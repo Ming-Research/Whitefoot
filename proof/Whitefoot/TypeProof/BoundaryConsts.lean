@@ -337,7 +337,10 @@ structure InterfacePair (pr : Params) (l3 : L3Params) (sel : Modules.Select) (p 
 
 /-- (f) Each slot of the interface declaration that asks a question at a
 literal vector of the definition's length has a slot of the definition that
-asks one. -/
+asks one. Open: `rootsCorrespond` and `takeItems_rel` of `BoundaryRoots.lean`
+relate the two declarations' written types token by token and item by item,
+and `BoundaryScopes.lean` gives related tokens one meaning in the two scopes;
+the walk over their slots (#1672) is not proved. -/
 def InterfaceSlotsCovered : Prop :=
   ∀ pr l3 sel p u m f d dI, InterfacePair pr l3 sel p u m f d dI →
     ∀ ρ : List CArg, ρ.length = (constBinders d.header.generics).length → (∀ c ∈ ρ, ∃ n, c = .lit n) →

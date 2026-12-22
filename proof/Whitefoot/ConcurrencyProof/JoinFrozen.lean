@@ -47,19 +47,28 @@ theorem agrees_trans {s t r : Store} {p : Place} (h : PlaceAgrees s t p)
     (h' : PlaceAgrees t r p) : PlaceAgrees s r p :=
   ⟨h.1.trans h'.1, fun q hq => (h.2 q hq).trans (h'.2 q hq)⟩
 
-theorem agrees_of_root {s t : Store} {p : Place} {o : ObjId} (hp : p.root = .frozen o)
-    (eq : s.root? (.frozen o) = t.root? (.frozen o)) : PlaceAgrees s t p :=
-  agreesRoot (Or.inl hp) (by rw [hp]; exact eq)
+/-- Equal contents at the root of a frozen value or a word give agreement under it. -/
+theorem agrees_of_root {s t : Store} {p : Place} {r : Root} {o : ObjId} (hp : p.root = r)
+    (hr : r = .frozen o ∨ r = .word o) (eq : s.root? r = t.root? r) : PlaceAgrees s t p := by
+  have eq' : s.root? p.root = t.root? p.root := by rw [hp]; exact eq
+  rcases hr with h | h
+  · exact agreesRoot (Or.inl (hp.trans h)) eq'
+  · exact agreesRoot (Or.inr (hp.trans h)) eq'
 
 theorem get_nil (s : Store) (r : Root) : s.get? ⟨r, []⟩ = s.root? r := by
   first | rfl | simp [Store.get?]
 
-theorem retained_frozen {m n : Machine P} {t : Strand P} {p : Place} {o : ObjId}
-    (hp : p.root = .frozen o) : MemberRetained m n t p ↔ ObjectRetained m n o := by
+/-- A frozen value or a word is retained when neither execution has recorded its object dead. -/
+theorem retained_obj {m n : Machine P} {t : Strand P} {p : Place} {o : ObjId}
+    (hp : p.root = .frozen o ∨ p.root = .word o) : MemberRetained m n t p ↔ ObjectRetained m n o := by
   obtain ⟨root, path⟩ := p
-  have h : root = .frozen o := hp
-  subst h
-  exact Iff.rfl
+  rcases hp with h | h
+  · have h : root = .frozen o := h
+    subst h
+    exact Iff.rfl
+  · have h : root = .word o := h
+    subst h
+    exact Iff.rfl
 
 /-! ## Places -/
 
@@ -82,7 +91,7 @@ theorem overlaps_false {p q : Place} (h : p.root ≠ q.root) : p.overlaps q = fa
     · exact absurd (beq_iff_eq.mp hb) h
   simp [h1, h2]
 
-theorem apart_of {p q : Place} {o : ObjId} (hp : p.root = .frozen o) (hq : q.root ≠ .frozen o) :
+theorem apart_of {p q : Place} {r : Root} (hp : p.root = r) (hq : q.root ≠ r) :
     p.overlaps q = false :=
   overlaps_false (fun h => hq (by rw [← h]; exact hp))
 
@@ -158,7 +167,7 @@ theorem outsideFrozen (roots : ObjectRootSteps) {a x : Machine P} {z : StrandId}
   have reachV : Reaches c env (Machine.start c) v :=
     appendPath reachU (.step u v v src step (.refl v))
   have liveV : (v.obj? o).all Obj.live = true := liveBack roots reachV (.refl v) hv live
-  exact agrees_of_root hp
+  exact agrees_of_root hp (Or.inl rfl)
     (keepStep roots reachU (.refl u) step (fun eq => out (by rw [← eq]; exact hzo)) liveV)
 
 /-- An object created outside the starter: steps outside it preserve the place, steps inside it
@@ -178,22 +187,13 @@ theorem outsideChain (roots : ObjectRootSteps) {st0 e : Machine P} {y : StrandId
     have liveU' : (u'.obj? o).all Obj.live = true := liveBack roots reach' (.refl u') rest live
     have first : PlaceAgrees u.store u'.store p := by
       by_cases hin : y <+: u.originOf src.concerns
-      · exact agrees_of_root hp
+      · exact agrees_of_root hp (Or.inl rfl)
           (keepStep roots reach (.refl u) step (fun eq => hyo (by rw [eq]; exact hin)) liveU')
       · exact out u u' src r step rest hin
     refine agrees_trans first ?_
     apply ih <;> assumption
 
 /-! ## Objects and creation counts -/
-
-theorem absentCounts {a b : Machine P} {o : ObjId} (oka : ObjectPlaces.Valid o (.frozen o) a)
-    (okb : ObjectPlaces.Valid o (.frozen o) b) (absent : a.obj? o = none)
-    (same : (b.counts o.1).creations = (a.counts o.1).creations) : b.obj? o = none := by
-  refine Classical.byContradiction fun h => ?_
-  have lt := okb.bound ((life_ne b o).mpr h)
-  have le := oka.unborn ((life_none a o).mpr absent)
-  rw [same] at lt
-  exact absurd lt (Nat.not_lt.mpr le)
 
 theorem presentCounts {a b : Machine P} {o : ObjId} (oka : ObjectPlaces.Valid o (.frozen o) a)
     (okb : ObjectPlaces.Valid o (.frozen o) b) (present : a.obj? o ≠ none)
@@ -241,29 +241,29 @@ theorem mem_stepEvents {m m' : Machine P} {e : Event} (h : e ∈ stepEvents m m'
   rw [List.getElem?_drop] at hj
   simpa only [Array.getElem?_toList] using hj
 
-/-- A machine's frozen root keeps its value along a path none of whose events writes or
-consumes the root. -/
-theorem frozenStable {o : ObjId} {env' : Env} {a y : Machine P} (inv : FrameStep.Inv a)
-    (path : Reaches c env' a y)
+/-- A machine's root, no activation's binding, keeps its value along a path none of whose
+events writes or consumes the root: a frozen value's, a word's. -/
+theorem rootStable {r : Root} {env' : Env} {a y : Machine P} (inv : FrameStep.Inv a)
+    (hr : ∀ act name, r ≠ .binding act name) (path : Reaches c env' a y)
     (quiet : ∀ e ∈ stepEvents a y, ∀ acc : Access, e.kind = .access acc → acc.writes = true →
-      acc.place.root ≠ .frozen o) :
-    a.store.root? (.frozen o) = y.store.root? (.frozen o) := by
+      acc.place.root ≠ r) :
+    a.store.root? r = y.store.root? r := by
   induction path with
   | refl => rfl
   | step u u' w src step rest ih =>
     have rel := FrameStep.stepAt_rel inv step
     have pre : u'.trace.toList <+: w.trace.toList := tracePrefixInv rel.now rest
     have split := eventsSplit rel.trace pre
-    have first : u.store.root? (.frozen o) = u'.store.root? (.frozen o) := by
+    have first : u.store.root? r = u'.store.root? r := by
       refine Classical.byContradiction fun diff => ?_
-      have diff' : u'.store.get? ⟨.frozen o, []⟩ ≠ u.store.get? ⟨.frozen o, []⟩ := by
+      have diff' : u'.store.get? ⟨r, []⟩ ≠ u.store.get? ⟨r, []⟩ := by
         rw [get_nil, get_nil]
         exact fun h => diff h.symm
-      rcases rel.store _ diff' with ⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr, _⟩
+      rcases rel.store _ diff' with ⟨e, he, acc, hk, hw, hov⟩ | ⟨act, name, hr', _⟩
       · refine quiet e ?_ acc hk hw (overlaps_root hov)
         rw [split]
         exact List.mem_append_left _ he
-      · cases hr
+      · exact (hr act name hr').elim
     refine first.trans (ih rel.now ?_)
     intro e he acc hk hw
     exact quiet e (by rw [split]; exact List.mem_append_right _ he) acc hk hw
@@ -328,20 +328,23 @@ theorem absentThrough {o : ObjId} (law : StepLaw (P := P) c) (hnc : ∀ z ∈ id
     intro w hw eq
     exact hnc z inp.child (by rw [eq]; exact hw)
 
-/-- No cell of the site is at a frozen root: the reduction writes it. -/
+/-- No cell of the site is at a frozen root or a word: the reduction writes it, which neither
+root admits. -/
 theorem cellRoot (avail : JoinAvailable c env T m y st b ids) {cl : Cell} (hcl : cl ∈ b.cells)
-    {o : ObjId} : (st.reached cl.cell).root ≠ .frozen o := by
-  intro h
+    {o : ObjId} :
+    (st.reached cl.cell).root ≠ .frozen o ∧ (st.reached cl.cell).root ≠ .word o := by
   obtain ⟨_, _, _, _, hdef⟩ := avail.targets cl hcl
   have mem : ({ kind := .write, place := st.reached cl.cell } : Access) ∈
       cl.reductionAccesses st.reach := by
     unfold Cell.reductionAccesses
     cases cl.family <;> simp [Strand.reached]
   have := hdef _ mem
-  simp [Access.defined, Access.admitted, h] at this
+  exact ⟨fun h => by simp [Access.defined, Access.admitted, h] at this,
+    fun h => by simp [Access.defined, Access.admitted, h] at this⟩
 
 theorem starterRoot (avail : JoinAvailable c env T m y st b ids) {cl : Cell} (hcl : cl ∈ b.cells)
-    {o : ObjId} : (b.starter.reached cl.cell).root ≠ .frozen o := by
+    {o : ObjId} :
+    (b.starter.reached cl.cell).root ≠ .frozen o ∧ (b.starter.reached cl.cell).root ≠ .word o := by
   have h := cellRoot avail hcl (o := o)
   unfold Strand.reached at h ⊢
   rw [avail.reach] at h
@@ -386,7 +389,7 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
     ((absent C P Q c env J V den T m facts o).2 y k start hms x hx hn).1
   have nd := inputs.launched.distinct
   have apart : ∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false :=
-    fun cl hcl => apart_of hp (starterRoot inputs.available hcl)
+    fun cl hcl => apart_of hp (starterRoot inputs.available hcl).1
   have main : ∀ done rest q, JoinPrefix c env T m st b ids after done rest q →
       done ++ rest = ids ∧
         (z ∈ done → (q.obj? o).all Obj.live = true → PlaceAgrees m.store q.store p) := by
@@ -419,9 +422,9 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
               have same := sameGeneration zeq z'eq hzo (by rw [eq]; exact hw)
               have nd' : (done ++ z' :: rest).Nodup := by rw [hdone]; exact nd
               exact (List.pairwise_append.mp nd').2.2 z hd z' List.mem_cons_self same
-            exact agrees_of_root hp
+            exact agrees_of_root hp (Or.inl rfl)
               ((emptyAt q soloQ hq).trans (emptyAt out soloOut hout).symm)
-          · exact agrees_of_root hp
+          · exact agrees_of_root hp (Or.inl rfl)
               (frozenRootKept C P c env env.solo start q out o toStart
                 (StepsAlone.reaches soloQ) (StepsAlone.reaches rep.path) hq liveOut).symm
         exact agrees_trans agMQ agQO
@@ -443,12 +446,12 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
           exact liveOut
         have agMU : PlaceAgrees m.store uz.store p := by
           obtain ⟨tz, _, _, agree⟩ := pos.control
-          exact agree p ((retained_frozen hp).mpr ⟨liveM, liveUz⟩)
+          exact agree p ((retained_obj (Or.inl hp)).mpr ⟨liveM, liveUz⟩)
             (outsideFrozen roots hp hzo' reachBS liveM)
         have rootEq : v.store.root? (.frozen o) = uz.store.root? (.frozen o) := by
           have := hstore ⟨.frozen o, []⟩ (fun a n h => by cases h)
           rwa [get_nil, get_nil] at this
-        have agUV : PlaceAgrees uz.store v.store p := agrees_of_root hp rootEq.symm
+        have agUV : PlaceAgrees uz.store v.store p := agrees_of_root hp (Or.inl rfl) rootEq.symm
         have agVO : PlaceAgrees v.store out.store p := by
           by_cases W : ∃ e ∈ stepEvents b.start uz, ∃ acc : Access, e.kind = .access acc ∧
               acc.writes = true ∧ acc.place.root = .frozen o
@@ -465,7 +468,7 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
               fun e he acc hk hw hr => W ⟨e, he, acc, hk, hw, hr⟩
             have invS : FrameStep.Inv b.start :=
               FrameStep.inv_reaches reachBS (FrameStep.inv_start c)
-            have stable := frozenStable invS reachUz quiet
+            have stable := rootStable invS (fun _ _ h => by cases h) reachUz quiet
             have rS : b.start.store.root? (.frozen o) = none :=
               ((absent C P Q c env J V den T m facts o).1 b.start
                 ⟨reachBS, toM⟩ freshS).1
@@ -479,7 +482,7 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
                 exact he
               · rw [hp] at hr
                 cases hr
-            have agVQ : PlaceAgrees v.store q.store p := agrees_of_root hp (rV.trans rQ.symm)
+            have agVQ : PlaceAgrees v.store q.store p := agrees_of_root hp (Or.inl rfl) (rV.trans rQ.symm)
             exact agrees_trans agVQ
               (rep.untouched p (by rw [hp]; exact fun h => h) apart
                 (by rw [hp]; exact hzo') nf)
@@ -539,15 +542,15 @@ theorem middleCase (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
     have absM : m.obj? o = none := noBirth reachBS rest o (cntM.trans cntAfter) absS
     have rM : m.store.root? (.frozen o) = none :=
       ((absent C P Q c env J V den T m facts o).1 m ⟨reachM, .refl m⟩ absM).1
-    have absN : n.obj? o = none := absentCounts okB okN hab (by rw [cntN])
+    have absN : n.obj? o = none := noBirthValid okB okN (by rw [cntN]) hab
     have okAfter : ObjectPlaces.Valid o (.frozen o) after :=
       validStep law okN (show stepAt c env.solo n (.strand y) = some after from inputs.launch)
     have absAfter : after.obj? o = none :=
-      absentCounts okN okAfter absN (by rw [cntAfter, cntStart, cntN])
+      noBirthValid okN okAfter (by rw [cntAfter, cntStart, cntN]) absN
     have absU : u.obj? o = none := (absentThrough law hnc okAfter absAfter pre).1
     have rU : u.store.root? (.frozen o) = none :=
       ((absent C P Q c env J V den T m facts o).2 y k start hms u soloU absU).1
-    exact agrees_of_root hp (rM.trans rU.symm)
+    exact agrees_of_root hp (Or.inl rfl) (rM.trans rU.symm)
   · -- the object is older than the launch
     have presN : n.obj? o ≠ none := presentCounts okB okN hab (by rw [cntN])
     have liveB : (b.before.obj? o).all Obj.live = true :=
@@ -558,14 +561,14 @@ theorem middleCase (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
       fun u' v src hu step' hv ho => hout u' v src hu step' (appendPath hv bn) ho
     obtain ⟨tn, _, _, agreeN⟩ := inputs.paused.control
     have agBN : PlaceAgrees b.before.store n.store p :=
-      agreeN p ((retained_frozen hp).mpr ⟨liveB, liveNn⟩) outB
+      agreeN p ((retained_obj (Or.inl hp)).mpr ⟨liveB, liveNn⟩) outB
     have rMB : m.store.root? (.frozen o) = b.before.store.root? (.frozen o) :=
       frozenRootKept C P c env env b.before b.before m o reachB (.refl b.before) bm hab liveM
     have rNU : u.store.root? (.frozen o) = n.store.root? (.frozen o) :=
       frozenRootKept C P c env env.solo start n u o toStart
         (StepsAlone.reaches inputs.paused.alone) toU presN liveU
-    exact agrees_trans (agrees_of_root hp rMB)
-      (agrees_trans agBN (agrees_of_root hp rNU.symm))
+    exact agrees_trans (agrees_of_root hp (Or.inl rfl) rMB)
+      (agrees_trans agBN (agrees_of_root hp (Or.inl rfl) rNU.symm))
 
 /-! ## An object created outside the starter -/
 
@@ -596,7 +599,7 @@ theorem outsideCase (roots : ObjectRootSteps)
   have r2 : start.store.root? (.frozen o) = u.store.root? (.frozen o) :=
     keepSolo roots toStart (.refl start) okStart
       (fun w ok _ eq => hyo (by rw [eq]; exact ok.origin y)) soloU liveU
-  exact agrees_trans (agrees_symm ag1) (agrees_of_root hp r2)
+  exact agrees_trans (agrees_symm ag1) (agrees_of_root hp (Or.inl rfl) r2)
 
 end Join
 
@@ -607,7 +610,7 @@ dead agrees. -/
 theorem joinFrozenAgree : JoinFrozenAgree := by
   intro roots absent fresh started _paths C P Q _ c env J V den T m y k st b ids n start after next
     t inputs u pre _s _hs _ctl _cells o p hp ret hout
-  have ret' : ObjectRetained next u o := (JoinFrozen.retained_frozen hp).mp ret
+  have ret' : ObjectRetained next u o := (JoinFrozen.retained_obj (Or.inl hp)).mp ret
   obtain ⟨liveN, liveU⟩ := ret'
   have hid : b.starter.id = y := inputs.paused.id
   obtain ⟨before, s0, reach0, step0, startB, _⟩ := inputs.paused.birth
@@ -623,7 +626,7 @@ theorem joinFrozenAgree : JoinFrozenAgree := by
       (.step m next next (.strand y) inputs.step (.refl next)) liveN
   have unchanged : PlaceAgrees m.store next.store p :=
     inputs.reduced.unchanged p (fun z _ name => by rw [hp]; exact fun h => by cases h)
-      (fun cl hcl => JoinFrozen.apart_of hp (JoinFrozen.cellRoot inputs.available hcl))
+      (fun cl hcl => JoinFrozen.apart_of hp (JoinFrozen.cellRoot inputs.available hcl).1)
   by_cases hchild : ∃ z ∈ ids, z <+: o.1
   · obtain ⟨z, hz, hzo⟩ := hchild
     exact JoinFrozen.agrees_trans (JoinFrozen.agrees_symm unchanged)

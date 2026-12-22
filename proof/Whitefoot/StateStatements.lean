@@ -26,7 +26,7 @@ statement over a state takes that the state is well formed
 and each takes `StateLaws` where it needs what the setting's parts give. The
 interface statements at the end (`TransfersExtend`, `ReadMapMeans`,
 `ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`,
-`UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
+`CallWritesCovered`, `CallReadMapAgrees`, `UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
 another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). `theorems.txt` lists each with its part and whether it is proved;
@@ -228,14 +228,16 @@ def EntryKept (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (a : Arriv
 
 /-- The frame a call's return reads at an exit: its parameters are the
 function's, in order, each of the parameter's type and holding what the
-activation's entry store holds at the parameter's place, and its result
-binder is the contract's, holding the content of the returned value `r`, of
-the type `r` has in the state and a value of it. The parameter types here
-and the types of their entry versions agree by way of the signature. -/
+activation's entry store holds at the parameter's place, a value of that
+type, and its result binder is the contract's, holding the content of the
+returned value `r`, of the type `r` has in the state and a value of it. The
+parameter types here and the types of their entry versions agree by way of
+the signature. -/
 def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (a : ArrivalAt σ)
     (v : SValuation) (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) : Prop :=
   params.map (fun e => (e.name, e.ty)) = sig.params.map (fun p => (p.1, p.2.1)) ∧
   (∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.entry.get? p = some e.held) ∧
+  (∀ e ∈ params, typedHeld σ e.held e.ty = true) ∧
   result.name = sig.contract.result ∧ contentIn (evalAll σ v st) (st.canon r) = some result.held ∧
   st.tyOf (st.canon r) = some result.ty ∧ typedHeld σ result.held result.ty = true
 
@@ -356,7 +358,10 @@ end State
 /-- A function's entry state is well formed, and each transfer of part L8
 extends the state it is applied to and keeps it well formed, where what it
 is applied to is formed in it: an act, the reads `valuesFor` makes, a loop's
-header, a call's continuation and a local invariant; and a join extends each
+header, a call's continuation and a local invariant; a loop's header does so
+through each state it is computed by, its versions and summaries
+(`headerSummaries`) and then its counted binder (`headerValues`), each
+extending the one before and well formed; and a join extends each
 of its inputs that the basis does not leave out for the valuations that
 took that input, the forms it carries being only those every input carries.
 Proved by piece 3 (#896) from the formation premises and the three naming
@@ -373,6 +378,9 @@ def TransfersExtend : Prop :=
         (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false) ∧
     (∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
       h.formedIn st nexts = true →
+      st.Extends (headerSummaries st h) ∧ (headerSummaries st h).WellFormed = true ∧
+      (headerSummaries st h).Extends (headerValues σ derives st h) ∧
+      (headerValues σ derives st h).WellFormed = true ∧
       st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true) ∧
     (∀ (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
       st.Extends (callContinuation σ st info) ∧ (callContinuation σ st info).WellFormed = true) ∧
@@ -511,13 +519,15 @@ def ValuesForCovered : Prop :=
       ReadMapAgrees σ m s f g
 
 /-- The acts that make values keep a covered arrival covered: a literal, a
-read, a row's application, a measure's read, a constant's read, a value of
-its own, a reference's formation and a payload binder's referent, each
-formed in a well-formed state. Proved by piece 1 (#894). -/
+read, a read through a reference, a row's application, a measure's read, a
+constant's read, a value of its own, a reference's formation and a payload
+binder's referent, each formed in a well-formed state. Proved by piece 1
+(#894). -/
 def ValueActsCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation) (act : Act σ),
     StateLaws σ → st.WellFormed = true → act.formedIn st = true → CoversUnder σ st a v →
     (∃ name w ty, act = .lit name w ty) ∨ (∃ name root path, act = .read name root path) ∨
+      (∃ name ref path, act = .readThrough name ref path) ∨
       (∃ name r args ty, act = .row name r args ty) ∨ (∃ name x m, act = .measure name x m) ∨
       (∃ name k, act = .constant name k) ∨ (∃ name ty, act = .own name ty) ∨
       (∃ name root path ty e, act = .form name root path ty e) ∨
@@ -536,6 +546,58 @@ def EdgeActsCovered : Prop :=
       (∃ s arms k site, act = .arm s arms k site) ∨ (∃ x u inside site, act = .binder x u inside site) ∨
       (∃ root ver ty site, act = .atomic root ver ty site) ∨ (∃ root, act = .leave root) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
+
+/-- A call's writes keep the returned arrival covered: the state with each
+written root's new version (`callWritten`) covers the arrival after the
+return under a valuation that keeps every node of the state before the call,
+and the writes make only nodes whose names begin with the call's site.
+Piece 9a proves it. -/
+def CallWritesCovered : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result →
+    ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧
+      ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
+
+/-- The reads of a call's continuation agree with the frame of its return:
+where the state after the writes covers the returned arrival, the state of
+the continuation's reads (`callReadMap`) covers it under a valuation that
+keeps the nodes of the state before the call, gives the call's result the
+returned value, and under which each written postcondition its route
+selects in the frame of the return, and each type invariant REL-3 gives as a
+postcondition over the value its binder reads, reads in the frame of the
+state's values what it reads in the frame of the return (`ReadMapAgrees`).
+Piece 9b proves it. -/
+def CallReadMapAgrees : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
+    ResultEntry σ info result →
+    CoversUnder σ (callWritten σ st info) a' w → KeepsInputs st v w →
+    (∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
+    let s := (callReadMap σ st info).1
+    let m := (callReadMap σ st info).2
+    let f := returnFrame σ params result a.store a'.store a'.history
+    ∃ w', CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
+      contentIn (evalAll σ w' s) info.result = some result.held ∧
+      let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
+      (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
+      (∀ e ∈ info.contract.ensures,
+        (∀ variant ∈ (e.atResult info.contract.result).2,
+          evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
+        ReadMapAgrees σ m (e.atResult info.contract.result).1 f g) ∧
+      ∀ x c y, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
+        (if x == info.contract.result then some info.result else m.deref x) = some y →
+        ∃ e ∈ f.roots, e.name = x ∧ ∃ h bty,
+          (match e.held with
+           | .ref q => f.now.get? q
+           | h' => some h') = some h ∧
+          (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty ∧
+          ReadMapAgrees σ { name := fun z => if z == (σ.carriedClause c).1 then some y else none }
+            (σ.carriedClause c).2
+            { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] } g
 
 /-- A step of another source keeps a covered arrival covered: where it leaves
 the activation's entry, its roots' places and the edges its joins took as

@@ -12,7 +12,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
   {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
   {G : TargetMap} {h : Holder Ty} {y : Sel}
 
-private theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
+/-- The length read of an end take resolves the operand to the window, which
+is a storage at the event's boundary. -/
+theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
     (operand : k.len.operandAt (wordRead (resolve (d.captures pre).input p) p Layout.len)) :
     RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (boundSoFar d.f.act prior) p = some (.one k.window) ∧
@@ -118,7 +120,8 @@ private theorem adjacent_store {x prev : RowAccess d.toRowRun}
   rw [adjacent] at after
   exact Option.some.inj (x.path.storeBefore.symm.trans after)
 
-private theorem matching_access {x z : RowAccess d.toRowRun}
+/-- Accesses at one index of the row are one access. -/
+theorem matching_access {x z : RowAccess d.toRowRun}
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
     x.before = z.before ∧ x.access = z.access := by
   have access := x.traceAccess
@@ -140,44 +143,26 @@ private theorem take_below (k : d.toRowRun.TakeAccesses pre p dest s prior) :
     exact ov_slotsOf_slotPlaces _ _ _ _ _ _ mem
 
 private theorem root_before_edit (k : d.toRowRun.TakeAccesses pre p dest s prior)
-    (events : d.node.evs = pre ++ .pop p dest :: post)
     {x : RowAccess d.toRowRun} {w : RowSelection Ty}
     (indices : (RowEvent.accesses x.prior).length = k.start + 3 ∨
-      (RowEvent.accesses x.prior).length = k.start + 5)
+      (RowEvent.accesses x.prior).length = k.start + 4)
     (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h) :
     s.root? (.binding d.f.act h.name) = some w.held := by
   rcases indices with take | shorten
   · have same := (matching_access (take.trans k.takeIndex.symm)).1.trans k.takeStore
     exact same ▸ known.1
-  have beforePut : k.put.before = k.take.after := adjacent_store (by rw [k.takeIndex, k.putIndex])
-  have beforeShorten : x.before = k.put.after := adjacent_store (by rw [k.putIndex, shorten])
-  obtain ⟨t, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-  have own := (RowEditEvents.ev_facts d events).own dest (by simp [Ev.valueWrites])
-  have different : dest ≠ h.name := by
-    intro eq
-    rw [eq] at own
-    change d.b.isOwn h.name = true at own
-    simp [Body.isOwn, decl] at own
-  have through (a : RowAccess d.toRowRun)
-      (away : a.access.place ≠ Place.binding d.f.act h.name)
-      (root : a.after.root? (.binding d.f.act h.name) = some w.held) :
-      a.before.root? (.binding d.f.act h.name) = some w.held := by
-    rcases a.advance.storeEffect with ⟨same, _⟩ | ⟨v, put, _, _⟩
-    · rwa [same] at root
-    · exact (reference_after_put put root known.2.1).elim id (fun hit => (away hit.1).elim)
-  have putAway : k.put.access.place ≠ Place.binding d.f.act h.name := by
-    rw [k.putPlace]
-    intro eq
-    exact different (Root.binding.inj (congrArg Place.root eq)).2
+  have beforeShorten : x.before = k.take.after := adjacent_store (by rw [k.takeIndex, shorten])
   have takeAway : k.take.access.place ≠ Place.binding d.f.act h.name := by
     obtain ⟨i, eq⟩ := take_below k
     intro hit
     have path := congrArg Place.path (eq.symm.trans hit)
     simp [Place.below, Place.binding] at path
-  have afterPut : k.put.after.root? (.binding d.f.act h.name) = some w.held := beforeShorten ▸ known.1
-  have afterTake : k.take.after.root? (.binding d.f.act h.name) = some w.held :=
-    beforePut ▸ through k.put putAway afterPut
-  exact k.takeStore ▸ through k.take takeAway afterTake
+  have afterTake : k.take.after.root? (.binding d.f.act h.name) = some w.held := beforeShorten ▸ known.1
+  have beforeTake : k.take.before.root? (.binding d.f.act h.name) = some w.held := by
+    rcases k.take.advance.storeEffect with ⟨same, _⟩ | ⟨v, put, _, _⟩
+    · rwa [same] at afterTake
+    · exact ((reference_after_put put afterTake known.2.1).elim id (fun hit => (takeAway hit.1).elim))
+  exact k.takeStore ▸ beforeTake
 
 private theorem window_noProper_known (k : d.toRowRun.TakeAccesses pre p dest s prior)
     (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
@@ -188,10 +173,10 @@ private theorem window_noProper_known (k : d.toRowRun.TakeAccesses pre p dest s 
     (valid : h.invalid = none)
     {x : RowAccess d.toRowRun} {w : RowSelection Ty}
     (indices : (RowEvent.accesses x.prior).length = k.start + 3 ∨
-      (RowEvent.accesses x.prior).length = k.start + 5)
+      (RowEvent.accesses x.prior).length = k.start + 4)
     (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h) :
     ∃ y, y.places = w.targets ∧ y.base? = w.held.base ∧ RowComparison.NoProper (.one k.window) y := by
-  have stored := root_before_edit k events indices known
+  have stored := root_before_edit k indices known
   obtain ⟨y, hy, places, base⟩ := RowEdit.held_selection known.2.1
   exact ⟨y, places, base, window_noProper k events boundary shared member survives valid (by rw [stored]; exact hy)⟩
 
@@ -398,5 +383,76 @@ theorem rowPopShares : RowPopShares := by
       (RowEditAccess.typed_bindings_kept (a := k.window) events member witness.1 sameRoot typed)
       (slots_below kind typed covers htargets hbase)
       (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage, storage_excluded witness hd nd htargets hbase⟩)))
+
+/-- An end take's two window edits keep every selection of a holder the take
+leaves valid whose known path takes no referent step, beside the witness the
+induction carries: the entry comparison excludes the window from the
+selection's targets and base (`window_noProper_known`), and its known path
+reads no word of the window (`known_storage_excluded`). -/
+theorem keeps_selected (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (member : h ∈ (d.captures pre).input.holders)
+    (survives : h ∈ (evStep d.context (d.captures pre).input (.pop p dest)).1.holders)
+    (valid : h.invalid = none)
+    {x : RowAccess d.toRowRun} {sa : SAccess Ty} {w : RowSelection Ty}
+    (atEvent : x.atEvent pre (.pop p dest) sa) (facts : x.factsAt sa)
+    (nonread : sa.kind ≠ .read) (place : sa.place ≠ none)
+    (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h)
+    (hd : .deref ∉ w.loc.known.steps) :
+    x.Keeps h w := by
+  obtain ⟨k⟩ := d.toRowRun.take_accesses pre p dest post events s prior boundary
+  have indices := k.accesses x sa atEvent nonread place
+  obtain ⟨y, places, baseEq, window⟩ :=
+    window_noProper_known k events boundary shared member survives valid indices known
+  have htargets : ∀ z ∈ w.targets, machineRel.properPrefix k.window z = false := by
+    intro z hz
+    exact window.1 _ (by simp [Sel.places]) z (by rw [places]; exact hz)
+  have hbase : ∀ b ∈ w.held.base, k.window.covers b = false := by
+    intro b hb
+    exact window.2 _ (by simp [Sel.places]) b (by rw [baseEq]; exact hb)
+  have ranges := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
+  have finish
+      (tests : keepsTests d.strand (d.m.originOf d.strand) x.access w = true)
+      (binds : RowEdit.bindingsKept d.f.act h.name w.loc.root x.access)
+      (slots : slotWordsKept d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access w = true)
+      (classified : RowEdit.classified d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access
+        (w.loc.knownStorageStep d.R.tc (d.R.val d.m d.f) x.before d.f.act)) :
+      x.Keeps h w := by
+    have kept := (RowEdit.rowEditKnown (RowEditAccess.lawful d) ranges x.advance hd binds tests known
+      classified).1
+    simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]
+    exact ⟨⟨tests, kept⟩, slots⟩
+  rcases indices with take | shorten
+  · obtain ⟨before, access⟩ := matching_access (take.trans k.takeIndex.symm)
+    have kind := (congrArg Access.kind access).trans k.takeKind
+    have mark := (congrArg Access.updateTarget access).trans k.takeMark
+    obtain ⟨i, slot⟩ := take_below k
+    have eq := (congrArg Access.place access).trans slot
+    obtain ⟨targets, base⟩ := below_excluded (a := x.access.place) htargets hbase
+      (by rw [eq]; exact ov_covers_below _ _) (by simp [eq, Place.below])
+    obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
+    obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
+      (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
+    rw [← before, ← access] at typed
+    exact finish (RowEditAccess.keeps_consume kind mark w _ _ targets base)
+      (RowEditAccess.typed_bindings_kept events member known rfl typed)
+      (RowEditClass.slot_words_kept (.inl ⟨t, typed⟩)
+        (fun z hz => RowEditClass.proper_of_covers (targets z hz)) base)
+      (.inr (.inr (.inl ⟨t, typed⟩)))
+  · obtain ⟨before, access⟩ := matching_access (shorten.trans k.shortenIndex.symm)
+    have kind := (congrArg Access.kind access).trans k.shortenKind
+    have eq := (congrArg Access.place access).trans k.shortenPlace
+    obtain ⟨t, storage⟩ := shorten_storage k
+    rw [← before] at storage
+    have typed := (RowEdit.storage_facts storage).1
+    have sameRoot := congrArg Place.root eq
+    have covers : k.window.covers x.access.place = true := by rw [eq]; exact ov_covers_below _ _
+    obtain ⟨targets, base⟩ := below_excluded htargets hbase covers (by simp [eq, Place.below])
+    exact finish (RowEditAccess.keeps_write (.inl kind) w _ _
+      (fun z hz => RowEditClass.proper_of_covers (targets z hz)) base)
+      (RowEditAccess.typed_bindings_kept (a := k.window) events member known sameRoot typed)
+      (slots_below kind typed covers htargets hbase)
+      (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage, known_storage_excluded known hd htargets hbase⟩)))
 
 end Kernel.RowPop

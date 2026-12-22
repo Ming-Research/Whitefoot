@@ -94,6 +94,42 @@ theorem RowRun.position_of_boundary (d : RowRun C P Ty) (pre : List (Ev Ty))
   · intro e he
     rw [hs, stateBeforeLast, he, show (pre ++ [e]).dropLast = pre by simp]
 
+/-- What the store on entry satisfies and every access keeps holds at each
+cut of the execution: the accesses before a cut are the row's own. -/
+theorem RowRun.prefix_invariant (d : RowRun C P Ty) {Q : Store → Prop} (entry : Q d.m.store)
+    (step : ∀ x : RowAccess d, Q x.before → Q x.after) :
+    ∀ n, n ≤ (RowEvent.accesses d.events).length → ∀ {row : Row P} {s : Store} {acc : List RowEvent},
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
+      (RowEvent.accesses acc).length = n → Q s := by
+  intro n
+  induction n with
+  | zero =>
+    intro _ row s acc path hn
+    have same := path.same_cut d.f.point
+      (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
+        (initial := d.m.store)) (by simpa [RowEvent.accesses] using hn)
+    rw [same.1]
+    exact entry
+  | succ n ih =>
+    intro le row s acc path hn
+    obtain ⟨x, hx⟩ := d.access_at n le
+    have after := x.snapshot_after
+    rw [hx] at after
+    have here : d.snapshot (RowEvent.accesses acc).length = some s := path.storeBefore
+    rw [hn] at here
+    rw [Option.some.inj (here.symm.trans after)]
+    exact step x (ih (Nat.le_of_succ_le le) x.path hx)
+
+/-- What the store on entry satisfies and every access keeps holds at each
+event boundary. -/
+theorem RowRun.boundary_invariant (d : RowRun C P Ty) {Q : Store → Prop} (entry : Q d.m.store)
+    (step : ∀ x : RowAccess d, Q x.before → Q x.after) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (cut : d.boundary pre s prior) : Q s := by
+  obtain ⟨⟨tail, ht⟩, count, row, path, _⟩ := cut
+  refine d.prefix_invariant entry step _ ?_ path rfl
+  rw [count, d.access_count, ← ht, (d.capturePositions pre).2.2.2 tail, List.length_append]
+  exact Nat.le_add_right _ _
+
 /-! ## Every decomposition identifies the same static access -/
 
 theorem RowAccess.static_at {d : RowRun C P Ty} {x : RowAccess d}
@@ -221,7 +257,7 @@ theorem RowRun.take_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
   let a := d.captures pre
   let first := a.accesses + (resolveAccesses d.context a.input p).length
   let accs := RowEvent.accesses d.events
-  change sameAccessPlace accs first (first + 5) = true at ok
+  change sameAccessPlace accs first (first + 4) = true at ok
   simp only [RowRun.takeAddresses, evAccesses, List.drop_append_length]
   exact ⟨rfl, rfl, same_access_places ok⟩
 

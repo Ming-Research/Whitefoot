@@ -55,7 +55,10 @@
 # did not run to its result as a testsuite with no testcase and an error; and
 # a step of a job's own that failed beside its tests as a testsuite of the
 # job's name with an error naming the step.
-# The proof job puts its stage seconds, budgets and runner report beside its JUnit XML.
+# The static, runtime and proof jobs put their stage seconds, budgets and runner
+# report beside their JUnit XML, and the job `tests` does so for its build alone:
+# what listing and running the tests take follows the names a request gives, which
+# the engine judges test by test.
 # libtest times each test but cannot stop just one test.
 #
 # The engine gives the run a time for all the tests it names
@@ -226,6 +229,15 @@ jobs:
         if: ${{ steps.names.outputs.any == 'true' }}
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
 
+      # The build alone is held to a budget: the step below gives run-check.pl the
+      # record, and no other does. A commit whose table has no row for it, older
+      # than the row, names none, and nothing is recorded or judged.
+      - name: Name the time-budget record
+        run: |
+          if grep -q '^fast/test-build[[:space:]]' .github/time-budgets.txt; then
+            echo "BUILD_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+          fi
+
       # Only the test programs that hold a named test, read from the commit's
       # sources, one cargo argument a line in `selection`. Built apart from the
       # run, so that a test binary that does not compile is told from a test
@@ -234,6 +246,8 @@ jobs:
       - name: Build the tests
         id: build
         if: ${{ steps.names.outputs.any == 'true' }}
+        env:
+          WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}
         run: |
           set -o pipefail
           bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" "$RUNNER_TEMP/ledger" > "$RUNNER_TEMP/selection"
@@ -246,6 +260,10 @@ jobs:
           mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
           [ ${#cargo_args[@]} -gt 0 ] || exit 1
           build=(cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" "${selection[@]}" --no-run --locked --offline)
+          # The unit of the stage's seconds is the programs built, so that the
+          # engine compares a build only with builds of the same programs.
+          echo "unit=$(paste -sd' ' "$RUNNER_TEMP/selection")" >> "$GITHUB_OUTPUT"
+          echo "timed=true" >> "$GITHUB_OUTPUT"
           perl .github/run-check.pl fast/test-build "${build[@]}" \
             2>&1 | tee "$RUNNER_TEMP/tests.log"
 
@@ -339,6 +357,30 @@ jobs:
           fi
           exit "$failed"
 
+      # `timed` says the build stage was started: an empty selection, or a step
+      # that failed before it, left no record to read.
+      - name: Write the stage seconds
+        id: timing
+        if: >-
+          ${{ !cancelled() && env.BUILD_BUDGET_RECORD != '' && steps.build.outputs.timed == 'true' &&
+          (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.build.outcome }}
+          UNIT: ${{ steps.build.outputs.unit }}
+        run: |
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$FAST_JUNIT" stages --when-supported --command tests --job tests --unit "$UNIT" \
+            --out-dir "$RUNNER_TEMP/junit" --record "$BUILD_BUDGET_RECORD" ${required[@]+"${required[@]}"}
+
+      - name: Hold the tests stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$BUILD_BUDGET_RECORD"
+
       # Where no name was the form of a test's, nothing ran and the file holds
       # an empty suite: the engine says of each name that no test has it. A name
       # refused is a failed test of its name that says the part to name instead
@@ -349,6 +391,8 @@ jobs:
           ANY: ${{ steps.names.outputs.any }}
           BUILD: ${{ steps.build.outcome }}
           RUN: ${{ steps.run.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
         run: |
           if [ "$ANY" != true ]; then
             python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
@@ -360,7 +404,9 @@ jobs:
           if [ -s "$RUNNER_TEMP/budget-out" ]; then more+=(--budget-out "$(cat "$RUNNER_TEMP/budget-out")"); fi
           python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
             --log "$RUNNER_TEMP/tests.log" --tests-step "Run the named tests" \
-            --step "$BUILD" "Build the tests" --step "$RUN" "Run the named tests" "${more[@]}"
+            --step "$BUILD" "Build the tests" --step "$RUN" "Run the named tests" \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the tests stages to their budgets' \
+            "${more[@]}"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -415,19 +461,48 @@ jobs:
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
 
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
       - name: static
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
         run: make check-group GROUP=static
 
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision; a commit older
+          # than it, whose run-check.pl records no stages, is skipped.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command static --job static --unit static \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the static stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
       - name: Name the results
         if: ${{ !cancelled() }}
         env:
           STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job static --out "$RUNNER_TEMP/junit/static.xml" \
-            --tests-step static --step "$STAGE" static
+            --tests-step static --step "$STAGE" static \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the static stages to their budgets'
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -466,19 +541,48 @@ jobs:
           nproc
           grep -m 1 'model name' /proc/cpuinfo
 
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
       - name: runtime
         id: stage
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
         run: make check-group GROUP=runtime
 
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision; a commit older
+          # than it, whose run-check.pl records no stages, is skipped.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command runtime --job runtime --unit runtime \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the runtime stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
       - name: Name the results
         if: ${{ !cancelled() }}
         env:
           STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
         run: |
           python3 -B .github/junit.py job --job runtime --out "$RUNNER_TEMP/junit/runtime.xml" \
-            --tests-step runtime --step "$STAGE" runtime
+            --tests-step runtime --step "$STAGE" runtime \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the runtime stages to their budgets'
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -624,25 +728,14 @@ jobs:
           path: proof/.lake
           key: ${{ steps.lake-keys.outputs.work_key }}
 
+      # The commit may be older than this workflow: `--when-supported` writes
+      # nothing for one whose run-check.pl records no stages.
       - name: Write the stage seconds
         id: timing
         if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
         env:
           STAGE: ${{ steps.stage.outcome }}
         run: |
-          record=$WHITEFOOT_TIME_BUDGET_RECORD
-          # The first recorders wrote .stages before they tracked pending writes.
-          # When both paths are absent, check what the tested wrapper can record.
-          if [[ ! -e "$record.stages" && ! -e "$record.pending" ]]; then
-            if [[ ! -f .github/run-check.pl ]]; then
-              exit 0
-            fi
-            wrapper=$(< .github/run-check.pl)
-            if [[ "$wrapper" != *'.stages'* ]]; then
-              exit 0
-            fi
-          fi
-          echo 'recorded=true' >> "$GITHUB_OUTPUT"
           # Read the result format from the workflow revision.
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/junit.py" > "$PROOF_CHECK/junit.py"
@@ -650,8 +743,8 @@ jobs:
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
           fi
-          python3 -B "$PROOF_CHECK/junit.py" stages --command proof --job proof --unit proof \
-            --out-dir "$RUNNER_TEMP/junit" --record "$record" "${required[@]}"
+          python3 -B "$PROOF_CHECK/junit.py" stages --when-supported --command proof --job proof --unit proof \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
 
       - name: Hold the proof stages to their budgets
         id: budget

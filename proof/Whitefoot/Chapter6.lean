@@ -208,7 +208,7 @@ def resultTemplates (cx : TCtx) (callee : Option CalleeIs) : List Ty :=
 /-- Follow a result's formal parameter, including through a nested type.
 The placement summary names each parameter together with its destination.
 A refusal already present in the template has no supplying actual. -/
-private def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
+def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
     (part u : Ty) (s : ValuePlace) : Option Site := do
   if let .param k := part then return (← args[k]?).2
   guard (!part.paramsIn.isEmpty)
@@ -221,7 +221,7 @@ private def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
     guard ((placeSumAt inv actual dest).refused == some fault)
     return atSite
 
-private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
+def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
     (template : Option Ty) (j : Nat) (u : Ty) (s : ValuePlace) : Type9At × Site :=
   let origin : Option Site := do
     let t ← template
@@ -235,7 +235,7 @@ private def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site)
 /-- Project the open result in the order in which typing adds locals.
 When one formal supplies the whole enum, all its payloads come from
 that same argument. Otherwise each arm selects its own named fields. -/
-private def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
+def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
     (count : Nat) : List Ty :=
   match kind, results with
   | .matchS .., [.param k] => List.replicate count (.param k)
@@ -282,7 +282,7 @@ def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
 
 /-- An assignment selects the place it stores into. A return supplies a
 result, and the other direct deliveries bind a value. -/
-private def moveDestination : StmtKind → ValuePlace
+def moveDestination : StmtKind → ValuePlace
   | .ret _ => .result
   | .assign p .. =>
     match p.steps.getLast? with
@@ -574,14 +574,22 @@ evaluation of the consts its interface record declares, their IDENTs looked
 up in that record, which sees no implementation record [MOD-3], and the
 consts of the modules it names taken from their interfaces in turn. A lookup
 into another module follows a row of the graph, whose dependencies are
-earlier rows [MOD-1], so the chain is shorter than the program's records,
-`depth`'s bound. -/
+earlier rows [MOD-1], so the chain visits distinct registered modules and
+a bundle's own module: `interfaceDepth` bounds it. -/
 def interfaceConstEnv (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory) :
     Nat → ModId → ConstEnv
   | 0, _ => []
   | depth + 1, n =>
     let cp := constProgramWith pr l3 p n (interfaceDecls p n) (interfaceConstEnv pr l3 p inv depth)
     evalConsts inv cp.visible cp.items
+
+/-- The depth of `interfaceConstEnv` for CONST-2: the rows of every graph
+and one more. It reads no source record, so a check given only a module's
+own records and the interfaces it may read takes the same depth as the
+whole program. It can be less than the number of records; only a graph
+that MOD-1 rejects can hold a chain it cuts. -/
+def interfaceDepth (p : Program) : Nat :=
+  (p.graphs.map fun g => g.2.rows.length).sum + 1
 
 /-- A module's const program for CONST-2: the consts of its inventory, other
 modules' consts taken from their interfaces alone, and the const items that
@@ -590,7 +598,7 @@ argument at a reference parameter whose row writes it, rooted at a const
 item, each with its site. -/
 def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory) (m : ModId)
     (written : List (String × Site)) : ConstProgram :=
-  { constProgramWith pr l3 p m (Modules.inventory p m) (interfaceConstEnv pr l3 p inv (p.records.length + 1)) with
+  { constProgramWith pr l3 p m (Modules.inventory p m) (interfaceConstEnv pr l3 p inv (interfaceDepth p)) with
     writes := written.map (·.1) }
 
 /-! ## The judgments of a module -/
