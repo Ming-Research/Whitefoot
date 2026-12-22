@@ -6644,7 +6644,7 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
           | none => simp [evTyped, hb, hdecl, hv] at hty
           | some u =>
             simp only [evTyped, hb, hdecl, hv, Bool.and_eq_true] at hty
-            have htu : t = u := beq_iff_eq.mp hty.2
+            have htu : t = u := beq_iff_eq.mp hty.2.1
             subst u
             refine ⟨t, rfl, fi, k, next, b, node, prev, sid, caller, site, post, events, entry, args,
               hresume, edge, hbody, hnode, hrun, hsite, hact, hr, .inl ⟨eargs, writes, name, he, hdecl, ?_⟩⟩
@@ -10673,7 +10673,7 @@ private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body T
         | some t =>
           have eq : ty = t := by
             simp only [evTyped, hcb, de, hres, Bool.and_eq_true, beq_iff_eq] at typed
-            exact typed.2
+            exact typed.2.1
           subst eq
           exact ⟨y, ty, rfl, rfl, de, rfl⟩
 

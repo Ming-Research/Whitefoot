@@ -2176,7 +2176,7 @@ theorem readOrdinary {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
   ordinary unique checked param (items.body ea written project w same) read
 
 theorem writtenReferent {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
-    (lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
+    (_lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : WrittenItem sc pt s w)
     (unit : P .unit) (param : ∀ k, domain sc inv (.param k) → P (.param k))
     (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :

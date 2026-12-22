@@ -337,7 +337,9 @@ theorem application_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L :
   intro t ht
   obtain ⟨a, ha, e⟩ := List.mem_filterMap.mp ht
   have part : typePart a = some t := by
-    cases a <;> simpa [Argument.toXArg, typePart] using e
+    cases a with
+    | fnParam | constant | function => simp [Argument.toXArg, typePart] at e
+    | _ => simpa [Argument.toXArg, typePart] using e
   rw [← known_strip]
   refine filtered_known shapes _ (Eq.mp (congrArg (fun l => strip t ∈ l)
     (BindingProjection.projected_columns xs).1.symm) ?_)
