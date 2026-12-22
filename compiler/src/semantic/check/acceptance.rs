@@ -472,7 +472,8 @@ impl<'unit> TypeContext<'unit> {
     /// The verdict of a function the analysis judged, after the range walk
     /// gave `range`, `functions` being the program's by id: under the draft's rules the
     /// new checker's where it decides the function, and otherwise the
-    /// active checker's [`Self::entailment_rejection`].
+    /// active checker's [`Self::entailment_rejection`], to which the new
+    /// checker adds a postcondition it finds no exit selects [REL-5].
     pub(super) fn entailment_rejection_after_range(
         &self,
         function: &CheckedFunction,
@@ -487,7 +488,7 @@ impl<'unit> TypeContext<'unit> {
 
     /// [`Self::entailment_rejection`], with the records the range walk judged
     /// left out.
-    fn active_rejection(
+    pub(super) fn active_rejection(
         &self,
         function: &CheckedFunction,
         discharged: &[usize],
@@ -1160,6 +1161,24 @@ impl<'unit> TypeContext<'unit> {
             }
         }
     }
+    /// The rejection under `rule` of a postcondition no exit selects, at its
+    /// `selector`.
+    pub(super) fn no_selected_exit(
+        &self,
+        rule: SemanticRule,
+        selector: &NodePath,
+    ) -> Result<SemanticIssue, CheckStop> {
+        Ok(SemanticIssue {
+            rule,
+            location: self.declarations.source_location(selector)?,
+            kind: SemanticIssueKind::NoSelectedNormalExit {
+                residual: "no selected normal exit",
+                mechanical_fix: repairs::NO_SELECTED_EXIT,
+            },
+            request: None,
+        })
+    }
+
     /// [FN-9] the first failed exit of one relation, or its missing exit.
     fn undischarged_postcondition(
         &self,
@@ -1198,15 +1217,7 @@ impl<'unit> TypeContext<'unit> {
                     node: self.declarations.source_location(&proof.block)?,
                 }));
             }
-            return Ok(SemanticIssue {
-                rule: SemanticRule::Fn9,
-                location: self.declarations.source_location(&proof.selector)?,
-                kind: SemanticIssueKind::NoSelectedNormalExit {
-                    residual: "no selected normal exit",
-                    mechanical_fix: repairs::NO_SELECTED_EXIT,
-                },
-                request: None,
-            });
+            return self.no_selected_exit(SemanticRule::Fn9, &proof.selector);
         };
         let (disposition, repair) = match exit.disposition {
             PostconditionDisposition::Discharged => {
