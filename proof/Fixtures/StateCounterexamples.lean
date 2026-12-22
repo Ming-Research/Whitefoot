@@ -6207,6 +6207,45 @@ def mapped (st : State env) (a : ArrivalAt env) : Option Int :=
 
 end MovingIndex
 
+/-! ## ValuesForCovered: a constant the two stores hold at different values
+
+A formal's version agrees with the store at the positions its contract
+observes, each evaluated in the activation's entry store. `positionsKept`
+takes a named constant as such a position, and the clause reads the constant
+in the store at the point. Where the entry store holds 0 for `N` and the
+store at the point 1, the version agrees at position 0 alone, and the read at
+`N` gives 7 where the arrival holds 9. No step of an execution changes a
+constant (`reaches_keeps_constants`). -/
+
+namespace ConstantMoved
+
+def element : Term := .index (deref "p") (n "N")
+def clause : Stated := .rel (.cmp .le (lit 0) element)
+def st : Cx := entryRoots cx (sigOf [("p", T.ref (T.arr u64), true)] [clause])
+def at' (k second : Int) : Store :=
+  { roots := (.constant "N", o k) ::
+      (storeOf [("p", .ref (pl "xs")), ("xs", .owned (arrV [3, second]))]).roots }
+def a (k : Int) : ArrivalAt cx :=
+  { store := at' k 9, entry := at' 0 7, history := [rootOf "p"],
+    place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
+def v : SValuation := val (a 0) [("entry p^", arrV [3, 7])] [("&p", .ref (pl "xs"))]
+def source (k : Int) : Option Int := evalInt cx.toRelSetting (pointFrame cx st v (a k)) element
+def mapped (k : Int) : Option Int :=
+  let (t, m) := st.valuesFor ["p", "N"] (requests := some clause.readUses)
+  let g := frameOf cx t (evalAll cx v t) (a k).entry (a k).store (a k).history
+  evalInt cx.toRelSetting g (Term.toValues m [] element)
+
+#guard st.WellFormed && st.bindingsApart ["p", "N"]
+#guard (st.valuesFor ["p", "N"] (requests := some clause.readUses)).2.inputs.isEmpty
+#guard [0, 1].all fun k => covers st (a k) v && heldAt cx st (a k) ["p", "N"]
+#guard (st.singleTarget "&p").any fun t => targetAt cx st v (a 1).store t (.ref (pl "xs")) (T.arr u64)
+#guard constantsKept cx.toRelSetting (a 0).entry (a 0).store
+#guard source 0 == some 3 && mapped 0 == some 3
+#guard !constantsKept cx.toRelSetting (a 1).entry (a 1).store
+#guard source 1 == some 9 && mapped 1 == some 7
+
+end ConstantMoved
+
 /-! ## The address of an element reborrow from a formal range -/
 namespace ElementAddress
 
