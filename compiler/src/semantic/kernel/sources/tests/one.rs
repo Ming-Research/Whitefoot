@@ -457,8 +457,8 @@ fn a_fixed_capacity_named_by_a_const_expression_is_its_value() {
 }
 
 /// [CONST-2, REL-2] a relation that names a named constant's struct field
-/// reads the integer the constant holds there, in a requirement and in an
-/// invariant alike, below a nested field too.
+/// reads the integer the constant holds there, below a nested field too: a
+/// requirement gives it to the body, and owes it at a call.
 #[test]
 fn a_relation_reads_a_named_constant_s_field() {
     let declared = "struct Pair {\n  low: u64;\n  high: u64;\n}\n\nstruct Limits {\n  most: u64;\n  span: Pair;\n}\n\nconst limits: Limits = Limits(most: 7_u64, span: Pair(low: 2_u64, high: 9_u64));\n\n";
@@ -466,8 +466,6 @@ fn a_relation_reads_a_named_constant_s_field() {
         ("limits.most", "7_u64", true),
         ("limits.most", "6_u64", false),
         ("limits.span.high", "9_u64", true),
-        ("6_u64", "limits.most", true),
-        ("8_u64", "limits.most", false),
     ] {
         let items = format!(
             "{declared}fn probe(x: u64) -> r: u64 pure contract {{\n  requires x <= {required};\n}} {{\n  invariant within: x <= {stated};\n  return x;\n}}\n"
@@ -476,6 +474,15 @@ fn a_relation_reads_a_named_constant_s_field() {
             assert!(sources.unanswered.is_empty(), "{required}, {stated}: {:?}", sources.unanswered);
             let within = answer_of(kept, sources, RecordKind::LocalInvariant);
             assert_eq!(within.outcome == Outcome::Proved, holds_there, "{required}, {stated}: {within:?}");
+        });
+    }
+    for (argument, holds_there) in [("7_u64", true), ("8_u64", false)] {
+        let items = format!(
+            "{declared}fn need(x: u64) -> r: u64 pure contract {{\n  requires x <= limits.most;\n}} {{\n  return x;\n}}\n\nfn caller() -> r: u64 pure {{\n  let given = need(x: {argument});\n  return given;\n}}\n"
+        );
+        with_sources_of(&items, "caller", &mut one(), |kept, _, sources| {
+            let owed = answer_of(kept, sources, RecordKind::CallRequirement);
+            assert_eq!(owed.outcome == Outcome::Proved, holds_there, "need(x: {argument}): {owed:?}");
         });
     }
 }

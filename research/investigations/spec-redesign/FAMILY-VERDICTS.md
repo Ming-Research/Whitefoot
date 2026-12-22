@@ -53,7 +53,7 @@ In every stage, a certified loop keeps the active verdict, as today. Stage I dec
 
 Item 842's own commits were judged by the fast check (`ledger/<id>`, one entry at a time), and the whole ledger by
 temporary workflows that are not merged: with every waiting ready line appended (runs 50811702598 and 50813755215), and
-as it stands on the work's last code (run 51044446881).
+as it stands on the work's last code (run 51047658199).
 
 ## Stage I: invariants and certificates
 
@@ -70,8 +70,8 @@ type fixes a measure at it or at a const expression over it, such as `Slots<T, n
 constant's field is the integer the constant holds there, read in a body or named in a relation [CONST-2].
 
 The whole ledger reaches its targets on the work's code (2428 entries, 0 failed, 0 unsupported; run
-[51044446881](https://github.com/Ming-Research/Whitefoot/actions/runs/51044446881), where the kernel and draft-rules
-unit tests, 457, and the corpus comparisons, 10, pass too).
+[51047658199](https://github.com/Ming-Research/Whitefoot/actions/runs/51047658199), where the corpus comparisons, 10,
+pass too).
 
 ### Green entries stage I broke, and what became of them
 
@@ -96,7 +96,7 @@ header. `call_accesses` (`compiler/src/semantic/kernel/state/accesses.rs`) now t
 declared row, as any other call's:
 
 - the eight fail without the change (run 51044446040) and reach their targets with it, as every other ledger entry does
-  (run 51044446881);
+  (run 51047658199);
 - `fn2-pos-a-const-parameter-beside-a-region-parameter` loses its obligation pair: the new checker refused two
   statements the active one grants, an append and a call that reads only `cap`, for the same reason;
 - a copy of the standard `deque_rebase` is accepted on trial commit c2441e3e0 (run 51042676918), and is rejected REL-6 at
@@ -282,5 +282,7 @@ rejected (runs 50810352072 and 50810348836). The row alone keeps the capacity at
   known, since none is an affine sum. The formation stops at `Limit::DerivedConstArgument` where a relation takes one.
 - A relation that names an element of a named constant, or a value of it that is no integer, has no value in the new
   checker (`Binder::resolve`), so its function keeps the active verdict.
+- The active front end refuses a field in an invariant (INV-1) before the new checker runs, so a named constant's field
+  can reach it only in a contract.
 - The test times the runs print come from different runners, with printing and added lines. They are not a
   measurement of the selection's cost.
