@@ -1,6 +1,6 @@
 import Fixtures.Select
 import Fixtures.GraphReader
-import Whitefoot.Chapter6
+import Whitefoot.ModuleInputs
 
 /-!
 # Probes of chapter 5's judgments on conformance cases
@@ -160,6 +160,16 @@ def l3Fixture : Kernel.L3Params :=
     opResult := fun op targs tys =>
       if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool
       else if op.startsWith "cvt" then targs.getLast? else tys.head? }
+
+/-- What chapter 6's judgments report of a module, each report with its
+stage: the inventory stage's first, then resolution's, then the semantic
+stage's. -/
+def moduleReports (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : List (Stage × Rejection) :=
+  tagged (Kernel.chapter6Judgments pr l3) p m
+
+/-- Those of FN-3 condition 7, a binding on a cycle. -/
+def bindingCycleReports (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : List (Stage × Rejection) :=
+  (moduleReports pr l3 p m).filter fun (_, r) => r.rule == "FN-3" && r.payload.head? == some "condition 7"
 
 /-- A program's verdict: part L13's check with chapter 6's judgments and
 instance check, on the program whose typing-given view fields chapter 6

@@ -12,3 +12,6 @@ Fixtures.OwnershipTesting
 Fixtures.OwnershipTargets
 Fixtures.RootArgumentsProbe
 Fixtures.ConstSources
+Fixtures.Roots
+Fixtures.VerdictInputs
+Fixtures.ModuleVerdicts

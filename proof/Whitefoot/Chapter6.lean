@@ -7,7 +7,8 @@ import Whitefoot.LayoutReports
 Every judgment of chapter 6, those of `Names.lean`, `Declarations.lean`,
 `Typing.lean` and `Generics.lean` and TYPE-9's, MSR-1's and CONST-2's of
 `Judgments.lean`, is a module judgment of part L13 at its stage of DIAG-4
-(`chapter6Judgments`), and the conditions judged at a concrete instance are
+(`chapter6Judgments` in `ModuleInputs.lean`, which gives each only the
+module's own records and the interfaces it reaches), and the conditions judged at a concrete instance are
 the instance check of an entry's composition (`chapter6InstanceCheck`). A
 program's verdict is part L13's `check` with them, on the program whose
 typing-given view fields this part fills (`Program.typed`).
@@ -927,7 +928,9 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let fn6 := L3.WrittenGraph.faults (L3.WrittenGraph.build pr l3 p [m]) m
   ⟨perDecl, bindingCycles scopes, cycles, const2, fn6⟩
 
-/-- The original program's staged reports, with its own inventory. -/
+/-- The original program's staged reports, with its own inventory. The
+judgments read the module's input instead (`ModuleInput.checks`), and
+`ModuleReportSources` carries a passing verdict of theirs to this list. -/
 def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
   (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal).staged
 
@@ -948,27 +951,6 @@ def Modules.RecordView.untyped (r : Modules.RecordView) : Modules.RecordView :=
 judgments read. -/
 def Modules.Program.untyped (p : Program) : Program :=
   { p with records := p.records.map fun (f, r) => (f, r.untyped) }
-
--- spec TYPE-2 f143dae5badee8e4
--- spec TYPE-7 f143dae5badee8e4
--- spec SET-1 f143dae5badee8e4
--- spec FN-2 f143dae5badee8e4
--- spec TYPE-5 4b86965c732814da
--- spec CONST-1 4b86965c732814da
--- spec FN-3 4b86965c732814da
--- spec FN-5 4122f013a2e4f148
--- spec TYPE-6 22c69af72deda699
--- spec TYPE-6 9510ed7f0645d39d
-/-- Chapter 6's module judgments, each at its stage of DIAG-4: TYPE-6's
-conditions 1 to 5 in the inventory stage; every failed lookup in the
-resolution stage; every other condition in the semantic stage. Each reads
-the program as written, not the view fields typing fills in it. -/
-def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.ModuleJudgment :=
-  [{ stage := .inventory, judge := fun p m => type6Inventory pr l3 p.untyped m },
-   { stage := .resolution,
-     judge := fun p m => ((moduleStaged pr l3 p.untyped m).filter (·.1 == .resolution)).map (·.2) },
-   { stage := .semantic,
-     judge := fun p m => ((moduleStaged pr l3 p.untyped m).filter (·.1 == .semantic)).map (·.2) }]
 
 namespace L3
 
@@ -995,7 +977,7 @@ is fixed at instantiation, so the instance reads a mathematical constant.
 And TYPE-9 at the instance: a type argument takes every place its parameter
 takes in the instantiated function's signature and typed body. -/
 def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (typed : Program) (i : Inst) : List Rejection :=
-  -- As in chapter6Judgments, look up and type the written declaration.
+  -- As in chapter6Judgments (ModuleInputs.lean), look up and type the written declaration.
   -- Derived calls belong to the walk that selected this instance.
   let p := typed.untyped
   match L3.instanceScope pr l3 p i.fn with

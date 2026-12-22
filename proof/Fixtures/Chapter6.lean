@@ -2001,7 +2001,7 @@ private def foreignBody (bad : Bool) : Program :=
     [(rootMain, {}), (rootIface, {}), (dataIface, {}), (dataSign, { items := [.decl d] })]
 
 private def foreignFault (m : ModId) (bad : Bool) : Bool :=
-  (Kernel.moduleStaged fixtureParams l3Fixture (foreignBody bad) m).any (·.2.rule == "FN-6")
+  (moduleReports fixtureParams l3Fixture (foreignBody bad) m).any (·.2.rule == "FN-6")
 
 #guard ScopeView.of closureScope (foreignBody false) rootMod == ScopeView.of closureScope (foreignBody true) rootMod
 #guard !foreignFault rootMod false && !foreignFault rootMod true
@@ -2304,7 +2304,7 @@ def groupInHeader (site : Option Site) : Program :=
 
 -- FN-3 condition 8 points to `interface J` in the header. Before the
 -- condition, `B` published no list and its use was accepted.
-#guard (Kernel.moduleStaged fixtureParams l3Fixture (groupInHeader (some (cat 17 28))) Kernel.bundleModule).contains
+#guard (moduleReports fixtureParams l3Fixture (groupInHeader (some (cat 17 28))) Kernel.bundleModule).contains
   (Stage.semantic, Kernel.condRej "FN-3" 8 (cat 17 28) ["I", "J"])
 
 -- A record without the parameter's span still rejects at the interface.
@@ -2324,10 +2324,10 @@ def entryCycle (arg : String) : Program :=
 -- `B` names itself in its entry's arguments, so its expansion has no end:
 -- FN-3 condition 7 at `B`. An entry that names `A`, which names nothing back,
 -- is accepted.
-#guard (Kernel.moduleStaged fixtureParams l3Fixture (entryCycle "B") Kernel.bundleModule).contains
+#guard (moduleReports fixtureParams l3Fixture (entryCycle "B") Kernel.bundleModule).contains
   (Stage.semantic, Kernel.condRej "FN-3" 7 (cat 20 32) ["B"])
 #guard runProbe (entryCycle "A") == .accept &&
-  !(Kernel.moduleStaged fixtureParams l3Fixture (entryCycle "A") Kernel.bundleModule).any (·.2.rule == "FN-3")
+  !(moduleReports fixtureParams l3Fixture (entryCycle "A") Kernel.bundleModule).any (·.2.rule == "FN-3")
 
 /-- `struct S<T> {}`. -/
 def sStruct : ItemView :=

@@ -104,7 +104,7 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
   let p := withMain [structOf "P" [("entry", tyN "B")] 10,
                      structOf "A" [("b", tyN "B")] 30,
                      structOf "B" [("a", tyN "A")] 50]
-  let faults := (moduleStaged fixtureParams l3Fixture p bundleModule).filter (·.2.rule == "TYPE-2")
+  let faults := (moduleReports fixtureParams l3Fixture p bundleModule).filter (·.2.rule == "TYPE-2")
   let a := (DeclId.program bundleModule "A").text
   let b := (DeclId.program bundleModule "B").text
   let expected := fun names => condRej "TYPE-2" 4 (cat 36 38) names
@@ -1297,7 +1297,7 @@ def suppliedRun : DeclView := bindingView "D" "J" [tyN "C"] [] (cat 140 145)
 
 /-- The FN-3 condition-8 reports of a module. -/
 def cond8 (p : Program) : List Kernel.Staged :=
-  (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filter fun (_, r) =>
+  (moduleReports fixtureParams l3Fixture p bundleModule).filter fun (_, r) =>
     r.rule == "FN-3" && r.payload.head? == some "condition 8"
 
 -- A mixed header reports each forbidden parameter at its own span and
@@ -1330,12 +1330,11 @@ def cond8 (p : Program) : List Kernel.Staged :=
 /-- Whether a module's judgments hold FN-3 condition 7 at `s` with the cycle
 `cycle` as its payload. -/
 def cond7At (p : Program) (m : ModId) (s : Site) (cycle : List String) : Bool :=
-  (Kernel.moduleStaged fixtureParams l3Fixture p m).contains (Stage.semantic, Kernel.condRej "FN-3" 7 s cycle)
+  (moduleReports fixtureParams l3Fixture p m).contains (Stage.semantic, Kernel.condRej "FN-3" 7 s cycle)
 
 /-- Whether a module's judgments hold FN-3 condition 7 anywhere. -/
 def anyCond7 (p : Program) (m : ModId) : Bool :=
-  (Kernel.moduleStaged fixtureParams l3Fixture p m).any fun (_, r) =>
-    r.rule == "FN-3" && r.payload.head? == some "condition 7"
+  !(bindingCycleReports fixtureParams l3Fixture p m).isEmpty
 
 /-- `interface I<T> { fn run() -> r: unit pure; }`, `pick<T, fn g>`, `leaf`,
 and two bindings: `A`, of `I<aArg>`, whose entry selects `pick::<aEntry>`,
@@ -2437,7 +2436,7 @@ private def checkFieldOccurrences (both : Bool) : IO Unit := do
   let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
   let edges := es.filter fun e => e.src == .decl bundleModule "P" && e.dst == e.src
   let sites := edges.map fun e => (e.site, e.origin)
-  let reports := (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filterMap
+  let reports := (moduleReports fixtureParams l3Fixture p bundleModule).filterMap
     fun (_, r) => if r.rule == "FN-6" then some r.site else none
   let parent := cat 23 (if both then 69 else 61)
   let second := cat 54 (if both then 66 else 58)
@@ -2449,11 +2448,11 @@ private def checkFieldOccurrences (both : Bool) : IO Unit := do
 #eval checkFieldOccurrences true
 #eval checkFieldOccurrences false
 
-/-- The FN-6 report sites `moduleStaged` gives, and the sites and origins
+/-- The FN-6 report sites `moduleReports` gives, and the sites and origins
 of the graph's edges from `src` to `dst`. -/
 private def fn6Sites (p : Program) (src dst : String) : List Site × List (Site × Site) :=
   let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
-  let reports := (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filterMap
+  let reports := (moduleReports fixtureParams l3Fixture p bundleModule).filterMap
     fun (_, r) => if r.rule == "FN-6" then some r.site else none
   (reports, (es.filter fun e => e.src == .decl bundleModule src && e.dst == .decl bundleModule dst).map
     fun e => (e.site, e.origin))
@@ -2590,7 +2589,7 @@ private def checkCapReports (items : List ItemView) (sites : List Site) : IO Uni
   let cap : DeclView := {
     kind := .struct, name := "Cap", site := cat 2 30, header := { generics := [nU64] } }
   let p := constructed (.decl cap :: items)
-  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+  let reports := (moduleReports fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
     if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
   let expected := sites.map fun s => (Stage.semantic, s, some "condition 1")
   unless reports == expected do
@@ -2932,7 +2931,7 @@ private def checkFn2Sites (items : List ItemView) (expected : List (Site × Stri
   let k : DeclView := {
     kind := .struct, name := "K", site := cat 15 30, header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] } }
   let p := constructed (.decl n :: .decl k :: items)
-  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+  let reports := (moduleReports fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
     if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
   let want := expected.map fun (s, c) => (Stage.semantic, s, some c)
   unless reports == want do

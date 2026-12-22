@@ -19,7 +19,7 @@ private def runU8 : TyW := tyN "Run" [tyP "u8"]
 
 private def only8 (p : Program) (d : DeclView) : List Staged × List Staged :=
   let keep (rs : List Staged) := rs.filter (·.2.rule == "TYPE-8")
-  (keep (argumentFaultsOf p d), keep (Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule))
+  (keep (argumentFaultsOf p d), keep (moduleReports fixtureParams l3Fixture p Kernel.bundleModule))
 
 private def reports8 (p : Program) (d : DeclView) (expected : List Staged) : Bool :=
   let (local8, module8) := only8 p d
@@ -50,8 +50,7 @@ private def shadowed (first : Bool) (fns : List String) (bindings : List DeclVie
     (if first then fs ++ bs else bs ++ fs))
 
 private def cond7 (p : Program) : List Staged :=
-  (Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule).filter fun (_, r) =>
-    r.rule == "FN-3" && r.payload.head? == some "condition 7"
+  bindingCycleReports fixtureParams l3Fixture p Kernel.bundleModule
 
 -- A two-binding cycle through entries: each binding is on the cycle and
 -- its payload runs from its successor back to it, whichever order the

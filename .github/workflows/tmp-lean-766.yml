@@ -42,10 +42,11 @@ jobs:
           sed -i 's/precompileModules := true/precompileModules := false/' lakefile.lean
           mapfile -t targets < <(grep -v '^#' ../.github/tmp-lean-766.txt | sed 's/.*/+&:olean/')
           status=0
-          timeout 3300 lake build "${targets[@]}" > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
+          timeout 1080 lake build "${targets[@]}" > "$RUNNER_TEMP/build.log" 2>&1 || status=$?
           grep -c 'Built' "$RUNNER_TEMP/build.log" || true
           grep '^✖' "$RUNNER_TEMP/build.log" || true
           awk '/^error:/ {on = 1} /^(warning:|info:|trace:|✔|ℹ|⚠|✖)/ {on = 0} on' "$RUNNER_TEMP/build.log" | cut -c1-400 | head -n 3000 || true
+          echo "status $status"; tail -n 12 "$RUNNER_TEMP/build.log" | cut -c1-300
           exit "$status"
       - name: Pack the build
         if: ${{ !cancelled() }}

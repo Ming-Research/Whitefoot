@@ -128,6 +128,8 @@ import Whitefoot.StateProof.Extend.Reads
 import Whitefoot.StateProof.Extend.Writes
 import Whitefoot.StateProof.Extend.ValuesFor
 import Whitefoot.StateProof.Extend.Entry
+import Whitefoot.StateProof.Extend.JoinForms
+import Whitefoot.StateProof.Extend.Join
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Join
@@ -734,6 +736,7 @@ import Whitefoot.TypeProof.InputQuestionReads
 import Whitefoot.TypeProof.InputQuestionScope
 import Whitefoot.TypeProof.InputPlacement
 import Whitefoot.TypeProof.InputDeclCompose
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
@@ -781,6 +784,7 @@ import Whitefoot.TypeProof.BoundaryNames
 import Whitefoot.TypeProof.BoundaryRoots
 import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.BoundarySlots
+import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 

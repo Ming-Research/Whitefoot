@@ -18,7 +18,7 @@ namespace TypingState
 
 /-! ## What typing can append to the state -/
 
-/-- The two filters in chapter6Judgments cover these reports. -/
+/-- The resolution and semantic stages of chapter6Judgments cover these reports. -/
 def Stages (xs : List Staged) : Prop :=
   ∀ x ∈ xs, x.1 = .resolution ∨ x.1 = .semantic
 

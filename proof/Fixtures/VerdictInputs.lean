@@ -660,7 +660,7 @@ def childTarget (p : Program) : Bool :=
 #guard
   let p := childBinding false
   (bundleSeeds p [mvFile]).contains vectorMod.path && (p.recordsOf vectorMod).isEmpty &&
-    (moduleStaged fixtureParams l3Fixture p bundleModule).isEmpty &&
+    (moduleReports fixtureParams l3Fixture p bundleModule).isEmpty &&
     match groupTarget (NameScope.of fixtureParams l3Fixture p bundleModule mvFile (bindingRecord childName))
         none (vsite 20 45) childName with
     | some (.iface (.decl n name) _) => n == vectorMod && name == "Shape"
@@ -793,8 +793,8 @@ def instantProgram : Program :=
     q q.unitModules []).any fun r => r.rule == "TYPE-6"
 #guard instantProgram.unitModules.contains rootMod &&
   instantProgram.unitModules.all fun m =>
-    (moduleStaged fixtureParams strictRows instantProgram m ==
-      moduleStaged fixtureParams l3Fixture instantProgram m) &&
+    (moduleReports fixtureParams strictRows instantProgram m ==
+      moduleReports fixtureParams l3Fixture instantProgram m) &&
     (type6Inventory fixtureParams strictRows instantProgram m).isEmpty
 #guard !clean fixtureParams strictRows instantProgram
 #guard reports fixtureParams strictRows instantProgram == reports fixtureParams l3Fixture instantProgram
@@ -816,7 +816,8 @@ private def redeclaration (name : String) : Program :=
      (rootMain, { items := [.decl { kind := .enum, name, variants := ["Point"], site := mainAt 0 20 }] })]
 
 private def conflicts (p : Program) :=
-  (type6Inventory fixtureParams l3Fixture p rootMod).map fun r => (r.rule, r.site, r.payload.head?)
+  ((moduleReports fixtureParams l3Fixture p rootMod).filter (·.1 == .inventory)).map
+    fun x => (x.2.rule, x.2.site, x.2.payload.head?)
 
 #guard conflicts (redeclaration "Shape") == [("TYPE-6", mainAt 0 20, some "condition 4")]
 #guard (conflicts (redeclaration "Other")).isEmpty

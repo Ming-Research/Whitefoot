@@ -41,7 +41,7 @@ private def slots (t : TyW) (bound : Bool := false) : Program :=
     argumentSites := [((1, 1), { argument := cat 812 827 }), ((1, 1 + t.length), { argument := cat 829 830 })] }]
 
 private def moduleErrors (p : Program) :=
-  moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule
+  moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule
 
 private def instanceErrors (p : Program) := checkAt (p.typed fixtureParams l3Fixture) mainInst
 private def retained (p : Program) (t : Ty) :=
