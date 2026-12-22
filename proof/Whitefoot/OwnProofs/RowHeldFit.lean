@@ -1283,31 +1283,8 @@ with the constants of the one the row starts from: it did when the run
 started, and no step writes one. -/
 theorem constant_fit_of (d : RowContext C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.constant c) = some T) :
-    holdsFitExcept d.R.tc s T ⟨.constant c, []⟩ [] = true := by
-  have start := constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1
-  simp only [Realized.rootTy, stackRootTy] at hT
-  obtain ⟨b, hb, hfind⟩ := List.exists_of_findSome?_eq_some hT
-  obtain ⟨ct, hct, hT'⟩ := Option.map_eq_some_iff.mp hfind
-  have mem := List.mem_of_find?_eq_some hct
-  have name : ct.1 = c := by simpa using List.find?_some hct
-  unfold constantsHeld at start
-  have each := List.all_eq_true.mp (List.all_eq_true.mp start b hb) ct mem
-  obtain ⟨cn, t⟩ := ct
-  simp only at name hT' each
-  subst name
-  subst hT'
-  have get : s.get? ⟨.constant cn, []⟩ = d.m.store.get? ⟨.constant cn, []⟩ := same cn
-  cases hg : d.m.store.get? ⟨.constant cn, []⟩ with
-  | none => simp [hg] at each
-  | some v =>
-    cases v with
-    | owned v =>
-      simp only [hg] at each
-      have hg' : s.get? ⟨.constant cn, []⟩ = some (.owned v) := by rw [get, hg]
-      apply holdsFit_mk (k := v.size + 1) hg'
-      simpa [exemptUnder, fitsTy] using each
-    | ref _ => simp [hg] at each
-    | range _ _ => simp [hg] at each
+    holdsFitExcept d.R.tc s T ⟨.constant c, []⟩ [] = true :=
+  constantsHeld_fit (constantsHeld_same same (constantsHeld_reached d.reached.2.2.2 d.reached.2.2.1)) hT
 
 /-- A named constant holds a value of its declared type's shape at a row's
 end. -/

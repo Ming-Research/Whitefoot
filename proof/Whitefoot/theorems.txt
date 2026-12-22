@@ -566,17 +566,18 @@ RowShapeStep L4 open
 # targets and the open state, and the pending destination only after the node's
 # last event). formed_present gives the fit without the pending destination.
 RowFormedStep L4 proved RowFormedStep.rowFormedStep
-# #1636 proves that a reached entry target that is a filled slot on entry stays
-# one at each boundary, and from it the narrowed RowOccupied.EntryInnerFilled.
-EntryOccupancyKept L4 open
+# #1636 OwnProofs/EntryOccupancy.lean: a reached entry target that is a filled
+# slot on entry stays one at each boundary, and from it entryInnerFilled, the
+# narrowed RowOccupied.EntryInnerFilled at each boundary.
+EntryOccupancyKept L4 proved entryOccupancyKept
 # #1580 shows occupancy for every qualifying target of any such selection
 # from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
 # RowOccupied.BoundaryOccupied (each valid holder's qualifying slots are filled
 # at the boundary, which #930's RowBoundarySelected states and #1575 proves) and
-# RowOccupied.EntryInnerFilled over the parameters the row reaches, which #1636
-# derives from EntryOccupancyKept. The statement stays open until both are
-# proved and composed (#1577).
+# RowOccupied.EntryInnerFilled over the parameters the row reaches, which
+# entryInnerFilled proves (#1636). The statement stays open until the first is
+# proved and the two are composed (#1577).
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b

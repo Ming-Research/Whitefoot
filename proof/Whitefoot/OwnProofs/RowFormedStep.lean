@@ -1,7 +1,7 @@
 import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowOuterEntry
+import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
@@ -285,7 +285,7 @@ position it had on entry. -/
 theorem entry_at (F : Before d pre s) {l : Place} (hl : l ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ t, holdsFitExcept d.R.tc s t l [] = true ∧
       typedAt d.R.tc s (d.R.rootTy d.st.frames s) t l = true := by
-  obtain ⟨p, tp, v, hp, row, saved, hz⟩ := OuterEntry.entry_parts d hl
+  obtain ⟨p, tp, v, hp, row, saved, hz⟩ := EntryOccupancy.entry_parts d hl
   have fit : selFitsExcept d.R.tc s [] tp (rootSel d.m.store d.f.act (.refParam p)) = true := by
     have h := List.all_eq_true.mp F.entries _ hp
     rw [← F.params p]
@@ -364,7 +364,7 @@ theorem open_at (F : Before d pre s) {l : Place}
         refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hopen⟩
         have last := openStateRootTyped C P Ty d y t _ hb hd hs
         rw [F.types]
-        exact (OpenStateRootTyped.state_type_kept d F.noBegin o).symm.trans last
+        exact (congrFun (RowShares.boundary_types d F.noBegin d.finalBoundary) (.state o)).symm.trans last
 
 /-- The entry target of a reached reference parameter is among the row's
 reached entry targets. -/
