@@ -219,7 +219,7 @@ def Disposition.tag : Disposition → String
 -- spec PRF-1 38142ad43ba2bef6
 -- spec PRF-2 5882e69a8c0a21b8
 /-- A rejection's payload as text, for a rule whose payload is text (part
-L12's `Rejection`): the step or the certificate, the condition it fails with
+L12's `PermissionRejection`): the step or the certificate, the condition it fails with
 what that names, and for a derivation its goal, disposition and residual,
 and the repair that deletes the steps. -/
 def PrfRejection.describe (r : PrfRejection) : String :=

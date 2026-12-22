@@ -2555,7 +2555,7 @@ every machine of the run for `Ordinary.State`. Its invariant (`Walk`):
   it a handle, and `OtherStep.Life` keeps a live object with a handle alive).
 
 The child's record at the launch comes from `Launch.childRecord`
-(`JoinLaunch.lean`, beside `Launch.childMode`): it runs, owes nothing, is a
+(`JoinLaunch.lean`, beside `Launch.childStart`): it runs, owes nothing, is a
 member, holds no statement, reaches the starter's holding through `within`,
 and its redirects are the site's cells to its copies ahead of the starter's
 redirects. A control that does not wait and ends no atomic statement keeps the

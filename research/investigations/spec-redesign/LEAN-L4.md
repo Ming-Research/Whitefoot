@@ -10122,32 +10122,30 @@ release work can hold a reference is the open question left to the item that
 needs whole-binding releases (`releasesMatch` checks a release walk only
 where the place holds an owned value and is silent otherwise).
 
-**Lemmas that repeat #1586's.** The proof started before `StrandLocal.lean`
-merged, and #1586's `frameAgrees_local` does not cover a consumed root: its
-premise `hact` puts every binding of the frame's activation in the readable
-set, and the consumed binding is one. The definitions that do not depend on
-the readable set (`selRoot`, `SelWF`, `selWalk`, `concretize_selWalk`,
-`selWalk_cons`, `selWalk_none`) are #1586's, imported from `StrandLocal`. The
-walk lemma is the part both prove, as each states it:
-`wordAt_same` (`ConsumeKeeps.lean:511`), `descriptor_same` (516),
-`selStep_same` (521), `WalkSame` (753), `concretize_good` (758) and
-`rootSel_same` (338). The congruence lemmas of the frame invariant repeat as
-`holdsFitExcept_release` (289), `selFitsExcept_release` (295),
-`liveFit_release` (360), `entryTargetsFit_release` (374),
-`temporariesFit_release` (390), `fitsIn_release` (470),
-`typedAt_release` (1018), `bindingTyped_release` (1032),
-`entriesTyped_release` (1057), `holderTyped_release` (1078),
-`refsTyped_release` (1090), `heldFits_release` (1105),
-`rowsApartHeld_release` (1129), `ownersLive_release` (1159),
-`heldWellFormed_release` (230), `writeEntryPlaces_release` (1731),
-`waitsHeld_release` (1756) and `stackRootTy_release` (1618), against
-`StrandLocal`'s `holdsFitExcept_congr` through `waitsHeld_congr`,
-`stackRootTy_congr`. The two sets differ in what the store before and after
-agree on (`SameOn Z`, with `Z` the readable roots; here every root but `d`,
-and at `d` no reference) and in the sink argument for `d` itself. A common
-form of both would take `Z` as every root but `d` and the walk facts for `d`
-as a premise; it is not made. `ExitHistory.frame_ids` of #1586 is used here,
-in place of a lemma of the same statement this work wrote first.
+**Lemmas shared with #1586.** The walk definitions (`selRoot`, `SelWF`,
+`selWalk`, `WalkSame`) and the congruence lemmas of the frame invariant are
+`StrandLocal`'s. This work first proved its own copies, because #1586's
+lemmas put every binding of the frame's activation in the readable set `Z`,
+and the consumed binding is one. #1650 merged the two sets: a lemma that reads
+the activation's references takes `BindRead Z s s' act`, that each binding is
+in `Z` or holds no reference in either store, and the others take only the
+bindings they read. With `Z` every root but `d`, `Released.sameOn` and
+`Released.bindRead` give the premises for a consumed root `d`.
+
+These lemmas stay in `ConsumeKeeps.lean`:
+
+- `selStep_sink`, `selWalk_sink`, `selWalk_good`, `concretize_wf`,
+  `concretize_good` and `locHolds_release` rest on `d` holding no reference
+  (`NoRef`): a walk that stands under `d` stays under it, so one that ends
+  elsewhere never stood there. `concretize_good` gives `StrandLocal.WalkSame`.
+- `temporariesFit_release`, `fitsIn_release`, `ownersLive_release`,
+  `noPreparedRefs_release`, `protectHeld_release`, `waitsHeld_release` and
+  `heldWellFormed_release` go from the store before to the store after only.
+  The entry of `d` itself may change or go, so the two sides are not equal and
+  no congruence gives them.
+
+`ExitHistory.frame_ids` of #1586 is used here, in place of a lemma of the same
+statement this work wrote first.
 
 ### The step that releases a binding (#1634)
 

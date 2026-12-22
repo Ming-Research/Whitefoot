@@ -115,7 +115,7 @@ active specification's meaning:
   probed under contexts written by hand; their 36 cases wait for parts L3
   and L13.
 - The construct rows run on L1's machine with the later parts' facts as
-  parameters (`Params`; the owner's answer executable-construct-rows,
+  parameters (`RowParams`; the owner's answer executable-construct-rows,
   option 1): an operation row's value (L5), a callee's resolution (L13), the
   places an edge releases with each one's walk and a field's path step (L4),
   and a propagated value's outcome (L6, ERR-3). The provisional parameters

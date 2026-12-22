@@ -174,13 +174,10 @@ theorem heldWellFormed_release {d : Root} {s s' : Store} (h : Released d s s') {
     · exact hw.2 x hm
     · exact rangeHeldOk_of_targets_none ht
 
-/-! ## What a selection and a reference avoid -/
+/-! ## What a held value and a reference avoid -/
 
 /-- A held value selects nothing under `d`. -/
 abbrev HeldAvoids (d : Root) : Held → Prop := StrandLocal.HeldIn (· ≠ d)
-
-/-- A selection holds nothing under `d`. -/
-abbrev SelAvoids (d : Root) : Option Sel → Prop := StrandLocal.SelIn (· ≠ d)
 
 /-- The places and the base a reference selects lie outside `d`. -/
 def RootsAvoid (d : Root) (ts : List Place) (base : Option Place) : Prop :=
