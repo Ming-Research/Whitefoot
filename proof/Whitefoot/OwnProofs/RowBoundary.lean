@@ -404,7 +404,7 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
         | _ => simp at isBegin
       exact RowShares.rootTy_off_state d.R d.st.frames x.before x.after
         (RowInvalidation.begin_not_state (d.toRowRun.atomic_only he) survives free nr selected.root
-          selected.places _ (.inl hq))
+          selected.places (p.below [Layout.slots, j]) (.inl hq))
   have stored : RowEdit.storageAt d.R.tc x.after (d.R.rootTy d.st.frames x.after) p =
       RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p := by
     rw [EntryOccupancy.storageAt_root roots]
@@ -730,6 +730,7 @@ theorem boundary_sound (kept : RowSelectionKept) (openShape : OpenStateShapedOnE
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
     rw [here] at mem
     exact start_sound openShape d mem valid
+  rw [List.concat_eq_append] at len cut ⊢
   obtain ⟨⟨post, whole⟩, _⟩ := id cut
   have split : d.node.evs = pre0 ++ e :: post := by rw [← whole]; simp
   obtain ⟨s0, prior0, cut0⟩ := d.toRowRun.boundary_exists pre0 ⟨e :: post, split.symm⟩
@@ -851,7 +852,7 @@ theorem rowSelectedOccupied_of (kept : RowSelectionKept) (openShape : OpenStateS
 /-- What a last binding selects is counted filled. -/
 theorem rowBindingOccupied_of (kept : RowSelectionKept) (openShape : OpenStateShapedOnEntry) :
     RowBindingOccupied :=
-  RowOccupied.rowBindingOccupied_of_boundaries fun C P Ty _ _ d pre s prior cut =>
+  RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
     ⟨(boundary_sound kept openShape d _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
 
 /-- The places a formation selects exist, and fit outside the activation. -/

@@ -550,28 +550,28 @@ private def stateEntryShape : Option (List (Bool × Bool)) := do
 /-- A callee with a reference that is valid inside an open statement whose own
 binding the analysis holds invalid. Node 5 has no predecessor and binds only
 `r`, so where it meets the loop's exit (node 6) `v` is invalid and `r` is
-valid. The loop rebinds `r` from slot one to slot zero, so its location in the
-state is a cover, which checks no subscript. Node 6 forms `r2` through `r` and
+valid. The loop, which the run does not enter, would rebind `r` from slot zero to
+slot one, so its location in the state is a cover, which checks no subscript. Node 6 forms `r2` through `r` and
 then updates the element, which leaves its slot vacant at the row's exit. -/
 private def deadBinder : Lowered :=
   let slot := fun k => via "v" [.index "Slots<Box<u64>>" k]
   { prog := [
     { locals := [("h", "Shared<Slots<Box<u64>>>", .own), ("k", "Box<u64>", .own), ("go", "bool", .own)],
       nodes := [
-        nd [.init "k" (.leaf (lit (boxed (u 3)))), .init "go" (.leaf (lit (bool true))),
+        nd [.init "k" (.leaf (lit (boxed (u 3)))), .init "go" (.leaf (lit (bool false))),
             .share "h" (.leaf (lit (full [boxed (u 1), boxed (u 2)]))) "Slots<Box<u64>>"] [1],
         nd [.call 1 [.ref (B "h"), .ref (B "k"), .ref (B "go")] [B "k", B "go"] none false] [2],
         nd [.scopeExit [["h", "k", "go"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", "Shared<Slots<Box<u64>>>", .ref), ("q", "Box<u64>", .ref), ("go", "bool", .ref)],
-      row := [rowReads "p", rowWrites "q", rowWrites "go"],
+      row := [rowReads "p", rowWrites "q", rowReads "go"],
       locals := [("v", "Slots<Box<u64>>", .ref), ("r", "Box<u64>", .ref), ("r2", "Box<u64>", .ref)],
       nodes := [
         nd [.atomicBegin "v" (via "p") []] [1],
-        nd [.formRef "r" (slot 1)] [2],
+        nd [.formRef "r" (slot 0)] [2],
         nd [.branch (via "go")] [3, 6],
-        nd [.formRef "r" (slot 0)] [4],
-        nd [.assign (via "go") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [.formRef "r" (slot 1)] [4],
+        nd [.scopeExit []] [] (some 2),
         nd [.formRef "r" ⟨.refParam "q", []⟩] [6],
         nd [.formRef "r2" (via "r"), .update (via "r") 2 [] []] [7],
         nd [.atomicEnd "v"] [8],
