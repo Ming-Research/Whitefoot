@@ -4605,10 +4605,11 @@ condition 3 and MOD-15's "a use of it" is left to the owner.
 or the interface record's bodiless declaration and the definition MOD-15
 compares with it. `constNameFound` reads a const name's successful lookup
 off an accepted module's empty `moduleStaged`. `boundaryConstsQuiet_of`
-derives `BoundaryConstsQuiet` from two open statements of an
+derives `BoundaryConstsQuiet` from two statements of an
 `InterfacePair`: `L3.InterfaceSlotsCovered`, that each boundary slot
 asking a question at a literal vector has a definition slot asking one,
-and `L3.InterfaceGroupsQuiet`, the group part of `constQuestions`.
+and `L3.InterfaceGroupsQuiet`, the group part of `constQuestions`. #1672
+has since proved the first and #1607 the second.
 `pointwise_of_flatMap` is the core of the token decoding below.
 
 **What #1607 inherits.** This is #1554's handoff as written then; the result
@@ -4973,16 +4974,21 @@ formation of the root graph alone would accept with a cycle.
 - `root_reads`: the lookup of every type name, function argument with items
   and const term in a root of an accepted declaration succeeds. A function
   argument is `raw_selected` in `ArgumentWitnesses.lean`.
-- `slotsIn_rel`: two token streams that are related position by position give
-  slot lists related position by position. `Agree` holds what #1671 proves
+- `slotsIn_rel`: where two token streams are related position by position,
+  each slot of the first has a related slot (`SlotRel`) in the second. It
+  states neither the order of the slots nor the converse. `Agree` holds what #1671 proves
   about one pair of tokens. The induction goes through `itemSteps_rel` (a
   written item gives equally many steps: a const, an introduction with its
   forwarded members, a binding with the positions of its interface, or an
   item without a const), `constSteps_rel`, `stepSlot_rel` and `slotsAt_rel`.
   A step through a binding reads the same binding scope from both sides, so
   its two slots have one value and one source.
-- `question_site`: two related slots ask at the same vectors, although their
-  roots, sites and offsets differ.
+- Related slots ask at the same vectors. `SlotRel` has two cases. For slots
+  written in the two scopes with related const arguments this is #1671's
+  `interfaceConstsAgree`. For slots that one position of one binding
+  supplies, with equal receiver, source, point and value, it is
+  `question_site`: the sites of the two uses do not matter.
+
 `rootsCorrespond` now also says that the definition's counterpart of a root
 is one of its header roots or const parameter types, so the two cases meet
 the same `root_reads`. The definition's const parameter types stand after the
