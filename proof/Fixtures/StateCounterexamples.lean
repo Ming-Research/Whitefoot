@@ -2501,6 +2501,8 @@ def v (w : Owned) : SValuation :=
 #guard decide (headerOverlay cx false good bad (T.arr u64) [[.index "k"]] = bad)
 #guard contentBad (header cx never entering h) (at_ bad) (v bad)
 #guard !h.formedIn entering [without] && !h.formedIn entering [retyped]
+-- The formal's parameters alone refuse them.
+#guard [without, retyped].all fun s => h.formedIn { entering with known := [] } [{ s with known := [] }]
 -- An input that keeps the version observes the header's position.
 #guard h.formedIn entering [kept] && contentBad kept (at_ bad) (v bad)
 #guard covers kept (at_ good) (v good)

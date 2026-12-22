@@ -1905,7 +1905,13 @@ guard alone
 on `622cc8b07`). With the seven corrections it passed, the recorded totals of
 the runs unchanged
 ([run 51075295137](https://github.com/Ming-Research/Whitefoot/actions/runs/51075295137)
-on `bd55915a6`). @@EIGHTH@@
+on `bd55915a6`). The parameters' guards on the seven earlier corrections
+alone failed at the three refusals and nowhere else
+([run 51083179207](https://github.com/Ming-Research/Whitefoot/actions/runs/51083179207)
+on `53c555734`), and with all eight, the five statements and their
+composition the check passed, the recorded totals again unchanged
+([run 51083184644](https://github.com/Ming-Research/Whitefoot/actions/runs/51083184644)
+on `1e3f443b6`).
 
 ## What item 510 merged and what it hands on
 
