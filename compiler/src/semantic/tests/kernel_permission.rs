@@ -1736,16 +1736,18 @@ fn an_inner_invariant_resting_on_the_loops_header_separates_no_iterations() {
 /// it is no fact of an iteration either once `behind` is none.
 const TRAILING_NESTED: &str = "fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done\n    ) {\n      let w = 0_u64;\n      for (\n        s in 0_u64..2_u64,\n        invariant under: w <= done\n      ) {\n        if 0_u64 < w {\n          let at = order^[k];\n          if at < out^.len {\n            set out^[at] = k;\n          }\n        }\n        set w = y;\n      }\n      set y = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
 
-/// An iteration that reads `limit` from a call which requires `k` at or below
-/// it, and writes at `order[k]` once the call's result is above 0.
-const LEVELLED: &str = "fn level(value: u64, limit: u64) -> slot: u64 pure contract {\n  requires value <= limit;\n  ensures slot <= limit;\n  ensures slot == value;\n} {\n  return value;\n}\n\nfn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = level(value: k, limit: done);\n    if 0_u64 < y {\n      let at = order^[k];\n      if at < out^.len {\n        set out^[at] = k;\n      }\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+/// An iteration that calls with a reference to `done`, whose value the call
+/// requires to be `k` or more and does not read at run time, and that writes
+/// at `order[k]` once the call's result is above 0.
+const LEVELLED: &str = "fn level(value: u64, limit: &u64) -> slot: u64 pure contract {\n  requires value <= limit^;\n  ensures slot <= limit^;\n  ensures slot == value;\n} {\n  return value;\n}\n\nfn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = level(value: k, limit: &done);\n    if 0_u64 < y {\n      let at = order^[k];\n      if at < out^.len {\n        set out^[at] = k;\n      }\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
 
 /// [PAR-1, CALL-6] what a call ensures is an iteration's own fact only where
 /// the iteration derives the call's requirements itself. `k <= done` holds in
 /// order by the header's invariant alone, and `slot <= done` with `done` at 0
 /// would contradict the branch `0 < y`, where two iterations write one
-/// element of `out` when `order` names it twice. A call whose requirement the
-/// iteration derives gives its fact.
+/// element of `out` when `order` names it twice. The call only names `done` in
+/// its contract, which is no access [EFF-5], so those writes are the pair left
+/// overlapping. A call whose requirement the iteration derives gives its fact.
 #[test]
 fn what_a_call_ensures_rests_on_its_requirements() {
     let plain = LEVELLED.replace("    invariant counted: done == k,\n    apart(i, j) {\n    }\n", "    invariant counted: done == k\n");
@@ -1753,7 +1755,10 @@ fn what_a_call_ensures_rests_on_its_requirements() {
     let (outcome, _) = judged(&format!("{plain}{MAIN}"));
     assert_eq!(outcome, "accepted", "the requirement holds in order");
     assert_overlaps(LEVELLED, "trail");
-    let own = LEVELLED.replace("limit: done);", "limit: k);").replace("let at = order^[k];", "let at = y;").replace("reads(order), ", "");
+    let own = LEVELLED
+        .replace("    let y = level(value: k, limit: &done);\n", "    let top = k;\n    let y = level(value: k, limit: &top);\n")
+        .replace("let at = order^[k];", "let at = y;")
+        .replace("reads(order), ", "");
     assert_ne!(own, LEVELLED);
     assert_holds(&own, "trail");
 }
