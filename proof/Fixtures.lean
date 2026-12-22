@@ -74,6 +74,7 @@ import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
 import Fixtures.LayoutCycles
 import Fixtures.RecursionInputs
+import Fixtures.ExpansionLimit
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs

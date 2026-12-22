@@ -242,6 +242,12 @@ AllCallTargetsSelected L3 proved allCallTargetsSelected
 InstancesFinite L3 proved instancesFinite
 # Composed by acceptedClosureEnds_of_parts from the entry walks and the L3 sources below.
 AcceptedClosureEnds L3 open
+# #1094 ExpansionLimitStatements.lean: the limit on generic expansion, proved
+# in TypeProof/ExpansionLimit.lean. None takes a premise about FN-6.
+ExpansionWalkExact L3 proved expansionWalkExact
+ExpansionRefusalWitness L3 proved expansionRefusalWitness
+ExpansionWalkBounded L3 proved expansionWalkBounded
+ExpansionLocal L3 proved expansionLocal
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 # #1063 TypeProof/ModuleInputCompose.lean.
