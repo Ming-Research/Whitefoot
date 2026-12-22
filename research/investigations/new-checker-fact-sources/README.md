@@ -98,3 +98,10 @@ Eighteen with a reject target are accepted by the draft front end: six
 that a loop's write of `rows^[1_u64]` overlaps `rows^[2_u64].len` at the
 header, while STATE-5 takes "each subscript standing for any of its values",
 and the constant 1 has the one value 1.
+
+## Truth values and exact coefficients (item 1653)
+
+The probes `truth-*` ask what the six lines of a truth value's origin and of a
+value equality over a struct ask, one reason at a time, and `truth-wide*` ask
+for a merged coefficient beyond `i128`. The targets are our reading of the
+draft's rules; the names ending in `-neg` or `-false` are controls.

@@ -1085,7 +1085,7 @@ fn a_negative_literal_denotes_its_value() {
 fn a_merged_coefficient_beyond_i128_is_formed() {
     let term = "(x * 9223372036854775807_i64) * 9223372036854775807_i64";
     let record = record_in(
-        &contract("x: i64, y: i64", &format!("  requires {term} + {term} + {term} <= y;\n")),
+        &contract("x: i64, y: i64", &format!("  requires{term} +{term} +{term} <= y;\n")),
         "<= y",
     );
     let Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom)))) = &record.new else {
