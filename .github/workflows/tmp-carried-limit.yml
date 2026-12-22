@@ -30,5 +30,5 @@ jobs:
           # One invocation builds the modules that do not depend on each other
           # at the same time, and goes on past a module that fails.
           timeout 1200 lake build $(sed 's/.*/+&:olean/' ../.github/workflows/tmp-carried-limit.txt) 2>&1 |
-            grep -v '^✔\|^ℹ\|^trace'
+            awk '/^✔/ && !/CarriedLimit/ {next} /^(ℹ|trace)/ {next} {print}'
           exit "${PIPESTATUS[0]}"

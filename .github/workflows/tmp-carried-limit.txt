@@ -8,3 +8,4 @@ Whitefoot.CarriedLimitDecide
 Whitefoot.CarriedLimitCompletion
 Whitefoot.CarriedLimitCosts
 Whitefoot.CarriedLimitProofs
+Fixtures.CarriedLimit
