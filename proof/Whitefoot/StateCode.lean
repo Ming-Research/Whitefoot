@@ -778,8 +778,9 @@ def ReadUse.available (σ : StateSetting) (f : RelFrame σ.toRelSetting) (u : Re
           (match e.held with | .range .. => true | _ => false)).all
             (fun p => p.support || p.typed) = true) f u.scope
 
-/-- Resolve the captured path to physical storage. For a range,
-each logical slot must be in the backing root or parent capture.
+/-- Resolve the captured path to physical storage. For a range, the
+array is the one the path names and holds a value, and each logical slot
+must be in it and in the backing root or parent capture.
 An ordinary path has the type and address given by its source.
 No comparison with a generated read node is made here. -/
 def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
@@ -799,7 +800,9 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
       selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
   | .range b es =>
     let src := st.rangeSource t.root ""
+    let array := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
     return t.capture != .plain && decide es.Nodup && (σ.element ty).isSome &&
+      array == some b && (ownedAt s b).isSome &&
       es.all fun q => b.covers q && (src.relative (some p) (some parent) q).isSome
   | _ => return false
 

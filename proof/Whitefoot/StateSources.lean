@@ -507,13 +507,15 @@ def positionMatches (st : State σ) (actual : String) (expected : Term) : Bool :
   | _, _ => false
 
 /-- The written steps needed to reach a selection. Keep the final
-operation, so that a measure never grants the whole aggregate. -/
-def pathNames (st : State σ) (path : SPath) (t : Term) : Bool :=
+operation, so that a measure never grants the whole aggregate. A position
+matches only where it is `kept`: a widened one is observed at the offsets
+below the length alone. -/
+def pathNames (st : State σ) (kept : Term → Bool) (path : SPath) (t : Term) : Bool :=
   let rec matchesSteps : Term → List SStep → Bool
     | .deref (.name _), [] => true
     | .field b f, .field g :: tail => f == g && matchesSteps b tail
     | .payload b v f, .payload u g :: tail => v == u && f == g && matchesSteps b tail
-    | .index b i, .index x :: tail => st.positionMatches x i && matchesSteps b tail
+    | .index b i, .index x :: tail => kept i && st.positionMatches x i && matchesSteps b tail
     | _, _ => false
   matchesSteps t path.reverse
 
@@ -531,8 +533,9 @@ def versionRead (st : State σ) (root : String) (path : SPath) : Bool :=
   | none => true
   | some d =>
     (d.rows.any fun row => row.selection == .whole && st.rowCovers (row.path ++ row.suffix) path) ||
-      (d.requirements ++ d.postconditions).any fun u =>
-        u.selection == some false && st.pathNames path u.term
+      let names := fun (req : Bool) (u : ReadUse) =>
+        u.selection == some false && st.pathNames (u.keepPosition σ d req) path u.term
+      d.requirements.any (names true) || d.postconditions.any (names false)
 
 /-- A position frozen by EFF-5 depends on the versions read in its
 subscript, including the target of each dereference. A widened position
@@ -1426,8 +1429,9 @@ operand of a `.value` version name values (`nodeKinds`), no node
 has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,
 each bound variable where a binder before the read binds it
-(`Stated.scoped`), and a node whose name has the form `valuesFor` gives a
-read is that read. Every statement of part L8 over a state takes it. A fact
+(`Stated.scoped`), a node whose name has the form `valuesFor` gives a
+read is that read, and a formal's capture refers to a value of the type its
+referent's root has. Every statement of part L8 over a state takes it. A fact
 reads a named const by its name, so a node of that name, in this state or
 in a later one, would make the fact read the node instead; and a range read
 of a bound variable no binder has bound yet reads the root of its name. -/
@@ -1441,7 +1445,9 @@ def WellFormed (st : State σ) : Bool :=
         noRepeat (st.known.map (·.1)) &&
         (st.aliases.all (fun a => !st.has a.1) &&
           st.known.all fun (r, d) => !(st.names.any (·.2 == r)) &&
-            st.isVer (entryVerName r) && st.isVal d.capture)))
+            st.isVer (entryVerName r) && st.isVal d.capture &&
+            ((st.tyOf d.capture).bind σ.referent).any fun ty =>
+              (st.tyOf (entryVerName r)).any (σ.sameTy ty))))
 
 end State
 
