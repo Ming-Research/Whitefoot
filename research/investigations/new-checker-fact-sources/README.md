@@ -98,3 +98,37 @@ Eighteen with a reject target are accepted by the draft front end: six
 that a loop's write of `rows^[1_u64]` overlaps `rows^[2_u64].len` at the
 header, while STATE-5 takes "each subscript standing for any of its values",
 and the constant 1 has the one value 1.
+
+## Causes E and F and the checked conversion (item 1652)
+
+Item 1652 takes the 9 lines of cause E, the 3 of cause F and
+`op6-pos-checked-integer-evidence` of cause H. A prototype on no branch
+confirmed each cause by removing it. The verdicts are measurements of
+2026-12-22 on `720b34b06`.
+
+| Commit | Holds | Run | Result |
+| --- | --- | --- | --- |
+| `2524f4f8f` | the 13 lines back and 30 probes, no change of the compiler | 51045083625 | the 13 miss as the pending record says |
+| `e95a3b1b5` | the first prototype | 51045090759, 51045087684 | 11 of the 13 reach their targets; one unit test fails, a fault of the prototype |
+| `733f43971` | the second prototype, 36 probes | 51047603709 | the whole ledger walk passes, the 13 lines and the 36 probes among them; `--lib semantic::` 2337 of 2337; the corpus recordings of the new checker 36 of 36 |
+
+The probes are the cases `op17-*` this record's commit adds to
+`tests/conformance/next/cases/`.
+
+What the runs showed beyond the causes above:
+
+- A hull is not the row's value at single operands: `ictz(0_u8)` publishes
+  `[0, 8]` and `ipopcount(255_u8)` `[1, 8]`, so the value replaces the hull
+  wherever the hull is wider than one value. Keying on "no hull published"
+  left `op8-pos-integer-width-edges-run` rejected.
+- A saturating row's value is the clamped result and a `defined` row's result
+  is a truth value: `every_published_row_fact_holds_at_the_values_the_row_computes`
+  refused the first prototype, which gave a `defined` row an integer value.
+- A fact "where the result holds `Ok`", published at the checked step, does
+  not pass a join: a join's choice is probed, and a probe asserts no
+  conditional fact [DER-1 step 4]. The facts of the `Ok` edge given to each
+  input of the joined value under that input's condition do, at the match's
+  edge and at the exit alike. Integer checked rows have the same gap at an
+  exit, joined or not.
+- A struct constant's field had no value, since the read of a named constant
+  followed subscripts only.
