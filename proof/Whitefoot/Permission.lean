@@ -362,9 +362,10 @@ iteration at a value `i` of its binder and the iteration at another value `j`
 are members [PAR-1] permits, the places of `it` naming the binder, which
 `separate` takes at two distinct values, with the facts each iteration
 establishes itself up to its access, and its obligations derived with no fact
-another iteration establishes (`obligations`, which `Member.barred` reads). A counted loop inside the iteration is its own site, judged by this
-function on its own; its accesses are among the iteration's, and no judgment
-joins two ranges into one. -/
+another iteration establishes (`obligations`, which `Member.barred` reads). A
+counted loop inside the iteration is its own site, judged by this function on
+its own; its accesses are among the iteration's, and no judgment joins two
+ranges into one. -/
 def Judges.loopPermits (J : Judges Q) (it : Member Q) : Bool :=
   J.pairPermits .loop [it] it it
 
