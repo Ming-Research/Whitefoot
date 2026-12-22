@@ -607,7 +607,8 @@ def ValuesForCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (xs : List String) (ev : String → Option String)
     (us : List ReadUse) (a : ArrivalAt σ) (v : SValuation),
     StateLaws σ → st.WellFormed = true → st.bindingsApart xs = true →
-    (∀ r ver, ev r = some ver → ver = entryVerName r ∧ st.isVer ver = true) →
+    (∀ r ver, ev r = some ver → ver = entryVerName r ∧ st.isVer ver = true ∧
+      ∀ cur, st.rootVer r = some cur → st.tyOf ver = st.tyOf cur) →
     (∀ u ∈ us, u.root ∈ xs) →
     CoversUnder σ st a v → HeldAt σ st a xs → ReadSources σ st v a us →
     let (t, m) := st.valuesFor xs ev (some us)

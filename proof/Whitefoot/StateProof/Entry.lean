@@ -305,7 +305,9 @@ theorem entryCovered_of_roots (hT : TransfersExtend) (hR : ReadMapMeans) (hV : V
   obtain ⟨hc1, hown⟩ := prepare_inputs (st := entryRoots σ sig) m hc hfresh
   have hroots : ∀ u ∈ entryUses σ sig, u.root ∈ entryNames σ sig := fun u hu =>
     List.mem_eraseDups.2 (List.mem_append_right _ (List.mem_map.2 ⟨u, hu, rfl⟩))
-  obtain ⟨hct, -, -, hagree⟩ := hVc _ hl hwf hap hev hroots hc1 hh (hsrc _ hc1) hown
+  obtain ⟨hct, -, -, hagree⟩ := hVc _ hl hwf hap
+    (fun r ver h => ⟨(hev r ver h).1, (hev r ver h).2, fun cur hr => by
+      rw [Option.some.inj (h.symm.trans hr)]⟩) hroots hc1 hh (hsrc _ hc1) hown
   have hstep : ∀ s ∈ entryClauses σ sig, ∀ body, s.checkedValues σ m [] = some body →
       Holds σ.toRelSetting (frameOf σ t (evalAll σ (v.supply (m.batch σ
         (pointFrame σ (entryRoots σ sig) v a))) t) a.entry a.store a.history) body := by
