@@ -6817,7 +6817,7 @@ def sigL : EntrySig cxL :=
   { fn := "f", params := [("p", refTy, true)], ranges := [("p", .contiguous)],
     ctx := { params := [("p", refTy)] },
     contract := { params := ["p"], result := "out", ensures := [],
-      requires := [.rel (.cmp .le (.index (.deref (n "p")) (lit 0)) (lit 1))] } }
+                  requires := [.rel (.cmp .le (.index (.deref (n "p")) (lit 0)) (lit 1))] } }
 
 def st : State cxL := stateAtEntry cxL sigL
 

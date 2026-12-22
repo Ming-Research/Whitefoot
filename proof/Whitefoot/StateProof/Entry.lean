@@ -1479,6 +1479,11 @@ theorem entryFrame_lookup {sig : EntrySig σ} {a : ArrivalAt σ} (hf : sig.forme
 
 /-! ## The observations of a referent at entry -/
 
+/-- Whether a held value is a passed range. -/
+def heldRange : Held → Bool
+  | .range .. => true
+  | _ => false
+
 /-- The argument comparison of an entry arrival types every observation the
 signature's rows and clauses make of a reference parameter's referent, at
 the positions the arguments fix. -/
@@ -1490,8 +1495,7 @@ theorem compared_typed {sig : EntrySig σ} {a : ArrivalAt σ} {x : String} {ty r
     let d := formalReads σ sig x
     let eval := frozenIndex (entryRoots σ sig) a.entry
       ((entryFrame σ sig a).roots.map fun e => (entryVerName e.name, some e.held)) d
-    let see := fun path => observePath σ (fun y => eval (.name y)) path [] rty (captureContents a.entry h)
-      (match h with | .range .. => true | _ => false)
+    let see := fun path => observePath σ (fun y => eval (.name y)) path [] rty (captureContents a.entry h) (heldRange h)
     (∀ row ∈ d.rows, (see (row.region eval)).all (·.typed) = true) ∧
       ∀ path ∈ ({ d with reads := [], writes := [] } : FormalReads).regions σ eval true,
         (see path).all (·.typed) = true := by
@@ -1515,9 +1519,11 @@ theorem compared_typed {sig : EntrySig σ} {a : ArrivalAt σ} {x : String} {ty r
     obtain ⟨contracts, hcs, -⟩ := Option.bind_eq_some_iff.1 hg4
     refine ⟨fun row hr => ?_, fun path hp => ?_⟩
     · obtain ⟨b, hb⟩ := some_of_mapM _ hrows row hr
-      exact of_guard hb
+      dsimp only at hb
+      cases h <;> exact of_guard hb
     · obtain ⟨b, hb⟩ := some_of_mapM _ hcs path hp
-      exact of_guard hb
+      dsimp only at hb
+      cases h <;> exact of_guard hb
 
 /-- The positions of a formal's observations are the same at the arguments
 of the entry frame and at the contents of the entry's roots. -/
@@ -1584,7 +1590,7 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
       | some w => exact ⟨w, hw⟩
     | range b es => exact ⟨_, rfl⟩
     | owned w => simp [captureTyped] at hct
-  have hmode : (match h with | .range .. => true | _ => false) = (formalReads σ sig x).mode.isSome := by
+  have hmode : heldRange h = (formalReads σ sig x).mode.isSome := by
     show _ = (sig.ranges.lookup x).isSome
     cases h with
     | ref q' =>
@@ -1940,9 +1946,9 @@ theorem entry_ref_targets {sig : EntrySig σ} (hf : sig.formed = true) {x : Stri
   obtain ⟨n, hn⟩ : ∃ n, (entryRoots σ sig).nodes.length = n + 1 + 1 :=
     ⟨(entryRoots σ sig).nodes.length - 2, by omega⟩
   rw [hn]
-  simp only [State.targetsOf, State.targetsVia, entry_canon hf, hn1, hn2, targetInputs, paramRef,
-    Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.isEmpty_nil]
-  rfl
+  simp only [State.targetsOf, State.targetsVia, entry_canon hf, hn1, hn2, State.targetInputs, paramRef,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.isEmpty_nil, id_eq]
+  try rfl
 
 /-- The path of a reference parameter's reference reaches what its place
 holds. -/
