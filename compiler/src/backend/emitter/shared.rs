@@ -543,7 +543,14 @@ impl FunctionEmitter<'_, '_> {
         let read_record = read_record
             .map(record_name)
             .unwrap_or_else(|| "null".to_owned());
-        writeln!(self.output, "  call void @wf__table_held_entries(ptr {}, ptr {}, ptr {}, ptr {})\n  {} = getelementptr i8, ptr {}, i64 0", self.value_name(table), self.value_name(set), record_name(record), read_record, self.value_name(result), record_name(record)).map_err(|_| BackendFailure::TextEmission)
+        let bare = self.bare(result);
+        writeln!(self.output, "  %{bare}.fresh = alloca {{ ptr, i64, i64 }}, align 8").map_err(|_| BackendFailure::TextEmission)?;
+        let read_record = if read_record == "null" { read_record } else {
+            writeln!(self.output, "  %{bare}.selection = alloca [{} x i8], align 8", crate::backend::TABLE_HOLD_SIZE).map_err(|_| BackendFailure::TextEmission)?;
+            format!("%{bare}.selection")
+        };
+        let _ = record;
+        writeln!(self.output, "  call void @wf__table_held_entries(ptr {}, ptr {}, ptr %{bare}.fresh, ptr {})\n  {} = getelementptr i8, ptr %{bare}.fresh, i64 0", self.value_name(table), self.value_name(set), read_record, self.value_name(result)).map_err(|_| BackendFailure::TextEmission)
     }
 
     /// Locks one key's entry, keeping the lock in its record and the slot's
