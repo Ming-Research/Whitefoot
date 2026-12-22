@@ -8,7 +8,9 @@ import Whitefoot.StateProof.Header.Summaries
 
 `HeaderIterationsKept`: at every arrival at a loop's header, each root that no
 summary gives agrees with the version the header's state gives it. The
-theorem takes `HeaderExtends` and `HeaderOverlayObserved` as premises.
+theorem `headerIterationsKept_of` takes `HeaderExtends` and
+`HeaderOverlayObserved` as premises, and `headerIterationsKept` gives it their
+proofs.
 
 `UnwrittenKept` compares an arrival with the one before it, against every
 earlier content. That comparison composes (`OwnedKept.trans`,
@@ -1135,5 +1137,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
       exact h1
     · rw [observedEach_of_index hiS, observedEach_of_index hiS]
       exact hcurrent.1
+
+theorem headerIterationsKept : HeaderIterationsKept := headerIterationsKept_of headerExtends headerOverlayObserved
 
 end Kernel

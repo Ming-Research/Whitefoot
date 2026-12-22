@@ -118,15 +118,14 @@ EntryWellFormed L8 proved entryWellFormed
 ActsExtend L8 proved actsExtend
 CallExtends L8 proved callExtends
 
-# #896 StateStatements.lean: the clause that piece 3c proves
-HeaderExtends L8 open
+# #1710 StateProof/Extend/Header.lean
+HeaderExtends L8 proved headerExtends
 
 # #1711 StateProof/Extend/Join.lean
 JoinExtends L8 proved joinExtends
 
-# #896 StateProof/Extend.lean: proved from the seven clauses
-# (`transfersExtend_of`), once each is proved
-TransfersExtend L8 open
+# #1710 StateProof/Extend.lean: from the seven clauses (`transfersExtend_of`)
+TransfersExtend L8 proved transfersExtend
 
 # #903 StateProof/Exit.lean
 ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
@@ -158,14 +157,12 @@ ReadMapMeans L8 proved readMapMeans
 # #1685 StateProof/Header/: the parts of a loop's header.
 # `headerCoversEveryIteration_of` (StateProof/Header.lean) proves
 # HeaderCoversEveryIteration from HeaderExtends and the last four; the first
-# is what HeaderIterationsKept takes of the overlay.
-# `headerSummariesAgree_of` (StateProof/Header/Summaries.lean, #1744) proves
-# HeaderSummariesAgree from HeaderExtends, and it is proved once that is
+# is what HeaderIterationsKept takes of the overlay. The first three
+# rows are proved in Observed.lean (#1742), Iterations.lean (#1743) and
+# Summaries.lean (#1744)
 HeaderOverlayObserved L8 proved headerOverlayObserved
-# #1743 StateProof/Header/Iterations.lean proves it from HeaderExtends and
-# HeaderOverlayObserved (`headerIterationsKept_of`), once both are proved
-HeaderIterationsKept L8 open
-HeaderSummariesAgree L8 open
+HeaderIterationsKept L8 proved headerIterationsKept
+HeaderSummariesAgree L8 proved headerSummariesAgree
 HeaderBinderCovered L8 open
 HeaderInvariantsCovered L8 open
 

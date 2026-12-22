@@ -352,10 +352,12 @@ Proved are `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Described.lean`), `StoreChangeKeepsCovered`
 (`StateProof/Edges.lean`), `UntouchedKeepsCovered`
 (`StateProof/Untouched.lean`), `EntryWellFormed`, `ActsExtend`,
-`ValuesForExtends`, `CallExtends`, `LocalInvariantExtends` and `JoinExtends`
-(`StateProof/Extend/`), and `HeaderOverlayObserved`
-(`StateProof/Header/Observed.lean`); the others are open. `theorems.txt` groups the rows
-by the item that marks them proved.
+`ValuesForExtends`, `HeaderExtends`, `CallExtends`, `LocalInvariantExtends`
+and `JoinExtends` (`StateProof/Extend/`), `TransfersExtend`
+(`StateProof/Extend.lean`), and `HeaderOverlayObserved`,
+`HeaderIterationsKept` and `HeaderSummariesAgree` (`Observed.lean`,
+`Iterations.lean` and `Summaries.lean` in `StateProof/Header/`); the others
+are open. `theorems.txt` groups the rows by the item that marks them proved.
 
 The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -3004,7 +3006,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 2b | opened by the architect | `Writes.lean` | `WriteKeepsCovered`, and `writeThrough_covers`, the `writeThrough` fold over any per-target update | `StoreChangeKeepsCovered`, `TransfersExtend` |
 | 3 | 896 | `Extend/`, `Extend.lean` | `ValuesForExtends`, `LocalInvariantExtends`, `EntryWellFormed`, and `TransfersExtend` from its seven clauses (`transfersExtend_of`) | none |
 | 3b | 1709 | `Extend/Acts.lean`, `Extend/Call.lean` | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
-| 3c | opened by the architect | its own file | `HeaderExtends`, the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
+| 3c | 1710 | `Extend/Header.lean` | `HeaderExtends`, proved outright (`headerExtends`): the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
 | 3d | 1711 | `Extend/Join.lean`, over `Extend/JoinForms.lean` | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
 | 4a | 1688 | `ReadMap.lean`, `ReadMap/` | `ReadMapMeans`, proved | none |
 | 4b | 1689 | `ValuesFor.lean` | `ValuesForCovered`, over item 1681's lemmas on the shared read map in `Selections.lean` | `TransfersExtend` |
@@ -3054,7 +3056,9 @@ a well-formed state (`WF`, the conditions of `State.WellFormed` one by one):
   through a reference and a call's effect region alike.
 - `Extend/ValuesFor.lean`: `mapLeg`, `guardRead`, `mapSelections` and
   `mapAlternatives` for any map built so far and both values of
-  `activation`, so that a call's continuation and a next header take them.
+  `activation`, so that a call's continuation and a next header take them;
+  and what names read with no request add, as a counted loop's header reads
+  its endpoints (`valuesFor_empty`).
 - `Extend/Entry.lean`: the entry state from its roots, which piece 5 proves
   well formed (`entryRoots_wellFormed`).
 
@@ -3075,9 +3079,14 @@ Piece 3d proves the join in two files:
   extends each of them (`base_wf`, `base_extends`), and so are the joined
   versions and values added to it (`versions_wf`, `places_ok`).
 
+Piece 3c adds `Extend/Header.lean`: `headerExtends`, over one invariant for
+the versions and summaries a header adds (`Made`), then its counted binder
+(`headerValues_wf`) and its invariants (`header_wf`).
+
 `transfersExtend_of` takes the seven clauses and nothing else, and
-`TransfersExtend` stays `open` until the last of them is proved. Each
-clause's own row in `theorems.txt` says whether it is proved.
+`transfersExtend` gives it their proofs, so `TransfersExtend` is proved with
+no premise. The pieces that take it as a premise keep that form until the
+composition applies it.
 
 Piece 4 is proved in two parts, the architect's answer for the owner to
 item 897's question `split-piece-4`. Item 897 supplied four corrections of
@@ -3243,13 +3252,13 @@ and that a valuation which keeps the header's versions and summaries
 below are estimates except where the table says measured.
 
 Part (c) is proved as `headerSummariesAgree_of : HeaderExtends →
-HeaderSummariesAgree` (item 1744), so its row in `theorems.txt` stays `open`
-until `HeaderExtends` is proved.
+HeaderSummariesAgree` (item 1744), and `headerSummariesAgree` gives it the
+proof of `HeaderExtends`, so its row in `theorems.txt` is `proved`.
 
 | Part | Statement and file | Premises | Route and lemmas | Lines |
 | --- | --- | --- | --- | --- |
 | (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Proved (`headerOverlayObserved`) in two halves, "The overlay's observations (item 1742)": the overlay is a `Mix` of the two contents (`overlayAt_mix`), and every `Mix` is observed as they are (`observe_mix`) | 1,229, measured |
-| (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | Proved from its premises by `headerIterationsKept_of` ("Part (b) as built" below) | 1,139, measured |
+| (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | Proved from its premises by `headerIterationsKept_of` ("Part (b) as built" below) | 1,143, measured |
 | (c) | `HeaderSummariesAgree`, `StateProof/Header/Summaries.lean` | `HeaderExtends` | The valuation is `HeaderInfo.atArrival` of `SummaryInputs`, whose supplied names `HeaderInfo.formedIn` keeps new: `evalAll_supply`, `supply_own`. Each summarized root's version holds the summary's value, the stored reference, by `summaryAgreement`. The facts added are type facts: `typeFacts_hold`. The summaries and their inputs are nodes by the folds of `headerBases` and `headerSummaries` | 600 to 900 |
 | (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | `HeaderExtends`, `ValuesForCovered` on `headerSummaries` | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state. The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 300 to 500 |
 | (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | `HeaderExtends`, `ValuesForCovered` on `headerValues`, `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses | 400 to 700 |
@@ -3287,8 +3296,8 @@ a proof that needs more of an overlay.
 needed no correction. The `proof` check accepted the proof, before it took
 `versionName` and `versionStep` from `Summaries.lean`, in
 [run 51121582765](https://github.com/Ming-Research/Whitefoot/actions/runs/51121582765/job/157868346258)
-on `474cd4aba`. `theorems.txt` keeps the statement `open` until both premises
-are proved.
+on `474cd4aba`. `headerIterationsKept` gives it the proofs of both premises, so
+the statement's row in `theorems.txt` is `proved`.
 
 - What `UnwrittenKept` says of one root composes across iterations, so it
   holds between the arrival on entering the loop and every later one
