@@ -1,0 +1,126 @@
+/* The runtime's shared objects under GenMC: the production source
+ * (completion/bridge.c) with one hand-made driver and context per thread,
+ * as shared_take_witness.c makes them. Each CASE is one small client. The
+ * object's plain word counts the statements, so two holders at once race; a
+ * parked context whose wake is lost spins for ever on its run queue, which
+ * --check-liveness reports. */
+#include <genmc.h>
+#define __builtin_ia32_pause() __VERIFIER_assume(0)
+#define WF_SHARED_TAKE_WITNESS 1
+#include "completion/bridge.c"
+#include <assert.h>
+#include <pthread.h>
+
+/* The host functions the reached code calls. */
+void wf_completion_notify_target(wf_completion_runtime *runtime) { (void)runtime; }
+uint64_t wf_file_monotonic_ns(void) { return NOW; }
+void wf_prim_yield(void) {}
+
+typedef struct { wf_driver driver; wf_context context; int frame; } agent;
+static agent agents[3];
+static _Alignas(64) uint64_t storage[(WF_SHARED_STATE_OFFSET + 8) / 8];
+#define OBJECT ((void *)storage)
+#define COUNT (storage[WF_SHARED_STATE_OFFSET / 8])
+
+static void wf_shared_take_witness_missed(void *object, wf_shared_take_claim *claim) {
+    wf_shared *shared = object;
+    while (atomic_load_explicit(&claim->granted, memory_order_acquire) == 0u
+           && !wf_shared_lendable(shared, 0))
+        ;
+}
+
+static void bind(agent *a) {
+    wf_executor_index = (unsigned)(a - agents);
+    wf_driver_self = &a->driver;
+    wf_driver_service = &a->driver;
+    wf_context_current = &a->context;
+}
+
+/* The frame has unwound: what the driver does until it resumes it. */
+static void suspend(agent *a) {
+    wf_context_current = NULL;
+    wf_context_commit_wake(&a->context);
+    while (atomic_load_explicit(&a->driver.run_count, memory_order_acquire) == 0u)
+        ;
+    wf_context *ready = wf_run_take(&a->driver);
+    assert(ready == &a->context);
+    ready->passes = 0u;
+    wf_context_parked_away = 0;
+    wf_context_current = ready;
+}
+
+static void acquire(agent *a) {
+    while (wf__shared_acquire(OBJECT, 1u, &a->frame))
+        suspend(a);
+}
+
+static void *park(void *arg) { /* a statement that may park */
+    agent *a = arg;
+    bind(a);
+    acquire(a);
+    COUNT += 1;
+    wf__shared_unlock(OBJECT, 1u);
+    return NULL;
+}
+static void *take(void *arg) { /* a statement that holds something already */
+    agent *a = arg;
+    bind(a);
+    wf__shared_take(OBJECT, 1u);
+    COUNT += 1;
+    wf__shared_unlock(OBJECT, 1u);
+    return NULL;
+}
+static void *guarded(void *arg) { /* a statement that waits until COUNT > 0 */
+    agent *a = arg;
+    bind(a);
+    for (;;) {
+        acquire(a);
+        if (COUNT != 0)
+            break;
+        if (wf__shared_watch(OBJECT, 1u, &a->frame, NULL, "model"))
+            suspend(a);
+    }
+    COUNT += 1;
+    wf__shared_unlock(OBJECT, 1u);
+    return NULL;
+}
+
+#if CASE == 1
+#define THREADS park, park
+#elif CASE == 2
+#define THREADS park, take
+#elif CASE == 3
+#define THREADS take, take
+#elif CASE == 4
+#define THREADS guarded, park
+#elif CASE == 5
+#define THREADS park, park, park
+#elif CASE == 6
+#define THREADS park, park, take
+#elif CASE == 7
+#define THREADS park, take, take
+#elif CASE == 8
+#define THREADS guarded, park, park
+#elif CASE == 9
+#define THREADS guarded, guarded, park
+#endif
+
+int main(void) {
+    void *(*bodies[])(void *) = {THREADS};
+    enum { N = sizeof bodies / sizeof *bodies };
+    pthread_t threads[N];
+    wf_shared *shared = OBJECT;
+    atomic_store_explicit(&shared->handles, 1u, memory_order_relaxed);
+    for (int i = 0; i < N; i++) {
+        agents[i].context.driver = &agents[i].driver;
+        agents[i].context.shared_woken = DUE; /* vain wakes so far */
+    }
+    for (int i = 0; i < N; i++)
+        pthread_create(&threads[i], NULL, bodies[i], &agents[i]);
+    for (int i = 0; i < N; i++)
+        pthread_join(threads[i], NULL);
+    assert(COUNT == N);
+    assert(shared->waiting_tail == NULL && shared->arbiter == 0u && shared->watched == 0u);
+    assert(atomic_load(&shared->holders) == 0u && atomic_load(&shared->granted) == NULL);
+    return 0;
+}

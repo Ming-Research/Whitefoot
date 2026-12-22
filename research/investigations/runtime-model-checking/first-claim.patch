@@ -1,0 +1,44 @@
+diff --git a/compiler/src/backend/concurrent_map.c b/compiler/src/backend/concurrent_map.c
+index c74a02fbf..985f9bd03 100644
+--- a/compiler/src/backend/concurrent_map.c
++++ b/compiler/src/backend/concurrent_map.c
+@@ -871,8 +871,8 @@ static int settle_claim(wf_cmap_user *u, table *t, uint64_t start, uint64_t at,
+                         const unsigned char *key, uint64_t length, cell **out) {
+     cell *claimed = &t->cells[at];
+     uint64_t own = (at - start) & t->mask;
+-    uint64_t i = start;
+-    uint64_t left = t->capacity;
++    uint64_t i = (at + 1) & t->mask;
++    uint64_t left = t->capacity - 1;
+     unsigned round = 0;
+     while (left > 0) {
+         cell *c = &t->cells[i];
+@@ -963,16 +963,14 @@ static int acquire_entry(wf_cmap_user *u, table *t, uint64_t tag, const unsigned
+                 }
+             } else if (bare == EMPTY && !spared) {
+                 WF_CMAP_BEFORE_CLAIM(t, i);
+-                if (!atomic_compare_exchange_weak_explicit(&c->key, &k, tag | LOCKED | PENDING,
++                if (!atomic_compare_exchange_weak_explicit(&c->key, &k, tag | LOCKED,
+                                                            memory_order_seq_cst, memory_order_relaxed)) {
+                     if (impatient(u, 1))
+                         return IMPATIENT;
+                     continue;
+                 }
+-                at = i;
+-                claimed = 1;
+-                from_empty = 1;
+-                break;
++                *out = c;
++                return CLAIMED;
+             } else if (k == REMOVED && !spared) {
+                 at = i;
+                 spared = 1;
+@@ -985,7 +983,7 @@ static int acquire_entry(wf_cmap_user *u, table *t, uint64_t tag, const unsigned
+                 return FULL;
+             WF_CMAP_BEFORE_CLAIM(t, at);
+             uint64_t removed = REMOVED;
+-            if (!atomic_compare_exchange_strong_explicit(&t->cells[at].key, &removed, tag | LOCKED | PENDING,
++            if (!atomic_compare_exchange_strong_explicit(&t->cells[at].key, &removed, tag | LOCKED,
+                                                          memory_order_seq_cst, memory_order_relaxed))
+                 break;
+             claimed = 1;
