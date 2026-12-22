@@ -22,5 +22,6 @@ investigation closes.
   and the sites close to it. `census.py self-test` checks the parser on
   fixed remark text and YAML.
 
-The temporary workflow of the investigation's branch runs both; the record
-cites each result with its run.
+The investigation's temporary workflow, `.github/workflows/tmp-inline-policy.yml`
+as of commit 10a9b9961, ran both and has been removed; the record cites each
+result with its run.
