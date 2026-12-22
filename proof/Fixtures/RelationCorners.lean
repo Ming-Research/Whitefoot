@@ -58,17 +58,17 @@ def entryOnly : RangeClause :=
     concl := [.cmp .le (.entry (.index (deref "sb") (n "x"))) (lit 9)] }
 #guard !decideRange setting cFr entryOnly
 
--- REL-3's postcondition row and REL-4: `entry(x^[0]) <= 9` forms no read at
--- the exit version, so no definedness an exit owes for it is of a read without
--- the entry former (a read at the entry version has its domain proved in the
--- function's entry state).
+-- REL-3's postcondition row and REL-4: the exit owes the definedness of each
+-- read of `entry(x^[0]) <= 9`, reads at the entry version, and then the
+-- instance; the body's entry owes none of them.
 def entryPost : Contract :=
   { params := ["x"], result := "res", requires := [],
     ensures := [{ route := none, body := .rel (.cmp .le (.entry (.index (deref "x") (lit 0))) (lit 9)) }] }
-#guard (owedAtExit entryPost { mayHold := none } false (fun _ => none)).all fun o =>
-  match o with
-  | .defined _ _ t => t.hasEntry
-  | _ => true
+def entryRef : Term := .deref (.entry (n "x"))
+example : owedAtExit entryPost { mayHold := none } false (fun _ => none) =
+    [.defined .postcondition 0 entryRef, .defined .postcondition 0 (.index entryRef (lit 0)),
+     .holds .postcondition 0 (.rel (.cmp .le (.entry (.index (deref "x") (lit 0))) (lit 9))) none] := rfl
+example : owedAtEntry entryPost = [] := rfl
 
 -- MSR-3 makes `entry(ops^[x].Jump.t)` and `entry(ops^[x]).Jump.t` one read at
 -- the entry version, distinct from the exit's `ops^[x]`. REL-5 condition 5

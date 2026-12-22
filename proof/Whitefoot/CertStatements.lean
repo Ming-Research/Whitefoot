@@ -90,8 +90,9 @@ def OnlyTargetEnters : Prop :=
     (steps : List ProofUse) (target s : Stated),
     s ∈ factsAfter C sc st steps target → s = target
 
-/-- A certificate is redundant exactly when its steps form, it has steps and
-the basis decides its target: whether it is reads the basis's verdict `b`
+/-- A certificate is redundant exactly when its steps form, it is judged as
+its body is written, it has steps and the basis decides its target: at a
+concrete instance of a generic body none is. Whether it is reads the basis's verdict `b`
 and no other part of the derivation, so a derivation made stronger with the
 same basis finds no more certificates redundant. Stated over the steps'
 judgment both kinds of certificate reach, a local invariant's with its
@@ -100,7 +101,7 @@ def RedundancyReadsOnlyBasis : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (sc : Scope σ) (st : D.State)
     (b : Bool) (steps : List ProofUse),
     (∃ r, judgeProofSteps (StepJudge.at C sc st) b steps = .error r ∧ r.condition = .redundant) ↔
-      ((∃ formed, formSteps C sc steps = .ok formed) ∧ steps ≠ [] ∧ b = true)
+      ((∃ formed, formSteps C sc steps = .ok formed) ∧ sc.concrete = none ∧ steps ≠ [] ∧ b = true)
 
 /-- A range fact that the lexical lookup finds gives, at written values that
 have integer values there, an instance that holds wherever the fact holds.

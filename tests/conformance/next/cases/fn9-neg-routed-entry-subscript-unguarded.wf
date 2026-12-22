@@ -1,0 +1,20 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn grow(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.next), writes(rows.len) contract {
+  requires rows^.len < rows^.cap;
+  ensures when Some(value: v): v <= entry(rows)^[i].len;
+} {
+  doc "The guard says nothing of i, so the selected return does not bound the entry subscript.";
+  if rows^.len > 0_u64 {
+    let fresh = slots_new::<u8, 8>();
+    place_back(window: rows, value: move fresh);
+    return Some<u64>(value: 0_u64);
+  }
+  return None<u64>();
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "The declaration alone is judged.";
+  return exit_status(code: 0_u8);
+}

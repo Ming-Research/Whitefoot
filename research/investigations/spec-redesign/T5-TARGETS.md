@@ -35,9 +35,8 @@ rules); the other 127 map without ambiguity and keep their verdict, so
 Every entry's target is reached by the draft compiler: the test
 `the_ledger_reaches_its_target_under_the_draft_rules` runs each entry's source
 under the draft rules and prints `entry <id> ok`. Since #796 the file also holds
-the eight ready lines of section 4 that its new checker reaches, and the 15
-entries the new checker does not reach yet are in `NEW-CHECKER-PENDING.md`
-(section 7). The owner's rule (question
+the eight ready lines of section 4 that its new checker reaches; the 15
+entries it did not reach at first are back (section 7). The owner's rule (question
 words of the item) puts a target that today's compiler does not reach, which
 the test would fail, in section 4 as a ready ledger line and not in the file.
 
@@ -300,7 +299,8 @@ and the same differing cases on 0c264c192, the merge of main's certificate judgi
 
 No difference accepts what its target rejects.
 
-- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive (13):
+- Back in `t5.jsonl`, once the new checker derived the fact each missed (13), the two `free_empty` cases with
+  the target REL-6, since the window's requirement is its record's [OP-17, PRE-1]:
   `x-arith-iadd-wrap-overflow-to-negative`, `x-arith-wrapping-overflow-observed`, `x-arith-isub-wrap-min-roundtrip-runs`,
   `op1-pos-infix-rows-run`, `op1-pos-integer-width-sign-run`, `op8-pos-integer-width-edges-run`,
   `op10-pos-insert-remove-append-split`, `op14-neg-free-empty-nonempty-window`,
@@ -308,8 +308,8 @@ No difference accepts what its target rejects.
   `op6-pos-checked-integer-evidence` and `op6-pos-nearest-rounding`.
 - Back in `t5.jsonl`, since the new checker relates a value equality to its parts: `op16-pos-requires-struct`.
 - With no ledger entry, its target the manifest's run: `op2-pos-ineg-modes`, which the new checker rejects at [OP-17],
-  `cvt.defined::<i16, u8>(difference)` not derived. It waits for the same fact as the conversions of
-  `NEW-CHECKER-PENDING.md`: the interval of the converted value is not narrow enough for the narrower type.
+  `cvt.defined::<i16, u8>(difference)` not derived. The interval of the converted value was not narrow enough
+  for the narrower type.
 - Not the new checker's (7): `share-neg-map-entries-past-the-set`, `share-neg-map-subscript-offset-not-a-key`,
   `share-neg-map-entries-place-not-borrowed`, `share-neg-map-moved-key-set-offset`,
   `share-neg-map-reference-key-set-offset`, `share-neg-map-key-set-holder-offset` and `share-pos-map-entry-swapped`

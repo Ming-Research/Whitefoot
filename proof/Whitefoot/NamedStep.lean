@@ -107,7 +107,7 @@ def rangeGuards (m : List (String × Term)) : List Binder → List Term → List
       rangeGuards (m ++ [(b.var, v)]) bs vs
   | _, _ => []
 
--- spec PRF-2 677fde717b446611
+-- spec PRF-2 05252b2edca34bc6
 /-- The instance of a range clause at written values, with `pre` substituted
 first (a type invariant's binder by the first value): each range written as
 two guards at its value before the clause's own, its ends with `pre` and the
@@ -125,7 +125,7 @@ def rangeInstance (c : RangeClause) (pre : List (String × Term)) (vals : List T
 
 -- spec PRF-2 269c18d359898005
 -- spec PRF-2 5a48e2fa67e1eb82
--- spec PRF-2 677fde717b446611
+-- spec PRF-2 05252b2edca34bc6
 /-- The instance a fact states at the written values, when they are as many
 as it takes: a lexical range fact's values one for each bound variable, in
 order; a type invariant over the first value, with the further values one

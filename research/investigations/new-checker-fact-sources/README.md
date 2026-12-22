@@ -1,7 +1,7 @@
 # The new checker's missing fact sources (item 891)
 
-Which facts the new checker does not derive for the 79 lines of
-[`NEW-CHECKER-PENDING.md`](../spec-redesign/NEW-CHECKER-PENDING.md), which draft
+Which facts the new checker does not derive for the 79 ledger lines that were
+out of the ledger because it did not reach their targets, which draft
 rule gives each, and whether ten reports written against the active checker
 (O367, O370, O371, O381, O385, O412, O422, O423, O427, O428) still hold under
 the draft's rules. The verdicts below are measurements of 2026-12-21; the
@@ -52,13 +52,11 @@ target. The misses have eight causes.
 | H. Variants across joins and routed results: a constructed variant's tag is no fact, a join whose remaining inputs each hold another variant still selects an exit (`sources/contracts.rs` `may_hold` reads only a construction), a checked integer conversion's `Ok` edge does not publish `z == a`, and a payload bound a routed postcondition gives does not reach an operation's interval (confirmed by item 1654, section "Cause H", and `z == a` by item 1652, the last section; item 1653 made a constructed variant's tag a constant) | STATE-3, STATE-4, REL-5, OP-17's `cvt.checked` row | payloads of the record | `ent5-pos-enum-copy-value-delivery`, `ent5-pos-enum-move-value-delivery`, `fn9-neg-result-empty-forward`, `fn9-pos-result-conditional-joins`, `fn9-pos-result-value-transport`, `fn9-pos-routed-ok-struct-payload-match`, `fn9-pos-routed-ok-struct-payload-propagate`, `op6-pos-checked-integer-evidence` (8) |
 
 The two lines `op14-neg-free-empty-nonempty-window` and
-`prov6-neg-an-empty-run-release-needs-a-proof` are rejections at the right
-site: the new checker cites REL-6, the target OP-14. The draft states the
-domain twice: the appendix's `free_empty` record requires `window.len ==
-0_u64`, owed at a call by REL-6, which is the rule
-`op10-neg-place-back-full-window`'s target cites for `place_back`; and OP-14's
-own text says "that its length is zero is the row's domain [OP-17]". Which
-rule cites it is the draft's choice.
+`prov6-neg-an-empty-run-release-needs-a-proof` were rejections at the right
+site under another rule than their target's: the new checker cites REL-6, and
+the target cited OP-14, since the draft stated the domain twice. Item 1715
+states it once, as the requirement of `free_empty`'s record [OP-17, PRE-1],
+so the targets are REL-6 and both lines are in `t5.jsonl`.
 
 ## The reports
 

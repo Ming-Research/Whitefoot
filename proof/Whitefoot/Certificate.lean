@@ -330,14 +330,18 @@ def formStep (C : CertSetting σ D) (sc : Scope σ) (i : Nat) : ProofUse → Exc
       | .ok s => .ok (.of i s)
 
 -- spec PRF-1 ae736e85554c87af
-/-- Each step formed. The failure reported is the first, in source order, of
+-- spec PRF-1 ff4e81a734c899b8
+-- spec PRF-2 05252b2edca34bc6
+/-- Each step formed, but for one that is inactive at the current instance
+(`Scope.inactive`), which states nothing and fails nothing: it is not formed,
+so no later judgment reads it. The failure reported is the first, in source order, of
 the earliest stage among the steps' failures, since a rejection of an
 earlier stage outranks every rejection of a later one [DIAG-4]: a
 multiplicity's lookup, judged in the resolution stage, comes before an
 earlier step's failure in the semantic stage. -/
 def formSteps (C : CertSetting σ D) (sc : Scope σ) (steps : List ProofUse) :
     Except PrfRejection (List FormedStep) :=
-  let results := steps.zipIdx.map fun (u, i) => formStep C sc i u
+  let results := (steps.zipIdx.filter fun (u, _) => !sc.inactive u).map fun (u, i) => formStep C sc i u
   let failures := results.filterMap fun
     | .error e => some e
     | .ok _ => none
@@ -347,7 +351,7 @@ def formSteps (C : CertSetting σ D) (sc : Scope σ) (steps : List ProofUse) :
     | .ok s => some s
     | .error _ => none)
 
--- spec PRF-1 d19ad4ecc0bce3b5
+-- spec PRF-1 03a02565f6f6e6f1
 /-- The first step that states a comparison or instance an earlier step
 states, once each is written as DER-1 writes it, whatever their
 multiplicities: the earlier step's index and its own. Each step's written
@@ -460,39 +464,52 @@ order, and each step's derivation and its products' fold. A local
 invariant's is `StepJudge.at` its place, setting and state; a separation
 certificate's is the same at its loop's place and at the loop's state after
 its endpoints are evaluated [PAR-2], which part L12's judges give each
-certified loop. -/
+certified loop. `written` says whether the certificate is judged as its body
+is written, and not at a concrete instance of a generic body. -/
 structure StepJudge where
   form : List ProofUse → Except PrfRejection (List FormedStep)
   derive : List FormedStep → Except PrfRejection (List Stated)
+  written : Bool := true
 
 /-- The judgment of steps at a place, a setting and a state. -/
 def StepJudge.at (C : CertSetting σ D) (sc : Scope σ) (st : D.State) : StepJudge where
   form := formSteps C sc
   derive := deriveSteps C st
+  written := sc.concrete.isNone
+
+-- spec PRF-1 03a02565f6f6e6f1
+-- spec FN-2 cf0eb184c18db9af
+/-- The repeated step a certificate rejects for, which is judged of the
+written body and not again at a concrete instance. -/
+def StepJudge.repeated (S : StepJudge) (formed : List FormedStep) : Option (Nat × Nat) :=
+  if S.written then repeatedStep formed else none
 
 -- spec PRF-1 8787fe5131e3d6b9
--- spec PRF-1 d19ad4ecc0bce3b5
--- spec PRF-1 eb45e7f310fa3a37
+-- spec PRF-1 03a02565f6f6e6f1
+-- spec PRF-1 788e865c041c4cab
 -- spec PRF-1 465c4b7ef7a18625
+-- spec FN-2 cf0eb184c18db9af
 /-- The judgment of a certificate's steps, in PRF-1's order: each step's
 formation and multiplicity, in source order, a named step's lookups among
 them; the certificate's redundancy, when it has steps and its basis decides
 its target (`basisDecides`), with the disposition redundant and a repair that
 deletes the steps; its count of steps, then a repeated step; then each step's
-derivation and its products' fold, in source order. It gives each step's
-relation, which the target's problem then holds. -/
+derivation and its products' fold, in source order. Redundancy and a repeated
+step are judged of the written body alone, since both are properties of what
+is written. It gives each step's relation, which the target's problem then
+holds. -/
 def judgeProofSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse) :
     Except PrfRejection (List Stated) :=
   match S.form steps with
   | .error e => .error e
   | .ok formed =>
-    if !steps.isEmpty && basisDecides then
+    if S.written && (!steps.isEmpty && basisDecides) then
       .error { rule := "PRF-1", node := .certificate, condition := .redundant,
                disposition := some .redundant, deletesSteps := true }
     else if steps.length > maxSteps then
       .error (.atStep maxSteps (.overCount steps.length))
     else
-      match repeatedStep formed with
+      match S.repeated formed with
       | some (i, j) => .error (.atStep j (.repeated i))
       | none => S.derive formed
 

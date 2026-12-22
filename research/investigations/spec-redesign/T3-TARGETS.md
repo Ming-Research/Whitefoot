@@ -102,9 +102,8 @@ lines of section 4.2, which moved into `t3.jsonl`: `ent2-pos-indexed-writable-go
 `ent2-pos-placement-indexed-writable-field`, `-placement-moved-owned-integer-field`, `-placement-range-writable-field`,
 `ent5-pos-element-reference-selector-alias` and `ent5-pos-element-set-rhs-selector-write`. For every other line that
 named C2, C3 and C4, the last column now gives the verdict the draft's rules give on that commit and what the line
-waits for. Twelve entries of `t3.jsonl` that the new checker did not reach moved out of the ledger, with every
-other family's, to `NEW-CHECKER-PENDING.md`, and none is there now: item 1653 moved three back and item 1654
-six, and `type11-neg-received-value-keeps-debt` and
+waits for. Twelve entries of `t3.jsonl` that the new checker did not reach moved out of the ledger, and all are
+back: item 1653 moved three back and item 1654 six, and `type11-neg-received-value-keeps-debt` and
 `type11-pos-call-result-sealed-at-receiver` reached their targets in #796's fourth judgment of them (fast run
 48118630365) and are back in `t3.jsonl`. The line of section 4.1 `fn8-neg-disjunctive-guard-through-rebound-alias`
 moved into `t3.jsonl` once a computed truth value was what it states.
@@ -163,7 +162,7 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (98)
+### 4.2 New cases (99)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -200,6 +199,7 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 | `fn8-pos-element-requirement-call-substitution` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `fn8-pos-ordinary-element-offsets` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `fn8-pos-writable-field-below-subscript-requirement` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
+| `fn9-neg-routed-entry-subscript-unguarded` | `new-case` | reject REL-6 | C5 and C12 (the checker that reports the new rule id); the new checker does not answer a postcondition's subscripts, so the active verdict stands, at OP-4 |
 | `fn9-pos-element-exit-publication-two-indices` | `new-case` | run 0 | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `fn9-pos-element-projected-selector-publication` | `new-case` | run 0 | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
 | `fn9-pos-element-projected-selector-writeback` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |

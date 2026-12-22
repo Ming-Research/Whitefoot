@@ -6304,7 +6304,8 @@ end ReturnReads
 
 The entry array has one slot, the exit array two. The returned field bt
 controls either the first range of a later bound or the index directly.
-The state describing the entry frame has no root for that field. -/
+The state describing the entry frame has no root for that field, so the
+domain of the selection is owed at the exit, whose route binds it. -/
 
 namespace LaterIndex
 
@@ -6331,17 +6332,6 @@ def enter (s : Stated) := entryFrame stSetting (fSig s) a
 def st (s : Stated) := stateAtEntry stSetting (fSig s)
 def addField (f : RelFrame stSetting.toRelSetting) (k : Int) : RelFrame stSetting.toRelSetting :=
   { f with roots := entryOf "bt" u64 (o k) :: f.roots }
-def allocated (s : Stated) (index : String) : Bool :=
-  (owedAtEntry (fSig s).contract).any fun
-    | ([], .defined .postcondition 0 t) =>
-      index == "bt" && t.beq (slot index) && !t.definedIn setting (enter s)
-    | ([], .scopedDefined .postcondition 0 [b] t) =>
-      b.var == index && b.lo.beq (lit 0) && b.hi.beq (n "bt") &&
-      t.beq (slot index) && !t.definedIn setting (enter s) &&
-      !decideDefinedFrom setting t (enter s) [b] &&
-      decideDefinedFrom setting t (addField (enter s) 1) [b] &&
-      !decideDefinedFrom setting t (addField (enter s) 2) [b]
-    | _ => false
 def described (s : Stated) : Bool :=
   (modelsProblems (st s) (enter s) v).isEmpty &&
     (modelsProblems (st s) (addField (enter s) 1) v).contains "the name bt"
@@ -6350,23 +6340,24 @@ def described (s : Stated) : Bool :=
 #guard (statedFailure setting (routedCtx setting ctx OnRoute.rRoute) .postcondition ranges).isNone
 #guard (statedFailure setting (routedCtx setting ctx OnRoute.rRoute) .postcondition direct).isNone
 #guard described ranges && described direct
-#guard allocated ranges "i" && allocated direct "bt"
 -- REL-4 owes the dereference before the indexed read, once each.
 -- Erasing the earlier binder must preserve the entire sequence.
 def baseRead : Term := .deref (.entry (n "p"))
 def earlier : List Binder := [{ var := "i", lo := lit 0, hi := n "bt" }]
-example : owedAtEntry (fSig ranges).contract =
-    [([], .scopedDefined .postcondition 0 earlier baseRead),
-     ([], .scopedDefined .postcondition 0 earlier (slot "i"))] := rfl
-example : owedAtEntry (fSig direct).contract =
-    [([], .defined .postcondition 0 baseRead), ([], .defined .postcondition 0 (slot "bt"))] := rfl
+def exitOwes (s : Stated) : List Obligation :=
+  owedAtExit (fSig s).contract { mayHold := some [1] } false (fun _ => some 1)
+example : owedAtEntry (fSig ranges).contract = [] := rfl
+example : owedAtEntry (fSig direct).contract = [] := rfl
+example : exitOwes ranges =
+    [.scopedDefined .postcondition 0 earlier baseRead, .scopedDefined .postcondition 0 earlier (slot "i"),
+     .routed 0 1 ranges] := rfl
+example : exitOwes direct =
+    [.defined .postcondition 0 baseRead, .defined .postcondition 0 (slot "bt"), .routed 0 1 direct] := rfl
 example : ranges.owedReads = [baseRead, slot "i"] := rfl
 example : direct.owedReads = [baseRead, slot "bt"] := rfl
 
-#guard (owedAtEntry (fSig ranges).contract).any fun (_, goal) =>
+#guard (exitOwes ranges).any fun goal =>
   (goal.rootReads.any fun t => t.beq (n "bt")) && !(goal.rootReads.any fun t => t.beq (n "i"))
-#guard (owedAtEntry (fSig direct).contract).any fun (_, goal) =>
-  goal.rootReads.any fun t => t.beq (n "bt")
 #guard ((enter ranges).lookup "bt").isNone
 #guard decideStated setting (addField (enter ranges) 1) ranges
 #guard !decideStated setting (addField (enter ranges) 2) ranges
@@ -6382,6 +6373,14 @@ def selected (s : Stated) (k : Int) : Bool :=
 
 #guard selected ranges 1 && !selected ranges 2
 #guard selected direct 0 && !selected direct 1
+-- In the frame of the route's fields the selection reads the entry array,
+-- whose one slot bounds the returned field, while the exit array has two.
+def onRoute (k : Int) (holds : RelFrame stSetting.toRelSetting → Bool) : Bool :=
+  (payloadFrame stSetting (returned (branch k 6)) "result" OnRoute.rRoute).any holds
+#guard onRoute 1 (decideDefinedFrom setting (slot "i") · earlier)
+#guard onRoute 2 (!decideDefinedFrom setting (slot "i") · earlier)
+#guard onRoute 0 ((slot "bt").definedIn setting ·)
+#guard onRoute 1 (!(slot "bt").definedIn setting ·)
 #guard evalInt setting (returned (branch 2 6)) (.index (deref "p") (lit 1)) == some 6
 #guard evalRel setting (returned (jump 4)) (.isV (n "result") false "Branch") == some false
 #guard (owedAtExit (fSig ranges).contract { mayHold := some [0] } false (fun _ => some 1)).isEmpty

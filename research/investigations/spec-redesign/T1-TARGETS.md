@@ -27,11 +27,8 @@ first: 228 reject, 156 accept and 104 run cases; none cites a SNAP or HOLD rule.
 317 + 35 + 136 = 488, as this item wrote them. `t1.jsonl` also held 16 `new-case` entries whose verdict the draft
 compiler reaches, and section 4 held 15 new-case lines it did not reach (their sources are in
 `tests/conformance/next/cases/`). Since #796, `t1.jsonl` also holds the 16 ready lines its new checker reaches (10
-existing cases, 6 new cases), and 10 of its entries the new checker does not reach yet are in
-`NEW-CHECKER-PENDING.md` until a later work brings them back; an eleventh, `ent6-pos-field-image-call-result`, reached
-its target in #796's fourth judgment of them (fast run 48118630365), and a twelfth,
-`call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`, in its fifth (fast run 48140916108), and both are back
-in `t1.jsonl`.
+existing cases, 6 new cases). Twelve of its entries were out of the ledger while the new checker did not reach them, and
+all are back.
 
 ### The section 6 kinds
 
@@ -595,7 +592,7 @@ and the same differing cases on 0c264c192, the merge of main's certificate judgi
 
 Every difference rejects a case whose target accepts or runs; none accepts what its target rejects.
 
-- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive: `ent2-pos-borrowed-page-length-after-append`,
+- Back in `t1.jsonl`, once the new checker derived the fact each missed: `ent2-pos-borrowed-page-length-after-append`,
   `msr4-pos-shift-quotient-product-bound`,
   `msr4-pos-narrow-shift-quotient-product-bound`, `msr5-pos-two-measure-clause`,
   `msr5-pos-measures-through-owned-transfers`, `msr3-pos-entry-written-reference-ensures`,
@@ -603,7 +600,8 @@ Every difference rejects a case whose target accepts or runs; none accepts what 
 - Back in `t1.jsonl`: `ent6-pos-field-image-call-result`, which differed on the commits above and reaches its target on
   80b6e022a (fast run 48118630365) and on aa40dddf0 (fast run 48119944058), the commit before #796 changed the fact sources' questions of contradiction.
   Also back, since a computed truth value is what it states in the new checker: `ent4-pos-origin-boolean`,
-  `ent4-pos-origin-nested` and `ent4-pos-origin-affine-child`.
+  `ent4-pos-origin-nested` and `ent4-pos-origin-affine-child`, whose target is REL-5 now that a contract tests a `Bool`
+  only with `is` ("A bare `Bool` in a contract").
 - Back in `t1.jsonl`: `call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`, which reaches its target on
   0c7c9f03d (fast run 48140916108), after a range's `len` stopped being renewed by a write through the range, and not on
   9d4e5c46f, the commit before that change (fast run 48143352947).

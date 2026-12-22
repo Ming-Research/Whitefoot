@@ -6,8 +6,7 @@ where `compiler/src/semantic/check/draft_acceptance.rs` selects it. This record 
 widens, stage by stage, on the ledger test. It also gives a verdict on each older report the item names.
 
 Measured 2026-12-21 on trial commits that are not merged, and on the commits of item 842, which carries out stage I.
-The record serves the works that carry out the other stages. It is deleted at the switch (item 480), as
-`NEW-CHECKER-PENDING.md` is.
+The record serves the works that carry out the other stages. It is deleted at the switch (item 480).
 
 ## What decided before stage I
 
@@ -33,7 +32,7 @@ before, "decided"/"kept" after, the first failure) and appends lines to the ledg
 
 - every ready line of the family's records (`T3-READY-LINES.jsonl`, `T4-READY-LINES.jsonl`, the ready lines in
   `T1-TARGETS.md`);
-- the pending lines of `NEW-CHECKER-PENDING.md`;
+- the pending lines, entries then out of the ledger because the new checker did not reach them;
 - one line for each implicit manifest case of the family's rules, at its manifest verdict;
 - first drafts of the witness programs below, as `t842-*.wf` cases of the trial commits.
 

@@ -188,11 +188,12 @@ comment of the definition that makes it.
   version, and says how `unchanged` reads a subscript ("each subscript read
   as written") but not how the former does. The model reads it the same way:
   in `entry(buf^[cur^.pos])` the subscript `cur^.pos` is read at the exit,
-  and `entry(buf^[entry(cur)^.pos])` reads it at entry. One consequence:
-  REL-3's postcondition row proves the domain of a read at the entry version
-  in the function's entry state (`owedAtEntry`), so a subscript that reads a
-  result binder or a referent at the exit leaves such a domain unprovable
-  there; the specification does not say whether that is meant.
+  and `entry(buf^[entry(cur)^.pos])` reads it at entry. REL-3's
+  postcondition row proves the domain of every read of a postcondition in
+  the selected exit's state (`owedAtExit`), a read at the entry version
+  included, so a subscript under the former may read a result binder or a
+  referent at the exit, and a guard before the return bounds it. The body's
+  entry owes the requirements' reads alone (`owedAtEntry`).
 - **The 4096-node bound holds for each relation** (`statedFailure`). REL-2
   bounds "a relation"; REL-1 makes a range clause one `forall` outside
   relations, so each guard and each conclusion is held to it on its own, and

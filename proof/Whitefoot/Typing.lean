@@ -1368,7 +1368,7 @@ def headerFaults (cx : TCtx) : TM Unit := do
 def TCtx.of (sc : NameScope) (inv : Inventory) : TCtx :=
   { sc, inv, bounds := boundsOf sc sc.d, locals := headerTy sc }
 
--- spec FN-2 47a7b7eebc96a257
+-- spec FN-2 cf0eb184c18db9af
 /-- Typing's state at the end of a declaration: every rejection it gives,
 with its stage, and every use whose owner it gives; and the context its
 body's walk ends in. -/

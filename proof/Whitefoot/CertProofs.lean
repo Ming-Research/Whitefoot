@@ -686,7 +686,9 @@ theorem redundancyReadsOnlyBasis : RedundancyReadsOnlyBasis := by
       · rename_i hcond
         cases steps with
         | nil => simp at hcond
-        | cons u us => exact ⟨List.cons_ne_nil u us, by simpa using hcond⟩
+        | cons u us =>
+          have h : sc.concrete = none ∧ b = true := by simpa using hcond
+          exact ⟨h.1, List.cons_ne_nil u us, h.2⟩
       · exfalso
         split at hr
         · cases hr
@@ -695,12 +697,12 @@ theorem redundancyReadsOnlyBasis : RedundancyReadsOnlyBasis := by
           · cases hr
             cases hc
           · exact cert_deriveSteps_error_cond hr hc
-  · rintro ⟨⟨formed, hfs⟩, hne, rfl⟩
+  · rintro ⟨⟨formed, hfs⟩, hw, hne, rfl⟩
     refine ⟨{ rule := "PRF-1", node := .certificate, condition := .redundant,
               disposition := some .redundant, deletesSteps := true }, ?_, rfl⟩
     cases steps with
     | nil => exact absurd rfl hne
-    | cons u us => simp [judgeProofSteps, StepJudge.at, hfs]
+    | cons u us => simp [judgeProofSteps, StepJudge.at, hfs, hw]
 
 /-! ## NamedInstanceSound: substitution -/
 

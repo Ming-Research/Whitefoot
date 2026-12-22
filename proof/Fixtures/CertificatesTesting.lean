@@ -101,6 +101,59 @@ def jn : ProofUse := .cmp .lt (v "j") (v "n")
 #guard sepPayload (sepJudges termState []) [.named "nothing" [v "i"]] !=
   sepPayload (sepJudges termState []) [.named "missing" [v "i"]]
 
+/-! ## A certificate at a concrete instance of a generic body
+
+FN-2: the template judges once what a rule judges of the written body, as
+PRF-1 judges whether a certificate is redundant and whether it repeats a
+step. PRF-1: a step inactive at the current substitution states nothing and
+is no failure. -/
+
+/-- A certificate judged at a concrete instance, where these steps are
+inactive. -/
+def atInstance (c : Case) (off : ProofUse → Bool := fun _ => false) : Case :=
+  { c with scope := { c.scope with concrete := some off } }
+
+-- A repeated step rejects the written body, and a concrete instance accepts
+-- the same steps.
+#guard failsAt (run dupComparison) "PRF-1" (.step 2) "repeated"
+#guard match run (atInstance dupComparison) with
+  | .ok rels => rels.length == 3
+  | .error _ => false
+-- So does a basis that decides the target.
+def decidedByBasis : Case :=
+  { state := { termState with basis := fun _ => true }, target := fitsTarget, steps := [jn] }
+#guard failsAt (run decidedByBasis) "PRF-1" .certificate "redundant"
+#guard acceptsWith (atInstance decidedByBasis) [rel .lt (v "j") (v "n")]
+-- The count of steps is judged at every instance.
+#guard failsAt (run (atInstance overCapacity)) "PRF-1" (.step 4096) "count"
+
+/-- A comparison of an enum's values beside `j < n`. As written it does not
+form; where it is inactive the certificate states `j < n` alone. -/
+def enumCompared : Case :=
+  { state := termState, target := fitsTarget, steps := [.cmp .le (v "op") (v "op"), jn] }
+def isCmpOfOp : ProofUse → Bool
+  | .cmp _ (.name "op") _ => true
+  | _ => false
+#guard failsAt (run enumCompared) "PRF-1" (.step 0) "formation"
+#guard failsAt (run (atInstance enumCompared)) "PRF-1" (.step 0) "formation"
+#guard acceptsWith (atInstance enumCompared isCmpOfOp) [rel .lt (v "j") (v "n")]
+
+/-- A named range fact whose instance the state does not derive, beside
+`j < n`. Where the instance is inactive the step owes no derivation. -/
+def namedBeside : Case :=
+  { state := termState, target := fitsTarget, steps := [.named "kept" [v "i"], jn] }
+def isKept : ProofUse → Bool
+  | .named "kept" _ => true
+  | _ => false
+#guard failsAt (run (atInstance namedBeside)) "PRF-1" (.step 0) "not derived"
+#guard acceptsWith (atInstance namedBeside isKept) [rel .lt (v "j") (v "n")]
+-- The other steps keep their places, and a target that needs the inactive
+-- step is the place's rejection.
+#guard failsAt (run (atInstance { namedBeside with steps := [.named "kept" [v "i"], .cmp .lt (v "n") (v "j")] }
+  isKept)) "PRF-1" (.step 1) "not derived"
+#guard atPlace (atInstance namedBeside isKept) == "none"
+#guard atPlace (atInstance { namedBeside with target := rel .lt (v "p") (v "n") } isKept) == "REL-6"
+
 /-! ## A type relation's instance asserts its conclusion where its reads are defined
 
 PRF-2: "The instance asserts each conclusion where its ranges and its
