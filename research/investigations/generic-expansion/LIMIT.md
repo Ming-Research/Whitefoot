@@ -39,8 +39,7 @@ A declaration of the prelude is no node. It writes no application, so its
 instances are at most the source instances times the prelude applications
 written, plus those in the types of constants. A row of the operation table,
 such as `box_new`, is an operation of the instance that uses it and no instance
-of its own. The bound below is for source
-declarations.
+of its own. The bound below is for source declarations.
 
 **Only symbolic instances are judged.** An instance reached from a closed
 application f<a> is a vector of f's own row with a substituted. Substitution
