@@ -374,7 +374,8 @@ theorem addTypeFacts_mem (st : State σ) (site x : String) (ty : σ.Ty) {f : Fac
     (h : f ∈ (st.addTypeFacts site x ty).facts) :
     f ∈ st.facts ∨ (f.cond = [] ∧ f.source = .type ∧ f.route = none ∧ f.stated ∈ typeFacts σ x ty) := by
   unfold State.addTypeFacts at h
-  refine foldl_facts_mem _ _ _ ?_ st f h
+  refine foldl_facts_mem (fun f : Fact => f.cond = [] ∧ f.source = .type ∧ f.route = none ∧
+    f.stated ∈ typeFacts σ x ty) _ _ ?_ st f h
   intro st' p hp f' hf'
   obtain ⟨s, i⟩ := p
   rcases addFact_mem st' _ _ _ _ none hf' with h1 | h1
@@ -476,7 +477,7 @@ theorem typeFacts_names (x : String) (ty : σ.Ty) :
   have hname : ∀ y ∈ (Term.name x).reads.filterMap Term.root?, y = x := by
     intro y hy
     rw [reads_name] at hy
-    simpa [Term.root?] using hy.symm
+    simpa [Term.root?] using hy
   have hlit : ∀ (b : Nat) (s : Bool) (z : Int), ∀ y ∈ (Term.lit b s z).reads.filterMap Term.root?, y = x := by
     intro b s z y hy
     rw [reads_lit] at hy
