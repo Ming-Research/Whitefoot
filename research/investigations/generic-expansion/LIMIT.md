@@ -37,7 +37,9 @@ open applications from a declaration g at its own parameters.
 A closed application starts at its target's own row, so it adds nothing to g.
 A declaration of the prelude is no node. It writes no application, so its
 instances are at most the source instances times the prelude applications
-written, plus those in the types of constants. The bound below is for source
+written, plus those in the types of constants. A row of the operation table,
+such as `box_new`, is an operation of the instance that uses it and no instance
+of its own. The bound below is for source
 declarations.
 
 **Only symbolic instances are judged.** An instance reached from a closed

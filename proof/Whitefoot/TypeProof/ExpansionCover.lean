@@ -111,7 +111,7 @@ theorem substitute_image (h : substituteList start zs = some xs) (a : Argument)
     rw [substitute] at hit
     refine ⟨.constant (c.subst (constants zs)), by rw [substitute], ?_⟩
     rw [constsWithin] at within
-    rw [substitute, constSubst_comp _ (constScope within), ← constants_image h]
+    rw [substitute, constSubst_comp _ (Scope.constScope within), ← constants_image h]
     exact hit
   | nominal d ys =>
     rw [substitute] at hit
@@ -245,7 +245,6 @@ theorem closedApplication_edge {c : DeclRef × List Argument} (h : c ∈ closedA
   obtain ⟨⟨r, sc⟩, ht, he⟩ := List.mem_flatMap.mp h
   obtain ⟨w, hw, eq⟩ := List.mem_filterMap.mp he
   refine ⟨(r, sc), ht, w, hw, ?_⟩
-  dsimp only at eq
   split at eq
   · split at eq
     · exact (Option.some.inj eq).symm
@@ -440,15 +439,15 @@ private theorem names_own {c d : Head} {r : DeclRef} {sc : NameScope} {ys : List
 theorem Built.selected {d : Head} {ys : List Argument} (h : Built pr l3 p d ys) :
     GeneratedProof.SelectedHead p d := by
   cases h with
-  | own r sc hr hn =>
+  | own _ r sc hr hn =>
     rintro m n rfl
     cases hn
     obtain ⟨hm, eq⟩ := GeneratedProof.scope_name hr
     rw [(Modules.DeclRef.decl.inj eq).1]
     exact hm
-  | written c r sc s a xs zs _ _ hr _ hu hw _ =>
+  | written c _ r sc s a xs zs _ _ _ hr _ hu hw _ =>
     exact GeneratedProof.selected_source hr (.inl ⟨s, hu⟩) hw
-  | constant r sc a zs hr hc hw _ =>
+  | constant _ r sc a zs _ hr hc hw _ =>
     exact GeneratedProof.selected_source hr (.inr hc) hw
 
 private theorem built_image {c : Head} {r : DeclRef} {sc : NameScope} {s : Site} {a b : Argument}
@@ -583,14 +582,14 @@ theorem prelude_covered {sources : List (DeclRef × List Argument)} {ds : List A
       substitute x.2 w.2 = some (d.term ys)) ∨
     ∃ a ∈ ds, substitute [] a = some (d.term ys) := by
   cases h with
-  | own r sc hr hn =>
+  | own _ r sc hr hn =>
     obtain ⟨_, name⟩ := GeneratedProof.scope_name hr
     subst name
     cases hn <;> cases hd
-  | written c r sc s a xs zs _ gen hr hn hu hw hz =>
+  | written c _ r sc s a xs zs _ _ gen hr hn hu hw hz =>
     exact .inl ⟨(r, xs), all _ (source_of hr hn gen), (r, d.term zs),
       mem_preludeApplications (template_of hr) hu hw (prelude_head hd), term_image hz⟩
-  | constant r sc a zs hr hc hw hz =>
+  | constant _ r sc a zs _ hr hc hw hz =>
     exact .inr ⟨d.term zs, constants r sc a _ hr hc hw (prelude_head hd), term_image hz⟩
 
 end L3.ExpansionLimit
