@@ -211,9 +211,7 @@ theorem Here.place_ty (H : Here d pre e post s prior) {x : RowAccess d.toRowRun}
     unfold RowEdit.editTyped at edit
     rw [write] at edit
     simp only [show (AccessKind.write == AccessKind.read) = false from rfl, Bool.false_eq_true, ↓reduceIte] at edit
-    split at edit
-    · exact absurd ‹_› (nm _)
-    · simp [ty'] at edit
+    simp [ty'] at edit
 
 /-- A binding an event writes whole is the written place's owner. -/
 theorem whole_owner {p : RPlace Ty} {n : String} (h : n ∈ p.wholeBinding.toList) (own : d.b.isOwn n = true) :
@@ -371,10 +369,10 @@ place strictly under the first's. -/
 theorem Here.swap_apart {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) {L right : List (SAccess Ty)}
     {wp wq : SAccess Ty}
     (inside : evAccesses d.context (d.captures pre).input pre.length (.swap p q) = L ++ wp :: wq :: right)
-    (kp : wp.kind = .write) (kq : wq.kind = .write) (hq : wq.place = some q)
+    (kq : wq.kind = .write) (hq : wq.place = some q)
     {x : RowAccess d.toRowRun} (count : (RowEvent.accesses x.prior).length = (d.captures pre).accesses + L.length)
     (bef : x.before = s) (kind : x.access.kind = .write) (wr : x.access.writes = true)
-    {g : Holder Ty} (gm : g ∈ (d.captures pre).input.holders) (hg : holderOf d.context q = some g.name) {x0 : Sel}
+    {g : Holder Ty} (hg : holderOf d.context q = some g.name) {x0 : Sel}
     (hx : (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x0) {z : Place} (hz : z ∈ x0.places)
     (cov : x.access.place.covers z = true) : z.path.length ≤ x.access.place.path.length := by
   obtain ⟨G, entry⟩ := d.shares
@@ -571,7 +569,7 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
         exact Nat.zero_le _
       · obtain ⟨tr, _, hd, _⟩ := H.holder gm valid
         rw [refs hd] at hx
-        exact H.swap_apart inside2 rfl rfl rfl c3 bef3 k3 wr gm hg hx m strict.1
+        exact H.swap_apart inside2 rfl rfl c3 bef3 k3 wr hg hx m strict.1
     · have wholeQ : Whole d s t x4.access.place := by
         refine ⟨FitEdit.fit_of_get hv2 fit2, .inl ?_⟩
         obtain ⟨_, _, _, operand⟩ := x2.positions.2 _ _ _ ev2
@@ -604,7 +602,7 @@ theorem advance_consume {r : StrandReach} {row next : Row P} {s t : Store} {a : 
   | consume ha hd _ hp =>
     refine ⟨hp, fun c eq => ?_⟩
     have admits := (Bool.and_eq_true_iff.mp hd).2
-    simp [Access.admitted, eq] at admits
+    simp [Access.admitted, eq, kind] at admits
   | write ha _ _ => rw [ha] at kind; cases kind
   | claim ha _ _ _ _ => rw [ha] at kind; cases kind
 
@@ -614,8 +612,9 @@ theorem Whole.put_below {s u : Store} {T : Ty} {Z W : Place} {l : Path} {x : Opt
     (put : s.put (W.below l) x = some u) (above : Z.covers W = false) (below : W.covers Z = false) :
     Whole d u T Z := by
   have c1 : (W.below l).covers Z = false := Bool.eq_false_iff.mpr fun c => by
-    rw [ov_covers_trans (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩) c] at below
-    cases below
+    have k : W.covers Z = true := ov_covers_trans (ov_covers_below W l) c
+    rw [below] at k
+    cases k
   have c2 : Z.covers (W.below l) = false := Bool.eq_false_iff.mpr fun c => by
     obtain ⟨r, pz⟩ := ov_covers_iff.mp c
     have pw : W.path <+: (W.below l).path := List.prefix_append _ _
@@ -751,7 +750,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
       rw [inside]
       simp only [List.length_append, List.length_cons, List.length_map, List.length_nil]
       omega
-    rw [← e1, ← e2]
+    rw [← e2, ← e1]
     rfl
   have at0 := H.reads_keep _ [] _ (RowEditEvents.allRead_resolveAccesses _ _ p) inside (by simpa using H.start)
   rw [List.nil_append] at at0
@@ -814,12 +813,11 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     obtain ⟨_, count, _, path, _⟩ := H.cut
     have start : (d.captures pre).accesses = (RowEvent.accesses prior).length :=
       (d.capturePositions pre).2.1.trans count.symm
-    obtain ⟨_, records, cut4, length, refs⟩ := read_prefix d.toRowRun path (L.length + 3) (fun i lt => ?_) _
-      (Nat.le_refl _)
-    · obtain ⟨_, same⟩ := x4.path.same_cut d.f.point cut4 (by rw [count4, length, ← start]; omega)
-      rw [same]
-      exact refs
-    · have lt' : i < (((L ++ [wordRead (resolve (d.captures pre).input p) p Layout.len]) ++
+    have static : ∀ i < L.length + 3, ∃ sa,
+        (nodeAccesses d.context d.input d.node.evs)[(RowEvent.accesses prior).length + i]? = some sa ∧
+          sa.kind = .read := by
+      intro i lt
+      have lt' : i < (((L ++ [wordRead (resolve (d.captures pre).input p) p Layout.len]) ++
           [wordRead (resolve (d.captures pre).input p) p Layout.head]) ++
           [wordRead (resolve (d.captures pre).input p) p Layout.cap]).length := by
         simp only [List.length_append, List.length_cons, List.length_nil]
@@ -842,6 +840,10 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         (inside3.trans ((congrArg (· ++ _) cutK).trans (List.append_assoc ..)))
       rw [List.length_take, Nat.min_eq_left (Nat.le_of_lt lt'), start] at here
       exact here
+    obtain ⟨_, records, cut4, length, refs⟩ := read_prefix d.toRowRun path (L.length + 3) static _ (Nat.le_refl _)
+    obtain ⟨_, same⟩ := x4.path.same_cut d.f.point cut4 (by rw [count4, length, ← start]; omega)
+    rw [same]
+    exact refs
   rw [refs4] at fresh4
   obtain ⟨storage, n, hd, c, desc, pos, slot⟩ := part_slot fresh4 resolves step takePlace
   have tq := (RowEdit.storage_facts storage).1
@@ -1086,7 +1088,7 @@ theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : B
       exact ho
     unfold openStateFit at ofit
     simp only [RowRun.context, ctxAt, hb, hd, hs] at ofit
-    refine RowSteps.holdsFit_mono (fun z hz => ?_) ofit
+    refine holdsFit_mono (fun z hz => ?_) ofit
     split at hz
     · rename_i hc
       split at hz
