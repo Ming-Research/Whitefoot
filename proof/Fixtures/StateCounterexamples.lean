@@ -4879,6 +4879,22 @@ theorem invariant_returned : InvariantsAtReturn (settingOf extent) (info extent)
     roots := [{ name := "q", root := rootOf "p", held := .range (pl "xs") [slot 0], ty := T.ref (T.arr u64) }] }
   (overReferent extent)
 
+/-- The invariant `extent` 819 times over: 4094 expression nodes, which its
+type's declaration admits, and 4913 with `q^` in place of the binder, more
+than a relation as written may have. -/
+def long : Stated :=
+  let r : Rel := .cmp .le (lit 2) (len (n "w"))
+  .rel ((List.replicate 818 r).foldr (.truth2 .band) r)
+
+-- The size as written decides formation, so the call's return gives the
+-- invariant and the continuation adds it.
+#guard (before long).WellFormed && (info long).formedIn (before long) &&
+  (statedFailure (settingOf long).toRelSetting (info long).returnCtx .postcondition (overReferent long)).isSome
+#guard premise long
+#guard (info long).carriedPosts.length == 1
+#guard (callContinuation (settingOf long) (before long) (info long)).facts.any (·.id == "touch invariant 0")
+#guard (problemsAfter long).isEmpty
+
 end RangeInvariantAtReturn
 
 /-! ### A loop's paths of both kinds
