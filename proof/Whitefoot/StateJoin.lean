@@ -584,12 +584,14 @@ input extends the fork's nodes and retains its facts, carried forms and
 join choices. Nodes, facts, joins, aliases and carried
 forms of one name in two inputs are one; two inputs give a root they share versions of one
 type; no input names the join, in a join, a condition or a joined version;
-and no input has a node of a name the join gives what it makes, each of which
-begins with the join's name. The join of no inputs is the fork, while
-STATE-4's join is a point two or more edges reach; one input is enough for
-every statement of part L8. -/
+no input has a node of a name the join gives what it makes, each of which
+begins with the join's name; and no node of the fork is an alias there, as in
+a well-formed state, so that the value it gives a place is a node. The join
+of no inputs is the fork, while STATE-4's join is a point two or more edges
+reach; one input is enough for every statement of part L8. -/
 def joinFormed {σ : StateSetting} (j : String) (fork : State σ) (inputs : List (State σ)) : Bool :=
   !inputs.isEmpty && !State.madeByTransfer (j ++ " ") &&
+    fork.aliases.all (fun a => !fork.has a.1) &&
     inputs.all (fun s => s.sameFormals fork && noRepeat (s.roots.map (·.1)) &&
       s.aliases.all (fun a => !a.1.startsWith (j ++ " "))) &&
     inputs.all (fun s => fork.facts.all (fun f => s.facts.any (Fact.same f)) &&
@@ -970,8 +972,8 @@ referent root, whose observations the state protects and no name reads
 (`State.WellFormed`); the binder's value and version are new to it, and no node
 of it has a name the header gives what it makes, each of which begins with the
 header's name; each next-header input gives each root of the entering state a
-version of the type it has there; and the loop's invariants read, in each next-
-header input, the roots they read on entering the loop. -/
+version of the type it has there; and the loop's invariants read, in each
+next-header input, the roots they read on entering the loop. -/
 def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
