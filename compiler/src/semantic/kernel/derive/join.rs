@@ -8,9 +8,11 @@
 //! values the inputs pass along their edges.
 //!
 //! The candidate forms:
-//! - A state form is a fact at the fork other than a join's bound, or a form
-//!   a join that dominates the fork carries, naming the x0 of a bounded
-//!   place with the coefficient 1 or -1, with the joined value in its place.
+//! - A state form is a comparison that a fact at the fork other than a
+//!   join's bound states, by itself or in a conjunction, under no route, no
+//!   "when G:" and no condition that depends on a join, or a form a join that
+//!   dominates the fork carries, naming the x0 of a bounded place with the
+//!   coefficient 1 or -1, with the joined value in its place.
 //! - The transition forms are v - x0 and x0 - v, and v - E and E - v for each
 //!   input whose value E is affine over values at the fork and names x0.
 //! - The interval forms are v and -v.
@@ -514,9 +516,10 @@ fn candidates(
         });
     };
     let integers = places.iter().filter(|place| !place.truth).collect::<Vec<_>>();
-    // State forms: a fact at the fork other than a join's bound, or a form a
-    // join that dominates the fork carries, naming a bounded place's x0 with
-    // the coefficient 1 or -1, the joined value in its place.
+    // State forms: a comparison that a fact at the fork other than a join's
+    // bound states under no condition (`stated`), or a form a join that
+    // dominates the fork carries, naming a bounded place's x0 with the
+    // coefficient 1 or -1, the joined value in its place.
     let facts = fork_facts
         .iter()
         .filter(|fact| !matches!(fact, Fact::Bound { .. }))

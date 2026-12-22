@@ -201,18 +201,20 @@ def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
 
 end State
 
--- spec STATE-4 f133be9e0896d35d
-/-- The state forms: each fact of the state at the fork with no condition
-other than a join's bound, and each form carried by a join that dominates
+-- spec STATE-4 725be36c1ddc9547
+/-- The state forms: each comparison (`Rel.asBounds`) that a fact of the
+state at the fork, other than a join's bound, states under no condition and
+no route (`Fact.plain`), and each form carried by a join that dominates
 the fork, which are the forms the fork's state carries, that names `x0` of a
 bounded place with the coefficient 1 or -1, with the joined value `v` in
-place of `x0` for every bounded place; a fact or form that names `x0` of a
+place of `x0` for every bounded place; a comparison or form that names `x0` of a
 bounded place with any other coefficient gives none, and so does one that
 names the value at the fork of a place no joined value was made for
 (`barred`). A carried form's state form reads it in its supremum. A fact
-under a condition holds only where an earlier join took that input, while a
-state form's bound and a carried form have no condition, so it gives none;
-the new checker reads STATE-4 so. -/
+under a condition holds only where an earlier join took that input, and a
+routed one only where the call's result is the route's variant, while a
+state form's bound and a carried form have no condition, so neither gives
+one. -/
 def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred : List String) : List Form :=
   let ofRel := fun (r : Rel) (sources : List Rel) =>
     (r.asBounds σ.toRelSetting).filterMap fun l =>
@@ -283,7 +285,7 @@ def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State 
       | _ => []
 
 -- spec STATE-4 04d72cf4449d7d6d
--- spec STATE-4 7982d9f9a850afe7
+-- spec STATE-4 e533228f4eb94852
 /-- The candidate forms, each once: a form that is a state form and also a
 transition, interval or arm form is a state form, and a state form that
 several facts and carried forms give has the least constant they state and
@@ -344,7 +346,7 @@ def rangeTop (σ : StateSetting) (st : State σ) (F : Lin) : Option Int :=
       | _ => none) (some F.k)
 
 -- spec STATE-4 04d72cf4449d7d6d
--- spec STATE-4 7982d9f9a850afe7
+-- spec STATE-4 e533228f4eb94852
 /-- The bound a join records of a form at `c`: `c`, where it is below the
 greatest value the ranges of the types of the form's values give the
 form. -/
@@ -353,7 +355,7 @@ def recordedBound (σ : StateSetting) (st : State σ) (F : Lin) (c : Int) : Opti
   | some top => if c < top then some c else none
   | none => some c
 
--- spec STATE-4 7982d9f9a850afe7
+-- spec STATE-4 e533228f4eb94852
 /-- A state form's margin: the sum, over the bounded places it names, of the
 bound the join records of `v - x0` where the place's coefficient is 1 and of
 `x0 - v` where it is -1, which `recorded` gives; none where one of those is
@@ -372,7 +374,7 @@ def margin (bs : List Bounded) (recorded : Lin → Option Int) (f : Form) : Opti
 
 -- spec STATE-4 1e8d68e3d0b01f5f
 -- spec STATE-4 04d72cf4449d7d6d
--- spec STATE-4 7982d9f9a850afe7
+-- spec STATE-4 e533228f4eb94852
 -- spec STATE-2 2217806ccd090fbe
 /-- The bounds a join records, as facts with no condition, and the forms it
 carries. A transition, interval or arm form is bounded: where every
@@ -443,7 +445,7 @@ def joinedRoots {σ : StateSetting} (live : List (Nat × State σ)) (first : Sta
 def joinedVer (j r : String) : String := j ++ " " ++ r
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 7982d9f9a850afe7
+-- spec STATE-4 e533228f4eb94852
 /-- What a join takes from its inputs, before it makes anything: the nodes
 of all of them, the roots and names they share, each root at the first
 input's version, the facts and joins every input holds as they are and each
@@ -566,7 +568,7 @@ def joinPlaces {σ : StateSetting} (j : String) (fork : State σ) (remaining : L
 
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-4 1e8d68e3d0b01f5f
--- spec STATE-4 7982d9f9a850afe7
+-- spec STATE-4 e533228f4eb94852
 /-- The state at a join `j`, any point other than a loop header that two or
 more edges reach, from the state where its inputs fork and each input's
 state at its end. The inputs that remain (`joinRemaining`) give what they

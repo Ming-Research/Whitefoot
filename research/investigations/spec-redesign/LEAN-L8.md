@@ -216,9 +216,13 @@ read premise of `DerivesSound`.
   ranges. `FactsHold` still requires a real content for every value a
   type fact names when the fact's condition holds.
 - **Conditions at the fork.** `stateForms` uses the fork's unconditional
-  facts other than join bounds and its carried forms. STATE-4 leaves the
-  condition implicit. A guarded fact cannot justify an unconditional
-  margin (`ConditionalFact`). The checker makes the same distinction in
+  facts other than join bounds and its carried forms, as STATE-4 says: a
+  state form comes from a comparison that a fact states under no route, no
+  "when G:" and no condition that depends on a join. A guarded fact cannot
+  justify an unconditional margin (`ConditionalFact`): with state forms from
+  guarded facts too, that section and `UntakenRange` fail (run 51001150535)
+  and `lake exe runs` reports a false bound at arrivals of `joinProbe` (run
+  51041078591). The checker makes the same distinction in
   `compiler/src/semantic/kernel/derive/join.rs`. An arm comparison can
   still mention a value made on another path (`ArmOverUntaken`).
 - **Facts name values.** STATE-3 keeps facts through writes.
@@ -594,8 +598,8 @@ holds of every state and step the transfers make.
     integer bounds and distinct variant names. TYPE-12 and TYPE-6 give
     these properties.
 12. **Only unconditional fork facts give state forms** (`StateJoin.lean`).
-    `ConditionalFact` and `UntakenRange` exercise the reading of STATE-4
-    above. `UnreadForm` uses an arm comparison in one input to test
+    `ConditionalFact` and `UntakenRange` exercise STATE-4's condition on a
+    state form's source. `UnreadForm` uses an arm comparison in one input to test
     `sup_holds` independently of the fork filter.
 13. **Reads reach values** (`State.lean`, `StateSources.lean`,
     `StateCode.lean`, `StateStatements.lean`). OWN-17 and REF-2 supply the
@@ -737,8 +741,8 @@ asserting what the model then gave:
   took the earlier join's other input every value the bound names has a
   content and the bound is false, whatever a valuation gives a value with no
   content. The new checker's join takes no form from such a fact (`stated`
-  gives none for `Fact::Guarded`). STATE-4's sentence says "each fact of the
-  state at the fork" and does not say that the fact has no condition.
+  gives none for `Fact::Guarded`), and STATE-4's bullet on state forms asks
+  that the comparison is under no condition that depends on a join.
 - **`UnheldRoot`.** `valuesFor` gives each read it makes its type's facts
   with no condition. A consumed root holds no value, so the state covers
   the arrival and, after `valuesFor` reads the root's name, the read's type
