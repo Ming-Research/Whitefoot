@@ -116,6 +116,11 @@ workflows = [
   "map-sanitizers.yml",
   "design-readiness.yml",
 ]
+# The fast workflow runs this check beside the workflows above, on the same
+# commit; where it fails, the engine cancels those still running and runs it
+# again on the commit and on main's head to judge the work by it. Only
+# `static` is listed: it reports long before the workflows end.
+first_checks = ["static"]
 # On GitHub's machines, as Whitefoot's checks run: `ubuntu-24.04`, and
 # `windows-latest` in io-hosts.yml and `macos-15` in map-sanitizers.yml beside
 # it.
