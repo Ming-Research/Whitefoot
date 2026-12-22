@@ -1,8 +1,13 @@
 # Which limit on carried invariants?
 
 The rule chosen for #1105 on 2026-12-22, on the evidence of the
-[comparison](README.md). No specification, model or compiler has a limit
-yet.
+[comparison](README.md). The Lean model defines it
+([`CarriedLimit.lean`](../../../proof/Whitefoot/CarriedLimit.lean)) and
+proves what is said below. The draft specification and the compiler have no
+limit yet; #1104 brings it to both. The model's rule is recorded by
+`carried-invariants-are-limited-by-their-ways` in the design tree. When the
+draft takes the rule, #1104 rewords or moves that entry and adds no second
+one.
 
 ## The rule
 
@@ -27,7 +32,9 @@ and the limit is looser there.
 
 A refusal names one invariant and one path. Of the invariants over their
 allowance it is the one whose first nonempty item comes first in INV-2's
-order of the carried set, and the path is that item's.
+order of the carried set, and the path is that item's (`CarryExcess`).
+The semantic stage judges the limit, and the refusal's site is the written
+type at the position that REL-3 names.
 
 ## Repairs and when they work
 
@@ -78,16 +85,37 @@ candidate refuses them and nothing about the number 16.
 
 ## Deciding it without listing every path
 
-Decide each declared invariant on its own. Extend prefixes level by level, and keep a prefix only when the
-invariant can still be reached with the prefix's types left out and the
-remaining subscripts. A shortest completion repeats no type, so this test
-is exact. The kept prefixes of one level extend one another nowhere, so
-each stands for a different path. Once the paths found and the prefixes
-kept exceed 16 · W, completing each kept prefix gives that many distinct
-paths, which proves the excess. No level is ever wider than the allowance
-plus one step's fan-out, and there are at most as many levels as types. No
-priority queue is needed. The first path of an invariant is found apart, by
-taking at each step the first child that lies on a shortest completion.
+The types a root reaches are numbered once, so each step is an edge between
+two numbers and parallel steps stay apart. Each declared invariant is then
+decided on its own, a level of prefixes at a time. A step is kept only when
+the invariant can still be reached with the prefix's types left out and
+within the remaining subscripts. The nearest way there repeats no type, so
+this test is exact (`CompletionExact`), on cyclic graphs too. No kept prefix
+of a level extends another, so each stands for a different path. Once the
+paths found and the prefixes kept exceed 16 · W, completing as many
+prefixes as are needed gives 16 · W + 1 distinct paths, which proves the
+excess. Only a level of at most 16 · W prefixes is expanded, and there are at
+most as many levels as types.
+
+The item a refusal names comes from one more search, with only the
+invariants over their allowance left in the graph: from the root take at each
+type the first step on a shortest way to one of them.
+
+| Statement | What it says |
+| --- | --- |
+| `CarryGraphRepresents` | the graph is that of the types the root leads to, and it counts W as the rule does |
+| `CompletionExact` | a step is kept exactly where a carried path goes on through it, and its completion is a shortest one |
+| `PrunedListSame` | with every invariant left in, the pruned walk lists the carried set as INV-2's own walk does, in its order |
+| `CarryLimitDecides` | acceptance is the rule, and a refusal returns the rule's item and 16 · W + 1 distinct paths of its invariant |
+| `CarryWorkBounded` | building, deciding either way and listing each stay within a polynomial of the graph's types, steps and declarations |
+| `CarryLimitTotal` | a root carries at most 16 · E · D nonempty items, and a program at most that times its positions |
+| `ForkCarries` | the boxed fork of n levels has P = 2ⁿ and W = 3n |
+
+The bounds count a comparison of two types as one unit and are stated in the
+graph's size. Reading them in the size of the written program needs bounds on
+the number of positions, and on the steps and declared invariants of all type
+instances. `CarryLimitTotal` takes these three as named premises for #1094,
+as it does the finite list of instances.
 
 ## Repeated types on a path
 
@@ -96,5 +124,5 @@ INV-2 only at a repeated nominal type. In the draft the storage shapes are
 prelude `opaque struct` declarations, and [TYPE-2](../../../spec/next/kernel-spec.md)
 makes each struct declaration a nominal type. A type has a step below it
 only through such a declaration, so a type repeated on a path is nominal
-and the model states INV-2's rule. The compiler's walk differs: it gives
+(`RepeatedPartsAreNominal`) and the model states INV-2's rule. The compiler's walk differs: it gives
 arrays and windows no nominal identity, which adds prefixes and no items.
