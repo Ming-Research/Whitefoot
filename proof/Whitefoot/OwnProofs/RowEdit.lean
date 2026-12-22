@@ -18,6 +18,34 @@ namespace Kernel.RowEdit
 
 variable {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {s u : Store}
 
+/-- Walking an address depends only on the contents of its root.
+Binding a reference or removing a newer activation leaves every walk
+in an unchanged root intact. -/
+theorem route_eq (q : Place) (t : Ty) (ps : Path)
+    (same : ∀ p : Place, p.root = q.root → u.get? p = s.get? p) :
+    route tc u q t ps = route tc s q t ps := by
+  cases ps with
+  | nil => rfl
+  | cons i rest =>
+    simp only [RowEdit.route, same q rfl]
+    split
+    · rfl
+    · split
+      · split <;> try rfl
+        rename_i v _
+        cases h : partTy tc t v i with
+        | none => rfl
+        | some child =>
+          exact route_eq (q.below [i]) child rest (fun p hp => same p hp)
+      · cases rest with
+        | nil => rfl
+        | cons j tail =>
+          by_cases hi : (i == Layout.slots) = true
+          · simp only [hi, ite_true]
+            exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
+          · simp [hi]
+termination_by ps.length
+
 /-- A successfully typed prefix can be factored out of any longer route,
 including a route that fails after that prefix. -/
 theorem route_append {p : Path} {q : Place} {t a : Ty}
@@ -447,7 +475,7 @@ private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = 
           · simp [h]
 termination_by l => l.length
 
-private theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
     (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
     addressTy tc u rt q = addressTy tc s rt q := by
   unfold addressTy
@@ -455,7 +483,7 @@ private theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Opt
   funext t
   exact route_put put safe q.path ⟨q.root, []⟩ t (by cases q; rfl)
 
-private theorem storageAt_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+theorem storageAt_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
     (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
     storageAt tc u rt q = storageAt tc s rt q := by
   unfold storageAt
@@ -582,7 +610,7 @@ private theorem descriptor_apart {rt : Root → Option Ty} {a : Access}
     exact ov_below_apart q [] (j :: rest) [] (Ne.symm word)
 
 omit [DecidableEq Ty] in
-private theorem segment_before {q : Place} {t : Ty} {i : Sym} {y : Sel}
+theorem segment_before {q : Place} {t : Ty} {i : Sym} {y : Sel}
     (ok : formationStep tc val s (.one q) (.segment t i) = some y) :
     tc.segmented t = true ∧ ∃ v, s.get? q = some (.owned v) := by
   unfold formationStep at ok
@@ -639,6 +667,25 @@ private theorem observe_slot {rt : Root → Option Ty} {a : Access}
   · obtain ⟨j, rest, rfl⟩ := edit_below_storage base here classified wr eq hn
     have slot : SegmentSlotEdit x x' := .inr ⟨j, rest, z, ed⟩
     exact ⟨x, x', before, after, slot, slot.extent law ht (val i)⟩
+
+/-- Application of the slot observation to the inverse of a marked
+take. The restored store may use a different order of root bindings. -/
+theorem observed_restore {rt : Root → Option Ty} {d q : Place} {t e : Ty}
+    {step : StepR Ty} {y : Sel} {v : Held} {original : Store}
+    (law : LawfulCells tc) (base : storageAt tc s rt q = some t)
+    (typed : addressTy tc s rt d = some e) (safe : d.covers q = false)
+    (put : s.put d (some v) = some u) (same : ∀ p, u.get? p = original.get? p)
+    (ok : formationStep tc val s (.one q) step = some y) :
+    Observed s original q step := by
+  have h := observe_slot (a := {kind := .write, place := d}) (uses := fun _ _ => True)
+    (step := step) (u := u) law base trivial (.inr (.inr (.inl ⟨e, typed⟩)))
+    (fun _ => safe) (.inr ⟨_, put, fun h => nomatch h⟩) ok
+  obtain ⟨_, len, head, cap, seg⟩ := h
+  have word (i) : wordAt original q i = wordAt u q i := by simp only [wordAt, same]
+  refine ⟨(word _).trans len, (word _).trans head, (word _).trans cap, ?_⟩
+  intro a i ha
+  obtain ⟨x, x', get, get', edit, _⟩ := seg a i ha
+  exact ⟨x, x', get, (same q).symm.trans get', edit⟩
 
 /-! ## A walk from a resolved selection -/
 
@@ -896,6 +943,25 @@ private def Uses (tc : TypeCells Ty) (val : Valuation) (s : Store)
     (start : Option Sel) (ss : List (StepR Ty)) (q : Place) (a : StepR Ty) : Prop :=
   a.isSlot = true ∧ ∃ n, ss[n]? = some a ∧ rawFrom tc val s start (ss.take n) = some (.one q)
 
+/-- A projection from one place puts the selected targets strictly below
+it and keeps every captured range base at or below it. -/
+theorem projected_encloses {start : Option Sel} {ss : List (StepR Ty)} {w : RowSelection Ty}
+    {q : Place} {a : StepR Ty} {n : Nat}
+    (hd : .deref ∉ ss)
+    (hen : Joins.Encloses (ss.foldl (ovStep tc val s) start) w.targets w.held.base)
+    (held : w.held.targets = some w.targets)
+    (step : ss[n]? = some a)
+    (base : (ss.take n).foldl (ovStep tc val s) start = some (.one q)) :
+    (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
+    (∀ b ∈ w.held.base, q.covers b = true) := by
+  have after := encloses_at_prefix (s := s) (tc := tc) (val := val) (start := start)
+    (show ss = ss.take (n + 1) ++ ss.drop (n + 1) from (List.take_append_drop _ _).symm) hd hen
+  rw [take_step step, rawFrom, List.foldl_append] at after
+  change Joins.Encloses (ovStep tc val s ((ss.take n).foldl (ovStep tc val s) start) a)
+    w.targets w.held.base at after
+  rw [base, ov_step_some] at after
+  exact encloses_after_step (fun he => hd (he ▸ List.mem_of_getElem? step)) after held
+
 private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId} {w : RowSelection Ty}
     {strand origin : StrandId} {start : Option Sel} {ss : List (StepR Ty)}
     {uses : Place → StepR Ty → Prop}
@@ -914,15 +980,7 @@ private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId
       ((∃ p ∈ w.targets, q.covers p = true) ∨ ∃ b ∈ w.held.base, q.covers b = true) ∧
       SlotObserved tc val s u a q step := by
     obtain ⟨slot, n, hn, hq⟩ := use
-    have after := encloses_at_prefix
-      (s := s) (tc := tc) (val := val) (start := start)
-      (show ss = ss.take (n + 1) ++ ss.drop (n + 1) from (List.take_append_drop _ _).symm) hd hen
-    rw [take_step hn, rawFrom, List.foldl_append] at after
-    change Joins.Encloses (ovStep tc val s (rawFrom tc val s start (ss.take n)) step)
-      w.targets w.held.base at after
-    rw [hq, ov_step_some] at after
-    have hnd : step ≠ .deref := fun he => hd (he ▸ List.mem_of_getElem? hn)
-    obtain ⟨ht, hb⟩ := encloses_after_step hnd after held
+    obtain ⟨ht, hb⟩ := projected_encloses hd hen held hn hq
     have ⟨covers, safe⟩ := protected_ancestor keep ht hb held
     obtain ⟨t, ht⟩ := ov_baseTy_of_isSlot slot
     have bt : storageAt tc s rt q = some t := by
@@ -1196,7 +1254,7 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
             exact word rfl (by simpa [eq, hk] using hp)
 
 omit [DecidableEq Ty] in
-private theorem held_selection {w : RowSelection Ty} (held : w.held.targets = some w.targets) :
+theorem held_selection {w : RowSelection Ty} (held : w.held.targets = some w.targets) :
     ∃ x, w.held.sel? = some x ∧ x.places = w.targets ∧ x.base? = w.held.base := by
   cases h : w.held with
   | owned => simp [h, Held.targets] at held
@@ -1392,7 +1450,7 @@ theorem select_source [DecidableEq Ty] (st : AState Ty) (p : RPlace Ty) (v : Nat
       h.targets = (resolve st p).map (·.extend [.payload v i]) := by
   let put := fun (s : AState Ty) (b : String × Nat) =>
     let step := [.payload v b.2]
-    s.bindRef b.1 ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))
+    s.bindRef b.1 ((resolve st p).map (·.extend step)) { places := lengthSubjects st (p.extend step) }
   have untouched : ∀ (xs : List (String × Nat)) (s : AState Ty), h.name ∉ xs.map Prod.fst →
       h ∈ (xs.foldl put s).holders → h ∈ s.holders := by
     intro xs
@@ -1453,14 +1511,6 @@ theorem witness_resolved {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty}
   have facts := (prefix_good hp).holders.paths h hm l hl
   exact ⟨fun he => facts.known _ he rfl, facts.suffix⟩
 
-theorem selected_resolved {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent}
-    (hm : h ∈ d.output.holders) (hs : RowSelected d h s es w) : .deref ∉ w.loc.known.steps := by
-  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
-  have ho := d.out
-  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at ho
-  exact fun he => ((pass.outGood hj ho).holders.paths h hm w.loc hs.member).known _ he rfl
-
 theorem selected_known {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent}
     (hs : RowSelected d h s es w) :
     w.Known d.R.tc (d.R.val d.m d.f) d.f.act s (d.R.rootTy d.st.frames s) d.b h :=
@@ -1468,12 +1518,19 @@ theorem selected_known {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent
 
 end
 
-/-- The proved walk discharges the access proof's premise. The row
-induction uses the resulting access theorem and the binding theorem. -/
+/-- The row induction combines the binding theorem with the two access theorems. -/
 theorem compose (induct : RowSharingInduction) (distinct : FramesDistinct)
     (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
-    (binding : RowBindingShares) (access : RowEditWalk → RowEditShares) :
+    (binding : RowBindingShares) (access : RowEditShares) (pops : RowPopShares) :
     RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
-  (induct distinct compare prefixes binding (access rowEditWalk)).2
+  (induct distinct compare prefixes binding access pops).2
+
+/-- Calls also use the first conclusion, before the argument accesses
+and at the end of the row. -/
+theorem boundaries (induct : RowSharingInduction) (distinct : FramesDistinct)
+    (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
+    (binding : RowBindingShares) (access : RowEditShares) (pops : RowPopShares) :
+    RowBoundaryWitnesses :=
+  (induct distinct compare prefixes binding access pops).1
 
 end Kernel.RowEdit

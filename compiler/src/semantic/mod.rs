@@ -6,7 +6,9 @@
 //! capability, never as a source-language rejection.
 
 mod analysis_form;
+mod cell_content;
 mod check;
+mod constant_conversion;
 mod entailment;
 mod entry;
 mod goal;
@@ -51,6 +53,11 @@ pub(crate) use entry::{EntryRejection, EntryRequest};
 /// that take it to the run phase.
 pub(crate) use analysis_form::ProgramAnalysis;
 
+/// What the analysis phase's build reads beside its function, which a
+/// compiler test that visits each built function receives.
+#[cfg(test)]
+pub(crate) use analysis_form::AnalysisInputs;
+
 /// The permission table the overlap lowering reads. It is the same table the
 /// ledger renders; nothing derives a second judgment from it.
 pub(crate) use permission::FunctionPermissions;
@@ -63,18 +70,17 @@ pub(crate) use loop_permission::{
 };
 
 pub(crate) use model::{
-    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation,
-    CheckedBufferRoot, CheckedConst, CheckedContainerRoot, CheckedConversionMode, CheckedDrop,
-    CheckedEffectStep, CheckedElement, CheckedEnumType, CheckedExpression, CheckedFloatOperation,
-    CheckedFunction, CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm,
-    CheckedMatchSelection, CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind,
-    CheckedNumericType, CheckedOwnedTakeCleanup, CheckedParameter, CheckedPlaceStep,
-    CheckedProgramData, CheckedProjectedDrop, CheckedRangeElementPlace, CheckedRangeRoot,
-    CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex, CheckedSegmentSelect,
-    CheckedSegmentSource, CheckedSetTarget, CheckedShared, CheckedStatement, CheckedTarget,
-    CheckedTargetDomainObligation, CheckedTargetKind, CheckedType, CheckedValue,
-    CheckedWritablePlace, FunctionId, FunctionMentions, MeasureCell, MeasuredKind, NominalId,
-    PropagationContext, WindowShape,
+    BindingId, CheckedArrayRoot, CheckedBodyDisposition, CheckedBooleanOperation, CheckedConst,
+    CheckedContainerRoot, CheckedConversionMode, CheckedEffectStep, CheckedElement,
+    CheckedEnumType, CheckedExpression, CheckedFloatOperation, CheckedFunction,
+    CheckedIntegerOperation, CheckedLoopId, CheckedMatchArm, CheckedMatchSelection,
+    CheckedMatchType, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedOwnedTakeCleanup,
+    CheckedParameter, CheckedPlaceStep, CheckedProgramData, CheckedProjectedDrop,
+    CheckedRangeElementPlace, CheckedRangeSource, CheckedReleaseClass, CheckedSegmentIndex,
+    CheckedSegmentSelect, CheckedSegmentSource, CheckedSetTarget, CheckedShared,
+    CheckedStatement, CheckedTarget, CheckedTargetDomainObligation, CheckedTargetKind,
+    CheckedType, CheckedValue, FunctionId, FunctionMentions, MeasureCell, MeasuredKind,
+    NominalId, WindowShape,
 };
 
 /// Numbered rule owning one post-resolution semantic rejection.
@@ -657,6 +663,9 @@ pub enum DerivedDisposition {
     /// A family of the problem has more instances than the derivation's
     /// ceiling.
     OverInstances,
+    /// The rejected form adds no fact the state does not already give
+    /// [DER-3], and the repair deletes it.
+    Redundant,
 }
 
 /// The deterministic [FN-8] ordinary-call rejection payload.
@@ -1328,12 +1337,14 @@ pub enum SemanticIssueKind {
         mechanical_fix: String,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
-    /// range formation's conjunct [REF-4] the new checker does not derive,
-    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// range formation's conjunct [REF-4] the new checker does not derive, or
+    /// a local invariant's certificate it rejects [PRF-1, PRF-2], cited only under the draft's rules [`crate::RuleSet::Draft`].
     UnprovedObligation {
-        /// The obligation, spelled.
+        /// The obligation, spelled; a certificate's payload [PRF-1, PRF-2].
         obligation: String,
-        disposition: DerivedDisposition,
+        /// What the derivation found; none where a certificate fails a
+        /// condition that derives nothing, such as its count of steps.
+        disposition: Option<DerivedDisposition>,
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },

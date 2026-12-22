@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use super::*;
 use crate::semantic::model::expression_children;
 use crate::semantic::{CheckedContainerRoot, CheckedSetTarget};
-use crate::{IrTerminator, OverlapLowering};
 
 fn contains_call(expression: &CheckedExpression) -> bool {
     matches!(expression, CheckedExpression::UserCall { .. })
@@ -216,57 +215,4 @@ pub(in crate::lowering) fn callback_captures<'program, S: WakeScope<'program> + 
         program: std::marker::PhantomData,
     };
     (audit.expression(expression, true) && audit.reads_target).then_some(audit.captures)
-}
-
-impl IrBuilder<'_> {
-    pub(super) fn wake_callback(
-        &mut self,
-        expression: &CheckedExpression,
-        binding: BindingId,
-        state: IrValueId,
-        targets: &[BindingId],
-    ) -> Result<Option<IrWakeTest>, LoweringFailure> {
-        let Some(captures) = callback_captures(self, expression, binding, targets) else {
-            return Ok(None);
-        };
-        let mut callback = Self::new(
-            self.context(),
-            IrType::Bool,
-            HashSet::new(),
-            None,
-            OverlapLowering::Off,
-            self.function_name,
-        )?;
-        let parameter = callback.new_parameter(self.value_type(state)?)?;
-        callback.bindings.insert(binding, parameter);
-        let mut values = vec![state];
-        for (binding, ty) in captures {
-            let stored = *self
-                .bindings
-                .get(&binding)
-                .ok_or(LoweringFailure::InvalidCheckedProgram)?;
-            let value = if self.addressed_bindings.contains(&binding) {
-                self.load_storage_value(stored)?
-            } else {
-                stored
-            };
-            values.push(value);
-            let parameter = callback.new_parameter(ty)?;
-            callback.bindings.insert(binding, parameter);
-        }
-        let result = callback.expression(expression)?;
-        callback.terminate(IrTerminator::Return {
-            value: result,
-            drops: Vec::new(),
-        })?;
-        let (ordinal, name) = self.synthesis.borrow_mut().reserve(self.function_name)?;
-        let function = callback.finish(format!("_wake_guard_{name}"), Vec::new(), None)?;
-        self.synthesis.borrow_mut().file(ordinal, function)?;
-        Ok(Some(IrWakeTest {
-            values,
-            atoms: Vec::new(),
-            program: Vec::new(),
-            callback: Some(ordinal),
-        }))
-    }
 }

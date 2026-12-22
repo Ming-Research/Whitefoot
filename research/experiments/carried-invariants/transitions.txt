@@ -1,0 +1,88 @@
+boundary-0-minimal groups=['0'] minK=(1, 1, 1) bytes=263 sha256=7f9db3e3469d840cf6850ab34a01b6a8dbe5d26e3c5516eacf9ce40c74385f0c
+boundary-0-minimal need prefixes=4 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0-whole groups=['0'] minK=(1, 1, 1) bytes=437 sha256=f61c7b291f241ee5180649f89147d2d07004f6f4ab0c141358992f2a2dac7ba3
+boundary-0-whole need prefixes=4 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0-whole good prefixes=8 answers=['proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 1, literals: 4 } }
+boundary-0-whole last_bad prefixes=8 answers=['refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 3, literals: 9 } }
+boundary-00-minimal groups=['00'] minK=(2, 2, 2) bytes=276 sha256=5fed6358eb8551d7eda49a3766c33ad85842af49f56e8da835baec8e799c42b8
+boundary-00-minimal need prefixes=6 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-00-whole groups=['00'] minK=(2, 2, 2) bytes=450 sha256=f060afa8bda8986354471cd789dafd0c214f0cbcba110deca3a64d1de6415286
+boundary-00-whole need prefixes=6 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-00-whole good prefixes=12 answers=['proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 2, literals: 8 } }
+boundary-00-whole last_bad prefixes=12 answers=['proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 19 } }
+boundary-01-minimal groups=['01'] minK=(2, 1, 1) bytes=347 sha256=c79482746d62caa421e4288415b03a0d4a322e161784328a28a92973f9bbbbbb
+boundary-01-minimal need prefixes=6 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-01-whole groups=['01'] minK=(2, 1, 1) bytes=521 sha256=f7b5e54cb4d982e0fefc9730539b2b60e5757811e880f74924afc7233025c207
+boundary-01-whole need prefixes=6 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-01-whole good prefixes=12 answers=['proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 2, literals: 8 } }
+boundary-01-whole last_bad prefixes=12 answers=['proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 19 } }
+boundary-012-minimal groups=['012'] minK=(3, 1, 1) bytes=431 sha256=c3d8e5ab5e5b56e52f8751c18bb48ee63429de72348422ab265875cc9214f571
+boundary-012-minimal need prefixes=8 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-012-whole groups=['012'] minK=(3, 1, 1) bytes=605 sha256=58f8c86f8ba2985c41ba6171ccaad79da0da882a0400253393719c2240bd27df
+boundary-012-whole need prefixes=8 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-012-whole good prefixes=16 answers=['proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 3, literals: 12 } }
+boundary-012-whole last_bad prefixes=16 answers=['proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 5, literals: 29 } }
+boundary-012-split groups=['01', '2'] minK=(2, 1, 1) bytes=679 sha256=b67ed756c396f7c7bfd36d4233f3be1d25ea4bdafa73f6bbcf783116c809550e
+boundary-012-split need prefixes=9 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-012-split good prefixes=18 answers=['proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 3, literals: 12 } }
+boundary-012-split last_bad prefixes=18 answers=['proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 5, literals: 29 } }
+boundary-000-minimal groups=['000'] minK=(3, 3, 3) bytes=289 sha256=604a2d8428b7a4313bc5a06806e12ee2084f21c0feb01917c2b6f5a22a29e274
+boundary-000-minimal need prefixes=8 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-000-whole groups=['000'] minK=(3, 3, 3) bytes=463 sha256=8d18392654915026048586ba24735478edccf0bc1ab95026665b9d60a4e3f0f2
+boundary-000-whole need prefixes=8 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-000-whole good prefixes=16 answers=['proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 3, literals: 12 } }
+boundary-000-whole last_bad prefixes=16 answers=['proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 5, literals: 29 } }
+boundary-000-split groups=['00', '0'] minK=(2, 2, 2) bytes=537 sha256=0ab166093b78f4af1c48352d6fa83f9a09259adaf9218eb67d789bc7653fa3b8
+boundary-000-split need prefixes=9 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-000-split good prefixes=18 answers=['proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 3, literals: 12 } }
+boundary-000-split last_bad prefixes=18 answers=['proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 5, literals: 29 } }
+boundary-000-extra-minimal groups=['000'] minK=(3, 3, 3) bytes=360 sha256=e782cee9d7e5a46f0b8f6d77ac8f148a1d66cd2615061703959e21099d22dc8d
+boundary-000-extra-minimal need prefixes=8 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-000-extra-whole groups=['000'] minK=(3, 3, 3) bytes=534 sha256=bd2224d23736ae7f40640293e65c0f5a81d74efb7552623d1ddd05cd74761e03
+boundary-000-extra-whole need prefixes=8 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-000-extra-whole good prefixes=16 answers=['proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 3, literals: 12 } }
+boundary-000-extra-whole last_bad prefixes=16 answers=['proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 5, literals: 29 } }
+boundary-000-extra-split groups=['00', '0'] minK=(2, 2, 2) bytes=608 sha256=156ad0be17a72c0159638cb4434b40db92e004fedd37d828a827ab918f77899c
+boundary-000-extra-split need prefixes=9 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-000-extra-split good prefixes=18 answers=['proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 3, literals: 12 } }
+boundary-000-extra-split last_bad prefixes=18 answers=['proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 5, literals: 29 } }
+boundary-0001-minimal groups=['0001'] minK=(4, 3, 2) bytes=373 sha256=5b76cf7dbbce176e2d57cc23816b61a157250f330e2aca040480b31a1f1da34e
+boundary-0001-minimal need prefixes=10 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0001-whole groups=['0001'] minK=(4, 3, 2) bytes=547 sha256=8f052a1a6b25d6c1b7d82baf17ae7f0094ede457672493f315bc0977d096cb93
+boundary-0001-whole need prefixes=10 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0001-whole good prefixes=20 answers=['proved', 'proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+boundary-0001-whole last_bad prefixes=20 answers=['proved', 'proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 6, literals: 39 } }
+boundary-0001-split groups=['00', '01'] minK=(2, 2, 2) bytes=621 sha256=26b30826690aab641372a8eba503936b4946cf7797f33e8776c0d20e8f3f3699
+boundary-0001-split need prefixes=11 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0001-split good prefixes=22 answers=['proved', 'proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+boundary-0001-split last_bad prefixes=22 answers=['proved', 'proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 6, literals: 39 } }
+boundary-0100-minimal groups=['0100'] minK=(4, 3, 2) bytes=373 sha256=e4c91edc9d87241aa2ae144bb86a7640bee1742d6e73768e5944659ee5f6b00b
+boundary-0100-minimal need prefixes=10 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0100-whole groups=['0100'] minK=(4, 3, 2) bytes=547 sha256=c57acf6019b9b08ef93d83dedd22283a72edaf134c6d2fe1f7b34d130cae3536
+boundary-0100-whole need prefixes=10 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0100-whole good prefixes=20 answers=['proved', 'proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+boundary-0100-whole last_bad prefixes=20 answers=['proved', 'proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 6, literals: 39 } }
+boundary-0100-split groups=['01', '00'] minK=(2, 2, 2) bytes=621 sha256=049d2b21b40ef007a9465acda947a7a8d948694dc226826866ca6a5f61b01327
+boundary-0100-split need prefixes=11 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0100-split good prefixes=22 answers=['proved', 'proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+boundary-0100-split last_bad prefixes=22 answers=['proved', 'proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 6, literals: 39 } }
+boundary-0011-minimal groups=['0011'] minK=(4, 2, 2) bytes=373 sha256=ed93505311e8bbc0cff788a2c9fed60951ea64c3658fe4921099a259edd6fa28
+boundary-0011-minimal need prefixes=10 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0011-whole groups=['0011'] minK=(4, 2, 2) bytes=547 sha256=396e8964d6cc63828b3415f156b28b9801473d70ab91364501a900790cd14564
+boundary-0011-whole need prefixes=10 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0011-whole good prefixes=20 answers=['proved', 'proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+boundary-0011-whole last_bad prefixes=20 answers=['proved', 'proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 6, literals: 39 } }
+boundary-0011-split groups=['00', '11'] minK=(2, 2, 2) bytes=621 sha256=8c1e5ba843afb99965f762862ff738e355c59ddf32f8ee22966b18528f5af2bb
+boundary-0011-split need prefixes=11 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-0011-split good prefixes=22 answers=['proved', 'proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 4, literals: 16 } }
+boundary-0011-split last_bad prefixes=22 answers=['proved', 'proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 6, literals: 39 } }
+boundary-00001-minimal groups=['00001'] minK=(5, 4, 3) bytes=386 sha256=e829e0f9029fd298ae0f38482a85a12779bcf4c9fae3439a8f5da5740a3d24b8
+boundary-00001-minimal need prefixes=12 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-00001-whole groups=['00001'] minK=(5, 4, 3) bytes=560 sha256=1f4193ce9e82c912c3fbbf06bf92b52004896f206bd15c2d80c8aac37b50053c
+boundary-00001-whole need prefixes=12 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-00001-whole good prefixes=24 answers=['proved', 'proved', 'proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 5, theory: TheoryWork { calls: 5, literals: 20 } }
+boundary-00001-whole last_bad prefixes=24 answers=['proved', 'proved', 'proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 7, literals: 49 } }
+boundary-00001-split groups=['00', '00', '1'] minK=(2, 2, 2) bytes=708 sha256=f385195b75978c2b9f6e388939850b17cd08b96493a095d22d7a9a6aacdac2af
+boundary-00001-split need prefixes=14 answers=[] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 0, theory: TheoryWork { calls: 0, literals: 0 } }
+boundary-00001-split good prefixes=28 answers=['proved', 'proved', 'proved', 'proved', 'proved'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 5, theory: TheoryWork { calls: 5, literals: 20 } }
+boundary-00001-split last_bad prefixes=28 answers=['proved', 'proved', 'proved', 'proved', 'refuted'] Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 4, theory: TheoryWork { calls: 7, literals: 49 } }

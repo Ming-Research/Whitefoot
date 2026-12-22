@@ -1,0 +1,87 @@
+struct Leaf {
+  v: u64;
+  invariant small(leaf): leaf.v <= 9_u64;
+}
+
+struct Mark {
+  v: u64;
+  invariant few(mark): mark.v <= 3_u64;
+}
+
+struct Duo<A: drop, B: drop> {
+  a: A;
+  b: B;
+}
+
+struct Node {
+  v: u64;
+  kids: Slots<Box<Node>, 2>;
+  invariant capped(node): node.v <= 7_u64;
+}
+
+struct CycleLink {
+  v: u64;
+  around: Option<Box<Hub>>;
+  invariant ring(r): r.v <= 5_u64;
+}
+
+struct Hub {
+  back: Box<CycleLink>;
+}
+
+struct Top {
+  ring: CycleLink;
+  hub: Hub;
+}
+
+struct Strip {
+  cells: Array<u64, 4>;
+  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;
+}
+
+struct Cube {
+  cube: Array<Array<Array<Leaf, 2>, 2>, 2>;
+  grid: Array<Array<Strip, 2>, 2>;
+  row: Array<Strip, 2>;
+}
+
+fn same(duo: &Duo<Leaf, Leaf>) -> r: unit pure {
+  return unit;
+}
+
+fn distinct_duo(duo: &Duo<Leaf, Mark>) -> r: unit pure {
+  return unit;
+}
+
+fn nodes(row: &Slots<Box<Node>, 2>) -> r: unit pure {
+  return unit;
+}
+
+fn top(top: &Top) -> r: unit pure {
+  return unit;
+}
+
+fn cube(cube: &Cube) -> r: unit pure {
+  return unit;
+}
+
+fn make(v: u64) -> made: Leaf pure contract {
+  requires v <= 9_u64;
+} {
+  let made = Leaf(v: v);
+  return made;
+}
+
+fn pair(v: u64) -> r: unit pure contract {
+  requires v <= 3_u64;
+} {
+  let a = make(v: v);
+  let b = make(v: v);
+  let duo = Duo<Leaf, Leaf>(a: a, b: b);
+  same(duo: &duo);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

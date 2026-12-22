@@ -130,12 +130,12 @@ impl Walker<'_> {
             }
             let (step, projected) = match (projection, selected_type) {
                 (GoalProjection::Deref, CheckedType::Nominal(nominal)) => {
-                    let CheckedNominalKind::Box { referent, .. } =
+                    let CheckedNominalKind::Box { content, .. } =
                         self.nominals.get(nominal.0 as usize)?.kind
                     else {
                         return None;
                     };
-                    (Step::BoxContent, referent)
+                    (Step::BoxContent, content.read())
                 }
                 (GoalProjection::Field(field), CheckedType::Nominal(nominal)) => {
                     let CheckedNominalKind::Struct { fields } =

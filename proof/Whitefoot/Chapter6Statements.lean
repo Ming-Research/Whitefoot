@@ -91,14 +91,28 @@ def LayoutCyclesBelow : Prop :=
     let inv := Inventory.ofProgram pr l3 p
     L3.Declarations inv →
     (∀ m ∈ p.unitModules, type6Inventory pr l3 p m = []) →
-    let faults := fun m => layoutCycleFaults inv m ((moduleDecls p m).map Prod.snd)
     (∀ m file d, (m, file, d) ∈ p.nominals → ∀ decl, inv.find? (.program m d.name) = some decl →
       let t := ownInstance (.program m d.name) decl
-      L3.CyclicBelow inv t → ∃ owner ∈ p.unitModules, ∃ r ∈ faults owner,
-        L3.CycleReport pr l3 p unit owner t r) ∧
-    ∀ owner ∈ p.unitModules, ∀ r ∈ faults owner,
-      ∃ m file d decl, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
+      L3.CyclicBelow inv t → L3.ReportedBelow pr l3 p unit m t ∨
+        (¬ L3.Regular inv ∧ ∃ b, L3.LayoutSearch.search inv .belowRoot t = .blocked b ∧
+          L3.LayoutObstruction inv t b)) ∧
+    ∀ m ∈ p.unitModules, ∀ r ∈ layoutCycleFaults pr l3 p inv p.nominals p.unitOrdinal m,
+      ∃ file d decl owner, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
         L3.CycleReport pr l3 p unit owner (ownInstance (.program m d.name) decl) r
+
+/-- On a regular inventory a reachable layout cycle always yields a report
+in the checking module, even when its site belongs to a dependency. -/
+theorem layoutReportOfRegular (below : LayoutCyclesBelow)
+    (pr : Modules.Params) (l3 : L3Params) (p : Program) (unit : Modules.BoundUnit)
+    (bound : Modules.boundUnit p = .ok unit) (fn6 : L3.PassesFN6 pr l3 p)
+    (regular : L3.Regular (Inventory.ofProgram pr l3 p))
+    (clean : ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [])
+    (m : ModId) (file : FileId) (d : DeclView) (hn : (m, file, d) ∈ p.nominals)
+    (decl : Decl) (get : (Inventory.ofProgram pr l3 p).find? (.program m d.name) = some decl)
+    (cyc : L3.CyclicBelow (Inventory.ofProgram pr l3 p) (ownInstance (.program m d.name) decl)) :
+    L3.ReportedBelow pr l3 p unit m (ownInstance (.program m d.name) decl) :=
+  ((below pr l3 p unit bound fn6 regular.1 clean).1 m file d hn decl get cyc).resolve_right
+    (fun blocked => blocked.1 regular)
 
 /-- TYPE-2 and OP-9 give a ceiling for a concrete storage demand when
 neither the demand nor a type it expands lies on a layout cycle. -/
@@ -194,15 +208,16 @@ def PartTypesFromFields : Prop :=
 instance, including rejected instances. With no entries L13 checks only
 the unit's own modules and asks for no closure. With the external results
 that give the typed view, completed walks of a program that passes module
-checks give coverage at every fuel. With L3's rows, some fuel ends them all.
-An accepting check read only walks that ended. This last implication needs
-no evidence that the input records came from syntax. -/
+checks give coverage at every fuel. With L3's rows and well-typed external
+interfaces, some fuel ends them all. An accepting check read only walks
+that ended. This last implication needs no evidence that the input records
+came from syntax. -/
 def AcceptedClosureEnds : Prop :=
   ∃ visit : L3.NominalVisits,
     (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
     ∀ pr l3 sel supplied p,
       (∀ u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p →
-        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.RowsInDomain pr l3 →
           ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
             Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true) ∧
         ∀ fuel, L3.EntryCoverage visit pr fuel l3 supplied p u) ∧

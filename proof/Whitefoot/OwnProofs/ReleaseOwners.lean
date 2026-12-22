@@ -21,38 +21,50 @@ variable {Ty : Type}
 private def Under (x : String) (l : Loc Ty) : Prop :=
   ∃ ss, l = .path ⟨.binding x, ss⟩ ∧ StepR.deref ∉ ss
 
-private def Complete (rs : List (Loc Ty × Ty)) : Prop :=
-  ∀ l t, (l, t) ∈ rs → ∃ x, Under x l ∧ ∃ u, (bindingLoc x, u) ∈ rs
+/-! A part must still have the release of its owner ahead of it when
+it is processed. The property of the name is independent of which
+part is next. -/
+def Ordered (ok : String → Prop) (rs : List (Loc Ty × Ty)) : Prop :=
+  ∀ i l t, (l, t) ∈ rs.drop i →
+    ∃ x, ok x ∧ Under x l ∧ ∃ u, (bindingLoc x, u) ∈ rs.drop i
 
-private theorem empty : Complete ([] : List (Loc Ty × Ty)) := by
-  simp [Complete]
+variable {ok : String → Prop}
 
-private theorem whole (x : String) (t : Ty) : Complete [(bindingLoc x, t)] := by
-  intro l u h
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp h)
-  exact ⟨x, ⟨[], rfl, by simp⟩, _, List.mem_singleton_self _⟩
+theorem Ordered.empty : Ordered (Ty := Ty) ok [] := by simp [Ordered]
 
-private theorem append {rs ss : List (Loc Ty × Ty)} (h : Complete rs) (g : Complete ss) :
-    Complete (rs ++ ss) := by
-  intro l t ht
-  rcases List.mem_append.mp ht with h₁ | h₂
-  · obtain ⟨x, hx, u, hu⟩ := h _ _ h₁
-    exact ⟨x, hx, u, List.mem_append.mpr (.inl hu)⟩
-  · obtain ⟨x, hx, u, hu⟩ := g _ _ h₂
-    exact ⟨x, hx, u, List.mem_append.mpr (.inr hu)⟩
+private theorem whole (x : String) (t : Ty) (hx : ok x) : Ordered ok [(bindingLoc x, t)] := by
+  intro i l u h
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp (List.mem_of_mem_drop h))
+  exact ⟨x, hx, ⟨[], rfl, by simp⟩, _, h⟩
+
+theorem Ordered.append {rs ss : List (Loc Ty × Ty)} (h : Ordered ok rs) (g : Ordered ok ss) :
+    Ordered ok (rs ++ ss) := by
+  intro i l t ht
+  rcases Nat.le_total i rs.length with le | ge
+  · rw [List.drop_append_of_le_length le] at ht ⊢
+    rcases List.mem_append.mp ht with h₁ | h₂
+    · obtain ⟨x, hx, hu, u, hm⟩ := h i _ _ h₁
+      exact ⟨x, hx, hu, u, List.mem_append_left _ hm⟩
+    · obtain ⟨x, hx, hu, u, hm⟩ := g 0 _ _ h₂
+      exact ⟨x, hx, hu, u, List.mem_append_right _ hm⟩
+  · obtain ⟨n, rfl⟩ := Nat.exists_eq_add_of_le ge
+    rw [← List.drop_drop, List.drop_append_length] at ht ⊢
+    exact g n l t ht
 
 private theorem flat {α : Type} (xs : List α) (f : α → List (Loc Ty × Ty))
-    (h : ∀ x, Complete (f x)) : Complete (xs.flatMap f) := by
+    (h : ∀ x ∈ xs, Ordered ok (f x)) : Ordered ok (xs.flatMap f) := by
   induction xs with
-  | nil => exact empty
-  | cons x xs ih => exact append (h x) ih
+  | nil => exact .empty
+  | cons x xs ih =>
+    exact (h x List.mem_cons_self).append (ih fun y hy => h y (List.mem_cons_of_mem _ hy))
 
 private theorem bindings {α : Type} (xs : List α) (f : α → Option (Loc Ty × Ty))
-    (h : ∀ i l t, f i = some (l, t) → ∃ x, l = bindingLoc x) : Complete (xs.filterMap f) := by
-  intro l t hm
-  obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hm
-  obtain ⟨x, rfl⟩ := h i l t hi
-  exact ⟨x, ⟨[], rfl, by simp⟩, t, hm⟩
+    (h : ∀ i l t, f i = some (l, t) → ∃ x, ok x ∧ l = bindingLoc x) :
+    Ordered ok (xs.filterMap f) := by
+  intro j l t hm
+  obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp (List.mem_of_mem_drop hm)
+  obtain ⟨x, hx, rfl⟩ := h i l t hi
+  exact ⟨x, hx, ⟨[], rfl, by simp⟩, t, hm⟩
 
 variable [DecidableEq Ty]
 
@@ -81,7 +93,9 @@ private theorem sibling_paths (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List 
       obtain ⟨u, _, rfl⟩ := Option.map_eq_some_iff.mp hk
       exact ⟨_, rfl, by simp [hp]⟩
 
-private theorem siblings (c : Ctx Ty) (p : RPlace Ty) : Complete (siblingReleases c p) := by
+private theorem siblings (c : Ctx Ty) (p : RPlace Ty)
+    (allow : ∀ x, ownRoot c p = some x → p.steps.isEmpty ≠ true → ok x) :
+    Ordered ok (siblingReleases c p) := by
   unfold siblingReleases
   split
   · rename_i x _ hx _
@@ -92,56 +106,99 @@ private theorem siblings (c : Ctx Ty) (p : RPlace Ty) : Complete (siblingRelease
       rename_i h
       simpa using (Bool.and_eq_true_iff.mp h).2
     split
-    · exact empty
+    · exact .empty
+    rename_i nonempty
     split
     · rename_i t _ _
-      intro l u h
-      refine ⟨x, ?_, t, List.mem_append.mpr (.inr (List.mem_singleton_self _))⟩
+      intro i l u h
+      let parts := siblingReleases.go c x t [] p.steps
+      have le : i ≤ parts.length := by
+        apply Nat.le_of_not_gt
+        intro gt
+        have hn : (parts ++ [(bindingLoc x, t)]).length ≤ i := by rw [List.length_append, List.length_singleton]; omega
+        rw [List.drop_eq_nil_of_le hn] at h
+        contradiction
+      rw [List.drop_append_of_le_length le] at h ⊢
+      refine ⟨x, allow x hx nonempty, ?_, t, List.mem_append_right _ (List.mem_singleton_self _)⟩
       rcases List.mem_append.mp h with h | h
-      · exact sibling_paths c x t [] p.steps (by simp) hd _ h
+      · exact sibling_paths c x t [] p.steps (by simp) hd _ (List.mem_of_mem_drop h)
       · obtain ⟨rfl, _⟩ := Prod.mk.inj (List.mem_singleton.mp h)
         exact ⟨[], rfl, by simp⟩
-    · exact empty
-  · exact empty
+    · exact .empty
+  · exact .empty
 
-private theorem leaf (c : Ctx Ty) (l : Leaf Ty) : Complete (leafSiblings c l) := by
-  cases l with
-  | lit => exact empty
-  | use p sp => cases sp <;> first | exact empty | exact siblings c p
+theorem ordered_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
+    (move : ∀ p, Leaf.use p .move ∈ e.operands → ∀ x, ownRoot c p = some x →
+      p.steps.isEmpty ≠ true → ok x)
+    (old : ok (tempName "old" k)) (covered : ∀ i, ok (coverName k i)) :
+    Ordered ok (evTempReleases c a k e) := by
+  have leaf : ∀ l ∈ e.operands, Ordered ok (leafSiblings c l) := by
+    intro l hl
+    cases l with
+    | lit => exact .empty
+    | use p sp =>
+      cases sp with
+      | bare => exact .empty
+      | move => exact siblings c p (move p hl)
+  have args (xs : List (Arg Ty)) (eq : e.operands = ownOperands xs) :
+      Ordered ok (xs.flatMap fun
+        | .own l => leafSiblings c l
+        | .ref _ => []) := by
+    apply flat
+    intro arg hm
+    cases arg with
+    | own l => exact leaf l (by rw [eq]; exact List.mem_filterMap.mpr ⟨.own l, hm, rfl⟩)
+    | ref => exact .empty
+  cases e with
+  | init | share | start => exact flat _ _ leaf
+  | call _ xs _ _ _ | update _ _ xs _ => exact args xs rfl
+  | ret src _ => cases src <;> first | exact .empty | exact flat _ _ leaf
+  | assign p s =>
+    simp only [evTempReleases]
+    split
+    · exact (flat s.leaves (leafSiblings c) leaf).append (whole _ _ old)
+    · exact flat _ _ leaf
+  | select l _ _ _ | destructure l _ _ =>
+    simp only [evTempReleases]
+    apply (leaf l List.mem_cons_self).append
+    split
+    · apply bindings
+      intro i l t h
+      obtain ⟨_, _, he⟩ := Option.map_eq_some_iff.mp h
+      exact ⟨_, covered i, (Prod.mk.inj he).1.symm⟩
+    · exact .empty
+  | _ => exact .empty
 
-private theorem event_releases (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) :
-    Complete (evTempReleases c a k e) := by
-  cases e <;> simp only [evTempReleases] <;> try exact empty
-  all_goals try exact flat _ _ (leaf c)
-  all_goals try exact flat _ _ (fun arg => by cases arg <;> first | exact empty | exact leaf c _)
-  all_goals
-    first
-    | split
-      · exact append (flat _ _ (leaf c)) (whole _ _)
-      · exact flat _ _ (leaf c)
-    | apply append (leaf c _)
-      split
-      · apply bindings
-        intro i l t h
-        obtain ⟨_, _, he⟩ := Option.map_eq_some_iff.mp h
-        exact ⟨_, (Prod.mk.inj he).1.symm⟩
-      · exact empty
+omit [DecidableEq Ty] in
+theorem ordered_edge (b : Body Ty) (a : AState Ty) (scopes : List (List String))
+    (exit : ∀ x ∈ scopes.flatten, b.isOwn x = true → ok x) :
+    Ordered ok ((edgeReleases b a scopes).map fun (x, t) => (bindingLoc x, t)) := by
+  intro i l t h
+  obtain ⟨⟨x, u⟩, hx, he⟩ := List.mem_map.mp (List.mem_of_mem_drop h)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+  refine ⟨x, ?_, ⟨[], rfl, by simp⟩, u, h⟩
+  obtain ⟨sc, hs, hm⟩ := List.mem_flatMap.mp hx
+  obtain ⟨y, hy, hd⟩ := List.mem_filterMap.mp hm
+  split at hd <;> try contradiction
+  rename_i ty decl
+  split at hd <;> try contradiction
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj hd)
+  exact exit _ (List.mem_flatten.mpr ⟨sc, hs, List.mem_reverse.mp hy⟩) (by simp [Body.isOwn, decl])
+
+private abbrev Complete (rs : List (Loc Ty × Ty)) := Ordered (fun _ => True) rs
 
 private theorem node_complete (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List (Ev Ty)) :
     Complete (nodeReleasesFrom c k a es).1 := by
   induction es generalizing k a with
-  | nil => exact empty
+  | nil => exact Ordered.empty
   | cons e es ih =>
+    have both := (ordered_event (ok := fun _ => True) c a k e (by intros; trivial) trivial
+      (fun _ => trivial)).append (ih (k + 1) (evStep c a e).1)
     cases es with
-    | cons e' es =>
-      have h := append (event_releases c a k e) (ih (k + 1) (evStep c a e).1)
-      cases e <;> simp only [nodeReleasesFrom] <;> exact h
+    | cons f es => cases e <;> simp only [nodeReleasesFrom] <;> exact both
     | nil =>
-      cases e <;> simp only [nodeReleasesFrom] <;> try exact append (event_releases _ _ _ _) empty
-      intro l t h
-      obtain ⟨⟨x, u⟩, hx, he⟩ := List.mem_map.mp h
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-      exact ⟨x, ⟨[], rfl, by simp⟩, u, List.mem_map.mpr ⟨(x, u), hx, rfl⟩⟩
+      cases e <;> simp only [nodeReleasesFrom] <;> try exact both
+      exact ordered_edge c.body a _ (by intros; trivial)
 
 private abbrev Releases := List (Place × (Owned → List ObjId))
 
@@ -178,20 +235,39 @@ private theorem matched (h : releasesMatch tc val store act ls rs = true) :
         obtain ⟨p, hm', hc⟩ := backward _ _ hm
         exact ⟨p, List.mem_cons_of_mem _ hm', hc⟩
 
-private theorem whole_root (h : releasesMatch tc val store act ls rs = true) (hc : Complete ls)
-    (q : Place) (hq : q ∈ rs.map Prod.fst) : (⟨q.root, []⟩ : Place) ∈ rs.map Prod.fst := by
-  obtain ⟨l, t, hl, hq'⟩ := (matched h).1 q hq
-  obtain ⟨x, ⟨ss, rfl, hd⟩, u, hu⟩ := hc _ _ hl
-  have hm : q ∈ selPlaces tc val store act ⟨.binding x, ss⟩ := List.contains_iff_mem.mp hq'
-  rw [ov_selPlaces, ov_conc_fold] at hm
+omit [DecidableEq Ty] in
+private theorem drop_matches (h : releasesMatch tc val store act ls rs = true) (i : Nat) :
+    releasesMatch tc val store act (ls.drop i) (rs.drop i) = true := by
+  induction i generalizing ls rs with
+  | zero => exact h
+  | succ i ih =>
+    cases ls with
+    | nil => cases rs <;> simp [releasesMatch] at *
+    | cons x ls =>
+      obtain ⟨l, t⟩ := x
+      cases rs with
+      | nil => contradiction
+      | cons r rs =>
+        obtain ⟨q, w⟩ := r
+        simp only [releasesMatch, Bool.and_eq_true] at h
+        exact ih h.2
+
+theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store act ls rs = true)
+    (i : Nat) (q : Place) (hq : q ∈ (rs.drop i).map Prod.fst) :
+    ∃ x, ok x ∧ q.root = .binding act x ∧ (⟨q.root, []⟩ : Place) ∈ (rs.drop i).map Prod.fst := by
+  have hm := drop_matches h i
+  obtain ⟨l, t, hl, hq'⟩ := (matched hm).1 q hq
+  obtain ⟨x, hx, ⟨ss, rfl, hd⟩, u, hu⟩ := hc i _ _ hl
+  have mem : q ∈ selPlaces tc val store act ⟨.binding x, ss⟩ := List.contains_iff_mem.mp hq'
+  rw [ov_selPlaces, ov_conc_fold] at mem
   obtain ⟨p, hp, hpq⟩ := ov_fold_covers_nd ss (fun s hs e => hd (e ▸ hs))
-    (rootSel store act (.binding x)) q hm
+    (rootSel store act (.binding x)) q mem
   have he : p = Place.binding act x := ov_mem_one.mp hp
-  obtain ⟨r, hr, hr'⟩ := (matched h).2 _ _ hu
+  obtain ⟨r, hr, hr'⟩ := (matched hm).2 _ _ hu
   have he' : r = Place.binding act x := List.mem_singleton.mp (List.contains_iff_mem.mp hr')
   rw [(ov_covers_iff.mp hpq).1, he]
   rw [he'] at hr
-  exact hr
+  exact ⟨x, hx, rfl, hr⟩
 
 /-! ## The state left by a successful row -/
 
@@ -239,7 +315,7 @@ private theorem no_transfer {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
     subst d
     cases e <;> first | exact Bool.false_ne_true | exact (hne _ _ rfl).elim
 
-private theorem exit_last (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List (Ev Ty)) (x : String)
+theorem exit_last (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List (Ev Ty)) (x : String)
     (h : x ∈ (nodeReleasesFrom c k a es).2) :
     ∃ pre scopes, es = pre ++ [.scopeExit scopes] ∧ x ∈ scopes.flatten := by
   induction es generalizing k a with
@@ -365,7 +441,8 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
       rw [hrel] at h
       exact h
     rw [← hroot]
-    exact whole_root hc.1.2.1 hcomp q hq
+    obtain ⟨_, _, _, whole⟩ := Ordered.concrete hcomp hc.1.2.1 0 q hq
+    exact whole
 
 /-! ## Returns -/
 
@@ -410,7 +487,7 @@ private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primiti
   have hh := law.primitive_not_handle t ht
   cases v <;> first | rfl | simp [fitsTyExcept, fitsF, ht, hh] at hv
 
-private theorem return_last {c : Ctx Ty} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem return_last {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {h : List Owned} {es : List (Ev Ty)}
     (hc : controlMatches c fn prog nodeOf val a es store act (.ret h) = true) :
     ∃ pre src ref, es = pre ++ [.ret src ref] := by
@@ -469,7 +546,7 @@ private def Ordinary (r : Root) : Prop :=
   ∀ a x, r = .binding a x → machineName x = false
 
 omit [DecidableEq Ty] in
-private theorem ordinary_decl {prog : Program Ty} (hn : namesFormed prog = true)
+private theorem ordinary_decl {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
   unfold Body.decl? at hd
   cases h : (b.params ++ b.locals).find? (·.1 == x) with
@@ -482,7 +559,7 @@ private theorem ordinary_decl {prog : Program Ty} (hn : namesFormed prog = true)
     have hx := List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
     simpa using hx
 
-private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} {t : Ty} {p : Place} (hn : namesFormed prog = true)
     (ht : typedAt tc store (stackRootTy prog nodeOf frames store) t p = true) : Ordinary p.root := by
   intro act x hx
@@ -503,7 +580,7 @@ private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
         | some => rfl
         | none => simp [hf, hp, hb, hd] at ht
 
-private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {x : String} (hx : b.inRow x = true) {q : Place}
@@ -537,7 +614,7 @@ private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
 reach a reserved root only if the static location names it directly. The
 location may select in a store `w` that holds `store`'s entry binding for a
 reference parameter it is rooted at. -/
-private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
@@ -595,7 +672,7 @@ private abbrev Written (x : String) := machineName x = false
 
 omit [DecidableEq Ty] in
 /-- The source names of an event satisfy the program's reserved-name check. -/
-theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
+theorem event_names {prog : OwnProgram Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ n ∈ b.nodes, ∀ e ∈ n.evs, ∀ x ∈ e.names, Written x := by
   intro n hn' e he x hx
   have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
@@ -604,7 +681,7 @@ theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b �
   simpa [Written] using List.all_eq_true.mp hall x (List.mem_append.mpr (.inr hm))
 
 omit [DecidableEq Ty] in
-private theorem formation_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
+private theorem formation_names {prog : OwnProgram Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ n ∈ b.nodes, ∀ e ∈ n.evs, Joins.FormationRoot (Joins.Allowed Written) e := by
   intro n hnode e he
   have h := event_names hn hb n hnode e he
@@ -743,7 +820,7 @@ private theorem targets_sym (b : Body Ty) (i : Sym) : Targets ok (symRead b i) :
   unfold symRead
   split <;> simp [Targets]
 
-private theorem param_written {prog : Program Ty} (hn : namesFormed prog = true)
+private theorem param_written {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} {t : Ty} {mode : BindMode}
     (hm : (x, t, mode) ∈ b.params) : Written x := by
   have h : x ∈ (b.params ++ b.locals).map Prod.fst :=
@@ -791,12 +868,12 @@ private theorem targets_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty))
   intro arg _
   cases arg <;> simp
 
-private theorem typed_event {prog : Program Ty} (ht : callsTyped tc prog = true)
+private theorem typed_event {prog : OwnProgram Ty} (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node) {e : Ev Ty} (he : e ∈ node.evs) :
     evTyped tc prog fn b e = true :=
   (callsTyped_at ht hb (List.mem_of_getElem? hj) he).1
 
-private theorem tail_length {prog : Program Ty} (hb : prog[fn]? = some b)
+private theorem tail_length {prog : OwnProgram Ty} (hb : prog[fn]? = some b)
     {g : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
     (ht : evTyped tc prog fn b (.call g args ws d true) = true) :
     args.length = b.params.length := by
@@ -830,7 +907,7 @@ private theorem targets_covered {e : Ev Ty} (k : Nat) (cov : List Nat) (take : B
   · exact targets_bindings (name := coverName k) fun i _ => .covered k i
   · exact targets_nil
 
-private theorem targets_transfer {prog : Program Ty} (hn : namesFormed prog = true)
+private theorem targets_transfer {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (hb : c.body ∈ prog) (g n k : Nat) :
     Targets (Destination c.body (.transfer g n)) (evAccesses c a k (.transfer g n)) := by
   simp only [evAccesses, targets_flatMap]
@@ -847,7 +924,7 @@ private theorem targets_transfer {prog : Program Ty} (hn : namesFormed prog = tr
 
 attribute [local simp] targets_covered
 
-private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
+private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (ht : callsTyped c.tc prog = true) (hb : prog[fn]? = some c.body)
     (hj : c.body.nodes[j]? = some node) (hg : Joins.Good (Joins.Allowed Written) a)
     (k : Nat) (e : Ev Ty) (he : e ∈ node.evs) :
@@ -1010,6 +1087,14 @@ private theorem tag_entry (x : String) : tag (entryName x) = some 'i' := by
 section
 omit [DecidableEq Ty]
 attribute [local simp] tag_arg tag_old tag_covered tag_entry
+
+theorem apart_from_parameters {x : String}
+    (h : machineName x = false ∨ (∃ k, x = tempName "old" k) ∨ ∃ k i, x = coverName k i) :
+    (∀ y, x ≠ entryName y) ∧ ∀ i, x ≠ tempName "arg" i := by
+  rcases h with source | ⟨k, rfl⟩ | ⟨k, i, rfl⟩
+  · exact ⟨fun y he => entry_reserved y (he ▸ source), fun i he => arg_reserved i (he ▸ source)⟩
+  all_goals
+    constructor <;> intro _ he <;> have ht := congrArg tag he <;> simp at ht
 
 private theorem Destination.arg_only {e : Ev Ty} {x : String} {i : Nat} (h : Destination b e x)
     (he : x = tempName "arg" i) : Ev.isTailCall e = true ∧ i < b.params.length := by
@@ -1463,7 +1548,7 @@ private theorem tail_last (pre : List (Ev Ty)) {e : Ev Ty} {post : List (Ev Ty)}
 
 end
 
-private theorem tail_facts {prog : Program Ty} (hg : tailCallsTransfer prog = true)
+private theorem tail_facts {prog : OwnProgram Ty} (hg : tailCallsTransfer prog = true)
     (typed : callsTyped tc prog = true) (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (ht : HasTail node) : TailFacts b node := by
   have check := List.all_eq_true.mp (List.all_eq_true.mp hg b (List.mem_of_getElem? hb)) node
@@ -1752,6 +1837,13 @@ private theorem callee_names {g : Nat} {args : List (String × Held)}
       · exact (entry_reserved x h).elim
       · exact ⟨t, entry_inj he ▸ hm⟩
 
+/-- A call's initial bindings never include argument temporaries. -/
+theorem no_argument {g : Nat} {args : List (String × Held)}
+    (names : namesFormed R.prog = true) (hn : R.nodeOf p = some (g, 0))
+    (hb : args.map Prod.fst = ((R.prog[g]?).map Body.boundNames).getD []) :
+    ∀ i, tempName "arg" i ∉ args.map Prod.fst :=
+  (callee_names (R := R) names hn hb).noArg
+
 private theorem Active.push (h : Active R store fs) {g : Frame P} {args : List (String × Held)}
     (fresh : g.act ∉ store.acts) (dest : SafeDest g.dests) (callee : Callee R g.point args)
     (empty : ∀ a i, store.root? (.binding a (tempName "arg" i)) = none) :
@@ -1823,7 +1915,7 @@ private theorem route (hseq : R.prog.sequential = true) (hg : tailCallsTransfer 
     | false => rfl
     | true =>
       obtain ⟨e, he, hce⟩ := controlMatches_concurrent hc hcon
-      have := Program.sequential_node hseq hb hj e (Ev.mem_of_getLast? he)
+      have := OwnProgram.sequential_node hseq hb hj e (Ev.mem_of_getLast? he)
       rw [hce] at this
       cases this
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := hr.1

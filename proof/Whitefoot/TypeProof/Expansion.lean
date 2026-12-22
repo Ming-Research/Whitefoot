@@ -11,7 +11,8 @@ def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
   | .prel n =>
     if sc.l3.exchange n then some [.ty]
-    else (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
+    else (sc.l3.prelSig n).map fun sig =>
+      (expandParams (preludeScope sc.pr sc.l3 n sig) sig.generics).map kindOf
 
 /-- OP-10 supplies the exchange parameter only at a direct call.
 Both a raw function argument and a binding entry use the PRE-1 header. -/
@@ -60,9 +61,6 @@ def origins (sc : NameScope) : List (Nat × Nat) :=
 def parameters (sc : NameScope) : List (Position × Nat × Nat) :=
   (positions (header sc)).zip (origins sc)
 
-def constants (xs : List Argument) : List CArg :=
-  xs.filterMap fun | .constant c => some c | _ => none
-
 mutual
 /-- The part used for property lookup. It holds no function argument a
 nominal argument writes; instance identity is taken up to the same
@@ -79,36 +77,6 @@ def typeParts : List Argument → List Ty
   | [] => []
   | a :: xs => (typePart a).toList ++ typeParts xs
 end
-
-def actual (xs : List Argument) (k : Kind) (j : Nat) : Option Argument :=
-  (xs.filter fun x => x.kind == k)[j]?
-
-mutual
-def substitute (xs : List Argument) : Argument → Option Argument
-  | .typeParam j => actual xs .ty j
-  | .fnParam j => actual xs .fn j
-  | .constant c => some (.constant (c.subst (constants xs)))
-  | .function r ys => (substituteList xs ys).map (.function r)
-  | .nominal d ys => (substituteList xs ys).map (.nominal d)
-  | a => some a
-
-def substituteList (xs : List Argument) : List Argument → Option (List Argument)
-  | [] => some []
-  | a :: ys => do
-    let b ← substitute xs a
-    let zs ← substituteList xs ys
-    return b :: zs
-end
-
-/-- An interface use forwards the binders followed by its member
-parameters. The binding case of Expands instead reads each entry in
-the declaring scope of the binding. -/
-def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :=
-  g.binders.map (fun b =>
-    if Modules.isTypeId b then Argument.typeParam (typeParamIndex sc.d b)
-    else .constant (.param (constParamIndex sc.d b))) ++
-  (Modules.indexed (fnBinders sc)).filterMap fun (j, n) =>
-    if n.startsWith s!"#{gi}." then some (.fnParam j) else none
 
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
@@ -171,6 +139,27 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       introductionOf sc r items = some (gi, g) →
       Expands sc pt site [.name q n :: rest] (forwards sc gi g)
 
+/-- Zero-width groups have a written head. An absent item cannot be
+skipped, even when a later item supplies a complete token stream. -/
+theorem Expands.noEmptyItem {sc pt s ws xs} (h : Expands sc pt s ws xs) : [] ∉ ws := by
+  induction h with
+  | append _ _ _ _ _ _ _ _ _ first rest =>
+    intro mem
+    exact (List.mem_cons.mp mem).elim (fun eq => first (List.mem_singleton.mpr eq)) rest
+  | atom sc pt s w t a _ read _ _ =>
+    intro mem
+    have eq := List.mem_singleton.mp mem
+    subst w
+    change (Except.error none : Except (Option Modules.Rejection) Ty) = .ok t at read
+    cases read
+  | _ => simp
+
+theorem Expands.entryIntact {sc pt s xs} {e : Modules.BindEntry}
+    (h : Expands sc pt s [entryItem e] xs) : EntryIntact e := by
+  by_cases ok : EntryIntact e
+  · exact ok
+  · exact False.elim (h.noEmptyItem (by simp [entryItem, ok]))
+
 /-- The function identity includes its complete ordered substitution. -/
 structure Instance where
   fn : DeclRef
@@ -200,18 +189,39 @@ end
 def Instance.erase (i : Instance) : Instance := ⟨i.fn, eraseArgs false i.args⟩
 
 mutual
-/-- Whether two argument lists take one kind at each position and, at each
-function argument, own lists of one kind at each position again, at every
-depth the erasure keeps: what tells a key's types apart from its consts. -/
-def sameKinds : List Argument → List Argument → Bool
+/-- Compare argument order after erasure. -/
+def keptKinds : List Argument → List Argument → Bool
   | [], [] => true
-  | a :: xs, b :: ys => sameKind a b && sameKinds xs ys
+  | a :: xs, b :: ys => keptKind a b && keptKinds xs ys
   | _, _ => false
 
-def sameKind : Argument → Argument → Bool
-  | .function _ xs, .function _ ys => sameKinds xs ys
+def keptKind : Argument → Argument → Bool
+  | .function _ xs, .function _ ys => keptKinds xs ys
+  | .nominal d xs, .nominal e ys =>
+    d != e || xs.length != ys.length || keptKinds xs ys
   | a, b => a.kind == b.kind
 end
+
+theorem keptKind_kind {a b : Argument} (h : keptKind a b = true) : a.kind = b.kind := by
+  cases a <;> cases b <;> first | rfl | exact beq_iff_eq.mp h
+
+theorem keptKinds_map {xs ys : List Argument} (h : keptKinds xs ys = true) :
+    xs.map Argument.kind = ys.map Argument.kind := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> first | rfl | cases h
+  | cons a xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons b ys =>
+      rw [keptKinds, Bool.and_eq_true] at h
+      rw [List.map_cons, List.map_cons, keptKind_kind h.1, ih h.2]
+
+/-- The kinds at corresponding positions in the instance and its function
+arguments agree. At a nominal, the projected type already distinguishes
+different declarations and different counts of retained arguments (including
+the two capacity forms). Otherwise it needs their order too. -/
+def sameKinds (xs ys : List Argument) : Bool :=
+  keptKinds (eraseArgs false xs) (eraseArgs false ys)
 
 mutual
 /-- The type parts of an argument list and of its function arguments' own
@@ -258,10 +268,10 @@ function argument a nominal argument writes is in no key, as `typePart`
 holds none. -/
 def encoding : Encoding := ⟨fun i => ⟨i.fn, keyTys i.args, encodeFns i.args⟩⟩
 
-/-- The key keeps the function and is injective on closed, applied
-instances up to `Argument.erase`. `Expands` is functional, which is what a
-consumer reads of an executable expansion, so the model keeps one, the
-checker's `expandArgs`, which each derivation's list agrees with. A closed
+/-- The key preserves the function. For two closed, applied instances of
+the same function whose argument lists satisfy `sameKinds`, the keys are
+equal exactly when the instances agree up to `Argument.erase`. `Expands`
+determines a unique list whose projections agree with `expandArgs`. A closed
 instance's key holds its type and const arguments, which `instanceArgs`
 reads back, and the keys of its function arguments, each with its own at
 every depth. -/

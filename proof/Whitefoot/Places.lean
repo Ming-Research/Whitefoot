@@ -56,9 +56,9 @@ inductive StepTag where
 /-- A captured value: an index offset, a range endpoint or a page index, fixed
 at the formation that captured it [REF-1]. `at n` is the value the source's
 occurrence `n` captured. `header` is the opaque identity a loop header gives a
-captured value of a reference variable its body may rebind, distinguished by
-the loop's head, the variable, the path of the step that holds the value (its
-root and the kinds of the steps down to that step) and the endpoint [REF-1]. -/
+captured value of a reference variable its body may rebind, one for each loop
+head, variable, root, endpoint and sequence of step kinds from the root down to
+the step that holds the value [REF-1]. -/
 inductive Sym where
   | at (n : Nat)
   | header (loop : Nat) (holder : String) (root : SRoot) (path : List StepTag) (endpoint : Nat)
@@ -1091,8 +1091,11 @@ or nothing: a primitive holds a scalar, a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
 initialized slots fit its element type, an enum the payload fields of the
 variant its discriminant selects, and a struct its fields, each part present
-and fitting its type. The fuel is the value's size, which every step down
-consumes. -/
+and fitting its type. Within a storage only a slot's path, or a path under
+a slot, exempts: a path at the slots component or at a descriptor word
+exempts nothing, neither being a typed position (`typeAtPath`), while a
+place's fit (`exemptUnder`) exempts every place under a hole. The fuel is
+the value's size, which every step down consumes. -/
 def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
   | 0, _, _, _ => false
   | n + 1, t, v, ps =>
@@ -1152,20 +1155,43 @@ field's type, a payload field's of the variant `v` holds (`partTy`), and a
 storage's element type through its slots; none where `v` has no such part.
 A storage's descriptor words have none: a reference to one is outside the
 model (`measuresKept`), and a typed position must tell a part of a value from
-a word of the same type. -/
+a word of the same type. A primitive has no parts and a handle's are reached
+through its object, never by a place path [TYPE-12], so no step leaves a
+primitive or a handle type, as no physical route does (`RowEdit.route`). -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
   | t, _, [] => some t
   | t, v, [i] =>
+    if tc.primitive t || tc.handle t then none else
     match tc.elem t with
     | some _ => none
     | none => partTy tc t v i
   | t, v, i :: j :: rest =>
+    if tc.primitive t || tc.handle t then none else
     match tc.elem t with
     | some e =>
       if i == Layout.slots then
         if rest.isEmpty then some e else (v.at? [i, j]).bind fun w => typeAtPath tc e w rest
       else none
     | none => (partTy tc t v i).bind fun ft => (v.at? [i]).bind fun w => typeAtPath tc ft w (j :: rest)
+
+omit [DecidableEq Ty] in
+/-- A step of the walk leaves a type that is neither primitive nor a handle. -/
+theorem typeAtPath_steps {tc : TypeCells Ty} {t e : Ty} {v : Owned} {i : Nat} {l : Path}
+    (h : typeAtPath tc t v (i :: l) = some e) : (tc.primitive t || tc.handle t) = false := by
+  cases hb : (tc.primitive t || tc.handle t)
+  · rfl
+  · cases l <;> simp [typeAtPath, hb] at h
+
+omit [DecidableEq Ty] in
+/-- A value of an aggregate shape fits no primitive or handle type. -/
+theorem fitsTy_agg_steps {tc : TypeCells Ty} {t : Ty} {heap : Bool} {tag : Nat} {ps : Parts}
+    (h : fitsTy tc t (.agg heap tag ps) = true) : (tc.primitive t || tc.handle t) = false := by
+  simp only [fitsTy, fitsF, show ([] : List Path).contains [] = false from rfl,
+    Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at h
+  have hp := h.1.1
+  have hh := h.1.2
+  simp only [Bool.not_eq_true'] at hp hh
+  simp [hp, hh]
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a

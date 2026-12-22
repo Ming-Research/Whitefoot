@@ -57,7 +57,7 @@ private theorem lookup_append {extra : List (Strand P)} (found : m.strand? y = s
 
 private def Initial (m : Machine P) (y : StrandId) : Prop :=
   ∃ st, m.strand? y = some st ∧ st.id = y ∧ st.completed = false ∧
-    st.pending = [] ∧ st.mode = .run ∧ st.member = true ∧ st.resultTo = none
+    st.pending = [] ∧ st.mode = .run ∧ st.member = true ∧ st.resultTo = none ∧ st.holding = []
 
 /-- From the machine `a` a step starts at to a machine `m` the step has
 built so far: the identities and keys of `a` stay, and each new taken key
@@ -226,7 +226,7 @@ its initial record, and its key. -/
 private theorem Kept.member (h : Kept a m) (o : StrandId) (t : Strand P) (key : MemberKey)
     (store : Store) (id : t.id = o ++ [(m.counts o).started])
     (running : t.completed = false ∧ t.pending = [] ∧ t.mode = .run ∧
-      t.member = true ∧ t.resultTo = none) :
+      t.member = true ∧ t.resultTo = none ∧ t.holding = []) :
     Kept a (({ m with store, strands := m.strands ++ [t],
                       members := m.members ++ [(t.id, key)] } : Machine P).setCounts o
       { m.counts o with started := (m.counts o).started + 1 }) := by
@@ -260,7 +260,7 @@ private theorem Kept.taken (h : Kept a m) (s o : StrandId) (site : Nat) (cells :
   apply Kept.emit
   refine h.member o _ _ _ ?_ ?_
   · rfl
-  · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem Kept.ordered (h : Kept a m) (o : StrandId) (site i : Nat)
     (args : List (String × Held)) : Kept a (inOrderNext m o site i args) := by
@@ -657,7 +657,7 @@ theorem memberBirths : MemberBirths := by
   have result := source bound e
   refine ⟨result.old, ?_, ?_⟩
   · intro y k mem new taken
-    obtain ⟨miss, st, lookup, id, running, pending, mode, member, dest⟩ :=
+    obtain ⟨miss, st, lookup, id, running, pending, mode, member, dest, _⟩ :=
       result.added y k mem new taken
     cases src with
     | strand s =>
@@ -672,5 +672,38 @@ theorem memberBirths : MemberBirths := by
     rw [← after] at mem
     rw [← before] at new
     exact launchTaken occurs mem new
+
+open Birth in
+/-- A taken member that a step of a reachable machine adds owes no step at
+the machine the step reaches. -/
+theorem Birth.bornIdle {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    ∃ st : Strand P, next.strand? y = some st ∧ st.pending = [] := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  obtain ⟨_, st, lookup, _, _, pending, _⟩ := (source bound e).added y k mem new taken
+  exact ⟨st, lookup, pending⟩
+
+open Birth in
+/-- A taken member that a step of a reachable machine adds begins unfinished,
+running, owing no step and holding no object: an atomic statement of its own
+has not begun. -/
+theorem Birth.bornFree {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    ∃ st : Strand P, next.strand? y = some st ∧ st.completed = false ∧ st.pending = [] ∧
+      st.mode = .run ∧ st.holding = [] := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  obtain ⟨_, st, lookup, _, running, pending, mode, _, _, holding⟩ :=
+    (source bound e).added y k mem new taken
+  exact ⟨st, lookup, running, pending, mode, holding⟩
 
 end Kernel

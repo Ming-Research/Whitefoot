@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use super::SemanticCompilerFailure;
 use super::entailment::EntailmentCallee;
-use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType};
+use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrAnalysisTables, IrBlock, IrBlockId, IrCheckedType, IrFunction,
@@ -49,12 +49,15 @@ pub(crate) struct AnalysisInputs<'a> {
     /// by element id, which the new checker's state walks its paths through.
     pub(crate) nominals: &'a [CheckedNominal],
     pub(crate) elements: &'a [CheckedType],
+    /// The const expressions over const generics, by their id.
+    pub(crate) derived_consts: &'a [DerivedConst],
     pub(crate) names: SourceNames<'a>,
 }
 
 /// The source text the new checker's obligation keys and payloads name a
 /// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
-/// definitions the build supplies [SCOPE-3].
+/// definitions the build supplies [SCOPE-3] and which
+/// instances have their written bodies judged at another.
 #[derive(Clone, Copy)]
 pub(crate) struct SourceNames<'a> {
     /// The source text of the node at a path.
@@ -67,6 +70,9 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) module: &'a (dyn Fn(crate::ModuleId) -> Option<String> + Sync),
     /// Whether the build supplies a function instance's definition.
     pub(crate) supplied: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
+    /// Whether the judgments a rule makes of the written body are made at
+    /// another instance of a function's declaration and not at it [FN-2].
+    pub(crate) judged_at_template: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
 }
 
 /// What the new checker gave of one function under the draft's rules: its
@@ -98,7 +104,7 @@ pub(crate) fn check_form(
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
     #[cfg(test)]
-    super::kernel::permission::recording::observe(function, &form);
+    super::kernel::permission::recording::observe(function, &form, inputs);
     Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
         super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY)
             .map(|(sources, _)| sources)
@@ -121,6 +127,7 @@ pub(crate) struct ProgramAnalysis<'a> {
     constants: &'a [CheckedConstant],
     nominals: &'a [CheckedNominal],
     elements: &'a [CheckedType],
+    derived_consts: &'a [DerivedConst],
 }
 
 impl<'a> ProgramAnalysis<'a> {
@@ -147,6 +154,7 @@ impl<'a> ProgramAnalysis<'a> {
             constants: &data.constants,
             nominals: &data.nominals,
             elements: &data.elements,
+            derived_consts: &data.derived_consts,
         }
     }
 
@@ -166,6 +174,7 @@ impl<'a> ProgramAnalysis<'a> {
                 cancel_state: None,
                 nominals: self.nominals,
                 elements: self.elements,
+                derived_consts: self.derived_consts,
                 names: SourceNames {
                     node: &|_: &NodePath| -> Option<String> { None },
                     #[cfg(test)]
@@ -173,6 +182,7 @@ impl<'a> ProgramAnalysis<'a> {
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,
+                    judged_at_template: &|_: super::model::FunctionId| false,
                 },
             },
         )
@@ -474,6 +484,7 @@ impl<'a> Builder<'a> {
             .into_iter()
             .map(|block| {
                 Ok(IrBlock {
+                    sources: Vec::new(),
                     parameters: block.parameters,
                     instructions: block.instructions,
                     terminator: block.terminator.ok_or(failure)?,

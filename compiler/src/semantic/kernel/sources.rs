@@ -32,8 +32,9 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use super::relation::{RangeClause, Read, Relation};
-use super::state::facts::{ClauseRoots, Fact};
+use super::certificate::{self, recording::NotPosed};
+use super::relation::{RangeClause, Read, ReadCheck, Relation};
+use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
@@ -42,7 +43,7 @@ use crate::ir::{
     IrValueId,
 };
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -59,6 +60,9 @@ use payloads::{Origin, Payload};
 pub(crate) enum Claim {
     /// A relation over values [REL-1].
     Relation(Relation<ValueId>),
+    /// One selection in a named argument must be defined at the
+    /// entering point, before deriving the instance [REL-4, PRF-1].
+    Defined(ReadCheck<Read>),
     /// A range clause whose reads are read at `at`, a root in `roots` read
     /// at a version standing for its value at that version, as
     /// [`Fact::Clause`] reads one.
@@ -67,6 +71,9 @@ pub(crate) enum Claim {
         at: Point,
         roots: ClauseRoots,
     },
+    /// One instance of a range clause at written values, as a named
+    /// certificate step states it [PRF-2].
+    Instance(Instance),
 }
 
 /// One goal the derivation judges [DER-1]: the claim, where every fact of
@@ -157,13 +164,13 @@ pub(crate) enum Unsupported {
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
-    /// A range clause's goal, which the one derivation declines: it forms no
-    /// instance of a range fact yet (C6).
+    /// A range goal or fact the derivation cannot express.
     RangeClause,
-    /// A local invariant not derived without its written certificate,
-    /// whose steps the certificate block judges, and the walk hands it no
-    /// certificate [PRF-1].
-    Certificate,
+    /// A local invariant with a written certificate the certificate checker
+    /// does not judge, and why: a range clause's target, a certificate the
+    /// unit's table does not hold, or a form the checker reports it cannot
+    /// judge yet [PRF-1].
+    Certificate(String),
     /// A type invariant owed at an edge that leaves an atomic block, which
     /// item #477 models [SHARE-2].
     AtomicExit,
@@ -178,6 +185,18 @@ pub(crate) struct Drafted {
     pub(crate) kind: DraftKind,
     pub(crate) point: Point,
     pub(crate) answer: Answer,
+}
+
+/// One local invariant's written certificate, as the walk judged it at the
+/// invariant's point [PRF-1].
+#[derive(Clone, Debug)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the certificate comparison and the certificate tests read each certificate's verdict"))]
+pub(crate) struct Certified {
+    /// The local invariant's name.
+    pub(crate) name: String,
+    /// The local invariant's statement.
+    pub(crate) node: NodePath,
+    pub(crate) verdict: Result<certificate::Outcome, NotPosed>,
 }
 
 /// What the walk gives of one function.
@@ -201,10 +220,14 @@ pub(crate) struct Sources {
     /// owed with no record that the walk could not form or does not judge
     /// yet, with why.
     pub(crate) unformed: Vec<Unsupported>,
+    /// Each local invariant's certificate the walk judged, in the order it
+    /// judged them: a record answered as not proved whose certificate is
+    /// rejected has its rejection here.
+    pub(crate) certificates: Vec<Certified>,
 }
 
 /// The source text keys and payloads name things by, and what the walk
-/// reads of the callees beside their rows.
+/// reads of the callees beside their rows and of the instance it goes over.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
     /// The module source of the function.
@@ -218,6 +241,9 @@ pub(crate) struct Names {
     /// The callees whose definitions the build supplies [SCOPE-3], which
     /// give no postcondition a body proves [REL-3].
     pub(crate) supplied: HashSet<FunctionId>,
+    /// Whether the judgments a rule makes of the written body are made at
+    /// another instance of the function and not at this one [FN-2].
+    pub(crate) judged_at_template: bool,
 }
 
 impl Names {
@@ -258,6 +284,7 @@ impl Names {
                 .collect(),
             nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
             supplied,
+            judged_at_template: (inputs.names.judged_at_template)(function.id),
         }
     }
 }
@@ -335,6 +362,7 @@ pub(crate) fn judged<'f>(
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
@@ -418,6 +446,9 @@ pub(crate) struct Walk<'c> {
     /// point where the construct that names it is judged: the length of a
     /// subscripted place, spelled from the subscript's read [OP-4].
     pub(crate) spelled: HashMap<(ValueId, Point), String>,
+    /// The text by which a judged relation reads a value at a point
+    /// ([`payloads::name_reads`]).
+    pub(crate) named: HashMap<(ValueId, Point), String>,
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and the invariant's position in the site's list
     /// [`invariant::boundary`].
@@ -478,6 +509,7 @@ impl<'c> Walk<'c> {
             origins: HashMap::new(),
             checked: HashMap::new(),
             spelled: HashMap::new(),
+            named: HashMap::new(),
             carried: HashSet::new(),
             batches: HashMap::new(),
             #[cfg(test)]
@@ -501,6 +533,7 @@ impl<'c> Walk<'c> {
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index)?;
             if entry == Some(index) {
+                contracts::range_requirements(self, state, point);
                 invariant::boundary::entry(self, state, point)?;
             }
             match instruction {
@@ -517,6 +550,7 @@ impl<'c> Walk<'c> {
         }
         let end = Point::at(block, ir.instructions.len())?;
         if entry == Some(ir.instructions.len()) {
+            contracts::range_requirements(self, state, end);
             invariant::boundary::entry(self, state, end)?;
         }
         branches::terminator(self, state, end, &ir.terminator)?;
@@ -550,7 +584,16 @@ impl<'c> Walk<'c> {
                 }
                 measures::read(self, state, point, *result, *place)
             }
-            IrAnalysisInstruction::Borrow { place, .. } => measures::borrow(self, state, point, *place),
+            IrAnalysisInstruction::Literal { result, value: literal } => {
+                let value = state.class(*result)?;
+                // A const generic is a symbolic constant [MSR-6], which has
+                // one value only where its interval does.
+                if let CheckedValue::Integer { .. } | CheckedValue::Float { .. } | CheckedValue::NumericIdentity { .. } = literal {
+                    state.note_constant(value, literal.clone());
+                }
+                Ok(())
+            }
+            IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::launch(self, state, derivation, point, call)?;
                 contracts::deliver(self, state, point, point, *result, call)
@@ -928,6 +971,24 @@ impl<'c> Walk<'c> {
                 let interval = derivation.interval(state, point, operand)?;
                 let result = state.class(result)?;
                 operations::reinterpret_facts(source, destination, operand, result, interval)
+            }
+            IrOperation::NumericConversion {
+                mode: IrConversionMode::Wrap,
+                source_type,
+                destination_type,
+                value,
+            } => {
+                let (Some(CheckedType::Integer(_)), Some(CheckedType::Integer(destination))) =
+                    (state.checked(*source_type), state.checked(*destination_type))
+                else {
+                    return Ok(());
+                };
+                let operand = state.class(*value)?;
+                let result = state.class(result)?;
+                let Some(constant) = operations::one(derivation.interval(state, point, operand)?) else {
+                    return Ok(());
+                };
+                operations::equal(&operations::sum(&[(result, 1)], 0), operations::wrapped(destination, constant))
             }
             _ => return Ok(()),
         };

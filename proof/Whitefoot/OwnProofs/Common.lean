@@ -33,6 +33,31 @@ theorem mem_sibling_walk {α : Type} {a : α} {xs ys : List α} {i : Nat} :
   rw [h]
   grind
 
+/-- Searches of a list by functions equal on its members agree. -/
+theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β}
+    (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.findSome?_cons, h x (List.mem_cons_self ..),
+      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+/-- A reference parameter's root selects what its entry binding holds. -/
+theorem rootSel_ref_held {st : Store} {act : ActId} {x : String} {z : Sel}
+    (h : rootSel st act (.refParam x) = some z) :
+    ∃ held, st.root? (.binding act (entryName x)) = some held ∧ held.sel? = some z := by
+  simp only [rootSel] at h
+  split at h
+  · rename_i p heq
+    simp only [Option.some.injEq] at h
+    subst h
+    exact ⟨_, heq, rfl⟩
+  · rename_i b es heq
+    simp only [Option.some.injEq] at h
+    subst h
+    exact ⟨_, heq, rfl⟩
+  · cases h
+
 section
 variable {C P : Type}
 
@@ -125,7 +150,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- `controlMatches` admits only the controls a realized step ends with, and
 the concurrent ones (`Control.concurrent`). -/
-theorem controlMatches_realizable {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem controlMatches_realizable {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) :
@@ -138,7 +163,7 @@ theorem controlMatches_realizable {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Pro
 /-- A defined step that realizes its node makes its node's accesses and
 control (`stepActs`) and leaves what its node gives (`stepLeaves`), against
 the node's context and the analysis's state on entry to it (`nodeAt?`). -/
-theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
@@ -156,7 +181,7 @@ theorem stepRealizes_ok {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog :
     exact ⟨c, st0, node, rfl, h.1.1, h.1.2⟩
 
 /-- Each successful row checked the sources at their own boundaries. -/
-theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
@@ -164,11 +189,91 @@ theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {p
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
     rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨a, 0, 0, []⟩ n.evs = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
-  exact h.2
+  exact h.2.1
+
+theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
+    (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
+    atomicSources c st store act a n (callersOutsideState (nodeAt? tc prog pr) nodeOf (frames.drop 1) st) = true := by
+  simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
+  exact h.2.2
+
+/-- The same traversal covers the elements and the base of a range,
+including a range with no elements. -/
+theorem Held.allStates_at {v : Held} {test : ObjId → Bool} {q : Place} {o : ObjId}
+    (all : v.allStates test = true) (target : q ∈ v.targets.getD [] ∨ v.base = some q)
+    (root : q.root = .state o) : test o = true := by
+  simp only [Held.allStates, Bool.and_eq_true] at all
+  rcases target with hm | hb
+  · have checked := List.all_eq_true.mp all.2 q hm
+    simpa only [root] using checked
+  · simpa only [hb, Option.all_some, root] using all.1
+
+/-- A valid holder at a begin cannot already name state, even when
+the effect row is empty. -/
+theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {h : Holder Ty} {v : Held} {q : Place}
+    (sources : atomicSources c entry after act a node callers = true) (beginning : node.beginsAtomic = true)
+    (mem : h ∈ a.holders) (valid : h.invalid = none) (saved : entry.root? (.binding act h.name) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
+  unfold atomicSources at sources
+  have begun := (Bool.and_eq_true_iff.mp sources).1
+  simp only [beginning, Bool.not_true, Bool.false_or, Bool.and_eq_true] at begun
+  have holders := begun.1
+  unfold Body.refsOutsideState at holders
+  simp only [Bool.and_eq_true] at holders
+  have checked := List.all_eq_true.mp holders.2 h mem
+  simp only [valid, Option.isSome_none, Bool.false_or, saved, Option.all_some] at checked
+  intro root
+  have impossible : false = true := Held.allStates_at checked target root
+  contradiction
+
+private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
+    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    node.noLocalState c a = true ∧
+    c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true := by
+  unfold atomicSources at sources
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 e mem
+  simp only [saved, Option.all_some] at h
+  have checked := Held.allStates_at h target root
+  simp only [Bool.and_eq_true] at checked
+  exact ⟨checked.1.1, checked.1.2, checked.2⟩
+
+/-- Both lookups are about the object of the saved input reference.
+The output may already have replaced the entry binding. -/
+theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
+    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true :=
+  (atomicSources_entry_checks sources mem saved target root).2
+
+/-- A reached entry naming state excludes a begin and all accesses
+through local statement bindings, including a different object's. -/
+theorem atomicSources_noLocalState {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
+    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    node.beginsAtomic = false ∧
+    ∀ sa ∈ nodeAccesses c a node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
+  have checked := (atomicSources_entry_checks sources mem saved target root).1
+  simp only [Node.noLocalState, Bool.and_eq_true, Bool.not_eq_true'] at checked
+  refine ⟨checked.1, ?_⟩
+  intro sa hs l hl x hx
+  have ok := List.all_eq_true.mp (List.all_eq_true.mp checked.2 sa hs) l hl
+  simp [hx] at ok
 
 /-- A defined step that realizes its node ends with a control a realized step
 ends with, or a concurrent one (`Control.concurrent`). -/
-theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
@@ -192,10 +297,10 @@ theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = 
 
 /-- No node of a sequential program holds an event that
 does. -/
-theorem Program.sequential_node {prog : Program Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
     (hseq : prog.sequential = true) (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
     ∀ e ∈ node.evs, e.concurrent = false := by
-  unfold Program.sequential at hseq
+  unfold OwnProgram.sequential at hseq
   have h1 := List.all_eq_true.mp hseq b (List.mem_of_getElem? hb)
   have h2 := List.all_eq_true.mp h1 node (List.mem_of_getElem? hn)
   intro e he
@@ -207,10 +312,10 @@ theorem Program.sequential_node {prog : Program Ty} {fn j : Nat} {b : Body Ty} {
     cases h2
 
 /-- No event of a program that runs no concurrent event is one. -/
-theorem Program.sequential_mem {prog : Program Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
+theorem OwnProgram.sequential_mem {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
     (hseq : prog.sequential = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
     e.concurrent = false := by
-  unfold Program.sequential at hseq
+  unfold OwnProgram.sequential at hseq
   have h1 := List.all_eq_true.mp hseq b hb
   have h2 := List.all_eq_true.mp h1 node hn
   cases hc : e.concurrent with
@@ -222,7 +327,7 @@ theorem Program.sequential_mem {prog : Program Ty} {b : Body Ty} {node : Node Ty
 
 /-- A concurrent control `controlMatches` admits ends a node whose last
 event is concurrent. -/
-theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) (hc : ctl.concurrent = true) :
@@ -240,7 +345,7 @@ theorem controlMatches_concurrent {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Pro
 
 /-- A defined step that realizes its node, in a program that starts and joins
 no strand, ends with a control a realized step of such a program ends with. -/
-theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
     {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store} (hseq : prog.sequential = true)
@@ -258,13 +363,13 @@ theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation}
     | true =>
       obtain ⟨e, he, hce⟩ := controlMatches_concurrent hacts.2 hcon
       obtain ⟨b, hb, _, hnd, _⟩ := nodeAt?_some hn
-      have := Program.sequential_node hseq hb hnd e (Ev.mem_of_getLast? he)
+      have := OwnProgram.sequential_node hseq hb hnd e (Ev.mem_of_getLast? he)
       rw [hce] at this
       cases this
 
 /-- The step clause of `RealizesProgram` at a running frame. -/
 theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
@@ -278,7 +383,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
 /-- A step of a running frame that joins every strand the frame started joins
 none a binding statement started (`joinsTakeUnboundStarts`). -/
 theorem joins_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f) :
     joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
@@ -312,7 +417,7 @@ def ControlGoesOn {P : Type} (nodeOf : P → Option (Nat × Nat)) : Control P �
 
 /-- A control `controlMatches` admits goes on at points of nodes
 (`ControlGoesOn`). -/
-theorem controlMatches_goesOn {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem controlMatches_goesOn {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P} (hk : ctl.realizable = true)
     (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) : ControlGoesOn nodeOf ctl := by
@@ -541,7 +646,7 @@ theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Mac
       obtain ⟨k, status⟩ := ks
       simp only [terminateStep, ht] at hstep
       by_cases hk : k ≤ m.hostDone
-      · simp only [if_pos hk] at hstep
+      · simp only [ite_eq_left hk] at hstep
         obtain rfl := Option.some.inj hstep
         refine ⟨status, rfl, rfl, rfl, rfl, ?_, rfl, ?_⟩
         · intro o
@@ -574,22 +679,55 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
       simp only [Option.bind_some, id, Option.some.injEq] at ha
       rw [ha]
 
-/-- The clauses of `stepLeaves` independent of the old value at a pending result. -/
-theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
+/-- A copied or consumed update fixes its single destination and checks
+the newly selected tags in the same store. -/
+theorem callArgsMatch_update {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation}
+    {store : Store} {act : ActId} {a : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent}
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    {p : RPlace Ty} {fa : Nat} {as : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (he : evs.getLast? = some (.update p fa as ws))
+    (h : callArgsMatch c prog val store act a evs rows (.call entry args dests resume) = true) :
+    variantsProved (fun q => q.holds c.tc val store act) p = true ∧
+      ∃ d, dests = [d] ∧ resolvePlace c.tc c.body val store act p = some (.one d) := by
+  simp only [callArgsMatch, he, Bool.and_eq_true] at h
+  refine ⟨h.1.2, ?_⟩
+  have front := h.1.1
+  split at front
+  · have hm := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp front).1).2
+    unfold updateMatches at hm
+    split at hm
+    · exact ⟨_, beq_iff_eq.mp (Bool.and_eq_true_iff.mp hm).1, by assumption⟩
+    · contradiction
+  · contradiction
+
+/-- The facts about what a step leaves that the row proofs use. -/
+structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (st : Store)
+    (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
+    (evs : List RowEvent) (ctl : Control P) : Prop where
+  eventSelections :
+    (!node.evs.any Ev.checksSavedSelections ||
+      eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) = true
+  refBindsMatch : refBindsMatch c val st store act st0 node.evs evs
+    (nodeCaptures c val act before st0 node.evs) = true
+  boundRefsHeld : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true
+  callArgsMatch : callArgsMatch c prog val store act st0 node.evs evs ctl = true
+  entryHeld : entryHeld c store act node.evs = true
+  transferLeaves : transferLeaves c st store act node.evs = true
+  fitsAfter : fitsAfter c store act st0 node.evs ctl.pendingDest = true
+  retFits : retFits c ctl = true
+  noPreparedRefs : (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true
+  pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
+  writesMatchSources : writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl = true
+
+theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
     (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
-    refBindsMatch c val st store act st0 node.evs evs (nodeCaptures c val act before st0 node.evs) = true ∧
-      boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true ∧
-      callArgsMatch c prog val store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
-      transferLeaves c st store act node.evs = true ∧
-      fitsAfter c store act st0 node.evs ctl.pendingDest = true ∧ retFits c ctl = true ∧
-      tailArgsHeld c val store act st0 node.evs = true ∧
-      (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true := by
-  unfold stepLeaves at h
-  simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+    StepLeavesFacts c prog val st act before st0 node store evs ctl := by
+  revert h
+  simp only [stepLeaves, Bool.and_eq_true, and_imp]
+  intros
+  constructor <;> assumption
 
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/
@@ -645,15 +783,49 @@ theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store
           · cases he; exact .inr here
           · exact ih rest he
 
+theorem captureEvent_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (e : Ev Ty) :
+    (captureEvent c val act before s e).rev.map RefCapture.name =
+      e.boundRefs.reverse ++ s.rev.map RefCapture.name := by
+  simp [captureEvent, List.map_reverse, List.map_map, Function.comp_def]
+
+theorem captureFold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (evs : List (Ev Ty)) :
+    ((evs.foldl (captureEvent c val act before) s).rev.map RefCapture.name).reverse =
+      (s.rev.map RefCapture.name).reverse ++ evs.flatMap Ev.boundRefs := by
+  induction evs generalizing s with
+  | nil => simp
+  | cons e evs ih =>
+    rw [List.foldl_cons, ih, captureEvent_names]
+    simp [List.reverse_append, List.append_assoc]
+
+/-- A node's captures are named by its events' bound references, in order. -/
+theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (a : AState Ty) (evs : List (Ev Ty)) :
+    (nodeCaptures c val act before a evs).map RefCapture.name = evs.flatMap Ev.boundRefs := by
+  simpa [nodeCaptures, capturesThrough, List.map_reverse] using
+    captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
+
 /-- The conjunct of `RealizesProgram` that carries the captured symbols the
 frames' valid references name across a step (`CapturesKept`). -/
 theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
     CapturesKept c env tc pr prog nodeOf val := by
   unfold RealizesProgram at h
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
-  exact hk
+  exact hk.1
+
+/-- The conjunct of `RealizesProgram` that keeps live, at every machine an
+execution reaches, the objects its strands' atomic statements hold or have
+begun on (`StatementObjectsLive`). -/
+theorem statementObjectsLive_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
+    StatementObjectsLive c env := by
+  unfold RealizesProgram at h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
+  exact hk.2
 
 /-! ## Valuations that agree on the symbols read -/
 

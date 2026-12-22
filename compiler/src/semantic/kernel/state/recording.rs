@@ -31,7 +31,7 @@ use crate::ir::{
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, FunctionId};
+use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst, FunctionId};
 
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
@@ -65,6 +65,8 @@ pub(crate) struct SourcesRun {
 pub(crate) struct JudgedSources {
     pub(crate) sources: Sources,
     pub(crate) kinds: Vec<RecordKind>,
+    /// Each local invariant's name and the index of its answer.
+    pub(crate) locals: Vec<(String, usize)>,
 }
 
 /// The active checker's answer to each record of one function.
@@ -87,6 +89,7 @@ pub(crate) struct KeptForm {
     pub(crate) callees: Vec<EntailmentCallee>,
     pub(crate) nominals: Vec<CheckedNominal>,
     pub(crate) elements: Vec<CheckedType>,
+    pub(crate) derived_consts: Vec<DerivedConst>,
     pub(crate) constants: Vec<CheckedConstant>,
     /// The program's contracts, as the relation formation formed them
     /// before this function was built.
@@ -133,12 +136,20 @@ impl KeptForm {
         Types {
             nominals: &self.nominals,
             elements: &self.elements,
+            derived_consts: &self.derived_consts,
         }
     }
 }
 
+/// What a test does with each function the checker builds an analysis phase
+/// for, instead of the recording's own judgments.
+pub(crate) type Visitor = Arc<dyn for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync>;
+
 #[derive(Default)]
 struct Recorded {
+    /// Where set, every built function is handed to it, and nothing else of
+    /// the recording runs.
+    visitor: Option<Visitor>,
     records: Vec<StateRecord>,
     keep: Vec<String>,
     /// Whether every function's form is kept.
@@ -146,6 +157,9 @@ struct Recorded {
     kept: Vec<KeptForm>,
     /// Whether each function's fact sources are formed as well.
     sources: bool,
+    /// Whether the sources are only judged once through the new checker's one
+    /// path, with no state exercise, no derivation summary and no audit.
+    judged_only: bool,
     wait_restoration: bool,
     wait_observations: Option<Vec<WaitObservation>>,
     wait_signatures: Vec<&'static str>,
@@ -235,6 +249,34 @@ impl Recording {
         Self(sink)
     }
 
+    /// A recording that hands each built function to `visitor`, keeps no
+    /// form and forms no state, fact sources or record of its own.
+    pub(crate) fn visiting(
+        visitor: impl for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync + 'static,
+    ) -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            visitor: Some(Arc::new(visitor)),
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
+    /// A recording that judges each function's fact sources once through the
+    /// new checker's one path, and records what the active checker answers
+    /// for each record, with no state exercise, summary or audit and no
+    /// form kept: what a comparison of the two checkers reads, at a fraction
+    /// of what the corpus recording costs.
+    pub(crate) fn judging_sources() -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            sources: true,
+            judged_only: true,
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
     /// A recording that also forms each function's fact sources, once under
     /// each corpus derivation, and keeps the form of every function, for
     /// the corpus tests that judge the kept forms.
@@ -284,6 +326,28 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let Some(Sink(recorded)) = current() else {
         return;
     };
+    let visitor = recorded.lock().unwrap_or_else(PoisonError::into_inner).visitor.clone();
+    if let Some(visitor) = visitor {
+        visitor(function, form, inputs);
+        return;
+    }
+    let judged_only = recorded.lock().unwrap_or_else(PoisonError::into_inner).judged_only;
+    if judged_only {
+        let judged = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked).map(|(sources, _)| JudgedSources {
+            kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
+            sources,
+            locals: Vec::new(),
+        });
+        recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
+            function: function.name.clone(),
+            outcome: Ok(()),
+            derivation: Err(StateFailure("not exercised".to_owned())),
+            sources: Vec::new(),
+            judged: Some(judged),
+            active: None,
+        });
+        return;
+    }
     let (keep, with_sources, waits, census, annotated) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
         let annotated = !recorded.wait_signatures.is_empty() && (recorded.wait_signatures.contains(&function.name.as_str())
@@ -299,6 +363,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
     };
     if waits {
         if census {
@@ -377,6 +442,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             callees: inputs.callees.to_vec(),
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),
+            derived_consts: types.derived_consts.to_vec(),
             constants: inputs.constants.to_vec(),
             contracts: inputs.contracts.clone(),
             names,
@@ -401,6 +467,7 @@ fn build_wait_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> R
     Ok(KeptForm {
         function: function.clone(), form, callees: inputs.callees.to_vec(), cancel_state: inputs.cancel_state,
         nominals: inputs.nominals.to_vec(), elements: inputs.elements.to_vec(), constants: inputs.constants.to_vec(),
+        derived_consts: inputs.derived_consts.to_vec(),
         contracts: inputs.contracts.clone(), names, locations,
     })
 }
@@ -457,7 +524,17 @@ fn judge_twice(
         .iter()
         .map(|record| obligations::kind(function, record))
         .collect();
-    Ok((JudgedSources { sources: first, kinds }, audit))
+    let mut locals = Vec::new();
+    for instruction in form.blocks.iter().flat_map(|body| &body.instructions) {
+        if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(crate::ir::IrProof::SourceProof(proof))) = instruction
+            && let Some(index) = function.obligations.iter().position(|record| {
+                record.site == proof.node_path && obligations::kind(function, record) == RecordKind::LocalInvariant
+            })
+        {
+            locals.push((proof.name.clone(), index));
+        }
+    }
+    Ok((JudgedSources { sources: first, kinds, locals }, audit))
 }
 
 /// Records what the active checker answered for each record of `function`
@@ -500,6 +577,7 @@ fn audit_sources(
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
+        derived_consts: inputs.derived_consts,
     };
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {

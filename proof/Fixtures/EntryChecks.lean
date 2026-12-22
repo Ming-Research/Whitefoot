@@ -1,5 +1,9 @@
+import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.EntryVisits
+import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
-import Whitefoot
 
 /-! Independent CONST-1 checks, closure rows and nominal instance keys. -/
 
@@ -124,7 +128,7 @@ private def swapFault : Rejection :=
 -- operand and its site independently of either instance reader.
 #guard
   let p := exchangeProgram true (some (tyN "Slots" [tyP "u64"]))
-  moduleStaged fixtureParams l3Fixture p bundleModule == [(.semantic, swapFault)]
+  moduleReports fixtureParams l3Fixture p bundleModule == [(.semantic, swapFault)]
 
 #guard cleanModules (exchangeProgram true)
 #guard (exchangeReports true slotsU64).isSome
