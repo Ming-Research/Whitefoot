@@ -195,4 +195,26 @@ rows cover every write. -/
     | _ => false
   | _, _, _ => false)
 
+/-- A function whose row writes the word `p` names and whose first node makes
+event `e`. The other function, of no row, is what an update calls. -/
+def wordRow (e : Ev T) : Lowered :=
+  { prog := [
+      { params := [("p", "u64", .ref)], row := [rowWrites "p"],
+        nodes := [nd [e, .scopeExit []] [1], nd [retUnit] []] },
+      { nodes := [nd [retUnit] []] }] }
+
+/-- `partedCells` with `u64` not primitive, so the entry at it is structural. -/
+def looseCells : TypeCells T :=
+  { partedCells with primitive := fun t => t != "u64" && partedCells.primitive t }
+
+/- The check also reads a node's own write, and an update's target where no
+argument consumes it. Each field lies under the primitive entry alone and is
+refused; once the entry is structural all of `rowsCover` holds, so nothing
+else of it refuses the program. -/
+#eval expectEq "a node's own write and an update's target below a primitive entry"
+  ([.assign (via "p" [.field 0]) (.leaf (lit (u 9))), .update (via "p" [.field 0]) 1 [] []].map fun e =>
+    (structuralWritesCovered partedCells (wordRow e).pr (wordRow e).prog,
+     rowsCover looseCells (wordRow e).pr (wordRow e).prog))
+  [(false, true), (false, true)]
+
 end OwnershipPayloadWrites
