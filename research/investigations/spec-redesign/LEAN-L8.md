@@ -320,10 +320,15 @@ with part L8: the twelve statements of the part's sentences,
 `ExitDerivedGivesReturn`, `StepStaysCovered` and
 `Call6RejectsContradictoryRoute`, with `ContradictoryHasNoArrival`; and the
 five the pieces take of one another, `TransfersExtend`, `ReadMapMeans`,
-`ValuesForCovered`, `ValueActsCovered` and `EdgeActsCovered`.
+`ValuesForCovered`, `ValueActsCovered` and `EdgeActsCovered`. The seven
+clauses of `TransfersExtend` are stated beside it, each on its own:
+`EntryWellFormed`, `ActsExtend`, `ValuesForExtends`, `HeaderExtends`,
+`CallExtends`, `LocalInvariantExtends` and `JoinExtends`.
 `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
-(`StateProof/Basics.lean`) and `ExitDerivedGivesReturn`
-(`StateProof/Exit.lean`) are proved; the others are open. `theorems.txt` groups the
+(`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
+(`StateProof/Exit.lean`), and `EntryWellFormed`, `ValuesForExtends` and
+`LocalInvariantExtends` (`StateProof/Extend/`) are proved; the others are
+open. `theorems.txt` groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
 `HeaderArrival` of every iteration, and `CallContinuationCovered`, whose
@@ -1563,7 +1568,7 @@ clause of `TransfersExtend` gave `Extends` and `WellFormed` only for
 counterexample comes with the change: the clause now also gives
 `st.Extends (headerSummaries st h)`, `(headerSummaries st h).WellFormed`,
 `(headerSummaries st h).Extends (headerValues σ derives st h)` and
-`(headerValues σ derives st h).WellFormed`. Piece 3 passes through these
+`(headerValues σ derives st h).WellFormed`. Piece 3c passes through these
 facts on its way to `header`'s, since its own `valuesFor` clause needs the
 state it is applied to well formed. The owner's question
 `transfers-extend-header-states` on item 901 chose this over proving the two
@@ -1715,6 +1720,44 @@ fact undefined while `ExitHolds` held vacuously. Item 510 had already
 corrected it by guarding the whole clause by the route (`Fact.route`,
 `Fact.Selected`), and `RoutedBound` is that instance: its range `0 <= i < bt`
 reads `bt` from the `Branch` payload and the continuation covers a `Jump`.
+
+### Two premises of the extension statement (item 896)
+
+Two formation tests let through a transfer whose result is not well formed,
+so `TransfersExtend` was false. Each has a section in
+`Fixtures/StateCounterexamples.lean`.
+
+- **A counted binder at a formal's referent root** (`BinderAtFormal`). The
+  root `r^` stands for what the reference parameter `r` refers to. Its
+  observations are protected (`known`), and no name of a well-formed state
+  reads it. `Act.formedIn` keeps a declaration and an atomic statement off
+  such a root by `placementFresh`, while `HeaderInfo.formedIn` asked nothing
+  of the binder's root, and the header makes the binder's name read it.
+  `HeaderInfo.formedIn` now asks that the binder's root is no known
+  formal's. With the root `i` the section's control is formed and its header
+  well formed.
+- **A join whose fork has an alias of its own node** (`ForkAliasUnread`).
+  `joinFormed` compared the inputs' aliases with one another and asked
+  nothing of the fork's, although the join resolves each place's value at
+  the fork through them. A fork whose alias takes its node `one` to a name
+  no state has gives a bound over that name, a fact that reads no value of
+  the join's state. `joinFormed` now asks that no node of the fork is an
+  alias, which `State.WellFormed` asks of every state. The same fork without
+  the alias is the control. The conjunct is weaker than asking that the fork
+  is well formed, and it is all the join's clause needs of the fork.
+
+[Run 51000936927](https://github.com/Ming-Research/Whitefoot/actions/runs/51000936927)
+checked the header's instance first, and
+[run 51041181905](https://github.com/Ming-Research/Whitefoot/actions/runs/51041181905) both. With the refusals asserted and the
+definitions unchanged, exactly the two refusals failed
+([run 51046846804](https://github.com/Ming-Research/Whitefoot/actions/runs/51046846804)). With the first correction only the
+second failed ([run 51046843071](https://github.com/Ming-Research/Whitefoot/actions/runs/51046843071)), and with both the
+proof check passed ([run 51046851658](https://github.com/Ming-Research/Whitefoot/actions/runs/51046851658)).
+
+Neither is a defect of a rule of the specification. Reading the
+definitions found no source that reaches either state: a binder's root and
+a referent's root are written differently, and a fork is itself a state
+the transfers made.
 
 ### The roots of the exit's view and the parameters' contents (item 903)
 
@@ -2503,7 +2546,10 @@ answer to its question `split`. The blocks are numbered as the items' background
 | --- | --- | --- | --- | --- |
 | 1 | 894 | `Values.lean` | `ValueActsCovered`, and `SourceFactsHold` from it and `EdgeActsCovered` | `TransfersExtend`, `EdgeActsCovered` |
 | 2 | 895 | `Edges.lean` | `WriteKeepsCovered`, `EdgeActsCovered` | `TransfersExtend`, `ValuesForCovered` |
-| 3 | 896 | `Extend.lean` | `TransfersExtend`, from the formation premises (`Act.formedIn`, `HeaderInfo.formedIn`, `CallInfo.formedIn`, `joinFormed`) and the three naming laws | none |
+| 3 | 896 | `Extend/`, `Extend.lean` | `ValuesForExtends`, `LocalInvariantExtends`, `EntryWellFormed`, and `TransfersExtend` from its seven clauses (`transfersExtend_of`) | none |
+| 3b | opened by the architect | its own file | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
+| 3c | opened by the architect | its own file | `HeaderExtends`, the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
+| 3d | opened by the architect | its own file | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
 | 4 | 897 | `ReadMap.lean` | `ReadMapMeans`, `ValuesForCovered` | `TransfersExtend` |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
@@ -2516,6 +2562,29 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 11 | 904 | `Invariant.lean` | `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
 | 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
 | composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above, `UntouchedKeepsCovered` among them |
+
+Piece 3 is proved in four parts, the answer to item 896's question
+`split-extend`. Piece 3 gives the lemmas the other three share, each taking
+a well-formed state (`WF`, the conditions of `State.WellFormed` one by one):
+
+- `Extend/Base.lean`: what each condition keeps when a state grows, and
+  that adding a node, a fact, an alias, a carried form or a root's version,
+  and leaving a root, keep the state well formed. `Quiet` says that a step
+  adds and leaves the roots, names and known formals as they were.
+- `Extend/Reads.lean`: the reads of a version, a root and a measure
+  (`readVer_wf`, `readInto_wf`, `measureRead_wf`), and that the paths of a
+  stored reference read nodes of the state (`targetsOf_ok`).
+- `Extend/Writes.lean`: `write_wf`, and `writeThrough_wf` for a write
+  through a reference and a call's effect region alike.
+- `Extend/ValuesFor.lean`: `mapLeg`, `guardRead`, `mapSelections` and
+  `mapAlternatives` for any map built so far and both values of
+  `activation`, so that a call's continuation and a next header take them.
+- `Extend/Entry.lean`: the entry state from its roots, which piece 5 proves
+  well formed (`entryRoots_wellFormed`).
+
+`transfersExtend_of` takes the seven clauses and nothing else, and
+`TransfersExtend` stays `open` until the last of them is proved. The four
+open clauses are listed `open` in `theorems.txt`.
 
 Piece 9 is proved in three parts, the owner's answer to item 902's
 question `split9`: 9a and 9b prove the writes and the reads of a call's

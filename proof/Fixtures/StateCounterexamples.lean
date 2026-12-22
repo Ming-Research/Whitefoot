@@ -7333,6 +7333,77 @@ def aRh : ArrivalAt cx := { aR with history := [] }
 
 end OtherStrandWrites
 
+/-! ## TransfersExtend: a counted binder at a formal's referent root
+
+`r^` is the root of the referent of the reference parameter `r`, whose
+observations the state protects (`known`), so no name of a well-formed state
+reads it. A header whose counted binder has that root makes the binder's
+name read it, and the header's state is not well formed. `Act.formedIn`
+keeps a declaration and an atomic statement off such a root by
+`placementFresh`, and `HeaderInfo.formedIn` now asks it of the binder. -/
+
+namespace BinderAtFormal
+
+def sig : EntrySig cx := sigOf [("lo", u64, false), ("hi", u64, false), ("r", T.ref u64, true)]
+def entering : Cx := stateAtEntry cx sig
+def loopAt (root : String) : HeaderInfo :=
+  { Binder.h with writes := [], counted := Binder.h.counted.map fun b => { b with root } }
+def hdr (root : String) : Cx := header cx never entering (loopAt root)
+
+#guard sig.formed && entering.WellFormed
+#guard (loopAt "i").formedIn entering [] && (hdr "i").WellFormed
+#guard !(hdr "r^").WellFormed
+#guard (hdr "r^").names.any (·.2 == "r^") && (hdr "r^").known.any (·.1 == "r^")
+#guard !(loopAt "r^").formedIn entering []
+
+end BinderAtFormal
+
+/-! ## TransfersExtend: a join whose fork has an alias of one of its own nodes
+
+The fork's alias of `one`, a node of it, names `zzz`, which no state has. The
+join takes `zzz` for the value of `x` at the fork and records a bound of the
+joined value over it, a fact that reads no value of the join's state. Each
+input is well formed. No node of a well-formed state is an alias, and
+`joinFormed` now asks that of the fork. -/
+
+namespace ForkAliasUnread
+
+/-- A comparison of a value with itself by `<`, which no frame meets. -/
+def refuted : Rel → Bool
+  | .cmp .lt (.name a) (.name b) => a == b
+  | _ => false
+
+/-- A theory step that refutes only the bounds `k >= 1` beside a refuted
+comparison, and so finds the supremum 0 of any form there. -/
+def contraJ : List Rel → Bool
+  | .cmp .ge _ (.lit 128 true k) :: fs => fs.any refuted && decide (1 ≤ k)
+  | _ => false
+
+def supJ (fs : List Rel) (_ : Term) : Option Int := if fs.any refuted then some 0 else none
+
+def cxJ : StateSetting := cxWith tRowCmp contraJ supJ
+
+def sigJ : EntrySig cxJ :=
+  { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def clean : State cxJ :=
+  (stateAtEntry cxJ sigJ).applyAll [.lit "one" (u 1) u64, .write "x" [] (.value "one") "w"]
+def fork : State cxJ := { clean with aliases := [("one", "zzz")] }
+def input (name ver : String) : State cxJ :=
+  (clean.applyAll [.own name u64, .write "x" [] (.value name) ver]).addFact
+    (name ++ " refuted") [] (.rel (.cmp .lt (n name) (n name))) .branch
+def inputs : List (State cxJ) := [input "two" "w0", input "three" "w1"]
+
+#guard inputs.all (·.WellFormed) && inputs.all fun s => !basisContradictory cxJ s
+#guard clean.WellFormed && !fork.WellFormed
+#guard joinFormed "J" clean inputs && (join cxJ "J" clean inputs).WellFormed
+#guard !(join cxJ "J" fork inputs).WellFormed
+#guard (join cxJ "J" fork inputs).facts.any fun f => f.source == .join && f.stated.names.contains "zzz"
+#guard !joinFormed "J" fork inputs
+
+end ForkAliasUnread
+
 /-! ## EntryCovered: a range parameter's invariant read through its binder
 
 REL-3 gives a parameter's referent's type invariant as a requirement. The

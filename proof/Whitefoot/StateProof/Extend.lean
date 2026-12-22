@@ -1,13 +1,32 @@
-import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Extend.Entry
 
 /-!
 # Piece 3 of part L8's proofs: every transfer only adds and keeps a state well formed (#896)
 
-This file will hold the proof of `TransfersExtend`: a function's entry state
-is well formed, and each transfer extends its state and keeps it well formed,
-from `Act.formedIn`, `joinFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`
-and the three naming laws of `StateLaws`. It reads the lemmas of
-`StateProof/Basics.lean` directly, and may take no other piece's statement as
-the premise of an implication. `research/investigations/spec-redesign/LEAN-L8.md`,
-"The pieces of the proofs", says what it proves and what it may take.
+`TransfersExtend` says that a function's entry state is well formed and that
+each transfer extends its state and keeps it well formed. Its seven clauses
+are statements of their own in `StateStatements.lean`, and
+`transfersExtend_of` proves it from them.
+
+This piece proves three of the seven: `ValuesForExtends` and
+`LocalInvariantExtends` (`StateProof/Extend/ValuesFor.lean`) and
+`EntryWellFormed` (`StateProof/Extend/Entry.lean`). The other four,
+`ActsExtend`, `CallExtends`, `HeaderExtends` and `JoinExtends`, are pieces of
+their own over the same lemmas: `StateProof/Extend/Base.lean` for the
+operations a transfer is made of, `Reads.lean` for the reads and
+`Writes.lean` for the writes.
+`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
+proofs", says what each proves and what it may take.
 -/
+
+namespace Kernel
+namespace StateProof
+
+theorem transfersExtend_of (hentry : EntryWellFormed) (hacts : ActsExtend) (hvalues : ValuesForExtends)
+    (hheader : HeaderExtends) (hcall : CallExtends) (hinvariant : LocalInvariantExtends) (hjoin : JoinExtends) :
+    TransfersExtend :=
+  fun σ derives hl => ⟨hentry σ hl, hacts σ hl, hvalues σ hl, hheader σ derives hl, hcall σ hl,
+    hinvariant σ derives hl, hjoin σ hl⟩
+
+end StateProof
+end Kernel
