@@ -100,9 +100,9 @@ They are no evidence for the value of K.
 A module's verdict judges its own declarations on the graph it can see: its
 records and the interface records it may read. A chain of public generic
 structs with one level per module is refused in the module that crosses the
-limit. Growth through another module's function bodies shows at composition. Composition judges the declarations of
-every selected module on the whole graph. A change to a library body can then
-make a client's generic declaration fail at composition, as it already can
+limit. Growth through another module's function bodies shows at composition,
+which judges the declarations of every selected module on the whole graph. A
+change to a library body can then make a client's generic declaration fail at composition, as it already can
 through CONST-1 at a concrete instance. Both graphs are judged, because the
 smaller graph has the smaller allowance too.
 
