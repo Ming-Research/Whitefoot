@@ -3,7 +3,7 @@
 
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
 use super::facts::ClauseRoots;
-use super::table::Subscripts;
+use super::table::{NamedPlaces, Subscripts};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -30,7 +30,7 @@ pub(crate) enum ReadBase {
 impl State<'_> {
     #[cfg(test)]
     pub(crate) fn reference_path(&mut self, value: IrValueId) -> Result<Option<(IrRootId, Path)>, StateFailure> {
-        let Some(targets) = self.path_targets(value, &mut Vec::new())? else { return Ok(None) };
+        let Some(targets) = self.path_targets(value, &mut NamedPlaces::new())? else { return Ok(None) };
         let [(root, raw)] = targets.as_slice() else { return Ok(None) };
         let named = self.root_named(*root)?;
         Ok(self.convert(named, raw, Subscripts::Classes, None)?.map(|path| (*root, path)))
@@ -242,7 +242,7 @@ impl State<'_> {
             let Some(content) = content else {
                 return Ok(None);
             };
-            let Some(targets) = self.holder_targets(content, &mut Vec::new())? else {
+            let Some(targets) = self.holder_targets(content, &mut NamedPlaces::new())? else {
                 return Ok(None);
             };
             let [(root, raw)] = targets.as_slice() else {

@@ -16,6 +16,7 @@
 //! ([`DraftKind::CarriedInvariant`]).
 
 use super::super::relation::{Formed as FormedRelation, OverI128, Read, Root, Step, Version};
+use super::super::sources::branches;
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
@@ -548,10 +549,12 @@ pub(crate) fn exit_goal(
             if !may_hold(state, point, routed, route.tag)? {
                 return Ok(Ok(None));
             }
-            vec![Fact::Selection {
+            let mut assuming = vec![Fact::Selection {
                 value: routed,
                 selected: Selected::Tag(route.tag),
-            }]
+            }];
+            assuming.extend(branches::routed(state, point, routed, route.tag)?);
+            assuming
         }
         (None, _) => Vec::new(),
     };

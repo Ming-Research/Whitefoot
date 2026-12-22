@@ -3,7 +3,7 @@
 //! callee's declared row with the actual paths substituted [EFF-5]. A loop's
 //! write set [STATE-5] and the overlap permission [PAR-1] read this one list.
 
-use super::table::{Raw, RawPath, Subscripts};
+use super::table::{NamedPlaces, Raw, RawPath, Subscripts};
 use super::values::Path;
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId};
@@ -251,7 +251,7 @@ impl State<'_> {
                 continue;
             }
             if storage {
-                let Some(targets) = self.path_targets(argument.value, &mut Vec::new())? else {
+                let Some(targets) = self.path_targets(argument.value, &mut NamedPlaces::new())? else {
                     accesses.push(unknown(AccessKind::Write));
                     continue;
                 };
@@ -342,7 +342,7 @@ impl State<'_> {
         let Some(argument) = call.arguments.get(position) else {
             return Ok(None);
         };
-        let Some(targets) = self.path_targets(argument.value, &mut Vec::new())? else {
+        let Some(targets) = self.path_targets(argument.value, &mut NamedPlaces::new())? else {
             return Ok(None);
         };
         let mut rows = Vec::new();

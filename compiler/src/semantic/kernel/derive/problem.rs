@@ -1131,11 +1131,13 @@ impl<'s, 'f> Former<'s, 'f> {
 }
 
 /// The integer a constant key stands for in `state`: an integer literal's
-/// value at its type, a storage row's constant, or a truth literal's tag.
+/// value at its type, a storage row's constant, or the tag of a truth
+/// literal or of a value built as a variant.
 pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
     match key {
         AtomKey::Value(value) => integer_constant(state, value),
         AtomKey::Tag(value) => match state.node(value) {
+            Node::Construct { variant: Some(variant), .. } => Some(Num::from(i128::from(*variant))),
             Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(*row) {
                 Some(IrOperation::Constant(IrConstant::Bool(truth))) => Some(Num::from(i128::from(*truth))),
                 _ => None,

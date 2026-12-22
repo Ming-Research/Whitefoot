@@ -11,6 +11,8 @@
 //! from the places it names at a point, so a cursor a loop rebinds through
 //! itself, whose places the state does not know, is still a run reference.
 
+use std::collections::HashMap;
+
 use super::graph::Def;
 use super::types::Named;
 use super::values::{Node, Step, ValueId};
@@ -31,11 +33,11 @@ impl State<'_> {
         if measure != CheckedMeasure::Length {
             return Ok(None);
         }
-        if !matches!(self.reference_named(reference, &mut Vec::new())?, Some(Named::Run(_))) {
+        if !matches!(self.reference_named(reference, &mut HashMap::new())?, Some(Named::Run(_))) {
             return Ok(None);
         }
         let class = self.reference_class(reference)?;
-        self.measure_of_reference(class, measure).map(Some)
+        self.measure_of_reference(class, measure, &mut HashMap::new()).map(Some)
     }
 
     /// The `len` of a page or a segment the formation `formed` selects: the
@@ -159,8 +161,28 @@ impl State<'_> {
     /// one of the reference it copied; a page or segment formation its
     /// extent's length there; one iteration's reference at a loop
     /// header one iteration's measure; and any other reference a value below
-    /// it.
-    fn measure_of_reference(&mut self, class: ValueId, measure: CheckedMeasure) -> Result<ValueId, StateFailure> {
+    /// it. `found` holds the measures one lookup found so far, so a reference
+    /// several joins select is resolved once.
+    fn measure_of_reference(
+        &mut self,
+        class: ValueId,
+        measure: CheckedMeasure,
+        found: &mut HashMap<ValueId, ValueId>,
+    ) -> Result<ValueId, StateFailure> {
+        if let Some(value) = found.get(&class) {
+            return Ok(*value);
+        }
+        let value = self.measure_of_reference_in(class, measure, found)?;
+        found.insert(class, value);
+        Ok(value)
+    }
+
+    fn measure_of_reference_in(
+        &mut self,
+        class: ValueId,
+        measure: CheckedMeasure,
+        found: &mut HashMap<ValueId, ValueId>,
+    ) -> Result<ValueId, StateFailure> {
         self.parts += 1;
         let step = Step::Measure(measure);
         let value = match self.values.node(class).clone() {
@@ -188,7 +210,7 @@ impl State<'_> {
             Node::Select { join, arms } => {
                 let mut measures = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    measures.push(self.measure_of_reference(arm, measure)?);
+                    measures.push(self.measure_of_reference(arm, measure, found)?);
                 }
                 return self.select(join.index(), measures);
             }
@@ -197,8 +219,8 @@ impl State<'_> {
                 then,
                 otherwise,
             } => {
-                let then = self.measure_of_reference(then, measure)?;
-                let otherwise = self.measure_of_reference(otherwise, measure)?;
+                let then = self.measure_of_reference(then, measure, found)?;
+                let otherwise = self.measure_of_reference(otherwise, measure, found)?;
                 return Ok(self.cond(conditions, then, otherwise));
             }
             Node::Header { content, mut path } => {
@@ -211,7 +233,7 @@ impl State<'_> {
                 }
                 let named = self.reference_class(copied)?;
                 if named != class {
-                    return self.measure_of_reference(named, measure);
+                    return self.measure_of_reference(named, measure, found);
                 }
                 self.values.intern(Node::Sub {
                     value: class,
@@ -231,18 +253,19 @@ impl State<'_> {
     /// What the reference `value` names, from where it was formed: a
     /// parameter's storage, the place a formation names, and through a
     /// rebinding, a read of a reference variable or a join the reference
-    /// any entering arm gives.
-    fn reference_named(&mut self, value: IrValueId, visiting: &mut Vec<IrValueId>) -> Result<Option<Named>, StateFailure> {
-        if visiting.contains(&value) {
-            return Ok(None);
+    /// any entering arm gives. `found` holds what one lookup found so far, a
+    /// value under way naming nothing.
+    fn reference_named(&mut self, value: IrValueId, found: &mut HashMap<IrValueId, Option<Named>>) -> Result<Option<Named>, StateFailure> {
+        if let Some(named) = found.get(&value) {
+            return Ok(*named);
         }
-        visiting.push(value);
-        let named = self.reference_named_of(value, visiting);
-        visiting.pop();
-        named
+        found.insert(value, None);
+        let named = self.reference_named_of(value, found)?;
+        found.insert(value, named);
+        Ok(named)
     }
 
-    fn reference_named_of(&mut self, value: IrValueId, visiting: &mut Vec<IrValueId>) -> Result<Option<Named>, StateFailure> {
+    fn reference_named_of(&mut self, value: IrValueId, found: &mut HashMap<IrValueId, Option<Named>>) -> Result<Option<Named>, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(value.index()).copied().flatten() {
             Some(Def::Instruction { block, index }) => {
@@ -260,10 +283,10 @@ impl State<'_> {
                         }
                         IrRootKey::Storage(_) => Ok(None),
                     },
-                    IrAnalysisInstruction::Rebind { value, .. } => self.reference_named(*value, visiting),
-                    IrAnalysisInstruction::Borrow { place, .. } => self.formed_named(*place, point, visiting),
+                    IrAnalysisInstruction::Rebind { value, .. } => self.reference_named(*value, found),
+                    IrAnalysisInstruction::Borrow { place, .. } => self.formed_named(*place, point, found),
                     IrAnalysisInstruction::Read { .. } => match self.read_holder(value)? {
-                        Some(content) => self.reference_named(content, visiting),
+                        Some(content) => self.reference_named(content, found),
                         None => Ok(None),
                     },
                     _ => Ok(None),
@@ -274,7 +297,7 @@ impl State<'_> {
                     let Some(argument) = edge.arguments.get(slot).copied() else {
                         continue;
                     };
-                    if let Some(named) = self.reference_named(argument, visiting)? {
+                    if let Some(named) = self.reference_named(argument, found)? {
                         return Ok(Some(named));
                     }
                 }
@@ -285,7 +308,7 @@ impl State<'_> {
     }
 
     /// What the place a formation at `point` borrows names.
-    fn formed_named(&mut self, place: IrPlaceId, point: Point, visiting: &mut Vec<IrValueId>) -> Result<Option<Named>, StateFailure> {
+    fn formed_named(&mut self, place: IrPlaceId, point: Point, found: &mut HashMap<IrValueId, Option<Named>>) -> Result<Option<Named>, StateFailure> {
         let form = self.form;
         let ir_place = &form.analysis.places[place.index()];
         let (start, steps) = match form.analysis.roots[ir_place.base.index()].key {
@@ -297,7 +320,7 @@ impl State<'_> {
                 let Some(content) = self.content_at(ir_place.base, point) else {
                     return Ok(None);
                 };
-                (self.reference_named(content, visiting)?, &ir_place.steps[1..])
+                (self.reference_named(content, found)?, &ir_place.steps[1..])
             }
         };
         let Some(mut at) = start else {
@@ -338,7 +361,7 @@ impl State<'_> {
     /// below the subscript's value.
     pub(crate) fn key_set_length(&mut self, point: Point, keys: IrValueId) -> Result<Option<ValueId>, StateFailure> {
         let length = Step::Measure(CheckedMeasure::Length);
-        if let Some(targets) = self.path_targets(keys, &mut Vec::new())?
+        if let Some(targets) = self.path_targets(keys, &mut super::table::NamedPlaces::new())?
             && let [(root, raw)] = targets.as_slice()
         {
             let root = *root;

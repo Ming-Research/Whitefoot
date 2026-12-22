@@ -14,6 +14,8 @@
 //! and a loop header keeps the entry value of a path no write in the loop
 //! may reach.
 
+use std::collections::HashMap;
+
 use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare};
 use super::graph::Def;
@@ -42,6 +44,11 @@ pub(super) type RawPath = Vec<Raw>;
 /// The places a path names: a root and the path below it, for each place it
 /// may name; `None` where they are not known.
 pub(super) type Targets = Option<Vec<(IrRootId, RawPath)>>;
+
+/// The places each reference content names, as one lookup found them so far:
+/// `None` for one under way, and one that reaches itself names no place
+/// known, nor does any content that reaches it.
+pub(super) type NamedPlaces = HashMap<IrValueId, Targets>;
 
 /// How the subscripts of a path become values.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -675,7 +682,7 @@ impl State<'_> {
         let Some(argument) = call.arguments.get(position) else {
             return Ok(None);
         };
-        let Some(targets) = self.path_targets(argument.value, &mut Vec::new())? else {
+        let Some(targets) = self.path_targets(argument.value, &mut NamedPlaces::new())? else {
             return Ok(None);
         };
         let [(root, raw)] = targets.as_slice() else {
@@ -985,18 +992,18 @@ impl State<'_> {
 
     /// The places a place may name at `point`.
     pub(super) fn resolve_place(&mut self, place: IrPlaceId, point: Point) -> Result<Targets, StateFailure> {
-        self.resolve_place_within(place, point, &mut Vec::new())
+        self.resolve_place_within(place, point, &mut NamedPlaces::new())
     }
 
     /// `resolve_place` within a resolution of reference contents
-    /// that is visiting `visiting`: a reference a loop rebinds to a path
+    /// that found `named` so far: a reference a loop rebinds to a path
     /// through itself names places through its own header content, which
     /// names no place known.
     fn resolve_place_within(
         &mut self,
         place: IrPlaceId,
         point: Point,
-        visiting: &mut Vec<IrValueId>,
+        named: &mut NamedPlaces,
     ) -> Result<Targets, StateFailure> {
         let form = self.form;
         let ir_place = form
@@ -1025,7 +1032,7 @@ impl State<'_> {
                     let Some(content) = self.content_at(ir_place.base, point) else {
                         return Ok(None);
                     };
-                    let Some(targets) = self.holder_targets(content, visiting)? else {
+                    let Some(targets) = self.holder_targets(content, named)? else {
                         return Ok(None);
                     };
                     Ok(Some(
@@ -1043,23 +1050,24 @@ impl State<'_> {
         }
     }
 
-    /// The places a reference variable's content names.
+    /// The places a reference variable's content names, each content
+    /// resolved once in a lookup.
     pub(super) fn holder_targets(
         &mut self,
         content: IrValueId,
-        visiting: &mut Vec<IrValueId>,
+        named: &mut NamedPlaces,
     ) -> Result<Targets, StateFailure> {
         self.parts += 1;
-        if visiting.contains(&content) {
-            return Ok(None);
+        if let Some(targets) = named.get(&content) {
+            return Ok(targets.clone());
         }
-        visiting.push(content);
-        let targets = self.holder_targets_of(content, visiting);
-        visiting.pop();
-        targets
+        named.insert(content, None);
+        let targets = self.holder_targets_of(content, named)?;
+        named.insert(content, targets.clone());
+        Ok(targets)
     }
 
-    fn holder_targets_of(&mut self, content: IrValueId, visiting: &mut Vec<IrValueId>) -> Result<Targets, StateFailure> {
+    fn holder_targets_of(&mut self, content: IrValueId, named: &mut NamedPlaces) -> Result<Targets, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(content.index()).copied().flatten() {
             Some(Def::Instruction { block, index }) => match &form.blocks[block].instructions[index] {
@@ -1079,7 +1087,7 @@ impl State<'_> {
                         .map(|root| vec![(root, Vec::new())]))
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Rebind { value, .. }) => {
-                    self.path_targets(*value, visiting)
+                    self.path_targets(*value, named)
                 }
                 _ => Ok(None),
             },
@@ -1091,20 +1099,20 @@ impl State<'_> {
                 let Some(arguments) = arguments else {
                     return Ok(None);
                 };
-                self.united(arguments, visiting, true)
+                self.united(arguments, named, true)
             }
             None => Ok(None),
         }
     }
 
     /// The union of the places each of `values` names.
-    fn united(&mut self, values: Vec<IrValueId>, visiting: &mut Vec<IrValueId>, contents: bool) -> Result<Targets, StateFailure> {
+    fn united(&mut self, values: Vec<IrValueId>, named: &mut NamedPlaces, contents: bool) -> Result<Targets, StateFailure> {
         let mut united: Vec<(IrRootId, RawPath)> = Vec::new();
         for value in values {
             let targets = if contents {
-                self.holder_targets(value, visiting)?
+                self.holder_targets(value, named)?
             } else {
-                self.path_targets(value, visiting)?
+                self.path_targets(value, named)?
             };
             let Some(targets) = targets else {
                 return Ok(None);
@@ -1119,14 +1127,14 @@ impl State<'_> {
     }
 
     /// The places a path value names.
-    pub(super) fn path_targets(&mut self, value: IrValueId, visiting: &mut Vec<IrValueId>) -> Result<Targets, StateFailure> {
+    pub(super) fn path_targets(&mut self, value: IrValueId, named: &mut NamedPlaces) -> Result<Targets, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(value.index()).copied().flatten() {
             Some(Def::Instruction { block, index }) => {
                 let point = Point::at(block, index)?;
                 match &form.blocks[block].instructions[index] {
                     IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) => {
-                        self.resolve_place_within(*place, point, visiting)
+                        self.resolve_place_within(*place, point, named)
                     }
                     IrInstruction::Analysis(
                         IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. },
@@ -1138,11 +1146,11 @@ impl State<'_> {
                         );
                         if holder && ir_place.steps.is_empty() {
                             match self.content_at(ir_place.base, point) {
-                                Some(content) => self.holder_targets(content, visiting),
+                                Some(content) => self.holder_targets(content, named),
                                 None => Ok(None),
                             }
                         } else {
-                            self.resolve_place_within(*place, point, visiting)
+                            self.resolve_place_within(*place, point, named)
                         }
                     }
                     _ => Ok(None),
@@ -1157,11 +1165,11 @@ impl State<'_> {
                             .map(|edge| edge.arguments.get(slot).copied())
                             .collect::<Option<Vec<_>>>();
                         match arguments {
-                            Some(arguments) => self.united(arguments, visiting, false),
+                            Some(arguments) => self.united(arguments, named, false),
                             None => Ok(None),
                         }
                     }
-                    Some(IrParameterOf::Content(_)) => self.holder_targets(value, visiting),
+                    Some(IrParameterOf::Content(_)) => self.holder_targets(value, named),
                     None => Ok(None),
                 }
             }
@@ -1236,6 +1244,32 @@ impl State<'_> {
     /// fixes, that constant, as [`Self::leaf`] gives it below a root
     /// [MSR-1, TYPE-12].
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+        self.sub_in(value, path, &mut HashMap::new())
+    }
+
+    /// [`Self::sub`], where `found` holds the parts one lookup found so far:
+    /// a value several inputs of its joins share is resolved once.
+    fn sub_in(
+        &mut self,
+        value: ValueId,
+        path: Path,
+        found: &mut HashMap<(ValueId, Path), ValueId>,
+    ) -> Result<ValueId, StateFailure> {
+        let key = (value, path);
+        if let Some(below) = found.get(&key) {
+            return Ok(*below);
+        }
+        let below = self.sub_named(value, key.1.clone(), found)?;
+        found.insert(key, below);
+        Ok(below)
+    }
+
+    fn sub_named(
+        &mut self,
+        value: ValueId,
+        path: Path,
+        found: &mut HashMap<(ValueId, Path), ValueId>,
+    ) -> Result<ValueId, StateFailure> {
         if let (Some(start), Some((step @ Step::Measure(_), prefix))) = (self.values.named(value), path.split_last()) {
             let measured = self.types.walk(start, prefix, |key| self.values.ty(key))?;
             if let Some(constant) = self.fixed_constant(Some(measured), step) {
@@ -1247,7 +1281,7 @@ impl State<'_> {
             (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
             (None, _) => None,
         };
-        let below = self.sub_of(value, path)?;
+        let below = self.sub_of(value, path, found)?;
         if let Some(named) = named {
             self.values.note_named(below, named)?;
         }
@@ -1271,7 +1305,12 @@ impl State<'_> {
         self.parts
     }
 
-    fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+    fn sub_of(
+        &mut self,
+        value: ValueId,
+        path: Path,
+        found: &mut HashMap<(ValueId, Path), ValueId>,
+    ) -> Result<ValueId, StateFailure> {
         self.parts += 1;
         if path.is_empty() {
             return Ok(value);
@@ -1303,14 +1342,14 @@ impl State<'_> {
                 then,
                 otherwise,
             } => {
-                let then = self.sub(then, path.clone())?;
-                let otherwise = self.sub(otherwise, path)?;
+                let then = self.sub_in(then, path.clone(), found)?;
+                let otherwise = self.sub_in(otherwise, path, found)?;
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    below.push(self.sub(arm, path.clone())?);
+                    below.push(self.sub_in(arm, path.clone(), found)?);
                 }
                 self.select(join.index(), below)
             }
@@ -1325,7 +1364,7 @@ impl State<'_> {
                     _ => None,
                 };
                 match field.and_then(|field| fields.get(field as usize).copied()) {
-                    Some(field) => self.sub(field, path[1..].to_vec()),
+                    Some(field) => self.sub_in(field, path[1..].to_vec(), found),
                     None => Ok(self.values.intern(Node::Sub { value, path })),
                 }
             }

@@ -9,7 +9,7 @@
 //! the argument's values before the call, its exit reads the new versions
 //! the call writes, and the result binder the call's result.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::obligations::{DraftKind, Formed, RecordKind};
 use super::operations::{relation, sum};
@@ -908,15 +908,52 @@ fn read_reads(read: &Read, reads: &mut Vec<Read>) {
 }
 
 /// Whether the value `value` returned at `point` may hold the variant
-/// `tag`: it is not built as another, and no fact there selects another.
+/// `tag`: it is not built as another, no fact there selects another, and
+/// where a join gives it, some input may hold `tag` where that input ends.
 pub(crate) fn may_hold(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<bool, StateFailure> {
-    if let Node::Construct {
-        variant: Some(variant), ..
-    } = state.node(value)
-    {
-        return Ok(*variant == tag);
+    may_hold_in(state, point, value, tag, &mut HashSet::new())
+}
+
+/// [`may_hold`], where `seen` holds the values with inputs asked about so
+/// far, each with its point, whose facts bear on the answer: each is asked
+/// about once, since the first asking answers for its inputs.
+fn may_hold_in(
+    state: &mut State<'_>,
+    point: Point,
+    value: ValueId,
+    tag: u32,
+    seen: &mut HashSet<(ValueId, Point)>,
+) -> Result<bool, StateFailure> {
+    if selects_another(state, point, value, tag)? {
+        return Ok(false);
     }
-    Ok(!state.facts(point)?.iter().any(|fact| {
+    let node = state.node(value).clone();
+    if matches!(node, Node::Select { .. } | Node::Cond { .. }) && !seen.insert((value, point)) {
+        return Ok(false);
+    }
+    match node {
+        Node::Construct {
+            variant: Some(variant), ..
+        } => Ok(variant == tag),
+        Node::Select { join, arms } => {
+            for (arm, source) in arms.into_iter().zip(state.arm_sources(join)) {
+                let end = state.end(source);
+                if may_hold_in(state, end, arm, tag, seen)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Node::Cond { then, otherwise, .. } => {
+            Ok(may_hold_in(state, point, then, tag, seen)? || may_hold_in(state, point, otherwise, tag, seen)?)
+        }
+        _ => Ok(true),
+    }
+}
+
+/// Whether a fact at `point` selects a variant of `value` other than `tag`.
+fn selects_another(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<bool, StateFailure> {
+    Ok(state.facts(point)?.iter().any(|fact| {
         matches!(fact, Fact::Selection { value: held, selected: Selected::Tag(other) } if *held == value && *other != tag)
     }))
 }
@@ -957,10 +994,12 @@ pub(crate) fn exit_goal(
             if !may_hold(state, point, result, route.tag)? {
                 return Ok(Ok(None));
             }
-            vec![Fact::Selection {
+            let mut assuming = vec![Fact::Selection {
                 value: result,
                 selected: Selected::Tag(route.tag),
-            }]
+            }];
+            assuming.extend(super::branches::routed(state, point, result, route.tag)?);
+            assuming
         }
         None => Vec::new(),
     };

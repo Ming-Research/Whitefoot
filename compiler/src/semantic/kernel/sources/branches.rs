@@ -10,8 +10,8 @@ use super::Walk;
 use super::operations::{self, Family, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
 use crate::ir::{IrBooleanOperation, IrConversionMode, IrEnumType, IrOperation, IrTerminator};
 use crate::semantic::kernel::relation::Written;
-use crate::semantic::kernel::state::facts::Fact;
-use crate::semantic::kernel::state::values::{Step, ValueId};
+use crate::semantic::kernel::state::facts::{Fact, Selected};
+use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{EdgeId, Point, State, StateFailure};
 use crate::semantic::model::CheckedType;
 
@@ -48,7 +48,11 @@ pub(crate) fn terminator(
     for (slot, target) in targets.iter().enumerate() {
         let facts = match enum_type {
             IrEnumType::Bool => truth(state, value, target.tag == 1)?,
-            IrEnumType::Nominal(_) | IrEnumType::Source(_) => checked_ok(walk, state, value, target.tag)?,
+            IrEnumType::Nominal(_) | IrEnumType::Source(_) => {
+                let mut facts = checked_ok(walk, state, value, target.tag)?;
+                facts.extend(routed(state, end, value, target.tag)?);
+                facts
+            }
         };
         if !facts.is_empty() {
             edges.push((slot, facts));
@@ -141,6 +145,46 @@ pub(crate) fn truth(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
         }
         _ => Vec::new(),
     })
+}
+
+/// [CALL-6, STATE-1] the relations that hold at `point` where `value` holds
+/// the variant `tag`: each routed relation of `value` itself, and where a
+/// join gives `value`, each one of an input's, under the condition that the
+/// join was reached by that input.
+pub(crate) fn routed(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<Vec<Fact>, StateFailure> {
+    let mut facts = routed_at(state, point, value, tag)?;
+    let Node::Select { join, arms } = state.node(value).clone() else {
+        return Ok(facts);
+    };
+    let sources = state.arm_sources(join);
+    for (position, (arm, source)) in arms.iter().zip(sources).enumerate() {
+        let excluded = (0..arms.len()).filter(|other| *other != position).collect::<Vec<_>>();
+        let end = state.end(source);
+        for fact in routed_at(state, end, *arm, tag)? {
+            facts.push(Fact::Guarded {
+                join,
+                excluded: excluded.clone(),
+                fact: Box::new(fact),
+            });
+        }
+    }
+    Ok(facts)
+}
+
+/// The relations the facts at `point` hold of `value` where it is `tag`.
+fn routed_at(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<Vec<Fact>, StateFailure> {
+    let selection = Fact::Selection {
+        value,
+        selected: Selected::Tag(tag),
+    };
+    Ok(state
+        .facts(point)?
+        .into_iter()
+        .filter_map(|fact| match fact {
+            Fact::When { guard, fact } if *guard == selection && matches!(*fact, Fact::Relation(_)) => Some(*fact),
+            _ => None,
+        })
+        .collect())
 }
 
 /// [OP-17] what holds on the edge selecting `tag` of a checked row's result
