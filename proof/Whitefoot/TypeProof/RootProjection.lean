@@ -2,8 +2,8 @@ import Whitefoot.TypeProof.RootArguments
 
 /-! # From full applications to the types of values
 
-Keep the request for a program nominal before erasing function arguments.
-Only the projected const positions have to be closed to read their
+Keep the request for a program nominal with its arguments in written order.
+Only the const positions have to be closed to read their
 literal values. A type parameter left by substitution would violate scope.
 -/
 
@@ -15,7 +15,7 @@ variable {e : SuccessfulEntry} {i : Instance} {sc : NameScope} {t : Ty}
   {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
 
 /-- Retain full requests even for receivers that occur only between
-place steps. A projected type alone cannot recover function arguments. -/
+place steps. A type alone cannot recover the written order of its arguments. -/
 def Witness (e : SuccessfulEntry) (t : Ty) : Prop :=
   ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some t
 
@@ -259,8 +259,7 @@ theorem Facts.nested (facts : Facts e) (reach : e.reaches i) {parent : NominalDe
 /-! ## Selection at the full request of the receiver -/
 
 /-- The declaration found by field lookup is the one that supplied the
-request. Uniqueness here concerns the declaration, never the erased
-arguments of a type. -/
+request. Uniqueness here concerns the declaration, not its arguments. -/
 private theorem Facts.requested_field (facts : Facts e) (reach : e.reaches i)
     {parent : NominalDemand} (req : Requested e.pr e.l3 e.p i parent) {decl : Decl}
     (found : e.inv.find? (.program parent.scope.m parent.scope.d.name) = some decl)

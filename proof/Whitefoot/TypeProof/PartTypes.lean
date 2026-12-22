@@ -382,8 +382,8 @@ theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
         exact (nd.1 (List.mem_map.mpr ⟨(id, d), rest, rfl⟩)).elim
       · exact ih nd.2 rest tail
 
-/-- Keep the full header, including functions erased by typePart, for
-every program application that can supply a field. -/
+/-- Every program application that can supply a field has the kinds of its
+declaration's full header, function positions included. -/
 private def Ready (pr : Params) (l3 : L3Params) (p : Program) (a : Argument) : Prop :=
   ∀ m name xs, Subterm a (.nominal (.program m name) xs) → ∀ d,
     (Inventory.ofProgram pr l3 p).find? (.program m name) = some d →

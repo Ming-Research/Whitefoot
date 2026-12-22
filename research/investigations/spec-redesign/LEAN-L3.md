@@ -7650,7 +7650,10 @@ its premise `sameKinds`, now at every depth.
 read. `shapeTy` reads a type's head, types and consts and leaves its
 function list empty. `FullArguments.read` starts from that shape, and
 `elabTy` takes the type from the full reader's argument, so a function
-argument is resolved in one place. A type whose shape reads and whose
+argument is resolved in one place. Resolving functions inside the shape
+reader instead would take one pass over a type, but it would rewrite the
+binding recursion and its proofs and leave two resolutions to prove equal.
+A type whose shape reads and whose
 argument list does not is unreadable without a report of its own, because
 FN-3 and FN-2 report at the argument.
 Two judgments use the shape of such a type. TYPE-8 judges the written

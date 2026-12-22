@@ -89,7 +89,7 @@ private theorem type_cases (t : Ty) :
   | unit => exact .inr (.inr ⟨.unit, by simp, rfl⟩)
   | param j => exact .inr (.inr ⟨.typeParam j, by simp, rfl⟩)
 
-/-- At arity zero even an erased type position has a complete reading.
+/-- At arity zero every type position has a complete reading.
 In particular a bare Run would give FN-2 at this very token. -/
 private theorem nullary {found : Found} {site : Site}
     (plain : groupTarget sc pt s q = none)

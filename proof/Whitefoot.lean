@@ -711,6 +711,10 @@ import Whitefoot.TypeProof.ArgumentEncoding
 import Whitefoot.TypeProof.Arguments
 import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.Values
+import Whitefoot.TypeProof.FullTypes
+import Whitefoot.TypeProof.ReaderTransport
+import Whitefoot.TypeProof.ElaboratedShapes
+import Whitefoot.TypeProof.Shapes
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.Layout

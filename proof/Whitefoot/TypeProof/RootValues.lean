@@ -506,7 +506,7 @@ private theorem Reading.order (reading : Reading e sc) {g : Generic} {r dst}
 /-- A member signature is read at its interface. The introduction
 renames the type and const binders and then appends the members.
 Substitution of a full written argument therefore has every position
-it needs, including positions erased from the type projection. -/
+it needs, function positions included. -/
 theorem Reading.member (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc) {r iface name}
     (get : Scope.resolved sc e.inv (some j) c = some (.member r iface name)) :

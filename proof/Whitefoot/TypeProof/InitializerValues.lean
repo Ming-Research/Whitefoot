@@ -285,8 +285,8 @@ suffix, or the value it reads witnesses the constructor. The induction
 tracks the count of values still to read as well as the fuel. -/
 
 /-- The written token selects the actual owner and variant. Every raw
-function has a target and a complete expansion of its children, including
-those erased from the instance that CONST-2 evaluated. -/
+function, at any depth of the written arguments, has a target and a
+complete expansion of its children. -/
 def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member : Option String) : Prop :=
   ∃ id v xs φ, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
     (expandArgs sc none sc.d.site args).1 = some xs ∧

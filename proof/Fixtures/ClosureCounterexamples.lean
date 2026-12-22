@@ -59,7 +59,7 @@ private def layoutWith (types : List TyRef) (calls : List CallView) : Program :=
 #guard
   let box := boxOf (prim "u8")
   let boxNew : CallView := ⟨.op .construction (boxOf [.param 0]), mainAt 138 165⟩
-  let answer := fun ts cs fs => usesHeapOnOwn fixtureParams 3 (layoutWith ts cs fs)
+  let answer := fun ts cs => usesHeapOnOwn fixtureParams 3 (layoutWith ts cs)
     ⟨.decl rootMod "wipe", [], []⟩
   answer [deep, box] [] == some true &&
     answer [box, deep] [] == some true &&

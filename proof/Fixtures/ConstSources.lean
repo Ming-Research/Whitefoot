@@ -409,7 +409,7 @@ private theorem written (valid : Bool) :
     ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) := by
   refine ⟨[.typeParam 0], ?_, List.mem_cons_self ..⟩
   exact .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
-    (by intro q k rest eq; cases eq; rfl) rfl (by intro _ _ _ h; cases h) rfl
+    (by intro q k rest eq; cases eq; rfl) rfl (by intro _ _ _ _ h; cases h) rfl
 
 set_option maxRecDepth 4096 in
 example : MemberUse (context false (caller false)) (caller false).site (.typeParam 1) :=
@@ -506,7 +506,7 @@ private def headScope := Kernel.NameScope.of fixtureParams l3Fixture boxProgram 
 
 set_option maxRecDepth 4096 in
 example : Expands headScope none boxBinding.site [tyN "Box"] [.nominal (.prelude "Box") []] := by
-  exact .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] rfl rfl rfl (.nil ..)
+  exact .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] [] rfl rfl rfl (.nil ..)
 
 example : ¬ NominalAt headScope boxBinding.site boxBinding.site (.prelude "Box") [] := by
   rintro ⟨pt, root, tok, q, items, _, pre, rest, tail, stream, len, role, _⟩
@@ -591,7 +591,7 @@ private theorem boxRead (d : DeclView) (s : Site)
     (plain : Kernel.groupTarget (scope d) none s (here "Box") = none)
     (typed : Kernel.shapeTy (scope d) none s (tyN "Box") = .ok (.named (.prelude "Box") [] [] [])) :
     Expands (scope d) none s [tyN "Box"] [box] :=
-  .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] plain rfl typed (.nil ..)
+  .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] [] plain rfl typed (.nil ..)
 
 set_option maxRecDepth 4096 in
 private theorem leftRead : Expands (scope both) none both.site [tyN "Left"] [box] :=
@@ -2314,9 +2314,10 @@ private def failed (name : String) (args : List TyW) : Kernel.NameScope :=
 #guard retainedFailure (failed "Missing" [])
 #guard retainedFailure (failed "Some" [tyN "Missing"])
 
--- The declared type always names pick. Vary the initializer's function
--- only, both directly and below a raw function or a nominal argument.
-private def taggedInit (arg : TyW) (nestedType := false) : Kernel.NameScope :=
+-- Vary the initializer's function, both directly and below a raw function
+-- or a nominal argument. The declared type names pick unless given.
+private def taggedInit (arg : TyW) (nestedType := false) (declared : TyW := [.fnArg (here "pick") 0]) :
+    Kernel.NameScope :=
   let formal : Generic := { kind := "fn", name := "run", fnSig := some unitSigW }
   let tagged : DeclView :=
     { kind := .struct, name := "Tagged", generic := true, site := cat 10 15,
@@ -2328,7 +2329,7 @@ private def taggedInit (arg : TyW) (nestedType := false) : Kernel.NameScope :=
     fields := [{ name := "value", ty := tyP "u8", site := cat 17 19 }] }
   let name := if nestedType then "Outer" else "Tagged"
   let item := fun a => if nestedType then tyN "Tagged" [a] else a
-  initScope (tyN name [item [.fnArg (here "pick") 0]])
+  initScope (tyN name [item declared])
     [.construct (here name) [item arg] none ["value"], .ident "seed"]
     [constItem "seed" (tyP "u8") [.num 9 "u8"] (cat 1 9), tagged, outer,
      unitFnAt "pick" 21, unitFnAt "relay" 25 [formal], unitFnAt "typed" 92 [{ name := "T" }]]
@@ -2341,15 +2342,29 @@ private def unresolvedFunction (sc : Kernel.NameScope) : Bool :=
     r.rule == "FN-3" && r.site == cat 50 85 && r.payload.take 2 == ["condition 1", "missing"] &&
       (VerdictInputs.reports sc.pr sc.l3 sc.p).any fun rs => rs.contains (.resolution, r)
 
-private def acceptedTagged (arg : TyW) (nestedType := false) : Bool :=
-  let ty := Kernel.Ty.named (.program Kernel.bundleModule "Tagged") [] [] []
+private def acceptedTagged (arg : TyW) (f : Kernel.FnTy) (nestedType := false) : Bool :=
+  let ty := Kernel.Ty.named (.program Kernel.bundleModule "Tagged") [] [] [f]
   let expected := if nestedType then Kernel.Ty.named (.program Kernel.bundleModule "Outer") [ty] [] [] else ty
-  accepted (taggedInit arg nestedType) expected (.agg false 0 (.full (.int 8 false 9) .nil))
+  accepted (taggedInit arg nestedType arg) expected (.agg false 0 (.full (.int 8 false 9) .nil))
 
-#guard acceptedTagged (taggedFunction "pick")
-#guard acceptedTagged (taggedFunction "pick" true)
+private def pickFn : Kernel.FnTy := .fn (.decl Kernel.bundleModule "pick") [] [] []
+
+#guard acceptedTagged (taggedFunction "pick") pickFn
+#guard acceptedTagged (taggedFunction "pick" true) (.fn (.decl Kernel.bundleModule "relay") [] [] [pickFn])
 #guard acceptedTagged (.fnArg (here "typed") 1 :: tyP "u8")
-#guard acceptedTagged (taggedFunction "pick") true
+  (.fn (.decl Kernel.bundleModule "typed") [.int 8 false] [] [])
+#guard acceptedTagged (taggedFunction "pick") pickFn true
+
+-- A construction is a value of exactly the type it names [CONST-2], and a
+-- type at another function argument is another type [FN-2, FN-3].
+private def refusedTagged (arg : TyW) (nestedType := false) : Bool :=
+  let sc := taggedInit arg nestedType
+  source sc.p && (selected sc.p).any fun r =>
+    r.rule == "CONST-2" && r.site == cat 30 90 && r.payload.head? == some "cvalue"
+
+#guard refusedTagged (taggedFunction "pick" true)
+#guard refusedTagged (.fnArg (here "typed") 1 :: tyP "u8")
+#guard refusedTagged (taggedFunction "pick" true) true
 #guard unresolvedFunction (taggedInit (taggedFunction "missing"))
 #guard unresolvedFunction (taggedInit (taggedFunction "missing" true))
 #guard unresolvedFunction (taggedInit (taggedFunction "missing") true)

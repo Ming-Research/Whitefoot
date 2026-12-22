@@ -676,7 +676,7 @@ example (read : FullReader) (h : ReadsArguments read) :
     read scope none caller.site [written "b"] = some [.nominal wrapId [.fnParam 1]] :=
   (h.exactly _ _ _ _ _).mpr
     (.nominal _ _ _ (here "Wrap") 1 [.fnArg (here "b") 0] [[.fnArg (here "b") 0]]
-      wrapId [] [] [.fnParam 1] rfl rfl rfl (.formal _ _ _ (here "b") 0 [] [] 1 rfl rfl))
+      wrapId [] [] [] [.fnParam 1] rfl rfl rfl (.formal _ _ _ (here "b") 0 [] [] 1 rfl rfl))
 
 private def selects (read : FullReader) (name : String) (index : Nat) : Bool :=
   match read scope none caller.site [written name] with
@@ -1512,7 +1512,7 @@ example (first : Bool) :
     ¬ Picks sc none sc.d.site 1 ws 0 (if first then 1 else 2) (tyN "A") 0 := by
   intro sc ws
   have atom : Expands sc none sc.d.site [tyP "u8"] [.int 8 false] :=
-    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
+    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ _ h; cases h) rfl
   have picked : Picks sc none sc.d.site 1 ws 0 (if first then 2 else 1) (tyP "u8") 0 := by
     cases first with
     | false => exact .first _ _ _ _ _ atom (by decide)
@@ -1549,7 +1549,7 @@ private theorem tagOrigin (first : Bool) :
     ¬ NominalReport [nominalRejection other tagId [.ty] []] (o.atToken tok) tagId [.ty] [] := by
   intro sel o tok other
   have read (s : Site) : Expands o.sc none s [tyN "Tag"] [.nominal tagId []] := by
-    cases first <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    cases first <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
   have skip : Expands o.sc none o.parent [tyN "A"] [] := by
     cases first <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
   have pick : Picks o.sc o.pt o.parent o.tok sel.items 0 tok (tyN "Tag") 0 := by
@@ -1591,7 +1591,7 @@ private theorem tagSelected (first : Bool) :
     SelectedUse (context first (tyN "Tag")) (cat 20 50) (.nominal tagId []) tagId [] (chosen first) := by
   have read (b : Bool) :
       Expands (context b (tyN "Tag")) none (cat 20 50) [tyN "Tag"] [.nominal tagId []] := by
-    cases b <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    cases b <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
   have skip (b : Bool) : Expands (context b (tyN "Tag")) none (cat 20 50) [tyN "A"] [] := by
     cases b <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
   have whole : Expands (context first (tyN "Tag")) none (cat 20 50) (children first (tyN "Tag"))
@@ -1706,7 +1706,7 @@ example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by
   refine ⟨rfl, 0, group, rfl, .decl bundleModule "Pick", sc iface, rfl,
     member, List.mem_cons_self .., tyN "Tag", .nominal tagId [], List.mem_cons_self ..,
     ⟨[.nominal tagId []], ?_, List.mem_cons_self ..⟩, rfl⟩
-  exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
 
 #guard program.unitModules.contains bundleModule &&
   (type6Inventory fixtureParams l3Fixture program bundleModule).isEmpty &&
@@ -1730,7 +1730,7 @@ example :
     (memberSelection (some (0, 0, 0, forwards (sc introFn) 0 group))).report tagId [.ty] [] ∧
     (∀ out, SuppliesNominal out memberPos member.site [tyN "Tag"] 0 [] → out = memberPos) := by
   have read : Expands (sc iface) none member.site [tyN "Tag"] [memberTag] :=
-    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
   have pick : Picks (sc iface) none member.site 0 [tyN "Tag"] 0 0 (tyN "Tag") 0 :=
     .first _ _ _ _ _ read (by decide)
   have supply : SuppliesNominal memberPos memberPos member.site [tyN "Tag"] 0 [] :=
@@ -1775,12 +1775,12 @@ set_option maxRecDepth 4096 in
 example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
     selected.report tagId [.ty] [] := by
   have tagRead (s : Site) : Expands (source bound) none s [tyN "Tag"] [memberTag] :=
-    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
   have fnRead (s : Site) : Expands (source bound) none s [entryItem entry] [fn] :=
     .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] _ (.decl bundleModule "helper")
       [memberTag] rfl rfl rfl rfl (tagRead s)
   have param : Expands (source bound) none bound.site [tyP "u8"] [.int 8 false] :=
-    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
+    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ _ h; cases h) rfl
   have ifaceTarget : BindingTarget (source bound) (here "I") (source target) :=
     ⟨.decl bundleModule "I", target, rfl, rfl⟩
   have hop : BindingHop start (here "B") (.decl bundleModule "B") bound (source bound) :=
@@ -1837,7 +1837,7 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
     BindingStep fixtureParams l3Fixture (chain outer).p
       (.decl bundleModule "C") (.decl bundleModule "B") := by
   have tagRead (s : Site) : Expands (chain bound) none s [tyN "Tag"] [memberTag] :=
-    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
   have fnRead (s : Site) : Expands (chain bound) none s [entryItem entry] [fn] :=
     .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] _ (.decl bundleModule "helper")
       [memberTag] rfl rfl rfl rfl (tagRead s)
@@ -1846,7 +1846,7 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
       (here "I") [tyP "u8"] (chain target) [.int 8 false] [fn] rfl rfl rfl
       ⟨.decl bundleModule "I", target, rfl, rfl⟩ ?_ rfl rfl (fnRead bound.site)
     exact .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl
-      (by intro _ _ _ h; cases h) rfl
+      (by intro _ _ _ _ h; cases h) rfl
   have read : Expands (chain outer) none relay.site [entryItem relay] [fn] :=
     .boundMember _ _ _ relay.fn (.decl bundleModule "B") bound 0 (chain bound)
       [.int 8 false, fn] fn rfl rfl groupRead rfl rfl
@@ -1986,14 +1986,14 @@ example : NominalReport (tagFault ++ extraFault) (paramPos twoArgs 0) tagId [.ty
   constructor
   · refine ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
       rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_self ..⟩
-    · exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    · exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
     · simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
   · let u := tyP "u8"
     refine ⟨rfl, ⟨here "Tag", [u, u], ⟨[], u ++ u, [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
       rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
     have one : Expands (pairScope twoArgs) none member.site [tyP "u8"] [.int 8 false] :=
-      .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
-    exact .nominal _ _ _ (here "Tag") 2 (u ++ u) [u, u] tagId [Ty.u8, Ty.u8] [] twoTypes
+      .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ _ h; cases h) rfl
+    exact .nominal _ _ _ (here "Tag") 2 (u ++ u) [u, u] tagId [Ty.u8, Ty.u8] [] [] twoTypes
       rfl rfl rfl (.append _ _ _ _ _ _ _ one one)
     simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil,
       u, tyP, expandItemAt] <;> rfl
@@ -2020,7 +2020,7 @@ set_option maxRecDepth 4096 in
 example : NominalReport (tagFault ++ otherFault) (paramPos (tyN "Other") 1) otherId [.ty] [] := by
   refine ⟨rfl, ⟨here "Other", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
     rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_of_mem _ (List.mem_cons_self ..)⟩
-  exact .nominal _ _ _ (here "Other") 0 [] [] otherId [] [] [] rfl rfl rfl (.nil ..)
+  exact .nominal _ _ _ (here "Other") 0 [] [] otherId [] [] [] [] rfl rfl rfl (.nil ..)
   simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
 
 -- The same copy suffices for membership, but both roots must produce it.
@@ -2032,7 +2032,7 @@ example : ∀ i ∈ [0, 1], NominalReport tagFault (paramPos (tyN "Tag") i) tagI
   all_goals
     refine ⟨rfl, ⟨here "Tag", [], ⟨[], [], [], rfl, rfl, .inr ⟨by decide, .inr rfl⟩,
       rfl, rfl, ?_⟩, ?_⟩, List.mem_cons_self ..⟩
-    exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+    exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] [] rfl rfl rfl (.nil ..)
     simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
 
 -- Raw records admit a lexical declaration of the binding's spelling
@@ -2942,7 +2942,7 @@ private theorem emptyBinding : Expands (scope caller) none caller.site [tyN "B"]
 set_option maxRecDepth 4096 in
 example : Picks (scope caller) none caller.site 1 [tyN "B", tyP "u8"] 0 2 (tyP "u8") 0 := by
   have one : Expands (scope caller) none caller.site [tyP "u8"] [.int 8 false] :=
-    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
+    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ _ h; cases h) rfl
   exact .later 1 _ _ [] 0 _ _ _ emptyBinding (.first _ _ _ _ _ one (by decide))
 
 #guard match FullArguments.read (scope caller) none caller.site [tyN "B", tyP "u8"] with
