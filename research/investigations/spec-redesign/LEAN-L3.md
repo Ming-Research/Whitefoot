@@ -7364,7 +7364,16 @@ loss. Of the 22 failing checks, 13 are ones the second trial moved: 6 in
 `BindingApplicationProbes.lean`, 5 in `Chapter6Testing.lean` and 2 in
 `ConstSources.lean`. The other 9 already read the judgments in use
 ([run 51072417738](https://github.com/Ming-Research/Whitefoot/actions/runs/51072417738/job/157696150937)).
-Both commits are on no branch.
+
+Nine more guards read FN-3 condition 7 from `bindingCycleFaults` on the
+whole program, in `TypeInterface.lean`, `BindingMemberCycle.lean` and
+`ConstSources.lean`. A third trial, `0651e9bbe`, read them from the
+judgments in use as well, and the whole `proof` check passed with the
+expected reports unchanged
+([run 51074872380](https://github.com/Ming-Research/Whitefoot/actions/runs/51074872380/job/157704602411)).
+Two uses stay on the original program: `argumentsPass` in
+`ConstSources.lean` and `ready` in `TypeInterface.lean`, which test the
+premises of `ArgumentsPass`. These commits are on no branch.
 
 #### One record in two module scopes (#1384)
 
