@@ -275,8 +275,7 @@ theorem raw_good {g : RelFrame τ} (hr : ConstantsRead τ g) {bs : List Bounded}
           rw [sumL_congr (r' := intOf τ g) l.terms fun p hpl => ?_]
           · unfold linVal at hval
             omega
-          · dsimp only
-            rcases ren_atom bs l p.1 with ⟨x, hx, b, hb, h1, h2, _⟩ | h
+          · rcases ren_atom bs l p.1 with ⟨x, hx, b, hb, h1, h2, _⟩ | h
             · rw [h2, base_place hp hb h1, hx]
             · rw [h]
               exact base_other (hold p hpl)
@@ -623,7 +622,7 @@ theorem joinBounds_hold {g : RelFrame σ.toRelSetting} {j : String} {fork : Stat
       | some c => (recordedBound σ st f.F c, if f.state && decide (c ≤ f.const) then some c else none)
       | none => (none, none)).2 = some c → truth f c
     cases hs : greatestSup σ inputs bs f with
-    | none => exact ⟨fun c h => by cases h, fun c h => by cases h⟩
+    | none => exact ⟨fun c h => (by cases h), fun c h => (by cases h)⟩
     | some d =>
       have hd := hsup f hf d hs
       refine ⟨fun c h => ?_, fun c h => ?_⟩
@@ -642,7 +641,8 @@ theorem joinBounds_hold {g : RelFrame σ.toRelSetting} {j : String} {fork : Stat
     have h' : (others.find? fun (g, _, _) => g.F.sameAtoms L).bind (·.2.1) = some d := h
     rw [Option.bind_eq_some_iff] at h'
     obtain ⟨⟨f, c, k⟩, hf, hc⟩ := h'
-    have hsame : f.F.sameAtoms L = true := List.find?_some hf
+    have hsame := List.find?_some hf
+    replace hsame : f.F.sameAtoms L = true := hsame
     obtain ⟨f', hf', e⟩ := List.mem_map.1 (List.mem_of_find?_eq_some hf)
     simp only [Prod.mk.injEq] at e
     obtain ⟨e1, e2, _⟩ := e
@@ -658,7 +658,7 @@ theorem joinBounds_hold {g : RelFrame σ.toRelSetting} {j : String} {fork : Stat
     rw [hk]
     exact h2
   have key := bounds_fold (σ := σ) (g := g) (j := j) truth (fun _ _ h => h)
-    (((forms.filter (·.state)).map (fun f =>
+    (((forms.filter fun (f : Form) => f.state).map (fun f =>
       match margin bs recorded f with
       | some m =>
         if m ≤ 0 then (f, (if (f.F.terms.all fun (t, _) => bs.any fun b => t.beq (.name b.v))
@@ -676,8 +676,11 @@ theorem joinBounds_hold {g : RelFrame σ.toRelSetting} {j : String} {fork : Stat
       cases hmar : margin bs recorded f' with
       | none =>
         rw [hmar] at e
-        cases e
-        exact hbounded f' hm
+        obtain ⟨e1, e2⟩ := Prod.mk.inj e
+        subst e1
+        have h := hbounded f' hm
+        rw [show bounded f' = (c, k) from e2] at h
+        exact h
       | some m =>
         rw [hmar] at e
         dsimp only at e
@@ -692,11 +695,18 @@ theorem joinBounds_hold {g : RelFrame σ.toRelSetting} {j : String} {fork : Stat
             · cases hc'
           · cases hc'
             exact holds_le.2 ⟨hmb.1, by have := hmb.2; omega⟩
-        · cases e
-          exact hbounded f' hm
+        · obtain ⟨e1, e2⟩ := Prod.mk.inj e
+          subst e1
+          have h := hbounded f' hm
+          rw [show bounded f' = (c, k) from e2] at h
+          exact h
     · obtain ⟨f', hf', e⟩ := List.mem_map.1 h
-      cases e
-      exact ⟨(hbounded f' (List.mem_filter.1 hf').1).1, fun c h => by cases h⟩
+      obtain ⟨e1, e2⟩ := Prod.mk.inj e
+      obtain ⟨e3, e4⟩ := Prod.mk.inj e2
+      subst e1
+      subst e4
+      refine ⟨fun d hd => (hbounded f' (List.mem_filter.1 hf').1).1 d (e3.trans hd), fun d hd => ?_⟩
+      cases hd
 
 end Bounds
 end StateProof

@@ -118,6 +118,7 @@ import Whitefoot.StateProof.Bounds.Forms
 import Whitefoot.StateProof.Bounds.Places
 import Whitefoot.StateProof.Bounds.Contents
 import Whitefoot.StateProof.Bounds.Fold
+import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Call

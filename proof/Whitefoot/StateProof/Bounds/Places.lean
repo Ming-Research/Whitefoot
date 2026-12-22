@@ -162,11 +162,15 @@ structure Formed (j : String) (fork : State σ) (inputs : List (State σ)) : Pro
   types : ∀ s ∈ inputs, ∀ t ∈ inputs, ∀ p ∈ s.roots, ∀ u, t.rootVer p.1 = some u →
     ∃ ty, s.tyOf p.2 = some ty ∧ t.tyOf u = some ty
   fresh : ∀ s ∈ inputs, ∀ n ∈ s.nodes, n.name.startsWith (j ++ " ") = false
+  known : ∀ s ∈ inputs, s.sameFormals fork = true
+  measures : ∀ s ∈ inputs, ∀ n ∈ s.nodes, ∀ y m, n.kind = .val (.measure y m) → n.ty = σ.int 64 false
+  projected : ∀ s ∈ inputs, ∀ p ∈ s.roots, (s.projectionOf p.1).isSome = true →
+    s.valueOf p.2 = none ∧ s.measuresOfVer p.2 = []
 
 theorem formed_of (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (h : joinFormed j fork inputs = true) : Formed j fork inputs := by
   simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨h1, _⟩, hfa⟩, h2⟩, _⟩, h4⟩, h5⟩, h6⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, _⟩, hfa⟩, h2⟩, _⟩, h4⟩, h5⟩, h6⟩, _⟩, h8⟩, h9⟩ := h
   refine
     { nonempty := fun e => by subst e; simp at h1
       forkAlias := fun a ha => by simpa using hfa a ha
@@ -192,7 +196,19 @@ theorem formed_of (laws : StateLaws σ) {j : String} {fork : State σ} {inputs :
           | some b =>
             rw [h7, h8] at h3
             exact ⟨a, rfl, by rw [laws.same_ty a b h3]⟩
-      fresh := fun s hs n hn => by simpa using (h6 s hs).2 n hn }
+      fresh := fun s hs n hn => by simpa using (h6 s hs).2 n hn
+      known := fun s hs => (h2 s hs).1.1
+      measures := fun s hs n hn y m hk => by
+        have h := h8 s hs n hn
+        rw [hk] at h
+        exact laws.same_ty _ _ h
+      projected := fun s hs p hp hpr => by
+        have h := h9 s hs p hp
+        rw [Bool.or_eq_true, Bool.and_eq_true] at h
+        rcases h with h | ⟨h, h'⟩
+        · rw [Option.isNone_iff_eq_none.1 h] at hpr
+          cases hpr
+        · exact ⟨Option.isNone_iff_eq_none.1 h, List.isEmpty_iff.1 h'⟩ }
 
 theorem jv_starts (j r : String) : (j ++ " " ++ r).startsWith (j ++ " ") = true := by
   rw [String.startsWith_string_iff, String.toList_append (s := j ++ " ")]
