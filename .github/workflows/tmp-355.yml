@@ -3,40 +3,50 @@ on:
   push:
     branches: ['wf-try/**']
 jobs:
-  arms:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Tools
+      - name: Build the images
         run: |
           sh .github/host-toolchain.sh start
           sh .github/host-toolchain.sh wait
-          sudo apt-get install -y -q redis-tools > /dev/null
-          clang --version | head -1; lscpu | grep -E 'Model name|L2|L3'; cat /sys/kernel/mm/transparent_hugepage/enabled
-      - name: Arms
+          export MEASURE_CANDIDATE=$PWD MEASURE_ARGUMENTS="arms=A,B,C,D,M" MEASURE_PHASE=prepare MEASURE_SIDE=candidate MEASURE_SCRATCH=/tmp/s
+          mkdir -p /tmp/s
+          bash research/experiments/firn-hash-release/measure.sh > /tmp/log 2>&1 || { tail -60 /tmp/log; exit 1; }
+          grep ^image /tmp/log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: /tmp/s/images
+          retention-days: 3
+  # The machine of the report. It is not reserved: the arms alternate, and what
+  # decides is the state of the pages and the counters a request.
+  run:
+    needs: build
+    runs-on: [self-hosted, 14900k]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+          path: ${{ runner.temp }}/s355/images
+      - name: Run the arms
         run: |
-          export MEASURE_CANDIDATE=$PWD MEASURE_ARGUMENTS="arms=B,C,D,M cpus=1" SHOW=1 REQUESTS=4000000 CLIENTS=2
-          # Two physical cores: the server takes the second, the clients the first.
-          export SERVER_CPU_LIST=2 CLIENT_CPU_LIST=0,1
-          s=research/experiments/firn-hash-release/measure.sh
-          MEASURE_PHASE=pieces MEASURE_ROWS=/tmp/pieces bash $s; wc -l /tmp/pieces
-          for side in base candidate; do
-            mkdir -p /tmp/s/$side
-            MEASURE_PHASE=prepare MEASURE_SIDE=$side MEASURE_SCRATCH=/tmp/s/$side bash $s > /tmp/s/$side.log 2>&1 || { tail -60 /tmp/s/$side.log; exit 1; }
-            grep -E '^image|built' /tmp/s/$side.log
-          done
-          for r in 1 2 3; do for t in hset hget mput mget; do for a in B C D M; do for side in base candidate; do
-            [ $side$a = baseC ] || [ $side$a = baseD ] || [ $side$a = baseM ] || [ $t$a = mputM ] || [ $t$a = mgetM ] && continue
-            echo "== round $r $side $t-$a"
-            MEASURE_PHASE=time MEASURE_ROUND=$r MEASURE_PIECE=$t-$a-c1 MEASURE_ROWS=/tmp/rows MEASURE_SIDE=$side MEASURE_SCRATCH=/tmp/s/$side bash $s
+          uname -r; ldd --version | head -1; lscpu | grep -E 'Model name|L2|L3|Hypervisor'; cat /proc/loadavg
+          grep . /sys/kernel/mm/transparent_hugepage/{enabled,defrag}; grep -E 'MemFree|AnonHuge' /proc/meminfo; perf --version; redis-benchmark --version
+          export MEASURE_CANDIDATE=$PWD MEASURE_PHASE=time MEASURE_SIDE=candidate MEASURE_SCRATCH=$RUNNER_TEMP/s355 MEASURE_ROWS=$RUNNER_TEMP/s355/rows REQUESTS=4000000
+          chmod +x "$MEASURE_SCRATCH"/images/*
+          arms=(A B C D M)
+          for r in 1 2 3 4 5 6; do for thp in default never; do for t in hset hget; do for i in 0 1 2 3 4; do
+            a=${arms[$(((i + r) % 5))]}
+            out=$(MEASURE_ARGUMENTS="thp=$thp" MEASURE_ROUND=$r-$thp MEASURE_PIECE=$t-$a-c1 SHOW=1 bash research/experiments/firn-hash-release/measure.sh)
+            echo "run $r $thp $t $a load $(cut -d' ' -f1 /proc/loadavg) $(echo "$out" | grep -E '^(mapping|rps|us_per|cycles|instr|dtlb|cachem|thp)' | cut -d' ' -f1,3- | tr '\n' ' ')"
           done; done; done; done
-      - name: Listings
-        if: ${{ !cancelled() }}
-        run: |
-          for i in /tmp/s/base/images/A /tmp/s/candidate/images/B /tmp/s/candidate/images/C /tmp/s/candidate/images/D; do
-            echo "=== $i"; llvm-objdump-22 --version > /dev/null 2>&1 && o=llvm-objdump-22 || o=objdump
-            $o -d --no-show-raw-insn "$i" | awk '/^[0-9a-f]+ <.*hash_map_lookup/ {on=1; n=0} on {print; n++} on && /^$/ {on=0} n > 130 {on=0}' | head -260
-          done
+      - name: Remove the scratch
+        if: ${{ always() }}
+        run: rm -rf "$RUNNER_TEMP/s355"
