@@ -1628,20 +1628,42 @@ fn a_level_pass_reads_its_parents_apart_from_its_elements() {
 /// iterations before it completed, so it separates no two iterations: each
 /// iteration judged alone starts with `filled` at its value before the loop,
 /// where `filled == k` holds of one `k` at most, so with the invariant as a
-/// fact of both iterations any two accesses would be apart. Both iterations
-/// write `out^[0]`; `filled` is accumulated, so that write alone is left. An
-/// invariant of the body derived from the header's is no fact either.
+/// fact of both iterations any two accesses would be apart. Two iterations
+/// may read one target from `order`; `filled` is accumulated, so their writes
+/// of `out` alone are left. An invariant of the body derived from the
+/// header's is no fact either.
 #[test]
 fn a_certificate_reads_no_header_invariant_of_its_own_loop() {
     for local in ["", "    invariant placed: filled == k;\n"] {
         let source = format!(
-            "fn fill(out: &[u64], count: u64) -> result: u64 writes(out) {{\n  let filled = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: filled == k,\n    apart(i, j) {{\n    }}\n  ) {{\n{local}    if 0_u64 < out^.len {{\n      set out^[0_u64] = k;\n    }}\n    set filled = filled +wrap 1_u64;\n  }}\n  return filled;\n}}\n{MAIN}"
+            "fn fill(order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) {{\n  let count = order^.len;\n  let filled = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: filled == k,\n    apart(i, j) {{\n    }}\n  ) {{\n{local}    let at = order^[k];\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n    set filled = filled +wrap 1_u64;\n  }}\n  return filled;\n}}\n{MAIN}"
         );
         let certificates = source_certificates(&source);
         assert!(!certificates.is_empty(), "the loop's certificate is judged");
         assert!(
-            certificates.iter().all(|(_, apart)| matches!(apart, Apart::Rejects { .. })),
+            certificates.iter().all(|(_, apart)| matches!(apart, Apart::Rejects { refuted: false, .. })),
             "{local:?}: {certificates:#?}"
         );
     }
+}
+
+/// [PAR-1, REL-3] a range fact an iteration establishes itself is one of that
+/// iteration's own values: `stamp` ensures that every element of the
+/// iteration's `cell` is its number, so the targets two iterations read from
+/// their cells differ. Without the postcondition nothing separates them.
+#[test]
+fn a_certificate_reads_a_range_fact_each_iteration_establishes() {
+    let stamped = format!(
+        "fn stamp(cell: &Array<u64, 2>, value: u64) -> result: unit writes(cell) contract {{\n  ensures forall stamped(q in 0_u64..2_u64): cell^[q] == value;\n}} {{\n  set cell^[0_u64] = value;\n  set cell^[1_u64] = value;\n  return unit;\n}}\n\nfn scatter(count: u64, out: &[u64]) -> result: unit writes(out) {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let cell = array_filled::<u64, 2>(value: 0_u64);\n    stamp(cell: &cell, value: k);\n    let at = cell[1_u64];\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n  }}\n  return unit;\n}}\n{MAIN}"
+    );
+    let certificates = source_certificates(&stamped);
+    assert_eq!(certificates, [("scatter".to_owned(), Apart::Holds)]);
+
+    let silent = stamped.replace(" contract {\n  ensures forall stamped(q in 0_u64..2_u64): cell^[q] == value;\n}", "");
+    assert_ne!(silent, stamped);
+    let certificates = source_certificates(&silent);
+    assert!(
+        matches!(&certificates[..], [(_, Apart::Rejects { refuted: false, .. })]),
+        "{certificates:#?}"
+    );
 }

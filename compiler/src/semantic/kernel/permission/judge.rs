@@ -29,7 +29,7 @@ use super::super::state::compare::{SidedOverlap, compare_sides};
 use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::values::{Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::super::state::accesses::{Access, Accessed};
+use super::super::state::accesses::Accessed;
 use super::super::state::facts::Fact;
 use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::apart::Loop;
