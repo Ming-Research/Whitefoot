@@ -150,7 +150,7 @@ theorem due_release_ne (reach : R.Reached m) (hinv : HoldInv R m) {st : Strand P
     · obtain ⟨fn, j, b, h1, h2, h3⟩ := hbg.binder
       exact hx fn j b h1 h2 (by rw [e2]; exact h3)
   · rw [hqd] at hroot
-    obtain ⟨y, hy, g, hg, fn, j, b, x', hpt, hb, hx', hr⟩ := hpr.br
+    obtain ⟨g, b, x', ⟨y, hy, hg, fn, j, hpt, hb, hx'⟩, hr⟩ := hpr.br
     obtain ⟨_, e2⟩ := Root.binding.inj hr
     have hmach := Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hb hx'
     have e3 : x = "%spawn-result" := (Root.binding.inj hroot).2.symm
