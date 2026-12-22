@@ -2157,14 +2157,13 @@ theorem guardRead_value {t s : State σ} (hw : s.WellFormed = true) {v : SValuat
     cases hy
     exact hx
   | cons a ts =>
-    change Grow (match t.tyOf x with | none => _ | some _ => _ : State σ × Option String).1 s at hg
+    simp only [Option.bind_some] at hg hy
     cases ht : t.tyOf x with
     | none =>
-      simp only [Option.bind_some, ht] at hy
+      rw [ht] at hy
       cases hy
     | some ty' =>
-      simp only [Option.bind_some, ht] at hy
-      rw [ht] at hg
+      rw [ht] at hg hy
       cases hy
       have hh : t.has x = true := by
         unfold State.tyOf at ht
