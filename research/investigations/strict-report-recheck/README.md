@@ -129,8 +129,10 @@ These verdicts are from runs 51158254795, 51160781930, 51162749251 and
    printed only in tests, so no built program was affected.
 2. **A comparison of the two checkers' accesses.** For every statement of the
    conformance corpus, a test requires each read and write of the active
-   checker to have a counterpart in the new checker's list, except the kinds
-   listed in `kernel/permission/coverage.rs` with the draft's rule for each. It
+   checker to have a counterpart in the new checker's list. One kind is left
+   out (`leave_out_named` in `permission/own_footprints.rs`): the read of a
+   place that an operand only names, as REF-1 says that forming or passing a
+   reference reads nothing of its referent. The test
    found the accesses of repair 1, of the item 16 section below, and two more:
    the length a page reference's extent is taken from, and the key bytes that
    select a map's entry (runs 51167637250, 51167635320, 51169645741;

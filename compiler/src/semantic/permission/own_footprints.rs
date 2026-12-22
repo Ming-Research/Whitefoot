@@ -137,7 +137,9 @@ fn own_footprint(program: &Program<'_>, places: &PlaceMap, statement: &CheckedSt
 }
 
 /// Takes out of `footprint` one read of each place a reference `expression`
-/// names whole has. `key` says that `expression` is a subscript, which only
+/// names whole has, the one kind of access no list entry is asked for: the
+/// active collectors add it for the operand, and naming a referent reads none
+/// of it [REF-1]. `key` says that `expression` is a subscript, which only
 /// a shared map takes a reference for.
 fn leave_out_named(places: &PlaceMap, expression: &CheckedExpression, key: bool, footprint: &mut Footprint) {
     if let CheckedExpression::Binding { binding, .. } = expression
