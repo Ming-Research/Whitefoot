@@ -961,6 +961,13 @@ def opWrittenAs (value : Option Owned) : Lowered :=
   [some [("BoundarySelected", "function 0 node 1: boundary 0"), ("BoundarySelected", "function 0 node 1: boundary 1")],
    some []]
 
+-- A run's report keeps the clause (`Report.rowStatements`), here at the
+-- boundary after the formation.
+#eval expectEq "the boundary clause of a valid reference, read from the reports of the two runs"
+  ([{ prog := constLocal.prog, consts := [("C", strct [u 1])] }, constLocalHeld].map fun L =>
+    (checkRun L).rowStatements.contains ("BoundarySelected", "function 0 node 0: boundary 1"))
+  [true, false]
+
 /-! ### A reference into the destination of the node's own update (#1638)
 
 `r = &x.0`, then `x = f(move x)`, in one node: an update is its node's last
