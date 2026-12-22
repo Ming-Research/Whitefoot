@@ -117,31 +117,27 @@ The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`). #842 al
 reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cases below and the redesigned target of
 `fn9-neg-enum-generic-nondata-instance` wait here, each row saying for what.
 
-### 4.1 Cases of the manifest (40)
+#1656 cites REL-6 for a subscript a contract or an invariant reads whose bound is not derived, and OP-4 for one the body
+evaluates. Ten lines of section 4.1 with target REL-6 then reached it: `fn8-neg-formal-requirement-place-unbounded-subscript`,
+eight `fn9-neg-*` lines whose postcondition reads a subscript, and `inv1-neg-a-subscript-inside-an-invariant-owes-its-bound`.
+`ent5-neg-loop-head-sibling-element-measure` of section 4.2 reached OP-4 once the new checker answered the subscript its
+requirement reads; its accept side is the new `state5-pos-an-invariant-keeps-a-constant-row-s-length`. All are in `t3.jsonl`.
+
+### 4.1 Cases of the manifest (30)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `fn8-neg-formal-requirement-place-unbounded-subscript` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn8-neg-requires-noncopy-cvt-local` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-affine-composite-unit-coefficient` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-affine-parameter-coefficient` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-affine-two-parameter-terms` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-aggregate-field-result-selector` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-entry-page-selector-past-entry-pages` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
-| `fn9-neg-entry-place-subscript-past-entry-length` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-enum-field-without-data` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `fn9-neg-enum-generic-nondata-instance` | `relation-shape-widened` | run 0 | the entry in `t3.jsonl` keeps the reached [REL-6] beside an obligation pair; the active formation refuses the routed postcondition at the Bool instance at [FN-9]; waits for the switch (item 480) [REL-3, OP-16] |
-| `fn9-neg-exit-place-subscript-past-exit-length` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
-| `fn9-neg-formal-subscript-place-unbounded` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
-| `fn9-neg-nested-subscript-below-rebound-offset` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-range-formal-subscript-offset-rebound` | `transfer-keeps-facts` | accept | C2 state and C3 derivation |
-| `fn9-neg-range-place-guard-after-rebinding` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
-| `fn9-neg-range-place-subscript-past-entry-range` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-readonly-field-below-subscript-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-routed-formal-subscript-selected-return` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 | `fn9-neg-scaled-result-field-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-a-subscript-inside-an-invariant-owes-its-bound` | `renumbered` | reject REL-6 | C7 invariants (INV-2) with C3 |
 | `inv1-neg-an-affine-factor-is-not-a-measure-former` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-box-content-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-false-target-with-range-fact` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
@@ -162,7 +158,7 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (98)
+### 4.2 New cases (97)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -186,7 +182,6 @@ reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cas
 | `ent5-neg-element-struct-replacement-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-unproved-alias-write-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-neg-element-unproved-index-write-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-loop-head-sibling-element-measure` | `new-case` | reject OP-4 | C5 and C12 (the checker that reports the new rule id) |
 | `ent5-pos-element-copy-retains-old-value` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `ent5-pos-element-sibling-and-distinct-writes` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `fn4-neg-an-actual-guaranteeing-less-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |

@@ -44,7 +44,7 @@ in `t1.jsonl`.
 | accept to reject: over the ceiling N (kind 2) | none | there is no N (`research/investigations/derivation-ceiling/DESIGN.md`, "What the owner chose") |
 | accept to reject: the eight items left behind (kind 3, which must be zero) | none | see section 3 |
 | accept to reject: `std::snapshot` or a `held` clause (kind 4) | none | no case of the family cites SNAP or HOLD (checked by script) |
-| rule ids change | `renumbered` | the 317 entries, and 8 ready lines whose rejection moves to REL-6 |
+| rule ids change | `renumbered` | the 317 entries, and 8 cases whose rejection moves to REL-6, ready lines when this was written |
 
 ## 2. The destinations chosen
 
@@ -125,7 +125,7 @@ table names the block whose merge makes the draft compiler reach the line.
 | --- | --- | --- | --- |
 | C4 | `transfer-keeps-facts` | `ent1-neg-generic-transitive-callee-postconditions`<br>`ent2-neg-placement-page-writable-field`<br>`ent2-neg-placement-segment-writable-field`<br>`ent2-neg-placement-entries-writable-payload-field`<br>`ent2-neg-indexed-aggregate-goal-datum` | none |
 | C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
-| C5 | `renumbered` | `ent2-neg-requirement-names-append-slot-element`<br>`ent2-neg-requirement-readonly-field-unbounded-subscript`<br>`ent2-neg-requirement-measure-unbounded-subscript`<br>`ent2-neg-definition-expanded-before-bound`<br>`ent2-neg-requirement-place-offset-through-definition-unbounded`<br>`ent5-neg-grow-then-element-write-invariant`<br>`ent5-neg-grow-nested-old-capacity-range`<br>`ent5-neg-grow-capacity-dependent-range` | none |
+| C5 | `renumbered` | `ent5-neg-grow-then-element-write-invariant`<br>`ent5-neg-grow-nested-old-capacity-range`<br>`ent5-neg-grow-capacity-dependent-range` | none |
 | C8 | `now-redundant` | `msr4-pos-shift-quotient-digit-stored-as-byte` | none |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact`<br>`rel2-pos-a-side-below-the-i128-minimum-is-exact`<br>`rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact` |
 | C3, C4 | `new-case` | none | `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` |
@@ -147,6 +147,12 @@ and `-nested-release`, which #796's later merges had already brought within reac
 `rel2-pos-cancelling-products-fold-exactly` and the four `ent5-pos-header-*-certificate-deleted` new cases
 (`FAMILY-VERDICTS.md`).
 
+#1656 cites REL-6 for a subscript a relation reads whose bound is not derived, and the new checker answers one a
+requirement reads. The five requirement cases of the `C5` row then reached their targets and moved into `t1.jsonl`. The
+targets of `ent5-neg-counted-next-slot-bound` and `fn9-neg-forwarded-route-place-context` changed there from OP-4 to
+REL-6: the subscript each is rejected at is read by a header invariant and by a postcondition, whose reads REL-4 and
+REL-6 own, and OP-4 judges the subscripts the body evaluates.
+
 ### What #796 found
 
 The verdicts below are the draft's rules' on commit c055500a0. A rejection whose kind is the active checker's is the
@@ -161,12 +167,7 @@ active verdict a function keeps where the new checker does not decide it (`compi
 | `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
 | `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` (C3, C4) | not reached when #842 let the new checker decide local invariants (run 50813755215); the other four `*-certificate-deleted` cases moved into `t1.jsonl` then | C7 (#474) |
 
-The `C5` rows' requirement cases stay where they are: under REL-3 a requirement's read is proved defined in the
-function's entry state after its earlier requirements, a record the new checker does not answer yet, so each keeps the
-active [OP-4] rejection at the same site (`ent2-neg-requirement-names-append-slot-element`,
-`ent2-neg-definition-expanded-before-bound`, `ent2-neg-requirement-measure-unbounded-subscript`,
-`ent2-neg-requirement-place-offset-through-definition-unbounded`, and `-readonly-field-unbounded-subscript`, a
-module-form case the probe did not read, by the same kind); the three `ent5-neg-grow-*` cases keep RANGE-3 (C6).
+The `C5` row's three `ent5-neg-grow-*` cases keep RANGE-3 (C6).
 
 What each block gives: C4 states that a value keeps its facts when it moves ([STATE-3], [STATE-4]) and the
 state's fact sources ([STATE-2], [STATE-5], [STATE-6]); C3 is the one derivation ([DER-1]); C5 is the relation
@@ -175,7 +176,7 @@ and the new `rel2-pos-*` cases; C8 is the redundancy rule ([PRF-1], [DER-3]). Th
 accepting pairs wait for C3 and C4: they are accepted only when the state derives the consumer invariant from the
 joined values.
 
-The existing-case lines that wait (20):
+The existing-case lines that wait (15):
 
 ```jsonl
 {"id": "msr4-pos-shift-quotient-digit-stored-as-byte", "target": {"kind": "reject", "rule": "PRF-1"}, "rules": ["PRF-1", "DER-3", "OP-17", "STATE-2", "REL-3", "REL-6", "STATE-5"], "class": "now-redundant", "why": "The certificate `use 10 times remainder_bound` is a weighted premise of the target `total <= 10 * mask + 9`; the `*` row with a constant operand states `scaled == 10 * remainder` [OP-17], so the facts of the state decide the target by the basis alone [DER-3] and PRF-1 rejects the certificate as redundant. Pair: the same program with the certificate deleted, which keeps the run."}
