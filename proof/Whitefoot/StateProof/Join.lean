@@ -665,18 +665,6 @@ theorem formal_same {st J : State σ} (hw : st.WellFormed = true) (hJ : J.WellFo
       rfl
   rw [h1 hJ, h1 hw, hk]
 
-theorem lookup_ne_none {β : Type} : ∀ {l : List (String × β)} {q : String × β}, q ∈ l → l.lookup q.1 ≠ none
-  | [], _, h => by cases h
-  | (k, b) :: l, q, h => by
-    rw [List.lookup_cons]
-    cases hb : q.1 == k with
-    | true => exact fun h' => by cases h'
-    | false =>
-      rcases List.mem_cons.1 h with he | h
-      · rw [he] at hb
-        simp at hb
-      · exact lookup_ne_none h
-
 /-- What an arrival that took the input `st` of a join knows of it, over
 `first`, the input the join takes its roots from. -/
 structure Take (j : String) (fork : State σ) (inputs : List (State σ)) (i k : Nat) (st first J : State σ)
@@ -802,7 +790,8 @@ theorem rootJoined (h : Take j fork inputs i k st first J v) : ∀ q ∈ joinedR
     simp [he]
   refine ⟨e, he, hever, ?_, ⟨_, hnode, rfl, _, rfl⟩, ?_, ?_, formal_same hw h.jwf h.known q.1,
     fun hp => h.formed.projected st h.mem (q.1, e) hem hp⟩
-  · have hne : (baseOf j fork inputs first).rootVer q.1 ≠ none := lookup_ne_none hqc
+  · have hne : (baseOf j fork inputs first).rootVer q.1 ≠ none :=
+      lookup_ne_none (x := q.1) (b := q.2) _ hqc
     have hne' := joinVersions_keeps j inputs q.1 (joinedRoots (liveInputs σ inputs) first) _ hne
     cases hv : (versionsOf j fork inputs first).rootVer q.1 with
     | none => exact absurd hv hne'

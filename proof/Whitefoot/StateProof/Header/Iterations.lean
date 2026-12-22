@@ -171,7 +171,7 @@ theorem versions_roots (entering : State σ) (h : HeaderInfo) : ∀ (l : List St
         · obtain ⟨x, ver⟩ := rv
           have he' : x = r := he
           subst he'
-          exact Extend.lookup_ne_none _ h2 hr
+          exact lookup_ne_none _ h2 hr
         · exact h1 hm
       · exact Or.inr ⟨List.mem_cons_of_mem _ h1, h2⟩
     | some ev =>

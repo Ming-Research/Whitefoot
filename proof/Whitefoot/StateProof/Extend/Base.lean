@@ -51,19 +51,6 @@ theorem noRepeat_iff : ∀ {l : List String}, noRepeat l = true ↔ l.Nodup
     · intro h
       exact noRepeat_cons_of h.1 (noRepeat_iff.2 h.2)
 
-theorem lookup_ne_none {β : Type} {x : String} {b : β} :
-    ∀ (l : List (String × β)), (x, b) ∈ l → l.lookup x ≠ none
-  | [], h => by simp at h
-  | (k, c) :: l, h => by
-    rw [List.lookup_cons]
-    cases hb : x == k with
-    | true => simp
-    | false =>
-      rcases List.mem_cons.1 h with h | h
-      · cases h
-        simp at hb
-      · simpa using lookup_ne_none l h
-
 /-- A fold keeps what each of its steps keeps. -/
 theorem foldl_inv {α β : Type} (P : β → Prop) {g : β → α → β} :
     ∀ (l : List α), (∀ b, ∀ a ∈ l, P b → P (g b a)) → ∀ b, P b → P (l.foldl g b)

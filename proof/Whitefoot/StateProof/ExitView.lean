@@ -708,16 +708,6 @@ theorem shape_base (hl : StateLaws σ) {st S : State σ} {sig : EntrySig σ} {x 
 
 /-! ## The frame of a route's fields -/
 
-theorem guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
-  by_cases hp : p
-  · exact hp
-  · unfold guard at h
-    rw [ite_eq_right hp] at h
-    first
-      | exact Option.noConfusion h
-      | cases h
-      | simp at h
-
 theorem mapM_mem {α β : Type} (F : α → Option β) : ∀ (l : List α) (out : List β), l.mapM F = some out →
     (∀ a ∈ l, ∃ b ∈ out, F a = some b) ∧ (∀ b ∈ out, ∃ a ∈ l, F a = some b)
   | [], out, h => by
@@ -768,7 +758,7 @@ theorem payloadFrame_spec {f g : RelFrame σ.toRelSetting} {res : String} {rt : 
   unfold payloadFrame at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨e, he, fields, hm, u, hg, hfin⟩ := h
-  have hnd : (fields.map (·.name)).Nodup := of_decide_eq_true (guard_some hg)
+  have hnd : (fields.map (·.name)).Nodup := of_decide_eq_true (of_guard_some hg)
   simp only [Option.pure_def, Option.some.injEq] at hfin
   obtain ⟨h1, h2⟩ := mapM_mem _ rt.binds fields hm
   refine ⟨e, fields, he, hnd, hfin.symm, fun b hb => ?_, fun fe hfe => ?_⟩
@@ -779,7 +769,7 @@ theorem payloadFrame_spec {f g : RelFrame σ.toRelSetting} {res : String} {rt : 
     simp only [Option.pure_def, Option.some.injEq] at hfe'
     have hk : k = false := stepPayload_flag hs
     subst hk
-    have hgd' := guard_some hgd
+    have hgd' := of_guard_some hgd
     simp only [Bool.and_eq_true] at hgd'
     subst hfe'
     exact ⟨rfl, rfl, c, w, hs, hw, rfl, hgd'.1.1, hgd'.1.2, hgd'.2⟩
@@ -790,7 +780,7 @@ theorem payloadFrame_spec {f g : RelFrame σ.toRelSetting} {res : String} {rt : 
     simp only [Option.pure_def, Option.some.injEq] at hfe'
     have hk : k = false := stepPayload_flag hs
     subst hk
-    have hgd' := guard_some hgd
+    have hgd' := of_guard_some hgd
     simp only [Bool.and_eq_true] at hgd'
     subst hfe'
     exact ⟨rfl, rfl, c, w, hs, hw, rfl, hgd'.1.1, hgd'.1.2, hgd'.2⟩

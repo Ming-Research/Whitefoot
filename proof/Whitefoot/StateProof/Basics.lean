@@ -78,6 +78,40 @@ theorem mem_of_lookup {β : Type} {x : String} {b : β} :
       have h' : l.lookup x = some b := h
       exact List.mem_cons_of_mem _ (mem_of_lookup l h')
 
+theorem lookup_ne_none {β : Type} {x : String} {b : β} :
+    ∀ (l : List (String × β)), (x, b) ∈ l → l.lookup x ≠ none
+  | [], h => by simp at h
+  | (k, c) :: l, h => by
+    rw [List.lookup_cons]
+    cases hb : x == k with
+    | true => simp
+    | false =>
+      rcases List.mem_cons.1 h with h | h
+      · cases h
+        simp at hb
+      · simpa using lookup_ne_none l h
+
+/-- A member that a test finds first, where a second test names it alone. -/
+theorem find_same {α : Type} {l : List α} {p q : α → Bool} {a : α} (hall : (l.find? p).all q = true)
+    (hany : l.any p = true) (hq : ∀ b, q b = true → b = a) : a ∈ l := by
+  cases hf : l.find? p with
+  | none =>
+    obtain ⟨b, hb, hp⟩ := List.any_eq_true.1 hany
+    exact absurd hp (List.find?_eq_none.1 hf b hb)
+  | some b =>
+    rw [hf] at hall
+    rw [← hq b hall]
+    exact List.mem_of_find?_eq_some hf
+
+/-- A computation that guards holds what it guards. -/
+theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
+  by_cases hp : p
+  · exact hp
+  · unfold guard at h
+    rw [if_neg hp] at h
+    have h' : (none : Option Unit) = some u := h
+    cases h'
+
 /-- An element `findSome?` finds a value of is in the list. -/
 theorem findSome?_witness {α β : Type} {f : α → Option β} {b : β} :
     ∀ (l : List α), l.findSome? f = some b → ∃ a, a ∈ l ∧ f a = some b

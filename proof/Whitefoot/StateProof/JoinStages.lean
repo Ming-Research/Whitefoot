@@ -798,17 +798,6 @@ structure InputsFormed (j : String) (fork : State σ) (inputs : List (State σ))
   projected : ∀ s ∈ inputs, ∀ rv ∈ s.roots, s.projectionOf rv.1 ≠ none →
     s.valueOf rv.2 = none ∧ s.measuresOfVer rv.2 = []
 
-private theorem find_same {α : Type} {l : List α} {p : α → Bool} {q : α → Bool} {a : α}
-    (hall : (l.find? p).all q = true) (hany : l.any p = true) (hq : ∀ b, q b = true → b = a) : a ∈ l := by
-  cases hf : l.find? p with
-  | none =>
-    obtain ⟨b, hb, hp⟩ := List.any_eq_true.1 hany
-    exact absurd hp (List.find?_eq_none.1 hf b hb)
-  | some b =>
-    rw [hf] at hall
-    rw [← hq b hall]
-    exact List.mem_of_find?_eq_some hf
-
 theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ)}
     (h : joinFormed j fork inputs = true) : InputsFormed j fork inputs := by
   unfold joinFormed at h
