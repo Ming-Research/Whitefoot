@@ -1241,7 +1241,7 @@ theorem typed_root (hr : ∀ k, q.root ≠ .constant k) (ht : typedAt tc s rt ty
   | none => simp [hu] at typed
   | some u =>
     have h : typeUnder tc s u ⟨r, []⟩ ⟨r, p⟩ = some ty := by simpa [hu] using typed
-    exact ⟨u, hu, (walk_root tc s ⟨r, p⟩ u).symm.trans h⟩
+    exact ⟨u, rfl, (walk_root tc s ⟨r, p⟩ u).symm.trans h⟩
 
 theorem typed_binding {act : ActId} {name : String}
     (hr : q.root = .binding act name) (ht : typedAt tc s rt ty q = true) :
