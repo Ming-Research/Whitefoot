@@ -228,11 +228,11 @@ def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List 
 /-- A forwarded constant retains its owner, token position and value.
 Only the owner's program changes. Member reads observe the whole result
 list, including the memo produced by repeated references and failures.
-Each read runs at the depth its readers give it (`elabArgs`, `expandArgs`). -/
+Each read runs at the depth its readers give it (`shapeArgs`, `expandArgs`). -/
 def bindingReads (a b : NameScope) (n : ModId) (d : DeclView) : Prop :=
   let r := Modules.DeclRef.decl n d.name
-  (bindingItems (FullArguments.bound a.p) a r d).run [] =
-    (bindingItems (FullArguments.bound b.p) b r d).run [] ∧
+  (bindingShapes (FullArguments.bound a.p) a r d).run [] =
+    (bindingShapes (FullArguments.bound b.p) b r d).run [] ∧
   (bindingArgsAt (FullArguments.bound a.p + 1) a r d).run [] =
     (bindingArgsAt (FullArguments.bound b.p + 1) b r d).run [] ∧
   ∀ j, (bindingConst (FullArguments.bound a.p) a j).map
@@ -282,25 +282,25 @@ structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, known p m c.ty
   arguments : ∀ t, known p m t → ∀ arg ∈ t.withArgs, known p m arg
   elements : ∀ t, known p m t → ∀ e, elementType (Inventory.ofProgram pr l3 p) t = some e → known p m e
-  fields : ∀ id ts cs, known p m (.named id ts cs) →
+  fields : ∀ id ts cs fs, known p m (.named id ts cs fs) →
     ∀ d, (Inventory.ofProgram pr l3 p).find? id = some d →
-    ∀ f ∈ d.allFields, known p m (f.ty.subst ts cs)
+    ∀ f ∈ d.allFields, known p m (f.ty.subst ts cs fs)
 
 /-- At a constructed value, a successful candidate lookup suffices for
 the recursive evaluation at each substituted field type. This covers
 both the struct and the selected enum payload in evalCV. -/
 theorem InventoryAgreement.fieldReads {pr : Modules.Params} {l3 : L3Params}
     {p : Modules.Program} {m : ModId} (h : InventoryAgreement pr l3 p m)
-    {id : DeclId} {ts : List Ty} {cs : List CArg} {d : Decl} {f : Field}
-    (root : known p m (.named id ts cs))
-    (hit : ((read p m).inventory pr l3).declOf (.named id ts cs) = some d)
+    {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy} {d : Decl} {f : Field}
+    (root : known p m (.named id ts cs fs))
+    (hit : ((read p m).inventory pr l3).declOf (.named id ts cs fs) = some d)
     (field : f ∈ d.allFields) :
-    let t := f.ty.subst ts cs
+    let t := f.ty.subst ts cs fs
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
     known p m t ∧ rowOf a t = rowOf b t ∧ a.declOf t = b.declOf t ∧ elementType a t = elementType b t := by
   have full := (h.rows _ root).2.1.symm.trans hit
-  have child := h.fields id ts cs root d full f field
+  have child := h.fields id ts cs fs root d full f field
   exact ⟨child, h.rows _ child⟩
 
 /-- Release work has no summary table: `releaseSearch` reads the types themselves. -/
@@ -351,8 +351,8 @@ structure Typing (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m 
     let i := read p m
     let a := NameScope.of pr l3 i.program n f d
     let b := NameScope.of pr l3 p n f d
-    ∀ σ ρ, sourceSig (TCtx.of a (i.inventory pr l3)) n f d σ ρ =
-      sourceSig (TCtx.of b (Inventory.ofProgram pr l3 p)) n f d σ ρ
+    ∀ σ ρ φ, sourceSig (TCtx.of a (i.inventory pr l3)) n f d σ ρ φ =
+      sourceSig (TCtx.of b (Inventory.ofProgram pr l3 p)) n f d σ ρ φ
   declarations : ∀ f d, (f, d) ∈ moduleDecls p m →
     let i := read p m
     declarationReads (NameScope.of pr l3 i.program m f d) (NameScope.of pr l3 p m f d)

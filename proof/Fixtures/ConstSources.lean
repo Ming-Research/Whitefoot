@@ -459,11 +459,11 @@ example (g : Bool) (d : DeclView) (f : FieldView) (a : Argument)
       Expands (receiver g d) none f.site [f.ty] [a] :=
   ⟨argumentsPass_sound _ _ _ ok, FullArguments.reads.1 _ _ _ _ _ read⟩
 
-example : ¬ Scoped 0 0 (.named (.prelude "Box") [.param 0] []) := by
+example : ¬ Scoped 0 0 (.named (.prelude "Box") [.param 0] [] []) := by
   intro h
   exact Nat.lt_irrefl 0 (h.1 0 (List.mem_cons_self ..))
 
-example : Scoped 0 0 (.named (.prelude "Box") [.int 8 false] []) := by
+example : Scoped 0 0 (.named (.prelude "Box") [.int 8 false] [] []) := by
   rw [scoped_named]
   simp [Scoped, Ty.paramsIn, Ty.withArgs]
 
@@ -589,7 +589,7 @@ private theorem fieldHop : BindingHop fieldPos (here "Left") (.decl bundleModule
 set_option maxRecDepth 4096 in
 private theorem boxRead (d : DeclView) (s : Site)
     (plain : Kernel.groupTarget (scope d) none s (here "Box") = none)
-    (typed : Kernel.elabTy (scope d) none s (tyN "Box") = .ok (.named (.prelude "Box") [] [])) :
+    (typed : Kernel.elabTy (scope d) none s (tyN "Box") = .ok (.named (.prelude "Box") [] [] [])) :
     Expands (scope d) none s [tyN "Box"] [box] :=
   .nominal _ _ _ (here "Box") 0 [] [] (.prelude "Box") [] [] [] plain rfl typed (.nil ..)
 
@@ -2198,7 +2198,7 @@ private def emptyPasses (name : String) (args : List TyW) : Bool :=
   let sc := emptyInit name args
   VerdictInputs.clean fixtureParams l3Fixture (emptyCall name args) &&
     (emptyInitFaults sc).isEmpty &&
-    accepted sc (.named (.program Kernel.bundleModule name) [] []) (.agg false 0 .nil)
+    accepted sc (.named (.program Kernel.bundleModule name) [] [] []) (.agg false 0 .nil)
 
 #guard declarationsPass emptyDecls
 #guard emptyActuals "S" [] && emptyActuals "S" [tyN "B"] && emptyActuals "Plain" []
@@ -2255,7 +2255,7 @@ private def someScope (label : String) (suffix := "u8") : Kernel.NameScope :=
 -- agree for both spellings, even with a spurious extra prelude entry.
 private def signal (l3 : Kernel.L3Params) (viaAlias : Bool) : Bool :=
   let sc := VerdictInputs.signalScope l3 viaAlias
-  let ty := Kernel.Ty.named (.program rootMod "Signal") [] []
+  let ty := Kernel.Ty.named (.program rootMod "Signal") [] [] []
   VerdictInputs.constructsReady l3 viaAlias && accepted sc ty (.agg false 0 .nil) &&
     match Kernel.cvalueOf sc sc.d.cvalue 2 with
     | some (.construct t (some "Ready") [] [], []) => t == ty
@@ -2342,8 +2342,8 @@ private def unresolvedFunction (sc : Kernel.NameScope) : Bool :=
       (VerdictInputs.reports sc.pr sc.l3 sc.p).any fun rs => rs.contains (.resolution, r)
 
 private def acceptedTagged (arg : TyW) (nestedType := false) : Bool :=
-  let ty := Kernel.Ty.named (.program Kernel.bundleModule "Tagged") [] []
-  let expected := if nestedType then Kernel.Ty.named (.program Kernel.bundleModule "Outer") [ty] [] else ty
+  let ty := Kernel.Ty.named (.program Kernel.bundleModule "Tagged") [] [] []
+  let expected := if nestedType then Kernel.Ty.named (.program Kernel.bundleModule "Outer") [ty] [] [] else ty
   accepted (taggedInit arg nestedType) expected (.agg false 0 (.full (.int 8 false 9) .nil))
 
 #guard acceptedTagged (taggedFunction "pick")
@@ -2555,9 +2555,9 @@ example : ConstApplication parameterScope 0 0 none (cat 20 30) .typeName (here "
   ⟨_, [], symbolic, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
 example : ∃ t a, Kernel.elabTy parameterScope none (cat 20 30) (tyN "T" [symbolic]) = .ok t ∧
-    (∀ id ts cs, t ≠ .named id ts cs) ∧ typePart a = some t := by
+    (∀ id ts cs fs, t ≠ .named id ts cs fs) ∧ typePart a = some t := by
   refine ⟨.param 0, .typeParam 0, rfl, ⟨?_, rfl⟩⟩
-  intro id ts cs eq
+  intro id ts cs fs eq
   cases eq
 
 example : FullArguments.read parameterScope none (cat 20 30) [symbolic] = some [.constant (.param 0)] :=

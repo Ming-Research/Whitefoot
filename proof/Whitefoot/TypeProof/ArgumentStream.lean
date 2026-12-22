@@ -51,7 +51,7 @@ theorem splitExpansion {m : BindingMemo} {w : TyW} {ws : List TyW} {xs : List XA
       first | exact step | rfl
 
 theorem oneType {t : Ty} {w : TyW} (read : elabTy sc pt s w = .ok t) :
-    elabArgs sc pt s false 1 w = .ok ([.ty t], []) := by
+    shapeArgs sc pt s false 1 w = .ok ([.ty t], []) := by
   unfold elabTy at read
   split at read <;> cases read
   assumption
@@ -61,9 +61,9 @@ theorem contiguous {t : Ty} {rest : TyW}
     (read : elabTy sc pt s (.run :: rest) = .ok t) :
     ∃ u, t = .run false u ∧ elabTy sc pt s rest = .ok u := by
   have get := oneType read
-  simp only [elabArgs, List.length_cons, elabItems, StateT.run_bind] at get
-  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
-  cases e : (elabItems binding sc pt s false (rest.length + 1) 1 rest).run [] with
+  simp only [shapeArgs, List.length_cons, shapeItems, StateT.run_bind] at get
+  let binding := fun r b => bindingShapes (FullArguments.bound sc.p) sc r b
+  cases e : (shapeItems binding sc pt s false (rest.length + 1) 1 rest).run [] with
   | error => rw [e] at get; cases get
   | ok data =>
     obtain ⟨⟨es, tail⟩, memo⟩ := data
@@ -72,7 +72,7 @@ theorem contiguous {t : Ty} {rest : TyW}
     · cases get
     cases x <;> cases es <;> cases get
     refine ⟨_, rfl, ?_⟩
-    simp only [elabTy, elabArgs]
+    simp only [elabTy, shapeArgs]
     rw [e]
     rfl
 

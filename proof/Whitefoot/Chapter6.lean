@@ -22,14 +22,13 @@ open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW 
 
 /-- A const argument in part L13's prefix order. A literal or name has
 one token, a const parameter follows the `nt` type parameters in the
-numbering, and an operation precedes its two operands. A name and an
-operation start with `const `, which starts no type's spelling, so a token
-list tells a const argument from a type. -/
+numbering, and an operation precedes its two operands. No type starts with
+one of these tokens (`constToken`). -/
 def CArg.toTyRef (nt : Nat) : CArg → TyRef
   | .lit n => [.const n]
   | .param j => [.param (nt + j)]
-  | .named s => [.head ("const " ++ s) 0]
-  | .op o a b => .head ("const " ++ o) 2 :: CArg.toTyRef nt a ++ CArg.toTyRef nt b
+  | .named s => [.constTerm s 0]
+  | .op o a b => .constTerm o 2 :: CArg.toTyRef nt a ++ CArg.toTyRef nt b
 
 mutual
 /-- A type in part L13's prefix order: a primitive or a nominal by its
@@ -69,19 +68,16 @@ def CArg.ofTyRef (nt : Nat) : Nat → TyRef → Option (CArg × TyRef)
     match tok with
     | .const n => some (.lit n, rest)
     | .param k => some (.param (k - nt), rest)
-    | .head h 0 => if h.startsWith "const " then some (.named (String.ofList (h.toList.drop 6)), rest) else none
-    | .head h 2 =>
-      if h.startsWith "const " then
-        (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
-          (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op (String.ofList (h.toList.drop 6)) a b, r2)
-      else none
+    | .constTerm s 0 => some (.named s, rest)
+    | .constTerm o 2 =>
+      (CArg.ofTyRef nt fuel rest).bind fun (a, r1) =>
+        (CArg.ofTyRef nt fuel r1).map fun (b, r2) => (.op o a b, r2)
     | _ => none
 
 /-- Whether a token starts a const argument (`CArg.toTyRef`) and not a type. -/
 def constToken (nt : Nat) : TyTok → Bool
-  | .const _ => true
+  | .const _ | .constTerm .. => true
   | .param k => decide (nt ≤ k)
-  | .head h _ => h.startsWith "const "
   | _ => false
 
 /-- One argument of a nominal's list, after those before it: at the first
@@ -124,7 +120,7 @@ def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × Ty
     match tok with
     | .param k => some (.param k, rest)
     | .const n => some (.named (.prelude s!"#{n}") [] [] [], rest)
-    | .fnParam _ | .fn .. => none
+    | .constTerm .. | .fnParam _ | .fn .. => none
     | .head h a =>
       match primTy h with
       | some t => some (t, rest)
@@ -306,7 +302,7 @@ private def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List
     (count : Nat) : List Ty :=
   match kind, results with
   | .matchS .., [.param k] => List.replicate count (.param k)
-  | .matchS _ arms, [.named d ts cs] =>
+  | .matchS _ arms, [.named d ts cs fs] =>
     match inv.find? d with
     | none => []
     | some decl => arms.flatMap fun arm =>
@@ -315,11 +311,11 @@ private def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List
         match armVariant? d decl name with
         | none => []
         | some v => binds.filterMap fun (field, _) =>
-          match fieldOf inv (.named d ts cs) field (some v) with
+          match fieldOf inv (.named d ts cs fs) field (some v) with
           | some (.run _ _, _, _) | none => none
           | some (t, _, _) => some t
       | _ => []
-  | .letProp .., [.named _ (success :: _) _] => [success]
+  | .letProp .., [.named _ (success :: _) _ _] => [success]
   | _, _ => results
 
 /-- A binding checks the entire result, including its parts. Keep the
@@ -435,7 +431,7 @@ def introducedExchanges (sc : NameScope) (sub : Ty → Ty) : List (Nat × Locate
     | none => []
     | some (_, isc) =>
       let xs := forwardedArgs sc i g
-      let rename := Ty.subst (XArg.types xs) (XArg.consts xs) (XArg.formals xs)
+      let rename := Ty.subst (XArg.types xs) (XArg.consts xs) (XArg.fns xs)
       (rawExchanges isc (sub ∘ rename)).map fun (_, _, q) => (i, q)
 
 def inSourceOrder (qs : List LocatedQuestion) : List LocatedQuestion :=
@@ -684,7 +680,7 @@ def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
 stream. Raw function arguments have their own pass, so skip their items. -/
 def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
     (position : Option String) (w : TyW) : List Rejection :=
-  match elabTy sc none parent w with
+  match formTy sc none parent w with
   | .error _ => []
   | .ok t =>
     let site := (sc.d.sitesAt root 0 parent).argument
@@ -706,7 +702,7 @@ where
           let (items, _) ← takeItems (w.length + 1) 1 w
           let item ← items.head?
           let site := (sc.d.sitesAt root tok parent).argument
-          let .ok t := elabTy sc none site item | none
+          let .ok t := formTy sc none site item | none
           type8Fault inv "type argument" site t
         fault.toList ++ nested (tok + 1) rest n
 
@@ -727,7 +723,7 @@ def ConstType8.record (seen : ConstType8) (active : List (Nat × Nat × Site))
 /-- Only the outermost type has to consume the entire remaining stream. -/
 def constType8At (sc : NameScope) (inv : Inventory) (tok : Nat) (site : Site)
     (w : TyW) : Option Rejection :=
-  match elabArgs sc none site false 1 w with
+  match shapeArgs sc none site false 1 w with
   | .ok ([.ty t], tail) =>
     if tok == 0 && !tail.isEmpty then none
     else type8Fault inv (if tok == 0 then "const parameter" else "type argument") site t
@@ -772,7 +768,7 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
   let semantic (rs : List Rejection) : List Staged := rs.map fun r => (Modules.Stage.semantic, r)
   let judge (position : Option String) (item : Point × TyW × Site) : List Staged :=
     let (pt, w, site) := item
-    match elabTy sc pt site w with
+    match formTy sc pt site w with
     | .ok t => semantic (type8Faults inv position site t)
     | .error _ => []
   let start := d.constHeaderPrefix.length
@@ -819,7 +815,7 @@ def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
   | .ok found => do
     let xs ← (expandArgs sc pt site items).1
     let (name, ks, runtime) := match namedTy found [] sc with
-      | .named id _ _ =>
+      | .named id .. =>
         -- The identity also fixes the header of a host type. An
         -- incomplete inventory may have only the written declaration.
         let ks := (L3.nominalHeader sc id).getD ((nominalParams sc q pt).map L3.kindOf)
@@ -887,7 +883,7 @@ def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
   match lookup cx.sc (typeNameUse q pt site), (expandArgs cx.sc pt site items).1 with
   | .ok found, some xs =>
     match namedTy found [] cx.sc with
-    | .named id _ _ =>
+    | .named id .. =>
       -- The identity's parameters, whose kinds are `nominalHeader`
       -- (`L3.nominalHeader_params`), or the written ones without it.
       let ps := (L3.nominalParamsOf cx.sc id).getD (nominalParams cx.sc q pt)

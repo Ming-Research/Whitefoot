@@ -16,18 +16,18 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 /-- A retained function's source signature reads the same in the two
 programs, whatever the inventories and arguments. -/
 theorem signatures_eq (E : Expansions pr l3 p m) {n : ModId} {f : FileId} {d : DeclView}
-    (h : retained p m n f d) (ia ib : Inventory) (σ : List Ty) (ρ : List CArg) :
-    sourceSig (TCtx.of (NameScope.of pr l3 (read p m).program n f d) ia) n f d σ ρ =
+    (h : retained p m n f d) (ia ib : Inventory) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    sourceSig (TCtx.of (NameScope.of pr l3 (read p m).program n f d) ia) n f d σ ρ φ =
       sourceSig (TCtx.of (NameScope.of pr l3 p n f d) ib) n f d σ ρ := by
-  have ea : sourceSig (TCtx.of (NameScope.of pr l3 (read p m).program n f d) ia) n f d σ ρ =
+  have ea : sourceSig (TCtx.of (NameScope.of pr l3 (read p m).program n f d) ia) n f d σ ρ φ =
       { params := d.header.params.map fun x =>
-          (x.name, (paramMT (NameScope.of pr l3 (read p m).program n f d) x).subst σ ρ),
+          (x.name, (paramMT (NameScope.of pr l3 (read p m).program n f d) x).subst σ ρ φ),
         results := d.header.results.map fun x =>
-          (paramMT (NameScope.of pr l3 (read p m).program n f d) x).subst σ ρ,
+          (paramMT (NameScope.of pr l3 (read p m).program n f d) x).subst σ ρ φ,
         row := d.header.row } := rfl
-  have eb : sourceSig (TCtx.of (NameScope.of pr l3 p n f d) ib) n f d σ ρ =
-      { params := d.header.params.map fun x => (x.name, (paramMT (NameScope.of pr l3 p n f d) x).subst σ ρ),
-        results := d.header.results.map fun x => (paramMT (NameScope.of pr l3 p n f d) x).subst σ ρ,
+  have eb : sourceSig (TCtx.of (NameScope.of pr l3 p n f d) ib) n f d σ ρ φ =
+      { params := d.header.params.map fun x => (x.name, (paramMT (NameScope.of pr l3 p n f d) x).subst σ ρ φ),
+        results := d.header.results.map fun x => (paramMT (NameScope.of pr l3 p n f d) x).subst σ ρ φ,
         row := d.header.row } := rfl
   rw [ea, eb]
   congr 1

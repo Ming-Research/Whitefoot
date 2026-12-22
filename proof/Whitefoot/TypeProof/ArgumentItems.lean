@@ -22,11 +22,11 @@ theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc 
       args.filterMap (fun | .ty t => some t | _ => none) = ts := by
   obtain ⟨args, read, types⟩ := inputs.columns
   refine ⟨args, ?_, types⟩
-  simp only [elabArgs] at read
-  simp only [elabTy, elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, hit,
+  simp only [shapeArgs] at read
+  simp only [elabTy, shapeArgs, List.length_cons, shapeItems, Bool.false_eq_true, ↓reduceIte, hit,
     StateT.run_bind]
-  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
-  cases step : (elabItems binding sc pt s true (ws.flatten.length + 1) ws.length ws.flatten).run [] with
+  let binding := fun r b => bindingShapes (FullArguments.bound sc.p) sc r b
+  cases step : (shapeItems binding sc pt s true (ws.flatten.length + 1) ws.length ws.flatten).run [] with
   | error => rw [step] at read; cases read
   | ok pair =>
     obtain ⟨⟨as, rest⟩, memo⟩ := pair
@@ -37,7 +37,7 @@ theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc 
 private theorem Children.named (children : Children sc pt s ws) (encoding : ArgumentEncoding)
     (resolved : ∃ found, lookup sc (typeNameUse q pt s) = .ok found) :
     ∃ t, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
-      ∀ d ts cs, t = .named d ts cs → ContainsTypes sc pt s ws ts := by
+      ∀ d ts cs fs, t = .named d ts cs fs → ContainsTypes sc pt s ws ts := by
   obtain ⟨found, hit⟩ := resolved
   obtain ⟨_, ts, _, inputs, contains, _⟩ := children.project encoding s
   obtain ⟨args, ok, rfl⟩ := inputs.named hit
@@ -63,7 +63,7 @@ private theorem placed_child {inv : Inventory} {ts : List Ty} {t : Ty}
 private theorem primitive {kw : String} (known : (primTy kw).isSome = true) :
     ItemResult sc pt s [.prim kw] := by
   obtain ⟨t, hit⟩ := Option.isSome_iff_exists.mp known
-  have part : ∃ a, (∀ d ts cs, t ≠ .named d ts cs) ∧ typePart a = some t := by
+  have part : ∃ a, (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧ typePart a = some t := by
     have table := hit
     unfold primTy at table
     obtain ⟨entry, _, eq⟩ := Option.bind_eq_some_iff.mp table
@@ -74,15 +74,15 @@ private theorem primitive {kw : String} (known : (primTy kw).isSome = true) :
     · exact ⟨.unit, by simp, rfl⟩
   obtain ⟨a, atom, part⟩ := part
   have ok : elabTy sc pt s [.prim kw] = .ok t := by
-    simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hit]
+    simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hit]
     all_goals rfl
   exact .inl ⟨[a], .noCallbacks (.atom _ _ _ _ _ _ (by simp) ok atom part) (by simp)⟩
 
 private theorem type_cases (t : Ty) :
-    (∃ d ts cs, t = .named d ts cs) ∨ (∃ b e, t = .run b e) ∨
-      ∃ a, (∀ d ts cs, t ≠ .named d ts cs) ∧ typePart a = some t := by
+    (∃ d ts cs fs, t = .named d ts cs fs) ∨ (∃ b e, t = .run b e) ∨
+      ∃ a, (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧ typePart a = some t := by
   cases t with
-  | named d ts cs => exact .inl ⟨d, ts, cs, rfl⟩
+  | named d ts cs fs => exact .inl ⟨d, ts, cs, fs, rfl⟩
   | run b e => exact .inr (.inl ⟨b, e, rfl⟩)
   | int b sign => exact .inr (.inr ⟨.int b sign, by simp, rfl⟩)
   | float b => exact .inr (.inr ⟨.float b, by simp, rfl⟩)
@@ -97,13 +97,13 @@ private theorem nullary {found : Found} {site : Site}
     (ok : typeApplicationFault sc pt site q [] = none) :
     ∃ xs, Tracked sc pt s [[.name q 0]] xs := by
   have read : elabTy sc pt s [.name q 0] = .ok (namedTy found [] sc) := by
-    simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems,
+    simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems,
       Bool.false_eq_true, ↓reduceIte, hit]
     all_goals rfl
-  rcases type_cases (namedTy found [] sc) with ⟨d, ts, cs, eq⟩ | ⟨b, e, eq⟩ | ⟨a, atom, part⟩
+  rcases type_cases (namedTy found [] sc) with ⟨d, ts, cs, fs, eq⟩ | ⟨b, e, eq⟩ | ⟨a, atom, part⟩
   · rw [eq] at read
     exact ⟨[.nominal d []], .noCallbacks
-      (.nominal sc pt s q 0 [] [] d ts cs [] plain rfl read (.nil ..)) (by simp)⟩
+      (.nominal sc pt s q 0 [] [] d ts cs fs [] plain rfl read (.nil ..)) (by simp)⟩
   · have lookupOk : lookup sc (typeNameUse q pt site) = .ok found := hit
     have empty : (expandArgs sc pt site []).1 = some [] :=
       Scope.fromNil (sc := sc) (pt := pt) (s := site) []
@@ -139,7 +139,7 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding)
       obtain ⟨found, hit⟩ := resolved
       exact .inl (nullary group hit noFault)
     obtain ⟨ty, read, types⟩ := children.named encoding resolved
-    rcases type_cases ty with ⟨d, ts, cs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
+    rcases type_cases ty with ⟨d, ts, cs, fs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
     · rcases children.inspect with ⟨args, inner⟩ | ⟨p, k, more, t, mem, plain, okTy, path, bad⟩
       · have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
           .nominal _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
@@ -147,7 +147,7 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding)
       · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
           .child ok mem path, .inr ?_⟩
         intro empty
-        exact bad (placed_child empty (types d ts cs rfl p k more mem plain t okTy))
+        exact bad (placed_child empty (types d ts cs fs rfl p k more mem plain t okTy))
     · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
         .here (elabTy_at_site read), .inl ⟨b, e, rfl⟩⟩
     · have inner := pos.atomic checks h.names encoding group cut children read atom part

@@ -375,8 +375,19 @@ def Modules.ConstW.spelling (c : ConstW) : String :=
 def XArg.types (as : List XArg) : List Ty := as.filterMap fun | .ty t => some t | _ => none
 def XArg.consts (as : List XArg) : List CArg := as.filterMap fun | .c a => some a | _ => none
 
-/-- The function parameters an interface application forwards, in order. -/
-def XArg.formals (as : List XArg) : List FnTy := as.filterMap fun | .formal k => some (.param k) | _ => none
+mutual
+/-- A resolved function argument as a type holds it. A raw one names no
+function until `resolveFns` reads it. -/
+def XArg.fnTy : XArg → Option FnTy
+  | .formal k => some (.param k)
+  | .entry r args _ => some (.fn r (XArg.types args) (XArg.consts args) (XArg.fns args))
+  | _ => none
+
+/-- The function arguments of an expanded list, in order, each resolved. -/
+def XArg.fns : List XArg → List FnTy
+  | [] => []
+  | a :: as => a.fnTy.toList ++ XArg.fns as
+end
 
 -- spec TYPE-2 1913cf19226c03dc
 -- spec TYPE-2 36737be635bb5b9a
@@ -439,9 +450,9 @@ sequence` or `tag then payloads` expands, each with its field's name; a
 part below a cell that is a pair is not expanded. -/
 def layoutFieldSteps (inv : Inventory) (t : Ty) : List (Ty × Option String) :=
   match (rowOf inv t).layout, t with
-  | .fieldsInSequence, .named _ ts cs | .tagThenPayloads, .named _ ts cs =>
+  | .fieldsInSequence, .named _ ts cs fs | .tagThenPayloads, .named _ ts cs fs =>
     match inv.declOf t with
-    | some decl => decl.allFields.map fun f => (f.ty.subst ts cs, some f.name)
+    | some decl => decl.allFields.map fun f => (f.ty.subst ts cs fs, some f.name)
     | none => []
   | _, _ => (layoutStepTys inv t).map fun u => (u, none)
 
@@ -510,8 +521,8 @@ parameter's kind, and nowhere else: not as a field's, a payload field's, a
 result's, a value parameter's or a type argument's type, so no aggregate
 holds a reference and none hides in a generic part. -/
 def noPlaceForms (inv : Inventory) : Ty → List Ty
-  | .named d ts cs =>
-    (if (rowOf inv (.named d ts cs)).placement == .noPlace then [Ty.named d ts cs] else []) ++
+  | .named d ts cs fs =>
+    (if (rowOf inv (.named d ts cs fs)).placement == .noPlace then [Ty.named d ts cs fs] else []) ++
       noPlaceFormsList inv ts
   | .run p e => .run p e :: noPlaceForms inv e
   | _ => []

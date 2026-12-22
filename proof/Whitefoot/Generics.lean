@@ -673,9 +673,9 @@ def rawArgFaults (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path) 
 /-! ## FN-4: refinement -/
 
 /-- A signature's parameters and results as modes and types, read in a
-scope with type and const arguments put for its parameters. -/
-def sigMTs (sc : NameScope) (ps rs : List Param) (σ : List Ty) (ρ : List CArg) : List MT × List MT :=
-  (ps.map fun x => (paramMT sc x).subst σ ρ, rs.map fun x => (paramMT sc x).subst σ ρ)
+scope with type, const and function arguments put for its parameters. -/
+def sigMTs (sc : NameScope) (ps rs : List Param) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) : List MT × List MT :=
+  (ps.map fun x => (paramMT sc x).subst σ ρ φ, rs.map fun x => (paramMT sc x).subst σ ρ φ)
 
 /-- A row with each parameter it names spelled by its position, so that two
 signatures whose parameters differ only in spelling have one row. -/
@@ -723,26 +723,28 @@ private structure InstantiatedSignature where
   waits : Bool
 
 private def instantiateSignature (sc : NameScope) (ps rs : List Param) (row : List STok)
-    (waits : Bool) (ts : List Ty) (cs : List CArg) : InstantiatedSignature :=
-  ⟨sigMTs sc ps rs ts cs, rowByPosition ps row, waits⟩
+    (waits : Bool) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : InstantiatedSignature :=
+  ⟨sigMTs sc ps rs ts cs fs, rowByPosition ps row, waits⟩
 
 /-- A generated formal's types are written in its interface. Substitute
-the introduction's binders, then the enclosing declaration's arguments. -/
+the introduction's binders, then the enclosing declaration's arguments. An
+interface's header holds no function parameter (FN-3 condition 8). -/
 private def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XArg) :
     Option InstantiatedSignature := do
   let ts := XArg.types args
   let cs := XArg.consts args
+  let fs := XArg.fns args
   let slots := sc.d.header.generics.flatMap fun g =>
-    if g.kind == "fn" then [(sc, g.fnSig, ts, cs)]
+    if g.kind == "fn" then [(sc, g.fnSig, ts, cs, fs)]
     else match groupScope sc g with
     | some (_, isc) =>
       if g.kind != "interface" then [] else
-      let σ := (g.binders.filter Modules.isTypeId).map fun b => (Ty.param (typeParamIndex sc.d b)).subst ts cs
+      let σ := (g.binders.filter Modules.isTypeId).map fun b => (Ty.param (typeParamIndex sc.d b)).subst ts cs fs
       let ρ := (g.binders.filter (!Modules.isTypeId ·)).map fun b => (CArg.param (constParamIndex sc.d b)).subst cs
-      isc.d.members.map fun m => (isc, some m.sig, σ, ρ)
+      isc.d.members.map fun m => (isc, some m.sig, σ, ρ, [])
     | none => []
-  let (src, some sig, σ, ρ) ← slots[position]? | none
-  return instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ
+  let (src, some sig, σ, ρ, φ) ← slots[position]? | none
+  return instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ φ
 
 /-- A forwarded actual keeps its function parameter's signature or the
 selected declaration and the arguments read in the binding. -/
@@ -752,11 +754,11 @@ private def actualSignature (sc : NameScope) : XArg → Option InstantiatedSigna
     let (f, d) ← (Modules.inventory sc.p m).find? fun (_, d) => d.name == n && d.kind == .func
     let src := NameScope.of sc.pr sc.l3 sc.p m f d
     return instantiateSignature src d.header.params d.header.results d.header.row d.header.waits
-      (XArg.types args) (XArg.consts args)
+      (XArg.types args) (XArg.consts args) (XArg.fns args)
   | .entry (.prel n) args _ => do
     let sig ← sc.l3.prelSig n
     return instantiateSignature (preludeScope sc.pr sc.l3 n sig) sig.params sig.results sig.row sig.waits
-      (XArg.types args) (XArg.consts args)
+      (XArg.types args) (XArg.consts args) (XArg.fns args)
   | _ => none
 
 private def refineActual (sc : NameScope) (site : Site) (name : String)

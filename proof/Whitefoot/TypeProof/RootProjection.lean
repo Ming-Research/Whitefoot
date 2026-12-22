@@ -12,7 +12,7 @@ namespace Kernel.L3.RootValues
 open RootArguments
 
 variable {e : SuccessfulEntry} {i : Instance} {sc : NameScope} {t : Ty}
-  {id : DeclId} {ts : List Ty} {cs : List CArg}
+  {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
 
 /-- Retain full requests even for receivers that occur only between
 place steps. A projected type alone cannot recover function arguments. -/
@@ -21,11 +21,11 @@ def Witness (e : SuccessfulEntry) (t : Ty) : Prop :=
 
 structure Closed (e : SuccessfulEntry) (t : Ty) : Prop where
   concrete : Concrete e.inv t
-  requests : ∀ m n ts cs, Ty.named (.program m n) ts cs ∈ t.withArgs →
-    Witness e (.named (.program m n) ts cs)
+  requests : ∀ m n ts cs fs, Ty.named (.program m n) ts cs fs ∈ t.withArgs →
+    Witness e (.named (.program m n) ts cs fs)
 
-theorem Closed.arg (h : Closed e (.named id ts cs)) (ht : t ∈ ts) : Closed e t := by
-  have sub : ∀ u ∈ t.withArgs, u ∈ (Ty.named id ts cs).withArgs := by
+theorem Closed.arg (h : Closed e (.named id ts cs fs)) (ht : t ∈ ts) : Closed e t := by
+  have sub : ∀ u ∈ t.withArgs, u ∈ (Ty.named id ts cs fs).withArgs := by
     intro u hu
     rw [Ty.withArgs, withArgsList_eq]
     exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨t, ht, hu⟩)
@@ -34,10 +34,10 @@ theorem Closed.arg (h : Closed e (.named id ts cs)) (ht : t ∈ ts) : Closed e t
     fun b u mem => runs b u (sub _ mem), fun d us vs mem => lits d us vs (sub _ mem)⟩,
     fun m n us vs mem => asks m n us vs (sub _ mem)⟩
 
-theorem Closed.named (arity : Arity e.inv id ts cs) (tys : ∀ u ∈ ts, Closed e u)
+theorem Closed.named (arity : Arity e.inv id ts cs fs) (tys : ∀ u ∈ ts, Closed e u)
     (lits : ∀ a ∈ cs, ∃ n, a = .lit n)
-    (top : ∀ m n, id = .program m n → Witness e (.named id ts cs)) :
-    Closed e (.named id ts cs) := by
+    (top : ∀ m n, id = .program m n → Witness e (.named id ts cs fs)) :
+    Closed e (.named id ts cs fs) := by
   refine ⟨⟨applied_named.mpr ⟨arity, fun u hu => (tys u hu).concrete.1⟩,
     scoped_named.mpr ⟨fun u hu => (tys u hu).concrete.2.1, ?_⟩, ?_, ?_⟩, ?_⟩
   · intro a ha
@@ -48,18 +48,18 @@ theorem Closed.named (arity : Arity e.inv id ts cs) (tys : ∀ u ∈ ts, Closed 
     rcases mem with impossible | ⟨v, hv, inside⟩
     · cases impossible
     · exact (tys v hv).concrete.2.2.1 b u inside
-  · intro d us ds mem
+  · intro d us ds gs mem
     rw [Ty.withArgs, withArgsList_eq, List.mem_cons, List.mem_flatMap] at mem
     rcases mem with same | ⟨v, hv, inside⟩
     · cases same
       exact lits
-    · exact (tys v hv).concrete.2.2.2 d us ds inside
-  · intro m n us ds mem
+    · exact (tys v hv).concrete.2.2.2 d us ds gs inside
+  · intro m n us ds gs mem
     rw [Ty.withArgs, withArgsList_eq, List.mem_cons, List.mem_flatMap] at mem
     rcases mem with same | ⟨v, hv, inside⟩
     · cases same
       exact top m n rfl
-    · exact (tys v hv).requests m n us ds inside
+    · exact (tys v hv).requests m n us ds gs inside
 
 variable {a b : Argument} {s : Modules.Site}
 
@@ -90,7 +90,7 @@ theorem Source.project (src : Source e b) (proj : typePart b = some t)
     refine ⟨⟨app, scope, ?_, ?_⟩, ?_⟩ <;> simp [Ty.withArgs]
   | param j => exact (Nat.not_lt_zero j (scope.1 j (by simp [Ty.paramsIn]))).elim
   | run => cases b <;> simp [typePart] at proj
-  | named d us ds ih =>
+  | named d us ds gs ih =>
     have head : ∃ xs, b = .nominal d xs ∧ us = typeParts xs ∧ ds = constants xs := by
       cases b <;> simp [typePart] at proj
       obtain ⟨rfl, rfl, rfl⟩ := proj
@@ -284,12 +284,12 @@ private theorem Facts.requested_field (facts : Facts e) (reach : e.reaches i)
   exact ⟨b, facts.nested reach req use sub, proj⟩
 
 theorem Facts.programField (facts : Facts e) {m n decl f}
-    (parent : Closed e (.named (.program m n) ts cs))
+    (parent : Closed e (.named (.program m n) ts cs fs))
     (found : e.inv.find? (.program m n) = some decl) (mem : f ∈ decl.allFields)
-    (applied : Applied e.inv (f.ty.subst ts cs)) (scope : Scoped 0 0 (f.ty.subst ts cs)) :
-    Closed e (f.ty.subst ts cs) := by
+    (applied : Applied e.inv (f.ty.subst ts cs fs)) (scope : Scoped 0 0 (f.ty.subst ts cs fs)) :
+    Closed e (f.ty.subst ts cs fs) := by
   obtain ⟨a, ⟨j, demand, reach, requested, rfl⟩, part⟩ :=
-    parent.requests m n ts cs List.mem_cons_self
+    parent.requests m n ts cs fs List.mem_cons_self
   simp only [NominalDemand.term, typePart, Option.some.injEq, Ty.named.injEq, DeclId.program.injEq] at part
   obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := part
   obtain ⟨b, src, proj⟩ := facts.requested_field reach requested found mem

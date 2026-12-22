@@ -37,8 +37,8 @@ private def wrapId := DeclId.program dataMod "Wrap"
 #guard
   let p := client true
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
-  let s := Ty.named sId [] []
-  let w := fun t => Ty.named wrapId [t] []
+  let s := Ty.named sId [] [] []
+  let w := fun t => Ty.named wrapId [t] [] []
   p.unitModules == [dataMod, rootMod] && ordinalsOf p dataIface < ordinalsOf p rootMain &&
     layoutFieldSteps inv s == [(w s, some "w")] &&
     layoutFieldSteps inv (w s) == [(s.option, some "value")] &&
@@ -104,7 +104,7 @@ private def noGrowthFault (p : Program) :=
   let p := raw s
   let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain (growth s)
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
-  let g := fun t => Ty.named (.program rootMod "Grow") [t] []
+  let g := fun t => Ty.named (.program rootMod "Grow") [t] [] []
   p.unitModules == [rootMod] && (type6Inventory fixtureParams l3Fixture p rootMod).isEmpty &&
     !L3.SourceRecord.shape (growth s) && !(L3.argumentFaults sc).isEmpty &&
     layoutStepTys inv (g (.param 0)) == [g (g (.param 0)), .param 0, .unit] &&
@@ -116,7 +116,7 @@ private def noGrowthFault (p : Program) :=
 #guard
   let inv := Inventory.ofProgram fixtureParams l3Fixture (raw (signAt 13 39))
   let id := DeclId.program rootMod "Grow"
-  let g := fun t => Ty.named id [t] []
+  let g := fun t => Ty.named id [t] [] []
   let ids := inv.decls.map Prod.fst
   let names := ids.map DeclId.text
   ids == (Prelude.decls ++ Host.decls).map Prod.fst ++ [id] &&
@@ -127,7 +127,7 @@ private def noGrowthFault (p : Program) :=
         d.allFields.map (·.ty) == [g (g (.param 0)), .param 0, .unit]
 
 private def growId := DeclId.program rootMod "Grow"
-private def growTy (a : Ty) := Ty.named growId [a] []
+private def growTy (a : Ty) := Ty.named growId [a] [] []
 private def growRow : Decl :=
   { tparams := [.none],
     fields := [{ name := "more", ty := growTy (growTy (.param 0)) },
@@ -229,11 +229,11 @@ private def inputAgrees (p : Program) : Bool :=
 -- from Grow back to Grow. The other fields remain traversable.
 #guard
   let inv := Inventory.ofProgram fixtureParams l3Fixture (raw (signAt 13 39))
-  let g := fun t => Ty.named (.program rootMod "Grow") [t] []
+  let g := fun t => Ty.named (.program rootMod "Grow") [t] [] []
   let t := g (.param 0)
   search inv .belowRoot t == .blocked ⟨t, 0, ⟨g t, .ty t, []⟩⟩
 
-private def ex (arg : Ty) := Ty.named sId [arg] []
+private def ex (arg : Ty) := Ty.named sId [arg] [] []
 private def single (ty : Ty) : Inventory :=
   Inventory.of [("S", { tparams := [.none], fields := [{ name := "w", ty }] })]
 
@@ -249,8 +249,8 @@ private def single (ty : Ty) : Inventory :=
 
 -- An unrelated return must not hide the later exact return.
 #guard
-  let s := Ty.named sId [] []
-  let c := Ty.named (.program rootMod "C") [] []
+  let s := Ty.named sId [] [] []
+  let c := Ty.named (.program rootMod "C") [] [] []
   let inv := Inventory.of
     [("S", { fields := [{ name := "far", ty := c }, { name := "near", ty := s }] }),
      ("C", { fields := [{ name := "far", ty := c }] })]
@@ -261,11 +261,11 @@ private def single (ty : Ty) : Inventory :=
 #guard
   let child := Ty.option Ty.u8
   let inv := Inventory.of [("S", { fields := [{ name := "a", ty := child }, { name := "b", ty := child }] })]
-  search inv .belowRoot (.named sId [] []) == .done
+  search inv .belowRoot (.named sId [] [] []) == .done
 
 -- TYPE-12 reads the element's layout even at constant capacity zero.
 #guard
-  let s := Ty.named sId [] []
+  let s := Ty.named sId [] [] []
   let array := Ty.prelude "Array" [s] [.lit 0]
   let inv := Inventory.of [("S", { fields := [{ name := "items", ty := array }] })]
   search inv .exactRoot s == .found ⟨[], [⟨s, 0, array⟩, ⟨array, 0, s⟩]⟩

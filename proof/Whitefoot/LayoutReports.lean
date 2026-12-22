@@ -28,6 +28,7 @@ def Modules.Program.unitOrdinal (p : Program) : FileId → Nat :=
 /-- The generic instance of a declaration, its own parameters as arguments. -/
 def ownInstance (id : DeclId) (decl : Decl) : Ty :=
   .named id ((List.range decl.tparams.length).map Ty.param) ((List.range decl.cparams).map CArg.param)
+    ((List.range decl.fparams).map FnTy.param)
 
 namespace L3.LayoutReports
 
@@ -40,14 +41,14 @@ def starts (inv : Inventory) (ds : List (ModId × FileId × DeclView)) (m : ModI
 
 def identities (steps : List LayoutStep) : List DeclId :=
   Modules.dedup <| steps.filterMap fun s => match s.owner with
-    | .named id _ _ => some id
+    | .named id _ _ _ => some id
     | _ => none
 
 abbrev Key := DeclId × Nat
 
 def keys (steps : List LayoutStep) : List Key :=
   Modules.dedup <| steps.filterMap fun s => match s.owner with
-    | .named (id@(.program ..)) _ _ => some (id, s.index)
+    | .named (id@(.program ..)) _ _ _ => some (id, s.index)
     | _ => none
 
 /-- Each occurrence of the key in the source contributes its own field.

@@ -229,8 +229,8 @@ private theorem namedEq (f : Found) (xs : List TArg) :
 
 private theorem itemsEq (read : DeclRef → DeclView → ItemElab (List TArg))
     (pt : Point) (site : Site) (args : Bool) (fuel n : Nat) (ts : TyW) :
-    elabItems read (inScope es sc) pt site args fuel n ts =
-    elabItems read sc pt site args fuel n ts := by
+    shapeItems read (inScope es sc) pt site args fuel n ts =
+    shapeItems read sc pt site args fuel n ts := by
   induction fuel generalizing args n ts with
   | zero => cases n <;> rfl
   | succ fuel ih =>
@@ -240,7 +240,7 @@ private theorem itemsEq (read : DeclRef → DeclView → ItemElab (List TArg))
       cases ts with
       | nil => rfl
       | cons t ts =>
-        simp only [elabItems, constEq, groupTargetEq, introductionOfEq, scDecl, lookupEq,
+        simp only [shapeItems, constEq, groupTargetEq, introductionOfEq, scDecl, lookupEq,
           namedEq, ih]
 
 private theorem suppliesEq :
@@ -254,20 +254,20 @@ private theorem mapScopeNone (s : Option NameScope) :
     (s.map (inScope es)).isNone = s.isNone := by cases s <;> rfl
 
 private theorem bindingItemsEq (n : Nat) (r : DeclRef) (d : DeclView) :
-    bindingItems n (inScope es sc) r d = bindingItems n sc r d := by
+    bindingShapes n (inScope es sc) r d = bindingShapes n sc r d := by
   induction n generalizing sc r d with
   | zero => rfl
   | succ n ih =>
-    rw [bindingItems, bindingItems]
-    simp only [bindingStep, scopeOfEq]
+    rw [bindingShapes, bindingShapes]
+    simp only [bindingShapeStep, scopeOfEq]
     cases scopeOf sc r d with
     | none => rfl
     | some s =>
       simp only [Option.map_some, groupTargetEq, scopeOfEq, mapScopeNone, suppliesEq, ih, itemsEq]
 
 private theorem argsEq (pt : Point) (site : Site) (args : Bool) (n : Nat) (ts : TyW) :
-    elabArgs (inScope es sc) pt site args n ts = elabArgs sc pt site args n ts := by
-  simp only [elabArgs, scProgram, bindingBoundEq, bindingItemsEq, itemsEq]
+    shapeArgs (inScope es sc) pt site args n ts = shapeArgs sc pt site args n ts := by
+  simp only [shapeArgs, scProgram, bindingBoundEq, bindingItemsEq, itemsEq]
 
 theorem tyEq (pt : Point) (site : Site) (t : TyW) :
     elabTy (inScope es sc) pt site t = elabTy sc pt site t := by
@@ -441,8 +441,8 @@ private theorem boundFaultsEq (site : Site) (ps : List XParam) (xs : List XArg) 
     boundFaults (inContext es cx) site ps xs = boundFaults cx site ps xs := by
   simp only [boundFaults, cxInv, cxBounds, ↓boolBranch]
 
-private theorem sourceSigEq (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) :
-    sourceSig (inContext es cx) m f d σ ρ = sourceSig cx m f d σ ρ := by
+private theorem sourceSigEq (m : ModId) (f : FileId) (d : DeclView) (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    sourceSig (inContext es cx) m f d σ ρ φ = sourceSig cx m f d σ ρ := by
   simp only [sourceSig, cxScope, scPr, scL3, scProgram, ofEq, paramEq]
 
 private theorem checkArgsEq (pt : Point) (params : List (String × MT)) (row : List STok)
@@ -675,11 +675,11 @@ private theorem introducedExchangesEq (sub : Ty → Ty) :
     obtain ⟨r, isc⟩ := a
     simp only [Option.map_some, rawExchangesEq]
 
-theorem nominalPlacementQuestionsEq (σ : List Ty) (ρ : List CArg) :
-    nominalPlacementQuestions (inScope es sc) σ ρ = nominalPlacementQuestions sc σ ρ := by
+theorem nominalPlacementQuestionsEq (σ : List Ty) (ρ : List CArg) (φ : List FnTy) :
+    nominalPlacementQuestions (inScope es sc) σ ρ φ = nominalPlacementQuestions sc σ ρ φ := by
   simp only [nominalPlacementQuestions, scDecl, tyOrUnitEq, rawExchangesEq, introducedExchangesEq]
 
-theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg)) :
+theorem functionQuestionsAt (inv : Inventory) (args : Option (List Ty × List CArg × List FnTy)) :
     functionQuestions (typeDecl (inScope es sc) inv).2 args =
       functionQuestions (typeDecl sc inv).2 args := by
   simp only [typeDecl, typeDeclEq, functionQuestions, declarationQuestions, cxScope, scDecl,

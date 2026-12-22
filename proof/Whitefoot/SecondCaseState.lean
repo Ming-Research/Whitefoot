@@ -42,7 +42,7 @@ def arrayTy (t : Ty) (n : Nat) : Ty := Ty.prelude "Array" [t] [.lit n]
 
 /-- The element type and the length of an `Array` at a literal length. -/
 def arrayOf? : MT → Option (Ty × Nat)
-  | .owned (.named (.prelude "Array") [t] [.lit n]) => some (t, n)
+  | .owned (.named (.prelude "Array") [t] [.lit n] _) => some (t, n)
   | _ => none
 
 /-- Whether each part is present and a value of the element type. -/
@@ -166,7 +166,7 @@ def secondCaseTyOf (src : Source) (ts : List String) : Option Ty :=
     | _, _ => none
   | [n] =>
     match src.aliases.lookup n with
-    | some p => if p.length > 1 then some (.named (.host ("::".intercalate p)) [] []) else none
+    | some p => if p.length > 1 then some (.named (.host ("::".intercalate p)) [] [] []) else none
     | none => firstCaseTyOf [n]
   | ts => firstCaseTyOf ts
 

@@ -170,7 +170,7 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
   cases w with
   | nil =>
     have h := Scope.oneType read
-    simp [elabArgs, elabItems] at h
+    simp [shapeArgs, shapeItems] at h
     cases h
   | cons tok rest =>
     cases tok with
@@ -187,11 +187,11 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
         split at eq <;> simp_all
     | const c =>
       have h := Scope.oneType read
-      simp only [elabArgs, List.length_cons, elabItems] at h
+      simp only [shapeArgs, List.length_cons, shapeItems] at h
       split at h <;> cases h
     | fnArg q k =>
       have h := Scope.oneType read
-      simp only [elabArgs, List.length_cons, elabItems] at h
+      simp only [shapeArgs, List.length_cons, shapeItems] at h
       split at h <;> cases h
     | run =>
       obtain ⟨u, eq, _⟩ := Scope.contiguous read
@@ -201,10 +201,10 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
       have h := Scope.oneType read
       cases hp : primTy kw with
       | none =>
-        simp [elabArgs, elabItems, hp] at h
+        simp [shapeArgs, shapeItems, hp] at h
         cases h
       | some t =>
-        simp [elabArgs, elabItems, hp] at h
+        simp [shapeArgs, shapeItems, hp] at h
         unfold primTy at hp
         obtain ⟨x, _, hx⟩ := Option.bind_eq_some_iff.mp hp
         split at hx <;> cases hx <;> cases h
@@ -308,7 +308,7 @@ theorem expansion_params {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW
     | int => cases sub; rfl
     | float => cases sub; rfl
     | unit => cases sub; rfl
-  | nominal sc pt s q n rest items d ts cs args _ _ _ _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args _ _ _ _ ih =>
     intro ls headers x hx y sub
     rw [List.mem_singleton.mp hx] at sub
     cases sub with

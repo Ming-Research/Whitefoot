@@ -65,29 +65,49 @@ theorem tyTok_eq_of_beq {a b : Modules.TyTok} (h : (a == b) = true) : a = b := b
     | param k2 =>
       have h2 : (k1 == k2) = true := h
       rw [eq_of_beq h2]
-    | head _ _ => exact absurd h (by intro h'; cases h')
-    | const _ => exact absurd h (by intro h'; cases h')
+    | _ => exact absurd h (by intro h'; cases h')
   | head n1 a1 =>
     cases b with
     | head n2 a2 =>
       have h2 : (n1 == n2 && a1 == a2) = true := h
       simp only [Bool.and_eq_true, beq_iff_eq] at h2
       rw [h2.1, h2.2]
-    | param _ => exact absurd h (by intro h'; cases h')
-    | const _ => exact absurd h (by intro h'; cases h')
-  | const c1 =>
+    | _ => exact absurd h (by intro h'; cases h')
+  | const k1 =>
     cases b with
-    | const c2 =>
-      have h2 : (c1 == c2) = true := h
+    | const k2 =>
+      have h2 : (k1 == k2) = true := h
       rw [eq_of_beq h2]
-    | param _ => exact absurd h (by intro h'; cases h')
-    | head _ _ => exact absurd h (by intro h'; cases h')
+    | _ => exact absurd h (by intro h'; cases h')
+  | constTerm n1 a1 =>
+    cases b with
+    | constTerm n2 a2 =>
+      have h2 : (n1 == n2 && a1 == a2) = true := h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rw [h2.1, h2.2]
+    | _ => exact absurd h (by intro h'; cases h')
+  | fnParam k1 =>
+    cases b with
+    | fnParam k2 =>
+      have h2 : (k1 == k2) = true := h
+      rw [eq_of_beq h2]
+    | _ => exact absurd h (by intro h'; cases h')
+  | fn r1 t1 f1 =>
+    cases b with
+    | fn r2 t2 f2 =>
+      have h2 : (r1 == r2 && (t1 == t2 && f1 == f2)) = true := h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h2
+      rw [h2.1, h2.2.1, h2.2.2]
+    | _ => exact absurd h (by intro h'; cases h')
 
 theorem tyTok_beq_refl (a : Modules.TyTok) : (a == a) = true := by
   cases a with
   | param k => exact (show (k == k) = true by simp)
   | head n k => exact (show (n == n && k == k) = true by simp)
   | const k => exact (show (k == k) = true by simp)
+  | constTerm n k => exact (show (n == n && k == k) = true by simp)
+  | fnParam k => exact (show (k == k) = true by simp)
+  | fn r t f => exact (show (r == r && (t == t && f == f)) = true by simp)
 
 instance : LawfulBEq Modules.TyTok where
   eq_of_beq h := tyTok_eq_of_beq h

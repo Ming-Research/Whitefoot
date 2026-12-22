@@ -41,17 +41,38 @@ theorem constants_scoped {xs : List Argument} (h : closedArgs xs = true) :
     | _ => exact ih h.2 _ hc
 
 mutual
+theorem function_scoped (a : Argument) (h : a.closed = true) :
+    ∀ g ∈ (fnPart a).toList, ScopedFn 0 0 g := by
+  cases a with
+  | function r xs =>
+    intro g hg
+    change g ∈ [FnTy.fn r (typeParts xs) (constants xs) (fnParts xs)] at hg
+    obtain rfl := List.mem_singleton.mp hg
+    exact scoped_fn.mpr ⟨types_scoped xs h, constants_scoped (xs := xs) h, functions_scoped xs h⟩
+  | typeParam | fnParam => cases h
+  | _ => intro g hg; cases hg
+
+theorem functions_scoped (xs : List Argument) (h : closedArgs xs = true) :
+    ∀ g ∈ fnParts xs, ScopedFn 0 0 g := by
+  cases xs with
+  | nil => intro g hg; cases hg
+  | cons a xs =>
+    rw [closedArgs, Bool.and_eq_true] at h
+    intro g hg
+    rw [fnParts, List.mem_append] at hg
+    exact hg.elim (function_scoped a h.1 g) (functions_scoped xs h.2 g)
+
 private theorem part_scoped (a : Argument) (h : a.closed = true) :
     ∀ t ∈ (typePart a).toList, Scoped 0 0 t := by
   cases a with
   | typeParam | fnParam => cases h
   | constant | function => intro t ht; cases ht
-  | int | float | unit => simp [typePart, Scoped, Ty.paramsIn, Ty.withArgs]
+  | int | float | unit => simp [typePart, Scoped, Ty.paramsIn, Ty.withArgs, Ty.fnArgs]
   | nominal d xs =>
     intro t ht
-    change t ∈ [Ty.named d (typeParts xs) (constants xs)] at ht
+    change t ∈ [Ty.named d (typeParts xs) (constants xs) (fnParts xs)] at ht
     obtain rfl := List.mem_singleton.mp ht
-    exact scoped_named.mpr ⟨types_scoped xs h, constants_scoped (xs := xs) h⟩
+    exact scoped_named.mpr ⟨types_scoped xs h, constants_scoped (xs := xs) h, functions_scoped xs h⟩
 
 theorem types_scoped (xs : List Argument) (h : closedArgs xs = true) :
     ∀ t ∈ typeParts xs, Scoped 0 0 t := by
@@ -64,62 +85,22 @@ theorem types_scoped (xs : List Argument) (h : closedArgs xs = true) :
     exact ht.elim (part_scoped a h.1 t) (types_scoped xs h.2 t)
 end
 
-/-! ## Erasure preserves both columns -/
-
-theorem constantsErase (inside : Bool) (xs : List Argument) : constants (eraseArgs inside xs) = constants xs := by
+/-- Every argument is in exactly one of the three columns. -/
+theorem argument_columns (xs : List Argument) :
+    xs.length = (typeParts xs).length + (constants xs).length + (fnParts xs).length := by
+  unfold constants
   induction xs with
   | nil => rfl
   | cons a xs ih =>
-    unfold constants at *
-    cases a <;> cases inside <;> simp [eraseArgs, Argument.kind, Argument.erase, ih]
-
-mutual
-theorem typeErase (a : Argument) : typePart a.erase = typePart a := by
-  cases a with
-  | nominal id xs => simp only [Argument.erase, typePart, typesErase true xs, constantsErase]
-  | _ => rfl
-
-theorem typesErase (inside : Bool) (xs : List Argument) : typeParts (eraseArgs inside xs) = typeParts xs := by
-  cases xs with
-  | nil => rfl
-  | cons a xs =>
-    rw [eraseArgs]
-    split
-    · rename_i test
-      have fn : a.kind = .fn := beq_iff_eq.mp (Bool.and_eq_true_iff.mp test).2
-      have empty : typePart a = none := by cases a <;> first | rfl | contradiction
-      rw [typeParts, empty, typesErase inside xs]
-      rfl
-    · rw [typeParts, typeErase a, typesErase inside xs, typeParts]
-end
-
-theorem nominal_columns (xs : List Argument) :
-    (eraseArgs true xs).length = (typeParts xs).length + (constants xs).length ∧
-    encodeFns (eraseArgs true xs) = [] ∧ keptTypeParts (eraseArgs true xs) = typeParts xs := by
-  induction xs with
-  | nil => exact ⟨rfl, by simp [eraseArgs, encodeFns], rfl⟩
-  | cons a xs ih =>
-    obtain ⟨len, fns, ts⟩ := ih
-    unfold constants at len ⊢
-    cases a <;> simp [eraseArgs, Argument.erase, Argument.kind, encodeFns, keptTypeParts,
-      keptTypePart, typeParts, typePart, typesErase, constantsErase, len, fns, ts,
-      Nat.succ_add, Nat.add_assoc]
-
-private theorem retained_kinds (xs : List Argument) :
-    (eraseArgs true xs).map Argument.kind = (xs.map Argument.kind).filter (· != .fn) := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih => cases a <;> simp [eraseArgs, Argument.kind, Argument.erase, ih]
+    cases a <;> simp [typeParts, typePart, fnParts, fnPart, ih] <;> omega
 
 /-- With a common nominal header the only choice of arity is the final
-capacity. Its presence changes the length even after erasure. -/
+capacity, whose presence changes the length. -/
 theorem nominal_kinds {xs ys : List Argument} {sc : NameScope} {d : DeclId}
     (x : fitsNominal sc d xs = true) (y : fitsNominal sc d ys = true)
-    (len : (eraseArgs true xs).length = (eraseArgs true ys).length) :
-    xs.map Argument.kind = ys.map Argument.kind := by
-  have widths : ((xs.map Argument.kind).filter (· != .fn)).length =
-      ((ys.map Argument.kind).filter (· != .fn)).length := by
-    rw [← retained_kinds, ← retained_kinds, List.length_map, List.length_map, len]
+    (len : xs.length = ys.length) : xs.map Argument.kind = ys.map Argument.kind := by
+  have widths : (xs.map Argument.kind).length = (ys.map Argument.kind).length := by
+    rw [List.length_map, List.length_map, len]
   cases h : nominalHeader sc d with
   | none => simp [fitsNominal, h] at x
   | some ks =>

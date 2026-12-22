@@ -781,8 +781,8 @@ def ArgumentSubstitution : Prop :=
     (L3.typePart b = (L3.typePart a).map (Ty.subst (L3.typeParts xs) (L3.constants xs))))
 
 def InstantiationArity : Prop :=
-  (∀ inv ctx site d ts cs decl, Inventory.find? inv d = some decl →
-    instantiationFaults inv ctx site (.named d ts cs) = [] →
+  (∀ inv ctx site d ts cs fs decl, Inventory.find? inv d = some decl →
+    instantiationFaults inv ctx site (.named d ts cs fs) = [] →
     ts.length = decl.tparams.length ∧ (cs.length = decl.cparams ∨ (cs = [] ∧ L3.RuntimeForm d)))
 
 def ArgumentEncoding : Prop :=

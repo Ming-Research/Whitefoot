@@ -980,11 +980,11 @@ private def Ordinary (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
 private theorem atom_not_const {ty : Ty} (read : elabTy sc pt s it = .ok ty) :
     ∀ c, it ≠ [WTok.const c] := by
   rintro c rfl
-  have arg : elabArgs sc pt s false 1 [.const c] = .ok ([.ty ty], []) := by
+  have arg : shapeArgs sc pt s false 1 [.const c] = .ok ([.ty ty], []) := by
     unfold elabTy at read
     split at read <;> cases read
     assumption
-  simp only [elabArgs, List.length_cons, elabItems] at arg
+  simp only [shapeArgs, List.length_cons, shapeItems] at arg
   split at arg <;> cases arg
 
 -- Strip any trailing uses of append with an empty list. Retain just

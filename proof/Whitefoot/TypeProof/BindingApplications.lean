@@ -169,10 +169,10 @@ theorem scan_root (ok : elabTy sc pt s w = .ok t) :
   split at ok <;> try contradiction
   rename_i ty he
   cases ok
-  unfold elabArgs at he
-  let op := bindingItems (FullArguments.bound sc.p) sc
-  change ((elabItems op sc pt s false (w.length + 1) 1 w).run []).map Prod.fst = _ at he
-  cases run : (elabItems op sc pt s false (w.length + 1) 1 w).run [] with
+  unfold shapeArgs at he
+  let op := bindingShapes (FullArguments.bound sc.p) sc
+  change ((shapeItems op sc pt s false (w.length + 1) 1 w).run []).map Prod.fst = _ at he
+  cases run : (shapeItems op sc pt s false (w.length + 1) 1 w).run [] with
   | error => rw [run] at he; cases he
   | ok result =>
     obtain ⟨⟨args, tail⟩, memo⟩ := result
@@ -191,9 +191,9 @@ theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → groupTarget s
     | cons tok ts =>
       cases tok with
       | fnArg => exact (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _ ok).elim
-      | name q n => simp only [scan, List.length_cons, elabItems, plain q n ts rfl,
+      | name q n => simp only [scan, List.length_cons, shapeItems, plain q n ts rfl,
           Bool.false_eq_true, ↓reduceIte]
-      | _ => simp only [scan, List.length_cons, elabItems]
+      | _ => simp only [scan, List.length_cons, shapeItems]
   rw [same]
   exact scan_root ok
 
@@ -209,10 +209,10 @@ theorem join {ts us : TyW} {n k : Nat} {as bs : List TArg}
 
 /-- The head identifies the declaration. Read its arguments in the
 stable table to determine both columns, even when groups are nested. -/
-theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : List CArg}
+theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (plain : groupTarget sc pt s q = none)
     (take : takeItems (rest.length + 1) n rest = some (ws, []))
-    (ok : elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs))
+    (ok : elabTy sc pt s (.name q n :: rest) = .ok (.named d ts cs fs))
     (parse : Parsed sc pt s true ws.length ws.flatten (project xs) []) :
     ts = typeParts xs ∧ cs = constants xs := by
   have flat : ws.flatten = rest := by simpa using Selection.partition_items take
@@ -223,10 +223,10 @@ theorem nominal_type {n : Nat} {rest : TyW} {d : DeclId} {ts : List Ty} {cs : Li
     cases eq
     exact plain) ok
   have sub := parse.run (rest.length + 1) (Nat.lt_succ_self _) []
-  simp only [scan, List.length_cons, elabItems, plain, ↓reduceIte, lookupEq] at success
+  simp only [scan, List.length_cons, shapeItems, plain, ↓reduceIte, lookupEq] at success
   rw [StateT.run_bind, sub] at success
   change (Except.ok (([TArg.ty (namedTy found (project xs) sc)], []), []) :
-    Except (Option Modules.Rejection) _) = .ok (([.ty (.named d ts cs)], []), m) at success
+    Except (Option Modules.Rejection) _) = .ok (([.ty (.named d ts cs fs)], []), m) at success
   have eq := TArg.ty.inj (List.cons.inj (Prod.mk.inj (Prod.mk.inj (Except.ok.inj success)).1).1).1
   obtain ⟨types, consts⟩ := projected_columns xs
   unfold namedTy at eq
@@ -261,7 +261,7 @@ private theorem application {target : Modules.Path} (loc : scopeOf sc r b = some
   have passes : ((scopeOf src ir iface).isNone ||
       b.entries.map (·.member) != iface.members.map (·.name) || ws.any (suppliesFunction src)) =
       false := by simp [scope, members, free]
-  simp only [bindingStep, loc, written, targetEq, passes, Bool.false_eq_true, ↓reduceIte]
+  simp only [bindingShapeStep, loc, written, targetEq, passes, Bool.false_eq_true, ↓reduceIte]
   rw [StateT.run_bind, use_ok.mpr run]
   change (if (!([] : TyW).isEmpty || (project xs).map (some ·.kind) != interfacePositions iface)
       then (throw none : ItemElab (List TArg)) else pure (project xs)).run [] = _
@@ -291,13 +291,13 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
   | const sc pt s c a read =>
     apply parsed_of (m := []) (m' := []) (fuel := 2)
     simp only [List.length_cons, List.length_nil, List.flatten_cons, List.flatten_nil,
-      List.append_nil, scan, elabItems, elabConst_at_site read site]
+      List.append_nil, scan, shapeItems, elabConst_at_site read site]
     rfl
   | atom sc pt s w t a plain read _ part =>
     obtain ⟨m, ok⟩ := scan_type (s := site) (fun p n ts eq => plain p n ts eq) (elabTy_at_site read site)
     rw [atom_column part]
     simpa using parsed_of ok
-  | nominal sc pt s q n rest ws d ts cs xs plain take read _ ih =>
+  | nominal sc pt s q n rest ws d ts cs fs xs plain take read _ ih =>
     obtain ⟨rfl, rfl⟩ := nominal_type plain take read (ih s)
     have head : ∀ q' n' ts, WTok.name q n :: rest = .name q' n' :: ts →
         groupTarget sc pt site q' = none := by
@@ -311,20 +311,20 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
     simp only [List.append_nil] at replay
     apply parsed_of (m := []) (m' := []) (fuel := rest.length + 2)
     simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
-      List.length_cons, List.length_nil, elabItems, Nat.add_zero, replay, ↓reduceIte]
+      List.length_cons, List.length_nil, shapeItems, Nat.add_zero, replay, ↓reduceIte]
     rfl
   | function sc pt s q n rest items target r args _ _ _ take _ _ =>
     have replay := take_more take [] (show rest.length ≤ rest.length + 2 by omega)
     simp only [List.append_nil] at replay
     apply parsed_of (m := []) (m' := []) (fuel := rest.length + 2)
     simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
-      List.length_cons, List.length_nil, elabItems, Nat.zero_add, replay, ↓reduceIte]
+      List.length_cons, List.length_nil, shapeItems, Nat.zero_add, replay, ↓reduceIte]
     rfl
   | boundMember sc pt s q r b j src args selected _ _ _ _ fn _ =>
     rw [project_function fn]
     apply parsed_of (m := []) (m' := []) (fuel := 2)
     simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
-      List.length_cons, List.length_nil, elabItems, takeItems, ↓reduceIte]
+      List.length_cons, List.length_nil, shapeItems, takeItems, ↓reduceIte]
     rfl
   | group sc pt s q n rest items r d gi g target take introEq =>
     change groupTarget sc pt site q = some (.iface r d) at target
@@ -333,7 +333,7 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
     rw [project_forwards]
     apply parsed_of (m := []) (m' := []) (fuel := rest.length + 2)
     simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil,
-      List.length_cons, List.length_nil, elabItems, replay, ↓reduceIte, target, introEq]
+      List.length_cons, List.length_nil, shapeItems, replay, ↓reduceIte, target, introEq]
     simp
     <;> rfl
   | binding sc pt s q r b src target ws dst args es group loc written dest sub kinds members ent ih _ =>
@@ -342,7 +342,7 @@ theorem parsed (h : Expands sc pt s ws xs) (site : Site) :
     rw [project_append, project_entries ent, List.append_nil]
     apply parsed_of (m := []) (m' := []) (fuel := 2)
     simp only [scan, List.flatten_cons, List.flatten_nil, List.append_nil, List.length_cons,
-      List.length_nil, elabItems, group, ↓reduceIte, show (0 != 0) = false from rfl, Bool.false_eq_true,
+      List.length_nil, shapeItems, group, ↓reduceIte, show (0 != 0) = false from rfl, Bool.false_eq_true,
       read, known]
     simp
     <;> rfl
@@ -353,7 +353,7 @@ theorem binding_application {target : Modules.Path} (loc : scopeOf sc r b = some
     (args : Expands src none (b.sitesAt 0 0 b.site).argument ws xs)
     (kinds : xs.map (some ·.kind) = interfacePositions dst.d)
     (members : b.entries.map (·.member) = dst.d.members.map (·.name)) :
-    ∃ m, (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (project xs, m) :=
+    ∃ m, (bindingShapes (FullArguments.bound sc.p) sc r b).run [] = .ok (project xs, m) :=
   binding_ok (application loc written dest args kinds members (parsed args b.site))
 
 end Kernel.L3.BindingProjection

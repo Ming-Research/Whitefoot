@@ -585,7 +585,7 @@ theorem namedRow_bool : namedRow (.prelude "Bool") [] = none := by
 /-- `Bool` takes the enum row at a program's inventory. -/
 theorem rowOf_bool (own : List (String × Decl)) : rowOf (Inventory.of own) Ty.bool = Rows.enum_ := by
   obtain ⟨D, hf, hk, _⟩ := find_bool own
-  show rowOf (Inventory.of own) (.named (.prelude "Bool") [] []) = Rows.enum_
+  show rowOf (Inventory.of own) (.named (.prelude "Bool") [] [] []) = Rows.enum_
   first
     | (simp only [rowOf, namedRow_bool, hf, classRow, hk]; done)
     | simp [rowOf, namedRow_bool, hf, classRow, hk]
@@ -594,7 +594,7 @@ theorem rowOf_bool (own : List (String × Decl)) : rowOf (Inventory.of own) Ty.b
 theorem bool_hasType (own : List (String × Decl)) (b : Bool) :
     HasType (Inventory.of own) Ty.bool (Owned.bool b) := by
   obtain ⟨D, hf, _, v0, v1, hvs, h0, h1⟩ := find_bool own
-  have hp : (rowOf (Inventory.of own) (.named (.prelude "Bool") [] [])).parts = .payloadFieldsOwned :=
+  have hp : (rowOf (Inventory.of own) (.named (.prelude "Bool") [] [] [])).parts = .payloadFieldsOwned :=
     (congrArg TypeRow.parts (rowOf_bool own)).trans rfl
   cases b
   · exact HasType.enum_ (.prelude "Bool") [] [] D 0 v0 .nil hf hp (by simp [hvs]) (by rw [h0]; exact .nil)
@@ -612,7 +612,7 @@ theorem bool_of_hasType {own : List (String × Decl)} {t : Ty} {x : Owned}
   | unit => simp [Ty.bool, Ty.prelude] at ht
   | struct_ _ _ _ _ _ _ hp _ => rw [hr] at hp; simp [Rows.enum_, Rows.struct_] at hp
   | fieldless _ _ _ hp _ => rw [hr] at hp; simp [Rows.enum_, Rows.struct_] at hp
-  | enum_ d ts cs decl tag v ps hf _ hv hps =>
+  | enum_ d ts cs fas decl tag v ps hf _ hv hps =>
     simp only [Ty.bool, Ty.prelude, Ty.named.injEq] at ht
     obtain ⟨rfl, rfl, rfl⟩ := ht
     rw [hf'] at hf
@@ -709,10 +709,10 @@ theorem rowBool2_identity_isSome {o : Op} {t : Ty} (h : (rowBool2.identity o t).
 
 /-- The one type `==` finds equal to `Bool` is `Bool`. -/
 theorem eq_bool_of_beq {t : Ty} (h : (t == Ty.bool) = true) : t = Ty.bool := by
-  have h' : Ty.beq t (.named (.prelude "Bool") [] []) = true := h
+  have h' : Ty.beq t (.named (.prelude "Bool") [] [] []) = true := h
   clear h
   cases t
-  case named d ts cs =>
+  case named d ts cs fas =>
     cases ts with
     | nil =>
       first

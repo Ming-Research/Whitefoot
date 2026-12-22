@@ -204,18 +204,18 @@ theorem step_known {K : DeclId → Prop} {read : NameScope → DeclRef → DeclV
     {r : DeclRef} {b : DeclView}
     (child : ∀ src, scopeOf sc r b = some src → ∀ q args, b.bindsTo = some (q, args) →
       ∀ memo, MemoOK K memo → ∀ xs tail memo',
-        (elabItems (read src) src none b.site true (args.flatten.length + 1) args.length args.flatten).run memo =
+        (shapeItems (read src) src none b.site true (args.flatten.length + 1) args.length args.flatten).run memo =
           .ok ((xs, tail), memo') →
         ArgsKnown K xs ∧ MemoOK K memo')
     {memo memo' : List (BindingKey × List TArg)} {xs : List TArg} (hm : MemoOK K memo)
-    (ok : (bindingStep read sc r b).run memo = .ok (xs, memo')) : ArgsKnown K xs ∧ MemoOK K memo' :=
+    (ok : (bindingShapeStep read sc r b).run memo = .ok (xs, memo')) : ArgsKnown K xs ∧ MemoOK K memo' :=
   step_hold (P := Known K) child hm ok
 
 /-- A binding read from good scopes expands to known arguments. -/
 theorem binding_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     (prel : ∀ n, key p m (.prelude n)) :
     ∀ depth sc r b, (∀ src, scopeOf sc r b = some src → Good pr l3 p m src) →
-      ∀ memo, MemoOK (key p m) memo → ∀ xs memo', (bindingItems depth sc r b).run memo = .ok (xs, memo') →
+      ∀ memo, MemoOK (key p m) memo → ∀ xs memo', (bindingShapes depth sc r b).run memo = .ok (xs, memo') →
         ArgsKnown (key p m) xs ∧ MemoOK (key p m) memo' :=
   binding_hold (Q := Known (key p m)) (G := Good pr l3 p m) (Cov := Covered)
     (fun src G => leaves_known prel fun q k cov r d c hl => by
@@ -250,7 +250,7 @@ theorem covered_items_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {s : Site} :
     ∀ fuel inArgs k w, (∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok) →
       ∀ memo, MemoOK (key p m) memo → ∀ xs rest memo',
-        (elabItems (fun r b => bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
+        (shapeItems (fun r b => bindingShapes (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
           (NameScope.of pr l3 p n f d) pt s inArgs fuel k w).run memo = .ok ((xs, rest), memo') →
         ArgsKnown (key p m) xs ∧ MemoOK (key p m) memo' := by
   intro fuel inArgs k w cov memo hm xs rest memo' run
@@ -258,7 +258,7 @@ theorem covered_items_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L
   obtain ⟨ka, _, km⟩ := items_known (key := key p m) key_prelude (sc := NameScope.of pr l3 p n f d)
     (Cov := Covered (NameScope.of pr l3 p n f d))
     (pt := pt) (site := s)
-    (binding := fun r b => bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
+    (binding := fun r b => bindingShapes (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
     (fun q k cov r d' c hl => found_key C L h (u := typeNameUse q pt s) cov rfl hl rfl)
     (fun q k cov r b hg memo hm xs memo' run =>
       binding_known C L key_prelude _ _ r b (fun src hs => bind_good C L G cov hg hs) memo hm xs memo' run)
@@ -275,7 +275,7 @@ theorem covered_written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) 
   split at ok <;> try contradiction
   rename_i ty he
   cases ok
-  simp only [elabArgs] at he
+  simp only [shapeArgs] at he
   obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
   cases e
   exact (covered_items_known C L h (w.length + 1) false 1 w cov [] (fun _ h => nomatch h) _ _ _ hr).1

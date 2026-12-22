@@ -21,7 +21,7 @@ def u64 : Ty := .int 64 false
 def f64 : Ty := .float 64
 
 /-- A program's own nominal type. -/
-def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named (.program bundleModule n) ts cs
+def prog (n : String) (ts : List Ty := []) (cs : List CArg := []) : Ty := .named (.program bundleModule n) ts cs fas
 
 /-- A prelude type written with a constant capacity. -/
 def sized (n : String) (t : Ty) (k : Nat) : Ty := Ty.prelude n [t] [.lit k]
@@ -165,7 +165,7 @@ def nestValueDecls : List (String × Decl) :=
 #guard !decideDrop (Inventory.of nestValueDecls) [.none] (prog "R" [.param 0])
 #guard decideDrop (Inventory.of nestValueDecls) [.drop] (prog "R" [.param 0])
 #guard decideDrop (Inventory.of nestValueDecls) [] (prog "R" [u8])
-#guard !decideDrop (Inventory.of nestValueDecls) [] (prog "R" [.named (.host "std::fs::ReadFile") [] []])
+#guard !decideDrop (Inventory.of nestValueDecls) [] (prog "R" [.named (.host "std::fs::ReadFile") [] [] []])
 
 /-- `nodrop struct Guard { b: Box<u8> }`, `struct Wrap { g: Guard }`,
 `nodrop struct Seal { g: Guard }` and `struct Plain { v: u8 }`. -/

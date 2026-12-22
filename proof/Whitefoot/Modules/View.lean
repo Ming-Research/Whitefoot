@@ -317,6 +317,9 @@ inductive TyTok where
   /-- A const argument's value, which a const parameter's position takes in
   an instance as a type parameter's position takes a type. -/
   | const (n : Nat)
+  /-- A const argument that is no value yet: a const item's name, with no
+  argument, or an operation, followed by its two operands. -/
+  | constTerm (name : String) (args : Nat)
   /-- A function argument inside a nominal type that is a function parameter
   of the enclosing declaration, counted among its function parameters alone. -/
   | fnParam (k : Nat)

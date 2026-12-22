@@ -33,7 +33,7 @@ against the same prefix, including those inside the host fields. -/
 private def fixedHead (n : Nat) : Ty → Bool
   | .param j => decide (j < n)
   | .int b s => b == 64 && !s
-  | .named id ts cs =>
+  | .named id ts cs fs =>
     cs.isEmpty && ((Inventory.of []).find? id).any fun d =>
       ts.length == d.tparams.length && d.cparams == 0
   | _ => false
@@ -52,7 +52,7 @@ private theorem fixed_type {n c : Nat} (t : Ty)
     obtain ⟨rfl, rfl⟩ := head
     have prim : primTy (Ty.int 64 false).text = some (.int 64 false) := by rfl
     simp [Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, prim]
-  | named id ts cs ih =>
+  | named id ts cs fs ih =>
     have head := ok _ List.mem_cons_self
     simp only [fixedHead, Bool.and_eq_true, List.isEmpty_iff] at head
     obtain ⟨rfl, h⟩ := head

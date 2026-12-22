@@ -191,7 +191,7 @@ theorem binding_leaves {src : NameScope} (B : BindingScope q src) :
 theorem binding_params (shape : ∀ f d, d ∈ (q.view f).decls → SourceRecord.shape d = true) :
     ∀ depth sc r b, (∀ src, scopeOf sc r b = some src → BindingScope q src) →
       ∀ memo, MemoHolds (ParamsBelow 0) memo → ∀ xs memo',
-        (bindingItems depth sc r b).run memo = .ok (xs, memo') →
+        (bindingShapes depth sc r b).run memo = .ok (xs, memo') →
         ArgsHold (ParamsBelow 0) xs ∧ MemoHolds (ParamsBelow 0) memo' :=
   binding_hold (Q := ParamsBelow 0) (G := BindingScope q) (Cov := fun _ _ => True)
     (fun _ B => binding_leaves B)
@@ -216,12 +216,12 @@ theorem field_params (shape : ∀ f d, d ∈ (q.view f).decls → SourceRecord.s
     split at e <;> try contradiction
     rename_i ty he
     cases e
-    simp only [elabArgs] at he
+    simp only [shapeArgs] at he
     obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
     cases e
     obtain ⟨ka, _, _⟩ := items_hold (P := ParamsBelow (boundsOf sc sc.d).length) (Q := ParamsBelow 0)
       (sc := sc) (pt := none) (site := default) (Cov := fun _ => True)
-      (binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b)
+      (binding := fun r b => bindingShapes (FullArguments.bound sc.p) sc r b)
       (leaves_params locals valid (Nat.le_refl _)) (fun _ h i hi => absurd (h i hi) (Nat.not_lt_zero i))
       (fun _ _ _ r b hg memo hm xs memo' run =>
         binding_params shape _ sc r b (fun src hs => binding_scope shape hp hg hs) memo hm xs memo' run)

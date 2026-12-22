@@ -5,7 +5,7 @@ import Whitefoot.TypeProof.ExpansionSteps
 `ExpansionSteps` compares the single lookups and const chains of a kept
 declaration. Here the readers that run over written token streams read
 alike in both programs: the application a binding supplies
-(`bindingItems`), an elaborated type, the bindings a binding depends on
+(`bindingShapes`), an elaborated type, the bindings a binding depends on
 (FN-3 condition 7) and the callable a function argument selects. Every
 token of a kept declaration's streams is covered in its record
 (`TokCov`), and a reader passes on only tokens of its input, so the runs
@@ -296,8 +296,8 @@ theorem elab_onto {ra rb : Reader} {sc : NameScope} (h : Kept pr l3 p m sc)
     (pt : Point) (s : Modules.Site) :
     ∀ (fuel : Nat) (inside : Bool) (n : Nat) (w : Modules.TyW), (∀ t ∈ w, TokCov sc.f (p.view sc.f) t) →
       Alike (fun res : List TArg × Modules.TyW => ∀ t ∈ res.2, t ∈ w)
-        (elabItems ra (onto (read p m).program sc) pt s inside fuel n w)
-        (elabItems rb sc pt s inside fuel n w) := by
+        (shapeItems ra (onto (read p m).program sc) pt s inside fuel n w)
+        (shapeItems rb sc pt s inside fuel n w) := by
   intro fuel
   induction fuel with
   | zero =>
@@ -315,7 +315,7 @@ theorem elab_onto {ra rb : Reader} {sc : NameScope} (h : Kept pr l3 p m sc)
       | cons tok rest =>
         have cr : ∀ t ∈ rest, TokCov sc.f (p.view sc.f) t := fun t ht => cov t (List.mem_cons_of_mem _ ht)
         have ct : TokCov sc.f (p.view sc.f) tok := cov tok List.mem_cons_self
-        rw [elabItems.eq_def ra, elabItems.eq_def rb]
+        rw [shapeItems.eq_def ra, shapeItems.eq_def rb]
         cases tok with
         | const c =>
           dsimp only
@@ -424,11 +424,11 @@ theorem supplies_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
 once the bindings it reads do. -/
 theorem step_onto (fmt : SourceFormat p) {n : Nat}
     (ih : ∀ {sc : NameScope}, Kept pr l3 p m sc → ∀ r d, Reached p m r d →
-      Alike (fun _ => True) (bindingItems n (onto (read p m).program sc) r d) (bindingItems n sc r d))
+      Alike (fun _ => True) (bindingShapes n (onto (read p m).program sc) r d) (bindingShapes n sc r d))
     {sc : NameScope} (h : Kept pr l3 p m sc) {r : DeclRef} {d : DeclView} (reach : Reached p m r d) :
-    Alike (fun _ => True) (bindingStep (bindingItems n) (onto (read p m).program sc) r d)
-      (bindingStep (bindingItems n) sc r d) := by
-  unfold bindingStep
+    Alike (fun _ => True) (bindingShapeStep (bindingShapes n) (onto (read p m).program sc) r d)
+      (bindingShapeStep (bindingShapes n) sc r d) := by
+  unfold bindingShapeStep
   rw [scopeOf_onto h.p_eq reach]
   cases hs : Kernel.scopeOf sc r d with
   | none => exact Alike.fails _
@@ -472,7 +472,7 @@ theorem step_onto (fmt : SourceFormat p) {n : Nat}
 one depth. -/
 theorem items_onto (fmt : SourceFormat p) : ∀ (n : Nat) {sc : NameScope}, Kept pr l3 p m sc →
     ∀ r d, Reached p m r d →
-      Alike (fun _ => True) (bindingItems n (onto (read p m).program sc) r d) (bindingItems n sc r d) := by
+      Alike (fun _ => True) (bindingShapes n (onto (read p m).program sc) r d) (bindingShapes n sc r d) := by
   intro n
   induction n with
   | zero => intro sc _ r d _; exact Alike.of_eq fun _ => rfl
@@ -488,15 +488,15 @@ theorem items_onto (fmt : SourceFormat p) : ∀ (n : Nat) {sc : NameScope}, Kept
 its own bound. -/
 theorem items_bound (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) {r : DeclRef}
     {d : DeclView} (reach : Reached p m r d) :
-    (bindingItems (FullArguments.bound (onto (read p m).program sc).p) (onto (read p m).program sc) r d).run [] =
-      (bindingItems (FullArguments.bound sc.p) sc r d).run [] := by
-  have a : (bindingItems (max (FullArguments.bound (read p m).program) (FullArguments.bound p))
+    (bindingShapes (FullArguments.bound (onto (read p m).program sc).p) (onto (read p m).program sc) r d).run [] =
+      (bindingShapes (FullArguments.bound sc.p) sc r d).run [] := by
+  have a : (bindingShapes (max (FullArguments.bound (read p m).program) (FullArguments.bound p))
       (onto (read p m).program sc) r d).run [] =
-      (bindingItems (FullArguments.bound (onto (read p m).program sc).p) (onto (read p m).program sc) r d).run [] :=
+      (bindingShapes (FullArguments.bound (onto (read p m).program sc).p) (onto (read p m).program sc) r d).run [] :=
     ExpansionFuel.items_settle (sc := onto (read p m).program sc) (Nat.le_max_left _ _) r d
       (BindingProjection.empty _)
-  have b : (bindingItems (max (FullArguments.bound (read p m).program) (FullArguments.bound p)) sc r d).run [] =
-      (bindingItems (FullArguments.bound sc.p) sc r d).run [] :=
+  have b : (bindingShapes (max (FullArguments.bound (read p m).program) (FullArguments.bound p)) sc r d).run [] =
+      (bindingShapes (FullArguments.bound sc.p) sc r d).run [] :=
     ExpansionFuel.items_settle (sc := sc) (by rw [h.p_eq]; exact Nat.le_max_right _ _) r d
       (BindingProjection.empty sc)
   rw [← a, ← b]
@@ -507,7 +507,7 @@ its own bound. -/
 theorem args_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
     (s : Modules.Site) (inside : Bool) (k : Nat) {ts : Modules.TyW}
     (cov : ∀ t ∈ ts, TokCov sc.f (p.view sc.f) t) :
-    elabArgs (onto (read p m).program sc) pt s inside k ts = elabArgs sc pt s inside k ts := by
+    shapeArgs (onto (read p m).program sc) pt s inside k ts = shapeArgs sc pt s inside k ts := by
   have a := ExpansionFuel.args_settled (onto (read p m).program sc)
     (n := max (FullArguments.bound (read p m).program) (FullArguments.bound p)) (Nat.le_max_left _ _)
     pt s inside k ts
@@ -517,7 +517,7 @@ theorem args_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
   have c := ((elab_onto look h
     (fun r d hr => items_onto look fmt (max (FullArguments.bound (read p m).program) (FullArguments.bound p))
       h r d hr) pt s (ts.length + 1) inside k ts cov) []).1
-  unfold elabArgs
+  unfold shapeArgs
   exact congrArg (Except.map Prod.fst) (a.symm.trans (c.trans b))
 
 theorem ty_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point)
@@ -537,9 +537,9 @@ theorem tyOr_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
 /-- The application of a kept binding, the first read of `bindingReads`. -/
 theorem scopes_items (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : DeclView}
     (h : retained p m n f d) :
-    (bindingItems (FullArguments.bound (read p m).program) (NameScope.of pr l3 (read p m).program n f d)
+    (bindingShapes (FullArguments.bound (read p m).program) (NameScope.of pr l3 (read p m).program n f d)
       (.decl n d.name) d).run [] =
-    (bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) (.decl n d.name) d).run [] :=
+    (bindingShapes (FullArguments.bound p) (NameScope.of pr l3 p n f d) (.decl n d.name) d).run [] :=
   items_bound look fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ (start_reached look h)
 
 /-- The types a kept declaration writes. -/

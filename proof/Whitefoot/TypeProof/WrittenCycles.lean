@@ -225,8 +225,8 @@ private theorem interface_from {g : Modules.Generic} {isc : NameScope}
 /-! ## The heads of types, calls and constructions -/
 
 private theorem nominal_from (res : LookupExtendsResolve) {k : Nat} {rest : Modules.TyW}
-    {ts : List Ty} {cs : List CArg}
-    (h : elabTy sc pt s (.name q k :: rest) = .ok (.named id ts cs)) :
+    {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (h : elabTy sc pt s (.name q k :: rest) = .ok (.named id ts cs fs)) :
     TypeFrom sc.p sc.m id := by
   obtain ⟨found, args, hl, he⟩ := elabTy_name h
   simp only [namedTy] at he
@@ -342,7 +342,7 @@ private theorem forwards_named (sc : NameScope) (gi : Nat) (g : Modules.Generic)
     all_goals cases h
     constructor
 
-private theorem atom_named {t : Ty} (ht : ∀ i ts cs, t ≠ .named i ts cs)
+private theorem atom_named {t : Ty} (ht : ∀ i ts cs fs, t ≠ .named i ts cs fs)
     (ha : typePart a = some t) : Named p m a := by
   cases a <;> simp only [typePart, Option.some.injEq, reduceCtorEq] at ha
   case nominal => exact False.elim (ht _ _ _ ha.symm)

@@ -79,7 +79,7 @@ The prefix and suffix put that atom back at its original root and offset. -/
 def HeadItems (sc : NameScope) (pt : Point) (s : Site) (ts : TyW) : Prop :=
   ∀ pre q k rest post items, ts = pre ++ (WTok.name q k :: rest) ++ post →
     groupTarget sc pt s q = none → takeItems (rest.length + 1) k rest = some (items, []) →
-    (∃ t a, elabTy sc pt s (.name q k :: rest) = .ok t ∧ (∀ d ts cs, t ≠ .named d ts cs) ∧
+    (∃ t a, elabTy sc pt s (.name q k :: rest) = .ok t ∧ (∀ d ts cs fs, t ≠ .named d ts cs fs) ∧
         typePart a = some t) → ∃ ys, Expands sc pt s items ys
 
 section
@@ -188,7 +188,7 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           simp at cw
         | prim kw => simp [children, takeItems_zero] at take
         | const c => simp [children, takeItems_zero] at take
-    | nominal sc pt s q0 n0 rest0 items0 d ts cs args _ take0 _ e0 ih0 =>
+    | nominal sc pt s q0 n0 rest0 items0 d ts cs fs args _ take0 _ e0 ih0 =>
       intro heads complete short pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at heads h short
       have cw := complete _ (List.mem_singleton_self _)

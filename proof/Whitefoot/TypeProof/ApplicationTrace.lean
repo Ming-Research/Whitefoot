@@ -264,8 +264,8 @@ private theorem sources (read : Expands sc pt site ws xs) : Sources sc pt ws xs 
     refine singleton (.formal _ _ _ _ _ _ _ _ take target) ?_ (by intro _ eq; cases eq)
     intro _ _ _ _ _ _ _ _ _ _ _ _ path
     cases path
-  | nominal sc pt site q n rest items d ts cs args plain take elaborated inner children =>
-    have read := Expands.nominal sc pt site q n rest items d ts cs args plain take elaborated inner
+  | nominal sc pt site q n rest items d ts cs fs args plain take elaborated inner children =>
+    have read := Expands.nominal sc pt site q n rest items d ts cs fs args plain take elaborated inner
     refine singleton read ?_ ?_
     · intro s start ws j tok pick parent root placed path id xs sub
       let o : ArgumentPosition := ⟨sc, pt, parent, root, start⟩

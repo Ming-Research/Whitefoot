@@ -86,13 +86,13 @@ theorem prelude_known {n : String} {sig : Modules.Sig} (x : Param) :
   split at ok <;> try contradiction
   rename_i ty he
   cases ok
-  simp only [elabArgs] at he
+  simp only [shapeArgs] at he
   obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
   cases e
   obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := preludeScope pr l3 n sig)
     (Cov := fun _ => True) (pt := none) (site := default)
     (binding := fun r b =>
-      bindingItems (FullArguments.bound (preludeScope pr l3 n sig).p) (preludeScope pr l3 n sig) r b)
+      bindingShapes (FullArguments.bound (preludeScope pr l3 n sig).p) (preludeScope pr l3 n sig) r b)
     (fun _ _ _ _ _ _ hl => (prelude_decl hl).elim)
     (fun _ _ _ _ _ hg _ _ _ _ _ => (prelude_group hg).elim)
     (x.ty.length + 1) false 1 x.ty (fun _ _ => trivial) [] (fun _ h => nomatch h) _ _ _ hr

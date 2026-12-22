@@ -163,7 +163,7 @@ theorem Head.ordinary (o : Head sc pt s root pre q k rest) (h : Clean sc)
 premise is essential because a failed child suppresses the outer FN-2. -/
 theorem emptyKinds {found : Found} {args : List TArg} {as : List XArg} {a : Argument}
     (hit : lookup sc (typeNameUse q pt s) = .ok found)
-    (atom : ∀ id ts cs, namedTy found args sc ≠ .named id ts cs)
+    (atom : ∀ id ts cs fs, namedTy found args sc ≠ .named id ts cs fs)
     (part : typePart a = some (namedTy found args sc))
     (success : (expandArgs sc pt s ws).1 = some as)
     (ok : typeApplicationFault sc pt s q ws = none) : as = [] := by

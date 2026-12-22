@@ -26,9 +26,9 @@ uses the recursive Boolean equality on the whole type. -/
 theorem sameType (a b : Ty) : (a == b) = true → a = b := by
   change a.beq b = true → _
   induction a using tyInduction generalizing b with
-  | named id ts cs ih =>
+  | named id ts cs fas ih =>
     cases b <;> simp only [Ty.beq, Bool.false_eq_true, false_implies]
-    rename_i id' us ds
+    rename_i id' us ds gs
     simp only [Bool.and_eq_true, beq_iff_eq]
     rintro ⟨⟨rfl, eq⟩, rfl⟩
     suffices ts = us by rw [this]
@@ -106,7 +106,7 @@ private theorem floatValue (text s : String) (f : FloatFmt) (fmt : floatFormat? 
 /-! ## Arrays and constructors -/
 
 private theorem arrayHead (inv : Inventory) (id : DeclId) (ts : List Ty) (n : Nat)
-    (h : (rowOf inv (.named id ts [.lit n])).measures = [.lenConstant]) :
+    (h : (rowOf inv (.named id ts [.lit n] [])).measures = [.lenConstant]) :
     id = .prelude "Array" := by
   rw [rowOf] at h
   split at h
@@ -120,9 +120,9 @@ private theorem arrayHead (inv : Inventory) (id : DeclId) (ts : List Ty) (n : Na
 private theorem arrayType {e : Ty} {n : Nat} (program : ProgramInventory inv)
     (app : Applied inv t) (row : (rowOf inv t).measures = [.lenConstant])
     (elem : elementType inv t = some e) (cap : constCapacityOf t = some n) :
-    t = .named (.prelude "Array") [e] [.lit n] ∧ Applied inv e := by
+    t = .named (.prelude "Array") [e] [.lit n] [] ∧ Applied inv e := by
   cases t <;> try contradiction
-  rename_i id ts cs
+  rename_i id ts cs fas
   change constCapacity cs = some n at cap
   unfold constCapacity at cap
   split at cap <;> try contradiction
@@ -172,10 +172,10 @@ private theorem tagAt {vs : List Variant} {name : String} {i : Nat} {a : Variant
       obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp idx
       exact ih hj get
 
-private theorem fieldTypes {id ts cs d} (decls : Declarations inv)
-    (app : Applied inv (.named id ts cs)) (found : inv.find? id = some d)
+private theorem fieldTypes {id ts cs fas d} (decls : Declarations inv)
+    (app : Applied inv (.named id ts cs fas)) (found : inv.find? id = some d)
     {fs : List Field} (mem : ∀ f ∈ fs, f ∈ d.allFields) :
-    ∀ u ∈ fs.map (fun f => f.ty.subst ts cs), Applied inv u := by
+    ∀ u ∈ fs.map (fun f => f.ty.subst ts cs fas), Applied inv u := by
   intro u hu
   obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hu
   exact (decls.2.2.2 _ _ (find_mem found) f (mem f hf)).1.subst (applied_named.mp app).2 cs
@@ -302,17 +302,17 @@ private theorem eval (decls : Declarations inv) (seed : Typed inv env) (c : CVal
     simp only [evalCV] at ok
     split at ok <;> try contradiction
     split at ok <;> try contradiction
-    · rename_i decl id ts cs _ _ found
+    · rename_i decl id ts cs fas _ _ found
       split at ok <;> try contradiction
       obtain ⟨vs, done, rfl⟩ := mapped ok
-      apply HasType.struct_ id ts cs decl _ found (by assumption)
+      apply HasType.struct_ id ts cs fas decl _ found (by assumption)
       exact fields ih (fieldTypes decls app found (fun _ h => List.mem_append_left _ h)) done
-    · rename_i decl id ts cs name _ _ found
+    · rename_i decl id ts cs fas name _ _ found
       split at ok <;> try contradiction
       rename_i tag a idx get
       split at ok <;> try contradiction
       obtain ⟨vs, done, rfl⟩ := mapped ok
-      apply HasType.enum_ id ts cs decl tag a _ found (by assumption) (tagAt idx get)
+      apply HasType.enum_ id ts cs fas decl tag a _ found (by assumption) (tagAt idx get)
       refine fields ih (fieldTypes decls app found ?_) done
       intro f hf
       exact List.mem_append_right _ (List.mem_flatMap.mpr

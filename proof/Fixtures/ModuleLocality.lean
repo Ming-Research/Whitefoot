@@ -111,7 +111,7 @@ private def throughData : Program :=
   !q.mayName rootMod leaf && q.mayName dataMod leaf &&
     (inv.find? (.program leaf "Leaf")).isSome &&
     (inv.find? (.program dataMod "Wrap")).any fun d =>
-      d.fields.map (·.ty) == [.named (.program leaf "Leaf") [] []]
+      d.fields.map (·.ty) == [.named (.program leaf "Leaf") [] [] []]
 
 #guard
   let other : DirId := ["other"]
@@ -352,7 +352,7 @@ private def arrayConstant : Program :=
   let p := arrayConstant
   let q := input p rootMod
   let env := fun (r : Program) inv => interfaceConstEnv fixtureParams l3Fixture r inv (interfaceDepth r) dataMod
-  let t := Ty.named (.program dataMod "Cell") [Ty.prelude "Array" [Ty.u8] [.lit 2]] []
+  let t := Ty.named (.program dataMod "Cell") [Ty.prelude "Array" [Ty.u8] [.lit 2]] [] []
   let v := Owned.agg false 0 (.full (.fullArray [.int 8 false 3, .int 8 false 5]) .nil)
   let full := env p (Inventory.ofProgram fixtureParams l3Fixture p)
   full == [("cell", t, v)] && env q (invOf p rootMod) == full &&
@@ -825,7 +825,7 @@ private def expectedOwners : List String :=
 -- ordinal occurs at many different instances in the payload.
 #guard
   let inv := Inventory.ofProgram fixtureParams l3Fixture (nestedLayout false)
-  let start := Ty.named (.program rootMod "Start") [] []
+  let start := Ty.named (.program rootMod "Start") [] [] []
   match L3.LayoutSearch.search inv .belowRoot start with
   | .found r =>
     r.stem.isEmpty && r.cycle.length == 512 &&
@@ -837,7 +837,7 @@ private def expectedOwners : List String :=
 -- returns along the same 512 steps, and the input's TYPE-2 reports equal
 -- the whole program's, site and payload included.
 #guard
-  let start := Ty.named (.program rootMod "Start") [] []
+  let start := Ty.named (.program rootMod "Start") [] [] []
   [false, true].all fun deep =>
     let p := nestedLayout deep
     let i := L3.ModuleInput.read p rootMod
@@ -883,7 +883,7 @@ neither its operands nor its type arguments name, and the two programs
 differ only in whether `data::Hidden` in `data/sign.wf` is `nocopy`. The
 caller compares the result with itself. -/
 
-private def hidden : Ty := .named (.program dataMod "Hidden") [] []
+private def hidden : Ty := .named (.program dataMod "Hidden") [] [] []
 
 private def supplying (t : Ty) : L3Params :=
   { l3Fixture with opResult := fun op xs ys =>
@@ -931,7 +931,7 @@ private def option (t : Ty) : Ty := Ty.prelude "Option" [t]
 #guard readAt hidden [] [Ty.u8, Ty.u8] == none
 #guard readAt (option hidden) [] [Ty.u8, Ty.u8] == none
 #guard readAt (.run false hidden) [] [Ty.u8, Ty.u8] == none
-#guard readAt (option (.named (.program rootMod "Hidden") [] [])) [] [hidden] == none
+#guard readAt (option (.named (.program rootMod "Hidden") [] [] [])) [] [hidden] == none
 #guard readAt (option (option hidden)) [] [Ty.u8, option Ty.u8] == none
 #guard readAt Ty.bool [] [Ty.u8, Ty.u8] == some Ty.bool
 #guard readAt hidden [] [hidden] == some hidden

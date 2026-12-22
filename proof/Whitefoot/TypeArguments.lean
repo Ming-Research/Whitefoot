@@ -28,6 +28,40 @@ def Ty.withArgsList : List Ty → List Ty
 end
 
 mutual
+/-- The function arguments of a type and of its type arguments, at any depth
+of type arguments. -/
+def Ty.fnArgs : Ty → List FnTy
+  | .named _ ts _ fs => fs ++ Ty.fnArgsList ts
+  | .run _ e => Ty.fnArgs e
+  | _ => []
+
+def Ty.fnArgsList : List Ty → List FnTy
+  | [] => []
+  | t :: ts => Ty.fnArgs t ++ Ty.fnArgsList ts
+end
+
+mutual
+/-- The function parameters a type names, at every depth of its function
+arguments too. -/
+def Ty.fnParams : Ty → List Nat
+  | .named _ ts _ fs => Ty.fnParamsList ts ++ FnTy.fnParamsList fs
+  | .run _ e => e.fnParams
+  | _ => []
+
+def Ty.fnParamsList : List Ty → List Nat
+  | [] => []
+  | t :: ts => t.fnParams ++ Ty.fnParamsList ts
+
+def FnTy.fnParams : FnTy → List Nat
+  | .param k => [k]
+  | .fn _ ts _ fs => Ty.fnParamsList ts ++ FnTy.fnParamsList fs
+
+def FnTy.fnParamsList : List FnTy → List Nat
+  | [] => []
+  | f :: fs => f.fnParams ++ FnTy.fnParamsList fs
+end
+
+mutual
 /-- FN-6 and layout traversal both need a type free of caller parameters,
 including const parameters in operations on nested nominal arguments and
 every parameter inside a function argument. -/

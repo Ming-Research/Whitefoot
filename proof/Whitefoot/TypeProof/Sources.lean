@@ -14,7 +14,7 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
   t.withArgs.all fun
     | .param k => decide (k < nt)
     | .run .. | .named (.program ..) .. => false
-    | .named id ts cs =>
+    | .named id ts cs fs =>
       (inv.find? id).any fun d =>
         ts.length == d.tparams.length &&
         (cs.length == d.cparams || (cs.isEmpty && hasRuntimeCapacity id)) &&
@@ -134,7 +134,7 @@ def ValueType (cx : TCtx) (t : Ty) : Prop :=
     ∃ c ∈ stmt.calls, ∃ rs, (Id.run ((callTy cx (some i) c).run {})).1.1 = some rs ∧ .owned t ∈ rs)
 
 def AtInstance (i : Instance) (t : Ty) : Ty :=
-  t.subst (typeParts i.args) (constants i.args)
+  t.subst (typeParts i.args) (constants i.args) (fnParts i.args)
 
 def TypeRoot (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) (t : Ty) : Prop :=
   ∃ sc w, Defined pr l3 p i.fn sc ∧
@@ -144,7 +144,7 @@ def TypeRoot (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) (t : Ty)
 prelude wrapper. Their full keys come from the requests of this entry. -/
 def rootNominals (t : Ty) : List Ty :=
   t.withArgs.filter fun
-    | .named (.program _ _) _ _ => true
+    | .named (.program _ _) _ _ _ => true
     | _ => false
 
 /-- The connection is on the same instance key throughout. Calls
@@ -162,7 +162,7 @@ def ViewOf (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program) : Prop :
     (∀ d, Requested pr l3 p i d → fullArgument d.scope [] d.term = true) ∧
     (∀ t, TypeRoot pr l3 p i t → ∀ x ∈ rootNominals t,
       ∃ a, Needed pr l3 p r a ∧ typePart a = some x) ∧
-    (∀ t ∈ typeParts i.args, Applied inv t) ∧
+    (∀ t ∈ keyTypes i.args, Applied inv t) ∧
     (∀ j site, Modules.CallStep.inst j site ∈ Modules.callsOf pr typed key ↔
       ∃ dst, Requests pr l3 p i dst site ∧ j = enc.pack dst) ∧
     (∀ ref, ref ∈ Modules.typesOf typed key ↔
@@ -430,7 +430,7 @@ request to the report after choosing one visit for this key. -/
 def nominalFaults (inv : Inventory) (d : NominalDemand) : List Rejection :=
   let sc := d.scope
   let ρ := constants d.args
-  constQuestions sc ρ ++ placementReports inv (nominalPlacementQuestions sc (typeParts d.args) ρ)
+  constQuestions sc ρ ++ placementReports inv (nominalPlacementQuestions sc (typeParts d.args) ρ (fnParts d.args))
 
 /-- A caller may infer a type from a successor whose concrete field
 check fails. Only success across this entry justifies layout queries. -/

@@ -84,7 +84,7 @@ theorem Headed.substitution {args : List Argument} (ha : Headed H a) (hs : ∀ x
     obtain ⟨x, hx, eq⟩ := subst_member he hy
     exact ih x hx eq
 
-private theorem headed_atom {t : Ty} (hn : ∀ d ts cs, t ≠ .named d ts cs) (he : typePart a = some t) :
+private theorem headed_atom {t : Ty} (hn : ∀ d ts cs fs, t ≠ .named d ts cs fs) (he : typePart a = some t) :
     Headed H a := by
   cases a <;> simp [typePart] at he
   case nominal d xs => exact False.elim (hn _ _ _ he.symm)
@@ -130,9 +130,9 @@ private theorem prelude_listed {pr : Modules.Params} {l3 : L3Params} {name : Str
 /-- The identity a type name elaborates to has a header. -/
 theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
     (interfaces : InterfacesRecorded sc.p) {q : Modules.Path} {pt : Point} {s : Site}
-    {found : Found} {args : List TArg} {id : DeclId} {ts : List Ty} {cs : List CArg}
+    {found : Found} {args : List TArg} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
     (get : lookup sc (typeNameUse q pt s) = .ok found)
-    (named : namedTy found args sc = .named id ts cs) :
+    (named : namedTy found args sc = .named id ts cs fs) :
     (nominalHeader sc id).isSome = true := by
   cases found with
   | «local» l => simp [namedTy] at named
@@ -242,7 +242,7 @@ theorem expansion_headed {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW
     intro _ _ b hb
     rw [List.mem_singleton.mp hb]
     exact headed_atom hn he
-  | nominal sc pt s q n rest items d ts cs args _ _ read _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args _ _ read _ ih =>
     intro f i b hb
     rw [List.mem_singleton.mp hb]
     obtain ⟨found, targs, get, eq⟩ := elabTy_name read

@@ -340,10 +340,10 @@ private theorem elab_int {sc : NameScope} {w : TyW} {b : Nat} {s : Bool}
           | some u =>
             have good : elabTy sc none default [.prim kw] = .ok u := by
               first
-                | (simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hp]; done)
-                | (simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hp]; rfl)
-                | (simp [elabTy, elabArgs, elabItems, hp]; done)
-                | (simp [elabTy, elabArgs, elabItems, hp]; rfl)
+                | (simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hp]; done)
+                | (simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hp]; rfl)
+                | (simp [elabTy, shapeArgs, shapeItems, hp]; done)
+                | (simp [elabTy, shapeArgs, shapeItems, hp]; rfl)
             rw [good] at ok
             cases ok
             simp [writtenIntTy, hp]

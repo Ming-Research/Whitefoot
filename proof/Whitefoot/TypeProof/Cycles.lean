@@ -27,7 +27,7 @@ namespace L3.LayoutSearch
 
 /-- An ordinal on a repeated element has no field guard. -/
 def decision (inv : Inventory) (t : Ty) (i : Nat) : Option Obstruction := do
-  let .named id _ _ := t | none
+  let .named id _ _ _ := t | none
   match (rowOf inv t).layout with
   | .fieldsInSequence | .tagThenPayloads =>
     let d ← inv.find? id
@@ -60,13 +60,13 @@ structure Lookups (a b : Inventory) (relevant : DeclId → Prop) : Prop where
   closed : ∀ i, relevant i → ∀ j, Arc a i j → relevant j
 
 def Includes (a : Inventory) (relevant : DeclId → Prop) (start : Ty) : Prop :=
-  ∀ i ts cs, Reach (layoutStepTys a) start (.named i ts cs) → relevant i
+  ∀ i ts cs fs, Reach (layoutStepTys a) start (.named i ts cs fs) → relevant i
 
 structure Agreement : Prop where
   fields : ∀ a b relevant, Lookups a b relevant → ∀ i, relevant i →
     ∀ d, a.find? i = some d → ∀ f ∈ d.allFields, fieldBlock a i f = fieldBlock b i f
   order : ∀ a b t, layoutFieldSteps a t = layoutFieldSteps b t →
-    (∀ i ts cs, t = .named i ts cs → a.find? i = b.find? i ∧
+    (∀ i ts cs fs, t = .named i ts cs fs → a.find? i = b.find? i ∧
       ∀ d, a.find? i = some d → ∀ f ∈ d.allFields, fieldBlock a i f = fieldBlock b i f) →
     edges a t = edges b t
   search_eq : ∀ a b t, (∀ u, Reach (layoutStepTys a) t u → edges a u = edges b u) →
@@ -117,9 +117,9 @@ def FirstAt (src : Source) (steps : List LayoutStep) (c : Candidate) : Prop :=
     (∀ a ∈ prior, earlier src c a = true) ∧ (∀ a ∈ rest, earlier src a c = false)
 
 structure Selection : Prop where
-  names : ∀ steps id, id ∈ identities steps ↔ ∃ s ∈ steps, ∃ ts cs, s.owner = .named id ts cs
+  names : ∀ steps id, id ∈ identities steps ↔ ∃ s ∈ steps, ∃ ts cs fs, s.owner = .named id ts cs fs
   ordinals : ∀ steps m name i, (DeclId.program m name, i) ∈ keys steps ↔
-    ∃ s ∈ steps, ∃ ts cs, s.owner = .named (.program m name) ts cs ∧ s.index = i
+    ∃ s ∈ steps, ∃ ts cs fs, s.owner = .named (.program m name) ts cs fs ∧ s.index = i
   unique : ∀ steps, (identities steps).Nodup ∧ (keys steps).Nodup
   records : ∀ pr l3 p ds m name i,
     fields pr l3 p ds (.program m name, i) =
@@ -239,8 +239,8 @@ theorem layoutFaultsAgree (walks : LayoutSearch.Agreement) (reports : LayoutRepo
   refine walks.search_eq a b t ?_ .belowRoot
   intro u path
   apply walks.order a b u (steps t ht u path)
-  rintro i ts cs rfl
-  have inside := scope t ht i ts cs path
+  rintro i ts cs fs rfl
+  have inside := scope t ht i ts cs fs path
   exact ⟨look.same i inside, walks.fields a b relevant look i inside⟩
 
 end Kernel

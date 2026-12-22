@@ -42,7 +42,7 @@ def namesField (pr : Params) (n : String) : Bool :=
   let inv := Inventory.ofProgram pr l3Fixture (fieldProgram n)
   (inv.find? (.program rootMod "Holder")).any fun d =>
     d.allFields.any fun f =>
-      f.ty == .named (.prelude n) [] [] && (f.ty.namedIn.map Prod.fst).contains (.prelude n)
+      f.ty == .named (.prelude n) [] [] [] && (f.ty.namedIn.map Prod.fst).contains (.prelude n)
 
 def inInventory (pr : Params) (n : String) : Bool :=
   ((Inventory.ofProgram pr l3Fixture (fieldProgram n)).find? (.prelude n)).isSome
@@ -273,7 +273,7 @@ def holderModules : List ModId :=
 #guard judgedClean (touching false)
 #guard (touching false).unitModules == holderModules
 #guard ((touching false).typed fixtureParams l3Fixture).unitModules == holderModules
-#guard holderFieldTy (touching false) == some (Kernel.Ty.named tallyId [] [])
+#guard holderFieldTy (touching false) == some (Kernel.Ty.named tallyId [] [] [])
 #guard hasTally (touching false)
 #guard hasTally ((touching false).typed fixtureParams l3Fixture)
 
@@ -296,7 +296,7 @@ def fieldOnly : Program :=
 #guard judgedClean fieldOnly
 #guard fieldOnly.unitModules == holderModules
 #guard (fieldOnly.typed fixtureParams l3Fixture).unitModules == holderModules
-#guard holderFieldTy fieldOnly == some (Kernel.Ty.named tallyId [] [])
+#guard holderFieldTy fieldOnly == some (Kernel.Ty.named tallyId [] [] [])
 #guard hasTally fieldOnly
 #guard inventoryNamesTally fieldOnly
 
@@ -548,7 +548,7 @@ def boxField (p : Program) (elem : Kernel.Ty) : Bool :=
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
   (inv.find? (.program bundleModule "Holder")).any fun d =>
     d.tparams.isEmpty && d.allFields.any fun f =>
-      f.ty == .named (.prelude "Box") [elem] [] && f.ty.paramsIn == elem.paramsIn
+      f.ty == .named (.prelude "Box") [elem] [] [] && f.ty.paramsIn == elem.paramsIn
 
 #guard [true, false].all fun g =>
   let p := boxedBinding g
@@ -768,7 +768,7 @@ def instantProgram : Program :=
   -- selects no constructor, so its complete item cannot yield a value.
   (cp.items.any fun i => i.name == "stamp" &&
     match i.ty, i.value with
-    | .named (.program m "Instant") _ _, .unresolved ["ticks"] [.num 0 _] =>
+    | .named (.program m "Instant") _ _ _, .unresolved ["ticks"] [.num 0 _] =>
       m == ⟨[], ["time"]⟩
     | _, _ => false) &&
   !(judgeConst2 inv cp).accepts && !(evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
@@ -955,7 +955,7 @@ private def checked (p : Program) : Bool :=
   sourceRecords p && p.unitModules.all (interfaceRecorded p) && clean fixtureParams l3Fixture p
 
 private def readsBack (p : Program) (id : DeclId) : Bool :=
-  let t := Kernel.Ty.named id [] []
+  let t := Kernel.Ty.named id [] [] []
   let r := t.toTyRef 0
   let inv := Inventory.ofProgram fixtureParams l3Fixture p
   Kernel.readWhole (Kernel.Ty.ofTyRef inv 0 (r.length + 1) r) == some t

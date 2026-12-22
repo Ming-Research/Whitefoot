@@ -62,7 +62,7 @@ theorem Tracked.referent {xs : List Argument} (tr : Tracked sc pt s [w] xs)
       refine ⟨xs, tr, ?_⟩
       intro u ok
       have read : elabTy sc pt s [.prim kw] = .ok t := by
-        simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hit]
+        simp only [elabTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hit]
         all_goals rfl
       rw [read] at ok
       cases ok
@@ -143,10 +143,10 @@ private theorem Readers.paged (r : Readers sc)
 private theorem contiguous {t : Ty} (read : elabTy sc pt s w = .ok t) :
     elabTy sc pt s (.run :: w) = .ok (.run false t) := by
   have arg := Scope.oneType read
-  simp only [elabArgs] at arg
-  simp only [elabTy, elabArgs, List.length_cons, elabItems, StateT.run_bind]
-  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
-  cases step : (elabItems binding sc pt s false (w.length + 1) 1 w).run [] with
+  simp only [shapeArgs] at arg
+  simp only [elabTy, shapeArgs, List.length_cons, shapeItems, StateT.run_bind]
+  let binding := fun r b => bindingShapes (FullArguments.bound sc.p) sc r b
+  cases step : (shapeItems binding sc pt s false (w.length + 1) 1 w).run [] with
   | error => rw [step] at arg; cases arg
   | ok pair =>
     obtain ⟨⟨es, rest⟩, memo⟩ := pair

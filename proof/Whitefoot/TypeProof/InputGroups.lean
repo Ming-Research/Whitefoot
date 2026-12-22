@@ -269,6 +269,6 @@ theorem const_param_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : 
 theorem elab_nil (sc : NameScope) (pt : Point) (s : Site) : elabTy sc pt s [] = .error none := by
   first
     | rfl
-    | simp [elabTy, elabArgs, elabItems]
+    | simp [elabTy, shapeArgs, shapeItems]
 
 end Kernel.L3.ModuleInput

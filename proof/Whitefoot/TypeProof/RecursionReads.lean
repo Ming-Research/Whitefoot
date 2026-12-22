@@ -197,13 +197,13 @@ theorem expands_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Sup
       exact hg q n rest rfl
     · rw [near_ty look fmt ko ny cw, ← near_ty look fmt ko nx cw]
       exact he
-  | nominal sc pt site q n rest items d ts cs args hg ht he _ ih =>
+  | nominal sc pt site q n rest items d ts cs fs args hg ht he _ ih =>
     intro y tw cov
     obtain ⟨o, ko, nx, ny⟩ := tw
     have cw := nx.cov (cov _ List.mem_cons_self)
     have gc := group_tok (cw _ List.mem_cons_self) pt site
     have sub := (take_sub _ _ _ ht).2
-    refine .nominal _ _ _ _ _ _ _ d ts cs _ ?_ ht ?_ (ih y ⟨o, ko, nx, ny⟩ ?_)
+    refine .nominal _ _ _ _ _ _ _ d ts cs fs _ ?_ ht ?_ (ih y ⟨o, ko, nx, ny⟩ ?_)
     · rw [near_group look ko ny gc, ← near_group look ko nx gc]
       exact hg
     · rw [near_ty look fmt ko ny cw, ← near_ty look fmt ko nx cw]

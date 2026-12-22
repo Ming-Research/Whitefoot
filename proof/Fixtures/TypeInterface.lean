@@ -27,14 +27,14 @@ variable {inv : Inventory}
 private theorem single {ctx : List Bound} {nc : Nat} {s : String} {t : Ty} {cs : List CArg}
     (shape : (inv.find? (.prelude s)).map (fun d => (d.tparams.length, d.cparams)) =
       some (1, cs.length)) (ht : ArgumentType inv ctx nc t) (hc : ∀ a ∈ cs, ConstScoped nc a) :
-    ArgumentType inv ctx nc (.named (.prelude s) [t] cs) := by
+    ArgumentType inv ctx nc (.named (.prelude s) [t] cs fas) := by
   obtain ⟨d, hd, e⟩ := Option.map_eq_some_iff.mp shape
   obtain ⟨one, n⟩ := Prod.mk.inj e
   exact ArgumentType.named ⟨d, hd, one.symm, .inl n.symm⟩ (by simpa using ht) hc
 
 private theorem runtimeSlots {ctx : List Bound} {nc : Nat} {t : Ty}
     (program : ProgramInventory inv) (ht : ArgumentType inv ctx nc t) :
-    ArgumentType inv ctx nc (.named (.prelude "Slots") [t] []) := by
+    ArgumentType inv ctx nc (.named (.prelude "Slots") [t] [] []) := by
   have shape : (inv.find? (.prelude "Slots")).map (fun d => d.tparams.length) = some 1 := by
     obtain ⟨_, eq⟩ := program
     unfold Inventory.find?
@@ -71,7 +71,7 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
     (get : l3Fixture.prelSig n = some sig) : SignatureTypes inv fixtureParams l3Fixture n sig := by
   have mem := lookupSig (xs := prelSigs) (n := n) get
   have box {ctx nc} {t : Ty} (ht : ArgumentType inv ctx nc t) :
-      ArgumentType inv ctx nc (.named (.prelude "Box") [t] []) := by
+      ArgumentType inv ctx nc (.named (.prelude "Box") [t] [] []) := by
     refine single ?_ ht (by simp)
     obtain ⟨_, eq⟩ := program
     unfold Inventory.find?
@@ -85,10 +85,10 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
     simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hx
   · rcases hx with rfl | rfl
     · exact ⟨.param 0, rfl, rfl, True.intro, ArgumentType.param (Nat.zero_lt_succ 0)⟩
-    · exact ⟨.named (.prelude "Box") [.param 0] [], rfl, rfl, True.intro,
+    · exact ⟨.named (.prelude "Box") [.param 0] [] [], rfl, rfl, True.intro,
         box (ArgumentType.param (Nat.zero_lt_succ 0))⟩
   · subst x
-    refine ⟨.named (.prelude "Slots") [.param 0] [.param 0], rfl, rfl, True.intro,
+    refine ⟨.named (.prelude "Slots") [.param 0] [.param 0] [], rfl, rfl, True.intro,
       single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) ?_⟩
     · obtain ⟨_, eq⟩ := program
       unfold Inventory.find?
@@ -99,7 +99,7 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
       exact Nat.zero_lt_succ 0
   · rcases hx with rfl | rfl
     · exact ⟨.param 0, rfl, rfl, True.intro, ArgumentType.param (Nat.zero_lt_succ 0)⟩
-    · refine ⟨.named (.prelude "Frozen") [.param 0] [], rfl, rfl, True.intro,
+    · refine ⟨.named (.prelude "Frozen") [.param 0] [] [], rfl, rfl, True.intro,
         single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp)⟩
       obtain ⟨_, eq⟩ := program
       unfold Inventory.find?
@@ -107,18 +107,18 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
       rfl
   · rcases hx with rfl | rfl
     · exact signatureU64 _ _
-    · exact ⟨.named (.prelude "Box") [.named (.prelude "Slots") [.param 0] []] [], rfl, rfl, True.intro,
+    · exact ⟨.named (.prelude "Box") [.named (.prelude "Slots") [.param 0] []] [] [], rfl, rfl, True.intro,
         box (runtimeSlots program (ArgumentType.param (Nat.zero_lt_succ 0)))⟩
   · rcases hx with rfl | rfl
     · exact signatureU64 _ _
-    · refine ⟨.named (.prelude "Box") [.named (.prelude "Paged") [.param 0] []] [], rfl, rfl, True.intro,
+    · refine ⟨.named (.prelude "Box") [.named (.prelude "Paged") [.param 0] []] [] [], rfl, rfl, True.intro,
         box (single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) (by simp))⟩
       obtain ⟨_, eq⟩ := program
       unfold Inventory.find?
       rw [eq]
       rfl
   · subst x
-    refine ⟨.named (.prelude "Ring") [.param 0] [.param 0], rfl, rfl, True.intro,
+    refine ⟨.named (.prelude "Ring") [.param 0] [.param 0] [], rfl, rfl, True.intro,
       single ?_ (ArgumentType.param (Nat.zero_lt_succ 0)) ?_⟩
     · obtain ⟨_, eq⟩ := program
       unfold Inventory.find?
@@ -311,7 +311,7 @@ example : ¬ validSig (constSig (tyN "Unknown")) := by
   change (none : Option Ty) = some t at impossible
   cases impossible
 
-private theorem missingOption : ¬ Applied (Inventory.of []) (.named (.prelude "Option") [] []) := by
+private theorem missingOption : ¬ Applied (Inventory.of []) (.named (.prelude "Option") [] [] []) := by
   intro ht
   obtain ⟨d, hd, arity, _⟩ := (applied_named.mp ht).1
   have wrong := congrArg (Option.map fun d : Decl => d.tparams.length) hd
@@ -323,7 +323,7 @@ set_option maxRecDepth 4096 in
 example : ¬ validSig (constSig (tyN "Option")) := by
   intro h
   obtain ⟨t, ok, _, _, ht⟩ := h.2 { name := "n", kind := "const", ty := tyN "Option" } List.mem_cons_self rfl
-  change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
+  change (Except.ok (.named (.prelude "Option") [] [] []) : Except (Option Rejection) Ty) = .ok t at ok
   cases ok
   exact missingOption ht.1
 
@@ -396,7 +396,7 @@ set_option maxRecDepth 4096 in
 example : ¬ RowsInDomain fixtureParams (withResult "" (tyN "Option")) := by
   intro h
   obtain ⟨t, ok, ht⟩ := resultInDomain h
-  change (Except.ok (.named (.prelude "Option") [] []) : Except (Option Rejection) Ty) = .ok t at ok
+  change (Except.ok (.named (.prelude "Option") [] [] []) : Except (Option Rejection) Ty) = .ok t at ok
   cases ok
   exact missingOption ht
 
@@ -557,13 +557,13 @@ private def boxedOption : Ty := Ty.option boxedByte
 private def sized (shape : String) (elem : Ty) (n : Nat) : Ty :=
   Ty.prelude shape [elem] [.lit n]
 
-private def readFile : Ty := .named (.host "std::fs::ReadFile") [] []
+private def readFile : Ty := .named (.host "std::fs::ReadFile") [] [] []
 
 private def buffer (n : Nat) : Ty :=
-  .named (.program bundleModule "ReleaseBuffer") [] [.lit n]
+  .named (.program bundleModule "ReleaseBuffer") [] [.lit n] []
 
 private def bufferWithLivePart : Ty :=
-  .named (.program bundleModule "ReleasePair") [] []
+  .named (.program bundleModule "ReleasePair") [] [] []
 
 private def inventory : Inventory :=
   Inventory.of [
@@ -667,7 +667,7 @@ private def wrapId := DeclId.ofRef scope.p.stdRoot (.decl bundleModule "Wrap")
 -- Both applications project to the same type. The written argument
 -- still selects the second function parameter inside the nominal.
 #guard ["a", "b"].all fun n =>
-  (elabTy scope none caller.site (written n)).toOption == some (.named wrapId [] [])
+  (elabTy scope none caller.site (written n)).toOption == some (.named wrapId [] [] [])
 
 set_option maxRecDepth 4096 in
 example (read : FullReader) (h : ReadsArguments read) :
@@ -812,11 +812,11 @@ private def bindingErrors (arg : TyW) : List (String × Site × Option String) :
 
 -- A caller can bind make<m>() without spelling either nominal.
 private def inferredBuffer (n : Nat) : List Ty :=
-  let result := Ty.option (.named (.program bundleModule "Buffer") [] [.param 0])
+  let result := Ty.option (.named (.program bundleModule "Buffer") [] [.param 0] [])
   rootNominals (AtInstance ⟨.decl bundleModule "f", [.constant (.lit n)]⟩ result)
 
-#guard inferredBuffer 0 == [.named (.program bundleModule "Buffer") [] [.lit 0]]
-#guard inferredBuffer 1 == [.named (.program bundleModule "Buffer") [] [.lit 1]]
+#guard inferredBuffer 0 == [.named (.program bundleModule "Buffer") [] [.lit 0] []]
+#guard inferredBuffer 1 == [.named (.program bundleModule "Buffer") [] [.lit 1] []]
 
 -- Requests at two different sites, even in two different functions,
 -- cannot justify checking the same key twice.
@@ -916,7 +916,7 @@ private def importedItem : Program :=
   let ds := ops.fields ⟨sc, [.int 8 false], cat 60 72⟩
   !ds.isEmpty && ds.all fun d =>
     d.request == cat 60 72 && typePart d.term ==
-      some (.named (.program bundleModule "Child") [.int 8 false] []) &&
+      some (.named (.program bundleModule "Child") [.int 8 false] [] []) &&
     (ops.fields d).any (fun g => g.scope.d.name == "Grandchild" && g.request == cat 60 72)
 
 -- A formal call retains the callback nested in the nominal argument.
@@ -1011,7 +1011,7 @@ private def bufferRequests (p : Program) : Bool :=
   hits.any (·.request == cat 40 50) && hits.any (·.request == cat 60 70) &&
     hits.all fun d =>
       (d.request == cat 40 50 || d.request == cat 60 70) &&
-      typePart d.term == some (.named (.program rootMod "Buffer") [] [.lit 1]) &&
+      typePart d.term == some (.named (.program rootMod "Buffer") [] [.lit 1] []) &&
       (namedEntries d.scope.p).length == (namedEntries p).length
 
 #guard [oneEntry 1, twoEntries 1].all fun p =>
@@ -1084,11 +1084,11 @@ private def fieldProbe (boxed : Bool) :
       bundleModule.text, "Holder", (DeclRef.decl bundleModule "main").text, reprStr (cat 40 80)],
     repair := some (reprStr Kernel.Repair.given) }
   let binding := { fault with site := cat 23 34, payload := fault.payload.take 2 }
-  fieldProbe false == some ([Ty.named (.program bundleModule "Holder") [paged] []],
+  fieldProbe false == some ([Ty.named (.program bundleModule "Holder") [paged] [] []],
     [binding], [fault], [(.semantic, binding), (.semantic, fault)])
 
 #guard fieldProbe true == some
-  ([Ty.named (.program bundleModule "Holder") [Ty.prelude "Box" [Ty.prelude "Paged" [Ty.u64]]] []], [], [], [])
+  ([Ty.named (.program bundleModule "Holder") [Ty.prelude "Box" [Ty.prelude "Paged" [Ty.u64]]] [] []], [], [], [])
 
 -- Check the template questions and the consumer of the encoded instance.
 private def checksConsts (sc : NameScope) (ns : List Nat) (expected : List Rejection) : Bool :=
@@ -2950,7 +2950,7 @@ example : Picks (scope caller) none caller.site 1 [tyN "B", tyP "u8"] 0 2 (tyP "
 end GroupArgument
 
 -- A binding of an interface another module publishes still publishes its
--- list: the interface's own record gives the scope bindingItems requires.
+-- list: the interface's own record gives the scope bindingShapes requires.
 private def importedB : DeclView :=
   { bindingView "B" "I" [] [] ⟨rootMain, 10, 30⟩ with bindsTo := some (⟨.ident "data", ["I"]⟩, [tyP "u8"]) }
 

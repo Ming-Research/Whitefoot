@@ -670,7 +670,7 @@ theorem bind_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) {dQ d : Nat}
     have pP := hP.enter loc fresh
     have cov := entry_cov fmt kb
     rw [scope_binding loc] at cov
-    cases hi : ((bindingItems (FullArguments.bound sc.p) sc r b).run []).toOption with
+    cases hi : ((bindingShapes (FullArguments.bound sc.p) sc r b).run []).toOption with
     | none => exact Twin.ret _ fun _ e => by cases e
     | some x =>
       obtain ⟨app, l⟩ := x
