@@ -17,7 +17,7 @@ const PARTS: &str = "struct Twin {\n  left: Leaf;\n  right: Leaf;\n}\n\nstruct C
 
 /// A function that writes a part of a reference and leaves by two returns,
 /// with a result whose part carries the same invariant.
-const TWO_EXITS: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn swap_out(cell: &Held, early: Bool) -> old: Held reads(cell), writes(cell) {\n  let old = cell^;\n  if early {\n    return old;\n  }\n  set cell^.leaf.v = 0_u64;\n  return old;\n}\n";
+const TWO_EXITS: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn swap_out(cell: &Held, early: Bool) -> old: Held writes(cell) {\n  let old = cell^;\n  if early {\n    return old;\n  }\n  set cell^.leaf.v = 0_u64;\n  return old;\n}\n";
 
 fn drafts(sources: &Sources) -> Vec<&CarriedAt> {
     sources.draft_only.iter().filter_map(|goal| goal.carried.as_ref()).collect()
@@ -129,6 +129,34 @@ fn an_exits_carried_obligation_has_one_key_and_an_answer_for_each_return() {
         open.len() == 2 && open.iter().all(|carried| carried.exit.as_ref() == Some(&exits[2])),
         "the open goals name the second return: {open:?}"
     );
+}
+
+/// [DIAG-2, FN-9] a read a postcondition forms is owed at each return that
+/// selects the clause: one obligation of the function under one key, with a
+/// record for each return.
+#[test]
+fn a_postconditions_read_has_one_key_and_a_record_for_each_return() {
+    let items = "fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 reads(rows) contract {\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n} {\n  if rows^[i].len > 0_u64 {\n    return 1_u64;\n  }\n  return 0_u64;\n}\n";
+    let forms = forms_of(items, &["width"]);
+    let form = kept(&forms, "width");
+    let mut state = form.state().expect("the state forms");
+    let sources = form
+        .sources(&mut state, &mut Scripted::all(Outcome::Proved))
+        .expect("the sources form");
+    let owed = form
+        .function
+        .obligations
+        .iter()
+        .zip(&sources.keys)
+        .filter_map(|(record, key)| record.exit.as_ref().map(|exit| (key, exit)))
+        .collect::<Vec<_>>();
+    let [(first, one), (second, other)] = owed.as_slice() else {
+        panic!("the clause's subscript at each return: {owed:?}");
+    };
+    assert_eq!(first, second, "one obligation");
+    assert_ne!(one, other, "two returns");
+    let defects = audit(&mut state, &form.function, &sources).expect("the audit runs").defects;
+    assert_eq!(defects, Vec::<String>::new());
 }
 
 /// [DIAG-2] a record and a goal no record owes are spelled alike: the record

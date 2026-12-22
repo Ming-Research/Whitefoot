@@ -38,6 +38,7 @@ fn obligation_records(
         gives: 0,
         atomic: None,
         branches: Vec::new(),
+        exit: None,
     };
     // [ENT-2, FN-8] the places a requirement forms owe their subscripts'
     // obligations at body entry.
@@ -99,12 +100,14 @@ fn obligation_records(
         // [ENT-2, FN-9] the places a postcondition forms owe their
         // subscripts' obligations at every return that selects it.
         for postcondition in &function.postconditions {
-            for _ in &postcondition.selected_returns {
+            for selected in &postcondition.selected_returns {
+                records.exit = Some(selected.statement.clone());
                 for place in &postcondition.places {
                     records.expression(&place.expression);
                 }
             }
         }
+        records.exit = None;
         for (ordinal, postcondition) in function.postconditions.iter().enumerate() {
             records.push(
                 SemanticRule::Fn9,
@@ -130,6 +133,7 @@ pub(super) fn requirement_forms_site(function: &CheckedFunction, site: &NodePath
         gives: 0,
         atomic: None,
         branches: Vec::new(),
+        exit: None,
     };
     for place in function.requirement_places.iter().flatten() {
         records.expression(place);
@@ -150,6 +154,8 @@ struct Records<'rows> {
     /// [TYPE-11] the atomic block around it.
     atomic: Option<AtomicBlock>,
     branches: Vec<String>,
+    /// The selected return a postcondition's reads are being walked for.
+    exit: Option<NodePath>,
 }
 
 /// [TYPE-11] an atomic block being walked: its statement, its state's
@@ -168,6 +174,7 @@ impl Records<'_> {
             rule,
             site,
             subject,
+            exit: self.exit.clone(),
         });
     }
 
@@ -215,6 +222,7 @@ impl Records<'_> {
                     target: *target,
                     type_invariant: type_invariant.clone(),
                 },
+                exit: None,
             })
             .collect::<Vec<_>>();
         self.list.extend(records);

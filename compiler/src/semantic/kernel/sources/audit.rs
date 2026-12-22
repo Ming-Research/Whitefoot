@@ -162,15 +162,19 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
 /// Each key two obligations share [DIAG-2]: two records, two goals the walk
 /// formed with no record, or one of each. An obligation owed at several edges
 /// has one key and one answer for each edge, so there the key and the edge
-/// together are met once: the edges that leave an atomic block, each of which
-/// has its record, and the function's exits, at each of which a carried
-/// invariant no record owes has its goal.
+/// together are met once: the edges that leave an atomic block and the returns
+/// that select a postcondition's reads, each of which has its record, and the
+/// function's exits, at each of which a carried invariant no record owes has
+/// its goal.
 fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources) -> Vec<String> {
     let mut defects = Vec::new();
     let mut recorded: HashSet<(&ObligationKey, Option<NodePath>)> = HashSet::new();
     let mut keys: HashSet<&ObligationKey> = HashSet::new();
     for (key, record) in sources.keys.iter().zip(&function.obligations) {
-        let edge = matches!(record.subject, ObligationSubject::AtomicExit { .. }).then(|| record.site.clone());
+        let edge = match record.subject {
+            ObligationSubject::AtomicExit { .. } => Some(record.site.clone()),
+            _ => record.exit.clone(),
+        };
         if !recorded.insert((key, edge)) {
             defects.push(format!("two records share the key {key:?}"));
         }

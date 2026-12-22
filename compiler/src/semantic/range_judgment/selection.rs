@@ -625,6 +625,7 @@ mod tests {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,
             },
+            exit: None,
         };
         // Merely belonging to a deferrable family cannot defer an unvisited site.
         assert!(!selection.selects(&record));
@@ -672,6 +673,7 @@ mod tests {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,
             },
+            exit: None,
         };
         let path = vec![CheckedPlaceStep::Subscript(Box::new(
             CheckedPlaceSubscript {

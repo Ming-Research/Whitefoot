@@ -28,6 +28,10 @@ pub(crate) struct ObligationRecord {
     /// invariant, or an ensures selector.
     pub(crate) site: NodePath,
     pub(crate) subject: ObligationSubject,
+    /// The return this record's answer is for, where the obligation is one
+    /// read of a postcondition: it is owed at each return that selects the
+    /// clause [FN-9], with one record for each.
+    pub(crate) exit: Option<NodePath>,
 }
 
 /// What one record asks, and the identity its answer is found by.
@@ -197,6 +201,7 @@ mod tests {
                 family: ObligationFamily::Bounds,
                 conjunct: 0,
             },
+            exit: None,
         }
     }
 
@@ -207,6 +212,7 @@ mod tests {
             subject: ObligationSubject::Postcondition {
                 relation_ordinal: 0,
             },
+            exit: None,
         }
     }
 
