@@ -482,7 +482,7 @@ Part L4's shared realization premise `evTyped` judges a reference formation's ro
 - rejected: an agent proposed it as a program premise of `RowHeldFit` and `RowEventsAgree` only, as release takes its premises; the architect rejected it for the owner, because main's handle count and release proofs read `RowEventsAgree` and would take and pass on the premise.
 
 ### decision l4-separates-entry-state-from-local-statements
-At both ends of a realized row, no atomic binding of this activation names the whole state of an object a reached reference parameter's input target or range base names.
+At both ends of a realized row, no atomic binding of this activation names the whole state of an object any of its reference parameters' input target or range base names.
 - rejected: an agent proposed requiring an empty holding list at every begin; the architect rejected it for the owner, because using it at later nodes needs a proof relating saved references and stored bindings to continuous holding across calls, transfers and scope exits.
 
 ### decision l4-row-end-shape-takes-the-open-state-type-as-a-statement
@@ -743,7 +743,7 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 - rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
 ### decision l4-atomic-entry-excludes-live-state-references
-L4 excludes an atomic begin while any frame of its strand holds a typed reference into state, and a begin or local state access when the row reaches state through a parameter.
+L4 excludes an atomic begin while any frame of its strand holds a typed reference into state, and a begin or local state access when any reference parameter names state.
 - rejected: an agent proposed tracking each handle's origin and state type through the run; the architect rejected it for the owner, because that must cover moves, aggregates and calls and still permits nested statements with matching declarations.
 - rejected: an agent proposed checking only the frame that begins and giving the statement that waiting frames keep agreement its own premise; the architect rejected it for the owner, because that statement is false under the shared premises and every proof reading it would pass the premise on.
 

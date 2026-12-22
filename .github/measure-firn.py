@@ -17,8 +17,8 @@ The programs are a table below: Firn's `firn-test`, Halo's end-to-end program an
 their own repositories and are fetched at the commits `.github/measure-programs.pin` names. Snowghost's has no edits: a
 request for it names only scenarios that edit nothing (`cold-build`, `cold-check`, `none`). Every side builds the same source, read at one path, with
 the compiler of its own commit. The `source` command gives that path to the scripts that are not of this file's two
-measurements and build or check `firn-test` all the same: `measure/compare-firn`, `measure/firn-check-time` and the
-manual workflow `.github/workflows/io-bench.yml`; it reads the pin file of the checkout `$MEASURE_CANDIDATE` names and
+measurements and build or check `firn-test` all the same: `measure/compare-firn`, `measure/firn-check-time`,
+`measure/handoff-latency` and the manual workflow `.github/workflows/io-bench.yml`; it reads the pin file of the checkout `$MEASURE_CANDIDATE` names and
 keeps the fetched copy where `firn-build` keeps it.
 
 `firn-build` times the compiler. A piece is a scenario: a build from nothing (`cold-build`), a check from nothing

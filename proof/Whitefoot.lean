@@ -116,6 +116,8 @@ import Whitefoot.StateProof.Extend.Base
 import Whitefoot.StateProof.Extend.Reads
 import Whitefoot.StateProof.Extend.Writes
 import Whitefoot.StateProof.Extend.ValuesFor
+import Whitefoot.StateProof.Extend.Acts
+import Whitefoot.StateProof.Extend.Call
 import Whitefoot.StateProof.Extend.Entry
 import Whitefoot.StateProof.Extend.JoinForms
 import Whitefoot.StateProof.Extend.Join
@@ -387,6 +389,7 @@ import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
+import Whitefoot.OwnProofs.StatesApart
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
@@ -483,6 +486,7 @@ import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
 import Whitefoot.OwnProofs.Waiting
+import Whitefoot.OwnProofs.WaitingCreate
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
 import Whitefoot.OwnProofs.Consequences
@@ -525,6 +529,7 @@ import Whitefoot.OpProof.Rounding
 import Whitefoot.OpProof.Accumulate
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.OpProof.Windows
+import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
 import Whitefoot.Interfaces
 import Whitefoot.Boundary

@@ -289,6 +289,7 @@ private def isolate : Option (List Bool) := do
   let u := m.store.setRoot here (some (.ref other))
   let v := m.store.setRoot (.binding (f.act.1, f.act.2 + 1) "w") (some (.ref q))
   let noRow := { c with body := { c.body with row := [] } }
+  let noParams := { c with body := { c.body with params := [], row := [] } }
   let noHolders := { a with holders := [] }
   return [
     both s m.store, both m.store s, both s s, both e (s.setRoot incoming none),
@@ -298,11 +299,13 @@ private def isolate : Option (List Bool) := do
     atomicSources noRow m.store s f.act a node true,
     atomicSources c m.store m.store f.act noHolders node true,
     atomicSources noRow m.store s f.act noHolders node true,
-    both (m.store.setRoot incoming none) s]
+    both (m.store.setRoot incoming none) s,
+    atomicSources noParams s s f.act a read true,
+    atomicSources noParams m.store s f.act noHolders node true]
 
 #eval expectEq "independent clauses, input selection, object and activation"
-  isolate (some [false, false, false, false, true, true, true, true,
-    false, false, false, true, true])
+  isolate (some [false, false, false, false, true, true, true, false,
+    false, false, false, false, true, true, true])
 
 /-- Unit inputs for the quantifiers in the state-origin rule. The two
 parameters and the two statement bindings are independent lists. A mixed
@@ -343,7 +346,9 @@ private def rangeOrigins : List Bool :=
 /-- At a begin with no row entries, only valid holders matter. Keep an
 invalid holder first and vary the validity of a second, empty range.
 The first two take the frames below to hold no state. The whole relation
-reads them, and the caller's open statement refuses this begin. -/
+reads them, and the caller's open statement refuses this begin. The first two
+also drop what the parameter was passed, which names the state and refuses
+the begin by itself. -/
 private def holderOrigins : Option (List Bool) := do
   let l := stateOverField 0 true
   let (m, f, res) ← stepAt l (1, 0)
@@ -352,11 +357,12 @@ private def holderOrigins : Option (List Bool) := do
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
   let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let unpassed := entry.setRoot (.binding f.act (entryName "p")) none
   let input := fun (invalid : Option String) =>
     { a with holders := [{ name := "p", targets := [], invalid := some "ended" },
       { name := "r", targets := [], invalid := invalid }] }
   let check := fun (invalid : Option String) =>
-    atomicSources ctx entry s f.act (input invalid) node true
+    atomicSources ctx unpassed s f.act (input invalid) node true
   return [check (some "ended"), check none,
     stepRealizesAt (some (ctx, input (some "ended"), node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act)
       l.prog some 1 entry f.act (rowStoreBefore l m st f) st.frames res]
