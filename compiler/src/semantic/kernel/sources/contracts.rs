@@ -1006,7 +1006,7 @@ pub(crate) fn exit_goal(
                 value: result,
                 selected: Selected::Tag(route.tag),
             }];
-            assuming.extend(super::branches::routed(state, point, result, route.tag)?);
+            assuming.extend(super::branches::where_variant(walk, state, point, result, route.tag)?);
             assuming
         }
         None => Vec::new(),

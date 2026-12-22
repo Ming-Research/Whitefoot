@@ -49,7 +49,7 @@ target. The misses have eight causes.
 | E. Operation rows at constant operands: no row publishes its value where every operand's interval is one value, so `2147483647_i32 +wrap 1_i32`, shifts and rotations have no exact result; a conversion's domain atom over constants and a conversion between type parameters are not judged | OP-17: "When every operand's interval is one value, the hull of an integer result is the row's value at those values"; "When every operand is constant, a domain atom has its predicate's value"; a conversion with type-parameter endpoints is judged at every admitted pair | code (`sources/operations.rs` `integer_facts` has no such case; `operations.rs` conversion cells give `None` for generic endpoints) | the five wrap, shift and rotate lines, `op1-pos-integer-width-sign-run`, `op6-pos-exact-domain-proofs`, `op6-pos-nearest-rounding`, `op6-pos-generic-conversions` (9) |
 | F. A shift's quotient: the unsigned right shift publishes its `/` facts on a value of its own, `quotient`, not on its result, and `*(r, P)` is not `*(quotient, P)` (inferred from `operations.rs` `right_shift_facts`) | OP-17: the shift's result is the value of `/` at the operand and the power, with that row's facts | payload `product <= total` | `msr4-pos-narrow-shift-quotient-product-bound`, `msr4-pos-shift-quotient-product-bound`, `op17-pos-power-of-two-shift` (3) |
 | G. Truth values: a Bool a comparison, a truth row or a value equality computed is not opened by its combination where a requirement names it, and the relation formation numbers `True` 0 (the draft's declaration order) while the IR, the state and the derivation number it 1 (`relation/form.rs` `true_tag`, `sources/branches.rs` line 50, `derive/problem.rs` `constant_of`) | DER-1 step 4, "a truth row's combination" is an open item; REL-1's value equality | `bool-requirement-true-literal` rejected (both literals reject today: the goal's tag atom is not the literal's) | the three `ent4-pos-origin-*`, `fn8-pos-disjunctive-guard-through-exact-alias`, `fn8-pos-opaque-guard-survives-holder-rebinding`, `op16-pos-requires-struct` (6) |
-| H. Variants across joins and routed results: a constructed variant's tag is no fact, a join whose remaining inputs each hold another variant still selects an exit (`sources/contracts.rs` `may_hold` reads only a construction), a checked integer conversion's `Ok` edge does not publish `z == a`, and a payload bound a routed postcondition gives does not reach an operation's interval (confirmed by item 1654 but for `z == a`; section "Cause H") | STATE-3, STATE-4, REL-5, OP-17's `cvt.checked` row | payloads of the record | `ent5-pos-enum-copy-value-delivery`, `ent5-pos-enum-move-value-delivery`, `fn9-neg-result-empty-forward`, `fn9-pos-result-conditional-joins`, `fn9-pos-result-value-transport`, `fn9-pos-routed-ok-struct-payload-match`, `fn9-pos-routed-ok-struct-payload-propagate`, `op6-pos-checked-integer-evidence` (8) |
+| H. Variants across joins and routed results: a constructed variant's tag is no fact, a join whose remaining inputs each hold another variant still selects an exit (`sources/contracts.rs` `may_hold` reads only a construction), a checked integer conversion's `Ok` edge does not publish `z == a`, and a payload bound a routed postcondition gives does not reach an operation's interval (confirmed by item 1654, section "Cause H", and `z == a` by item 1652, the last section) | STATE-3, STATE-4, REL-5, OP-17's `cvt.checked` row | payloads of the record | `ent5-pos-enum-copy-value-delivery`, `ent5-pos-enum-move-value-delivery`, `fn9-neg-result-empty-forward`, `fn9-pos-result-conditional-joins`, `fn9-pos-result-value-transport`, `fn9-pos-routed-ok-struct-payload-match`, `fn9-pos-routed-ok-struct-payload-propagate`, `op6-pos-checked-integer-evidence` (8) |
 
 The two lines `op14-neg-free-empty-nonempty-window` and
 `prov6-neg-an-empty-run-release-needs-a-proof` are rejections at the right
@@ -158,9 +158,9 @@ no place STATE-4 bounds. The verdicts, on the prototype for the draft's rules:
 
 The product is rejected because an operation's domain by intervals reads facts
 "with no branch split" [OP-18], and no join bound of the payload is recorded.
-On these commits `join-inner-join-checked` also lacks the `z == a` that
-a checked integer conversion's `Ok` edge does not publish yet, the part of row
-H left to item 1652; that item's run 51051664706 rejects it with that fact.
+On these commits `join-inner-join-checked` also lacks the `z == a` that a
+checked integer conversion's `Ok` edge did not publish then, the part of row H
+item 1652 took; that item's run 51051664706 rejects it with that fact.
 
 Three lookups walked every path through a chain of joins that each take the
 two values before. The counts at 12 and 24 joins, by the tests in
@@ -176,3 +176,64 @@ The counter is one for all three, so a row counts what its program resolves in
 total. The first two rows were counted before `holder_targets` was. With each
 result of one lookup kept, all three grow at most five times when the chain
 doubles.
+
+## Causes E and F and the checked conversion (item 1652)
+
+Item 1652 takes the 9 lines of cause E, the 3 of cause F and
+`op6-pos-checked-integer-evidence` of cause H. Prototypes on no branch
+confirmed each cause by removing it, and the compiler now does what the third
+one did. The verdicts are measurements of
+2026-12-22 on `720b34b06`.
+
+| Commit | Holds | Run | Result |
+| --- | --- | --- | --- |
+| `2524f4f8f` | the 13 lines back and 30 probes, no change of the compiler | 51045083625 | the 13 miss as the pending record says |
+| `e95a3b1b5` | the first prototype | 51045090759, 51045087684 | 11 of the 13 reach their targets; one unit test fails, a fault of the prototype |
+| `733f43971` | the second prototype, 36 probes | 51047603709 | the whole ledger walk passes, the 13 lines and the 36 probes among them; `--lib semantic::` 2337 of 2337; the corpus recordings of the new checker 36 of 36 |
+| `684f4e23d` | the third prototype, 39 probes and three unit tests, after review | 51050608550 | the whole ledger walk passes (2412 entries); `--lib semantic::` 2340 of 2340; the corpus recordings 36 of 36 |
+
+The probes are 39 of the `op17-*` cases of `tests/conformance/next/cases/`,
+each with a control beside it.
+
+What the runs showed beyond the causes above:
+
+- A hull is not the row's value at single operands: `ictz(0_u8)` publishes
+  `[0, 8]` and `ipopcount(255_u8)` `[1, 8]`, so the value replaces the hull
+  wherever the hull is wider than one value. Keying on "no hull published"
+  left `op8-pos-integer-width-edges-run` rejected.
+- A saturating row's value is the clamped result and a `defined` row's result
+  is a truth value: `every_published_row_fact_holds_at_the_values_the_row_computes`
+  refused the first prototype, which gave a `defined` row an integer value.
+- A fact "where the result holds `Ok`", published at the checked step, does
+  not pass a join: a join's choice is probed, and a probe asserts no
+  conditional fact [DER-1 step 4]. The facts of the `Ok` edge given to each
+  input of the joined value under that input's condition do, at the match's
+  edge and at the exit alike. Integer checked rows have the same gap at an
+  exit, joined or not.
+- An `else if` chain of checked results is one join and reaches its bound at
+  the exit. A joined result bound to a name and given into a second join does
+  not (`7bdeacd5b`, run 51051664706): a probe of the outer join asserts no
+  fact that depends on the inner one. No ledger line needs it. Where the
+  conditions of both joins are known at the use, the bound is reached
+  (`op17-pos-checked-nested-join-known-arms`) if the inner join lies on every
+  way to that point. One inside an arm of the outer join is rejected (`7797e901b`,
+  run 51055293109), as nothing excludes that the inner join was bypassed
+  where the outer took that arm (`derive/problem.rs` `bypasses`).
+- A struct constant's field had no value, since the read of a named constant
+  followed subscripts only.
+- Two rows still had no exact value in the second prototype: a signed `%`,
+  whose hull at `-7` and `3` is `[-2, 0]`, and `ishr.wrap` by an amount of the
+  width or more. A test that only checks published facts for truth cannot
+  show a missing one; the third prototype also tests that single operand
+  values leave each result one value.
+- The cells of all admitted pairs together suffice for a conversion's atom and
+  do not equal it, so they may not refute it: `200_u32` converted to a
+  `D: Int` is unproved, not refuted.
+- Joins that share inputs have exponentially many paths. Each checked result
+  below a second join gives its facts once: a chain of 6 to 30 joins gives the
+  exit 3 facts each time. `State::sub` walked such paths too, with no memory.
+- Those facts hold wherever the row at those operands is `Ok`, so they read no
+  interval of the step: a later step of the same row at the same operands has
+  the same value, and a bound read inside a branch need not hold there
+  (`op17-neg-checked-nested-join-interval`). A constant operand is one value
+  at every step and keeps its facts.

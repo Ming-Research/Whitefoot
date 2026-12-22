@@ -149,7 +149,7 @@ impl State<'_> {
         for operand in operands {
             classes.push(self.class(operand)?);
         }
-        Ok(self.apply_row(operation, classes))
+        self.apply_row(operation, classes)
     }
 
     fn instruction_class(
@@ -1250,32 +1250,6 @@ impl State<'_> {
     /// fixes, that constant, as [`Self::leaf`] gives it below a root
     /// [MSR-1, TYPE-12].
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
-        self.sub_in(value, path, &mut HashMap::new())
-    }
-
-    /// [`Self::sub`], where `found` holds the parts one lookup found so far:
-    /// a value several inputs of its joins share is resolved once.
-    fn sub_in(
-        &mut self,
-        value: ValueId,
-        path: Path,
-        found: &mut HashMap<(ValueId, Path), ValueId>,
-    ) -> Result<ValueId, StateFailure> {
-        let key = (value, path);
-        if let Some(below) = found.get(&key) {
-            return Ok(*below);
-        }
-        let below = self.sub_named(value, key.1.clone(), found)?;
-        found.insert(key, below);
-        Ok(below)
-    }
-
-    fn sub_named(
-        &mut self,
-        value: ValueId,
-        path: Path,
-        found: &mut HashMap<(ValueId, Path), ValueId>,
-    ) -> Result<ValueId, StateFailure> {
         if let (Some(start), Some((step @ Step::Measure(_), prefix))) = (self.values.named(value), path.split_last()) {
             let measured = self.types.walk(start, prefix, |key| self.values.ty(key))?;
             if let Some(constant) = self.fixed_constant(Some(measured), step)? {
@@ -1287,7 +1261,7 @@ impl State<'_> {
             (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
             (None, _) => None,
         };
-        let below = self.sub_of(value, path, found)?;
+        let below = self.sub_of(value, path)?;
         if let Some(named) = named {
             self.values.note_named(below, named)?;
         }
@@ -1310,17 +1284,20 @@ impl State<'_> {
         self.parts
     }
 
-    fn sub_of(
-        &mut self,
-        value: ValueId,
-        path: Path,
-        found: &mut HashMap<(ValueId, Path), ValueId>,
-    ) -> Result<ValueId, StateFailure> {
+    fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
         self.parts += 1;
         if path.is_empty() {
             return Ok(value);
         }
         let node = self.values.node(value).clone();
+        // Joined and conditional values share their inputs, so the paths to
+        // one value can outnumber the values exponentially.
+        let key = (value, path.clone());
+        if matches!(node, Node::Cond { .. } | Node::Select { .. })
+            && let Some(known) = self.below_joins.get(&key)
+        {
+            return Ok(*known);
+        }
         let joined = |base: &Path| {
             let mut full = base.clone();
             full.extend_from_slice(&path);
@@ -1347,16 +1324,24 @@ impl State<'_> {
                 then,
                 otherwise,
             } => {
-                let then = self.sub_in(then, path.clone(), found)?;
-                let otherwise = self.sub_in(otherwise, path, found)?;
-                Ok(self.cond(conditions, then, otherwise))
+                let then = self.sub(then, path.clone())?;
+                let otherwise = self.sub(otherwise, path)?;
+                let below = self.cond(conditions, then, otherwise);
+                self.below_joins.insert(key, below);
+                Ok(below)
             }
             Node::Select { join, arms } => {
+                #[cfg(test)]
+                {
+                    self.joined_paths_formed += 1;
+                }
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    below.push(self.sub_in(arm, path.clone(), found)?);
+                    below.push(self.sub(arm, path.clone())?);
                 }
-                self.select(join.index(), below)
+                let selected = self.select(join.index(), below)?;
+                self.below_joins.insert(key, selected);
+                Ok(selected)
             }
             Node::Construct {
                 variant, fields, ..
@@ -1369,7 +1354,7 @@ impl State<'_> {
                     _ => None,
                 };
                 match field.and_then(|field| fields.get(field as usize).copied()) {
-                    Some(field) => self.sub_in(field, path[1..].to_vec(), found),
+                    Some(field) => self.sub(field, path[1..].to_vec()),
                     None => Ok(self.values.intern(Node::Sub { value, path })),
                 }
             }
