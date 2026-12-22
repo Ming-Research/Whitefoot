@@ -319,7 +319,13 @@ impl Run<'_> {
                         }
                         changed = true;
                         // A case probing added may make a newer join near.
-                        break;
+                        // A definition's case goes to the choices after it
+                        // in the same pass, so a chain of definitions, each
+                        // opened after the one that names it, is decided in
+                        // one.
+                        if choice.join.is_some() {
+                            break;
+                        }
                     }
                     _ => {}
                 }

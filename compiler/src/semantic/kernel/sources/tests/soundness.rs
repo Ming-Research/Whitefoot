@@ -19,8 +19,8 @@ use super::{applied, entry_of, forms_of, kept};
 use crate::ir::{IrBooleanOperation, IrConstant, IrIntegerOperation, IrOperation, IrType, IrValueId};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Relation};
-use crate::semantic::kernel::state::State;
-use crate::semantic::kernel::state::facts::{Fact, FamilySum};
+use crate::semantic::kernel::state::{State, truth_tag};
+use crate::semantic::kernel::state::facts::{Fact, FamilySum, Selected};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::truth;
 use crate::semantic::model::{CheckedType, IntegerType};
@@ -403,6 +403,10 @@ impl At<'_, '_> {
     fn holds(&self, fact: &Fact) -> Result<bool, String> {
         match fact {
             Fact::Relation(relation) => self.relation(relation),
+            Fact::Selection { value, selected: Selected::Tag(tag) } => match self.value(*value)? {
+                Concrete::Bool(truth) => Ok(truth_tag(truth) == *tag),
+                other => Err(format!("a variant of {other:?}")),
+            },
             Fact::When { guard, fact } => Ok(!self.holds(guard)? || self.holds(fact)?),
             Fact::Family { when, then } => {
                 let mut js = (0..=300).collect::<Vec<i128>>();

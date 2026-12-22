@@ -218,10 +218,10 @@ fn part_value(state: &mut State<'_>, operand: ValueId, read: &Read) -> Result<Op
     state.read_from(ReadBase::Value(operand), &read.steps, &subscripts)
 }
 
-/// The facts that hold where the `Bool` value `value` is `holds`, beside the
-/// selection of its own truth: the relations it states, and through its
-/// truth rows those of its operands, an operand that states none there giving
-/// the selection of its truth.
+/// The facts that hold where the `Bool` value `value` is `holds` [STATE-2]:
+/// the relations it states, and through its truth rows those of its
+/// operands. A value that states no relation there, or not all it states as
+/// one, gives the selection of its truth, its variant atom.
 pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
     let mut facts = Vec::new();
     let mut pending = vec![(value, holds)];
@@ -265,9 +265,8 @@ pub(crate) fn facts(state: &mut State<'_>, value: ValueId, holds: bool) -> Resul
             },
             Stated::Unlisted | Stated::Nothing => false,
         };
-        // The state holds the selection of `value` itself, and a truth
-        // literal's truth is a constant.
-        if !gives && at != value {
+        // A truth literal's truth is a constant.
+        if !gives {
             let tag = state.tag(at)?;
             if !matches!(state.node(tag), Node::Constant(_)) {
                 facts.push(Fact::Selection {

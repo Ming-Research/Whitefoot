@@ -2,7 +2,7 @@
 //! tested value states where it is that edge's truth (`truth::facts`); on
 //! the edge a checked row's `Ok` takes, the exact row's domain, the payload's
 //! equality with the exact row's value and that row's result facts hold
-//! [OP-17]. Every match selects its scrutinee's value, which the state
+//! [OP-17]. Any other match selects its scrutinee's value, which the state
 //! already holds of the edge.
 
 use super::Walk;

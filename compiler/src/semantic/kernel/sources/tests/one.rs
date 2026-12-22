@@ -51,6 +51,23 @@ fn a_when_clause_holds_where_its_guard_is_entailed() {
     });
 }
 
+/// [REL-2, DER-1] a requirement whose merged coefficient of `x`, three times
+/// the square of 2^63 - 1, is beyond `i128` is decided at the arguments'
+/// exact values.
+#[test]
+fn a_coefficient_beyond_i128_is_decided_exactly() {
+    let product = "(x * 9223372036854775807_i64) * 9223372036854775807_i64";
+    for (x, outcome) in [(0, Outcome::Proved), (1, Outcome::Refuted)] {
+        let items = format!(
+            "fn need(x: i64, y: i64) -> result: unit pure contract {{\n  requires{product} +{product} +{product} <= y;\n}} {{\n  return unit;\n}}\n\nfn probe() -> result: unit pure {{\n  need(x: {x}_i64, y: 0_i64);\n  return unit;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::CallRequirement);
+            assert_eq!(answer.outcome, outcome, "x = {x}: {answer:?}");
+        });
+    }
+}
+
 /// [OP-17] a positive domain atom is derived by its row's Domain cell: the
 /// `+` of two values each at most 10 is defined and publishes its sum, and
 /// with no bound it is not proved; the `*` of two values is defined where

@@ -586,14 +586,15 @@ and the same differing cases on 0c264c192, the merge of main's certificate judgi
 
 Every difference rejects a case whose target accepts or runs; none accepts what its target rejects.
 
-- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive: `ent4-pos-origin-boolean`,
-  `ent4-pos-origin-nested`, `ent4-pos-origin-affine-child`, `ent2-pos-borrowed-page-length-after-append`,
+- In `NEW-CHECKER-PENDING.md`, with the fact the new checker does not derive: `ent2-pos-borrowed-page-length-after-append`,
   `msr4-pos-shift-quotient-product-bound`,
   `msr4-pos-narrow-shift-quotient-product-bound`, `msr5-pos-two-measure-clause`,
   `msr5-pos-measures-through-owned-transfers`, `msr3-pos-entry-written-reference-ensures`,
   and `call4-pos-result-field-measure-reaches-the-caller`.
 - Back in `t1.jsonl`: `ent6-pos-field-image-call-result`, which differed on the commits above and reaches its target on
   80b6e022a (fast run 48118630365) and on aa40dddf0 (fast run 48119944058), the commit before #796 changed the fact sources' questions of contradiction.
+  Also back, since a computed truth value is what it states in the new checker: `ent4-pos-origin-boolean`,
+  `ent4-pos-origin-nested` and `ent4-pos-origin-affine-child`.
 - Back in `t1.jsonl`: `call3-pos-a-fill-through-an-exclusive-view-keeps-both-lengths`, which reaches its target on
   0c7c9f03d (fast run 48140916108), after a range's `len` stopped being renewed by a write through the range, and not on
   9d4e5c46f, the commit before that change (fast run 48143352947).

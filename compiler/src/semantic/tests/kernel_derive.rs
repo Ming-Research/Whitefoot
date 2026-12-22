@@ -28,6 +28,7 @@ use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, ValueId};
 use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::model::CheckedType;
 
 use super::with_semantics;
 
@@ -680,6 +681,44 @@ fn an_arm_form_comes_from_a_fact_the_fork_does_not_hold() {
         checked_join = true;
     });
     assert!(checked_join);
+}
+
+/// [STATE-4] a join records no bound of an enum's tag that its variants
+/// already give: with one input stating `tag <= 0` and the other `tag == 1`,
+/// the join of a function over a two-variant enum records no `tag <= 1`, and
+/// over a three-variant one records it.
+#[test]
+fn a_join_records_no_bound_the_variants_of_an_enum_give() {
+    for (variants, narrower) in [("Low();\n  High();", false), ("Low();\n  High();\n  Top();", true)] {
+        let items = format!(
+            "enum Level {{\n  {variants}\n}}\n\nfn probe(level: Level, flag: Bool) -> r: u64 pure {{\n  let x = 0_u64;\n  if flag {{\n    set x = 1_u64;\n  }}\n  return x;\n}}\n"
+        );
+        let (kept, _) = checked(&items, "probe");
+        let mut state = kept.state().expect("the state forms");
+        let join = the_join(&kept.form, &state);
+        let mut tags = Vec::new();
+        for root in state.binding_roots() {
+            let value = state.value_at(Point { block: join, index: 0 }, root, &[]).expect("a value");
+            if let Some(value) = value
+                && matches!(state.type_of(value), Some(CheckedType::Nominal(_)))
+            {
+                tags.push(state.tag(value).expect("a tag"));
+            }
+        }
+        let [tag] = tags[..] else {
+            panic!("one enum value: {tags:?}");
+        };
+        let inputs = [
+            vec![Fact::Relation(at_most(&Sum::term(tag), &constant(0)))],
+            vec![
+                Fact::Relation(at_most(&Sum::term(tag), &constant(1))),
+                Fact::Relation(at_most(&constant(1), &Sum::term(tag))),
+            ],
+        ];
+        let recorded = bounds(&mut state, join, &inputs).expect("bounds").facts;
+        let named = recorded.iter().any(|fact| states(fact, &[(tag, 1)], -1));
+        assert_eq!(named, narrower, "{variants}: {recorded:?}");
+    }
 }
 
 /// [STATE-4] a join reads another join's bound where it names a connected

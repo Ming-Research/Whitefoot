@@ -21,7 +21,7 @@ use super::invariants::walk;
 const MARK: &str = "fn mark(flag: Bool) -> result: unit pure {\n  return unit;\n}\n\n";
 
 /// Runs `run` over the state of `probe` in `items`, its fact sources walked,
-/// with the argument of each call of `mark` and the call's point, in block
+/// with the argument of each call of `mark` and the call's point, in source
 /// order.
 fn at_marks(items: &str, run: impl FnOnce(&mut State<'_>, &[(Point, ValueId)])) {
     let (kept, _) = checked(&format!("{MARK}{items}"), "probe");
@@ -37,11 +37,13 @@ fn marks(kept: &KeptForm, state: &mut State<'_>) -> Vec<(Point, ValueId)> {
         for (index, instruction) in body.instructions.iter().enumerate() {
             if let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) = instruction {
                 let value = state.class(call.arguments[0].value).expect("the argument's value");
-                marks.push((Point::at(block, index).expect("a point"), value));
+                let site = kept.form.analysis.nodes[call.site.0 as usize].components.clone();
+                marks.push((site, (Point::at(block, index).expect("a point"), value)));
             }
         }
     }
-    marks
+    marks.sort_by(|(left, _), (right, _)| left.cmp(right));
+    marks.into_iter().map(|(_, mark)| mark).collect()
 }
 
 /// `value` is `holds`, as a relation over its tag.
@@ -95,7 +97,7 @@ fn a_truth_row_is_the_combination_of_its_operands() {
         );
     }
     truths(
-        "fn probe(x: u64) -> result: unit pure {\n  let a = x < 9_u64;\n  let not = bnot(a);\n  let same = bnot(not);\n  if x < 8_u64 {\n    mark(flag: not);\n    mark(flag: same);\n  } else {\n    mark(flag: same);\n  }\n  return unit;\n}\n",
+        "fn probe(x: u64) -> result: unit pure {\n  let a = x < 9_u64;\n  let flipped = bnot(a);\n  let same = bnot(flipped);\n  if x < 8_u64 {\n    mark(flag: flipped);\n    mark(flag: same);\n  } else {\n    mark(flag: same);\n  }\n  return unit;\n}\n",
         &[Some(false), Some(true), None],
     );
 }
@@ -103,7 +105,7 @@ fn a_truth_row_is_the_combination_of_its_operands() {
 #[test]
 fn a_joined_truth_value_is_each_input_s() {
     truths(
-        "fn probe(x: u64, c: Bool) -> result: unit pure {\n  let t = if c {\n    give x < 9_u64;\n  } else {\n    give x < 10_u64;\n  }\n  mark(flag: t);\n  if x < 8_u64 {\n    mark(flag: t);\n  }\n  if x < 9_u64 {\n  } else {\n    if c {\n      mark(flag: t);\n    }\n  }\n  return unit;\n}\n",
+        "fn probe(x: u64, c: Bool) -> result: unit pure {\n  let t = if c {\n    give x < 9_u64;\n  } else {\n    give x < 10_u64;\n  }\n  mark(flag: t);\n  if x < 8_u64 {\n    mark(flag: t);\n  }\n  if x >= 9_u64 {\n    if c {\n      mark(flag: t);\n    }\n  }\n  return unit;\n}\n",
         &[None, Some(true), Some(false)],
     );
 }
@@ -147,7 +149,7 @@ fn a_value_equality_is_its_parts() {
 fn an_enum_s_equality_reads_the_payloads_of_one_variant() {
     truths(
         &format!(
-            "{VALUES}fn probe(a: Slot, b: Slot) -> result: unit pure {{\n  let same = a == b;\n  match a {{\n    Full(value: p) => {{\n      match b {{\n        Full(value: q) => {{\n          let payload = p == q;\n          if same {{\n            mark(flag: payload);\n          }} else {{\n            mark(flag: payload);\n          }}\n          if payload {{\n            mark(flag: same);\n          }}\n          mark(flag: same);\n        }}\n        Empty() => {{\n          mark(flag: same);\n        }}\n      }}\n    }}\n    Empty() => {{\n      match b {{\n        Full(value: held) => {{\n          mark(flag: same);\n        }}\n        Empty() => {{\n          mark(flag: same);\n        }}\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
+            "{VALUES}fn probe(a: Slot, b: Slot) -> result: unit pure {{\n  let same = a == b;\n  match a {{\n    Full(value: p) => {{\n      match b {{\n        Full(value: q) => {{\n          let payload = p == q;\n          if same {{\n            mark(flag: payload);\n          }} else {{\n            mark(flag: payload);\n          }}\n          if payload {{\n            mark(flag: same);\n          }}\n          mark(flag: same);\n        }}\n        Empty() => {{\n          mark(flag: same);\n        }}\n      }}\n    }}\n    Empty() => {{\n      match b {{\n        Full(value: size) => {{\n          mark(flag: same);\n        }}\n        Empty() => {{\n          mark(flag: same);\n        }}\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
         ),
         &[Some(true), Some(false), Some(true), None, Some(false), Some(false), Some(true)],
     );
@@ -175,8 +177,7 @@ fn an_edge_gives_the_basis_what_its_value_states() {
             .map(|(point, value)| {
                 let goal = match truth::facts(state, *value, true).expect("what it states").as_slice() {
                     [Fact::Relation(relation)] => relation.clone(),
-                    [] => is(state, *value, true),
-                    other => panic!("one relation: {other:?}"),
+                    _ => is(state, *value, true),
                 };
                 (*point, goal)
             })

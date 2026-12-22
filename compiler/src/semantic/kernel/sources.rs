@@ -603,8 +603,7 @@ impl<'c> Walk<'c> {
             #[cfg(test)]
             IrAnalysisInstruction::Await { guard } if self.atomic_guard_facts => {
                 let value = state.class(*guard)?;
-                let mut facts = super::truth::facts(state, value, true)?;
-                facts.push(Fact::Selection { value, selected: super::state::facts::Selected::Tag(super::state::truth_tag(true)) });
+                let facts = super::truth::facts(state, value, true)?;
                 let after = Point { index: point.index + 1, ..point };
                 Self::publish(state, after, facts);
                 Ok(())

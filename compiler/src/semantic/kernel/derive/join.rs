@@ -660,9 +660,7 @@ fn comparisons(relation: &Relation<ValueId>) -> Vec<(Vec<(ValueId, Num)>, Num)> 
         };
         let terms = atom
             .terms()
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>();
+            .to_vec();
         let constant = atom.constant().clone();
         match atom.op() {
             CompareOp::Le => out.push((terms, constant)),

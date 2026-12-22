@@ -416,7 +416,8 @@ impl<'f> State<'f> {
         self.truths.insert(value, stated);
     }
 
-    /// Notes that the fact sources publish into this state.
+    /// Notes that the fact sources publish into this state, before any of
+    /// its facts is asked for.
     pub(crate) const fn note_sources(&mut self) {
         self.sourced = true;
     }
