@@ -73,17 +73,6 @@ theorem forwarded_known {sc : NameScope} {gi : Nat} {g : Modules.Generic} :
     dsimp only at e
     split at e <;> cases e
 
-theorem applied_known {app : List TArg} (h : ArgsKnown key app) :
-    XKnown key (app.map TArg.toXArg) := by
-  refine XKnown.intro fun t ht => ?_
-  obtain ⟨a, ha, e⟩ := List.mem_map.mp ht
-  cases a with
-  | ty u =>
-    have same : u = t := by simpa [TArg.toXArg] using e
-    subst same
-    exact h _ ha
-  | c => simp [TArg.toXArg] at e
-
 theorem marked_known {r : DeclRef} {es : List XArg} (h : XKnown key es) :
     XKnown key (markEntries r es) := by
   refine XKnown.intro fun t ht => ?_
@@ -326,10 +315,9 @@ structure Carried (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
   raw : ∀ q items, K [.raw q items]
   forwarded : ∀ (sc : NameScope) (gi : Nat) (g : Modules.Generic), K (forwardedArgs sc gi g)
   marked : ∀ (r : DeclRef) (es : List XArg), K es → K (markEntries r es)
-  /-- The application arguments of a binding read in retained scopes. -/
-  applied : ∀ (depth : Nat) (sc : NameScope) (r : DeclRef) (b : DeclView),
-    (∀ src, scopeOf sc r b = some src → Good pr l3 p m src) →
-    ∀ app tail, (bindingItems depth sc r b).run [] = .ok (app, tail) → K (app.map TArg.toXArg)
+  /-- The application arguments of a binding read in a retained scope. -/
+  applied : ∀ (sc : NameScope) (app : List XArg), Good pr l3 p m sc →
+    bindingApplication sc sc.d = some app → K app
   /-- The ordinary function a covered raw function names. -/
   source : ∀ (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) (target : FnArgTarget)
     (r : DeclRef), Good pr l3 p m sc →
@@ -695,7 +683,9 @@ theorem bind_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) {d : Nat}
   · rename_i bsc hs
     have bb : Base pr l3 p bsc := scope_base hb hs
     split
-    · rename_i app tail happ
+    · split
+      case h_2 => exact keeps_pure fun _ ys hy => by cases hy
+      rename_i app happ
       refine keeps_bind (entries_ok (b := b) _ fun t ht => ?_) fun out hout => ?_
       · obtain ⟨e, he, e'⟩ := List.mem_map.mp ht
         exact ⟨e, he, e'.symm⟩
@@ -709,9 +699,7 @@ theorem bind_ok (F : Carried pr l3 p m K) (C : Checked pr l3 p u0) {d : Nat}
           have shape : EntryShape bsc.d xs := by
             rw [scope_decl hs]
             exact hout xs (by first | rfl | assumption)
-          exact F.append
-            (F.applied _ sc r b (fun src hs' => good src ((scope_eq hb r b).symm.trans hs')) app tail
-              (ok_of_toOption happ))
+          exact F.append (F.applied bsc app G (by rw [scope_decl hs]; assumption))
             (F.marked r _ (hres G (entries_cov C G shape) (entries_hold F shape) _
               (by first | rfl | assumption)))
         · exact keeps_pure fun _ ys hy => by cases hy
@@ -746,9 +734,7 @@ theorem known_carried (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) :
   raw _ _ := XKnown.untyped fun _ h => by simp at h
   forwarded _ _ _ := forwarded_known
   marked _ _ h := marked_known h
-  applied depth sc r b good app tail e :=
-    applied_known (binding_known C L (fun n => key_prelude n) depth sc r b good []
-      (fun _ h => nomatch h) app tail e).1
+  applied _ _ G h := XKnown.intro (application_known C L G h)
   source _ _ _ _ _ _ _ _ _ _ _ := XKnown.untyped fun _ h => by simp at h
 
 theorem expand_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (n : Nat) :
@@ -791,6 +777,43 @@ theorem covered_expanded_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) 
     ∀ xs, (expandArgs (NameScope.of pr l3 p n f d) pt site items).1 = some xs →
       XKnown (key p m) xs :=
   ((covered_args_keeps C L h (L3.FullArguments.bound p + 1) cov) [] (fun _ _ _ h _ => nomatch h)).2
+
+/-- The arguments whose bounds a covered list is judged by have known types. -/
+theorem judged_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
+    {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {site : Site} {items : List TyW}
+    (cov : ∀ t ∈ items, ∀ tok ∈ t, Covered (NameScope.of pr l3 p n f d) tok) :
+    ∀ xs, judgedArgs (NameScope.of pr l3 p n f d) pt site items = some xs → XKnown (key p m) xs := by
+  intro xs hx
+  unfold judgedArgs at hx
+  split at hx
+  · rename_i ys whole
+    cases hx
+    exact covered_expanded_known C L h cov _ whole
+  · obtain ⟨yss, all, rfl⟩ := Option.map_eq_some_iff.mp hx
+    refine XKnown.intro fun t ht => ?_
+    obtain ⟨ys, hys, inner⟩ := List.mem_flatten.mp ht
+    obtain ⟨o, ho, e⟩ := InputTyping.mapM_mem all ys hys
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp ho
+    change judgedItem (NameScope.of pr l3 p n f d) pt site w = some ys at e
+    unfold judgedItem at e
+    split at e
+    · rename_i zs one
+      cases e
+      refine (covered_expanded_known C L h (fun x hx tok ht => ?_) _ one).of_mem inner
+      rw [List.mem_singleton.mp hx] at ht
+      exact cov w hw tok ht
+    · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp e
+      cases shape : shapeTy (NameScope.of pr l3 p n f d) pt site w with
+      | error r =>
+        rw [shape] at hu
+        have bad : (none : Option Ty) = some u := hu
+        cases bad
+      | ok v =>
+        rw [shape] at hu
+        have same : v = u := Option.some.inj hu
+        subst same
+        cases List.mem_singleton.mp inner
+        exact covered_shape_known C L h (cov w hw) shape
 
 /-- A written argument list of a retained declaration expands to known
 types in the original program. -/

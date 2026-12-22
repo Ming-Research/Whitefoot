@@ -15,10 +15,10 @@ open Modules (BoundUnit CallW Site TyW WTok)
 
 variable {u : BoundUnit} {sc : NameScope} {pt : Point} {s : Site} {a : Argument}
 
-private theorem atom {t : Ty} (hn : ∀ d ts cs, t ≠ .named d ts cs) (he : typePart a = some t) :
+private theorem atom {t : Ty} (hn : ∀ d ts cs fs, t ≠ .named d ts cs fs) (he : typePart a = some t) :
     Covered u a := by
   cases a <;> simp [typePart] at he
-  case nominal d xs => exact False.elim (hn _ _ _ he.symm)
+  case nominal d xs => exact False.elim (hn _ _ _ _ he.symm)
   all_goals constructor
 
 private theorem expansion {ws : List TyW} {xs : List Argument} (h : Expands sc pt s ws xs) :
@@ -32,7 +32,7 @@ private theorem expansion {ws : List TyW} {xs : List Argument} (h : Expands sc p
     exact (ih v first.single).append (iy v (fun t ht => hw t (List.mem_append.mpr (Or.inr ht))))
   | const => exact fun _ _ => Covered.single (.constant _)
   | atom _ _ _ _ _ _ _ _ hn he => exact fun _ _ => (atom hn he).single
-  | nominal sc pt s q n rest items d ts cs args _ ht _ _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args _ ht _ _ ih =>
     intro v hw
     have written : Written sc.d (.name q n :: rest) := by simpa using hw
     exact Covered.single (.nominal _ _ (ih v (written.nested ht)))
