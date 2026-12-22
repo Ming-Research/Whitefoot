@@ -1960,7 +1960,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
       apply AddsFacts.foldl
       intro s x hxm
       obtain ⟨t, i⟩ := x
-      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names _ _ _ (mem_of_mem_zipIdx hxm)
+      exact AddsFacts.addFact s _ _ _ _ _ fun _ => typeFacts_names (mem_of_mem_zipIdx hxm)
     refine htypes.trans (AddsFacts.foldl _ _ ?_ _)
     intro s x _
     obtain ⟨c, i⟩ := x

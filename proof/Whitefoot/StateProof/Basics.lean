@@ -3660,6 +3660,11 @@ theorem coversUnder_foldl {α : Type} {a : ArrivalAt σ} {v : SValuation} (st0 :
 
 /-! ## A leg of a choice of targets -/
 
+/-- A guarded read of no value reads nothing. -/
+theorem guardRead_unread (t : State σ) (ts : List RefTarget) : t.guardRead ts none = (t, none) := by
+  unfold State.guardRead
+  cases ts <;> rfl
+
 /-- One leg of `State.mapAlternatives`. -/
 def alternativeStep (t : State σ) (ts : List RefTarget) (x ref : String) (ty : σ.Ty)
     (entryVers : String → Option String) (acc : State σ × ReadMap) (atEntry : Bool) : State σ × ReadMap :=

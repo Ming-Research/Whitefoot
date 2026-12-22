@@ -800,9 +800,6 @@ theorem mapLeg_none {st : State σ} {m : ReadMap} (h : NoRequest m) (x ref : Str
   dsimp only
   rw [ite_eq_left (by rw [h.empty x atEntry, Bool.true_or])]
 
-theorem guardRead_none (st : State σ) (ts : List RefTarget) : st.guardRead ts none = (st, none) := by
-  cases ts <;> rfl
-
 /-- A step that leaves the state as it is. -/
 structure Idle (st : State σ) (r : State σ × ReadMap) : Prop where
   state : r.1 = st
@@ -814,7 +811,7 @@ theorem mapSelections_idle {st : State σ} {m : ReadMap} (h : NoRequest m) (x re
   split
   · dsimp only
     rw [mapLeg_none h]
-    simp only [Option.isNone_none, Bool.and_self, Bool.or_true, ↓reduceIte, guardRead_none]
+    simp only [Option.isNone_none, Bool.and_self, Bool.or_true, ↓reduceIte, guardRead_unread]
     refine ⟨rfl, h.requests, fun y => ?_, fun y => ?_⟩
     · show (if (y == x) = true then none else m.deref y) = none
       split
@@ -835,7 +832,7 @@ theorem mapAlternatives_idle {st : State σ} {m : ReadMap} (h : NoRequest m) (x 
     · exact ⟨rfl, h⟩
     · dsimp only
       have hs : ∀ (ts : List RefTarget) (ty : σ.Ty) (b : Bool),
-          alternativeStep st x ref entryVers ts ty (st, m) b = (st, m) := by
+          alternativeStep st ts x ref ty entryVers (st, m) b = (st, m) := by
         intro ts ty b
         unfold alternativeStep
         dsimp only

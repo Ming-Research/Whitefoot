@@ -2382,10 +2382,6 @@ theorem guardRead_facts (t : State σ) (ts : List RefTarget) (src : Option Strin
   · rfl
   · exact addNode_facts _ _ _ _
 
-theorem guardRead_unread (t : State σ) (ts : List RefTarget) : t.guardRead ts none = (t, none) := by
-  unfold State.guardRead
-  cases ts <;> rfl
-
 theorem guardRead_none (t : State σ) (ts : List RefTarget) : (t.guardRead ts none).2 = none := by
   rw [guardRead_unread]
 
