@@ -984,15 +984,16 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
   else st
 
 /-- Whether a loop's header is formed for the state on entering the loop and
-its next-header inputs: the roots it writes are roots of the entering state
-or its counted binder's, the roots it summarizes are roots of the entering
-state, each summary's targets read its roots, versions and values,
-and its counted binder's endpoints are names in scope there; the binder's
-value and version are new to it, and no node of it has a name the header
-gives what it makes, each of which begins with the header's name; each
-next-header input gives each root of the entering state a version of the
-type it has there; and the loop's invariants read, in each next-header
-input, the roots they read on entering the loop. -/
+its next-header inputs: the roots it writes are roots of the entering state or
+its counted binder's, the roots it summarizes are roots of the entering state,
+each summary's targets read its roots, versions and values, and its counted
+binder's endpoints are names in scope there; the binder's root is no formal's
+referent root, whose observations the state protects and no name reads
+(`State.WellFormed`); the binder's value and version are new to it, and no node
+of it has a name the header gives what it makes, each of which begins with the
+header's name; each next-header input gives each root of the entering state a
+version of the type it has there; and the loop's invariants read, in each
+next-header input, the roots they read on entering the loop. -/
 def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
@@ -1005,6 +1006,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
   let batch := versions ++ h.indices ++ captures ++ h.summaries.map (fun p => h.summaryName p.1) ++
     h.counted.toList.flatMap (fun b => [b.value, b.ver])
   noRepeat batch && batch.all entering.fresh &&
+    h.counted.all (fun b => entering.known.all (·.1 != b.root)) &&
     entering.bindingsApart h.endpoints &&
     (baseBatchState entering h).bindingsApart names &&
     nexts.all (fun s => s.sameFormals entering && (nextBatchState s h).bindingsApart names &&
