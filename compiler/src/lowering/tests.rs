@@ -2565,16 +2565,16 @@ fn main() -> status: std::process::ExitStatus pure waits {
             .flat_map(|block| block.instructions())
             .filter_map(|instruction| match instruction {
                 IrInstruction::Define {
-                    operation: IrOperation::TableHeldEntries { read_record, .. },
+                    operation: IrOperation::TableHeldEntries { write, .. },
                     ..
-                } => Some(read_record.is_some()),
+                } => Some(*write),
                 _ => None,
             })
             .collect::<Vec<_>>();
         assert_eq!(
             entries,
-            [true],
-            "borrowed entries must use a read descriptor"
+            [false],
+            "borrowed entries must be selected to read"
         );
         let writer = function(program, "main");
         assert!(

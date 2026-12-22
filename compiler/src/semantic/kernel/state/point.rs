@@ -3,15 +3,15 @@
 
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
 use super::facts::ClauseRoots;
-use super::table::Subscripts;
+use super::targets::{Folded, Naming};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
-    IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId, IrRootId, IrRootKey,
+    IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId, IrRootId, IrRootKey,
     IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{BindingId, CheckedType};
+use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType};
 
 /// Where a read's steps begin.
 #[derive(Clone, Debug)]
@@ -30,57 +30,93 @@ pub(crate) enum ReadBase {
 impl State<'_> {
     #[cfg(test)]
     pub(crate) fn reference_path(&mut self, value: IrValueId) -> Result<Option<(IrRootId, Path)>, StateFailure> {
-        let Some(targets) = self.path_targets(value, &mut Vec::new())? else { return Ok(None) };
-        let [(root, raw)] = targets.as_slice() else { return Ok(None) };
-        let named = self.root_named(*root)?;
-        Ok(self.convert(named, raw, Subscripts::Classes, None)?.map(|path| (*root, path)))
+        match self.naming_of(value)? {
+            Some(naming) => self.single_path(&naming),
+            None => Ok(None),
+        }
     }
-    /// The value at a place at `point`, where it names one place; a place
-    /// through a reference that names several, or none known, has none. A
-    /// run reference's own `len`, `r^.len`, is a value of the reference
-    /// [REF-4], whichever places it names.
+
+    /// The value at a place at `point`; a place through a reference that
+    /// names one of several holds what the one it names holds, and a place
+    /// that is not known has none. A run reference's own `len`, `r^.len`, is
+    /// a value of the reference [REF-4], whichever places it names.
     pub(crate) fn place_value(&mut self, point: Point, place: IrPlaceId) -> Result<Option<ValueId>, StateFailure> {
         if let Some(measure) = self.referent_measure_read(point, place)? {
             return Ok(Some(measure));
         }
-        let Some((root, path)) = self.place_path(point, place, usize::MAX)? else {
-            return Ok(None);
-        };
-        self.value_at(point, root, &path)
+        match self.place_naming(place, point, usize::MAX)? {
+            Some(naming) => self.held(naming, point, &[]),
+            None => Ok(None),
+        }
+    }
+
+    /// The measure `measure` of the place's first `keep` steps, read as
+    /// [`Self::place_value`] reads the place.
+    pub(crate) fn place_measure(
+        &mut self,
+        point: Point,
+        place: IrPlaceId,
+        keep: usize,
+        measure: CheckedMeasure,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        match self.place_naming(place, point, keep)? {
+            Some(naming) => self.held(naming, point, &[Step::Measure(measure)]),
+            None => Ok(None),
+        }
+    }
+
+    /// The checked type of the value at the place's first `keep` steps.
+    pub(crate) fn place_type(&mut self, point: Point, place: IrPlaceId, keep: usize) -> Result<Option<CheckedType>, StateFailure> {
+        match self.place_naming(place, point, keep)? {
+            Some(naming) => self.naming_type(&naming),
+            None => Ok(None),
+        }
+    }
+
+    /// The checked type of the referent the reference argument at `position`
+    /// names.
+    pub(crate) fn argument_type(&mut self, call: &IrAnalysisCall, position: usize) -> Result<Option<CheckedType>, StateFailure> {
+        match self.argument_naming(call, position)? {
+            Some(naming) => self.naming_type(&naming),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether the place names one place at `point`, whichever way the
+    /// function reached it.
+    pub(crate) fn names_one_place(&mut self, point: Point, place: IrPlaceId) -> Result<bool, StateFailure> {
+        Ok(self.resolve_place(place, point)?.is_some_and(|targets| targets.len() == 1))
     }
 
     /// The one root a place names at `point` and the path below it of the
-    /// place's first `keep` steps; `None` where it names several or none.
+    /// place's first `keep` steps; `None` where [`Self::single_path`] gives
+    /// none.
+    #[cfg(test)]
     pub(crate) fn place_path(
         &mut self,
         point: Point,
         place: IrPlaceId,
         keep: usize,
     ) -> Result<Option<(IrRootId, Path)>, StateFailure> {
-        let Some(targets) = self.resolve_place(place, point)? else {
+        match self.place_naming(place, point, keep)? {
+            Some(naming) => self.single_path(&naming),
+            None => Ok(None),
+        }
+    }
+
+    /// The one place `naming` names, as a root and a path below it; `None`
+    /// where it names several or none known, or where a loop changes which
+    /// one it is.
+    #[cfg(test)]
+    pub(super) fn single_path(&mut self, naming: &Naming) -> Result<Option<(IrRootId, Path)>, StateFailure> {
+        let Some(target) = self.single_target(naming)? else {
             return Ok(None);
         };
-        let [(root, raw)] = targets.as_slice() else {
-            return Ok(None);
-        };
-        let steps = self
-            .form
-            .analysis
-            .places
-            .get(place.index())
-            .map_or(0, |place| place.steps.len());
-        // A place through a reference resolves its first step, the referent,
-        // to the path the reference names, so the steps after it end the raw
-        // path.
-        let dropped = steps.saturating_sub(keep);
-        let Some(cut) = raw.len().checked_sub(dropped) else {
-            return Ok(None);
-        };
-        let root = *root;
-        let start = self.root_named(root)?;
-        Ok(self
-            .convert(start, &raw[..cut], Subscripts::Classes, None)?
-            .map(|path| (root, path)))
+        let path = self.target_path(&target)?;
+        let carried = |value: ValueId| matches!(self.values.node(value), Node::Target { .. });
+        Ok(path
+            .filter(|path| !path.iter().flat_map(Step::values).any(carried))
+            .map(|path| (target.0, path)))
     }
 
     /// The checked type the value at `path` below `root` has.
@@ -88,7 +124,7 @@ impl State<'_> {
         let Some(named) = self.root_named(root)? else {
             return Ok(None);
         };
-        Ok(self.types.walk(named, path, |key| self.values.ty(key))?.ty())
+        Ok(self.types.walk(named, path, |value| self.values.named(value))?.ty())
     }
 
     /// The roots a place may name at `point`, through the references it
@@ -98,6 +134,22 @@ impl State<'_> {
         Ok(self
             .resolve_place(place, point)?
             .map(|targets| targets.into_iter().map(|(root, _)| root).collect()))
+    }
+
+    /// Every place a place may name at `point`, as a root and a path below it.
+    #[cfg(test)]
+    pub(crate) fn place_paths(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<(IrRootId, Path)>>, StateFailure> {
+        let Some(targets) = self.resolve_place(place, point)? else {
+            return Ok(None);
+        };
+        let mut paths = Vec::with_capacity(targets.len());
+        for target in targets {
+            match self.target_path(&target)? {
+                Some(path) => paths.push((target.0, path)),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(paths))
     }
 
     /// The value `root` holds at `path` at `point`, where it holds one.
@@ -178,14 +230,84 @@ impl State<'_> {
         if let Some(measure) = self.held_reference_measure(point, binding, parameter, read)? {
             return Ok(Some(measure));
         }
-        let Some(base) = self.binding_base(point, binding, parameter, read)? else {
-            return Ok(None);
-        };
-        let steps = match (&base, read.steps.first()) {
-            (_, Some(ReadStep::Referent)) => &read.steps[1..],
+        let steps = match read.steps.first() {
+            Some(ReadStep::Referent) => &read.steps[1..],
             _ => read.steps.as_slice(),
         };
-        self.read_from(base, steps, subscripts)
+        // A read through a reference variable that is not at entry begins at
+        // the place its reference names: the reference a parameter held at
+        // entry for a postcondition's read at the exit [MSR-3], and the one
+        // the variable holds at `point` for any other read. Every other read
+        // begins at the binding's own storage.
+        let entry = read.version == Version::Entry;
+        if let (Some(holder), Some(ReadStep::Referent), false) =
+            (self.root_of(IrRootKey::Holder(binding)), read.steps.first(), entry)
+        {
+            let content = if parameter && read.version == Version::Exit {
+                self.entry_content(holder)
+            } else {
+                self.content_at(holder, point)
+            };
+            let Some(content) = content else {
+                return Ok(None);
+            };
+            let naming = self.naming_by(content)?;
+            return self.read_through(naming, point, steps, subscripts);
+        }
+        match self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))) {
+            Some(root) => self.read_from(
+                ReadBase::Root {
+                    root,
+                    path: Vec::new(),
+                    entry,
+                    at: point,
+                },
+                steps,
+                subscripts,
+            ),
+            None => Ok(None),
+        }
+    }
+
+    /// The value a read's `steps` select below the place `naming` names, its
+    /// root as it stands at `at`.
+    fn read_through(
+        &mut self,
+        naming: Naming,
+        at: Point,
+        steps: &[ReadStep],
+        subscripts: &[ValueId],
+    ) -> Result<Option<ValueId>, StateFailure> {
+        self.fold(vec![naming], Folded::Read, &mut |state, targets| {
+            let [target] = targets else {
+                return Ok(None);
+            };
+            let Some(path) = state.target_path(target)? else {
+                return Ok(None);
+            };
+            let base = ReadBase::Root {
+                root: target.0,
+                path,
+                entry: false,
+                at,
+            };
+            state.read_from(base, steps, subscripts)
+        })
+    }
+
+    /// The value a read's `steps` select below the referent of the reference
+    /// argument at `position`, its root as it stands at `at`.
+    pub(crate) fn read_argument(
+        &mut self,
+        (call, position): (&IrAnalysisCall, usize),
+        at: Point,
+        steps: &[ReadStep],
+        subscripts: &[ValueId],
+    ) -> Result<Option<ValueId>, StateFailure> {
+        match self.argument_naming(call, position)? {
+            Some(naming) => self.read_through(naming, at, steps, subscripts),
+            None => Ok(None),
+        }
     }
 
     /// A read `r^.len` of the run reference a reference variable holds: the
@@ -220,58 +342,6 @@ impl State<'_> {
         }
     }
 
-    /// Where a read of `binding` begins: for a read through a reference
-    /// variable that is not at entry, the place its reference names, the
-    /// reference a parameter held at entry for a postcondition's read at the
-    /// exit [MSR-3] and the one it holds at `point` for any other read, and
-    /// otherwise the binding's own storage.
-    fn binding_base(
-        &mut self,
-        point: Point,
-        binding: BindingId,
-        parameter: bool,
-        read: &Read,
-    ) -> Result<Option<ReadBase>, StateFailure> {
-        let holder = self.root_of(IrRootKey::Holder(binding));
-        let storage = self.root_of(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)));
-        let entry = read.version == Version::Entry;
-        if let (Some(holder), Some(ReadStep::Referent)) = (holder, read.steps.first())
-            && !entry
-        {
-            let content = if parameter && read.version == Version::Exit {
-                self.entry_content(holder)
-            } else {
-                self.content_at(holder, point)
-            };
-            let Some(content) = content else {
-                return Ok(None);
-            };
-            let Some(targets) = self.holder_targets(content, &mut Vec::new())? else {
-                return Ok(None);
-            };
-            let [(root, raw)] = targets.as_slice() else {
-                return Ok(None);
-            };
-            let root = *root;
-            let start = self.root_named(root)?;
-            let Some(path) = self.convert(start, raw, Subscripts::Classes, None)? else {
-                return Ok(None);
-            };
-            return Ok(Some(ReadBase::Root {
-                root,
-                path,
-                entry,
-                at: point,
-            }));
-        }
-        Ok(storage.map(|root| ReadBase::Root {
-            root,
-            path: Vec::new(),
-            entry,
-            at: point,
-        }))
-    }
-
     /// The value a read's `steps` select below `base`, `subscripts` holding
     /// the value of each of its subscripts in order; `None` where a step
     /// names no value here. A step that names no part of what it is applied
@@ -293,7 +363,7 @@ impl State<'_> {
                 let Some(named) = self.root_named(*root)? else {
                     return Ok(None);
                 };
-                (self.types.walk(named, path, |key| self.values.ty(key))?, path.clone())
+                (self.types.walk(named, path, |value| self.values.named(value))?, path.clone())
             }
         };
         let below = path.len();
@@ -319,7 +389,7 @@ impl State<'_> {
                 }
                 ReadStep::Referent | ReadStep::Pages | ReadStep::WholeSelection => return Ok(None),
             };
-            at = self.types.step(at, &step, |key| self.values.ty(key))?;
+            at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);
         }
         match base {
