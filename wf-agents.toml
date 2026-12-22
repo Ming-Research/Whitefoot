@@ -96,8 +96,10 @@ test_stop_input = ""
 budget_input = "budget_seconds"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
-# (`tests_job_minutes` in fast.yml), including the build.
-too_long = "25m"
+# (`tests_job_minutes` in fast.yml), including the build; the job `proof` may
+# run for 90, and its build is stopped before that
+# (.github/proof-check.sh).
+too_long = "95m"
 
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
@@ -129,8 +131,8 @@ runners = ["github"]
 # each test's seconds.
 test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
-# longest job, on Windows or under a sanitizer, may take 30 minutes.
-too_long = "1h"
+# longest job, the Lean model's in proof.yml, may take 90 minutes.
+too_long = "100m"
 # After a lot's check passes, the engine publishes a check run named
 # `wf-agents check` on the lot's last commit. On a push to main, Gate, I/O hosts
 # and sanitizers reuse the results when `.github/lot-check.py` verifies the
