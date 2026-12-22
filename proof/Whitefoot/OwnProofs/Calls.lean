@@ -32,7 +32,8 @@ through the open statement `UpdateReturnAgrees`.
 Part 4 shares the argument and resume-edge corrections (#931) between
 the waiting and call aliasing proofs. The call checks and lemmas in
 `Waiting.lean` (#1082) support the stack order (#1146) used by
-`SuspendedFramesAgree` (#1144) and `CreateKeepsSuspended` (#1145).
+`SuspendedFramesAgree` (#1144) and by `createKeepsSuspended` (#1145), which
+`WaitingCreate.lean` proves of every program.
 `CallAliasing` in `Aliasing.lean` (#1147) uses what one call selects for
 its callee in `CallCover.lean` (#1148).
 `research/investigations/spec-redesign/LEAN-L4.md`, "Block F's parts", gives

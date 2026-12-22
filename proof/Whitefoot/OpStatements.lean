@@ -51,15 +51,15 @@ def ResultsInResultType : Prop :=
 def FactCtx.Admits (c : FactCtx) (vs : List Owned) : Prop :=
   ∀ (i : Nat) (b : Nat) (s : Bool) (z : Int), vs[i]? = some (.int b s z) → (c.itv i).mem z = true
 
-/-- Each Result fact a row publishes holds of the application it publishes
-it for, at operand values in the step's intervals where the Domain holds
+/-- Each Result fact a row publishes at a step (`ScalarRow.stepFacts`) holds of
+the application it publishes it for, at operand values in the step's intervals where the Domain holds
 [OP-17]. -/
 def ResultFactsSound : Prop :=
   ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
     (lay : Layouts) (c : FactCtx) (vs : List Owned) (v : Owned),
     o.select? inv [] targs tys = some (row, rt) → c.tys = tys → c.targs = targs → c.Admits vs →
       OperandsTyped inv tys vs → row.eval n o targs vs = some v →
-        ∀ f ∈ row.facts o c, f.Holds inv [] n lay (appEnv tys vs rt v)
+        ∀ f ∈ row.stepFacts o c, f.Holds inv [] n lay (appEnv tys vs rt v)
 
 /-- Whether a list of integers takes each operand's value from that operand's
 parts. -/

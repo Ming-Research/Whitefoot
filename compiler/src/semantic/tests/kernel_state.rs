@@ -15,15 +15,16 @@ use crate::ir::{
     IrRootId, IrRootKey, IrStep, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    DomainSide, Exact, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
+    DomainSide, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
 use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, SidedOverlap, compare, compare_sides};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
-use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
@@ -644,8 +645,8 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
             .find_map(|fact| match fact {
                 Fact::Selection {
                     value,
-                    selected: Selected::Tag(0),
-                } => Some(*value),
+                    selected: Selected::Tag(tag),
+                } if *tag == truth_tag(false) => Some(*value),
                 _ => None,
             })
             .expect("the body continues where step != limit");
@@ -658,8 +659,7 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
         // entered, and so at its header.
         let limit = parameter_value(kept, state, "limit");
         let bounded = Fact::Relation(
-            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Exact::from(100_i128)))
-                .expect("a relation"),
+            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Num::from(100_i128)))
         );
         state.add(
             Point {
@@ -1513,7 +1513,7 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
                 on_c.as_slice(),
                 [Fact::Guarded { excluded, fact, .. }]
                     if excluded.len() == 1
-                        && **fact == Fact::Selection { value: c, selected: Selected::Tag(1) }
+                        && **fact == Fact::Selection { value: c, selected: Selected::Tag(truth_tag(true)) }
             ),
             "the two arms that test c leave one fact, guarded by the third: {facts:?}"
         );
