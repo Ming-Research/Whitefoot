@@ -2777,7 +2777,7 @@ private def sharedFileScope (entries : Bool) : NameScope :=
 
 #guard
   let sc := sharedFileScope false
-  declCount sc.p == 6 &&
+  (sc.p.records.map (·.2.decls.length)).sum == 6 &&
     (match Kernel.L3.FullArguments.read sc none default [tyN "A"] with
     | some [.unit] => true
     | _ => false)
@@ -2806,9 +2806,78 @@ private def sharedFileScope (entries : Bool) : NameScope :=
   | _ => false
 #guard
   let sc := sharedFileScope true
-  declCount sc.p == 6 && (Kernel.L3.FullArguments.read sc none default [tyN "A"]).isSome &&
+  (sc.p.records.map (·.2.decls.length)).sum == 6 && (Kernel.L3.FullArguments.read sc none default [tyN "A"]).isSome &&
     ((expandArgsAt 8 sc none default [tyN "A"]).run' []).1.isSome
 #guard (expandArgs (sharedFileScope true) none default [tyN "A"]).1.isSome
+
+-- Named consts follow the same shared file. In the bundle a leads to b,
+-- c and the bundle's own x, which reads the standard module's a through
+-- an alias. There the chain ends at the file's x. Five stored declarations
+-- give eight distinct steps, so CONST-2's value needs a depth that counts
+-- each module a file belongs to.
+private def sharedConstChain (closed : Bool) : NameScope × DeclView :=
+  let file : FileId := (["lib"], "module.wfm")
+  let const := fun (name : String) (v : List CVTok) (a : Nat) =>
+    ({ kind := .constDecl, name, constTy := tyP "u64", cvalue := v, site := ⟨file, a, a + 9⟩ } : DeclView)
+  -- The alias binds a const of another module only if it is public [MOD-4].
+  let first := { const "a" [.ident "b"] 0 with isPublic := true }
+  let last := const "x" (if closed then [.num 7 ""] else [.ident "a"]) 30
+  let ds := [first, const "b" [.ident "c"] 10, const "c" [.ident "x"] 20, last]
+  let bridge : DeclView :=
+    { kind := .constDecl, name := "x", constTy := tyP "u64", cvalue := [.ident "y"], site := ⟨rootMain, 10, 19⟩ }
+  let alias : AliasView := { name := "y", upper := false, path := stdP ["a"], site := ⟨rootMain, 0, 9⟩ }
+  let p : Program :=
+    { host := { files := [file] }, stdRoot := ["lib"],
+      main := .bundle [rootMain, file], graphs := [(["lib"], { rows := [row [] []] })],
+      records := [(rootMain, { items := [.aliasItem alias, .decl bridge] }),
+                  (file, { items := ds.map ItemView.decl })] }
+  (NameScope.of fixtureParams l3Fixture p rootMod file first, first)
+
+#guard
+  let (sc, first) := sharedConstChain true
+  (sc.p.records.map (·.2.decls.length)).sum == 5 &&
+    namedConstInt sc (.decl rootMod "a") first == some 7
+
+-- A chain that returns to its start has no value at any depth.
+#guard
+  let (sc, first) := sharedConstChain false
+  namedConstInt sc (.decl rootMod "a") first == none &&
+    namedConstValue sc 100 (.decl rootMod "a") first == none
+
+-- A const position is followed through bindings by its place. B = I<C>
+-- passes each of its places to the same place of C. C = J<5, B> has 5
+-- first and passes each later place to B one place lower. From B's last
+-- place the chain alternates between B and C and reaches the 5 after twice
+-- the width of I. The width only lengthens the headers, so the program's
+-- key count is the same at every width; take the width equal to it. A
+-- chain reads each binding once, so the cycle has no value at either fuel.
+-- Without C's reference to B the chain ends at C at both fuels.
+private def bindingPair (cyclic : Bool) (width : Nat) : NameScope :=
+  let consts := fun (pre : String) (n : Nat) =>
+    (List.range n).map fun i => ({ kind := "const", name := s!"{pre}{i}", ty := tyP "u64" } : Generic)
+  let five : TyW := [.const { left := .num 5 }]
+  let seven : TyW := [.const { left := .num 7 }]
+  let i := ifaceView "I" [] (cat 0 9) (consts "a" width)
+  let j := ifaceView "J" [] (cat 10 19) (consts "b" (width + 1))
+  let b := bindingView "B" "I" [tyN "C"] [] (cat 20 29)
+  let c := bindingView "C" "J" (five :: if cyclic then [tyN "B"] else List.replicate width seven) [] (cat 30 39)
+  let p := constructed [.decl i, .decl j, .decl b, .decl c]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
+
+#guard
+  let n := Kernel.L3.FullArguments.bound (bindingPair true 0).p
+  let sc := bindingPair true n
+  Kernel.L3.FullArguments.bound sc.p == n && (bindingConst n sc (n - 1)).isNone &&
+    (bindingConst (2 * n + 2) sc (n - 1)).isNone
+
+#guard
+  let n := Kernel.L3.FullArguments.bound (bindingPair false 0).p
+  let sc := bindingPair false n
+  let read := fun fuel j => (bindingConst fuel sc j).map fun x => (x.1.d.name, x.2.2)
+  let five : ConstW := { left := .num 5 }
+  let seven : ConstW := { left := .num 7 }
+  2 ≤ n && read n (n - 1) == some ("C", seven) && read (2 * n + 2) (n - 1) == some ("C", seven) &&
+    read n 0 == some ("C", five) && read (2 * n + 2) 0 == some ("C", five)
 
 -- The other consumers of the same binding paths need all eight visits too.
 -- Interface lookup checks A's complete application before selecting a member.

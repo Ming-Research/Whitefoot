@@ -25,6 +25,7 @@ pub(crate) mod loops;
 mod point;
 #[cfg(test)]
 pub(crate) mod recording;
+mod references;
 pub(crate) mod rows;
 mod table;
 pub(crate) mod types;
@@ -109,6 +110,10 @@ pub(crate) struct State<'f> {
     /// The binder content of a counted loop no backedge returns to, which
     /// this state names as one iteration's value [`State::free_binder`].
     freed_binder: Option<IrValueId>,
+    /// The names of the two iterations of the counted loop last asked for
+    /// its iterations [`State::counted_loop`], which a certificate's
+    /// `Iteration` roots read.
+    iteration_names: Option<[ValueId; 2]>,
 }
 
 impl<'f> State<'f> {
@@ -139,6 +144,7 @@ impl<'f> State<'f> {
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
             freed_binder: None,
+            iteration_names: None,
         };
         let modes = &callees
             .get(function.0 as usize)

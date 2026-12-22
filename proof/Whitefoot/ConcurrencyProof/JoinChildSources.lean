@@ -1,12 +1,14 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+import Whitefoot.ConcurrencyProof.JoinChildWalk
 
-/-! # Where a child's accesses lie over its isolated run (#1595)
+/-! # Where a child's accesses lie over its isolated run (#1595, #1644)
 
 The shared statement is `MemberChildSources` in `ConcurrencyLemmas.lean`, a
-premise of `memberJoinInputs_of` in `JoinInputs.lean`. It is still open. This
-file proves these of its fields:
+premise of `memberJoinInputs_of` in `JoinInputs.lean` and of
+`memberJoinOrder_of` in `JoinOrder.lean`. This file proves it
+(`memberChildSources`), field by field:
 
 * `newKey`, `starts`: an entry's strand of the launch is new at it, so the
   member `MemberPosition` names is the launch's own (`MemberSite.Starts`),
@@ -24,13 +26,19 @@ file proves these of its fields:
   `JoinLaunchInputs.childCovered`);
 * `siblings`: the cover gives each access either storage the child owns,
   which no other entry of the launch owns, or storage no member of the same
-  site owns (`ChildSources.siblings`).
-
-Not proved here: `own`, `held`, `kept` and `cells`. Each needs facts about the rows the
-run executed, where it stood in its holding and its redirects, and the
-locality of the references it held, which no invariant of #1119 or #1120 gives
-of a run alone (`Lineage.State` and `Lineage.Preserves` are stated of actual
-runs, and `PlaceSource.Inv` keeps no reaches).
+  site owns (`ChildSources.siblings`);
+* `own`, `held`, `kept`, `cells`: the walk of `JoinChildWalk.lean` (`walkOf`)
+  puts each access of the run that is no object's cleanup at a place the
+  child's redirects give, with any object state in the starter's holding, or
+  at the root of an object the child's subtree created after the launch. The
+  child's redirects send each cell to one of its copies ahead of the
+  starter's redirects (`Launch.childRecord`), so such a place is a copy, which
+  the child owns, or a place the starter's redirects give, and it lies under
+  no cell. `cells` is stated of accesses outside the child's own storage, all
+  its one reader `JoinSiblingsApart.pairApart` uses: the walk does not exclude
+  a creation write of an object's root under a cell that names the state of
+  an object the launch does not have. An object the starter's holding names stays alive over the run,
+  so no cleanup releases its state.
 -/
 
 namespace Kernel
@@ -209,5 +217,155 @@ theorem siblings (ctx : JoinOrderInputs c env J V den T m y k st b ids n start a
     exact apart z' key' (members ctx hz position _ mem')
       (ko.trans launch.1.symm) (ks.trans (by rw [launch.2.1, launch.1])) own'
 
+/-- The walk of the child's run, with the child's record at the launch: its
+reach holds what the starter's holds, its redirects put the site's cells to
+its copies ahead of the starter's, and they send nothing to a place outside
+copies. -/
+theorem walkOf (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∃ ch : Strand P, ch.reach.holding = b.starter.reach.holding ∧
+      (∃ A : List (Place × Place), ch.reach.redirect = A ++ b.starter.reach.redirect ∧
+        (∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i) ∧
+        ∀ cl ∈ b.cells, ∃ i, (cl.cell, copyPlace (z, 0) i) ∈ A) ∧
+      Ordinary.CopyNames ch.reach ∧
+      ChildWalk.Walk z ch.reach b.start b.start.trace.size u := by
+  have live : m.ended = none := ctx.ready.live
+  have launch := starts ctx hz position
+  obtain ⟨_, proved, _, _⟩ := Launch.fromBirth ctx.facts position.birth live position.alone
+  have hr : ∀ x, IsContext (ChildLocal.below z m) x → IsContext m x :=
+    fun x h => (ChildLocal.isContext_below.mp h).1
+  have nz : ∀ x, IsContext (ChildLocal.below z m) x → ¬ z <+: x :=
+    fun x h => (ChildLocal.isContext_below.mp h).2
+  obtain ⟨before, s, reached, step, suffix, _, _, _⟩ := position.birth
+  have pre : Reaches c env (Machine.start c) b.start :=
+    reached.tail (show stepAt c env before (.strand s) = some b.start from step)
+  obtain ⟨st0, c0⟩ := ChildLocal.launchState ctx.facts live (ChildLocal.below z m) hr pre suffix
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hz
+  have jlt : j < b.entries.length := by
+    rw [← ctx.launched.size]
+    exact (List.getElem?_eq_some_iff.mp hj).1
+  have he : b.entries[j]? = some b.entries[j] := List.getElem?_eq_getElem jlt
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, info⟩ := ctx.launched.stack
+  obtain ⟨_, _, _, _, _, _, _, _, ⟨ch, hch, _⟩, _⟩ :=
+    info j z b.entries[j].1 b.entries[j].2 hj he
+  obtain ⟨chMode, chPending, chMember, chDone, chHolding, chWithin, A, chRedirect, copies, keys⟩ :=
+    Launch.childRecord ctx.ready.wait ctx.paused hz hch
+  have chMem : ch ∈ b.start.strands := List.mem_of_find?_eq_some hch
+  have inv0 : ChildLocal.Inv (ChildLocal.below z m) z b.start b.start := by
+    refine ⟨st0, fun x hx => Or.inl hx, ?_, ⟨[], by simp, by simp⟩⟩
+    intro x hx hid
+    have same : x = ch := st0.index.unique hx chMem (hid.trans (Ordinary.idOf hch).symm)
+    rw [same]
+    exact chMode
+  have states : ∀ x, StepsAlone c env.solo z (fun _ => True) b.start x →
+      Ordinary.State (ChildLocal.below z m) x :=
+    fun x path => (ChildLocal.walk ctx.facts position.birth proved ⟨nz, c0⟩ (StepsAlone.refl _)
+      path (ReplaySides.soloFacts ctx.facts position.birth live path).live inv0).state
+  have holding : ch.reach.holding = b.starter.reach.holding := by
+    simp [Strand.reach, chHolding, chWithin]
+  have redirect : ch.reach.redirect = A ++ b.starter.reach.redirect := by
+    simp [Strand.reach, chHolding, chRedirect]
+  have names : Ordinary.CopyNames ch.reach := fun e mem => ((st0.strands ch chMem).copies e mem).2
+  have walk := ChildWalk.runWalk (r := ch.reach) ctx.facts ctx.ready.wait.launch launch live states
+    (fun t found => by
+      rw [hch] at found
+      cases found
+      exact ⟨rfl, chMember, chPending⟩)
+    (ChildWalk.liveAt st0 chMem chDone) position.alone
+  exact ⟨ch, holding, ⟨A, redirect, copies, keys⟩, names, walk⟩
+
+/-- `ChildSources.own`: an access at a place the child's redirects give is
+to one of its copies or to a place the starter's redirects give; a creation
+writes the root of an object of the child's subtree. -/
+theorem own (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+      OwnRoot z a.place.root ∨ ∃ p, a.place = b.starter.reached p := by
+  rintro a ⟨i, e, hi, he, ha, rel⟩ _
+  obtain ⟨ch, _, ⟨A, redirect, copies, _⟩, _, walk⟩ := walkOf ctx hz position
+  rcases ChildWalk.access walk hi he ha rel with ⟨⟨q, place⟩, _⟩ | ⟨kind, o, place, mine, _⟩
+  · rw [place, redirect]
+    exact ChildWalk.ownOf copies q
+  · left
+    rw [place]
+    exact ChildWalk.ownCreated kind mine
+
+/-- `ChildSources.held`: the reach the run accesses object state under holds
+what the starter's holds; a creation's state is of an object of the child's
+subtree that the launch does not have. -/
+theorem held (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ a, ChildAccess b u a → ∀ o, a.place.root = .state o →
+      o ∈ b.starter.reach.holding ∨ (z <+: o.1 ∧ b.start.obj? o = none) := by
+  rintro a ⟨i, e, hi, he, ha, rel⟩ o root
+  obtain ⟨ch, holding, _, _, walk⟩ := walkOf ctx hz position
+  rcases ChildWalk.access walk hi he ha rel with ⟨_, inHolding⟩ | ⟨kind, o', place, mine, absent⟩
+  · left
+    rw [← holding]
+    exact inHolding o root
+  · right
+    rw [place] at root
+    have same : o' = o := ChildEvents.root_obj_eq (r := kind.root o') (ChildWalk.kind_root kind o') (.inl root)
+    subst same
+    exact ⟨mine, absent⟩
+
+/-- `ChildSources.kept`: an object the starter's holding names stays alive
+over the run, so no cleanup releases its state; an object a cleanup releases
+that the launch does not have was created in the child's subtree. -/
+theorem kept (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
+      e.kind = .access a → u.objectReleaseAt i = true → ∀ o, a.place.root = .state o →
+        o ∉ b.starter.reach.holding ∧ (b.start.obj? o = none → z <+: o.1) := by
+  intro i e a _ he ha rel o root
+  obtain ⟨ch, holding, _, _, walk⟩ := walkOf ctx hz position
+  refine ⟨fun inHolding => ?_, fun absent => ?_⟩
+  · have alive := walk.live o (by rw [holding]; exact inHolding)
+    have no := Ordinary.notCleanup he ha (by rw [root]; trivial)
+      (fun o' h => by
+        rw [root] at h
+        cases h
+        exact alive)
+    rw [rel] at no
+    cases no
+  · rcases ChildWalk.bornInside (reachesStart ctx.ready.wait.launch) position.alone
+        (ChildWalk.released_present he ha root rel) with old | mine
+    · exact absurd absent old
+    · exact mine
+
+/-- `ChildSources.cells`: the child's redirects send every place under a
+cell to the cell's copy, and no redirect sends a place under a cell, whose
+name is outside the copies. -/
+theorem cells (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root → ¬ OwnRoot z a.place.root →
+      ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true := by
+  rintro a ⟨i, e, hi, he, ha, rel⟩ _ notOwn cl hcl
+  obtain ⟨ch, _, ⟨A, redirect, _, keys⟩, names, walk⟩ := walkOf ctx hz position
+  rcases ChildWalk.access walk hi he ha rel with ⟨⟨q, place⟩, _⟩ | ⟨kind, o, place, mine, _⟩
+  · obtain ⟨j, key⟩ := keys cl hcl
+    have mem : (cl.cell, copyPlace (z, 0) j) ∈ ch.reach.redirect := by
+      rw [redirect]
+      exact List.mem_append_left _ key
+    rw [place]
+    exact Ordinary.redirectedAway mem
+      (Ordinary.originalCell ctx.facts ctx.ready.wait.launch cl hcl) names
+  · exact (notOwn (by rw [place]; exact ChildWalk.ownCreated kind mine)).elim
+
 end ChildRun
+
+/-- #1595, #1644. Where a child's accesses lie over its whole isolated run
+from the actual launch. -/
+theorem memberChildSources : MemberChildSources := by
+  intro C P Q _ c env J V den T m y k st b ids n start after next t ctx z hz child key u position
+  exact ⟨ChildRun.members ctx hz position, ChildRun.own ctx hz position,
+    ChildRun.held ctx hz position, ChildRun.kept ctx hz position,
+    ChildRun.targets ctx hz position, ChildRun.siblings ctx hz position,
+    ChildRun.origin ctx hz position, ChildRun.cells ctx hz position⟩
+
 end Kernel

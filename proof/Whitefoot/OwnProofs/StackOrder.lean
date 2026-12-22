@@ -1692,6 +1692,13 @@ theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
 
+/-- The places a frame saves for its return lie strictly below its
+activation: they are reachable from it and no binding of it. -/
+theorem destsBelow {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, ∀ d ∈ g.dests,
+      ExitFacts.accessible g.act d.root ∧ ∀ x, d.root ≠ .binding g.act x :=
+  fun g hg d hd => ((reached h).2 st mem).frames.dests g hg d hd
+
 private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) := by
@@ -1753,7 +1760,7 @@ def ArgumentsOutside (a : ActId) (args : List (String × Held)) : Prop :=
 
 def Passed (cnt : StrandId → Counts) (origin : StrandId) : Control P → Prop
   | .call _ args _ _ => ArgumentsOutside (origin, (cnt origin).acts) args
-  | .start _ args _ _ _ => ∀ a, ArgumentsOutside a args
+  | .start _ args _ _ _ => ∀ z ∈ args, z.2.targets = none
   | _ => True
 
 theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
@@ -1773,10 +1780,7 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   case call =>
     intro z hz ts ht
     exact ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz)).outside orig.symm lt
-  case start =>
-    intro a z hz ts ht
-    rw [pushed z hz] at ht
-    cases ht
+  case start => exact fun z hz => pushed z hz
 
 /-- A call allocates the current count of its origin, above all frames
 that already have this origin, including frames on other strands. -/

@@ -39,34 +39,6 @@ theorem live_empty (hr : Reaches secondCaseLowered env start m) (he : m.ended = 
 theorem live_node (hr : Reaches secondCaseLowered env start m) (he : m.ended = none) :
     node m = true := walk_reaches walked (live_empty hr he)
 
-/-- No host production can occur. A host termination cannot precede a
-running frame. The other steps form an execution under the original inputs. -/
-theorem has_prefix (hr : Reaches secondCaseLowered env start m) (he : m.ended = none) :
-    ∃ prior, Execution secondCaseLowered env (m :: prior) := by
-  have key : ∀ {x y : M}, Reaches secondCaseLowered env x y →
-      Reaches secondCaseLowered env start x → (∃ l, Execution secondCaseLowered env (x :: l)) →
-      y.ended = none → ∃ l, Execution secondCaseLowered env (y :: l) := by
-    intro x y h
-    induction h with
-    | refl x => exact fun _ ex _ => ex
-    | step x z y src hs rest ih =>
-      intro hx ex hy
-      cases src with
-      | strand id =>
-        obtain ⟨l, hl⟩ := ex
-        exact ih (hx.tail (s := .strand id) hs) ⟨x :: l, ⟨id, hs⟩, hl⟩ hy
-      | host id =>
-        have hx' := ended_of_produce hs
-        have hfree := free x (live_node hx hx')
-        simp only [stepAt] at hs
-        rw [produceStep_none (readsEnv_free hfree id) hx'] at hs
-        split at hs <;> cases hs
-      | terminate =>
-        have eq : y = z := reaches_from_ended rest (terminate_from hs).ended
-        subst y
-        exact False.elim ((terminate_from hs).not_live hy)
-  exact key hr (.refl _) ⟨[], rfl⟩ he
-
 /-- The conjunction in a snapshot can never recover after a failed
 check. Follow any successor to a leaf, where the walk requires it. -/
 private theorem walk_good {n : Nat} {k : Snapshot}
@@ -86,24 +58,26 @@ private theorem walk_good {n : Nat} {k : Snapshot}
       exact (Bool.and_eq_true_iff.mp good).1
 
 private theorem snapshot_at {ms : List M} (ex : Execution secondCaseLowered env ms) :
-    ∀ (i : Nat) (x : M), (fromStart ms)[i]? = some x →
+    ∀ (i : Nat) (x : M), (fromStart ms)[i]? = some x → x.ended = none →
     ∃ (n : Nat) (k : Snapshot), walk secondCaseLowered inputs node advance leaf n k x = true ∧
       k.current = x ∧ (arrivalRecords reading.joinOf reading.preds (fromStart ms))[i]? = some k.records ∧
       (k.ok = true → runningAll x (checkFrame x k.records k.wits) = true)
-  | 0, x, hx => by
+  | 0, x, hx, _ => by
     rw [(execution_steps ex).1] at hx
     cases hx
     refine ⟨128, initial, walked, rfl, arrivalRecords_zero (execution_steps ex).1, ?_⟩
     intro h
     simpa only [initial, visit, Bool.true_and] using h
-  | i + 1, y, hy => by
+  | i + 1, y, hy, hend => by
     obtain ⟨x, hx⟩ := prev_some hy
-    obtain ⟨id, hs⟩ := (execution_steps ex).2 i x y hx hy
-    obtain ⟨n, k, hw, hc, hr, _⟩ := snapshot_at ex i x hx
+    obtain ⟨src, hsrc⟩ := (execution_steps ex).2 i x y hx hy
+    have hlive := running_of_stepAt hsrc
+    obtain ⟨n, k, hw, hc, hr, _⟩ := snapshot_at ex i x hx hlive
     cases n with
     | zero => rw [walk_zero] at hw; cases hw
     | succ n =>
       have hfree := free x (walk_reaches hw (.refl _))
+      obtain ⟨id, hs⟩ := stepAt_strand_of hsrc hend fun t => produceStep_none (readsEnv_free hfree t) hlive
       have hs' := stepBy_empty (readsEnv_free hfree id) (stepBy_open hs)
       refine ⟨n, advance k y, walk_step (s := .strand id) hw hs', rfl, ?_,
         fun h => (Bool.and_eq_true_iff.mp h).2⟩
@@ -114,7 +88,7 @@ theorem arrival {prior : List M} (run : RunningFrame secondCaseLowered env m s s
     (ex : Execution secondCaseLowered env (m :: prior)) :
     ∃ st a, reading.aligned some secondCaseStateAt m s f prior = some (f.point.1, f.point.2, st, a) ∧
       Covers secondCaseStateSetting st a ∧ checkQuestions m f st a = true := by
-  obtain ⟨_, k, hw, _, records, ok⟩ := snapshot_at ex prior.length m (fromStart_last m prior)
+  obtain ⟨_, k, hw, _, records, ok⟩ := snapshot_at ex prior.length m (fromStart_last m prior) run.2.1
   have h := runningAll_at (ok (walk_good hw)) run
   have hf : m.strands.find? (·.id == s) = some strand := run.2.2.1
   have hid : strand.id = s := by simpa using List.find?_some hf
@@ -130,7 +104,7 @@ theorem arrival {prior : List M} (run : RunningFrame secondCaseLowered env m s s
 theorem covered (env : Env) :
     RunningCovered reading secondCaseLowered env some secondCaseStateAt := by
   intro m s strand f run
-  refine ⟨has_prefix run.1 run.2.1, ?_⟩
+  refine ⟨execution_of_reaches run.1, ?_⟩
   intro prior ex
   obtain ⟨st, a, ha, hc, _⟩ := arrival run ex
   rw [ha]
