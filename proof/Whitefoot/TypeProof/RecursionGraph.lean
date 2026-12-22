@@ -150,7 +150,7 @@ theorem calls_onto {ts : List Template} (h : Same q ts) : calls (ts.map (ontoT q
   refine fm_comp fun t ht => ?_
   obtain ⟨r, sc⟩ := t
   have e := (h _ ht).2
-  simp only [ontoT] at e ⊢
+  simp only at e ⊢
   rw [e]
 
 theorem supplies_onto (ws : List WrittenUse) (qs : List Slot) :
@@ -197,7 +197,7 @@ theorem build_onto {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {
 theorem changes_onto {e : Dependency} (hs : header (onto q e.scope) = header e.scope)
     (hr : header (onto q e.receiver) = header e.receiver) : changes (ontoD q e) = changes e := by
   unfold changes
-  simp only [ontoD, hs, hr]
+  simp only [hs, hr]
 
 theorem candidates_onto {m : ModId} :
     ∀ {es : List Dependency}, (∀ e ∈ es, header (onto q e.scope) = header e.scope ∧
@@ -210,7 +210,7 @@ theorem candidates_onto {m : ModId} :
   simp only [ontoD, ModuleInput.onto_m] at hc ⊢
   rw [hc]
   by_cases hm : e.scope.m = m
-  · simp only [hm, eq_self_iff_true, ↓reduceIte, List.map_map] <;> rfl
+  · simp only [hm, ↓reduceIte, List.map_map] <;> rfl
   · simp only [hm, ↓reduceIte, List.map_nil]
 
 /-- FN-6's reports read a scope only through its module and header. -/

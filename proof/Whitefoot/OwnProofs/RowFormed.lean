@@ -102,6 +102,7 @@ section Composition
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- A name an event binds is a name the event names. -/
 theorem boundRef_name {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
   cases e with

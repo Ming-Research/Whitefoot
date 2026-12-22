@@ -167,6 +167,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 def Closed (R : Realized C P Ty) (g : Frame P) : Prop :=
   ∀ fn j (b : Body Ty) x, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → labelAt b j ≠ some (some x)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- No frame of a stack holding nothing has an open statement. -/
 theorem closed_stack {store : Store} :
     ∀ fs : List (Frame P), stackHolding R store fs [] → ∀ g ∈ fs, Closed R g := by
@@ -408,6 +409,7 @@ end
 
 /-! ## The instance -/
 
+omit [Code C P] in
 private theorem wait_of {u : Store} {t : History} {h : List ObjId} {f : Frame P} {rest : List (Frame P)}
     {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (pt : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)

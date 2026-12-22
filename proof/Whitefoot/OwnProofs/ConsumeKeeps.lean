@@ -1240,10 +1240,16 @@ theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnP
       | none => simp [hin] at hrest
       | some a =>
         simp only [hin] at hrest ⊢
-        rw [StrandLocal.writeEntryPlaces_congr h.sameOn
-            (fun n hn => by rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩ <;> first | exact hge y | exact hgt i),
-          StrandLocal.writeEntryPlaces_congr h.sameOn
-            (fun n hn => by rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩ <;> first | exact hae y | exact hat i)]
+        rw [StrandLocal.writeEntryPlaces_congr (act := actg) h.sameOn
+            (fun n hn => by
+              rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩
+              · exact hge y
+              · exact hgt i),
+          StrandLocal.writeEntryPlaces_congr (act := acta) h.sameOn
+            (fun n hn => by
+              rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩
+              · exact hae y
+              · exact hat i)]
         rw [List.all_eq_true] at hrest ⊢
         intro q hq
         have hq' := hrest q hq
