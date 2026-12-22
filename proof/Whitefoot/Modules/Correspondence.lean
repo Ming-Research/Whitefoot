@@ -179,10 +179,12 @@ def contractNames (gens named : List String) (cs : List Clause) : Names :=
   { gens, named, locals := dedup compound, atoms }
 
 /-- The names of one clause with the tokens `ts`: its contract's, and the
-binders only this clause has, in order of first use. A range clause's name
-and variables and a route's binders are visible in their clause alone
-[REL-3], so one spelling in two clauses is two binders. A callable that is
-no function parameter is none. -/
+other binders it writes, in order of first use. A range clause's variables
+and a route's binders are visible in their clause alone [REL-3], so one
+spelling in two clauses is two binders. A range clause's name is in the
+signature's scope [REL-3], but no clause of the contract refers to it, so
+its number within its clause is enough. A callable that is no function
+parameter is none of these. -/
 def Names.inClause (ns : Names) (ts : List STok) : Names :=
   let own := (binderNames ts).filter fun b =>
     !b.startsWith "#" && !ns.gens.contains b && !ns.named.contains b && !ns.locals.contains b &&
@@ -227,9 +229,9 @@ def Generic.nsig (res : Path â†’ String) (gens : List String) (tyN : List STok â
 -- spec MOD-15 220eabc357183582
 -- spec MOD-15 f381c8977bafbc95
 /-- A signature normalized for comparison: every path by its identity,
-generic binders by their order and contract-local binders, compound
-definitions included, by their first use, while parameter and result names
-stay as written; `doc` is not compared, a definition whose expression is
+generic binders by their order, compound contract definitions by their
+written order in the contract and every other contract-local binder by its
+first use in its clause, while parameter and result names stay as written; `doc` is not compared, a definition whose expression is
 one atom is erased sharing, each use of it the atom, and a compound
 definition stays at its position.
 
