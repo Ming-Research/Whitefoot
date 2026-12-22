@@ -64,7 +64,7 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
 ### decision l8-has-parallel-proof-pieces-and-a-separate-composition
-After one item supplies L8's shared corrections, lemmas and interfaces, twelve pieces run in parallel, 2, 3, 8 and 9 split as their decisions give, and a separate item composes them once all merge.
+After one item supplies L8's shared corrections, lemmas and interfaces, twelve pieces run in parallel, 2, 3, 4, 8 and 9 split as their decisions give, and a separate item composes them once all merge.
 - rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
 - rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
@@ -80,9 +80,18 @@ L8's piece 2 has two items: the frame of a store change (`StoreChangeKeepsCovere
 L8's `TransfersExtend` is proved from seven clause statements: piece 3 proves the reads', local invariant's and entry's with the shared lemmas; acts with calls, header and join are three later pieces.
 - replaced: piece 3 as one item was on main; the architect changed it for the owner, because four to seven thousand lines, by estimate, would be written in sequence, and two corrected premises other pieces read would reach main only at the end.
 
-### decision l8-header-and-join-conditions-are-checked-at-formation
-A loop header whose counted binder has a known formal's referent root, and a join whose fork aliases a node of its own, are refused by L8's formation checks `HeaderInfo.formedIn` and `joinFormed`.
-- rejected: an agent proposed taking both conditions as premises of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove them, and the header's statement and a merged piece's statement and proof would be reopened.
+### decision l8-header-condition-is-checked-at-formation
+A loop header whose counted binder has a known formal's referent root is refused by L8's formation check `HeaderInfo.formedIn`.
+- rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
+
+### decision lean-join-premises-are-asked-at-the-join
+The Lean model's join formation asks more than well-formed inputs: no bound's id taken, `u64` measures, no whole content of a projected root, and no alias among the fork's nodes.
+- rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
+- rejected: an agent proposed taking the fork's condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and a merged piece's statement and proof would be reopened.
+
+### decision l8-read-maps-are-proved-in-two-parts
+L8's piece 4 has two parts proved apart: a clause rewritten over values keeps its meaning (`ReadMapMeans`), and taking those values keeps coverage (`ValuesForCovered`).
+- replaced: piece 4 as one item was on main; the architect changed it for the owner, because the four shared corrections would wait for both proofs while other pieces proved against the old definitions, and the two independent proofs would be written in sequence.
 
 ### decision l8-header-piece-is-proved-in-six-parts
 L8's header piece has an interface item with the shared corrections, sub-statements and their composition, then five parallel items, each on a file of its own.

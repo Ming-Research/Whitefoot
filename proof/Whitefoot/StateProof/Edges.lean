@@ -1223,7 +1223,7 @@ theorem canon_of_has {st : State σ} (hw : st.WellFormed = true) {x : String} (h
   exact wf_canon hw n hn
 
 /-- The root of the frame of a state's values a value with a content gives. -/
-theorem frame_entry {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
+theorem value_entry {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
     (history : σ.History) {x : String} (hx : st.isVal x = true) {h : Held}
     (hc : contentIn (evalAll σ v st) x = some h) :
     ∃ e, (frameOf σ st (evalAll σ v st) entry now history).lookup x = some e ∧ e.held = h ∧
@@ -1324,7 +1324,7 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
       evalRel σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history)
         (.isV (.name (st.canon c)) false "True") = some b := by
     intro c b hval hty hc
-    obtain ⟨e, he, hh, het⟩ := frame_entry hw v entry now history hval hc
+    obtain ⟨e, he, hh, het⟩ := value_entry hw v entry now history hval hc
     rw [hty] at het
     have hv : σ.variants e.ty = some ["False", "True"] := by
       rw [← Option.some.inj het]

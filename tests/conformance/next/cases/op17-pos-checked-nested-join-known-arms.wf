@@ -1,0 +1,36 @@
+fn small(value: u64) -> result: unit pure contract {
+  requires value <= 14_u64;
+} {
+  return unit;
+}
+
+fn probe(value: u64, a: Bool, c: Bool) -> result: unit pure contract {
+  requires value < 8_u64;
+} {
+  let inner = if c {
+    give value *checked 2_u64;
+  } else {
+    give value +checked 100_u64;
+  }
+  let outer = if a {
+    give inner;
+  } else {
+    give value +checked 100_u64;
+  }
+  match outer {
+    Ok(value: first) => {
+      if a {
+        if c {
+          small(value: first);
+        }
+      }
+    }
+    Err(error: refused) => {
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
