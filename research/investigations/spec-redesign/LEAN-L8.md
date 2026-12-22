@@ -339,9 +339,9 @@ parts of `HeaderCoversEveryIteration`: `HeaderOverlayObserved`,
 `HeaderInvariantsCovered` ("Piece 8 split (item 901)").
 `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
-(`StateProof/Exit.lean`), and `EntryWellFormed`, `ActsExtend`,
-`ValuesForExtends`, `CallExtends`, `LocalInvariantExtends` and `JoinExtends`
-(`StateProof/Extend/`) are proved;
+(`StateProof/Exit.lean`), `ReadMapMeans` (`StateProof/ReadMap.lean`), and
+`EntryWellFormed`, `ActsExtend`, `ValuesForExtends`, `CallExtends`,
+`LocalInvariantExtends` and `JoinExtends` (`StateProof/Extend/`) are proved;
 `theorems.txt` marks each statement proved or open, and groups the
 rows by the item that marks them proved. The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -1613,21 +1613,49 @@ What the corrections mean for the other pieces:
 - `ReadUse.selectionAgrees`: one more premise for `ReadMapMeans`, and one
   more conclusion for `ValuesForCovered` and `CallReadMapAgrees`.
 
-`StateProof/ReadMap.lean` (959 lines) holds lemmas toward `ReadMapMeans`
-that follow a read one step at a time in the source's frame and in the
-rewrite's:
+`StateProof/ReadMap/Steps.lean` holds the lemmas that follow a read one step
+at a time in the source's frame and in the rewrite's:
 
 - equal observations of a referent and of the value standing for it give
   equal observations after a field, payload, subscript or measure step
-  (`ObsRel`, `obs_field` to `obs_deref`);
+  (`ObsRel`, `obs_field` to `obs_measure`);
 - an element of a range reads as the same element of its private vector
   (`RangeRel`, `range_index`);
-- two reads of one root's value stay alike under each step (`VRel`);
-- a read that reads nothing at the source stays so (`Dead`).
+- two reads of one root's value stay alike under each step (`VRel`).
 
-They and the four corrections pass the `proof` check together with item
+They and the four corrections passed the `proof` check together with item
 902's proof ([run 51040747256](https://github.com/Ming-Research/Whitefoot/actions/runs/51040747256)
 on `0a5562579`).
+
+### The proof of `ReadMapMeans` (item 1688)
+
+`readMapMeans` (`StateProof/ReadMap.lean`) proves the statement as it stands,
+with no premise: it speaks of one clause and two frames, and no state is
+extended. It joins five parts under `StateProof/ReadMap/`:
+
+- `Source.lean`: each source `MapSource` admits has one form
+  (`StatedShaped`): an entry former encloses a read, no referent selection
+  begins at a bound variable, and `P unchanged` is of a read of a referent.
+  Formation gives it, and a capture-avoiding substitution of reads keeps it
+  (`shaped_subst`). The substituted clause is not formed again, so a type
+  invariant longer than the size limit after its binder is replaced
+  (`shaped_invariant`) is covered like any other.
+- `Norm.lean`: a relation of the form has the value of its normal form, with
+  `P unchanged` as the pair of its two versions (`evalRel_nf`).
+- `Steps.lean`: the steps of a read, above.
+- `Read.lean`: a term and its rewrite have one value and one type, and form
+  reads all defined in both frames or in neither (`core`). One induction
+  follows a read from its root and hands on, at each step, what the root's
+  observation still lists. A range's referent is followed only by the
+  subscript that selects its element, or is the read of its length.
+- `Clause.lean`: the relations, and the walk over a range clause's binders
+  (`walk_map`). A read use agrees only at the tuples its binders reach; the
+  walk is at one of them (`Walk.reach`), since each binder's ends have the
+  same values in the two frames.
+
+It uses three laws of `StateLaws`: `int_no_referent` for the form,
+`element_len` for the type of a range's length, and `projection_slots` for an
+element of the private vector. No further counterexample was found.
 
 ### The header's intermediate states (item 901)
 
@@ -2940,7 +2968,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 3b | 1709 | `Extend/Acts.lean`, `Extend/Call.lean` | `ActsExtend`, `CallExtends`: each act and a call's continuation, over the reads and writes of piece 3 | `ValuesForExtends`, proved |
 | 3c | opened by the architect | its own file | `HeaderExtends`, the header and its intermediate states `headerSummaries` and `headerValues`, which piece 8 reads | `ValuesForExtends`, proved |
 | 3d | 1711 | `Extend/Join.lean`, over `Extend/JoinForms.lean` | `JoinExtends`, over piece 7's lemmas of the join and its renaming | none |
-| 4a | 1688 | `ReadMap.lean` | `ReadMapMeans` | `TransfersExtend` |
+| 4a | 1688 | `ReadMap.lean`, `ReadMap/` | `ReadMapMeans`, proved | none |
 | 4b | 1689 | `ValuesFor.lean` | `ValuesForCovered`, over item 1681's lemmas on the shared read map in `Selections.lean` | `TransfersExtend` |
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` (the freshness of the inputs `valuesFor` allocates, which `prepare_inputs` needs) |
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
@@ -2997,7 +3025,7 @@ clause's own row in `theorems.txt` says whether it is proved.
 
 Piece 4 is proved in two parts, the architect's answer for the owner to
 item 897's question `split-piece-4`. Item 897 supplied four corrections of
-shared definitions and the lemmas in `ReadMap.lean` that 4a builds on
+shared definitions and the lemmas in `ReadMap/Steps.lean` that 4a builds on
 ("Read maps of piece 4" above). Neither part needs the other's statement.
 
 Piece 9 is proved in three parts, the owner's answer to item 902's
@@ -3156,15 +3184,46 @@ from the arrival on entering the loop (`headerArrival_first`); that the header
 adds no join and no carried form (`headerSummaries_joins`, `header_carried`);
 and that a valuation which keeps the header's versions and summaries
 (`KeepsHeaderValues`) keeps `SummaryFrom` (`summaryFrom_of_values`). The sizes
-below are estimates, not measurements.
+below are estimates except where the table says measured.
+
+Part (c) is proved as `headerSummariesAgree_of : HeaderExtends →
+HeaderSummariesAgree` (item 1744), so its row in `theorems.txt` stays `open`
+until `HeaderExtends` is proved.
 
 | Part | Statement and file | Premises | Route and lemmas | Lines |
 | --- | --- | --- | --- | --- |
 | (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Induction over the observation's path and the pattern: the overlay agrees with the later content wherever the two contents agree. An index into a type whose slots are its own parts takes the later tag with its parts, any other step keeps the earlier tag and part count. `layout_stable` carries slots, measures, offsets and layout paths. The two contents agree region by region (`observedEach`); within a region the marks of a group or a sequence stand at its own path, so equal lists divide alike. `headerOverlay_self`, `headerOverlay_of_nil_mem`, `overlayAt_self` | 300 to 500 |
-| (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | `UnwrittenKept` composed from the first arrival to each: for owned contents its conjunct over every earlier content, with the entering content as the earlier one; for a change of presence `HeaderInfo.replacesBinding`, whose `[]` pattern makes the overlay the later content. A stored reference takes the header's own value. A formal's version at the first arrival uses (a), its capture and positions the parameters' clause of `HeaderInfo.formedIn` with `frozenIndex_eq`. `headerArrival_first`, `content_sub`, `formalAgreement_of_lookups` | 500 to 800 |
+| (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | Proved from its premises by `headerIterationsKept_of` ("Part (b) as built" below) | 1,191, measured |
 | (c) | `HeaderSummariesAgree`, `StateProof/Header/Summaries.lean` | `HeaderExtends` | The valuation is `HeaderInfo.atArrival` of `SummaryInputs`, whose supplied names `HeaderInfo.formedIn` keeps new: `evalAll_supply`, `supply_own`. Each summarized root's version holds the summary's value, the stored reference, by `summaryAgreement`. The facts added are type facts: `typeFacts_hold`. The summaries and their inputs are nodes by the folds of `headerBases` and `headerSummaries` | 600 to 900 |
 | (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | `HeaderExtends`, `ValuesForCovered` on `headerSummaries` | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state. The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 300 to 500 |
 | (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | `HeaderExtends`, `ValuesForCovered` on `headerValues`, `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses | 400 to 700 |
+
+**Part (b) as built (item 1743).** `headerIterationsKept_of` has the type
+`HeaderExtends → HeaderOverlayObserved → HeaderIterationsKept`. The statement
+needed no correction. The `proof` check accepted the proof, before it took
+`versionName` and `versionStep` from `Summaries.lean`, in
+[run 51121582765](https://github.com/Ming-Research/Whitefoot/actions/runs/51121582765/job/157868346258)
+on `474cd4aba`. `theorems.txt` keeps the statement `open` until both premises
+are proved.
+
+- What `UnwrittenKept` says of one root composes across iterations, so it
+  holds between the arrival on entering the loop and every later one
+  (`fromFirst`), for written and unwritten roots alike. Owned contents compose
+  by the conjunct over every earlier content. A change of presence needs
+  `HeaderInfo.replacesBinding`, whose `[]` pattern makes the overlay the later
+  content.
+- The folds of `headerBases` and `headerSummaries` give each root that no
+  summary gives either its entering version or the header's version of it
+  (`root_cases`). About 400 lines give this and what is read of
+  `HeaderInfo.formedIn`.
+- (a) is used once, for a formal's written version at the first arrival; the
+  composed relation carries it to the others. A written range also needs its
+  overlay to keep the number of parts (`headerOverlay_count`).
+- `frozenIndex_eq` does not give a formal's positions. It asks for equal
+  contents of every parameter, and a parameter with no version at entry in the
+  states can still have a content in the arrival's own arguments.
+  `frozenIndex_typed` asks for equal contents only where the version at entry
+  has a type.
 
 **A premise (e) cannot always meet.** `ValuesForCovered` takes `HeldAt` in
 `headerValues`. `HeldAt` does not know which reads were requested: where the
