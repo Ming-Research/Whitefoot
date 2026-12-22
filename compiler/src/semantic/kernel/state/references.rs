@@ -161,6 +161,7 @@ impl State<'_> {
     /// header one iteration's measure; and any other reference a value below
     /// it.
     fn measure_of_reference(&mut self, class: ValueId, measure: CheckedMeasure) -> Result<ValueId, StateFailure> {
+        self.parts += 1;
         let step = Step::Measure(measure);
         let value = match self.values.node(class).clone() {
             Node::Entry { root, path } if path.is_empty() => {

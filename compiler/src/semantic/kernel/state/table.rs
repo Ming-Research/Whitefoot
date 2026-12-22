@@ -1263,7 +1263,15 @@ impl State<'_> {
         Some(self.values.intern(Node::Constant(i128::from(fixed))))
     }
 
+    /// How many times a part of a value or a reference's measure was
+    /// resolved so far.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests count the parts a chain of joins resolves"))]
+    pub(crate) const fn parts_resolved(&self) -> usize {
+        self.parts
+    }
+
     fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+        self.parts += 1;
         if path.is_empty() {
             return Ok(value);
         }
