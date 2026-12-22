@@ -42,9 +42,47 @@ The walk judges each position on its own. That is how [OWN-7] of the draft,
 The new permission instead puts the conditions of every position of two paths
 into one problem. Over the corpus (9,270 functions of the conformance cases,
 the standard library and the programs) no pair of paths was separated only by
-several positions together. The counter for such a pair has not been shown to
-fire: the seven hand-written programs made for it do not separate that way
-either, because the permission's state does not hold a function's `requires`.
+several positions together.
+
+A natural program is, though. The pairs (row, column) are distinct as pairs,
+and a certificate step says so (run 51165293863, commit `9d0f33905`):
+
+```wf
+fn scatter_cells(row: &[u64], col: &[u64], g: &Array<Array<u64, 8>, 8>) -> result: unit reads(row), reads(col), writes(g) contract {
+  requires col^.len == row^.len;
+  requires forall rows(k in 0_u64..row^.len): row^[k] < 8_u64;
+  requires forall cols(k in 0_u64..col^.len): col^[k] < 8_u64;
+  requires forall distinct(p in 0_u64..row^.len, q in 0_u64..row^.len) when row^[p] == row^[q], col^[p] == col^[q]: p == q;
+} {
+  let count = row^.len;
+  for (
+    k in 0_u64..count,
+    apart(i, j) {
+      use distinct(i, j);
+    }
+  ) {
+    let r = row^[k];
+    let c = col^[k];
+    set g^[r][c] = k;
+  }
+  return unit;
+}
+```
+
+| Condition of `distinct` | Active checker | New checker today | Position by position [OWN-7] |
+| --- | --- | --- | --- |
+| both equal, as above | rejects | holds | rejects |
+| the rows equal | accepts | holds | holds |
+| the columns equal | rejects | holds | holds |
+
+The last column is read from the rule, not run. Judging the positions together
+is sound for one pair of paths, so a later draft could admit the first program;
+over the shared graph it asks about whole paths, which is what the graph avoids
+listing.
+
+Outside certificates with steps the permission's state holds neither a
+function's `requires` nor a branch's condition: two writes inside `if a != c`
+to `g^[a][b]` and `g^[c][d]` stay open (run 51163404739).
 
 ## Values read through such a reference
 
