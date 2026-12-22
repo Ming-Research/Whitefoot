@@ -1092,15 +1092,23 @@ def header (σ : StateSetting) (derives : State σ → Obligation → Bool) (ent
 
 /-- Whether a loop's header is formed for the state on entering the loop and
 its next-header inputs: the roots it writes are roots of the entering state or
-its counted binder's, the roots it summarizes are roots of the entering state,
-each summary's targets read its roots, versions and values, and its counted
-binder's endpoints are names in scope there; the binder's root is no formal's
+its counted binder's, the roots it summarizes are roots of the entering state
+and no formal's referent, each summary's targets read its roots, versions and
+values, and its counted binder's endpoints are names in scope there whose roots
+have one integer type, which the root of the binder's next value, no formal's
+referent, has in each next-header input; the binder's root is no formal's
 referent root, whose observations the state protects and no name reads
-(`State.WellFormed`); the binder's value and version are new to it, and no node
-of it has a name the header gives what it makes, each of which begins with the
-header's name; each next-header input gives each root of the entering state a
-version of the type it has there; and the loop's invariants read, in each
-next-header input, the roots they read on entering the loop. -/
+(`State.WellFormed`), and where the entering state does not have that root it
+has no version at entry of it either, which the entry store would be compared
+with; the binder's value and version are new to it, and no node of it has a
+name the header gives what it makes, each of which begins with the header's
+name; each next-header input gives each root of the entering state a version of
+the type it has there; the loop's invariants read, in each next-header
+input, the roots they read on entering the loop; and the entering state has
+the root of each parameter a formal takes its capture or a position from, no
+formal's referent, and each next-header input has that parameter's version at
+entry where the entering state has it, at one type, so both observe the
+referent at the same places. -/
 def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   let reads := ((h.invariants.flatMap fun i => i.stated.names).eraseDups).filter fun x =>
@@ -1121,7 +1129,7 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
     h.writes.all (fun w => (entering.versionType w.1 w.2).isSome ||
       ((entering.rootVer w.1).isNone && h.counted.any (·.root == w.1))) &&
     h.summaries.all (fun (r, ts) => ((entering.versionType r []).bind σ.referent).isSome &&
-      !ts.isEmpty && (entering.summaryGroups ts).all fun resolved =>
+      (entering.formal? r).isNone && !ts.isEmpty && (entering.summaryGroups ts).all fun resolved =>
         !resolved.isEmpty && resolved.all fun t =>
           (!t.coversSlices || t.capture.mode?.isSome) &&
           (entering.versionType t.root t.path).isSome && entering.isVer t.ver &&
@@ -1133,14 +1141,25 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
           (entering.versionType r []).any fun ref => bases.referencePath t.root t.path ref)) &&
     (match h.counted with
      | some b =>
-       (entering.names.lookup b.lower).isSome && (entering.names.lookup b.upper).isSome
+       ((entering.rootVer b.root).isSome || !entering.has (entryVerName b.root)) &&
+       (match (entering.names.lookup b.lower).bind (entering.versionType · []),
+         (entering.names.lookup b.upper).bind (entering.versionType · []) with
+       | some lo, some hi => (σ.range lo).isSome && σ.sameTy lo hi &&
+         nexts.all fun s => (s.formal? b.next).isNone && (s.versionType b.next []).any (σ.sameTy lo)
+       | _, _ => false)
      | none => true) &&
     entering.nodes.all (fun n => !n.name.startsWith (h.name ++ " ")) &&
     nexts.all (fun s => entering.roots.all fun (r, ver) =>
       match s.rootVer r, entering.tyOf ver with
       | some ver', some ty => entering.isVer ver && s.isVer ver' && (s.tyOf ver').any (σ.sameTy ty)
       | _, _ => false) &&
-    nexts.all (fun s => reads.all fun x => s.names.lookup x == entering.names.lookup x)
+    nexts.all (fun s => reads.all fun x => s.names.lookup x == entering.names.lookup x) &&
+    entering.known.all (fun (_, d) => (d.parameter :: d.params).all fun x =>
+      (entering.rootVer x).isSome && (entering.formal? x).isNone &&
+        nexts.all fun s => match entering.tyOf (entryVerName x), s.tyOf (entryVerName x) with
+          | some a, some b => σ.sameTy a b
+          | none, none => true
+          | _, _ => false)
 
 -- spec STATE-5 3f713fde3b9ba3ad
 /-- The judgment of a loop's invariants, in its order: their names and

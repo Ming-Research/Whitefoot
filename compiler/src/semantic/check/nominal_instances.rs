@@ -10,7 +10,7 @@ use crate::{
 };
 
 use super::super::model::{
-    CheckedConstructor, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind,
+    CellContent, CheckedConstructor, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind,
     CheckedNumericType, CheckedShared, CheckedType, CheckedVariant, IntegerType, NominalId,
 };
 use super::generics::GenericSubstitution;
@@ -737,14 +737,13 @@ impl<'unit> Checker<'_, 'unit> {
     fn validate_frozen_instances(&mut self) -> Result<(), CheckStop> {
         let mut accepted = Vec::new();
         for id in &self.types.view.nominals {
-            let CheckedNominalKind::Box {
-                referent,
-                release: super::super::model::CheckedReleaseClass::Frozen,
-                ..
-            } = self.types.nominal(*id)?.kind
-            else {
+            let CheckedNominalKind::Box { content, .. } = self.types.nominal(*id)?.kind else {
                 continue;
             };
+            if !content.is_frozen() {
+                continue;
+            }
+            let referent = content.read();
             if self.types.accepted_object_instances.contains(id) {
                 continue;
             }
@@ -903,11 +902,12 @@ impl<'unit> Checker<'_, 'unit> {
                             .is_prelude_opaque_declaration(template.node)? =>
                 {
                     CheckedNominalKind::Box {
-                        referent: substitution
-                            .first_type_argument()
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+                        content: CellContent::frozen(
+                            substitution
+                                .first_type_argument()
+                                .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+                        ),
                         region: None,
-                        release: super::super::model::CheckedReleaseClass::Frozen,
                     }
                 }
                 DeclarationRole::Struct
@@ -1329,9 +1329,9 @@ impl<'unit> Checker<'_, 'unit> {
                 .map(CheckedType::Nominal);
         }
         match self.types.nominal(id)?.kind {
-            CheckedNominalKind::Box { referent, .. } => {
-                let substituted = self.substitute_type_regions(check_context, referent, regions)?;
-                if substituted == referent {
+            CheckedNominalKind::Box { content, .. } => {
+                let substituted = self.substitute_type_regions(check_context, content.read(), regions)?;
+                if substituted == content.read() {
                     return Ok(CheckedType::Nominal(id));
                 }
                 self.types
@@ -1651,19 +1651,11 @@ impl<'unit> TypeContext<'unit> {
         // the physical family defers it to the closed release environment.
         match (&self.nominal(left)?.kind, &self.nominal(right)?.kind) {
             (
-                CheckedNominalKind::Box {
-                    referent: left,
-                    release: left_release,
-                    ..
-                },
-                CheckedNominalKind::Box {
-                    referent: right,
-                    release: right_release,
-                    ..
-                },
+                CheckedNominalKind::Box { content: left, .. },
+                CheckedNominalKind::Box { content: right, .. },
             ) => {
-                pending.push((*left, *right));
-                return Ok(!release_sensitive || left_release == right_release);
+                pending.push((left.read(), right.read()));
+                return Ok(!release_sensitive || left.release() == right.release());
             }
             (CheckedNominalKind::Box { .. }, _) | (_, CheckedNominalKind::Box { .. }) => {
                 return Ok(false);
@@ -1980,7 +1972,7 @@ impl<'unit> TypeContext<'unit> {
                                 .iter()
                                 .flat_map(|variant| variant.fields.iter().map(|field| field.ty)),
                         ),
-                        CheckedNominalKind::Box { referent, .. } => pending.push(*referent),
+                        CheckedNominalKind::Box { content, .. } => pending.push(content.read()),
                         CheckedNominalKind::Shared {
                             state,
                             shape: CheckedShared::Object,
