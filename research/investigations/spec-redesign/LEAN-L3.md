@@ -2943,7 +2943,7 @@ Three conclusions have different domains.
   selection, successful binding and successful candidate unit verdict.
   `moduleInputReportSources_of` then recovers `OriginalReports` by
   joining the original components and applying `L3.details`. It needs
-  the following open statements, in addition to the merged lemmas.
+  the following statements, all proved, in addition to the merged lemmas.
 
 | Work | Statement | Inputs and use |
 | --- | --- | --- |
@@ -2952,8 +2952,8 @@ Three conclusions have different domains.
 | #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
 | #1557 | `ModuleEnvironmentSources` | Proved by `moduleEnvironmentSources` (below). Uses lookup and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields, those of the module's own interface included. Both programs read the environments at the same depth. |
 | #1559 | `ModuleOperationSources` | Proved by `moduleOperationSources` with no premise (below). Both typing reads withhold a supplied result that names a program nominal absent from the type arguments and operand types, and keep every result of an actual scalar row. `externalAt` still checks the raw supplier. |
-| #1560 | `ModuleTypingSources` | `moduleTypingSources_of` composes it from `ModuleDeclarationReports` (below). Proves the signatures of retained functions and each declaration's typing state, locals and bounds from the preceding results. |
-| #1063 | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. Proved by `moduleDeclarationReports` (`TypeProof/InputDeclCompose.lean`), which `moduleDeclarationReports_of` composes from the three statements below; #1063 proves `ModuleTypingSources` from it. |
+| #1560 | `ModuleTypingSources` | Proved by `moduleTypingSources` (`TypeProof/InputDeclCompose.lean`), which `moduleTypingSources_of` composes from `ModuleDeclarationReports` (below). Proves the signatures of retained functions and each declaration's typing state, locals and bounds from the preceding results. |
+| #1063 | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. Proved by `moduleDeclarationReports` (`TypeProof/InputDeclCompose.lean`), which `moduleDeclarationReports_of` composes from the three statements below. |
 | #1660 | `ModuleArgumentReports` | Proved by `moduleArgumentReports` (below). The same premises. Each declaration's `argumentReports` agree for every typed list. |
 | #1661 | `ModuleConstantReports` | Proved by `moduleConstantReports` (below). The same premises. Each declaration's const slot reports agree, and CONST-2 passing carries to the original program. |
 | #1662 | `ModulePlacementReports` | Proved by `modulePlacementReports` (below). The same premises. Each declaration's `type9Questions` at its final context agree, and placement passing carries to the original program. |
@@ -3019,7 +3019,7 @@ The fixtures compare lookups in the restricted and source programs for a
 direct and a transitive dependency, a missing interface, an alias, a
 bound package and an interface-first function, each against a
 restricted program without the interface it reads, and a bundle that
-selects no library module. #1063 still needs the open statements in the
+selects no library module. The other statements #1063 needs are in the
 table above.
 
 #### Expansions and CONST-2's environments (#1557)
