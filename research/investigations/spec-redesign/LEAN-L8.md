@@ -2108,6 +2108,31 @@ state maps are those its clauses read, the invariants' included, and the root
 of each read it requests, the names `ValuesForCovered` asks to contain
 those roots; before, an invariant's constants were requested and not named.
 
+### The reads of the entry's clauses (item 898)
+
+`EntryArrival` named no premise for the reads of the clauses the entry adds,
+while a local invariant takes `ReadsAvailable` and a return `CallReadSources`,
+and `ValuesForCovered` asks `ReadSources` of the entry too. All of it but one
+part follows from the other premises. The part that does not is the length of
+a passed range. A clause that reads an element of a range parameter makes the
+state name the range's length, a `u64`, with its type's facts
+(`mapSelections`). Where the range has more elements than the type counts, the
+length lies outside its type's range, so it has no value (`evalNode`) and its
+type facts hold under no valuation. `EntryCovered` was false there. The
+section `LongRange` of `proof/Fixtures/StateCounterexamples.lean` shows it in
+a setting whose word type counts to 1, with two elements passed: each other
+premise holds, every root agrees and the length's type fact names a value with
+no content. One element passed is covered.
+
+`EntryArrival` now asks that each read of the entry's clauses (`entryUses`) be
+available in the entry frame (`ReadUse.available`), the same premise the two
+other places take. No storage of a machine holds so many elements, so no
+arrival of a program is lost. `available` accepts a subscript with no value
+under a binder, which REL-4 lets a range clause's conclusion have, so a clause
+such as `p^[q^[k]]` over all `k` of a longer range keeps its arrivals too.
+A bound on the length alone, inside `captureTyped`, would have changed
+`RootAgreement`, which every piece reads.
+
 ## The table of conjuncts
 
 Each row traces a statement's conjuncts to its premises, the laws of

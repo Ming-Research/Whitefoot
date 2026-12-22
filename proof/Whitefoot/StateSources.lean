@@ -919,6 +919,27 @@ def entryRoots (σ : StateSetting) (sig : EntrySig σ) : State σ :=
       let st := (st.addNode (entryVerName x) (.ver .base) ty).setRoot x (entryVerName x)
       { st with names := (x, x) :: st.names }) {}
 
+/-- The type invariants the entry state adds: for each REL-3 gives a parameter
+as a requirement, its clause with the binder replaced by the parameter, a
+reference parameter's by its referent, where that clause is formed as a
+requirement of the signature's parameters. -/
+def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
+  let ctx := { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }
+  let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)
+  invs.filterMap fun (x, c, _) =>
+    let (binder, s) := σ.carriedClause c
+    let isRef := sig.params.any fun (y, _, r) => y == x && r
+    let s := s.substMany [(binder, if isRef then Term.deref (.name x) else .name x)]
+    if (statedFailure σ.toRelSetting ctx .requirement s).isNone then some s else none
+
+/-- The clauses the entry state adds as facts. -/
+def entryClauses (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
+  sig.contract.requires ++ entryInvariants σ sig
+
+/-- The reads the entry state requests. -/
+def entryUses (σ : StateSetting) (sig : EntrySig σ) : List ReadUse :=
+  (entryClauses σ sig).flatMap Stated.readUses
+
 -- spec STATE-2 2e69ebb8d6348bde
 -- spec STATE-6 30cea2195227b9a9
 /-- The state at a function's entry: its roots, and, at the body's entry,
@@ -935,20 +956,12 @@ the state has no value of, such as the referent of a reference of several
 paths, adds no fact (`State.addRead`). -/
 def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let st := entryRoots σ sig
-  let reqs := sig.contract.requires
-  let ctx := { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }
-  let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)
-  let invClauses := invs.filterMap fun (x, c, _) =>
-    let (binder, s) := σ.carriedClause c
-    let isRef := sig.params.any fun (y, _, r) => y == x && r
-    let s := s.substMany [(binder, if isRef then Term.deref (.name x) else .name x)]
-    if (statedFailure σ.toRelSetting ctx .requirement s).isNone then some s else none
-  let uses := (reqs ++ invClauses).flatMap Stated.readUses
-  let names := ((reqs ++ invClauses).flatMap Stated.names ++ uses.map (·.root)).eraseDups
+  let uses := entryUses σ sig
+  let names := ((entryClauses σ sig).flatMap Stated.names ++ uses.map (·.root)).eraseDups
   let (st, m) := st.valuesFor names st.rootVer (some uses)
-  let st := reqs.zipIdx.foldl (fun st (s, i) =>
+  let st := sig.contract.requires.zipIdx.foldl (fun st (s, i) =>
     st.addMapped s!"entry requirement {i}" s m .entry) st
-  invClauses.zipIdx.foldl (fun st (s, i) =>
+  (entryInvariants σ sig).zipIdx.foldl (fun st (s, i) =>
     st.addMapped s!"entry invariant {i}" s m .entry) st
 
 namespace State
