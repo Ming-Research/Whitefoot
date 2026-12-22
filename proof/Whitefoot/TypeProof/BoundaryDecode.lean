@@ -62,7 +62,7 @@ theorem isHead_nonlit {t : NTok} (h : ∀ s, t ≠ .lit s) : isHead t = true := 
 
 /-! ## The literals of the images -/
 
-private theorem digits_toList (n : Nat) : ∀ c ∈ (toString n).toList, c.isDigit = true := by
+theorem digits_toList (n : Nat) : ∀ c ∈ (toString n).toList, c.isDigit = true := by
   intro c h
   have h' : c ∈ n.repr.toList := h
   rw [Nat.toList_repr] at h'
