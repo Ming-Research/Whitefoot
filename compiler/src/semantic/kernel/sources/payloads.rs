@@ -23,8 +23,11 @@ use super::Claim;
 use super::contracts::Binder;
 use crate::NodePath;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sources as words};
-use crate::ir::{IrAnalysisInstruction, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrValueId};
+use crate::ir::{
+    IrAnalysisInstruction, IrBlockId, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrStep, IrValueId,
+};
 use crate::semantic::entailment::integer_value;
+use crate::semantic::kernel::invariant::boundary::entry_index;
 use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Read, Relation, Root, Version};
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::kernel::state::values::{Node, ValueId};
@@ -186,10 +189,9 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
 }
 
 /// The routes an unproved goal's repair offers: a guard always; a
-/// requirement where every value it reads is a parameter's entry value and
-/// none is named by a local binding that only the goal reads; a loop
-/// invariant inside a loop; a callee's `ensures` for each call result it
-/// reads.
+/// requirement where every value it reads is a parameter's entry value,
+/// spelled as the entry names each, where it does [REL-3]; a loop invariant
+/// inside a loop; a callee's `ensures` for each call result it reads.
 fn routes(
     walk: &Walk<'_>,
     state: &mut State<'_>,
@@ -209,12 +211,14 @@ fn routes(
         Claim::Instance(instance) => instance.named(),
         Claim::Defined(_) => Vec::new(),
     };
-    let mut required = !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0));
-    for value in &values {
-        required = required && !named_locally(walk, state, point, *value)?;
-    }
-    if required {
-        routes.push(words::add_requirement(obligation));
+    if !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0)) {
+        let requirement = match &formed.goal.claim {
+            Claim::Relation(relation) => required(walk, state, relation)?,
+            _ => Some(obligation.to_owned()),
+        };
+        if let Some(requirement) = requirement {
+            routes.push(words::add_requirement(&requirement));
+        }
     }
     if state.in_loop(point.block) {
         routes.push(words::add_loop_invariant(obligation));
@@ -337,25 +341,16 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
         }
     }
     if let Some(named) = walk.named.get(&(value, point)) {
-        return Ok(named.text.clone());
+        return Ok(named.clone());
     }
     Ok(described(&description(walk, state, value)))
 }
 
-/// How a relation judged at a point names a value of the state there.
-#[derive(Clone, Debug)]
-pub(crate) struct Named {
-    /// The read as written.
-    text: String,
-    /// Whether the read begins at a binding of the body, which a
-    /// requirement of the function cannot name.
-    local: bool,
-}
-
 /// Keeps the text of each of `reads`, a relation's as written, for the value
-/// it names at `point`. An invariant and a postcondition read places no
-/// instruction of the body need read, so [`spell`] takes the text from here
-/// for a value nothing in the body gives a spelling [DIAG-1].
+/// it names at `point`, and for the one it names where the body is entered.
+/// An invariant and a postcondition read places no instruction of the body
+/// need read, so [`spell`] takes the text from here for a value nothing in
+/// the body gives a spelling [DIAG-1].
 pub(crate) fn name_reads(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -363,27 +358,39 @@ pub(crate) fn name_reads(
     reads: &[(Read, String)],
 ) -> Result<(), StateFailure> {
     for (read, text) in reads {
-        // A postcondition's read of the entry has its text for the state at
-        // the exit too, whose value may be another.
+        // The text names the present state at each of the two points, where
+        // a postcondition's read may be of another version.
         let read = Read {
             version: Version::AtPoint,
             ..read.clone()
         };
-        if let Some(value) = (Binder::Body { at: point, results: None }).resolve(state, &read)? {
-            walk.named.entry((value, point)).or_insert_with(|| Named {
-                text: text.clone(),
-                local: matches!(read.root, Root::Local(_)),
-            });
+        let entry = entry_point(state).filter(|_| !matches!(read.root, Root::Local(_)));
+        for at in std::iter::once(point).chain(entry) {
+            if let Some(value) = (Binder::Body { at, results: None }).resolve(state, &read)? {
+                walk.named.entry((value, at)).or_insert_with(|| text.clone());
+            }
         }
     }
     Ok(())
 }
 
-/// Whether [`spell`] names `value` at `point` by a binding of the body that
-/// only the judged relation reads.
-fn named_locally(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<bool, StateFailure> {
-    Ok(walk.named.get(&(value, point)).is_some_and(|named| named.local)
-        && current_text(walk, state, point, value, 0)?.is_none())
+/// The point where the body is entered, after the written requirements,
+/// which write nothing: the state a requirement of the function reads.
+pub(crate) fn entry_point(state: &State<'_>) -> Option<Point> {
+    let block = *state.order().first()?;
+    let index = entry_index(state.form().blocks.get(block)?);
+    Some(Point { block: IrBlockId::from_index(block)?, index })
+}
+
+/// `relation` as a requirement of the function writes it, each value by a
+/// text that names it where the body is entered; `None` where a value has no
+/// such text, so that no requirement can state the relation.
+fn required(walk: &Walk<'_>, state: &mut State<'_>, relation: &Relation<ValueId>) -> Result<Option<String>, StateFailure> {
+    let Some(entry) = entry_point(state) else {
+        return Ok(None);
+    };
+    let text = spell_relation(walk, state, entry, relation)?;
+    Ok((!text.contains(DESCRIBED_OPEN)).then_some(text))
 }
 
 /// The source text that gave `value`, where it still names it at `point`.
@@ -420,7 +427,9 @@ fn origin_text(
     };
     let value = state.class(origin.result)?;
     let current = match origin.place {
-        Some(place) => state.place_value(point, place)? == Some(value),
+        Some(place) => {
+            state.place_value(point, place)? == Some(value) && place_named(walk, state, point, place, usize::MAX, depth)?
+        }
         None => {
             let operands = state
                 .form()
@@ -434,10 +443,7 @@ fn origin_text(
                 .unwrap_or_default();
             let mut current = true;
             for operand in operands {
-                let operand = state.class(operand)?;
-                if walk.origins.contains_key(&operand)
-                    && current_text(walk, state, point, operand, depth + 1)?.is_none()
-                {
+                if !operand_named(walk, state, point, operand, depth + 1)? {
                     current = false;
                     break;
                 }
@@ -446,6 +452,56 @@ fn origin_text(
         }
     };
     Ok(current.then_some(text))
+}
+
+/// Whether the text that wrote `operand` still names its value at `point`:
+/// the text of the operand's own read where it has one, as another read's
+/// that gave the same value is not what is written there.
+fn operand_named(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    operand: IrValueId,
+    depth: usize,
+) -> Result<bool, StateFailure> {
+    if depth > 16 {
+        return Ok(false);
+    }
+    let value = state.class(operand)?;
+    let Some(origins) = walk.origins.get(&value) else {
+        return Ok(true);
+    };
+    match origins.iter().find(|origin| origin.result == operand) {
+        Some(own) => Ok(origin_text(walk, state, point, *own, depth)?.is_some()),
+        None => Ok(current_text(walk, state, point, value, depth)?.is_some()),
+    }
+}
+
+/// Whether each subscript and range endpoint written in the first `keep`
+/// steps of `place` still names its value at `point`.
+pub(crate) fn place_named(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    place: IrPlaceId,
+    keep: usize,
+    depth: usize,
+) -> Result<bool, StateFailure> {
+    let steps = state.form().analysis.places.get(place.index()).map_or(&[][..], |place| &place.steps);
+    let mut offsets = Vec::new();
+    for step in steps.iter().take(keep) {
+        match step {
+            IrStep::Index { offset, .. } | IrStep::Page(offset) => offsets.push(*offset),
+            IrStep::Range { start, end } => offsets.extend([*start, *end]),
+            _ => {}
+        }
+    }
+    for offset in offsets {
+        if !operand_named(walk, state, point, offset, depth + 1)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Words for a value with no source spelling at the point.

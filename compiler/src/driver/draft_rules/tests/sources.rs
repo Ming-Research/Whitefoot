@@ -721,23 +721,44 @@ fn an_invariant_s_rejection_spells_the_parameters_it_names() {
 
 /// [DIAG-1, DIAG-5, REL-6] a value only the judged relation reads has its
 /// name in the payload: a parameter a postcondition names, and a binding an
-/// invariant names, which no requirement of the function can name.
+/// invariant names, which the repair's requirement does not name.
 #[test]
 fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
     let postcondition = "fn probe(b: u64) -> r: u64 pure contract {\n  ensures r <= b;\n} {\n  return 5_u64;\n}\n";
     let call = "fn five() -> r: u64 pure {\n  return 5_u64;\n}\n\nfn probe() -> r: unit pure {\n  let m = five();\n  invariant small: m <= 3_u64;\n  return unit;\n}\n";
     let overwritten = "struct Cell {\n  x: u64;\n}\n\nfn probe(c: &Cell) -> r: unit writes(c) {\n  let m = c^.x;\n  set c^.x = 5_u64;\n  invariant small: m <= 3_u64;\n  return unit;\n}\n";
-    for (items, instance) in [
-        (postcondition, "5_u64 <= b"),
-        (call, "m <= 3_u64"),
-        (overwritten, "m <= 3_u64"),
+    for (items, instance, requirement) in [
+        (postcondition, "5_u64 <= b", Some("5_u64 <= b")),
+        (call, "m <= 3_u64", None),
+        (overwritten, "m <= 3_u64", Some("c^.x <= 3_u64")),
     ] {
         let (failure, _) = rejected(&format!("{items}{MAIN}"), RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
-        assert_eq!(text.contains("to the function, so that each caller"), items == postcondition, "{text}");
+        let offered = text.contains("to the function, so that each caller");
+        assert_eq!(offered, requirement.is_some(), "{text}");
+        if let Some(requirement) = requirement {
+            assert!(text.contains(&format!("add `requires {requirement};`")), "{text}");
+        }
     }
+}
+
+/// [DIAG-5, REL-3] a requirement is spelled as the entry names its values: a
+/// subscript written with a local binding is required by the parameter the
+/// binding took its value from.
+#[test]
+fn a_repair_s_requirement_names_no_local_binding() {
+    let probe = |contract: &str| {
+        format!(
+            "fn probe(a: &Array<u8, 4>, x: u64) -> r: u8 reads(a){contract} {{\n  let t = x;\n  let read = a^[t];\n  return read;\n}}\n{MAIN}"
+        )
+    };
+    let (failure, _) = rejected(&probe(""), RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("add `requires x < a^.len;`"), "{text}");
+    assert_accepted(&probe(" contract {\n  requires x < a^.len;\n}"), RuleSet::Draft);
 }
 
 /// [FN-2, PRF-1] whether two steps state one comparison is a judgment of the

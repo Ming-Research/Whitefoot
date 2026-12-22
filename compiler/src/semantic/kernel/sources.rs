@@ -446,9 +446,9 @@ pub(crate) struct Walk<'c> {
     /// point where the construct that names it is judged: the length of a
     /// subscripted place, spelled from the subscript's read [OP-4].
     pub(crate) spelled: HashMap<(ValueId, Point), String>,
-    /// The name a relation judged at a point reads a value by there
+    /// The text by which a judged relation reads a value at a point
     /// ([`payloads::name_reads`]).
-    pub(crate) named: HashMap<(ValueId, Point), payloads::Named>,
+    pub(crate) named: HashMap<(ValueId, Point), String>,
     /// The carried invariants a record answered at a site: the site's block
     /// and index, and the invariant's position in the site's list
     /// [`invariant::boundary`].
