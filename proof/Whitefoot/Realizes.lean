@@ -632,6 +632,23 @@ temporary (`tempName`, `coverName`) or an overlapped member's copy of a cell
 (`copyPlace`), each beginning with `$` or `%`. -/
 def machineName (x : String) : Bool := x.startsWith "$" || x.startsWith "%"
 
+/-- Whether a captured symbol is the opaque identity a loop head gives a
+value inside a key set a reference depends on (`SelectionDep.summary`,
+`Holder.atHeader`): the head names it with the machine name `$keys` before the
+reference variable's name, which no captured symbol of a location uses. -/
+def Sym.keyed : Sym → Bool
+  | .at _ => false
+  | .header _ g _ _ _ => machineName g
+
+/-- A valuation that agrees with `val` but on the identities loop heads give
+the values inside key sets (`Sym.keyed`). A loop head describes every key set
+one reference depends on by one identity per position, so two key sets of one
+reference may need two values for it: each key set is read under a valuation
+of its own [PRE-1, REF-1]. -/
+def KeyVals (val v : Valuation) : Prop := ∀ i : Sym, i.keyed = false → v i = val i
+
+theorem KeyVals.refl (val : Valuation) : KeyVals val val := fun _ _ => rfl
+
 /-- The binding a root names: a binding, a reference parameter, or the atomic
 statement's binding that names an object's state; a named constant is no
 binding. -/
@@ -682,6 +699,19 @@ def Ev.names : Ev Ty → List String
   | .atomicBegin x h g => x :: h.root.name?.toList ++ g.flatMap fun q => q.root.name?.toList
   | .atomicEnd x => [x]
 
+/-- The reference variables whose loop-head identities (`Sym.header`) the
+places an event writes name. The construct table writes only values the source
+captures, so an event names none; `namesFormed` requires of any it names what
+it requires of a source name. -/
+def Ev.headNames (e : Ev Ty) : List String :=
+  let captured := match e with
+    | .formRange _ _ lo hi => [lo, hi]
+    | .formEntries _ _ _ i => [i]
+    | _ => []
+  (e.places.flatMap (·.steps.flatMap StepR.syms) ++ captured).filterMap fun
+    | .at _ => none
+    | .header _ g _ _ _ => some g
+
 /-- Whether no name a body of the program declares, reads a captured symbol
 from or names in an event is a name the machine gives a binding of its own
 (`machineName`): a path rooted at a reference parameter's target reads the
@@ -696,7 +726,8 @@ another before the callee starts. -/
 def namesFormed (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     decide b.boundNames.Nodup &&
-      ((b.params ++ b.locals).map (·.1) ++ b.syms.map (·.2) ++ b.nodes.flatMap (·.evs.flatMap Ev.names)).all
+      ((b.params ++ b.locals).map (·.1) ++ (b.syms.map (·.2) ++ b.nodes.flatMap (·.evs.flatMap Ev.headNames)) ++
+        b.nodes.flatMap (·.evs.flatMap Ev.names)).all
         fun x => !machineName x
 
 /-- Whether a place's last step forms a range reference [REF-4]: a range, a
@@ -3028,6 +3059,25 @@ def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState T
       v.allStates fun o =>
         noLocalState && c.body.stateApart act entry o && c.body.stateApart act after o)
 
+/-- Whether `test` holds of the object of every key set in state a held
+reference depends on [PRE-1]. -/
+def Held.selectorStates (h : Held) (test : ObjId → Bool) : Bool :=
+  h.selectors.all fun p => match p.root with
+    | .state o => test o
+    | _ => true
+
+/-- `atomicSources` for the key sets the selections depend on [PRE-1]. A
+statement cannot begin while a valid reference of the frame depends on a key
+set in state: the wait that precedes the begin may let another strand write
+it. A state holding a key set an entry of this activation depends on excludes
+a begin and an access through a local statement, as a state an entry selects
+does [SHARE-2, WAIT-1]. -/
+def atomicSelectors (c : Ctx Ty) (entry : Store) (act : ActId) (a : AState Ty) (node : Node Ty) : Bool :=
+  (!node.beginsAtomic || a.holders.all fun h => h.invalid.isSome ||
+    (entry.root? (.binding act h.name)).all fun v => v.selectorStates fun _ => false) &&
+  c.body.params.all fun x => (entry.root? (.binding act (entryName x.1))).all fun v =>
+    v.selectorStates fun o => node.noLocalState c a && c.body.stateApart act entry o
+
 /-- `stepRealizes` with the node and the state on entry to it given: what
 `stepRealizes` asks once `nodeAt?` has given them, with `nodes` giving the
 same for the frames below. -/
@@ -3043,13 +3093,14 @@ def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty))
       stepActs c fn prog nodeOf frames val st act before st0 node store evs ctl &&
         stepLeaves c prog val st act before st0 node store evs ctl &&
         (rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ node.evs &&
-          atomicSources c st store act st0 node (callersOutsideState nodes nodeOf (frames.drop 1) st))
+          (atomicSources c st store act st0 node (callersOutsideState nodes nodeOf (frames.drop 1) st) &&
+            atomicSelectors c st act st0 node))
     | .stuck _ => true
 
 /-- A defined step of a frame at node `j` of function `fn` realizes the
 node when its actions and results match (`stepActs`, `stepLeaves`) and
 the sources of reference formations and state accesses agree with the
-node (`rowSources`, `atomicSources`). An undefined step makes no access. -/
+node (`rowSources`, `atomicSources`, `atomicSelectors`). An undefined step makes no access. -/
 def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : OwnProgram Ty)
     (nodeOf : P → Option (Nat × Nat)) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)
     (act : ActId) (before : Nat → Option Store) (frames : List (Frame P)) (res : RowResult P) : Bool :=
@@ -3198,13 +3249,16 @@ may rebind, names opaque identities the head gives its captured offsets
 `v'` makes one of its locations select what it holds wherever some valuation
 does. Every other valid variable keeps the value its formation read for
 each symbol in its locations [REF-1]. This includes a cover's anchor and
-its suffix, which the target sharing invariant reads from the target.
+its suffix, which the target sharing invariant reads from the target, and the
+symbols of each key set it depends on [PRE-1], but those a loop head gave a
+key set, which a valuation of that key set's own reads (`KeyVals`).
 `HeaderLayouts` checks the same substitution for typed known paths. -/
 def CapturesCarried (tc : TypeCells Ty) (rebound : List String) (a : AState Ty) (v v' : Valuation)
     (store : Store) (act : ActId) : Prop :=
   ∀ g ∈ a.holders, g.invalid = none →
     (g.name ∈ rebound → (∃ w, holderSelected tc w store act g = true) → holderSelected tc v' store act g = true) ∧
-    (g.name ∉ rebound → ∀ l ∈ g.targets, ∀ i ∈ l.syms, v' i = v i)
+    (g.name ∉ rebound → (∀ l ∈ g.targets, ∀ i ∈ l.syms, v' i = v i) ∧
+      ∀ d ∈ g.dependencies, ∀ i ∈ d.selector.syms, i.keyed = false → v' i = v i)
 
 /-- For a rebound variable the offsets must select its actual places
 through compatible storage bases whenever some assignment of the
@@ -3279,7 +3333,8 @@ any part of it preserves every extent, even while a take leaves a hole.
 Replacing the entire run may give it different boundaries.
 No primitive type is a handle [TYPE-1], so a primitive value owns
 nothing where a binding stays live or is overwritten (`scopesClosed`,
-`resultsLandDead`). Part L3, which models the table, discharges these facts. -/
+`resultsLandDead`), and none is a key set [PRE-1], so an ordinary store to a
+primitive leaf writes no key set. Part L3, which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
   LawfulSubscripts tc ∧
   (∀ t, (tc.elem t).isSome = true → ∀ h c i, i < c → (tc.subscript t).slot h c i < c) ∧
@@ -3291,7 +3346,7 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
     (∀ (v v' : Owned) (j : Nat) (rest : Path) (w : Option Owned),
       v.setAt (Layout.slots :: j :: rest) w = some v' → ∀ i, tc.segmentExtent t v i = tc.segmentExtent t v' i) ∧
     OrderedExtents (tc.segmentExtent t)) ∧
-  (∀ t, tc.primitive t = true → tc.handle t = false)
+  (∀ t, tc.primitive t = true → tc.handle t = false ∧ tc.keySet t = false)
 
 omit [DecidableEq Ty] in
 /-- A slot edit preserves both the extent of each segment and which indices have one. -/
@@ -3315,7 +3370,12 @@ theorem LawfulCells.slot_lt {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
 omit [DecidableEq Ty] in
 /-- A primitive type cannot be a handle type [TYPE-1]. -/
 theorem LawfulCells.primitive_not_handle {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
-    (ht : tc.primitive t = true) : tc.handle t = false := h.2.2.2.2.2 t ht
+    (ht : tc.primitive t = true) : tc.handle t = false := (h.2.2.2.2.2 t ht).1
+
+omit [DecidableEq Ty] in
+/-- A primitive type cannot be a key set's type [PRE-1]. -/
+theorem LawfulCells.primitive_not_keySet {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
+    (ht : tc.primitive t = true) : tc.keySet t = false := (h.2.2.2.2.2 t ht).2
 
 /-- At one machine, every object a strand's atomic statement holds or has
 begun on lives: the statement counts as one of its object's handles until it
@@ -3434,7 +3494,9 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under
-the run's valuation. Parts L8 and L9 discharge it. Its `apart` case is
+the run's valuation. No fact of the state names an identity a loop head gives
+a value inside a key set (`Sym.keyed`), so an answer about one holds of every
+value it may have (`KeyVals`). Parts L8 and L9 discharge it. Its `apart` case is
 answered by the node's function's effect row and requirements (part L6's
 `rowApart`) and is true by part L6's statement `RowApartSound`. -/
 def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
@@ -3442,7 +3504,7 @@ def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (val : Machine P → Frame P → Valuation) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
     RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
-    ∀ q, pr fn j q = true → q.holds tc (val m f) m.store f.act = true
+    ∀ v, KeyVals (val m f) v → ∀ q, pr fn j q = true → q.holds tc v m.store f.act = true
 
 /-- Whether a store holds each named constant a body of the program declares,
 with a value of its declared type's shape: a reference may name a path rooted

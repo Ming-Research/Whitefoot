@@ -977,7 +977,7 @@ theorem frameAgrees_of_carried {tc : TypeCells Ty} {v w : Valuation} {store : St
             intro l hl
             apply locHolds_congr
             intro i hi
-            exact hkeep hm l hl i (Loc.mem_syms_of_known hi)
+            exact (hkeep hm).1 l hl i (Loc.mem_syms_of_known hi)
           rw [heq]
           exact hr.1.1.1
 

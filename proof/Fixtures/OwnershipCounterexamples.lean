@@ -2203,7 +2203,7 @@ def primitiveHandleCells : TypeCells T :=
 example : ¬ LawfulCells primitiveHandleCells := by
   intro h
   have disjoint : ∀ t, primitiveHandleCells.primitive t = true → primitiveHandleCells.handle t = false := by
-    exact h.2.2.2.2.2
+    exact fun t ht => (h.2.2.2.2.2 t ht).1
   have impossible : true = false := disjoint "Shared" (by decide)
   contradiction
 
@@ -3144,7 +3144,7 @@ example : ¬ LawfulCells handleWordCells := by
       | rfl
       | decide +kernel
       | simp [handleWordCells]
-  have hn := h.2.2.2.2.2 "Shared" hp
+  have hn := (h.2.2.2.2.2 "Shared" hp).1
   rw [hh] at hn
   cases hn
 

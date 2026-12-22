@@ -328,7 +328,7 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
     constructor
     · intro g hg hinv
       exact ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv),
-        fun _ _ _ _ _ => rfl⟩
+        fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
     · intro g hg hinv hr
       exact absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv)
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _

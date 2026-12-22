@@ -135,7 +135,7 @@ theorem cells_lawful : LawfulCells cells := by
     rw [row_segmented] at ht
     cases ht
   · intro t ht
-    exact row_primitive_handle t ht
+    exact ⟨row_primitive_handle t ht, rfl⟩
 
 /-- The states a lowering's rows read are the analysis's wherever its list
 agrees with the analysis (`Lowered.insAgree`). -/

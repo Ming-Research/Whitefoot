@@ -960,7 +960,7 @@ private theorem fixedLawful : LawfulCells (table false) := by
           | succ => simp [extent, hn] at hj
       · simp [extent, hn] at hi
   · intro _ _
-    rfl
+    exact ⟨rfl, rfl⟩
 
 /- The first write moves the boundary, leaving the second write outside
 the segment the caller selects. -/

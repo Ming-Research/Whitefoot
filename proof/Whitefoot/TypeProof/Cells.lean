@@ -44,6 +44,12 @@ private theorem primitive_not_handle (inv : Inventory) (t : Ty) (hp : rowPrimiti
   split <;> try rfl
   all_goals simp_all [rowPrimitive]
 
+private theorem primitive_not_keySet (inv : Inventory) (t : Ty) (hp : rowPrimitive t = true) :
+    (rowOf inv t).measures.contains .bytesBounded = false := by
+  unfold rowOf
+  split <;> try rfl
+  all_goals simp_all [rowPrimitive]
+
 private theorem slotCell_injective (slots : SlotMapInjective) (r : TypeRow) (h c n : Nat)
     (hn : n ≤ c) : SlotsInjective ((slotCell r).slot h c) n := by
   simp only [slotCell]
@@ -201,6 +207,6 @@ theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBoun
     · intro v v' j path w edit i
       exact checkedExtent_setAt_slots lengths edit i
   · intro t hp
-    exact primitive_not_handle inv t hp
+    exact ⟨primitive_not_handle inv t hp, primitive_not_keySet inv t hp⟩
 
 end Kernel

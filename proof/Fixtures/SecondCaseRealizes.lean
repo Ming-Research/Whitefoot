@@ -20,7 +20,7 @@ private theorem no_rebound : noReboundHolders secondCaseCells secondCasePr secon
 
 private theorem lawful : LawfulCells secondCaseCells :=
   ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ _ h => h, fun _ _ => rfl, fun _ _ => rfl,
-    fun _ h => False.elim (Bool.false_ne_true h), fun _ _ => rfl⟩
+    fun _ h => False.elim (Bool.false_ne_true h), fun _ _ => ⟨rfl, rfl⟩⟩
 
 private def plainTargets : Bool :=
   (List.range secondCaseProg.length).all fun fn =>
@@ -28,20 +28,21 @@ private def plainTargets : Bool :=
     | none => false
     | some b => (ins fn b).all fun entry =>
       match entry with
-      | some a => a.holders.all fun g => g.targets.all fun l => l.syms.isEmpty
+      | some a => a.holders.all fun g => (g.targets.all fun l => l.syms.isEmpty) && g.dependencies.isEmpty
       | none => true
 
 private theorem plain : plainTargets = true := by decide +kernel
 
 private theorem no_symbols {fn j : Nat} {b : Body String} {a : AState String}
     (hb : secondCaseProg[fn]? = some b) (ha : (ins fn b)[j]? = some (some a))
-    {g : Holder String} (hg : g ∈ a.holders) {l : Loc String} (hl : l ∈ g.targets) : l.syms = [] := by
+    {g : Holder String} (hg : g ∈ a.holders) : (∀ l ∈ g.targets, l.syms = []) ∧ g.dependencies = [] := by
   have h := plain
   unfold plainTargets at h
   have h1 := List.all_eq_true.mp h fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
   simp only [hb] at h1
   have h2 := List.all_eq_true.mp h1 (some a) (List.mem_of_getElem? ha)
-  exact List.isEmpty_iff.mp (List.all_eq_true.mp (List.all_eq_true.mp h2 g hg) l hl)
+  have h3 := Bool.and_eq_true_iff.mp (List.all_eq_true.mp h2 g hg)
+  exact ⟨fun l hl => List.isEmpty_iff.mp (List.all_eq_true.mp h3.1 l hl), List.isEmpty_iff.mp h3.2⟩
 
 private theorem carry (fn j : Nat) (b : Body String) (a : AState String)
     (hb : secondCaseProg[fn]? = some b)
@@ -52,9 +53,15 @@ private theorem carry (fn j : Nat) (b : Body String) (a : AState String)
   constructor
   · intro g hg hinv
     refine ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders no_rebound hb ha hg hinv), ?_⟩
-    intro _ l hl i hi
-    rw [no_symbols hb ha hg hl] at hi
-    cases hi
+    obtain ⟨targets, selectors⟩ := no_symbols hb ha hg
+    intro _
+    constructor
+    · intro l hl i hi
+      rw [targets l hl] at hi
+      cases hi
+    · intro d hd
+      rw [selectors] at hd
+      cases hd
   · intro g hg hinv hr
     exact absurd hr (not_rebound_of_noReboundHolders no_rebound hb ha hg hinv)
 

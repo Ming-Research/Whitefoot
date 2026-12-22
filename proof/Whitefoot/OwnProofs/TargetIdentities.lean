@@ -679,7 +679,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
           fun hne => (hne rfl).elim⟩
       obtain ⟨u, hu, ⟨_, hh'⟩, hb'⟩ := ht.1 keep
         ⟨l, hl, ⟨hd, hh⟩, readsAway hb⟩
-      have hval := (hc x hx hv).2 hm u hu
+      have hval := ((hc x hx hv).2 hm).1 u hu
       have syms : ∀ i ∈ u.known.steps.flatMap StepR.syms, val' i = val i :=
         fun i h => hval i (Loc.mem_syms_of_known h)
       refine ⟨u, hu, Bool.and_eq_true_iff.mpr

@@ -73,6 +73,7 @@ def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (
     (rest : TypeCells Ty) : TypeCells Ty :=
   { rest with
     primitive := rowPrimitive
+    keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     handle := rowHandle inv
     subscript := fun t => slotCell (rowOf inv t)
     rangeKind := rowRange inv

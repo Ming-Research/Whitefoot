@@ -710,7 +710,7 @@ example {a : AState T} {y : Holder T} {v v' : Valuation} {st : Store} {act : Act
     (hy : y ∈ a.holders) (hv : y.invalid = none)
     (hl : Loc.cover (B "top") (5, "x") [.index "Ring<Outer>" 0, .field 0] ∈ y.targets)
     (hc : CapturesCarried cells [] a v v' st act) : v' 0 = v 0 :=
-  (hc y hy hv).2 (by simp) _ hl 0 (by decide)
+  ((hc y hy hv).2 (by simp)).1 _ hl 0 (by decide)
 
 /-! ## A subscript past a ring's length below a cover
 

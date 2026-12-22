@@ -971,7 +971,8 @@ def boundOperands (fr : RelFrame secondCaseRelSetting) (store : Store)
     (act : ActId) (val : Valuation) : Query String → Bool
   | .ltLen offset base =>
     evalInt secondCaseRelSetting fr (.name "i") == some (Int.ofNat (val offset)) &&
-    lenOf secondCaseCells val store act base == some 4
+    lenOf secondCaseCells val store act base == some 4 &&
+    (offset :: base.steps.flatMap StepR.syms).all fun i => !i.keyed
   | _ => false
 
 def operandsMatch (u : IndexUse) (st : State secondCaseStateSetting)

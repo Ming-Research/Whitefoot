@@ -174,7 +174,16 @@ theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuati
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
     atomicSources c st store act a n (callersOutsideState (nodeAt? tc prog pr) nodeOf (frames.drop 1) st) = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
-  exact h.2.2
+  exact h.2.2.1
+
+theorem stepRealizes_atomicSelectors {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
+    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
+    (hn : nodeAt? tc prog pr fn j = some (c, a, n)) : atomicSelectors c st act a n = true := by
+  simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
+  exact h.2.2.2
 
 /-- The same traversal covers the elements and the base of a range,
 including a range with no elements. -/

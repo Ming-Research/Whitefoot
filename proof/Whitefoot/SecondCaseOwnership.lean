@@ -14,7 +14,7 @@ namespace Kernel
 /-- Use the same prefix for coverage, local derivation and translation. -/
 theorem provesHoldsOfCover : ProvesHoldsOfCover := by
   intro C P T _ _ _ σ r c env tc prog derives stAt nodeOf val pr fromState covered sound agree
-  intro m s strand f fn j running point q yes
+  intro m s strand f fn j running point v keys q yes
   obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running
   have cov := all prior ex
   cases ha : r.aligned nodeOf stAt m s f prior with
@@ -49,7 +49,7 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
               simp only [hb, ho] at hd
               exact agree m s strand f running prior ex fn j state arrival ha b q o hb yes ho
                 (sound m s strand f running prior ex fn j state arrival ha b q o hb yes ho hd
-                  (ArrivalAt.models_of_covers cov))
+                  (ArrivalAt.models_of_covers cov)) v keys
 
 /-- The node filter only restricts the answers of the state derivation. -/
 theorem secondCase_fromState (fn j : Nat) (q : Query String) (yes : secondCasePr fn j q = true) :

@@ -1361,7 +1361,7 @@ def stepsAt (m : Machine Pt) (stop : Pt → Bool) : Bool :=
 /-- Where a step does not carry the valuation `before` of frame `f` to `now`
 for the state on entry to its node (`CapturesCarried`). For a valid reference
 the loop may not rebind, report each changed symbol in its locations,
-including cover suffixes. For one it may rebind, report a description that
+including cover suffixes, and in the key sets it depends on. For one it may rebind, report a description that
 does not select what it holds under `now` though it does under values a
 search finds (`selectingAsg`). -/
 def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before now : Vals)
@@ -1372,7 +1372,7 @@ def carriedMoved (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (before no
   | some (a, rb) =>
     let kept : List Sym := (a.holders.flatMap fun g =>
       if g.invalid.isSome || rb.contains g.name then [] else
-        g.targets.flatMap Loc.syms).eraseDups
+        g.targets.flatMap Loc.syms ++ (g.dependencies.flatMap (·.selector.syms)).filter (!·.keyed)).eraseDups
     (kept.filterMap fun i =>
       if valOf now f.act i == valOf before f.act i then none else some ("CapturesKept", s!"{here}: symbol {i}")) ++
     a.holders.filterMap fun g =>

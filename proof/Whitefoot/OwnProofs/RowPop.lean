@@ -82,7 +82,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     exact Option.some.inj selectedAtEntry
   subst y'
   have cells := RowEditAccess.lawful d
-  have answers := d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point
+  have answers := d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point _ (KeyVals.refl _)
   have entryHeld := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at entryHeld
   have comp := rowComparisonSound Ty d.context (d.R.val d.m d.f) d.m.store s d.f.act

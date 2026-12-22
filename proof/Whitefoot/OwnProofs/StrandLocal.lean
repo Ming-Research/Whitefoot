@@ -1361,7 +1361,7 @@ theorem hloc_of_carried (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells
     rw [h.root _ (hact g.name), hr] at hsel'
     simp only [ht] at hsel'
     exact hsel'
-  · have hv := (hcarry g hg hinv).2 hrb
+  · have hv := ((hcarry g hg hinv).2 hrb).1
     refine List.any_eq_true.mpr ⟨l0, hl0, ?_⟩
     rw [← locHolds_congr l0 ts held.base
       (fun i hi => (hv l0 hl0 i (Loc.mem_syms_of_known hi)).symm)]
