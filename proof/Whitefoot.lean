@@ -121,6 +121,11 @@ import Whitefoot.StateProof.Basics
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Extend
+import Whitefoot.StateProof.Extend.Base
+import Whitefoot.StateProof.Extend.Reads
+import Whitefoot.StateProof.Extend.Writes
+import Whitefoot.StateProof.Extend.ValuesFor
+import Whitefoot.StateProof.Extend.Entry
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Join
@@ -132,6 +137,7 @@ import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
+import Whitefoot.StateProof.Untouched
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
