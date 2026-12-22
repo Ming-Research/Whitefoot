@@ -15,7 +15,7 @@ one() {
     name=$(tr -c 'A-Za-z0-9\n' _ <<< "$1")
     live=; [ "$source" = shared ] && live=--check-liveness
     begin=$(date +%s)
-    timeout "$limit" genmc --rc11 $live --disable-estimation -- -D_GNU_SOURCE \
+    timeout "$limit" genmc --rc11 $live --disable-estimation --disable-load-annotation -- -D_GNU_SOURCE \
         -I"$out/$variant" ${flags//,/ } "$here/$source.c" > "$out/$name.log" 2>&1
     echo "exit $? in $(( $(date +%s) - begin )) s" >> "$out/$name.log"
 }

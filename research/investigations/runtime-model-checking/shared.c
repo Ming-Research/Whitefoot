@@ -7,6 +7,13 @@
 #include <genmc.h>
 #define __builtin_ia32_pause() __VERIFIER_assume(0)
 #define WF_SHARED_TAKE_WITNESS 1
+/* GenMC's pthread.h and stdio.h lack what other parts of the unit name. */
+#define _BITS_PTHREADTYPES_COMMON_H 1
+#include <pthread.h>
+#include <stddef.h>
+typedef struct { int unused; } pthread_cond_t;
+int snprintf(char *restrict, size_t, const char *restrict, ...);
+unsigned long long strtoull(const char *restrict, char **restrict, int);
 #include "completion/bridge.c"
 #include <assert.h>
 #include <pthread.h>
@@ -29,7 +36,7 @@ static void wf_shared_take_witness_missed(void *object, wf_shared_take_claim *cl
         ;
 }
 
-static void bind(agent *a) {
+static void bind_agent(agent *a) {
     wf_executor_index = (unsigned)(a - agents);
     wf_driver_self = &a->driver;
     wf_driver_service = &a->driver;
@@ -56,7 +63,7 @@ static void acquire(agent *a) {
 
 static void *park(void *arg) { /* a statement that may park */
     agent *a = arg;
-    bind(a);
+    bind_agent(a);
     acquire(a);
     COUNT += 1;
     wf__shared_unlock(OBJECT, 1u);
@@ -64,7 +71,7 @@ static void *park(void *arg) { /* a statement that may park */
 }
 static void *take(void *arg) { /* a statement that holds something already */
     agent *a = arg;
-    bind(a);
+    bind_agent(a);
     wf__shared_take(OBJECT, 1u);
     COUNT += 1;
     wf__shared_unlock(OBJECT, 1u);
@@ -72,7 +79,7 @@ static void *take(void *arg) { /* a statement that holds something already */
 }
 static void *guarded(void *arg) { /* a statement that waits until COUNT > 0 */
     agent *a = arg;
-    bind(a);
+    bind_agent(a);
     for (;;) {
         acquire(a);
         if (COUNT != 0)
