@@ -1,6 +1,7 @@
 import Fixtures.States
 import Whitefoot.Interface.Relations
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateAcceptance
 
 /-!
 # Instances that show why part L8's statements read as they do
@@ -37,8 +38,9 @@ each shows a state and a larger one in which a fact means different things.
 The sections from `ConditionalFact` on, together with `UntakenRange`,
 exercise type ranges, guarded facts, and the premises on reads and frames. `UnreadName`, `IllTypedFrame` and `IllTypedReferent`
 are of what the statements ask of the derivation (`DerivesSound`), and
-`IllTypedEntry` and `ExitEntryType` of what the exit's view needs of the
-frame of the return. `ConsumedInvariant`, `ConsumedHeader`,
+`IllTypedEntry`, `ExitEntryType` and `ExitParameterContent` of what the
+exit's view needs of the frame of the return, and `ExitViewRoot` and
+`CallArgumentRoot` of the roots that view and a call's name. `ConsumedInvariant`, `ConsumedHeader`,
 `ConsumedReferent`, `ConsumedBinder` and `ConsumedAtExit` are of the
 premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
 `CallReturned`, `frameReads`). `OtherStrandWrites` is of what a step of
@@ -2547,16 +2549,186 @@ def owed : List Obligation := owedAtExit fSig.contract { mayHold := none } false
 #guard (modelsProblems (exitView fSig atExit "ret") (retFrame (T.arr u64) (T.arr u64)) (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
 
 /-- What `ExitReturnFrame` says of the entries' types, decided: each
-parameter's entry has the parameter's type, and the result's the type the
-returned value has in the state and a content of it. -/
+parameter's entry has the parameter's type and a content of it, and the
+result's the type the returned value has in the state and a content of it. -/
 def entriesTyped (sTy rTy : T) : Bool :=
-  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) &&
+  fSig.params.all (fun p => stSetting.sameTy p.2.1 sTy) && typedHeld stSetting held sTy &&
     (atExit.tyOf (atExit.canon "ret")).any (stSetting.sameTy rTy) && typedHeld stSetting held rTy
 
 #guard !entriesTyped T.pair (T.arr u64) && !entriesTyped (T.arr u64) T.pair
 #guard entriesTyped (T.arr u64) (T.arr u64)
 
 end ExitEntryType
+
+/-! ## ExitDerivedGivesReturn: a parameter's entry whose content is no value of its type
+
+`ExitReturnFrame` then asked of a parameter's entry only the parameter's
+type, and of its content that the entry store holds it. The coverage of a
+root types the entry store at an ordinary root, but of the referent of a
+range parameter only the selected elements. Here the parameter `s` of type
+`[u64]` is a root the state knows as such a referent: the range selects no
+element, the entry store holds an aggregate with no part at `s`, and the
+state covers the arrival. The frame of the return then holds that aggregate
+at `s` as a `[u64]`, which it is not. `ModelsUnder` types a frame's roots
+whatever the valuation, so the exit's view describes no such frame. A
+derivation that derives every relation in a state is sound where the state
+describes no frame, and `result <= 4` is false of the returned 5.
+`ExitReturnFrame` now says that each parameter's content is a value of the
+parameter's type, as it says of the result's. -/
+
+namespace ExitParameterContent
+
+def post : Stated := .rel (.cmp .le (n "result") (lit 4))
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([("s", T.arr u64, false)] : List (String × T × Bool)),
+    contract := { params := ["s"], result := "result", requires := [], ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def range : FormalReads :=
+  { parameter := "p", capture := "cap", mode := some .contiguous, params := [], byValue := [], result := "result",
+    reads := [], writes := [], requirements := [], postconditions := [] }
+
+def entered : St :=
+  { nodes := [{ name := "entry p", kind := .ver (.value "cap"), ty := T.ref (T.arr u64) },
+              { name := "cap", kind := .val .own, ty := T.ref (T.arr u64) },
+              { name := "entry s", kind := .ver .base, ty := T.arr u64 }],
+    roots := [("s", "entry s")], known := [("s", range)] }
+
+def exitActs : List (Act stSetting) := [.lit "ret" (u 5) u64]
+def atExit : St := entered.applyAll exitActs
+
+/-- What the entry store holds at `s`: an aggregate with no part. -/
+def empty : Owned := .agg false 0 .nil
+def a : ArrivalAt stSetting := arrive [("s", .owned empty)]
+def v : SValuation := witness a [("entry s", empty)] [("cap", .range (pl "s") [])]
+
+def retFrame : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [entryOf "s" (T.arr u64) (.owned empty)] (entryOf "result" u64 (o 5)) a.entry a.store a.history
+
+#guard entered.WellFormed && entered.actsFormed exitActs && atExit.WellFormed
+#guard (atExit.formal? "s").isSome
+#guard covered atExit a v
+-- `EntryKept` holds: the version of `s` at entry has the entry store's content.
+#guard sameHeld (a.entry.get? (pl "s")) (contentIn (evalAll stSetting v atExit) "entry s") &&
+  (atExit.tyOf "entry s").any (stSetting.sameTy (T.arr u64))
+#guard !decideStated stSetting.toRelSetting retFrame post
+#guard modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation atExit (exitView fSig atExit "ret") v) ==
+  ["the root s holds no value of its type"]
+-- What `ExitReturnFrame` now asks of the entry of `s` is false of it.
+#guard !typedHeld stSetting (.owned empty) (T.arr u64)
+
+end ExitParameterContent
+
+/-! ## ExitDerivedGivesReturn: a root of the exit's view that a reference still selects
+
+`State.unused` chose the roots of the exit's view apart from the roots the
+state holds, and not from a root that left scope and that a value of the
+state still selects. The root `exit result` holds 1, `k` holds a reference
+to it, and it leaves scope. The state at the exit covers the arrival: `k`
+holds that reference, whose place the arrival gives. The old view named its
+result's root `exit result` again (`oldView`). With no place there, the
+reference has no content and `k` disagrees with the store. With the place
+the reference needs, the store has to hold the result there and holds
+nothing. So the old view described no frame, and a sound derivation could
+derive in it `result <= 4`, false of the returned 5. `exitView` and
+`State.onRoute` now name each root apart from `State.nodeRoots` too. -/
+
+namespace ExitViewRoot
+
+open ExitParameterContent (post)
+
+def fSig : EntrySig stSetting :=
+  { fn := "f", params := ([] : List (String × T × Bool)),
+    contract := { params := [], result := "result", requires := [], ensures := [{ route := none, body := post }] },
+    ctx := {} }
+
+def exitActs : List (Act stSetting) :=
+  [.lit "one" (u 1) u64, .declare "t" "exit result" "one" "t0", .form "r" "exit result" [] (T.ref u64) none,
+   .declare "k" "k" "r" "k0", .leave "exit result", .lit "ret" (u 5) u64]
+
+def atExit : St := (stateAtEntry stSetting fSig).applyAll exitActs
+
+def a : ArrivalAt stSetting := arrive [("k", .ref (pl "exit result"))]
+def v : SValuation := witness a [] []
+
+def retFrame : RelFrame stSetting.toRelSetting :=
+  returnFrame stSetting [] (entryOf "result" u64 (o 5)) a.entry a.store a.history
+
+/-- The exit's view as it was: its result's root apart from the state's roots alone. -/
+def oldView : St :=
+  let st := { atExit with names := [] }
+  let root := st.unused "exit result"
+  st.declare "result" root "ret" (st.unused "exit result version" [root])
+
+#guard (stateAtEntry stSetting fSig).actsFormed exitActs && atExit.WellFormed
+#guard covered atExit a v
+#guard atExit.nodeRoots == ["exit result"] && (atExit.rootVer "exit result").isNone
+#guard !decideStated stSetting.toRelSetting retFrame post
+#guard oldView.names.lookup "result" == some "exit result"
+#guard modelsProblems oldView retFrame (viewValuation atExit oldView v) == ["the store at the root k"]
+#guard modelsProblems oldView retFrame v == ["the store at the root exit result"]
+#guard (exitView fSig atExit "ret").names.lookup "result" == some "exit result'"
+#guard (modelsProblems (exitView fSig atExit "ret") retFrame (viewValuation atExit (exitView fSig atExit "ret") v)).isEmpty
+
+end ExitViewRoot
+
+/-! ## REL-6 at a call: a root of the caller's view that a reference still selects
+
+`callArgView` gives each nonliteral argument a binding with a root of its
+own, and named that root apart from the roots the state holds alone, as the
+exit's view did (`ExitViewRoot`). The root `call argument p` leaves scope
+while `k` holds a reference to it, and the call passes 5 to `p`. The state at
+the call covers the arrival, but the old view (`oldView`) gave the argument
+that root again and described no frame in which `k` and the argument hold
+what they hold. A sound derivation could derive in it the requirement
+`p <= 4`, false of the argument. `callArgView` now names each root apart from
+`State.nodeRoots` too. -/
+
+namespace CallArgumentRoot
+
+def info : CallInfo stSetting :=
+  { callee := "g",
+    contract := { params := ["p"], result := "result", requires := [.rel (.cmp .le (n "p") (lit 4))], ensures := [] },
+    values := [("p", "arg")], result := "gr", resultTy := u64, site := "call g" }
+
+def beforeActs : List (Act stSetting) :=
+  [.lit "one" (u 1) u64, .declare "t" "call argument p" "one" "t0",
+   .form "r" "call argument p" [] (T.ref u64) none, .declare "k" "k" "r" "k0", .leave "call argument p",
+   .own "arg" u64]
+
+def atCall : St := (stateAtEntry stSetting (sig [])).applyAll beforeActs
+
+def a : ArrivalAt stSetting := arrive [("k", .ref (pl "call argument p"))]
+def v : SValuation := witness a [] [("arg", o 5)]
+
+/-- The frame a view of the call describes, its argument's binding named `x`. -/
+def callFrame (x : String) : RelFrame stSetting.toRelSetting :=
+  { entry := a.entry, now := a.store, history := a.history,
+    roots := [entryOf x u64 (o 5), entryOf "k" (T.ref u64) (.ref (pl "call argument p"))] }
+
+/-- The caller's view as it was: the argument's root apart from the state's names and roots alone. -/
+def oldView : St :=
+  let root := atCall.unused "call argument p" (atCall.names.map (·.1))
+  atCall.declare root root "arg" (atCall.unused "call version p" [root])
+
+def view : St := (callArgView atCall info).1
+
+#guard (stateAtEntry stSetting (sig [])).actsFormed beforeActs && atCall.WellFormed
+#guard covered atCall a v
+#guard atCall.nodeRoots == ["call argument p"] && (atCall.rootVer "call argument p").isNone
+#guard oldView.names.lookup "call argument p" == some "call argument p"
+#guard modelsProblems oldView (callFrame "call argument p") (viewValuation atCall oldView v) ==
+  ["the root k", "the store at the root k"]
+#guard modelsProblems oldView (callFrame "call argument p") v == ["the store at the root call argument p"]
+#guard view.names.lookup "call argument p'" == some "call argument p'"
+#guard (modelsProblems view (callFrame "call argument p'") (viewValuation atCall view v)).isEmpty
+-- The requirement the call owes in the view is false of the argument.
+#guard (owedAtCall info.contract (callArgView atCall info).2).all fun
+  | .holds _ _ s _ => !decideStated stSetting.toRelSetting (callFrame "call argument p'") s
+  | _ => false
+
+end CallArgumentRoot
 
 /-! ## LocalInvariantHolds: an invariant over a name whose root holds no value
 
