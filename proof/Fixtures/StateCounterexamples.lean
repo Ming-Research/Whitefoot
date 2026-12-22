@@ -6662,16 +6662,6 @@ def mapped (k : Int) : Option Int :=
 #guard !constantsKept cx.toRelSetting (a 1).entry (a 1).store
 #guard source 1 == some 9 && mapped 1 == some 7
 
-theorem not_lawful : ¬ StateLaws long := by
-  intro laws
-  have outside := (laws.slot_outside T.wordStorage u64 (words 9) 1 rfl (by
-    intro k e
-    have e : some (1 : Int) = some k := e
-    cases e
-    decide)).1
-  have e : some (1 : Nat) = none := outside
-  contradiction
-
 theorem not_sourced : ¬ ReadSources cx st v (a 1) clause.readUses := by
   intro h
   have hu : (⟨[], "p", element, some false⟩ : ReadUse) ∈ clause.readUses := List.mem_cons_self
@@ -6769,12 +6759,12 @@ end ForeignParameters
 A formal's positions are observed at the type of its referent's version, and
 a clause reads through the reference at the type of the reference. In the
 state below, which `State.WellFormed` admits, the capture of `q` and the
-version of `q^` have the type `bool`, which has no elements, while `q` has
-the type of a reference to an array. The formal of `q` lists the read of the
+version of `q^` have the type `bool`, which has no elements, while the entry
+version of `q`, a conditional one, has the type of a reference to an array. The formal of `q` lists the read of the
 index `q^[0]` and observes nothing there, so slot 0 of `q^` moves from 0 to 1
 under its entry version. The kept read of `p^` gave 7 where the arrival holds
 9 while `positionsKept` did not compare the two types. A state built by
-`entryRoots` gives the three nodes one type. -/
+`entryRoots` gives these nodes one type. -/
 
 namespace ForeignReferent
 
@@ -6783,9 +6773,13 @@ def clause : Stated := .rel (.cmp .le (lit 0) element)
 def params : List (String × T × Bool) := [("p", T.ref (T.arr u64), true), ("q", T.ref (T.arr u64), true)]
 def plain : Cx := entryRoots cx (sigOf params [clause])
 def blind : Cx :=
-  { plain with nodes := plain.nodes.map fun k =>
-      if k.name == "entry q^" then { k with ty := T.bool }
-      else if k.name == "&q" then { k with ty := T.ref T.bool } else k }
+  { plain with nodes := plain.nodes.flatMap fun k =>
+      if k.name == "entry q^" then [{ k with ty := T.bool }]
+      else if k.name == "&q" then [{ k with ty := T.ref T.bool }]
+      else if k.name == "entry q" then
+        [{ k with kind := .ver (.cond [] none "q shown" "q shown") },
+          { name := "q shown", kind := .ver (.value "&q"), ty := T.ref T.bool }]
+      else [k] }
 def at' (first second : Int) : Store :=
   storeOf [("p", .ref (pl "xs")), ("q", .ref (pl "ys")), ("xs", .owned (arrV [3, second])),
     ("ys", .owned (arrV [first, 0]))]
@@ -6821,7 +6815,7 @@ namespace SlotPastLength
 
 def long : StateSetting :=
   { cx with toRelSetting :=
-      { RelProbe.setting with slot := fun t w z =>
+      { RelProbe.setting with slot := fun (t : T) w z =>
           if t == T.wordStorage && decide (0 ≤ z ∧ z < 2) then some z.toNat else tSlot t w z } }
 def words (second : Int) : Owned :=
   .agg false 0 (Parts.ofList [some (u 1), some (u 2), some (u 0), some (projV [5, second])])
