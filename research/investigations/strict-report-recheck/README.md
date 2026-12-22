@@ -23,6 +23,7 @@ the new checker's answer to each record and both permission reports.
 | 51162749881 | c09e29717 | the same with one rule of `kernel/derive/problem.rs` taken out, for item 11 |
 | 51164015093 | 2b592cf0d | the first compiler, with the three `16-rebind` probes added |
 | 51177694321 | 4699e0c58 | every probe on the compiler with the repairs below, and 160 kernel tests, which passed |
+| 51186590849 | 78e863f9c | every probe again after main at 789e110c0 (#1656) was merged, and what each ledger entry of this work reaches |
 
 Nine probes were repaired between the first two runs; the answers for items 3, 25
 (recorded subscript, written allocation count) and 26 (module form) are from
