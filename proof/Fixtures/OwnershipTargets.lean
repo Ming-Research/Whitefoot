@@ -2667,8 +2667,20 @@ private def updatePayload (tag : Nat) : Lowered :=
   (List.replicate 2 ([], [], none, some 0))
 #eval expectEq "wrong payload before rebinding"
   (runVerdict (replacedPayload 0)) ([], [], some "function 0 node 1: what it forms", some 0)
+/-- Whether the update's argument has its payload's variant in the store the
+call is made in (`variantsProved`, which `argsMatch` checks, #930). -/
+private def argumentVariant (L : Lowered) : Bool :=
+  match stepAt L (0, 1) with
+  | some (_, f, .ok store _ _) =>
+    variantsProved (fun q => q.holds cells (valOf [] f.act) store f.act) (at_ "e" [.payload 1 0])
+  | _ => false
+
+-- The argument check proves the variant of each new payload step of a
+-- reference argument in the call store (#930), so the step with the other
+-- variant fails at what it leaves before its formation is compared.
+#guard argumentVariant (updatePayload 1) && !argumentVariant (updatePayload 0)
 #eval expectEq "wrong payload in an update argument"
-  (runVerdict (updatePayload 0)) ([], [], some "function 0 node 1: what it forms", some 0)
+  (runVerdict (updatePayload 0)) ([], [], some "function 0 node 1: what it leaves", some 0)
 
 /-! ## One location must justify both walks [REF-1, REF-4]
 

@@ -71,7 +71,7 @@ private theorem put_other {s t : Store} {p : Place} {value : Option Held} {r : R
       subst t
       exact Store.root?_setRoot_other _ _ other
 
-private theorem distinct_of_nodup {es : List Place} (h : es.Nodup) : distinctPlaces es = true := by
+theorem distinct_of_nodup {es : List Place} (h : es.Nodup) : distinctPlaces es = true := by
   induction es with
   | nil => rfl
   | cons e es ih =>
