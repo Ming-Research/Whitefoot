@@ -203,7 +203,7 @@ private def directWriteAt (f : SourceFn) (pos : SPos) : Option (String × SPath)
       | _ => none
   | none => none
 
--- spec STATE-5 76fa11ce9f035fe6
+-- spec STATE-5 7a055cad74eb2259
 /-- Direct assignments in the block that are on a path to the loop's next
 header. A step that returns or leaves the loop, and reaches no next-header
 input, writes nothing for the header [STATE-5]. A statement the symbolic

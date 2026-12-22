@@ -67,6 +67,10 @@ In the redesigned specification each rule that rejects states the stage that jud
 In the redesigned specification rejections at one node cite the established rule that the new document defines first, so its chapter order decides the citation.
 - rejected: an agent proposed a separate precedence list that keeps the active specification's citations; the owner rejected it, because a second order beside the chapter order must follow every added or moved rule and drifts, and it states one fact twice.
 
+### decision relation-subscripts-are-rejected-at-rel-6
+In the redesigned specification a contract's or invariant's subscript whose bound is not derived is rejected at REL-6, naming the clause; one the body evaluates is rejected at OP-4.
+- rejected: an agent proposed citing OP-4 for every subscript out of bounds wherever it is written; the overseer rejected it for the owner, because the draft's REL-6 would have to change, and one failed contract would cite either of two rules by the part that fails.
+
 ### decision a-rule-lists-its-rejection-conditions
 In the redesigned specification a rule whose one judgment fails on several conditions lists them with their sites and fields, and its one Rejection line names the failed condition's site.
 - rejected: an agent proposed splitting each such rule into one rule per condition; the owner rejected it, because it multiplies rule ids and scatters one ordered table of conditions over several rules, so that no rule states their order.

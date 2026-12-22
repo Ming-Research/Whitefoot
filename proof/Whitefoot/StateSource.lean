@@ -128,7 +128,7 @@ def wildStep (s : Tree) : Option SStep :=
   | _ => none
 
 /-- The steps of a place below its base as a symbolic path with each
-subscript standing for any value [STATE-5], or nothing where a step is a
+subscript standing for any offset [STATE-5], or nothing where a step is a
 reference's referent step. -/
 def wildPath (steps : List Tree) : Option SPath := steps.mapM wildStep
 
