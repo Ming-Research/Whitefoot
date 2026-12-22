@@ -63,7 +63,8 @@ theorem path_selected (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f 
     (h : resolvePath pr p m f dom q = some t) : t.inUnit u.modules := by
   unfold resolvePath at h
   split at h
-  · exact name_selected hu hm hf h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact name_selected hu hm hf h
   next ne =>
     have ref := hq.resolve_left (fun e => ne (by rw [e]; rfl))
     split at h

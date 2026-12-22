@@ -157,7 +157,8 @@ theorem resolvePath_found {pr : Params} {p : Program} {m : ModId} {f : FileId} {
     ∃ n nm, r = .decl n nm ∧ Modules.lookupIn p m f n nm dom = some d := by
   unfold Modules.resolvePath at h
   split at h
-  · exact resolveName_found h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact resolveName_found h
   · split at h <;> try contradiction
     split at h <;> try contradiction
     obtain ⟨a, ha, he⟩ := Option.map_eq_some_iff.mp h

@@ -48,7 +48,8 @@ private theorem resolve_path_decl
     p.mayName m n = true := by
   unfold Modules.resolvePath at h
   split at h
-  · exact resolve_name_decl h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact resolve_name_decl h
   · split at h
     · split at h
       · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp h
@@ -143,7 +144,8 @@ private theorem variant_ref (res : LookupExtendsResolve) {u : NameUse} {v : Stri
     · obtain ⟨_, _, hp⟩ := hr
       unfold Modules.resolvePath at hp
       split at hp
-      · exact variant_name hp
+      · obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.mp hp
+        exact variant_name hp
       · split at hp
         · split at hp
           · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hp

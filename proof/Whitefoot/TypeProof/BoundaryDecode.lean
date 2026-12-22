@@ -213,7 +213,7 @@ def stoks (gens : List String) : WTok → List STok
   | .name q k => Modules.nameTok gens q k :: (if k == 0 then [] else [.lit s!"<{k}>"])
   | .const c => c.toks gens
   | .fnArg q k a =>
-    [.lit "fn", .path q] ++ (if a == 0 then [] else [.lit s!"qualifier<{a}>"]) ++
+    [.lit "fn", Modules.callableTok gens q] ++ (if a == 0 then [] else [.lit s!"qualifier<{a}>"]) ++
       (if k == 0 then [] else [.lit s!"<{k}>"])
   | .run => [.lit "[]"]
 
@@ -399,9 +399,10 @@ theorem angles_ok (a k : Nat) : ∀ x ∈ angles a k, isAngle x = true ∧ isOp 
     · exact ⟨angle_lt k, op_lt k⟩
 
 theorem tokImg_fnArg {res : Modules.Path → String} {ns : Modules.Names} (q : Modules.Path) (k a : Nat) :
-    tokImg res ns (.fnArg q k a) = NTok.lit "fn" :: NTok.ident (res q) :: angles a k := by
+    tokImg res ns (.fnArg q k a) =
+      NTok.lit "fn" :: Modules.ntok res ns (Modules.callableTok ns.gens q) :: angles a k := by
   unfold tokImg stoks angles
-  by_cases ha : a = 0 <;> by_cases hk : k = 0 <;> simp [ha, hk, ntok_lit, ntok_path]
+  by_cases ha : a = 0 <;> by_cases hk : k = 0 <;> simp [ha, hk, ntok_lit]
 
 theorem tokImg_name_zero {res : Modules.Path → String} {ns : Modules.Names} (q : Modules.Path) :
     tokImg res ns (.name q 0) = [Modules.ntok res ns (Modules.nameTok ns.gens q 0)] := by
@@ -454,7 +455,7 @@ theorem split_tokImg {res : Modules.Path → String} {ns : Modules.Names} (hat :
       simpa [constTail, ntok_lit] using this
   | fnArg q k a =>
     rw [tokImg_fnArg]
-    have := splitImg_fn (id := NTok.ident (res q)) (cs := angles a k) (r := r)
+    have := splitImg_fn (id := Modules.ntok res ns (Modules.callableTok ns.gens q)) (cs := angles a k) (r := r)
       (fun x hx => (angles_ok a k x hx).1) hr
     simpa using this
   | run =>

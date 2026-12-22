@@ -302,8 +302,7 @@ theorem fn_ref (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) 
       have c : SourceRecord.roleCovered f0 (p.view f0) (fnArgUse q pt s) = true := c0
       exact P.L.reached n0 f0 d0 ret (fnArgUse q pt s) c k n d cls hl
     | some g =>
-      exact found_reached_ref P.C.source P.hm sp ret (u := fnArgUse q pt s)
-        (.inl (member_target_here P.C.source rfl (u := fnArgUse q pt s) hq hl)) hl
+      exact absurd hl (member_no_target P.C.source rfl (u := fnArgUse q pt s) hq)
   obtain ⟨named, _, place⟩ := found_placed P.C ret hl (.inl rfl) reach
   obtain ⟨g, _, hret⟩ := source_retained named place
   exact ⟨g, d, hret, named, kind⟩

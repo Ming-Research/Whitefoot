@@ -291,8 +291,8 @@ def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member :
   ∃ id v xs, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
     (expandArgs sc none sc.d.site args).1 = some xs ∧
     (∀ pt s f n a rest, (pt, s, f, n, a, rest) ∈ rawIn none sc.d.site args.flatten →
-      ∃ ref qualifier items tail ys, fnTarget sc f pt s = some ref ∧
-        fnArgumentItems n a rest = some (qualifier, items, tail) ∧
+      ∃ target qualifier items tail ys, fnArgumentItems n a rest = some (qualifier, items, tail) ∧
+        fnArgTarget sc f pt s qualifier = .ok target ∧
         (expandArgs sc pt s items).1 = some ys) ∧
     initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs), v)
 
@@ -321,12 +321,22 @@ private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
           simp only [initializerHead, found, resolved, ↓reduceIte, hex, Option.map_some]⟩
         intro pt s f n a rest mem
         unfold initializerFunctionsResolved at resolved
-        obtain ⟨target, children⟩ := Bool.and_eq_true_iff.mp
-          (List.all_eq_true.mp resolved (pt, s, f, n, a, rest) mem)
-        obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp target
-        obtain ⟨ys, hy⟩ := Option.isSome_iff_exists.mp children
-        obtain ⟨⟨qualifier, items, tail⟩, ht, hexp⟩ := Option.bind_eq_some_iff.mp hy
-        exact ⟨r, qualifier, items, tail, ys, hr, ht, hexp⟩
+        have ok := List.all_eq_true.mp resolved (pt, s, f, n, a, rest) mem
+        dsimp only at ok
+        cases ht : fnArgumentItems n a rest with
+        | none =>
+          rw [ht] at ok
+          contradiction
+        | some x =>
+          obtain ⟨qualifier, items, tail⟩ := x
+          rw [ht] at ok
+          obtain ⟨selected, children⟩ := Bool.and_eq_true_iff.mp ok
+          obtain ⟨ys, hy⟩ := Option.isSome_iff_exists.mp children
+          cases hr : fnArgTarget sc f pt s qualifier with
+          | error miss =>
+            rw [hr] at selected
+            contradiction
+          | ok target => exact ⟨target, qualifier, items, tail, ys, rfl, hr, hy⟩
       · contradiction
     · contradiction
 

@@ -452,13 +452,16 @@ def placementReports (inv : Inventory) (qs : List LocatedQuestion) : List Reject
   (qs.findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList
 
 /-- A const declaration has no function parameters. Every written function
-argument must name a target and its own arguments must expand. Walk the
+argument must name an ordinary function or a binding's member, and its own
+arguments must expand. Walk the
 tokens before projection, since even a nested nominal erases its functions.
 FN-3 reports any lookup failures separately at the written occurrences. -/
 def initializerFunctionsResolved (sc : NameScope) (args : List TyW) : Bool :=
   (L3.rawIn none sc.d.site args.flatten).all fun (pt, site, q, n, a, rest) =>
-    (fnTarget sc q pt site).isSome &&
-      ((fnArgumentItems n a rest).bind fun x => (expandArgs sc pt site x.2.1).1).isSome
+    match fnArgumentItems n a rest with
+    | some (qualifier, items, _) =>
+      (fnArgTarget sc q pt site qualifier).toBool && (expandArgs sc pt site items).1.isSome
+    | none => false
 
 /-- CONST-2 uses the same lookup as a construction in a statement.
 The value carries the nominal projection. TYPE-5 separately judges the

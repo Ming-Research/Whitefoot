@@ -137,6 +137,24 @@ private def forwardedMembers : Program :=
 #guard judged forwardedMembers
 #guard differs forwardedMembers
 
+/-! ## Variants
+
+A variant is known by its enum and its own name too, whether a clause writes
+it after its enum, after an alias of its enum or as an alias of its own. -/
+
+private def withVariant : Program :=
+  program (taking [] (run "B")) (taking [] (run "B"))
+    [{ kind := .enum, name := "Sign", isPublic := true, variants := ["Neg", "Pos"], site := at' 70 79 }]
+    [pathAlias "Mark" true ["Sign"] rootMain 0 9, pathAlias "Minus" true ["Sign", "Neg"] rootMain 10 19]
+
+private def named (cs : List String) : String := identity fixtureParams withVariant rootMod rootMain ⟨.here, cs⟩
+
+#guard corresponds withVariant
+#guard named ["Minus"] == named ["Sign", "Neg"]
+#guard named ["Mark", "Neg"] == named ["Sign", "Neg"]
+#guard named ["Sign", "Pos"] != named ["Sign", "Neg"]
+#guard named ["Minus"] != "Minus"
+
 /-! ## Function parameters -/
 
 -- `f<fn a, fn b>(x: S<fn a>)` against `f<fn b, fn a>(x: S<fn a>)`.

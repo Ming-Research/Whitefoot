@@ -74,8 +74,7 @@ theorem lookup_reached_ref (hs : SourceFormat p) (hm : m ∈ p.unitModules) (sp 
     subst e
     exact found_reached_ref hs hm sp hret hq hl
 
-/-- A member path's prefix names no module, so only a path written alone reads a
-declaration by a member path. -/
+/-- A member path's prefix names no module. -/
 theorem member_prefix (fmt : SourceFormat p) {n : ModId} {f : FileId} {q g : Modules.Path}
     (hg : q.memberQualifier? = some g) :
     ∀ x, Modules.prefixModule p n f q.root q.comps.dropLast ≠ .module x := by
@@ -103,36 +102,42 @@ theorem member_prefix (fmt : SourceFormat p) {n : ModId} {f : FileId} {q g : Mod
     rw [registered_ident fmt (List.contains_iff_mem.mp reg) s mem] at ts
     cases ts
 
-theorem member_unresolved (fmt : SourceFormat p) {n : ModId} {f : FileId} {q g : Modules.Path}
-    (hg : q.memberQualifier? = some g) (hr : q.root ≠ .here) (pr : Modules.Params) (dom : Modules.Domain) :
-    Modules.resolvePath pr p n f dom q = none := by
-  have a : (q.root == Modules.Root.here) = false := by
-    cases he : q.root <;> first | rfl | exact (hr he).elim
-  unfold Modules.resolvePath
-  rw [a]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  cases hx : Modules.prefixModule p n f q.root q.comps.dropLast with
-  | module x => exact absurd hx (member_prefix fmt hg x)
-  | unbound _ => rfl
-  | unregistered _ => rfl
+theorem member_single {q g : Modules.Path} (hg : q.memberQualifier? = some g) : q.single? = none := by
+  rcases q with ⟨root, comps⟩
+  unfold Modules.Path.single?
+  split
+  · rename_i n _ hc
+    change comps = [n] at hc
+    subst hc
+    simp [Modules.Path.memberQualifier?] at hg
+  · rfl
 
-/-- A member path that finds a declaration is written alone. -/
-theorem member_target_here (fmt : SourceFormat p) {sc : NameScope} (hp : sc.p = p) {u : NameUse}
+/-- A member path resolves to nothing: it is no name written alone, and its
+prefix names no module. -/
+theorem member_unresolved (fmt : SourceFormat p) {n : ModId} {f : FileId} {q g : Modules.Path}
+    (hg : q.memberQualifier? = some g) (pr : Modules.Params) (dom : Modules.Domain) :
+    Modules.resolvePath pr p n f dom q = none := by
+  unfold Modules.resolvePath
+  rw [member_single hg]
+  split
+  · rfl
+  · cases hx : Modules.prefixModule p n f q.root q.comps.dropLast with
+    | module x => exact absurd hx (member_prefix fmt hg x)
+    | unbound _ => rfl
+    | unregistered _ => rfl
+
+/-- The lookup of a member path finds no declaration. -/
+theorem member_no_target (fmt : SourceFormat p) {sc : NameScope} (hp : sc.p = p) {u : NameUse}
     {g : Modules.Path} (hg : u.path.memberQualifier? = some g) {r : DeclRef} {d : DeclView}
-    {cls : DeclClass} (hl : lookup sc u = .ok (.target (.decl r d) cls)) : u.path.root = .here := by
-  by_cases hr : u.path.root = .here
-  · exact hr
-  exfalso
-  have hs : u.path.single? = none := by
-    unfold Modules.Path.single?
-    cases he : u.path.root <;> first | rfl | exact (hr he).elim
+    {cls : DeclClass} : lookup sc u ≠ .ok (.target (.decl r d) cls) := by
+  intro hl
   have e := lookupExtendsResolve sc u _ _ hl
   split at e
   · obtain ⟨md, _, hres⟩ := e
-    rw [hp, member_unresolved fmt hg hr] at hres
+    rw [hp, member_unresolved fmt hg] at hres
     cases hres
   · rename_i name heq
-    rw [hs] at heq
+    rw [member_single hg] at heq
     cases heq
 
 /-! ## The callee of a function argument -/
@@ -180,10 +185,8 @@ theorem fnHead_member (C : Checked pr l3 p u0) (hm : m ∈ p.unitModules) {sc : 
     FnHead p m sc q := by
   have sp := supply C.source hm
   intro pt s
-  refine ⟨member_onto C.source sp h (u := fnArgUse q pt s) hg, fun r cd cls hl => ?_⟩
-  have here := member_target_here C.source h.p_eq (u := fnArgUse q pt s) hg hl
-  obtain ⟨n, f, d, ret, rfl⟩ := h
-  exact lookup_reached_ref C.source hm sp ret (u := fnArgUse q pt s) (.inl here) hl
+  exact ⟨member_onto C.source sp h (u := fnArgUse q pt s) hg, fun r cd cls hl =>
+    absurd hl (member_no_target C.source h.p_eq (u := fnArgUse q pt s) hg)⟩
 
 theorem fnHead_name (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m ∈ p.unitModules)
     {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path}

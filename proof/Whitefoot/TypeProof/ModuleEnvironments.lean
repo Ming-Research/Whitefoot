@@ -269,20 +269,6 @@ section Reads
 variable (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p m)
 include look fmt sp
 
-/-- The ordinary function a covered function argument names in a kept scope. -/
-theorem fnTarget_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path}
-    (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true)
-    (pt : Point) (s : Modules.Site) :
-    fnTarget (onto (read p m).program sc) q pt s = fnTarget sc q pt s := by
-  unfold fnTarget
-  cases hq : q.memberQualifier? with
-  | none =>
-    have c0 : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgUse q none default) = true := by
-      simpa only [fnArgNameUse, hq] using cov
-    have c : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgUse q pt s) = true := c0
-    rw [lookup_onto look h c]
-  | some g => rw [member_onto fmt sp h (u := fnArgUse q pt s) hq]
-
 /-- The head of a construction a kept const writes: its type callee, its
 function arguments and its expansion. -/
 theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {args : List Modules.TyW}
@@ -323,15 +309,15 @@ theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {a
     obtain ⟨pt, s, q', k, a, rest⟩ := x
     obtain ⟨tok, sub⟩ := raw_sub hx
     dsimp only
-    rw [fnTarget_onto look fmt sp h (fnArg_tok (flatCov _ tok)) pt s]
     cases hf : fnArgumentItems k a rest with
-    | none => simp
+    | none => rfl
     | some y =>
       obtain ⟨qual, items, tail⟩ := y
       have icov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t :=
         fun w hw t ht => flatCov t (sub t (fnArgument_sub hf w hw t ht))
-      simp only [Option.bind_some]
-      rw [(args_agree look fmt sp h pt s icov).1]
+      dsimp only
+      rw [fnArgTarget_onto look fmt sp h (fnArg_tok (flatCov _ tok)) pt s qual,
+        (args_agree look fmt sp h pt s icov).1]
   unfold initializerHead
   rw [onto_d, tc, fr, ex]
 

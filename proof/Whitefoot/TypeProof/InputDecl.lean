@@ -59,7 +59,8 @@ theorem prelude_decl {n : String} {sig : Modules.Sig} {u : NameUse} {r : DeclRef
     · obtain ⟨_, _, hp⟩ := hr
       unfold Modules.resolvePath at hp
       split at hp
-      · exact name_prel hp
+      · obtain ⟨_, _, hp⟩ := Option.bind_eq_some_iff.mp hp
+        exact name_prel hp
       · split at hp
         · split at hp
           · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hp

@@ -91,12 +91,20 @@ def Target.text : Target → String
   | .prelude name _ => "prelude::" ++ name
 
 /-- The identity a path of a signature names, written in record `f`: its
-target in the first domain it resolves in, or the path as written when it
-resolves to nothing, which another rule rejects. -/
+target in the first domain it resolves in. A member or a variant names no
+declaration of its own, so its identity is that of the interface, binding or
+enum before it, an alias of it resolved, with its own name. The comparison
+reads what each header writes, so a binding's member is not the function the
+binding selects. A path or a prefix that resolves to nothing, which another
+rule rejects, is kept as written. -/
 def identity (pr : Params) (p : Program) (m : ModId) (f : FileId) (q : Path) : String :=
   match [Domain.typeName, .callable, .value].findSome? (fun dom => resolvePath pr p m f dom q) with
   | some t => t.text
-  | none => q.text
+  | none =>
+    match q.memberQualifier? with
+    | some g =>
+      ((resolvePath pr p m f .typeName g).map Target.text).getD g.text ++ "::" ++ q.comps.getLast?.getD ""
+    | none => q.text
 
 /-- The names a normalization renames or keeps. -/
 structure Names where
@@ -190,11 +198,12 @@ one atom is erased sharing, each use of it the atom, and a compound
 definition stays at its position.
 
 In a written type a name is renamed by the generic binder it names: a type
-name a type binder, a const argument's name a const binder. A function
-parameter is a callable that neither names, so its name is masked in
-`typeGens` at its position; two const binders of one spelling compete and a
-type binder is a TYPEID [TYPE-6, FN-3], so the first binder of a spelling in
-`typeGens` is the one a name names. A contract definition is visible only in
+name a type binder, a const argument's name a const binder, and a function
+argument's name a function parameter. A type binder is a TYPEID and a const
+binder an IDENT [TYPE-6, FN-3], and `typeGens` holds a function parameter as
+its `functionBinder`, which no name spells, so each name meets binders of its
+own sort alone. Two const binders of one spelling compete, so the first
+binder of a spelling in `typeGens` is the one a name names. A contract definition is visible only in
 its contract, so a written type takes no atom. An effect row and a contract
 clause, a function parameter's own included, may name every generic binder,
 a function parameter included, and are renamed over all of them. A function
@@ -207,7 +216,7 @@ in its generic header. -/
 def normalize (res : Path → String) (s : Sig) : NSig :=
   let gens := genericBinders s.generics
   let typeGens := s.generics.flatMap fun g =>
-    if g.kind == "interface" then g.binders else if g.kind == "fn" then [""] else [g.name]
+    if g.kind == "interface" then g.binders else if g.kind == "fn" then [functionBinder g.name] else [g.name]
   let ns := contractNames gens ((s.params ++ s.results).map (·.name)) s.clauses
   let tys (ts : List STok) : List NTok := ts.map (ntok res ns)
   let tysT (ts : List STok) : List NTok := ts.map (ntok res { ns with gens := typeGens, atoms := [] })

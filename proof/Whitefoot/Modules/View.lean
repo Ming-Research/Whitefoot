@@ -216,17 +216,31 @@ def nameTok (gens : List String) (q : Path) (k : Nat) : STok :=
   | some n => if k == 0 && gens.contains n then .binder n else .path q
   | none => .path q
 
+/-- A function parameter `n` among the binders a written type is read with.
+No name starts with `#`, so a type name or a const argument of the same
+spelling is not this binder. -/
+def functionBinder (n : String) : String := "#" ++ n
+
+/-- A function argument's callable: a name written alone that is one of the
+function parameters among `gens` is that binder, and any other callable is a
+path. -/
+def callableTok (gens : List String) (q : Path) : STok :=
+  match q.single? with
+  | some n => if gens.contains (functionBinder n) then .binder (functionBinder n) else .path q
+  | none => .path q
+
 /-- A written type's tokens as MOD-15 compares them: a name written alone
 that is one of the generic binders in scope, `gens`, is that binder, so that
-two signatures that rename a type parameter consistently correspond; every
-other name or path is a path, and a primitive keyword is itself. A type
+two signatures that rename a type, const or function parameter consistently
+correspond; every other name or path is a path, and a primitive keyword is
+itself. A type
 with arguments carries their number, so the prefix order stays readable. -/
 def TyW.toks (gens : List String) (t : TyW) : List STok :=
   t.flatMap fun
     | .prim kw => [.lit kw]
     | .name q k => nameTok gens q k :: (if k == 0 then [] else [.lit s!"<{k}>"])
     | .const c => c.toks gens
-    | .fnArg q k a => [.lit "fn", .path q] ++
+    | .fnArg q k a => [.lit "fn", callableTok gens q] ++
         (if a == 0 then [] else [.lit s!"qualifier<{a}>"]) ++
         (if k == 0 then [] else [.lit s!"<{k}>"])
     | .run => [.lit "[]"]

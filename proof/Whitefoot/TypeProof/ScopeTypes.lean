@@ -2712,7 +2712,8 @@ theorem pathLookup {q : Modules.Path} {r : Modules.DeclRef}
     DeclLookup p m f d r := by
   unfold Modules.resolvePath at h
   split at h
-  · exact nameLookup h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    exact nameLookup h
   · split at h <;> try contradiction
     split at h <;> try contradiction
     obtain ⟨_, get, e⟩ := Option.map_eq_some_iff.mp h

@@ -42,7 +42,7 @@ theorem TokRel.symm {a b : WTok} (h : TokRel res₁ g₁ res₂ g₂ a b) : TokR
   | prim kw => exact .prim kw
   | name h => exact .name h.symm
   | const l o => exact .const l.symm o.symm
-  | fnArg e => exact .fnArg e.symm
+  | fnArg h => exact .fnArg h.symm
   | run => exact .run
   | nameConst h => exact .constName h.symm
   | constName h => exact .nameConst h.symm
@@ -128,13 +128,19 @@ theorem fnRead_of_selected {sc : NameScope} {pt : Point} {s : Modules.Site} {q :
             cases args
           · cases ordinary
 
-/-- Two function arguments of one identity have one parameter list. -/
+/-- Two related function arguments that find ordinary functions have one
+parameter list. -/
 theorem functions_agree {f₁ f₂ : FileId} {d₁ d₂ : DeclView} (S₁ : Side pr l3 p m f₁ d₁)
     (S₂ : Side pr l3 p m f₂ d₂) {pt₁ pt₂ : Point} {q₁ q₂ : Modules.Path}
     (r₁ : FnRead (NameScope.of pr l3 p m f₁ d₁) pt₁ q₁) (r₂ : FnRead (NameScope.of pr l3 p m f₂ d₂) pt₂ q₂)
-    (same : Modules.identity pr p m f₁ q₁ = Modules.identity pr p m f₂ q₂) (s₁ s₂ : Modules.Site) :
+    (rel : HeadTok pr p m f₁ d₁ f₂ d₂ (Modules.callableTok (typeGens d₁.header) q₁)
+      (Modules.callableTok (typeGens d₂.header) q₂)) (s₁ s₂ : Modules.Site) :
     functionParams (NameScope.of pr l3 p m f₁ d₁) (fnArgUse q₁ pt₁ s₁) =
       functionParams (NameScope.of pr l3 p m f₂ d₂) (fnArgUse q₂ pt₂ s₂) := by
+  rw [S₁.callable_path r₁, S₂.callable_path r₂] at rel
+  have same : Modules.identity pr p m f₁ q₁ = Modules.identity pr p m f₂ q₂ := by
+    cases rel with
+    | path e => exact e
   cases functions_same S₁ S₂ r₁ r₂ same with
   | decl k nm e get get' =>
     obtain ⟨_, g₁⟩ := get s₁
@@ -225,7 +231,7 @@ variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f : FileId} {d
 
 /-- A header's type and const binders are distinct: TYPE-6 condition 4. -/
 theorem Side.name_index (S : Side pr l3 p m f d) {i : Nat} {n : String} (h : (typeGens d.header)[i]? = some n)
-    (ne : n ≠ "") : Modules.indexOf n (typeGens d.header) = i := by
+    (ne : Unmarked n) : Modules.indexOf n (typeGens d.header) = i := by
   have mem : n ∈ typeGens d.header := List.mem_of_getElem? h
   have first := S.name_at mem ne
   have here : (headerTags d.header.generics)[i]? = some (n, some (Modules.isTypeId n)) := by
@@ -308,7 +314,7 @@ theorem flat_offset {α β γ : Type} {f : α → List γ} {g : β → List γ} 
 
 /-- One generic's part of `typeGens`. -/
 def genericNames (g : Generic) : List String :=
-  if g.kind == "interface" then g.binders else if g.kind == "fn" then [""] else [g.name]
+  if g.kind == "interface" then g.binders else if g.kind == "fn" then [Modules.functionBinder g.name] else [g.name]
 
 theorem typeGens_eq (s : Modules.Sig) : typeGens s = s.generics.flatMap genericNames := rfl
 
@@ -404,7 +410,7 @@ section Introductions
 variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f₁ f₂ : FileId} {d₁ d₂ : DeclView}
 
 theorem interface_binder (S : Side pr l3 p m f₁ d₁) {g : Generic} (mem : g ∈ d₁.header.generics)
-    (k : g.kind = "interface") : ∀ b ∈ g.binders, b ≠ "" := by
+    (k : g.kind = "interface") : ∀ b ∈ g.binders, Unmarked b := by
   rcases generic_token (generic_shape S.shape S.func mem) with ⟨k', _⟩ | ⟨k', _⟩ | ⟨k', _⟩ | ⟨_, h⟩
   · rw [k] at k'; exact absurd k' (by decide)
   · rw [k] at k'; exact absurd k' (by decide)

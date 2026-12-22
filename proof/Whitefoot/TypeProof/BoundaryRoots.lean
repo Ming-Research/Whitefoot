@@ -71,7 +71,8 @@ inductive TokRel (res₁ : Modules.Path → String) (g₁ : List String) (res₂
       TokRel res₁ g₁ res₂ g₂ (.name p k) (.name q k)
   | const {a b : ConstW} : StokRel res₁ g₁ res₂ g₂ (termStok g₁ a.left) (termStok g₂ b.left) →
       OpRel res₁ g₁ res₂ g₂ a.op b.op → TokRel res₁ g₁ res₂ g₂ (.const a) (.const b)
-  | fnArg {p q : Modules.Path} {k a : Nat} : res₁ p = res₂ q →
+  | fnArg {p q : Modules.Path} {k a : Nat} :
+      StokRel res₁ g₁ res₂ g₂ (Modules.callableTok g₁ p) (Modules.callableTok g₂ q) →
       TokRel res₁ g₁ res₂ g₂ (.fnArg p k a) (.fnArg q k a)
   | run : TokRel res₁ g₁ res₂ g₂ .run .run
   | nameConst {p : Modules.Path} {s : String} :
@@ -92,6 +93,17 @@ theorem nameTok_binder {g : List String} {q : Modules.Path} {k : Nat} {x : Strin
       cases h
       simp only [Bool.and_eq_true] at c
       simpa using c.2
+    · cases h
+  · cases h
+
+theorem callableTok_binder {g : List String} {q : Modules.Path} {x : String}
+    (h : Modules.callableTok g q = .binder x) : x ∈ g := by
+  unfold Modules.callableTok at h
+  split at h
+  · split at h
+    · rename_i c
+      cases h
+      simpa using c
     · cases h
   · cases h
 
@@ -239,7 +251,7 @@ def imgHead (res : Modules.Path → String) (ns : Modules.Names) : WTok → NTok
 def imgTail (res : Modules.Path → String) (ns : Modules.Names) : WTok → List NTok
   | .name _ k => countTail k
   | .const c => (constTail ns.gens c).map (Modules.ntok res ns)
-  | .fnArg q k a => .ident (res q) :: (qualifierTail a ++ countTail k)
+  | .fnArg q k a => Modules.ntok res ns (Modules.callableTok ns.gens q) :: (qualifierTail a ++ countTail k)
   | _ => []
 
 theorem tokImg_parts (res : Modules.Path → String) (ns : Modules.Names) (t : WTok) :
@@ -409,7 +421,7 @@ theorem tokRel_of_images {res₁ res₂ : Modules.Path → String} {ns₁ ns₂ 
       obtain ⟨ea, ek⟩ := tails_inj tails
       subst ea
       subst ek
-      exact .fnArg (NTok.ident.inj hi)
+      exact .fnArg (stokRel_of_ntok h₁ h₂ (fun _ => callableTok_binder) (fun _ => callableTok_binder) hi)
     | run => exact absurd hh (by decide : NTok.lit "fn" ≠ NTok.lit "[]")
   | run =>
     cases b with
@@ -581,11 +593,10 @@ theorem takeItems_rel_length {R : WTok → WTok → Prop} (count : ∀ a b, R a 
 
 /-! ## The types MOD-15 compares -/
 
-/-- The binders `normalize` reads a written type with: a function parameter
-is masked at its position. -/
+/-- The binders `normalize` reads a written type with. -/
 def typeGens (s : Sig) : List String :=
   s.generics.flatMap fun g =>
-    if g.kind == "interface" then g.binders else if g.kind == "fn" then [""] else [g.name]
+    if g.kind == "interface" then g.binders else if g.kind == "fn" then [Modules.functionBinder g.name] else [g.name]
 
 /-- The names `normalize` reads a written type with. -/
 def typeStreamNames (s : Sig) : Modules.Names :=
