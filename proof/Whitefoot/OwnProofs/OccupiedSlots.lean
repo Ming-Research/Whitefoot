@@ -534,7 +534,7 @@ private def PrefixFits (tc : TypeCells Ty) (b : Body Ty) (val : Valuation)
     ∃ t, b.placeTy tc p = some t ∧ Selected tc st t p.steps.getLast? sel
 
 omit [DecidableEq Ty] in
-private theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
+theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
     (hs : stepTy tc t s = some e) : b.placeTy tc (p.extend [s]) = some e := by
   have aux (root : Option Ty) (xs : List (StepR Ty))
       (h : root.bind (fun a => stepsTy tc a xs) = some t) :
