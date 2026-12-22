@@ -3440,9 +3440,10 @@ on commit 985cb15c0). What they prove:
   wait and ends no atomic statement appends (`ControlKind`), its return in
   `returnEvents`, and `controlAdds` reads from it that those events are
   quiet; `pendingAdds` takes the steps a strand owes. `controlFine`,
-  `controlFresh` and `controlSourced` read the same split, and with
-  `controlQueue` they read `controlOwes` (`ChildQueue.lean`) for the steps a
-  control queues, so a new control is treated once in each. The only `.close` event comes from `close`
+  `controlFresh` and `controlSourced` read the same split. For the steps a
+  control queues, `controlQueue`, `controlFresh` and `controlSourced` read
+  `controlOwes` (`ChildQueue.lean`), so a new control is treated once in
+  each. The only `.close` event comes from `close`
   (`Objects.lean` line 301), a waiting control, and a shared access is a
   read or claim of a word (`Access.shared`, `Store.lean` line 141), so a
   shared access is always one of a row's. `actualEvents` proves by
