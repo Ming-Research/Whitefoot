@@ -227,7 +227,7 @@ fn a_truth_value_of_a_loop_is_each_iteration_s_own() {
             panic!("one mark");
         };
         let tag = state.tag(low).expect("a tag");
-        let agree = [(Condition::Equal(tag, tag), (1, 2))];
+        let agree = (Condition::Equal(tag, tag), (1, 2));
         let (outcome, _) = meeting(&mut state, point, Some(&counted), &[], &agree).expect("judged");
         assert_eq!(outcome == Outcome::Proved, apart, "over 0..{upper}: {outcome:?}");
         assert_ne!(outcome, Outcome::Refuted, "over 0..{upper}");

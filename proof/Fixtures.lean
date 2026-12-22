@@ -73,6 +73,8 @@ import Fixtures.Chapter6
 import Fixtures.ConstSources
 import Fixtures.ConstNames
 import Fixtures.Chapter6Testing
+import Fixtures.NominalFunctions
+import Fixtures.NominalFunctionsTesting
 import Fixtures.LayoutCycles
 import Fixtures.RecursionInputs
 import Fixtures.ExtraGenericArguments

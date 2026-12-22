@@ -5,10 +5,11 @@
 //! Its accesses are the state's access list of each instruction it holds
 //! (`state::accesses`), a call's being its callee's declared row with the
 //! actual paths substituted. Two accesses of which one writes are disjoint
-//! where the one comparison of paths (`state::compare`) separates them, or
-//! where the one derivation (`derive::meeting`) finds the conditions under
-//! which they meet contradictory; two iterations are judged in one problem,
-//! each value of the loop named once per iteration. A pair that is not
+//! where every two of their paths have a position whose steps are apart: the
+//! one table of steps (`state::compare`) separates them, or the one
+//! derivation (`derive::meeting`) finds the condition under which they meet
+//! contradictory. Two iterations are judged in one problem for each
+//! condition, each value of the loop named once per iteration. A pair that is not
 //! disjoint may still be a pair of accumulating accesses of one cell, which
 //! `accumulate` judges by values [PAR-4].
 //!
@@ -144,8 +145,8 @@ pub(crate) struct AccessSite {
 /// Why a pair of accesses is not disjoint.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Disposition {
-    /// The derivation proves that the two places meet, or the comparison
-    /// meets them with no condition.
+    /// Two places of the accesses meet: at every position the steps are one,
+    /// or the derivation proves the condition under which they meet.
     Refuted,
     /// Neither disjointness nor meeting is derived, or a place is not
     /// resolved.

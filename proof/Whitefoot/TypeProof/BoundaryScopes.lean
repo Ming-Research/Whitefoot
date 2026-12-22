@@ -521,7 +521,7 @@ def generatedNames (sc : NameScope) (x : Nat × Generic) : List String :=
   else if x.2.kind == "fn" then [x.2.name]
   else []
 
-private def paramFn : XParam → Option String
+private def paramFn : ParamHead → Option String
   | .fn n _ => some n
   | _ => none
 
@@ -531,8 +531,8 @@ private theorem append_of_nil {xs ys zs : List String} (h : xs = []) (k : ys = z
 
 theorem fnBinders_eq (sc : NameScope) :
     fnBinders sc = (Modules.indexed sc.d.header.generics).flatMap (generatedNames sc) := by
-  show (expandParams sc sc.d.header.generics).filterMap paramFn = _
-  unfold expandParams
+  show (paramHeads sc sc.d.header.generics).filterMap paramFn = _
+  unfold paramHeads
   rw [List.filterMap_flatMap]
   congr 1
   funext ⟨k, g⟩

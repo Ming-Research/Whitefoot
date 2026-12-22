@@ -320,8 +320,8 @@ theorem Quiet.caught (a : ItemElab α) : Quiet (tryCatch a (fun _ => throw none)
   | ok => rw [ra] at h; cases h
 
 theorem step_quiet (read : NameScope → Reader) (sc : NameScope) (r : DeclRef) (d : DeclView) :
-    Quiet (bindingStep read sc r d) := by
-  unfold bindingStep
+    Quiet (bindingShapeStep read sc r d) := by
+  unfold bindingShapeStep
   cases scopeOf sc r d with
   | none => exact Quiet.fails
   | some src =>
@@ -341,7 +341,7 @@ theorem step_quiet (read : NameScope → Reader) (sc : NameScope) (r : DeclRef) 
 
 /-- A failed read of a binding's application carries no report. -/
 theorem items_quiet (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
-    Quiet (bindingItems n sc u v) := by
+    Quiet (bindingShapes n sc u v) := by
   cases n with
   | zero => intro l e h; cases h <;> rfl
   | succ n =>
@@ -351,7 +351,7 @@ theorem items_quiet (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
     | some xs => rw [hit] at h; cases h
     | none =>
       rw [hit] at h
-      cases run : (bindingStep (bindingItems n) sc u v).run l with
+      cases run : (bindingShapeStep (bindingShapes n) sc u v).run l with
       | error e' =>
         rw [run] at h
         cases h
@@ -360,7 +360,7 @@ theorem items_quiet (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
 
 /-- A read that succeeds succeeds the same way at every greater depth. -/
 theorem items_mono (n : Nat) : ∀ e sc u v,
-    Sim (fun a b => a = b) (bindingItems n sc u v) (bindingItems (n + e) sc u v) := by
+    Sim (fun a b => a = b) (bindingShapes n sc u v) (bindingShapes (n + e) sc u v) := by
   induction n with
   | zero => intro e sc u v l r _ xs m h; cases h
   | succ n ih =>
@@ -376,10 +376,10 @@ theorem items_mono (n : Nat) : ∀ e sc u v,
       exact ⟨l, rfl, rfl⟩
     | none =>
       rw [hit] at ok
-      have sim : Sim (fun a b => a = b) (bindingStep (bindingItems n) sc u v)
-          (bindingStep (bindingItems (n + e)) sc u v) :=
+      have sim : Sim (fun a b => a = b) (bindingShapeStep (bindingShapes n) sc u v)
+          (bindingShapeStep (bindingShapes (n + e)) sc u v) :=
         BindingProjection.step_sim fun src _ j d => ih e src j d
-      cases run : (bindingStep (bindingItems n) sc u v).run l with
+      cases run : (bindingShapeStep (bindingShapes n) sc u v).run l with
       | error => rw [run] at ok; cases ok
       | ok pair =>
         obtain ⟨ys, l'⟩ := pair
@@ -394,8 +394,8 @@ theorem items_mono (n : Nat) : ∀ e sc u v,
 what the read at the bound reads. -/
 theorem items_settle {sc : NameScope} {n : Nat} (big : FullArguments.bound sc.p ≤ n)
     (u : DeclRef) (v : DeclView) {l : Memo} (valid : Valid sc l) :
-    (bindingItems n sc u v).run l = (bindingItems (FullArguments.bound sc.p) sc u v).run l := by
-  cases hb : (bindingItems (FullArguments.bound sc.p) sc u v).run l with
+    (bindingShapes n sc u v).run l = (bindingShapes (FullArguments.bound sc.p) sc u v).run l := by
+  cases hb : (bindingShapes (FullArguments.bound sc.p) sc u v).run l with
   | ok pair =>
     obtain ⟨xs, l'⟩ := pair
     obtain ⟨r', done, eq⟩ := items_mono (FullArguments.bound sc.p) (n - FullArguments.bound sc.p) sc u v
@@ -404,7 +404,7 @@ theorem items_settle {sc : NameScope} {n : Nat} (big : FullArguments.bound sc.p 
     have same : l' = r' := eq
     rw [done, same]
   | error e =>
-    cases hn : (bindingItems n sc u v).run l with
+    cases hn : (bindingShapes n sc u v).run l with
     | error e' =>
       rw [items_quiet n sc u v l e' hn, items_quiet _ sc u v l e hb]
     | ok pair =>
@@ -448,7 +448,7 @@ theorem Agree.bind {a b : ItemElab α} {f g : α → ItemElab β}
 /-- Readers that agree give elaborations that agree. -/
 theorem items_agree {a b : Reader} (child : ∀ r d, Agree V (a r d) (b r d))
     (sc : NameScope) (pt : Point) (s : Modules.Site) (inside : Bool) (fuel n : Nat) (w : Modules.TyW) :
-    Agree V (elabItems a sc pt s inside fuel n w) (elabItems b sc pt s inside fuel n w) := by
+    Agree V (shapeItems a sc pt s inside fuel n w) (shapeItems b sc pt s inside fuel n w) := by
   induction fuel generalizing inside n w with
   | zero =>
     cases n
@@ -461,7 +461,7 @@ theorem items_agree {a b : Reader} (child : ∀ r d, Agree V (a r d) (b r d))
       cases w with
       | nil => exact Agree.fails _
       | cons tok rest =>
-        rw [elabItems.eq_def a, elabItems.eq_def b]
+        rw [shapeItems.eq_def a, shapeItems.eq_def b]
         cases tok with
         | const c =>
           dsimp only
@@ -529,18 +529,18 @@ theorem items_agree {a b : Reader} (child : ∀ r d, Agree V (a r d) (b r d))
 
 theorem items_settled {sc : NameScope} {n : Nat} (big : FullArguments.bound sc.p ≤ n)
     (u : DeclRef) (v : DeclView) :
-    Agree (Valid sc) (bindingItems n sc u v) (bindingItems (FullArguments.bound sc.p) sc u v) := by
+    Agree (Valid sc) (bindingShapes n sc u v) (bindingShapes (FullArguments.bound sc.p) sc u v) := by
   intro l valid
   refine ⟨items_settle big u v valid, fun xs l' ok => ?_⟩
   obtain ⟨_, _, next⟩ := BindingProjection.sound n sc u v (l := l) (r := []) valid ok
   exact next
 
 /-- An elaboration whose application reads run deeper than the program's
-bound reads what `elabArgs` reads. -/
+bound reads what `shapeArgs` reads. -/
 theorem args_settled (sc : NameScope) {n : Nat} (big : FullArguments.bound sc.p ≤ n)
     (pt : Point) (site : Modules.Site) (inside : Bool) (k : Nat) (ts : Modules.TyW) :
-    (elabItems (bindingItems n sc) sc pt site inside (ts.length + 1) k ts).run [] =
-      (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc pt site inside (ts.length + 1) k ts).run [] :=
+    (shapeItems (bindingShapes n sc) sc pt site inside (ts.length + 1) k ts).run [] =
+      (shapeItems (bindingShapes (FullArguments.bound sc.p) sc) sc pt site inside (ts.length + 1) k ts).run [] :=
   (items_agree (fun u v => items_settled big u v) sc pt site inside _ k ts [] (BindingProjection.empty sc)).1
 
 end Items

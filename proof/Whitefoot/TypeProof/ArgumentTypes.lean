@@ -211,10 +211,16 @@ private theorem fixed_capacity {id : DeclId} {d : Decl} (mem : (id, d) ∈ (Inve
   simp only [cap, Bool.not_true, Bool.false_or, decide_eq_true_eq] at ok
   exact ok
 
+private theorem fixed_functions {id : DeclId} {d : Decl} (mem : (id, d) ∈ (Inventory.of []).decls) :
+    d.fparams = 0 := by
+  have table : (Inventory.of []).decls.all (fun x => x.2.fparams == 0) = true := by
+    first | rfl | decide
+  exact beq_iff_eq.mp (List.all_eq_true.mp table _ mem)
+
 private theorem header_row {sc : NameScope} {id : DeclId} {ks : List Kind}
     (h : nominalHeader sc id = some ks) (row : RowOk sc.p id) :
     ∃ d, (Inventory.ofProgram sc.pr sc.l3 sc.p).find? id = some d ∧
-      ks.count .ty = d.tparams.length ∧ ks.count .const = d.cparams ∧
+      ks.count .ty = d.tparams.length ∧ ks.count .const = d.cparams ∧ ks.count .fn = d.fparams ∧
       (hasRuntimeCapacity id = true → d.cparams ≤ 1) := by
   cases id with
   | program m n =>
@@ -226,11 +232,13 @@ private theorem header_row {sc : NameScope} {id : DeclId} {ks : List Kind}
     | some entry =>
       obtain ⟨file, decl⟩ := entry
       simp [get] at h
-      refine ⟨_, program_row hm href get, ?_, ?_, ?_⟩
+      refine ⟨_, program_row hm href get, ?_, ?_, ?_, ?_⟩
       · rw [← h]
         exact PartTypes.header_types _
       · rw [← h]
         exact PartTypes.header_consts _
+      · rw [← h]
+        exact PartTypes.header_fns _
       · intro cap
         have no : hasRuntimeCapacity (.program m n) = false := rfl
         rw [no] at cap
@@ -238,18 +246,22 @@ private theorem header_row {sc : NameScope} {id : DeclId} {ks : List Kind}
   | prelude name =>
     simp only [nominalHeader, constructionHeader, Option.map_map] at h
     obtain ⟨d, get, e⟩ := Option.map_eq_some_iff.mp h
-    refine ⟨d, ModuleFields.fixed_find get, ?_, ?_, fixed_capacity (find_mem get)⟩
+    refine ⟨d, ModuleFields.fixed_find get, ?_, ?_, ?_, fixed_capacity (find_mem get)⟩
     · rw [← e]
       simp [List.count_append, List.count_replicate]
     · rw [← e]
+      simp [List.count_append, List.count_replicate]
+    · rw [← e, fixed_functions (find_mem get)]
       simp [List.count_append, List.count_replicate]
   | host path =>
     simp only [nominalHeader, constructionHeader, Option.map_map] at h
     obtain ⟨d, get, e⟩ := Option.map_eq_some_iff.mp h
-    refine ⟨d, ModuleFields.fixed_find get, ?_, ?_, fixed_capacity (find_mem get)⟩
+    refine ⟨d, ModuleFields.fixed_find get, ?_, ?_, ?_, fixed_capacity (find_mem get)⟩
     · rw [← e]
       simp [List.count_append, List.count_replicate]
     · rw [← e]
+      simp [List.count_append, List.count_replicate]
+    · rw [← e, fixed_functions (find_mem get)]
       simp [List.count_append, List.count_replicate]
 
 private theorem typeParts_length (xs : List Argument) :
@@ -269,19 +281,20 @@ private theorem constants_length (xs : List Argument) :
 /-- A nominal that fits its header and names a row is applied as that row asks. -/
 theorem arity_of {sc : NameScope} {id : DeclId} {xs : List Argument}
     (fits : fitsNominal sc id xs = true) (row : RowOk sc.p id) :
-    Arity (Inventory.ofProgram sc.pr sc.l3 sc.p) id (typeParts xs) (constants xs) := by
+    Arity (Inventory.ofProgram sc.pr sc.l3 sc.p) id (typeParts xs) (constants xs) (fnParts xs) := by
   unfold fitsNominal at fits
   cases hh : nominalHeader sc id with
   | none => rw [hh] at fits; cases fits
   | some e =>
     rw [hh] at fits
-    obtain ⟨d, find, cty, ccon, cap⟩ := header_row hh row
+    obtain ⟨d, find, cty, ccon, cfn, cap⟩ := header_row hh row
     simp only [Option.any_some, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at fits
     rcases fits with same | ⟨longer, runtime⟩
-    · refine ⟨d, find, ?_, .inl ?_⟩
+    · refine ⟨d, find, ?_, .inl ?_, ?_⟩
       · rw [typeParts_length, same, cty]
       · rw [constants_length, same, ccon]
-    · refine ⟨d, find, ?_, .inr ⟨?_, (runtime_capacity id).mp runtime⟩⟩
+      · rw [function_count, same, cfn]
+    · refine ⟨d, find, ?_, .inr ⟨?_, (runtime_capacity id).mp runtime⟩, ?_⟩
       · rw [typeParts_length, ← cty, ← longer]
         simp [List.count_append]
       · have total := ccon
@@ -291,6 +304,8 @@ theorem arity_of {sc : NameScope} {id : DeclId} {xs : List Argument}
         apply List.eq_nil_of_length_eq_zero
         rw [constants_length]
         omega
+      · rw [function_count, ← cfn, ← longer]
+        simp [List.count_append]
 
 /-! ## Leaves -/
 
@@ -326,12 +341,12 @@ private theorem namedTy_ne_float {found : Found} {args : List TArg} {sc : NameSc
 
 /-- An atom's type is a primitive keyword's or a type name's. -/
 private theorem atom_source {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {t : Ty}
-    (src : ItemSource sc pt w) (read : elabTy sc pt s w = .ok t) :
+    (src : ItemSource sc pt w) (read : shapeTy sc pt s w = .ok t) :
     (∃ kw, primTy kw = some t) ∨ ∃ found args, t = namedTy found args sc := by
   have name : ∀ q k rest, w = .name q k :: rest →
       (∃ kw, primTy kw = some t) ∨ ∃ found args, t = namedTy found args sc := by
     rintro q k rest rfl
-    obtain ⟨found, args, _, eq⟩ := elabTy_name read
+    obtain ⟨found, args, _, eq⟩ := shapeTy_name read
     exact .inr ⟨found, args, eq⟩
   rcases src with ⟨s', _, full⟩ | ⟨_, e, _, rfl⟩ | ⟨q, rfl, _⟩
   · cases w with
@@ -342,22 +357,22 @@ private theorem atom_source {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {
         simp only [SourceRecord.arguments, Bool.and_eq_true, List.isEmpty_iff] at full
         obtain ⟨known, rfl⟩ := full
         obtain ⟨u, hit⟩ := Option.isSome_iff_exists.mp known
-        have direct : elabTy sc pt s [.prim kw] = .ok u := by
-          simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hit]
+        have direct : shapeTy sc pt s [.prim kw] = .ok u := by
+          simp only [shapeTy, shapeArgs, List.length_cons, List.length_nil, shapeItems, hit]
           all_goals rfl
         rw [direct] at read
         cases read
         exact .inl ⟨kw, hit⟩
       | name q k => exact name q k rest rfl
-      | fnArg q n a => exact (elabTy_fnArg_ne_ok sc pt s q n a rest t read).elim
+      | fnArg q n a => exact (shapeTy_fnArg_ne_ok sc pt s q n a rest t read).elim
       | const c =>
         simp only [SourceRecord.arguments, Bool.and_eq_true, List.isEmpty_iff] at full
         obtain ⟨_, rfl⟩ := full
-        exact (elabTy_const_ne_ok sc pt s c t read).elim
+        exact (shapeTy_const_ne_ok sc pt s c t read).elim
       | run => simp [SourceRecord.arguments] at full
   · unfold entryItem at read
     split at read
-    · exact (elabTy_fnArg_ne_ok sc pt s e.fn e.targs.length e.qualifier.length
+    · exact (shapeTy_fnArg_ne_ok sc pt s e.fn e.targs.length e.qualifier.length
         (e.qualifier ++ e.targs).flatten t read).elim
     · change (Except.error none : Except (Option Modules.Rejection) Ty) = .ok t at read
       cases read
@@ -488,14 +503,14 @@ theorem expansion_facts {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
       · exact absurd eq.symm namedTy_ne_float
     | nominal d ys =>
       simp only [typePart, Option.some.injEq] at part
-      exact (plain _ _ _ part.symm).elim
+      exact (plain _ _ _ _ part.symm).elim
     | function r ys => simp [typePart] at part
-  | nominal sc pt s q n rest items d ts cs args _ take read _ ih =>
+  | nominal sc pt s q n rest items d ts cs fs args _ take read _ ih =>
     intro v records src x hx
     rw [List.mem_singleton.mp hx]
     have here := src _ List.mem_cons_self
     refine .nominal _ _ ?_ (ih v records (name_children here take))
-    obtain ⟨found, targs, get, eq⟩ := elabTy_name read
+    obtain ⟨found, targs, get, eq⟩ := shapeTy_name read
     obtain ⟨u, unit⟩ := v.selected
     have path := name_head_path here
     cases found with
@@ -645,7 +660,7 @@ def LeafOk (inv : Inventory) (ctx : List Bound) (nc : Nat) : Argument → Prop
   | .constant c => ConstScoped nc c
   | .int b s => primTy (Ty.int b s).text = some (.int b s)
   | .float b => primTy (Ty.float b).text = some (.float b)
-  | .nominal id xs => Arity inv id (typeParts xs) (constants xs)
+  | .nominal id xs => Arity inv id (typeParts xs) (constants xs) (fnParts xs)
   | _ => True
 
 mutual
@@ -660,12 +675,12 @@ theorem argType_of {inv : Inventory} {ctx : List Bound} {nc : Nat} :
     simp only [typePart, Option.some.injEq] at part
     subst part
     have prim : primTy (Ty.int bits sg).text = some (.int bits sg) := ok _ (.self _)
-    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, prim]
+    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, prim]
   | .float bits, t, part, ok => by
     simp only [typePart, Option.some.injEq] at part
     subst part
     have prim : primTy (Ty.float bits).text = some (.float bits) := ok _ (.self _)
-    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, prim]
+    simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.paramsIn, Ty.namedIn, Ty.withArgs, Ty.fnArgs, prim]
   | .unit, t, part, _ => by
     simp only [typePart, Option.some.injEq] at part
     subst part
@@ -675,6 +690,7 @@ theorem argType_of {inv : Inventory} {ctx : List Bound} {nc : Nat} :
     subst part
     refine ArgumentType.named (ok _ (.self _))
       (argTypes_of xs fun x hx c sub => ok c (.nominal _ _ _ _ hx sub)) ?_
+      (argFns_of xs fun x hx c sub => ok c (.nominal _ _ _ _ hx sub))
     intro k hk
     obtain ⟨x, hx, e⟩ := List.mem_filterMap.mp hk
     cases x <;> simp at e
@@ -698,6 +714,39 @@ theorem argTypes_of {inv : Inventory} {ctx : List Bound} {nc : Nat} :
         subst h
         exact argType_of x _ hx (ok x List.mem_cons_self)
     · exact argTypes_of xs (fun y hy => ok y (List.mem_cons_of_mem _ hy)) u h
+
+theorem argFn_of {inv : Inventory} {ctx : List Bound} {nc : Nat} :
+    ∀ (b : Argument) (g : FnTy), fnPart b = some g →
+      (∀ c, Subterm b c → LeafOk inv ctx nc c) → FnType inv ctx nc g
+  | .fnParam _, g, part, _ => by
+    simp only [fnPart, Option.some.injEq] at part
+    subst part
+    exact ⟨trivial, trivial⟩
+  | .function r xs, g, part, ok => by
+    simp only [fnPart, Option.some.injEq] at part
+    subst part
+    have types := argTypes_of xs fun x hx c sub => ok c (.function _ _ _ _ hx sub)
+    have fns := argFns_of xs fun x hx c sub => ok c (.function _ _ _ _ hx sub)
+    exact ⟨applied_fn.mpr ⟨fun t ht => (types t ht).1, fun f hf => (fns f hf).1⟩,
+      scoped_fn.mpr ⟨fun t ht => (types t ht).2,
+        fun k hk => ok (.constant k) (.function _ _ _ _ (GeneratedProof.constant_mem hk) (.self _)),
+        fun f hf => (fns f hf).2⟩⟩
+  | .typeParam _, _, part, _ => by simp [fnPart] at part
+  | .int .., _, part, _ => by simp [fnPart] at part
+  | .float _, _, part, _ => by simp [fnPart] at part
+  | .unit, _, part, _ => by simp [fnPart] at part
+  | .constant _, _, part, _ => by simp [fnPart] at part
+  | .nominal .., _, part, _ => by simp [fnPart] at part
+
+theorem argFns_of {inv : Inventory} {ctx : List Bound} {nc : Nat} :
+    ∀ (xs : List Argument), (∀ x ∈ xs, ∀ c, Subterm x c → LeafOk inv ctx nc c) →
+      ∀ g ∈ fnParts xs, FnType inv ctx nc g
+  | [], _, g, hg => by simp [fnParts] at hg
+  | x :: xs, ok, g, hg => by
+    simp only [fnParts, List.mem_append] at hg
+    rcases hg with h | h
+    · exact argFn_of x g (by simpa using h) (ok x List.mem_cons_self)
+    · exact argFns_of xs (fun y hy => ok y (List.mem_cons_of_mem _ hy)) g h
 end
 
 theorem Subterm.trans {a b c : Argument} (h : Subterm a b) (h' : Subterm b c) : Subterm a c := by
