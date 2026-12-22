@@ -11,6 +11,8 @@
 //! from the places it names at a point, so a cursor a loop rebinds through
 //! itself, whose places the state does not know, is still a run reference.
 
+use std::collections::HashMap;
+
 use super::graph::Def;
 use super::types::Named;
 use super::values::{Node, Step, ValueId};
@@ -35,7 +37,7 @@ impl State<'_> {
             return Ok(None);
         }
         let class = self.reference_class(reference)?;
-        self.measure_of_reference(class, measure).map(Some)
+        self.measure_of_reference(class, measure, &mut HashMap::new()).map(Some)
     }
 
     /// The `len` of a page or a segment the formation `formed` selects: the
@@ -159,8 +161,28 @@ impl State<'_> {
     /// one of the reference it copied; a page or segment formation its
     /// extent's length there; one iteration's reference at a loop
     /// header one iteration's measure; and any other reference a value below
-    /// it.
-    fn measure_of_reference(&mut self, class: ValueId, measure: CheckedMeasure) -> Result<ValueId, StateFailure> {
+    /// it. `found` holds the measures one lookup found so far, so a reference
+    /// several joins select is resolved once.
+    fn measure_of_reference(
+        &mut self,
+        class: ValueId,
+        measure: CheckedMeasure,
+        found: &mut HashMap<ValueId, ValueId>,
+    ) -> Result<ValueId, StateFailure> {
+        if let Some(value) = found.get(&class) {
+            return Ok(*value);
+        }
+        let value = self.measure_of_reference_in(class, measure, found)?;
+        found.insert(class, value);
+        Ok(value)
+    }
+
+    fn measure_of_reference_in(
+        &mut self,
+        class: ValueId,
+        measure: CheckedMeasure,
+        found: &mut HashMap<ValueId, ValueId>,
+    ) -> Result<ValueId, StateFailure> {
         self.parts += 1;
         let step = Step::Measure(measure);
         let value = match self.values.node(class).clone() {
@@ -188,7 +210,7 @@ impl State<'_> {
             Node::Select { join, arms } => {
                 let mut measures = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    measures.push(self.measure_of_reference(arm, measure)?);
+                    measures.push(self.measure_of_reference(arm, measure, found)?);
                 }
                 return self.select(join.index(), measures);
             }
@@ -197,8 +219,8 @@ impl State<'_> {
                 then,
                 otherwise,
             } => {
-                let then = self.measure_of_reference(then, measure)?;
-                let otherwise = self.measure_of_reference(otherwise, measure)?;
+                let then = self.measure_of_reference(then, measure, found)?;
+                let otherwise = self.measure_of_reference(otherwise, measure, found)?;
                 return Ok(self.cond(conditions, then, otherwise));
             }
             Node::Header { content, mut path } => {
@@ -211,7 +233,7 @@ impl State<'_> {
                 }
                 let named = self.reference_class(copied)?;
                 if named != class {
-                    return self.measure_of_reference(named, measure);
+                    return self.measure_of_reference(named, measure, found);
                 }
                 self.values.intern(Node::Sub {
                     value: class,
