@@ -10,7 +10,8 @@ fn bounded(entries: &Array<Entry, 4>, i: u64, j: u64, n: u64) -> result: u64 wri
   ensures result <= n;
 } {
   set entries^[j].other = 100_u64;
-  return entries^[i].head;
+  let head = entries^[i].head;
+  return head;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

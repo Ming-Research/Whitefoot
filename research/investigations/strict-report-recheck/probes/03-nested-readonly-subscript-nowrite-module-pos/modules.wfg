@@ -1,3 +1,0 @@
-pkg: [std::process];
-
-entry main = pkg::main;

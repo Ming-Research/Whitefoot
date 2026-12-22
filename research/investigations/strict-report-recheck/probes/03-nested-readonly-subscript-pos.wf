@@ -9,7 +9,8 @@ fn probe(nodes: &Slots<Node, 8>, cells: &[u64], i: u64) -> result: u64 reads(nod
 } {
   let total = 0_u64;
   if nodes^[nodes^[i].parent].count <= cells^.len {
-    for (c in 0_u64..nodes^[nodes^[i].parent].count) {
+    let limit = nodes^[nodes^[i].parent].count;
+    for (c in 0_u64..limit) {
       set total = total +wrap cells^[c];
     }
   }

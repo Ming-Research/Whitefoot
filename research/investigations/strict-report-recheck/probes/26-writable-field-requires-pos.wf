@@ -8,7 +8,8 @@ fn bounded(entries: &Array<Entry, 4>, i: u64, n: u64) -> result: u64 reads(entri
   requires entries^[i].head <= n;
   ensures result <= n;
 } {
-  return entries^[i].head;
+  let head = entries^[i].head;
+  return head;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
