@@ -1,15 +1,19 @@
 # Part L11 of the Lean model: the invariants a type carries
 
 Item 499 (L11) models the section "Invariants" of chapter 11 of
-`spec/next/kernel-spec.md`: INV-2, 7 counted lines, in two files of the
-library `Whitefoot` (`proof/Whitefoot/Carried.lean` and
-`CarriedStatements.lean`), with probes in `proof/Fixtures/Invariants.lean`.
+`spec/next/kernel-spec.md`: INV-2, 11 counted lines, in the files
+`Carried.lean`, `CarriedLimit.lean` and `DeclaredInvariants.lean` of the
+library `proof/Whitefoot`, each with a file of statements beside it, and with
+probes in `proof/Fixtures/Invariants.lean`, `CarriedLimit.lean`,
+`DeclaredInvariants.lean` and `CarriedOwed.lean`.
 This note records how the part meets the other parts, the readings it makes
 where the text leaves a choice, and what its checks cover. It serves item
 513, which proves the part's statements, and the parts that read the carried
 set. Item 1105 adds the [limit on carried
-invariants](#the-limit-on-carried-invariants). It is a design record; it is deleted with `spec/next/` at the switch
-(C13).
+invariants](#the-limit-on-carried-invariants), and item 1104 the [invariants
+of a program's own declarations](#the-invariants-a-program-declares) and the
+limit's verdict. It is a design record; it is deleted with `spec/next/` at the
+switch (C13).
 
 ## How the part meets the other parts
 
@@ -24,8 +28,8 @@ What INV-2 reads beyond `RelSetting` is `CarryInputs`:
 
 | Field | What it is | Rule | Part that fills it |
 | --- | --- | --- | --- |
-| `steps` | the owned-part steps of a type, in declaration order | OWN-15, TYPE-12's Parts cell | L3: `stepsOf`, over L3's `Decl.fields`, `Decl.variants` and `rowOf … .parts`; `StepsOfAreOwnedParts` states that their types are `ownedStepTys`'s |
-| `declares` | the invariants a type declares, formed at its instance | REL-3, FN-2 | no merged part: L3's `Decl` has no invariant list; it is filled where a declaration's `type_invariant` items (L7's `TypeInvariant` tree, from L2's parse) are attached to L3's `Decl` and substituted at the instance by `Ty.subst` |
+| `steps` | the owned-part steps of a type, in declaration order | OWN-15, TYPE-12's Parts cell | L3: `stepsOf`, over L3's `Decl.fields`, `Decl.variants` and `rowOf … .parts`; `StepsOfAreOwnedParts` states how their types follow from `ownedStepTys`'s: a map's entry gives no step, and a `Segments` steps to a segment's run, whose own step is the element |
+| `declares` | the invariants a type declares, formed at its instance | REL-3, FN-2 | `InvariantTable.at`, over the table `InvariantTable.ofProgram` reads from the program |
 | `instances` | the program's type instances | FN-6 | L3 (FN-6 is pending there) |
 | `present` | the subscripts whose slot holds a part of a value; `SlotsPresent` states what it lists | TYPE-12's slot map and measures | L3, L4 |
 
@@ -44,7 +48,10 @@ type is `Ty.named d targs cargs`.
   read `Lifted.partTerm` at the tuple) read these, and so does REL-3's row at
   each edge leaving a block that holds a shared object's state, the site it
   names by SHARE-2. Part L12's `Sharing.lean` judges that block and reads no
-  invariant, so that site is formed with REL-3's other sites.
+  invariant, so that site is formed with REL-3's other sites. For part L8,
+  whose setting takes one clause for each carried invariant,
+  `CarryInputs.stateSetting` gives `Lifted.clause`
+  ([below](#the-invariants-a-program-declares)).
 - **Part L9.** DER-1's first step takes an invariant carried to a part as a
   `Schema` of `Problem.lean`: its bound variables are the path's subscripts
   and the declared clause's own, and its reads are those of
@@ -59,8 +66,9 @@ type is `Ty.named d targs cargs`.
 - **Repeats by instance.** A path stops before a part whose type is already
   on it, compared by `sameTy`, so by type instance; the owner chose this in
   item 499 (`nominal-repeat`), and FN-6 states it. Every type is compared,
-  not only nominal ones: a type that is not nominal has no owned steps, so
-  it never extends a path.
+  not only nominal ones: a type that is not nominal has no owned steps, but
+  for the run of a segment, which repeats only where its element does and
+  declares nothing.
 - **Subscripts over every integer.** A lifted invariant's bound variable
   for a subscript ranges over every integer, under the condition that the
   read of the part is defined. A value outside the subscript's type selects
@@ -148,10 +156,14 @@ lemmas (`RelReads.lean`, `RelProofs.lean`).
 
 `proof/Whitefoot/CarriedLimit.lean` limits each declared invariant a type
 carries to 16 nonempty paths for each distinct step on a way to it, and gives
-a procedure that decides this. The draft has no such rule yet, so nothing in
-the model reads the limit and `coverage.txt` lists no line for it;
+a procedure that decides this, as INV-2 states it.
 [LIMIT.md](../carried-invariants/LIMIT.md) records the choice and lists the
-statements. The rule reads only `carried`, `CarryInputs.steps` and
+statements. `carryLimitRejection` (`DeclaredInvariants.lean`) judges it at a
+list of positions, each a name with a type, and gives INV-2's rejection: the
+position, the type there, the refused item, the number of ways and the
+allowance. `boundaryTypes` gives the positions at a function's boundary; the
+formations and atomic statements of a body are given by the program's body,
+which this part does not read. The rule reads only `carried`, `CarryInputs.steps` and
 reachability. The proofs are in the files `CarriedLimit*.lean` that
 `CarriedLimitProofs.lean` joins, and the probes in
 `proof/Fixtures/CarriedLimit.lean`.
@@ -164,18 +176,53 @@ part L3's types, and the instances to be a finite list closed under steps
 Observation 5118 said that the model stops a path at every repeated type and
 INV-2 only at a repeated nominal one. The two are one rule:
 `RepeatedPartsAreNominal` proves that a step stopped in part L3's types
-always leads to a nominal type.
+always leads to a nominal type, or to a run whose element type is on the path
+too.
 
-## A gap the draft leaves
+## The invariants a program declares
 
-REL-1 says a range clause holds for every tuple of integers, and L7's bound
-variables and slot map take integers. TYPE-12's `key` subscript, which
-`ConcurrentHashMap<V>` has with Parts `entries owned`, takes a byte-run
-reference `&[u8]` or a key-set place, which is not an integer, while INV-2
-gives a lifted invariant a bound variable over that subscript's type. The
-draft does not say what such a bound variable is. The model takes an
-entries step as an integer subscript, so `SlotsPresent` cannot be filled for
-a map until the draft says.
+`InvariantTable.ofProgram` reads the `type_invariant` items of each struct a
+program declares, through part L7's reader over part L2's tree, with the names
+of the type and const parameters its generic list gives (FN-3's groups
+expanded, by part L3). It gives no table where one struct or invariant cannot
+be read, so none is left out in silence. `InvariantTable.at` gives an instance
+its declaration's invariants with the instance's arguments in place of the
+parameters: a const argument as a constant term, a type argument in a row's
+type argument list. `CarryInputs.ofDeclared` joins the table with `stepsOf`.
+
+`Lifted.clause` states a carried invariant as the one clause part L8 reads: a
+bound variable for each subscript, in range below its base's `len`, a guard
+for each payload selection, then the declared clause over the part. Below a
+payload selection a range end may read a part the value does not hold. A range
+clause whose range is not defined does not hold [REL-1], though the lifted
+invariant does, so there the range is stated by guards. No theorem says that
+the clause holds exactly where `Lifted.holds` does; the probes in
+`Fixtures/DeclaredInvariants.lean` compare it with the walk on arrays,
+payloads and nested arrays, on values that hold and break an invariant.
+
+`CarriedPositionsDistinct` is the identity DIAG-2 gives a carried obligation
+at a function's boundary: parameter or result, kind, path and declaration
+ordinal fix the entry.
+
+## What a call and an exit derive
+
+Part L8 took as premises that a type invariant holds at a function's entry
+and at a call's return (`InvariantsAtEntry`, `InvariantsAtReturn`).
+`invariantsOwedAtCall` and `invariantsOwedAtExit` now give the obligations
+that REL-3's row makes there, `callRejection` judges a call's, and
+`CallDerivedGivesInvariants` and `ExitDerivedGivesInvariants`
+(`StateProof/CarriedOwed.lean`) prove each premise from a sound derivation of
+them. Neither takes that a carried invariant holds. Joining the two over a
+whole execution, by induction on the order of calls and returns, is SAFE-2's
+assembly.
+
+## A map's entries
+
+TYPE-12's `key` subscript, which `ConcurrentHashMap<V>` has with Parts
+`entries owned`, takes a key, which is not an integer, and L7's bound
+variables and slot map take integers. INV-2 takes only index steps whose
+subscript is an integer offset, so a map carries nothing of its entries'
+type and `stepsOf` gives a map no step.
 
 ## What the checks on the conformance fragment cover
 

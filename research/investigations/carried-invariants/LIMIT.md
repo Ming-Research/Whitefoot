@@ -3,11 +3,12 @@
 The rule chosen for #1105 on 2026-12-22, on the evidence of the
 [comparison](README.md). The Lean model defines it
 ([`CarriedLimit.lean`](../../../proof/Whitefoot/CarriedLimit.lean)) and
-proves what is said below. The draft specification and the compiler have no
-limit yet; #1104 brings it to both. The model's rule is recorded by
-`carried-invariants-are-limited-by-their-ways` in the design tree. When the
-draft takes the rule, #1104 rewords or moves that entry and adds no second
-one.
+proves what is said below. #1104 brought it to
+[INV-2](../../../spec/next/kernel-spec.md) of the draft and to the compiler,
+which applies it under the draft's rules only
+([`limit.rs`](../../../compiler/src/semantic/kernel/invariant/limit.rs)).
+`carried-invariants-are-limited-by-their-ways` records it in the design
+tree.
 
 ## The rule
 
@@ -33,8 +34,10 @@ and the limit is looser there.
 A refusal names one invariant and one path. Of the invariants over their
 allowance it is the one whose first nonempty item comes first in INV-2's
 order of the carried set, and the path is that item's (`CarryExcess`).
-The semantic stage judges the limit, and the refusal's site is the written
-type at the position that REL-3 names.
+The semantic stage judges the limit at each position of REL-3's type
+invariant row. The refusal's site is the written type of a parameter or a
+result, a call where the build supplies the function, the construct that
+forms the value, or the target of an atomic statement.
 
 ## Repairs and when they work
 
@@ -110,6 +113,8 @@ type the first step on a shortest way to one of them.
 | `CarryWorkBounded` | building, deciding either way and listing each stay within a polynomial of the graph's types, steps and declarations |
 | `CarryLimitTotal` | a root carries at most 16 · E · D nonempty items, and a program at most that times its positions |
 | `ForkCarries` | the boxed fork of n levels has P = 2ⁿ and W = 3n |
+| `CarryLimitRejectionDecides` | over a program's positions the verdict names the first whose type is over the limit |
+| `BoundaryTypesCarry` | the types judged at a function's boundary are those REL-3's type invariant row reads |
 
 The bounds count a comparison of two types as one unit and are stated in the
 graph's size. Reading them in the size of the written program needs bounds on
@@ -122,7 +127,10 @@ as it does the finite list of instances.
 Observation 5118 said that the Lean model stops at any repeated type and
 INV-2 only at a repeated nominal type. In the draft the storage shapes are
 prelude `opaque struct` declarations, and [TYPE-2](../../../spec/next/kernel-spec.md)
-makes each struct declaration a nominal type. A type has a step below it
-only through such a declaration, so a type repeated on a path is nominal
-(`RepeatedPartsAreNominal`) and the model states INV-2's rule. The compiler's walk differs: it gives
-arrays and windows no nominal identity, which adds prefixes and no items.
+makes each struct declaration a nominal type. Only the run of elements that a
+segment offset of a `Segments` selects has a step below it and is no such
+declaration. A type repeated on a path is therefore nominal, or is a run
+whose element type is on the path too (`RepeatedPartsAreNominal`). A run
+declares nothing and has one step, to that element, so stopping at it or at
+the element carries the same items and the model states INV-2's rule. The
+compiler's walk stops at every repeated type as the model does.

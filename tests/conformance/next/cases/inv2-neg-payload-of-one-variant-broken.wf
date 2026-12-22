@@ -1,0 +1,26 @@
+struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+enum Side {
+  Left(at: Index);
+  Right(at: Index);
+}
+
+fn take(side: Side) -> result: unit pure {
+  return unit;
+}
+
+fn spoil(side: Side) -> result: unit pure {
+  match &side {
+    Left(at: held) => {
+      set held^.value = 3_u64;
+    }
+    Right(at: held) => {
+      set held^.value = 31_u64;
+    }
+  }
+  take(side: side);
+  return unit;
+}

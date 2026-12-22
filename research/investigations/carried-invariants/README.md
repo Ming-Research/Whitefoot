@@ -157,9 +157,10 @@ type already on it. [INV-2](../../../spec/next/kernel-spec.md) stops it
 before a nominal type already on it, which is the same rule, since the draft
 declares arrays and the other storage shapes as `opaque struct`s and so as
 nominal types ([LIMIT.md](LIMIT.md#repeated-types-on-a-path)). The compiler's
-walk gives arrays, buffers and windows no nominal identity and goes on
-through one that repeats. Prefixes and cycle exclusion in the arms follow the
-walk. The comparison with the model checks items only: path with step
+walk, when these arms were written, gave arrays, buffers and windows no
+nominal identity and went on through one that repeats; #1104 made it stop
+where the model does. Prefixes and cycle exclusion in the arms follow the
+earlier walk. The comparison with the model checks items only: path with step
 ordinals, declaring instance and rank. A difference in items is a
 discrepancy between the model and the walk, reported rather than kept as an
 exception of the oracle.
