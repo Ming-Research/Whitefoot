@@ -621,7 +621,7 @@ the inventory and the bound unit and commutes with typing. -/
 def TypedViewsEntryFree : Prop :=
   ∀ pr l3 p, L3.EntryViewsIndependent pr l3 p
 
-/-- Part 4b transfers the reports on the typed unit to the original
+/-- The verdict on the typed unit gives the reports of the original
 modules. This includes every TYPE-9 question needed by ScopeTypeSources. -/
 def ModuleReportSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.OriginalReports pr l3 p u
