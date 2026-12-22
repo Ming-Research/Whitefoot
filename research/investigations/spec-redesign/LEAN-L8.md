@@ -3189,7 +3189,7 @@ from the arrival on entering the loop (`headerArrival_first`); that the header
 adds no join and no carried form (`headerSummaries_joins`, `header_carried`);
 and that a valuation which keeps the header's versions and summaries
 (`KeepsHeaderValues`) keeps `SummaryFrom` (`summaryFrom_of_values`). The sizes
-below are estimates, except where a row says measured.
+below are estimates except where the table says measured.
 
 Part (c) is proved as `headerSummariesAgree_of : HeaderExtends →
 HeaderSummariesAgree` (item 1744), so its row in `theorems.txt` stays `open`
@@ -3198,7 +3198,7 @@ until `HeaderExtends` is proved.
 | Part | Statement and file | Premises | Route and lemmas | Lines |
 | --- | --- | --- | --- | --- |
 | (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Proved (`headerOverlayObserved`) in two halves, "The overlay's observations (item 1742)": the overlay is a `Mix` of the two contents (`overlayAt_mix`), and every `Mix` is observed as they are (`observe_mix`) | 1229, measured |
-| (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | `UnwrittenKept` composed from the first arrival to each: for owned contents its conjunct over every earlier content, with the entering content as the earlier one; for a change of presence `HeaderInfo.replacesBinding`, whose `[]` pattern makes the overlay the later content. A stored reference takes the header's own value. A formal's version at the first arrival uses (a), its capture and positions the parameters' clause of `HeaderInfo.formedIn` with `frozenIndex_eq`. `headerArrival_first`, `content_sub`, `formalAgreement_of_lookups` | 500 to 800 |
+| (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | Proved from its premises by `headerIterationsKept_of` ("Part (b) as built" below) | 1,191, measured |
 | (c) | `HeaderSummariesAgree`, `StateProof/Header/Summaries.lean` | `HeaderExtends` | The valuation is `HeaderInfo.atArrival` of `SummaryInputs`, whose supplied names `HeaderInfo.formedIn` keeps new: `evalAll_supply`, `supply_own`. Each summarized root's version holds the summary's value, the stored reference, by `summaryAgreement`. The facts added are type facts: `typeFacts_hold`. The summaries and their inputs are nodes by the folds of `headerBases` and `headerSummaries` | 600 to 900 |
 | (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | `HeaderExtends`, `ValuesForCovered` on `headerSummaries` | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state. The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 300 to 500 |
 | (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | `HeaderExtends`, `ValuesForCovered` on `headerValues`, `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses | 400 to 700 |
@@ -3225,9 +3225,37 @@ stand against that route, and neither against the statement:
 
 Two contents whose groups are observed alike may still select an element at
 different positions, so an element of a mix is compared at the position of
-the content whose tag it has (`index_mix`). Part (b) can take `Mix`,
-`overlayAt_mix`, `Mix.at` (the parts along any path mix too), `Mix.at_same`
-(where both contents have one part, so does the overlay) and `Mix.self`.
+the content whose tag it has (`index_mix`). Part (b) takes only the statement.
+A proof that needs more of an overlay can take `overlayAt_mix`, `Mix.at` (the
+parts along any path mix too), `Mix.at_same` (where both contents have one
+part, so does the overlay) and `Mix.self`.
+
+**Part (b) as built (item 1743).** `headerIterationsKept_of` has the type
+`HeaderExtends → HeaderOverlayObserved → HeaderIterationsKept`. The statement
+needed no correction. The `proof` check accepted the proof, before it took
+`versionName` and `versionStep` from `Summaries.lean`, in
+[run 51121582765](https://github.com/Ming-Research/Whitefoot/actions/runs/51121582765/job/157868346258)
+on `474cd4aba`. `theorems.txt` keeps the statement `open` until both premises
+are proved.
+
+- What `UnwrittenKept` says of one root composes across iterations, so it
+  holds between the arrival on entering the loop and every later one
+  (`fromFirst`), for written and unwritten roots alike. Owned contents compose
+  by the conjunct over every earlier content. A change of presence needs
+  `HeaderInfo.replacesBinding`, whose `[]` pattern makes the overlay the later
+  content.
+- The folds of `headerBases` and `headerSummaries` give each root that no
+  summary gives either its entering version or the header's version of it
+  (`root_cases`). About 400 lines give this and what is read of
+  `HeaderInfo.formedIn`.
+- (a) is used once, for a formal's written version at the first arrival; the
+  composed relation carries it to the others. A written range also needs its
+  overlay to keep the number of parts (`headerOverlay_count`).
+- `frozenIndex_eq` does not give a formal's positions. It asks for equal
+  contents of every parameter, and a parameter with no version at entry in the
+  states can still have a content in the arrival's own arguments.
+  `frozenIndex_typed` asks for equal contents only where the version at entry
+  has a type.
 
 **A premise (e) cannot always meet.** `ValuesForCovered` takes `HeldAt` in
 `headerValues`. `HeldAt` does not know which reads were requested: where the
