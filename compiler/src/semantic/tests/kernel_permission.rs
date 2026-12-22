@@ -1287,3 +1287,87 @@ fn a_write_before_the_loop_leaves_the_steps_unable_to_separate_what_it_reads() {
     assert!(report.contains("UndischargedApart"), "the active checker rejects the certificate: {report}");
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
+
+/// The accesses of the active checker's footprints of `name` that its access
+/// list does not cover, each with its statement.
+fn uncovered(functions: &[FunctionRecord], name: &str) -> Vec<String> {
+    let (record, _) = function(functions, name);
+    let coverage = record
+        .coverage
+        .as_ref()
+        .unwrap_or_else(|| panic!("{name}'s footprints were recorded"))
+        .as_ref()
+        .unwrap_or_else(|failure| panic!("{name}'s access list forms: {}", failure.0));
+    assert!(coverage.covered > 0, "{name} has accesses to cover");
+    coverage
+        .missing
+        .iter()
+        .map(|missing| format!("{} {}", missing.access, record.spell(&missing.statement)))
+        .collect()
+}
+
+/// A loop that writes `flags^[i]` and then matches the flag `scrutinee`
+/// names after `binding`.
+fn matching_loop(binding: &str, scrutinee: &str) -> String {
+    format!(
+        "enum Flag {{\n  Off();\n  On();\n}}\n\nfn probe(flags: &Array<Flag, 5>, out: &Array<u64, 5>) -> result: unit writes(flags), writes(out) {{\n  for (i in 0_u64..4_u64) {{\n    set flags^[i] = Flag::On();\n{binding}    match {scrutinee} {{\n      Off() => {{\n        set out^[i] = i;\n      }}\n      On() => {{\n        set out^[i] = i +wrap 1_u64;\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
+    )
+}
+
+/// [PAR-2, GRAM-13, REF-1] a `match` on a reference reads the tag of the
+/// place the reference names, so an iteration that matches an element another
+/// iteration writes is not apart from it, whether the reference is written
+/// out or held by a variable; matching the iteration's own element is.
+#[test]
+fn a_match_on_a_reference_reads_the_tag_of_its_referent() {
+    let element = |at: &str| format!("    let selected = &flags^[{at}];\n");
+    for (binding, scrutinee, granted) in [
+        (element("0_u64"), "&selected^", false),
+        (format!("    let next = i + 1_u64;\n{}", element("next")), "&selected^", false),
+        (String::new(), "&flags^[0_u64]", false),
+        (element("i"), "&selected^", true),
+        (String::new(), "&flags^[i]", true),
+    ] {
+        let functions = concrete(&matching_loop(&binding, scrutinee));
+        let verdict = kind(&only_loop(&functions, "probe").verdict);
+        assert_eq!(
+            verdict == "granted",
+            granted,
+            "{binding}{scrutinee}: {}",
+            report(&functions, "probe")
+        );
+        assert_eq!(uncovered(&functions, "probe"), Vec::<String>::new(), "{binding}{scrutinee}");
+    }
+}
+
+/// [PAR-1, REF-1] a use through a reference variable reads the variable,
+/// which a `set` that rebinds it writes: the two cannot change order. Two
+/// uses through one unchanged variable stay apart where their places are.
+#[test]
+fn a_use_through_a_reference_variable_reads_the_variable() {
+    let functions = concrete(
+        "struct Pair {\n  left: u64;\n  right: u64;\n}\n\nfn written(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {\n  let p = &a^;\n  set p^ = 3_u64;\n  set p = &b^;\n  set p^ = 1_u64;\n  return unit;\n}\n\nfn read(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let after = p^;\n  return before +wrap after;\n}\n\nfn borrowed(a: &u64, b: &u64) -> result: u64 reads(a), reads(b) {\n  let p = &a^;\n  let before = p^;\n  set p = &b^;\n  let q = &p^;\n  return before +wrap q^;\n}\n\nfn unchanged(pair: &Pair) -> result: unit writes(pair) {\n  let p = &pair^;\n  set p^.left = 3_u64;\n  set p^.right = 1_u64;\n  return unit;\n}\n",
+    );
+    for (name, first, second, granted) in [
+        ("written", "set p = &b^", "set p^ = 1_u64", false),
+        ("written", "set p^ = 3_u64", "set p = &b^", false),
+        ("read", "set p = &b^", "let after = p^", false),
+        ("read", "let before = p^", "set p = &b^", false),
+        ("borrowed", "set p = &b^", "let q = &p^", false),
+        ("unchanged", "set p^.left", "set p^.right", true),
+    ] {
+        let (record, permissions) = function(&functions, name);
+        let pair = permissions
+            .pairs
+            .iter()
+            .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
+            .unwrap_or_else(|| panic!("{first} and {second} are a pair: {}", report(&functions, name)));
+        assert_eq!(
+            kind(&pair.verdict) == "granted",
+            granted,
+            "{first} and {second}: {}",
+            report(&functions, name)
+        );
+        assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
+    }
+}

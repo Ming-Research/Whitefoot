@@ -1517,7 +1517,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         }
         let mut permission = analyze_permission(&functions, &permission_signatures, &ordinary);
         #[cfg(test)]
-        self.record_permission_verdicts(&functions, &permission);
+        self.record_permission_verdicts(&functions, &permission_signatures, &permission);
         prepare_storage_ledger(
             &mut permission,
             &PermissionLedgerSource {

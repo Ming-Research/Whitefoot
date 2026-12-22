@@ -117,6 +117,9 @@ use super::places::{
 };
 use crate::NodePath;
 
+#[cfg(test)]
+pub(crate) mod own_footprints;
+
 /// The declared effect row of one concrete function, as P reads it. This is
 /// the callable boundary only: no body fact enters.
 #[derive(Clone, Debug, Default)]

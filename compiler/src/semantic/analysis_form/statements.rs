@@ -573,13 +573,14 @@ impl Builder<'_> {
             .iter()
             .flat_map(|arm| &arm.binders)
             .any(|binder| binder.mode != CheckedMode::Own);
-        let place = if borrowed {
-            self.expression_parts(branch.scrutinee, node)?
-        } else {
-            None
+        // A match on a reference reads its referent's tag, and one whose
+        // binders borrow its scrutinee starts their paths at the
+        // scrutinee's place: each reads the scrutinee in place.
+        let place = match self.scrutinee_referent(branch.scrutinee, node)? {
+            Some(parts) => Some(parts),
+            None if borrowed => self.expression_parts(branch.scrutinee, node)?,
+            None => None,
         };
-        // A match whose binders borrow its scrutinee reads the scrutinee in
-        // place, where the binders' paths start.
         let scrutinee = match &place {
             Some(parts) => {
                 let ty = branch.scrutinee.ty();

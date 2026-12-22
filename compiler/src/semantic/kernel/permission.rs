@@ -19,6 +19,8 @@
 //!   certificate [PAR-3].
 //! - [`accumulate`] finds the accumulating accesses of a set of members.
 //! - [`apart`] judges a counted loop's separation certificate [PAR-3].
+//! - `coverage` compares the access list with the active checker's
+//!   footprints, in the compiler's tests.
 //! - [`report`] writes the permissions a function was given.
 //!
 //! The permission runs beside the active one, which stays the acceptance
@@ -27,6 +29,8 @@
 
 pub(crate) mod accumulate;
 pub(crate) mod apart;
+#[cfg(test)]
+pub(crate) mod coverage;
 pub(crate) mod judge;
 pub(crate) mod members;
 #[cfg(test)]

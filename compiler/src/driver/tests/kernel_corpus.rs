@@ -1070,6 +1070,47 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
     assert!(!counts.is_empty(), "the corpus compares permissions");
 }
 
+/// [PAR-1, GRAM-13] the new permission's access list holds every place the
+/// active checker's footprints hold: in every function of the concrete
+/// inventory, each read and write the active checker gives a statement is
+/// covered by an access of the same statement, a write by a write. A place
+/// the list leaves out would let the statement move past a write of it, and
+/// a comparison of verdicts shows that only where another access does not
+/// refuse the pair already.
+#[test]
+fn the_access_list_covers_the_old_checkers_footprints() {
+    let mut covered = 0_usize;
+    let mut failures = Vec::new();
+    for case in corpus() {
+        for function in case.permissions.iter().flat_map(|group| &group.functions) {
+            match &function.coverage {
+                None => {}
+                Some(Err(failure)) => failures.push(format!("{}\t{}\t{}", case_name(case), function.function, failure.0)),
+                Some(Ok(coverage)) => {
+                    covered += coverage.covered;
+                    failures.extend(coverage.missing.iter().map(|missing| {
+                        format!(
+                            "{}\t{}\t{}\t{}",
+                            case_name(case),
+                            function.function,
+                            missing.access,
+                            function.spell(&missing.statement)
+                        )
+                    }));
+                }
+            }
+        }
+    }
+    eprintln!("the old checker's accesses covered: {covered}");
+    assert!(
+        failures.is_empty(),
+        "{} accesses of the active checker's footprints are not in the new checker's access list:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    assert!(covered > 0, "the corpus compares accesses");
+}
+
 /// Whether a certificate's rejection is the new checker's verdict: a rejection
 /// that is not a step or the target left unproved or over a ceiling [PRF-1].
 fn decided(rejection: &crate::semantic::kernel::certificate::rejection::Rejection) -> bool {

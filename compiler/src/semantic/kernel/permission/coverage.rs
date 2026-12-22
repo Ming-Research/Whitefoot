@@ -1,0 +1,175 @@
+//! Whether the new checker's access list holds what the active checker's
+//! footprints hold, statement by statement, for the compiler's tests.
+//!
+//! The overlap permission is sound only where every place an instruction
+//! touches is in the list (`state::accesses`), and a comparison of verdicts
+//! shows a missing one only where it turns a verdict around. This one asks
+//! every read and write the active checker's collectors give a statement to
+//! be covered by an access of the same innermost statement, a write only by
+//! a write. Roots and fields compare as written; a subscript, page, range,
+//! window part or unknown step may be any other, and a path covers a path
+//! above or below it. An access the state does not resolve covers the roots
+//! it may reach.
+
+use std::collections::{HashMap, HashSet};
+
+use super::super::state::accesses::{Access, Accessed};
+use super::super::state::values::Step;
+use super::super::state::{Point, State, StateFailure};
+use super::{Body, Program};
+use crate::NodePath;
+use crate::ir::{IrBlockId, IrFunction, IrRootId, IrRootKey};
+use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::permission::own_footprints::{Held, OwnAccess, OwnFootprint};
+use crate::semantic::places::PlaceStep;
+
+/// What a function's access list covers of the active checker's footprints.
+#[derive(Debug, Default)]
+pub(crate) struct Coverage {
+    /// How many of the active checker's accesses it covers.
+    pub(crate) covered: usize,
+    pub(crate) missing: Vec<Missing>,
+}
+
+/// One access of the active checker the access list does not cover.
+#[derive(Debug)]
+pub(crate) struct Missing {
+    pub(crate) statement: NodePath,
+    pub(crate) access: String,
+}
+
+/// How `body`'s access list covers `footprints`, those of its statements.
+/// A statement no reached instruction belongs to is left out.
+pub(crate) fn coverage(
+    program: &Program<'_>,
+    body: &Body,
+    footprints: &[OwnFootprint],
+) -> Result<Coverage, StateFailure> {
+    let form = &body.form;
+    let mut state = State::new(form, body.function.id, program.callees, program.types)?;
+    let owners = footprints
+        .iter()
+        .enumerate()
+        .flat_map(|(index, footprint)| footprint.nodes.iter().map(move |node| (node, index)))
+        .collect::<HashMap<_, _>>();
+    let mut accesses = vec![Vec::new(); footprints.len()];
+    let mut reached = HashSet::new();
+    for (block, content) in form.blocks.iter().enumerate() {
+        let Some(block) = u32::try_from(block).ok().map(IrBlockId) else {
+            continue;
+        };
+        if !state.reachable(block) {
+            continue;
+        }
+        for (index, origin) in content.origins.iter().enumerate() {
+            let mut region = Some(origin.statement);
+            while let Some(current) = region {
+                let current = &form.analysis.regions[current.index()];
+                let owner = current
+                    .node
+                    .and_then(|node| form.analysis.nodes.get(node.index()))
+                    .and_then(|node| owners.get(node));
+                if let Some(owner) = owner {
+                    reached.insert(*owner);
+                    accesses[*owner].extend(state.accesses(Point { block, index })?);
+                    break;
+                }
+                region = current.parent;
+            }
+        }
+    }
+    let mut coverage = Coverage::default();
+    for (index, footprint) in footprints.iter().enumerate() {
+        let Some(owned) = footprint.accesses.as_ref().filter(|_| reached.contains(&index)) else {
+            continue;
+        };
+        for own in owned {
+            if accesses[index].iter().any(|access| covers(form, access, own)) {
+                coverage.covered += 1;
+            } else {
+                coverage.missing.push(Missing {
+                    statement: footprint.nodes[0].clone(),
+                    access: format!(
+                        "{} {:?} {:?} {:?}",
+                        if own.written { "write" } else { "read" },
+                        own.held,
+                        own.roots,
+                        own.path
+                    ),
+                });
+            }
+        }
+    }
+    Ok(coverage)
+}
+
+fn covers(form: &IrFunction, access: &Access, own: &OwnAccess) -> bool {
+    if own.written && !access.kind.writes() {
+        return false;
+    }
+    match &access.place {
+        Accessed::Unresolved { within } => within
+            .as_ref()
+            .is_none_or(|roots| roots.iter().any(|root| names(form, *root, own))),
+        Accessed::Path { root, path } => {
+            names(form, *root, own)
+                && own
+                    .path
+                    .iter()
+                    .zip(path)
+                    .map(|(own, new)| meets(*own, *new))
+                    .take_while(|met| *met != Met::Below)
+                    .all(|met| met == Met::Same)
+        }
+    }
+}
+
+/// Whether the access's root is one the active checker's access names.
+fn names(form: &IrFunction, root: IrRootId, own: &OwnAccess) -> bool {
+    let Some(root) = form.analysis.roots.get(root.index()) else {
+        return false;
+    };
+    match root.key {
+        IrRootKey::Storage(root) => own.held != Held::Holder && own.roots.contains(&root),
+        IrRootKey::Holder(binding) => {
+            own.held != Held::Storage && own.roots.contains(&CheckedPlaceRoot::Binding(binding))
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Met {
+    /// The two steps may select one storage.
+    Same,
+    /// One of them is of unknown steps, so the rest may be anything.
+    Below,
+    Apart,
+}
+
+/// How a step of the active checker's path compares with one of the new
+/// checker's. Each names a subscript's value its own way, so any two steps
+/// that select elements may select one.
+fn meets(own: PlaceStep, new: Step) -> Met {
+    let selects = matches!(
+        own,
+        PlaceStep::Index(_) | PlaceStep::Page(_) | PlaceStep::Range(_) | PlaceStep::Part(_)
+    );
+    let same = match (own, new) {
+        (PlaceStep::Descendant(_), _) | (_, Step::Tail(_)) => return Met::Below,
+        (PlaceStep::Field(own), Step::Field(new)) => own == new,
+        (
+            PlaceStep::Payload { variant, field },
+            Step::Payload {
+                variant: new_variant,
+                field: new_field,
+            },
+        ) => variant == new_variant && field == new_field,
+        (PlaceStep::Measure(own), Step::Measure(new)) => own == new,
+        (PlaceStep::Deref, Step::Deref) => true,
+        (_, Step::Index(_) | Step::Key(_) | Step::Page(_) | Step::Range { .. } | Step::All | Step::Part { .. }) => {
+            selects
+        }
+        _ => false,
+    };
+    if same { Met::Same } else { Met::Apart }
+}

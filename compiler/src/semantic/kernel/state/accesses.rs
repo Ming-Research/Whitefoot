@@ -1,13 +1,15 @@
 //! The accesses of each instruction, defined once [GRAM-13]: the reads,
 //! writes and consumptions its construct-table rows give, a call's being its
-//! callee's declared row with the actual paths substituted [EFF-5]. A loop's
-//! write set [STATE-5] and the overlap permission [PAR-1] read this one list.
+//! callee's declared row with the actual paths substituted [EFF-5]. A place
+//! reached through a reference variable is reached by reading the variable,
+//! which a rebinding writes [REF-1]. A loop's write set [STATE-5] and the
+//! overlap permission [PAR-1] read this one list.
 
 use super::table::Subscripts;
 use super::targets::{Offset, Raw, RawPath, Target};
 use super::values::Path;
 use super::{Point, State, StateFailure};
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId};
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep};
 use crate::semantic::model::CheckedEffectStep;
 
 /// What an access does to its place [GRAM-13].
@@ -105,13 +107,13 @@ impl State<'_> {
                 });
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
-            // Naming a referent reads and writes none of it [REF-1], a
-            // compiler-derived release is no access of the construct table
+            // Naming a referent reads and writes none of it [REF-1].
+            IrAnalysisInstruction::Borrow { place, .. } => self.holder_access(*place, &mut accesses)?,
+            // A compiler-derived release is no access of the construct table
             // [STOR-3, GRAM-13], and the other kinds compute from values the
             // function already holds.
             IrAnalysisInstruction::EntryContent { .. }
             | IrAnalysisInstruction::Release { .. }
-            | IrAnalysisInstruction::Borrow { .. }
             | IrAnalysisInstruction::Literal { .. }
             | IrAnalysisInstruction::Construct { .. }
             | IrAnalysisInstruction::Destructure { .. }
@@ -135,7 +137,31 @@ impl State<'_> {
         Ok(accesses)
     }
 
-    /// The accesses of one kind of each place `place` may name at `point`;
+    /// The read of the reference variable `place` is reached through, where
+    /// it is reached through one: the variable holds the path that names the
+    /// place, and a rebinding replaces it [REF-1].
+    fn holder_access(&self, place: IrPlaceId, accesses: &mut Vec<Access>) -> Result<(), StateFailure> {
+        let place = self
+            .form
+            .analysis
+            .places
+            .get(place.index())
+            .ok_or_else(|| StateFailure(format!("place {} is not in the function", place.index())))?;
+        if place.steps.first() == Some(&IrStep::Referent) {
+            accesses.push(Access {
+                kind: AccessKind::Read,
+                place: Accessed::Path {
+                    root: place.base,
+                    path: Vec::new(),
+                },
+                argument: None,
+            });
+        }
+        Ok(())
+    }
+
+    /// The accesses of one kind of each place `place` may name at `point`,
+    /// with the read of the reference variable it is reached through;
     /// a root of `reached` that no resolved place lies in is accessed
     /// unresolved.
     fn place_accesses(
@@ -147,6 +173,7 @@ impl State<'_> {
         reached: &[IrRootId],
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
+        self.holder_access(place, accesses)?;
         let Some(targets) = self.resolve_place(place, point)? else {
             let ir_place = &self.form.analysis.places[place.index()];
             let mut within = vec![ir_place.base];

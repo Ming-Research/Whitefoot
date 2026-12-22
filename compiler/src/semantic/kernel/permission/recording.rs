@@ -1,16 +1,16 @@
 //! A recorder of what the overlap permission reads, for the compiler's
-//! tests, and of the active permission's verdicts beside it.
+//! tests, and of the active permission's verdicts and footprints beside it.
 //!
 //! Recording is off unless a test starts it on its thread. Each analysis of
 //! a function inventory then opens a group, which keeps that inventory's
 //! callee rows, types and boundaries, and every analysis phase `check_form`
 //! builds for it: function ids are unique within one inventory only. The
 //! concrete inventory's group also takes the source spelling of each node
-//! and the active checker's verdicts. When the recording finishes, every
-//! group's functions are judged, twice, and a difference between the two
-//! judgments is a failure. Nothing here changes a verdict. A worker that
-//! [`crate::in_parallel`] starts records into the group of the thread that
-//! started it.
+//! and the active checker's verdicts and footprints. When the recording
+//! finishes, every group's functions are judged, twice, and a difference
+//! between the two judgments is a failure. Nothing here changes a verdict. A
+//! worker that [`crate::in_parallel`] starts records into the group of the
+//! thread that started it.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -20,11 +20,13 @@ use super::super::sources::Names;
 use super::super::state::{StateFailure, Types};
 use crate::semantic::analysis_form::AnalysisInputs;
 use super::accumulate::Summaries;
+use super::coverage::{Coverage, coverage};
 use super::judge::permissions;
 use super::{Body, Boundary, Permissions, Program, Sourced};
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::permission::own_footprints::OwnFootprint;
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
 
 /// An obligation's identity across the two checkers: the README's KEY.
@@ -64,6 +66,8 @@ struct Group {
     bodies: BTreeMap<u32, Body>,
     spellings: HashMap<NodePath, Spelling>,
     old: Option<Vec<OldVerdict>>,
+    /// Each function's statements' own footprints, by its id.
+    footprints: BTreeMap<u32, Vec<OwnFootprint>>,
 }
 
 /// One inventory's functions as judged.
@@ -79,6 +83,9 @@ pub(crate) struct GroupRecord {
 pub(crate) struct FunctionRecord {
     pub(crate) function: String,
     pub(crate) permissions: Result<Permissions, StateFailure>,
+    /// How the access list covers the active checker's footprints, where
+    /// the group recorded them.
+    pub(crate) coverage: Option<Result<Coverage, StateFailure>>,
     /// Each node's spelling, where the group was spelled.
     pub(crate) spellings: HashMap<NodePath, Spelling>,
 }
@@ -251,6 +258,18 @@ pub(crate) fn record_old(verdicts: Vec<OldVerdict>) {
     }
 }
 
+/// Adds each function's statements' own footprints, by its id, to this
+/// thread's group.
+pub(crate) fn record_footprints(footprints: BTreeMap<u32, Vec<OwnFootprint>>) {
+    let Some(Sink(recorded, Some(group))) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(group) = recorded.groups.get_mut(group) {
+        group.footprints.extend(footprints);
+    }
+}
+
 /// The module source of a node, as the KEY names it: its source's file name.
 pub(crate) fn module_of(display_path: &str) -> String {
     display_path
@@ -306,7 +325,7 @@ fn judge_group(group: Group) -> GroupRecord {
     };
     let mut functions = Vec::new();
     let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));
-    for body in group.bodies.values() {
+    for (id, body) in &group.bodies {
         let first = permissions(&program, body, &mut summaries);
         let again = permissions(&program, body, &mut summaries_again);
         let permissions = agree(first, again);
@@ -316,6 +335,10 @@ fn judge_group(group: Group) -> GroupRecord {
         functions.push(FunctionRecord {
             function: body.function.name.clone(),
             permissions,
+            coverage: group
+                .footprints
+                .get(id)
+                .map(|footprints| coverage(&program, body, footprints)),
             spellings,
         });
     }
