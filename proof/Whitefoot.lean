@@ -119,6 +119,7 @@ import Whitefoot.StateProof.Extend.ValuesFor
 import Whitefoot.StateProof.Extend.Acts
 import Whitefoot.StateProof.Extend.Call
 import Whitefoot.StateProof.Extend.Entry
+import Whitefoot.StateProof.Extend.Header
 import Whitefoot.StateProof.Extend.JoinForms
 import Whitefoot.StateProof.Extend.Join
 import Whitefoot.StateProof.ReadMap.Steps
@@ -152,6 +153,16 @@ import Whitefoot.Carried
 import Whitefoot.CarriedStatements
 import Whitefoot.CarriedNames
 import Whitefoot.CarriedProofs
+import Whitefoot.CarriedLimit
+import Whitefoot.CarriedLimitSearch
+import Whitefoot.CarriedLimitPaths
+import Whitefoot.CarriedLimitGraph
+import Whitefoot.CarriedLimitFork
+import Whitefoot.CarriedLimitLink
+import Whitefoot.CarriedLimitDecide
+import Whitefoot.CarriedLimitCompletion
+import Whitefoot.CarriedLimitCosts
+import Whitefoot.CarriedLimitProofs
 import Whitefoot.StepShape
 import Whitefoot.Confluence
 import Whitefoot.Rearrange
