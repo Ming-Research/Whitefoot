@@ -2,6 +2,8 @@ import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayEntry
 import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.SoloHeld
+import Whitefoot.ConcurrencyProof.JoinStorage
+import Whitefoot.ConcurrencyProof.ChildObjectEvents
 
 /-! # The paired release of the child and the starter (#1679)
 
@@ -160,9 +162,8 @@ theorem releasePaired {walk : Owned → List ObjId} {p p₂ : Place} (same : Sam
         · rw [ite_eq_left c0] at okM okN
           exact endsPaired base okM okN
         · rw [ite_eq_right c0] at okM okN
-          refine endsPaired (fun k hk => ?_) okM okN
-          rw [ReplayOwed.emit_obj, ReplayOwed.emit_obj]
-          exact base k hk
+          exact endsPaired (fun k hk => (ReplayOwed.emit_obj _ _ _ _).trans
+            ((base k hk).trans (ReplayOwed.emit_obj _ _ _ _).symm)) okM okN
       | _ =>
         cases okM
         cases okN
@@ -337,7 +338,7 @@ variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Deno
 theorem viewOf
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u) :
-    View b z v current u := by
+    ReplayKeep.View b z v current u := by
   obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
   obtain ⟨_, _, _, _, _, _, _, _, sites, _⟩ :=
     ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal given.input.isolated
@@ -483,9 +484,14 @@ theorem released (held : SoloHeldObjectsLive)
   obtain ⟨n', pend₂, relW, eqW⟩ := releaseNext hS
   obtain ⟨hv, store, getU, putU, storeU, walksU, strandsU, addsU⟩ := releaseParts relU
   obtain ⟨hv₂, store₂, getW, putW, storeW, walksW, strandsW, _⟩ := releaseParts relW
-  have traceBase := PlaceFrame.emit_trace ({ u with store := store } : Machine P)
-    ({ t with steps := t.steps + 1, pending := xs } : Strand P).id
-    [.access { kind := .consume, place := p }] invU.record
+  obtain ⟨ev, kindEv, traceBase⟩ : ∃ ev : Event, ev.kind = .access { kind := .consume, place := p } ∧
+      (({ u with store := store } : Machine P).emit
+        ({ t with steps := t.steps + 1, pending := xs } : Strand P).id
+        [.access { kind := .consume, place := p }]).trace.toList = u.trace.toList ++ [ev] := by
+    refine ⟨_, ?_, PlaceFrame.emit_trace ({ u with store := store } : Machine P)
+      ({ t with steps := t.steps + 1, pending := xs } : Strand P).id
+      [.access { kind := .consume, place := p }] invU.record⟩
+    rfl
   obtain ⟨es, traceEnds, silent⟩ := addsU
   -- The child's run makes this consumption at the machine's next index.
   have later := ReplaySides.grows
@@ -495,13 +501,9 @@ theorem released (held : SoloHeldObjectsLive)
     obtain ⟨more, grown⟩ := later
     have tr : (commit nn₁ e₁).trace.toList = m'.trace.toList := by rw [eqU] <;> rfl
     rw [tr, traceEnds, traceBase] at grown
-    refine ⟨_, ?_, rfl⟩
-    · exact { strand := ({ t with steps := t.steps + 1, pending := xs } : Strand P).id,
-              kind := .access { kind := .consume, place := p },
-              origin := ({ u with store := store } : Machine P).originOf
-                ({ t with steps := t.steps + 1, pending := xs } : Strand P).id }
-    · rw [← Array.getElem?_toList, ← grown]
-      simp
+    refine ⟨ev, ?_, kindEv⟩
+    rw [← Array.getElem?_toList, ← grown]
+    simp
   have site : OnSite b z p :=
     V₀.seen e (drop_of_index V₀.after foundV) _ kindV
   -- What the child owes is admitted, or the root of an object of its subtree.
@@ -555,20 +557,19 @@ theorem released (held : SoloHeldObjectsLive)
     obtain ⟨_, _, _, _, _, _, _, _, mobjects, _, E, count, _, _⟩ := ReplayOwed.released ok
     exact lifeEnded mobjects E count
   have lifeU : OtherStep.Life u (commit nn₁ e₁) := by
+    have life := lifeOf relU
     rw [eqU]
-    exact lifeOf relU
+    exact fun o => life o
   have lifeW : OtherStep.Life w (commit nn₂ e₂) := by
+    have life := lifeOf relW
     rw [eqW]
-    exact lifeOf relW
+    exact fun o => life o
   have invW : FrameStep.Inv w := F.frame
   have stage : Stage b z v q current u w (commit nn₁ e₁) (commit nn₂ e₂) := by
     obtain ⟨es₀, L₀, tr₀, log₀, R₀⟩ := (Stage.start S invU.record).runs
     have edited := R₀.put (x := { kind := .consume, place := p }) (h := none) V₀.layout V₀.ahead site free
       (existsOfGet invU.bound getU) (existsOfGet invW.bound getW) rfl putU putW
-    refine ⟨invU'.record, ⟨es₀ ++ ({ strand := ({ t with steps := t.steps + 1, pending := xs } : Strand P).id,
-        kind := .access { kind := .consume, place := p },
-        origin := ({ u with store := store } : Machine P).originOf
-          ({ t with steps := t.steps + 1, pending := xs } : Strand P).id } : Event) :: es,
+    refine ⟨invU'.record, ⟨es₀ ++ ev :: es,
       L₀ ++ [{ kind := .consume, place := p }], ?_, ?_, ?_⟩, ?_⟩
     · have tr : (commit nn₁ e₁).trace.toList = m'.trace.toList := by rw [eqU] <;> rfl
       rw [tr, traceEnds, traceBase]
@@ -582,12 +583,12 @@ theorem released (held : SoloHeldObjectsLive)
       · rintro (mem | rfl)
         · obtain ⟨e, he, kind⟩ := (log₀ x).mp mem
           exact ⟨e, List.mem_append_left _ he, kind⟩
-        · exact ⟨_, List.mem_append_right _ List.mem_cons_self, rfl⟩
+        · exact ⟨_, List.mem_append_right _ List.mem_cons_self, kindEv⟩
       · rintro ⟨e, he, kind⟩
         rcases List.mem_append.mp he with he | he
         · exact .inl ((log₀ x).mpr ⟨e, he, kind⟩)
         · rcases List.mem_cons.mp he with rfl | he
-          · injection kind with same
+          · injection kindEv.symm.trans kind with same
             exact .inr same.symm
           · exact absurd kind (silent e he x)
     · have a : (commit nn₁ e₁).store = store := by rw [eqU]; exact storeU
