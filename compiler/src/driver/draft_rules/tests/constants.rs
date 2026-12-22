@@ -150,6 +150,29 @@ fn a_derived_const_argument_is_one_value_where_its_terms_are_the_same() {
     ]);
 }
 
+/// [CONST-1, MSR-6] the length an array's type writes and a const argument a
+/// call writes are one value where they are the same expression: a bound by
+/// the array's length serves a call that owes the bound by the argument.
+#[test]
+fn an_arrays_derived_length_is_the_const_argument_of_the_same_terms() {
+    let measured = |generics: &str, length: &str, passed: &str| {
+        format!(
+            "fn take<const m: u64>(i: u64) -> result: unit pure contract {{\n  requires i <= m;\n}} {{\n  return unit;\n}}\n\nfn probe<{generics}>(rows: &Array<u64, {length}>, i: u64) -> result: unit pure contract {{\n  requires i <= rows^.len;\n}} {{\n  take::<{passed}>(i: i);\n  return unit;\n}}\n"
+        )
+    };
+    let (one, two) = ("const n: u64", "const n: u64, const k: u64");
+    assert_accepted(&[
+        ("a quotient", measured(one, "n / 2", "n / 2")),
+        ("a remainder", measured(one, "n % 8", "n % 8")),
+        ("a product", measured(two, "n * k", "n * k")),
+    ]);
+    assert_refused(&[
+        ("another divisor", measured(one, "n / 2", "n / 3")),
+        ("another modulus", measured(one, "n % 8", "n % 7")),
+        ("another operation", measured(two, "n * k", "n / k")),
+    ]);
+}
+
 /// [CONST-1] the terms of a const argument have its parameter's type, so an
 /// argument of a narrow type and the const generic it names are values of
 /// that type, which a body that reads both meets.
