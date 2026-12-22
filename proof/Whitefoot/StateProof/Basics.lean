@@ -40,7 +40,11 @@ pieces of the proofs".
   state describes it (`coversUnder_models`), so a state that covers an
   arrival describes a frame.
 - What the state's small transfers do to its nodes, roots, names and facts
-  (`setRoot`, `addFact`, `addNode`, `addValue`, `alias`).
+  (`setRoot`, `addFact`, `addNode`, `addValue`, `alias`), and what a fact a
+  state gains is (`addFact_mem`, `foldl_facts_mem`, `typeFacts_names`).
+- A state that covers an arrival still covers it with a new fact that holds
+  in the frame of its values (`coversUnder_addFact`, `coversUnder_addRead`,
+  `coversUnder_addMapped`, `coversUnder_foldl`).
 - A value's type range: a value of a type lies in its range
   (`inTypeRange_of_typed`), and in the frame of a well-formed state's values
   every type fact of every value holds (`typeFacts_hold`).
@@ -73,6 +77,48 @@ theorem mem_of_lookup {β : Type} {x : String} {b : β} :
       rw [hb] at h
       have h' : l.lookup x = some b := h
       exact List.mem_cons_of_mem _ (mem_of_lookup l h')
+
+theorem lookup_ne_none {β : Type} {x : String} {b : β} :
+    ∀ (l : List (String × β)), (x, b) ∈ l → l.lookup x ≠ none
+  | [], h => by simp at h
+  | (k, c) :: l, h => by
+    rw [List.lookup_cons]
+    cases hb : x == k with
+    | true => simp
+    | false =>
+      rcases List.mem_cons.1 h with h | h
+      · cases h
+        simp at hb
+      · simpa using lookup_ne_none l h
+
+/-- A member that a test finds first, where a second test names it alone. -/
+theorem find_same {α : Type} {l : List α} {p q : α → Bool} {a : α} (hall : (l.find? p).all q = true)
+    (hany : l.any p = true) (hq : ∀ b, q b = true → b = a) : a ∈ l := by
+  cases hf : l.find? p with
+  | none =>
+    obtain ⟨b, hb, hp⟩ := List.any_eq_true.1 hany
+    exact absurd hp (List.find?_eq_none.1 hf b hb)
+  | some b =>
+    rw [hf] at hall
+    rw [← hq b hall]
+    exact List.mem_of_find?_eq_some hf
+
+theorem map_ofNat_inj : ∀ {a b : Option Nat}, a.map Int.ofNat = b.map Int.ofNat → a = b
+  | none, none, _ => rfl
+  | some a, some b, h => by
+    have h' : Int.ofNat a = Int.ofNat b := Option.some.inj h
+    rw [Int.ofNat.inj h']
+  | none, some _, h => by simp at h
+  | some _, none, h => by simp at h
+
+/-- A computation that guards holds what it guards. -/
+theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
+  by_cases hp : p
+  · exact hp
+  · unfold guard at h
+    rw [ite_eq_right hp] at h
+    have h' : (none : Option Unit) = some u := h
+    cases h'
 
 /-- An element `findSome?` finds a value of is in the list. -/
 theorem findSome?_witness {α β : Type} {f : α → Option β} {b : β} :
@@ -143,6 +189,10 @@ theorem noRepeat_cons {x : String} {xs : List String} (h : noRepeat (x :: xs) = 
   · rw [hc] at h'
     simp at h'
 
+theorem noRepeat_suffix : ∀ (a : List String) {b : List String}, noRepeat (a ++ b) = true → noRepeat b = true
+  | [], _, h => h
+  | _ :: a, _, h => noRepeat_suffix a (noRepeat_cons h).2
+
 /-! ## Contents -/
 
 variable {σ : StateSetting}
@@ -167,6 +217,11 @@ theorem readsOlder_cons {n : SNode σ} {older : List (SNode σ)} (h : readsOlder
   have hy' := List.all_eq_true.1 h'.1 y hy
   obtain ⟨m, hm, he⟩ := List.any_eq_true.1 hy'
   exact ⟨m, hm, beq_iff_eq.1 he⟩
+
+theorem readsOlder_suffix : ∀ (new : List (SNode σ)) {ns : List (SNode σ)}, readsOlder (new ++ ns) = true →
+    readsOlder ns = true
+  | [], _, h => h
+  | _ :: new, _, h => readsOlder_suffix new (readsOlder_cons h).2
 
 theorem readsOlder_mem : ∀ (ns : List (SNode σ)), readsOlder ns = true →
     ∀ n ∈ ns, ∀ y ∈ n.reads, ∃ m ∈ ns, m.name = y
@@ -1708,6 +1763,10 @@ theorem projectSlots_length (s : Store) (es : List Place) :
     (projectSlots s es).length = es.length := by
   rw [projectSlots, ofList_length, List.length_map]
 
+theorem projectRange_count (S : Store) (es : List Place) : (projectRange S es).partCount = es.length := by
+  unfold projectRange Owned.partCount
+  exact projectSlots_length S es
+
 /-- An absent offset differs from a selected but vacant slot. -/
 theorem projectSlots_get (s : Store) (es : List Place) (i : Nat) :
     (projectSlots s es).get? i = es[i]?.map (ownedAt s) := by
@@ -2142,6 +2201,10 @@ theorem node_of_has {st : State σ} {x : String} (h : st.has x = true) : ∃ n �
   cases hf : st.nodes.find? (·.name == x) with
   | none => rw [hf] at h; simp at h
   | some n => exact ⟨n, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩
+
+/-- A name a state has has a type. -/
+theorem tyOf_of_has {st : State σ} {x : String} (h : st.has x = true) : ∃ ty, st.tyOf x = some ty :=
+  tyOf_of_node (node_of_has h)
 
 theorem node?_none_of_has {st : State σ} {x : String} (h : st.has x = false) : st.node? x = none := by
   unfold State.has at h
@@ -2714,10 +2777,14 @@ theorem setRoot_rootVer_ne (st : State σ) {r r' : String} (ver : String) (h : r
   rw [List.lookup_cons, hb]
   exact lookup_filter_ne r r' h st.roots
 
-theorem addFact_nodes (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
-    (st.addFact id c s src).nodes = st.nodes := by
+theorem addFact_nodes_eq (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) : (st.addFact id c s src route).nodes = st.nodes := by
   unfold State.addFact
   split <;> rfl
+
+theorem addFact_nodes (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
+    (st.addFact id c s src).nodes = st.nodes :=
+  addFact_nodes_eq st id c s src none
 
 theorem addFact_roots (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
     (st.addFact id c s src).roots = st.roots := by
@@ -3411,6 +3478,328 @@ theorem mem_of_mem_zipIdx {α : Type} {x : α} {k : Nat} :
     · cases h
       exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_mem_zipIdx h)
+
+/-! ## Lists of distinct names, and fresh names -/
+
+theorem noRepeat_cons_of {x : String} {xs : List String} (hx : x ∉ xs) (h : noRepeat xs = true) :
+    noRepeat (x :: xs) = true := by
+  have hc : xs.contains x = false := by
+    cases hc : xs.contains x
+    · rfl
+    · exact absurd (List.contains_iff_mem.1 hc) hx
+  show (!xs.contains x && noRepeat xs) = true
+  rw [hc, h]
+  rfl
+
+/-- Two members of a list with distinct names are one where they have one
+name. -/
+theorem eq_of_name {α β : Type} (name : α → β) {l : List α} (hn : (l.map name).Nodup)
+    {a b : α} (ha : a ∈ l) (hb : b ∈ l) (he : name a = name b) : a = b := by
+  induction l with
+  | nil => cases ha
+  | cons c l ih =>
+    rw [List.map_cons, List.nodup_cons] at hn
+    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
+    · rw [ha, hb]
+    · rw [ha] at he
+      exact absurd (List.mem_map.2 ⟨b, hb, he.symm⟩) hn.1
+    · rw [hb] at he
+      exact absurd (List.mem_map.2 ⟨a, ha, he⟩) hn.1
+    · exact ih hn.2 ha hb
+
+/-- A fresh name begins with the name it was asked for. -/
+theorem go_prefix (U : List String) : ∀ (n : Nat) (x : String),
+    ∃ s, (freshName.go U n x).toList = x.toList ++ s
+  | 0, x => ⟨[], by rw [List.append_nil]; first | rfl | simp [freshName.go]⟩
+  | n + 1, x => by
+    rw [RelSubst.go_succ]
+    split
+    · obtain ⟨s, hs⟩ := go_prefix U n (x ++ "'")
+      exact ⟨"'".toList ++ s, by rw [hs, String.toList_append, List.append_assoc]⟩
+    · exact ⟨[], (List.append_nil _).symm⟩
+
+/-- A name `State.unused` gives begins with the name asked for. -/
+theorem unused_begins (st : State σ) (base : String) (extra : List String) :
+    ∃ s, (st.unused base extra).toList = base.toList ++ s := by
+  unfold State.unused freshName
+  exact go_prefix _ _ base
+
+/-! ## The names of a state -/
+
+theorem has_of_mem {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
+  unfold State.has State.node?
+  exact List.find?_isSome.2 ⟨n, hn, by simp⟩
+
+/-- A name no node of a state has has no content. -/
+theorem contentIn_of_not_has {v : SValuation} {st : State σ} {y : String} (h : st.has y = false) :
+    contentIn (evalAll σ v st) y = none := by
+  cases hc : contentIn (evalAll σ v st) y with
+  | none => rfl
+  | some e =>
+    obtain ⟨n, hn, rfl⟩ := node_of_content hc
+    rw [has_of_mem hn] at h
+    cases h
+
+/-- The inputs a read map supplies under names a state does not have give
+nothing for a name it has. -/
+theorem batch_fresh {st : State σ} {m : ReadMap} (f : RelFrame σ.toRelSetting)
+    (h : ∀ i ∈ m.inputs, st.has i.name = false) {y : String} (hy : st.has y = true) :
+    (m.batch σ f).lookup y = none := by
+  cases hl : (m.batch σ f).lookup y with
+  | none => rfl
+  | some o =>
+    obtain ⟨i, hi, he⟩ := List.mem_map.1 (mem_of_lookup _ hl)
+    have he' : i.name = y := congrArg Prod.fst he
+    have hh := h i hi
+    rw [he', hy] at hh
+    cases hh
+
+theorem has_of_isVer {st : State σ} {x : String} (h : st.isVer x = true) : st.has x = true := by
+  unfold State.isVer at h
+  unfold State.has
+  cases hn : st.node? x with
+  | none => rw [hn] at h; simp at h
+  | some n => rfl
+
+theorem has_of_tyOf {st : State σ} {x : String} {ty : σ.Ty} (h : st.tyOf x = some ty) : st.has x = true := by
+  unfold State.tyOf at h
+  unfold State.has
+  cases hn : st.node? x with
+  | none => rw [hn] at h; cases h
+  | some _ => rfl
+
+/-- A path whose subscripts stand for themselves is as it is written. -/
+theorem canonical_self {f : String → String} : ∀ (path : SPath), (∀ y ∈ path.subscripts, f y = y) →
+    path.canonical f = path
+  | [], _ => rfl
+  | .field g :: rest, h => congrArg (SStep.field g :: ·) (canonical_self rest h)
+  | .payload u g :: rest, h => congrArg (SStep.payload u g :: ·) (canonical_self rest h)
+  | .index y :: rest, h => by
+    have h1 : f y = y := h y List.mem_cons_self
+    have h2 := canonical_self (f := f) rest fun z hz => h z (List.mem_cons_of_mem _ hz)
+    show SStep.index (f y) :: SPath.canonical rest f = _
+    rw [h1, h2]
+
+mutual
+theorem term_beq_refl : ∀ t : Term, Term.beq t t = true
+  | .lit .. => by simp [Term.beq]
+  | .name _ => by simp [Term.beq]
+  | .entry t => by simp [Term.beq, term_beq_refl t]
+  | .field t _ => by simp [Term.beq, term_beq_refl t]
+  | .payload t _ _ => by simp [Term.beq, term_beq_refl t]
+  | .deref t => by simp [Term.beq, term_beq_refl t]
+  | .index t i => by simp [Term.beq, term_beq_refl t, term_beq_refl i]
+  | .measure t _ => by simp [Term.beq, term_beq_refl t]
+  | .row _ _ args => by simp [Term.beq, terms_beq_refl args]
+  | .add a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
+  | .sub a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
+  | .mul a b => by simp [Term.beq, term_beq_refl a, term_beq_refl b]
+
+theorem terms_beq_refl : ∀ ts : Terms, Terms.beq ts ts = true
+  | .nil => rfl
+  | .cons t r => by simp [Terms.beq, term_beq_refl t, terms_beq_refl r]
+end
+
+theorem node?_mem {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) :
+    n ∈ st.nodes ∧ n.name = x :=
+  ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
+
+/-! ## The facts a state adds -/
+
+theorem addFact_known (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
+    (st.addFact id c s src).known = st.known := by
+  unfold State.addFact
+  split <;> rfl
+
+theorem addFact_names (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
+    (st.addFact id c s src).names = st.names := by
+  unfold State.addFact
+  split <;> rfl
+
+/-- A fact of a state after an addition is an earlier one or the one added. -/
+theorem addFact_mem (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) {f : Fact} (h : f ∈ (st.addFact id c s src route).facts) :
+    f ∈ st.facts ∨ f = { id, cond := c, stated := s, source := src, route } := by
+  unfold State.addFact at h
+  split at h
+  · exact Or.inl h
+  · rcases List.mem_append.1 h with h | h
+    · exact Or.inl h
+    · exact Or.inr (List.mem_singleton.1 h)
+
+/-- A fact of a state after a fold that adds facts is an earlier one or one
+that some member of the list added. -/
+theorem foldl_facts_mem {α : Type} (Q : Fact → α → Prop) (g : State σ → α → State σ) :
+    ∀ (l : List α), (∀ st a, a ∈ l → ∀ f ∈ (g st a).facts, f ∈ st.facts ∨ Q f a) →
+      ∀ (st : State σ), ∀ f ∈ (l.foldl g st).facts, f ∈ st.facts ∨ ∃ a ∈ l, Q f a
+  | [], _, _, _, hf => Or.inl hf
+  | a :: l, hg, st, f, hf => by
+    rw [List.foldl_cons] at hf
+    rcases foldl_facts_mem Q g l (fun st' b hb => hg st' b (List.mem_cons_of_mem _ hb)) (g st a) f hf
+      with h | ⟨b, hb, hq⟩
+    · exact (hg st a List.mem_cons_self f h).imp id (fun hq => ⟨a, List.mem_cons_self, hq⟩)
+    · exact Or.inr ⟨b, List.mem_cons_of_mem _ hb, hq⟩
+
+theorem addTypeFacts_nodes (st : State σ) (site x : String) (ty : σ.Ty) :
+    (st.addTypeFacts site x ty).nodes = st.nodes := by
+  unfold State.addTypeFacts
+  rw [foldl_preserves State.nodes]
+  intro st' a
+  obtain ⟨s, i⟩ := a
+  exact addFact_nodes _ _ _ _ _
+
+/-- A clause of a type's facts names the value alone. -/
+theorem typeFacts_names {nm : String} {ty : σ.Ty} {s : Stated} (hs : s ∈ typeFacts σ nm ty) :
+    ∀ y ∈ s.names, y = nm := by
+  have hfold : ∀ (ws : List String) (r : Rel), (∀ t ∈ r.reads, t = .name nm) →
+      ∀ t ∈ (ws.foldl (fun r w => Rel.truth2 .bor r (.isV (.name nm) false w)) r).reads, t = .name nm := by
+    intro ws
+    induction ws with
+    | nil => exact fun _ h => h
+    | cons w ws ih =>
+      intro r h
+      refine ih _ (fun t ht => ?_)
+      have ht' : t ∈ r.reads ∨ t = .name nm := by
+        simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht
+      exact ht'.elim (h t) id
+  have key : ∃ r, s = .rel r ∧ ∀ t ∈ r.reads, t = .name nm := by
+    unfold typeFacts at hs
+    cases hr : σ.range ty with
+    | some p =>
+      obtain ⟨lo, hi⟩ := p
+      rw [hr] at hs
+      simp at hs
+      rcases hs with hs | hs <;> subst hs <;>
+        exact ⟨_, rfl, fun t ht => by
+          simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht⟩
+    | none =>
+      rw [hr] at hs
+      cases hv : σ.variants ty with
+      | none => rw [hv] at hs; simp at hs
+      | some vs =>
+        rw [hv] at hs
+        cases vs with
+        | nil => simp at hs
+        | cons v vs =>
+          simp at hs
+          subst hs
+          exact ⟨_, rfl, hfold vs _ (fun t ht => by
+            simpa [Rel.reads, Term.reads, Term.norm, Term.normAt, Term.formedReads] using ht)⟩
+  obtain ⟨r, rfl, hr⟩ := key
+  intro y hy
+  have hy' : y ∈ (r.reads.filterMap Term.root?).eraseDups := hy
+  obtain ⟨t, ht, hty⟩ := List.mem_filterMap.1 (List.mem_eraseDups.1 hy')
+  rw [hr t ht] at hty
+  exact (Option.some.inj hty).symm
+
+/-! ## States with the same nodes, and a covered arrival under a new fact -/
+
+/-- Two states with the same nodes have the same contents under a
+valuation: a node's content reads only the nodes and their types. -/
+theorem evalAll_of_nodes (v : SValuation) {st st' : State σ} (h : st.nodes = st'.nodes) :
+    evalAll σ v st = evalAll σ v st' := by
+  have ht : st.tyOf = st'.tyOf := by
+    funext x
+    unfold State.tyOf State.node?
+    rw [h]
+  unfold evalAll
+  rw [h, ht]
+
+/-- Two states with the same nodes have the same frame of values. -/
+theorem frameOf_of_nodes (v : SValuation) {st st' : State σ} (h : st.nodes = st'.nodes)
+    (entry now : Store) (history : σ.History) :
+    frameOf σ st (evalAll σ v st) entry now history = frameOf σ st' (evalAll σ v st') entry now history := by
+  unfold frameOf
+  rw [evalAll_of_nodes v h, h]
+
+theorem addRead_nodes_eq (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) : (st.addRead id c s src route).nodes = st.nodes := by
+  unfold State.addRead
+  split
+  · exact addFact_nodes_eq st id c s src route
+  · rfl
+
+theorem addMapped_nodes_eq (st : State σ) (id : String) (s : Stated) (m : ReadMap) (src : FactSource)
+    (route : Option (String × String)) : (st.addMapped id s m src route).nodes = st.nodes := by
+  unfold State.addMapped
+  cases s.checkedValues σ m (route.toList.map Prod.fst) with
+  | none => rfl
+  | some body => exact addRead_nodes_eq st id [] body src route
+
+theorem coversUnder_addFact {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
+    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v id c s src route) :
+    CoversUnder σ (st.addFact id c s src route) a v := by
+  unfold State.addFact
+  split
+  · exact hc
+  · obtain ⟨ht, hp, hch, hr, hf⟩ := hc
+    refine ⟨ht, hp, hch, hr, ?_⟩
+    intro fact hm ha
+    rcases List.mem_append.1 hm with hm | hm
+    · exact hf fact hm ha
+    · rw [List.mem_singleton] at hm
+      subst hm
+      exact hnew ha
+
+theorem coversUnder_addRead {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {id : String} {c : Cond} {s : Stated} {src : FactSource} {route : Option (String × String)}
+    (hc : CoversUnder σ st a v) (hnew : NewFactHolds σ st a v id c s src route) :
+    CoversUnder σ (st.addRead id c s src route) a v := by
+  unfold State.addRead
+  split
+  · exact coversUnder_addFact hc hnew
+  · exact hc
+
+/-- A mapped clause added as a fact keeps a covered arrival covered where
+the clause over the state's values holds whenever its route test does. -/
+theorem coversUnder_addMapped {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+    {id : String} {s : Stated} {m : ReadMap} {src : FactSource} {route : Option (String × String)}
+    (hc : CoversUnder σ st a v)
+    (hnew : ∀ body, s.checkedValues σ m (route.toList.map Prod.fst) = some body →
+      NewFactHolds σ st a v id [] body src route) :
+    CoversUnder σ (st.addMapped id s m src route) a v := by
+  unfold State.addMapped
+  cases hb : s.checkedValues σ m (route.toList.map Prod.fst) with
+  | none => exact hc
+  | some body => exact coversUnder_addRead hc (hnew body hb)
+
+/-- A fold that keeps a state's nodes and keeps a covered arrival covered,
+at each step of its list from a state with the first state's nodes, keeps
+it covered. -/
+theorem coversUnder_foldl {α : Type} {a : ArrivalAt σ} {v : SValuation} (st0 : State σ)
+    (g : State σ → α → State σ) :
+    ∀ (l : List α), (∀ s x, x ∈ l → s.nodes = st0.nodes ∧ CoversUnder σ s a v →
+      (g s x).nodes = st0.nodes ∧ CoversUnder σ (g s x) a v) →
+    ∀ (s : State σ), s.nodes = st0.nodes ∧ CoversUnder σ s a v →
+      (l.foldl g s).nodes = st0.nodes ∧ CoversUnder σ (l.foldl g s) a v
+  | [], _, _, h => h
+  | x :: l, hg, s, h => by
+    rw [List.foldl_cons]
+    exact coversUnder_foldl st0 g l (fun s y hy => hg s y (List.mem_cons_of_mem _ hy)) (g s x)
+      (hg s x List.mem_cons_self h)
+
+/-! ## A leg of a choice of targets -/
+
+/-- A guarded read of no value reads nothing. -/
+theorem guardRead_unread (t : State σ) (ts : List RefTarget) : t.guardRead ts none = (t, none) := by
+  unfold State.guardRead
+  cases ts <;> rfl
+
+/-- One leg of `State.mapAlternatives`. -/
+def alternativeStep (t : State σ) (ts : List RefTarget) (x ref : String) (ty : σ.Ty)
+    (entryVers : String → Option String) (acc : State σ × ReadMap) (atEntry : Bool) : State σ × ReadMap :=
+  let (s, m) := acc
+  let version := if atEntry then entryVers else t.rootVer
+  if (m.requested x atEntry).any List.isEmpty ||
+      !ts.all (fun u => (version u.root).any t.isVer) then acc
+  else
+    let name := s.unused ("observation " ++ ref)
+    let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
+    let m := if atEntry then
+        { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
+      else { m with deref := fun y => if y == x then some name else m.deref y }
+    (s.addNode name (.val (.guarded ts none)) ty, m)
 
 end StateProof
 

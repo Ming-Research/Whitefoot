@@ -174,14 +174,6 @@ theorem wf_kinds {st : State σ} (h : st.WellFormed = true) : st.nodeKinds = tru
   simp only [State.WellFormed, Bool.and_eq_true] at h
   exact h.2.1.1.1
 
-theorem has_of_mem {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
-  unfold State.has State.node?
-  cases hf : st.nodes.find? (·.name == n.name) with
-  | none =>
-    have hno := List.find?_eq_none.1 hf n hn
-    simp at hno
-  | some m => rfl
-
 theorem node_unique {st : State σ} (h : st.WellFormed = true) {n m : SNode σ} (hn : n ∈ st.nodes)
     (hm : m ∈ st.nodes) (e : n.name = m.name) : n = m := by
   have h1 := node?_of_mem (wf_parts h).1 hn
@@ -215,10 +207,6 @@ theorem canon_below {s t : State σ} (h : Below s t) (ht : t.WellFormed = true) 
   rw [e, hx] at this
   cases this
 
-theorem canon_wf {t : State σ} (ht : t.WellFormed = true) {x : String} (hx : t.has x = true) :
-    t.canon x = x :=
-  canon_below ⟨fun _ h => h, fun _ h => h⟩ ht hx
-
 theorem node?_below {s t : State σ} (h : Below s t) (ht : t.WellFormed = true) {n : SNode σ}
     (hn : n ∈ s.nodes) : s.node? n.name = some n := by
   have hh := has_of_mem hn
@@ -234,19 +222,6 @@ theorem tyOf_below {s t : State σ} (h : Below s t) (ht : t.WellFormed = true) {
   unfold State.tyOf
   rw [node?_below h ht hn]
   rfl
-
-theorem canonical_id {f : String → String} : ∀ (p : SPath), (∀ x ∈ p.subscripts, f x = x) → p.canonical f = p
-  | [], _ => rfl
-  | .field a :: p, h => by
-    show SStep.field a :: SPath.canonical p f = _
-    rw [canonical_id p h]
-  | .payload a b :: p, h => by
-    show SStep.payload a b :: SPath.canonical p f = _
-    rw [canonical_id p h]
-  | .index a :: p, h => by
-    have h' : ∀ x ∈ a :: SPath.subscripts p, f x = x := h
-    show SStep.index (f a) :: SPath.canonical p f = _
-    rw [canonical_id p fun x hx => h' x (List.mem_cons_of_mem _ hx), h' a List.mem_cons_self]
 
 /-! ## What the reads of a join add -/
 
@@ -355,14 +330,6 @@ theorem grown_measureRead (st : State σ) (name x m : String) : Grown st (st.mea
     exact grown_addFact _ _ _ _ (by decide)
   · exact Grown.refl _
 
-theorem addTypeFacts_nodes (st : State σ) (site value : String) (ty : σ.Ty) :
-    (st.addTypeFacts site value ty).nodes = st.nodes := by
-  unfold State.addTypeFacts
-  apply foldl_preserves State.nodes
-  intro s a
-  obtain ⟨x, i⟩ := a
-  exact addFact_nodes _ _ _ _ _
-
 theorem addTypeFacts_canon (st : State σ) (site value : String) (ty : σ.Ty) (x : String) :
     (st.addTypeFacts site value ty).canon x = st.canon x := by
   unfold State.addTypeFacts
@@ -402,7 +369,7 @@ theorem readInto_node {cur J : State σ} {name r jv j : String} {ins : List Stri
     ∃ n ∈ (cur.readInto name r p).nodes, n.name = (cur.readInto name r p).canon name ∧
       n.kind = .val (.read jv p) := by
   have hc : Below cur J := (grown_readInto cur name r p).below hle
-  have hcan : p.canonical cur.canon = p := canonical_id p fun x hx => canon_below hc hJ (hsub x hx)
+  have hcan : p.canonical cur.canon = p := canonical_self p fun x hx => canon_below hc hJ (hsub x hx)
   have hnode : cur.node? jv = some ⟨jv, .ver (.joined j ins), ty⟩ := node?_below hc hJ hjv
   have htyv : cur.tyOf jv = some ty := tyOf_below hc hJ hjv
   have hri : cur.readInto name r p = cur.readVer name jv p := by

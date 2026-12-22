@@ -22,28 +22,8 @@ namespace Bounds
 
 /-! ## Terms written identically are one -/
 
-mutual
-theorem term_beq_self : ∀ t : Term, Term.beq t t = true
-  | .lit .. => by simp [Term.beq]
-  | .name _ => by simp [Term.beq]
-  | .entry t => by simp [Term.beq, term_beq_self t]
-  | .field t _ => by simp [Term.beq, term_beq_self t]
-  | .payload t _ _ => by simp [Term.beq, term_beq_self t]
-  | .deref t => by simp [Term.beq, term_beq_self t]
-  | .index t i => by simp [Term.beq, term_beq_self t, term_beq_self i]
-  | .measure t _ => by simp [Term.beq, term_beq_self t]
-  | .row _ _ args => by simp [Term.beq, terms_beq_self args]
-  | .add a b => by simp [Term.beq, term_beq_self a, term_beq_self b]
-  | .sub a b => by simp [Term.beq, term_beq_self a, term_beq_self b]
-  | .mul a b => by simp [Term.beq, term_beq_self a, term_beq_self b]
-
-theorem terms_beq_self : ∀ ts : Terms, Terms.beq ts ts = true
-  | .nil => by simp [Terms.beq]
-  | .cons t r => by simp [Terms.beq, term_beq_self t, terms_beq_self r]
-end
-
 theorem term_beq_iff {a b : Term} : a.beq b = true ↔ a = b :=
-  ⟨rel_term_beq_eq a b, fun h => h ▸ term_beq_self a⟩
+  ⟨rel_term_beq_eq a b, fun h => h ▸ term_beq_refl a⟩
 
 theorem term_beq_false {a b : Term} (h : a ≠ b) : a.beq b = false := by
   cases hb : a.beq b
@@ -113,7 +93,7 @@ theorem bump_ne {t : Term} {p : Term × Int} (c : Int) (h : p.1 ≠ t) : bump t 
 
 theorem bump_self (c : Int) (p : Term × Int) : bump p.1 c p = (p.1, p.2 + c) := by
   unfold bump
-  rw [term_beq_self]
+  rw [term_beq_refl]
   rfl
 
 theorem sumL_bump_absent (t : Term) (c : Int) : ∀ (l : List (Term × Int)), t ∉ l.map (·.1) →
@@ -351,7 +331,7 @@ theorem coeffOf_of_mem {l : Lin} (hd : Distinct l.terms) {x : String} {c : Int}
       obtain ⟨t, d⟩ := p
       rcases List.mem_cons.1 h with e | h'
       · cases e
-        simp [term_beq_self]
+        simp [term_beq_refl]
       · have hne : t ≠ Term.name x := fun e => hp (List.mem_map.2 ⟨_, h', e.symm⟩)
         have hb : t.beq (Term.name x) = false := term_beq_false hne
         simp only [List.find?_cons, hb]
@@ -388,7 +368,7 @@ theorem sumL_update {l : Lin} (hd : Distinct l.terms) (x : String) (r r' : Term 
       obtain ⟨t, d⟩ := p
       by_cases e : t = Term.name x
       · subst e
-        have hb : (Term.name x).beq (Term.name x) = true := term_beq_self _
+        have hb : (Term.name x).beq (Term.name x) = true := term_beq_refl _
         have ht : sumL r' L = sumL r L :=
           sumL_congr L fun q hq => h q.1 fun eq => hp (List.mem_map.2 ⟨q, hq, eq⟩)
         simp only [List.find?_cons, hb, sumL, ht, Option.map_some, Option.getD_some, Int.mul_sub]
