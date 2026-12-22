@@ -2389,6 +2389,64 @@ def seen (w : Owned) : List ObservedPart :=
 
 end OverlaidTag
 
+/-! ## The overlay's agreement of observations: a group's elements and their number
+
+A row may name one element through two selectors, with another path below it
+for each. The observation of a group of elements did not give their number,
+so in a list of two groups an element of the first could stand for one of
+the second. Here the group `a` of the later content `after` selects slot 5,
+which it does not have, and slot 0, and its group `b` nothing; the earlier
+content's groups select nothing and the same two slots in the other order.
+Each content's element shows its part 2 at the subscript its own tag maps
+there, 0 or 1, so both lists read alike. The overlay keeps the earlier
+element's tag, and its group `a` asks that element subscript 0, which it
+does not have. A group's first part now carries the number of its elements,
+and the two contents no longer agree. -/
+
+namespace UncountedGroup
+
+def gElement : T → Option T
+  | .pair => some u64
+  | t => tElement t
+
+def gSlotsPath : T → Path
+  | .pair => []
+  | t => tSlotsPath t
+
+def gSlot : T → Owned → Int → Option Nat
+  | .pair, w, z => if (w.tag? == some 0 && z == 0) || (w.tag? == some 1 && z == 1) then some 2 else none
+  | t, w, z => tSlot t w z
+
+def gOffsets : T → Owned → SRowSelection → (String → Option Int) → Option (List Nat)
+  | .projection _, w, .window s, _ =>
+    match w.tag?, s with
+    | some 0, "a" => some [5, 0]
+    | some 1, "b" => some [0, 5]
+    | _, _ => some []
+  | _, _, _, _ => none
+
+def cxGroup : StateSetting :=
+  { cx with element := gElement, slotsPath := gSlotsPath, slot := gSlot, rowOffsets := gOffsets,
+            measurePath := fun _ _ _ => none }
+
+def ty : cxGroup.Ty := T.projection T.pair
+def of (outer inner : Nat) (hi : Int) : Owned :=
+  .agg false outer (Parts.ofList [some (.agg false inner (Parts.ofList [some (u 1), some (u hi), some (u 3)]))])
+def before : Owned := of 1 1 2
+def after : Owned := of 0 0 8
+def seen (w : Owned) : List ObservedPart :=
+  [[ObservationStep.group (.window "a"), .index 0], [.group (.window "b"), .index 1]].flatMap fun path =>
+    observePath cxGroup (fun _ => none) path [] ty (some w) false
+def over (e : Owned) : Owned := headerOverlay cxGroup false e after ty [[.index "i", .field "hi"]]
+
+#guard over before == of 0 1 8
+#guard seen (over before) != seen after
+#guard seen before != seen after
+-- Contents whose groups select the same slots agree, and so does the overlay.
+#guard seen (of 0 0 2) == seen after && seen (over (of 0 0 2)) == seen after
+
+end UncountedGroup
+
 /-! ## JoinKeepsCovered under the revised STATE-4: a type range of a value of a branch not taken
 
 The revised STATE-4 computes an input's supremum with the ranges of the

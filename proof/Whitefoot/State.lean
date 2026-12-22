@@ -584,6 +584,8 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
       | _, _ => [{ path, typed := false }]
     else [{ path, value := w, typed := w.all fun x => typedHeld σ (.owned x) ty }]
   | step :: rest, path, ty, w, projected =>
+    -- A sequence of elements starts with their number, so that a list of
+    -- several observations has one division into its paths.
     let absent : ObservedPart := { path, support := true }
     let under := fun (q : Path) (el : σ.Ty) =>
       observePath σ idx rest (path ++ q) el (w.bind fun x => x.at? q) false
@@ -644,7 +646,8 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         | _ => dependencies (.offsets sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
-      | some offsets => absent :: offsets.flatMap fun i => atIndex (Int.ofNat i))
+      | some offsets =>
+        { absent with number := some (Int.ofNat offsets.length) } :: offsets.flatMap fun i => atIndex (Int.ofNat i))
 
 /-- Resolve the logical slot before appending its physical suffix.
 A range's own length and offset bounds depend only on its capture. -/
