@@ -812,7 +812,9 @@ def VersionOf (s : State σ) (memo : List (String × Option Held)) (entry S : St
       else
         observedEach s d memo entry ty (captureContents S h) = observedEach s d memo entry ty (contentValue memo ver) ∧
           (∀ ps ∈ observedEach s d memo entry ty (captureContents S h), ∀ part ∈ ps, part.typed = true) ∧
-          ∀ b es, h = .range b es → (contentValue memo ver).isSome = true
+          (∀ b es, h = .range b es → ∃ V, contentValue memo ver = some V ∧ V.partCount = es.length) ∧
+          ((∀ b es, h ≠ .range b es) → (contentValue memo ver).isSome = (captureContents S h).isSome ∧
+            ∀ V, contentValue memo ver = some V → inTypeRange σ (.owned V) ty = true)
 
 /-- The held value a reference's path begins from: the capture a range
 formal's root indexes, or the root's own place. -/
@@ -841,12 +843,24 @@ theorem versionOf_of_agreement (hl : StateLaws σ) {s : State σ} {memo : List (
       obtain ⟨⟨⟨⟨⟨⟨⟨_, hsame⟩, _⟩, hcap⟩, _⟩, hlen⟩, htyped⟩, hobs⟩ := h
       have hct : ty = cur := hl.same_ty _ _ hsame
       subst hct
-      refine ⟨hc, ty, hh, hcur, hcap, hobs, htyped, ?_⟩
-      rintro b es rfl
-      dsimp only at hlen
-      cases hv : contentValue memo ver with
-      | none => rw [hv] at hlen; cases hlen
-      | some _ => rfl
+      refine ⟨hc, ty, hh, hcur, hcap, hobs, htyped, ?_, ?_⟩
+      · rintro b es rfl
+        dsimp only at hlen
+        cases hv : contentValue memo ver with
+        | none => rw [hv] at hlen; cases hlen
+        | some V => rw [hv] at hlen; exact ⟨V, rfl, beq_iff_eq.1 hlen⟩
+      · intro hnr
+        have hlen' : ((contentValue memo ver).isSome == (captureContents S hc).isSome &&
+            (contentValue memo ver).all fun w => inTypeRange σ (.owned w) ty) = true := by
+          cases hc with
+          | range b es => exact absurd rfl (hnr b es)
+          | ref _ => exact hlen
+          | owned _ => exact hlen
+        rw [Bool.and_eq_true, beq_iff_eq] at hlen'
+        refine ⟨hlen'.1, fun V hV => ?_⟩
+        have h2 := hlen'.2
+        rw [hV] at h2
+        exact h2
     · cases h
 
 /-- The observation of one region is the same in the version and in what the
@@ -1122,8 +1136,8 @@ theorem versionOf_projected {s : State σ} {memo : List (String × Option Held)}
         exact ⟨es, el, _, hh, hn, rfl, hrest, Or.inl rfl⟩
       | false =>
         rw [ite_eq_right Bool.false_ne_true] at hrest
-        obtain ⟨hobs, htyped, hsome⟩ := hrest
-        obtain ⟨V, hV⟩ := Option.isSome_iff_exists.1 (hsome _ _ rfl)
+        obtain ⟨hobs, htyped, hsome, _⟩ := hrest
+        obtain ⟨V, hV, _⟩ := hsome _ _ rfl
         refine ⟨es, el, V, hh, hn, rfl, hV, Or.inr ⟨rfl, fun o ho => ?_⟩⟩
         obtain ⟨h1, h2⟩ := region_agrees ho hobs htyped
         rw [hm, hV] at h1
