@@ -928,16 +928,12 @@ def entryRoots (σ : StateSetting) (sig : EntrySig σ) : State σ :=
 
 /-- The type invariants the entry state adds: for each REL-3 gives a parameter
 as a requirement, its clause with the binder replaced by the parameter, a
-reference parameter's by its referent, where that clause is formed as a
-requirement of the signature's parameters. -/
+reference parameter's by its referent. The clause is formed where its type
+declares it, whatever its size after the replacement. -/
 def entryInvariants (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
-  let ctx := { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }
-  let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)
-  invs.filterMap fun (x, c, _) =>
-    let (binder, s) := σ.carriedClause c
-    let isRef := sig.params.any fun (y, _, r) => y == x && r
-    let s := s.substMany [(binder, if isRef then Term.deref (.name x) else .name x)]
-    if (statedFailure σ.toRelSetting ctx .requirement s).isNone then some s else none
+  ((invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)).map fun (x, c, _) =>
+    (σ.carriedClause c).2.substMany [((σ.carriedClause c).1,
+      if sig.params.any fun (y, _, r) => y == x && r then Term.deref (.name x) else .name x)]
 
 /-- The clauses the entry state adds as facts. -/
 def entryClauses (σ : StateSetting) (sig : EntrySig σ) : List Stated :=
@@ -956,9 +952,7 @@ there. A parameter's type invariant is its clause with the binder replaced by
 the parameter, a reference parameter's by its referent, read as a
 requirement is: the reads `valuesFor` gives the clause are the ones it was
 asked for, and the names it maps are those the clauses read and the root of
-each read requested. Only a substituted clause formed as a requirement of the
-signature's parameters is added: formation in the binder's frame does not
-carry over a rewrite that changes the clause's size. A clause that reads what
+each read requested. A clause that reads what
 the state has no value of, such as the referent of a reference of several
 paths, adds no fact (`State.addRead`). -/
 def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=

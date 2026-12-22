@@ -2369,32 +2369,19 @@ premise, and the one passing both is covered (run 50836246383, commit
 recorded totals unchanged). No part of the model provides `InvariantsAtEntry`, so
 no proof changes. Block 3's `TransfersExtend` (the entry state well formed)
 and block 11's `UninhabitedBodyDerivesAll` read `stateAtEntry` and now read
-this form. `callContinuation` still maps a postcondition invariant's binder
-to the value read; `InvariantsAtReturn` keeps a passed range as the binder's
-value, so the false fact does not arise there, and piece 9b's
-`CallReadMapAgrees` has to show that the two agree.
+this form. `callContinuation` and `InvariantsAtReturn` read a postcondition
+invariant the same way ("The reads of a call's return (item 1681)").
 
-`ReadMapMeans` asks the clause it rewrites to be formed at some place
+`ReadMapMeans` asks the clause it rewrites to have a formed source
 (`MapSource`). `EntrySig.formed` checks each invariant in its binder's frame
-(`carriedFormed`), and that does not give the substituted clause's formation
-as a requirement: the substitution replaces each read of the binder by a
-longer term, so a clause at REL-5's size limit is formed and its rewrite is
-not. The entry state therefore adds only a substituted clause formed as a
-requirement of the signature's parameters, and requests only its reads. A
-signature whose rewrite is not formed keeps its other facts, and its
-arrivals stay within `EntryCovered`; strengthening `EntrySig.formed` instead
-would have left those signatures outside the theorem.
-
-This leaves a gap. REL-3 gives every such invariant as a requirement, but a
-clause just within the limit of 4,096 nodes can pass it once `p^` replaces
-its binder. The entry state then lacks the fact, and no premise or
-diagnostic says so (read from the code, not run here; run 51047481133 of item
-1681 shows the same loss at a call's return). The model proves less there
-than the rule gives, and no false fact arises. Item 1681 widens `MapSource`
-to a type invariant formed under its binder and then rewritten. With that on
-main the formation test in `entryInvariants` is to be removed, and
-`entryClauses_hold` in `StateProof/Entry.lean` takes the formation from
-`carriedFormed`; whichever of the two items merges second does it.
+(`carriedFormed`), and the third source of `MapSource` is such a clause with
+its binder replaced (item 1681). The substituted clause itself can pass
+REL-5's limit of 4,096 nodes, since `p^` has one node more than the binder,
+and REL-3 gives the invariant all the same. Until item 1681 the entry state
+added only a substituted clause formed as a requirement, and lost such an
+invariant. The section `LongInvariant` of
+`proof/Fixtures/StateCounterexamples.lean` has one of 4,094 nodes and 4,913
+after the replacement, whose fact the entry state now adds.
 
 The names the entry state maps are those its clauses read, the invariants'
 included, and the root of each read it requests, the names
@@ -2556,7 +2543,7 @@ conditions and the order of renaming.
 
 | Clause | Name, type and placement | Selected store and validity | Freshness and constants |
 | --- | --- | --- | --- |
-| Entry requirements, and the entry invariants over their substituted clauses | `EntrySig.formed` checks `statedFailure` in the parameter context for `MapSource`, and `entryInvariants` checks it of each substituted clause. `EntryArrival` and `entryFrame` give the corresponding typed binding and place. Project the typed entry capture in order. | Equal stores and validity at that root in `EntryArrival` supply the source even for a vacuous requirement (`EntryValidity`). | Start with the empty state. Use `TransfersExtend` on the named reads and `prepare_inputs` for the batch. The two frames use the same stores. |
+| Entry requirements, and the entry invariants over their substituted clauses | `EntrySig.formed` checks `statedFailure` in the parameter context for `MapSource`, and `carriedFormed` of each invariant's clause under its binder, the third source of `MapSource`. `EntryArrival` and `entryFrame` give the corresponding typed binding and place. Project the typed entry capture in order. | Equal stores and validity at that root in `EntryArrival` supply the source even for a vacuous requirement (`EntryValidity`). | Start with the empty state. Use `TransfersExtend` on the named reads and `prepare_inputs` for the batch. The two frames use the same stores. |
 | Local and header clauses | `ReadsAvailable` supplies the direct `MapSource` case. `pointEntry_spec` and the input covering give the binding type and place. `bindingsApart` and `heldAt_of_readsHeld` exclude the folded-constant collision. | Apply `ReadsAvailable` to the covering witness with `out v` from the preceding acts at a local invariant or `FromHeader` at a header. Its incoming witness has `out v` and covers the edge input. `KeepsInputs` retains outer choices and `SummaryFrom` supplies the current header’s operands. `ReadSources` supplies `SelectedSource` and `ReadUse.available`. For multiple targets `mapAlternatives` uses `ReadInput.content` for the chosen ordinary value or ordered projection. The derivation batches have their own `ReadsHeld`. No entry map is inferred from a current read. | `TransfersExtend` supplies distinct fresh inputs. Use `prepare_inputs` and `pointFrame_supply` before `ValuesForCovered`. Old header facts use `UnwrittenKept` for constants across iterations. |
 | Return clauses: the written postconditions and the type invariants | `clausesFormed` checks `Ensures.formedForMap` in `returnCtx`, with `routeFailure` and `routedCtx` for payloads. `carriedPosts` puts the result or the written referent in place of an invariant's binder. Its `MapSource` is the clause as its type declares it, which `carriedFormed` checks under a binder of that value's type. Use the original clause and single result as the `MapSource` witness for `Ensures.atResult`. `CallInfo.formedIn` and `ReturnArgs` match the whole formal list to typed pre-call values or captures. `ResultEntry` gives the separate result. | For a subrange argument, `rangeAt` checks the live parent's base and ordered elements before `ArgsBind` and `ReturnArgs` transport the capture. `CallReadSources` uses the actual return root and history, and speaks of every clause, since the map reads each clause's referents before a route is known. `SelectedSource` checks the path. `mapAlternatives` takes separate observations of the pre-call and returned stores for ordinary or range targets under the same choice as `rowPlaces`, where the targets are all whole values or all ranges. On a different tag, use the false route antecedent before considering any bound. | Allocate after the writes and result. `sameBut` keeps the observable constants across this call. The callee's entry store is the caller's current store before the call. |
 | Exit obligations | `EntryKept` gives root membership and the entry version's signature type. `ExitReturnFrame` gives actual bindings, each with a value of its type, and the typed return. | `exitReads` uses the same clause index as `exitState`. `payloadFrame` extends the ordinary return frame only for the actual variant. | `unused` reserves each new root and version, including earlier allocations within the same view. A new root is also apart from `nodeRoots`, the roots the nodes read. Preserve old placements and both stores. |
