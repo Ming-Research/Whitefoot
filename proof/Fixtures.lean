@@ -116,6 +116,7 @@ import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
+import Fixtures.DraftReferenceGaps
 import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
