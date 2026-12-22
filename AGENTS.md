@@ -356,7 +356,10 @@ program execution.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
-  its results as JUnit XML; each file's header says how.
+  its results as JUnit XML; each file's header says how. It also starts
+  `fast.yml` with the check `static` on that commit beside them
+  (`first_checks` of `[ci.full]`), and a failure of that check cancels the
+  runs still going.
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>
