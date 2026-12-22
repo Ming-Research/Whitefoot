@@ -61,6 +61,12 @@ struct Fixture {
 }
 
 fn fixture(items: &str, name: &str) -> Fixture {
+    fixture_of(items, name, |_| true)
+}
+
+/// The fixture of the first function named `name` that `chosen` admits, one
+/// instance of a generic function.
+fn fixture_of(items: &str, name: &str, chosen: impl Fn(&KeptForm) -> bool) -> Fixture {
     let source = format!("{items}{MAIN}");
     let states = Recording::keeping(&[name]);
     let relations = Relations::start();
@@ -71,7 +77,7 @@ fn fixture(items: &str, name: &str) -> Fixture {
     let (_, kept) = states.finish();
     let kept = kept
         .into_iter()
-        .find(|form| form.function.name == name)
+        .find(|form| form.function.name == name && chosen(form))
         .unwrap_or_else(|| panic!("{name} builds an analysis phase"));
     Fixture {
         kept,

@@ -83,11 +83,13 @@ struct RepairPair {
     /// The numbered rule [DIAG-1] must select.
     rule: &'static str,
     /// Exact substrings of the rendered rejection: the disposition where the
-    /// rule carries one, and the repair. An empty list pins the absence of a
-    /// repair; its accepted sources are controls, not advertised alternatives.
+    /// rule carries one, and the repair. A list with no repair line pins the
+    /// absence of a repair, since a printed repair line no sentence pins fails
+    /// the pair; its accepted sources are controls, not advertised
+    /// alternatives.
     sentences: &'static [&'static str],
     /// One program for each alternative the pair carries out, or accepted
-    /// controls when `sentences` pins the absence of a repair.
+    /// controls where `sentences` pins the absence of a repair.
     repaired: &'static [&'static [u8]],
 }
 
@@ -3809,14 +3811,14 @@ fn every_rejection_kind_has_a_repair_pair() {
 }
 
 /// Each draft pair is carried out by its programs under the draft's rules
-/// [DIAG-1].
+/// [DIAG-1]; one that pins the absence of a repair has its control accepted.
 #[test]
 fn each_draft_repair_is_carried_out_by_its_programs() {
     harness::assert_draft_pairs_carry_out_their_repairs();
 }
 
 /// Every reason a relation is not formed [REL-5] has a draft pair that
-/// prints it and carries out its repair.
+/// prints it and carries out its repair, or pins that it has none.
 #[test]
 fn every_relation_reason_has_a_repair_pair() {
     harness::assert_every_relation_reason_has_a_pair();

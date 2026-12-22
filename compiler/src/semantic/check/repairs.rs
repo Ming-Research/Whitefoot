@@ -57,10 +57,14 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
 
 /// [REL-5] a written form the draft's rules do not form, by how it fails
 /// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form.
-pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> &'static str {
+/// refused form that lets the relation form. A bare truth value has none: the
+/// one accepted form writes `is True`, which the active grammar does not admit
+/// in a clause, so no program carries that repair out. The switch to the
+/// draft's rules (#480) adds it with the program that does.
+pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> Option<&'static str> {
     use super::super::RelationRefusal;
-    match reason {
+    Some(match reason {
+        RelationRefusal::BareTruth => return None,
         RelationRefusal::Product => {
             "multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic"
         }
@@ -98,7 +102,7 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
         RelationRefusal::ConflictingVariants => {
             "read one variant of an element in a conclusion with its guards, and state each other variant in a conclusion of its own"
         }
-    }
+    })
 }
 
 pub(super) mod writer_operations;
@@ -1970,7 +1974,10 @@ pub(in crate::semantic) fn certificate_repair(
     use super::super::kernel::certificate::rejection::Alternative;
     match alternative {
         Alternative::MoveToJoin => PENDING_SPAWN.to_owned(),
-        Alternative::FormStep { step, reason } => format!("in the step `{step}`, {}", relation_not_formed(*reason)),
+        Alternative::FormStep { step, reason } => format!(
+            "in the step `{step}`, {}",
+            relation_not_formed(*reason).expect("a reason with no repair offers no form-step")
+        ),
         Alternative::DeleteStep { step } => format!("delete the step `{step}`"),
         Alternative::BindUnsigned { multiplicity } => format!(
             "in place of `{multiplicity}`, name a live binding or a named const of an unsigned integer type, binding the value with a `let` of that type before the invariant where it is proved nonnegative"

@@ -1,0 +1,16 @@
+fn probe<T: copy, const n: u64>(value: T, count: u64) -> result: unit pure contract {
+  requires forall between(q in 0_u64..1_u64): n <= value, value <= count;
+} {
+  doc "At Bool the requirement is inactive and the step states nothing [PRF-1], so nothing bounds five by count and the target is not derived.";
+  invariant enough: n <= count {
+    use between(0_u64);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let flag = True();
+  probe::<u64, 5_u64>(value: 7_u64, count: 9_u64);
+  probe::<Bool, 5_u64>(value: flag, count: 9_u64);
+  return std::process::exit_status(code: 0_u8);
+}

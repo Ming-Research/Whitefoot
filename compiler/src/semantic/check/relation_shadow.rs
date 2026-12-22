@@ -426,7 +426,7 @@ impl Checker<'_, '_> {
                 binding: pending.map(|read| read.binding.clone()),
                 declared_at: pending.map(|read| read.declaration.clone()),
                 join: pending.map(|read| read.join.clone()),
-                mechanical_fix: super::repairs::relation_not_formed(reason).to_owned(),
+                mechanical_fix: super::repairs::relation_not_formed(reason).map(str::to_owned),
             },
         );
         Some(DraftStop {
@@ -1286,6 +1286,14 @@ impl Env for Environment<'_, '_> {
             }
             .parts(ty),
         }
+    }
+
+    // The switch to the draft's rules (#480) makes this always false: it
+    // drops the method, writes `is True` in the fixtures that state a bare
+    // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
+    // refusal's repair (`repairs::relation_not_formed`).
+    fn admits_bare_truth(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// V's number, where the operand's type has variants and V is one of

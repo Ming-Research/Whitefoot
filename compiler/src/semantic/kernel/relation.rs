@@ -680,6 +680,9 @@ pub enum Refusal {
     /// A clause whose value states no atom, such as an integer written
     /// alone [REL-1].
     NotARelation,
+    /// A truth value where a relation is written, as a clause or as a truth
+    /// row's operand: only a variant atom reads one [REL-2].
+    BareTruth,
     /// A step the selected value does not have: a field or payload its
     /// type does not declare, a subscript of a value with no elements, a
     /// range step, a step after a measure, or a step on a range binder, a
@@ -713,11 +716,12 @@ pub enum Refusal {
 impl Refusal {
     /// Every reason, in declaration order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Product,
         Self::NotAValue,
         Self::NotAnInteger,
         Self::NotARelation,
+        Self::BareTruth,
         Self::NoSuchStep,
         Self::UnboundRoot,
         Self::PendingSpawnResult,
@@ -737,6 +741,7 @@ impl Refusal {
             | Self::NotAValue
             | Self::NotAnInteger
             | Self::NotARelation
+            | Self::BareTruth
             | Self::NoSuchStep
             | Self::UnboundRoot | Self::PendingSpawnResult => 1,
             Self::NoTwoVersions | Self::NotAVariant | Self::NotAnEqualityType => 2,
@@ -763,6 +768,7 @@ impl Refusal {
             Self::Product
             | Self::PendingSpawnResult
             | Self::NotARelation
+            | Self::BareTruth
             | Self::NoTwoVersions
             | Self::NotAVariant
             | Self::NotAnEqualityType

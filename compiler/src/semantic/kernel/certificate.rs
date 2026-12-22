@@ -35,8 +35,8 @@ use super::derive::Outcome as Derived;
 use super::number::Num;
 use super::derive::problem::{Former, integer_constant};
 use super::relation::{
-    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Relation, Root, Sum, Written,
-    WrittenComparison, compare,
+    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Sum,
+    Written, WrittenComparison, compare,
 };
 use super::sources::derivation::{Derivation as Deriving, Judged};
 use super::sources::operations::integer_domain;
@@ -761,21 +761,23 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
     match formed {
         Ok(formed) => Ok(formed),
         Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
-        Err(FormationFailure::Refused { node, reason }) => Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
-            node: node.clone(),
-            step: Some(step.spelling.clone()),
-            condition: Condition::Formation,
-            derivation: None,
-            repair: vec![
-                Alternative::FormStep {
-                    step: step.spelling.clone(),
-                    reason: *reason,
-                },
-                Alternative::DeleteStep {
-                    step: step.spelling.clone(),
-                },
-            ],
-        })))),
+        Err(FormationFailure::Refused { node, reason }) => {
+            // A bare truth value has no repair of its own yet.
+            let form = (*reason != Refusal::BareTruth).then(|| Alternative::FormStep {
+                step: step.spelling.clone(),
+                reason: *reason,
+            });
+            let delete = Alternative::DeleteStep {
+                step: step.spelling.clone(),
+            };
+            Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
+                node: node.clone(),
+                step: Some(step.spelling.clone()),
+                condition: Condition::Formation,
+                derivation: None,
+                repair: form.into_iter().chain([delete]).collect(),
+            }))))
+        }
         Err(other) => Err(Fault::Unsupported(format!("the step {} does not form: {other:?}", step.spelling))),
     }
 }

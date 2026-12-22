@@ -950,6 +950,46 @@ fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
     }
 }
 
+/// [REL-2, REL-5] under the draft's rules a truth value written alone is no
+/// relation, as a clause, as a truth row's operand or through a definition's
+/// name, and is refused where it is written with no repair; a definition that
+/// names a comparison stays a relation, and two truth values compare. The
+/// active rules admit each form [FN-8].
+#[test]
+fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
+    let source = |contract: &str| {
+        format!(
+            "fn guarded(flag: Bool, other: Bool, low: u64, high: u64) -> result: unit pure contract {{\n{contract}}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    for (contract, form) in [
+        ("  requires flag;\n", "flag"),
+        ("  define both = bor(flag, other);\n  requires both;\n", "flag"),
+        ("  define below = low < high;\n  define both = band(below, other);\n  requires both;\n", "other"),
+        ("  define off = bnot(other);\n  requires off;\n", "other"),
+        ("  define named = flag;\n  requires named;\n", "named"),
+        ("  ensures flag;\n", "flag"),
+    ] {
+        let source = source(contract);
+        if !contract.contains("ensures") {
+            assert_accepted(&source, RuleSet::Active);
+        }
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains("\n  condition: 1\n  reason: BareTruth\n"), "{text}");
+        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert_eq!(cited, form, "{contract}{text}");
+    }
+    for contract in [
+        "  define below = low < high;\n  requires below;\n",
+        "  define below = low < high;\n  define off = bnot(below);\n  requires off;\n",
+        "  requires flag == other;\n",
+    ] {
+        assert_accepted(&source(contract), RuleSet::Draft);
+    }
+}
+
 /// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
 /// the complement of their equality, so the relation forms and the draft's
 /// rules give the active checker's rejection of it.

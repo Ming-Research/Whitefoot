@@ -60,6 +60,10 @@ pub(crate) trait Env {
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
+    /// Whether a truth value written alone states a relation, true where it
+    /// is `True`: the active rules admit one [FN-8], and the draft's name its
+    /// variant with `is` [REL-2].
+    fn admits_bare_truth(&self) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
     /// What a call in a relation denotes, over operands of the formed types
@@ -566,18 +570,28 @@ impl Former<'_> {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
             let operands = vec![self.expression(*left)?, self.expression(*right)?];
-            let value = self.infix_applied(node, operator, operands)?;
-            return self.truth(node, value);
+            let value = self.infix_applied(node, operator, &expressions, operands)?;
+            return self.stated(node, value);
         }
         let [expression] = expressions.as_slice() else {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
         };
         let value = self.expression(*expression)?;
+        self.stated(*expression, value)
+    }
+
+    /// The relation the form at `node` states as a clause or as a truth
+    /// row's operand: a relation or, where a bare truth value is admitted, a
+    /// `Bool` value.
+    fn stated(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
+        if matches!(value, Value::Place(_, CheckedType::Bool)) && !self.env.admits_bare_truth() {
+            return Err(Failure::refused(node, Refusal::BareTruth));
+        }
         self.truth(node, value)
     }
 
-    /// A Bool-valued clause: a domain query, or a Bool value, which holds
-    /// where it is `True`.
+    /// A Bool value as the relation that holds where it is `True`: one formed
+    /// as a relation, or a read of its tag.
     fn truth(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
         match value {
             Value::Relation(relation) => Ok(relation),
@@ -1038,22 +1052,24 @@ impl Former<'_> {
             None => Vec::new(),
         };
         let mut operands = Vec::with_capacity(atoms.len());
-        for atom in atoms {
-            operands.push(self.atom(atom)?);
+        for atom in &atoms {
+            operands.push(self.atom(*atom)?);
         }
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
         let form = self
             .env
             .call(node, &types)
             .map_err(|answer| Failure::unanswered(node, answer))?;
-        self.applied(node, form, operands)
+        self.applied(node, form, &atoms, operands)
     }
 
-    /// An infix operation's value over its formed operands.
+    /// An infix operation's value over its formed operands, written at
+    /// `written`.
     fn infix_applied(
         &mut self,
         node: NodeId,
         operator: NodeId,
+        written: &[NodeId],
         operands: Vec<Value>,
     ) -> Formation<Value> {
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
@@ -1061,11 +1077,17 @@ impl Former<'_> {
             .env
             .infix(operator, &types)
             .map_err(|answer| Failure::unanswered(node, answer))?;
-        self.applied(node, form, operands)
+        self.applied(node, form, written, operands)
     }
 
-    /// The value `form` denotes over `operands`.
-    fn applied(&mut self, node: NodeId, form: CallForm, operands: Vec<Value>) -> Formation<Value> {
+    /// The value `form` denotes over `operands`, written at `written`.
+    fn applied(
+        &mut self,
+        node: NodeId,
+        form: CallForm,
+        written: &[NodeId],
+        operands: Vec<Value>,
+    ) -> Formation<Value> {
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
                 Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
@@ -1089,8 +1111,8 @@ impl Former<'_> {
             }
             CallForm::Connective(connective) => {
                 let mut formed = Vec::with_capacity(operands.len());
-                for operand in operands {
-                    formed.push(self.truth(node, operand)?);
+                for (operand, at) in operands.into_iter().zip(written) {
+                    formed.push(self.stated(*at, operand)?);
                 }
                 let relation = match (connective, <[Relation<Read>; 2]>::try_from(formed)) {
                     (Connective::And, Ok(both)) => Relation::And(both.into()),
@@ -1298,11 +1320,12 @@ impl Former<'_> {
             .tree()
             .first_child_with(tail, Production::Atom)?
             .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+        let written = [left, right];
         let left = self.atom(left)?;
         let right = self.atom(right)?;
         if let Some(compare) = self.tree().first_child_with(tail, Production::CompareOp)? {
-            let written = self.written(compare)?;
-            let parts = self.compared(expression, left, written, right)?;
+            let operator = self.written(compare)?;
+            let parts = self.compared(expression, left, operator, right)?;
             return Ok(Value::Relation(self.joined(parts)));
         }
         let operator = self
@@ -1318,7 +1341,7 @@ impl Former<'_> {
             b"+" => Some(Num::ONE),
             b"-" => Some(Num::from(-1_i128)),
             b"*" => None,
-            _ => return self.infix_applied(expression, operator, vec![left, right]),
+            _ => return self.infix_applied(expression, operator, &written, vec![left, right]),
         };
         let (left, ty) = self.integer_value(expression, left)?;
         let (right, _) = self.integer_value(expression, right)?;

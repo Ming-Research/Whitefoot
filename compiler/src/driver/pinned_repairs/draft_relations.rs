@@ -147,6 +147,41 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         ],
     },
+    // No repair: the accepted form writes `is True`, which the active grammar
+    // does not admit in a clause. The accepted program is a control, a
+    // definition that names a comparison. The switch (#480) adds the repair,
+    // and this pair then carries it out.
+    RepairPair {
+        name: "draft-relation-bare-truth.wf",
+        rejected: br#"fn guarded(flag: Bool) -> result: unit pure contract {
+  requires flag;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  condition: 1\n",
+            "\n  reason: BareTruth\n",
+            "\n  form: flag\n",
+        ],
+        repaired: &[br#"fn guarded(low: u64, high: u64) -> result: unit pure contract {
+  define ordered = low < high;
+  requires ordered;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     RepairPair {
         name: "draft-relation-not-a-relation.wf",
         rejected: include_bytes!(

@@ -891,10 +891,11 @@ fn the_drafts_permission_cases_get_their_stated_permissions() {
 }
 
 /// [PRF-1, PRF-2, PAR-3] the one-object share2 case (`tests/conformance/next/
-/// cases`) writes a step on its generic function's requirement; its ledger
-/// target accepts the program, and the draft's PRF-1 judges the certificate
-/// as written. The case's certificate verdict is read here from the new
-/// permission, which no other comparison reaches.
+/// cases`) writes a step on its generic function's requirement. The loop
+/// writes nothing, so its certificate is redundant, which is judged once, for
+/// the written body [FN-2]. At the `Bool` instance the requirement is inactive
+/// [REL-3]: the step states nothing and the certificate holds. The verdicts
+/// are read here from the new permission, which no other comparison reaches.
 #[test]
 fn the_drafts_share2_certificate_is_judged_as_written() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -903,14 +904,56 @@ fn the_drafts_share2_certificate_is_judged_as_written() {
         .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-inactive-apart-use-one-object.wf");
     let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
     let (_, groups) = judged(&source);
-    let records = concrete_of(groups);
+    let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.old.is_some());
+    let records = concrete_of(concrete);
     let counted = only_loop(&records, "probe");
-    assert!(
-        matches!(&counted.apart, Some(Apart::Gap(why)) if why.starts_with("reflexive")),
-        "{:?}\n{}",
-        counted.apart,
-        report(&records, "probe")
-    );
+    assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&records, "probe"));
+    let records = symbolic.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let counted = only_loop(&records, "probe");
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &counted.apart else {
+        panic!("{:?}\n{}", counted.apart, report(&records, "probe"));
+    };
+    assert_eq!(payload.condition, Condition::Redundant, "{payload:?}");
+}
+
+/// [PRF-1, PAR-3, DER-1] the share2 case whose separation certificate is
+/// needed (`tests/conformance/next/cases`): it holds at the `Bool` instance
+/// and for the written body, and without either step on `inv` the pair of
+/// writes is left overlapping, the automatic instances included.
+#[test]
+fn the_share2_apart_case_needs_its_written_instances() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
+    let verdicts = |source: &str| {
+        let (outcome, groups) = judged(source);
+        let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.old.is_some());
+        [concrete, symbolic].map(|groups| {
+            let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+            let counted = only_loop(&records, "scatter");
+            (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter")))
+        })
+    };
+    for (apart, report) in verdicts(&source) {
+        assert_eq!(apart, Some(Apart::Holds), "{report}");
+    }
+    for step in ["        use inv(i);\n", "        use inv(j);\n"] {
+        let without = source.replace(step, "");
+        assert_ne!(without, source);
+        // The active checker stops at the written body, before a concrete
+        // instance is made.
+        let (_, groups) = judged(&without);
+        let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let counted = only_loop(&records, "scatter");
+        assert!(
+            matches!(&counted.apart, Some(Apart::Rejects { refuted: false, .. })),
+            "{:?}\n{}",
+            counted.apart,
+            report(&records, "scatter")
+        );
+    }
 }
 
 /// [PAR-1, PAR-4] a read is part of a pair of accumulating accesses of one

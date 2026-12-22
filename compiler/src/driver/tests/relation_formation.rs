@@ -1392,6 +1392,7 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAValue
             | Refusal::NotAnInteger
             | Refusal::NotARelation
+            | Refusal::BareTruth
             | Refusal::NoSuchStep
             | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,

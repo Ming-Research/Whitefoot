@@ -1333,8 +1333,9 @@ pub enum SemanticIssueKind {
         binding: Option<String>,
         declared_at: Option<SemanticLocation>,
         join: Option<SemanticLocation>,
-        /// The repair [DIAG-5].
-        mechanical_fix: String,
+        /// The repair [DIAG-5]; none for a bare truth value
+        /// ([`RelationRefusal::BareTruth`]).
+        mechanical_fix: Option<String>,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
     /// range formation's conjunct [REF-4] the new checker does not derive, or
