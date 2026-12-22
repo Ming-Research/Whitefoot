@@ -307,6 +307,7 @@ impl State<'_> {
                 From::Root(root) => return Ok(Some(Head::Place((root, naming.below)))),
                 From::Reference(value) => value,
             };
+            self.parts += 1;
             match self.values.node(value).clone() {
                 // An incoming reference names the storage its parameter root
                 // stands for.
@@ -944,7 +945,7 @@ impl State<'_> {
             }
             return Ok(Some(places));
         }
-        let Some(named) = self.reference_named(content, &mut Vec::new())? else {
+        let Some(named) = self.reference_named(content, &mut HashMap::new())? else {
             return Ok(None);
         };
         let mut prefix: Option<(Vec<StepKind>, Vec<Slot>)> = None;
