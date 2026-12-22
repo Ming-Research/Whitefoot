@@ -618,11 +618,13 @@ theorem released (held : SoloHeldObjectsLive)
     (by show t.id = _; exact ReplaySteps.foundId look) setU
   have lookW := ReplaySteps.found (n := commit nn₂ e₂) lookS
     (by show s.id = _; exact ReplaySteps.foundId lookS) setW
+  have aliveU := childHeld held given begun₁ lookT active
+  have aliveW := starterHeld held given path₁ lookW sActive
   have keptU : ∀ x ∈ xs, Pending.replayed z (commit nn₁ e₁) x = Pending.replayed z u x := fun x hx =>
-    replayedKept owesT lifeU liveU (childHeld held given begun₁ lookT active) x
+    replayedKept owesT lifeU liveU aliveU x
       (by rw [hp]; exact List.mem_cons_of_mem _ hx)
   have keptW : ∀ x ∈ ys, Pending.replayed z (commit nn₂ e₂) x = Pending.replayed z w x := fun x hx =>
-    replayedKept owesW lifeW liveW (starterHeld held given path₁ lookW sActive) x
+    replayedKept owesW lifeW liveW aliveW x
       (by rw [owes]; exact List.mem_cons_of_mem _ hx)
   have tails : ys.filter (Pending.replayed z w) =
       (xs.filter (Pending.replayed z u)).map (Pending.onStack b z) := by
