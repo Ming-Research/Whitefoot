@@ -73,7 +73,8 @@ jobs:
       - run: sh .github/host-toolchain.sh start
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - run: sh .github/host-toolchain.sh wait
-      - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib semantic::
+      - run: |
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --no-fail-fast --lib semantic::
       - run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- the_corpus_reaches_its_declared_verdict
   judgments:
     runs-on: ubuntu-24.04
