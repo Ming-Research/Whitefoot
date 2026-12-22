@@ -242,3 +242,56 @@ Answer (a) of question 2, with no swap and the reserve of 2 GiB, is `.github/pro
 stage (item 1206). Its tests are the memory section of `.github/test-proof-check.sh` and the stopped-`lean` cases of
 `.github/proof-summary.pl --self-test`. The hosted runs of the check `proof` on a commit holding both this change and
 the `proof/` of `b09f9b1f4` are named in the item's report.
+
+## `SecondCaseProof/Parses.lean` reaches the limit (2026-12-22)
+
+Question (item 1737): the check `proof` stops `Whitefoot.SecondCaseProof.Parses` at its memory limit. How much
+memory does that module need, and what runs beside it?
+
+**The failed runs.** The logs of runs 51043939184, 51061494477, 51079580274, 51082186789 and 50822965621 each show
+the build stage reaching 13,653 MiB on a Xeon 6975P-C and the kernel stopping that module (`Lean exited with code
+137`). Run 50822965621 is `proof.yml` on `b73af16ca`, whose rerun passed (50824800902), so that unexplained failure
+had the same cause. Run 51087839293 (EPYC 7763, limit 13,935 MiB) passed with a build stage of 1,226.6 s, under the
+fast check's 1,260 s stop.
+
+**What runs beside it.** A temporary workflow (commit `b5d6fb65a`, run 51106353236, EPYC 9V45) checked out the failed
+commit `bb6b28a8e`, restored main's cache and ran the check while a sampler (`proof-module-memory.py` at that commit)
+read each `lean` process every 0.2 s. It rebuilt 734 of 926 modules and passed, with a stage peak of 9,012 MiB.
+Peak anonymous and resident memory of one process, in MiB (resident includes mapped `.olean` files, which processes
+share):
+
+| Module | Anonymous | Resident |
+|---|---|---|
+| `Whitefoot/SecondCaseProof/Parses.lean` | 6,891 | 8,538 |
+| `Fixtures/SecondCaseWalk.lean` | 4,645 | 6,376 |
+| `Whitefoot/TypeProof/InputArgumentRefine.lean` | 3,571 | 4,208 |
+| `Whitefoot/FirstCaseWalk.lean` | 3,426 | 4,979 |
+| `Whitefoot/FirstCaseDivisionWalk.lean` | 2,765 | 4,311 |
+| `Whitefoot/OverlapCaseProof/Judged.lean` | 2,419 | 3,959 |
+
+While Parses ran in that build, the sum of anonymous memory peaked at 7,602 MiB: Parses 6,891,
+`OwnProofs/Overlap` 324, `Fixtures/Lowering` 255, `Fixtures/RowsRealized` 132. The largest sum of the build,
+8,316 MiB, was without Parses (the two first-case walks, `Judged` and `FirstCaseProof/Division`). Which modules
+overlap is the scheduler's, so a failed run had a heavier set beside Parses than this one (inferred).
+
+**Where its memory goes.** `lake lean` on copies of the module, peak resident memory and wall time (runs 51106353236,
+EPYC 9V45, and 51111136321, Xeon 6975P-C; absolute times of the two are not comparable):
+
+| Copy | Run | Peak (MiB) | Time (s) |
+|---|---|---|---|
+| imports only | first | 1,749 | 1.5 |
+| `unboundBytes_lines` alone | first | 8,530 | 27 |
+| `secondFacts` alone | first | 2,577 | 8 |
+| `unboundFacts` alone | first | 2,541 | 8 |
+| the module as it is, two runs | first | 8,530 | 37 to 39 |
+| with `set_option Elab.async false`, two runs | first | 8,522 | 37 |
+| `unboundBytes_lines` through a per-line lemma | second | 2,329 | 4 |
+| the whole module with that lemma | second | 2,580 | 17 |
+| `OverlapCaseProof/Judged.lean` as it is | second | 3,957 | 38 |
+| `Judged` with that lemma | second | 2,170 | 16 |
+
+The memory is one theorem: `decide +kernel` on `unboundBytes = linesBytes secondCaseUnboundLines` makes the kernel
+join every line into one string and decode it. `Elab.async false` does not change the peak. Rewriting with
+`linesBytes ls = ls.flatMap (fun l => bytesOf l ++ [10])` first, proved once for any list, leaves the kernel to
+decode one line at a time and keeps every theorem's statement. `exact rfl` instead stops at the maximum recursion
+depth.
