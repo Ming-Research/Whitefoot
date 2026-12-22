@@ -931,7 +931,9 @@ part L6's. What an initialization, an assignment or a creation writes is a
 value of its destination's declared type (`srcTyped`) [TYPE-5, SET-1,
 EXEC-2], where the destination has one: a declared binding, or a place whose
 root and steps give a type; realization checks that the row writes that
-value, and what the other events write (`evWrites`). That an initialization's binding is declared and
+value, and what the other events write (`evWrites`). An assignment's target
+names no part of a window, which only the implicit take of its last element
+reaches [TYPE-10]. That an initialization's binding is declared and
 of own mode is its node's form (`nodeFormed`); a place rooted at an object's
 state has no type here, and a statement's state is written only within the
 statement, through its binding. -/
@@ -941,6 +943,7 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
     | some (t, _) => srcTyped tc b t s
     | none => true
   | .assign p s =>
+    !namesPart p &&
     match b.placeTy tc p with
     | some t => srcTyped tc b t s
     | none => true

@@ -1268,6 +1268,22 @@ def rangeRead (element : Bool) : Lowered :=
   ([true, false].map fun k => (callsTyped cells (rangeRead k).prog, firstUnrealized (rangeRead k)))
   [(true, none), (true, some "function 0 node 2")]
 
+/-- `v = [1, 2]`, then an assignment to its last element, as the slot at
+offset 1 or as the window's part. -/
+def assignLast (part : Bool) : Lowered :=
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.assign (at_ "v" [if part then .part "Slots<u64>" .last else .index "Slots<u64>" 1]) (.leaf (lit (u 5)))] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(1, .ltLen 1 (B "v"))] }
+
+-- A window's part is no program's to write [TYPE-10].
+#eval expectEq "an assignment to an element, and to the window part that is the same slot: events not typed"
+  ([false, true].map fun k => untypedEvents (assignLast k)) [[], [(0, 1, 0)]]
+
 /-- The fixtures' cells with a descriptor word whose type is not primitive. -/
 def recordWordCells : TypeCells T := { cells with word := "Outer" }
 
