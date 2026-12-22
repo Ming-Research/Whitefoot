@@ -945,12 +945,15 @@ def opWrittenAs (value : Option Owned) : Lowered :=
   (List.replicate 3 (true, true, some 0))
 
 -- The refused programs still run. In the emptied record `RowFormedPlacesPresent`
--- fails at `y` (`o.0` does not exist at the binding), which `y`'s second
--- write ends; in the state's, the open state is exempted at an intermediate
--- cut (`selectionHoles`), so `v^.0`'s number is no finding there.
+-- fails at `y` (`o.0` does not exist at the binding), and so does
+-- `RowLastBinding` at the boundary after the binding, where `y` is valid and
+-- selects no place; `o`'s second write then ends `y`. In the state's, the
+-- open state is exempted at an intermediate cut (`selectionHoles`), so
+-- `v^.0`'s number is no finding there.
 #eval expectEq "a place written again under a binding: validity and findings"
   [rewrittenAt fieldRewritten 1 "y", rewrittenAt stateRewrittenUnderBinding 2 "y"]
-  [some (false, [("RowFormedPlacesPresent", "function 0 node 1: y")]), some (true, [])]
+  [some (false, [("RowFormedPlacesPresent", "function 0 node 1: y"), ("RowLastBinding", "function 0 node 1: y")]),
+    some (true, [])]
 
 -- The boundary clauses on the refused runs: the emptied record is a live
 -- binding of no `Outer` shape, and the number an open state of no `Outer`

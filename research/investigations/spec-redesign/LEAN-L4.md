@@ -9563,8 +9563,8 @@ The walk checks the clause at each boundary. `popBeforeWrite`
 (`OwnershipTesting.lean`) is its control: `each(&v[1], &v)`, whose row
 writes both parameters, so the caller's call misses exactly `refArgsApart`.
 `each` takes `w`'s last element, which consumes the slot `p`'s entry target
-names, then assigns `p^`; the walk reports the clause once for that target
-and nothing else. The machine cannot write the vacant slot, and the walk
+names, then assigns `p^`; the walk reports the clause once for that target,
+and the inner clause once for `w`, whose place strictly contains it. The machine cannot write the vacant slot, and the walk
 reads only a row that runs to its end, so the take ends its own row and the
 assignment is in the next. As first written, with the take and the
 assignment in one row, the whole row stuck at the assignment and the walk
@@ -9636,6 +9636,14 @@ slot zero's offsets of the record at the row's start, which the begin's
 window view of length zero leaves outside its window
 ([run 50703634133](https://github.com/Ming-Research/Whitefoot/actions/runs/50703634133)).
 The same realization check excludes that begin.
+The first case of "a place written again under a binding", `fieldRewritten`
+of the same file, gained `RowLastBinding` for `y` at function 0 node 1
+([run 51000306631](https://github.com/Ming-Research/Whitefoot/actions/runs/51000306631)).
+`y` is valid at the boundary after its binding and `o.0` does not exist
+there, as its `RowFormedPlacesPresent` finding already said. The later write
+of `o` ends `y`, so the walk over the holders valid at the row's end alone
+did not judge its binding. `callsTyped` refuses the program, so the
+statements' premises are not met.
 
 **The open state at a row's start.** The architect asked (O5351) whether a
 reference valid on entry, selecting a slot under the open atomic
