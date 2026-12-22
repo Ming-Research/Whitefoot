@@ -137,7 +137,7 @@ impl State<'_> {
         for operand in operands {
             classes.push(self.class(operand)?);
         }
-        Ok(self.apply_row(operation, classes))
+        self.apply_row(operation, classes)
     }
 
     fn instruction_class(
@@ -1233,11 +1233,23 @@ impl State<'_> {
                 Ok(self.cond(conditions, then, otherwise))
             }
             Node::Select { join, arms } => {
+                // Joins share their inputs, so the paths to one value can
+                // outnumber the values exponentially.
+                let key = (value, path);
+                if let Some(known) = self.below_joins.get(&key) {
+                    return Ok(*known);
+                }
+                #[cfg(test)]
+                {
+                    self.joined_paths_formed += 1;
+                }
                 let mut below = Vec::with_capacity(arms.len());
                 for arm in arms {
-                    below.push(self.sub(arm, path.clone())?);
+                    below.push(self.sub(arm, key.1.clone())?);
                 }
-                self.select(join.index(), below)
+                let selected = self.select(join.index(), below)?;
+                self.below_joins.insert(key, selected);
+                Ok(selected)
             }
             Node::Construct {
                 variant, fields, ..
