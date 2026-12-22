@@ -572,7 +572,9 @@ theorem shell_at {V : Owned} {n : Nat} (hn : V.partCount = n) (i : Nat) :
     have hs : (Owned.agg false 0 (shell V n)).at? [i] =
         match (shell V n).get? i with
         | some (some w) => w.at? []
-        | _ => none := by simp only [Owned.at?]
+        | _ => none := by
+      simp only [Owned.at?]
+      rcases (shell V n).get? i with _ | _ | _ <;> rfl
     rw [hs, hg]
     cases V.at? [i] with
     | none => rfl

@@ -1744,7 +1744,11 @@ on `e2661d301`, a
 commit made for that run), and three of `UnobservedContent` alone before its
 correction
 ([run 51153197611](https://github.com/Ming-Research/Whitefoot/actions/runs/51153197611)
-on `8c9044402`).
+on `8c9044402`). With all seven corrections the fixture builds, every guard
+passing
+([run 51165715735](https://github.com/Ming-Research/Whitefoot/actions/runs/51165715735)
+on `ddebaa20b`, whose check failed at one step of the proof in
+`ValuesFor.lean`).
 
 A stronger agreement asks more of whoever proves it. `ReadsKept` now says of
 an observed referent that is no range that a store change keeps whether it has
