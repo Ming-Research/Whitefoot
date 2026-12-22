@@ -4096,6 +4096,74 @@ after the take.
 **What stays open.** `RowBindingOccupied` lacks only `BoundaryOccupied`, the
 clause on valid holders (#1575), and the composition (#1577).
 
+### Existence at a formation (#1638)
+
+**What is proved.** `RowFormedStep.rowFormedStep`, in
+`OwnProofs/RowFormedStep.lean`, has the type `RowFormedStep` and takes no
+premise: `OpenStateRootTyped`, the one open statement its plan expected to
+take, is proved by #1620. `RowFormedPlacesPresent` stays open. It follows
+once every event boundary is shaped and selected
+(`rowFormedPlacesPresent_of_boundaries`), which #1637 and #1575 prove.
+
+**The pending destination is exempt only after the node's last event.** At
+#1611 `BoundaryShaped` exempted the row's pending destination at every
+boundary. A node may form a reference to a part of the place its last event
+updates (`r = &x.0`, then `x = f(move x)`, `formedInUpdateTarget` in
+`Fixtures/OwnershipHeldFit.lean`). With `x` exempt before the update, the
+premises admitted a store in which `x.0` does not exist where `r` is formed. A call and an update are their node's last
+event, and they read their operands before the destination is emptied, so
+before that event the destination holds its value. `boundaryHoles` is the
+pending destination after the last event and nothing before it, and
+`BoundaryShaped` uses it. `boundaryFindings` checks the same rule: it reports no
+boundary of the accepted run, and over a code that writes `x` a record of no
+parts it reports both boundaries before the update, where the old exemption
+passes `x`.
+
+**The same rule for a valid reference's selection.** `RowSelected` gives the
+fit of a valid reference's places outside the activation but at
+`selectionHoles`, the pending destination among them. A formation through a
+reference reads there, and if the pending destination covers the place, the
+clause says nothing of its value. Where the destination is itself reached
+through a parameter or lies in the open statement's state, the entry target's
+or the state's own fit answers. Where it lies in an object's state that a
+binding of a closed statement still names, an answer needs a run invariant
+that relates saved bindings to closed statements, which no merged result
+gives. `BoundarySelected` therefore also states the fit with the boundary's
+own holes (`boundarySelectionHoles`). The addition holds something only
+before the last event: after it the two lists are the same, and
+`RowSelected` gives it. #1575 proves it with the rest of the clause.
+`boundaryFindings` checks it at every boundary of the fixtures' runs. No
+expectation of an earlier fixture changed, and a reference to a constant that
+is short of one of its type's parts is reported at both boundaries of the row
+that reads it.
+
+**The proof.** A formation's written steps start from one of four selections
+(`start`): an own-mode binding, a constant, a reference parameter's entry
+target, or the selection of a valid reference. `FormedFit.walk` carries
+existence and fit over the steps, for the places of one root at a time, since
+each step keeps the root. A field exists because the value the step reads
+fits its type and so has a part for each field; a slot exists because the
+storage's fit gives its slots component the descriptor's `cap` parts. At or
+under an exempt place a step still reads the store, and there the fit
+restarts from the exempt place's own (`Restart`):
+
+- In the activation the root is an own-mode binding. It is live, from the
+  formation's own check or, through a reference, from
+  `validRootsLiveAfterPrefix`, and `liveFit` gives its whole value's fit.
+- Outside, the exempt places are the reached entry targets and the open
+  state. `entryTargetsFit` and the open clause of `BoundaryShaped` give their
+  fits. Their typed positions come from the entry's by the row's writes never
+  replacing an ancestor of a reached target (`EntriesTyped.protected_write`),
+  and from `openStateRootTyped`, carried between the row's end and the boundary
+  by `RowShares.boundary_types`.
+- A named constant keeps the fit it had when the run started.
+
+The event's accesses before the record write only the event's binders, whose
+roots have no declared type, so the boundary's facts hold in the store before
+the record. `formed_present` states the fit outside the activation without the
+pending destination, which is what `BoundarySelected` asks of the new
+reference at the next boundary.
+
 ### Covered field types and reference-arm variants (#1523)
 
 For an owned selection or destructuring, `writes_owned` reads the covered

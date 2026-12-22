@@ -1,7 +1,7 @@
 import Whitefoot.OwnProofs.FormedFit
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowOuterEntry
+import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
@@ -89,13 +89,6 @@ theorem value_exists (roots : RootsExist s) {q : Place} {v : Owned} (hg : s.get?
     obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hr
     exact roots r w (ov_root?_mem hw)) hg).1
 
-/-- Stores that agree under a place's root agree on its fit. -/
-theorem fit_same {q : Place} (same : ∀ p, u.get? ⟨q.root, p⟩ = s.get? ⟨q.root, p⟩) (t : Ty) (K : List Place) :
-    holdsFitExcept tc u t q K = holdsFitExcept tc s t q K := by
-  have e : u.get? q = s.get? q := same q.path
-  unfold holdsFitExcept
-  rw [e]
-
 /-- Stores with the same activations that agree under a place's root agree on
 its existence. -/
 theorem exists_same {q : Place} (acts : u.acts = s.acts)
@@ -153,15 +146,6 @@ theorem all_outside {t : Ty} {sel : Sel} {act : ActId} (h : RowEdit.selectionTyp
     have hq' : q ∈ es := hq
     simp only [Sel.places, Sel.base?, Option.all_some, Bool.and_eq_true, List.all_eq_true]
     exact ⟨fun y hy => same y ((root y hy).trans (root q hq').symm), same base (root q hq').symm⟩
-
-theorem qualified_parts {b : Body Ty} {x : String} {held : Held} (h : held.qualified tc s rt b x = true) :
-    ∃ t sel, b.decl? x = some (t, .ref) ∧ held.sel? = some sel ∧
-      RowEdit.selectionTyped tc s rt t sel = true := by
-  unfold Held.qualified at h
-  split at h
-  · rename_i t sel hd hs
-    exact ⟨t, sel, hd, hs, h⟩
-  · cases h
 
 end Selections
 
@@ -296,11 +280,6 @@ section Before
 
 variable {d : RowContext C P Ty} {pre : List (Ev Ty)} {s : Store}
 
-theorem lawful (d : RowContext C P Ty) : LawfulCells d.R.tc := by
-  have all := d.reached.1
-  unfold RealizesProgram at all
-  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-
 /-- A reached entry target fits its type at the boundary and keeps the typed
 position it had on entry. -/
 theorem entry_at (F : Before d pre s) {l : Place} (hl : l ∈ rowHoles d.m.store d.b d.f.act []) :
@@ -411,7 +390,7 @@ that holds a value fits its address type. -/
 theorem restart_outside (F : Before d pre s) (r : Root) :
     Restart d.R.tc s (d.R.rootTy d.st.frames s) r (rowEntryTargets d.m.store d.b d.f.act d.j) := by
   intro q u _ pq held tq ex
-  have law := lawful d
+  have law := RowEditAccess.lawful d
   obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
   by_cases hc : ∃ c, q.root = .constant c
   · obtain ⟨c, hcq⟩ := hc
@@ -531,7 +510,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
       s.placeExists q = true ∧ (outsideAct d.f.act q = true →
         holdsFitExcept d.R.tc s u q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) := by
   intro q hq u tq
-  have law := lawful d
+  have law := RowEditAccess.lawful d
   have he : e ∈ d.node.evs := by simp [split]
   obtain ⟨ready, noPart⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d) split) bound place
   have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
@@ -550,7 +529,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
         (s.root? (.binding d.f.act g.name)).bind Held.sel? = some x := by
     intro g gm valid
     obtain ⟨w, chosen, fits⟩ := selected g gm valid
-    obtain ⟨t, x, hd, hs, ty⟩ := qualified_parts chosen.2.1
+    obtain ⟨t, x, hd, hs, ty⟩ := RowLastBinding.qualified_parts chosen.2.1
     exact ⟨w, t, x, chosen, fits, hd, hs, ty, by rw [chosen.root]; exact hs⟩
   obtain ⟨ss, x0, part, fold, origin⟩ := start d cut
     (fun g gm valid => by
@@ -777,7 +756,7 @@ theorem formed_present (d : RowContext C P Ty)
     unfold heldFits
     simp only [decl, hs]
     refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
-    rw [fit_same (under q hq)]
+    rw [RowLastBinding.holdsFitExcept_congr (under q hq q.path)]
     exact (good q hq v (addr q hq)).2 (outs q hq)
 
 end Row

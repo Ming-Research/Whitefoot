@@ -15,11 +15,11 @@ shapes (`BoundaryShaped`), which event typing keeps from event to event
 boundary's own holes).
 
 The statements here speak of one event boundary, so that the boundary
-induction can use them at every binding. `RowFormedStep` is proved
-(`RowFormedStep.rowFormedStep`), and `EntryOccupancyKept` in
-`EntryOccupancy.lean`; `RowShapeStart` and `RowShapeStep` (#1637) are open.
-`rowFormedPlacesPresent_of_boundaries` checks
-that `RowFormedStep` and the boundary clauses give `RowFormedPlacesPresent`.
+induction can use them at every binding. `RowShapeStart` and `RowShapeStep`
+(#1637) are open; `RowFormedStep` (#1638) is proved in `RowFormedStep.lean` and
+`EntryOccupancyKept` (#1636) in `EntryOccupancy.lean`.
+`rowFormedPlacesPresent_of_boundaries` checks that `RowFormedStep` and the
+boundary clauses give `RowFormedPlacesPresent`.
 -/
 
 namespace Kernel

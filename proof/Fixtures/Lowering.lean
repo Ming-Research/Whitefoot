@@ -1640,8 +1640,8 @@ def Report.of (r : Report) (kind : String) : List String :=
 `rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["BoundaryShaped", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding", "RowBindingOccupied",
-      "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept"].contains k
+    ["BoundaryShaped", "BoundarySelected", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding",
+      "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status
