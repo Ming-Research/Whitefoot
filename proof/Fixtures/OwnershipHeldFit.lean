@@ -76,8 +76,12 @@ private def atSecondBegin (L : Lowered) :
       entriesTyped cells s (frameTypes L st.frames s) c.body f.act,
     rowFindings cells L [] m st f, finalFit L L.pr 1 0 "w" q)
 
+-- At length zero the second begin, which the realization refuses, declares
+-- the state a window, and the slot of the parameter's target is no longer
+-- counted filled.
 #eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
-  [some (some "Slots<u64>", true, true, [], some (false, true, false)),
+  [some (some "Slots<u64>", true, true, [("EntryOccupancyKept", "function 1 node 0: boundary 1")],
+     some (false, true, false)),
    some (some "Slots<u64>", true, true, [], some (false, true, true)),
    some (some "WindowRecord", true, true, [], some (false, true, true))]
 -- The window still loses its fit without exemptions (`finalFit` above). The
