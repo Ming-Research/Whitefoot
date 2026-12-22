@@ -802,7 +802,7 @@ private def bindingErrors (arg : TyW) : List (String × Site × Option String) :
   let iface := ifaceView "I" [] (cat 2 10) [{ name := "T" }]
   let b := bindingView "B" "I" [arg] [] (cat 11 23)
   let p := constructed [.decl iface, .decl b]
-  (bindingCycleFaults fixtureParams l3Fixture p bundleModule).map
+  (bindingCycleReports fixtureParams l3Fixture p bundleModule).map
     fun x => (x.2.rule, x.2.site, x.2.payload.head?)
 
 #guard bindingErrors (tyN "B") == [("FN-3", cat 11 23, some "condition 7")]
@@ -1217,14 +1217,14 @@ private def initializerFaults (n : Nat) : List Staged :=
   let item := constItem "item" (tyN "Tag" [[.const { left := .num 255 }]])
     [.construct (here "Tag") [[.const { left := .num n }]] none []] (cat 12 40)
   let p := constructed [.decl tag, .decl item]
-  (moduleStaged fixtureParams l3Fixture p bundleModule).filter (fun x => x.2.rule == "CONST-1")
+  (moduleReports fixtureParams l3Fixture p bundleModule).filter (fun x => x.2.rule == "CONST-1")
 
 #guard initializerFaults 256 == [(.semantic, condRej "CONST-1" 4 (cat 12 40) ["256", "256", "u8"])]
 #guard initializerFaults 255 == []
 
 -- A binding's own receiver accepts 256. Only the final receiver is u8.
 private def constDiagnostics (p : Program) : List Staged :=
-  (moduleStaged fixtureParams l3Fixture p bundleModule).filter (fun x => x.2.rule == "CONST-1")
+  (moduleReports fixtureParams l3Fixture p bundleModule).filter (fun x => x.2.rule == "CONST-1")
 
 private def wideInterface : DeclView :=
   ifaceView "I" [] (cat 2 9) [{ name := "n", kind := "const", ty := tyP "u16" }]
@@ -1269,7 +1269,7 @@ private def tagShape (hdr : Sig) (args : List TyW) (expected actual : List Kind)
   let d := { item with argumentSites := [((1, 0), { argument := cat 25 35 })] }
   let p := constructed [.decl tag, .decl d]
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-  let staged := moduleStaged fixtureParams l3Fixture p bundleModule
+  let staged := moduleReports fixtureParams l3Fixture p bundleModule
   let faults := (argumentFaults sc).filter fun x => x.2.rule == "TYPE-5" && staged.contains x
   nominalHeader sc (.program bundleModule "Tag") == some expected &&
     match expandArgs sc none (cat 25 35) args with
@@ -1322,7 +1322,7 @@ private def missingConsts : List Staged :=
     let filtered := argumentReports sc inv ((.resolution, coarse) :: keep)
     constResolution sc == [precise] && filtered == keep ++ argumentReports sc inv [] &&
       !filtered.contains (.resolution, coarse) && (argumentFaults sc).contains precise &&
-      (moduleStaged sc.pr sc.l3 p sc.m).contains precise
+      (moduleReports sc.pr sc.l3 p sc.m).contains precise
 
 -- Two identical constructor arguments in one initializer have two sites.
 #guard
@@ -1360,7 +1360,7 @@ private def checkReportSite (instanceSite : Option Site) (expected : Site) : Boo
 private def shapeReports (p : Program) (d : DeclView) (shape : List Staged)
     (ranges : List Staged := []) : Bool :=
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filter fun x =>
+  let reports := (moduleReports fixtureParams l3Fixture p bundleModule).filter fun x =>
     ["FN-2", "FN-3", "TYPE-5", "CONST-1"].contains x.2.rule
   argumentFaults sc == shape && reports == shape ++ ranges
 
@@ -1393,7 +1393,7 @@ namespace ArgumentOrigins
       | some [.int 8 false] => true
       | _ => false
   else
-    let reports := moduleStaged fixtureParams l3Fixture p bundleModule
+    let reports := moduleReports fixtureParams l3Fixture p bundleModule
     read.isNone && applicationFaults src d == [bad expected] &&
       (argumentFaults src).contains (bad expected) && reports.contains (bad expected) &&
       reports.contains (bad (cat 30 35)) == !located
@@ -1484,7 +1484,7 @@ private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
     applicationFaults sc sc.d == faults &&
     ((typeDecl sc inv).1.filter (fun x => x.2.rule == "FN-2")).isEmpty &&
     (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == faults &&
-    (moduleStaged sc.pr sc.l3 sc.p sc.m).filter (fun x => x.2.rule == "FN-2") == faults
+    (moduleReports sc.pr sc.l3 sc.p sc.m).filter (fun x => x.2.rule == "FN-2") == faults
 
 #guard [true, false].all fun first => check first (tyP "u8") false
 #guard check true (tyN "Tag") true
@@ -1658,7 +1658,7 @@ private def qualifierChild (nested : Bool) : Bool :=
   (bindingInterface src (.decl bundleModule "B") b).isNone &&
     (FullArguments.read src none e.site [entryItem e]).isNone &&
     applicationFaults src src.d == [bad] && (argumentFaults src).contains bad &&
-    (moduleStaged src.pr src.l3 src.p src.m).contains bad
+    (moduleReports src.pr src.l3 src.p src.m).contains bad
 
 #guard qualifierChild false
 #guard qualifierChild true
@@ -1666,7 +1666,7 @@ private def qualifierChild (nested : Bool) : Bool :=
 private def memberReports (nested : Bool) (name : String) (qualifier : List TyW)
     (deps : List DeclRef) (expected : List Staged) : Bool :=
   let (src, b, e) := pendingMember nested name qualifier
-  let reports := moduleStaged src.pr src.l3 src.p src.m
+  let reports := moduleReports src.pr src.l3 src.p src.m
   let site := if nested then cat 50 61 else e.site
   (bindingInterface src (.decl bundleModule "B") b).isNone &&
     (FullArguments.read src none e.site [entryItem e]).isNone &&
@@ -2047,9 +2047,9 @@ private def sameName (first : Bool) : Program :=
     (type6Inventory fixtureParams l3Fixture p bundleModule).isEmpty &&
     bindingDeps scope b == [.decl bundleModule "B"]
 
-#guard bindingCycleFaults fixtureParams l3Fixture (sameName false) bundleModule ==
+#guard bindingCycleReports fixtureParams l3Fixture (sameName false) bundleModule ==
   [(.semantic, condRej "FN-3" 7 (cat 15 24) ["B"])]
-#guard bindingCycleFaults fixtureParams l3Fixture (sameName true) bundleModule ==
+#guard bindingCycleReports fixtureParams l3Fixture (sameName true) bundleModule ==
   [(.semantic, condRej "FN-3" 7 (cat 15 24) ["B"])]
 
 -- Both paths from D reach A. Seeing A twice does not close a cycle.
@@ -2064,7 +2064,7 @@ private def sameName (first : Bool) : Program :=
     bindingDeps (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile x) x
   deps d == [.decl bundleModule "B", .decl bundleModule "C"] &&
     deps b == [.decl bundleModule "A"] && deps c == deps b &&
-    (bindingCycleFaults fixtureParams l3Fixture p bundleModule).isEmpty
+    (bindingCycleReports fixtureParams l3Fixture p bundleModule).isEmpty
 
 -- Both arms reach D in the same round. The first arm supplies the
 -- route for A and D, while report order follows declaration order.
@@ -2076,7 +2076,7 @@ private def sameName (first : Bool) : Program :=
   let c := bindingView "C" "I" [tyN "D"] [] (cat 30 39)
   let d := bindingView "D" "I" [tyN "A"] [] (cat 40 49)
   let p := constructed [.decl i, .decl a, .decl b, .decl c, .decl d]
-  bindingCycleFaults fixtureParams l3Fixture p bundleModule ==
+  bindingCycleReports fixtureParams l3Fixture p bundleModule ==
     [(.semantic, condRej "FN-3" 7 (cat 10 19) [first, "D", "A"]),
      (.semantic, condRej "FN-3" 7 (cat 20 29) ["D", "A", "B"]),
      (.semantic, condRej "FN-3" 7 (cat 30 39) ["D", "A", "C"]),
@@ -2099,7 +2099,7 @@ private def runScope := constantHeader runTy
 #guard
   let bad := (Stage.semantic, plainRej "TYPE-8" runScope.d.site ["Run<u8>", "type argument"])
   (argumentFaults runScope).contains bad &&
-    (moduleStaged fixtureParams l3Fixture runScope.p bundleModule).contains bad
+    (moduleReports fixtureParams l3Fixture runScope.p bundleModule).contains bad
 #guard
   let src := constantHeader (tyN "Run" [tyP "u8"])
   argumentFaults src == [(.semantic, plainRej "TYPE-8" src.d.site ["Run<u8>", "const parameter"])]
@@ -2111,7 +2111,7 @@ private def runScope := constantHeader runTy
 private def type8ReportsAt (src : NameScope) (expected : List Staged) : Bool :=
   let only8 (reports : List Staged) := reports.filter (·.2.rule == "TYPE-8")
   only8 (argumentFaults src) == expected &&
-    only8 (moduleStaged fixtureParams l3Fixture src.p bundleModule) == expected
+    only8 (moduleReports fixtureParams l3Fixture src.p bundleModule) == expected
 
 private def nestedReports (outer inner : Site) : List Staged :=
   [(.semantic, plainRej "TYPE-8" outer ["Run<Run<u8>>", "const parameter"]),
@@ -2708,7 +2708,7 @@ private def bindingTypeFixture (arg : TyW) (consumer : Option DeclView) : Progra
   constructed ([.decl i, .decl b] ++ consumer.toList.map ItemView.decl)
 
 private def bindingReports (p : Program) : List (Stage × String × Site) :=
-  (moduleStaged fixtureParams l3Fixture p bundleModule).map fun (stage, r) => (stage, r.rule, r.site)
+  (moduleReports fixtureParams l3Fixture p bundleModule).map fun (stage, r) => (stage, r.rule, r.site)
 
 -- The two names in `binding B : I<Missing, Missing> {}` have distinct
 -- written sites. A field using `Option<B>` contributes no report for either.
@@ -2823,7 +2823,7 @@ private def constructingOuter (arg : TyW) : DeclView :=
     (cat 40 57)] (cat 37 39)
 
 private def addedReports (build : TyW → DeclView) : List Staged :=
-  let staged (args : List TyW) := moduleStaged fixtureParams l3Fixture (useOfA build args).1 bundleModule
+  let staged (args : List TyW) := moduleReports fixtureParams l3Fixture (useOfA build args).1 bundleModule
   let good := staged []
   let bad := staged [[.const { left := .num 2 }]]
   if good.all bad.contains then bad.filter (!good.contains ·) else bad
@@ -2867,7 +2867,7 @@ private def rawNested (args : List TyW) (shape : List Staged) : Bool :=
   let b := bindingView "B" "I" [tyN "A"] [] (cat 20 29)
   let c := bindingView "C" "I" [tyN "A"] [] (cat 30 39)
   let p := constructed [.decl i, .decl a, .decl b, .decl c]
-  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filter fun x =>
+  let reports := (moduleReports fixtureParams l3Fixture p bundleModule).filter fun x =>
     ["FN-2", "FN-3", "TYPE-5", "CONST-1"].contains x.2.rule
   [a, b, c].all (fun d => argumentFaults (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d) == []) &&
     reports == [(.semantic, condRej "FN-3" 7 (cat 10 19) ["B", "A"]), (.semantic, condRej "FN-3" 7 (cat 20 29) ["A", "B"])]

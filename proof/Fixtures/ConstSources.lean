@@ -249,7 +249,7 @@ private def memberUseItems : List TyW := [[.fnArg ⟨.here, ["B", "run"]⟩ 0]]
   let bad := nominalRejection (cat 31 34) (.program bundleModule "Tag") [.ty] []
   (expandArgs sc none e.site e.targs).1.isNone &&
     applicationFaults sc d == [bad] && (argumentFaults sc).contains bad &&
-    (moduleStaged sc.pr sc.l3 p sc.m).contains bad
+    (moduleReports sc.pr sc.l3 p sc.m).contains bad
 
 -- The two streams are indistinguishable after flattening. The
 -- malformed one can pass the independent checks, but no use of the
@@ -1117,8 +1117,8 @@ private def shadowedI := boundFieldWith { generics := [{ name := "I" }] }
 
 #guard bindingWidths l3Fixture shadowedI == some (2, 0)
 #guard (slotsOf fixtureParams l3Fixture shadowedI "Holder").isEmpty
-#guard (Kernel.type6Inventory fixtureParams l3Fixture shadowedI Kernel.bundleModule).any fun r =>
-  r.rule == "TYPE-6" && r.payload.take 2 == ["condition 5", "I"]
+#guard (moduleReports fixtureParams l3Fixture shadowedI Kernel.bundleModule).any fun (stage, r) =>
+  stage == .inventory && r.rule == "TYPE-6" && r.payload.take 2 == ["condition 5", "I"]
 
 /-! ## Direct, forwarded and repeated bound arguments of one application -/
 
@@ -1304,7 +1304,7 @@ private def linkedSlots (p : Program) :=
 #guard
   let p := linked true
   linkedSlots p == [(1, outer, { left := .name "n" })] &&
-    (bindingCycleFaults fixtureParams l3Fixture p outer).any fun bad =>
+    (bindingCycleReports fixtureParams l3Fixture p outer).any fun bad =>
       bad.2.rule == "FN-3" && bad.2.payload == ["condition 7", "B"]
 
 -- Both positions are closed. Each visit traverses the whole shared
@@ -1360,7 +1360,7 @@ private def partialReports (m : ModId) : Bool :=
   let p := { p with records := [(f, { r with items }), (first.interfaceFile, p.view first.interfaceFile),
                                 (h, groupRecord h "X" [.const large] [])] }
   let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
-  let reports := Kernel.moduleStaged fixtureParams l3Fixture p m
+  let reports := moduleReports fixtureParams l3Fixture p m
   let missing := fun site name => Kernel.condRej "CONST-1" 1 site
     [name, "const argument", "named const", "const generic"]
   let range := Kernel.condRej "CONST-1" 4 (atF 128 129) ["256", "256", "u8"]

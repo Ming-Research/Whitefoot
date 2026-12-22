@@ -19,6 +19,11 @@ show that the hypothesis can be met and is no stronger than needed.
   TYPE-2 cycle and its entire diagnostic unchanged.
 - Pair 4 differs only in a private type of another module that one fixed
   operation supplier names as a result.
+- Pair 5 changes a foreign recursive call, including one whose recorded
+  site names the caller's file.
+- Pair 6 changes whether a bundle selects the library module asked about.
+- Pair 7 adds an implementation record beside an interface const that the
+  caller reads.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -71,7 +76,11 @@ private def input (p : Program) (m : ModId) := (L3.ModuleInput.read p m).program
 private def invOf (p : Program) (m : ModId) :=
   (L3.ModuleInput.read p m).inventory fixtureParams l3Fixture
 
-private def judgments := L3.ModuleInput.judgments fixtureParams l3Fixture
+private def judgments := chapter6Judgments fixtureParams l3Fixture
+
+/-- The whole program's reports, read from every record. -/
+private def wholeReports (p : Program) (m : ModId) : List Kernel.Staged :=
+  (type6Inventory fixtureParams l3Fixture p m).map (Stage.inventory, ·) ++ moduleStaged fixtureParams l3Fixture p m
 
 #guard
   let p := lookupPair false
@@ -234,7 +243,7 @@ private def type2Sites (js : List ModuleJudgment) (p : Program) : List Site :=
   p.recordsOf x == [x.interfaceFile, xImpl] && p.unitModules == BundleSelection.expected &&
     ordinalsOf p x.interfaceFile < ordinalsOf p xImpl &&
     !((input p x).unitModules.contains x) &&
-    type2Sites (chapter6Judgments fixtureParams l3Fixture) p == [wrapValue]
+    (wholeReports p x).filterMap (fun (_, r) => if r.rule == "TYPE-2" then some r.site else none) == [wrapValue]
 #guard type2Sites judgments (acrossRecords BundleSelection.direct) == [wrapValue]
 #guard type2Sites judgments (acrossRecords (bundle [])) == [wrapValue]
 
@@ -314,21 +323,22 @@ private def sameDirectory : Program :=
     (inv.decls.map Prod.fst).filter (fun | .program .. => true | _ => false) ==
       [.program dataMod "Loop", .program dataMod "Tail", .program lib "Loop"]
 
-private def cycleSites (js : List ModuleJudgment) (p : Program) :=
-  (tagged js p dataMod).filterMap fun (s, r) =>
-    if r.rule == "TYPE-2" then some (s, r.site) else none
+private def cycleSites (reports : List Kernel.Staged) :=
+  reports.filterMap fun (s, r) => if r.rule == "TYPE-2" then some (s, r.site) else none
+
+private def inputSites (p : Program) := cycleSites (tagged judgments p dataMod)
+private def wholeSites (p : Program) := cycleSites (wholeReports p dataMod)
 
 -- Interface before implementation, even when the store and offsets
--- give the reverse order. The full judgment still needs a formed unit.
+-- give the reverse order. The whole program's reports need a formed unit.
 #guard
   let p := moduleProgram signFiles.1 signFiles.2 (dataGraph []) sameDirectory.records
-  let full := chapter6Judgments fixtureParams l3Fixture
   let q := withEntries p [callerEntry]
-  cycleSites full sameDirectory == [] &&
-    cycleSites full p == [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)] &&
-    cycleSites judgments q == cycleSites full p &&
+  wholeSites sameDirectory == [] &&
+    wholeSites p == [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)] &&
+    inputSites q == wholeSites p &&
     tagged judgments (p.typed fixtureParams l3Fixture) dataMod == tagged judgments (q.typed fixtureParams l3Fixture) dataMod
-#guard cycleSites judgments sameDirectory ==
+#guard inputSites sameDirectory ==
   [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)]
 
 -- CONST-2 must substitute the argument of Cell before evaluating the
@@ -908,9 +918,9 @@ private def expectedOwners : List String :=
     let faults := layoutCycleFaults fixtureParams l3Fixture i.program own i.nominals i.order rootMod
     steps && faults.length == 1 &&
       faults == layoutCycleFaults fixtureParams l3Fixture p whole p.nominals p.unitOrdinal rootMod &&
-      (tagged (L3.ModuleInput.judgments fixtureParams l3Fixture) p rootMod).filter
+      (tagged (chapter6Judgments fixtureParams l3Fixture) p rootMod).filter
           (fun (_, r) => r.rule == "TYPE-2") ==
-        (tagged (chapter6Judgments fixtureParams l3Fixture) p rootMod).filter
+        (moduleStaged fixtureParams l3Fixture p rootMod).filter
           (fun (_, r) => r.rule == "TYPE-2")
 
 
@@ -961,6 +971,7 @@ private def compareResult (restricted : Bool) : Program :=
     [(dataIface, {}), (dataSign, { items := [.decl other] }), (rootIface, {}),
      (rootMain, { items := [.decl caller] })]
 
+/-- The caller's reports. -/
 private def callerReports (l3 : L3Params) (p : Program) :=
   tagged (chapter6Judgments fixtureParams l3) p rootMod
 
@@ -972,10 +983,10 @@ private def callerReports (l3 : L3Params) (p : Program) :=
 #guard [false, true].all fun b => !(L3.externalResults fixtureParams (supplying hidden) (compareResult b))
 #guard callerReports (supplying hidden) (compareResult false) ==
   callerReports (supplying hidden) (compareResult true)
--- The restricted input of #1555 gives the same reports as the whole program.
+-- The judgments give the same reports as the whole program.
 #guard [false, true].all fun b =>
-  tagged (L3.ModuleInput.judgments fixtureParams (supplying hidden)) (compareResult b) rootMod ==
-    callerReports (supplying hidden) (compareResult b)
+  callerReports (supplying hidden) (compareResult b) ==
+    moduleStaged fixtureParams (supplying hidden) (compareResult b) rootMod
 
 /-! The read both typing rules use. It keeps a result whose program types
 come from the operands or the type arguments, at any depth, and withholds
@@ -1008,5 +1019,81 @@ private def tableAt (p : Program) : L3Params :=
 #guard [false, true].all fun b =>
   (tableAt (compareResult b)).readResult "==" [] [hidden, hidden] ==
     (tableAt (compareResult b)).opResult "==" [] [hidden, hidden]
+
+/-! ## Pair 5: the owner of an FN-6 report
+
+`ReadsOnly` quantifies over every record view. Even a foreign body with
+a misplaced call site must leave the caller's judgments alone. -/
+
+private def recursiveData (s : Site) (grows : Bool) : Program :=
+  let t := tyN "T"
+  let arg := if grows then tyN "Option" [t] else t
+  let call := callW (here "grow") s [] [arg]
+  let fn := fnDef "grow" dataSign 0 12 [stmt (.ret [.call call]) (signAt 13 41)]
+    { generics := [{ name := "T" }], results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, {}), (dataSign, { items := [.decl fn] }), (rootIface, {}), (rootMain, {})]
+
+private def growthSites (p : Program) (m : ModId) : List Site :=
+  (tagged (chapter6Judgments fixtureParams l3Fixture) p m).filterMap fun (_, r) =>
+    if r.rule == "FN-6" then some r.site else none
+
+#guard growthSites (recursiveData (signAt 20 40) true) dataMod == [signAt 20 40]
+#guard growthSites (recursiveData (signAt 20 40) true) rootMod == []
+#guard ScopeView.of closureScope (recursiveData (mainAt 20 40) false) rootMod ==
+  ScopeView.of closureScope (recursiveData (mainAt 20 40) true) rootMod
+#guard growthSites (recursiveData (mainAt 20 40) false) rootMod == []
+#guard growthSites (recursiveData (mainAt 20 40) true) rootMod == []
+
+/-! ## Pair 6: selection and an individual module judgment
+
+The field in `struct Loop { next: Loop; }` belongs to the standard
+library module in both programs. Only the bundle's call changes. -/
+
+private def loopField : Site := ⟨BundleSelection.x.interfaceFile, 25, 36⟩
+
+private def libraryLoop (selected : Bool) : Program :=
+  let p := BundleSelection.bundle (if selected then
+    [BundleSelection.body (callW BundleSelection.target BundleSelection.site)] else [])
+  let loop : DeclView :=
+    { kind := .struct, name := "Loop", site := ⟨loopField.file, 11, 24⟩,
+      fields := [{ name := "next", ty := tyN "Loop", site := loopField }] }
+  { p with records := p.records.map fun (f, r) =>
+      (f, if f == loopField.file then { r with items := r.items ++ [.decl loop] } else r) }
+
+#guard (libraryLoop true).unitModules == BundleSelection.expected
+#guard (libraryLoop false).unitModules == [rootMod]
+#guard ScopeView.of closureScope (libraryLoop true) BundleSelection.x ==
+  ScopeView.of closureScope (libraryLoop false) BundleSelection.x
+#guard layoutSites (libraryLoop true) BundleSelection.x == [loopField]
+#guard layoutSites (libraryLoop false) BundleSelection.x == [loopField]
+
+/-! ## Pair 7: an interface const beside a different amount of unrelated input -/
+
+private def importedLimit (extra : Bool) (bad : Bool) : Program :=
+  let limit : DeclView :=
+    { kind := .constDecl, name := "limit", isPublic := true, constTy := tyP "u64",
+      cvalue := [.num 4 "u64"], site := ⟨dataIface, 0, 28⟩ }
+  let copy : DeclView :=
+    { kind := .constDecl, name := "size", constTy := tyP (if bad then "u8" else "u64"),
+      cvalue := [.ident "bound"], site := mainAt 35 59 }
+  let useBound := pathAlias "bound" false ["data", "limit"] rootMain 0 34
+  let field : DeclView :=
+    { kind := .struct, name := "Table", site := mainAt 60 80,
+      fields := [{ name := "values", ty := tyN "Array" [tyP "u8", [.const { left := .name "bound" }]],
+                   site := mainAt 81 110 }] }
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    ([(dataIface, { items := [.decl limit] }), (rootIface, { items := [] }),
+      (rootMain, { items := [useBound, .decl copy, .decl field] })] ++
+     (if extra then [(dataSign, { items := [.decl signOfDef] })] else []))
+
+#guard [false, true].all fun bad =>
+  let p := importedLimit false bad
+  let q := importedLimit true bad
+  ScopeView.of closureScope p rootMod == ScopeView.of closureScope q rootMod &&
+    p.records.length < q.records.length &&
+    callerReports l3Fixture p == callerReports l3Fixture q
+#guard callerReports l3Fixture (importedLimit false false) == []
+#guard (callerReports l3Fixture (importedLimit false true)).any (·.2.rule == "CONST-2")
 
 end Kernel.Modules.Fixtures

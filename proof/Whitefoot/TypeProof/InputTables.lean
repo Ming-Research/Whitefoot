@@ -11,12 +11,9 @@ written alone, and the site independence of `elabTy!`. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView)
-open ModuleTables (Known)
 open InputInventory (Agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
-
-theorem known_iff {t : Ty} : known p m t ↔ Known (key p m) t := Iff.rfl
 
 /-- The inventory reads of the tables at the identities in `key`. -/
 theorem agree (T : Tables pr l3 p m) :

@@ -91,6 +91,7 @@ import Fixtures.RootValuesProbe
 import Fixtures.ValueBinderScope
 import Fixtures.EntryChecks
 import Fixtures.Probes
+import Fixtures.ModuleVerdicts
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
 import Fixtures.WindowVectors

@@ -116,7 +116,7 @@ def twoMissing : Program :=
       (cat 800 831)]]
 
 def stagedAt (p : Program) (s : Site) : Nat :=
-  ((Kernel.moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).filter
+  ((moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).filter
     fun (_, r) => r.site == s).length
 
 -- Each operand's failed lookup is reported once at its own site, the first

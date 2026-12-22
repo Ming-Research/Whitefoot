@@ -96,7 +96,7 @@ private def raw (s : Site) := bundleProgram rootMain { items := [.decl (growth s
 
 private def noGrowthFault (p : Program) :=
   p.unitModules.all fun m =>
-    (moduleStaged fixtureParams l3Fixture p m).all fun x => x.2.rule != "FN-6"
+    (moduleReports fixtureParams l3Fixture p m).all fun x => x.2.rule != "FN-6"
 
 #guard !noGrowthFault (raw (mainAt 13 39))
 #guard
@@ -203,7 +203,7 @@ private def foreignSite :=
 -- field's original site, whether absent from the unit or in another module.
 private def checkGrowthOwner (p : Program) : IO Unit := do
   let faults := p.unitModules.flatMap fun m =>
-    (moduleStaged fixtureParams l3Fixture p m).filterMap fun (stage, r) =>
+    (moduleReports fixtureParams l3Fixture p m).filterMap fun (stage, r) =>
       if r.rule == "FN-6" then some (m, stage, r) else none
   let [(m, Modules.Stage.semantic, r)] := faults
     | throw (IO.userError s!"expected one semantic FN-6 report for Grow.more, got {repr faults}")

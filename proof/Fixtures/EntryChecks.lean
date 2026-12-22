@@ -128,7 +128,7 @@ private def swapFault : Rejection :=
 -- operand and its site independently of either instance reader.
 #guard
   let p := exchangeProgram true (some (tyN "Slots" [tyP "u64"]))
-  moduleStaged fixtureParams l3Fixture p bundleModule == [(.semantic, swapFault)]
+  moduleReports fixtureParams l3Fixture p bundleModule == [(.semantic, swapFault)]
 
 #guard cleanModules (exchangeProgram true)
 #guard (exchangeReports true slotsU64).isSome

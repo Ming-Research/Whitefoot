@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.RootBoundary
 import Whitefoot.TypeProof.RootProjection

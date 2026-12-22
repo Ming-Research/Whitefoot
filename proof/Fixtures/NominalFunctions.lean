@@ -158,7 +158,7 @@ private def passKey (f : String) : Inst :=
   Kernel.instanceArgs inv 1 [t.toTyRef 0] == some ([t], [])
 
 private def reported (p : Program) : List (String × Option String) :=
-  (moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map fun (_, r) =>
+  (moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map fun (_, r) =>
     (r.rule, r.payload.head?)
 
 -- A function argument that names nothing keeps its one report [FN-3].
@@ -168,7 +168,7 @@ private def reported (p : Program) : List (String × Option String) :=
 `cat 156 158`, each with its site. -/
 private def holding (ty : TyW) : List (String × Site × List String) :=
   let p := withMain [tag, cover, structOf "Holder" [("value", ty)] 150]
-  (moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map fun (_, r) =>
+  (moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map fun (_, r) =>
     (r.rule, r.site, r.payload)
 
 /-- Exactly one report of FN-3 condition 1 at the field, which names the
@@ -218,7 +218,7 @@ so every list that is compared with a header keeps its report. -/
 
 /-- The module's reports, but for the one of `missing` that each program has. -/
 private def besideLost (p : Program) : Option (List (String × List String)) :=
-  let rs := (moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map
+  let rs := (moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule).map
     fun (_, r) => (r.rule, r.payload)
   let lost := fun (r : String × List String) => r.1 == "FN-3" && r.2.take 2 == ["condition 1", "missing"]
   if rs.countP lost == 1 then some (rs.filter (!lost ·)) else none
