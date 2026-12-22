@@ -129,20 +129,16 @@ fn obligation_records(
 /// [ENT-2, FN-8] whether some place a requirement of `function` forms at
 /// body entry owes an obligation at `site`.
 pub(super) fn requirement_forms_site(function: &CheckedFunction, site: &NodePath) -> bool {
-    let mut records = Records {
-        list: Vec::new(),
-        empties_run: &|_| false,
-        function: function.id,
-        loops: Vec::new(),
-        gives: 0,
-        atomic: None,
-        branches: Vec::new(),
-        owed_in: OwedIn::Body,
-    };
-    for place in function.requirement_places.iter().flatten() {
-        records.expression(place);
-    }
-    records.list.iter().any(|record| record.site == *site)
+    function.obligations.iter().any(|record| {
+        record.site == *site
+            && matches!(
+                record.owed_in,
+                OwedIn::Relation {
+                    place: RelationPlace::Requirement,
+                    ..
+                }
+            )
+    })
 }
 
 struct Records<'rows> {

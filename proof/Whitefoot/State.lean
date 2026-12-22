@@ -360,9 +360,9 @@ def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned 
 /-- The content `o` with the parts at or below the places a pattern names
 taken from `h`: along a path at or below the pattern's place, `h`'s; along a
 path above it, the value whose parts these cases give; along every other
-path, `o`'s. A subscript of the pattern stands for any of its values, so it
-names every element in the slot aggregate, whose tag and number of parts are
-`h`'s, and the comparison uses no fact [STATE-5]. -/
+path, `o`'s. A subscript of the pattern, a constant one included, stands for
+any offset, so it names every element in the slot aggregate, whose tag and
+number of parts are `h`'s, and the comparison uses no fact [STATE-5]. -/
 def overlayAt (σ : StateSetting) (projected : Bool) : Owned → Owned → σ.Ty → SPath → Owned
   | _, h, _, [] => h
   | o, h, ty, .field f :: rest =>
