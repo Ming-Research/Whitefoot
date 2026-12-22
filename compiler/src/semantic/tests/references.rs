@@ -2839,3 +2839,35 @@ fn entering_covers_of_one_root_join_whether_or_not_the_walk_restarts() {
         );
     }
 }
+
+fn probe_covers(from: &str, to: &str) {
+    let source = String::from_utf8(two_entering_covers_program(false)).expect("text");
+    assert!(source.contains(from));
+    let source = source.replace(from, to);
+    with_semantics(source.as_bytes(), |outcome| {
+        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            return;
+        };
+        panic!("{issue:?}");
+    });
+}
+
+#[test]
+fn probe_covers_as_written() {
+    probe_covers("{", "{");
+}
+
+#[test]
+fn probe_covers_one_cover() {
+    probe_covers("give &q^;", "give &p^;");
+}
+
+#[test]
+fn probe_covers_static_second() {
+    probe_covers("give &q^;", "give &e^.right.first;");
+}
+
+#[test]
+fn probe_covers_no_write() {
+    probe_covers("set x^ = box_new::<u64>(value: 5_u64);", "set z^ = box_new::<u64>(value: 5_u64);");
+}
