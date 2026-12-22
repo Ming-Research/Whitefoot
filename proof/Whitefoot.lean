@@ -549,6 +549,7 @@ import Whitefoot.Modules.Resolution
 import Whitefoot.Modules.Correspondence
 import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
+import Whitefoot.Modules.Acyclic
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
 import Whitefoot.Declarations
@@ -757,6 +758,7 @@ import Whitefoot.TypeProof.BoundaryGroups
 import Whitefoot.TypeProof.BoundaryNames
 import Whitefoot.TypeProof.BoundaryRoots
 import Whitefoot.TypeProof.BoundaryScopes
+import Whitefoot.TypeProof.BoundarySlots
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 
