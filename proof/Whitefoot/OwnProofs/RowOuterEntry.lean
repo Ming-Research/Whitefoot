@@ -976,7 +976,7 @@ theorem occupancy_kept (d : RowContext C P Ty) {p : Place} {j : Nat}
       slotFilled d.R.tc d.m.store (RowKept.startTy d) (p.below [Layout.slots, j]) := by
   obtain ⟨x, u, v, _, row, saved, hz⟩ := entry_parts d he
   have rootEq : d.R.rootTy d.st.frames d.store p.root = RowKept.startTy d p.root :=
-    EntriesTyped.rootTy_kept (z := p.below [Layout.slots, j]) d row saved hz
+    EntriesTyped.rootTy_kept (z := p.below [Layout.slots, j]) d d.finalBoundary row saved hz
   have notP : ∀ z ∈ rowHoles d.m.store d.b d.f.act [], z.covers p = true → False :=
     fun z hz zp => entry_not_above outer hz zp
   have safeP : ∀ w : RowAccess d.toRowRun, w.access.writes = true →

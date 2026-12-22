@@ -1015,7 +1015,7 @@ by `RowOuterEntryOccupied`. #1577 added two open statements to
   (`opensOnEntry`, the begin's binding in `evStep`); the entry agreement
   `d.agrees` then types the state in the entry store. The second: the
   activation's statement-binding records are unchanged over the row.
-  `RowEntriesTyped.stateTy_kept` gives that only for a state that no
+  The lemma #1573 had then gave that only for a state that no
   statement binding of the activation holds, and a statement binding holds
   the open state; `atomicSources_holder` refuses a begin while the open
   binder is valid, and no other event writes a binder record. The work
@@ -1100,14 +1100,13 @@ reference to type `t`, then at the row's end the stack gives `q`'s root the
 declared type `t`. Its parts: the entry agreement types the state in the
 store the row starts from (`entry_type`); the holder is a valid input holder
 naming a state, so `atomicSources_holder` excludes a begin from the node
-(`no_begin`); no access the row makes that writes or consumes is at the
-root of a statement binding of the running activation
-(`access_apart`: a whole-binding write is a bound reference, a begin, an
-own-mode binding or an undeclared name, a write of a place is at a typed
-address of an own-mode root), so the activation's statement bindings are the
-same at the row's end (`binders_kept`), and with `EntriesTyped.binder_kept`
-for the other frames the stack's search for the binding that names the
-object finds the same binding (`state_type_kept`). It is a theorem of one
+(`no_begin`); no access the row makes that writes or consumes is a whole
+statement binding of any frame (`RowShares.placed_roots`: a whole-binding
+write is a bound reference, a begin, an own-mode binding or an undeclared
+name, and a write of a place is at a typed address of an own-mode root), so
+the stack's search for the binding that names the object finds the same
+binding (`RowShares.boundary_types`, which #1636 proved for every event
+boundary in place of this item's lemmas for the row's end). It is a theorem of one
 row with the holder as a hypothesis, not a replacement of the open
 statement.
 
@@ -1191,7 +1190,7 @@ any two statement bindings of a strand's frames that name one object's state
 have one declared type, which `beginAtType` already checks at each begin for
 the bindings then present. A node labelled with an open statement holds no begin
 (`Ev.openAfter` refuses a begin while one is open and `atomicsClosed` needs the
-labelled node's output), so `state_type_kept` carries the stack's type of the
+labelled node's output), so `RowShares.boundary_types` carries the stack's type of the
 state over the row, and the pairwise agreement equates the stack's binding with
 the open one. Its general derivation needs the run induction that only a begin
 writes a statement binding's record; a version of it that reads `RowContext`'s
@@ -1365,16 +1364,11 @@ Their `SameHead` result preserves `wordAt` even for an edit below the
 word, so the descriptor stays equal.
 
 Finally `storageAt` at `p` reads only `rt p.root`. The lookup of a
-binding's type is independent of the store. For state use
-`atomicSources_entry` at both boundaries for the running frame.
-For each older frame use `StackOrder.atStrand` to distinguish its
-activation and identify it in the stack lookup. Its atomic binder is
-declared in reference mode by the begin's `evTyped` check. A write to
-that binding would need an input entry target rooted there, which
-`typedAt` permits only for an own-mode binding. Thus the older records
-consulted for the object stay unchanged. #1573's
-`EntriesTyped.rootTy_kept` proves this argument. It makes no assertion about the machine's type
-lookup at an intermediate edit or about a reference's formation there.
+binding's type is independent of the store. A row that reaches a state
+target begins no statement (`atomicSources_noLocalState`), and such a row
+writes no statement binding of any frame (`RowShares.boundary_types`), so
+the records consulted for the object stay unchanged at each event boundary.
+`EntriesTyped.rootTy_kept` states it for an entry target.
 
 **Where the initial count comes from, through a parameter the row does
 not reach.** In `windowOverSlot` and `stateOverSlot` the callee forms
@@ -4564,11 +4558,11 @@ premise. It follows obligation 2 above as follows:
   it comes from a statement of the node, and `atomicSources_noLocalState`
   excludes that.
 - A constant is never written (`RowKept.edit_of_advance`).
-- A state root keeps its declared type because this activation holds no
-  statement binding for it at either end (`atomicSources_entry`). The row
-  also writes no other activation's statement binding (`binder_kept`): that
-  binding is a reference variable, `framesDistinct` keeps its activation
-  apart, and a write there would lie under a typed entry target.
+- A state root keeps its declared type because a row that reaches the state
+  begins no statement (`atomicSources_noLocalState`), and such a row writes
+  no statement binding of any frame (`RowShares.boundary_types`). Since
+  #1636 `rootTy_kept` says so at every event boundary, not only at the row's
+  end.
 - A prepared argument temporary takes `RowEdit.selectionTyped` and its fit
   with no pending destination from `RowContext.tailTypingInput`. The fit
   gives the selected place a value, which makes every parent on its route
