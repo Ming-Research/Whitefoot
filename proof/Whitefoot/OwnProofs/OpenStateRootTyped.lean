@@ -19,11 +19,14 @@ statement binding's declared type. Two facts give it:
   first one the search finds is declared as the open statement's binding.
 
 The second fact is one of the whole run, not of the row: the analysis's state on
-entry need not hold the open statement's binding valid, since a forward
-predecessor that no forward label reaches has no binding, so the join into a
-node inside the statement holds it invalid
-(`Fixtures/OpenBinderDeadPredecessor.lean`), and the entry agreement then
-says nothing of its type.
+entry need not hold the open statement's binding valid, for two reasons, and
+the entry agreement then says nothing of its type. A forward predecessor that
+no forward label reaches has no binding, so the join into a node inside the
+statement holds it invalid (`Fixtures/OpenBinderDeadPredecessor.lean`). And
+with every node forward reachable, a structural write through another reference
+parameter inside the statement ends the binding's validity, as the analysis
+judges the parameter's target possibly an ancestor of the state
+(`Fixtures/OpenBinderWriteThroughParam.lean`).
 -/
 
 namespace Kernel
