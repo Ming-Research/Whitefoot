@@ -917,9 +917,11 @@ fn the_drafts_share2_certificate_is_judged_as_written() {
 }
 
 /// [PRF-1, PAR-3, DER-1] the share2 case whose separation certificate is
-/// needed (`tests/conformance/next/cases`): it holds at the `Bool` instance
-/// and for the written body, and without either step on `inv` the pair of
-/// writes is left overlapping, the automatic instances included.
+/// needed (`tests/conformance/next/cases`): it holds for the written body, and
+/// without either step on `inv` the pair of writes is left overlapping, the
+/// automatic instances included. The active checker refuses the case at the
+/// written body, since its range judgment forgets every location at an atomic
+/// statement, so no concrete instance is made.
 #[test]
 fn the_share2_apart_case_needs_its_written_instances() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -927,32 +929,49 @@ fn the_share2_apart_case_needs_its_written_instances() {
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
     let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
-    let verdicts = |source: &str| {
+    let verdict = |source: &str| {
         let (outcome, groups) = judged(source);
-        let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.old.is_some());
-        [concrete, symbolic].map(|groups| {
-            let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-            let counted = only_loop(&records, "scatter");
-            (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter")))
-        })
+        let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let counted = only_loop(&records, "scatter");
+        (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter")))
     };
-    for (apart, report) in verdicts(&source) {
-        assert_eq!(apart, Some(Apart::Holds), "{report}");
-    }
+    let (apart, report) = verdict(&source);
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
     for step in ["        use inv(i);\n", "        use inv(j);\n"] {
         let without = source.replace(step, "");
         assert_ne!(without, source);
-        // The active checker stops at the written body, before a concrete
-        // instance is made.
-        let (_, groups) = judged(&without);
+        let (apart, report) = verdict(&without);
+        assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}\n{report}");
+    }
+}
+
+/// [PRF-1, REL-3, PAR-3] a separation certificate whose steps on `inv` are
+/// needed and whose other step names a requirement inactive at `Bool`: it
+/// holds for the written body and at the `Bool` instance, where that step
+/// states nothing.
+#[test]
+fn an_inactive_step_leaves_a_needed_separation_certificate_holding() {
+    let generic = |steps: &str| {
+        let function = bounded_with(steps)
+            .replacen("fn scatter_bounded(", "fn scatter_bounded<T: copy>(value: T, ", 1)
+            .replacen(
+                "\n} {\n",
+                "\n  requires forall reflexive(q in 0_u64..1_u64): value <= value;\n} {\n",
+                1,
+            );
+        let (header, _) = BOUNDED_APART.split_once("} {\n").expect("the contract ends before the body");
+        let caller = header.replacen("fn scatter_bounded(", "fn caller(flag: Bool, ", 1);
+        format!(
+            "{function}\n{caller}}} {{\n  scatter_bounded::<Bool>(value: flag, order: order, twin: twin, mirror: mirror, pos: pos, out: out);\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let (outcome, groups) = judged(&generic(&format!("{BOUNDED_STEPS}      use reflexive(0_u64);\n")));
+    assert_eq!(outcome, "accepted", "the fixture is accepted");
+    let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.old.is_some());
+    for groups in [concrete, symbolic] {
         let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-        let counted = only_loop(&records, "scatter");
-        assert!(
-            matches!(&counted.apart, Some(Apart::Rejects { refuted: false, .. })),
-            "{:?}\n{}",
-            counted.apart,
-            report(&records, "scatter")
-        );
+        let counted = only_loop(&records, "scatter_bounded");
+        assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&records, "scatter_bounded"));
     }
 }
 

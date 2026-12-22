@@ -21,6 +21,15 @@ Each requires clause is proved on its own at the call, in the caller's state, wi
 - rejected: an agent proposed matching goals by spelling or by an algebraic normal form; the owner rejected it, because a goal proved once must be recognized wherever it appears again.
 - replaced: a callee-entry prologue checking the requirement on every call was on main; the owner changed it, because it let a helper hide a protected leaf behind a runtime trap, and added the prologue's reads to the callee's effect row.
 
+### decision declared-operations-owe-their-requirements
+In the draft `spec/next/`, the domain of an operation called through its declaration is that declaration's requirements, owed at the call like any function's.
+- rejected: an agent proposed stating the domain only in the operation table; the overseer rejected it for the owner, because the checker would treat window operations apart from ordinary functions, and the declaration would not show the condition.
+- rejected: an agent proposed widening the rejection of the row that frees an empty window to its length; the overseer rejected it for the owner, because that one operation would differ from the other window operations and the condition would stay written in several places.
+
+### decision contract-truth-is-written-with-is
+In the draft `spec/next/`, a contract states that a `Bool` value is true only as `flag is True`, and `flag` alone is no relation.
+- rejected: an agent proposed that `requires flag;` also state that `flag` is true; the overseer rejected it for the owner, because one meaning would have two spellings, and a range clause's guard admits only `is`.
+
 ### decision contradictory-requirements-uncallable
 A function instance whose requirements contradict each other is legal and uncallable: it is still checked, lowered as an unreachable stub, and publishes no postcondition.
 - rejected: an agent proposed rejecting such an instance as a source error; the owner rejected it, because it is harmless dead code no call can reach, while rejecting it would need the checker to detect every contradiction, which a fixed no-search checker cannot promise.
