@@ -151,6 +151,11 @@ pub(crate) enum Node {
     /// A subscript of unknown value: only a loop header's comparison of the
     /// paths a loop writes reads it.
     Unspecified,
+    /// The binder of a counted loop in its first or second iteration, 1 or
+    /// 2: the value a separation certificate's `i` or `j` names [PAR-3]. A
+    /// problem over two iterations reads it as the loop's binder in that
+    /// iteration.
+    Iteration(u8),
 }
 
 /// The interned values of one state.

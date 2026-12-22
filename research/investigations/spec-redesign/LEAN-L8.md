@@ -1579,6 +1579,40 @@ need no such premise: a row's alias adds no fact, a read through a
 reference states the content of the value it names, and a constant's read
 gives its one version's content.
 
+### The return read sources (item 902)
+
+`CallReadSources` asked of each referent read of a selected return clause
+`∃ r e ty, info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧
+σ.referent e.ty = some ty ∧ st.readsTarget r = true → SelectedSource …`.
+Lean reads the implication inside the existential, so an `e` whose type
+has no referent satisfies it for every call, and `CallContinuationCovered`
+was given nothing of where a returned referent read takes its value.
+Item 902 replaced it by `ReturnSelectionSource`, the form `ReadSources`
+has at a point: for the reference the call passes for the read's
+parameter, where the state reads that reference's target, the frame's
+binding holds what the selected path gives in the store the read selects.
+The section `OverlappingActuals`, "the return read sources say nothing of
+a selection", of `Fixtures/StateCounterexamples.lean` proves the old
+conjunct for every call (`oldSelection_holds`), shows a frame whose `arg`
+holds the second slot while the one selected target of `&p` resolves to
+the whole array, where the old conjunct holds and the corrected one fails
+(`selection_bad`), and proves the corrected one on the frame the call
+returns (`selection_returned`).
+
+The correction strengthens a premise of `CallContinuationCovered` and of
+`SymRun`'s continuation case. `Describes` now has one more obligation at
+every real call: SAFE-2's assembly (L14 by the skeleton) proves it, with the
+resolution and validity of the selections that L4 supplies (see the
+hand-offs above), and the composition of part L8 (#893) does not.
+`selection_returned` is the evidence that a real call can give it.
+
+O3876 asked whether a routed range postcondition whose upper bound reads
+a payload field, at a result of another variant, left the continuation's
+fact undefined while `ExitHolds` held vacuously. Item 510 had already
+corrected it by guarding the whole clause by the route (`Fact.route`,
+`Fact.Selected`), and `RoutedBound` is that instance: its range `0 <= i < bt`
+reads `bt` from the `Branch` payload and the continuation covers a `Jump`.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
@@ -2248,11 +2282,20 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
 | 7 | 900 | `Bounds.lean` | `JoinBoundsHold` | `TransfersExtend` |
 | 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
-| 9 | 902 | `Call.lean` | `CallContinuationCovered` | `ReadMapMeans`, `TransfersExtend` |
+| 9 | 902 | `Call.lean` | `CallContinuationCovered` (`callContinuationCovered_of`) | `ReadMapMeans`, `CallWritesCovered`, `CallReadMapAgrees` |
+| 9a | opened by the architect | its own file | `CallWritesCovered`: the state after a call's writes (`callWritten`) covers the returned arrival; the `writeThrough` fold is proved over any per-target update, so piece 2 can use it | `TransfersExtend` |
+| 9b | opened by the architect | its own file | `CallReadMapAgrees`: the state of the continuation's reads covers the returned arrival, and each clause it adds reads in the frame of its values what it reads in the frame of the return | `TransfersExtend`, `ValuesForCovered` |
 | 10 | 903 | `Exit.lean` | `ExitDerivedGivesReturn` | `ReadMapMeans`, L7's `InstanceIsSubstitution` |
 | 11 | 904 | `Invariant.lean` | `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
 | 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
 | composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above, `UntouchedKeepsCovered` among them |
+
+Piece 9 is proved in three parts, the owner's answer to item 902's
+question `split9`: 9a and 9b prove the writes and the reads of a call's
+continuation, and piece 9 proves `CallContinuationCovered` from their
+statements and `ReadMapMeans`, the facts the continuation adds holding by
+`coversUnder_callContinuation`. Both statements are listed `open` in
+`theorems.txt` until their items prove them.
 
 A piece reads what item 510 proved (`StateProof/Basics.lean`, the two
 theorems) directly, and another piece's statement only as the premise of an
