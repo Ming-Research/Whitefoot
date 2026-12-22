@@ -356,7 +356,8 @@ L4's pending work has three parts: the premise that the objects of unfinished st
 - rejected: an agent proposed one item for the premise and the proof; the architect rejected it for the owner, because the shared premise would reach main only with the whole proof, which waits for the held-state statement, and works begun meanwhile on the old premises would rework more.
 
 ### decision l4-block-f-is-proved-in-four-parts
-L4 block F's four parts use merged lemmas and take parallel results as premises, the last split into shared fixes, waiting (stack order, rows, creation) and aliasing (cell law, one call, induction).
+L4 block F's four parts take parallel results as premises; calls leave the update return to an item; the last has fixes, waiting (stack order, rows, creation), aliasing (cell law, call, induction).
+- replaced: one item for call entry and every return was on main; the owner changed it, because the finished entry proof can merge at once and parallel work use its new conditions sooner, at the cost of one more open statement and another item.
 - replaced: one item for waiting frame corrections, stack order and both preservation proofs was on main; the architect changed it for the owner, because the call proofs need the corrections early and both preservation proofs can use the same induction and be reviewed separately.
 - replaced: one item for call aliasing was on main; the architect changed it for the owner, because the two proofs would delay the shared segment law and one review would have to check both a single call's coverage and induction over the run.
 - replaced: one item for waiting frames, call aliasing and their shared fixes was on main; the architect changed it for the owner, because both proofs would delay the fixes and the two independent inductions would have to be reviewed together.
