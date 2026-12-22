@@ -724,6 +724,308 @@ fn a_contradictory_entry_asks_for_no_selected_exit() {
     }
 }
 
+/// `items` with `requirements` written before `probe`'s postconditions.
+fn requiring(requirements: &str, items: &str) -> String {
+    let (before, probe) = items.split_once("fn probe(").expect("the function");
+    format!("{before}fn probe({}", probe.replacen("  ensures", &format!("{requirements}  ensures"), 1))
+}
+
+/// A struct whose value is below sixteen.
+const INDEX: &str = "struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+";
+
+/// [REL-5, REL-6] condition 7 asks for one exit whose value may hold the
+/// variant: one such exit among others selects the postcondition, an error
+/// exit that only `propagate` makes and an exit no arrival reaches included,
+/// with a local invariant in the body or not.
+#[test]
+fn one_exit_that_may_hold_the_variant_selects_the_postcondition() {
+    let fails = "fn fail(n: u64) -> result: Result<u64, u64> pure contract {
+  requires n <= 7_u64;
+  ensures when Err(error: e): e <= 7_u64;
+} {
+  return Err<u64, u64>(error: n);
+}
+
+fn probe(n: u64) -> result: Result<u64, u64> pure contract {
+  requires n <= 7_u64;
+  ensures when Err(error: e): e <= 7_u64;
+} {
+";
+    let invariant = "  invariant small: n <= 9_u64;\n";
+    let propagated = "  let got = propagate fail(n: n);\n  return Ok<u64, u64>(value: got);\n}\n";
+    let cases = [
+        ("an-error-exit", format!("{fails}{propagated}")),
+        ("an-error-exit-beside-an-invariant", format!("{fails}{invariant}{propagated}")),
+        (
+            "one-exit-of-a-loop",
+            at_most_seven(
+                "n: u64",
+                "pure",
+                "  for (i in 0_u64..n) {
+    if i == 3_u64 {
+      return Slot::Full(value: i);
+    }
+    if i == 2_u64 {
+      return Slot::Other(value: i);
+    }
+  }
+  return Slot::Empty();
+",
+            ),
+        ),
+        (
+            "an-exit-no-arrival-reaches",
+            requiring(
+                "  requires n <= 4_u64;\n",
+                &at_most_seven(
+                    "n: u64",
+                    "pure",
+                    "  if n >= 6_u64 {
+    return Slot::Full(value: n);
+  }
+  return Slot::Empty();
+",
+                ),
+            ),
+        ),
+        (
+            "a-joined-value-in-the-arm-that-tested-it",
+            at_most_seven(
+                "flag: Bool, other: Bool",
+                "pure",
+                "  let first = if flag {
+    give Slot::Full(value: 7_u64);
+  } else {
+    give Slot::Empty();
+  }
+  match first {
+    Full(value: v) => {
+      if v <= 7_u64 {
+        return first;
+      }
+    }
+    Empty() => {
+    }
+    Other(value: v) => {
+    }
+  }
+  return Slot::Empty();
+",
+            ),
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, items) in cases {
+        let (verdict, decisions) = decisions(|| judge(&format!("{items}{MAIN}"), RuleSet::Draft));
+        println!("{name}: {verdict:?}; {decisions:?}");
+        if let Err(failure) = verdict {
+            wrong.push(format!("{name}: {failure}; {decisions:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "each case has an exit that selects it:\n{}", wrong.join("\n"));
+}
+
+/// [REL-5, STATE-1] the entry state holds each requirement and each type
+/// invariant a parameter carries [STATE-2], range clauses with their
+/// instances included, so a contradiction between any of them asks for no
+/// exit. Each case without its last requirement is rejected.
+#[test]
+fn a_contradiction_from_any_entry_fact_asks_for_no_selected_exit() {
+    let mut wrong = Vec::new();
+    for (name, parameters, effects, met, unmet) in [
+        ("a-type-invariant", "index: Index", "pure", "", "  requires index.value >= 16_u64;\n"),
+        (
+            "a-type-invariant-of-a-referent",
+            "index: &Index",
+            "reads(index)",
+            "",
+            "  requires index^.value >= 16_u64;\n",
+        ),
+        (
+            "a-disequality",
+            "n: u64",
+            "pure",
+            "  requires n >= 3_u64;\n  requires n <= 3_u64;\n",
+            "  requires n != 3_u64;\n",
+        ),
+        (
+            "a-range-clause-s-instance",
+            "cells: &[u64]",
+            "reads(cells)",
+            "  requires cells^.len >= 1_u64;
+  requires forall small(k in 0_u64..cells^.len): cells^[k] < 10_u64;
+",
+            "  requires cells^[0_u64] >= 10_u64;\n",
+        ),
+    ] {
+        for (body_name, body) in [("other-variants", NO_FULL), ("no-exit", "  loop {\n  }\n")] {
+            let name = format!("{name}, {body_name}");
+            let read = match effects {
+                "reads(index)" => "  let seen = index^.value;\n",
+                "reads(cells)" => "  let seen = cells^[0_u64];\n",
+                _ => "",
+            };
+            let probe = at_most_seven(parameters, effects, &format!("{read}{body}"));
+            let inhabited = format!("{INDEX}{}", requiring(met, &probe));
+            wrong.extend(unselected(&format!("{name}, inhabited"), &inhabited));
+            let empty = format!("{INDEX}{}", requiring(&format!("{met}{unmet}"), &probe));
+            let (verdict, decisions) = decisions(|| judge(&format!("{empty}{MAIN}"), RuleSet::Draft));
+            println!("{name}: {verdict:?}; {decisions:?}");
+            if let Err(failure) = verdict {
+                wrong.push(format!("{name}: {failure}; {decisions:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [REL-5] condition 7 is judged of each clause and each result by itself,
+/// of a range clause, of an error route, and of a type invariant a written
+/// reference parameter owes at every exit [INV-2].
+#[test]
+fn each_postcondition_of_a_function_needs_its_own_exit() {
+    let both = "fn both(n: u64) -> s: Slot pure contract {
+  requires n <= 7_u64;
+  ensures when Full(value: v): v <= 7_u64;
+  ensures when Other(value: v): v <= 7_u64;
+} {
+  if n == 3_u64 {
+    return Slot::Other(value: n);
+  }
+  return Slot::Full(value: n);
+}
+";
+    let cells = "fn small() -> r: Option<Array<u64, 4>> pure contract {
+  ensures when Some(value: c): forall low(k in 0_u64..4_u64): c[k] <= 7_u64;
+} {
+  let cells = array_filled::<u64, 4>(value: 7_u64);
+  return Some<Array<u64, 4>>(value: cells);
+}
+
+fn probe() -> r: Option<Array<u64, 4>> pure contract {
+  ensures when Some(value: c): forall low(k in 0_u64..4_u64): c[k] <= 7_u64;
+} {
+  let x = small();
+";
+    let cases = [
+        (
+            "the-second-clause",
+            format!(
+                "{SLOTS}\n{both}
+fn probe() -> s: Slot pure contract {{
+  ensures when Full(value: v): v <= 7_u64;
+  ensures when Other(value: v): v <= 7_u64;
+}} {{
+  let x = both(n: 7_u64);
+  match x {{
+    Other(value: v) => {{
+      return Slot::Empty();
+    }}
+    Full(value: v) => {{
+      return x;
+    }}
+    Empty() => {{
+      return x;
+    }}
+  }}
+}}
+"
+            ),
+        ),
+        (
+            "the-right-result",
+            format!(
+                "{SLOTS}
+fn probe() -> (left: Slot, right: Slot) pure contract {{
+  ensures when left is Full(value: v): v <= 7_u64;
+  ensures when right is Full(value: v): v <= 9_u64;
+}} {{
+  let (a, b) = pair(a: 7_u64, b: 9_u64);
+  match b {{
+    Full(value: v) => {{
+      return a, Slot::Empty();
+    }}
+    Empty() => {{
+      return a, b;
+    }}
+    Other(value: v) => {{
+      return a, b;
+    }}
+  }}
+}}
+"
+            ),
+        ),
+        (
+            "a-success-route-beside-an-error-exit",
+            "fn fail(n: u64) -> result: Result<u64, u64> pure {
+  return Err<u64, u64>(error: n);
+}
+
+fn probe(n: u64) -> result: Result<u64, u64> pure contract {
+  ensures when Ok(value: v): v <= 7_u64;
+} {
+  let got = propagate fail(n: n);
+  return Err<u64, u64>(error: got);
+}
+"
+            .to_owned(),
+        ),
+        (
+            "a-type-invariant-with-no-exit",
+            format!(
+                "{INDEX}fn probe(index: &Index) -> result: unit writes(index) {{
+  set index^ = Index(value: 3_u64);
+  loop {{
+  }}
+}}
+"
+            ),
+        ),
+        (
+            "a-range-clause-at-an-exit-in-an-arm",
+            format!(
+                "{cells}  match x {{
+    None() => {{
+      return x;
+    }}
+    Some(value: c) => {{
+      return None<Array<u64, 4>>();
+    }}
+  }}
+}}
+"
+            ),
+        ),
+        (
+            "a-range-clause-at-a-join",
+            format!(
+                "{cells}  let chosen = match x {{
+    None() => {{
+      give x;
+    }}
+    Some(value: c) => {{
+      give None<Array<u64, 4>>();
+    }}
+  }}
+  return chosen;
+}}
+"
+            ),
+        ),
+    ];
+    let missed = cases
+        .iter()
+        .filter_map(|(name, items)| unselected(name, items))
+        .collect::<Vec<_>>();
+    assert!(missed.is_empty(), "no exit selects a postcondition of each case:\n{}", missed.join("\n"));
+}
+
 /// [decision `checking-work-never-grows-exponentially`, REL-5] each joined
 /// value of the chain takes the two before it, so over 10^8 paths lead to the
 /// returned value: asking about each path's variant would not end.
