@@ -6,26 +6,9 @@ permissions:
   contents: read
   actions: read
 jobs:
-  logs:
+  alone:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Print the old runs' logs
-        run: |
-          for run in 50822965621 51043939184 51061494477 51079580274 51082186789 51087839293; do
-            echo "=== run $run"
-            gh run view "$run" --log > log.txt 2>&1 || { head -5 log.txt; continue; }
-            grep -E 'model name|✖|error:|memory limit|to rebuild|estimated rebuild|== END|exit code|shutdown|Parses' log.txt \
-              | cut -f1,3- | cut -c1-260 | grep -v 'warning' | head -60
-          done
-          echo "=== run 50822965621, the failed step's end"
-          gh run view 50822965621 --log-failed | cut -f3- | cut -c1-300 | grep -v '✔' | tail -80
-  memory:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
       - name: Install the pinned Lean toolchain
@@ -36,32 +19,78 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
           nproc; grep -m1 'model name' /proc/cpuinfo; free -m
-      - name: Build from nothing under the check's limit, sampled
-        env:
-          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1500
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build what Parses imports
+        working-directory: proof
         run: |
-          python3 -B research/investigations/test-economy/proof-module-memory.py "$RUNNER_TEMP/stop" "$RUNNER_TEMP/memory.txt" &
+          timeout 900 lake build Whitefoot.SecondCaseStatements Whitefoot.SyntaxProof.Compose Whitefoot.SyntaxProof.LiteralRecord 2>&1 | tail -5
+      - name: Parses alone, by part
+        working-directory: proof
+        run: |
+          python3 -B - <<'PY'
+          import re, subprocess
+          src = open('Whitefoot/SecondCaseProof/Parses.lean').read()
+          head = src[:src.index('private theorem unboundBytes_lines')]
+          def block(start, end):
+              return src[src.index(start):src.index(end)]
+          lines = block('private theorem unboundBytes_lines', 'set_option maxHeartbeats')
+          second = block('set_option maxHeartbeats', 'set_option maxHeartbeats 4000000 in\nprivate theorem unboundFacts')
+          unbound = block('set_option maxHeartbeats 4000000 in\nprivate theorem unboundFacts', '/-- The original bytes')
+          serial = lambda s: s.replace('namespace Kernel\n', 'set_option Elab.async false\nnamespace Kernel\n', 1)
+          variants = {
+              'imports': ''.join(l for l in src.splitlines(True) if l.startswith('import')),
+              'defs': head + 'end Kernel\n',
+              'lines': head + lines + 'end Kernel\n',
+              'second': head + second + 'end Kernel\n',
+              'unbound': head + unbound + 'end Kernel\n',
+              'asis': src,
+              'serial': serial(src),
+          }
+          for name, text in variants.items():
+              open('Scratch.lean', 'w').write(text)
+              for i in range(2 if name in ('asis', 'serial') else 1):
+                  r = subprocess.run(['/usr/bin/time', '-f', 'TIME %M KiB %e s wall %U s user', 'lake', 'lean', 'Scratch.lean'], capture_output=True, text=True)
+                  print(name, i, r.returncode, (r.stdout + r.stderr)[-600:], flush=True)
+          PY
+  wide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+          nproc; grep -m1 'model name' /proc/cpuinfo; free -m
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: The failed run's commit, with the sampler kept from this one
+        run: |
+          cp research/investigations/test-economy/proof-module-memory.py "$RUNNER_TEMP/sample.py"
+          git fetch --quiet --no-tags --depth=1 origin bb6b28a8e956c44c1b5776f8a645f90c0209a6ce
+          git checkout --quiet bb6b28a8e956c44c1b5776f8a645f90c0209a6ce
+      - name: Its build under the check's limit, sampled
+        env:
+          WHITEFOOT_PROOF_CACHE: restored
+          WHITEFOOT_PROOF_BUILD_TIMEOUT: 1100
+        run: |
+          python3 -B "$RUNNER_TEMP/sample.py" "$RUNNER_TEMP/stop" "$RUNNER_TEMP/memory.txt" &
           sampler=$!
           status=0
           bash .github/proof-check.sh "$RUNNER_TEMP/logs" > "$RUNNER_TEMP/check.log" 2>&1 || status=$?
           touch "$RUNNER_TEMP/stop"; wait "$sampler"
-          grep -E 'memory|✖|error:|== END|exit' "$RUNNER_TEMP/check.log" | cut -c1-200 | head -40
+          grep -E 'modules to rebuild|estimated|memory|✖|error:|== END|SecondCaseProof' "$RUNNER_TEMP/check.log" | cut -c1-200 | head -40
           cat "$RUNNER_TEMP/memory.txt"
           echo "status $status"
-      - name: Parses alone, by part
-        if: always()
-        working-directory: proof
-        run: |
-          src=Whitefoot/SecondCaseProof/Parses.lean
-          # each variant is the module's source with one change
-          cp $src ../asis.lean
-          sed 's/^namespace Kernel$/set_option Elab.async false\nnamespace Kernel/' $src > ../serial.lean
-          grep -E '^import' $src > ../imports.lean
-          sed '/^set_option maxHeartbeats 4000000 in$/,$d' $src > ../noFacts.lean; echo 'end Kernel' >> ../noFacts.lean
-          for v in imports noFacts asis serial; do
-            cp ../$v.lean Scratch.lean
-            for i in 1 2 3; do
-              /usr/bin/time -f "$v run $i: peak %M KiB, %e s wall, %U s user" lake lean Scratch.lean 2>&1 | tail -3
-            done
-          done
-          rm Scratch.lean
