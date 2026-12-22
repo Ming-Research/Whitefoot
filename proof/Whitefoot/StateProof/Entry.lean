@@ -241,12 +241,13 @@ theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArri
       have h' := hD
       try simp only [decide_eq_true_eq] at h'
       exact (List.nodup_append.1 h').1
+    have hpw : sig.params.Pairwise (fun p q => p.1 ≠ q.1) := List.pairwise_map.1 hnd
     have hlk : (sig.params.map fun (x, ty, _) => (x, ty)).lookup x = some ty := by
       refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), hy, rfl⟩) ?_
       intro e he hex
       obtain ⟨⟨z, tz, rz⟩, hz, rfl⟩ := List.mem_map.1 he
       exact congrArg (fun q : String × σ.Ty × Bool => q.2.1)
-        (eq_of_name (·.1) sig.params (List.pairwise_map.1 hnd) (z, tz, rz) hz (x, ty, r) hy hex)
+        (eq_of_name (·.1) sig.params hpw (z, tz, rz) hz (x, ty, r) hy hex)
     dsimp only
     rw [any_ref_eq sig.params x ty r hnd hy]
     · refine ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }, Or.inr (Or.inr ?_)⟩,
