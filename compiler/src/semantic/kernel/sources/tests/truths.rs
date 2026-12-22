@@ -62,6 +62,28 @@ fn an_arm_a_decided_truth_row_never_takes_owes_nothing() {
     );
 }
 
+/// [STATE-2, STATE-1] the same of an equality decided by its operands, of a
+/// `Bool` that is True on both sides of a join, and of a value and its
+/// complement.
+#[test]
+fn an_arm_a_decided_value_never_takes_owes_nothing() {
+    let arms = |define: &str, test: &str| {
+        format!(
+            "fn probe(c: Bool, d: Bool, x: u64, a: Slot, b: Array<u64, 3>) -> result: unit pure {{\n{define}  if {test} {{\n    need(flag: c);\n  }} else {{\n    need(flag: c);\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    for (define, expected) in [
+        ("  let empty = Slot::Empty();\n  let full = Slot::Full(value: 3_u64);\n  let v = empty == full;\n", [T, None]),
+        ("  let twin = a;\n  let v = a == twin;\n", [None, T]),
+        ("  let twin = b;\n  let v = b != twin;\n", [T, None]),
+        ("  let v = True();\n  if d {\n    set v = True();\n  }\n", [None, T]),
+        ("  let off = bnot(d);\n  let v = band(d, off);\n", [T, None]),
+        ("  let low = x < 9_u64;\n  let high = x >= 9_u64;\n  let v = bor(low, high);\n", [None, T]),
+    ] {
+        truths(&arms(define, "v"), &expected);
+    }
+}
+
 #[test]
 fn a_truth_row_over_a_literal_is_what_the_literal_leaves() {
     truths(
