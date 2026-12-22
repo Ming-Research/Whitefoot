@@ -114,9 +114,11 @@ ValuesForExtends L8 proved valuesForExtends
 LocalInvariantExtends L8 proved localInvariantExtends
 EntryWellFormed L8 proved entryWellFormed
 
-# #896 StateStatements.lean: the clauses that pieces 3b, 3c and 3d prove
-ActsExtend L8 open
-CallExtends L8 open
+# #1709 StateProof/Extend/Acts.lean and StateProof/Extend/Call.lean
+ActsExtend L8 proved actsExtend
+CallExtends L8 proved callExtends
+
+# #896 StateStatements.lean: the clauses that pieces 3c and 3d prove
 HeaderExtends L8 open
 JoinExtends L8 open
 
