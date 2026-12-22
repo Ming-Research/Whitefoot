@@ -1,0 +1,15 @@
+fn bounded(value: u8, limit: u8) -> result: unit pure contract {
+  requires value >= limit;
+} {
+  return unit;
+}
+
+fn probe() -> result: unit pure {
+  let r = cvt.wrap::<i32, u8>(-1_i32);
+  bounded(value: r, limit: 255_u8);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
