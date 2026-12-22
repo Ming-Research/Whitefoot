@@ -505,8 +505,9 @@ impl Input<'_, '_> {
             | CheckedExpression::Project { .. }
             | CheckedExpression::DerefAddressed { .. }
             | CheckedExpression::BoxDeref { .. }
-            // [TYPE-9, WIN-3] an unbox consumes its owner, so the value it
-            // produces is no longer a place any goal datum can name.
+            // [TYPE-9, WIN-3] a take of `Box` content or an enum
+            // payload consumes its owner, so the value it produces is no
+            // longer a place any goal datum can name.
             | CheckedExpression::BoxTake { .. }
             | CheckedExpression::ProjectValue { .. }
             | CheckedExpression::UserCall { .. }
