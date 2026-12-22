@@ -2693,3 +2693,70 @@ fn a_loop_cover_does_not_depend_on_the_order_of_entering_paths() {
         assert_accepts(&loop_cover_program("&xs^.len", first, second, WRITE_R));
     }
 }
+
+/// The nested loops of the Lean fixture `staleWrite` over owned boxes: the
+/// outer loop rebinds `q` between two parts of `e`, so its header holds `q` as
+/// a cover of `e`; the inner loop is entered with `x` naming a place below
+/// `q`'s target, writes through `x`, and rebinds `x` to `rebind`.
+fn nested_projection_program(prefix: &str, rebind: &str, after_write: &str) -> Vec<u8> {
+    format!(
+        r#"struct Part {{
+  inner: Box<u64>;
+  tag: u64;
+}}
+
+struct Pair {{
+  left: Part;
+  right: Part;
+}}
+
+fn probe(e: &Pair, z: &Part) -> result: u64 writes(e), writes(z) {{
+  let total = 0_u64;
+  let q = &e^.left;
+  for (i in 0_u64..2_u64) {{
+    let x = &q^.inner;
+    for (j in 0_u64..2_u64) {{
+      {prefix}
+      set x^ = box_new::<u64>(value: 5_u64);
+      {after_write}
+      set x = {rebind};
+    }}
+    set q = &e^.right;
+  }}
+  return total;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"#
+    )
+    .into_bytes()
+}
+
+const READ_Q: &str = "set total = q^.tag;";
+
+#[test]
+fn probe_nested_projection_same_root_read_after_write() {
+    assert_accepts(&nested_projection_program("", "&q^.inner", READ_Q));
+}
+
+#[test]
+fn probe_nested_projection_other_root_read_after_write() {
+    assert_accepts(&nested_projection_program("", "&z^.inner", READ_Q));
+}
+
+#[test]
+fn probe_nested_projection_no_read_of_q() {
+    assert_accepts(&nested_projection_program("", "&z^.inner", ""));
+}
+
+#[test]
+fn probe_nested_projection_same_root_no_write() {
+    assert_accepts(
+        &String::from_utf8(nested_projection_program("", "&q^.inner", READ_Q))
+            .expect("text")
+            .replace("set x^ = box_new::<u64>(value: 5_u64);", "")
+            .into_bytes(),
+    );
+}
