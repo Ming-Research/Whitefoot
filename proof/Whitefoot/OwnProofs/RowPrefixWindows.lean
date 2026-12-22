@@ -387,8 +387,8 @@ private theorem take_from_get {α : Type} (xs ys : List α)
       exact ih xs (fun i lt => same (i + 1) (by simpa using lt))
 
 /-- The end take's access positions and its store before the first length
-read and the slot consumption. The result write separates the two edits
-of the window. -/
+read and the slot consumption. The length write follows the consumption at
+once; the result write comes last. -/
 structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (s : Store) (prior : List RowEvent) where
   start : Nat
@@ -398,15 +398,15 @@ structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPla
   shorten : RowAccess d
   lenIndex : (RowEvent.accesses len.prior).length = start
   takeIndex : (RowEvent.accesses take.prior).length = start + 3
-  putIndex : (RowEvent.accesses put.prior).length = start + 4
-  shortenIndex : (RowEvent.accesses shorten.prior).length = start + 5
+  putIndex : (RowEvent.accesses put.prior).length = start + 5
+  shortenIndex : (RowEvent.accesses shorten.prior).length = start + 4
   lenEvent : len.atEvent pre (.pop p dest) (wordRead (resolve (d.captures pre).input p) p Layout.len)
   lenStore : len.before = s
   lenRefs : boundSoFar d.f.act len.prior = boundSoFar d.f.act prior
   takeStore : take.before = s
   accesses : ∀ (x : RowAccess d) (sa : SAccess Ty), x.atEvent pre (.pop p dest) sa →
     sa.kind ≠ .read → sa.place ≠ none →
-    (RowEvent.accesses x.prior).length = start + 3 ∨ (RowEvent.accesses x.prior).length = start + 5
+    (RowEvent.accesses x.prior).length = start + 3 ∨ (RowEvent.accesses x.prior).length = start + 4
   agrees : d.endTake pre p dest s prior
   windowTy : Ty
   takeOperand : take.operandAt ⟨.consume, (resolve (d.captures pre).input p).map
@@ -450,7 +450,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     some (p.extend [.part t .last])⟩
   let put : SAccess Ty := ⟨.write, [bindingLoc dest], false, none⟩
   let shorten : SAccess Ty := { lenRead with kind := .write }
-  let words := [lenRead, headRead, capRead, consume, put, shorten]
+  let words := [lenRead, headRead, capRead, consume, shorten, put]
   let rest := nodeAccessesFrom d.context (a.index + 1) ((evStep d.context a.input (.pop p dest)).1) post
   have eventAccesses (i : Nat) : evAccesses d.context a.input i (.pop p dest) = addr ++ words := by
     have contextType : d.context.body.placeTy d.context.tc p = some t := type
@@ -479,7 +479,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
       sa.kind = .read := by
     let reads := addr ++ [lenRead, headRead, capRead]
     have seq : nodeAccesses d.context d.input d.node.evs =
-        nodeAccesses d.context d.input pre ++ (reads ++ ([consume, put, shorten] ++ rest)) := by
+        nodeAccesses d.context d.input pre ++ (reads ++ ([consume, shorten, put] ++ rest)) := by
       simpa only [words, reads, List.append_assoc, List.cons_append, List.nil_append] using sequence
     intro i hi
     have lt : i < reads.length := by simpa [reads] using hi
@@ -507,8 +507,8 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   obtain ⟨h, hIndex, hAt, hFacts⟩ := access_at_static d ((sequence_at 1 (by omega)).trans rfl)
   obtain ⟨c, cIndex, cAt, cFacts⟩ := access_at_static d ((sequence_at 2 (by omega)).trans rfl)
   obtain ⟨k, kIndex, kAt, kFacts⟩ := access_at_static d ((sequence_at 3 (by omega)).trans rfl)
-  obtain ⟨u, uIndex, uAt, uFacts⟩ := access_at_static d ((sequence_at 4 (by omega)).trans rfl)
-  obtain ⟨w, wIndex, wAt, wFacts⟩ := access_at_static d ((sequence_at 5 (by omega)).trans rfl)
+  obtain ⟨w, wIndex, wAt, wFacts⟩ := access_at_static d ((sequence_at 4 (by omega)).trans rfl)
+  obtain ⟨u, uIndex, uAt, uFacts⟩ := access_at_static d ((sequence_at 5 (by omega)).trans rfl)
   obtain ⟨lStore, lRefs⟩ := incoming l addr.length (by omega) (by simpa [n] using lIndex)
   obtain ⟨hStore, hRefs⟩ := incoming h (addr.length + 1) (by omega) (by simpa [n, Nat.add_assoc] using hIndex)
   obtain ⟨cStore, cRefs⟩ := incoming c (addr.length + 2) (by omega) (by simpa [n, Nat.add_assoc] using cIndex)
@@ -530,14 +530,14 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using putPlace.2.1
   obtain ⟨_, _, read, write, readAt, writeAt, samePlace⟩ := d.take_positions pre p dest post events
   change (RowEvent.accesses d.events)[n]? = some read at readAt
-  change (RowEvent.accesses d.events)[n + 5]? = some write at writeAt
+  change (RowEvent.accesses d.events)[n + 4]? = some write at writeAt
   have lenAt : (RowEvent.accesses d.events)[n]? = some l.access := by simpa using lAt
   have readEq := Option.some.inj (readAt.symm.trans lenAt)
   have writeEq := Option.some.inj (writeAt.symm.trans wAt)
   rw [readEq, writeEq] at samePlace
   have block : ((RowEvent.accesses d.events).drop n).take 6 =
-      [l.access, h.access, c.access, k.access, u.access, w.access] := by
-    refine take_from_get _ [l.access, h.access, c.access, k.access, u.access, w.access] ?_
+      [l.access, h.access, c.access, k.access, w.access, u.access] := by
+    refine take_from_get _ [l.access, h.access, c.access, k.access, w.access, u.access] ?_
     intro j hj
     have cases : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 := by
       simp only [List.length_cons, List.length_nil] at hj
@@ -548,14 +548,14 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     · exact hAt
     · exact cAt
     · exact kAt
-    · exact uAt
     · exact wAt
+    · exact uAt
   have atLength : l.atEvent pre (.pop p dest) lenRead := by
-    exact ⟨post, addr, [headRead, capRead, consume, put, shorten], events,
+    exact ⟨post, addr, [headRead, capRead, consume, shorten, put], events,
       eventAccesses _, by simpa only [Nat.add_zero] using lIndex⟩
   have edits (x : RowAccess d) (sa : SAccess Ty) (hx : x.atEvent pre (.pop p dest) sa)
       (kind : sa.kind ≠ .read) (place : sa.place ≠ none) :
-      (RowEvent.accesses x.prior).length = n + 3 ∨ (RowEvent.accesses x.prior).length = n + 5 := by
+      (RowEvent.accesses x.prior).length = n + 3 ∨ (RowEvent.accesses x.prior).length = n + 4 := by
     obtain ⟨_, left, right, _, splitAt, atIndex⟩ := hx
     have onList : (addr ++ words)[left.length]? = some sa := by
       rw [← eventAccesses pre.length, splitAt, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
@@ -579,8 +579,8 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     · exact False.elim (kind (congrArg SAccess.kind (Option.some.inj onList).symm))
     · exact False.elim (kind (congrArg SAccess.kind (Option.some.inj onList).symm))
     · exact .inl index
-    · exact False.elim (place (congrArg SAccess.place (Option.some.inj onList).symm))
     · exact .inr index
+    · exact False.elim (place (congrArg SAccess.place (Option.some.inj onList).symm))
   have takeKind := (access_marks kFacts.2.1).1
   have takeMark := (access_marks kFacts.2.1).2
   have shortenKind := (access_marks wFacts.2.1).1
@@ -588,7 +588,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
     kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
     resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
-  exact ⟨t, q, last, l.access, h.access, c.access, k.access, u.access, w.access,
+  exact ⟨t, q, last, l.access, h.access, c.access, k.access, w.access, u.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,
     takeKind, takeMark, lastPlace, updated, shortenKind, shortenPlace⟩
 

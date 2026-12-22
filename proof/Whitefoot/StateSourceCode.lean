@@ -81,16 +81,17 @@ def HeaderInfo.owns (h : HeaderInfo) : List (String × String) :=
   (h.writes.map (·.1)).eraseDups.map (fun r => (h.name ++ " " ++ r, r)) ++
     (h.counted.toList.map fun b => (b.value, b.root))
 
-/-- An arrival records its source, the branch taken, the join input and the
-result the callee returns. `owns` pairs each other value the edge makes with
-the root that holds it. These include whole roots written through borrows
+/-- An arrival records its source, the edge it takes among its source's
+(`choice`: which way a conditional went, which arm a `match` took), the join
+input and the result the callee returns. `owns` pairs each other value the
+edge makes with the root that holds it. These include whole roots written through borrows
 or bare references, object handles, starting calls' results at their joins, atomic
 statements' states, header versions and counted binders. `reads` covers local
 invariants up to the header and the header's own batch. `afterHeader` covers
 the local invariants that follow it. -/
 structure Arrive (σ : StateSetting) where
   src : SourcePt
-  branch : Option Bool
+  choice : Option Nat
   join : Option (String × Nat) := none
   result : Option String := none
   owns : List (String × String) := []
@@ -149,8 +150,8 @@ def commonPosPrefix : List SPos → SPos
   | p :: ps => ps.foldl (fun acc q => (acc.zip q).takeWhile (fun (a, b) => a == b) |>.map (·.1)) p
 
 /-- The point where a join's inputs fork: the innermost statement that holds
-every input's source, at phase 1 for a conditional whose condition is a
-call that enters a function of the source. -/
+every input's source, at phase 1 for a conditional or a `match` whose condition
+or scrutinee is a call that enters a function of the source. -/
 def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) : Option SPt :=
   let pre := commonPosPrefix (srcs.map (·.pos))
   let pos := if pre.length % 2 == 1 then pre else pre.dropLast
@@ -159,7 +160,8 @@ def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) :
     let phase := match stmtAt f.body pos with
       | some s0 =>
         let s := s0.stmt
-        if s.prod == "if_stmt" && ((s.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1 else 0
+        if (s.prod == "if_stmt" || s.prod == "match_stmt") &&
+            ((s.kids.find? (·.prod == "expr")).bind (callOf prm src)).isSome then 1 else 0
       | none => 0
     some { fn := f.name, pos, phase }
 
@@ -176,47 +178,63 @@ private def reachableVia (e0 : SourcePt) (edges : List (SourcePt × SourcePt)) :
 def reachable {σ : StateSetting} (e0 : SourcePt) (edges : List (SymEdge σ)) : List SourcePt :=
   reachableVia e0 (edges.map fun e => (e.src, e.dst))
 
+/-- The edges of the loop's body and its counted update, and the points from
+which they reach the loop's next header: the points that follow the edges
+backwards from the header's first point. Staying inside this loop excludes
+paths that leave it and can only enter it again on a later iteration of an
+outer loop [STATE-5]. -/
+private def headerReach {σ : StateSetting} (q : SPos) (head : SourcePt) (edges : List (SymEdge σ)) :
+    List (SymEdge σ) × List SourcePt :=
+  let body := edges.filter fun e =>
+    inBlock (q ++ [0]) e.src.pos || (e.src.pos == q && e.src.phase == 3)
+  (body, reachableVia head (body.map fun e => (e.dst, e.src)))
+
+/-- The place a `set` at `pos` writes directly, with a subscript standing for
+any value and every field and payload step kept [STATE-5]. A write through a
+reference is resolved on its edge. -/
+private def directWriteAt (f : SourceFn) (pos : SPos) : Option (String × SPath) :=
+  match stmtAt f.body pos with
+  | some s0 =>
+    let s := s0.stmt
+    if s.prod != "set_stmt" then none
+    else
+      match (s.kids.find? (·.prod == "place")).map Tree.kids with
+      | some (.node "pbase" [.leaf x] :: steps) =>
+        (List.lookup x.text (scopeAt f pos)).bind fun r => (wildPath steps).map (r, ·)
+      | _ => none
+  | none => none
+
 -- spec STATE-5 76fa11ce9f035fe6
-/-- Direct assignments in the block, with a subscript standing for any
-value [STATE-5]. Writes through holders are resolved on their edges. -/
-def setsIn (f : SourceFn) (b : SPos) : List (String × SPath) :=
+/-- Direct assignments in the block that are on a path to the loop's next
+header. A step that returns or leaves the loop, and reaches no next-header
+input, writes nothing for the header [STATE-5]. A statement the symbolic
+code has no edge for, such as an assignment to a field or one inside a
+`match` that has an arm it gives no edge, has no path to follow, so it is
+taken to write at the header. Writes through holders are resolved on their
+edges. -/
+private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
+    (edges : List (SymEdge σ)) : List (String × SPath) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
-  match blockAt f.body b with
+  let (body, back) := headerReach q head edges
+  match blockAt f.body (q ++ [0]) with
   | none => []
   | some ss =>
-    (positionsIn depth ss b).filterMap fun pos =>
-      match stmtAt f.body pos with
-      | some s0 =>
-        let s := s0.stmt
-        if s.prod != "set_stmt" then none
-        else
-          match (s.kids.find? (·.prod == "place")).map Tree.kids with
-          | some (.node "pbase" [.leaf x] :: steps) =>
-            (List.lookup x.text (scopeAt f pos)).bind fun r =>
-              match steps with
-              | st :: _ => if isReferentStep st then none else some (r, steps.map fun _ => SStep.index "*")
-              | [] => some (r, [])
-          | _ => none
-      | none => none
+    (positionsIn depth ss (q ++ [0])).filter (fun pos =>
+      body.any (fun e => e.src.pos == pos && back.contains e.dst) ||
+        !edges.any fun e => e.src.pos == pos) |>.filterMap (directWriteAt f)
 
 /-- The places written through references on paths reaching the next header
 [STATE-5, CALL-6]. Follow the reachable body's edges backwards from
-the header, including the counted update. Staying inside this loop
-excludes paths that leave it and can only enter it again on a later
-iteration of an outer loop. -/
+the header, including the counted update. -/
 private def continuingReferenceWrites {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
     (edges : List (SymEdge σ)) : List (String × SPath) :=
-  let body := edges.filter fun e =>
-    inBlock (q ++ [0]) e.src.pos || (e.src.pos == q && e.src.phase == 3)
+  let (body, back) := headerReach q head edges
   let writes := body.flatMap fun e =>
     (e.referenceWrites f).map fun place => (e.dst, place)
-  if writes.isEmpty then []
-  else
-    let back := reachableVia head (body.map fun e => (e.dst, e.src))
-    (writes.filterMap fun (dst, root, path) =>
-      if back.contains dst then
-        some (root, path.map fun | .index _ => SStep.index "*" | step => step)
-      else none).eraseDups
+  (writes.filterMap fun (dst, root, path) =>
+    if back.contains dst then
+      some (root, path.map fun | .index _ => SStep.index "*" | step => step)
+    else none).eraseDups
 
 /-- A header lists direct assignments and writes through references
 that can reach a next-header input, restricted to roots in
@@ -228,7 +246,7 @@ def headerOf {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q :
   | some s0 =>
     let s := s0.stmt
     let inScope := fun (r : String) => (scopeAt f q).any (·.2 == r) || (staticRefs f q).any (·.2 == r)
-    let writes := setsIn f (q ++ [0]) ++ continuingReferenceWrites f q head edges
+    let writes := setsIn f q head edges ++ continuingReferenceWrites f q head edges
     let base : HeaderInfo :=
       { name := s!"L{q}", writes := writes.filter (inScope ·.1),
         invariants := sp.headerInvariants f q }
@@ -333,7 +351,7 @@ def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src 
     let arrives : List ((SourcePt × SourcePt) × Arrive σ) := chains.map fun (e, vs, last, hdr) =>
       let hr := hdr.bind fun (q, _) => headers.lookup q
       let a : Arrive σ :=
-        { src := e.src, branch := e.branch, join := joinOf e, reads := localReads vs,
+        { src := e.src, choice := some e.k, join := joinOf e, reads := localReads vs,
           -- A joining step receives its result in the binding's root
           -- (in `owns`), without returning from a call on this strand.
           result := if e.src.phase == 5 then none else e.call.map fun (c : SymCall σ) => c.info.result,

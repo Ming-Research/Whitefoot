@@ -442,7 +442,7 @@ fn claim_step(
 }
 
 /// The value of the measure `measure` of the place's first `keep` steps at
-/// `point`.
+/// `point`: a run reference's own where those steps are its referent.
 fn prefix_measure(
     state: &mut State<'_>,
     point: Point,
@@ -450,6 +450,9 @@ fn prefix_measure(
     keep: usize,
     measure: CheckedMeasure,
 ) -> Result<Option<crate::semantic::kernel::state::values::ValueId>, StateFailure> {
+    if let Some(value) = state.referent_measure(point, place, keep, measure)? {
+        return Ok(Some(value));
+    }
     let Some((root, mut path)) = state.place_path(point, place, keep)? else {
         return Ok(None);
     };
