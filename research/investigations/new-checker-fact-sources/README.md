@@ -117,12 +117,17 @@ an input holds that input's facts. The new checker on main reads it so. With
 the prototype the seven lines of this cause reach their targets, and the whole
 ledger walk passes (run 51057051259).
 
-A type invariant owed at an exit gets no such relations. The draft front end
-takes these verdicts from the active checker, so no ledger case can tell the
-two apart: a joined enum whose payload carries an invariant, with and without
-a written `ensures` of it, is accepted with the relations given there (run
-51058719667) and without them (run 51058716245), and one with a broken payload
-is rejected as FN-9 in both.
+A type invariant one variant's payload carries is published in the same
+form, its relation under that variant, and an exit's goal of it assumes what
+holds of the value under the variant, so each input of a joined value gives it
+(#1669). An invariant through two payload steps, a subscript or a range of its
+own stays a clause and gets no such relations. The draft front end takes these
+verdicts from the active checker, so no ledger case can tell the two apart: a
+joined enum whose payload carries an invariant, with and without a written
+`ensures` of it, is accepted with the relations given there (run 51058719667)
+and without them (run 51058716245), and one with a broken payload is rejected
+as FN-9 in both. The kernel test
+`a_joined_values_payload_keeps_its_types_invariant` shows the difference.
 
 Through two joins there are two situations:
 
