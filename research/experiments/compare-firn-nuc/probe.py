@@ -52,7 +52,18 @@ def start(cpus):
     raise SystemExit("probe: the server never answered")
 
 
-def clients(cpus, test, depth, count, connections, poll):
+def switches(pid):
+    total = [0, 0]
+    for task in os.listdir(f"/proc/{pid}/task"):
+        for line in read(f"/proc/{pid}/task/{task}/status").splitlines():
+            if line.startswith("voluntary_ctxt_switches"):
+                total[0] += int(line.split()[1])
+            elif line.startswith("nonvoluntary_ctxt_switches"):
+                total[1] += int(line.split()[1])
+    return total
+
+
+def clients(cpus, test, depth, count, connections):
     began = time.monotonic()
     running = {}
     for cpu in cpus:
@@ -62,40 +73,31 @@ def clients(cpus, test, depth, count, connections, poll):
         running[child.pid] = child
     done = []
     while running:
-        pid, status, usage = os.wait4(-1, os.WNOHANG if poll else 0)
-        if pid == 0:
-            time.sleep(0.002)
-        elif pid in running:
-            if status:
-                raise SystemExit("probe: a redis-benchmark client failed")
-            running.pop(pid).returncode = 0
-            done.append((time.monotonic() - began, usage.ru_utime + usage.ru_stime))
-        else:
-            raise SystemExit("probe: the server or a helper ended during a run")
+        pid, status, usage = os.wait4(-1, 0)
+        if pid not in running or status:
+            raise SystemExit("probe: a redis-benchmark client or the server failed")
+        running.pop(pid).returncode = 0
+        done.append((time.monotonic() - began, usage))
     return time.monotonic() - began, done
 
 
-def run(server_cpus, client_cpus, test, depth, requests, connections=3, poll=False, check=None):
+def run(server_cpus, client_cpus, test, depth, requests, connections):
     server = start(server_cpus)
-    if check:
-        check()
     subprocess.run(["taskset", "-c", str(client_cpus[0]), "redis-benchmark", "-p", str(port), "-c", "3", "-n", "300000",
                     "-r", "100000", "-d", "3", "-P", "16", "-t", "set", "--csv"], capture_output=True, check=True)
-    clients(client_cpus, test, depth, requests // 5, connections, poll)
-    freq = []
-    timer = threading.Timer(1.0, lambda: freq.append(
-        int(read(f"/sys/devices/system/cpu/cpu{server_cpus[0]}/cpufreq/scaling_cur_freq")) / 1e6))
-    cpu_before, used_before = busy(), ticks(server.pid)
-    timer.start()
-    wall, each = clients(client_cpus, test, depth, requests, connections, poll)
+    clients(client_cpus, test, depth, requests // 5, connections)
+    used_before, switched = ticks(server.pid), switches(server.pid)
+    wall, each = clients(client_cpus, test, depth, requests, connections)
     used = ticks(server.pid) - used_before
-    cpu_after = busy()
-    timer.cancel()
+    switched = [b - a for a, b in zip(switched, switches(server.pid))]
     server.kill()
     server.wait()
     return {"krps": requests / wall / 1000, "srv": used / wall / len(server_cpus), "us": used / requests * 1e6,
-            "cli": max(cpu / w for w, cpu in each), "ghz": freq[0] if freq else 0,
-            "busy": [(a - b) / wall for a, b in zip(cpu_after, cpu_before)]}
+            "cli": max((u.ru_utime + u.ru_stime) / w for w, u in each),
+            "cus": sum(u.ru_utime + u.ru_stime for _, u in each) / requests * 1e6,
+            "cvs": sum(u.ru_nvcsw for _, u in each) / requests * 1000,
+            "civ": sum(u.ru_nivcsw for _, u in each) / requests * 1000,
+            "svs": switched[0] / requests * 1000, "siv": switched[1] / requests * 1000}
 
 
 def mean(rows, key):
@@ -104,34 +106,33 @@ def mean(rows, key):
 
 
 
-def script(variant):
-    rows = os.path.join(sys.argv[2], "probe-rows.csv")
-    env = dict(os.environ, PROBE_VARIANT=variant, MEASURE_PHASE="time", MEASURE_PIECE="set-d16-c1", MEASURE_ROWS=rows)
-    path = os.path.join(os.environ["MEASURE_CANDIDATE"], "measure", "compare-firn")
-    done = subprocess.run(["bash", path], env=env, capture_output=True, text=True)
-    if done.returncode:
-        raise SystemExit("probe: the script failed: " + done.stderr[-600:])
-    values = dict(line.split(",") for line in read(rows).split())
-    return float(values["rps"]) / 1000, float(values["us_per_request"])
+def brief(rows):
+    if not rows:
+        return "-"
+    return (f"n{len(rows)} krps {mean(rows, 'krps'):.0f} srv {100 * mean(rows, 'srv'):.0f}% us {mean(rows, 'us'):.3f} "
+            f"cli {100 * mean(rows, 'cli'):.0f}% cus {mean(rows, 'cus'):.3f} cvs {mean(rows, 'cvs'):.2f} "
+            f"civ {mean(rows, 'civ'):.3f} svs {mean(rows, 'svs'):.3f} siv {mean(rows, 'siv'):.3f}")
 
 
-def check():
-    subprocess.run(["redis-cli", "-p", str(port)], input="SET a 1\nGET a\nINCR a\n", text=True, capture_output=True,
-                   check=True)
+def report(label, rows):
+    out(f"{label}: " + " ".join(f"{r['krps']:.0f}" for r in rows))
+    middle = (min(r["krps"] for r in rows) + max(r["krps"] for r in rows)) / 2
+    out(f"{label} low: " + brief([r for r in rows if r["krps"] < middle]))
+    out(f"{label} high: " + brief([r for r in rows if r["krps"] >= middle]))
 
 
-def python(checked):
-    row = run([1], [2, 6, 3, 7], "set", 16, 3000000, check=check if checked else None)
-    return row["krps"], row["us"]
+def series(test, depth, server_cpus, client_cpus, connection_counts, runs, requests):
+    results = {c: [] for c in connection_counts}
+    for _ in range(runs):
+        for c in connection_counts:
+            results[c].append(run(server_cpus, client_cpus, test, depth, requests, c))
+    for c, rows in results.items():
+        report(f"{test}-d{depth}-c{len(server_cpus)} conns{c}", rows)
 
 
-variants = {"bash": lambda: script("bash"), "bash-nocheck": lambda: script("bash-nocheck"),
-            "bash-devnull": lambda: script("bash-devnull"), "py": lambda: python(False),
-            "py-check": lambda: python(True)}
-results = {name: [] for name in variants}
-for round_index in range(20):
-    for name, one in variants.items():
-        results[name].append(one())
-out("set-d16-c1, 20 interleaved runs each: krps, then mean server us/request")
-for name, rows in results.items():
-    out(f"{name}: " + " ".join(f"{k:.0f}" for k, _ in rows) + f" | {sum(u for _, u in rows) / len(rows):.3f}")
+one, four = [1], [2, 6, 3, 7]
+series("set", 16, one, four, (3, 16, 50), 24, 3000000)
+series("get", 16, one, four, (3, 50), 14, 3000000)
+series("mset", 16, one, four, (3, 50), 8, 3000000)
+series("set", 1, one, four, (3, 50), 4, 400000)
+series("get", 1, one, four, (3, 50), 4, 400000)
