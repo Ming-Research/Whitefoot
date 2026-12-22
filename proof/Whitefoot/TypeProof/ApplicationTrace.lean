@@ -256,7 +256,7 @@ private theorem sources (read : Expands sc pt site ws xs) : Sources sc pt ws xs 
     refine singleton (.atom _ _ _ _ _ _ plain elaborated ne part) ?_ ?_
     · intro _ _ _ _ _ _ _ _ _ _ _ _ path
       cases a <;> simp only [typePart] at part <;> try contradiction
-      all_goals first | (cases part; exact (ne _ _ _ rfl).elim) | cases path
+      all_goals first | (cases part; exact (ne _ _ _ _ rfl).elim) | cases path
     · intro q eq r b
       rw [plain q 0 [] eq]
       intro h; cases h
@@ -264,8 +264,8 @@ private theorem sources (read : Expands sc pt site ws xs) : Sources sc pt ws xs 
     refine singleton (.formal _ _ _ _ _ _ _ _ take target) ?_ (by intro _ eq; cases eq)
     intro _ _ _ _ _ _ _ _ _ _ _ _ path
     cases path
-  | nominal sc pt site q n rest items d ts cs args plain take elaborated inner children =>
-    have read := Expands.nominal sc pt site q n rest items d ts cs args plain take elaborated inner
+  | nominal sc pt site q n rest items d ts cs fs args plain take elaborated inner children =>
+    have read := Expands.nominal sc pt site q n rest items d ts cs fs args plain take elaborated inner
     refine singleton read ?_ ?_
     · intro s start ws j tok pick parent root placed path id xs sub
       let o : ArgumentPosition := ⟨sc, pt, parent, root, start⟩

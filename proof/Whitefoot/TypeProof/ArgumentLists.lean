@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.ArgumentInduction
 import Whitefoot.TypeProof.ArgumentSlices
 import Whitefoot.TypeProof.TypingState
+import Whitefoot.TypeProof.ElaboratedShapes
 
 /-! # The argument lists checked as whole items by TYPE-8 -/
 
@@ -115,7 +116,7 @@ theorem Actuals.slice (role : Actuals d pt s ws) (mem : w ∈ ws) : Slice d pt s
       simp [ne, appRoot]
 
 theorem Actuals.placed (role : Actuals sc.d pt s ws) (checks : Clean sc)
-    (mem : w ∈ ws) {t : Ty} (ok : elabTy sc pt s w = .ok t) :
+    (mem : w ∈ ws) {t : Ty} (ok : shapeTy sc pt s w = .ok t) :
     noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = [] := by
   have all := checks.forms
   simp only [writtenType8Faults, List.append_eq_nil_iff] at all
@@ -135,7 +136,8 @@ theorem Actuals.placed (role : Actuals sc.d pt s ws) (checks : Clean sc)
       rcases which with rfl | rfl
       · exact List.mem_append_left _ mem
       · exact List.mem_append_right _ mem)
-  simp only [ok, List.map_eq_nil_iff] at valid
+  refine noPlaceForms_written ok fun u read => ?_
+  simp only [read, List.map_eq_nil_iff] at valid
   exact TypingState.placed_of_type8 valid
 
 end Kernel.L3.ArgumentExpansion

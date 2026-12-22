@@ -50,15 +50,15 @@ and then replaces the entry. Every other id is in exactly one set:
 
 | Set | Cases | Where |
 | --- | --- | --- |
-| entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 187 | the ledger |
-| ready line in section 5, a target the draft compiler does not reach | 17 | this record |
+| entry in `tests/conformance/next/ledger/t2.jsonl`, reached by the draft compiler | 188 | the ledger |
+| ready line in section 5, a target the draft compiler does not reach | 16 | this record |
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 25 | neither |
 
 `t2.jsonl` also holds 64 new cases whose verdict the draft compiler
 reaches, and section 5 holds 3 new cases whose verdict it does not:
-251 entries in the file and 20 ready lines in all. Item 1664, which let the new
-checker decide a function with range clauses, moved 65 ready lines into the
+252 entries in the file and 19 ready lines in all. Item 1664, which let the new
+checker decide a function with range clauses, moved 66 ready lines into the
 file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
 1682 decided for the `requires` of a prelude declaration. A one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
 the partition before group F was added: an id was in at most one of the three
@@ -98,7 +98,7 @@ verdicts stay. The accept and run cases among them are in the redundancy list of
 | accept to reject: over the ceiling (kind 2) | `over-ceiling` | the ceiling cases of section 4; no N exists |
 | accept to reject: the eight items left behind (kind 3, which must be zero) | none | none (section 3) |
 | accept to reject: `std::snapshot` or a `held` clause (kind 4) | none | none (section 1) |
-| rule ids change | `renumbered` | 128 entries and 64 ready lines |
+| rule ids change | `renumbered` | 182 entries and 9 ready lines |
 
 ## 2. How the targets were found
 
@@ -290,22 +290,21 @@ sources are already in `tests/conformance/next/cases/`. The ledger test is not
 changed. Ground of every line: the line's `why`.
 
 The new checker judges range clauses since item 1664. What is left waits as
-follows; each line's verdict and cause are those of run 51162630894.
+follows; each line's verdict and cause are those of run 51186722350.
 
 | Group | Lines | Stopped by | Waits for |
 | --- | --- | --- | --- |
-| A, reject at [REL-6] | 4 | `range2-neg-call-formal-row-not-narrowed` and the two `range3-neg-unrelated-formal-*`: a function formal's contract keeps the active verdict. `range2-neg-call-writes-element-length`: the domain of the requirement's own read `rows^[0].len` is not answered | the switch (item 480) for the formals; item 1669 for the read's domain |
+| A, reject at [REL-6] | 3 | `range2-neg-call-formal-row-not-narrowed` and the two `range3-neg-unrelated-formal-*`: a function formal's contract keeps the active verdict. | the switch (item 480) |
 | B, reject at [REL-5] | 5 | the active formation refuses the entry former at [MSR-3] | the switch |
 | C, verdict changes | 6 | the active formation refuses five at RANGE-1, and the active operation rule refuses `range2-neg-ordinary-variable-product` at [OP-17] | the switch |
 | E, new cases | 2 | the active formation refuses the guard's field read at RANGE-1 | the switch |
 | F, a certificate the new rules hold | 1 | the active front end judges `apart` | the wiring of C9 (the overlap permission) into the draft front end; its ledger entry is replaced, not added |
 | G, a derivation DER-1 does not give | 2 | an instance of a range fact whose guard no literal settles asserts nothing, and DER-1 step 4 does not try its cases | item 1749, which replaces the full case split of that step by bounded probing; its ledger entry is replaced, not added |
 
-### Group A: reject at [REL-6] (4)
+### Group A: reject at [REL-6] (3)
 
 ```jsonl
 {"id": "range2-neg-call-formal-row-not-narrowed", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "DER-1", "EFF-2", "EFF-5", "FN-4", "FN-5", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; EFF-2 splits among EFF-2, GRAM-13 and SCOPE-3."}
-{"id": "range2-neg-call-writes-element-length", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-2", "DER-1", "EFF-5", "OP-10", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; MSR-2 retires."}
 {"id": "range3-neg-unrelated-formal-index-write", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "DER-1", "EFF-2", "FN-4", "FN-5", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; EFF-2 splits among EFF-2, GRAM-13 and SCOPE-3."}
 {"id": "range3-neg-unrelated-formal-range-write", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "REL-2", "DER-1", "EFF-2", "FN-4", "FN-5", "REL-6"], "class": "renumbered", "why": "Only the cited rule ids change (conclusion section 6, the rule numbers a rejection cites change); the verdict stays a rejection and the manifest's reason holds under the draft: the rejection is at REL-6. Rule map: RANGE-1 splits by line part across REL-1 to REL-5, MSR-3 and STATE-3 (spec/next/rules/10.tsv); RANGE-2 retires: no function takes part or not; RANGE-3 -> DER-1; EFF-2 splits among EFF-2, GRAM-13 and SCOPE-3."}
 ```

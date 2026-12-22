@@ -113,6 +113,25 @@ impl State<'_> {
     /// subscript are one subscript, the sum of the starts and the index. A
     /// range step before anything else stays.
     pub(crate) fn element_path(&mut self, path: &[Step]) -> Result<Path, StateFailure> {
+        self.element_below(path, 0)
+    }
+
+    /// The names of the place `path` reads, each naming the same storage
+    /// [REF-4]: its elements below every one of their range steps, below
+    /// fewer of them, and at last by their slots in the base. A read is apart
+    /// from a written place where one of them is.
+    pub(super) fn read_forms(&mut self, path: &[Step]) -> Result<Vec<Path>, StateFailure> {
+        let ranges = path
+            .split(|step| !matches!(step, Step::Range { .. }))
+            .map(<[Step]>::len)
+            .max()
+            .unwrap_or(0);
+        (0..=ranges).rev().map(|kept| self.element_below(path, kept)).collect()
+    }
+
+    /// `path` with each element of a slice named below the first `kept` of
+    /// the range steps before its subscript.
+    fn element_below(&mut self, path: &[Step], kept: usize) -> Result<Path, StateFailure> {
         let mut out = Vec::with_capacity(path.len());
         for step in path {
             let Step::Index(index) = *step else {
@@ -120,7 +139,7 @@ impl State<'_> {
                 continue;
             };
             let starts = out.iter().rev().take_while(|step| matches!(step, Step::Range { .. })).count();
-            let ranges = out.split_off(out.len() - starts);
+            let ranges = out.split_off(out.len() - starts.saturating_sub(kept));
             out.push(self.slot(&ranges, index)?);
         }
         Ok(out)
