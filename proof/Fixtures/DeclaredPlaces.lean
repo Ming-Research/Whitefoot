@@ -389,11 +389,13 @@ private def constructedNested := program (choiceDecl ++ purseDecl ++ "nocopy str
    "  let p = Purse(count: 9_u64, token: move k);", "  let s = Sack(purse: move p, choice: c);",
    "  let x = s.purse.token.number;", "  let y = s.choice.Taken.spare;"]
 
-/-- Whether the state at a point of `main` derives that a binding has a value. -/
+/-- Whether the state at a point of `main` derives that a binding has a value:
+that it is at least and at most the value, as the stand-in derivation refutes
+no disequality. -/
 private def derivesAt (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (pos : SPos) (x : String)
     (n : Int) : Bool :=
   ((Kernel.statesOf c srcDerives).lookup { fn := "main", pos }).any fun st =>
-    srcDerives st (.holds .localInvariant 0 (.rel (.cmp .eq (.name x) (.lit 64 false n))) none)
+    [Cmp.ge, .le].all fun op => srcDerives st (.holds .localInvariant 0 (.rel (.cmp op (.name x) (.lit 64 false n))) none)
 
 /-- The values among `ns` the state there derives a binding to have. -/
 private def derivedValues (text : String) (pos : SPos) (x : String) (ns : List Int) : List Int :=

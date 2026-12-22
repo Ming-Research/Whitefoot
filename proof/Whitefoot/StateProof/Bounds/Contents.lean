@@ -26,7 +26,7 @@ theorem content_node (v : SValuation) {st : State σ} (hw : st.WellFormed = true
 
 theorem kind_clause {st : State σ} (hw : st.WellFormed = true) {n : SNode σ} (hn : n ∈ st.nodes) :
     (match n.kind with
-      | .val (.row _ args) => args.all st.isVal
+      | .val (.row r args) => args.all st.isVal && st.truthOperands r args
       | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>

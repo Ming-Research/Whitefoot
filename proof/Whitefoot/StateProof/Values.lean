@@ -374,9 +374,9 @@ theorem row_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {
     ∃ u, CoversUnder σ (st.perform (.row name r args ty)) a' u ∧ ActOutput st (.row name r args ty) v u := by
   have htk' : a' = a ∧ NewNodesTaken σ st v (.row name r args ty) := htk
   obtain ⟨rfl, hn⟩ := htk'
-  have hf' : (st.fresh name && args.all st.readsVal) = true := hf
-  rw [Bool.and_eq_true] at hf'
-  obtain ⟨hfr, hargs⟩ := hf'
+  have hf' : (st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)) = true := hf
+  simp only [Bool.and_eq_true] at hf'
+  obtain ⟨⟨hfr, hargs⟩, _⟩ := hf'
   have hx := perform_wf hT hl hw hf
   have hspec : RowSpec st name r args ty (st.perform (.row name r args ty)) :=
     applyRow_spec st name r args ty (fresh_parts hfr).1 (fresh_ne_entry hfr)
@@ -1622,7 +1622,7 @@ theorem constant_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State 
   · rw [hB.kept.roots, hR.kept.roots] at hq
     rcases hS.roots q hq with h | h
     · obtain ⟨p', hp', hag⟩ := hc.2.2.2.1 q h
-      exact ⟨p', hp', rootAgreement_grow v hw hw' hsub hknown hnames hentryT h hag⟩
+      exact ⟨p', hp', rootAgreement_grow v hw hw' hsub hentryT (formal?_of_eq hknown hnames q.1) h hag⟩
     · subst h
       refine ⟨p, hplace, ?_⟩
       have hformalT : T.formal? (State.constRootName k) = none := by
