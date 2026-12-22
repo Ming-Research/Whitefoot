@@ -1,7 +1,6 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Extend.Join
-import Whitefoot.StateProof.Header
+import Whitefoot.StateProof.Header.Summaries
 
 /-!
 # What a loop leaves unwritten stays as it was (piece 8b, #1743)
@@ -30,33 +29,14 @@ namespace StateProof
 namespace Iterations
 
 open Growing
+open HeaderSummary (versionName versionName_inj versionStep)
 
 variable {σ : StateSetting}
 
 /-! ## The versions the header gives -/
 
-/-- The name of the header's version of a root. -/
-def versionName (h : HeaderInfo) (r : String) : String := h.name ++ " " ++ r
-
 /-- The places of a root the loop may write. -/
-def patterns (h : HeaderInfo) (r : String) : List SPath := (h.writes.filter (·.1 == r)).map (·.2)
-
-theorem versionName_inj {h : HeaderInfo} {r r' : String} (he : versionName h r = versionName h r') : r = r' := by
-  apply String.toList_injective
-  have h' := congrArg String.toList he
-  simp only [versionName, String.toList_append] at h'
-  exact List.append_cancel_left h'
-
-/-- The step of `headerBases` that gives a written root its version. -/
-def versionStep (entering : State σ) (h : HeaderInfo) (st : State σ) (r : String) : State σ :=
-  match st.rootVer r with
-  | some ev =>
-    match st.tyOf ev with
-    | some ty =>
-      (st.addNode (versionName h r) (.ver (.header ev (patterns h r) (entering.projectionOf r).isSome)) ty).setRoot r
-        (versionName h r)
-    | none => st
-  | none => st
+abbrev patterns (h : HeaderInfo) (r : String) : List SPath := (h.writes.filter (·.1 == r)).map (·.2)
 
 /-- `T` has the nodes of `st`, and the name `y` only if `st` has it. -/
 structure Grows (y : String) (st T : State σ) : Prop where
@@ -229,7 +209,7 @@ theorem versions_roots (entering : State σ) (h : HeaderInfo) : ∀ (l : List St
         exact List.mem_cons_self
       have hfresh' : ∀ x ∈ l, (versionStep entering h st r).has (versionName h x) = false := by
         intro x hx
-        have hne : versionName h r ≠ versionName h x := fun he => hnd.1 (by rw [versionName_inj he]; exact hx)
+        have hne : versionName h r ≠ versionName h x := fun he => hnd.1 (by rw [versionName_inj h he]; exact hx)
         rw [(Grows.version entering h st hne).has]
         exact hfresh x (List.mem_cons_of_mem _ hx)
       have hmem : ∀ x ∈ (versionStep entering h st r).roots,
@@ -928,6 +908,7 @@ end Iterations
 end StateProof
 
 open StateProof StateProof.Growing StateProof.Iterations
+open StateProof.HeaderSummary (versionName)
 
 /-- STATE-5's header versions agree with every arrival at the header. -/
 theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOverlayObserved) :
