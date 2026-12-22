@@ -518,33 +518,6 @@ section TypedWalk
 variable {tc : TypeCells Ty} {val : Valuation} {s u : Store} {rt : Root → Option Ty}
 
 omit [DecidableEq Ty] in
-/-- Only declared roots contribute to physical address types. -/
-private theorem route_eq (q : Place) (t : Ty) (ps : Path)
-    (same : ∀ p : Place, p.root = q.root → u.get? p = s.get? p) :
-    RowEdit.route tc u q t ps = RowEdit.route tc s q t ps := by
-  cases ps with
-  | nil => rfl
-  | cons i rest =>
-    simp only [RowEdit.route, same q rfl]
-    split
-    · rfl
-    · split
-      · split <;> try rfl
-        rename_i v _
-        cases h : partTy tc t v i with
-        | none => rfl
-        | some child =>
-          exact route_eq (q.below [i]) child rest (fun p hp => same p hp)
-      · cases rest with
-        | nil => rfl
-        | cons j tail =>
-          by_cases hi : (i == Layout.slots) = true
-          · simp only [hi, ite_true]
-            exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
-          · simp [hi]
-termination_by ps.length
-
-omit [DecidableEq Ty] in
 theorem declared_get (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     {q : Place} (typed : (rt q.root).isSome = true) : u.get? q = s.get? q := by
   simp only [Store.get?, same q.root typed]
@@ -557,7 +530,7 @@ theorem address_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r
   | none => rfl
   | some t =>
     simp only [Option.bind_some]
-    exact route_eq ⟨q.root, []⟩ t q.path (fun p hp => declared_get same (by simp [hp, h]))
+    exact RowEdit.route_eq ⟨q.root, []⟩ t q.path (fun p hp => declared_get same (by simp [hp, h]))
 
 omit [DecidableEq Ty] in
 theorem storage_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
@@ -1526,6 +1499,26 @@ theorem fresh_suffix {c : Ctx Ty} {val : Valuation} {entry s : Store}
         simp only [writtenSteps, holderOf, ite_eq_right ref]
         exact checked _ _ fresh
 
+/-- Compare a freshly resolved operand against the common target map
+at its event boundary. Here the execution supplies the preceding
+reference records directly, including bindings made in this node. -/
+theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel}
+    {G : TargetMap} {a : AState Ty} (cut : d.boundary pre s prior)
+    (good : Joins.Good (fun _ => True) a)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true)
+    (ready : FirstEvent.Ready d.context a p)
+    (roots : ∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s)
+      d.f.act (boundSoFar d.f.act prior) p = some sel) :
+    ∃ l ∈ resolve a p, RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
+  obtain ⟨_, path, _⟩ := cut.2.2
+  obtain ⟨l, member, loc⟩ := source_location (c := d.context) (entry := d.m.store)
+    (refs := boundSoFar d.f.act prior) good shared ready (fresh_suffix fresh)
+    (fun n _ => (roots n).symm)
+    (fun name _ _ held => prefix_newest path (d.cut_claims cut) d.f.act name held) fresh
+  exact ⟨l, member, loc.selection⟩
+
 /-- Before a fresh operand, the execution's reference records agree
 with the holder that the boundary witness selects. -/
 theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
@@ -1541,6 +1534,40 @@ theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
   rw [eq] at get
   obtain ⟨_, path, _⟩ := cut.2.2
   exact prefix_newest path (d.cut_claims cut) d.f.act name get
+
+/-- A captured lookup at any event boundary agrees with a reference
+held there. The name need not have a binding event in this node. -/
+theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {name : String} {sel : Sel}
+    (cut : d.boundary pre s prior)
+    (held : (s.root? (.binding d.f.act name)).bind Held.sel? = some sel) :
+    (d.captures pre).refs.lookup name = none ∨
+      (d.captures pre).refs.lookup name = some (some sel) := by
+  by_cases missing : (d.captures pre).refs.lookup name = none
+  · exact .inl missing
+  have occurs (xs : List (RefCapture Ty))
+      (found : (xs.map (fun b => (b.name, b.formed.map fun (_, z, _) => z))).lookup name ≠ none) :
+      name ∈ xs.map RefCapture.name := by
+    induction xs with
+    | nil => exact (found rfl).elim
+    | cons b xs ih =>
+      by_cases hn : name = b.name
+      · simp [hn]
+      · have miss : (name == b.name) = false :=
+          Bool.eq_false_iff.mpr (fun eq => hn (beq_iff_eq.mp eq))
+        simp only [List.map_cons, List.lookup, miss] at found
+        exact List.mem_cons_of_mem _ (ih found)
+  have written : name ∈ d.node.evs.flatMap Ev.boundRefs := by
+    have mem := occurs (d.captures pre).rev missing
+    have names := nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
+    have within : name ∈ pre.flatMap Ev.boundRefs := by
+      rw [← names]
+      simpa only [nodeCaptures, List.map_reverse, List.mem_reverse, RowRun.captures] using mem
+    obtain ⟨tail, eq⟩ := cut.1
+    rw [← eq, List.flatMap_append]
+    exact List.mem_append_left _ within
+  rw [← ((rowPrefixBindings C P Ty d).2 pre s prior cut).1 name written]
+  exact bound_lookup (d := d) cut held
 
 end Records
 

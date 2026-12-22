@@ -1040,12 +1040,12 @@ private theorem args_of {a : ActId} {c : Ctx Ty} {val : Valuation} {store : Stor
           | ref p =>
             simp only [argsMatch, Bool.and_eq_true] at hm
             refine ⟨⟨?_, argSelectors_keys post keys ha hm.1.2.2.2⟩, hm.2⟩
-            have hl := hm.1.1
+            have hl := hm.1.1.1.1.2
             cases ht : v.targets with
             | none => simp [ht] at hl
             | some qs =>
-              simp only [ht, Bool.and_eq_true, List.any_eq_true] at hl
-              obtain ⟨l, _, he⟩ := hl.2
+              simp only [ht, List.any_eq_true] at hl
+              obtain ⟨l, _, he⟩ := hl
               exact (selected_iff ht).mpr (location_of (post.path ha l.known) (argLoc_parts he).2)
         intro w hw
         rcases List.mem_cons.mp hw with rfl | hw
@@ -1125,7 +1125,7 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
           simp only [callArgsMatch, he, paramTys, hb, Option.map_some, Option.getD_some,
             List.length_map, Bool.and_eq_true] at hm
           apply entries hm.2
-          have hu := hm.1
+          have hu := hm.1.1
           split at hu
           · rename_i ty ts x v rest ht hf
             rw [hf, List.map_cons]
@@ -1960,6 +1960,16 @@ theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Fr
     (hv : t.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) :=
   (rowRefs h run (reached h).1 res).accessible hv ht
+
+/-- Each reference in the store a row leaves is in a binding, and its
+targets, range base and key sets are no newer than that binding. -/
+theorem supportAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {r : Root} {v : Held} {ts : List Place} (hv : t.root? r = some v) (ht : v.targets = some ts) :
+    ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a) := by
+  obtain ⟨a, x, eq, lim⟩ := rowRefs h run (reached h).1 res _ _ (ov_root?_mem hv) ts ht
+  exact ⟨a, x, eq, lim.roots⟩
 
 /-- A newly bound parameter cannot select a binding in the new frame, nor
 depend on a key set there. -/

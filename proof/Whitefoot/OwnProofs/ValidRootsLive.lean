@@ -18,8 +18,11 @@ def ValidRootsLiveAfterPrefix : Prop :=
     ∀ h ∈ st.holders, h.invalid = none → ∀ l ∈ h.targets, ∀ x, l.root = .binding x →
       b.isOwn x = true → x ∈ st.live
 
-theorem validRootsLive : ValidRootsLive := by
-  intro C P Ty code dec R fn j b a hc hf hb hs
+private theorem liveAtEndpoint {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)
+    (hb : R.prog[fn]? = some b) (hs : R.stateAt fn j = some a ∨ R.outAt fn j = some a) :
+    TrackedLive (fun x => b.isOwn x = true) a := by
   obtain ⟨extra, hp⟩ := final_pass hc hf hb
   simp only [Realized.stateAt, Realized.outAt, Realized.analysis, hb, Option.map_some,
     Option.bind_some] at hs
@@ -43,13 +46,19 @@ theorem validRootsLive : ValidRootsLive := by
 
 theorem validRootsLiveAfterPrefix : ValidRootsLiveAfterPrefix := by
   intro C P Ty code dec R fn j b node a pre post hc hf hb hn ha split
-  have start : TrackedLive (fun x => b.isOwn x = true) a :=
-    validRootsLive C P Ty R fn j b a hc hf hb (.inl ha)
+  have start := liveAtEndpoint (R := R) (j := j) hc hf hb (.inl ha)
   obtain ⟨_, hp⟩ := final_pass hc hf hb
   have hj := (List.getElem?_eq_some_iff.mp hn).1
   have formed := hp.formed.2 j hj
   rw [hn, Option.getD_some, split] at formed
   exact start.events (ctxAt R.tc (R.pr fn) b j) pre fun e he =>
     formedFor_own (formed e (List.mem_append_left post he)).1
+
+theorem validRootsLive : ValidRootsLive := by
+  intro C P Ty code dec R fn j b a hc hf hb hs
+  rcases hs with hi | ho | ⟨node, input, pre, hn, ha, ⟨post, split⟩, rfl⟩
+  · exact liveAtEndpoint (R := R) (j := j) hc hf hb (.inl hi)
+  · exact liveAtEndpoint (R := R) (j := j) hc hf hb (.inr ho)
+  · exact validRootsLiveAfterPrefix C P Ty R fn j b node input pre post hc hf hb hn ha split.symm
 
 end Kernel

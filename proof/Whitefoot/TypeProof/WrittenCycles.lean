@@ -1,4 +1,6 @@
 import Whitefoot.TypeProof.Instances
+import Whitefoot.Modules.Acyclic
+import Whitefoot.TypeProof.Names
 
 /-! # Written cycles in one module (L3, part 13a)
 
@@ -557,5 +559,8 @@ theorem writtenCyclesStayInModule_of_lookup :
   refine ⟨src.m, arc same, ?_⟩
   rw [same]
   exact walk_in res acyclic hu w hy hx same.symm
+
+theorem writtenCyclesStayInModule : WrittenCyclesStayInModule :=
+  writtenCyclesStayInModule_of_lookup lookupExtendsResolve Modules.acceptedGraphAcyclic
 
 end Kernel

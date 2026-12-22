@@ -181,6 +181,27 @@ private theorem outsideRoot {r : SRoot} {q : Place} (hq : q ∈ ovPlaces (rootSe
       cases he
     · exact absurd hq ov_mem_none
 
+/-- A place rooted at a named constant is selected from a reference
+parameter's entry or from that constant. -/
+private theorem constantRoot {r : SRoot} {q : Place} (hq : q ∈ ovPlaces (rootSel st act r))
+    {c : String} (ho : q.root = .constant c) : (∃ x, r = .refParam x) ∨ r = .constant c := by
+  cases r with
+  | refParam x => exact .inl ⟨x, rfl⟩
+  | binding x =>
+    have h : q = Place.binding act x := ov_mem_one.mp hq
+    simp [h, Place.binding] at ho
+  | constant x =>
+    have h : q = ⟨.constant x, []⟩ := ov_mem_one.mp hq
+    rw [h] at ho
+    cases ho
+    exact .inr rfl
+  | state x =>
+    simp only [rootSel] at hq
+    split at hq
+    · rw [ov_mem_one.mp hq] at ho
+      cases ho
+    · exact absurd hq ov_mem_none
+
 /-- With no referent step left, the root selection covers the access.
 Only an entry binding can supply a place in a different activation. -/
 private theorem outsideParam {p : RPlace Ty} {q a : Place}
@@ -229,6 +250,29 @@ theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty
   rw [ov_judge_same hj]
   obtain ⟨r, hr, hrq⟩ := prefixCovers hnd hq (e.path.place (Ty := Ty)).steps.length
   exact ⟨r, hr, ov_covers_trans hrq hqa⟩
+
+/-- A written place rooted at a named constant comes through a reference
+parameter: the row cover refuses a write whose location starts at the
+constant itself [CONST-2]. -/
+theorem constantSelected {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
+    (hu : underRow tc pr row true l = true) (hc : concretizesB tc val st act l a = true)
+    {c : String} (ho : a.root = .constant c) : ∃ x, l.known.root = .refParam x := by
+  obtain ⟨q, hq, hqa⟩ := knownCovers hc
+  unfold underRow at hu
+  obtain ⟨hd, hrow⟩ := Bool.and_eq_true_iff.mp hu
+  have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
+    intro s hs he
+    subst s
+    simp [RPlace.hasDeref] at hd
+    exact hd hs
+  rw [ov_selPlaces, ov_conc_fold] at hq
+  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd (rootSel st act l.known.root) q hq
+  have rroot : r.root = .constant c := (ov_covers_iff.mp (ov_covers_trans hrq hqa)).1.symm.trans ho
+  rcases constantRoot hr rroot with found | hx
+  · exact found
+  · have hroot : l.root = .constant c := by cases l <;> exact hx
+    rw [hroot] at hrow
+    simp at hrow
 
 omit [DecidableEq Ty] in
 /-- A row entry's path names no window part (`RowStep`), so an entry over the
@@ -288,15 +332,20 @@ theorem underRow_part {pr : Query Ty → Bool} {row : List RowEntry} {w : Bool} 
     · simpa [Loc.extend, Loc.known, RPlace.extend, RPlace.hasDeref] using nd
     · change (match p.root with
         | .refParam x => row.any (entryCovers tc pr x w (p.extend [.part t part]))
+        | .constant _ => !w
         | _ => true) = true at entry
       change (match p.root with
         | .refParam x => row.any (entryCovers tc pr x w p)
+        | .constant _ => !w
         | _ => true) = true
       cases root : p.root with
       | refParam x =>
         simp only [root] at entry ⊢
         obtain ⟨e, mem, cover⟩ := List.any_eq_true.mp entry
         exact List.any_eq_true.mpr ⟨e, mem, entryCovers_part cover⟩
+      | constant c =>
+        simp only [root] at entry ⊢
+        exact entry
       | _ => rfl
 
 /-- A place of a state's storage is selected from a reference parameter's

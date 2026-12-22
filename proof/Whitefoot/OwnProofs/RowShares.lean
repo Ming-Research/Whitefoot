@@ -1014,44 +1014,6 @@ theorem added_count {d : RowRun C P Ty} (v : RowAccess d) :
   rw [v.advance.one_access]
   rfl
 
-/-- A binding record of an access after `x` and before the end of a cut
-whose records extend `x`'s lies in what the cut adds after `x`. -/
-theorem binds_in_tail {d : RowRun C P Ty} (x y : RowAccess d) {row : Row P} {s : Store}
-    {prior tail : List RowEvent}
-    (cut : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior)
-    (rest : execRow d.st.reach row s prior = .ok d.store d.events d.ctl)
-    (htail : prior = (x.prior ++ x.added) ++ tail)
-    (later : (RowEvent.accesses x.prior).length < (RowEvent.accesses y.prior).length)
-    (within : (RowEvent.accesses y.prior).length < (RowEvent.accesses prior).length)
-    {r : Root} (binds : BindsRoot r y.added) : BindsRoot r tail := by
-  obtain ⟨ts, base, record⟩ := binds
-  obtain ⟨ext, e1⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
-  obtain ⟨ext2, e2⟩ := own_execRow_extends _ _ _ _ _ _ _ y.rest
-  have yCount := added_count y
-  obtain ⟨c', hc⟩ : ∃ c', prior = (y.prior ++ y.added) ++ c' := by
-    rcases List.append_eq_append_iff.mp (e1.symm.trans e2) with ⟨a', h1, _⟩ | ⟨c', h1, _⟩
-    · have total := accesses_length_append prior a'
-      rw [← h1] at total
-      have eq : (RowEvent.accesses prior).length = (RowEvent.accesses (y.prior ++ y.added)).length := by
-        omega
-      exact ⟨[], by rw [(RowPrefix.same_cut d.f.point cut (RowPrefix.step y.path y.advance) eq).2,
-        List.append_nil]⟩
-    · exact ⟨c', h1⟩
-  rw [htail, List.append_assoc y.prior] at hc
-  rcases List.append_eq_append_iff.mp hc with ⟨a', _, h2⟩ | ⟨c'', h1, h2⟩
-  · exact ⟨ts, base, by rw [h2]; simp [record]⟩
-  · have total := accesses_length_append y.prior c''
-    rw [← h1] at total
-    have xCount := added_count x
-    have eq : (RowEvent.accesses (x.prior ++ x.added)).length = (RowEvent.accesses y.prior).length := by
-      omega
-    have same := (RowPrefix.same_cut d.f.point (RowPrefix.step x.path x.advance) y.path eq).2
-    rw [same] at h1
-    have nil : c'' = [] := by simpa using h1
-    subst nil
-    have ht : tail = y.added ++ c' := by simpa using h2.symm
-    exact ⟨ts, base, by rw [ht]; simp [record]⟩
-
 end Positions
 
 /-! ## Selections under one root
@@ -2037,8 +1999,9 @@ theorem carried_of_unwritten {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e 
     (atEvent : x.atEvent pre e sa) (noWrites : refWrites e = [])
     {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
-  obtain ⟨pre', s', prior', ⟨⟨rest', whole'⟩, counted', row', cut', exec'⟩, member', valid, tail, htail,
-    unbound⟩ := survives
+  obtain ⟨pre', s', prior', boundary', member', valid, tail, htail, unbound⟩ := survives
+  have parts := boundary'
+  obtain ⟨⟨rest', whole'⟩, counted', _⟩ := parts
   have xCount : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses prior').length := by
     have total := accesses_length_append (x.prior ++ x.added) tail
     rw [← htail] at total
@@ -2084,7 +2047,7 @@ theorem carried_of_unwritten {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e 
       have startLe : (d.captures (pre ++ [e])).accesses ≤ (d.captures (pre ++ e :: midL)).accesses := by
         have := accesses_le d.toRowRun (pre ++ [e]) midL
         simpa using this
-      exact unbound (binds_in_tail x y cut' exec' htail (by omega) (by omega) ⟨ts, base, record⟩)
+      exact unbound (RowAccess.later_binds_to x y boundary' (by omega) (by omega) htail ⟨ts, base, record⟩)
     · cases ev with
       | atomicBegin z q g =>
         have only := d.toRowRun.atomic_only (x := z) (p := q) (g := g) (by rw [evEvents]; simp)

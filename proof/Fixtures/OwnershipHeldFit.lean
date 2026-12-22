@@ -76,12 +76,19 @@ private def atSecondBegin (L : Lowered) :
       entriesTyped cells s (frameTypes L st.frames s) c.body f.act,
     rowFindings cells L [] m st f, finalFit L L.pr 1 0 "w" q)
 
--- At length zero the second begin, which the realization refuses, declares
--- the state a window, and the slot of the parameter's target is no longer
--- counted filled.
+/- In the window of length zero the boundary walk reports `w`, whose slot
+selection lies outside the window, as `finalFit` does, and the parameter's
+entry target, the field at slot zero's offsets of the record at the row's
+start, which the begin's window view of length zero leaves outside its window:
+`EntryOccupancyKept` and the entry clause of `RowBoundarySelected` both report
+it. The realization check excludes this begin, so the step meets no
+statement's premises. -/
 #eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
-  [some (some "Slots<u64>", true, true, [("EntryOccupancyKept", "function 1 node 0: boundary 1")],
-     some (false, true, false)),
+  [some (some "Slots<u64>", true, true,
+    [("EntryOccupancyKept", "function 1 node 0: boundary 1"),
+      ("RowBoundarySelected", "function 1 node 0: entry target { root := Kernel.Root.state ([], 0), path := [3, 0] }"),
+      ("RowBoundarySelected", "function 1 node 0: w")],
+    some (false, true, false)),
    some (some "Slots<u64>", true, true, [], some (false, true, true)),
    some (some "WindowRecord", true, true, [], some (false, true, true))]
 -- The window still loses its fit without exemptions (`finalFit` above). The
@@ -252,6 +259,7 @@ private def readAtBoundary : Option (List Bool) := do
 -- refuses at that initialization and nowhere else (`srcTyped`). The run's
 -- own checks refuse it too: its creation type and guard state at the begin
 -- and its open state at the end. A closed binding's type does not hide it.
+-- The walk over every boundary reports `v` at the begin's boundary as well.
 #eval expectEq "closed binding at a later begin, with or without a type change"
   ([false, true].map fun ring =>
     let l := stateReopen ring
@@ -260,7 +268,7 @@ private def readAtBoundary : Option (List Bool) := do
   [(true, [], some 0, [], some (some "u64", true, some "u64", true), []),
    (false, ["function 0 node 6: creation type", "function 0 node 6: guard state",
       "function 0 node 7: open state"], some 0, [], some (some "u64", false, some "Ring<Shared>", true),
-     [("RowLastBinding", "function 0 node 6: v")])]
+     [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")])]
 
 #guard missesOnly (stateReopen true) ["callsTyped"] && untypedEvents (stateReopen true) == [(0, 5, 0)]
 
@@ -995,12 +1003,15 @@ def opWrittenAs (value : Option Owned) : Lowered :=
   (List.replicate 3 (true, true, some 0))
 
 -- The refused programs still run. In the emptied record `RowFormedPlacesPresent`
--- fails at `y` (`o.0` does not exist at the binding), which `y`'s second
--- write ends; in the state's, the open state is exempted at an intermediate
--- cut (`selectionHoles`), so `v^.0`'s number is no finding there.
+-- fails at `y` (`o.0` does not exist at the binding), and so does
+-- `RowLastBinding` at the boundary after the binding, where `y` is valid and
+-- selects no place; `o`'s second write then ends `y`. In the state's, the
+-- open state is exempted at an intermediate cut (`selectionHoles`), so
+-- `v^.0`'s number is no finding there.
 #eval expectEq "a place written again under a binding: validity and findings"
   [rewrittenAt fieldRewritten 1 "y", rewrittenAt stateRewrittenUnderBinding 2 "y"]
-  [some (false, [("RowFormedPlacesPresent", "function 0 node 1: y")]), some (true, [])]
+  [some (false, [("RowFormedPlacesPresent", "function 0 node 1: y"), ("RowLastBinding", "function 0 node 1: y")]),
+    some (true, [])]
 
 -- The boundary clauses on the refused runs: the emptied record is a live
 -- binding of no `Outer` shape, and the number an open state of no `Outer`

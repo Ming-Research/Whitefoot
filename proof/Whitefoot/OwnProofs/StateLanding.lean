@@ -2173,7 +2173,7 @@ theorem call_args_origin (d : RowRun C P Ty) (tin : TrackedIn d) {entry : P}
       · simp [callArgsMatch, hl] at cm
     case update q f eargs ws =>
       simp only [callArgsMatch, hl, Bool.and_eq_true] at cm
-      obtain ⟨cmu, ent⟩ := cm
+      obtain ⟨⟨cmu, _⟩, ent⟩ := cm
       have refs := last_refs d tin split rfl (update_clean d split')
         (fun p mem => d.refArg_noDeref split' (.inr ⟨q, f, eargs, ws, rfl, mem⟩))
         (fun p mem => List.mem_cons_of_mem _ (List.mem_append_right ws (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)))

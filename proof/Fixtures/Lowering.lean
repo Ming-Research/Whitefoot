@@ -118,6 +118,7 @@ def rows : List TRow := [
   { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
   { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
   { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous },
+  { name := "Range<Box<u64>>", elem := some "Box<u64>", rangeKind := some .contiguous },
   { name := "Paged<u64>", elem := some "u64", window := true, rangeKind := some .run, pageSize := 4 },
   { name := "PagedPair", fields := ["Paged<u64>", "Paged<u64>"] },
   { name := "Run<u64>", elem := some "u64", rangeKind := some .run },
@@ -138,6 +139,7 @@ def rows : List TRow := [
   { name := "Keeper", dropStatus := .unavailable, fields := ["Ticket", "Box<u64>"] },
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
+  { name := "Shelf", fields := ["Slots<u64>"] },
   { name := "Slots<Ticket>", dropStatus := .unavailable, elem := some "Ticket", window := true,
     rangeKind := some .contiguous },
   { name := "Chunk", dropStatus := .unavailable, fields := ["Slots<u8>", "Slots<Ticket>"] },
@@ -919,6 +921,18 @@ def bindingSlotOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame 
   let judged := !outsideAct f.act q || entered.any fun t => t.covers q && t != q
   !judged || slotFilled cells s rt q
 
+/-- Whether a selection at an event boundary has its selected slots counted
+wherever the binding requires it, and every place of `rowEntryTargets`
+strictly inside a selected place outside the activation counted too, and the
+key sets the reference depends on live (`RowBoundarySelected`). -/
+def boundarySlotsOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame Pt)
+    (s : Store) (rt : Root → Option T) (w : RowSelection T) : Bool :=
+  let entered := rowEntryTargets entry b f.act f.point.2
+  (w.targets.all fun q =>
+    bindingSlotOk cells entry b f s rt q &&
+      (!outsideAct f.act q || entered.all fun t => !(q.covers t && t != q) || slotFilled cells s rt t)) &&
+    selectorRootsLive s w.held
+
 /-- The reference a record `refBind` with targets `ts` and support `support`
 writes, which is the only one with that `Held.targets` and `Held.support`;
 none where no reference has them. -/
@@ -1063,8 +1077,9 @@ frame `f` of strand `st` runs at machine `m`: the boundary clauses of part 4c
 (`boundaryFindings`), those of part 4 on what the row
 leaves (`rowEstablishedFindings`) and on a self-tail call's arguments
 (`tailSelectionsHold`), and those on its accesses, each read
-from `execRow` of the row's prefixes (`rowAccesses`), each reference variable
-valid after its node
+from `execRow` of the row's prefixes (`rowAccesses`), for each reference
+variable valid at an event boundary of the row, its end included, over the
+accesses before that boundary (`RowAccess.SurvivesTo`),
 judged by the definitions the statements read (`selectedIn` and the
 physical type checks for `RowSelected`, `selectionHoles`, and `keepsAccess` for `RowAccess.Keeps`
 with the roots' types in the store the access is made in, unless
@@ -1076,13 +1091,23 @@ selects what the access whose records hold its last binding leaves, and
 `RowBindingOccupied` where a selection one of them has there holds a slot,
 of a storage in the activation or strictly under a reached entry target
 or the open state, that the descriptor does not count filled (`slotFilled`);
-and, at each access after that, or from the row's start where the row does
+at each access after that, or from the row's start where the row does
 not bind it, for a selection one of its locations has before the access,
 `RowInvalidationSound` where the access does not keep it and
 `RowSelectionKept` where it does and the selection is not had after the
-access, all over the type table `cells`. The step's realization and its
-frame's agreement on entry, which the statements take, are the caller's to
-check. -/
+access; and `RowBoundarySelected` where, at the boundary, none of its
+locations has a selection whose slots that clause counts filled, and whose
+reached entry targets and open state strictly inside a place outside the
+activation are too (`boundarySlotsOk`), and, once for the boundary, for each
+place of `rowEntryTargets` outside the activation that is a filled slot in the
+store the row starts from and not in the boundary's, all over the type table
+`cells`.
+An interior boundary is read in the store and records `execRow` leaves
+before the access after it, against the analysis state after the events
+before it. The findings at the row's end come first, as for the output's
+holders; those of earlier boundaries follow, once each. The step's
+realization and its frame's agreement on entry, which the statements take,
+are the caller's to check. -/
 def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
     (f : Frame Pt) (keeps : Option KeepsTest := none) : List Finding :=
   let (fn, j) := f.point
@@ -1094,51 +1119,75 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     | some input, some out, .ok store evs ctl =>
       let val := valOf vals f.act
       let rootTy := stackRootTy L.prog (fun p => some p) st.frames
-      let holes := selectionHoles m.store b f.act j (b.nodes.getD j {}) ctl
+      let node := b.nodes.getD j {}
+      let holes := selectionHoles m.store b f.act j node ctl
       let kept : KeepsTest := keeps.getD fun before x a w =>
         keepsAccess cells val before (rootTy before) f.act st.id (m.originOf st.id) x a w
-      let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
+      let row := L.rowAt (fn, j) f.act
+      let steps := rowAccesses st.reach f.point row m.store (RowEvent.accesses evs).length
       let here := s!"function {fn} node {j}"
-      boundaryFindings cells L m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
-      rowEstablishedFindings cells L st f b input out store evs ctl ++
-        (if tailSelectionsHold cells L val m st f b input store ctl then [] else [("RowTailSelections", here)]) ++
-        out.holders.flatMap fun h =>
-        if h.invalid.isSome then [] else
+      let selected := fun (h : Holder T) (s : Store) (es : List RowEvent) (w : RowSelection T) =>
+        selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act (holes h.name) h w &&
+          w.held.qualified cells s (rootTy s) b h.name && w.loc.knownTyped cells val s (rootTy s) f.act
+      let selections := fun (h : Holder T) (s : Store) (es : List RowEvent) =>
+        match s.root? (Root.binding f.act h.name) with
+        | some held =>
+          match held.targets with
+          | some ts => (h.targets.map fun l => (⟨held, ts, l⟩ : RowSelection T)).filter (selected h s es)
+          | none => []
+        | none => []
+      let accessFindings := fun (h : Holder T) (count : Nat) =>
         let root := Root.binding f.act h.name
         let binds := fun (es : List RowEvent) => es.any fun
           | .refBind r _ _ => r == root
           | .access .. => false
-        let selected := fun (s : Store) (es : List RowEvent) (w : RowSelection T) =>
-          selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act (holes h.name) h w &&
-            w.held.qualified cells s (rootTy s) b h.name && w.loc.knownTyped cells val s (rootTy s) f.act
-        let selections := fun (s : Store) (es : List RowEvent) =>
-          match s.root? root with
-          | some held =>
-            match held.targets with
-            | some ts => (h.targets.map fun l => (⟨held, ts, l⟩ : RowSelection T)).filter (selected s es)
-            | none => []
-          | none => []
-        let last := (List.range steps.length).foldl (fun acc i =>
-          match steps[i]? with
+        let upto := steps.take count
+        let last := (List.range upto.length).foldl (fun acc i =>
+          match upto[i]? with
           | some x => if binds x.added then some i else acc
           | none => acc) none
         let start : List Finding × List RowStepAt :=
           match last with
           | some i =>
-            match steps[i]? with
+            match upto[i]? with
             | some x =>
-              let ws := selections x.after (x.prior ++ x.added)
+              let ws := selections h x.after (x.prior ++ x.added)
               ((if ws.isEmpty then [("RowLastBinding", s!"{here}: {h.name}")] else []) ++
                 (if ws.any (fun w => !w.targets.all (bindingSlotOk cells m.store b f x.after (rootTy x.after)))
-                  then [("RowBindingOccupied", s!"{here}: {h.name}")] else []), steps.drop (i + 1))
+                  then [("RowBindingOccupied", s!"{here}: {h.name}")] else []), upto.drop (i + 1))
             | none => ([], [])
-          | none => ([], steps)
+          | none => ([], upto)
         start.1 ++ start.2.flatMap fun x =>
-          let ws := selections x.before x.prior
+          let ws := selections h x.before x.prior
           (if ws.any (fun w => !kept x.before h.name x.access w) then
             [("RowInvalidationSound", s!"{here}: {h.name}")] else []) ++
-          (if ws.any (fun w => kept x.before h.name x.access w && !selected x.after (x.prior ++ x.added) w) then
+          (if ws.any (fun w => kept x.before h.name x.access w && !selected h x.after (x.prior ++ x.added) w) then
             [("RowSelectionKept", s!"{here}: {h.name}")] else [])
+      let selectionFindings := fun (h : Holder T) (s : Store) (es : List RowEvent) =>
+        if (selections h s es).any (boundarySlotsOk cells m.store b f s (rootTy s)) then []
+        else [("RowBoundarySelected", s!"{here}: {h.name}")]
+      let windowFindings := fun (s : Store) =>
+        ((rowEntryTargets m.store b f.act j).filter fun t =>
+          outsideAct f.act t && slotFilled cells m.store (rootTy m.store) t &&
+            !slotFilled cells s (rootTy s) t).map fun t =>
+          ("RowBoundarySelected", s!"{here}: entry target {reprStr t}")
+      let c := ctxAt cells (L.pr fn) b j
+      let interior : List (AState T × Store × List RowEvent × Nat) :=
+        (List.range node.evs.length).filterMap fun i =>
+          let pre := node.evs.take i
+          let k := (nodeAccesses c input pre).length
+          match execRow st.reach (Row.beforeAccess f.point k row) m.store [] with
+          | .ok s es _ => some (pre.foldl (fun a e => (evStep c a e).1) input, s, es, k)
+          | .stuck _ => none
+      let valid := fun (a : AState T) => a.holders.filter (·.invalid.isNone)
+      let final := (valid out).flatMap fun h => accessFindings h steps.length
+      let atEnd := windowFindings store ++ (valid out).flatMap fun h => selectionFindings h store evs
+      let inside := interior.flatMap fun (a, s, es, k) =>
+        windowFindings s ++ (valid a).flatMap fun h => accessFindings h k ++ selectionFindings h s es
+      boundaryFindings cells L m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
+      rowEstablishedFindings cells L st f b input out store evs ctl ++
+        (if tailSelectionsHold cells L val m st f b input store ctl then [] else [("RowTailSelections", here)]) ++
+        final ++ ((atEnd ++ inside).filter fun x => !final.contains x).eraseDups
     | _, _, _ => []
 
 /-- The valid reference variables of analysis state `a` of body `b`, of
@@ -1152,16 +1201,24 @@ def stateRootFaults (fn : Nat) (b : Body T) (a : AState T) : List String :=
       | .binding x => if b.isOwn x && !a.live.contains x then some s!"function {fn}: {h.name} at {x}" else none
       | _ => none
 
-/-- `stateRootFaults` over the states of each function's pass, on entry to
-each node and after it, over the type table `cells`. A static check of the
-program, made once. -/
+/-- The pass gives both endpoints. Walk the proper nonempty prefixes
+from each input once to include the states between events. -/
 def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
   (List.range L.prog.length).flatMap fun fn =>
     match L.prog[fn]? with
     | none => []
     | some b =>
       let pass := (analyzeBody cells (L.pr fn) b).pass
-      ((pass.ins ++ pass.outs).filterMap id).flatMap (stateRootFaults fn b)
+      let check := stateRootFaults fn b
+      let endpoints := ((pass.ins ++ pass.outs).filterMap id).flatMap check
+      endpoints ++ (List.range b.nodes.length).flatMap fun j =>
+        match b.nodes[j]?, (pass.ins[j]?).bind id with
+        | some node, some input =>
+          let c := ctxAt cells (L.pr fn) b j
+          (node.evs.dropLast.foldl (fun (acc : AState T × List String) e =>
+            let next := (evStep c acc.1 e).1
+            (next, acc.2 ++ check next)) (input, [])).2
+        | _, _ => []
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (report the first failing clause among its actions, what it writes, what it leaves and
@@ -1651,12 +1708,14 @@ def Report.stuck (L : Lowered) (r : Report) : Bool :=
 def Report.of (r : Report) (kind : String) : List String :=
   (r.findings.filter (·.1 == kind)).map (·.2)
 
-/-- The findings of the statements on a row's accesses, those of
-`rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
+/-- The findings of the statements on a row's accesses and at its event
+boundaries, those of `rowFindings` but part 4's on what the row leaves
+(`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
     ["BoundaryShaped", "BoundarySelected", "EntryInnerFilled", "EntryOccupancyKept", "RowLastBinding",
-      "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept"].contains k
+      "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
+      "RowBoundarySelected"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status

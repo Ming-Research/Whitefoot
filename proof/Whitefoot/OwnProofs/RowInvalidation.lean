@@ -49,26 +49,60 @@ theorem record_access (d : RowRun C P Ty) {ev : RowEvent} (mem : ev ∈ d.events
   · exact ih ev old
   · exact ⟨⟨row, s, prior, a, added, next, t, path, step, rest⟩, here⟩
 
+/-- At a node whose only event is an atomic begin, an event boundary after
+an access of the row is the node's end, holding every access of the row. -/
+theorem begin_boundary {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {n : String} {q : RPlace Ty}
+    {g : List (RPlace Ty)} (only : d.node.evs = [.atomicBegin n q g]) {pre : List (Ev Ty)} {s : Store}
+    {prior tail : List RowEvent} (cut : d.toRowRun.boundary pre s prior)
+    (htail : prior = (x.prior ++ x.added) ++ tail) :
+    pre = d.node.evs ∧ (RowEvent.accesses prior).length = (RowEvent.accesses d.events).length := by
+  obtain ⟨⟨rest, whole⟩, counted, _⟩ := cut
+  have xCount : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses prior).length := by
+    have total := accesses_length_append (x.prior ++ x.added) tail
+    rw [← htail] at total
+    have := added_count x
+    omega
+  have hpre : pre = d.node.evs := by
+    rw [only] at whole ⊢
+    cases pre with
+    | nil =>
+      simp only [nodeAccesses, nodeAccessesFrom, List.length_nil] at counted
+      omega
+    | cons a as =>
+      have len := congrArg List.length whole
+      simp only [List.length_append, List.length_cons, List.length_nil] at len
+      have h1 : as = [] := List.eq_nil_of_length_eq_zero (by omega)
+      have h2 : rest = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst h1
+      subst h2
+      simpa using whole
+  refine ⟨hpre, ?_⟩
+  rw [hpre] at counted
+  exact counted.trans d.finalBoundary.2.1.symm
+
 /-- The binder of an atomic begin is no reference that survives the begin's
 binder write unbound by it: the begin records the binder's binding at its
 last access [SHARE-2]. -/
 theorem begin_binder_named {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {n : String} {q : RPlace Ty} {g : List (RPlace Ty)}
-    (only : d.node.evs = [.atomicBegin n q g]) (survives : x.Survives h)
+    (only : d.node.evs = [.atomicBegin n q g]) (survives : x.SurvivesTo h)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) : n ≠ h.name := by
   intro eq
-  obtain ⟨_, _, tail, htail, unbound⟩ := survives
+  obtain ⟨_, _, _, cut, _, _, tail, htail, unbound⟩ := survives
+  have full := (begin_boundary only cut htail).2
   have mem : n ∈ d.node.evs.flatMap refWrites := by rw [only]; simp [refWrites, Ev.boundRefs]
   obtain ⟨ts, base, record⟩ := d.toRowRun.binds_of_refWrites mem
   obtain ⟨v, inV⟩ := record_access d.toRowRun record
   have last := v.atomic_last v.matched only inV
-  have total : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses d.events).length := by
-    rw [htail, accesses_length_append, added_count x]
+  have xCount : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses d.events).length := by
+    have total := accesses_length_append (x.prior ++ x.added) tail
+    rw [← htail] at total
+    have := added_count x
     omega
   rcases Nat.lt_or_ge (RowEvent.accesses x.prior).length (RowEvent.accesses v.prior).length with lt | ge
   · apply unbound
     rw [← eq]
-    exact RowAccess.later_binds x v lt htail ⟨ts, base, inV⟩
+    exact RowAccess.later_binds_to x v cut lt (by omega) htail ⟨ts, base, inV⟩
   · have same : (RowEvent.accesses x.prior).length = (RowEvent.accesses v.prior).length := by omega
     apply free
     rw [← eq]
@@ -194,20 +228,17 @@ judgment's comparison, and the selection's own words are kept by an end
 take's entry comparison (`RowPop.keeps_selected`) or the walk of its known
 path (`RowEditAccess.Case.keeps_selected`). -/
 theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    {w : RowSelection Ty} (survives : x.Survives h) (selected : RowSelected d.toRowRun h x.before x.prior w)
+    {w : RowSelection Ty} (survives : x.SurvivesTo h) (selected : RowSelected d.toRowRun h x.before x.prior w)
     (read : x.access.kind ≠ .read) {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (atEvent : x.atEvent pre e sa) (facts : x.factsAt sa) (nonread : sa.kind ≠ .read)
     (writes : refWrites e = []) :
     x.KeepsPath h w := by
   have known := RowEdit.selected_known selected
-  have hd := RowEdit.selected_resolved (d := d.toRowRun) survives.1 selected
+  have hd : .deref ∉ w.loc.known.steps := by
+    obtain ⟨_, _, _, cut, hm, _⟩ := survives
+    exact (RowEdit.witness_resolved (d := d.toRowRun) cut.1 hm selected.member).1
   obtain ⟨G, entry⟩ := d.shares
-  have out : d.output = (d.captures d.node.evs).input :=
-    ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
-  have toEnd : x.SurvivesTo h :=
-    ⟨d.node.evs, d.store, d.events, d.finalBoundary, by rw [← out]; exact survives.1, survives.2.1,
-      survives.2.2⟩
-  have hc := carried_of_unwritten atEvent writes toEnd
+  have hc := carried_of_unwritten atEvent writes survives
   obtain ⟨post, left, right, events, inside, count⟩ := id atEvent
   obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 pre ⟨e :: post, events.symm⟩
   have atBoundary := boundaries_of (begin_obligations d G) entry pre s prior boundary
@@ -246,13 +277,15 @@ atomic begin's binder, and not the reference's own. A location rooted at a
 statement's state is at a statement binder, which no event binds, and at a
 begin no surviving reference selects state (`atomicSources`). -/
 theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    {w : RowSelection Ty} (survives : x.Survives h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
+    {w : RowSelection Ty} (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (selected : RowSelected d.toRowRun h x.before x.prior w) (read : x.access.kind ≠ .read)
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (atEvent : x.atEvent pre e sa) (facts : x.factsAt sa)
     (nonread : sa.kind ≠ .read) (writes : refWrites e ≠ []) :
     x.KeepsPath h w := by
   have known := RowEdit.selected_known selected
-  have hd := RowEdit.selected_resolved (d := d.toRowRun) survives.1 selected
+  obtain ⟨pre', s', prior', cut, member', valid, tail, htail, _⟩ := id survives
+  have hd : .deref ∉ w.loc.known.steps :=
+    (RowEdit.witness_resolved (d := d.toRowRun) cut.1 member' selected.member).1
   have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
   obtain ⟨post, left, right, events, inside, count⟩ := id atEvent
   have evFacts := RowEditEvents.ev_facts d events
@@ -266,17 +299,21 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
     have named := begin_binder_named only survives free
     have memberIn : h ∈ d.input.holders := by
-      have mem := survives.1
+      have out : d.output = (d.captures d.node.evs).input :=
+        ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
+      have mem : h ∈ d.output.holders := by
+        rw [out, ← (begin_boundary only cut htail).1]
+        exact member'
       rw [d.output_after, only] at mem
       exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
-        (by simpa [refWrites, Ev.boundRefs] using named.symm) survives.2.1 mem
+        (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
     obtain ⟨place, roots⟩ := begin_write d only x read
     have binders := binder_mem (d := d.toRowRun) only
     obtain ⟨t, hdecl⟩ := RowEditEvents.atomic_ref d.toRowRun binders
     have outside : ∀ z, (z ∈ w.targets ∨ w.held.base = some z) → ∀ o, z.root ≠ .state o := by
       intro z hz o
       exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) memberIn
-        survives.2.1 ((roots _).symm.trans known.1) (by rw [known.2.1]; exact hz) o
+        valid ((roots _).symm.trans known.1) (by rw [known.2.1]; exact hz) o
     obtain ⟨z0, hz0⟩ : ∃ z, z ∈ w.targets ∨ w.held.base = some z := by
       have places := known.2.1
       cases hh : w.held with
@@ -319,13 +356,10 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
       apply free
       rw [← eq]
       exact ⟨ts, base, by rw [(RowAccess.same_records x v ord).2]; exact record⟩
-    have out : d.output = (d.captures d.node.evs).input :=
-      ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
     have em : e ∈ d.node.evs := by rw [events]; simp
     have states : ∀ z, w.loc.root = .state z → y0 ≠ z := by
       intro z hr eq
-      have memberOut : h ∈ (d.captures d.node.evs).input.holders := by rw [← out]; exact survives.1
-      have atomic := RowBinding.state_root_at (d := d) (List.prefix_refl _) memberOut known.2.2.1 z
+      have atomic := RowBinding.state_root_at (d := d) cut.1 member' known.2.2.1 z
         (by rw [← RowEditAccess.loc_root_known w.loc]; exact hr)
       exact RowBinding.binder_not_atomic (d := d) em member (by rw [eq]; exact atomic)
     exact keeps_binding_write known hd wf place untyped named (entries_of hdecl) states

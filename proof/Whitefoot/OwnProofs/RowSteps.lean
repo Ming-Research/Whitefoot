@@ -836,7 +836,10 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
       exact selected_on_entry d h (entry C P Ty d h hm hv noneHere) hv
     · intro row s acc a added next t pre move run ih tail he noLater
       let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
-      have survives : x.Survives h := ⟨hm, hv, tail, he, noLater⟩
+      have survives : x.SurvivesTo h := by
+        refine ⟨d.node.evs, d.store, d.events, d.finalBoundary, ?_, hv, tail, he, noLater⟩
+        rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
+        exact hm
       have matched := x.matched
       by_cases binds : BindsRoot root added
       · exact bound C P Ty d x h matched survives binds

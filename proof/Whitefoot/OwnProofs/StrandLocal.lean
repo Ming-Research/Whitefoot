@@ -752,14 +752,6 @@ theorem waitsHeld_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
   simp only [noPreparedRefs_congr h nd nd' hg, writeEntryPlaces_congr h hg,
     writeEntryPlaces_congr h ha, waitingRefs_congr h hg]
 
-theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β}
-    (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.findSome?_cons, h x (List.mem_cons_self ..),
-      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-
 theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} (frames : List (Frame P))
     (hf : ∀ g ∈ frames, ∀ n, Z (.binding g.act n)) :

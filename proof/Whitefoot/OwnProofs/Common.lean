@@ -33,6 +33,31 @@ theorem mem_sibling_walk {α : Type} {a : α} {xs ys : List α} {i : Nat} :
   rw [h]
   grind
 
+/-- Searches of a list by functions equal on its members agree. -/
+theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β}
+    (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.findSome?_cons, h x (List.mem_cons_self ..),
+      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+/-- A reference parameter's root selects what its entry binding holds. -/
+theorem rootSel_ref_held {st : Store} {act : ActId} {x : String} {z : Sel}
+    (h : rootSel st act (.refParam x) = some z) :
+    ∃ held, st.root? (.binding act (entryName x)) = some held ∧ held.sel? = some z := by
+  simp only [rootSel] at h
+  split at h
+  · rename_i p heq
+    simp only [Option.some.injEq] at h
+    subst h
+    exact ⟨_, heq, rfl⟩
+  · rename_i b es heq
+    simp only [Option.some.injEq] at h
+    subst h
+    exact ⟨_, heq, rfl⟩
+  · cases h
+
 section
 variable {C P : Type}
 
@@ -663,6 +688,27 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
       simp only [Option.bind_some, id, Option.some.injEq] at ha
       rw [ha]
 
+/-- A copied or consumed update fixes its single destination and checks
+the newly selected tags in the same store. -/
+theorem callArgsMatch_update {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation}
+    {store : Store} {act : ActId} {a : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent}
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    {p : RPlace Ty} {fa : Nat} {as : List (Arg Ty)} {ws : List (RPlace Ty)}
+    (he : evs.getLast? = some (.update p fa as ws))
+    (h : callArgsMatch c prog val store act a evs rows (.call entry args dests resume) = true) :
+    variantsProved (fun q => q.holds c.tc val store act) p = true ∧
+      ∃ d, dests = [d] ∧ resolvePlace c.tc c.body val store act p = some (.one d) := by
+  simp only [callArgsMatch, he, Bool.and_eq_true] at h
+  refine ⟨h.1.2, ?_⟩
+  have front := h.1.1
+  split at front
+  · have hm := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp front).1).2
+    unfold updateMatches at hm
+    split at hm
+    · exact ⟨_, beq_iff_eq.mp (Bool.and_eq_true_iff.mp hm).1, by assumption⟩
+    · contradiction
+  · contradiction
+
 /-- The facts about what a step leaves that the row proofs use. -/
 structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (st : Store)
     (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
@@ -758,6 +804,29 @@ theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store
           rcases List.mem_cons.mp hm with he | he
           · cases he; exact .inr here
           · exact ih rest he
+
+theorem captureEvent_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (e : Ev Ty) :
+    (captureEvent c val act before s e).rev.map RefCapture.name =
+      e.boundRefs.reverse ++ s.rev.map RefCapture.name := by
+  simp [captureEvent, List.map_reverse, List.map_map, Function.comp_def]
+
+theorem captureFold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (evs : List (Ev Ty)) :
+    ((evs.foldl (captureEvent c val act before) s).rev.map RefCapture.name).reverse =
+      (s.rev.map RefCapture.name).reverse ++ evs.flatMap Ev.boundRefs := by
+  induction evs generalizing s with
+  | nil => simp
+  | cons e evs ih =>
+    rw [List.foldl_cons, ih, captureEvent_names]
+    simp [List.reverse_append, List.append_assoc]
+
+/-- A node's captures are named by its events' bound references, in order. -/
+theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (a : AState Ty) (evs : List (Ev Ty)) :
+    (nodeCaptures c val act before a evs).map RefCapture.name = evs.flatMap Ev.boundRefs := by
+  simpa [nodeCaptures, capturesThrough, List.map_reverse] using
+    captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
 
 /-- The conjunct of `RealizesProgram` that carries the captured symbols the
 frames' valid references name across a step (`CapturesKept`). -/

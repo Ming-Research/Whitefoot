@@ -1204,7 +1204,7 @@ private theorem waiting_hole {frames : List (Frame P)} {holes : List Place} {p :
       subst act
       obtain ⟨_, _, _, _, _, _, _, hg⟩ := hs.1
       exact hole_empty hg hp hx
-    · exact ih hs.2.2 (List.mem_append_left _ hp) hm
+    · exact ih hs.2.2.2 (List.mem_append_left _ hp) hm
 
 private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}

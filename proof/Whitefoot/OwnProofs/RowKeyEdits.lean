@@ -71,6 +71,24 @@ theorem selects_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain n
         (fun i hi => same i (List.mem_append.mpr (.inr hi)))]
       exact run
 
+/-- `selects_plain` for a selection at an event boundary. -/
+theorem selected_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain n l) (vals : KeyVals val v)
+    {G : TargetMap} (q : Place) {x : Sel} (h : RowComparison.Selected tc val s act G l x) :
+    RowComparison.Selected tc v s act (G.atKey q) l x := by
+  have same : ∀ i ∈ l.syms, v i = val i := fun i hi => vals i (plain.1 i hi)
+  refine ⟨h.resolved, ?_, ?_⟩
+  · rw [locHolds_congr (v := v) (w := val) l _ _ (fun i hi => same i (Loc.mem_syms_of_known hi))]
+    exact h.holds
+  · have mapped := h.mapped
+    cases l with
+    | path => trivial
+    | cover a t suf =>
+      obtain ⟨start, map, wf, walk, run, capture⟩ := mapped
+      refine ⟨start, (atKey_other plain.2.1).trans map, wf, walk, ?_, capture⟩
+      rw [TargetIdentities.stepsFrom_congr (val' := v) (val := val) start suf
+        (fun i hi => same i (List.mem_append.mpr (.inr hi)))]
+      exact run
+
 variable {rt : Root → Option Ty} {G : TargetMap} {q : Place} {l : Loc Ty}
 
 /-! ## A key set's location as a selection -/

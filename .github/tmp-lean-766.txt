@@ -8,3 +8,7 @@ Fixtures.OwnershipCases
 Fixtures.OwnershipCounterexamples
 Fixtures.TypeInterface
 Fixtures.WrittenArguments
+Fixtures.OwnershipTesting
+Fixtures.OwnershipTargets
+Fixtures.RootArgumentsProbe
+Fixtures.ConstSources
