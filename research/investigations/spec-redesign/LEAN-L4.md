@@ -1234,7 +1234,7 @@ its type at the row's start. There the search stops at the running frame,
 whose open binding names the object, at the first binding naming it, which
 the invariant declares as the open binding.
 
-The change is 761 lines of new module, with the `OpenStateRootTyped.lean`
+The change is 708 lines of new module, with the `OpenStateRootTyped.lean`
 rewrite removing the conditional theorem. Stage times on that run were all
 within budget: `proof-build-cached` 15.0 s of 86 s, `proof-runs` 22.4 s of
 30 s, and the others under 4 s each of 10 s. `RowHeldFit` stays open while

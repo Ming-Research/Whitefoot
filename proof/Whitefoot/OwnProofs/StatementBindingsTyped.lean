@@ -61,21 +61,6 @@ theorem plain_back {s t : Store} (h : StackOrder.Plain s t) {r : Root} {q : Plac
     · exact absurd (hw _ hw') (by simp [Held.targets])
   | drop _ a ih => exact fun hr => ih (Store.root?_of_dropActivation hr)
 
-/-- Binding arguments leaves a root that no argument names. -/
-theorem bindArgs_root (t : Store) (act : ActId) (args : List (String × Held)) (r : Root)
-    (hr : ∀ n ∈ args.map (·.1), r ≠ .binding act n) : (bindArgs t act args).root? r = t.root? r := by
-  suffices ∀ b : Store, (∀ n ∈ args.map (·.1), r ≠ .binding act n) →
-      (args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) b).root? r = b.root? r from
-    this (t.beginActivation act) hr
-  clear hr
-  induction args with
-  | nil => exact fun _ _ => rfl
-  | cons a as ih =>
-    intro b h
-    rw [List.foldl_cons]
-    exact (ih _ fun n hn => h n (List.mem_cons_of_mem _ hn)).trans
-      (Store.root?_setRoot_other _ _ (h a.1 List.mem_cons_self))
-
 /-! ## Where the frames of the next machine come from -/
 
 /-- Frame `c` has the activation of a frame of the machine, at a node of that frame's
@@ -289,12 +274,12 @@ theorem fresh_entry (reach : R.Reached m) {A : ActId} {args : List (String × He
   have e1 := Prod.mk.inj (Option.some.inj (hn.symm.trans hn'))
   rw [← e1.1, hb'] at hnames
   simp only [Option.map_some, Option.getD_some] at hnames
-  have notin : ∀ n ∈ args.map (·.1), Root.binding A x ≠ Root.binding A n := by
-    intro n hn0 heq
-    have e := (Root.binding.inj heq).2
-    rw [hnames, ← e] at hn0
-    exact binder_not_bound reach hb' hx hn0
-  rw [ha, ht, bindArgs_root _ _ _ _ notin, hnone] at hr
+  have notin : x ∉ args.map Prod.fst := by
+    intro hn0
+    exact binder_not_bound reach hb' hx (by rw [← hnames]; exact hn0)
+  have kept : (bindArgs u A args).root? (.binding A x) = u.root? (.binding A x) :=
+    bind_fold_other args (u.beginActivation A) notin
+  rw [ha, ht, kept, hnone] at hr
   cases hr
 
 end Row
@@ -305,25 +290,6 @@ section Controls
 
 variable {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {accs : List Access} {eff e : List Effect}
-
-theorem call_store {entry resume : P} {args : List (String × Held)} {dests : List Place}
-    (h : applyControl env m1 st f callers (.call entry args dests resume) accs eff = .next m₂ e) :
-    m₂.store = bindArgs m1.store (f.origin, (m1.counts f.origin).acts) args := by
-  simp only [applyControl] at h
-  cases h
-  first
-    | rfl
-    | simp only [setStrand_store, setCounts_store, Machine.emit_store]
-
-theorem start_store {entry n : P} {args : List (String × Held)} {dest : Option Place}
-    {walk : Option (Owned → List ObjId)}
-    (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m₂ e) :
-    m₂.store = bindArgs m1.store (f.origin ++ [(m1.counts f.origin).started], 0) args := by
-  simp only [applyControl] at h
-  cases h
-  first
-    | rfl
-    | simp only [setStrand_store, setCounts_store, Machine.emit_store]
 
 theorem create_plain {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {n : P}
     (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e) :
@@ -424,27 +390,6 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       ∀ c ∈ ({ f with children := cs } :: callers : List (Frame P)), Old R m c := by
     intro cs c hc
     exact head_moved hmem hfr hc rfl rf.point rf.point
-  have counted : ∀ g bg x, BinderSet.Binder R m g bg x → g.act ≠ (f.origin, (M1.counts f.origin).acts) := by
-    intro g bg x hB hact
-    obtain ⟨y0, hy0, hg, _⟩ := hB
-    have hc := StackOrder.counted reach hy0 hg
-    rw [hact, hM1c] at hc
-    exact Nat.lt_irrefl _ hc
-  have started : ∀ g bg x, BinderSet.Binder R m g bg x →
-      g.act ≠ (f.origin ++ [(M1.counts f.origin).started], 0) := by
-    intro g bg x hB hact
-    obtain ⟨y0, hy0, hg, _⟩ := hB
-    have o1 := (reached_inv1 reach.1 reach.2.2.1).2.2 y0 hy0 g hg
-    have e1 : g.act.1 = y0.id := o1.1
-    rw [hact] at e1
-    have hid0 : y0.id = f.origin ++ [(m.counts f.origin).started] := by
-      have e2 := e1.symm
-      rw [hM1c] at e2
-      exact e2
-    have fi := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
-    have r := fi.ids y0 hy0
-    rw [hid0] at r
-    exact Nat.lt_irrefl _ (r f.origin (m.counts f.origin).started (List.prefix_refl _))
   cases ctl with
   | goto n =>
     obtain ⟨lp, hedge⟩ := rf.edge
@@ -481,10 +426,11 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       · exact Or.inr (fresh_entry reach hstore (fresh_root reach hex hA)
           ((entry_args reach run res).1 entry args dests resume rfl) rfl rfl)
       · exact Or.inl (moved resume hedge c hc)
-    · have notin : ∀ n ∈ args.map (·.1),
-          Root.binding g.act x ≠ Root.binding (f.origin, (M1.counts f.origin).acts) n :=
-        fun n _ heq => counted g bg x hB (Root.binding.inj heq).1
-      rw [hstore, bindArgs_root _ _ _ _ notin] at hr
+    · obtain ⟨y0, hy0, hg, _⟩ := hB
+      have kept : m₂.store.root? (.binding g.act x) = M1.store.root? (.binding g.act x) :=
+        call_same hss fun y heq =>
+          act_ne_called reach hy0 hg f.origin (by rw [(Root.binding.inj heq).1, hM1c])
+      rw [← hM1t, ← kept]
       exact hr
   | ret r =>
     obtain ⟨lp, _⟩ := rf.edge
@@ -532,10 +478,11 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       rw [List.mem_singleton.mp hc]
       exact fresh_entry reach hstore (fresh_root reach hex hA)
         ((entry_args reach run res).2 entry args dest n walk rfl) rfl (by rw [hSid])
-    · have notin : ∀ n ∈ args.map (·.1),
-          Root.binding g.act x ≠ Root.binding (f.origin ++ [(M1.counts f.origin).started], 0) n :=
-        fun n _ heq => started g bg x hB (Root.binding.inj heq).1
-      rw [hstore, bindArgs_root _ _ _ _ notin] at hr
+    · obtain ⟨y0, hy0, hg, _⟩ := hB
+      have kept : m₂.store.root? (.binding g.act x) = M1.store.root? (.binding g.act x) :=
+        start_same hss fun y heq =>
+          act_ne_started reach hy0 hg f.origin (by rw [(Root.binding.inj heq).1, hM1c])
+      rw [← hM1t, ← kept]
       exact hr
   | join n =>
     obtain ⟨lp, _⟩ := rf.edge
