@@ -1,36 +1,24 @@
-//! Branch conditions [STATE-2]: on the edge a `Bool` test takes when it is
-//! true, the relation a comparison, domain-query or truth row states holds,
-//! and its negation on the edge it takes when it is false; on the edge a
-//! checked row's `Ok` takes, and at an exit that returns the result under a
-//! postcondition routed by it, the exact row's domain, the payload's equality
-//! with the exact row's value and that row's result facts hold, and for a
-//! checked conversion the payload's equality with the operand [OP-17]. A
-//! plain `Bool` and an integer match select their scrutinee's value, which
-//! the state already holds of the edge.
+//! Branch conditions [STATE-2]: on each edge of a `Bool` test, what the
+//! tested value states where it is that edge's truth (`truth::facts`); on
+//! the edge a checked row's `Ok` takes, and at an exit that returns the
+//! result under a postcondition routed by it, the exact row's domain, the
+//! payload's equality with the exact row's value and that row's result facts
+//! hold, and for a checked conversion the payload's equality with the operand
+//! [OP-17]. Any other match selects its scrutinee's value, which the state
+//! already holds of the edge.
 
 use std::collections::HashSet;
 
 use super::Walk;
-use super::operations::{self, Family, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
-use crate::ir::{IrBooleanOperation, IrConversionMode, IrEnumType, IrOperation, IrTerminator};
+use super::operations::{self, IntegerStep, Mode, domain_atom, relation, sum, with_mode};
+use crate::ir::{IrConversionMode, IrEnumType, IrOperation, IrTerminator};
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{EdgeId, Point, State, StateFailure};
+use crate::semantic::kernel::truth;
 use crate::semantic::model::{CheckedType, CheckedValue};
-
-/// The comparison that holds where `written` does not.
-pub(crate) const fn negated(written: Written) -> Written {
-    match written {
-        Written::Equal => Written::NotEqual,
-        Written::NotEqual => Written::Equal,
-        Written::Less => Written::GreaterEqual,
-        Written::LessEqual => Written::Greater,
-        Written::Greater => Written::LessEqual,
-        Written::GreaterEqual => Written::Less,
-    }
-}
 
 /// The facts each edge of the terminator ending at `end` holds, added on
 /// the edges.
@@ -52,7 +40,7 @@ pub(crate) fn terminator(
     let mut edges = Vec::new();
     for (slot, target) in targets.iter().enumerate() {
         let facts = match enum_type {
-            IrEnumType::Bool => truth(state, value, target.tag == 1)?,
+            IrEnumType::Bool => truth::facts(state, value, target.tag == 1)?,
             IrEnumType::Nominal(_) | IrEnumType::Source(_) => checked_ok(walk, state, value, target.tag)?,
         };
         if !facts.is_empty() {
@@ -63,89 +51,6 @@ pub(crate) fn terminator(
         Walk::publish_on_edge(state, EdgeId { from: end.block, slot }, facts)?;
     }
     Ok(())
-}
-
-/// What holds where the `Bool` value `value` is `holds`.
-pub(crate) fn truth(state: &mut State<'_>, value: ValueId, holds: bool) -> Result<Vec<Fact>, StateFailure> {
-    let Some(row) = state.row(value).cloned() else {
-        return Ok(Vec::new());
-    };
-    let operands = state.operands(value).to_vec();
-    Ok(match (row, operands.as_slice()) {
-        (
-            IrOperation::Integer {
-                operation,
-                operand_type,
-                ..
-            },
-            operands,
-        ) => match (operations::integer_row(operation), operands) {
-            ((Family::Compare(written), _), [left, right]) => {
-                let written = if holds { written } else { negated(written) };
-                relation(&sum(&[(*left, 1)], 0), written, &sum(&[(*right, 1)], 0))
-                    .into_iter()
-                    .map(Fact::Relation)
-                    .collect()
-            }
-            ((_, Mode::Defined), operands) => match state.checked(operand_type) {
-                Some(ty) => vec![Fact::Relation(domain_atom(
-                    operations::spelling(operation),
-                    vec![ty],
-                    operands,
-                    holds,
-                ))],
-                None => Vec::new(),
-            },
-            _ => Vec::new(),
-        },
-        (
-            IrOperation::NumericConversion {
-                mode: IrConversionMode::Defined,
-                source_type,
-                destination_type,
-                ..
-            },
-            [operand],
-        ) => match (state.checked(source_type), state.checked(destination_type)) {
-            (Some(source), Some(destination)) => vec![Fact::Relation(domain_atom(
-                "cvt.defined",
-                vec![source, destination],
-                &[*operand],
-                holds,
-            ))],
-            _ => Vec::new(),
-        },
-        (
-            IrOperation::Boolean {
-                operation: IrBooleanOperation::Not,
-                ..
-            },
-            [inner],
-        ) => truth(state, *inner, !holds)?,
-        (
-            IrOperation::Boolean {
-                operation: IrBooleanOperation::And,
-                ..
-            },
-            [left, right],
-        ) if holds => {
-            let mut facts = truth(state, *left, true)?;
-            facts.extend(truth(state, *right, true)?);
-            facts
-        }
-        (
-            IrOperation::Boolean {
-                operation: IrBooleanOperation::Or,
-                ..
-            },
-            [left, right],
-        ) if !holds => {
-            let mut facts = truth(state, *left, false)?;
-            facts.extend(truth(state, *right, false)?);
-            facts
-        }
-        _ => Vec::new(),
-    })
 }
 
 /// [OP-17] what holds where `value` holds the variant `tag`, on a match's
@@ -290,11 +195,11 @@ fn row_ok(
         &operands,
         true,
     ))];
-    facts.extend(
-        relation(&sum(&[(payload, 1)], 0), Written::Equal, &sum(&[(exact_value, 1)], 0))
-            .into_iter()
-            .map(Fact::Relation),
-    );
+    facts.push(Fact::Relation(relation(
+        &sum(&[(payload, 1)], 0),
+        Written::Equal,
+        &sum(&[(exact_value, 1)], 0),
+    )));
     facts.extend(operations::integer_facts(
         state,
         &IntegerStep {

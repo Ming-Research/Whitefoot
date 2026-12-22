@@ -17,15 +17,13 @@ use crate::syntax::views::{PlaceSuffix, SyntaxView, SyntaxViewFailure};
 use crate::{DeclarationId, NodePath, Production};
 
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
+use super::super::number::Num;
+use super::super::state::truth_tag;
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Exact, Formed, FormationFailure, Limit, Linear,
-    RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
-    Written, WrittenComparison, bound, compare,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Formed, FormationFailure, Limit, Linear,
+    NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
+    Written, WrittenComparison, bound, compare, equality_parts,
 };
-
-/// The most parts one value equality expands into; a larger equality is a
-/// compiler limit, as a final value outside `i128` is.
-const MAX_EQUALITY_PARTS: usize = 4096;
 
 /// What a site supplies to formation.
 pub(crate) trait Env {
@@ -58,7 +56,7 @@ pub(crate) trait Env {
     ) -> Result<StepForm, Unanswered>;
     /// The integer the named const `declaration` holds at the end of the
     /// field path `fields` [CONST-2]; `None` where it holds none there.
-    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Exact>;
+    fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num>;
     /// The parts value equality compares in a value of `ty`, or
     /// [`Parts::Opaque`] where `ty` is not an equality type [OP-16].
     fn parts(&self, ty: CheckedType) -> Parts;
@@ -143,20 +141,6 @@ pub(crate) enum StepForm {
     /// The content of a `Box`, which the same suffix then applies to: a
     /// measure written on a boxed window reads the window inside.
     Content(CheckedType),
-}
-
-/// The parts of a value value equality compares [RANGE-1].
-pub(crate) enum Parts {
-    Integer,
-    Struct(Vec<(u32, CheckedType)>),
-    /// Each variant's number and payload fields.
-    Enum(Vec<(u32, Vec<(u32, CheckedType)>)>),
-    Array(u64, CheckedType),
-    /// A value of an equality type whose parts no finite list gives, such as
-    /// an array whose length is a symbolic const: a compiler limit.
-    Unlisted,
-    /// A value of a type that is not an equality type [OP-16].
-    Opaque,
 }
 
 /// What a call or an infix operation denotes in a relation.
@@ -385,23 +369,6 @@ impl Value {
     }
 }
 
-/// A value equality's expansion so far: its parts, and the types of the
-/// values it is inside. A type met again inside itself holds itself through
-/// a `Box`, so expanding it has no end, with parts on the way or none.
-#[derive(Default)]
-struct Expansion {
-    parts: Vec<Part>,
-    within: Vec<CheckedType>,
-}
-
-/// One part of a value equality, and the variant a payload part needs.
-struct Part {
-    relation: Relation<Read>,
-    /// The tag comparisons a plain relation guards a payload part with; a
-    /// range conclusion's reads carry their payload steps instead.
-    guards: Vec<Relation<Read>>,
-}
-
 /// The variants a range relation requires and excludes [REL-5] condition 5,
 /// each keyed by its read up to the value with variants, so two keys are one
 /// exactly where they are written identically after formation.
@@ -492,7 +459,7 @@ impl<'env> Former<'env> {
     /// One written value of a named step.
     fn written_value(&mut self, node: NodeId) -> Formation<Operand> {
         match self.atom(node)? {
-            Value::Integer(sum, ty) => Ok(Operand::Integer(self.linear(node, &sum)?, ty)),
+            Value::Integer(sum, ty) => Ok(Operand::Integer(sum.linear(), ty)),
             Value::Place(read, ty) => Ok(Operand::Place(read, ty)),
             // A truth value is no value a step writes [REL-2].
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
@@ -595,22 +562,7 @@ impl Former<'_> {
 
     /// A plain relation joins the parts of a value equality into one.
     fn joined(&self, parts: Vec<Part>) -> Relation<Read> {
-        let mut relations = parts
-            .into_iter()
-            .map(|part| {
-                if part.guards.is_empty() {
-                    part.relation
-                } else {
-                    let mut alternatives = part
-                        .guards
-                        .into_iter()
-                        .map(|guard| Relation::Not(Box::new(guard)))
-                        .collect::<Vec<_>>();
-                    alternatives.push(part.relation);
-                    Relation::Or(alternatives)
-                }
-            })
-            .collect::<Vec<_>>();
+        let mut relations = parts.into_iter().map(Part::whole).collect::<Vec<_>>();
         if relations.len() == 1 {
             relations.pop().expect("one relation")
         } else {
@@ -658,25 +610,10 @@ impl Former<'_> {
             Value::Relation(relation) => Ok(relation),
             Value::Place(read, CheckedType::Bool) => {
                 let tag = projected(read, Step::Tag);
-                self.compare(node, &Sum::term(tag), Written::Equal, &true_tag())
+                Ok(compare(&Sum::term(tag), Written::Equal, &true_tag()))
             }
             _ => Err(Failure::refused(node, Refusal::NotARelation)),
         }
-    }
-
-    fn linear(&self, node: NodeId, sum: &Sum<Read>) -> Formation<Linear<Read>> {
-        sum.linear()
-            .map_err(|_| Failure::unsupported(node, Limit::BeyondI128))
-    }
-
-    fn compare(
-        &self,
-        node: NodeId,
-        left: &Sum<Read>,
-        written: Written,
-        right: &Sum<Read>,
-    ) -> Formation<Relation<Read>> {
-        compare(left, written, right).map_err(|_| Failure::unsupported(node, Limit::BeyondI128))
     }
 
     /// `P unchanged`: the whole selection's read at the exit equals the one
@@ -703,7 +640,7 @@ impl Former<'_> {
         let exit = projected(exit, Step::WholeSelection);
         let mut entry = exit.clone();
         entry.version = version;
-        self.compare(node, &Sum::term(exit), Written::Equal, &Sum::term(entry))
+        Ok(compare(&Sum::term(exit), Written::Equal, &Sum::term(entry)))
     }
 
     /// The place an `affine_expr` is, where it is a single place.
@@ -753,7 +690,7 @@ impl Former<'_> {
             let position = u32::try_from(binders.len()).map_err(|_| Failure::malformed(binder))?;
             // The binder ranges over values of its endpoints' type.
             self.binders.insert(declaration, (position, ty));
-            binders.push((self.linear(binder, &start)?, self.linear(binder, &end)?));
+            binders.push((start.linear(), end.linear()));
         }
         // [REL-5] condition 5: one or two bound variables.
         if binders.len() > 2 {
@@ -906,16 +843,15 @@ impl Former<'_> {
             .variant(ty, variant)
             .map_err(|answer| Failure::unanswered(node, answer))?;
         let tag = projected(read.clone(), Step::Tag);
-        let relation = self.compare(
-            node,
+        let relation = compare(
             &Sum::term(tag),
             if negated {
                 Written::NotEqual
             } else {
                 Written::Equal
             },
-            &Sum::constant(Exact::from(i128::from(number))),
-        )?;
+            &Sum::constant(Num::from(i128::from(number))),
+        );
         Ok((relation, read, number))
     }
 
@@ -930,7 +866,7 @@ impl Former<'_> {
     ) -> Formation<Vec<Part>> {
         match (left, right) {
             (Value::Integer(left, _), Value::Integer(right, _)) => Ok(vec![Part {
-                relation: self.compare(node, &left, written, &right)?,
+                relation: compare(&left, written, &right),
                 guards: Vec::new(),
             }]),
             (left, right) => {
@@ -957,9 +893,7 @@ impl Former<'_> {
                     }
                     (Value::Place(_, ty), _) | (_, Value::Place(_, ty)) => {
                         let ty = *ty;
-                        let mut expansion = Expansion::default();
-                        self.equality(node, left, right, ty, &[], &mut expansion)?;
-                        expansion.parts
+                        self.equality(node, left, right, ty)?
                     }
                     // Two integers compared above.
                     _ => return Err(Failure::malformed(node)),
@@ -985,88 +919,19 @@ impl Former<'_> {
         }
     }
 
-    /// The parts of `left == right` at type `ty` [RANGE-1]: each integer
-    /// part, each pair of tags, and each payload part, which relates the two
-    /// sides where both hold its variant.
-    fn equality(
-        &mut self,
-        node: NodeId,
-        left: Value,
-        right: Value,
-        ty: CheckedType,
-        guards: &[Relation<Read>],
-        expansion: &mut Expansion,
-    ) -> Formation<()> {
-        if expansion.parts.len() >= MAX_EQUALITY_PARTS || expansion.within.contains(&ty) {
-            return Err(Failure::unsupported(node, Limit::EqualityParts));
+    /// The parts of `left == right` at type `ty`.
+    fn equality(&self, node: NodeId, left: Value, right: Value, ty: CheckedType) -> Formation<Vec<Part>> {
+        if matches!(self.env.parts(ty), Parts::Integer) {
+            return Ok(vec![Part {
+                relation: compare(&self.integer_of(node, left)?, Written::Equal, &self.integer_of(node, right)?),
+                guards: Vec::new(),
+            }]);
         }
-        let parts = self.env.parts(ty);
-        let aggregate = !matches!(parts, Parts::Integer);
-        if aggregate {
-            expansion.within.push(ty);
-        }
-        match parts {
-            Parts::Integer => {
-                let left = self.integer_of(node, left)?;
-                let right = self.integer_of(node, right)?;
-                expansion.parts.push(Part {
-                    relation: self.compare(node, &left, Written::Equal, &right)?,
-                    guards: guards.to_vec(),
-                });
-            }
-            Parts::Struct(fields) => {
-                for (field, field_type) in fields {
-                    let left = self.field_of(node, &left, field, field_type)?;
-                    let right = self.field_of(node, &right, field, field_type)?;
-                    self.equality(node, left, right, field_type, guards, expansion)?;
-                }
-            }
-            Parts::Array(length, element) => {
-                for index in 0..length {
-                    let before = expansion.parts.len();
-                    let offset = Linear::constant(i128::from(index));
-                    let left = self.element_of(node, &left, &offset, element)?;
-                    let right = self.element_of(node, &right, &offset, element)?;
-                    self.equality(node, left, right, element, guards, expansion)?;
-                    // Every element has the parts of the first, so an
-                    // element with none leaves the whole array with none.
-                    if expansion.parts.len() == before {
-                        break;
-                    }
-                }
-            }
-            Parts::Enum(variants) => {
-                let left_tag = self.tag_of(node, &left)?;
-                let right_tag = self.tag_of(node, &right)?;
-                expansion.parts.push(Part {
-                    relation: self.compare(node, &left_tag, Written::Equal, &right_tag)?,
-                    guards: guards.to_vec(),
-                });
-                for (variant, fields) in variants {
-                    if fields.is_empty() {
-                        continue;
-                    }
-                    let mut guarded = guards.to_vec();
-                    guarded.push(self.compare(
-                        node,
-                        &left_tag,
-                        Written::Equal,
-                        &Sum::constant(Exact::from(i128::from(variant))),
-                    )?);
-                    for (field, field_type) in fields {
-                        let left = self.payload_of(node, &left, variant, field, field_type)?;
-                        let right = self.payload_of(node, &right, variant, field, field_type)?;
-                        self.equality(node, left, right, field_type, &guarded, expansion)?;
-                    }
-                }
-            }
-            Parts::Unlisted => return Err(Failure::unsupported(node, Limit::EqualityParts)),
-            Parts::Opaque => return Err(Failure::refused(node, Refusal::NotAnEqualityType)),
-        }
-        if aggregate {
-            expansion.within.pop();
-        }
-        Ok(())
+        let (left, right) = (self.place_read(node, &left)?, self.place_read(node, &right)?);
+        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty)).map_err(|none| match none {
+            NoParts::Unlisted => Failure::unsupported(node, Limit::EqualityParts),
+            NoParts::Opaque => Failure::refused(node, Refusal::NotAnEqualityType),
+        })
     }
 
     /// An integer part of a value equality's side; a truth value there
@@ -1077,53 +942,6 @@ impl Former<'_> {
             Value::Place(read, _) => Ok(Sum::term(read)),
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
         }
-    }
-
-    fn tag_of(&self, node: NodeId, value: &Value) -> Formation<Sum<Read>> {
-        Ok(Sum::term(projected(self.place_read(node, value)?, Step::Tag)))
-    }
-
-    fn field_of(
-        &self,
-        node: NodeId,
-        value: &Value,
-        field: u32,
-        ty: CheckedType,
-    ) -> Formation<Value> {
-        Ok(Value::Place(
-            projected(self.place_read(node, value)?, Step::Field(field)),
-            ty,
-        ))
-    }
-
-    fn payload_of(
-        &self,
-        node: NodeId,
-        value: &Value,
-        variant: u32,
-        field: u32,
-        ty: CheckedType,
-    ) -> Formation<Value> {
-        Ok(Value::Place(
-            projected(
-                self.place_read(node, value)?,
-                Step::Payload { variant, field },
-            ),
-            ty,
-        ))
-    }
-
-    fn element_of(
-        &self,
-        node: NodeId,
-        value: &Value,
-        offset: &Linear<Read>,
-        ty: CheckedType,
-    ) -> Formation<Value> {
-        Ok(Value::Place(
-            projected(self.place_read(node, value)?, Step::Index(offset.clone())),
-            ty,
-        ))
     }
 
     /// The read of a non-integer side of a value equality; a side of
@@ -1154,8 +972,8 @@ impl Former<'_> {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
             let sign = match self.tree().token_bytes(*token)? {
-                b"+" => Exact::one(),
-                b"-" => Exact::from(-1_i128),
+                b"+" => Num::ONE,
+                b"-" => Num::from(-1_i128),
                 _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
             };
             let term = self.term(pair[1])?;
@@ -1222,7 +1040,7 @@ impl Former<'_> {
                 .map_err(|answer| Failure::unanswered(node, answer))?
             {
                 Literal::Integer(value, ty) => {
-                    Ok(Value::Integer(Sum::constant(Exact::from(value)), ty))
+                    Ok(Value::Integer(Sum::constant(Num::from(value)), ty))
                 }
                 Literal::Float(ty, bits) => Ok(Value::Place(
                     computed(Root::Float { ty, bits }),
@@ -1329,11 +1147,8 @@ impl Former<'_> {
     /// value as the one term of its read.
     fn operand(&self, node: NodeId, value: Value) -> Formation<Linear<Read>> {
         match value {
-            Value::Integer(sum, _) => self.linear(node, &sum),
-            Value::Place(read, _) => Ok(Linear {
-                terms: vec![(read, 1)],
-                constant: 0,
-            }),
+            Value::Integer(sum, _) => Ok(sum.linear()),
+            Value::Place(read, _) => Ok(Linear::term(read)),
             // A truth value is no operand of a row [REL-2].
             Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
         }
@@ -1527,8 +1342,8 @@ impl Former<'_> {
         // Exact `+`, `-` and `*` read as the affine expression the same
         // operands written inline form [INV-1].
         let sign = match self.tree().token_bytes(*token)? {
-            b"+" => Some(Exact::one()),
-            b"-" => Some(Exact::from(-1_i128)),
+            b"+" => Some(Num::ONE),
+            b"-" => Some(Num::from(-1_i128)),
             b"*" => None,
             _ => return self.infix_applied(expression, operator, vec![left, right]),
         };
@@ -1565,7 +1380,7 @@ impl Former<'_> {
                 }
                 PlaceSuffix::Index { offset } => {
                     let sum = self.integer_atom(offset)?;
-                    Some(self.linear(offset, &sum)?)
+                    Some(sum.linear())
                 }
                 PlaceSuffix::Dereference | PlaceSuffix::Member(_) => None,
             };
@@ -1774,9 +1589,9 @@ impl Sum<Read> {
     }
 }
 
-/// The number of Bool's `True`, its first variant [PRE-1].
+/// The number of Bool's `True` [PRE-1].
 fn true_tag() -> Sum<Read> {
-    Sum::constant(Exact::default())
+    Sum::constant(Num::from(i128::from(truth_tag(true))))
 }
 
 /// The read of a computed value: it names no state, so it is read at the
@@ -1799,9 +1614,9 @@ fn projected(mut read: Read, step: Step) -> Read {
 impl<K: Ord + Clone> Sum<K> {
     /// The one key of a sum that is exactly that key.
     fn as_single_term(&self) -> Option<K> {
-        let linear = self.linear().ok()?;
-        match linear.terms.as_slice() {
-            [(key, 1)] if linear.constant == 0 => Some(key.clone()),
+        let mut terms = self.terms.iter();
+        match (terms.next(), terms.next()) {
+            (Some((key, coefficient)), None) if *coefficient == Num::ONE && self.constant.is_zero() => Some(key.clone()),
             _ => None,
         }
     }

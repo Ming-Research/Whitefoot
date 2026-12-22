@@ -12,7 +12,6 @@
 use std::collections::HashMap;
 
 use super::obligations::{DraftKind, Formed, RecordKind};
-use super::operations::{relation, sum};
 use super::{Claim, Goal, Unsupported, Walk};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
@@ -20,9 +19,10 @@ use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvarian
 use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
-    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Subscript, Version,
-    Written,
+    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Subscript, Sum,
+    Version, Written, compare,
 };
+use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
@@ -442,12 +442,12 @@ impl Binder<'_> {
             let Some(value) = self.resolve(state, read)? else {
                 return Ok(None);
             };
-            terms.push((value, *coefficient));
+            terms.push((value, coefficient.clone()));
         }
         if terms.is_empty() {
             return Ok(None);
         }
-        state.affine(&terms, linear.constant)
+        state.affine(&terms, &linear.constant)
     }
 
     /// The relation over the values its reads name under the binder.
@@ -470,12 +470,7 @@ impl Binder<'_> {
                 None => return Ok(Err(Unsupported::NoValue(format!("{key:?}")))),
             }
         }
-        Ok(relation
-            .map_keys(&mut |read| Linear {
-                terms: vec![(values[read], 1)],
-                constant: 0,
-            })
-            .map_err(|_| Unsupported::OverI128))
+        Ok(Ok(relation.map_keys(&mut |read| Linear::term(values[read]))))
     }
 }
 
@@ -688,12 +683,9 @@ fn requirement_reads(
             let (Some(length), Some(offset)) = (binder.resolve(state, &measured)?, binder.linear(state, offset)?) else {
                 continue;
             };
-            let Some(goal) = relation_of(offset, Written::Less, length) else {
-                continue;
-            };
             goals.push(Formed {
                 kind: RecordKind::Bounds,
-                goal: Goal::relation(goal),
+                goal: Goal::relation(compare(&Sum::term(offset), Written::Less, &Sum::term(length))),
                 guarded: None,
                 site: site.cloned(),
                 clause: None,
@@ -739,25 +731,20 @@ pub(crate) fn requirement_bounds(
     let Some(length) = binder.resolve(state, &measured)? else {
         return Ok(Err(Unsupported::NoValue(format!("{measured:?}"))));
     };
-    let mut terms = Vec::with_capacity(subscript.offset.terms.len());
+    let mut offset = Sum::constant(subscript.offset.constant.clone());
     for (read, coefficient) in &subscript.offset.terms {
         let Some(value) = binder.resolve(state, read)? else {
             return Ok(Err(Unsupported::NoValue(format!("{read:?}"))));
         };
-        terms.push((value, *coefficient));
+        offset.add_term(value, coefficient);
     }
-    let constant = subscript.offset.constant;
-    let offset = sum(&terms, constant);
-    let Some(below) = relation(&offset, Written::Less, &sum(&[(length, 1)], 0)) else {
-        return Ok(Err(Unsupported::OverI128));
-    };
-    let goal = if constant >= 0 && matches!(terms.as_slice(), [] | [(_, 1)]) {
+    let below = compare(&offset, Written::Less, &Sum::term(length));
+    let (terms, constant) = offset.parts();
+    let one_value = terms.is_empty() || (terms.len() == 1 && terms.values().all(|coefficient| *coefficient == Num::ONE));
+    let goal = if one_value && !constant.is_negative() {
         below
     } else {
-        let Some(nonnegative) = relation(&sum(&[], 0), Written::LessEqual, &offset) else {
-            return Ok(Err(Unsupported::OverI128));
-        };
-        Relation::And(vec![nonnegative, below])
+        Relation::And(vec![compare(&Sum::constant(Num::ZERO), Written::LessEqual, &offset), below])
     };
     walk.spelled
         .entry((length, point))
@@ -819,10 +806,6 @@ pub(crate) fn later_requirement(
         }
     }
     Ok(None)
-}
-
-fn relation_of(left: ValueId, written: Written, right: ValueId) -> Option<Relation<ValueId>> {
-    relation(&sum(&[(left, 1)], 0), written, &sum(&[(right, 1)], 0))
 }
 
 /// [CALL-6] Requirements are owed when the arguments are transferred.
