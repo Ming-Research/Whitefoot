@@ -1939,3 +1939,96 @@ fn a_cell_accumulated_in_the_guarding_branch_leaves_the_certificate_holding() {
     assert_holds(&counted("set sum = sum +wrap e;"), "guarded_scatter");
     assert_overlaps(&counted("set sum = e;"), "guarded_scatter");
 }
+
+/// A loop whose header states `k == 0`, which holds in order because the first
+/// iteration never completes. `body` runs in an iteration before that; its
+/// `WRITE` is a write at `order[k]`.
+fn first_alone(items: &str, body: &str) -> String {
+    let write = "let at = order^[k];\n    if at < out^.len {\n      set out^[at] = k;\n    }\n";
+    let body = body.replace("WRITE\n", write);
+    format!("{items}fn stall(order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) contract {{\n  requires order^.len <= 1000_u64;\n}} {{\n  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    invariant first: k == 0_u64,\n    apart(i, j) {{\n    }}\n  ) {{\n{body}    loop {{\n      continue;\n    }}\n  }}\n  return unit;\n}}\n")
+}
+
+/// [PAR-1, PAR-2, OP-17, REF-4, REL-6, STATE-5] whatever kind of fact rests on
+/// an obligation that only the judged loop's header invariant derives, it is
+/// no fact of an iteration judged alone. Each body is accepted in order, and
+/// each of its facts would give `k == 0` in both iterations, and so separate
+/// any two writes; `order` may name one element of `out` at 1 and at 2.
+#[test]
+fn no_kind_of_fact_resting_on_the_loops_header_separates_its_iterations() {
+    let small = "struct Small {\n  held: u64;\n  invariant low(small): small.held == 0_u64;\n}\n\n";
+    let read = format!("{small}fn held(small: &Small) -> slot: u64 reads(small.held) contract {{\n  ensures slot == small^.held;\n  ensures slot == 0_u64;\n}} {{\n  return small^.held;\n}}\n\n");
+    let make = format!("{small}fn make(value: u64) -> made: Small pure contract {{\n  requires value == 0_u64;\n  ensures made.held == value;\n}} {{\n  return Small(held: value);\n}}\n\n");
+    let rounds = |header: &str| {
+        format!("    let y = 0_u64;\n    let turns = 0_u64;\n    loop @again (\n      invariant still: {header}\n    ) {{\n      if 2_u64 <= turns {{\n        break @again;\n      }}\n      if 0_u64 < y {{\n        let at = order^[k];\n        if at < out^.len {{\n          set out^[at] = k;\n        }}\n      }}\n      set y = k;\n      set turns = turns +wrap 1_u64;\n    }}\n")
+    };
+    let cells = "    let own = array_filled::<u64, 2>(value: 0_u64);\n    for (\n      r in 0_u64..2_u64,\n      invariant forall zeros(q in 0_u64..2_u64): own[q] == 0_u64\n    ) {\n      let seen = own[1_u64];\n      if 0_u64 < seen {\n        let at = order^[k];\n        if at < out^.len {\n          set out^[at] = k;\n        }\n      }\n      set own[1_u64] = k;\n    }\n";
+    let failures = [
+        ("an exact operation", "", "    let room = 0_u64 - k;\n    WRITE\n".to_owned()),
+        ("an exact conversion", "", "    let wide = k + 255_u64;\n    let tight = cvt::<u64, u8>(wide);\n    WRITE\n".to_owned()),
+        ("a range's length", "", "    let part = &order^[k..0_u64];\n    let length = part^.len;\n    WRITE\n".to_owned()),
+        ("a local invariant", "", "    invariant none: k == 0_u64;\n    WRITE\n".to_owned()),
+        ("a call whose argument's type carries its requirement", read.as_str(), "    let small = Small(held: k);\n    let got = held(small: &small);\n    WRITE\n".to_owned()),
+        ("the invariant a call's result carries", make.as_str(), "    let small = make(value: k);\n    let got = small.held;\n    WRITE\n".to_owned()),
+        ("the invariant of a plain loop", "", rounds("y == 0_u64")),
+        ("a range invariant of an inner loop", "", cells.to_owned()),
+    ]
+    .into_iter()
+    .filter_map(|(what, items, body)| {
+        let source = first_alone(items, &body);
+        let plain = source.replace("    invariant first: k == 0_u64,\n    apart(i, j) {\n    }\n", "    invariant first: k == 0_u64\n");
+        assert_ne!(plain, source);
+        let (outcome, _) = judged(&format!("{plain}{MAIN}"));
+        if outcome != "accepted" {
+            return Some(format!("{what}: not accepted in order: {outcome}"));
+        }
+        let (permission, apart, shown) = certified_loop(&source, "stall");
+        (!matches!(apart, Apart::Rejects { .. }) || permission == "granted").then(|| format!("{what}: {permission}, {apart:?}: {shown}"))
+    })
+    .collect::<Vec<_>>();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// [PAR-1, INV-2, CALL-6] the invariant a call's result carries is a fact of
+/// the iteration that made the call where the call's requirements are derived
+/// there: `made.at == made.key` places each iteration's element at its own
+/// key. Without the invariant nothing says where the element is.
+#[test]
+fn the_invariant_a_calls_result_carries_separates_iterations() {
+    let source = |invariant: &str| {
+        format!("struct Slot {{\n  at: u64;\n  key: u64;\n{invariant}}}\n\nfn make(value: u64) -> made: Slot pure contract {{\n  ensures made.key == value;\n}} {{\n  return Slot(at: value, key: value);\n}}\n\nfn placed(count: u64, out: &[u64]) -> result: unit writes(out) {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let slot = make(value: k);\n    let at = slot.at;\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n  }}\n  return unit;\n}}\n")
+    };
+    assert_holds(&source("  invariant placed(slot): slot.at == slot.key;\n"), "placed");
+    assert_overlaps(&source(""), "placed");
+}
+
+/// [PAR-2, PAR-3, PRF-1, PRF-2] a local invariant whose step names the judged
+/// loop's own range invariant is not derived in an iteration judged alone,
+/// where that invariant is no fact. It is judged and not derived, so it only
+/// leaves its fact out: writes at `out[k]` need no fact and stay disjoint
+/// [PAR-3], and writes at `order[k]` stay overlapping. The step that names
+/// the requirement instead is the control.
+#[test]
+fn a_local_step_naming_the_loops_own_range_invariant_leaves_only_its_fact_out() {
+    let source = |named: &str, index: &str| {
+        format!("fn placed(order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) contract {{\n  requires order^.len <= out^.len;\n  requires 9_u64 <= out^.len;\n  requires forall valid(q in 0_u64..order^.len): order^[q] < 9_u64;\n}} {{\n  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    invariant forall kept(q in 0_u64..order^.len): order^[q] < 9_u64,\n    apart(i, j) {{\n    }}\n  ) {{\n    let at = order^[k];\n    invariant bounded: at < 9_u64 {{\n      use {named}(k);\n    }}\n    set out^[{index}] = k;\n  }}\n  return unit;\n}}\n")
+    };
+    for named in ["valid", "kept"] {
+        let plain = source(named, "k").replace("order^[q] < 9_u64,\n    apart(i, j) {\n    }\n", "order^[q] < 9_u64\n");
+        assert_ne!(plain, source(named, "k"));
+        let (outcome, _) = judged(&format!("{plain}{MAIN}"));
+        assert_eq!(outcome, "accepted", "the step {named} is derived in order");
+    }
+    let verdict = |named: &str, index: &str| {
+        let (_, apart, shown) = certified_loop(&source(named, index), "placed");
+        let holds = match &apart {
+            Apart::Holds => Some(true),
+            Apart::Rejects { .. } => Some(false),
+            _ => None,
+        };
+        (holds, format!("use {named}(k) and out[{index}]: {apart:?}: {shown}"))
+    };
+    let verdicts = [("valid", "k"), ("valid", "at"), ("kept", "k"), ("kept", "at")].map(|(named, index)| verdict(named, index));
+    let shown = verdicts.iter().map(|(_, shown)| shown.as_str()).collect::<Vec<_>>().join("\n\n");
+    assert_eq!(verdicts.map(|(holds, _)| holds), [Some(true), Some(false), Some(true), Some(false)], "{shown}");
+}
