@@ -240,6 +240,10 @@ the work-branch and merge boundary.
   the draft's redundancy rules judged by the new checker's basis beside the
   active checker over the corpus, against the targets the redesign's works
   handed to the redundancy block.
+- [The new checker's missing fact sources](investigations/new-checker-fact-sources/README.md):
+  the cause and draft rule of each pending ledger line's missing fact, by a
+  witness or the code, and ten reports against the active checker judged
+  again under the draft's rules.
 - [The join rule's revision and its cost on long chains](investigations/join-carry-cost/README.md):
   [STATE-4]'s four changes from #783, measured one at a time on five chains
   of joins, the derivation study's probes and new witnesses, and the corpus.

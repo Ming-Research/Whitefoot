@@ -575,7 +575,7 @@ impl<'c> Walk<'c> {
                 }
                 measures::read(self, state, point, *result, *place)
             }
-            IrAnalysisInstruction::Borrow { place, .. } => measures::borrow(self, state, point, *place),
+            IrAnalysisInstruction::Borrow { result, place, .. } => measures::borrow(self, state, point, *result, *place),
             IrAnalysisInstruction::Call { result, call } => {
                 contracts::launch(self, state, derivation, point, call)?;
                 contracts::deliver(self, state, point, point, *result, call)

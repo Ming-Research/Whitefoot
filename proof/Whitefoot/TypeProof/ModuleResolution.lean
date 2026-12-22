@@ -635,7 +635,7 @@ theorem path_located {r : DeclRef} {dom : Domain}
       all_goals assumption
     exact lookup_located reg (by assumption) ha
 
-private theorem resolved_located {r : DeclRef} {a : DeclView}
+theorem resolved_located {r : DeclRef} {a : DeclView}
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
     Located p m f r a := by
   simp only [PartTypes.resolved, NameScope.of] at hit
