@@ -445,7 +445,7 @@ theorem ref_good (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : CoversUnd
         have h3 := (Bool.and_eq_true_iff.1 (ho' q hq)).2
         cases hw' : ownedAt a.entry q with
         | none => rw [hw'] at h3; cases h3
-        | some _ => rfl
+        | some _ => exact congrArg Option.isSome hw'
   · have hno : d.params.contains dep.root = false := by
       cases h : d.params.contains dep.root with
       | false => rfl
@@ -569,11 +569,14 @@ theorem shell_at {V : Owned} {n : Nat} (hn : V.partCount = n) (i : Nat) :
       unfold shell
       rw [get?_ofList, List.getElem?_map, List.getElem?_range h]
       rfl
-    unfold Owned.at?
-    rw [hg]
+    have hs : (Owned.agg false 0 (shell V n)).at? [i] =
+        match (shell V n).get? i with
+        | some (some w) => w.at? []
+        | _ => none := by simp only [Owned.at?]
+    rw [hs, hg]
     cases V.at? [i] with
     | none => rfl
-    | some w => simp [Owned.at?]
+    | some w => simp only [Owned.at?]
   · rw [at_beyond (V := V) (by rw [hn]; exact h)]
     refine at_beyond ?_
     show (shell V n).length ≤ i
@@ -659,7 +662,7 @@ theorem shell_obs (i : String → Option Int) {e : ObservationPath} (hT : ∀ s 
         cases w <;> cases σ.element ty <;> rfl
       have hs : slotAt σ ty (some V') z true = slotAt σ ty (some V) z true := by
         unfold slotAt
-        simp only [Option.bind_some, hn]
+        simp only [Option.bind_some, hn, ↓reduceIte]
       have hb : belowAt σ i r [] ty (some V') z true = belowAt σ i r [] ty (some V) z true := by
         unfold belowAt
         rw [hs]
@@ -1060,7 +1063,7 @@ theorem covered_of (hl : StateLaws σ) (hw : st.WellFormed = true) (hev : EntryV
         | true =>
           obtain ⟨n, hn, he⟩ := node_of_has hq
           have h1 := (wf_parts hwt).2.2.1 n hn
-          rw [he, Option.isNone_iff_eq_none.1 h1] at hconst
+          rw [← he, Option.isNone_iff_eq_none.1 h1] at hconst
           cases hconst
         | false => rw [node?_none_of_has hq]; rfl
 

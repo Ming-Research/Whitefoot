@@ -1076,9 +1076,9 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
           have h' : (if part.prefixOnly = true then !p.covers ⟨q'.root, q'.path ++ part.path⟩
             else !(Place.mk q'.root (q'.path ++ part.path)).overlaps p) = true := h2
           split at h'
-          · exact Bool.not_eq_true'.mp h'
+          · simpa using h'
           · rw [overlaps_comm] at h'
-            have h'' := Bool.not_eq_true'.mp h'
+            have h'' : p.overlaps ⟨q'.root, q'.path ++ part.path⟩ = false := by simpa using h'
             unfold Place.overlaps at h''
             exact (Bool.or_eq_false_iff.1 h'').1
         have hz0 : p.covers q' = false := by

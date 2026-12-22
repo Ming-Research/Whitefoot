@@ -604,7 +604,8 @@ def MappedContent (σ : StateSetting) (st : State σ) (v : SValuation)
 the versions requested and the raw assignments. Contents in the
 extended state, its coverage and agreement of the resulting map
 are conclusions. The binding and each version of a selection have
-separate occurrences, including under a binder prefix. -/
+separate occurrences, including under a binder prefix. Proved in
+`StateProof/ValuesFor.lean`. -/
 def ValuesForCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (xs : List String) (ev : String → Option String)
     (us : List ReadUse) (a : ArrivalAt σ) (v : SValuation),
