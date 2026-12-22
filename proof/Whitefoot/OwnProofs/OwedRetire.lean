@@ -128,10 +128,10 @@ theorem find?_filter_of_imp {α : Type} {keep f : α → Bool} (h : ∀ x, f x =
   | x :: xs => by
     have ih := find?_filter_of_imp h xs
     by_cases hf : f x = true
-    · simp [List.find?_cons, h x hf, hf]
+    · simp [h x hf, hf]
     · by_cases hk : keep x = true
-      · simp [List.find?_cons, hk, hf, ih]
-      · simp [List.find?_cons, hk, hf, ih]
+      · simp [hk, hf, ih]
+      · simp [hk, hf, ih]
 
 /-- The retirement of an activation leaves every root but its bindings. -/
 theorem root?_dropActivation_other (u : Store) (act : ActId) {r : Root} (hr : ∀ x, r ≠ .binding act x) :
@@ -166,7 +166,7 @@ theorem drop_step_shape {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Mach
   · injection hs with h1 h2
     subst h1
     rw [hid] at hm'
-    exact ⟨_, e, hid, rfl, hm'⟩
+    refine ⟨_, e, ?_, ?_, hm'⟩ <;> rfl
 
 end OwedRetire
 
@@ -187,7 +187,9 @@ theorem owedDiscardAgrees : OwedDiscardAgrees := by
   obtain ⟨_, agree, hst, hstep, _⟩ := id hfrom
   obtain ⟨m1, pend, e, hrelease, hm'⟩ := ConsumeKeeps.release_step_shape hstep hst hp
   obtain ⟨store, hput, hext, _⟩ := ConsumeKeeps.release_shape hrelease
-  have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s := strand?_id hst
+  have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s := by
+    show st.id = s
+    exact strand?_id hst
   have hstore : m'.store = store := by
     rw [hm']
     exact hext.store

@@ -39,7 +39,7 @@ def Names {Ty : Type} (u : Store) (act : ActId) (b : Body Ty) : Prop :=
   ∀ x r, RootPoints u act x r → MayHoldRef b x
 
 /-- A reference selects some root: its place's, or its range's base. -/
-theorem selects_some {v : Held} {ts : List Place} (h : v.targets = some ts) : ∃ r, Selects ts v.base r := by
+theorem selects_some {v : Held} {ts : List Place} (h : v.targets = some ts) : ∃ r, ExitHistory.Selects ts v.base r := by
   cases v with
   | owned o => simp [Held.targets] at h
   | ref q =>
@@ -105,7 +105,7 @@ theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : Lis
       subst is
       exact .inl ⟨t, List.mem_of_getElem? hp⟩
     have hargs : (args.take cb.params.length)[k]? = some (y, h) := by
-      simp [List.getElem?_take, lt, hk]
+      simp [lt, hk]
     obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
     unfold Realized.result at res
     rw [res] at hz
@@ -204,7 +204,7 @@ theorem ordinary_names (d : RowRun C P Ty) (input : Names d.m.store d.f.act d.b)
 same function. -/
 theorem row_names {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (input : NamesAt R m.store f) :
-    ∃ fn b node, R.prog[fn]? = some b ∧ Names u f.act b ∧ Strands.ControlStays R.nodeOf fn node ctl := by
+    ∃ fn, ∃ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b ∧ Names u f.act b ∧ Strands.ControlStays R.nodeOf fn node ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
   have exec := res
   unfold Realized.result at exec
@@ -249,6 +249,7 @@ theorem row_names {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.
       · exact .inl decl
       · exact .inr (.inl entry)
 
+omit [DecidableEq Ty] [Code C P] in
 private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn : Nat}
     {b : Body Ty} {node : Node Ty} (body : R.prog[fn]? = some b) (names : Names u f.act b)
     (stays : Strands.ControlStays R.nodeOf fn node ctl) :
