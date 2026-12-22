@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::derive::join::bounds;
-use crate::semantic::kernel::derive::number::Num;
-use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Relation, Sum, Written, compare};
+use crate::semantic::kernel::number::Num;
+use crate::semantic::kernel::relation::{Atom, CompareOp, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Carried, Fact, Selected};
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
@@ -54,9 +54,9 @@ fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>)
             any
         }
         Relation::Atom(Atom::Compare(atom)) => {
-            let mut sum = atom.constant();
+            let mut sum = atom.constant().small()?;
             for (key, coefficient) in atom.terms() {
-                sum += coefficient * value(*key)?;
+                sum += coefficient.small()? * value(*key)?;
             }
             match atom.op() {
                 CompareOp::Le => sum <= 0,
@@ -107,9 +107,9 @@ fn generated(stream: &mut Stream, n: ValueId, m: ValueId) -> Fact {
             selected: Selected::Integer(stream.small(3) + 3),
         };
     }
-    let mut left = Sum::constant(Exact::from(stream.small(6)));
-    left.add_term(n, &Exact::from(stream.small(2)));
-    left.add_term(m, &Exact::from(stream.small(2)));
+    let mut left = Sum::constant(Num::from(stream.small(6)));
+    left.add_term(n, &Num::from(stream.small(2)));
+    left.add_term(m, &Num::from(stream.small(2)));
     let written = [
         Written::LessEqual,
         Written::Less,
@@ -118,7 +118,7 @@ fn generated(stream: &mut Stream, n: ValueId, m: ValueId) -> Fact {
         Written::Equal,
         Written::NotEqual,
     ][stream.next(6) as usize];
-    Fact::Relation(compare(&left, written, &Sum::constant(Exact::default())).expect("within i128"))
+    Fact::Relation(compare(&left, written, &Sum::constant(Num::ZERO)))
 }
 
 /// [STATE-1, STATE-4] a join records `F <= c` with no condition only where
@@ -208,11 +208,11 @@ const MOVED: &str = "fn moved(a: u64, b: u64, s: u64) -> r: u64 pure {\n  let x 
 
 /// A comparison of `ka a + kb b + k` with zero, `ka` being 1 or -1.
 fn over_a_and_b(stream: &mut Stream, a: ValueId, b: ValueId) -> Fact {
-    let mut left = Sum::constant(Exact::from(stream.small(6)));
-    left.add_term(a, &Exact::from(if stream.next(2) == 0 { 1 } else { -1 }));
-    left.add_term(b, &Exact::from(stream.small(1)));
+    let mut left = Sum::constant(Num::from(stream.small(6)));
+    left.add_term(a, &Num::from(if stream.next(2) == 0 { 1 } else { -1 }));
+    left.add_term(b, &Num::from(stream.small(1)));
     let written = [Written::LessEqual, Written::Less, Written::Equal][stream.next(3) as usize];
-    Fact::Relation(compare(&left, written, &Sum::constant(Exact::default())).expect("within i128"))
+    Fact::Relation(compare(&left, written, &Sum::constant(Num::ZERO)))
 }
 
 /// [STATE-1, STATE-4] where a bounded place has a value where the inputs

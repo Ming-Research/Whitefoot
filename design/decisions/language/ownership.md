@@ -14,6 +14,11 @@ Reference validity, call interference and parallel permission share one conserva
 - replaced: Index separation only among the targets of one multi-place commit was on main; the owner changed it, because the same proof must serve reference validity, calls and statement overlap.
 - rejected: an agent proposed treating every access to one allocation as a conflict with the whole allocation; the owner rejected it, because uneven recursive partitions and rows of runtime width need independent access to disjoint parts of one block.
 
+### decision different-roots-do-not-overlap
+In the draft `spec/next/`, places of different roots do not overlap, and each reference parameter's referent and each state an atomic statement opens is a root of its own.
+- rejected: an agent proposed a sentence for the opened state alone, leaving two reference parameters, and a parameter beside a constant, unstated; the owner rejected it, because it mends one place of the gap and the rule would have to change again.
+- replaced: Counting places of different roots that the draft's rule does not separate as overlapping was on main; the owner changed it, because it refuses safe programs and buys no safety.
+
 ### decision unknown-depth-target-covers
 A reference target of unknown depth has a subtree cover for interference and its own current-target identity; finite suffixes are compared only between accesses that share one captured target.
 - replaced: An overlap relation over exact finite paths only was on main; the owner changed it, because iterative descent through owned links needs finite covers of paths whose depth is known only at run time.
