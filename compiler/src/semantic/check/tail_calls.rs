@@ -111,35 +111,40 @@ impl Checker<'_, '_> {
         Ok(())
     }
 
+    /// Whether every reference argument names storage that outlives the
+    /// current activation, as a transfer to the next one needs. A reference
+    /// that follows a key set of this activation [SHARE-2] keeps an unmarked
+    /// call ordinary: the transfer would release the set before the callee
+    /// reads through the reference.
     pub(super) fn check_self_tail_arguments(
         &mut self,
         node: NodeId,
         function: &FunctionSignature,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         paths: &[Vec<ResolvedPlace>],
+        anchors: &[ResolvedPlace],
         modes: &[CheckedMode],
     ) -> Result<bool, CheckStop> {
+        let incoming = |path: &ResolvedPlace| {
+            function.parameters.iter().any(|parameter| {
+                parameter.mode.is_reference()
+                    && bindings
+                        .get(&parameter.declaration)
+                        .is_some_and(|local| path.root == PlaceRoot::Binding(local.binding))
+            })
+        };
         for (ordinal, (paths, mode)) in paths.iter().zip(modes).enumerate() {
             if !mode.is_reference() {
                 continue;
             }
-            if paths.is_empty()
-                || paths.iter().any(|path| {
-                    !function.parameters.iter().any(|parameter| {
-                        parameter.mode.is_reference()
-                            && bindings
-                                .get(&parameter.declaration)
-                                .is_some_and(|local| path.root == PlaceRoot::Binding(local.binding))
-                    })
-                })
-            {
+            if paths.is_empty() || !paths.iter().all(incoming) {
                 if self.types.declarations.is_musttail_call(node)? {
                     self.record_musttail_rejection(node, "every musttail reference argument must be rooted at a reference parameter, not current-activation storage", Some(function.parameters[ordinal].name.clone()))?;
                 }
                 return Ok(false);
             }
         }
-        Ok(true)
+        Ok(self.types.declarations.is_musttail_call(node)? || anchors.iter().all(incoming))
     }
 
     pub(super) fn check_self_tail_releases(
