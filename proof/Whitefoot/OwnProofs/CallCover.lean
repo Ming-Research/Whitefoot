@@ -310,7 +310,7 @@ theorem writes_of_rows {prog : OwnProgram Ty} (hw : writesFromRows prog = true) 
 
 /-- A realized call or update enters its callee's entry node and binds its
 callee's names (`controlMatches`). -/
-private theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat}
     {ws : List (RPlace Ty)} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws))
@@ -588,11 +588,22 @@ private theorem call_applied {c : C} {env : Env} {m m' : Machine P} {s : StrandI
   rw [← hid]
   exact hss
 
-private theorem call_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+/-- A call binds its arguments in the next activation of its frame's origin. -/
+theorem call_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     {accs : List Access} {eff e : List Effect}
     (h : applyControl env m1 st f callers (.call entry args dests resume) accs eff = .next m₂ e) :
     m₂.store = bindArgs m1.store (f.origin, (m1.counts f.origin).acts) args := by
+  simp only [applyControl] at h
+  cases h
+  simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]
+
+/-- A start binds its arguments in the started strand's first activation. -/
+theorem start_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} {entry n : P} {args : List (String × Held)} {dest : Option Place}
+    {walk : Option (Owned → List ObjId)} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m₂ e) :
+    m₂.store = bindArgs m1.store (f.origin ++ [(m1.counts f.origin).started], 0) args := by
   simp only [applyControl] at h
   cases h
   simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]

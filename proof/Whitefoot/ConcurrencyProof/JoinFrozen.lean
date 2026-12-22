@@ -195,15 +195,6 @@ theorem outsideChain (roots : ObjectRootSteps) {st0 e : Machine P} {y : StrandId
 
 /-! ## Objects and creation counts -/
 
-theorem absentCounts {a b : Machine P} {o : ObjId} (oka : ObjectPlaces.Valid o (.frozen o) a)
-    (okb : ObjectPlaces.Valid o (.frozen o) b) (absent : a.obj? o = none)
-    (same : (b.counts o.1).creations = (a.counts o.1).creations) : b.obj? o = none := by
-  refine Classical.byContradiction fun h => ?_
-  have lt := okb.bound ((life_ne b o).mpr h)
-  have le := oka.unborn ((life_none a o).mpr absent)
-  rw [same] at lt
-  exact absurd lt (Nat.not_lt.mpr le)
-
 theorem presentCounts {a b : Machine P} {o : ObjId} (oka : ObjectPlaces.Valid o (.frozen o) a)
     (okb : ObjectPlaces.Valid o (.frozen o) b) (present : a.obj? o ≠ none)
     (same : (b.counts o.1).creations = (a.counts o.1).creations) : b.obj? o ≠ none := by
@@ -551,11 +542,11 @@ theorem middleCase (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
     have absM : m.obj? o = none := noBirth reachBS rest o (cntM.trans cntAfter) absS
     have rM : m.store.root? (.frozen o) = none :=
       ((absent C P Q c env J V den T m facts o).1 m ⟨reachM, .refl m⟩ absM).1
-    have absN : n.obj? o = none := absentCounts okB okN hab (by rw [cntN])
+    have absN : n.obj? o = none := noBirthValid okB okN (by rw [cntN]) hab
     have okAfter : ObjectPlaces.Valid o (.frozen o) after :=
       validStep law okN (show stepAt c env.solo n (.strand y) = some after from inputs.launch)
     have absAfter : after.obj? o = none :=
-      absentCounts okN okAfter absN (by rw [cntAfter, cntStart, cntN])
+      noBirthValid okN okAfter (by rw [cntAfter, cntStart, cntN]) absN
     have absU : u.obj? o = none := (absentThrough law hnc okAfter absAfter pre).1
     have rU : u.store.root? (.frozen o) = none :=
       ((absent C P Q c env J V den T m facts o).2 y k start hms u soloU absU).1
