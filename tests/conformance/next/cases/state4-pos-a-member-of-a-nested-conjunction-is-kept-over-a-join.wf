@@ -5,12 +5,12 @@ fn gap(first: u8, second: u8, moved: u8) -> d: u8 pure contract {
   define rest = band(ordered, low);
   requires band(high, rest);
 } {
-  doc "The requirement states x <= y inside a conjunction inside a conjunction; the if lowers x and raises y, so the join keeps x <= y and y - x is derived.";
+  doc "The requirement states x <= y inside a conjunction inside a conjunction; the if steps x and y together, so only the kept x <= y proves y - x.";
   let x = first;
   let y = second;
   if moved == 1_u8 {
-    set x = 1_u8;
-    set y = 9_u8;
+    set x = x + 1_u8;
+    set y = y + 1_u8;
   }
   let d = y - x;
   return d;
@@ -22,7 +22,7 @@ fn main() -> status: std::process::ExitStatus pure {
   if still != 1_u8 {
     return std::process::exit_status(code: 1_u8);
   }
-  if once != 8_u8 {
+  if once != 1_u8 {
     return std::process::exit_status(code: 2_u8);
   }
   return std::process::exit_status(code: 0_u8);

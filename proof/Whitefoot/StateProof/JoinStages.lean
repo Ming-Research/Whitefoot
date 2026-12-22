@@ -875,7 +875,7 @@ theorem joinFormed_parts {j : String} {fork : State σ} {inputs : List (State σ
     (h : joinFormed j fork inputs = true) : InputsFormed j fork inputs := by
   unfold joinFormed at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, _⟩, h3⟩, _⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h
   have hfork : ∀ s ∈ inputs, ∀ m ∈ fork.nodes, s.has m.name = true := by
     intro s hs m hm
     obtain ⟨n, hn, he⟩ := listSame_right _ _ (List.all_eq_true.1 h5 s hs) m hm

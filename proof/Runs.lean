@@ -1111,11 +1111,11 @@ def checkUntouched {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : W
           let placed := t.state.roots.all fun (r, _) => a.place r == a'.place r
           if untouchedB σ t.state v a a' && placed then { w with cover := cv }
           else
-            let changed := (coverPlaces σ t.state a ++ valueRefPlaces σ t.state v a).find? fun q =>
+            let changed := (coverPlaces σ t.state v a).find? fun q =>
               !sameHeld (a.store.get? q) (a'.store.get? q)
             let what := match changed with
               | some q => s!"changes {reprStr q}"
-              | none => "changes a root's place or a value's validity"
+              | none => "changes a root's place"
             let why := s!"{who} {what}, which activation {act} reads at {wit.last.fn} at {wit.last.pos}, phase {wit.last.phase}"
             { w with cover := { cv with touched := if cv.touched.size ≥ 20 then cv.touched else cv.touched.push why } }
         | _, _ => w
