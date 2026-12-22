@@ -940,3 +940,150 @@ fn other_field(flag: Bool, i: u64, k: u64, items: &[Point]) -> result: u64 write
 ",
     );
 }
+
+/// [REF-1, STATE-3, STATE-5, OP-17] the loop changes the index through a
+/// reference to it, so the subscript it captures on the second iteration is 3,
+/// not the entering one [REF-1].
+#[test]
+fn state5_neg_index_changed_through_a_reference_in_the_loop() {
+    rejects(
+        r"fn probe(n: u64, items: &[u64]) -> result: u64 writes(items) {
+  if items^.len > 4_u64 {
+    let at = 0_u64;
+    let r = &at;
+    let q = &items^[at];
+    for (i in 0_u64..n) {
+      if at < items^.len {
+        set q = &items^[at];
+      }
+      set r^ = 3_u64;
+    }
+    if items^[3_u64] != 0_u64 {
+      set q^ = 0_u64;
+      return 10_u64 / items^[3_u64];
+    }
+  }
+  return 0_u64;
+}
+",
+        "OP-17",
+        "10_u64 / items^[3_u64]",
+    );
+}
+
+/// [REF-1, EFF-5, STATE-5, OP-17] a call in the loop writes the place an
+/// earlier iteration gave the reference it passes [STATE-5].
+#[test]
+fn state5_neg_call_through_a_reference_the_loop_rebinds() {
+    rejects(
+        r"fn zero(p: &u64) -> result: unit writes(p) {
+  set p^ = 0_u64;
+  return unit;
+}
+
+fn probe(n: u64) -> result: u64 pure {
+  let a = 1_u64;
+  let b = 1_u64;
+  let q = &a;
+  for (i in 0_u64..n) {
+    zero(p: q);
+    set q = &b;
+  }
+  return 10_u64 / b;
+}
+",
+        "OP-17",
+        "10_u64 / b",
+    );
+}
+
+/// [REF-1, OP-10, STATE-5, REL-6] the second iteration takes the one element
+/// of `b`, so none is left after the loop [OP-10, STATE-5].
+#[test]
+fn state5_neg_take_through_a_reference_the_loop_rebinds() {
+    rejects(
+        r"fn probe() -> result: u64 pure {
+  let a = slots_new::<u64, 2>();
+  let b = slots_new::<u64, 2>();
+  place_back(window: &a, value: 3_u64);
+  place_back(window: &b, value: 4_u64);
+  let q = &a;
+  for (i in 0_u64..2_u64) {
+    if q^.len > 0_u64 {
+      let v = take_back(window: q);
+    }
+    set q = &b;
+  }
+  let w = take_back(window: &b);
+  return 0_u64;
+}
+",
+        "REL-6",
+        "take_back(window: &b)",
+    );
+}
+
+/// [REF-1, EFF-5, STATE-5, OP-17, REL-6] calls through a reference the loop
+/// rebinds between two places leave a third as it entered the loop [STATE-5].
+#[test]
+fn state5_pos_calls_through_a_rebound_reference_leave_another_place() {
+    accepts(
+        r"fn zero(p: &u64) -> result: unit writes(p) {
+  set p^ = 0_u64;
+  return unit;
+}
+
+fn called(n: u64) -> result: u64 pure {
+  let a = 1_u64;
+  let b = 1_u64;
+  let c = 1_u64;
+  let q = &a;
+  for (i in 0_u64..n) {
+    zero(p: q);
+    set q = &b;
+  }
+  return 10_u64 / c;
+}
+
+fn taken() -> result: u64 pure {
+  let a = slots_new::<u64, 2>();
+  let b = slots_new::<u64, 2>();
+  let c = slots_new::<u64, 2>();
+  place_back(window: &a, value: 3_u64);
+  place_back(window: &b, value: 4_u64);
+  place_back(window: &c, value: 4_u64);
+  let q = &a;
+  for (i in 0_u64..2_u64) {
+    if q^.len > 0_u64 {
+      let v = take_back(window: q);
+    }
+    set q = &b;
+  }
+  let w = take_back(window: &c);
+  return 0_u64;
+}
+",
+    );
+}
+
+/// [OP-10, STATE-3, DER-1, OP-17] the element read at an index that may be 0
+/// is the zero placed there: moving the later elements by one does not make
+/// the index at least 1 [OP-10].
+#[test]
+fn op10_neg_insert_at_zero_read_at_any_index() {
+    rejects(
+        r"fn probe(j: u64) -> result: u64 pure {
+  let b = slots_new::<u64, 4>();
+  place_back(window: &b, value: 4_u64);
+  place_back(window: &b, value: 4_u64);
+  insert_at(window: &b, index: 0_u64, value: 0_u64);
+  if j < 3_u64 {
+    return 10_u64 / b[j];
+  }
+  return 0_u64;
+}
+",
+        "OP-17",
+        "10_u64 / b[j]",
+    );
+}
