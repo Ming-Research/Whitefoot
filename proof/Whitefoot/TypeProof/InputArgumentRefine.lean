@@ -85,7 +85,8 @@ theorem found_fn_retained {k : ModId} {n : String} (h : RetainedFn p m k n) {x :
           Modules.isInterface y.1 && !p.isBundleModule k && y.2.kind == .func).any
             (fun y => y.2.name == e.name) = true := by
         refine List.any_eq_true.mpr ⟨(f, d), List.mem_filter.mpr ⟨fmem, ?_⟩, ?_⟩
-        · simp [hf, hb, kind]
+        · simp only [hf, hb, kind]
+          rfl
         · have xn : e.name = n := xname
           simp [named, xn]
       have inv : (g, e) ∈ Modules.inventory p k := mem
