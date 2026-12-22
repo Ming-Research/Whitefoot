@@ -1,0 +1,9 @@
+fn probe<T: Int, D: Int>(value: T) -> result: D pure contract {
+  requires value <= 1_T;
+} {
+  return cvt::<T, D>(value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,15 @@
+fn probe(value: u64, c: Bool, given: Result<u8, NarrowError>) -> result: Result<u8, NarrowError> pure contract {
+  requires value < 8_u64;
+  ensures when Ok(value: payload): payload < 8_u8;
+} {
+  let outcome = if c {
+    give cvt.checked::<u64, u8>(value);
+  } else {
+    give given;
+  }
+  return outcome;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

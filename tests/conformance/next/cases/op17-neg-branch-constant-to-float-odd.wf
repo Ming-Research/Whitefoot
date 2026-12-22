@@ -1,0 +1,10 @@
+fn probe(value: u32) -> result: f32 pure {
+  if value == 16777217_u32 {
+    return cvt::<u32, f32>(value);
+  }
+  return 0.0_f32;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,23 @@
+fn at_most(value: u8, limit: u8) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+fn probe(value: u64, narrow: Bool) -> result: Result<unit, NarrowError> pure contract {
+  requires value < 8_u64;
+} {
+  let outcome = if narrow {
+    let low = iand(value, 3_u64);
+    give cvt.checked::<u64, u8>(low);
+  } else {
+    give cvt.checked::<u64, u8>(value);
+  }
+  let small = propagate outcome;
+  at_most(value: small, limit: 7_u8);
+  return Ok<unit, NarrowError>(value: unit);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

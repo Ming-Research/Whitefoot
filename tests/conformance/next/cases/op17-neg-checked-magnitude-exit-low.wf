@@ -1,0 +1,9 @@
+fn probe(a: i8) -> result: Result<i8, Overflow> pure contract {
+  ensures when Ok(value: payload): 1_i8 <= payload;
+} {
+  return iabs.checked(a);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
