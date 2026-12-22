@@ -1,0 +1,838 @@
+import Whitefoot.StateProof.Writes.Observations
+import Whitefoot.StateProof.Extend.Acts
+import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Values
+
+/-!
+# A written root's new version agrees with the store (piece 2b)
+
+A write puts a value at one place of the store and at one path of the
+root's version. `address_lands` and `version_written` show that the path
+leads to the place: below an ordinary or plain root it is the place's own
+path, and below a range formal it starts with the element's number in the
+capture (`Lands`). The new version is the old one with the value at that path
+(`Written`). `Rewrite.agreement` then proves STATE-1's agreement of the root
+after the write: an ordinary root's version equals the store's content, and a
+formal's agrees at each of its observations, by `Writes/Observations.lean`.
+-/
+
+namespace Kernel
+namespace StateProof
+namespace Writes
+
+open Growing Extend
+open Iterations (FormalParts formalParts_of entry_held tyOf_of_has)
+open ValueActs (intIn_eq)
+
+variable {σ : StateSetting}
+
+/-! ## The new content of a root -/
+
+theorem ownedAt_eq (s : Store) (p : Place) : ownedAt s p = ownedOf (s.get? p) := by
+  unfold ownedAt ownedOf
+  cases s.get? p with
+  | none => rfl
+  | some h => cases h <;> rfl
+
+theorem contentValue_eq (memo : List (String × Option Held)) (x : String) :
+    contentValue memo x = ownedOf (contentIn memo x) := by
+  unfold contentValue ownedOf
+  cases contentIn memo x with
+  | none => rfl
+  | some h => cases h <;> rfl
+
+theorem ownedOf_map (x : Option Owned) : ownedOf (x.map Held.owned) = x := by
+  cases x <;> rfl
+
+/-- `new` is `old` with `h` at the path `q`. -/
+def Written (q : Path) (h old new : Option Held) : Prop :=
+  (q = [] ∧ new = h) ∨ ∃ w w', q ≠ [] ∧ old = some (.owned w) ∧ new = some (.owned w') ∧
+    w.setAt q (ownedOf h) = some w'
+
+theorem written_unique {q : Path} {h o n n' : Option Held} (a : Written q h o n) (b : Written q h o n') : n = n' := by
+  rcases a with ⟨h1, h2⟩ | ⟨w, w', h1, h2, h3, h4⟩
+  · rcases b with ⟨_, h5⟩ | ⟨_, _, h5, _⟩
+    · rw [h2, h5]
+    · exact absurd h1 h5
+  · rcases b with ⟨h5, _⟩ | ⟨x, x', _, h6, h7, h8⟩
+    · exact absurd h5 h1
+    · rw [h2] at h6
+      cases h6
+      rw [h4] at h8
+      rw [h3, h7, Option.some.inj h8]
+
+theorem written_put {q : Path} {h o n : Option Held} (a : Written q h o n) :
+    Put q (ownedOf h) (ownedOf o) (ownedOf n) := by
+  rcases a with ⟨h1, h2⟩ | ⟨w, w', h1, h2, h3, h4⟩
+  · exact Or.inl ⟨h1, by rw [h2]⟩
+  · exact Or.inr ⟨w, w', by rw [h2]; rfl, by rw [h3]; rfl, h1, h4⟩
+
+/-- What a put below a place makes of the place's content. -/
+theorem store_written {s t : Store} {r : Root} {path q : Path} {h : Option Held}
+    (hw : s.put ⟨r, path ++ q⟩ h = some t) : Written q h (s.get? ⟨r, path⟩) (t.get? ⟨r, path⟩) := by
+  cases q with
+  | nil =>
+    rw [List.append_nil] at hw
+    exact Or.inl ⟨rfl, get?_put_self hw⟩
+  | cons i rest =>
+    cases path with
+    | nil =>
+      obtain ⟨x, v, v', he, hr, hx, rfl⟩ := put_part (show s.put ⟨r, i :: rest⟩ h = some t from hw)
+      refine Or.inr ⟨v, v', List.cons_ne_nil _ _, hr, Store.root?_setRoot_self _ _ _, ?_⟩
+      rw [he, ownedOf_map]
+      exact hx
+    | cons k path =>
+      obtain ⟨x, v, v', he, hr, hx, rfl⟩ := put_part (show s.put ⟨r, k :: (path ++ i :: rest)⟩ h = some t from hw)
+      obtain ⟨a, b, h1, h2, h3⟩ := setAt_above (k :: path) i rest v v' x hx
+      refine Or.inr ⟨a, b, List.cons_ne_nil _ _, ?_, ?_, ?_⟩
+      · simp only [Store.get?, hr, h1, Option.map_some]
+      · simp only [Store.get?, Store.root?_setRoot_self, h2, Option.map_some]
+      · rw [he, ownedOf_map]
+        exact h3
+
+/-- A put below a store root leaves an owned value there or none. -/
+theorem put_owned {s t : Store} {p : Place} {h : Option Held} (hw : s.put p h = some t) (hp : p.path ≠ []) :
+    h = (ownedOf h).map Held.owned := by
+  obtain ⟨r, path⟩ := p
+  obtain ⟨i, rest, he⟩ := List.exists_cons_of_ne_nil hp
+  change path = i :: rest at he
+  subst he
+  obtain ⟨x, _, _, he, _⟩ := put_part hw
+  rw [he, ownedOf_map]
+
+/-! ## The path of the written place in the version -/
+
+/-- The path `q` of the root's version leads to the place `p`: from the root's
+place `p0`, or for a range formal from the captured element `q` starts with. -/
+def Lands (st : State σ) (memo : List (String × Option Held)) (p0 : Place) (root : String) (p : Place)
+    (q : Path) : Prop :=
+  match st.projectionOf root with
+  | none => p = ⟨p0.root, p0.path ++ q⟩
+  | some c => ∃ b es i e tail, contentIn memo c = some (.range b es) ∧ es[i]? = some e ∧ q = i :: tail ∧
+      p = ⟨e.root, e.path ++ tail⟩
+
+theorem lands_plain {st : State σ} {memo : List (String × Option Held)} {p0 p : Place} {root : String} {q : Path}
+    (hc : st.projectionOf root = none) (h : p = ⟨p0.root, p0.path ++ q⟩) : Lands st memo p0 root p q := by
+  unfold Lands
+  rw [hc]
+  exact h
+
+theorem relative_spec {src : RangeSource} {base : Option Place} {parent : Option Held} {p : Place} {q : Path}
+    (h : src.relative base parent p = some q) :
+    match src.projection with
+    | none => ∃ b, base = some b ∧ p = ⟨b.root, b.path ++ q⟩
+    | some _ => ∃ b es i, parent = some (.range b es) ∧ es[i]? = some p ∧ q = [i] := by
+  cases hs : src.projection with
+  | none =>
+    dsimp only
+    cases base with
+    | none => simp [RangeSource.relative, hs] at h
+    | some b =>
+      cases hc : b.covers p with
+      | false => simp [RangeSource.relative, hs, hc, guard, option_failure] at h
+      | true =>
+        obtain ⟨r, rfl⟩ := covers_split hc
+        rw [relative_plain hs] at h
+        cases h
+        exact ⟨b, rfl, rfl⟩
+  | some c =>
+    dsimp only
+    cases parent with
+    | none => simp [RangeSource.relative, hs] at h
+    | some x =>
+      cases x with
+      | owned _ => simp [RangeSource.relative, hs] at h
+      | ref _ => simp [RangeSource.relative, hs] at h
+      | range b es =>
+        by_cases hi : es.idxOf p < es.length
+        · have hm : p ∈ es := List.idxOf_lt_length_iff.1 hi
+          have h' : some [es.idxOf p] = some q := by
+            simpa [RangeSource.relative, hs, hi, hm, guard] using h
+          refine ⟨b, es, es.idxOf p, rfl, ?_, (Option.some.inj h').symm⟩
+          rw [List.getElem?_eq_getElem hi, List.getElem_idxOf hi]
+        · have hm : p ∉ es := fun hm => hi (List.idxOf_lt_length_iff.2 hm)
+          simp [RangeSource.relative, hs, hi, hm, guard, option_failure] at h
+
+/-- The parts of an address a range's source gives. -/
+theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : Option Place} {parent cap : Option Held}
+    {ty : Option σ.Ty} {version : Option Owned} {path : SPath} {p : Place} {q : Path}
+    (h : src.address σ idx base parent cap ty version path = some (p, q)) :
+    path ≠ [] ∧ ∃ p0 q0 tail w, src.relative base parent p0 = some q0 ∧ version = some w ∧
+      p = ⟨p0.root, p0.path ++ tail⟩ ∧ q = q0 ++ tail ∧ ∀ y, (w.setAt q y).isSome = true := by
+  cases path with
+  | nil => simp [RangeSource.address] at h
+  | cons s rest =>
+    refine ⟨List.cons_ne_nil _ _, ?_⟩
+    cases s with
+    | field _ => simp [RangeSource.address] at h
+    | payload _ _ => simp [RangeSource.address] at h
+    | index x =>
+      cases hz : idx x with
+      | none => simp [RangeSource.address, hz] at h
+      | some z =>
+        by_cases h0 : 0 ≤ z
+        · cases cap with
+          | none => simp [RangeSource.address, hz, h0, guard] at h
+          | some c =>
+            cases hd : derefStep c (.index z.toNat) with
+            | none => simp [RangeSource.address, hz, h0, guard, hd] at h
+            | some o =>
+              cases o with
+              | inr _ => simp [RangeSource.address, hz, h0, guard, hd] at h
+              | inl p0 =>
+                cases hr : src.relative base parent p0 with
+                | none => simp [RangeSource.address, hz, h0, guard, hd, hr] at h
+                | some q0 =>
+                  cases he : (ty.bind σ.referent).bind σ.element with
+                  | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he] at h
+                  | some el =>
+                    cases version with
+                    | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he] at h
+                    | some w =>
+                      cases rest with
+                      | nil =>
+                        cases hg : (w.setAt q0 none).isSome with
+                        | false =>
+                          simp [RangeSource.address, hz, h0, guard, hd, hr, he, hg, option_failure] at h
+                        | true =>
+                          have h' : some (p0, q0) = some (p, q) := by
+                            simpa [RangeSource.address, hz, h0, guard, hd, hr, he, hg] using h
+                          cases h'
+                          exact ⟨p0, q0, [], w, hr, rfl, by rw [List.append_nil], by rw [List.append_nil],
+                            setAt_any hg⟩
+                      | cons s' rest =>
+                        cases hc : w.at? q0 with
+                        | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he, hc] at h
+                        | some child =>
+                          cases hw : walkPath σ idx child el (s' :: rest) with
+                          | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he, hc, hw] at h
+                          | some r =>
+                            obtain ⟨tail, t⟩ := r
+                            have h' : some ((⟨p0.root, p0.path ++ tail⟩ : Place), q0 ++ tail) = some (p, q) := by
+                              simpa [RangeSource.address, hz, h0, guard, hd, hr, he, hc, hw] using h
+                            cases h'
+                            exact ⟨p0, q0, tail, w, hr, rfl, rfl, rfl, fun y =>
+                              setAt_below hc (walk_part (s' :: rest) child el tail t (List.cons_ne_nil _ _) hw y)⟩
+        · simp [RangeSource.address, hz, h0, guard, option_failure] at h
+
+theorem rangeAddress_lands {st : State σ} {v : SValuation} {root ref old : String} {path : SPath} {p p0 : Place}
+    {q : Path} (hp0 : v.place root = some p0) (hr : st.rootVer root = some old)
+    (h : rangeAddress σ st v (st.rangeSource root ref) path = some (p, q)) :
+    path ≠ [] ∧ Lands st (evalAll σ v st) p0 root p q ∧
+      ∃ w, contentValue (evalAll σ v st) old = some w ∧ ∀ y, (w.setAt q y).isSome = true := by
+  obtain ⟨hne, z, q0, tail, w, hrel, hw, rfl, rfl, hset⟩ := address_parts h
+  refine ⟨hne, ?_, w, ?_, hset⟩
+  · have hs := relative_spec hrel
+    have hproj : (st.rangeSource root ref).projection = st.projectionOf root := rfl
+    rw [hproj] at hs
+    unfold Lands
+    cases hc : st.projectionOf root with
+    | none =>
+      rw [hc] at hs
+      obtain ⟨b, hb, hz⟩ := hs
+      have hb' : v.place root = some b := hb
+      rw [hp0] at hb'
+      cases hb'
+      dsimp only
+      rw [hz, List.append_assoc]
+    | some c =>
+      rw [hc] at hs
+      obtain ⟨b, es, i, hpar, hi, rfl⟩ := hs
+      have hpar' : (st.projectionOf root).bind (contentIn (evalAll σ v st)) = some (.range b es) := hpar
+      rw [hc] at hpar'
+      exact ⟨b, es, i, z, tail, hpar', hi, rfl, rfl⟩
+  · have hw' : (st.rootVer root).bind (contentValue (evalAll σ v st)) = some w := hw
+    rw [hr] at hw'
+    exact hw'
+
+/-! ## The content of a written version -/
+
+/-- `S` under `u` gives each node of `st` the content and type it has under
+`v`. -/
+structure Same (st S : State σ) (v u : SValuation) : Prop where
+  content : ∀ y, st.has y = true → contentIn (evalAll σ u S) y = contentIn (evalAll σ v st) y
+  types : ∀ y, st.has y = true → S.tyOf y = st.tyOf y
+  isVer : ∀ y, st.isVer y = true → S.isVer y = true
+  place : u.place = v.place
+
+theorem Same.value {st S : State σ} {v u : SValuation} (C : Same st S v u) {y : String} (h : st.has y = true) :
+    contentValue (evalAll σ u S) y = contentValue (evalAll σ v st) y := by
+  rw [contentValue_eq, contentValue_eq, C.content y h]
+
+theorem Same.index {st S : State σ} {v u : SValuation} (C : Same st S v u) {y : String} (h : st.has y = true) :
+    contentIndex (evalAll σ u S) y = contentIndex (evalAll σ v st) y := by
+  unfold contentIndex
+  rw [C.value h]
+
+/-- What a write leaves at its place, as the version's node reads it. -/
+def Leaves (u : SValuation) (memo : List (String × Option Held)) (name : String) (h : Option Held) :
+    WriteKind → Prop
+  | .value x => h = contentIn memo x
+  | .effect => u.own name = h
+  | .consumed => h = none
+
+theorem slots_written {st S : State σ} {v u : SValuation} (C : Same st S v u) {name old root ref : String}
+    {path : SPath} {wk : WriteKind} {ty : σ.Ty} {p : Place} {q : Path} {h : Option Held} (hr : st.rootVer root = some old)
+    (hold : st.has old = true)
+    (href : ∀ y ∈ (st.rangeSource root ref).ref :: (st.rangeSource root ref).projection.toList, st.has y = true)
+    (hpath : ∀ x ∈ path.subscripts, st.has x = true) (hh : Leaves u (evalAll σ u S) name h wk)
+    (ha : rangeAddress σ st v (st.rangeSource root ref) path = some (p, q)) :
+    Written q h (contentIn (evalAll σ v st) old) (nodeContent σ u (evalAll σ u S) S.tyOf
+      ⟨name, .ver (.slots old (st.rangeSource root ref) path wk), ty⟩) := by
+  obtain ⟨hne, _, _, _, w, _, hw, _, _, hset⟩ := address_parts ha
+  have hw' : contentValue (evalAll σ v st) old = some w := by
+    have h1 : (st.rootVer root).bind (contentValue (evalAll σ v st)) = some w := hw
+    rw [hr] at h1
+    exact h1
+  have hold' : contentValue (evalAll σ u S) old = some w := (C.value hold).trans hw'
+  have hrefh : st.has (st.rangeSource root ref).ref = true := href _ List.mem_cons_self
+  have ha' : (st.rangeSource root ref).address σ (contentIndex (evalAll σ u S)) (u.place (st.rangeSource root ref).root)
+      ((st.rangeSource root ref).projection.bind (contentIn (evalAll σ u S)))
+      (contentIn (evalAll σ u S) (st.rangeSource root ref).ref) (S.tyOf (st.rangeSource root ref).ref) (some w) path =
+        some (p, q) := by
+    rw [address_congr (idx := contentIndex (evalAll σ u S)) (idx' := contentIndex (evalAll σ v st)) _ _ _ _ _ _ path
+      fun x hx => C.index (hpath x hx), C.place, C.content _ hrefh, C.types _ hrefh,
+      parent_congr (memo := evalAll σ u S) (memo' := evalAll σ v st) _
+        fun x hx => C.content x (href x (List.mem_cons_of_mem _ hx)), ← hw]
+    exact ha
+  obtain ⟨w', hs⟩ := Option.isSome_iff_exists.1 (hset (ownedOf h))
+  have hq : q ≠ [] := by
+    intro he
+    rw [he] at hs
+    cases w <;> simp [Owned.setAt] at hs
+  have hemp : path.isEmpty = false := by
+    cases path with
+    | nil => exact absurd rfl hne
+    | cons _ _ => rfl
+  refine Or.inr ⟨w, w', hq, contentValue_some hw', ?_, hs⟩
+  have key : ∀ y, y = ownedOf h → (w.setAt q y).map Held.owned = some (.owned w') := by
+    rintro _ rfl
+    rw [hs]
+    rfl
+  cases wk with
+  | value x =>
+    simp only [nodeContent, hold', hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.bind_some, ha']
+    exact key _ ((contentValue_eq _ _).trans
+      (congrArg ownedOf (show h = contentIn (evalAll σ u S) x from hh).symm))
+  | effect =>
+    simp only [nodeContent, hold', hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.bind_some, ha']
+    exact key _ (congrArg ownedOf (show u.own name = h from hh))
+  | consumed =>
+    simp only [nodeContent, hold', hemp, Bool.false_eq_true, ite_false, Option.bind_eq_bind, Option.bind_some, ha']
+    exact key _ (congrArg ownedOf (show h = none from hh).symm)
+
+/-- The version a write of a path of a root makes holds the written content
+at the path that leads to the place. -/
+theorem version_written {st S : State σ} {v u : SValuation} (hw : st.WellFormed = true) (C : Same st S v u)
+    {name old root : String} {path : SPath} {wk : WriteKind} {ty t : σ.Ty} {p p0 : Place} {h : Option Held}
+    {s s' : Store} (hp0 : v.place root = some p0) (hr : st.rootVer root = some old) (ht : st.tyOf old = some t)
+    (hpath : ∀ x ∈ path.subscripts, st.has x = true) (hh : Leaves u (evalAll σ u S) name h wk)
+    (hput : s.put p h = some s') (hp : placeAtPath σ st v root path = some p) :
+    ∃ q, Lands st (evalAll σ v st) p0 root p q ∧ Written q h (contentIn (evalAll σ v st) old)
+      (nodeContent σ u (evalAll σ u S) S.tyOf ⟨name, .ver (st.writeVersion root old path wk), ty⟩) := by
+  have hold : st.has old = true := has_of_tyOf ht
+  unfold placeAtPath at hp
+  rw [hp0, hr] at hp
+  dsimp only at hp
+  unfold State.writeVersion
+  cases hc : st.projectionOf root with
+  | some c =>
+    rw [hc] at hp
+    dsimp only at hp ⊢
+    obtain ⟨⟨p', q⟩, ha, hpp⟩ := Option.map_eq_some_iff.1 hp
+    change p' = p at hpp
+    subst hpp
+    have hcap : st.has c = true := by
+      unfold State.projectionOf at hc
+      cases hf : st.formal? root with
+      | none => rw [hf] at hc; cases hc
+      | some d =>
+        rw [hf] at hc
+        cases hm : d.mode with
+        | none => simp [hm, guard, option_failure] at hc
+        | some _ =>
+          have hdc : d.capture = c := by simpa [hm, guard] using hc
+          rw [← hdc]
+          exact has_of_isVal (wf_known hw (root, d) (known_of_formal hf)).2
+    have href : ∀ y ∈ (st.rangeSource root c).ref :: (st.rangeSource root c).projection.toList, st.has y = true :=
+      rangeSource_has (wellFormed_iff.1 hw) root (by rw [canon_of_has hw hcap]; exact hcap)
+    exact ⟨q, (rangeAddress_lands hp0 hr ha).2.1, slots_written C hr hold href hpath hh ha⟩
+  | none =>
+    rw [hc] at hp
+    dsimp only at hp ⊢
+    cases path with
+    | nil =>
+      have hp' : p0 = p := Option.some.inj hp
+      subst hp'
+      refine ⟨[], lands_plain hc (by rw [List.append_nil]), Or.inl ⟨rfl, ?_⟩⟩
+      · cases wk with
+        | value x => exact (show h = contentIn (evalAll σ u S) x from hh).symm
+        | effect => exact hh
+        | consumed => exact (show h = none from hh).symm
+    | cons st0 rest =>
+      have hpc : (match contentIn (evalAll σ v st) old, st.tyOf old with
+        | some (.owned w), some ty =>
+          (walkPath σ (intIn (evalAll σ v st)) w ty (st0 :: rest)).map fun (q, _) =>
+            (⟨p0.root, p0.path ++ q⟩ : Place)
+        | _, _ => none) = some p := hp
+      rw [ht, intIn_eq] at hpc
+      cases hcon : contentIn (evalAll σ v st) old with
+      | none => rw [hcon] at hpc; simp at hpc
+      | some c =>
+        rw [hcon] at hpc
+        cases c with
+        | ref _ => simp at hpc
+        | range _ _ => simp at hpc
+        | owned w =>
+          dsimp only at hpc
+          obtain ⟨⟨q, t'⟩, hwalk, hpq⟩ := Option.map_eq_some_iff.1 hpc
+          have hpq' : (⟨p0.root, p0.path ++ q⟩ : Place) = p := hpq
+          subst hpq'
+          have hset := walk_part (st0 :: rest) w t q t' (List.cons_ne_nil _ _) hwalk
+          obtain ⟨w', hs⟩ := Option.isSome_iff_exists.1 (hset (ownedOf h))
+          have hq : q ≠ [] := by
+            intro he
+            rw [he] at hs
+            cases w <;> simp [Owned.setAt] at hs
+          have hown := put_owned hput (by simp [hq])
+          refine ⟨q, lands_plain hc rfl, Or.inr ⟨w, w', hq, rfl, ?_, hs⟩⟩
+          have hold' : contentValue (evalAll σ u S) old = some w :=
+            (C.value hold).trans (contentValue_of hcon)
+          have hty' : S.tyOf old = some t := (C.types old hold).trans ht
+          have hwalk' : walkPath σ (contentIndex (evalAll σ u S)) w t (st0 :: rest) = some (q, t') := by
+            rw [walkPath_congr (idx' := contentIndex (evalAll σ v st)) w t _ fun x hx => C.index (hpath x hx)]
+            exact hwalk
+          have hemp : (st0 :: rest).isEmpty = false := rfl
+          have key : ∀ y : Option Held, y = h → (match some (q, t'), y with
+              | some (p, _), some (.owned y) => (w.setAt p (some y)).map Held.owned
+              | some (p, _), none => (w.setAt p none).map Held.owned
+              | _, _ => none) = some (.owned w') := by
+            intro y hy
+            rw [hy]
+            clear hy hh hput
+            generalize ownedOf h = z at hown hs
+            subst hown
+            cases z with
+            | none => exact congrArg (Option.map Held.owned) hs
+            | some z => exact congrArg (Option.map Held.owned) hs
+          cases wk with
+          | value x =>
+            simp only [nodeContent, hold', hty', hwalk', hemp, Bool.false_eq_true, ite_false]
+            exact key _ (show h = contentIn (evalAll σ u S) x from hh).symm
+          | effect =>
+            simp only [nodeContent, hold', hty', hwalk', hemp, Bool.false_eq_true, ite_false]
+            exact key _ hh
+          | consumed =>
+            simp only [nodeContent, hold', hty', hwalk', hemp, Bool.false_eq_true, ite_false]
+            exact key none (show h = none from hh).symm
+
+/-! ## The row a write is under -/
+
+theorem region_unmeasured {r : RowRegion} (h : r.measured = false) (eval : Term → Option Int) :
+    ∀ m, ObservationStep.measure m ∉ r.region eval := by
+  have hsteps : ∀ (path : SPath) m, ObservationStep.measure m ∉ path.map (fun s => match s with
+      | .field f => ObservationStep.field f
+      | .payload v f => .payload v f
+      | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) := by
+    intro path m hm
+    obtain ⟨s, _, hs⟩ := List.mem_map.1 hm
+    cases s with
+    | field _ => simp at hs
+    | payload _ _ => simp at hs
+    | index x => cases he : eval (.name x) <;> simp [he] at hs
+  intro m hm
+  unfold RowRegion.region at hm
+  dsimp only at hm
+  rcases List.mem_append.1 hm with h1 | h1
+  · rcases List.mem_append.1 h1 with h2 | h2
+    · exact hsteps _ m h2
+    · unfold RowRegion.measured at h
+      revert h h2
+      cases r.selection <;> intro h h2 <;> first
+        | exact absurd h2 List.not_mem_nil
+        | exact nomatch h
+        | exact nomatch List.mem_singleton.1 h2
+  · exact hsteps _ m h1
+
+/-- A step's write below a formal lies at or below a part that one of the
+formal's observations ends at. -/
+theorem attributed_part {st : State σ} {a : ArrivalAt σ} {memo : List (String × Option Held)} {root old : String}
+    {d : FormalReads} {c : Held} {ty : σ.Ty} {p : Place} (hf : st.formal? root = some d)
+    (hcap : a.capture d = some c) (hr : st.rootVer root = some old) (ht : st.tyOf old = some ty)
+    (hidx : frozenIndex st a.entry (a.inputs d) d = frozenIndex st a.entry memo d)
+    (hmode : (match c with | .range .. => true | _ => false) = d.mode.isSome)
+    (h : attributedWrite st a root p true = true) :
+    ∃ o ∈ d.regions σ (frozenIndex st a.entry memo d) false, (∀ m, ObservationStep.measure m ∉ o) ∧
+      ∃ part ∈ observePath σ (fun x => frozenIndex st a.entry memo d (.name x)) o [] ty
+          (captureContents a.store c) d.mode.isSome,
+        part.support = false ∧ part.typed = true ∧ ∃ z, physicalObservation c part = some z ∧ z.covers p = true := by
+  unfold attributedWrite at h
+  simp only [hf, hcap, hr, Option.bind_some, ht, hidx] at h
+  obtain ⟨row, hrow, h1⟩ := List.any_eq_true.1 h
+  rw [Bool.and_eq_true] at h1
+  obtain ⟨hm, h2⟩ := h1
+  have hm' : row.measured = false := by simpa using hm
+  cases hpl : row.places σ (fun x => frozenIndex st a.entry memo d (.name x)) ty c (captureContents a.store c) with
+  | none => rw [hpl] at h2; simp at h2
+  | some ps =>
+    rw [hpl] at h2
+    obtain ⟨z, hz, hcov⟩ := List.any_eq_true.1 (show ps.any (fun q => q.covers p) = true from h2)
+    have hpl' : ((guard ((row.parts σ (fun x => frozenIndex st a.entry memo d (.name x)) ty
+        (captureContents a.store c) d.mode.isSome).all (fun part => part.typed && part.backed) = true) :
+          Option Unit).bind fun _ => ((row.parts σ (fun x => frozenIndex st a.entry memo d (.name x)) ty
+        (captureContents a.store c) d.mode.isSome).filter fun part => !part.support).mapM (physicalObservation c)) =
+          some ps := by
+      rw [← hmode]
+      exact hpl
+    obtain ⟨_, hg, hmap⟩ := Option.bind_eq_some_iff.1 hpl'
+    have hall := Extend.of_guard_some hg
+    obtain ⟨part, hpart, hphys⟩ := Extend.mapM_mem _ hmap z hz
+    obtain ⟨hin, hsup⟩ := List.mem_filter.1 hpart
+    have htyped := List.all_eq_true.1 hall part hin
+    rw [Bool.and_eq_true] at htyped
+    refine ⟨row.region (frozenIndex st a.entry memo d), ?_, region_unmeasured hm' _, part, hin, by simpa using hsup,
+      htyped.1, z, hphys, hcov⟩
+    unfold FormalReads.regions
+    dsimp only
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨row, ?_, rfl⟩))
+    exact List.mem_append_right _ hrow
+
+theorem placesApart_get : ∀ {es : List Place}, placesApart es = true → ∀ {i j : Nat} {a b : Place}, es[i]? = some a →
+    es[j]? = some b → i ≠ j → a.overlaps b = false
+  | [], _, _, _, _, _, h, _, _ => by simp at h
+  | e :: es, h, i, j, a, b, ha, hb, hne => by
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1
+      (show (es.all (fun q => !e.overlaps q) && placesApart es) = true from h)
+    have hhead : ∀ q ∈ es, e.overlaps q = false := fun q hq => by simpa using List.all_eq_true.1 h1 q hq
+    cases i with
+    | zero =>
+      cases j with
+      | zero => exact absurd rfl hne
+      | succ j =>
+        have ha' : e = a := by simpa using ha
+        rw [← ha']
+        exact hhead b (List.mem_of_getElem? (by simpa using hb))
+    | succ i =>
+      cases j with
+      | zero =>
+        have hb' : e = b := by simpa using hb
+        rw [← hb', overlaps_comm]
+        exact hhead a (List.mem_of_getElem? (by simpa using ha))
+      | succ j =>
+        exact placesApart_get h2 (by simpa using ha) (by simpa using hb) fun he => hne (by rw [he])
+
+/-! ## The agreement of the written root -/
+
+/-- One root's write: the state `S` after it, whose version `new` of the root
+is `old` with `h` at `q`, and the arrival `a'` whose store has `h` at the
+place `p` that `q` leads to. -/
+structure Rewrite (st S : State σ) (a a' : ArrivalAt σ) (v u : SValuation) (root old new : String) (ty : σ.Ty)
+    (p0 p : Place) (q : Path) (h : Option Held) : Prop where
+  same : Same st S v u
+  entries : ∀ x, S.has (entryVerName x) = true → st.has (entryVerName x) = true
+  known : S.known = st.known
+  names : S.names = st.names
+  covers : CoversUnder σ st a v
+  rooted : st.formalsRooted = true
+  rootVer : st.rootVer root = some old
+  oldTy : st.tyOf old = some ty
+  newRoot : (root, new) ∈ S.roots
+  newVer : S.isVer new = true
+  newTy : S.tyOf new = some ty
+  entry : a'.entry = a.entry
+  places : a'.place = a.place
+  put : a.store.put p h = some a'.store
+  attributed : attributedWrite st a root p true = true
+  typed : StoreTyped σ S a'
+  place : a.place root = some p0
+  lands : Lands st (evalAll σ v st) p0 root p q
+  written : Written q h (contentIn (evalAll σ v st) old) (contentIn (evalAll σ u S) new)
+
+/-- The parameters a formal's observations read hold at entry what the entry
+store holds at their places. -/
+theorem parameters_held {st : State σ} {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
+    (hr : st.formalsRooted = true) {r ver : String} (hm : (r, ver) ∈ st.roots) {d : FormalReads}
+    (hf : st.formal? r = some d) : ∀ x ∈ d.parameter :: d.params, st.has (entryVerName x) = true ∧
+      (a.place x).bind a.entry.get? = contentIn (evalAll σ v st) (entryVerName x) := by
+  intro x hx
+  have h1 := List.all_eq_true.1 (show st.roots.all _ = true from hr) (r, ver) hm
+  dsimp only at h1
+  rw [hf] at h1
+  have h2 := List.all_eq_true.1 (show (d.parameter :: d.params).all _ = true from h1) x hx
+  simp only [Bool.and_eq_true] at h2
+  obtain ⟨xv, h3⟩ := Option.isSome_iff_exists.1 h2.1.1
+  exact ⟨h2.2, (entry_held hc (mem_of_lookup _ h3) (Option.isNone_iff_eq_none.1 h2.1.2) h2.2).symm⟩
+
+theorem capture_mode {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Place} {c : Held}
+    (h : captureTyped σ ty mode s p c = true) :
+    (match c with | .range .. => true | _ => false) = mode.isSome := by
+  cases c with
+  | owned _ => cases h
+  | ref _ =>
+    simp only [captureTyped, Bool.and_eq_true] at h
+    cases mode with
+    | none => rfl
+    | some _ => exact nomatch h.1.1
+  | range _ _ =>
+    simp only [captureTyped, Bool.and_eq_true] at h
+    exact h.1.1.1.symm
+
+theorem Rewrite.ordinary {st S : State σ} {a a' : ArrivalAt σ} {v u : SValuation} {root old new : String} {ty : σ.Ty}
+    {p0 p : Place} {q : Path} {h : Option Held} (R : Rewrite st S a a' v u root old new ty p0 p q h)
+    (hf : st.formal? root = none) : RootAgreement S (evalAll σ u S) a'.entry a'.store root new p0 := by
+  obtain ⟨p1, hp1, hag⟩ := R.covers.2.2.2.1 (root, old) (mem_of_lookup _ R.rootVer)
+  have hp1' : a.place root = some p1 := hp1
+  rw [R.place] at hp1'
+  cases hp1'
+  have hf' : S.formal? root = none := (formal?_of_eq R.known R.names root).trans hf
+  unfold RootAgreement at hag ⊢
+  rw [hf] at hag
+  rw [hf']
+  dsimp only at hag ⊢
+  obtain ⟨h1, _, h3⟩ := hag
+  have hproj : st.projectionOf root = none := by
+    unfold State.projectionOf
+    rw [hf]
+    rfl
+  have hl := R.lands
+  unfold Lands at hl
+  rw [hproj] at hl
+  dsimp only at hl
+  have hput := R.put
+  rw [hl] at hput
+  have hst : Written q h (a.store.get? p0) (a'.store.get? p0) := store_written hput
+  have hnew : a'.store.get? p0 = contentIn (evalAll σ u S) new := by
+    refine written_unique hst ?_
+    rw [h1]
+    exact R.written
+  refine ⟨hnew, fun h' ty' hg ht => ?_, fun hh => ?_⟩
+  · exact typed_of_storeTyped R.typed R.newRoot hf' (by rw [R.places]; exact R.place) hg ht
+  · have hh' := R.entries root hh
+    obtain ⟨h4, h5⟩ := h3 hh'
+    rw [R.entry, R.same.content _ hh', R.same.types _ hh']
+    exact ⟨h4, h5⟩
+
+theorem Rewrite.formal (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt σ} {v u : SValuation}
+    {root old new : String} {ty : σ.Ty} {p0 p : Place} {q : Path} {h : Option Held} (hw : st.WellFormed = true)
+    (R : Rewrite st S a a' v u root old new ty p0 p q h) {d : FormalReads} (hf : st.formal? root = some d) :
+    RootAgreement S (evalAll σ u S) a'.entry a'.store root new p0 := by
+  have hmem := mem_of_lookup _ R.rootVer
+  obtain ⟨p1, hp1, hag⟩ := R.covers.2.2.2.1 (root, old) hmem
+  have hp1' : a.place root = some p1 := hp1
+  rw [R.place] at hp1'
+  cases hp1'
+  have hf' : S.formal? root = some d := (formal?_of_eq R.known R.names root).trans hf
+  unfold RootAgreement at hag ⊢
+  rw [hf] at hag
+  rw [hf']
+  dsimp only at hag ⊢
+  obtain ⟨c, ty', F⟩ := formalParts_of laws hag
+  have hty : ty' = ty := Option.some.inj (F.verTy.symm.trans R.oldTy)
+  rw [hty] at F
+  have hpar := parameters_held R.covers R.rooted hmem hf
+  have hcap : a.capture d = some c := (hpar d.parameter List.mem_cons_self).2.trans F.parameter
+  have hmode := capture_mode F.held
+  obtain ⟨hent, hcapv⟩ := wf_known hw (root, d) (known_of_formal hf)
+  have hentH : st.has (entryVerName root) = true := has_of_isVer hent
+  have hcapH : st.has d.capture = true := has_of_isVal hcapv
+  have hidx : frozenIndex st a.entry (a.inputs d) d = frozenIndex st a.entry (evalAll σ v st) d :=
+    frozenIndex_eq (st := st) (st' := st) (d := d) a.entry fun x hx => ⟨rfl,
+      StateProof.inputs_content (fun y hy => (hpar y (List.mem_cons_of_mem _ hy)).2) x hx⟩
+  have hidxS : frozenIndex S a.entry (evalAll σ u S) d = frozenIndex st a.entry (evalAll σ v st) d :=
+    frozenIndex_eq (st := S) (st' := st) (d := d) a.entry fun x hx =>
+      ⟨R.same.types _ (hpar x (List.mem_cons_of_mem _ hx)).1, R.same.content _ (hpar x (List.mem_cons_of_mem _ hx)).1⟩
+  have hobsS : ∀ w, observedEach S d (evalAll σ u S) a.entry ty w = observedEach st d (evalAll σ v st) a.entry ty w :=
+    fun w => by simp only [observedEach, hidxS]
+  -- What the write makes of the two contents: their observations stay equal.
+  have hcontents : (∀ b es, c = .range b es →
+        ∃ w, contentValue (evalAll σ u S) new = some w ∧ w.partCount = es.length) ∧
+      ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
+        observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
+            (captureContents a'.store c) d.mode.isSome =
+          observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
+            (contentValue (evalAll σ u S) new) d.mode.isSome := by
+    obtain ⟨o0, ho0, hno, part, hpart, hsup, htyped, z, hz, hcov⟩ :=
+      attributed_part hf hcap R.rootVer R.oldTy hidx hmode R.attributed
+    have hagree : ∀ o ∈ d.regions σ (frozenIndex st a.entry (evalAll σ v st) d) false,
+        observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
+            (captureContents a.store c) d.mode.isSome =
+          observePath σ (fun x => frozenIndex st a.entry (evalAll σ v st) d (.name x)) o [] ty
+            (contentValue (evalAll σ v st) old) d.mode.isSome :=
+      fun o ho => (region_agrees ho F.agree F.typed).1
+    have hl := R.lands
+    unfold Lands at hl
+    rw [projection_of_formal hf] at hl
+    cases hmo : d.mode with
+    | none =>
+      rw [hmo] at hl hpart hmode hagree
+      simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at hl
+      cases c with
+      | range _ _ => exact nomatch hmode
+      | owned _ => exact nomatch F.held
+      | ref b =>
+        have hb : p0 = b := by
+          have h1 := F.held
+          simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h1
+          exact h1.1.2
+        subst hb
+        refine ⟨fun _ _ he => nomatch he, fun o ho => ?_⟩
+        obtain ⟨r, hr, hreach, hval⟩ := observe_terminal _ o0 [] ty _ hno part hpart hsup
+        have hpart' := hpart
+        rw [hagree o0 ho0] at hpart'
+        obtain ⟨r', hr', _, hval'⟩ := observe_terminal _ o0 [] ty _ hno part hpart' hsup
+        rw [List.nil_append] at hr hr'
+        have hrr : r' = r := hr'.symm.trans hr
+        rw [hrr] at hval'
+        have hpre : r <+: q := by
+          have h1 : (⟨p0.root, p0.path ++ part.path⟩ : Place) = z := Option.some.inj hz
+          rw [← h1, hl, hr] at hcov
+          exact (List.prefix_append_right_inj p0.path).1 (covers_iff.1 hcov).2
+        have hput := R.put
+        rw [hl] at hput
+        have p1 := written_put (store_written hput)
+        have p2 := written_put R.written
+        have e1 : captureContents a.store (.ref p0) = ownedOf (a.store.get? p0) := ownedAt_eq _ _
+        have e2 : captureContents a'.store (.ref p0) = ownedOf (a'.store.get? p0) := ownedAt_eq _ _
+        rw [contentValue_eq] at hval' ⊢
+        have hag' := hagree o ho
+        rw [contentValue_eq] at hag'
+        rw [e1] at hreach hval hag'
+        rw [e2]
+        exact observe_set laws hreach hpre (hval.symm.trans hval') p1 p2 _ o [] hag'
+    | some mode =>
+      rw [hmo] at hl hpart hmode hagree
+      simp only [Option.isSome_some, ↓reduceIte] at hl hpart hagree
+      cases c with
+      | ref _ => exact nomatch hmode
+      | owned _ => exact nomatch hmode
+      | range b es =>
+        obtain ⟨b', es', i, e, tail, hrange, hi, rfl, hpe⟩ := hl
+        rw [F.capture] at hrange
+        cases hrange
+        have hheld := F.held
+        simp only [captureTyped, Bool.and_eq_true] at hheld
+        have hapart := hheld.1.2
+        obtain ⟨w, hv, hcount⟩ := F.count b es rfl
+        cases hel : σ.element ty with
+        | none => rw [hel] at hheld; exact nomatch hheld.2
+        | some el =>
+          rcases R.written with ⟨h1, _⟩ | ⟨w1, w', _, hw1, hw2, hset⟩
+          · cases h1
+          have hww : w1 = w := by
+            have h1 := contentValue_of hw1
+            rw [hv] at h1
+            exact (Option.some.inj h1).symm
+          rw [hww] at hset
+          have hnewv := contentValue_of hw2
+          refine ⟨fun b1 es1 he => ?_, fun o ho => ?_⟩
+          · cases he
+            exact ⟨w', hnewv, (setAt_shape hset).2.symm.trans hcount⟩
+          have hpart1 : part ∈ observePath σ _ o0 [] ty (some (projectRange a.store es)) true := hpart
+          have hpart2 := hpart
+          rw [hagree o0 ho0, hv] at hpart2
+          obtain ⟨n, r, hr, hreach, hval⟩ := range_terminal laws _ hel _ o0 hno part hpart1 hsup
+          obtain ⟨n', r', hr', _, hval'⟩ := range_terminal laws _ hel _ o0 hno part hpart2 hsup
+          rw [hr] at hr'
+          obtain ⟨hnn, hrr⟩ := List.cons.inj hr'
+          rw [← hnn, ← hrr] at hval'
+          -- The row's element is the one written.
+          have hz' : (es[n]?).map (fun p => (⟨p.root, p.path ++ r⟩ : Place)) = some z := by
+            unfold physicalObservation at hz
+            rw [hr] at hz
+            exact hz
+          obtain ⟨en, hen, rfl⟩ := Option.map_eq_some_iff.1 hz'
+          have hcovn : en.covers p = true := by
+            obtain ⟨h1, h2⟩ := covers_iff.1 hcov
+            exact covers_iff.2 ⟨h1, (List.prefix_append en.path r).trans h2⟩
+          have hcove : e.covers p = true := by
+            rw [hpe]
+            exact covers_append e tail
+          have hni : n = i := by
+            by_cases hni : n = i
+            · exact hni
+            · have h1 := apart_of_covers (placesApart_get hapart hen hi hni) hcovn
+              unfold Place.overlaps at h1
+              rw [hcove, Bool.true_or] at h1
+              cases h1
+          rw [hni] at hen hreach hval hval'
+          rw [hi] at hen
+          have hee : e = en := Option.some.inj hen
+          rw [← hee] at hcov
+          have hpre : r <+: tail := by
+            rw [hpe] at hcov
+            exact (List.prefix_append_right_inj e.path).1 (covers_iff.1 hcov).2
+          have hput := R.put
+          rw [hpe] at hput
+          have hcA : captureContents a.store (.range b es) = some (projectRange a.store es) := rfl
+          have hcA' : captureContents a'.store (.range b es) = some (projectRange a'.store es) := rfl
+          have hatA : (projectRange a.store es).at? [i] = ownedOf (a.store.get? e) := by
+            rw [projectRange_get, hi, Option.bind_some, ownedAt_eq]
+          have hatA' : (projectRange a'.store es).at? [i] = ownedOf (a'.store.get? e) := by
+            rw [projectRange_get, hi, Option.bind_some, ownedAt_eq]
+          have S1 : Slots i (projectRange a.store es) (projectRange a'.store es) := by
+            refine ⟨by rw [projectRange_count, projectRange_count], rfl, fun j hj => ?_⟩
+            refine projectRange_put_apart hput es j [] fun e' he' => ?_
+            rw [List.append_nil]
+            rw [overlaps_comm]
+            exact apart_of_covers (placesApart_get hapart hi he' fun h => hj h.symm) (covers_append e tail)
+          have hag' := hagree o ho
+          rw [hcA, hv] at hag'
+          rw [hcA', hnewv]
+          refine observe_range_set laws hel (by rw [projectRange_count, hcount]) S1 (slots_of_setAt hset)
+            (fun i' o' base' hch => ?_) _ o [] hag'
+          have hreach' : Reach σ (ownedOf (a.store.get? e)) el r := by
+            rw [← hatA]
+            exact hreach
+          have p2 : Put tail (ownedOf h) (w.at? [i]) (w'.at? [i]) :=
+            put_child (t := [i]) (List.cons_ne_nil _ _) hset
+          rw [hatA] at hch hval
+          rw [hatA']
+          exact observe_set laws hreach' hpre (hval.symm.trans hval') (written_put (store_written hput)) p2 i' o' base' hch
+  refine FormalParts.agreement laws (c := c) (ty := ty)
+    ⟨?_, ?_, R.newTy, ?_, R.newVer, ?_, ?_, ?_, hcontents.1, ?_, ?_⟩
+  · rw [R.same.content _ hcapH]
+    exact F.capture
+  · rw [R.same.types _ hentH]
+    exact F.entryTy
+  · exact R.same.isVer _ hent
+  · rw [R.same.content _ (hpar d.parameter List.mem_cons_self).1]
+    exact F.parameter
+  · rw [R.entry]
+    exact F.held
+  · rw [R.entry, R.same.value hentH]
+    exact F.snapshot
+  · intro ps hps part hp
+    rw [R.entry] at hps
+    have h1 := List.all_eq_true.1 (show S.roots.all _ = true from R.typed) (root, new) R.newRoot
+    have hcap' : a'.capture d = some c := by
+      unfold ArrivalAt.capture at hcap ⊢
+      rw [R.places, R.entry]
+      exact hcap
+    have hin' : a'.inputs d = a.inputs d := by
+      unfold ArrivalAt.inputs
+      rw [R.places, R.entry]
+    simp only [hf', hcap', R.newTy, Bool.and_eq_true] at h1
+    rw [hin', R.entry] at h1
+    refine List.all_eq_true.1 h1.2 part (List.mem_flatten.2 ⟨ps, ?_, hp⟩)
+    rw [hobsS] at hps
+    have hidx' : frozenIndex S a.entry (a.inputs d) d = frozenIndex st a.entry (evalAll σ v st) d := by
+      rw [← hidx]
+      exact frozenIndex_eq (st := S) (st' := st) (d := d) a.entry fun x hx =>
+        ⟨R.same.types _ (hpar x (List.mem_cons_of_mem _ hx)).1, rfl⟩
+    simp only [observedEach, hidx']
+    exact hps
+  · rw [R.entry, hobsS, hobsS]
+    exact List.map_congr_left hcontents.2
+
+/-- STATE-1's agreement of the root a write changes, after the write. -/
+theorem Rewrite.agreement (laws : StateLaws σ) {st S : State σ} {a a' : ArrivalAt σ} {v u : SValuation}
+    {root old new : String} {ty : σ.Ty} {p0 p : Place} {q : Path} {h : Option Held} (hw : st.WellFormed = true)
+    (R : Rewrite st S a a' v u root old new ty p0 p q h) :
+    RootAgreement S (evalAll σ u S) a'.entry a'.store root new p0 := by
+  cases hf : st.formal? root with
+  | none => exact R.ordinary hf
+  | some d => exact R.formal laws hw hf
+
+end Writes
+end StateProof
+end Kernel

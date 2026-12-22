@@ -283,6 +283,11 @@ def ownedAt (s : Store) (p : Place) : Option Owned :=
   | some (.owned w) => some w
   | _ => none
 
+/-- The owned value a content is, where it is one. -/
+def ownedOf : Option Held → Option Owned
+  | some (.owned w) => some w
+  | _ => none
+
 def projectSlots (s : Store) (es : List Place) : Parts :=
   Parts.ofList (es.map (ownedAt s))
 
@@ -407,7 +412,9 @@ def RangeSource.relative (src : RangeSource) (base : Option Place)
     return [i]
 
 /-- Resolve an offset once, before walking the suffix in the requested
-version. The two paths end in the same suffix. -/
+version. The two paths end in the same suffix. As a walked path does
+(`walkPath`), the version's path names a part the version has, which may
+hold no value. -/
 def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String → Option Int)
     (base : Option Place) (parent capture : Option Held) (ty : Option σ.Ty)
     (version : Option Owned) (path : SPath) : Option (Place × Path) := do
@@ -419,7 +426,9 @@ def RangeSource.address (src : RangeSource) (σ : StateSetting) (idx : String �
   let q ← src.relative base parent p
   let el ← (ty.bind σ.referent).bind σ.element
   let w ← version
-  if rest.isEmpty then return (p, q)
+  if rest.isEmpty then
+    guard (w.setAt q none).isSome
+    return (p, q)
   let child ← w.at? q
   let (tail, _) ← walkPath σ idx child el rest
   return (⟨p.root, p.path ++ tail⟩, q ++ tail)
@@ -756,7 +765,8 @@ A version's content is the content the root holds: a version with no cases
 the valuation's; a written version, by STATE-3's cases over where a path
 meets the written place, the old content with the written place holding the
 written value, a value of its own for an effect write, or no value for a
-consumption; a conditional version the new or the old by its condition; a
+consumption, and no value too where a range's element is written a content
+that is no owned value, as `projectSlots` holds none for it; a conditional version the new or the old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may write holding the header's
 own content, or that own content itself where either is no owned value, a
@@ -834,13 +844,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     let parent := src.projection.bind (contentIn memo)
     let cap := contentIn memo src.ref
     let w ← contentValue memo old
-    let put : Option Owned ← match wk with
-      | .consumed => some none
-      | .value x => (contentValue memo x).map some
-      | .effect => match v.own n.name with
-        | some (.owned y) => some (some y)
-        | none => some none
-        | _ => none
+    let put : Option Owned := match wk with
+      | .consumed => none
+      | .value x => contentValue memo x
+      | .effect => ownedOf (v.own n.name)
     if path.isEmpty then
       (src.replace (v.place src.root) parent cap (some w) put).map Held.owned
     else

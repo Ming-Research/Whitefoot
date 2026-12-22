@@ -1070,7 +1070,8 @@ theorem address_of {src : RangeSource} {idx : String → Option Int} {base : Opt
     {b q0 : Place} {es : List Place} {refTy : Option σ.Ty} {ty el ty' : σ.Ty} {V c : Owned} {x : String}
     {rest : SPath} {z : Int} {k r : Path} (hz : idx x = some z) (h0 : 0 ≤ z) (hq : es[z.toNat]? = some q0)
     (hrel : src.relative base parent q0 = some k) (hr : refTy.bind σ.referent = some ty)
-    (hel : σ.element ty = some el) (hc : V.at? k = some c) (hw : walkPath σ idx c el rest = some (r, ty')) :
+    (hel : σ.element ty = some el) (hk : k ≠ []) (hc : V.at? k = some c)
+    (hw : walkPath σ idx c el rest = some (r, ty')) :
     src.address σ idx base parent (some (.range b es)) refTy (some V) (.index x :: rest) =
       some (⟨q0.root, q0.path ++ r⟩, k ++ r) := by
   cases rest with
@@ -1080,7 +1081,7 @@ theorem address_of {src : RangeSource} {idx : String → Option Int} {base : Opt
       exact hw.1.symm
     subst hr0
     rw [List.append_nil, List.append_nil]
-    simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel]
+    simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, setAt_of_at hk hc]
   | cons t rest =>
     simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw]
 
@@ -1169,7 +1170,8 @@ theorem version_slot {t s : State σ} {v : SValuation} {entry S : Store} {root v
   suffices hs : ∃ c', V.at? [z.toNat] = some c' ∧
       walkPath σ (contentIndex (evalAll σ v s)) c' el rest = some (r, ty') ∧ c'.at? r = some u by
     obtain ⟨c', h1, h2, h3⟩ := hs
-    refine ⟨V, [z.toNat] ++ r, hV, address_of hz h0 hq (relative_projected rfl base hn hq) hr hel h1 h2, ?_⟩
+    refine ⟨V, [z.toNat] ++ r, hV, address_of hz h0 hq (relative_projected rfl base hn hq) hr hel
+      (List.cons_ne_nil _ _) h1 h2, ?_⟩
     rw [List.singleton_append, at_cons, h1]
     exact h3
   rcases hag with rfl | ⟨hwf, hag⟩

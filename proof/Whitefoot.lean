@@ -112,6 +112,7 @@ import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Values
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Writes.Observations
+import Whitefoot.StateProof.Writes.Contents
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.Extend.Base
 import Whitefoot.StateProof.Extend.Reads
