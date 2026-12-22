@@ -1,5 +1,6 @@
 import Whitefoot.StateProof.Extend.Header
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.ReadKey
 
 /-!
 # A loop's counted binder at its header: `HeaderBinderCovered` (#1745)
@@ -30,176 +31,11 @@ namespace HeaderBinder
 open Growing ValueActs Extend
 open HeaderSummary (version_of_type)
 open Iterations (formal?_known)
+open ReadKey (readKey_free whole_version)
 
 variable {σ : StateSetting}
 
-/-! ## The name of a whole read gives its version -/
-
-/-- The text of a component of a read's name encodes each character by one
-of its own, which begins with no delimiter of a path. -/
-theorem readComponent_code : ∃ f : Char → List Char, (∀ x, (readComponent x).toList = x.toList.flatMap f) ∧
-    (∀ c, ∃ d t, f c = d :: t ∧ d ≠ '.' ∧ d ≠ '@' ∧ d ≠ '[') ∧
-    ∀ c c' r r', f c ++ r = f c' ++ r' → c = c' ∧ r = r' := by
-  refine ⟨_, fun x => String.toList_ofList, fun c => ?_, fun c c' r r' h => ?_⟩
-  · split
-    all_goals refine ⟨_, _, rfl, ?_, ?_, ?_⟩
-    all_goals first
-      | decide
-      | assumption
-  · split at h <;> split at h <;> first
-      | (simp_all; done)
-      | (simp only [List.cons_append, List.nil_append, List.cons.injEq] at h
-         obtain ⟨h1, _⟩ := h
-         subst h1
-         simp_all
-         done)
-
-theorem code_inj {f : Char → List Char} (hd : ∀ c, ∃ d t, f c = d :: t ∧ d ≠ '.' ∧ d ≠ '@' ∧ d ≠ '[')
-    (hi : ∀ c c' r r', f c ++ r = f c' ++ r' → c = c' ∧ r = r') {r : List Char}
-    (hr : r = [] ∨ ∃ d t, r = d :: t ∧ (d = '.' ∨ d = '@' ∨ d = '[')) :
-    ∀ a b : List Char, a.flatMap f = b.flatMap f ++ r → a = b ∧ r = []
-  | [], [], h => ⟨rfl, by simpa using h.symm⟩
-  | [], c :: b, h => by
-    obtain ⟨d, t, hc, _⟩ := hd c
-    simp [hc] at h
-  | c :: a, [], h => by
-    obtain ⟨d, t, hc, h1, h2, h3⟩ := hd c
-    have h' : d :: (t ++ a.flatMap f) = r := by simpa [hc] using h
-    rcases hr with hr | ⟨e, u, hr, he⟩
-    · rw [hr] at h'
-      cases h'
-    · rw [hr] at h'
-      have hde : d = e := (List.cons.inj h').1
-      rw [← hde] at he
-      rcases he with he | he | he
-      · exact absurd he h1
-      · exact absurd he h2
-      · exact absurd he h3
-  | c :: a, c' :: b, h => by
-    rw [List.flatMap_cons, List.flatMap_cons, List.append_assoc] at h
-    obtain ⟨h1, h2⟩ := hi _ _ _ _ h
-    obtain ⟨h3, h4⟩ := code_inj hd hi hr a b h2
-    exact ⟨by rw [h1, h3], h4⟩
-
-/-- The text of a path of one step or more begins with a delimiter. -/
-theorem pathKey_head : ∀ p : SPath, (SPath.key p).toList = [] ∧ p = [] ∨
-    ∃ d t, (SPath.key p).toList = d :: t ∧ (d = '.' ∨ d = '@' ∨ d = '[')
-  | [] => Or.inl ⟨by unfold SPath.key; rw [String.toList_join]; rfl, rfl⟩
-  | s :: p => by
-    refine Or.inr ?_
-    have hk : (SPath.key (s :: p)).toList = s.key.toList ++ (p.map SStep.key).flatMap String.toList := by
-      unfold SPath.key
-      rw [String.toList_join, List.map_cons, List.flatMap_cons]
-    rw [hk]
-    have h1 : ".".toList = ['.'] := by decide
-    have h2 : "@".toList = ['@'] := by decide
-    have h3 : "[".toList = ['['] := by decide
-    cases s with
-    | field f =>
-      refine ⟨'.', (readComponent f).toList ++ (p.map SStep.key).flatMap String.toList, ?_, Or.inl rfl⟩
-      unfold SStep.key
-      rw [String.toList_append, h1]
-      rfl
-    | payload v f =>
-      refine ⟨'@', (readComponent v).toList ++ ".".toList ++ (readComponent f).toList ++
-        (p.map SStep.key).flatMap String.toList, ?_, Or.inr (Or.inl rfl)⟩
-      unfold SStep.key
-      rw [String.toList_append, String.toList_append, String.toList_append, h2]
-      rfl
-    | index i =>
-      refine ⟨'[', (readComponent i).toList ++ "]".toList ++ (p.map SStep.key).flatMap String.toList, ?_,
-        Or.inr (Or.inr rfl)⟩
-      unfold SStep.key
-      rw [String.toList_append, String.toList_append, h3]
-      rfl
-
-/-- The name of a whole version's read is that of no other read. -/
-theorem wholeName_inj {ver u : String} {q : SPath} (h : versionReadName ver [] = versionReadName u q) :
-    ver = u ∧ q = [] := by
-  obtain ⟨f, hf, hd, hi⟩ := readComponent_code
-  have h1 := congrArg String.toList h
-  rw [versionReadName_toList, versionReadName_toList, hf, hf] at h1
-  have h2 := (List.cons.inj (List.cons.inj h1).2).2
-  have h0 : (SPath.key []).toList = [] := by
-    unfold SPath.key
-    rw [String.toList_join]
-    rfl
-  rw [h0, List.append_nil] at h2
-  have hr : (SPath.key q).toList = [] ∨ ∃ d t, (SPath.key q).toList = d :: t ∧ (d = '.' ∨ d = '@' ∨ d = '[') := by
-    rcases pathKey_head q with hq | hq
-    · exact Or.inl hq.1
-    · exact Or.inr hq
-  obtain ⟨h3, h4⟩ := code_inj hd hi hr _ _ h2
-  refine ⟨String.toList_inj.1 h3, ?_⟩
-  rcases pathKey_head q with hq | ⟨d, t, hq, _⟩
-  · exact hq.2
-  · rw [h4] at hq
-    cases hq
-
-theorem readKey_ne_entry (st : State σ) (ver : String) (p : SPath) (y : String) :
-    st.readKey ver p ≠ entryVerName y := by
-  unfold State.readKey
-  dsimp only
-  split
-  · refine unused_ne_entry st [] (c := 'r')
-      (cs := ['e', 'a', 'd', ' '] ++ (versionReadName ver (p.canonical st.canon)).toList) ?_ (by decide) y
-    unfold State.alternateReadName
-    rw [String.toList_append, show "read ".toList = ['r', 'e', 'a', 'd', ' '] by decide]
-    rfl
-  · intro he
-    have h1 := congrArg String.toList he
-    rw [versionReadName_toList, entryVerName, String.toList_append,
-      show "entry ".toList = ['e', 'n', 't', 'r', 'y', ' '] by decide] at h1
-    exact absurd (List.cons.inj h1).1 (by decide)
-
-/-- A node that already has the name a whole version's read is given is that
-read. -/
-theorem readKey_has {st : State σ} (w : WF st) {ver : String} (h : st.has (st.readKey ver []) = true) :
-    ∃ ty, (⟨st.readKey ver [], .val (.read ver []), ty⟩ : SNode σ) ∈ st.nodes := by
-  have hk : st.readKey ver [] = versionReadName ver [] := by
-    unfold State.readKey at h ⊢
-    dsimp only at h ⊢
-    split
-    · next hc =>
-      rw [ite_eq_left hc, (unused_apart st _ []).2.1] at h
-      cases h
-    · rfl
-  obtain ⟨n, hn, he⟩ := node_of_has h
-  have hr := w.named n hn
-  unfold readNamed at hr
-  obtain ⟨name, kind, ty⟩ := n
-  have he' : name = st.readKey ver [] := he
-  subst he'
-  dsimp only at hr
-  rw [hk, versionReadName_v, Bool.not_true, Bool.false_or] at hr
-  cases kind with
-  | ver v => cases hr
-  | val sv =>
-    cases sv with
-    | read u q =>
-      obtain ⟨h1, h2⟩ := wholeName_inj (beq_iff_eq.1 hr)
-      subst h1
-      subst h2
-      exact ⟨ty, hn⟩
-    | _ => cases hr
-
 /-! ## The read of a whole version -/
-
-/-- A value that holds a whole version's read has the version's content. -/
-theorem holdsRead_whole {T : State σ} (hw : T.WellFormed = true) {v : SValuation} {ver : String} {n : SNode σ}
-    {hd : Held} (hn : n ∈ T.nodes) (h : HoldsRead T ver [] n) (hv : contentIn (evalAll σ v T) ver = some hd)
-    (hin : inTypeRange σ hd n.ty = true) : contentIn (evalAll σ v T) n.name = some hd := by
-  rcases h with h | ⟨_, m, hm, hname, hk⟩
-  · have h1 : nodeContent σ v (evalAll σ v T) T.tyOf n = some hd := by
-      obtain ⟨nm, kind, ty⟩ := n
-      cases h
-      exact hv
-    rw [node_content hw v hn, evalNode_val h, h1]
-    exact filter_some_of hin
-  · rw [← hname, node_content hw v hm] at hv
-    obtain ⟨nm, kind, ty⟩ := m
-    cases hk
-    exact hv
 
 /-- What the read of a whole version gives: a state that covers the arrival
 under the same valuation, with a value of the version's type and content. -/
@@ -217,76 +53,22 @@ theorem readVer_whole (hl : StateLaws σ) {st : State σ} (w : WF st) {a : Arriv
     (hc : CoversUnder σ st a v) :
     WholeRead st (st.readVer (st.readKey ver []) ver []) a v (st.readKey ver []) ty hd := by
   have hw := w.wellFormed
-  have R := readVer_wf hl w (readKey_name hl w ver []) hver (fun i hi => by cases hi)
-  have h1 : (st.tyOf ver).bind (fun t => pathTy σ t (SPath.canonical [] st.canon)) = some ty := by
-    rw [hty]
-    rfl
-  have hwT := R.wf.wellFormed
-  have hsub := R.quiet.adds.nodes
-  have hconT : contentIn (evalAll σ v (st.readVer (st.readKey ver []) ver [])) ver = some hd := by
-    rw [content_cases v hw hwT hsub (Or.inl (has_of_isVer hver))]
-    exact hcon
-  cases hh : st.has (st.readKey ver []) with
-  | false =>
-    have S := readVer_spec hl (readable_of_wf hw) hh (readKey_name hl w ver []).free
-      (readKey_ne_entry st ver []) ver []
-    obtain ⟨n, hn, hname, hnt, ⟨sv, hk⟩, hr⟩ :=
-      readVer_found hl (readable_of_wf hw) hh (readKey_name hl w ver []).free h1
-    have hcn := holdsRead_whole hwT hn hr hconT (by rw [hnt]; exact hin)
-    rw [hname] at hcn
-    refine ⟨S.kept, S.sub, readSpec_covers hl hw hwT S (by rw [hcn]; rfl) hc, ⟨sv, ?_⟩, hcn⟩
-    obtain ⟨nm, kind, nty⟩ := n
+  have hwT := (readVer_wf hl w (readKey_name hl w ver []) hver (fun i hi => by cases hi)).wf.wellFormed
+  have G := grow_readVer (readKey_free st ver []) ver []
+  have hhas := Extend.has_of_isVer hver
+  obtain ⟨n, hn, hname, hnt, ⟨sv, hk⟩, _, hcn, hf⟩ := whole_version hl hwT (v := v) hver (Grow.refl _)
+    ((tyOf_cases hw hwT G.mem (Or.inl hhas)).trans hty)
+    ((content_cases v hw hwT G.mem (Or.inl hhas)).trans hcon) hin
+  refine ⟨G.kept, G.mem, kept_covers hw hwT G.mem G.kept (fun f hm => ?_) hc, ⟨sv, ?_⟩, by rw [← hname]; exact hcn⟩
+  · rcases hf f hm with h | ⟨m, hm', ⟨_, hk'⟩, hsome, hs⟩
+    · exact Or.inl h
+    · exact Or.inr (typeFact_true hl hwT a hm' hk' hsome hs)
+  · obtain ⟨nm, kind, nty⟩ := n
     cases hk
     have h2 : nm = _ := hname
     have h3 : nty = ty := hnt
     rw [← h2, ← h3]
     exact hn
-  | true =>
-    obtain ⟨ty', hn⟩ := readKey_has w hh
-    have hty' : ty' = ty := by
-      have hk : (st.isVer ver && ((st.tyOf ver).bind fun t => pathTy σ t []).any fun t => σ.sameTy t ty') = true :=
-        w.kinds _ hn
-      rw [hty, Bool.and_eq_true] at hk
-      exact (hl.same_ty _ _ hk.2).symm
-    subst hty'
-    have hcan := R.wf.canon (has_of_sub hsub hh)
-    have hcn := holdsRead_whole hwT (hsub _ hn) (Or.inl rfl) hconT hin
-    have S : Kept st (st.readVer (st.readKey ver []) ver []) ∧
-        ∀ f ∈ (st.readVer (st.readKey ver []) ver []).facts, f ∈ st.facts ∨
-          ∃ n ∈ st.nodes, (∃ sv, n.kind = .val sv) ∧ HoldsRead st ver [] n ∧ n.ty = ty' ∧
-            f.stated ∈ typeFacts σ n.name n.ty := by
-      rw [readVer_eq, h1]
-      dsimp only
-      cases h2 : olderRead st ver (SPath.canonical [] st.canon) ty' with
-      | none =>
-        have he : st.addValue (st.readKey ver []) (.read ver (SPath.canonical [] st.canon)) ty' = st := by
-          unfold State.addValue
-          rw [ite_eq_left hh]
-        dsimp only
-        rw [he]
-        exact ⟨Kept.refl st, fun _ hf => Or.inl hf⟩
-      | some y =>
-        obtain ⟨n, hn2, hny, hnt, hk2, hr2⟩ := olderRead_spec hl (readable_of_wf hw) h2
-        have he : st.alias (st.readKey ver []) y = st := by
-          unfold State.alias
-          rw [hh, Bool.or_true]
-          rfl
-        dsimp only
-        rw [he]
-        refine ⟨addTypeFacts_kept _ _ _ _, fun f hf => ?_⟩
-        rcases addTypeFacts_mem _ _ _ _ hf with h3 | h3
-        · exact Or.inl h3
-        · exact Or.inr ⟨n, hn2, hk2, hr2, hnt.symm, by rw [hny, ← hnt]; exact h3.2.2.2⟩
-    refine ⟨S.1, hsub, kept_covers hw hwT hsub S.1 (fun f hf => ?_) hc, ⟨.read ver [], ?_⟩, ?_⟩
-    · rcases S.2 f hf with h3 | ⟨n, hn2, ⟨sv, hk2⟩, hr2, hnt, hs⟩
-      · exact Or.inl h3
-      · refine Or.inr (typeFact_true hl hwT a (hsub n hn2) hk2 ?_ hs)
-        rw [holdsRead_whole hwT (hsub n hn2) (holdsRead_sub hsub hr2) hconT (by rw [hnt]; exact hin)]
-        rfl
-    · rw [hcan]
-      exact hsub _ hn
-    · rw [hcan]
-      exact hcn
 
 /-! ## The reads of the endpoints -/
 

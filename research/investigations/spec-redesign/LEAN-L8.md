@@ -1786,7 +1786,7 @@ The proof is in these files beside `Selections.lean`:
 
 - `ReadKey.lean`: a read's version and path are given by its name
   (`versionReadName_inj`), which gives `ReadName` for `readKey`, and what a
-  whole read finds.
+  whole read finds (`whole_version`), which `Header/Binder.lean` reads too.
 - `Frozen.lean`: where each step of one observation is a step of another or
   one position it widens, agreement along the second gives agreement along
   the first (`Frozen.refine`).

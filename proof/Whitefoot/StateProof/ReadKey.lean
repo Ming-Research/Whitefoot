@@ -274,21 +274,15 @@ theorem whole_content {s : State σ} (hw : s.WellFormed = true) {v : SValuation}
 of the version's type that holds the version's content, a reference or a
 range included, and the facts it adds are of the type of a value with a
 content. -/
-theorem whole_read (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = true) {v : SValuation}
-    {r ver : String} (hr : t.rootVer r = some ver) (hp : t.projectionOf r = none) (hver : t.isVer ver = true)
-    (hg : Grow (t.readInto (t.readKey ver []) r []) s) {ty : σ.Ty} (hty : s.tyOf ver = some ty) {x : Held}
-    (hc : contentIn (evalAll σ v s) ver = some x) (hin : inTypeRange σ x ty = true) :
-    ∃ n ∈ (t.readInto (t.readKey ver []) r []).nodes,
-      n.name = (t.readInto (t.readKey ver []) r []).canon (t.readKey ver []) ∧ n.ty = ty ∧
-      (∃ sv, n.kind = .val sv) ∧ HoldsRead (t.readInto (t.readKey ver []) r []) ver [] n ∧
+theorem whole_version (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = true) {v : SValuation}
+    {ver : String} (hver : t.isVer ver = true) (hg : Grow (t.readVer (t.readKey ver []) ver []) s) {ty : σ.Ty}
+    (hty : s.tyOf ver = some ty) {x : Held} (hc : contentIn (evalAll σ v s) ver = some x)
+    (hin : inTypeRange σ x ty = true) :
+    ∃ n ∈ (t.readVer (t.readKey ver []) ver []).nodes,
+      n.name = (t.readVer (t.readKey ver []) ver []).canon (t.readKey ver []) ∧ n.ty = ty ∧
+      (∃ sv, n.kind = .val sv) ∧ HoldsRead (t.readVer (t.readKey ver []) ver []) ver [] n ∧
       contentIn (evalAll σ v s) n.name = some x ∧
-      ∀ f ∈ (t.readInto (t.readKey ver []) r []).facts, f ∈ t.facts ∨ TypeFactHolds s v f := by
-  have hread : t.readInto (t.readKey ver []) r [] = t.readVer (t.readKey ver []) ver [] := by
-    unfold State.readInto
-    rw [hr]
-    dsimp only
-    rw [hp]
-  rw [hread] at hg ⊢
+      ∀ f ∈ (t.readVer (t.readKey ver []) ver []).facts, f ∈ t.facts ∨ TypeFactHolds s v f := by
   have h0 : Grow t s := (grow_readVer (readKey_free t ver []) ver []).trans hg
   have hR := h0.readable hw
   have hname := readKey_read (ver := ver) (p := []) hw h0 (fun _ h => nomatch h)
@@ -353,6 +347,25 @@ theorem whole_read (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = tru
         have hmem' := h0.mem n' hn'
         exact Or.inr (fact hmem' hty0.symm hk' (whole_content hw hmem' hk' (holdsRead_sub h0.mem hholds') hc
           (by rw [← hty0]; exact hin)) f h)
+
+/-- The read of a root's current version, whole, where the root is no range
+formal's. -/
+theorem whole_read (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = true) {v : SValuation}
+    {r ver : String} (hr : t.rootVer r = some ver) (hp : t.projectionOf r = none) (hver : t.isVer ver = true)
+    (hg : Grow (t.readInto (t.readKey ver []) r []) s) {ty : σ.Ty} (hty : s.tyOf ver = some ty) {x : Held}
+    (hc : contentIn (evalAll σ v s) ver = some x) (hin : inTypeRange σ x ty = true) :
+    ∃ n ∈ (t.readInto (t.readKey ver []) r []).nodes,
+      n.name = (t.readInto (t.readKey ver []) r []).canon (t.readKey ver []) ∧ n.ty = ty ∧
+      (∃ sv, n.kind = .val sv) ∧ HoldsRead (t.readInto (t.readKey ver []) r []) ver [] n ∧
+      contentIn (evalAll σ v s) n.name = some x ∧
+      ∀ f ∈ (t.readInto (t.readKey ver []) r []).facts, f ∈ t.facts ∨ TypeFactHolds s v f := by
+  have hread : t.readInto (t.readKey ver []) r [] = t.readVer (t.readKey ver []) ver [] := by
+    unfold State.readInto
+    rw [hr]
+    dsimp only
+    rw [hp]
+  rw [hread] at hg ⊢
+  exact whole_version hl hw hver hg hty hc hin
 
 /-! ## The paths of a whole read -/
 
