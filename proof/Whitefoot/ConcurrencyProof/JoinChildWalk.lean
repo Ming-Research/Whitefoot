@@ -71,12 +71,6 @@ theorem src_good {a : Access} (g : Good r a) : Src z r b0 (.access a) := by
   subst eq
   exact .inl g
 
-theorem writeHolding_sub {o : ObjId} (h : o ∈ r.writeHolding) : o ∈ r.holding := by
-  unfold StrandReach.writeHolding at h
-  split at h
-  · cases h
-  · exact h
-
 theorem held_admitted {a : Access} {hs : List ObjId} (adm : a.admitted hs = true) {o : ObjId}
     (root : a.place.root = .state o) : o ∈ hs := by
   simp only [Access.admitted, root] at adm
@@ -132,14 +126,14 @@ theorem rowGoodFrom (row : Row P) {s s' : Store} {acc evs : List RowEvent} {ctl 
     split at h
     · rename_i _ _ hd _ _
       exact ih _ h (growGood old (good_of (q := p) (ChildWrites.defined_admitted hd) rfl
-        (fun _ x => writeHolding_sub x)) (ChildWrites.accesses_single _ _))
+        (fun _ x => ChildWrites.writeHolding_sub x)) (ChildWrites.accesses_single _ _))
     · cases h
   | write p v next ih =>
     simp only [execRow] at h
     split at h
     · rename_i _ hd _
       exact ih h (growGood old (good_of (q := p) (ChildWrites.defined_admitted hd) rfl
-        (fun _ x => writeHolding_sub x)) (ChildWrites.accesses_ofWrite _ _ _))
+        (fun _ x => ChildWrites.writeHolding_sub x)) (ChildWrites.accesses_ofWrite _ _ _))
     · cases h
   | claim p u k ih =>
     simp only [execRow] at h
@@ -147,10 +141,10 @@ theorem rowGoodFrom (row : Row P) {s s' : Store} {acc evs : List RowEvent} {ctl 
     · rename_i _ hd _
       split at h
       · exact ih _ h (growGood old (good_of (q := p) (ChildWrites.defined_admitted hd) rfl
-          (fun _ x => writeHolding_sub x)) (ChildWrites.accesses_single _ _))
+          (fun _ x => ChildWrites.writeHolding_sub x)) (ChildWrites.accesses_single _ _))
       · split at h
         · exact ih _ h (growGood old (good_of (q := p) (ChildWrites.defined_admitted hd) rfl
-            (fun _ x => writeHolding_sub x)) (ChildWrites.accesses_single _ _))
+            (fun _ x => ChildWrites.writeHolding_sub x)) (ChildWrites.accesses_single _ _))
         · cases h
     · cases h
   | outside => cases h
@@ -331,7 +325,7 @@ theorem reached_eq {st : Strand P} (hr : st.reach = r) (p : Place) :
 theorem writes_sub {st : Strand P} (hr : st.reach = r) : ∀ o ∈ st.writes, o ∈ r.holding := by
   intro o h
   rw [Strand.writes, hr] at h
-  exact writeHolding_sub h
+  exact ChildWrites.writeHolding_sub h
 
 theorem zip_reached {st : Strand P} (hr : st.reach = r) {ds : List Place} {vs : List Held} :
     ∀ pr ∈ (ds.map st.reached).zip vs, ∃ q : Place, pr.1 = q.redirectBy r.redirect := by

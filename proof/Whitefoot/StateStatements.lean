@@ -13,21 +13,25 @@ sound where the obligation's reads hold values (`DerivesSound`) and that
 the obligations are derived; a transfer that reads names in scope for
 clauses it adds takes that those reads hold values at the arrival
 (`ReadsHeld`, `HeldAt`), which part L4 gives.
-The entry and a call's continuation ask none: their owed relations are
-derived in other states, the caller's at the call and the callee's at its
+The entry and a call's continuation ask no derivation: their owed relations
+are derived in other states, the caller's at the call and the callee's at its
 exits, so `EntryCovered` and `CallContinuationCovered` take them as holding,
 which part L7's `OwedInstancesHold` gives for the written requirements and
 `ExitDerivedGivesReturn` for the written postconditions; the type invariants
 REL-3 gives as requirements and postconditions (`InvariantsAtEntry`,
-`InvariantsAtReturn`) are premises that no part of the model gives yet. Each
+`InvariantsAtReturn`) are premises that no part of the model gives yet. The
+entry also takes that the reads of its clauses are available in its frame
+(`ReadUse.available`, in `EntryArrival`), which no part gives yet either. Each
 statement over a state takes that the state is well formed
 (`State.WellFormed`) and that what is applied to it is formed in it
 (`Act.formedIn`, `joinFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`),
 and each takes `StateLaws` where it needs what the setting's parts give. The
-interface statements at the end (`TransfersExtend`, `ReadMapMeans`,
+interface statements at the end (`TransfersExtend` and its seven clauses
+`EntryWellFormed`, `ActsExtend`, `ValuesForExtends`, `HeaderExtends`,
+`CallExtends`, `LocalInvariantExtends` and `JoinExtends`; `ReadMapMeans`,
 `ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`,
-`CallWritesCovered`, `CallReadMapAgrees`, `UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
-another as premises
+`CallWritesCovered`, `CallReadMapAgrees`, `UntouchedKeepsCovered`) are what
+the proof pieces of part L8 take of one another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). `theorems.txt` lists each with its part and whether it is proved;
 `lake exe theorems` checks the list against this library.
@@ -73,7 +77,8 @@ def WriteKeepsCovered : Prop :=
 /-- STATE-6 and STATE-2's entry row: the entry state covers every arrival at
 a function's entry whose parameters and referents hold values of their types
 and whose requirements, written and REL-3's type invariants, hold, as the
-call's derived obligations give them. -/
+call's derived obligations give them, where the reads of those clauses are
+available in the entry frame. -/
 def EntryCovered : Prop :=
   ∀ (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ),
     StateLaws σ → EntryArrival σ sig a → Covers σ (stateAtEntry σ sig) a
@@ -355,14 +360,77 @@ def Extends (st st' : State σ) : Prop :=
 
 end State
 
+/-- A function's entry state is well formed. Proved in
+`StateProof/Extend/Entry.lean`. -/
+def EntryWellFormed : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ sig : EntrySig σ, sig.formed = true → (stateAtEntry σ sig).WellFormed = true
+
+/-- An act formed in a state extends it and keeps it well formed. -/
+def ActsExtend : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (act : Act σ), st.WellFormed = true → act.formedIn st = true →
+      st.Extends (st.perform act) ∧ (st.perform act).WellFormed = true
+
+/-- The reads `valuesFor` makes extend a state and keep it well formed and
+its known formals the same, and its private inputs have names of their own,
+none a node of the state. Proved in `StateProof/Extend/ValuesFor.lean`. -/
+def ValuesForExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (xs : List String) (ev : String → Option String) (us : Option (List ReadUse)),
+      st.WellFormed = true → (∀ r ver, ev r = some ver → st.isVer ver = true) →
+      let (t, m) := st.valuesFor xs ev us
+      st.Extends t ∧ t.WellFormed = true ∧ t.sameFormals st = true ∧
+        (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false
+
+/-- A loop's header formed in a state extends it and keeps it well formed,
+through each state it is computed by: its versions and summaries
+(`headerSummaries`) and then its counted binder (`headerValues`). -/
+def HeaderExtends : Prop :=
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
+    ∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
+      h.formedIn st nexts = true →
+      st.Extends (headerSummaries st h) ∧ (headerSummaries st h).WellFormed = true ∧
+      (headerSummaries st h).Extends (headerValues σ derives st h) ∧
+      (headerValues σ derives st h).WellFormed = true ∧
+      st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true
+
+/-- A call's continuation formed in a state extends it and keeps it well
+formed. -/
+def CallExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
+      st.Extends (callContinuation σ st info) ∧ (callContinuation σ st info).WellFormed = true
+
+/-- A local invariant extends a state and keeps it well formed. Proved in
+`StateProof/Extend/ValuesFor.lean`. -/
+def LocalInvariantExtends : Prop :=
+  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
+    ∀ (st : State σ) (inv : LocalInvariant) (site : String), st.WellFormed = true →
+      st.Extends (st.localInvariant derives inv site) ∧ (st.localInvariant derives inv site).WellFormed = true
+
+/-- A join of well-formed inputs is well formed, and extends each input the
+basis does not leave out for the valuations that took it. -/
+def JoinExtends : Prop :=
+  ∀ (σ : StateSetting), StateLaws σ →
+    ∀ (j : String) (fork : State σ) (inputs : List (State σ)), joinFormed j fork inputs = true →
+      (∀ s ∈ inputs, s.WellFormed = true) →
+      (join σ j fork inputs).WellFormed = true ∧
+      ∀ i s, inputs[i]? = some s →
+        (basisContradictory σ s = false ∨ inputs.all (basisContradictory σ ·) = true) →
+        State.ExtendsWhere (fun v => v.took j = some i) s (join σ j fork inputs)
+
 /-- A function's entry state is well formed, and each transfer of part L8
 extends the state it is applied to and keeps it well formed, where what it
 is applied to is formed in it: an act, the reads `valuesFor` makes, a loop's
-header, a call's continuation and a local invariant; and a join extends each
+header, a call's continuation and a local invariant; a loop's header does so
+through each state it is computed by, its versions and summaries
+(`headerSummaries`) and then its counted binder (`headerValues`), each
+extending the one before and well formed; and a join extends each
 of its inputs that the basis does not leave out for the valuations that
 took that input, the forms it carries being only those every input carries.
-Proved by piece 3 (#896) from the formation premises and the three naming
-laws of `StateLaws`. -/
+Each conjunct is one of the seven statements above, and
+`StateProof/Extend.lean` proves this one from them. -/
 def TransfersExtend : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
     (∀ sig : EntrySig σ, sig.formed = true → (stateAtEntry σ sig).WellFormed = true) ∧
@@ -375,6 +443,9 @@ def TransfersExtend : Prop :=
         (m.inputs.map (·.name)).Nodup ∧ ∀ i ∈ m.inputs, st.has i.name = false) ∧
     (∀ (st : State σ) (h : HeaderInfo) (nexts : List (State σ)), st.WellFormed = true →
       h.formedIn st nexts = true →
+      st.Extends (headerSummaries st h) ∧ (headerSummaries st h).WellFormed = true ∧
+      (headerSummaries st h).Extends (headerValues σ derives st h) ∧
+      (headerValues σ derives st h).WellFormed = true ∧
       st.Extends (header σ derives st h) ∧ (header σ derives st h).WellFormed = true) ∧
     (∀ (st : State σ) (info : CallInfo σ), st.WellFormed = true → info.formedIn st = true →
       st.Extends (callContinuation σ st info) ∧ (callContinuation σ st info).WellFormed = true) ∧

@@ -717,18 +717,18 @@ def refines (l3 : L3Params) (site : Site) (what : String)
       else if actualWaits && !formalWaits then some (condRej "FN-4" 3 site [what, "waits"])
       else none
 
-private structure InstantiatedSignature where
+structure InstantiatedSignature where
   types : List MT × List MT
   row : List STok
   waits : Bool
 
-private def instantiateSignature (sc : NameScope) (ps rs : List Param) (row : List STok)
+def instantiateSignature (sc : NameScope) (ps rs : List Param) (row : List STok)
     (waits : Bool) (ts : List Ty) (cs : List CArg) : InstantiatedSignature :=
   ⟨sigMTs sc ps rs ts cs, rowByPosition ps row, waits⟩
 
 /-- A generated formal's types are written in its interface. Substitute
 the introduction's binders, then the enclosing declaration's arguments. -/
-private def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XArg) :
+def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XArg) :
     Option InstantiatedSignature := do
   let ts := XArg.types args
   let cs := XArg.consts args
@@ -746,7 +746,7 @@ private def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XAr
 
 /-- A forwarded actual keeps its function parameter's signature or the
 selected declaration and the arguments read in the binding. -/
-private def actualSignature (sc : NameScope) : XArg → Option InstantiatedSignature
+def actualSignature (sc : NameScope) : XArg → Option InstantiatedSignature
   | .formal k => fnFormalSignature sc k []
   | .entry (.decl m n) args _ => do
     let (f, d) ← (Modules.inventory sc.p m).find? fun (_, d) => d.name == n && d.kind == .func
@@ -759,7 +759,7 @@ private def actualSignature (sc : NameScope) : XArg → Option InstantiatedSigna
       (XArg.types args) (XArg.consts args)
   | _ => none
 
-private def refineActual (sc : NameScope) (site : Site) (name : String)
+def refineActual (sc : NameScope) (site : Site) (name : String)
     (formal : InstantiatedSignature) (actual : XArg) : Option Rejection := do
   let actual ← actualSignature sc actual
   refines sc.l3 site name formal.types actual.types formal.row actual.row formal.waits actual.waits
@@ -808,12 +808,12 @@ theorem entryFaults_origin {sc : NameScope} {d : DeclView} {bad : Staged}
   dsimp only at fault
   repeat' first | (cases fault <;> exact ⟨rfl, e, member, rfl⟩) | split at fault
 
-private def rawCount (w : TyW) : Nat :=
+def rawCount (w : TyW) : Nat :=
   (w.filter fun | .fnArg .. => true | _ => false).length
 
 /-- A group can contribute several positions at one written site. A raw
 function actual's children start after its head and qualifier. -/
-private def locatedArguments (d : DeclView) (parent : Site) (root : Option Nat)
+def locatedArguments (d : DeclView) (parent : Site) (root : Option Nat)
     (token ordinal : Nat) (items : List TyW) : List (TyW × Site) :=
   let (_, _, reversed) := items.foldl (init := (token, ordinal, [])) fun (token, ordinal, sites) w =>
     let raw := (d.rawArgSites.lookup ordinal).getD parent
@@ -823,7 +823,7 @@ private def locatedArguments (d : DeclView) (parent : Site) (root : Option Nat)
     (token + w.length, ordinal + rawCount w, (w, site) :: sites)
   reversed.reverse
 
-private def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW × Site) :=
+def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW × Site) :=
   let pt := some i
   let root := d.constRoots.findIdx? (· == appRoot pt c.site (fun n => WTok.fnArg c.callee n) c.targs)
   let before := (L3.rawItems d).takeWhile fun (p, _, site) => p != pt || site != c.site
