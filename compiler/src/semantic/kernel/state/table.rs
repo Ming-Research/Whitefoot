@@ -22,7 +22,6 @@ use super::compare::{Meet, Overlap, compare, may_overlap};
 use super::graph::Def;
 use super::rows::StorageRow;
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
-use super::reading::Tally;
 use super::types::Named;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::{Point, State, StateFailure};

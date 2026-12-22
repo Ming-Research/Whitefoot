@@ -188,6 +188,20 @@ impl State<'_> {
         }
     }
 
+    /// The most values any definition formed so far names; `None` where one
+    /// names more than the ceiling.
+    #[cfg(test)]
+    pub(crate) fn most_counted(&self) -> Option<usize> {
+        let mut most = 0;
+        for tally in self.tallies.values().chain(self.reads.values().map(|held| &held.tally)) {
+            match tally {
+                Tally::Within(formed) => most = most.max(formed.len()),
+                Tally::Over => return None,
+            }
+        }
+        Some(most)
+    }
+
     /// The conditions under which an arm of a write is taken to meet the path
     /// asked for, which lies above some written place where `above` says so.
     pub(super) const fn pruned_by(&self, above: bool) -> Conditions {

@@ -1,0 +1,644 @@
+//! [STATE-3, DER-1, DER-2, DER-3] what a read through references gives,
+//! beside the same read with every place read and written by itself
+//! ([`Trial::lists`]): over written and generated programs, each value under
+//! choices of the joins' arms and of the subscripts, and what the derivation,
+//! the basis and the intervals say of goals over them.
+//!
+//! Two differences are of the rules, and each is checked for its cause where
+//! it appears. A value read back is defined as the written one, so a judgment
+//! that opens no definition may miss an equality that listing finds by
+//! merging equal values; the full derivation then proves it. And a value may
+//! be over the ceiling where listing, which counts after merging, is not;
+//! listing without merging then reaches more values than the ceiling.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use crate::IrOperation;
+use crate::ir::{IrConstant, IrInstruction};
+use crate::semantic::kernel::derive::instances::ATOMS;
+use crate::semantic::kernel::derive::{Outcome, Shortcuts, basis, interval, judge};
+use crate::semantic::kernel::number::Num;
+use crate::semantic::kernel::relation::recording::Recording as Relations;
+use crate::semantic::kernel::relation::{Linear, Read, Relation, Sum, Written, compare};
+use crate::semantic::kernel::sources::{ExitAnswer, Slot};
+use crate::semantic::kernel::state::recording::Recording;
+use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
+use crate::semantic::kernel::state::{Point, State, Trial};
+use crate::semantic::model::CheckedType;
+
+use super::reads::Posed;
+use super::{MAIN, with_semantics};
+
+const LISTS: Trial = Trial {
+    lists: true,
+    unmerged: false,
+    leaves_out_open: false,
+    crosses_open: false,
+};
+
+const UNMERGED: Trial = Trial { unmerged: true, ..LISTS };
+
+/// The written programs' types and callees, and those of the generated ones.
+const TYPES: &str = "struct Cell {\n  f: u64;\n  g: u64;\n}\n\nstruct Mid {\n  a: Cell;\n  b: Cell;\n  run: Array<u64, 4>;\n}\n\nstruct Top {\n  l: Mid;\n  r: Mid;\n}\n\nenum Slot {\n  Empty();\n  Full(value: u64);\n}\n\nfn bump(value: &u64) -> result: unit writes(value) {\n  set value^ = 9_u64;\n  return unit;\n}\n\nfn first(cell: &Cell) -> result: unit writes(cell.f) {\n  set cell^.f = 9_u64;\n  return unit;\n}\n\n";
+
+/// The function `probe` of `items` with its invariants, or why the ordinary
+/// checker built no analysis phase for it.
+fn posed(items: &str) -> Result<Posed, String> {
+    let source = format!("{TYPES}{items}{MAIN}");
+    let states = Recording::keeping(&["probe"]);
+    let relations = Relations::start();
+    let outcome = with_semantics(source.as_bytes(), |outcome| format!("{outcome:?}"));
+    let records = relations.finish();
+    let (_, kept) = states.finish();
+    match kept.into_iter().find(|form| form.function.name == "probe") {
+        Some(kept) => Ok(Posed::stated(kept, &records)),
+        None => Err(outcome.chars().take(2000).collect()),
+    }
+}
+
+/// One choice of the joins' arms and of the integers that values with no
+/// definition are.
+struct Choice<'s, 'f> {
+    state: &'s State<'f>,
+    seed: u64,
+    spelled: HashMap<ValueId, String>,
+}
+
+impl<'s, 'f> Choice<'s, 'f> {
+    fn new(state: &'s State<'f>, seed: u64) -> Self {
+        Self {
+            state,
+            seed,
+            spelled: HashMap::new(),
+        }
+    }
+
+    fn drawn(&self, what: impl Hash, below: u64) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        (self.seed, what).hash(&mut hasher);
+        hasher.finish() % below
+    }
+
+    /// What `value` is under the choice: every selection decided, and a value
+    /// read back the written one.
+    fn chosen(&mut self, mut value: ValueId) -> ValueId {
+        loop {
+            value = match self.state.node(value).clone() {
+                Node::Cond { conditions, then, otherwise } => {
+                    if conditions.iter().all(|condition| self.holds(condition)) {
+                        then
+                    } else {
+                        otherwise
+                    }
+                }
+                Node::Select { join, arms } => {
+                    assert_eq!(arms.len(), 2, "every join of the programs is of two arms");
+                    arms[usize::from(self.drawn(join.index(), 2) == 1)]
+                }
+                Node::ReadBack { written, .. } => written,
+                _ => return value,
+            };
+        }
+    }
+
+    fn holds(&mut self, condition: &Condition) -> bool {
+        match *condition {
+            Condition::Equal(left, right) => self.number(left) == self.number(right),
+            Condition::Less(left, right) => self.number(left) < self.number(right),
+            Condition::Taken { join, arm } => self.drawn(join.index(), 2) == arm as u64,
+            ref other => panic!("no program of the test gives {other:?}"),
+        }
+    }
+
+    fn number(&mut self, value: ValueId) -> i128 {
+        let value = self.chosen(value);
+        match self.state.node(value).clone() {
+            Node::Constant(number) => number,
+            Node::Offset { value, by } => self.number(value) + i128::from(by),
+            Node::Operation { row, .. }
+                if let Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) = self.state.operation_row(row) =>
+            {
+                i128::from(*bits)
+            }
+            _ => {
+                let spelled = self.spelled(value);
+                i128::from(self.drawn(spelled, 3))
+            }
+        }
+    }
+
+    /// The value under the choice in words no state's numbering enters.
+    fn spelled(&mut self, value: ValueId) -> String {
+        if let Some(known) = self.spelled.get(&value) {
+            return known.clone();
+        }
+        let chosen = self.chosen(value);
+        let text = match self.state.node(chosen).clone() {
+            Node::Operation { row, operands } => {
+                let operands = operands.into_iter().map(|operand| self.spelled(operand)).collect::<Vec<_>>();
+                format!("{:?} of {operands:?}", self.state.operation_row(row))
+            }
+            other => {
+                let node = format!("{other:?}");
+                let mut parts = node.split("ValueId(");
+                let mut text = parts.next().unwrap_or_default().to_owned();
+                // An IR value is numbered by the function, not by the state.
+                let mut ir = text.ends_with("Ir");
+                for part in parts {
+                    let (number, rest) = part.split_once(')').expect("a value's number ends");
+                    if ir {
+                        let _ = write!(text, "ValueId({number}){rest}");
+                    } else {
+                        let inner = ValueId(number.parse().expect("a value's number"));
+                        let _ = write!(text, "{}{rest}", self.spelled(inner));
+                    }
+                    ir = rest.ends_with("Ir");
+                }
+                text
+            }
+        };
+        self.spelled.insert(value, text.clone());
+        text
+    }
+}
+
+/// Every value `value` is formed of, itself included.
+fn reached(state: &State<'_>, value: ValueId) -> HashSet<ValueId> {
+    let mut found = HashSet::from([value]);
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        let below = match state.node(value) {
+            Node::Cond { conditions, then, otherwise } => conditions
+                .iter()
+                .flat_map(Condition::operands)
+                .chain([*then, *otherwise])
+                .collect(),
+            Node::Select { arms, .. } => arms.clone(),
+            Node::ReadBack { written, .. } => vec![*written],
+            Node::Operation { operands, .. } => operands.clone(),
+            Node::Construct { fields, .. } => fields.clone(),
+            Node::Offset { value, .. } | Node::Sub { value, .. } => vec![*value],
+            _ => Vec::new(),
+        };
+        pending.extend(below.into_iter().filter(|value| found.insert(*value)));
+    }
+    found
+}
+
+fn reaches(state: &State<'_>, values: &[ValueId], wanted: impl Fn(&Node) -> bool) -> bool {
+    values
+        .iter()
+        .any(|value| reached(state, *value).iter().any(|value| wanted(state.node(*value))))
+}
+
+fn reads_back(state: &State<'_>, values: &[ValueId]) -> bool {
+    reaches(state, values, |node| matches!(node, Node::ReadBack { .. }))
+}
+
+fn past_ceiling(state: &State<'_>, values: &[ValueId]) -> bool {
+    reaches(state, values, |node| matches!(node, Node::OverCeiling(_)))
+}
+
+/// An outcome without the joins an open one names.
+fn kind(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Open { .. } => "Open".to_owned(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// What the function's whole judgment says of each of its obligations.
+fn answers(posed: &Posed, trial: Trial) -> Vec<String> {
+    let mut state = posed.kept.state().expect("the state forms").tried(ATOMS, trial);
+    let (sources, _) = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    sources
+        .answers
+        .iter()
+        .map(|slot| match slot {
+            Slot::Unanswered => "unanswered".to_owned(),
+            Slot::Other => "other".to_owned(),
+            Slot::One(answer) => kind(&answer.outcome),
+            Slot::Exits(exits) => exits
+                .iter()
+                .map(|exit| match exit {
+                    ExitAnswer::Judged { answer, .. } => kind(&answer.outcome),
+                    ExitAnswer::NotSelected { .. } => "not selected".to_owned(),
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+            Slot::Inputs(inputs) => inputs
+                .iter()
+                .map(|(_, answer)| kind(&answer.outcome))
+                .collect::<Vec<_>>()
+                .join(", "),
+        })
+        .collect()
+}
+
+/// What a comparison met.
+#[derive(Debug, Default)]
+struct Compared {
+    differences: Vec<String>,
+    reads_back: usize,
+    /// The values over the ceiling, each with the count that put it there.
+    over: usize,
+    /// The judgments that open no definition and miss a value read back.
+    missed: usize,
+    outcomes: BTreeSet<String>,
+}
+
+/// The value of each read of `relation` at `point`, in the order the relation
+/// states them.
+fn values_read(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -> Vec<ValueId> {
+    let mut values = Vec::new();
+    let _ = relation.map_keys(&mut |read: &Read| {
+        let value = state.value_of(point, read).expect("a read").expect("the state names it");
+        values.push(value);
+        Linear::term(value)
+    });
+    values
+}
+
+fn equal(left: ValueId, right: ValueId) -> Relation<ValueId> {
+    compare(&Sum::term(left), Written::Equal, &Sum::term(right))
+}
+
+/// Compares every value and judgment of `posed` under `trial` and `ceiling`
+/// with listing.
+fn compared(posed: &Posed, ceiling: usize, trial: Trial, found: &mut Compared) {
+    let state = |trial| posed.kept.state().expect("the state forms").tried(ceiling, trial);
+    let (mut listed, mut read, mut unmerged) = (state(LISTS), state(trial), state(UNMERGED));
+    let mut failed = |found: &mut Compared, what: String| found.differences.push(format!("ceiling {ceiling}: {what}"));
+
+    // Every value the function's instructions give.
+    let mut results = Vec::new();
+    for body in &posed.kept.form.blocks {
+        for instruction in &body.instructions {
+            match instruction {
+                IrInstruction::Define { result, .. } => results.push(*result),
+                IrInstruction::Analysis(analysis) => results.extend(analysis.results()),
+                _ => {}
+            }
+        }
+    }
+    for result in results {
+        let one = listed.class(result).expect("a class");
+        let other = read.class(result).expect("a class");
+        found.reads_back += usize::from(matches!(read.node(other), Node::ReadBack { .. }));
+        if past_ceiling(&read, &[other]) {
+            found.over += 1;
+            let apart = unmerged.class(result).expect("a class");
+            let count = reached(&unmerged, apart).len();
+            if count <= ceiling {
+                failed(found, format!("{result:?} is over the ceiling and reaches {count} values"));
+            }
+            continue;
+        }
+        for seed in 0..12 {
+            let one = Choice::new(&listed, seed).spelled(one);
+            let other = Choice::new(&read, seed).spelled(other);
+            if one != other {
+                failed(found, format!("{result:?} is {one} listed and {other} read"));
+                break;
+            }
+        }
+    }
+
+    let mut integers: Vec<(Point, ValueId, ValueId)> = Vec::new();
+    for (name, point, relation) in &posed.goals {
+        let (_, one) = posed.goal(&mut listed, name);
+        let (_, other) = posed.goal(&mut read, name);
+        let values = values_read(&mut read, *point, relation);
+        for (one, other) in values_read(&mut listed, *point, relation).into_iter().zip(&values) {
+            if matches!(read.type_of(*other), Some(CheckedType::Integer(_))) {
+                integers.push((*point, one, *other));
+            }
+        }
+        let answer = judge(&mut listed, *point, &one).expect("judged").outcome;
+        let given = judge(&mut read, *point, &other).expect("judged").outcome;
+        found.outcomes.insert(kind(&given));
+        let expected = kind(&answer) == kind(&given)
+            || (matches!(answer, Outcome::OverCeiling(_)) && reads_back(&read, &values))
+            || (matches!(given, Outcome::OverCeiling(_)) && {
+                let apart = values_read(&mut unmerged, *point, relation);
+                apart.iter().flat_map(|value| reached(&unmerged, *value)).collect::<HashSet<_>>().len() > ceiling
+            });
+        if !expected {
+            failed(found, format!("{name} is {answer:?} listed and {given:?} read"));
+        }
+        for (one, other) in [
+            (one.clone(), other.clone()),
+            (Relation::Not(Box::new(one)), Relation::Not(Box::new(other))),
+        ] {
+            decides_alike((&mut listed, &one), (&mut read, &other), *point, found, &mut failed);
+        }
+    }
+
+    for (at, (point, one, other)) in integers.iter().enumerate() {
+        let bounds = |state: &mut State<'_>, value| interval(state, *point, value).expect("an interval");
+        let (known, given) = (bounds(&mut listed, *one), bounds(&mut read, *other));
+        if known != given {
+            // The definition gives the bounds that the interval misses.
+            let proved = known.is_some_and(|(least, most)| {
+                [(least, Written::GreaterEqual), (most, Written::LessEqual)]
+                    .into_iter()
+                    .filter_map(|(bound, side)| bound.map(|bound: Num| compare(&Sum::term(*other), side, &Sum::constant(bound))))
+                    .all(|bound| judge(&mut read, *point, &bound).expect("judged").outcome == Outcome::Proved)
+            });
+            if reads_back(&read, &[*other]) && proved {
+                found.missed += 1;
+            } else if !past_ceiling(&read, &[*other]) {
+                failed(found, format!("{other:?} lies in {known:?} listed and {given:?} read"));
+            }
+        }
+        for (_, before, beside) in &integers[..at] {
+            let one = equal(*before, *one);
+            let other = equal(*beside, *other);
+            decides_alike((&mut listed, &one), (&mut read, &other), *point, found, &mut failed);
+        }
+    }
+    for state in [&listed, &read, &unmerged] {
+        if let Err(failure) = state.validate() {
+            failed(found, format!("the state is not valid: {failure:?}"));
+        }
+    }
+}
+
+/// Compares what the basis decides of one relation in each state.
+fn decides_alike(
+    (listed, one): (&mut State<'_>, &Relation<ValueId>),
+    (read, other): (&mut State<'_>, &Relation<ValueId>),
+    point: Point,
+    found: &mut Compared,
+    failed: &mut impl FnMut(&mut Compared, String),
+) {
+    let known = basis(listed, point, Some(one)).expect("a basis");
+    let given = basis(read, point, Some(other)).expect("a basis");
+    if known == given {
+        return;
+    }
+    let mut values = Vec::new();
+    let _ = other.map_keys(&mut |value: &ValueId| {
+        values.push(*value);
+        Linear::term(*value)
+    });
+    let missed = known && reads_back(read, &values) && judge(read, point, other).expect("judged").outcome == Outcome::Proved;
+    if missed {
+        found.missed += 1;
+    } else if !past_ceiling(read, &values) {
+        failed(found, format!("the basis decides {other:?}: {known} listed and {given} read"));
+    }
+}
+
+/// A sequence of draws that a seed fixes.
+struct Draws(u64);
+
+impl Draws {
+    fn below(&mut self, bound: u64) -> u64 {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % bound
+    }
+
+    fn one<'t>(&mut self, of: &[&'t str]) -> &'t str {
+        of[usize::try_from(self.below(of.len() as u64)).expect("an index")]
+    }
+}
+
+/// A generated program: two references that descend from one root by
+/// choices of a field and a last field or element, and writes, branches,
+/// loops, rebindings and calls through them, each followed by reads whose
+/// values two goals ask about.
+struct Generated {
+    text: String,
+    draws: Draws,
+    /// The number of conditions, bindings and goals written so far.
+    conditions: usize,
+    bindings: usize,
+}
+
+impl Generated {
+    fn program(seed: u64) -> String {
+        let mut program = Self {
+            text: "fn probe(root: &Top, n: u64, i: u64, j: u64, k: u64) -> result: unit writes(root) contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n".to_owned(),
+            draws: Draws(seed),
+            conditions: 0,
+            bindings: 0,
+        };
+        for name in ["q", "r"] {
+            program.reference(name);
+        }
+        for _ in 0..4 {
+            program.step();
+        }
+        // The root is written whatever the steps were.
+        program.text.push_str("  set root^.l.a.f = 1_u64;\n  return unit;\n}\n");
+        program.text
+    }
+
+    fn condition(&mut self) -> String {
+        self.conditions += 1;
+        format!("n > {}_u64", self.conditions)
+    }
+
+    /// `name` formed below `above` at the step `one`, or, half of the time, at
+    /// `other` on a branch.
+    fn formed(&mut self, name: &str, one: &str, other: &str) {
+        let _ = writeln!(self.text, "  let {name} = &{one};");
+        if self.draws.below(4) != 0 {
+            let condition = self.condition();
+            let _ = write!(self.text, "  if {condition} {{\n    set {name} = &{other};\n  }}\n");
+        }
+    }
+
+    fn reference(&mut self, name: &str) {
+        let (mid, cell) = (format!("{name}m"), format!("{name}c"));
+        self.formed(&mid, "root^.l", "root^.r");
+        self.formed(&cell, &format!("{mid}^.a"), &format!("{mid}^.b"));
+        let last = [
+            format!("{cell}^.f"),
+            format!("{cell}^.g"),
+            format!("{mid}^.run[i]"),
+            format!("{mid}^.run[j]"),
+            format!("{mid}^.run[1_u64]"),
+        ];
+        let last = last.each_ref().map(String::as_str);
+        let (one, other) = (self.draws.one(&last), self.draws.one(&last));
+        self.formed(name, one, other);
+    }
+
+    fn step(&mut self) {
+        let through = self.draws.one(&["q", "r"]).to_owned();
+        let value = self.draws.one(&["5_u64", "7_u64", "k", "i"]).to_owned();
+        let place = self.draws.one(&[
+            "root^.l.a.f",
+            "root^.r.b.g",
+            "root^.l.run[i]",
+            "root^.r.run[1_u64]",
+            "qc^.f",
+            "rm^.a.g",
+        ]);
+        let place = place.to_owned();
+        match self.draws.below(9) {
+            0..=2 => {
+                let _ = writeln!(self.text, "  set {through}^ = {value};");
+            }
+            3 => {
+                let _ = writeln!(self.text, "  set {place} = {value};");
+            }
+            4 => {
+                let condition = self.condition();
+                let _ = write!(self.text, "  if {condition} {{\n    set {through}^ = {value};\n  }}\n");
+            }
+            5 => {
+                let condition = self.condition();
+                let _ = write!(
+                    self.text,
+                    "  if {condition} {{\n    set {through}^ = 5_u64;\n  }} else {{\n    set {through}^ = {value};\n  }}\n"
+                );
+            }
+            6 => {
+                let condition = self.condition();
+                let _ = write!(self.text, "  if {condition} {{\n    set q = r;\n  }}\n");
+            }
+            7 => {
+                let step = self.bindings;
+                let _ = write!(self.text, "  for (t{step} in 0_u64..n) {{\n    set {through}^ = t{step};\n  }}\n");
+            }
+            _ => {
+                let call = self.draws.one(&["bump(value: q)", "bump(value: r)", "first(cell: qc)", "first(cell: rc)"]);
+                let _ = writeln!(self.text, "  {call};");
+            }
+        }
+        self.read(&format!("{through}^"));
+        if self.draws.below(2) == 0 {
+            let other = self.draws.one(&["q^", "r^", "root^.l.a.f", "root^.l.run[i]", "rc^.f"]).to_owned();
+            self.read(&other);
+        }
+    }
+
+    fn read(&mut self, place: &str) {
+        let binding = self.bindings;
+        self.bindings += 1;
+        let _ = write!(
+            self.text,
+            "  let v{binding} = {place};\n  invariant is{binding}: v{binding} == 5_u64;\n  invariant least{binding}: v{binding} >= 5_u64;\n"
+        );
+    }
+}
+
+/// The programs with the storage rows, a payload and an exchange, which the
+/// generated ones do not have.
+fn written() -> Vec<String> {
+    let two_way = |parameters: &str, rest: &str, body: &str| {
+        format!("fn probe({parameters}, n: u64, k: u64) -> result: unit {rest} {{\n  let q = a;\n  if n > 1_u64 {{\n    set q = b;\n  }}\n{body}  return unit;\n}}\n")
+    };
+    let windows = "a: &Slots<u64, 4>, b: &Slots<u64, 4>";
+    let bounds = "writes(a), writes(b) contract {\n  requires 0_u64 < a^.len;\n  requires a^.len < 3_u64;\n  requires 0_u64 < b^.len;\n  requires b^.len < 3_u64;\n}";
+    vec![
+        two_way(windows, bounds, "  place_back(window: q, value: k);\n  let x = q^.len;\n  invariant x: x == 2_u64;\n  let y = a^.len;\n  invariant y: y >= 1_u64;\n  let z = q^[0_u64];\n  invariant z: z == k;\n"),
+        two_way(windows, bounds, "  let x = take_back(window: q);\n  invariant x: x == k;\n  let y = q^.len;\n  invariant y: y == 1_u64;\n  let z = b^.len;\n  invariant z: z >= 0_u64;\n"),
+        two_way(windows, bounds, "  let x = remove_at(window: q, index: 0_u64);\n  invariant x: x == k;\n  insert_at(window: q, index: 0_u64, value: k);\n  let y = q^[0_u64];\n  invariant y: y == k;\n  let z = a^[0_u64];\n  invariant z: z == k;\n"),
+        two_way("a: &Slot, b: &Slot", "writes(a), writes(b)", "  match q^ {\n    Empty() => {\n    }\n    Full(value: held) => {\n      set held^ = k;\n      let x = held^;\n      invariant x: x == k;\n    }\n  }\n  let y = k;\n  invariant y: y == 5_u64;\n"),
+        "fn probe(a: &Box<Slots<u64>>, b: &Box<Slots<u64>>, c: &Box<Slots<u64>>, d: &Box<Slots<u64>>, n: u64) -> result: unit writes(a), writes(b), writes(c), writes(d) contract {\n  requires a^.inner.len == 5_u64;\n  requires b^.inner.len == 5_u64;\n} {\n  let q = a;\n  if n > 1_u64 {\n    set q = b;\n  }\n  let r = c;\n  if n > 2_u64 {\n    set r = d;\n  }\n  let before = q^.inner.len;\n  invariant before: before == 5_u64;\n  swap(first: q, second: r);\n  let x = r^.inner.len;\n  invariant x: x == before;\n  let y = a^.inner.len;\n  invariant y: y == 5_u64;\n  swap(first: q, second: r);\n  let z = q^.inner.len;\n  invariant z: z == before;\n  return unit;\n}\n".to_owned(),
+    ]
+}
+
+/// The programs compared, each with an analysis phase.
+fn programs(seeds: std::ops::Range<u64>) -> Vec<(String, Posed)> {
+    let written = written().into_iter().map(|source| {
+        let posed = posed(&source).unwrap_or_else(|why| panic!("no analysis phase: {why}\n{source}"));
+        (source, posed)
+    });
+    let count = seeds.end - seeds.start;
+    let mut refused = Vec::new();
+    let generated = seeds
+        .filter_map(|seed| {
+            let source = Generated::program(seed);
+            match posed(&source) {
+                Ok(posed) => Some((source, posed)),
+                Err(why) => {
+                    refused.push(format!("{why}\n{source}"));
+                    None
+                }
+            }
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        4 * generated.len() as u64 >= 3 * count,
+        "{} of {count} generated programs have no analysis phase, the first: {}",
+        refused.len(),
+        refused[0]
+    );
+    written.chain(generated).collect()
+}
+
+/// At the ceiling of the rules nothing generated is over it: every value and
+/// answer is listing's but where a value is read back.
+#[test]
+fn reads_agree_with_reading_every_place_by_itself() {
+    let mut found = Compared::default();
+    for (source, posed) in programs(0..40) {
+        let before = found.differences.len();
+        compared(&posed, ATOMS, Trial::default(), &mut found);
+        let (one, other) = (answers(&posed, LISTS), answers(&posed, Trial::default()));
+        if one != other {
+            found.differences.push(format!("the obligations are {one:?} listed and {other:?} read"));
+        }
+        assert!(
+            found.differences.len() == before,
+            "{}\n{source}",
+            found.differences[before..].join("\n")
+        );
+    }
+    eprintln!("{} values read back, {} judgments miss one, {:?}", found.reads_back, found.missed, found.outcomes);
+    assert_eq!(found.over, 0);
+    assert!(found.reads_back >= 20, "{}", found.reads_back);
+    for outcome in ["Proved", "Refuted", "Open"] {
+        assert!(found.outcomes.contains(outcome), "{:?}", found.outcomes);
+    }
+}
+
+/// Under a lower ceiling a value is over it only where listing without
+/// merging reaches more values, and the others are still listing's.
+#[test]
+fn a_value_is_over_a_lower_ceiling_only_past_its_own_count() {
+    let mut found = Compared::default();
+    for (source, posed) in programs(40..60) {
+        for ceiling in [2, 4, 8] {
+            let before = found.differences.len();
+            compared(&posed, ceiling, Trial::default(), &mut found);
+            assert!(
+                found.differences.len() == before,
+                "{}\n{source}",
+                found.differences[before..].join("\n")
+            );
+        }
+    }
+    eprintln!("{} values over, {} read back", found.over, found.reads_back);
+    assert!(found.over >= 20 && found.reads_back >= 20, "{} over, {} read back", found.over, found.reads_back);
+}
+
+/// The comparison finds both ways a read could be wrong: an arm left out of
+/// a write that may meet the path, and a value read back past a write that
+/// may have replaced it.
+#[test]
+fn the_comparison_finds_a_read_that_is_wrong() {
+    let programs = programs(0..40);
+    for trial in [
+        Trial { leaves_out_open: true, ..Trial::default() },
+        Trial { crosses_open: true, ..Trial::default() },
+    ] {
+        let mut found = Compared::default();
+        for (_, posed) in &programs {
+            compared(posed, ATOMS, trial, &mut found);
+        }
+        eprintln!("{trial:?}: {} differences, the first: {:?}", found.differences.len(), found.differences.first());
+        assert!(
+            found.differences.iter().any(|difference| difference.contains("listed and")),
+            "{trial:?} is not found: {:?}",
+            found.differences
+        );
+    }
+}
