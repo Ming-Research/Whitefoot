@@ -37,6 +37,7 @@ use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
 mod clauses;
+mod edges;
 mod invariants;
 mod one;
 mod soundness;
