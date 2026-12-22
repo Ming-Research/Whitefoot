@@ -1,10 +1,10 @@
 # Which limit on carried invariants?
 
-A proposal for #1105 on 2026-12-22, on the evidence of the
+The rule chosen for #1105 on 2026-12-22, on the evidence of the
 [comparison](README.md). No specification, model or compiler has a limit
-yet. The owner chooses it.
+yet.
 
-## The proposed rule
+## The rule
 
 Take one type at a position where [REL-3](../../../spec/next/kernel-spec.md)
 owes or gives its carried invariants, and one invariant declared by an
@@ -21,7 +21,27 @@ is on the empty path and is not counted.
 
 W uses plain reachability. Asking whether a step lies on a path that
 repeats no type is the two disjoint paths problem on a cyclic graph, so a
-W defined by INV-2's own paths would have no known polynomial decision.
+W defined by INV-2's own paths would have no known polynomial decision. In
+a recursive type W therefore also counts steps that no carried path takes,
+and the limit is looser there.
+
+A refusal names one invariant and one path. Of the invariants over their
+allowance it is the one whose first nonempty item comes first in INV-2's
+order of the carried set, and the path is that item's.
+
+## Repairs and when they work
+
+- Pass the parts as separate parameters. A construction of the whole value
+  is a limited position too, so the program must also stop building and
+  storing it. A relation between the parts, or a whole result, needs
+  conditions of its own.
+- Replace repeated fields by an array, which is one path. It adds a
+  subscript, and INV-2 lifts an invariant only where its own bound
+  variables and the path's subscripts number at most two. Past two the
+  invariant is carried nowhere and the guarantee is lost without a
+  rejection. The repair may be offered only where the sum stays at most two.
+- State the relation as requirements and postconditions in place of the
+  type invariant. Each function that needs it then restates it.
 
 ## Comparison with the earlier candidates
 
@@ -58,8 +78,7 @@ candidate refuses them and nothing about the number 16.
 
 ## Deciding it without listing every path
 
-Decide each declared invariant on its own, in the order the graph finds
-them. Extend prefixes level by level, and keep a prefix only when the
+Decide each declared invariant on its own. Extend prefixes level by level, and keep a prefix only when the
 invariant can still be reached with the prefix's types left out and the
 remaining subscripts. A shortest completion repeats no type, so this test
 is exact. The kept prefixes of one level extend one another nowhere, so
@@ -67,7 +86,8 @@ each stands for a different path. Once the paths found and the prefixes
 kept exceed 16 · W, completing each kept prefix gives that many distinct
 paths, which proves the excess. No level is ever wider than the allowance
 plus one step's fan-out, and there are at most as many levels as types. No
-priority queue is needed.
+priority queue is needed. The first path of an invariant is found apart, by
+taking at each step the first child that lies on a shortest completion.
 
 ## Repeated types on a path
 
