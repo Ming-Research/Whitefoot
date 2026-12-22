@@ -58,3 +58,19 @@ The direction holds if all of these hold for an arm:
 What the runs also report and no line decides: branch conditions and written
 certificates that become redundant, and the probes named `struct-*`,
 `relative-*` and `in-struct-field`, which ask how near other forms are.
+
+## The second runs: two wider arms
+
+Written after the first runs and before the second. The first runs left two
+kinds of program that the active checker accepts and the draft's rules refuse
+in every arm: the integers of a joined struct (`struct-*`), and a payload
+bounded by another value (`relative-two-joined-inputs`). Two arms ask what
+closing them costs, each adding to the one before:
+
+| Arm | Also bounded |
+| --- | --- |
+| Fields | each integer that the joined value holds through struct fields, with no condition, and the payload integers of an enum it holds so |
+| Forms | for each bounded place that is no truth value, a form for each comparison that a remaining input states between the value it passes, with the coefficient 1 or -1, and values that exist at the fork, the joined value in place of the passed one |
+
+The criterion is the one above. A `struct-*` program and
+`relative-two-joined-inputs` are expected accepted in the arm that adds them.
