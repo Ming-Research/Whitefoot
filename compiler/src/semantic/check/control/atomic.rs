@@ -581,7 +581,7 @@ impl Checker<'_, '_> {
             .binding_names
             .push(declaration.spelling().to_owned());
         let reference =
-            ReferenceInfo::formed(ReferenceKind::Single, ResolvedPlace::binding(binding));
+            ReferenceInfo::formed(ReferenceKind::Single, ResolvedPlace::binding(binding), None);
         self.body
             .record_reference_origins(binding, &reference.paths);
         self.body.note_anchor(binding, declaration.id());
@@ -691,7 +691,7 @@ impl Checker<'_, '_> {
             }
             None => None,
         };
-        let (index, referent, set_places) = if let Some(place) = set_place {
+        let (index, referent, anchors) = if let Some(place) = set_place {
             let set =
                 self.check_place_borrow(context, atom, atom, place, block_bindings, loop_depth)?;
             if set.expression.ty() != CheckedType::KeySet {
@@ -729,10 +729,25 @@ impl Checker<'_, '_> {
             let referent = CheckedType::Entries {
                 element: self.types.intern_element(entry_type)?,
             };
+            // [SHARE-2] the entries follow the set, one step inside so that a
+            // write of the set itself ends the binding, and what the
+            // reference the set is reached through follows.
+            let anchors = places
+                .into_iter()
+                .map(|mut place| {
+                    place.path.push(PlaceStep::Index(CapturedValue::unknown()));
+                    place
+                })
+                .chain(
+                    set.reference
+                        .into_iter()
+                        .flat_map(|reference| reference.anchors),
+                )
+                .collect();
             (
                 CheckedTargetKind::MapSet(Box::new(set.expression)),
                 referent,
-                places,
+                anchors,
             )
         } else {
             let mut probe = block_bindings.clone();
@@ -784,17 +799,7 @@ impl Checker<'_, '_> {
                 Vec::new(),
             )
         };
-        Ok((
-            index,
-            referent,
-            set_places
-                .into_iter()
-                .map(|mut p| {
-                    p.path.push(PlaceStep::Index(CapturedValue::unknown()));
-                    p
-                })
-                .collect(),
-        ))
+        Ok((index, referent, anchors))
     }
     /// Source mentions survive proof erasure and inactive generic range clauses.
     /// Only the guard and block count; the target declarations and places do not.

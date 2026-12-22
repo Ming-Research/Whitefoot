@@ -1908,6 +1908,10 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
     }
 }
 
+/// [EFF-5] a call writes or consumes a key set that selects the entries one
+/// of its reference arguments names [SHARE-2].
+pub(super) const KEY_SET_OVERLAP: &str = "pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference";
+
 /// [EFF-5] one argument's joined places have no separating position.
 pub(super) const fn joined_argument_overlap(unnamed_positions: bool) -> &'static str {
     if unnamed_positions {

@@ -1611,4 +1611,51 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         ],
     },
+    RepairPair {
+        // [EFF-5, SHARE-2] the callee writes the key set that selects the
+        // entries another argument names.
+        name: "eff5-neg-key-set-written-through-another-argument.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/eff5-neg-key-set-written-through-another-argument.wf"
+        ),
+        rule: "EFF-5",
+        sentences: &[
+            "\n  first: keys^\n  second: keys^\n",
+            "\n  mechanical_fix: pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(other), writes(keys) {
+  let entries = &m^[other^];
+  return fill(entries: entries, keys: keys);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn count(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  let entries = &m^[keys^];
+  return count(entries: entries);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
 ];

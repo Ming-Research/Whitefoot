@@ -1993,6 +1993,21 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 "##],
     },
+    // [FN-10, SHARE-2] a musttail argument that depends on a key set this
+    // activation owns.
+    RepairPair {
+        name: "fn10-neg-local-key-set-selection.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/fn10-neg-local-key-set-selection.wf"
+        ),
+        rule: "FN-10",
+        sentences: &[
+            "\n  condition: every key set a musttail reference argument depends on must be rooted at a reference parameter, not current-activation storage\n",
+        ],
+        repaired: &[include_bytes!(
+            "../../../../tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf"
+        )],
+    },
     // [HOLD-1] a held contract on a callable that waits.
     RepairPair {
         name: "hold-neg-waiting-contract.wf",

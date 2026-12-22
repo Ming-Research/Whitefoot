@@ -111,18 +111,19 @@ impl Checker<'_, '_> {
         Ok(())
     }
 
-    /// Whether every reference argument names storage that outlives the
-    /// current activation, as a transfer to the next one needs. A reference
-    /// that follows a key set of this activation [SHARE-2] keeps an unmarked
-    /// call ordinary: the transfer would release the set before the callee
-    /// reads through the reference.
+    /// [FN-10] whether every reference argument names storage that outlives the
+    /// current activation, and so does every key set the argument depends on
+    /// [SHARE-2], as a transfer to the next activation needs: the transfer
+    /// would release a set of this activation before the callee reads through
+    /// the reference. A marked call that fails is refused, and an unmarked one
+    /// stays ordinary.
     pub(super) fn check_self_tail_arguments(
         &mut self,
         node: NodeId,
         function: &FunctionSignature,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         paths: &[Vec<ResolvedPlace>],
-        anchors: &[ResolvedPlace],
+        anchors: &[Vec<ResolvedPlace>],
         modes: &[CheckedMode],
     ) -> Result<bool, CheckStop> {
         let incoming = |path: &ResolvedPlace| {
@@ -133,18 +134,28 @@ impl Checker<'_, '_> {
                         .is_some_and(|local| path.root == PlaceRoot::Binding(local.binding))
             })
         };
+        let marked = self.types.declarations.is_musttail_call(node)?;
         for (ordinal, (paths, mode)) in paths.iter().zip(modes).enumerate() {
             if !mode.is_reference() {
                 continue;
             }
-            if paths.is_empty() || !paths.iter().all(incoming) {
-                if self.types.declarations.is_musttail_call(node)? {
-                    self.record_musttail_rejection(node, "every musttail reference argument must be rooted at a reference parameter, not current-activation storage", Some(function.parameters[ordinal].name.clone()))?;
-                }
-                return Ok(false);
+            let condition = if paths.is_empty() || !paths.iter().all(incoming) {
+                "every musttail reference argument must be rooted at a reference parameter, not current-activation storage"
+            } else if !anchors[ordinal].iter().all(incoming) {
+                "every key set a musttail reference argument depends on must be rooted at a reference parameter, not current-activation storage"
+            } else {
+                continue;
+            };
+            if marked {
+                self.record_musttail_rejection(
+                    node,
+                    condition,
+                    Some(function.parameters[ordinal].name.clone()),
+                )?;
             }
+            return Ok(false);
         }
-        Ok(self.types.declarations.is_musttail_call(node)? || anchors.iter().all(incoming))
+        Ok(true)
     }
 
     pub(super) fn check_self_tail_releases(
