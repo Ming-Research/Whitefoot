@@ -1154,7 +1154,7 @@ private def types (p : Program) (j : Nat) : Option (Option Ty × Option Ty) := d
   return (slotReceiver (expandParams sc sc.d.header.generics) j,
     slotReceiver (expandParams sb sb.d.header.generics) j)
 
-private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "Counter") [] [c])
+private def counterOf (c : CArg) : Option Ty := some (.named (.program rootMod "Counter") [] [c] [])
 
 #guard VerdictInputs.sourceRecords (program (-1)) && VerdictInputs.sourceRecords (program 1)
 #guard match boundUnit ((program (-1)).typed fixtureParams l3Fixture) with
