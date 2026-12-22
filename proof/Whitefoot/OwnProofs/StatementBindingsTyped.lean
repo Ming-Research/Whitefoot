@@ -78,10 +78,12 @@ def Fresh (R : Realized C P Ty) (s : Store) (c : Frame P) : Prop :=
 def Frames (R : Realized C P Ty) (m u : Machine P) : Prop :=
   ∀ y ∈ u.strands, ∀ c ∈ y.frames, Old R m c ∨ Fresh R u.store c
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Old.self {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) :
     Old R m g :=
   ⟨y, hy, g, hg, rfl, fun _ k h => ⟨k, h⟩⟩
 
+omit [Code C P] [DecidableEq Ty] in
 theorem Old.moved {y : Strand P} (hy : y ∈ m.strands) {g c : Frame P} (hg : g ∈ y.frames)
     (ha : c.act = g.act) {fn j k : Nat} (hpt : R.nodeOf g.point = some (fn, j))
     (hn : R.nodeOf c.point = some (fn, k)) : Old R m c := by
@@ -121,6 +123,7 @@ theorem frames_set_add {u : Machine P} {st' S : Strand P} (hs : u.strands = setL
 
 /-- A record of the next machine is a record of the machine, or its binding is one the
 step may write (`E`). -/
+omit [Code C P] [DecidableEq Ty] in
 theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String → Prop}
     (roots : ∀ g b x q, BinderSet.Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
       m.store.root? (.binding g.act x) = some (.ref q) ∨ E g.act x)
@@ -161,6 +164,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List Row
   {fn j : Nat} {b : Body Ty} {node : Node Ty}
 
 /-- A node's events end their step only last, so a begin is its last event. -/
+omit [Code C P] [DecidableEq Ty] in
 theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e ∈ node.evs) {y : String}
     {h : RPlace Ty} {gd : List (RPlace Ty)} (hb : e = Ev.atomicBegin y h gd) :
     node.evs.getLast? = some e := by
@@ -641,6 +645,7 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
 
 /-! ## Every reached machine -/
 
+omit [Code C P] [DecidableEq Ty] in
 theorem names_congr {m₂ u : Machine P} (hs : m₂.strands = u.strands) (hst : m₂.store = u.store)
     {o : ObjId} {d : Option (Ty × BindMode)} (h : BinderNames R m₂ o d) : BinderNames R u o d := by
   obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, h1, h2, h3⟩, hr, hd⟩ := h
@@ -666,6 +671,7 @@ theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back
       rw [hd, hd']
 
 /-- The start of a run holds no reference. -/
+omit [DecidableEq Ty] in
 theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
   have none : ∀ o d, ¬ BinderNames R (Machine.start R.code : Machine P) o d := by
     intro o d h
