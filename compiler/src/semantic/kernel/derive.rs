@@ -11,8 +11,6 @@
 //! - [`theory`] is step 3: equalities solved over the integers, read
 //!   congruence, and Fourier-Motzkin over the inequalities, each tightened
 //!   as it is written.
-//! - [`number`] holds the exact integers every step computes with, so no
-//!   problem stops on the size of a number.
 //! - [`join`] records each join's bounds [STATE-4].
 //! - [`shortcut`] is the decision on the part of a problem connected to its
 //!   goal, tried before the search of the whole problem; it changes which
@@ -24,7 +22,6 @@
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
-pub(crate) mod number;
 pub(crate) mod phases;
 pub(crate) mod problem;
 #[cfg(test)]
@@ -44,7 +41,7 @@ use super::state::{Point, State, StateFailure};
 use crate::ir::IrBlockId;
 use instances::{Ceiling, Clause};
 use literal::{Lin, Literal};
-use number::Num;
+use super::number::Num;
 use problem::{AtomKey, Former, hold};
 use search::{Problem, Work};
 pub(crate) use shortcut::Shortcuts;
@@ -624,7 +621,7 @@ pub(crate) fn interval(
     value: ValueId,
 ) -> Result<Option<Interval>, StateFailure> {
     let facts = state.facts(point)?;
-    let mut former = Former::new(state, point);
+    let mut former = Former::new(state, point).with_no_truths();
     let atom = former.atom(AtomKey::Value(value))?;
     for fact in &facts {
         former.fact(fact)?;
@@ -643,7 +640,7 @@ pub(crate) fn interval(
 /// and an operation row publishes nothing [OP-17].
 pub(crate) fn contradictory_with_no_split(state: &mut State<'_>, point: Point) -> Result<(bool, TheoryWork), StateFailure> {
     let facts = state.facts(point)?;
-    let mut former = Former::new(state, point);
+    let mut former = Former::new(state, point).with_no_truths();
     for fact in &facts {
         former.fact(fact)?;
     }
