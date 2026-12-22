@@ -64,12 +64,17 @@ Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `State
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
 
 ### decision l8-has-parallel-proof-pieces-and-a-separate-composition
-After one item supplies L8's shared corrections, lemmas and interfaces, twelve proof pieces, piece 9 in three parts, run in parallel and a separate item composes them once all have merged.
+After one item supplies L8's shared corrections, lemmas and interfaces, twelve proof pieces, piece 2 in two items and piece 9 in three, run in parallel; a last item composes them once all merge.
 - rejected: an agent proposed five L8 pieces after the first: steps, entry with local invariants and uninhabited bodies, join, header, call with exit; the architect rejected it for the owner, because only five could run at once and the largest, about 2,700 lines, would set the time.
 - rejected: an agent proposed splitting L8's corrections from the shared lemmas and interfaces; the architect rejected it for the owner, because every piece would wait one more item and only the second would test the corrected definitions with proofs.
 - rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the architect rejected it for the owner, because about ten thousand lines of proof would run in sequence on one account.
 - rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the item that states it; the architect rejected it for the owner, because the eleven pieces would then wait for that proof as well as for the statement.
 - rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the composition; the architect rejected it for the owner, because that proof would start only once every piece had merged, last on the path, and a wrong comparison would show last.
+
+### decision l8-piece-2-is-proved-in-two-parts
+L8's piece 2 has two items: the frame of a store change (`StoreChangeKeepsCovered`) with the acts of an edge, then the writes, which use the frame.
+- replaced: piece 2 as one item was on main; the architect changed it for the owner, because the edge acts would merge only with the writes, a stalled write would hold the whole item, and the proof of a call's write fold, which reuses its lemmas, would wait longest.
+- rejected: an agent proposed a small item merging only the frame and fold statements, listed open, then three items in parallel; the architect rejected it for the owner, because the statements would reach main checked by no proof and a fault would rework three items.
 
 ### decision l8-call-return-is-proved-in-three-parts
 L8's piece 9 has three parts joined by statements: the call's writes (`CallWritesCovered`), its continuation's reads (`CallReadMapAgrees`), and their assembly with `ReadMapMeans`.

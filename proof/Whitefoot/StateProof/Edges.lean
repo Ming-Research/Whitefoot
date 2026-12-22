@@ -644,7 +644,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
             simp only [hv, hf] at H' ⊢
             split
             · rename_i hc
-              rw [if_pos hc] at H'
+              rw [ite_eq_left hc] at H'
               exact under [i] el H'
             · rfl
       | measure m =>
@@ -723,10 +723,10 @@ theorem pobs_index (z : Int) (a : Owned) {el : σ.Ty} (he : σ.element ty = some
           observePath σ idx rest [z.toNat] el (a.at? [z.toNat]) false
       else [{ path := [], support := true }] := by
   by_cases hc : 0 ≤ z ∧ z.toNat < a.partCount
-  · rw [if_pos hc]
-    simp only [observePath, he, if_pos hc, ↓reduceIte, Option.bind_some] <;> rfl
-  · rw [if_neg hc]
-    simp only [observePath, he, if_neg hc, ↓reduceIte, Option.bind_some] <;> rfl
+  · rw [ite_eq_left hc]
+    simp only [observePath, he, ite_eq_left hc, ↓reduceIte, Option.bind_some] <;> rfl
+  · rw [ite_eq_right hc]
+    simp only [observePath, he, ite_eq_right hc, ↓reduceIte] <;> rfl
 
 theorem pobs_every (a : Owned) : observePath σ idx (.every :: rest) [] ty (some a) true =
     { path := [], support := true, number := some (Int.ofNat a.partCount) } ::
@@ -804,7 +804,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       rw [pobs_index idx rest ty i _ he, pobs_index idx rest ty i _ he, hcount]
       split
       · rename_i hc
-        rw [if_pos hc] at hi
+        rw [ite_eq_left hc] at hi
         rw [under rest i.toNat el fun part hm => hi part (List.mem_cons_of_mem _ hm)]
       · rfl
     cases step with
@@ -836,7 +836,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
           simp only [hv, hf] at H' ⊢
           split
           · rename_i hc
-            rw [if_pos hc] at H'
+            rw [ite_eq_left hc] at H'
             exact under rest i el' H'
           · rfl
     | measure m => rw [pobs_measure, pobs_measure, hcount]
@@ -989,11 +989,11 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
     split
     · rename_i hpre
       have h' : (if part.prefixOnly = true then !p.covers z else !z.overlaps p) = true := hpart
-      rw [if_pos hpre] at h'
+      rw [ite_eq_left hpre] at h'
       simpa using h'
     · rename_i hpre
       have h' : (if part.prefixOnly = true then !p.covers z else !z.overlaps p) = true := hpart
-      rw [if_neg hpre] at h'
+      rw [ite_eq_right hpre] at h'
       rw [overlaps_comm]
       simpa using h'
 
