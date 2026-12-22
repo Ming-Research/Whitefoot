@@ -7331,8 +7331,8 @@ def aRh : ArrivalAt cx := { aR with history := [] }
 
 /-- The state after the reference parameter's own root has left scope. The
 referent's root stays, and a row observes its whole content. -/
-def stL : Cx :=
-  { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [] }] }) }.perform (.leave "p")
+def stO : Cx := { st with known := st.known.map fun (r, d) => (r, { d with reads := [{ path := [] }] }) }
+def stL : Cx := stO.perform (.leave "p")
 /-- An arrival that gives the root that left no place. -/
 def aL : ArrivalAt cx := { a with place := fun r => if r == "p" then none else a.place r }
 def vL : SValuation := { v with place := aL.place }
