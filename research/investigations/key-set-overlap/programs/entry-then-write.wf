@@ -8,7 +8,7 @@ fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
   return sum;
 }
 
-fn grow(keys: &KeySet) -> result: unit writes(keys) {
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
   for (low in 0_u64..16_u64) {
     for (high in low..17_u64) {
       key_set_insert(keys: keys, key: &letters[low..high]);
@@ -17,8 +17,8 @@ fn grow(keys: &KeySet) -> result: unit writes(keys) {
   return unit;
 }
 
-fn seen_byte(entry: &Option<u8>) -> result: u64 reads(entry) {
-  match entry^ {
+fn seen_byte(slot: &Option<u8>) -> result: u64 reads(slot) {
+  match slot^ {
     Some(value: byte) => {
       return 1_u64;
     }
@@ -31,9 +31,9 @@ fn seen_byte(entry: &Option<u8>) -> result: u64 reads(entry) {
 fn pair(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
   let entries = &m^[keys^];
   if 0_u64 < entries^.len {
-    let entry = &entries^[0_u64];
-    let count = seen_byte(entry: entry);
-    grow(keys: keys);
+    let slot = &entries^[0_u64];
+    let count = seen_byte(slot: slot);
+    fill(keys: keys);
     return count;
   }
   return 9_u64;

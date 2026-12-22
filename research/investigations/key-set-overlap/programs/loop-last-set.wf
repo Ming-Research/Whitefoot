@@ -8,7 +8,7 @@ fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
   return sum;
 }
 
-fn grow(keys: &KeySet) -> result: unit writes(keys) {
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
   for (low in 0_u64..16_u64) {
     for (high in low..17_u64) {
       key_set_insert(keys: keys, key: &letters[low..high]);
@@ -21,7 +21,7 @@ fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 rea
   let sum = 0_u64;
   let size = sets^.len;
   for (at in 0_u64..size) {
-    grow(keys: &sets^[at]);
+    fill(keys: &sets^[at]);
     let count = total(entries: &m^[sets^[0_u64]]);
     set sum = sum +wrap count;
   }

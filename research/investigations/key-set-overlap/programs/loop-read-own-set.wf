@@ -8,7 +8,7 @@ fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
   return sum;
 }
 
-fn grow(keys: &KeySet) -> result: unit writes(keys) {
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
   for (low in 0_u64..16_u64) {
     for (high in low..17_u64) {
       key_set_insert(keys: keys, key: &letters[low..high]);

@@ -22,7 +22,6 @@ jobs:
           for f in research/investigations/key-set-overlap/programs/*.wf; do
             n=$(basename "$f" .wf)
             echo "=== $n"
-            "$bin" --format "$f" > "$out/$n.formatted" 2>/dev/null && { cmp -s "$f" "$out/$n.formatted" || { echo "not canonical"; diff "$f" "$out/$n.formatted" | head -20; }; }
             if ! "$bin" --par --par-call-grain off --par-ledger "$f" -o "$out/$n" > "$out/$n.ledger" 2>&1; then
               echo "refused:"; head -30 "$out/$n.ledger"; continue
             fi
@@ -34,3 +33,6 @@ jobs:
             echo "wrong exits: $wrong of 200 with 4 workers, $one of 20 with 1; race reports: $races of 40"
             if [ "$races" -gt 0 ]; then head -30 "$last"; fi
           done
+      - name: New checker
+        if: always()
+        run: perl .github/run-check.pl key-set-new cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib key_set_overlap_probe -- --nocapture

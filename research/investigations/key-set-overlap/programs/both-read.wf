@@ -8,7 +8,7 @@ fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
   return sum;
 }
 
-fn grow(keys: &KeySet) -> result: unit writes(keys) {
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
   for (low in 0_u64..16_u64) {
     for (high in low..17_u64) {
       key_set_insert(keys: keys, key: &letters[low..high]);
@@ -24,8 +24,8 @@ fn size(keys: &KeySet) -> result: u64 reads(keys) {
 fn pair(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), reads(keys) {
   let entries = &m^[keys^];
   let count = total(entries: entries);
-  let held = size(keys: keys);
-  return count +wrap held;
+  let size_now = size(keys: keys);
+  return count +wrap size_now;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
