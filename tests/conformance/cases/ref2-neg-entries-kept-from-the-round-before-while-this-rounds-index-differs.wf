@@ -1,0 +1,22 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn call(m: &ConcurrentHashMap<u8>, other: &KeySet, sets: &Slots<KeySet, 2>, j: u64) -> result: u64 reads(m), reads(other), writes(sets) contract {
+  requires 2_u64 <= sets^.len;
+  requires j < 2_u64;
+} {
+  let entries = &m^[other^];
+  let seen = 0_u64;
+  for @each (n in 0_u64..2_u64) {
+    if n != j {
+      key_set_insert(keys: &sets^[j], key: &names[0_u64..1_u64]);
+      set seen = entries^.len;
+    }
+    let chosen = &sets^[n];
+    set entries = &m^[chosen^];
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

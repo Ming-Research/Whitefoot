@@ -1,0 +1,20 @@
+struct Holder {
+  keys: KeySet;
+}
+
+fn call(holders: &Slots<Holder, 2>, i: u64, j: u64) -> result: u64 writes(holders) contract {
+  requires i < holders^.len;
+  requires j < holders^.len;
+} {
+  if i == j {
+    return 0_u64;
+  }
+  let keys = &holders^[i].keys;
+  let fresh = key_set_new(capacity: 0_u64);
+  set holders^[j] = Holder(keys: move fresh);
+  return keys^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
