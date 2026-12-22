@@ -825,10 +825,10 @@ class Tests(unittest.TestCase):
                 self.assertEqual(main(["job", "--job", "proof", "--out", out, "--tests-step", "proof",
                                        "--step", step, "proof", "--note", note]), 0)
                 found = ET.parse(out).getroot().find(".//error")
-                return None if found is None else found.get("message")
+                return None if found is None else (found.get("message"), found.text)
 
-            self.assertEqual(error("failure"), "proof-check: lack of memory: proof-build reached its limit\n"
-                                               "the step proof failed")
+            said = "proof-check: lack of memory: proof-build reached its limit"
+            self.assertEqual(error("failure"), (said, said + "\nthe step proof failed"))
             self.assertIsNone(error("success"))
 
     def test_a_binary_that_stopped_early_is_not_built(self):

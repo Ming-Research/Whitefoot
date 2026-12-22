@@ -292,6 +292,22 @@ EPYC 9V45, and 51111136321, Xeon 6975P-C; absolute times of the two are not comp
 
 The memory is one theorem: `decide +kernel` on `unboundBytes = linesBytes secondCaseUnboundLines` makes the kernel
 join every line into one string and decode it. `Elab.async false` does not change the peak. Rewriting with
-`linesBytes ls = ls.flatMap (fun l => bytesOf l ++ [10])` first, proved once for any list, leaves the kernel to
-decode one line at a time and keeps every theorem's statement. `exact rfl` instead stops at the maximum recursion
-depth.
+`linesBytes ls = ls.flatMap (fun l => bytesOf l ++ [10])` first leaves the kernel to decode one line at a time.
+`exact rfl` instead stops at the maximum recursion depth.
+
+**The change.** `linesBytes` in `proof/Whitefoot/FirstCase.lean` is now defined as that per-line expression, which is
+equal to the old one for every list, so no theorem's statement or proof changes. A temporary workflow (commit
+`d8cc58cfa`, run 51113387460, Xeon 6975P-C, limit 13,653 MiB) restored main's cache and ran the check on the changed
+tree under the same sampler. It was a wide rebuild: 213 of 945 modules, estimated 356 s. The build stage passed in
+355 s with a stage peak of 7,199 MiB.
+
+| Module | Anonymous before | Anonymous after | Resident after |
+|---|---|---|---|
+| `Whitefoot/SecondCaseProof/Parses.lean` | 6,891 | 939 | 2,587 |
+| `Whitefoot/OverlapCaseProof/Judged.lean` | 2,419 | 623 | 2,163 |
+
+The two builds rebuilt different trees on different hosts, so only the per-module columns are compared. In the
+changed tree the heaviest single processes are `Fixtures/SecondCaseWalk.lean` (4,643 MiB anonymous),
+`FirstCaseWalk` (3,429), `FirstCaseDivisionWalk` (2,762), `FirstCaseProof/DivisionClosure` (2,717) and
+`FirstCaseProof/FactsClosure` (2,664). Four of these running at once would come near the limit; in this build the
+largest sum was 6,448 MiB.
