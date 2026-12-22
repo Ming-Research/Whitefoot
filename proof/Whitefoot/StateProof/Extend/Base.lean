@@ -528,13 +528,6 @@ theorem factsWF_foldl {α : Type} {g : State σ → α → State σ} {st : State
   have h' := hg s h.1 h.2 a ha
   exact ⟨h.1.trans h'.1, h'.2⟩
 
-/-- A fold of quiet steps is quiet. -/
-theorem quietWF_foldl {α : Type} {g : State σ → α → State σ} {st : State σ} (w : WF st) (l : List α)
-    (hg : ∀ s, Quiet st s → WF s → ∀ a ∈ l, QuietWF s (g s a)) : QuietWF st (l.foldl g st) := by
-  refine foldl_inv (fun s => QuietWF st s) l (fun s a ha h => ?_) st ⟨Quiet.refl st, w⟩
-  have h' := hg s h.1 h.2 a ha
-  exact ⟨h.1.trans h'.1, h'.2⟩
-
 /-! ## Adding a fact -/
 
 theorem addFact_facts (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)

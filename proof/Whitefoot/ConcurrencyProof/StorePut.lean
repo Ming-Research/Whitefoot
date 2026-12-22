@@ -3,14 +3,19 @@ import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.OpProof.WindowFacts
 import Whitefoot.StateProof.Basics
 
-/-! # Two stores under the same write
+/-! # Reading below a place, and two stores under the same write
+
+What a store holds below a place is a function of what it holds at the place
+(`get?_append`), so two places that hold the same hold the same down their
+subtrees (`below_of`), and agreement at a place is symmetric and transitive.
 
 Two stores that agree at a place still agree there after both put the same
 value at one and the same place (`pairedPut`), and a place that exists after
 the write on one side exists on the other (`pairedExists`). `Compared` is
 that agreement with existence, and it gives equal observations. The launch
-correspondence (`JoinLaunch.lean`) and the replay of a child on its starter's
-stack (`ReplayRows.lean`) read them.
+and return proofs of a join (`JoinLaunch.lean`, `JoinFrozen.lean`,
+`JoinWords.lean`) and the replay of a child on its starter's stack
+(`ReplayEntry.lean`, `ReplayRows.lean`, `ReplayKeep.lean`) read them.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store.
@@ -18,6 +23,65 @@ machinery over part L1's store.
 
 namespace Kernel
 namespace StorePut
+
+/-! ## A subtree read through its top -/
+
+/-- What a store holds at path `d` below a place, from what it holds at the
+place. -/
+def descend : Option Held → Path → Option Held
+  | h, [] => h
+  | some (.owned w), i :: d => (w.at? (i :: d)).map Held.owned
+  | _, _ :: _ => none
+
+/-- What a store holds below a place is a function of what the place holds. -/
+theorem get?_append (s : Store) (X : Place) (d : Path) :
+    s.get? ⟨X.root, X.path ++ d⟩ = descend (s.get? X) d := by
+  obtain ⟨r, l⟩ := X
+  cases d with
+  | nil => simp only [List.append_nil, descend]
+  | cons i d =>
+    cases l with
+    | nil =>
+      simp only [List.nil_append, Store.get?]
+      cases h : s.root? r with
+      | none => rfl
+      | some x =>
+        cases x with
+        | owned v => rfl
+        | ref _ => rfl
+        | range _ _ => rfl
+    | cons j l =>
+      simp only [List.cons_append, Store.get?]
+      cases h : s.root? r with
+      | none => rfl
+      | some x =>
+        cases x with
+        | owned v =>
+          show ((v.at? (j :: (l ++ i :: d))).map Held.owned) =
+            descend ((v.at? (j :: l)).map Held.owned) (i :: d)
+          rw [← List.cons_append, rel_at?_append]
+          cases v.at? (j :: l) with
+          | none => rfl
+          | some w => rfl
+        | ref _ => rfl
+        | range _ _ => rfl
+
+/-- Two places that hold the same hold the same down their subtrees. -/
+theorem below_of {s t : Store} {p p' : Place} (same : s.get? p = t.get? p') (d : Path) :
+    s.get? ⟨p.root, p.path ++ d⟩ = t.get? ⟨p'.root, p'.path ++ d⟩ := by
+  rw [get?_append, get?_append]
+  exact congrArg (descend · d) same
+
+/-! ## Agreement at a place -/
+
+theorem agrees_symm {s t : Store} {p : Place} (h : PlaceAgrees s t p) : PlaceAgrees t s p :=
+  ⟨h.1.symm, fun q hq => (h.2 q hq).symm⟩
+
+theorem agrees_trans {s t r : Store} {p : Place} (h : PlaceAgrees s t p)
+    (h' : PlaceAgrees t r p) : PlaceAgrees s r p :=
+  ⟨h.1.trans h'.1, fun q hq => (h.2 q hq).trans (h'.2 q hq)⟩
+
+/-! ## The same write in both stores -/
 
 theorem deepEdit {v v' : Owned} {i j : Nat} {rest : Path} {x : Option Owned}
     (h : v.setAt (i :: j :: rest) x = some v') :
