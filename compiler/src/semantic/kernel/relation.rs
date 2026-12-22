@@ -41,7 +41,7 @@ use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType, Int
 pub(crate) use exact::Exact;
 pub(crate) use form::{
     Arguments, CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, Unanswered, form,
-    form_atoms, form_with_bound, written_comparison,
+    form_atoms, form_with_text, written_comparison,
 };
 
 /// A formed relation: one plain relation, or a range clause.

@@ -20,11 +20,12 @@ use super::super::derive::instances::Ceiling;
 use super::derivation::Judged;
 use super::obligations::{Formed, RecordKind};
 use super::Claim;
+use super::contracts::Binder;
 use crate::NodePath;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sources as words};
 use crate::ir::{IrAnalysisInstruction, IrConstant, IrInstruction, IrNodeId, IrOperation, IrPlaceId, IrValueId};
 use crate::semantic::entailment::integer_value;
-use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Relation};
+use crate::semantic::kernel::relation::{Atom, CompareOp, DomainAtom, Linear, Read, Relation, Root, Version};
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::kernel::state::values::{Node, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure, integer_range};
@@ -145,7 +146,7 @@ pub(crate) fn payload(
     };
     let repairs = match disposition {
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],
-        Disposition::Unproved => routes(walk, state, point, formed, &construct, &obligation),
+        Disposition::Unproved => routes(walk, state, point, formed, &construct, &obligation)?,
         Disposition::OverCeiling(_) => vec![words::move_computation_out(&construct, &obligation)],
     };
     Ok(Some(Payload {
@@ -185,17 +186,18 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
 }
 
 /// The routes an unproved goal's repair offers: a guard always; a
-/// requirement where every value it reads is a parameter's entry value; a
-/// loop invariant inside a loop; a callee's `ensures` for each call result
-/// it reads.
+/// requirement where every value it reads is a parameter's entry value and
+/// none is named by a local binding that only the goal reads; a loop
+/// invariant inside a loop; a callee's `ensures` for each call result it
+/// reads.
 fn routes(
     walk: &Walk<'_>,
-    state: &State<'_>,
+    state: &mut State<'_>,
     point: Point,
     formed: &Formed,
     construct: &str,
     obligation: &str,
-) -> Vec<String> {
+) -> Result<Vec<String>, StateFailure> {
     let mut routes = Vec::new();
     let values = match &formed.goal.claim {
         Claim::Relation(relation) => {
@@ -207,7 +209,11 @@ fn routes(
         Claim::Instance(instance) => instance.named(),
         Claim::Defined(_) => Vec::new(),
     };
-    if !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0)) {
+    let mut required = !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0));
+    for value in &values {
+        required = required && !named_locally(walk, state, point, *value)?;
+    }
+    if required {
         routes.push(words::add_requirement(obligation));
     }
     if state.in_loop(point.block) {
@@ -222,7 +228,7 @@ fn routes(
         routes.push(words::add_callee_ensures(&callee, obligation));
     }
     routes.push(words::add_guard(construct, obligation));
-    routes
+    Ok(routes)
 }
 
 /// Whether `value` is computed from the parameters' entry values alone.
@@ -313,7 +319,8 @@ const fn suffix(ty: IntegerType) -> &'static str {
 /// `value` at `point`, as the writer would write it: the source text of the
 /// read or operation that gave it, while every place that text reads still
 /// holds what it held there; a nonnegative integer constant as its literal;
-/// any other value described in words.
+/// a value only the relation judged there reads by the text of that read; any
+/// other value described in words.
 pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<String, StateFailure> {
     if let Some(text) = walk.spelled.get(&(value, point)) {
         return Ok(text.clone());
@@ -329,7 +336,54 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
             return Ok(format!("{integer}_{}", suffix(ty)));
         }
     }
+    if let Some(named) = walk.named.get(&(value, point)) {
+        return Ok(named.text.clone());
+    }
     Ok(described(&description(walk, state, value)))
+}
+
+/// How a relation judged at a point names a value of the state there.
+#[derive(Clone, Debug)]
+pub(crate) struct Named {
+    /// The read as written.
+    text: String,
+    /// Whether the read begins at a binding of the body, which a
+    /// requirement of the function cannot name.
+    local: bool,
+}
+
+/// Keeps the text of each of `reads`, a relation's as written, for the value
+/// it names at `point`. An invariant and a postcondition read places no
+/// instruction of the body need read, so [`spell`] takes the text from here
+/// for a value nothing in the body gives a spelling [DIAG-1].
+pub(crate) fn name_reads(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    reads: &[(Read, String)],
+) -> Result<(), StateFailure> {
+    for (read, text) in reads {
+        // A postcondition's read of the entry has its text for the state at
+        // the exit too, whose value may be another.
+        let read = Read {
+            version: Version::AtPoint,
+            ..read.clone()
+        };
+        if let Some(value) = (Binder::Body { at: point, results: None }).resolve(state, &read)? {
+            walk.named.entry((value, point)).or_insert_with(|| Named {
+                text: text.clone(),
+                local: matches!(read.root, Root::Local(_)),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Whether [`spell`] names `value` at `point` by a binding of the body that
+/// only the judged relation reads.
+fn named_locally(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<bool, StateFailure> {
+    Ok(walk.named.get(&(value, point)).is_some_and(|named| named.local)
+        && current_text(walk, state, point, value, 0)?.is_none())
 }
 
 /// The source text that gave `value`, where it still names it at `point`.

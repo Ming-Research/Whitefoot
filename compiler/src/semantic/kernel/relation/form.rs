@@ -185,15 +185,19 @@ pub(crate) enum Connective {
 /// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
 /// certificate step's `use_premise` comparison [PRF-1].
 pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
-    form_with_bound(node, env, &mut None)
+    form_with_text(node, env, &mut None, &mut Vec::new())
 }
 
 /// Also keep a type invariant's integer comparison as DER-1 writes it,
-/// before normalization, for repetition against a comparison step [PRF-1].
-pub(crate) fn form_with_bound(
+/// before normalization, for repetition against a comparison step [PRF-1];
+/// and in `reads` each value of the present state the relation reads through
+/// a name of its scope, with its text as written, a name of its own `define`s
+/// expanded.
+pub(crate) fn form_with_text(
     node: NodeId,
     env: &dyn Env,
     type_bound: &mut Option<Box<Bound<Read>>>,
+    reads: &mut Vec<(Read, String)>,
 ) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
     let formed = former
@@ -205,6 +209,7 @@ pub(crate) fn form_with_bound(
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
     *type_bound = former.written_bound.map(Box::new);
+    *reads = former.reads;
     Ok(formed)
 }
 
@@ -435,6 +440,8 @@ struct Former<'env> {
     /// The current integer comparison of a type invariant or a range
     /// clause, before the common divisor is removed [PRF-1].
     written_bound: Option<Bound<Read>>,
+    /// Each place the relation reads, with its text as written.
+    reads: Vec<(Read, String)>,
 }
 
 impl<'env> Former<'env> {
@@ -451,6 +458,7 @@ impl<'env> Former<'env> {
             binder: env.binder(),
             binder_read: false,
             written_bound: None,
+            reads: Vec::new(),
         }
     }
 
@@ -1368,7 +1376,11 @@ impl Former<'_> {
                     };
                     sum.add_term(read, coefficient);
                 }
-                Ok(Value::Integer(sum, CheckedType::Integer(ty)))
+                let value = Value::Integer(sum, CheckedType::Integer(ty));
+                if !entry {
+                    self.note_read(place, following, &value)?;
+                }
+                Ok(value)
             }
             Name::Define(expression) => {
                 if self.defines.contains(&expression) {
@@ -1391,9 +1403,31 @@ impl Former<'_> {
                     version,
                     domain: self.domain,
                 };
-                self.suffixes(place, pbase, read, selected, &suffixes)
+                let value = self.suffixes(place, pbase, read, selected, &suffixes)?;
+                if !entry {
+                    self.note_read(place, following, &value)?;
+                }
+                Ok(value)
             }
         }
+    }
+
+    /// Keeps the text of the place `place` where it is written whole and
+    /// reads one value; the suffixes of a `define`'s use, `following`, are
+    /// written elsewhere.
+    fn note_read(&mut self, place: NodeId, following: &[NodeId], value: &Value) -> Formation<()> {
+        let read = match value {
+            Value::Integer(sum, _) => sum.as_single_term(),
+            Value::Place(read, _) => Some(read.clone()),
+            Value::Relation(_) => None,
+        };
+        if let Some(read) = read.filter(|_| following.is_empty())
+            && !self.reads.iter().any(|(noted, _)| *noted == read)
+        {
+            let text = self.tree().source_spelling(place)?;
+            self.reads.push((read, text));
+        }
+        Ok(())
     }
 
     /// A `define`'s expression, substituted where it is named. Steps written

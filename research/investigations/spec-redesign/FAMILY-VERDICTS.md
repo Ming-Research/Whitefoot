@@ -64,6 +64,10 @@ a type invariant, and either keeps the active verdict. A unit test holds the map
 end-to-end test. The first failure is the failing answer of least walk order, header inputs and certificates included.
 
 A certificate's rejection names the disposition of its derivation, a redundant certificate's being redundant [DIAG-1].
+Whether a certificate is redundant and whether a step repeats another are judged of the written body [FN-2, PRF-1]: once
+at a generic body's symbolic instance, and not again at a concrete one, where an argument may decide a target or make two
+steps one that the generic body needs. FN-2 names OWN-16 and OP-5 as examples of such a judgment, and PRF-1 is read as
+another.
 
 Two fact sources were added on the way. A const generic is one symbolic constant at the symbolic instance, also where a
 type fixes a measure at it or at a const expression over it, such as `Slots<T, n * 2>` [MSR-6, MSR-1, CONST-1]. A named

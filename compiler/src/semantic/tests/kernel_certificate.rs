@@ -130,7 +130,7 @@ impl Fixture {
         let mut steps = self.steps(&node).expect("the steps are posed");
         edit(&mut steps);
         let outcome =
-            certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps).expect("judged");
+            certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps, false).expect("judged");
         (outcome, target)
     }
 

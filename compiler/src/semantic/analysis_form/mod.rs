@@ -56,7 +56,8 @@ pub(crate) struct AnalysisInputs<'a> {
 
 /// The source text the new checker's obligation keys and payloads name a
 /// node, a function or a module by [DIAG-1, DIAG-2], and which functions'
-/// definitions the build supplies [SCOPE-3].
+/// definitions the build supplies [SCOPE-3] and which
+/// instances have their written bodies judged at another.
 #[derive(Clone, Copy)]
 pub(crate) struct SourceNames<'a> {
     /// The source text of the node at a path.
@@ -69,6 +70,9 @@ pub(crate) struct SourceNames<'a> {
     pub(crate) module: &'a (dyn Fn(crate::ModuleId) -> Option<String> + Sync),
     /// Whether the build supplies a function instance's definition.
     pub(crate) supplied: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
+    /// Whether the judgments a rule makes of the written body are made at
+    /// another instance of a function's declaration and not at it [FN-2].
+    pub(crate) judged_at_template: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
 }
 
 /// What the new checker gave of one function under the draft's rules: its
@@ -178,6 +182,7 @@ impl<'a> ProgramAnalysis<'a> {
                     function: &|_: super::model::FunctionId| -> Option<String> { None },
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,
+                    judged_at_template: &|_: super::model::FunctionId| false,
                 },
             },
         )

@@ -719,6 +719,65 @@ fn an_invariant_s_rejection_spells_the_parameters_it_names() {
     }
 }
 
+/// [DIAG-1, DIAG-5, REL-6] a value only the judged relation reads has its
+/// name in the payload: a parameter a postcondition names, and a binding an
+/// invariant names, which no requirement of the function can name.
+#[test]
+fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
+    let postcondition = "fn probe(b: u64) -> r: u64 pure contract {\n  ensures r <= b;\n} {\n  return 5_u64;\n}\n";
+    let call = "fn five() -> r: u64 pure {\n  return 5_u64;\n}\n\nfn probe() -> r: unit pure {\n  let m = five();\n  invariant small: m <= 3_u64;\n  return unit;\n}\n";
+    let overwritten = "struct Cell {\n  x: u64;\n}\n\nfn probe(c: &Cell) -> r: unit writes(c) {\n  let m = c^.x;\n  set c^.x = 5_u64;\n  invariant small: m <= 3_u64;\n  return unit;\n}\n";
+    for (items, instance) in [
+        (postcondition, "5_u64 <= b"),
+        (call, "m <= 3_u64"),
+        (overwritten, "m <= 3_u64"),
+    ] {
+        let (failure, _) = rejected(&format!("{items}{MAIN}"), RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        let text = format!("{failure}\n");
+        assert!(text.contains(&format!("\n  instance: {instance}\n")), "{text}");
+        assert_eq!(text.contains("add requires"), items == postcondition, "{text}");
+    }
+}
+
+/// [FN-2, PRF-1] whether two steps state one comparison is a judgment of the
+/// written body too. The two steps differ where `n` is unknown and are one
+/// at `n = 3`, where deleting either would leave the generic body unproved.
+#[test]
+fn steps_a_concrete_argument_makes_one_are_not_repeated_there() {
+    let source = format!(
+        "fn scaled<const n: u64>(k: u64, j: u64, x: u64, y: u64) -> r: unit pure contract {{
+  requires n <= 100_u64;
+  requires k <= 100_u64;
+  requires j <= 100_u64;
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
+}} {{
+  let kx = k * x;
+  let ky = k * y;
+  let kn = k * n;
+  let jx = j * x;
+  let jy = j * y;
+  invariant ordered: kx + jx <= ky + kn + jy + 3_u64 * j {{
+    use k times (x <= y + n);
+    use j times (x <= y + 3_u64);
+  }}
+  return unit;
+}}
+
+fn top() -> r: unit pure {{
+  let got = scaled::<3>(k: 3_u64, j: 2_u64, x: 1_u64, y: 2_u64);
+  return got;
+}}
+{MAIN}"
+    );
+    let ((), decisions) = decisions(|| assert_accepted(&source, RuleSet::Draft));
+    for function in ["scaled::<n>", "scaled::<3>"] {
+        assert_eq!(of(&decisions, function), [&Decision::Decided { accepted: true }], "{decisions:?}");
+    }
+}
+
 /// [PRF-1, REL-6] a target its derived steps do not reach is no failure of
 /// the certificate: the invariant rejects at the place that owes it.
 #[test]

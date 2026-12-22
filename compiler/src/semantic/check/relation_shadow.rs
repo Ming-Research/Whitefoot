@@ -36,7 +36,7 @@ use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    WrittenComparison, form, form_atoms, form_with_bound, written_comparison,
+    WrittenComparison, form, form_atoms, form_with_text, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -201,12 +201,13 @@ impl Checker<'_, '_> {
         if !draft && !recording::active() {
             return None;
         }
-        let formed_at = |site: &RelationSite<'_>, bound: &mut _| {
-            form_with_bound(node, &Environment { types: &*self.types, site }, bound)
+        let formed_at = |site: &RelationSite<'_>, bound: &mut _, reads: &mut _| {
+            form_with_text(node, &Environment { types: &*self.types, site }, bound, reads)
         };
         let mut type_bound = None;
-        let new = formed_at(&site, &mut type_bound);
-        self.keep_contract(&site, node, selector, &new, type_bound.as_deref());
+        let mut reads = Vec::new();
+        let new = formed_at(&site, &mut type_bound, &mut reads);
+        self.keep_contract(&site, node, selector, &new, (type_bound.as_deref(), &reads));
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -218,7 +219,7 @@ impl Checker<'_, '_> {
             let elsewhere = Site::ALL
                 .into_iter()
                 .filter(|other| *other != site.site)
-                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut None)))
+                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut None, &mut Vec::new())))
                 .collect();
             Some(self.recorded_relation(site, node, new, type_bound, elsewhere))
         } else {
@@ -264,7 +265,7 @@ impl Checker<'_, '_> {
         node: NodeId,
         selector: Option<&CheckedPostconditionSelector>,
         new: &Result<Formed<Read>, FormationFailure>,
-        type_bound: Option<&Bound<Read>>,
+        (type_bound, reads): (Option<&Bound<Read>>, &[(Read, String)]),
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(path) = tree.path(node) else {
@@ -278,6 +279,7 @@ impl Checker<'_, '_> {
             spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: type_bound.cloned().map(Box::new),
+            reads: reads.to_vec(),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {

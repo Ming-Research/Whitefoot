@@ -47,6 +47,9 @@ pub(crate) struct Contract {
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
     pub(crate) type_bound: Option<Box<Bound<Read>>>,
+    /// Each place the relation reads in the present state, with its text as
+    /// written.
+    pub(crate) reads: Vec<(Read, String)>,
 }
 
 /// Which clause of a contract, or which invariant of a body, a relation
@@ -969,6 +972,9 @@ pub(crate) fn exit_goal(
         }
         None => Vec::new(),
     };
+    if matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
+        super::payloads::name_reads(walk, state, point, &contract.reads)?;
+    }
     let claim = match &contract.formed {
         Err(why) => return Ok(Err(Unsupported::Unformed(why.clone()))),
         Ok(FormedRelation::Plain(relation)) => match (Binder::Body {

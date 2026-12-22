@@ -147,6 +147,7 @@ fn with_forms_of(
                 function: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
                 module: &|_: crate::ModuleId| -> Option<String> { None },
                 supplied: &|_: crate::semantic::model::FunctionId| false,
+                judged_at_template: &|_: crate::semantic::model::FunctionId| false,
             },
         };
         let forms = functions
