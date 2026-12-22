@@ -8,7 +8,9 @@
 #   C  compiler of 63b7cbb03820, hash map library of af7665be672d
 #   D  compiler of af7665be672d, hash map library of 63b7cbb03820
 #   M  compiler and library of 5f13021c44f5, on Firn-wf 97b419016c67
-# A to D build one Firn source, Firn-wf b08522af, less the two `Inputs` fields
+# The history was rewritten after the releases: f59574942328 and 371665b08e0e
+# hold the trees of the two releases' commits but for the design/skill submodule.
+# A to D build one Firn source, Firn-wf 5dcd0918ed68, less the two `Inputs` fields
 # the older compiler has not.
 #
 # Pieces: TEST-ARM-cCPUS, whose metrics are the rate and the server's CPU time a
@@ -18,8 +20,8 @@
 # Arguments: tests= arms= cpus= counters=yes|no thp=default|never|always
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
-new=63b7cbb03820
-old=af7665be672d
+new=371665b08e0e96d5f7f08e6be47e53325155235a
+old=f5957494232824328199874e126cc395f0cbdeae
 map=lib/std/collections/hash_map
 tests=hset,hget arms=B cpus=1,2 counters=yes thp=default
 for word in ${MEASURE_ARGUMENTS:-}; do
@@ -43,7 +45,7 @@ fetch_firn() { # COMMIT DIR
 }
 
 build_arm() { # ARM
-  local tree src=$MEASURE_SCRATCH/src-$1 commit=b08522afd76216dbd7289473834e4a4a7f523a18
+  local tree src=$MEASURE_SCRATCH/src-$1 commit=5dcd0918ed688806f7ea34f0a118148e0c51309b
   case "$1" in
     A) tree=$(measure_tree $old) ;;
     B) tree=$(measure_tree $new) ;;
