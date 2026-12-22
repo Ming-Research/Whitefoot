@@ -1500,6 +1500,44 @@ def declaredTypeProbeProblems : List String :=
   (if mainHeaderWrites fieldReturnProbe [[1]] == some [[]] then []
     else ["the field probe: a loop header lists a field set only before a return"])
 
+/-- What the machine does with the payload binders `a` and `b`, written in
+that order, where the arm that binds them ends, `body` its statements: they
+leave scope together, and the release parameter is given them, the last
+declared first [REF-2, STOR-3]. The parameter here releases those two alone,
+so that the releases a strand owes show the order it was given. -/
+def armScopeEndProblems (what : String) (body : List String) : List String :=
+  let text := declaredProbeMain (["  let m = choose(count: 6_u64);", "  let k = 0_u64;", "  match m {",
+    "    Missing() => {", "    }", "    Taken(amount: a, spare: b) => {"] ++ body ++ ["    }", "  }"])
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let act : ActId := ([], 0)
+    let binders := ["b", "a"].map (binderName · [2, 1])
+    let code : SourceCode := { Fixture.codeOf (readSource tree) with
+      params := { Fixture.params with
+        release := fun _ act gone => (gone.filter binders.contains).map fun b => (Place.binding act b, fun _ => []) } }
+    let run : List (Machine SourcePt) := FirstCaseProbe.picked code {} 600 (Machine.start code)
+    let ends : List (List Root) := match run.getLast? with
+      | some m => m.trace.toList.filterMap fun e =>
+          match e.kind with
+          | .scopeEnd roots => some roots
+          | _ => none
+      | none => []
+    let owed : List (List Place) := run.flatMap fun m => m.strands.map fun st =>
+      st.pending.filterMap fun
+        | .release p _ => some p
+        | _ => none
+    (if (run.getLast?.bind (·.ended)).isSome then [] else [s!"the scope end of {what}: the run does not end"]) ++
+    (if ends.contains (binders.map (Root.binding act)) then []
+      else [s!"the scope end of {what}: its two binders do not leave scope together, the last declared first"]) ++
+    (if owed.contains (binders.map (Place.binding act)) then []
+      else [s!"the scope end of {what}: its two binders are not released, the last declared first"])
+  | _ => [s!"the scope end of {what}: part L2's syntactic stages reject its source"]
+
+/-- The arm's end alike where it holds a statement and where it is empty. -/
+def armScopeEndProbeProblems : List String :=
+  armScopeEndProblems "an empty arm" [] ++
+  armScopeEndProblems "an arm with a statement" ["      set k = a;"]
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1712,7 +1750,7 @@ def main : IO UInt32 := do
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
-    matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray
+    matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ armScopeEndProbeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
