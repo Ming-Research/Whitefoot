@@ -18,8 +18,8 @@ reads' fresh inputs, the read map carries it to the frame of the state's
 values, and the state with that fact covers the arrival under the same
 valuation, which keeps every node of the state before it.
 
-Each reads the lemmas of `StateProof/Basics.lean` and piece 9's lemmas on
-adding a fact (`StateProof/Call.lean`) directly, and the other pieces'
+Each reads the lemmas of `StateProof/Basics.lean`, those on adding a fact
+among them, directly, and the other pieces'
 statements only as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). Only the accessor lemmas below read the conjuncts of

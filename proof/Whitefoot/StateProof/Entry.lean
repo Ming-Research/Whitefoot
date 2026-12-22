@@ -5,8 +5,8 @@ import Whitefoot.StateProof.Call
 
 `entryCovered_of` proves `EntryCovered` from `TransfersExtend`,
 `ReadMapMeans` and `ValuesForCovered`, as the premises of an implication.
-It reads the lemmas of `StateProof/Basics.lean` and piece 9's merged lemmas
-for adding facts (`StateProof/Call.lean`) directly.
+It reads the lemmas of `StateProof/Basics.lean`, those on adding facts among
+them, directly.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what it proves and what it may take.
 

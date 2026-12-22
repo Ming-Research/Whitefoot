@@ -899,33 +899,31 @@ theorem selected_ref {S : Store} {idx : String → Option Int} {ty : σ.Ty} {p q
         rw [ownedAt_suffix, hW] at hu
         exact ⟨W, r, ty', rfl, rfl, hr, hu⟩
 
-/-- Below a root with no projection, a version holds at the place a path
-names what the store holds there. -/
-theorem version_at {t s : State σ} {v : SValuation} {entry S : Store} {root ver : String} {p q : Place}
-    {path : SPath} {whole : Bool} {baseTy : σ.Ty} {u : Owned} (hw : s.WellFormed = true)
-    (hver : VersionOf s (evalAll σ v s) entry S root ver p whole) (hty : s.tyOf ver = some baseTy)
-    (hproj : s.projectionOf root = none) (hformal : t.formal? root = s.formal? root)
-    (hread : whole = true ∨ t.versionRead root path = true)
-    (hcanon : ∀ y ∈ path.subscripts, t.canon y = y ∧ t.node? y = s.node? y)
-    (hsel : selectedPlace σ S (contentIndex (evalAll σ v s)) baseTy (.ref p) path = some q)
-    (hu : ownedAt S q = some u) :
-    ∃ V r ty', contentValue (evalAll σ v s) ver = some V ∧ q = ⟨p.root, p.path ++ r⟩ ∧
-      walkPath σ (contentIndex (evalAll σ v s)) V baseTy path = some (r, ty') ∧ V.at? r = some u := by
-  obtain ⟨W, r, ty', hW, hq, hwalk, hat⟩ := selected_ref hsel hu
+/-- The version of a root with no projection: it holds what the store holds at
+the root's place, or, as a formal's may, only has the store's parts at the
+formal's current observations. -/
+theorem version_below {s : State σ} {memo : List (String × Option Held)} {entry S : Store} {root ver : String}
+    {p : Place} {whole : Bool} {ty : σ.Ty} (hver : VersionOf s memo entry S root ver p whole)
+    (hty : s.tyOf ver = some ty) (hproj : s.projectionOf root = none) :
+    contentValue memo ver = ownedAt S p ∨
+      whole = false ∧ ∃ d, s.formal? root = some d ∧ ∀ o ∈ d.regions σ (frozenIndex s entry memo d) false,
+        observePath σ (fun x => frozenIndex s entry memo d (.name x)) o [] ty (ownedAt S p) false =
+            observePath σ (fun x => frozenIndex s entry memo d (.name x)) o [] ty (contentValue memo ver) false ∧
+          ∀ part ∈ observePath σ (fun x => frozenIndex s entry memo d (.name x)) o [] ty (ownedAt S p) false,
+            part.typed = true := by
   unfold VersionOf at hver
   cases hf : s.formal? root with
   | none =>
     rw [hf] at hver
-    dsimp only at hver
-    refine ⟨W, r, ty', contentValue_of ?_, hq, hwalk, hat⟩
-    rw [← hver]
-    unfold ownedAt at hW
-    split at hW
-    · next w hg => rw [hg, Option.some.inj hW]
-    · cases hW
+    have hget : S.get? p = contentIn memo ver := hver
+    left
+    unfold contentValue ownedAt
+    cases hc : contentIn memo ver with
+    | none => simp only [hget.trans hc]
+    | some h => cases h <;> simp only [hget.trans hc]
   | some d =>
     rw [hf] at hver
-    obtain ⟨h, ty, _, hty', hcap, hrest⟩ := hver
+    obtain ⟨h, ty', _, hty', hcap, hrest⟩ := hver
     rw [hty] at hty'
     cases hty'
     have hmode : d.mode = none := by
@@ -946,28 +944,76 @@ theorem version_at {t s : State σ} {v : SValuation} {entry S : Store} {root ver
     cases whole with
     | true =>
       rw [ite_eq_left rfl] at hrest
-      exact ⟨W, r, ty', hrest.trans hW, hq, hwalk, hat⟩
+      exact Or.inl hrest
     | false =>
       rw [ite_eq_right Bool.false_ne_true] at hrest
       obtain ⟨hobs, htyped, _⟩ := hrest
-      rcases hread with hwh | hread
-      · cases hwh
-      · have hidx : ∀ x ∈ path.subscripts,
-            contentIndex (evalAll σ v s) x = matchIndex t (evalAll σ v s) x := by
-          intro x hx
-          obtain ⟨z, hz⟩ := walk_indexed path W baseTy _ hwalk x hx
-          obtain ⟨h1, h2⟩ := hcanon x hx
-          rw [hz, matchIndex_of_content hw h1 h2 hz]
-        obtain ⟨o, ho, hfollow⟩ := versionRead_follows
-          (matchIndex_agrees t s entry (evalAll σ v s) d) (hformal.trans hf) hread
-        obtain ⟨h1, h2⟩ := region_agrees ho hobs htyped
-        have hW' : captureContents S (.ref p) = some W := hW
-        rw [hmode, hW'] at h1 h2
-        rw [walkPath_congr W baseTy path hidx] at hwalk
-        obtain ⟨V, hV, hwV, haV⟩ := follows_walk hfollow [] baseTy W _ r ty' u h1 h2 hwalk hat
-        refine ⟨V, r, ty', hV, hq, ?_, haV⟩
-        rw [walkPath_congr V baseTy path hidx]
-        exact hwV
+      refine Or.inr ⟨rfl, d, rfl, fun o ho => ?_⟩
+      obtain ⟨h1, h2⟩ := region_agrees ho hobs htyped
+      rw [hmode] at h1 h2
+      exact ⟨h1, h2⟩
+
+/-- Below a root with no projection, a version holds at the place a path
+names what the store holds there. -/
+theorem version_at {t s : State σ} {v : SValuation} {entry S : Store} {root ver : String} {p q : Place}
+    {path : SPath} {whole : Bool} {baseTy : σ.Ty} {u : Owned} (hw : s.WellFormed = true)
+    (hver : VersionOf s (evalAll σ v s) entry S root ver p whole) (hty : s.tyOf ver = some baseTy)
+    (hproj : s.projectionOf root = none) (hformal : t.formal? root = s.formal? root)
+    (hread : whole = true ∨ t.versionRead root path = true)
+    (hcanon : ∀ y ∈ path.subscripts, t.canon y = y ∧ t.node? y = s.node? y)
+    (hsel : selectedPlace σ S (contentIndex (evalAll σ v s)) baseTy (.ref p) path = some q)
+    (hu : ownedAt S q = some u) :
+    ∃ V r ty', contentValue (evalAll σ v s) ver = some V ∧ q = ⟨p.root, p.path ++ r⟩ ∧
+      walkPath σ (contentIndex (evalAll σ v s)) V baseTy path = some (r, ty') ∧ V.at? r = some u := by
+  obtain ⟨W, r, ty', hW, hq, hwalk, hat⟩ := selected_ref hsel hu
+  rcases version_below hver hty hproj with hwh | ⟨hwf, d, hf, hag⟩
+  · exact ⟨W, r, ty', hwh.trans hW, hq, hwalk, hat⟩
+  rcases hread with hwh | hread
+  · rw [hwf] at hwh; cases hwh
+  have hidx : ∀ x ∈ path.subscripts,
+      contentIndex (evalAll σ v s) x = matchIndex t (evalAll σ v s) x := by
+    intro x hx
+    obtain ⟨z, hz⟩ := walk_indexed path W baseTy _ hwalk x hx
+    obtain ⟨h1, h2⟩ := hcanon x hx
+    rw [hz, matchIndex_of_content hw h1 h2 hz]
+  obtain ⟨o, ho, hfollow⟩ := versionRead_follows
+    (matchIndex_agrees t s entry (evalAll σ v s) d) (hformal.trans hf) hread
+  obtain ⟨h1, h2⟩ := hag o ho
+  rw [hW] at h1 h2
+  rw [walkPath_congr W baseTy path hidx] at hwalk
+  obtain ⟨V, hV, hwV, haV⟩ := follows_walk hfollow [] baseTy W _ r ty' u h1 h2 hwalk hat
+  refine ⟨V, r, ty', hV, hq, ?_, haV⟩
+  rw [walkPath_congr V baseTy path hidx]
+  exact hwV
+
+/-- The other direction of `version_at`: what a version holds along a path it
+may be read along, the store holds at the place the path takes. -/
+theorem version_held {s : State σ} {v : SValuation} {entry S : Store} {root ver : String} {p : Place}
+    {path : SPath} {baseTy ty' : σ.Ty} {V u : Owned} {r : Path} (hw : s.WellFormed = true)
+    (hver : VersionOf s (evalAll σ v s) entry S root ver p false) (hty : s.tyOf ver = some baseTy)
+    (hproj : s.projectionOf root = none) (hread : s.versionRead root path = true)
+    (hcanon : ∀ y ∈ path.subscripts, s.canon y = y) (hV : contentValue (evalAll σ v s) ver = some V)
+    (hwalk : walkPath σ (contentIndex (evalAll σ v s)) V baseTy path = some (r, ty')) (hu : V.at? r = some u) :
+    ownedAt S ⟨p.root, p.path ++ r⟩ = some u := by
+  rw [ownedAt_suffix]
+  suffices h : ∃ W, ownedAt S p = some W ∧ W.at? r = some u by
+    obtain ⟨W, h1, h2⟩ := h
+    rw [h1]
+    exact h2
+  rcases version_below hver hty hproj with h | ⟨_, d, hf, hag⟩
+  · exact ⟨V, h.symm.trans hV, hu⟩
+  have hidx : ∀ x ∈ path.subscripts,
+      contentIndex (evalAll σ v s) x = matchIndex s (evalAll σ v s) x := by
+    intro x hx
+    obtain ⟨z, hz⟩ := walk_indexed path V baseTy _ hwalk x hx
+    rw [hz, matchIndex_of_content hw (hcanon x hx) rfl hz]
+  obtain ⟨o, ho, hfollow⟩ := versionRead_follows (matchIndex_agrees s s entry (evalAll σ v s) d) hf hread
+  obtain ⟨h1, h2⟩ := hag o ho
+  rw [hV] at h1
+  rw [h1] at h2
+  rw [walkPath_congr V baseTy path hidx] at hwalk
+  obtain ⟨W, hW, _, hat⟩ := follows_walk hfollow [] baseTy V _ r ty' u h1.symm h2 hwalk hu
+  exact ⟨W, hW, hat⟩
 
 /-! ### What a version of a projected root holds -/
 
@@ -1201,6 +1247,109 @@ theorem version_slot {t s : State σ} {v : SValuation} {entry S : Store} {root v
       refine ⟨c', hc', ?_, hat'⟩
       rw [walkPath_congr c' el rest hrest]
       exact hw'
+
+/-- What the address of a projected source is made of, where the version holds
+something there: the slot its path begins from and the walk below it. -/
+theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = some c) {idx : String → Option Int}
+    {base : Option Place} {b q : Place} {es : List Place} {refTy : Option σ.Ty} {ty el : σ.Ty} {V u : Owned}
+    {path : SPath} {k : Path} (hn : es.Nodup) (hr : refTy.bind σ.referent = some ty)
+    (hel : σ.element ty = some el)
+    (h : src.address σ idx base (some (.range b es)) (some (.range b es)) refTy (some V) path = some (q, k))
+    (hu : V.at? k = some u) :
+    ∃ x rest z q0 c' r ty', path = .index x :: rest ∧ idx x = some z ∧ 0 ≤ z ∧ es[z.toNat]? = some q0 ∧
+      V.at? [z.toNat] = some c' ∧ walkPath σ idx c' el rest = some (r, ty') ∧ c'.at? r = some u ∧
+      q = ⟨q0.root, q0.path ++ r⟩ := by
+  cases path with
+  | nil => simp [RangeSource.address] at h
+  | cons step rest =>
+    cases step with
+    | field _ => simp [RangeSource.address] at h
+    | payload _ _ => simp [RangeSource.address] at h
+    | index x =>
+      cases hz : idx x with
+      | none => simp [RangeSource.address, hz] at h
+      | some z =>
+        by_cases h0 : 0 ≤ z
+        · cases hq : es[z.toNat]? with
+          | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq] at h
+          | some q0 =>
+            have hrel := relative_projected hs base (b := b) hn hq
+            cases rest with
+            | nil =>
+              have h1 : q0 = q ∧ [z.toNat] = k := by
+                simpa [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel] using h
+              obtain ⟨rfl, rfl⟩ := h1
+              exact ⟨x, [], z, q0, u, [], el, rfl, hz, h0, hq, hu, rfl, by simp [Owned.at?],
+                by rw [List.append_nil]⟩
+            | cons t rest =>
+              cases hc : V.at? [z.toNat] with
+              | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc] at h
+              | some c' =>
+                cases hw : walkPath σ idx c' el (t :: rest) with
+                | none => simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] at h
+                | some r =>
+                  obtain ⟨r, ty'⟩ := r
+                  have h1 : (⟨q0.root, q0.path ++ r⟩ : Place) = q ∧ [z.toNat] ++ r = k := by
+                    simpa [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hc, hw] using h
+                  obtain ⟨rfl, rfl⟩ := h1
+                  rw [List.singleton_append, at_cons, hc] at hu
+                  exact ⟨x, t :: rest, z, q0, c', r, ty', rfl, hz, h0, hq, hc, hw, hu, rfl⟩
+        · simp [RangeSource.address, hz, h0, guard, option_failure] at h
+
+theorem slot_lt {V c : Owned} {i : Nat} (h : V.at? [i] = some c) : i < V.partCount := by
+  cases V with
+  | agg hd t ps =>
+    cases hg : ps.get? i with
+    | none => simp [Owned.at?, hg] at h
+    | some o => exact rel_parts_get?_lt ps i o hg
+  | _ => simp [Owned.at?] at h
+
+/-- The other direction of `version_slot`: what a projected root's version
+holds along a path it may be read along, the store holds at the address the
+path takes. -/
+theorem slot_held {s : State σ} {v : SValuation} {entry S : Store} {root ver ref : String} {p q : Place}
+    {parent : Held} {path : SPath} {baseTy : σ.Ty} {V u : Owned} {d : FormalReads} {refTy : Option σ.Ty}
+    {base : Option Place} {k : Path} (hw : s.WellFormed = true)
+    (hver : VersionOf s (evalAll σ v s) entry S root ver p false) (hty : s.tyOf ver = some baseTy)
+    (hf : s.formal? root = some d) (hm : d.mode.isSome = true) (hread : s.versionRead root path = true)
+    (hcanon : ∀ y ∈ path.subscripts, s.canon y = y) (hr : refTy.bind σ.referent = some baseTy)
+    (hparent : contentIn (evalAll σ v s) d.capture = some parent)
+    (hV : contentValue (evalAll σ v s) ver = some V)
+    (haddr : (⟨root, ref, some d.capture⟩ : RangeSource).address σ (contentIndex (evalAll σ v s)) base
+      (some parent) (some parent) refTy (some V) path = some (q, k)) (hu : V.at? k = some u) :
+    ownedAt S q = some u := by
+  obtain ⟨es, el, V', hh, hn, hel, hV', hag⟩ := versionOf_projected hver hf hm hty
+  rw [hh] at hparent
+  cases hparent
+  obtain rfl : V = V' := Option.some.inj (hV.symm.trans hV')
+  obtain ⟨x, rest, z, q0, c, r, ty', rfl, hz, h0, hq, hc, hwalk, hat, rfl⟩ := address_slot rfl hn hr hel haddr hu
+  have hP : (projectRange S es).at? [z.toNat] = ownedAt S q0 := by
+    rw [projectRange_get, hq]
+    rfl
+  rw [ownedAt_suffix]
+  suffices h : ∃ c', ownedAt S q0 = some c' ∧ c'.at? r = some u by
+    obtain ⟨c', h1, h2⟩ := h
+    rw [h1]
+    exact h2
+  rcases hag with hag | ⟨_, hag⟩
+  · rw [hag] at hc
+    exact ⟨c, hP.symm.trans hc, hat⟩
+  have hidx : ∀ y ∈ SPath.subscripts (.index x :: rest), ∀ k, contentIndex (evalAll σ v s) y = some k →
+      matchIndex s (evalAll σ v s) y = some k :=
+    fun y hy k hk => matchIndex_of_content hw (hcanon y hy) rfl hk
+  have hrest : ∀ y ∈ SPath.subscripts rest,
+      contentIndex (evalAll σ v s) y = matchIndex s (evalAll σ v s) y := by
+    intro y hy
+    obtain ⟨k, hk⟩ := walk_indexed rest c el _ hwalk y hy
+    rw [hk, hidx y (List.mem_cons_of_mem x hy) k hk]
+  obtain ⟨o, ho, hfollow⟩ := versionRead_follows (matchIndex_agrees s s entry (evalAll σ v s) d) hf hread
+  obtain ⟨h1, h2⟩ := hag o ho
+  rw [h1] at h2
+  rw [walkPath_congr c el rest hrest] at hwalk
+  obtain ⟨_, c', hW, hc', _, hat'⟩ := follows_slot hfollow (hidx x List.mem_cons_self z hz) h0 hel (slot_lt hc) hc
+    h1.symm h2 hwalk hat
+  cases hW
+  exact ⟨c', hP.symm.trans hc', hat'⟩
 
 /-! ### The private vector of a range -/
 
@@ -1558,6 +1707,24 @@ theorem readContent_of {memo : List (String × Option Held)} {tyOf : String → 
     exact contentValue_some hV
   | cons t rest => simp [hV, hty, hw, hu]
 
+theorem readContent_parts {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {ver : String}
+    {path : SPath} {u : Owned} {ty : σ.Ty} (hty : tyOf ver = some ty)
+    (h : readContent σ memo tyOf ver path = some (.owned u)) :
+    ∃ V r ty', contentValue memo ver = some V ∧ walkPath σ (contentIndex memo) V ty path = some (r, ty') ∧
+      V.at? r = some u := by
+  cases path with
+  | nil => exact ⟨u, [], ty, contentValue_of h, rfl, by simp [Owned.at?]⟩
+  | cons t rest =>
+    unfold readContent at h
+    cases hV : contentValue memo ver with
+    | none => simp [hV] at h
+    | some V =>
+      cases hr : walkPath σ (contentIndex memo) V ty (t :: rest) with
+      | none => simp [hV, hty, hr] at h
+      | some r =>
+        obtain ⟨r, ty'⟩ := r
+        exact ⟨V, r, ty', rfl, hr, by simpa [hV, hty, hr] using h⟩
+
 theorem holdsRead_value {s : State σ} (hw : s.WellFormed = true) {v : SValuation} {ver : String} {p : SPath}
     {n : SNode σ} (hn : n ∈ s.nodes) (hk : ∃ sv, n.kind = .val sv) (h : HoldsRead s ver p n) {w : Owned}
     (hc : readContent σ (evalAll σ v s) s.tyOf ver p = some (.owned w))
@@ -1740,6 +1907,82 @@ theorem versionRead_none {t : State σ} {root : String} (path : SPath) (h : t.fo
     t.versionRead root path = true := by
   unfold State.versionRead
   rw [h]
+
+theorem positionMatches_congr {t s : State σ} {x y : String} (h : t.node? (t.canon x) = s.node? (s.canon y))
+    (e : Term) : t.positionMatches x e = s.positionMatches y e := by
+  unfold State.positionMatches
+  rw [h]
+
+theorem matchesSteps_congr {t s : State σ} {f : String → String} {kept : Term → Bool} :
+    ∀ (steps : SPath) (e : Term),
+      (∀ y ∈ steps.subscripts, ∀ i, t.positionMatches (f y) i = s.positionMatches y i) →
+      State.pathNames.matchesSteps t kept e (steps.canonical f) = State.pathNames.matchesSteps s kept e steps := by
+  intro steps
+  induction steps with
+  | nil =>
+    intro e _
+    cases e with
+    | deref b => cases b <;> simp [SPath.canonical, State.pathNames.matchesSteps]
+    | _ => simp [SPath.canonical, State.pathNames.matchesSteps]
+  | cons step steps ih =>
+    intro e h
+    cases step with
+    | field g =>
+      have ih' := fun e => ih e h
+      show State.pathNames.matchesSteps t kept e (.field g :: SPath.canonical steps f) = _
+      cases e <;> simp [State.pathNames.matchesSteps, ih']
+    | payload u g =>
+      have ih' := fun e => ih e h
+      show State.pathNames.matchesSteps t kept e (.payload u g :: SPath.canonical steps f) = _
+      cases e <;> simp [State.pathNames.matchesSteps, ih']
+    | index x =>
+      have ih' := fun e => ih e fun y hy => h y (List.mem_cons_of_mem x hy)
+      have hx := h x List.mem_cons_self
+      show State.pathNames.matchesSteps t kept e (.index (f x) :: SPath.canonical steps f) = _
+      cases e <;> simp [State.pathNames.matchesSteps, ih', hx]
+
+theorem rowCovers_congr {t s : State σ} {f : String → String} : ∀ (row path : SPath),
+    (∀ y ∈ path.subscripts, ∀ i, t.positionMatches (f y) i = s.positionMatches y i) →
+    t.rowCovers row (path.canonical f) = s.rowCovers row path
+  | [], path, _ => by simp [State.rowCovers]
+  | r :: row, [], _ => by simp [SPath.canonical, State.rowCovers]
+  | r :: row, .field g :: path, h => by
+    have ih := rowCovers_congr row path h
+    show t.rowCovers (r :: row) (.field g :: SPath.canonical path f) = _
+    cases r <;> simp [State.rowCovers, ih]
+  | r :: row, .payload u g :: path, h => by
+    have ih := rowCovers_congr row path h
+    show t.rowCovers (r :: row) (.payload u g :: SPath.canonical path f) = _
+    cases r <;> simp [State.rowCovers, ih]
+  | r :: row, .index x :: path, h => by
+    have ih := rowCovers_congr row path fun y hy => h y (List.mem_cons_of_mem x hy)
+    have hx := h x List.mem_cons_self
+    show t.rowCovers (r :: row) (.index (f x) :: SPath.canonical path f) = _
+    cases r <;> simp [State.rowCovers, ih, hx]
+
+/-- Whether a path is a read of a formal's version turns only on the formal
+and on the positions the path's subscripts match. -/
+theorem versionRead_congr {t s : State σ} {f : String → String} {root : String} {path : SPath}
+    (hf : t.formal? root = s.formal? root)
+    (h : ∀ y ∈ path.subscripts, ∀ i, t.positionMatches (f y) i = s.positionMatches y i) :
+    t.versionRead root (path.canonical f) = s.versionRead root path := by
+  have h1 : ∀ row, t.rowCovers row (path.canonical f) = s.rowCovers row path :=
+    fun row => rowCovers_congr row path h
+  have h2 : ∀ kept e, t.pathNames kept (path.canonical f) e = s.pathNames kept path e := by
+    intro kept e
+    have hr : (path.canonical f).reverse = SPath.canonical path.reverse f := List.map_reverse.symm
+    unfold State.pathNames
+    rw [hr]
+    refine matchesSteps_congr _ e fun y hy => h y ?_
+    unfold SPath.subscripts at hy ⊢
+    rw [List.mem_filterMap] at hy ⊢
+    obtain ⟨step, hs, hm⟩ := hy
+    exact ⟨step, List.mem_reverse.1 hs, hm⟩
+  unfold State.versionRead
+  rw [hf]
+  cases s.formal? root with
+  | none => rfl
+  | some d => simp only [h1, h2]
 
 /-- Why a leg may read a version: the version is the activation's entry
 version, a row or a clause covers the path, or the selection is a formal's
