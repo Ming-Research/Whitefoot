@@ -773,7 +773,7 @@ end JoinedReferent
 
 /-! ## JoinKeepsCovered: a bound over a value of a branch not taken
 
-A join's state forms come from every fact of the state at its fork, a fact
+A join's state forms came from every fact of the state at its fork, a fact
 under a condition among them, and a bound is a fact with no condition. `n`
 is the read of a payload that only the first input of an earlier join `K`
 makes, and `x < n` a fact under that input's literal. The later join `J`,
@@ -4031,7 +4031,7 @@ def frameAt (r : String) : RelFrame cx.toRelSetting :=
 def m : ReadMap := { name := fun x => if x == "p" then some "p" else none }
 def clause : Stated := .rel (.cmp .eq (deref "p") (lit 3))
 
-#guard !clause.hasUnchanged && clause.names == ["p"] && (clause.toValues m).names == ["p"]
+#guard clause.names == ["p"] && (clause.toValues m).names == ["p"]
 #guard m.name "p" == some "p" && (m.deref "p").isNone
 #guard decideStated cx.toRelSetting (frameAt "p") clause
 #guard !decideStated cx.toRelSetting (frameAt "slot") (clause.toValues m)
@@ -4058,7 +4058,7 @@ def clause : Stated :=
   .range { name := "fixed", binders := [{ var := "i", lo := lit 0, hi := lit 1 }],
            guards := [], concl := [.cmp .eq (n "x") (lit 3)] }
 
-#guard !clause.hasUnchanged && clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
+#guard clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
 #guard decideStated cx.toRelSetting (frameFor "x") clause
 #guard decideStated cx.toRelSetting (frameFor "i") (clause.toValues (renameTo "i"))
 #guard decideStated cx.toRelSetting (frameFor "j") (clause.toValues (renameTo "j"))
@@ -8376,9 +8376,10 @@ a reference to `p^[i]` measures the extent 2 in the store, and the length of
 the reference was measured of the version's read, which is 1. A position that
 a constant names now grants no read of the version (`positionMatches`), so
 the value measured is an input of its own, which `independentRead` gives the
-store's content. `ActTaken` also asks that the value measured holds what the
-store holds there (`extentRead`), which fails of an input that holds what the
-version does. -/
+store's content. An input that holds what the version does is no such read.
+Where `versionRead` grants the version's read, the version has the store's
+content along the path, and piece 1 proves it (`version_read`,
+`slot_read`). -/
 
 namespace FormalExtent
 
@@ -8407,8 +8408,7 @@ def newTyped (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
 /-- What `ActTaken` asks of the formation at an arrival. -/
 def taken (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
   newTyped k a xs && formalValid st a "p^" && extentAt cx st (v a xs) a "p^" path refTy (some (lit k)) &&
-    independentRead cx st (v a xs) a (st.formationTarget "ref") "p^" path &&
-    extentRead cx st (v a xs) a "ref" "p^" path refTy (some (lit k))
+    independentRead cx st (v a xs) a (st.formationTarget "ref") "p^" path
 
 #guard st.WellFormed && (act 2).formedIn st && !st.versionRead "p^" path
 #guard covers st before (v before [3]) && covers st later (v later [3, 7])
@@ -8419,7 +8419,7 @@ def taken (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
 -- An input that holds what the version does gives the length 1.
 #guard newTyped 2 later [3] && extentAt cx st (v later [3]) later "p^" path refTy (some (lit 2))
 #guard factBad (st.perform (act 2)) later (v later [3])
-#guard !extentRead cx st (v later [3]) later "ref" "p^" path refTy (some (lit 2))
+#guard !independentRead cx st (v later [3]) later (st.formationTarget "ref") "p^" path
 
 end FormalExtent
 
@@ -9004,6 +9004,96 @@ def written : CxP :=
 #guard !(join cxP "J" fork [written, fork]).has "J s^ value.len"
 
 end WholeReadOfRange
+
+/-! ## JoinKeepsCovered: a name of an entry version that only another input has
+
+An ordinary root is compared with the activation's entry store wherever its
+state has a node `entry x`. The join keeps the nodes of every input, so an
+input that has a node of that name, where the fork and the input taken have
+none, starts the comparison at the join. `x` is a local binding here, which
+the entry store does not hold. No transfer after a function's entry makes a
+node of that name (`State.fresh`), and `joinFormed` now asks it of what an
+input has beyond the fork: it refuses these inputs and admits the same ones
+with the node named `w`. -/
+
+namespace EntryOfAnotherInput
+
+def fork : Cx := ({} : Cx).applyAll [.lit "one" (u 1) u64, .declare "x" "x" "one" "x0"]
+def other : Cx := fork.addNode "entry x" (.val .own) u64
+def joined : Cx := join cx "J" fork [fork, other]
+
+/-- An arrival that took the first input. -/
+def a : ArrivalAt cx := { arriveCx [("x", o 1)] [("J", 0)] with entry := storeOf [] }
+def v : SValuation := val a [] [("entry x", o 5)]
+
+#guard fork.WellFormed && other.WellFormed && !joinFormed "J" fork [fork, other]
+#guard joinFormed "J" fork [fork, fork.addNode "w" (.val .own) u64]
+#guard covers fork a v
+#guard joined.WellFormed && joined.rootVer "x" == some "x0"
+#guard contentBad joined a v
+
+end EntryOfAnotherInput
+
+/-! ## STATE-4: the comparisons that a combination at the fork states
+
+A fact states the comparison it is, each comparison a member of a
+conjunction states, and the opposite of each comparison that its negation
+is over: of the comparison itself, of each member of a disjunction and of a
+negation, at any depth. The fork holds `x <= y` and `y <= 9` in one fact, in
+each of the forms of `stating`, and one input sets `x` no higher and `y` no
+lower: the join carries `x <= y` and records it of the joined values. The
+relations of `silent` state neither comparison: the same fork with one of
+them covers an arrival with `x` above `y`, and its join gives no form over
+both joined values. -/
+
+namespace CombinedFact
+
+open UntakenValue (cxI CxI)
+open ConditionalFact (sigC both)
+
+def le : Rel := .cmp .le (n "vx") (n "vy")
+def low : Rel := .cmp .le (n "vy") (lit 9)
+def above : Rel := .cmp .gt (n "vx") (n "vy")
+def far : Rel := .cmp .gt (n "vy") (lit 9)
+def no (r : Rel) : Rel := .truth1 .bnot r
+
+def stating : List Rel :=
+  [.truth2 .band le low, .truth2 .band low (.truth2 .band low le), no above, no (.truth2 .bor above far),
+    no (no le), .truth2 .band low (no (.truth2 .bor far above))]
+def silent : List Rel :=
+  [.truth2 .bor le low, .truth2 .bxor le low, no (.truth2 .band above far), no (no (.truth2 .bor le low)),
+    no (.truth2 .bxor above low)]
+
+def fork (r : Rel) : CxI :=
+  ((((stateAtEntry cxI sigC).applyAll [.read "vx" "x" [], .read "vy" "y" []]).addFact
+    "xLow" [] (.rel (.cmp .ge (n "vx") (lit 2))) .branch).addFact
+    "yHigh" [] (.rel low) .branch).addFact
+    "ordered" [] (.rel r) .branch
+def moved (r : Rel) : CxI :=
+  (((fork r).applyAll [.own "a" u64, .write "x" [] (.value "a") "x1", .own "b" u64,
+    .write "y" [] (.value "b") "y1"]).addFact
+    "aLow" [] (.rel (.cmp .le (n "a") (lit 2))) .branch).addFact
+    "bHigh" [] (.rel (.cmp .ge (n "b") (lit 9))) .branch
+def joined (r : Rel) : CxI := join cxI "J" (fork r) [moved r, fork r]
+
+/-- An arrival that took the second input. -/
+def a (x y : Int) : ArrivalAt cxI :=
+  { ConditionalFact.a with store := storeOf [("x", o x), ("y", o y)], entry := storeOf [("x", o x), ("y", o y)] }
+def v (x y : Int) : SValuation :=
+  { ConditionalFact.v with base := fun z => [("entry x", u x), ("entry y", u y)].lookup z }
+def probs (st : CxI) (x y : Int) : List String := (checkCovers cxI st (a x y) (v x y) (fun _ => "")).problems
+
+#guard (stating ++ silent).all fun r => joinFormed "J" (fork r) [moved r, fork r] && (fork r).WellFormed && (moved r).WellFormed
+#guard stating.all fun r => (probs (fork r) 3 5).isEmpty && !(probs (fork r) 5 3).isEmpty
+#guard stating.map (fun r => (joined r).carried.any fun c => both c.rel.names) == stating.map fun _ => true
+#guard stating.map (fun r => (joined r).facts.any fun f => f.source == .join && both f.stated.names) == stating.map fun _ => true
+#guard stating.all fun r => (probs (joined r) 3 5).isEmpty
+#guard silent.all fun r => (probs (fork r) 5 3).isEmpty
+#guard silent.all fun r => !((joined r).facts.any fun f => f.source == .join && both f.stated.names)
+#guard silent.all fun r => !((joined r).carried.any fun c => both c.rel.names)
+#guard silent.all fun r => (probs (joined r) 5 3).isEmpty
+
+end CombinedFact
 
 /-! ## TransfersExtend: a counted binder at a formal's referent root
 

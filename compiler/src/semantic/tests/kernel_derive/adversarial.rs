@@ -3,12 +3,14 @@
 //! recorded with no condition, and a form carried to later joins, holds
 //! under every valuation of each input's facts, the input's value in place
 //! of the joined one; and an invariant that a path of the program makes
-//! false is never proved, nor refuted where another path makes it true.
+//! false is never proved, nor refuted where another path makes it true. A
+//! combination of comparisons gives the join the forms of the comparisons
+//! STATE-4 says it states, and of no other.
 
 use std::collections::BTreeMap;
 
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
-use crate::semantic::kernel::derive::join::bounds;
+use crate::semantic::kernel::derive::join::{Joined, bounds};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Carried, Fact, Selected};
@@ -16,7 +18,8 @@ use crate::semantic::kernel::state::values::{Node, ValueId};
 
 use super::invariants::walk;
 use super::{SPREAD, checked, each_invariant, formed, invariant_point, over_values, the_join, values_of};
-use crate::semantic::kernel::relation::recording::Site;
+use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
+use crate::semantic::kernel::state::recording::KeptForm;
 
 /// One deterministic stream of small numbers.
 struct Stream(u64);
@@ -392,4 +395,377 @@ fn a_fact_one_input_holds_is_not_proved_after_the_join() {
         "fn probe(a: Bool, n: u64) -> result: unit pure {\n  let x = 0_u64;\n  if a {\n    if n <= 5_u64 {\n      set x = 1_u64;\n    } else {\n      return unit;\n    }\n  }\n  invariant small: n <= 5_u64;\n  return unit;\n}\n",
         &["small"],
     );
+}
+
+/// A Boolean combination of comparisons of `ka a + kb b + k` with zero, as
+/// [REL-1] writes one.
+#[derive(Clone, Debug)]
+enum Combination {
+    Compare(i128, i128, i128, Written),
+    Band(Box<Combination>, Box<Combination>),
+    Bor(Box<Combination>, Box<Combination>),
+    Bxor(Box<Combination>, Box<Combination>),
+    Bnot(Box<Combination>),
+}
+
+impl Combination {
+    fn generated(stream: &mut Stream, depth: usize) -> Self {
+        let kind = if depth == 0 { 0 } else { stream.next(8) };
+        let mut below = || Box::new(Self::generated(stream, depth - 1));
+        match kind {
+            2 | 3 => Self::Band(below(), below()),
+            4 => Self::Bor(below(), below()),
+            5 => Self::Bxor(below(), below()),
+            6 | 7 => Self::Bnot(below()),
+            _ => {
+                let scale = 1 + i128::from(stream.next(4) == 0);
+                let sign = if stream.next(2) == 0 { 1 } else { -1 };
+                let written = [
+                    Written::LessEqual,
+                    Written::Less,
+                    Written::GreaterEqual,
+                    Written::Greater,
+                    Written::Equal,
+                    Written::NotEqual,
+                ][stream.next(6) as usize];
+                Self::Compare(scale * sign, scale * stream.small(1), stream.small(6), written)
+            }
+        }
+    }
+
+    /// The relation the formation gives it: `bxor` is the disjunction of its
+    /// two ways to hold.
+    fn relation(&self, a: ValueId, b: ValueId) -> Relation<ValueId> {
+        let not = |inner| Relation::Not(Box::new(inner));
+        match self {
+            Self::Compare(ka, kb, k, written) => comparison(*ka, *kb, *k, *written, a, b),
+            Self::Band(left, right) => Relation::And(vec![left.relation(a, b), right.relation(a, b)]),
+            Self::Bor(left, right) => Relation::Or(vec![left.relation(a, b), right.relation(a, b)]),
+            Self::Bxor(left, right) => {
+                let (left, right) = (left.relation(a, b), right.relation(a, b));
+                Relation::Or(vec![
+                    Relation::And(vec![left.clone(), not(right.clone())]),
+                    Relation::And(vec![not(left), right]),
+                ])
+            }
+            Self::Bnot(inner) => not(inner.relation(a, b)),
+        }
+    }
+
+    /// The comparisons it states, or denies where `stated` is false, read
+    /// from STATE-4's sentences: each written out by itself, a denied one as
+    /// its written opposite, an equality as its two orders, and none for a
+    /// disequality.
+    fn comparisons(&self, stated: bool, a: ValueId, b: ValueId, out: &mut Vec<Relation<ValueId>>) {
+        match (self, stated) {
+            (Self::Compare(ka, kb, k, written), _) => {
+                let written = match (written, stated) {
+                    (written, true) => *written,
+                    (Written::Less, false) => Written::GreaterEqual,
+                    (Written::GreaterEqual, false) => Written::Less,
+                    (Written::Greater, false) => Written::LessEqual,
+                    (Written::LessEqual, false) => Written::Greater,
+                    (Written::Equal, false) => Written::NotEqual,
+                    (Written::NotEqual, false) => Written::Equal,
+                };
+                // An equality or disequality no integers meet or all do is
+                // no comparison of values.
+                if !matches!(comparison(*ka, *kb, *k, written, a, b), Relation::Atom(_)) {
+                    return;
+                }
+                let orders = match written {
+                    Written::NotEqual => Vec::new(),
+                    Written::Equal => vec![Written::LessEqual, Written::GreaterEqual],
+                    order => vec![order],
+                };
+                out.extend(orders.into_iter().map(|order| comparison(*ka, *kb, *k, order, a, b)));
+            }
+            (Self::Bnot(inner), _) => inner.comparisons(!stated, a, b, out),
+            (Self::Band(left, right), true) | (Self::Bor(left, right), false) => {
+                left.comparisons(stated, a, b, out);
+                right.comparisons(stated, a, b, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn comparison(ka: i128, kb: i128, k: i128, written: Written, a: ValueId, b: ValueId) -> Relation<ValueId> {
+    let mut left = Sum::constant(Num::from(k));
+    left.add_term(a, &Num::from(ka));
+    left.add_term(b, &Num::from(kb));
+    compare(&left, written, &Sum::constant(Num::ZERO))
+}
+
+/// `moved`'s join with the facts `at_fork` added where its inputs fork and
+/// the inputs `inputs` gives, the input passing `b` first and the other
+/// second, each beside the program's own facts: what the join records and
+/// carries, with the values `x`, `a` and `b`.
+fn joined_at_moved(
+    kept: &KeptForm,
+    records: &[FormationRecord],
+    at_fork: impl Fn(ValueId, ValueId) -> Vec<Fact>,
+    inputs: impl Fn(ValueId, ValueId) -> [Vec<Fact>; 2],
+) -> (Joined, [ValueId; 3]) {
+    let mut state = kept.state().expect("the state forms");
+    let (point, node) = invariant_point(kept, "first");
+    let goal = over_values(&mut state, point, formed(records, Site::LocalInvariant, &node));
+    let first = values_of(&goal);
+    let join = the_join(&kept.form, &state);
+    let x = *first
+        .iter()
+        .find(|value| matches!(state.node(**value), Node::Select { .. }))
+        .expect("x is joined");
+    let a = *first.iter().find(|value| **value != x).expect("a");
+    let Node::Select { arms, .. } = state.node(x).clone() else {
+        panic!("x is joined: {:?}", state.node(x));
+    };
+    let moving = arms.iter().position(|arm| *arm != a).expect("one input passes b");
+    let b = arms[moving];
+    let [to_moving, to_other] = inputs(a, b);
+    let mut ends = Vec::new();
+    for (arm, source) in state.arm_sources(join).into_iter().enumerate() {
+        let end = state.end(source);
+        let mut facts = state.facts(end).expect("facts");
+        facts.extend(if arm == moving { to_moving.clone() } else { to_other.clone() });
+        ends.push(facts);
+    }
+    let fork = state.fork(join).expect("a fork");
+    let fork_end = state.end(fork);
+    for fact in at_fork(a, b) {
+        state.add(fork_end, fact);
+    }
+    (bounds(&mut state, join, &ends).expect("bounds"), [x, a, b])
+}
+
+fn same_members<T: PartialEq>(left: &[T], right: &[T]) -> bool {
+    left.iter().all(|item| right.contains(item)) && right.iter().all(|item| left.contains(item))
+}
+
+/// [STATE-1, STATE-4, REL-1] the property above over combinations: a
+/// generated combination of comparisons at the fork, nested to depth three,
+/// and another in the input that passes `b`, are each true or false of a
+/// valuation by the truth rows alone. Every bound the join records and form
+/// it carries holds at each valuation of `a` and `b` in 0..=10 under which an
+/// input's facts hold, so a comparison read with the wrong polarity, from a
+/// disjunction, or one too tight fails.
+#[test]
+fn a_join_s_bounds_and_carried_forms_hold_over_generated_combinations() {
+    let (kept, records) = checked(MOVED, "moved");
+    let mut stream = Stream(0x0899_0b0d);
+    let (mut checked_forms, mut carried_seen) = (0, 0);
+    for _ in 0..400 {
+        let at_fork = Combination::generated(&mut stream, 3);
+        let inside = Combination::generated(&mut stream, 2);
+        let held = |a, b| Fact::Relation(at_fork.relation(a, b));
+        let (Joined { facts, carried, .. }, [x, a, b]) = joined_at_moved(
+            &kept,
+            &records,
+            |a, b| vec![held(a, b)],
+            |a, b| [vec![held(a, b), Fact::Relation(inside.relation(a, b))], vec![held(a, b)]],
+        );
+        carried_seen += carried.len();
+        for passes_b in [true, false] {
+            for at_a in 0..=10 {
+                for at_b in 0..=10 {
+                    let value = |of: ValueId| {
+                        if of == a {
+                            Some(at_a)
+                        } else if of == b {
+                            Some(at_b)
+                        } else if of == x {
+                            Some(if passes_b { at_b } else { at_a })
+                        } else {
+                            None
+                        }
+                    };
+                    if holds(&at_fork.relation(a, b), &value) != Some(true)
+                        || passes_b && holds(&inside.relation(a, b), &value) != Some(true)
+                    {
+                        continue;
+                    }
+                    for bound in &facts {
+                        if let Some(holds) = fact_holds(bound, &value) {
+                            checked_forms += 1;
+                            assert!(holds, "{bound:?} fails at a = {at_a}, b = {at_b}, x = b: {passes_b}; fork {at_fork:?}, input {inside:?}");
+                        }
+                    }
+                    for form in &carried {
+                        if let Some(holds) = carried_holds(form, &value) {
+                            checked_forms += 1;
+                            assert!(holds, "carried {form:?} fails at a = {at_a}, b = {at_b}, x = b: {passes_b}; fork {at_fork:?}, input {inside:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked_forms > 5_000 && carried_seen > 30, "{checked_forms} checked, {carried_seen} carried");
+}
+
+/// [STATE-4] a combination at the fork gives the state forms, and one an
+/// input holds the arm forms, of exactly the comparisons STATE-4 says it
+/// states: the join records and carries the same with the combination there
+/// as with each of those comparisons there as a fact of its own. The inputs
+/// have the same literals both times, so that only where the forms come from
+/// differs: for the arm forms a disjunction of one member, which states
+/// nothing, holds the part that is to give none.
+#[test]
+fn a_combination_gives_a_join_the_forms_of_the_comparisons_it_states() {
+    let (kept, records) = checked(MOVED, "moved");
+    let mut stream = Stream(0x0899_f0f5);
+    let (mut stating, mut silent, mut state_forms, mut arm_forms) = (0, 0, 0, 0);
+    for _ in 0..300 {
+        let combination = Combination::generated(&mut stream, 3);
+        let whole = |a, b| combination.relation(a, b);
+        let parts = |a, b| {
+            let mut out = Vec::new();
+            combination.comparisons(true, a, b, &mut out);
+            out
+        };
+        let mute = |relation| Fact::Relation(Relation::Or(vec![relation]));
+        // `a` and `b` are at most 10, so a form over them has a supremum
+        // below its range in the input that does not hold the combination.
+        let limits = |a, b| {
+            vec![
+                Fact::Relation(comparison(1, 0, -10, Written::LessEqual, a, b)),
+                Fact::Relation(comparison(0, 1, -10, Written::LessEqual, a, b)),
+            ]
+        };
+
+        let both = |a, b| {
+            let mut facts = limits(a, b);
+            facts.push(Fact::Relation(whole(a, b)));
+            facts.extend(parts(a, b).into_iter().map(Fact::Relation));
+            [facts.clone(), facts]
+        };
+        let (Joined { facts, carried, .. }, [_, a, b]) =
+            joined_at_moved(&kept, &records, |a, b| vec![Fact::Relation(whole(a, b))], both);
+        let (Joined { facts: apart, carried: carried_apart, .. }, _) =
+            joined_at_moved(&kept, &records, |a, b| parts(a, b).into_iter().map(Fact::Relation).collect(), both);
+        assert!(
+            same_members(&facts, &apart) && same_members(&carried, &carried_apart),
+            "state forms of {combination:?}, which states {:?}: {facts:?} and {carried:?}, apart {apart:?} and {carried_apart:?}",
+            parts(a, b)
+        );
+        state_forms += carried.len();
+
+        let (Joined { facts, .. }, _) = joined_at_moved(&kept, &records, limits, |a, b| {
+            let mut facts = limits(a, b);
+            facts.push(Fact::Relation(whole(a, b)));
+            facts.extend(parts(a, b).into_iter().map(mute));
+            [facts, limits(a, b)]
+        });
+        let (Joined { facts: apart, .. }, _) = joined_at_moved(&kept, &records, limits, |a, b| {
+            let mut facts = limits(a, b);
+            facts.push(mute(whole(a, b)));
+            facts.extend(parts(a, b).into_iter().map(Fact::Relation));
+            [facts, limits(a, b)]
+        });
+        assert!(
+            same_members(&facts, &apart),
+            "arm forms of {combination:?}, which states {:?}: {facts:?}, apart {apart:?}",
+            parts(a, b)
+        );
+        arm_forms += facts
+            .iter()
+            .filter(|fact| fact.values().contains(&a) && fact.values().contains(&b))
+            .count();
+
+        if !matches!(combination, Combination::Compare(..)) {
+            if parts(a, b).is_empty() {
+                silent += 1;
+            } else {
+                stating += 1;
+            }
+        }
+    }
+    assert!(
+        stating > 80 && silent > 50 && state_forms > 50 && arm_forms > 20,
+        "{stating} stating, {silent} silent, {state_forms} carried, {arm_forms} arm bounds"
+    );
+}
+
+/// The program `probe` that requires `needed`, over the definitions
+/// `defines`, of `first` and `second`, and then moves their copies `x` and
+/// `y` by `body`, with the invariants `owed`.
+fn combined(defines: &str, needed: &str, body: &str, owed: &str) -> String {
+    format!(
+        "fn probe(first: u64, second: u64, p: Bool, q: Bool) -> result: unit pure contract {{\n{defines}  requires first >= 2_u64;\n  requires first <= 1000_u64;\n  requires second <= 9_u64;\n  requires {needed};\n}} {{\n  let x = first;\n  let y = second;\n{body}{owed}  return unit;\n}}\n"
+    )
+}
+
+/// Two joins that each step `x` and `y` together, the first of which must
+/// keep the comparison for the second.
+const STEPS: &str = "  if p {\n    set x = x + 1_u64;\n    set y = y + 1_u64;\n  }\n  if q {\n    set x = x + 1_u64;\n    set y = y + 1_u64;\n  }\n";
+
+/// One join that lowers `x` and raises `y`, so that `x <= y` has no positive
+/// margin there and a state form of it would be recorded as it is.
+const APART: &str = "  if p {\n    set x = 1_u64;\n    set y = 9_u64;\n  }\n";
+
+/// [STATE-4, REL-1] a denied comparison states its opposite, no tighter: the
+/// denial of `!=` keeps both orders over two joins, the denial of `>=` the
+/// strict order and that of `<` the order that is not strict, and the next
+/// tighter bound of each is open, since `first` and `second` may meet the
+/// bound exactly or not.
+#[test]
+fn a_denied_comparison_keeps_its_opposite_over_two_joins_and_nothing_tighter() {
+    for (define, proved, tighter) in [
+        ("first != second", &["x <= y", "y <= x"][..], None),
+        ("first >= second", &["x < y"], Some("x + 1_u64 < y")),
+        ("first < second", &["y <= x"], Some("y < x")),
+        ("first <= second", &["y < x"], Some("y + 1_u64 < x")),
+        ("first > second", &["x <= y"], Some("x < y")),
+    ] {
+        let mut owed = String::new();
+        for (index, relation) in proved.iter().enumerate() {
+            owed += &format!("  invariant kept{index}: {relation};\n");
+        }
+        if let Some(relation) = tighter {
+            owed += &format!("  invariant tighter: {relation};\n");
+        }
+        let items = combined(&format!("  define denied = {define};\n"), "bnot(denied)", STEPS, &owed);
+        let outcomes = outcomes(&items);
+        for index in 0..proved.len() {
+            assert_eq!(outcomes.get(&format!("kept{index}")), Some(&Outcome::Proved), "{outcomes:?}\n{items}");
+        }
+        if tighter.is_some() {
+            assert!(matches!(outcomes.get("tighter"), Some(Outcome::Open { .. })), "{outcomes:?}\n{items}");
+        }
+    }
+}
+
+/// [STATE-1, STATE-4, REL-1] the combinations that state no comparison:
+/// each requirement holds with `first` above `second`, where the path that
+/// moves nothing makes `x <= y` false, and with `first` below it, so
+/// `x <= y` is open after the join.
+#[test]
+fn a_combination_that_states_no_comparison_proves_none_after_a_join() {
+    let defines = [
+        ("above", "first > second"),
+        ("ordered", "first <= second"),
+        ("same", "first == second"),
+        ("low", "second <= 5_u64"),
+        ("high", "second > 5_u64"),
+    ];
+    for (needed, inner) in [
+        ("bxor(above, low)", None),
+        ("bxor(ordered, high)", None),
+        ("bor(ordered, low)", None),
+        ("bnot(same)", None),
+        ("bnot(both)", Some("bxor(above, low)")),
+        ("bnot(both)", Some("band(above, high)")),
+        ("bnot(both)", Some("bxor(ordered, low)")),
+    ] {
+        let written = format!("{needed} {}", inner.unwrap_or_default());
+        let mut text = defines
+            .iter()
+            .filter(|(name, _)| written.contains(name))
+            .map(|(name, relation)| format!("  define {name} = {relation};\n"))
+            .collect::<String>();
+        if let Some(inner) = inner {
+            text += &format!("  define both = {inner};\n");
+        }
+        open(&combined(&text, needed, APART, "  invariant order: x <= y;\n"), &["order"]);
+    }
 }

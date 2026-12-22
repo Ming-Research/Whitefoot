@@ -2313,9 +2313,8 @@ statements read of code:
     state (`atomicBindMatches`).
   - each preparation of self-tail arguments holds its own exact reference
     selections, read after the operands and before the temporary writes
-    (`preparedRefsMatch`). A take writes the new length to the address
-    where it read the old length (`eventSelectionsMatch`, see #1336
-    below) [REF-1, REF-4, FN-10, OP-10].
+    (`preparedRefsMatch`), and an exchange writes the places it read
+    (`eventSelectionsMatch`) [REF-1, REF-4, FN-10, OP-11].
   - a self-tail call's argument temporary of a reference argument holds
     exactly what the run-time resolution of the argument's place selects in
     the store the step leaves (`tailArgsHeld`, `resolveFormation`) [REF-1,
@@ -6541,11 +6540,14 @@ address that the recomputed selection did not match, and a write at the
 recomputed address that differed from the first read, which only the
 equality of the two addresses caught. With the length written before the
 destination nothing is written between the first read and the length write
-that changes the window's resolution, so neither row can be built. The
-equality of the two addresses stays: `takeAddresses` gives it to
-`RowPopShares`. Before #1637 the altered rows took the ring itself as
-destination and replaced it there: `evTyped` said nothing of a take's binding.
-It is now an own-mode binding of the window's element type, and
+that changes the window's resolution, so neither row can be built. Item 1675
+therefore removed the check of the two addresses: `RowRun.take_accesses` in
+`OwnProofs/RowPrefixWindows.lean` proves that the length write's place,
+resolved after the consumption, is the one the first read resolved, and gives
+it to `RowPopShares`. This table concerns the window address only. When it was
+first made, the altered rows took the ring itself as destination and replaced
+it there, since `evTyped` said nothing of the destination's type. Since #1637
+the destination is an own-mode binding of the window's element type, and
 `writesMatchSources` compares the length and the element the take writes, so
 the rows write a fresh `u64`.
 
@@ -6611,9 +6613,9 @@ through 7 below describe the remaining proof obligations.
   `RowPrefixCorrespondence`, the counts, state, snapshot, append and
   last-event clauses of `prefixFacts`, and the decomposition and first
   four clauses of `factsAt`. The latter clauses hold for every matching
-  decomposition. `RowContext.preparedAt` and `RowContext.takeAddresses`
-  give the two checks of `eventSelectionsMatch` at their own positions
-  for 5c4c3 and 5c4c4.
+  decomposition. `RowContext.preparedAt` gives the check
+  `eventSelectionsMatch` makes of a preparation at its own positions
+  for 5c4c3.
 * **5c4c2** covers steps 2 and 3. Lookup at event boundaries alone
   would not tell 5c4c3 which formation supplied a range written inside
   the event. Give the position of the source write and its record in
@@ -6658,15 +6660,17 @@ through 7 below describe the remaining proof obligations.
    whole list at the prior access count. Project `accessHeld` for the
    actual operand. `RowAccess.operandAt` retains the checked selection
    and edit type at that snapshot. `RowEdit.fresh_resolves` gives the
-   same selection for comparison. Keep all candidate locations. For a specified take
-   or preparation in the list, membership enables the guarded check in
-   `stepLeaves`. Peel the preceding events with the same three fold
+   same selection for comparison. Keep all candidate locations. For a
+   specified preparation in the list, membership enables the guarded
+   check in `stepLeaves`. Peel the preceding events with the same three fold
    equations, including the case where the specified event is last.
    The final argument writes form a suffix of length `args.length`, so
    subtracting that length from the stop count gives the cut after
-   operand evaluation. For a pop the two addresses are at offsets 0 and
-   5 after `resolveAccesses`. These projections give the stores and
-   address equality. Steps 5 and 6 supply their semantic consequences.
+   operand evaluation. These projections give the stores. `stepLeaves`
+   has no such check for a take: `RowRun.take_accesses` in
+   `OwnProofs/RowPrefixWindows.lean` proves that its length read and
+   length write have one address (#1675). Steps 5 and 6 supply their
+   semantic consequences.
 2. Prove where each source record occurs. `matchRefRecords` alone gives
    order, with no access numbers. Label the source writes in
    `evAccesses` by the names in `Ev.boundRefs`. Use `RowEvent.ofWrite`
@@ -7209,10 +7213,12 @@ variant realizes its step, and `exchangeAddresses` reads the two address
 checks on their own.
 
 `evAccesses` lists the two operand reads before the two writes.
-`accessesHeldFrom` resolves each in its own snapshot. `eventSelectionsMatch`
-checks the saved selection for a take and a self-tail call, and leaves an
-exchange's two pairs of access records unconnected. Check the address of
-each exchange write against its operand read at that event's positions.
+`accessesHeldFrom` resolves each in its own snapshot. When the probe ran,
+`eventSelectionsMatch` checked the saved selection for a take and a
+self-tail call, and left an exchange's two pairs of access records
+unconnected. It now checks the address of each exchange write against its
+operand read at that event's positions, and each self-tail call. #1675
+removed its check of a take, whose one address `RowRun.take_accesses` proves.
 The corrected proof can use both the address selected before the writes
 and the checked destination type at each write.
 
@@ -7250,7 +7256,7 @@ Per kind of access, in accepted programs:
 - An end take's length write follows the take, and the write of its target
   follows the length write (item 1617 put them in that order; the model had
   written the target first). Its address is the one the first length read
-  saved (`takeAddresses`), and the result goes to a whole binding. #1334
+  resolved (`RowPrefixWindows`), and the result goes to a whole binding. #1334
   carries the window's selection across the last-slot consumption
   (`RowPopShares`) to supply the premise at the saved length address; the
   result write is `RowEditShares`'s.
@@ -7599,7 +7605,7 @@ an access's written steps hold no referent step. The other findings are these:
   `set` evaluates its right side before its target (`spec/next/kernel-spec.md:497`).
   `RowPopShares` asks no selection of its access's location: its proof never
   read that premise. Both of its accesses are at the window the take's first
-  length read resolved at the event boundary (`takeAddresses`).
+  length read resolved at the event boundary (`RowPrefixWindows`).
 - The assignment. `writeEffect` (`References.lean:142`) ends every holder that
   some location of the written place may be a proper prefix of. That includes
   the written place's own holder: a reference whose targets are `x` and
