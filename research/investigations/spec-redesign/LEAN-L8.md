@@ -127,9 +127,11 @@ read premise of `DerivesSound`.
   read, so L8 does not read them. `SymCode` gives how each point's state
   arises (`Into`: an entry, a step with its acts, a join, a header, a call's
   continuation, a local invariant), and `statesOf` computes every point's
-  state from it. `Describes` states that a symbolic code is faithful to the
-  machine: every arrival of every execution is a `SymRun`. No statement of
-  L8 takes it, and `StateLaws` has no field for it. The construct table's
+  state from it. `Describes` (`ReadyArrivals.lean`) states that a symbolic
+  code is faithful to the machine: at every machine of every execution,
+  every strand that executes a row next is reached by a `SymRun` at its
+  point. `DescribedRunsCovered` turns it, with `StepStaysCovered`, into
+  `CoveredRuns`, and `StateLaws` has no field for it. The construct table's
   parts give only its steps: each machine row taken from an arrival is its
   symbolic step's acts. L8 gives the `SymCode` of L2's `Source`
   (`srcCode`, `StateSourceCode.lean`): its edges are those `sourceRowWith`
@@ -1091,7 +1093,7 @@ acceptance test follows from the draft.
 The owner chose to defer the general entry-domain proof pending that
 amendment. This also postpones the sufficient implication that uses only
 entry facts and the result type. Even that restricted case has no general
-lemma for the eleven pieces to reuse. No piece assumes such a lemma.
+lemma for the pieces to reuse. No piece assumes such a lemma.
 
 L7's `ScopedRead` retains the preceding binders and projects to the former
 ordered `owedReads`. `ScopedRead.obligation` keeps an empty scope on
@@ -1538,6 +1540,40 @@ still checks that both facts reuse `B` directly.
 passed both implications and their controls. Neither clause of
 `TransfersExtend` takes an arrival as a premise.
 
+### The return read sources (item 902)
+
+`CallReadSources` asked of each referent read of a selected return clause
+`∃ r e ty, info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧
+σ.referent e.ty = some ty ∧ st.readsTarget r = true → SelectedSource …`.
+Lean reads the implication inside the existential, so an `e` whose type
+has no referent satisfies it for every call, and `CallContinuationCovered`
+was given nothing of where a returned referent read takes its value.
+Item 902 replaced it by `ReturnSelectionSource`, the form `ReadSources`
+has at a point: for the reference the call passes for the read's
+parameter, where the state reads that reference's target, the frame's
+binding holds what the selected path gives in the store the read selects.
+The section `OverlappingActuals`, "the return read sources say nothing of
+a selection", of `Fixtures/StateCounterexamples.lean` proves the old
+conjunct for every call (`oldSelection_holds`), shows a frame whose `arg`
+holds the second slot while the one selected target of `&p` resolves to
+the whole array, where the old conjunct holds and the corrected one fails
+(`selection_bad`), and proves the corrected one on the frame the call
+returns (`selection_returned`).
+
+The correction strengthens a premise of `CallContinuationCovered` and of
+`SymRun`'s continuation case. `Describes` now has one more obligation at
+every real call: SAFE-2's assembly (L14 by the skeleton) proves it, with the
+resolution and validity of the selections that L4 supplies (see the
+hand-offs above), and the composition of part L8 (#893) does not.
+`selection_returned` is the evidence that a real call can give it.
+
+O3876 asked whether a routed range postcondition whose upper bound reads
+a payload field, at a result of another variant, left the continuation's
+fact undefined while `ExitHolds` held vacuously. Item 510 had already
+corrected it by guarding the whole clause by the route (`Fact.route`,
+`Fact.Selected`), and `RoutedBound` is that instance: its range `0 <= i < bt`
+reads `bt` from the `Branch` payload and the continuation covers a `Jump`.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
@@ -1800,17 +1836,141 @@ The machine events are unchanged.
 These guards decide concrete computations. The pieces below still owe
 their general statements and the assembled setting must supply its laws.
 
-### Several strands, left to item 1211
+### Several strands and the host's steps (item 1211)
 
-At the close of item 510, `Describes`, `SymRun`, `StepStaysCovered` and
-the statements they share kept the meaning they had at `f863927ad`.
-That merge added two acts and recorded that `arrivals` reads an execution
-from its start (`fromStart`). Item 1212 updates the shared definitions
-and header premises in `SymRun`. Item 1211 will give the statements
-their general form over several strands, following the owner's answer to
-`facts_form` in item 1175. The first case's walks over both schedules
-already check each arrival with `checkCovers` and reported no problem
-on the merged model (run 49634741363 on `196cf3b19`).
+**What failed.** Every edge of a `SymRun` was one activation's own
+transfer, and each pinned the whole store: a write or a declaration by
+`Store.put`, a value or edge act by `a' = a`, a call's return outside the
+call's write places, an atomic statement's entry outside the object's
+store root. Between two arrivals of one strand, other strands step. In
+the first case the parent writes its own binding and the object's state
+before the started context arrives at its block (item 1175's measurement
+1, run 49478620127, `FIRST-CASE-PROOF.md`). So no run reached that
+arrival unless the symbolic code gave the other strand's places roots of
+its own and invented their writes. `Describes` also took its arrivals as a
+free argument, so `fun _ => []` made it hold of every code, and
+`Execution` chained strand steps (`stepBy`) only. An execution with one
+production of a host outcome was no execution, and nothing was stated of
+any machine after it (O4721).
+
+**What the model says now.**
+
+- `Execution` chains the steps of every source (`stepAt`): a strand's, the
+  host's production of an outcome, and its termination.
+- `SymRun` gains one step, `others`. A step of another source keeps the run
+  at its point, with the same inputs and the same entry, places and
+  joins taken. It must leave untouched what the point's state reads
+  (`Untouched`, decided by `untouchedB`):
+  - an ordinary root's whole place;
+  - a formal referent's captured places;
+  - the referents of the reference values that the state's facts and
+    carried forms read (`valueRefPlaces`, over `State.clauseNames`). A
+    reference value that no clause reads is left out: the first case's
+    setting has `refValid` true at every history, so the atomic
+    statement's reference stays readable after the object's root has left
+    scope. That a clause reads the store through a value only at the held
+    places of the names it reads is inferred, not proved: `stepDeref`
+    dereferences only a frame entry's own held cursor, a `.place` cursor
+    gives `none`, and a relation reaches a frame entry only by a name it
+    reads. Item 1649's proof of `UntouchedKeepsCovered` confirms it, or
+    reports the counterexample as "A fault in a shared statement or
+    definition" below says;
+  - the validity of each value;
+  - every named constant.
+- Every other step of `SymRun`, `ActTaken`, `ActsTaken`, `CallReturned`
+  and every header premise are unchanged. A transfer stays the step of one
+  activation alone, so the statements of pieces 1 to 11 do not change, and
+  each piece reasons about other strands nowhere.
+- A run may pass through arrivals that no machine holds: the activation's
+  own acts applied to the store before them. It reaches the machine's
+  arrival by `others`. That is how a wait ends, and how a call with other
+  strands' steps interleaved ends.
+- A code that gives another strand's place a root of its own cannot take
+  in that strand's write. The write changes a place the state reads, which
+  `others` refuses.
+- `Describes` now quantifies the strands `readyArrivals` reads, with
+  `CoveredRuns`'s parameters, and has no free list.
+- `UntouchedKeepsCovered` (open, item 1649, `StateProof/Untouched.lean`)
+  states `others`'s case of `StepStaysCovered`: the valuation that covered
+  the arrival before the step covers it after, and the carried forms still
+  hold.
+- `DescribedRunsCovered` (proved) gives `CoveredRuns` from `Describes`,
+  `StepStaysCovered` and its premises. `FirstCaseFactsOfDescribed`
+  (proved) gives the first case's `FirstCaseFacts` by that route. The
+  kernel's walk still proves `FirstCaseFacts` on its own.
+
+**The host's steps.** With the new `Execution`, the proofs over it were
+redone through one lemma, `stepAt_strand_of`: where the host produces no
+outcome, a step that leaves the execution running is a strand's. The
+statements over it are `ArrivalReady`, `ReadySinceArrival`, the facts
+closure, the second case's walk, the second case's prefixes and the
+division variants. Their statements are unchanged and they stay proved.
+In `ReadySinceArrival` a production leaves the strand it produces for
+waiting at its host call (`produce_mode`), and a termination leaves no
+strand ready (`terminate_ended`). `Fixtures/HostSteps.lean` holds an
+execution in which a started context's waiting call is produced while the
+root context runs, after which the root context is ready and steps, and
+one the host terminates, after which no strand is ready and no source
+steps.
+
+Under the old `Execution` its two execution theorems fail to build (run
+50795255977 on `c28eb2587`). The production writes only the places its
+call names. For the strand it produces for, that is its own call's
+return. For any other strand it is a step of `others`.
+
+Checking the coverage of real frames after a host's production waits for a
+program with a symbolic code that makes a waiting host call. The model has
+none yet.
+
+**What an assembly owes.** An assembly that proves `Describes` for a
+program owes two things:
+
+- the interference: that every other source's step leaves the state's read
+  places untouched. Its sources are part L12's `StartedStrandIsolated`,
+  `AtomicExclusive`, `ReferencesStayInContext` and `FrameWrites`;
+- for a call that other strands interleave with, the callee's
+  postconditions carried to the constructed return store, by the locality
+  of what relations read.
+
+**Runs.**
+
+- `Fixtures/StateCounterexamples.lean`, section `OtherStrandWrites`, has
+  seven cases:
+  - (a) another strand writes its own binding and adds its events: the
+    state is untouched and still covers the arrival;
+  - (b) a write to a root's place: touched, and `checkCovers` reports it;
+  - (c) a write to a captured place: touched;
+  - (d) the state also gives the other strand's binding a root of its
+    own: touched, and that root's content is refused.
+
+  With `coverPlaces` dropping ordinary roots, (b) and (d) fail to build
+  (run 50796928841 on `52deeaa6c`). Three more cases test the reads
+  through values:
+  - (e) a fact reads a valid reference value, and another strand writes
+    its target: touched;
+  - (f) the same write where no clause reads the value: untouched;
+  - (g) only the history changes, and the value is no longer valid:
+    touched.
+
+  With `valueRefPlaces` always empty, (e) fails to build (run 50806920119
+  on `85690c22e`); with the validity comparison always agreeing, (g) fails
+  (run 50806923645 on `ab49302e8`).
+- The state monitor of `lake exe runs` decides `others`'s condition at
+  every step of both first-case schedules (`checkUntouched`). It decides it
+  for every activation it holds a witness of that is on no frame of the
+  stepping strand, ready or waiting at a guard or a join. The code that
+  keeps the root context's state root after its atomic statement must fail
+  it (`FirstCaseStates.noLeave`). The counts are printed with the monitor's
+  report: in each schedule the condition is decided 15 times, 7 of them
+  while the root context waits at its join, and holds each time (run
+  50800850604). With the check made to pass always, the `noLeave` control
+  reports no step and `lake exe runs` fails (the same run, on `02b7aca37`);
+  with the check as merged it passes (run 50800855008).
+
+**Members.** An overlap site's members have no symbolic code yet. They
+share their starter's bindings, so their reads may need a finer comparison
+than a root's whole place: the paths a reference parameter's row reads.
+That would change only `coverPlaces` and `UntouchedKeepsCovered`.
 
 ### The atomic statement and the scope end
 
@@ -2068,9 +2228,10 @@ the derivation anything, so neither has a frame here.
 
 ## The pieces of the proofs
 
-The owner split the part's proofs into this item's block and eleven pieces,
+The owner split the part's proofs into this item's block and twelve pieces,
 each an item with its own file under `proof/Whitefoot/StateProof/`, and a
-composition. The blocks are numbered as the items' backgrounds cite them:
+composition. The twelfth was added with item 1211's statements, the owner's
+answer to its question `split`. The blocks are numbered as the items' backgrounds cite them:
 
 | Block | Item | File | Proves | May take as premises |
 | --- | --- | --- | --- | --- |
@@ -2082,10 +2243,20 @@ composition. The blocks are numbered as the items' backgrounds cite them:
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
 | 7 | 900 | `Bounds.lean` | `JoinBoundsHold` | `TransfersExtend` |
 | 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
-| 9 | 902 | `Call.lean` | `CallContinuationCovered` | `ReadMapMeans`, `TransfersExtend` |
+| 9 | 902 | `Call.lean` | `CallContinuationCovered` (`callContinuationCovered_of`) | `ReadMapMeans`, `CallWritesCovered`, `CallReadMapAgrees` |
+| 9a | opened by the architect | its own file | `CallWritesCovered`: the state after a call's writes (`callWritten`) covers the returned arrival; the `writeThrough` fold is proved over any per-target update, so piece 2 can use it | `TransfersExtend` |
+| 9b | opened by the architect | its own file | `CallReadMapAgrees`: the state of the continuation's reads covers the returned arrival, and each clause it adds reads in the frame of its values what it reads in the frame of the return | `TransfersExtend`, `ValuesForCovered` |
 | 10 | 903 | `Exit.lean` | `ExitDerivedGivesReturn` | `ReadMapMeans`, L7's `InstanceIsSubstitution` |
 | 11 | 904 | `Invariant.lean` | `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
-| composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above |
+| 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
+| composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above, `UntouchedKeepsCovered` among them |
+
+Piece 9 is proved in three parts, the owner's answer to item 902's
+question `split9`: 9a and 9b prove the writes and the reads of a call's
+continuation, and piece 9 proves `CallContinuationCovered` from their
+statements and `ReadMapMeans`, the facts the continuation adds holding by
+`coversUnder_callContinuation`. Both statements are listed `open` in
+`theorems.txt` until their items prove them.
 
 A piece reads what item 510 proved (`StateProof/Basics.lean`, the two
 theorems) directly, and another piece's statement only as the premise of an
@@ -2094,12 +2265,22 @@ composition joins the implications once every piece has merged. A statement
 proved under another's premise stays `open` in `theorems.txt` until the
 composition, as in part L9.
 
-Two items come before the pieces and may still change what they read.
-Item 1212 corrected the three findings in the shared definitions.
-Item 1211 gives `Describes`, `SymRun`, `StepStaysCovered` and the
-statements they share their form over several strands. The owner's order
-of 12-15 puts item 1212 first and item 1211 after it; items 894 to 904 and
-the composition, item 893, wait for item 1211.
+Piece 11's implications are `uninhabitedBodyDerivesAll_of : TransfersExtend
+→ UninhabitedBodyDerivesAll` and `localInvariantHolds_of : TransfersExtend →
+ValuesForCovered → ReadMapMeans → LocalInvariantHolds`. The join case of the
+first reads `join`'s own first recorded join, over the inputs the basis keeps.
+`TransfersExtend` gives the extension for each of those inputs and, where the
+basis finds every input contradictory, for every input. It does not say which
+input a valuation takes, so the proof reads that from the recorded join. The
+second reads piece 9's merged `coversUnder_addMapped` directly. It supplies
+the reads' fresh inputs to the covering valuation, so it carries `ReadsAvailable`'s read sources to that
+valuation and proves that each use a relation makes reads one of the names
+it reads.
+
+Two items came before the pieces. Item 1212 corrected the three findings
+in the shared definitions. Item 1211 has given `Describes` and `SymRun`
+their form over several strands and the host's steps ("Several strands and
+the host's steps"), and the twelfth piece, item 1649, waits for it.
 
 **A fault in a shared statement or definition.** A piece that finds a
 statement or a definition of part L8 wrong commits the counterexample to

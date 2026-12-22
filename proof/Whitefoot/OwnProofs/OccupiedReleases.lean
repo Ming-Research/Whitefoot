@@ -813,6 +813,13 @@ theorem live_after_event (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : E
   case call _ _ _ dest _ => cases dest <;> exact id
   all_goals simp [binds]
 
+/-- Every operand an accepted event moves passes the judgment of a
+consumption [OWN-1]. -/
+theorem moved_operands_ok (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty)
+    (clean : (evStep c a e).2 = []) :
+    ∀ p, Leaf.use p .move ∈ e.operands → consumeRejection c p = none :=
+  ((event_live c a ha e).2 clean).1
+
 /-! ## The consuming accesses of one event -/
 
 private def staticTakes (xs : List (SAccess Ty)) := xs.filter fun z => z.kind == .consume
@@ -1218,13 +1225,13 @@ private theorem bound_filled {a : AState Ty} {k : Nat} {e : Ev Ty}
     cases tail <;> cases d <;> simp [Ordinary, Ev.endsStep, releaseEventsFormed] at ho hf hx
   case pop b dest =>
     subst x
-    -- The element take precedes both the result write and the length update.
+    -- The element take precedes the length update, and the result write follows both.
     have writes (r s t u : SAccess Ty) (ls : List (Loc Ty)) (pl : Option (RPlace Ty)) :
         FilledBy (resolveAccesses c a b ++ [r, s, t, u,
-          ⟨.write, [bindingLoc dest], false, none⟩, ⟨.write, ls, false, pl⟩]) dest := by
-      let post : List (SAccess Ty) := [⟨.write, [bindingLoc dest], false, none⟩, ⟨.write, ls, false, pl⟩]
+          ⟨.write, ls, false, pl⟩, ⟨.write, [bindingLoc dest], false, none⟩]) dest := by
+      let post : List (SAccess Ty) := [⟨.write, ls, false, pl⟩, ⟨.write, [bindingLoc dest], false, none⟩]
       exact ⟨resolveAccesses c a b ++ [r, s, t, u], post,
-        (List.append_assoc (resolveAccesses c a b) [r, s, t, u] post).symm, ⟨_, .head _⟩, rfl⟩
+        (List.append_assoc (resolveAccesses c a b) [r, s, t, u] post).symm, ⟨_, .tail _ (.head _)⟩, rfl⟩
     exact writes _ _ _ _ _ _
 
 /-! ## Sources of temporary releases -/

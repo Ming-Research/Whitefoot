@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.Sources
 
 /-! # Name resolution from source module verdicts (L3, piece 11, part 4c)
@@ -117,41 +118,25 @@ private def SoundToken : WTok → Prop
 
 private def Sound (w : TyW) : Prop := ∀ t ∈ w, SoundToken t
 
-private theorem args_sound {w : TyW} {k : Nat} (h : arguments k w = true) : Sound w := by
-  induction w generalizing k with
-  | nil => simp [Sound]
-  | cons t w ih =>
-    cases k with
-    | zero => simp [arguments] at h
-    | succ n =>
-      rw [Sound, List.forall_mem_cons]
-      cases t <;> simp only [arguments, Bool.and_eq_true, SoundToken] at h ⊢
-      · exact ⟨trivial, ih h.2⟩
-      · exact ⟨proper (Bool.and_eq_true_iff.mp h.1).1, ih h.2⟩
-      · exact ⟨trivial, ih h.2⟩
-      · exact ⟨callable_proper h.1, ih h.2⟩
-      · contradiction
+private theorem source_sound {w : TyW} (h : ∀ t ∈ w, SourceToken t) : Sound w := by
+  intro t mem
+  have ok := h t mem
+  cases t with
+  | name a k =>
+    have path : typePath a = true := ok
+    exact proper (Bool.and_eq_true_iff.mp path).1
+  | fnArg a k n => exact callable_proper ok
+  | prim | const | run => exact True.intro
 
-private theorem type_sound {w : TyW} (h : typeTokens w = true) : Sound w := by
-  cases w with
-  | nil => contradiction
-  | cons t w =>
-    cases t <;> simp only [typeTokens, Bool.and_eq_true, List.isEmpty_iff] at h <;> try contradiction
-    · simp [h.2, Sound, SoundToken]
-    · exact List.forall_mem_cons.mpr ⟨proper (Bool.and_eq_true_iff.mp h.1).1, args_sound h.2⟩
+private theorem args_sound {w : TyW} {k : Nat} (h : arguments k w = true) : Sound w :=
+  source_sound (arguments_tokens h)
+
+private theorem type_sound {w : TyW} (h : typeTokens w = true) : Sound w :=
+  source_sound (typeTokens_tokens h)
 
 private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps rs = true)
-    {a : Modules.Param} (mem : a ∈ ps ++ rs) : Sound a.ty := by
-  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp h
-  rcases List.mem_append.mp mem with hp | hr
-  · have good := List.all_eq_true.mp pars a hp
-    unfold parameter at good
-    split at good
-    · rename_i tail eq
-      rw [eq]
-      exact List.forall_mem_cons.mpr ⟨trivial, type_sound (Bool.and_eq_true_iff.mp good).2⟩
-    · exact type_sound (Bool.and_eq_true_iff.mp good).2
-  · exact type_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results a hr)).2
+    {a : Modules.Param} (mem : a ∈ ps ++ rs) : Sound a.ty :=
+  source_sound (signature_tokens h mem)
 
 theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
     (h : genericParam g = true) (e : g.fnSig = some sig) :
@@ -527,30 +512,36 @@ private theorem binding_clean (h : DeclarationReports sc) : bindingFaults sc sc.
 -- Separate what lookup establishes from the reason an imported
 -- interface is present. Expansion has unit formation and each recorded
 -- path, whereas the module verdict also has SourceFormat.interfaces.
-/-- A reference from module `m` names a declaration of one of its module's
-records, or of the interface of a registered module `m` may name. -/
-def Located (p : Modules.Program) (m : ModId) (r : DeclRef) (a : DeclView) : Prop :=
+/-- A reference from record `f` of module `m` names a declaration the
+record sees in its own module, or one of the interface record of a
+registered module `m` may name. -/
+def Located (p : Modules.Program) (m : ModId) (f : FileId) (r : DeclRef) (a : DeclView) : Prop :=
   ∃ n, r = .decl n a.name ∧
-    ((∃ f ∈ p.recordsOf n, a ∈ (p.view f).decls) ∨
+    ((n = m ∧ a ∈ Modules.visibleDecls p m f) ∨
       (p.isRegistered n = true ∧ p.mayName m n = true ∧ n ≠ m ∧ a ∈ (p.view n.interfaceFile).decls))
 
-private theorem visible_located {name : String} (hf : f ∈ p.recordsOf m)
-    (mem : d ∈ Modules.visibleDecls p m f) (eq : d.name = name) :
-    Located p m (.decl m name) d := by
+/-- What a record sees in its own module is declared in one of the
+module's records. -/
+theorem visible_record (hf : f ∈ p.recordsOf m) (mem : d ∈ Modules.visibleDecls p m f) :
+    ∃ g ∈ p.recordsOf m, d ∈ (p.view g).decls := by
   unfold Modules.visibleDecls at mem
   split at mem
-  · exact ⟨m, by rw [eq], .inl ⟨f, hf, mem⟩⟩
+  · exact ⟨f, hf, mem⟩
   · obtain ⟨⟨g,a⟩, ha, rfl⟩ := List.mem_map.mp mem
     obtain ⟨k,hk,decl⟩ := List.mem_flatMap.mp (List.mem_filter.mp ha).1
     obtain ⟨b,hb,e⟩ := List.mem_map.mp decl
     cases e
-    exact ⟨m, by rw [eq], .inl ⟨g, hk, hb⟩⟩
+    exact ⟨g, hk, hb⟩
+
+private theorem visible_located {name : String}
+    (mem : d ∈ Modules.visibleDecls p m f) (eq : d.name = name) :
+    Located p m f (.decl m name) d :=
+  ⟨m, by rw [eq], .inl ⟨rfl, mem⟩⟩
 
 private theorem lookup_located {name : String} {dom : Domain}
-    (hf : f ∈ p.recordsOf m)
     (reg : p.isRegistered n = true) (allowed : p.mayName m n = true)
     (h : Modules.lookupIn p m f n name dom = some d) :
-    Located p m (.decl n name) d := by
+    Located p m f (.decl n name) d := by
   simp only [Modules.lookupIn] at h
   have test := List.find?_some h
   have eq := eq_of_beq (Bool.and_eq_true_iff.mp test).1
@@ -559,7 +550,7 @@ private theorem lookup_located {name : String} {dom : Domain}
   · rename_i he
     have hn : n = m := eq_of_beq he
     subst n
-    exact visible_located hf mem eq
+    exact visible_located mem eq
   · rename_i ne
     exact ⟨n, by rw [eq], .inr ⟨reg, allowed, fun e => ne (by rw [e]; simp), mem⟩⟩
 
@@ -579,13 +570,12 @@ private theorem item_registered {a : Modules.AliasView}
   split at variant <;> cases variant
 
 private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
-    (hf : f ∈ p.recordsOf m)
-    (h : Modules.aliasTarget p m f a = .target (.decl r d)) : Located p m r d := by
+    (h : Modules.aliasTarget p m f a = .target (.decl r d)) : Located p m f r d := by
   have found : ∀ n name ds, p.isRegistered n = true → ¬(!p.mayName m n) = true →
-      Modules.aliasDecl p m f n name ds = some d → Located p m (.decl n name) d := by
+      Modules.aliasDecl p m f n name ds = some d → Located p m f (.decl n name) d := by
     intro n name ds reg allowed hit
     obtain ⟨dom, _, ok⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some hit)
-    exact lookup_located hf reg (by simpa using allowed) ok
+    exact lookup_located reg (by simpa using allowed) ok
   simp only [Modules.aliasTarget] at h
   repeat' split at h
   all_goals cases h
@@ -595,28 +585,29 @@ private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
 /-- A name alone resolves, in any domain, to a declaration its reference
 names that is `Located`. -/
 theorem name_located {name : String} {r : DeclRef} {dom : Domain}
-    (hf : f ∈ p.recordsOf m)
-    (h : Modules.resolveName pr p m f dom name = some (.decl r d)) : Located p m r d := by
+    (h : Modules.resolveName pr p m f dom name = some (.decl r d)) : Located p m f r d := by
   unfold Modules.resolveName at h
   split at h
   · split at h
     · rename_i t ht
       split at h <;> cases h
-      exact alias_located hf ht
+      exact alias_located ht
     · contradiction
   · split at h
     · rename_i a ha
       cases h
       have test := List.find?_some ha
-      exact visible_located hf (List.mem_of_find?_eq_some ha)
+      exact visible_located (List.mem_of_find?_eq_some ha)
         (eq_of_beq (Bool.and_eq_true_iff.mp test).1)
     · split at h <;> cases h
 
-private theorem path_located {r : DeclRef} (hf : f ∈ p.recordsOf m)
-    (h : Modules.resolvePath pr p m f .typeName q = some (.decl r d)) : Located p m r d := by
+/-- A qualified path resolves, in any domain, to a declaration its
+reference names that is `Located`. -/
+theorem path_located {r : DeclRef} {dom : Domain}
+    (h : Modules.resolvePath pr p m f dom q = some (.decl r d)) : Located p m f r d := by
   unfold Modules.resolvePath at h
   split at h
-  · exact name_located hf h
+  · exact name_located h
   · split at h <;> try contradiction
     rename_i dest destEq
     split at h <;> try contradiction
@@ -627,16 +618,15 @@ private theorem path_located {r : DeclRef} (hf : f ∈ p.recordsOf m)
       repeat' split at destEq
       all_goals cases destEq
       all_goals assumption
-    exact lookup_located hf reg (by assumption) ha
+    exact lookup_located reg (by assumption) ha
 
-private theorem resolved_located {r : DeclRef} {a : DeclView}
-    (hf : f ∈ p.recordsOf m)
+theorem resolved_located {r : DeclRef} {a : DeclView}
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
-    Located p m r a := by
+    Located p m f r a := by
   simp only [PartTypes.resolved, NameScope.of] at hit
   split at hit
-  · exact name_located hf hit
-  · exact path_located hf hit
+  · exact name_located hit
+  · exact path_located hit
 
 theorem resolved_scope {r : DeclRef} {a : DeclView}
     (present : ∀ n, r = .decl n a.name → p.isRegistered n = true → p.mayName m n = true →
@@ -644,10 +634,10 @@ theorem resolved_scope {r : DeclRef} {a : DeclView}
     (hf : f ∈ p.recordsOf m)
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
     ∃ dst, scopeOf (NameScope.of pr l3 p m f d) r a = some dst ∧ r = .decl dst.m a.name := by
-  obtain ⟨n, rfl, loc⟩ := resolved_located hf hit
+  obtain ⟨n, rfl, loc⟩ := resolved_located hit
   obtain ⟨g, hg, hb⟩ : ∃ g ∈ p.recordsOf n, a ∈ (p.view g).decls := by
-    rcases loc with localFile | ⟨reg, allowed, ne, mem⟩
-    · exact localFile
+    rcases loc with ⟨rfl, seen⟩ | ⟨reg, allowed, ne, mem⟩
+    · exact visible_record hf seen
     · exact ⟨_, present n rfl reg allowed ne mem, mem⟩
   simp only [scopeOf, NameScope.of, declSource]
   cases he : (p.recordsOf n).find? (fun k => (p.view k).decls.any (fun b => b.name == a.name && decide (b = a))) with

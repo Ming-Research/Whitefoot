@@ -235,6 +235,23 @@ theorem siteChecks_waits {fits : StrandId → Nat → SiteView Q → Nat → Boo
   have hp' : y.isPrefixOf f.origin = true := List.isPrefixOf_iff_prefix.mpr hpre
   simpa [hp'] using hy
 
+/-- What `firstFrameChecks` says of a self-tail transfer at a member's first
+frame: the member's view has a row that leaves it. -/
+theorem firstFrameChecks_tail {S : SitesOf Q} {c : C} {m : Machine P} (h : firstFrameChecks S c m = true)
+    {st : Strand P} (hst : st ∈ m.strands) {f : Frame P} {callers : List (Frame P)}
+    (hmode : st.mode = .run) (hp : st.pending = []) (hf : st.frames = f :: callers)
+    {s' : Store} {accs : List RowEvent} {ctl : Control P}
+    (hrow : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs ctl)
+    (htail : ctl.isTail = true) {y : StrandId} {k : MemberKey} (hmem : (y, k) ∈ m.members)
+    (hact : f.act = (y, 0)) :
+    ((S.view k.origin k.site).member k.index).leaves = true := by
+  have hx := List.all_eq_true.mp h st hst
+  have hany : (m.members.any fun (y', _) => f.act == (y', 0)) = true :=
+    List.any_eq_true.mpr ⟨(y, k), hmem, by simp [hact]⟩
+  simp only [hmode, hp, hf, hany, hrow, htail, Bool.not_true, Bool.false_or] at hx
+  have hk := List.all_eq_true.mp hx (y, k) hmem
+  simpa [hact] using hk
+
 /-! ## The places a step names -/
 
 theorem localTo_of_localB {stores : List Store} {act : ActId} {redirect : List (Place × Place)} {p : Place}

@@ -42,33 +42,18 @@ theorem introduction_kind {sc src : NameScope} {g : Modules.Generic} {r : DeclRe
     rw [path] at valid
     split at valid <;> simp_all
 
-/-- Only follow a binding selected by a token in this list. Nested
-arguments have their own name tokens in the same prefix stream. -/
-def SelectsBinding (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW)
-    (r : DeclRef) (b : DeclView) (src : NameScope) : Prop :=
-  ∃ w ∈ ws, ∃ q, Modules.WTok.name q 0 ∈ w ∧
-    groupTarget sc pt s q = some (.binding r b) ∧ scopeOf sc r b = some src
+/-- No binding declaration of the program declares generic parameters,
+as no record the grammar forms does. A binding's scope then supplies no
+parameter to the arguments it contributes, whichever written route (its
+name or one of its members' names) enters it. -/
+def BindingHeadersEmpty (p : Program) : Prop :=
+  ∀ f d, d ∈ (p.view f).decls → d.kind = .binding → d.header.generics = []
 
-/-- A binding can introduce further arguments in its application and
-in any entry, including inside the arguments of a selected function. -/
-inductive Enters : NameScope → Point → Site → List TyW → DeclView → Prop where
-  | here (sc pt s ws r b src) :
-      SelectsBinding sc pt s ws r b src → Enters sc pt s ws b
-  | args (sc pt s ws r) (b : DeclView) (src q items d) :
-      SelectsBinding sc pt s ws r b src → b.bindsTo = some (q, items) →
-      Enters src none (b.sitesAt 0 0 b.site).argument items d → Enters sc pt s ws d
-  | entry (sc pt s ws r) (b : DeclView) (src) (e : Modules.BindEntry) (d) :
-      SelectsBinding sc pt s ws r b src → e ∈ b.entries →
-      Enters src none e.site (e.qualifier ++ e.targs) d → Enters sc pt s ws d
-
-def ClosedBindings (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
-  ∀ b, Enters sc pt s ws b → b.header.generics = []
-
-theorem binding_source {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
+/-- A binding target names its own record in the same program. -/
+theorem binding_source {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
     {r : DeclRef} {b : DeclView} {src : NameScope}
-    (selected : SelectsBinding sc pt s ws r b src) :
+    (target : groupTarget sc pt s q = some (.binding r b)) (scope : scopeOf sc r b = some src) :
     src.p = sc.p ∧ src.d = b ∧ b.kind = .binding ∧ b ∈ (sc.p.view src.f).decls := by
-  obtain ⟨_, _, q, _, target, scope⟩ := selected
   have kind : b.kind = .binding := by
     have binding : ∀ k : Modules.DeclKind, (k == .binding) = true → k = .binding := by
       intro k
@@ -93,33 +78,31 @@ theorem binding_source {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
     have he : d = b := of_decide_eq_true (Bool.and_eq_true_iff.mp same).2
     exact he ▸ hd
 
-theorem closedBindings_of_headers {sc : NameScope}
-    (headers : ∀ f d, d ∈ (sc.p.view f).decls → d.kind = .binding → d.header.generics = [])
-    (pt : Point) (s : Site) (ws : List TyW) : ClosedBindings sc pt s ws := by
-  intro b path
-  induction path with
-  | here sc pt s ws r b src selected =>
-    obtain ⟨_, _, kind, mem⟩ := binding_source selected
-    exact headers src.f b mem kind
-  | args _ _ _ _ _ _ _ _ _ _ selected _ _ ih =>
-    apply ih
-    rw [(binding_source selected).1]
-    exact headers
-  | entry _ _ _ _ _ _ _ _ _ selected _ _ ih =>
-    apply ih
-    rw [(binding_source selected).1]
-    exact headers
+/-- The scope a binding target selects has an empty header. -/
+theorem BindingHeadersEmpty.target {sc : NameScope} (headers : BindingHeadersEmpty sc.p)
+    {pt : Point} {s : Site} {q : Modules.Path} {r : DeclRef} {b : DeclView} {src : NameScope}
+    (target : groupTarget sc pt s q = some (.binding r b)) (scope : scopeOf sc r b = some src) :
+    src.d.header.generics = [] := by
+  obtain ⟨_, decl, kind, mem⟩ := binding_source target scope
+  rw [decl]
+  exact headers src.f b mem kind
 
-theorem CompleteRecords.closedBindings {sc : NameScope} (source : CompleteRecords sc.p)
-    (pt : Point) (s : Site) (ws : List TyW) : ClosedBindings sc pt s ws := by
-  apply closedBindings_of_headers
+theorem CompleteRecords.bindingHeaders {p : Program} (source : CompleteRecords p) :
+    BindingHeadersEmpty p := by
   intro f b mem kind
   have shape := source f b mem
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
   simpa only [SourceRecord.genericHeader, kind, List.isEmpty_iff] using shape.1
 
-theorem SourceFormat.closedBindings {sc : NameScope} (source : SourceFormat sc.p)
-    (pt : Point) (s : Site) (ws : List TyW) : ClosedBindings sc pt s ws :=
-  CompleteRecords.closedBindings source.shape pt s ws
+/-- Every registered module whose interface record declares something
+lists that record among its own [MOD-2]. A type another module's
+interface declares is then a declaration of that module's inventory,
+which gives it a header. -/
+def InterfacesRecorded (p : Program) : Prop :=
+  ∀ n, SourceRecord.interfaceRecorded p n = true
+
+theorem SourceFormat.interfacesRecorded {p : Program} (source : SourceFormat p) :
+    InterfacesRecorded p :=
+  source.interfaces
 
 end Kernel.L3
