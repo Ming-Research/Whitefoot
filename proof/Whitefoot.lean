@@ -140,6 +140,7 @@ import Whitefoot.StateProof.ReadMap.Read
 import Whitefoot.StateProof.ReadMap.Clause
 import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.JoinStages
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
 import Whitefoot.StateProof.Bounds.Forms
@@ -149,7 +150,9 @@ import Whitefoot.StateProof.Bounds.Fold
 import Whitefoot.StateProof.Bounds.Join
 import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
+import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
