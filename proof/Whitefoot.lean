@@ -141,6 +141,7 @@ import Whitefoot.StateProof.Bounds
 import Whitefoot.StateProof.Header
 import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Iterations
+import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
