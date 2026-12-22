@@ -20,13 +20,14 @@ use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvarian
 use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
-    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Version, Written,
+    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Subscript, Version,
+    Written,
 };
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
 use crate::semantic::model::{CheckedMeasure, FunctionId, NominalId};
-use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
+use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::postcondition::PayloadRoute;
 
 use super::derivation::Derivation;
@@ -50,6 +51,8 @@ pub(crate) struct Contract {
     /// Each place the relation reads in the present state, with its text as
     /// written.
     pub(crate) reads: Vec<(Read, String)>,
+    /// Each subscript the relation's reads form.
+    pub(crate) subscripts: Vec<Subscript>,
 }
 
 /// Which clause of a contract, or which invariant of a body, a relation
@@ -699,6 +702,123 @@ fn requirement_reads(
         }
     }
     Ok(goals)
+}
+
+/// [REL-3, REL-4] the bounds of a subscript the function's own requirement
+/// reads, at the entry after its earlier requirements: the offset lies below
+/// the length of what it subscripts, a page's below the pages, and an offset
+/// that is no one value is also at least zero.
+pub(crate) fn requirement_bounds(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    record: &ObligationRecord,
+) -> Result<Result<Formed, Unsupported>, StateFailure> {
+    let OwedIn::Relation { clause, .. } = &record.owed_in else {
+        return Ok(Err(Unsupported::NoInstruction));
+    };
+    let contracts = walk.context.contracts;
+    let Some(contract) = contracts.requirement(walk.context.function.id, clause) else {
+        return Ok(Err(Unsupported::NoContract));
+    };
+    if let Err(why) = &contract.formed {
+        return Ok(Err(Unsupported::Unformed(why.clone())));
+    }
+    let Some(subscript) = contract.subscripts.iter().find(|subscript| subscript.node == record.site) else {
+        return Ok(Err(Unsupported::NoInstruction));
+    };
+    let binder = Binder::Body { at: point, results: None };
+    let mut measured = subscript.base.clone();
+    let measure = if measured.steps.last() == Some(&ReadStep::Pages) {
+        measured.steps.pop();
+        CheckedMeasure::Pages
+    } else {
+        CheckedMeasure::Length
+    };
+    measured.steps.push(ReadStep::Measure(measure));
+    let Some(length) = binder.resolve(state, &measured)? else {
+        return Ok(Err(Unsupported::NoValue(format!("{measured:?}"))));
+    };
+    let mut terms = Vec::with_capacity(subscript.offset.terms.len());
+    for (read, coefficient) in &subscript.offset.terms {
+        let Some(value) = binder.resolve(state, read)? else {
+            return Ok(Err(Unsupported::NoValue(format!("{read:?}"))));
+        };
+        terms.push((value, *coefficient));
+    }
+    let constant = subscript.offset.constant;
+    let offset = sum(&terms, constant);
+    let Some(below) = relation(&offset, Written::Less, &sum(&[(length, 1)], 0)) else {
+        return Ok(Err(Unsupported::OverI128));
+    };
+    let goal = if constant >= 0 && matches!(terms.as_slice(), [] | [(_, 1)]) {
+        below
+    } else {
+        let Some(nonnegative) = relation(&sum(&[], 0), Written::LessEqual, &offset) else {
+            return Ok(Err(Unsupported::OverI128));
+        };
+        Relation::And(vec![nonnegative, below])
+    };
+    walk.spelled
+        .entry((length, point))
+        .or_insert_with(|| format!("{}.len", subscript.base_text));
+    super::payloads::name_reads(walk, state, point, &contract.reads)?;
+    Ok(Ok(Formed {
+        kind: RecordKind::RequirementBounds,
+        goal: Goal::relation(goal),
+        guarded: None,
+        site: Some(record.site.clone()),
+        clause: Some(contract.spelling.clone()),
+        drafts: Vec::new(),
+    }))
+}
+
+/// The first of the function's requirements that reads the subscript at
+/// `site`, whose record it is, and that subscript.
+fn subscript_of<'c>(walk: &Walk<'c>, site: &NodePath) -> Option<(&'c Contract, &'c Subscript)> {
+    walk.context
+        .contracts
+        .requirements(walk.context.function.id)
+        .iter()
+        .find_map(|contract| Some((contract, contract.subscripts.iter().find(|subscript| subscript.node == *site)?)))
+}
+
+/// The subscripted place at `site` of a requirement of the function, as
+/// written.
+pub(crate) fn requirement_place(walk: &Walk<'_>, site: &NodePath) -> Option<String> {
+    let (_, subscript) = subscript_of(walk, site)?;
+    Some(format!("{}[{}]", subscript.base_text, subscript.offset_text))
+}
+
+/// The requirement written after the one that reads the subscript at `site`
+/// that states `goal`, at `point`: moved ahead of that one, it gives the
+/// bound. A requirement with a subscript of its own may need the same bound,
+/// so it is none.
+pub(crate) fn later_requirement(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    site: &NodePath,
+    goal: &Relation<ValueId>,
+) -> Result<Option<String>, StateFailure> {
+    let Some((owner, _)) = subscript_of(walk, site) else {
+        return Ok(None);
+    };
+    for contract in walk.context.contracts.requirements(walk.context.function.id) {
+        let Ok(FormedRelation::Plain(relation)) = &contract.formed else {
+            continue;
+        };
+        if contract.node.components() <= owner.node.components() || !contract.subscripts.is_empty() {
+            continue;
+        }
+        let Ok(stated) = (Binder::Body { at: point, results: None }).instance(state, relation)? else {
+            continue;
+        };
+        if stated == *goal || matches!(&stated, Relation::And(parts) if parts.contains(goal)) {
+            return Ok(Some(contract.spelling.clone()));
+        }
+    }
+    Ok(None)
 }
 
 fn relation_of(left: ValueId, written: Written, right: ValueId) -> Option<Relation<ValueId>> {
