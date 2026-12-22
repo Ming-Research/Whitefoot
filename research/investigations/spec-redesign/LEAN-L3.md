@@ -4406,8 +4406,8 @@ correspondence) and the proof of `RootArgumentsLiteral` from them.
 closed applications reach `ConstSourceInputs` only through #1318's
 generalized `ConstApplicationFacts`. #1554 was to prove
 `BoundaryConstsQuiet` after #1319 merged; it corrected the model and
-reduced the statement to two others; #1607 proved the group one and the slot cover is open (see
-the #1607 section below). #1552, which carries #1320's proof of the value
+reduced the statement to two others; #1607 proved the group one and #1672 the slot cover (see
+their sections below). #1552, which carries #1320's proof of the value
 types, may use the latter for the consts of a result type written at an
 interface.
 
@@ -4993,7 +4993,7 @@ shifted index does not matter.
 pair with a slot of each kind: a parameter's own application, an
 introduction's const, a const that a binding supplies, an item of a function
 argument, and the type of a const parameter. A call in the body moves the
-last from root 5 to root 6. The guards check the place and the origin of
+last from root 6 to root 7. The guards check the place and the origin of
 every slot and which slots ask at three vectors. In the control the
 definition's alias names another const: MOD-15 refuses it, the interface
 declaration asks at `n = 0`, the definition does not, and the cover fails.
@@ -6027,7 +6027,7 @@ the declaration lookup selects, and `lookupBoundary` in
 `TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
 function with a separate interface declaration has its definition in a
 different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
-(it waits for the slot cover, see the #1607 section), states that under MOD-15 the two headers expand to the same
+(#1658 is to prove it), states that under MOD-15 the two headers expand to the same
 const parameter types.
 
 **A shared counterexample.** `BoundaryConstTypes` fails in the current

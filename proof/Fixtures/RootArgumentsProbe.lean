@@ -1004,10 +1004,11 @@ u64>` and `idle`, each with its definition. The interface declaration is
 `fn f<interface I<T, m>, const n: u64, const q: Cell<n - least>>(x: Cell<n
 - least>, y: Keyed<I<T, m>>, z: Keyed<B>, w: Tag<fn work<n - least>>)` and
 the definition the same with `U`, `k`, `Slab` and `low`. Its body returns
-`work::<3>()`, whose root stands before the type of `q`, so that type is
-root 5 of the interface declaration and root 6 of the definition. No rule
-of chapters 5 and 6 as modelled asks a const parameter's type to be an
-integer type where it is declared, and nothing instantiates `f`. -/
+`work::<3>()`, whose root stands before the types of `n` and `q`, so the
+type of `q` is root 6 of the interface declaration and root 7 of the
+definition. No rule of chapters 5 and 6 as modelled asks a const
+parameter's type to be an integer type where it is declared, and nothing
+instantiates `f`. -/
 
 namespace EveryKind
 
@@ -1069,10 +1070,6 @@ position in the head's parameters, and the declaration that wrote it. -/
 private def places (sc : NameScope) : List (Nat × Nat × Nat × String) :=
   (sc.d.constSlots sc).map fun s => (s.root, s.head, s.position, s.source.d.name)
 
-#eval places (pair (program "base")).1
-#eval places (pair (program "base")).2
-#eval (declaration.constRoots.length, implementation.constRoots.length)
-
 /-- `InterfaceSlotsCovered` at one vector: where a slot of the interface
 declaration asks a question, one of the definition's does. -/
 private def covered (p : Program) (ρ : List CArg) : Bool :=
@@ -1084,8 +1081,8 @@ private def covered (p : Program) (ρ : List CArg) : Bool :=
 -- A parameter's own application, an introduction's const, the const a
 -- binding supplies, a function argument's item and a const parameter's type.
 #guard let (sb, sc) := pair (program "base")
-  places sb == [(0, 0, 0, "f"), (1, 0, 1, "f"), (2, 0, 1, "B"), (3, 1, 0, "f"), (5, 0, 0, "f")] &&
-    places sc == [(0, 0, 0, "f"), (1, 0, 1, "f"), (2, 0, 1, "B"), (3, 1, 0, "f"), (5, 0, 0, "f"), (6, 0, 0, "f")]
+  places sb == [(0, 0, 0, "f"), (1, 0, 1, "f"), (2, 0, 1, "B"), (3, 1, 0, "f"), (6, 0, 0, "f")] &&
+    places sc == [(0, 0, 0, "f"), (1, 0, 1, "f"), (2, 0, 1, "B"), (3, 1, 0, "f"), (5, 0, 0, "f"), (7, 0, 0, "f")]
 -- At `n = 0` the slots of `n - least` ask, and the definition's of `n - low`.
 #guard let (sb, sc) := pair (program "base")
   asks sb [.lit 0, .lit 0, .lit 0] == [true, false, false, true, true] &&
