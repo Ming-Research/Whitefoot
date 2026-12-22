@@ -1815,6 +1815,77 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
+/// A call whose result a later range borrow reads through its Box finishes,
+/// and its result is stored, before anything after it runs. The two `make`
+/// calls are permitted to overlap, and handing the first out would store its
+/// result at its definition, before the join that produces it.
+///
+/// The case above passes also without the rule that ends a group at a member
+/// bound to storage (`Groups::select`), so this one holds that rule. The two
+/// readers are themselves handed out, so the program still has a group.
+#[test]
+fn a_call_borrowed_through_its_box_finishes_before_the_next_call_starts() {
+    const SOURCE: &str = r#"fn make(count: u64) -> result: Box<Array<u64>> pure contract {
+  requires count <= 1000_u64;
+  ensures result.inner.len == count;
+} {
+  let made = box_array_filled::<u64>(count: count, value: 0_u64);
+  return move made;
+}
+
+fn first(part: &[u64]) -> result: u64 reads(part) contract {
+  requires part^.len > 0_u64;
+} {
+  return part^[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let data = make(count: 1000_u64);
+  let other = make(count: 16_u64);
+  let seen = first(part: &data.inner[0_u64..1000_u64]);
+  let more = first(part: &other.inner[0_u64..16_u64]);
+  let sum = seen +wrap more;
+  if sum == 0_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
+"#;
+    // The borrow after both calls, and the borrow between them.
+    let between = SOURCE
+        .replace(
+            "  let other = make(",
+            "  let all = &data.inner[0_u64..1000_u64];\n  let other = make(",
+        )
+        .replace("&data.inner[0_u64..1000_u64])", "all)");
+    for source in [SOURCE, &between] {
+        let module = emit_with_overlap(source.as_bytes());
+        let main = function_body(&module, "@wf_main");
+        // Each `make` is one ordinary call, and the next instruction stores
+        // the Box it gives.
+        let calls: Vec<_> = main
+            .lines()
+            .skip_while(|line| !line.contains(" = call ptr @wf_make("))
+            .collect();
+        assert_eq!(main.matches("call ptr @wf_make(").count(), 2, "{main}");
+        for (index, line) in calls.iter().enumerate() {
+            let Some((value, _)) = line.split_once(" = call ptr @wf_make(") else {
+                continue;
+            };
+            let store = format!("store ptr {}, ptr ", value.trim());
+            assert!(calls[index + 1].trim_start().starts_with(&store), "{main}");
+        }
+        assert_eq!(
+            main.matches("call void @wf__par_publish(ptr ").count(),
+            1,
+            "the pair of readers is still handed out:\n{main}"
+        );
+        let publish = main.find("@wf__par_publish(").expect("counted above");
+        let made = main.rfind("@wf_make(").expect("counted above");
+        assert!(made < publish, "{main}");
+    }
+}
+
 /// The shipped default is a pool: a `--par` binary run with `WF_WORKERS`
 /// absent grants lanes, and only an explicit opt-out refuses them.
 ///
