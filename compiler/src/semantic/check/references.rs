@@ -40,6 +40,7 @@ use super::super::model::{
     CheckedRangeRoot, CheckedRangeSource, CheckedStatePath, CheckedTargetDomainObligation,
     CheckedType, WindowShape,
 };
+use super::super::places::sets::{Listing, counted::add as listed};
 use super::super::places::{
     CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, PlaceRoot, PlaceStep,
     ResolvedPlace, UnprovedSeparations, places_overlap,
@@ -3006,6 +3007,9 @@ impl<'unit> TypeContext<'unit> {
         written: &ResolvedPlace,
         holder_only: bool,
     ) {
+        for reference in bindings.values().flat_map(|local| &local.reference) {
+            listed(Listing::Judgment, reference.paths.len());
+        }
         let superseded = bindings
             .values()
             .flat_map(|local| local.reference.iter())
@@ -3131,6 +3135,7 @@ impl<'unit> TypeContext<'unit> {
                     .anchors
                     .iter()
                     .any(|anchor| written.may_be_prefix_of(&oracle, anchor, include_equal));
+                listed(Listing::Judgment, reference.paths.len());
                 for path in &reference.paths {
                     if invalidated {
                         break;

@@ -452,8 +452,8 @@ impl Judge for Walked<'_, '_, '_, '_> {
         self.pairing.state.places()
     }
 
-    fn shares(&self, root: IrRootId) -> bool {
-        !self.pairing.own.contains(&root)
+    fn shares(&self, left: IrRootId, right: IrRootId) -> bool {
+        left == right && !self.pairing.own.contains(&left)
     }
 
     fn position(&mut self, left: Step, right: Step) -> Result<Position, StateFailure> {

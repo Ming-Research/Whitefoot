@@ -24,11 +24,15 @@
 //! once captured [REF-1, OWN-7], while the proof that separates two such
 //! values is available only along the control-flow edges it dominates.
 
+pub(crate) mod compare;
 mod offsets;
+pub(crate) mod sets;
 
 pub(crate) use offsets::{
     CapturedPlaceId, CapturedPlaceTable, FormalOffsetId, tracked_offset_place,
 };
+
+pub(crate) use sets::{Listing, PlaceSets, Places};
 
 use std::collections::HashMap;
 

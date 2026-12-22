@@ -356,8 +356,8 @@ pub(crate) fn may_overlap(graph: &mut PlaceGraph<IrRootId, Step>, left: PlaceId,
             self.0
         }
 
-        fn shares(&self, _: IrRootId) -> bool {
-            true
+        fn shares(&self, left: IrRootId, right: IrRootId) -> bool {
+            left == right
         }
 
         fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {

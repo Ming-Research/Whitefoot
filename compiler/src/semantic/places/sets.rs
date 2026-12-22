@@ -1,0 +1,594 @@
+//! The sets of places references name, held once in one graph.
+//!
+//! [`Places`] is what a reference, an access or a written target names: every
+//! place some path to here may have formed [REF-1]. The paths double at each
+//! join of a descent, and the graph ([`PlaceGraph`]) holds what they share
+//! once, so a judgment of a set walks the graph ([`Places::ends`]) and lists
+//! no path. The few readers that need the paths themselves name why
+//! ([`Listing`]), and the tests count what each lists.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use super::compare::{Comparison, KeptRoot, KeptStep, Meeting};
+use super::{PlaceRoot, PlaceStep, ResolvedPlace};
+use crate::semantic::model::BindingId;
+use crate::semantic::place_graph::{Chain, Fold, Pairing, PlaceGraph, PlaceId, Side};
+
+/// Why a reader lists the paths of a set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Listing {
+    /// A loop header describes each location of a rebound holder on its own
+    /// [REF-1].
+    LoopHeader,
+    /// A rejection names the places it is about.
+    Rejection,
+    /// The active flow takes one separation question for each pair of paths.
+    Questions,
+    /// A reader outside the structural checker takes lists.
+    HandOver,
+    /// The structural checker's own judgment, where the graph does not decide.
+    Judgment,
+}
+
+#[derive(Default)]
+struct Kept {
+    graph: PlaceGraph<KeptRoot, KeptStep>,
+    /// The distinct alias sets of atomic roots [SHARE-2]; the first is empty.
+    aliases: Vec<Vec<BindingId>>,
+}
+
+impl Kept {
+    fn aliases(&mut self, set: &[BindingId]) -> u32 {
+        if self.aliases.is_empty() {
+            self.aliases.push(Vec::new());
+        }
+        let at = self
+            .aliases
+            .iter()
+            .position(|one| one == set)
+            .unwrap_or_else(|| {
+                self.aliases.push(set.to_vec());
+                self.aliases.len() - 1
+            });
+        u32::try_from(at).unwrap_or(u32::MAX)
+    }
+
+    fn place(&self, root: KeptRoot, path: &[KeptStep]) -> KeptPath {
+        KeptPath {
+            place: ResolvedPlace {
+                root: root.root,
+                path: path.iter().map(|kept| kept.step).collect(),
+                atomic_aliases: self
+                    .aliases
+                    .get(root.aliases as usize)
+                    .cloned()
+                    .unwrap_or_default(),
+            },
+            formed: path.iter().take_while(|kept| !kept.supplied).count(),
+        }
+    }
+
+    fn chain(&self, chain: &Chain) -> Option<KeptPath> {
+        let root = self.graph.roots(*chain.nodes.first()?).first().copied()?;
+        let steps = chain.nodes[1..]
+            .iter()
+            .filter_map(|node| self.graph.last(*node).map(|(_, step)| step))
+            .collect::<Vec<_>>();
+        Some(self.place(root, &steps))
+    }
+}
+
+/// One path of a set, with how many leading steps the place itself has; the
+/// rest a callee's row supplied [EFF-5].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct KeptPath {
+    pub(crate) place: ResolvedPlace,
+    pub(crate) formed: usize,
+}
+
+/// A path of a set with its place in the order of the set's paths.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct OrderedPath {
+    pub(crate) path: KeptPath,
+    pub(crate) order: Vec<u32>,
+}
+
+/// The one graph of a check. Parallel analyses may read it while the checker
+/// of another function adds to it, so each operation holds a short lock.
+#[derive(Default)]
+pub(crate) struct PlaceSets {
+    kept: Mutex<Kept>,
+}
+
+impl std::fmt::Debug for PlaceSets {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PlaceSets")
+    }
+}
+
+impl PlaceSets {
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().expect("place graph lock")
+    }
+
+    /// The set of one place.
+    pub(crate) fn one(self: &Arc<Self>, place: &ResolvedPlace) -> Places {
+        let id = {
+            let mut kept = self.kept();
+            let root = KeptRoot {
+                root: place.root,
+                aliases: kept.aliases(&place.atomic_aliases),
+            };
+            let steps = place
+                .path
+                .iter()
+                .map(|step| KeptStep {
+                    step: *step,
+                    supplied: false,
+                })
+                .collect::<Vec<_>>();
+            kept.graph.path(root, &steps)
+        };
+        Places(Some((Arc::clone(self), id)))
+    }
+
+    /// The set of the listed places.
+    pub(crate) fn all(self: &Arc<Self>, places: &[ResolvedPlace]) -> Places {
+        Places::join(places.iter().map(|place| self.one(place)))
+    }
+
+    /// One node, by what it is made of: its root with the root's aliases, its
+    /// step with its parent, or its arms in order. It states what the node
+    /// stands for with other nodes named by their number.
+    pub(crate) fn node_text(&self, id: PlaceId) -> Option<String> {
+        let kept = self.kept();
+        if !kept.graph.holds(id) {
+            return None;
+        }
+        if let Some((parent, step)) = kept.graph.last(id) {
+            return Some(format!("step {parent:?} {step:?}"));
+        }
+        let arms = kept.graph.arms(id);
+        if arms == [id] {
+            let root = kept.graph.roots(id).first().copied()?;
+            let aliases = kept.aliases.get(root.aliases as usize);
+            return Some(format!("root {:?} {aliases:?}", root.root));
+        }
+        Some(format!("join {arms:?}"))
+    }
+}
+
+/// A set of places; the default is the empty set.
+#[derive(Clone, Default)]
+pub(crate) struct Places(Option<(Arc<PlaceSets>, PlaceId)>);
+
+impl std::fmt::Debug for Places {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_tuple("Places").field(&self.id()).finish()
+    }
+}
+
+/// Two sets are equal where they are one node. Two nodes may stand for the
+/// same paths where they were joined and extended in another order, so a
+/// judgment that needs the paths compared asks [`Places::ends`].
+impl PartialEq for Places {
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
+}
+
+impl Eq for Places {}
+
+impl std::hash::Hash for Places {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.id().hash(state);
+    }
+}
+
+impl Places {
+    fn id(&self) -> Option<PlaceId> {
+        self.0.as_ref().map(|(_, id)| *id)
+    }
+
+    /// The set some change of the graph makes of this one.
+    fn made(&self, make: impl FnOnce(&mut Kept, PlaceId) -> PlaceId) -> Self {
+        let Some((sets, id)) = &self.0 else {
+            return Self::default();
+        };
+        let id = make(&mut sets.kept(), *id);
+        Self(Some((Arc::clone(sets), id)))
+    }
+
+    /// What the graph says of this set; `empty` of none.
+    fn read<T>(&self, empty: T, read: impl FnOnce(&Kept, PlaceId) -> T) -> T {
+        match &self.0 {
+            Some((sets, id)) => read(&sets.kept(), *id),
+            None => empty,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// The union, in first-seen order [REF-1].
+    pub(crate) fn join(sets: impl IntoIterator<Item = Self>) -> Self {
+        let mut graph = None;
+        let mut arms = Vec::new();
+        for (of, id) in sets.into_iter().filter_map(|places| places.0) {
+            arms.push(id);
+            graph.get_or_insert(of);
+        }
+        let Some(graph) = graph else {
+            return Self::default();
+        };
+        let joined = graph.kept().graph.join(arms);
+        Self(joined.map(|id| (graph, id)))
+    }
+
+    pub(crate) fn or(&self, other: &Self) -> Self {
+        Self::join([self.clone(), other.clone()])
+    }
+
+    /// The places `steps` below these.
+    pub(crate) fn below(&self, steps: impl IntoIterator<Item = PlaceStep>) -> Self {
+        self.extended(steps, false)
+    }
+
+    /// The places a callee's row names below these [EFF-5].
+    pub(crate) fn supplied(&self, steps: impl IntoIterator<Item = PlaceStep>) -> Self {
+        self.extended(steps, true)
+    }
+
+    fn extended(&self, steps: impl IntoIterator<Item = PlaceStep>, supplied: bool) -> Self {
+        self.made(|kept, id| {
+            steps
+                .into_iter()
+                .fold(id, |at, step| kept.graph.step(at, KeptStep { step, supplied }))
+        })
+    }
+
+    /// The same places with each step replaced.
+    pub(crate) fn map(&self, step: impl Fn(PlaceStep) -> PlaceStep) -> Self {
+        self.made(|kept, id| {
+            kept.graph.map(id, &|root| root, &|kept: KeptStep| KeptStep {
+                step: step(kept.step),
+                ..kept
+            })
+        })
+    }
+
+    /// The same places below roots that share storage with `aliases`
+    /// [SHARE-2].
+    pub(crate) fn with_aliases(&self, aliases: &[BindingId]) -> Self {
+        self.made(|kept, id| {
+            let aliases = kept.aliases(aliases);
+            kept.graph
+                .map(id, &|root| KeptRoot { aliases, ..root }, &|step| step)
+        })
+    }
+
+    /// Each place up to its first step `ends` holds of.
+    pub(crate) fn above(&self, ends: impl Fn(PlaceStep) -> bool) -> Self {
+        self.made(|kept, id| kept.graph.above(id, &|kept| ends(kept.step)))
+    }
+
+    /// The one place of a set of one.
+    pub(crate) fn single(&self) -> Option<ResolvedPlace> {
+        self.read(None, |kept, id| {
+            if !kept.graph.single(id) {
+                return None;
+            }
+            let (root, path) = kept.graph.paths(id).pop()?;
+            Some(kept.place(root, &path).place)
+        })
+    }
+
+    /// The distinct roots, each with its alias set.
+    pub(crate) fn roots(&self) -> Vec<PlaceRoot> {
+        self.read(Vec::new(), |kept, id| {
+            let mut seen = HashSet::new();
+            kept.graph
+                .roots(id)
+                .into_iter()
+                .map(|root| root.root)
+                .filter(|root| seen.insert(*root))
+                .collect()
+        })
+    }
+
+    /// The distinct steps of the paths.
+    pub(crate) fn steps(&self) -> Vec<PlaceStep> {
+        self.read(Vec::new(), |kept, id| {
+            let mut seen = HashSet::new();
+            kept.graph
+                .steps_along(id)
+                .into_iter()
+                .map(|kept| kept.step)
+                .filter(|step| seen.insert(*step))
+                .collect()
+        })
+    }
+
+    /// Places of the set that together pass each step from one node of the
+    /// graph to the next, the first in the set's order for each, so at most
+    /// one for each. A judgment that reads a place step by step, by the types
+    /// above each step, gives on these all it gives on the set, and fails
+    /// first on the place it fails first on there.
+    pub(crate) fn covering(&self) -> Vec<ResolvedPlace> {
+        self.read(Vec::new(), |kept, id| {
+            kept.graph
+                .covering(id)
+                .into_iter()
+                .map(|(root, path)| kept.place(root, &path).place)
+                .collect()
+        })
+    }
+
+    /// Every place, in the set's order, each once.
+    pub(crate) fn list(&self, why: Listing) -> Vec<ResolvedPlace> {
+        let places = self.read(Vec::new(), |kept, id| {
+            let mut seen = HashSet::new();
+            kept.graph
+                .paths(id)
+                .into_iter()
+                .map(|(root, path)| kept.place(root, &path).place)
+                .filter(|place| seen.insert(place.clone()))
+                .collect()
+        });
+        counted::add(why, places.len());
+        places
+    }
+
+    /// The set as a graph another graph can be built from, from the roots
+    /// down: `root` gives what a root becomes, `step` what a step below
+    /// becomes, and `join` what the arms of a join become together.
+    pub(crate) fn rebuilt<T: Clone>(
+        &self,
+        root: &mut dyn FnMut(PlaceRoot) -> T,
+        step: &mut dyn FnMut(T, PlaceStep) -> T,
+        join: &mut dyn FnMut(Vec<T>) -> T,
+    ) -> Option<T> {
+        fn build<T: Clone>(
+            graph: &PlaceGraph<KeptRoot, KeptStep>,
+            node: PlaceId,
+            root: &mut dyn FnMut(PlaceRoot) -> T,
+            step: &mut dyn FnMut(T, PlaceStep) -> T,
+            join: &mut dyn FnMut(Vec<T>) -> T,
+            built: &mut HashMap<PlaceId, T>,
+        ) -> Option<T> {
+            if let Some(done) = built.get(&node) {
+                return Some(done.clone());
+            }
+            let done = if let Some((parent, below)) = graph.last(node) {
+                let above = build(graph, parent, root, step, join, built)?;
+                step(above, below.step)
+            } else {
+                let arms = graph.arms(node);
+                if arms == [node] {
+                    root(graph.roots(node).first()?.root)
+                } else {
+                    let mut parts = Vec::with_capacity(arms.len());
+                    for arm in arms {
+                        parts.push(build(graph, arm, root, step, join, built)?);
+                    }
+                    join(parts)
+                }
+            };
+            built.insert(node, done.clone());
+            Some(done)
+        }
+        self.read(None, |kept, id| {
+            build(&kept.graph, id, root, step, join, &mut HashMap::new())
+        })
+    }
+
+    /// How the pairs of one place of this set and one of `other` that no step
+    /// separates stand, each way once.
+    pub(crate) fn ends(&self, other: &Self, comparison: &Comparison<'_>) -> Vec<Meeting> {
+        self.paired(other, comparison, Vec::new(), |kept, comparison, left, right| {
+            let mut pairing = Pairing::new(&kept.graph, comparison, left, right);
+            let ends = pairing.ends();
+            #[cfg(test)]
+            counted::pairs(pairing.met());
+            ends
+        })
+    }
+
+    pub(crate) fn any(
+        &self,
+        other: &Self,
+        comparison: &Comparison<'_>,
+        asked: impl Fn(Meeting) -> bool,
+    ) -> bool {
+        self.ends(other, comparison).into_iter().any(asked)
+    }
+
+    /// Whether some place of this set may overlap one of `other` [OWN-7].
+    pub(crate) fn overlaps(&self, other: &Self, comparison: &Comparison<'_>) -> bool {
+        self.any(other, comparison, |_| true)
+    }
+
+    /// The first place of `outer`'s set, in its order, that stands with some
+    /// place of the other set as `asked`.
+    pub(crate) fn first(
+        &self,
+        other: &Self,
+        comparison: &Comparison<'_>,
+        outer: Side,
+        asked: impl Fn(Meeting) -> bool,
+    ) -> Option<Vec<u32>> {
+        self.paired(other, comparison, None, |kept, comparison, left, right| {
+            let mut found = None;
+            let _ = Pairing::new(&kept.graph, comparison, left, right).chains(
+                outer,
+                None,
+                &asked,
+                &mut |chain| {
+                    found = Some(chain.order);
+                    ControlFlow::Break(())
+                },
+            );
+            found
+        })
+    }
+
+    /// The pairs of places, this set's first in each, that stand as `asked`:
+    /// in the order of `outer`'s set, and for one place of it in the order of
+    /// the other; only the first pair with `one`. No other pair is listed.
+    pub(crate) fn pairs(
+        &self,
+        other: &Self,
+        comparison: &Comparison<'_>,
+        outer: Side,
+        asked: impl Fn(Meeting) -> bool,
+        one: bool,
+        why: Listing,
+    ) -> Vec<(OrderedPath, OrderedPath)> {
+        let pairs = self.paired(other, comparison, Vec::new(), |kept, comparison, left, right| {
+            list_pairs(kept, comparison, (left, right), outer, &asked, one)
+        });
+        counted::add(why, pairs.len());
+        pairs
+    }
+
+    fn paired<T>(
+        &self,
+        other: &Self,
+        comparison: &Comparison<'_>,
+        empty: T,
+        walk: impl FnOnce(&Kept, &Comparison<'_>, PlaceId, PlaceId) -> T,
+    ) -> T {
+        let (Some((sets, left)), Some((_, right))) = (&self.0, &other.0) else {
+            return empty;
+        };
+        let kept = sets.kept();
+        let comparison = Comparison {
+            aliases: &kept.aliases,
+            ..*comparison
+        };
+        walk(&kept, &comparison, *left, *right)
+    }
+}
+
+fn list_pairs<F: Fold<Root = KeptRoot, Step = KeptStep>>(
+    kept: &Kept,
+    fold: &F,
+    (left, right): (PlaceId, PlaceId),
+    outer: Side,
+    asked: &dyn Fn(F::State) -> bool,
+    one: bool,
+) -> Vec<(OrderedPath, OrderedPath)> {
+    let inner = match outer {
+        Side::Left => Side::Right,
+        Side::Right => Side::Left,
+    };
+    let mut pairing = Pairing::new(&kept.graph, fold, left, right);
+    let mut outers: Vec<Chain> = Vec::new();
+    let _ = pairing.chains(outer, None, asked, &mut |chain| {
+        outers.push(chain);
+        if one {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    let mut pairs = Vec::new();
+    let mut seen_outer = HashSet::new();
+    for chain in outers {
+        let Some(outer_path) = kept.chain(&chain) else {
+            continue;
+        };
+        if !seen_outer.insert(outer_path.place.clone()) {
+            continue;
+        }
+        let mut seen = HashSet::new();
+        let _ = pairing.chains(inner, Some(&chain), asked, &mut |found| {
+            if let Some(path) = kept.chain(&found)
+                && seen.insert(path.place.clone())
+            {
+                let outer_path = OrderedPath {
+                    path: outer_path.clone(),
+                    order: chain.order.clone(),
+                };
+                let path = OrderedPath {
+                    path,
+                    order: found.order,
+                };
+                pairs.push(match outer {
+                    Side::Left => (outer_path, path),
+                    Side::Right => (path, outer_path),
+                });
+            }
+            if one && !pairs.is_empty() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+    }
+    pairs
+}
+
+/// How many paths this thread listed for each reason, and how many pairs of
+/// nodes its comparisons met, which tests hold to the size of the graph.
+pub(crate) mod counted {
+    use super::Listing;
+
+    #[cfg(not(test))]
+    pub(crate) const fn add(_why: Listing, _paths: usize) {}
+
+    #[cfg(test)]
+    pub(super) use work::pairs;
+    #[cfg(test)]
+    pub(crate) use work::{Work, add, take};
+
+    #[cfg(test)]
+    mod work {
+        use super::Listing;
+        use std::cell::Cell;
+
+        #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+        pub(crate) struct Work {
+            pub(crate) pairs: usize,
+            pub(crate) judged: usize,
+            pub(crate) questions: usize,
+            pub(crate) handed_over: usize,
+            pub(crate) other: usize,
+        }
+
+        thread_local! {
+            static WORK: Cell<Work> = const {
+                Cell::new(Work { pairs: 0, judged: 0, questions: 0, handed_over: 0, other: 0 })
+            };
+        }
+
+        fn change(change: impl FnOnce(&mut Work)) {
+            WORK.with(|work| {
+                let mut now = work.get();
+                change(&mut now);
+                work.set(now);
+            });
+        }
+
+        pub(crate) fn add(why: Listing, paths: usize) {
+            change(|work| match why {
+                Listing::Judgment => work.judged += paths,
+                Listing::Questions => work.questions += paths,
+                Listing::HandOver => work.handed_over += paths,
+                Listing::LoopHeader | Listing::Rejection => work.other += paths,
+            });
+        }
+
+        pub(crate) fn pairs(pairs: usize) {
+            change(|work| work.pairs += pairs);
+        }
+
+        /// The work since it was last taken.
+        pub(crate) fn take() -> Work {
+            WORK.with(Cell::take)
+        }
+    }
+}
