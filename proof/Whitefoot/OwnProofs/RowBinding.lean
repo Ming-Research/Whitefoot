@@ -972,7 +972,7 @@ theorem binding_declared {d : RowRun C P Ty} {e : Ev Ty} {name : String} (ev : e
 
 theorem binding_untyped {e : Ev Ty} {s : Store} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : d.R.rootTy d.st.frames s (.binding d.f.act name) = none := by
-  obtain ⟨t, decl⟩ := binding_declared (d := d) ev member
+  obtain ⟨t, decl⟩ := binding_declared (d := d.toRowRun) ev member
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
   simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, decl]
 
