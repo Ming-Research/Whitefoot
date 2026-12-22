@@ -93,4 +93,50 @@ private def tailRoots (localSet : Bool) :=
 #guard tailRoots false
 #guard !tailRoots true
 
+/-! ## The key sets of a reference argument at a call [EFF-5, PRE-1]
+
+The caller owns a map whose entries hold key sets and two further sets. It
+selects entries by `set` and passes them to function 1. Each pair of guards
+changes only `set`, which no comparison but `argSetsApart` reads. -/
+
+private def argSets (set : RPlace Ty) (call : Ev Ty) (params : List (String × Ty × BindMode))
+    (row : List RowEntry) : Bool :=
+  refArgsApart table (fun _ _ _ => false)
+    [{ params := [("map", Ty.prelude "ConcurrentHashMap" [keySetTy], .own), ("keys", keySetTy, .own),
+                  ("other", keySetTy, .own)]
+       locals := [("picked", Ty.prelude "Entries" [keySetTy], .ref)]
+       nodes := [{ evs := [.formEntries "picked" (wholeOf "map") set 0, call] }] },
+     { params, row }]
+
+private def picked : RPlace Ty := via "picked"
+private def es : String × Ty × BindMode := ("es", Ty.prelude "Entries" [keySetTy], .ref)
+
+-- The call writes `keys` through its second reference argument, or reads it.
+private def besideSet (cat : RowCat) (set : RPlace Ty) :=
+  argSets set (.call 1 [.ref picked, .ref keys] (if cat == .writes then [keys] else []) none false)
+    [es, ("ks", keySetTy, .ref)] [⟨.reads, ⟨"es", []⟩⟩, ⟨cat, ⟨"ks", []⟩⟩]
+#guard !besideSet .writes keys
+#guard besideSet .writes other
+#guard besideSet .reads keys
+
+-- The call writes the selected entries through its one argument, and an
+-- entry of the map may hold the selecting set.
+private def ownWrite (set : RPlace Ty) :=
+  argSets set (.call 1 [.ref picked] [picked] none false) [es] [⟨.writes, ⟨"es", []⟩⟩]
+#guard !ownWrite ⟨.binding "map", [.key 0, .payload 1 0]⟩
+#guard ownWrite keys
+
+-- The call consumes `keys` as an owned argument.
+private def besideMove (set : RPlace Ty) :=
+  argSets set (.call 1 [.ref picked, .own (.use keys .move)] [] none false)
+    [es, ("ks", keySetTy, .own)] [⟨.reads, ⟨"es", []⟩⟩]
+#guard !besideMove keys
+#guard besideMove other
+
+-- An atomic update consumes its target `keys` as its first argument [OP-12].
+private def besideUpdate (set : RPlace Ty) :=
+  argSets set (.update keys 1 [.ref picked] []) [("ks", keySetTy, .own), es] [⟨.reads, ⟨"es", []⟩⟩]
+#guard !besideUpdate keys
+#guard besideUpdate other
+
 end MapReferences
