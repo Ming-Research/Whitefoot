@@ -83,7 +83,9 @@ def Term.lin (σ : RelSetting) : Term → Option Lin
 
 /-- A comparison written over the integers as bounds `e <= 0` [DER-1]: `a < b`
 as `a - b + 1 <= 0`, `a <= b` as `a - b <= 0`, `a > b` and `a >= b` the
-other way, and `a == b` as both; a disequality is no bound. -/
+other way, and `a == b` as both; a disequality is no bound. A conjunction
+states each comparison its members state [REL-1]; a comparison under another
+truth row is not stated. -/
 def Rel.asBounds (σ : RelSetting) : Rel → List Lin
   | .cmp op a b =>
     match Term.lin σ a, Term.lin σ b with
@@ -97,6 +99,7 @@ def Rel.asBounds (σ : RelSetting) : Rel → List Lin
       | .eq => [d, Lin.scale (-1) d]
       | .ne => []
     | _, _ => []
+  | .truth2 .band a b => a.asBounds σ ++ b.asBounds σ
   | _ => []
 
 /-- The values and the facts connected to a set of values: a value is

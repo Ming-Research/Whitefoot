@@ -6934,4 +6934,50 @@ def joined : CxI := join cxI "J" fork inputs
 
 end UnclaimedBound
 
+/-! ## STATE-4: a comparison that a conjunction at the fork states
+
+A fact that is a conjunction states each comparison of its members, so each
+gives a state form. The fork holds `x <= y` and `y <= 9` in one fact, and one
+input sets `x` no higher and `y` no lower: the join carries `x <= y` and
+records it of the joined values. In a disjunction neither comparison is
+stated: the same fork with `bor` covers an arrival with `x` above `y`, and its
+join gives no form over both joined values. -/
+
+namespace ConjoinedFact
+
+open UntakenValue (cxI CxI)
+open ConditionalFact (sigC both)
+
+def fork (op : TruthRow) : CxI :=
+  ((((stateAtEntry cxI sigC).applyAll [.read "vx" "x" [], .read "vy" "y" []]).addFact
+    "xLow" [] (.rel (.cmp .ge (n "vx") (lit 2))) .branch).addFact
+    "yHigh" [] (.rel (.cmp .le (n "vy") (lit 9))) .branch).addFact
+    "ordered" [] (.rel (.truth2 op (.cmp .le (n "vx") (n "vy")) (.cmp .le (n "vy") (lit 9)))) .branch
+def moved (op : TruthRow) : CxI :=
+  (((fork op).applyAll [.own "a" u64, .write "x" [] (.value "a") "x1", .own "b" u64,
+    .write "y" [] (.value "b") "y1"]).addFact
+    "aLow" [] (.rel (.cmp .le (n "a") (lit 2))) .branch).addFact
+    "bHigh" [] (.rel (.cmp .ge (n "b") (lit 9))) .branch
+def joined (op : TruthRow) : CxI := join cxI "J" (fork op) [moved op, fork op]
+
+/-- An arrival that took the second input. -/
+def a (x y : Int) : ArrivalAt cxI :=
+  { ConditionalFact.a with store := storeOf [("x", o x), ("y", o y)], entry := storeOf [("x", o x), ("y", o y)] }
+def v (x y : Int) : SValuation :=
+  { ConditionalFact.v with base := fun z => [("entry x", u x), ("entry y", u y)].lookup z }
+def probs (st : CxI) (x y : Int) : List String := (checkCovers cxI st (a x y) (v x y) (fun _ => "")).problems
+
+#guard [TruthRow.band, .bor].all fun op =>
+  joinFormed "J" (fork op) [moved op, fork op] && (fork op).WellFormed && (moved op).WellFormed
+#guard (probs (fork .band) 3 5).isEmpty && !(probs (fork .band) 5 3).isEmpty
+#guard (joined .band).carried.any fun c => both c.rel.names
+#guard (joined .band).facts.any fun f => f.source == .join && both f.stated.names
+#guard (probs (joined .band) 3 5).isEmpty
+#guard (probs (fork .bor) 5 3).isEmpty
+#guard !((joined .bor).facts.any fun f => f.source == .join && both f.stated.names)
+#guard !((joined .bor).carried.any fun c => both c.rel.names)
+#guard (probs (joined .bor) 5 3).isEmpty
+
+end ConjoinedFact
+
 end StateCounter
