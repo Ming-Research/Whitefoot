@@ -618,7 +618,7 @@ theorem slotTail_divide {base : Path} {D D' R R' : List ObservedPart} {s s' : Op
       exact h3
 
 /-- An observation begins at or below the place it starts from. -/
-theorem observe_head : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned),
+theorem observe_first : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned),
     ∃ p rest, observePath σ idx o base ty w false = p :: rest ∧ base <+: p.path := by
   have words : ∀ (base : Path) (D U : List ObservedPart) (m : ObservedPart), (∀ p ∈ D, base <+: p.path) →
       base <+: m.path → ∃ p rest, D ++ m :: U = p :: rest ∧ base <+: p.path := by
@@ -797,7 +797,7 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
         have apart : ∀ (w : Option Owned) (S S' : List ObservedPart),
             absentPart base :: S ≠ observePath σ idx o (base ++ [k]) el w false ++ S' := by
           intro w S S' h
-          obtain ⟨p, rest, he, hp⟩ := observe_head idx o (base ++ [k]) el w
+          obtain ⟨p, rest, he, hp⟩ := observe_first idx o (base ++ [k]) el w
           rw [he] at h
           rw [← (List.cons.inj h).1] at hp
           exact not_below base k [] hp
