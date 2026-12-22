@@ -87,10 +87,7 @@ theorem prefixed_ne_entry {site y : String} (hm : State.madeByTransfer (site ++ 
 
 theorem unused_prefixed (t : State σ) {site base : String} (h : Prefixed site base) (extra : List String) :
     Prefixed site (t.unused base extra) := by
-  obtain ⟨s, hs⟩ := go_prefix (extra ++ t.nodes.map (·.name) ++ t.aliases.map (·.1) ++
-    t.roots.map (·.1) ++ t.facts.map (·.id)) ((extra ++ t.nodes.map (·.name) ++ t.aliases.map (·.1) ++
-    t.roots.map (·.1) ++ t.facts.map (·.id)).length + 1) base
-  have h1 : (t.unused base extra).toList = base.toList ++ s := hs
+  obtain ⟨s, h1⟩ := unused_begins t base extra
   unfold Prefixed at h ⊢
   rw [h1]
   exact h.trans (List.prefix_append _ _)
@@ -413,11 +410,6 @@ theorem reads_wf (ht : TransfersExtend) (hl : StateLaws σ) {st : State σ} {inf
   obtain ⟨F, he, hF⟩ := h
   rw [he] at hc
   exact wf_fewer hc hF
-
-theorem readsOlder_suffix : ∀ (new : List (SNode σ)) {ns : List (SNode σ)}, readsOlder (new ++ ns) = true →
-    readsOlder ns = true
-  | [], _, h => h
-  | _ :: new, _, h => readsOlder_suffix new (readsOlder_cons h).2
 
 /-- The state after the writes is well formed, since it lies between two
 well-formed states: its values, facts and names are those of the state

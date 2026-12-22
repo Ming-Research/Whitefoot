@@ -220,6 +220,35 @@ private def u8Field (variant : Option String) : FieldView := { name := "x", ty :
 #guard !SourceRecord.kindShape { ifaceView "I" [] at0 with name := "i" }
 #guard !SourceRecord.kindShape { kind := .constDecl, name := "K", site := at0 }
 
+-- A member, a field, a parameter and a result are named by an IDENT and a
+-- variant by a TYPEID, in a header, in an interface member and in a function
+-- parameter's signature.
+private def namedMember (name param result : String) : MemberView :=
+  { name, sig := { params := [{ name := param, ty := tyP "u8" }],
+                   results := [{ name := result, ty := tyP "u8" }], row := [.lit "pure"] }, site := at0 }
+private def namedFormal (param result : String) : DeclView :=
+  let s := (namedMember "g" param result).sig
+  { implementation with header := { sig with
+      generics := [{ name := "g", kind := "fn", fnSig := some { params := s.params, results := s.results, row := s.row } }] } }
+private def inSource (d : DeclView) : Bool := SourceRecord.shape d && SourceRecord.kindShape d
+
+#guard inSource (ifaceView "I" [namedMember "get" "x" "r"] at0)
+#guard !inSource (ifaceView "I" [namedMember "Get" "x" "r"] at0)
+#guard !inSource (ifaceView "I" [namedMember "get" "X" "r"] at0)
+#guard !inSource (ifaceView "I" [namedMember "get" "x" "R"] at0)
+#guard inSource { implementation with header := { sig with params := [{ name := "x", ty := tyP "u8" }] } }
+#guard !inSource { implementation with header := { sig with params := [{ name := "X", ty := tyP "u8" }] } }
+#guard !inSource { implementation with header := { sig with results := [{ name := "R", ty := tyP "u8" }] } }
+#guard inSource (namedFormal "x" "r")
+#guard !inSource (namedFormal "X" "r")
+#guard !inSource (namedFormal "x" "R")
+#guard inSource { kind := .struct, name := "S", fields := [u8Field none], site := at0 }
+#guard !inSource { kind := .struct, name := "S", fields := [{ u8Field none with name := "X" }], site := at0 }
+#guard inSource { kind := .enum, name := "E", variants := ["A"], fields := [u8Field (some "A")], site := at0 }
+#guard !inSource
+  { kind := .enum, name := "E", variants := ["A"], fields := [{ u8Field (some "A") with name := "X" }], site := at0 }
+#guard !inSource { kind := .enum, name := "E", variants := ["a"], site := at0 }
+
 -- An alias's `upper` flag agrees with its spelling.
 #guard SourceRecord.aliasClass { name := "Pos", upper := true, path := here "Pos", site := at0 }
 #guard SourceRecord.aliasClass { name := "pos", upper := false, path := here "pos", site := at0 }
@@ -393,7 +422,8 @@ result's type is a const root of the interface declaration alone, and at the
 literal vector `[0]` its `n - 1` leaves `u64`, against `BoundaryConstsQuiet`.
 GRAM-2 writes a `result_binding` with an IDENT, which excludes the fixed atom
 `pure` [FORM-3], and EFF-1 spells the empty row `pure` alone, so the spec
-excludes both records. MOD-15 now compares a function parameter's signature
+excludes both records; the source format refuses the first for the name
+`pure`. MOD-15 now compares a function parameter's signature
 by its parts, its results apart from its row, and refuses the definition. -/
 
 namespace ResultRow
@@ -451,10 +481,13 @@ private def typed := p.typed fixtureParams l3Fixture
   | some (sc, sb) => sc.d == implementation && sb.d == declaration && constQuestions sc [.lit 0] == [] &&
       constQuestions sb [.lit 0] == [condRej "CONST-1" 4 declaration.site ["n - 1", "-1", "u64"]]
   | none => false
-#guard SourceRecord.genericParam declared && SourceRecord.genericParam defined
+-- The source format refuses the declaration for its result's name alone.
 #guard !SourceRecord.token [.ident] "pure"
+#guard !SourceRecord.genericParam declared && SourceRecord.genericParam defined
+#guard SourceRecord.genericParam (formal [unitResult, { name := "q", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }]
+  [.lit "pure"])
 #guard p.records.all fun (f, r) => r.decls.all fun d =>
-  SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+  SourceRecord.paths f r d && SourceRecord.shape d == (d == implementation) && SourceRecord.kindShape d
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 1
   | _ => false

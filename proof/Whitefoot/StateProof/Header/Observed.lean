@@ -812,12 +812,6 @@ theorem flatMap_eq {f g : Nat → List ObservedPart} : ∀ {l : List Nat}, (∀ 
     rw [List.flatMap_cons, List.flatMap_cons, h k List.mem_cons_self,
       flatMap_eq fun j hj => h j (List.mem_cons_of_mem _ hj)]
 
-theorem number_inj : ∀ {a b : Option Nat}, a.map Int.ofNat = b.map Int.ofNat → a = b
-  | none, none, _ => rfl
-  | none, some _, h => nomatch h
-  | some _, none, h => nomatch h
-  | some _, some _, h => congrArg some (Int.ofNat.inj (Option.some.inj h))
-
 /-- Lists of one element after another over one range agree element by element. -/
 theorem range_divides {f g : Nat → List ObservedPart} (hd : ∀ k R R', f k ++ R = g k ++ R' → f k = g k) :
     ∀ (l : List Nat) (R R' : List ObservedPart), l.flatMap f ++ R = l.flatMap g ++ R' → ∀ k ∈ l, f k = g k
@@ -888,7 +882,7 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
       rw [step_payload, step_payload] at h ⊢
       have h := List.cons.inj h
       have ht : a.bind Owned.tag? = b.bind Owned.tag? :=
-        number_inj (congrArg ObservedPart.number h.1)
+        map_ofNat_inj (congrArg ObservedPart.number h.1)
       have h2 := h.2
       rw [ht] at h2 ⊢
       cases hv : σ.variants ty with
@@ -1100,7 +1094,7 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
       rw [step_payload, step_payload] at h ⊢
       have h := List.cons.inj h
       have ht : (some a).bind Owned.tag? = (some b).bind Owned.tag? :=
-        number_inj (congrArg ObservedPart.number h.1)
+        map_ofNat_inj (congrArg ObservedPart.number h.1)
       have hc : (some c).bind Owned.tag? = (some a).bind Owned.tag? := hh.1.symm
       have h2 := h.2
       rw [← ht] at h2

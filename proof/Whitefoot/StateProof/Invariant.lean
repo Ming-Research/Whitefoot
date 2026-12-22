@@ -18,14 +18,14 @@ reads' fresh inputs, the read map carries it to the frame of the state's
 values, and the state with that fact covers the arrival under the same
 valuation, which keeps every node of the state before it.
 
-Each reads the lemmas of `StateProof/Basics.lean` and piece 9's lemmas on
-adding a fact (`StateProof/Call.lean`) directly, the join's first recorded
-join from `StateProof/JoinStages.lean`, and the other pieces'
-statements only as premises
-(`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
-proofs"). Only the accessor lemmas below read the conjuncts of
-`TransfersExtend`, and the conclusions of `ValuesForCovered` are used only
-as coverage and `ReadMapAgrees`.
+Each reads directly the lemmas of `StateProof/Basics.lean`, those on adding a
+fact among them, and the join's first recorded join from
+`StateProof/JoinStages.lean`, and the other pieces' statements only as
+premises (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of
+the proofs"). Only the accessor lemmas below and `ValueActs.perform_wf`
+(`StateProof/Values.lean`) read the conjuncts of `TransfersExtend`, and the
+conclusions of `ValuesForCovered` are used only as coverage and
+`ReadMapAgrees`.
 -/
 
 namespace Kernel
@@ -35,11 +35,6 @@ namespace Piece11
 variable {σ : StateSetting}
 
 /-! ## What `TransfersExtend` gives this piece -/
-
-private theorem te_perform (hT : TransfersExtend) (laws : StateLaws σ) {st : State σ} {act : Act σ}
-    (hw : st.WellFormed = true) (hf : act.formedIn st = true) :
-    st.Extends (st.perform act) ∧ (st.perform act).WellFormed = true :=
-  (hT σ (fun _ _ => false) laws).2.1 st act hw hf
 
 private theorem te_header (hT : TransfersExtend) (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     {st : State σ} {h : HeaderInfo} {nexts : List (State σ)} (hw : st.WellFormed = true)
@@ -86,7 +81,7 @@ private theorem acts_contradictory (hT : TransfersExtend) (laws : StateLaws σ) 
   | [], _, _, hc, _ => hc
   | a :: as, st, hw, hc, hf => by
     simp only [State.actsFormed, Bool.and_eq_true] at hf
-    obtain ⟨hx, hw'⟩ := te_perform hT laws hw hf.1
+    obtain ⟨hx, hw'⟩ := ValueActs.perform_wf hT laws hw hf.1
     show Contradictory σ ((st.perform a).applyAll as)
     exact acts_contradictory hT laws as (st.perform a) hw' (contradictory_of_extends hw hw' hx hc) hf.2
 
@@ -119,40 +114,6 @@ private theorem join_contradictory (hT : TransfersExtend) (laws : StateLaws σ) 
     (factsHold_of_extends hws hjw hx hti hfacts)
 
 /-! ## The reads of a local invariant -/
-
-private theorem has_of_mem_nodes {st : State σ} {n : SNode σ} (hn : n ∈ st.nodes) : st.has n.name = true := by
-  unfold State.has State.node?
-  cases hf : st.nodes.find? (·.name == n.name) with
-  | none =>
-    have hno := List.find?_eq_none.1 hf n hn
-    simp at hno
-  | some m => rfl
-
-private theorem lookup_map_none {st : State σ} (f : RelFrame σ.toRelSetting) {x : String}
-    (hx : st.has x = true) :
-    ∀ (l : List ReadInput), (∀ i ∈ l, st.has i.name = false) →
-      (l.map fun i => (i.name, i.content σ f)).lookup x = none
-  | [], _ => rfl
-  | i :: l, h => by
-    have hi := h i (List.mem_cons.2 (Or.inl rfl))
-    have hne : (x == i.name) = false := by
-      cases hb : x == i.name
-      · rfl
-      · have hxi : x = i.name := beq_iff_eq.1 hb
-        rw [hxi] at hx
-        rw [hx] at hi
-        cases hi
-    have ih := lookup_map_none f hx l (fun k hk => h k (List.mem_cons_of_mem _ hk))
-    rw [List.map_cons]
-    simp only [List.lookup, hne]
-    exact ih
-
-/-- The fresh inputs a read map supplies are of names no node of the state
-has. -/
-private theorem batch_lookup_none {st : State σ} {m : ReadMap} (f : RelFrame σ.toRelSetting)
-    (hin : ∀ i ∈ m.inputs, st.has i.name = false) :
-    ∀ n ∈ st.nodes, (m.batch σ f).lookup n.name = none := fun _ hn =>
-  lookup_map_none f (has_of_mem_nodes hn) m.inputs hin
 
 /-- A valuation supplied with fresh inputs finds the same read sources. -/
 private theorem readSources_supply {st : State σ} {v : SValuation} {a : ArrivalAt σ}
@@ -364,7 +325,8 @@ theorem localInvariantHolds_of (hT : TransfersExtend) (hV : ValuesForCovered) (h
     try dsimp only
     have hin := StateProof.Piece11.te_valuesFor hT laws hw
       (fun r ver (h : (fun _ => (none : Option String)) r = some ver) => by cases h) hp
-    have hfresh := StateProof.Piece11.batch_lookup_none (pointFrame σ st v a) hin
+    have hfresh := fun n (hn : n ∈ st.nodes) =>
+      StateProof.batch_fresh (pointFrame σ st v a) hin (StateProof.has_of_mem hn)
     obtain ⟨hcw, hown⟩ := StateProof.prepare_inputs m hcov hfresh
     have hkeep : KeepsInputs st v (v.supply (m.batch σ (pointFrame σ st v a))) := by
       intro n _

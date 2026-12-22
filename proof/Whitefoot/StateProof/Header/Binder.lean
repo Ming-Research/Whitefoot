@@ -55,7 +55,7 @@ theorem readVer_whole (hl : StateLaws σ) {st : State σ} (w : WF st) {a : Arriv
   have hw := w.wellFormed
   have hwT := (readVer_wf hl w (readKey_name hl w ver []) hver (fun i hi => by cases hi)).wf.wellFormed
   have G := grow_readVer (readKey_free st ver []) ver []
-  have hhas := Extend.has_of_isVer hver
+  have hhas := has_of_isVer hver
   obtain ⟨n, hn, hname, hnt, ⟨sv, hk⟩, _, hcn, hf⟩ := whole_version hl hwT (v := v) hver (Grow.refl _)
     ((tyOf_cases hw hwT G.mem (Or.inl hhas)).trans hty)
     ((content_cases v hw hwT G.mem (Or.inl hhas)).trans hcon) hin

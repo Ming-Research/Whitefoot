@@ -4031,7 +4031,7 @@ def frameAt (r : String) : RelFrame cx.toRelSetting :=
 def m : ReadMap := { name := fun x => if x == "p" then some "p" else none }
 def clause : Stated := .rel (.cmp .eq (deref "p") (lit 3))
 
-#guard !clause.hasUnchanged && clause.names == ["p"] && (clause.toValues m).names == ["p"]
+#guard clause.names == ["p"] && (clause.toValues m).names == ["p"]
 #guard m.name "p" == some "p" && (m.deref "p").isNone
 #guard decideStated cx.toRelSetting (frameAt "p") clause
 #guard !decideStated cx.toRelSetting (frameAt "slot") (clause.toValues m)
@@ -4058,7 +4058,7 @@ def clause : Stated :=
   .range { name := "fixed", binders := [{ var := "i", lo := lit 0, hi := lit 1 }],
            guards := [], concl := [.cmp .eq (n "x") (lit 3)] }
 
-#guard !clause.hasUnchanged && clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
+#guard clause.names == ["x"] && (clause.toValues (renameTo "i")).names == ["i"]
 #guard decideStated cx.toRelSetting (frameFor "x") clause
 #guard decideStated cx.toRelSetting (frameFor "i") (clause.toValues (renameTo "i"))
 #guard decideStated cx.toRelSetting (frameFor "j") (clause.toValues (renameTo "j"))
@@ -8776,9 +8776,10 @@ a reference to `p^[i]` measures the extent 2 in the store, and the length of
 the reference was measured of the version's read, which is 1. A position that
 a constant names now grants no read of the version (`positionMatches`), so
 the value measured is an input of its own, which `independentRead` gives the
-store's content. `ActTaken` also asks that the value measured holds what the
-store holds there (`extentRead`), which fails of an input that holds what the
-version does. -/
+store's content. An input that holds what the version does is no such read.
+Where `versionRead` grants the version's read, the version has the store's
+content along the path, and piece 1 proves it (`version_read`,
+`slot_read`). -/
 
 namespace FormalExtent
 
@@ -8807,8 +8808,7 @@ def newTyped (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
 /-- What `ActTaken` asks of the formation at an arrival. -/
 def taken (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
   newTyped k a xs && formalValid st a "p^" && extentAt cx st (v a xs) a "p^" path refTy (some (lit k)) &&
-    independentRead cx st (v a xs) a (st.formationTarget "ref") "p^" path &&
-    extentRead cx st (v a xs) a "ref" "p^" path refTy (some (lit k))
+    independentRead cx st (v a xs) a (st.formationTarget "ref") "p^" path
 
 #guard st.WellFormed && (act 2).formedIn st && !st.versionRead "p^" path
 #guard covers st before (v before [3]) && covers st later (v later [3, 7])
@@ -8819,7 +8819,7 @@ def taken (k : Int) (a : ArrivalAt cx) (xs : List Int) : Bool :=
 -- An input that holds what the version does gives the length 1.
 #guard newTyped 2 later [3] && extentAt cx st (v later [3]) later "p^" path refTy (some (lit 2))
 #guard factBad (st.perform (act 2)) later (v later [3])
-#guard !extentRead cx st (v later [3]) later "ref" "p^" path refTy (some (lit 2))
+#guard !independentRead cx st (v later [3]) later (st.formationTarget "ref") "p^" path
 
 end FormalExtent
 

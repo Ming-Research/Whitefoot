@@ -288,8 +288,8 @@ theorem rl_index {z : Int} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar �
               · rw [List.getElem?_eq_none h] at hq
                 cases hq
             have hp := op_index_proj he (a := projectRange s es) (b := projectRange s' es)
-              ⟨h0, by rw [partCount_projectRange]; exact hlt⟩
-              (by rw [partCount_projectRange, partCount_projectRange]) hobs
+              ⟨h0, by rw [projectRange_count]; exact hlt⟩
+              (by rw [projectRange_count, projectRange_count]) hobs
             rw [range_part s es _ hq, range_part s' es _ hq] at hp
             rw [cvo_place, cvo_place]
             exact hp

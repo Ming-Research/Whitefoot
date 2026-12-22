@@ -494,7 +494,7 @@ theorem tail_value (hl : StateLaws σ) (C : AroundPoint st s v a)
           rw [hWW]
           refine Or.inr ⟨hin, fun hnr => ?_⟩
           rcases F.shape with ⟨q, hq⟩ | ⟨b', es, hq⟩
-          · exact inRange_of_typed (htyped q hq)
+          · exact inTypeRange_of_typedHeld (htyped q hq)
           · exact absurd hq (hnr b' es))
       (fun hal => by
         obtain ⟨T, tg, hf, hmem, _, _⟩ := hsource (hread hal)
@@ -647,7 +647,7 @@ theorem name_value (hl : StateLaws σ) (C : AroundPoint st s v a)
   -- The name's value.
   obtain ⟨n, hn, hnn, hnt, hk, hread, hcn, hfacts⟩ := whole_read hl C.wf' hr hproj hver h1s
     ((C.tyOf C.grow (Grow.refl s) hhas).trans N.type) ((C.content _ hhas).trans N.content)
-    (inRange_of_typed N.typed)
+    (inTypeRange_of_typedHeld N.typed)
   have hw1 : (headState t r ver).WellFormed = true :=
     (Extend.readInto_wf hl hinv.wf (name := t.readKey ver []) (root := r) (path := [])
       (fun ver' hv' => by
