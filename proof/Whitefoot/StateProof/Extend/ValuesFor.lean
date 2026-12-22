@@ -497,7 +497,7 @@ theorem mapAlternatives_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap
 
 theorem alternativeStep_name (st : State σ) (x ref : String) (entryVers : String → Option String)
     (ts : List RefTarget) (ty : σ.Ty) (acc : State σ × ReadMap) (atEntry : Bool) :
-    (alternativeStep st x ref entryVers ts ty acc atEntry).2.name = acc.2.name := by
+    (alternativeStep st ts x ref ty entryVers acc atEntry).2.name = acc.2.name := by
   obtain ⟨s, m⟩ := acc
   unfold alternativeStep
   dsimp only

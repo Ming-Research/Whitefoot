@@ -110,13 +110,13 @@ theorem bindEvents_still (act : ActId) (args : List (String × Held)) :
   | some ts =>
     simp [ht] at h
     subst h
-    exact ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩
+    exact ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 theorem activationEnd_still (x : Machine P) (act : ActId) :
     ∀ k ∈ activationEnd x act, Still k := by
   intro k hk
   obtain ⟨roots, rfl⟩ := activationEnd_scope hk
-  exact ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩
+  exact ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 namespace Adds
 
@@ -213,7 +213,7 @@ theorem write (h : Adds R m n) (ok : lifecycleWrite n s hs p v = .ok u)
   refine (h.store _).emit fun k hk => ?_
   rcases ofWrite_kinds k hk with rfl | ⟨r, ts, b, rfl⟩
   · exact acc hd.2
-  · exact still _ ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩
+  · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
 
 theorem writes {pairs : List (Place × Held)} (h : Adds R m n)
     (ok : writePairs n s hs pairs = .ok u) (still : ∀ k, Still k → R k)
@@ -245,7 +245,7 @@ theorem creation {k : ObjKind} {walk : Owned → List ObjId} {val : Owned} (h : 
   · intro e he
     simp only [List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl
-    · exact still _ ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩
+    · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
     · exact made
 
 theorem shared (h : Adds R m n) (ok : share n s hs x p = .ok u) (still : ∀ k, Still k → R k)
@@ -256,7 +256,7 @@ theorem shared (h : Adds R m n) (ok : share n s hs x p = .ok u) (still : ∀ k, 
   split at ok <;> try contradiction
   refine Adds.write (Adds.emit (h.obj _ _) ?_) ok still acc
   intro e he
-  exact still e (still_one ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩ e he)
+  exact still e (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ e he)
 
 theorem endOne {dest : Option Place} (h : Adds Calm m n)
     (ok : endHandle n s x dest = .ok (u, ps)) : Adds Calm m u := by
@@ -342,7 +342,7 @@ theorem launch {y o : StrandId} {site : Nat} {cells : List Cell} {r : StrandReac
     · rfl
     · intro k hk
       rcases List.mem_cons.mp hk with rfl | hk
-      · exact still _ ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩
+      · exact still _ ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
       · exact still _ (bindEvents_still _ _ k hk)
 
 end Adds
@@ -415,7 +415,7 @@ theorem returnEvents {results : List Owned}
   split at step
   · cases step
     exact (h.finish _).emit fun k hk =>
-      still k (still_one ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩ k hk)
+      still k (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ k hk)
   cases fs with
   | nil =>
     simp only [List.isEmpty_nil, ↓reduceIte] at step
@@ -509,7 +509,7 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
     split
     · exact h
     · exact h.emit fun k hk =>
-        still k (still_one ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩ k hk)
+        still k (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ k hk)
   | atomicBegin => simp [Control.waits] at calm
   | atomicEnd next => exact (notEnd next rfl).elim
   | host fn args waits dest writes next =>
@@ -519,10 +519,10 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
       | contradiction
       | (cases step
          exact ((h.counts _ _).emit fun k hk =>
-           still k (still_one ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩ k hk)).set _)
+           still k (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ k hk)).set _)
       | (cases step
          exact (Adds.write (Adds.writes ((h.counts _ _).emit fun k hk =>
-             still k (still_one ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩ k hk))
+             still k (still_one ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩ k hk))
            ‹_› still (by exact reachedPairs)) ‹_› still (by exact reachedKind dest)).set _)
   | input dest next =>
     simp only [applyControl] at step

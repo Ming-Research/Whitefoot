@@ -393,7 +393,7 @@ theorem root_cases {entering : State σ} {h : HeaderInfo} {nexts : List (State �
     · exact h1
   rw [headerBases_roots] at h1
   rcases versions_roots entering h h.overlayRoots entering hp.nodup hp.fresh
-    (fun x hx => Extend.has_of_isVer ((Extend.wellFormed_iff.1 hw).rootsVer x hx)) rv h1 with
+    (fun x hx => has_of_isVer ((Extend.wellFormed_iff.1 hw).rootsVer x hx)) rv h1 with
     ⟨h2, h3⟩ | ⟨h2, ev, ty, h3, h4, h5, h6⟩
   · refine Or.inl ⟨h3, ?_⟩
     unfold patterns
@@ -959,7 +959,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
     rcases root_cases hw hparts hr hs with ⟨h1, h2⟩ | ⟨h1, ev, ty, h2, h3, h4, h5⟩
     · exact ⟨r.2, h1, Or.inl ⟨rfl, h2⟩⟩
     · exact ⟨ev, mem_of_lookup _ h2, Or.inr ⟨h4, h1, h2, ty, h3, h5⟩⟩
-  have hevHas : entering.has ev = true := Extend.has_of_isVer ((Extend.wellFormed_iff.1 hw).rootsVer _ hev)
+  have hevHas : entering.has ev = true := has_of_isVer ((Extend.wellFormed_iff.1 hw).rootsVer _ hev)
   obtain ⟨ty, hty⟩ := tyOf_of_has hevHas
   obtain ⟨p, hp, hag⟩ := F.covers.2.2.2.1 (r.1, ev) hev
   have hp0 : a0.place r.1 = some p := hp
@@ -1071,13 +1071,13 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
     have hiE : frozenIndex entering a0.entry (evalAll σ v0 entering) d =
         frozenIndex entering a0.entry (a0.inputs d) d :=
       frozenIndex_typed _ fun x hx => ⟨rfl, fun _ ht =>
-        (hentE x (List.mem_cons_of_mem _ hx) (Extend.has_of_tyOf ht)).trans (inputs_content a0 d hx).symm⟩
+        (hentE x (List.mem_cons_of_mem _ hx) (has_of_tyOf ht)).trans (inputs_content a0 d hx).symm⟩
     have hiS : frozenIndex (headerSummaries entering h) a0.entry (evalAll σ w (headerSummaries entering h)) d =
         frozenIndex entering a0.entry (a0.inputs d) d :=
       (frozenIndex_typed _ fun x _ => ⟨tyOf_cases hw hwS hsub (hent x), fun _ _ => hcont _ (hent x)⟩).trans hiE
     have hiI : frozenIndex input a0.entry (evalAll σ v input) d = frozenIndex entering a0.entry (a0.inputs d) d :=
       frozenIndex_typed _ fun x hx => ⟨hshare.params _ hmem x (List.mem_cons_of_mem _ hx), fun _ ht =>
-        (hentI x (List.mem_cons_of_mem _ hx) (Extend.has_of_tyOf ht)).trans (inputs_content a0 d hx).symm⟩
+        (hentI x (List.mem_cons_of_mem _ hx) (has_of_tyOf ht)).trans (inputs_content a0 d hx).symm⟩
     have hagree0 : seen entering a0 d tyI (captureContents a0.store c') =
         seen entering a0 d tyI (contentValue (evalAll σ v0 entering) ev) := by
       have h1 := FE.agree
@@ -1090,7 +1090,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
         exact FE.isVer
       · rw [he]
         exact Extend.isVer_iff.2 ⟨_, _, node?_of_mem (wf_parts hwS).1 hn, rfl⟩
-    have hentHas : entering.has (entryVerName r.1) = true := Extend.has_of_tyOf FE.entryTy
+    have hentHas : entering.has (entryVerName r.1) = true := has_of_tyOf FE.entryTy
     have hcapHas : entering.has d.capture = true := has_of_content FE.capture
     have hcurrent : seen entering a0 d tyI (captureContents a.store c') =
           seen entering a0 d tyI (contentValue (evalAll σ w (headerSummaries entering h)) r.2) ∧
