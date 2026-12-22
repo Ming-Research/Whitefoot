@@ -40,10 +40,8 @@ fn nested(left: Bool, deep: Bool) -> result: u64 pure {
   let q = &a;
   if left {
     set q = &c;
-  } else {
-    if deep {
-      set q = &b;
-    }
+  } else if deep {
+    set q = &b;
   }
   place_back(window: q, value: 1_u64);
   place_back(window: q, value: 1_u64);
