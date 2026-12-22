@@ -75,6 +75,7 @@ mod owned_places;
 mod permission;
 mod postcondition_places;
 mod postconditions;
+mod range_alias_chains;
 mod range_facts;
 mod range_ordinary;
 mod range_references;
