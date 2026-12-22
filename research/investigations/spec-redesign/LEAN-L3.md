@@ -4584,7 +4584,8 @@ specification at each, and the specification is unchanged.
    atom (`63d2c8789`). The mask hid a function parameter's position from a
    function argument too; #1696 corrects that (see the
    [four wrong verdicts](#the-four-wrong-mod-15-verdicts-corrected-1696)).
-   Rows and clauses, a function parameter's own included, still rename every generic binder: `NestedClause` keeps a
+   A clause that calls a function parameter, a function parameter's own
+   clause included, renames it by its position: `NestedClause` keeps a
    definition that swaps two function parameters a clause calls rejected
    (red before on `8bb513060`, run 50630946944).
 5. **A function parameter's results and its row** (`ResultRow`). With
@@ -5042,6 +5043,18 @@ its own name. `typeGens` holds a function parameter as `functionBinder`, the
 name after a `#`, which no name token starts with, and `callableTok` reads a
 function argument written alone as that binder. `initializerFunctionsResolved`
 uses `fnArgTarget`, which knows members.
+
+**Clauses and rows.** They renamed over one list of plain spellings, so a
+value that shares a function parameter's spelling was read as that function
+parameter [TYPE-6]. `requires n > 0` beside `fn n` corresponded to `requires m
+> 0` beside `fn m`, for `f(n: u64, m: u64)`, and `requires n > 0` beside
+`fn n, const n: u64` did not correspond to the same clause beside `fn a, const
+n: u64`. Rows and a function parameter's own signature had the same defect.
+`normalize` now reads the whole signature with one list, the one written types
+use. `markCallables` finds a clause's callables by their place in the written
+tokens: after `fn`, or before `(` or `::`, a range clause's name excepted. A
+row names no callable. The guards are in the section "Clauses and effect rows"
+of `Fixtures/HeaderFunctionArguments.lean`.
 
 The comparison stays on the written form: `S<fn B::run>` and `S<fn h>` differ
 although `B` selects `h`, since an implementation repeats the interface's

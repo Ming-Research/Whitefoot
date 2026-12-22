@@ -593,14 +593,14 @@ theorem takeItems_rel_length {R : WTok → WTok → Prop} (count : ∀ a b, R a 
 
 /-! ## The types MOD-15 compares -/
 
-/-- The binders `normalize` reads a written type with. -/
+/-- The binders `normalize` reads a signature with. -/
 def typeGens (s : Sig) : List String :=
   s.generics.flatMap fun g =>
     if g.kind == "interface" then g.binders else if g.kind == "fn" then [Modules.functionBinder g.name] else [g.name]
 
 /-- The names `normalize` reads a written type with. -/
 def typeStreamNames (s : Sig) : Modules.Names :=
-  { Modules.contractNames (Modules.genericBinders s.generics) ((s.params ++ s.results).map (·.name)) s.clauses with
+  { Modules.contractNames (typeGens s) ((s.params ++ s.results).map (·.name)) (s.clauses.map Modules.Clause.marked) with
     gens := typeGens s, atoms := [] }
 
 /-- A written type's normalized stream in the signature `s`. -/
@@ -611,7 +611,7 @@ def typeStream (res : Modules.Path → String) (s : Sig) (w : TyW) : List NTok :
 def normalGeneric (res : Modules.Path → String) (s : Sig) (g : Generic) : Modules.NGeneric :=
   let ty (ts : List STok) := ts.map (Modules.ntok res (typeStreamNames s))
   { kind := g.kind, bounds := g.ntoks (typeGens s) ty,
-    sig := g.nsig res (Modules.genericBinders s.generics) (typeGens s) ty }
+    sig := g.nsig res (typeGens s) ty }
 
 theorem normalize_params (res : Modules.Path → String) (s : Sig) :
     (Modules.normalize res s).params =

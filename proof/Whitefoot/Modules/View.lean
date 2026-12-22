@@ -216,9 +216,9 @@ def nameTok (gens : List String) (q : Path) (k : Nat) : STok :=
   | some n => if k == 0 && gens.contains n then .binder n else .path q
   | none => .path q
 
-/-- A function parameter `n` among the binders a written type is read with.
-No name starts with `#`, so a type name or a const argument of the same
-spelling is not this binder. -/
+/-- A function parameter `n` among the binders a signature is read with. No
+name starts with `#`, so a type name or a value of the same spelling is not
+this binder. -/
 def functionBinder (n : String) : String := "#" ++ n
 
 /-- A function argument's callable: a name written alone that is one of the

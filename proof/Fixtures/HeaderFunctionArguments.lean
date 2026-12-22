@@ -187,7 +187,8 @@ private def call (n : String) : List STok := [.binder n, .lit "(", .lit ")"]
 
 /-- `fn f<gs>(n: u64, m: u64) -> result: u8 pure contract { cs }`. -/
 private def counted (gs : List Generic) (cs : List Clause) : Sig :=
-  { u8Sig with params := [{ name := "n", ty := tyP "u64" }, { name := "m", ty := tyP "u64" }], generics := gs, clauses := cs }
+  { u8Sig with params := [{ name := "n", ty := tyP "u64" }, { name := "m", ty := tyP "u64" }], generics := gs,
+               clauses := cs }
 
 private def differsAt (what : String) (p : Program) : Bool :=
   (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) == [("MOD-15", mainAt 50 70, [what])]
@@ -219,7 +220,7 @@ private def rowValues : Program := program (rowSig "n") (rowSig "m") []
 -- `f<fn m, fn c(n: &u64, m: &u64) -> r: unit reads(m)>`.
 private def nestedRow (n : String) : Sig :=
   { u8Sig with generics := [parameter n, { name := "c", kind := "fn",
-                                           fnSig := some { callable with params := [countRef, totalRef], row := reading n } }] }
+      fnSig := some { callable with params := [countRef, totalRef], row := reading n } }] }
 private def nestedRowValues : Program := program (nestedRow "n") (nestedRow "m") []
 #guard judged nestedRowValues
 #guard differsAt "generic 2" nestedRowValues

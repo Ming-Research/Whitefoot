@@ -133,6 +133,24 @@ def Clause.toks : Clause → List STok
   | .ensures e => e
   | .define _ e => e
 
+/-- A clause's tokens with each callable written alone as a
+`functionBinder`, `prev` being the token before them. In a relation a name
+is a callable where it follows `fn` or where `(` or `::` follows it
+[GRAM-3, GRAM-5, REL-1]; the name of a range clause, between `forall` and
+`(`, is none. -/
+def markCallables (prev : Option STok) : List STok → List STok
+  | [] => []
+  | .binder b :: rest =>
+    let applied := rest.head? == some (.lit "(") || rest.head? == some (.lit "::")
+    let callable := prev == some (.lit "fn") || (applied && prev != some (.lit "forall"))
+    .binder (if callable then functionBinder b else b) :: markCallables (some (.binder b)) rest
+  | t :: rest => t :: markCallables (some t) rest
+
+def Clause.marked : Clause → Clause
+  | .requires e => .requires (markCallables none e)
+  | .ensures e => .ensures (markCallables none e)
+  | .define n e => .define n (markCallables none e)
+
 def binderNames (ts : List STok) : List String :=
   ts.filterMap fun
     | .binder b => some b
@@ -141,7 +159,8 @@ def binderNames (ts : List STok) : List String :=
 /-- The names of one contract's clauses `cs`, beside the generic binders
 `gens` and the parameter and result names `named` it may use: its
 definitions whose expression is one atom, and its contract-local binders,
-compound definitions included, in order of first use. -/
+compound definitions included, in order of first use. A callable is no
+contract-local binder. -/
 def contractNames (gens named : List String) (cs : List Clause) : Names :=
   let atoms : List (String × STok) := cs.filterMap fun
     | .define n [t] => some (n, t)
@@ -151,7 +170,7 @@ def contractNames (gens named : List String) (cs : List Clause) : Names :=
     | _ => none
   let candidates := compound ++ cs.flatMap (fun c => binderNames c.toks)
   let locals := dedup (candidates.filter fun b =>
-    !gens.contains b && !named.contains b && !(atoms.any (·.1 == b)))
+    !b.startsWith "#" && !gens.contains b && !named.contains b && !(atoms.any (·.1 == b)))
   { gens, named, locals, atoms }
 
 /-- A contract clause normalized under its contract's names `ns`: a
@@ -168,25 +187,26 @@ def nclause (res : Path → String) (ns : Names) : Clause → Option NClause
 /-- A generic parameter's normalized tokens beside its kind and its
 signature: its bound as written, a const parameter's type, and a group
 introduction's interface and binders. A written type is read with the
-binders `gensT` and through `tyN`, as is every other token. -/
-def Generic.ntoks (gensT : List String) (tyN : List STok → List NTok) (g : Generic) : List NTok :=
-  tyN (g.bound.toList.map STok.lit) ++ tyN (g.ty.toks gensT) ++
+binders `gens` and through `tyN`, as is every other token. -/
+def Generic.ntoks (gens : List String) (tyN : List STok → List NTok) (g : Generic) : List NTok :=
+  tyN (g.bound.toList.map STok.lit) ++ tyN (g.ty.toks gens) ++
     tyN (g.group.toList.map STok.path ++ g.binders.map STok.binder)
 
 /-- A function parameter's signature normalized by its parts. Its
-parameters' and results' types are read with the binders `gensT` and
-through `tyN`. Its effect row renames the generic binders `gens` and keeps
-every other name as written. Its contract is normalized as a signature's
-own: under its own names, beside `gens` and its own parameters and results,
-clause by clause. -/
-def Generic.nsig (res : Path → String) (gens gensT : List String) (tyN : List STok → List NTok)
+parameters' and results' types are read with the binders `gens` and
+through `tyN`. Its effect row renames those binders and keeps every other
+name as written. Its contract is normalized as a signature's own: under its
+own names, beside `gens` and its own parameters and results, clause by
+clause. -/
+def Generic.nsig (res : Path → String) (gens : List String) (tyN : List STok → List NTok)
     (g : Generic) : Option NFnSig :=
   g.fnSig.map fun s =>
-    let param (x : Param) : NParam := { name := x.name, kind := x.kind, ty := tyN (x.ty.toks gensT) }
-    let ns := contractNames gens ((s.params ++ s.results).map (·.name)) s.clauses
+    let param (x : Param) : NParam := { name := x.name, kind := x.kind, ty := tyN (x.ty.toks gens) }
+    let clauses := s.clauses.map Clause.marked
+    let ns := contractNames gens ((s.params ++ s.results).map (·.name)) clauses
     { params := s.params.map param, results := s.results.map param,
       row := s.row.map (ntok res { gens, named := [], locals := [], atoms := [] }), waits := s.waits,
-      clauses := s.clauses.filterMap (nclause res ns) }
+      clauses := clauses.filterMap (nclause res ns) }
 
 -- spec MOD-15 220eabc357183582
 -- spec MOD-15 f381c8977bafbc95
@@ -197,17 +217,18 @@ stay as written; `doc` is not compared, a definition whose expression is
 one atom is erased sharing, each use of it the atom, and a compound
 definition stays at its position.
 
-In a written type a name is renamed by the generic binder it names: a type
-name a type binder, a const argument's name a const binder, and a function
-argument's name a function parameter. A type binder is a TYPEID and a const
-binder an IDENT [TYPE-6, FN-3], and `typeGens` holds a function parameter
-as its `functionBinder`, which no name spells, so each name meets binders
-of its own sort alone. Two const binders of one spelling compete, so the
-first binder of a spelling in `typeGens` is the one a name names. A
-contract definition is visible only in its contract, so a written type
-takes no atom. An effect row and a contract clause, a function parameter's
-own included, may name every generic binder, a function parameter included,
-and are renamed over all of them. A function parameter's signature is
+A name is renamed by the generic binder it names: a type name by a type
+binder, a value by a const binder, and a callable by a function parameter.
+A type binder is a TYPEID and a const binder an IDENT [TYPE-6, FN-3], and
+`gens` holds a function parameter as its `functionBinder`, which no name
+spells, so each name meets binders of its own sort alone. Two const binders
+of one spelling compete, so the first binder of a spelling in `gens` is the
+one a name names. A callable is a function argument in a written type, and
+in a clause what `markCallables` finds; an effect row names values alone
+[EFF-1]. So a value in a clause or a row, a function parameter's own
+included, never meets a function parameter of its spelling. A contract
+definition is visible only in its contract, so a written type takes no
+atom. A function parameter's signature is
 compared by its parts, as the signature's own are, so no token of a
 parameter's or a result's type can pass to its neighbour or to the row. Its
 contract is compared as the signature's own is, clause by clause in written
@@ -215,19 +236,19 @@ order, with its own one-atom definitions erased and its own contract-local
 binders renamed; the signature's contract is not visible in its generic
 header. -/
 def normalize (res : Path → String) (s : Sig) : NSig :=
-  let gens := genericBinders s.generics
-  let typeGens := s.generics.flatMap fun g =>
+  let gens := s.generics.flatMap fun g =>
     if g.kind == "interface" then g.binders else if g.kind == "fn" then [functionBinder g.name] else [g.name]
-  let ns := contractNames gens ((s.params ++ s.results).map (·.name)) s.clauses
+  let clauses := s.clauses.map Clause.marked
+  let ns := contractNames gens ((s.params ++ s.results).map (·.name)) clauses
   let tys (ts : List STok) : List NTok := ts.map (ntok res ns)
-  let tysT (ts : List STok) : List NTok := ts.map (ntok res { ns with gens := typeGens, atoms := [] })
-  { params := s.params.map (fun x => { name := x.name, kind := x.kind, ty := tysT (x.ty.toks typeGens) }),
-    results := s.results.map (fun x => { name := x.name, kind := "", ty := tysT (x.ty.toks typeGens) }),
+  let tysT (ts : List STok) : List NTok := ts.map (ntok res { ns with atoms := [] })
+  { params := s.params.map (fun x => { name := x.name, kind := x.kind, ty := tysT (x.ty.toks gens) }),
+    results := s.results.map (fun x => { name := x.name, kind := "", ty := tysT (x.ty.toks gens) }),
     generics := s.generics.map (fun g =>
-      { kind := g.kind, bounds := g.ntoks typeGens tysT, sig := g.nsig res gens typeGens tysT }),
+      { kind := g.kind, bounds := g.ntoks gens tysT, sig := g.nsig res gens tysT }),
     row := tys s.row,
     waits := s.waits,
-    clauses := s.clauses.filterMap (nclause res ns) }
+    clauses := clauses.filterMap (nclause res ns) }
 
 /-- A definition corresponds to its interface declaration when their
 normalized signatures are equal. -/
