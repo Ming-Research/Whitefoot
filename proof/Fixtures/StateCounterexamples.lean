@@ -2195,6 +2195,54 @@ theorem wholeStep : UnwrittenKept cx entering hWhole a0 a1 := by
 
 end VacatedRoot
 
+/-! ## HeaderCoversEveryIteration: a root that holds a reference and is written below
+
+`typedHeld` holds of a reference at every type with neither a range nor
+variants, so a state may cover an arrival at which a root of a struct type
+holds a reference. The loop writes `x.hi`. The entering state covers the
+arrival on entering the loop, and the header version's content is an overlay
+of owned values only, so it is no content or an owned one whatever own value
+the valuation gives it, while the store holds the reference. -/
+
+namespace StoredReference
+
+def entering : Cx := (stateAtEntry cx (sigOf [])).applyAll [.own "z" T.pair, .declare "x" "x" "z" "x0"]
+def h : HeaderInfo := { name := "L", writes := [("x", [.field "hi"])] }
+def hdr : Cx := header cx never entering h
+def held : Held := .ref (pl "y")
+def a : ArrivalAt cx := arriveCx [("x", held), ("y", .owned (pairV 1 2 3))]
+def v (own : Option Held) : SValuation :=
+  val a [] (("z", held) :: own.toList.map fun w => ("L x", w))
+
+#guard entering.WellFormed && h.formedIn entering [entering]
+#guard covers entering a (v none)
+#guard [none, some held, some (.owned (pairV 1 2 3))].all fun own => contentBad hdr a (v own)
+
+end StoredReference
+
+/-! ## The overlay's agreement of observations: the tag of an overlaid element sequence
+
+At a type whose slots are its own parts, the overlay by an index takes the
+parts, and so their number, from the later content and the tag from the
+earlier one. Where a layout query reads both, as `StateLaws.layout_stable`
+allows, two contents that agree on an observation give an overlay that
+agrees with neither. -/
+
+namespace OverlaidTag
+
+def cxTag : StateSetting :=
+  { cx with slot := fun t w z => if w.tag? == some 0 && w.partCount == 3 then none else tSlot t w z }
+def ty : cxTag.Ty := T.projection u64
+def before : Owned := .agg false 0 (Parts.ofList [some (u 1), some (u 2)])
+def after : Owned := .agg false 1 (Parts.ofList [some (u 1), some (u 2), some (u 3)])
+def seen (w : Owned) : List ObservedPart :=
+  observePath cxTag (fun _ => none) [.index 0] [] ty (some w) false
+
+#guard seen before == seen after
+#guard seen (headerOverlay cxTag false before after ty [[.index "i"]]) != seen after
+
+end OverlaidTag
+
 /-! ## JoinKeepsCovered under the revised STATE-4: a type range of a value of a branch not taken
 
 The revised STATE-4 computes an input's supremum with the ranges of the
