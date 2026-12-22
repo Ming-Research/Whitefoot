@@ -45,6 +45,10 @@ exit's view needs of the frame of the return, and `ExitViewRoot` and
 premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
 `CallReturned`, `frameReads`). `OtherStrandWrites` is of what a step of
 another source must leave as it was (`SymRun.others`, `untouchedB`).
+`TruthOperand` and `BinderConstant` are of what a branch's condition and a
+counted binder's edge take from the formation of the row and of the edge.
+`StoreFrame` shows what `StoreChangeKeepsCovered` says of a write and of a
+new binding.
 -/
 
 namespace StateCounter
@@ -769,7 +773,7 @@ end JoinedReferent
 
 /-! ## JoinKeepsCovered: a bound over a value of a branch not taken
 
-A join's state forms come from every fact of the state at its fork, a fact
+A join's state forms came from every fact of the state at its fork, a fact
 under a condition among them, and a bound is a fact with no condition. `n`
 is the read of a payload that only the first input of an earlier join `K`
 makes, and `x < n` a fact under that input's literal. The later join `J`,
@@ -8519,6 +8523,128 @@ def aL' : ArrivalAt cx := { aL with store := aP.store }
 
 end OtherStrandWrites
 
+/-! ## EdgeActsCovered: a truth row's operand of another type than the truth type
+
+A branch on a truth row's result states the row's combination of what its
+operands state, and an operand no row made states that it holds the variant
+`True` (`State.statedBy`). At an operand of another enumeration that is no
+relation with a truth value: `insn` has no variant `True`, though its
+variant 1 with no part is the machine value of `true`. The row's result is
+a truth value, so the edge is taken, and the relation it adds holds in no
+frame. The contents are a literal's and its negation's, so no valuation
+helps. A truth row's formation, and a well-formed state's nodes, now ask
+that each operand has the truth type, which the row's operand types give
+[OP-17]. -/
+namespace TruthOperand
+
+/-- `cx` with the truth row `not`. -/
+def withNot : StateSetting :=
+  { cx with
+    rowTruth := fun r => if r == "not" then some .bnot else none
+    apply := fun r ws => match r, ws with
+      | "not", [w] =>
+        if w = Owned.bool true then some (Owned.bool false)
+        else if w = Owned.bool false then some (Owned.bool true) else none
+      | _, _ => tApply r ws }
+
+/-- The state with the operand `c`, a value of type `ty` that holds `true`. -/
+def operand (ty : T) : State withNot := ({} : State withNot).perform (.lit "c" (Owned.bool true) ty)
+def negation : Act withNot := .row "r" "not" ["c"] T.bool
+def st (ty : T) : State withNot := (operand ty).perform negation
+def edge : Act withNot := .branch "r" false "edge"
+def a : ArrivalAt withNot :=
+  { store := storeOf [], entry := storeOf [], history := ([] : List Root), place := fun _ => none, took := fun _ => none }
+def v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => none, place := fun _ => none }
+def problemsOf (st : State withNot) : List String := (checkCovers withNot st a v (fun _ => "")).problems
+
+-- At either type the operand and the row's result are values of their types,
+-- and `ActTaken` holds of the edge: the condition holds `false`.
+#guard cxTyped (Owned.bool true) T.insn && cxTyped (Owned.bool true) T.bool
+#guard [T.insn, T.bool].all fun ty => (problemsOf (st ty)).isEmpty && edge.formedIn (st ty) &&
+  sameHeld (contentIn (evalAll withNot v (st ty)) "r") (some (.owned (Owned.bool false)))
+#guard (problemsOf ((st T.insn).perform edge)).any (·.startsWith "the fact edge")
+#guard !negation.formedIn (operand T.insn)
+#guard !(st T.insn).WellFormed
+-- With an operand of the truth type the edge's fact holds.
+#guard negation.formedIn (operand T.bool) && (st T.bool).WellFormed
+#guard (problemsOf ((st T.bool).perform edge)).isEmpty && ((st T.bool).perform edge).facts.any (·.id == "edge")
+
+end TruthOperand
+
+/-! ## EdgeActsCovered: a counted binder of a named constant's name
+
+The binder's edge reads the binder and the upper endpoint by `valuesFor`,
+whose statement (`ValuesForCovered`) takes that no name it reads is a named
+constant's (`State.bindingsApart`), as TYPE-6 separates the two. The edge's
+formation asked only that both names are in scope, so an edge whose binder
+is named `N` was formed where the reads it makes have no statement. It now
+asks that they are apart from the constants. -/
+namespace BinderConstant
+
+def st (x : String) : Cx := (stateAtEntry cx (sigOf [])).applyAll
+  [.lit "zero" (u 0) u64, .declare x x "zero" "x0", .lit "five" (u 5) u64, .declare "n" "n" "five" "n0"]
+def edge (x : String) : Act cx := .binder x "n" true "edge"
+def a (x : String) : ArrivalAt cx := arriveCx [(x, o 0), ("n", o 5)]
+
+#guard ["N", "i"].all fun x => (st x).WellFormed && covers (st x) (a x) (val (a x) []) &&
+  heldAt cx (st x) (a x) [x, "n"]
+#guard (cx.constant "N").isSome && !(st "N").bindingsApart ["N", "n"]
+#guard !(edge "N").formedIn (st "N")
+-- A binder of another name is formed, and its edge's fact holds.
+#guard (st "i").bindingsApart ["i", "n"] && (edge "i").formedIn (st "i")
+#guard covers ((st "i").perform (edge "i")) (a "i") (val (a "i") []) &&
+  ((st "i").perform (edge "i")).facts.any (·.source == .header)
+
+end BinderConstant
+
+/-! ## StoreChangeKeepsCovered: a write and a new binding
+
+A change of the store keeps an arrival covered where it keeps what each
+root's agreement reads. A write leaves its own root out: the root's place
+holds new content, which the old version does not have, while every other
+root still agrees with the store and the facts, which read values, still
+hold. A write of a part another root's referent observes breaks that root's
+agreement. A new binding leaves no root out: put where no root is placed,
+the old state still covers the arrival, and put over a root's place it does
+not. -/
+namespace StoreFrame
+
+/-- A parameter `x`, and `p`, whose referent's `hi` a requirement reads. -/
+def st : Cx := stateAtEntry cx (sigOf [("x", u64, false), ("p", T.ref T.pair, true)]
+  [.rel (.cmp .le (n "x") (lit 3)), .rel (.cmp .le (.field (deref "p") "hi") (lit 9))])
+def a : ArrivalAt cx :=
+  { arriveCx [("x", o 1), ("p", .ref (pl "obj")), ("obj", .owned (pairV 1 2 0))] [] [("p^", "obj")] with
+    history := [rootOf "p"] }
+def v (a : ArrivalAt cx) : SValuation := val a [("entry x", u 1), ("entry p^", pairV 1 2 0)]
+
+/-- The arrival after a put at a place. -/
+def putAt (a : ArrivalAt cx) (p : Place) (h : Held) : ArrivalAt cx :=
+  { a with store := (a.store.put p (some h)).getD { roots := [] } }
+/-- The place of a part of the referent. -/
+def part (i : Nat) : Place := { pl "obj" with path := [i] }
+
+#guard st.WellFormed && covers st a (v a) && (st.formal? "p^").isSome
+-- A write of `x`, left out: only the root `x` does not agree.
+#guard apart st a "x" (pl "x")
+#guard !(covers st (putAt a (pl "x") (o 2)) (v a)) &&
+  (probs st (putAt a (pl "x") (o 2)) (v a)).all (·.startsWith "the root x ")
+-- A write of the referent's `lo`, which nothing observes, keeps every root's agreement.
+#guard apart st a "x" (part 0) && covers st (putAt a (part 0) (o 7)) (v a)
+-- A write of the observed `hi`: the root `p^` no longer agrees.
+#guard !apart st a "x" (part 1)
+#guard (probs st (putAt a (part 1) (o 7)) (v a)).any (·.startsWith "the root p^ ")
+
+/-- The arrival with a new root `w` placed at `p`, which holds `h`. -/
+def placed (p : Place) (h : Held) : ArrivalAt cx :=
+  { putAt a p h with place := fun r => if r == "w" then some p else a.place r }
+/-- `FreshPlacement`, decided. -/
+def freshPlace (p : Place) : Bool := st.roots.all fun r => (a.place r.1).all fun q => !q.overlaps p
+
+#guard freshPlace (pl "w") && covers st (placed (pl "w") (o 5)) (v (placed (pl "w") (o 5)))
+#guard !freshPlace (pl "x") && contentBad st (placed (pl "x") (o 5)) (v (placed (pl "x") (o 5)))
+
+end StoreFrame
+
 /-! ## JoinBoundsHold: a form whose place's value also selects an element
 
 The fork holds `x + a[x] <= 3`. The value of `x` is an atom of its own with
@@ -8878,6 +9004,96 @@ def written : CxP :=
 #guard !(join cxP "J" fork [written, fork]).has "J s^ value.len"
 
 end WholeReadOfRange
+
+/-! ## JoinKeepsCovered: a name of an entry version that only another input has
+
+An ordinary root is compared with the activation's entry store wherever its
+state has a node `entry x`. The join keeps the nodes of every input, so an
+input that has a node of that name, where the fork and the input taken have
+none, starts the comparison at the join. `x` is a local binding here, which
+the entry store does not hold. No transfer after a function's entry makes a
+node of that name (`State.fresh`), and `joinFormed` now asks it of what an
+input has beyond the fork: it refuses these inputs and admits the same ones
+with the node named `w`. -/
+
+namespace EntryOfAnotherInput
+
+def fork : Cx := ({} : Cx).applyAll [.lit "one" (u 1) u64, .declare "x" "x" "one" "x0"]
+def other : Cx := fork.addNode "entry x" (.val .own) u64
+def joined : Cx := join cx "J" fork [fork, other]
+
+/-- An arrival that took the first input. -/
+def a : ArrivalAt cx := { arriveCx [("x", o 1)] [("J", 0)] with entry := storeOf [] }
+def v : SValuation := val a [] [("entry x", o 5)]
+
+#guard fork.WellFormed && other.WellFormed && !joinFormed "J" fork [fork, other]
+#guard joinFormed "J" fork [fork, fork.addNode "w" (.val .own) u64]
+#guard covers fork a v
+#guard joined.WellFormed && joined.rootVer "x" == some "x0"
+#guard contentBad joined a v
+
+end EntryOfAnotherInput
+
+/-! ## STATE-4: the comparisons that a combination at the fork states
+
+A fact states the comparison it is, each comparison a member of a
+conjunction states, and the opposite of each comparison that its negation
+is over: of the comparison itself, of each member of a disjunction and of a
+negation, at any depth. The fork holds `x <= y` and `y <= 9` in one fact, in
+each of the forms of `stating`, and one input sets `x` no higher and `y` no
+lower: the join carries `x <= y` and records it of the joined values. The
+relations of `silent` state neither comparison: the same fork with one of
+them covers an arrival with `x` above `y`, and its join gives no form over
+both joined values. -/
+
+namespace CombinedFact
+
+open UntakenValue (cxI CxI)
+open ConditionalFact (sigC both)
+
+def le : Rel := .cmp .le (n "vx") (n "vy")
+def low : Rel := .cmp .le (n "vy") (lit 9)
+def above : Rel := .cmp .gt (n "vx") (n "vy")
+def far : Rel := .cmp .gt (n "vy") (lit 9)
+def no (r : Rel) : Rel := .truth1 .bnot r
+
+def stating : List Rel :=
+  [.truth2 .band le low, .truth2 .band low (.truth2 .band low le), no above, no (.truth2 .bor above far),
+    no (no le), .truth2 .band low (no (.truth2 .bor far above))]
+def silent : List Rel :=
+  [.truth2 .bor le low, .truth2 .bxor le low, no (.truth2 .band above far), no (no (.truth2 .bor le low)),
+    no (.truth2 .bxor above low)]
+
+def fork (r : Rel) : CxI :=
+  ((((stateAtEntry cxI sigC).applyAll [.read "vx" "x" [], .read "vy" "y" []]).addFact
+    "xLow" [] (.rel (.cmp .ge (n "vx") (lit 2))) .branch).addFact
+    "yHigh" [] (.rel low) .branch).addFact
+    "ordered" [] (.rel r) .branch
+def moved (r : Rel) : CxI :=
+  (((fork r).applyAll [.own "a" u64, .write "x" [] (.value "a") "x1", .own "b" u64,
+    .write "y" [] (.value "b") "y1"]).addFact
+    "aLow" [] (.rel (.cmp .le (n "a") (lit 2))) .branch).addFact
+    "bHigh" [] (.rel (.cmp .ge (n "b") (lit 9))) .branch
+def joined (r : Rel) : CxI := join cxI "J" (fork r) [moved r, fork r]
+
+/-- An arrival that took the second input. -/
+def a (x y : Int) : ArrivalAt cxI :=
+  { ConditionalFact.a with store := storeOf [("x", o x), ("y", o y)], entry := storeOf [("x", o x), ("y", o y)] }
+def v (x y : Int) : SValuation :=
+  { ConditionalFact.v with base := fun z => [("entry x", u x), ("entry y", u y)].lookup z }
+def probs (st : CxI) (x y : Int) : List String := (checkCovers cxI st (a x y) (v x y) (fun _ => "")).problems
+
+#guard (stating ++ silent).all fun r => joinFormed "J" (fork r) [moved r, fork r] && (fork r).WellFormed && (moved r).WellFormed
+#guard stating.all fun r => (probs (fork r) 3 5).isEmpty && !(probs (fork r) 5 3).isEmpty
+#guard stating.map (fun r => (joined r).carried.any fun c => both c.rel.names) == stating.map fun _ => true
+#guard stating.map (fun r => (joined r).facts.any fun f => f.source == .join && both f.stated.names) == stating.map fun _ => true
+#guard stating.all fun r => (probs (joined r) 3 5).isEmpty
+#guard silent.all fun r => (probs (fork r) 5 3).isEmpty
+#guard silent.all fun r => !((joined r).facts.any fun f => f.source == .join && both f.stated.names)
+#guard silent.all fun r => !((joined r).carried.any fun c => both c.rel.names)
+#guard silent.all fun r => (probs (joined r) 5 3).isEmpty
+
+end CombinedFact
 
 /-! ## TransfersExtend: a counted binder at a formal's referent root
 
