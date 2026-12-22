@@ -2068,7 +2068,7 @@ any machine after it (O4721).
   - every named constant.
 
   Item 1649 took the capture from the state and dropped two comparisons
-  ("What another source's step must leave (item 1649)" below).
+  ("What another source's step must leave (item 1649)" above).
 - Every other step of `SymRun`, `ActTaken`, `ActsTaken`, `CallReturned`
   and every header premise are unchanged. A transfer stays the step of one
   activation alone, so the statements of pieces 1 to 11 do not change, and
