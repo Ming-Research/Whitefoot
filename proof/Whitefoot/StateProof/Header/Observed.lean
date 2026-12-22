@@ -67,7 +67,7 @@ theorem Mix.header {o x z : Owned} (h : Mix o x z) : SameHeader o z ∨ SameHead
   cases h with
   | left => exact .inl ⟨rfl, rfl⟩
   | right => exact .inr ⟨rfl, rfl⟩
-  | parts hp t ps head _ _ _ =>
+  | parts _ _ hp t ps head _ _ _ =>
     rcases head with ⟨qs, rfl, hn⟩ | ⟨qs, rfl, hn⟩
     · exact .inl ⟨rfl, hn⟩
     · exact .inr ⟨rfl, hn⟩
@@ -124,7 +124,7 @@ theorem Mix.step {o x z : Owned} (h : Mix o x z) (i : Nat) :
   cases h with
   | left => exact .inl rfl
   | right => exact .inr (.inl rfl)
-  | parts hp t ps _ one both mixed =>
+  | parts _ _ hp t ps _ one both mixed =>
     cases ha : o.at? [i] with
     | none =>
       rcases one i (.inl ha) with h | h
@@ -497,18 +497,13 @@ theorem step_payload (u f : String) (o : ObservationPath) (base : Path) (ty : σ
               then observePath σ idx o (base ++ [k]) el (w.bind fun a => a.at? [k]) false else []
           | _, _ => []) := by
   rw [observePath]
-  cases hv : σ.variants ty with
-  | none =>
-    simp only [hv]
-    rfl
+  cases σ.variants ty with
+  | none => rfl
   | some vs =>
-    cases hf : σ.payloadField ty u f with
-    | none =>
-      simp only [hv, hf]
-      rfl
+    cases σ.payloadField ty u f with
+    | none => rfl
     | some r =>
-      obtain ⟨k, el⟩ := r
-      simp only [hv, hf]
+      dsimp only
       split <;> rfl
 
 theorem step_measure (m : String) (o : ObservationPath) (base : Path) (ty : σ.Ty) (w : Option Owned) :
@@ -834,7 +829,7 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
           dsimp only at h2 ⊢
           split
           · next hc =>
-            rw [if_pos hc, if_pos hc] at h2
+            rw [ite_eq_left hc, ite_eq_left hc] at h2
             rw [ih _ _ _ _ _ _ h2]
           · rfl
     | index z => exact index_divides idx ih false base ty a b z z R R' h
@@ -910,9 +905,12 @@ theorem index_mix (laws : StateLaws σ) {o : ObservationPath} (ih : Keeps σ idx
   | some el =>
     rw [step_index idx i o base ty el (some a) projected he, step_index idx j o base ty el (some b) projected he] at h
     rw [step_index idx i o base ty el (some a) projected he, step_index idx i o base ty el (some c) projected he]
-    obtain ⟨h1, h2, h3⟩ := slotTail_divide (R := []) (R' := []) (layoutWords_descriptor projected base ty _ _)
-      (layoutWords_descriptor projected base ty _ _) (by rw [h])
-    have hw : layoutWords σ projected base ty (some c) (.slot i) = layoutWords σ projected base ty (some a) (.slot i) ∧
+    have h := congrArg (fun l => l ++ ([] : List ObservedPart)) h
+    dsimp only at h
+    obtain ⟨h1, h2, h3⟩ := slotTail_divide (layoutWords_descriptor projected base ty _ _)
+      (layoutWords_descriptor projected base ty _ _) h
+    have hw : layoutWords σ projected base ty (some c) (.slot i) =
+          layoutWords σ projected base ty (some a) (.slot i) ∧
         slotOf σ projected ty (some c) i = slotOf σ projected ty (some a) i := by
       cases projected with
       | true =>
@@ -1013,7 +1011,7 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
           dsimp only at h2 ⊢
           split
           · next hc =>
-            rw [if_pos hc, if_pos hc] at h2
+            rw [ite_eq_left hc, ite_eq_left hc] at h2
             rw [show observePath σ idx o (base ++ [k]) el ((some c).bind fun a => a.at? [k]) false =
               observePath σ idx o (base ++ [k]) el ((some a).bind fun a => a.at? [k]) false from
                 below hd _ _ _ _ _ (hm.at [k]) h2]
@@ -1115,8 +1113,8 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
 
 /-! ## The regions of a formal -/
 
-theorem divides_append : ∀ (o o' : ObservationPath), (∀ s ∈ o, s ≠ .every ∧ ∀ sel, s ≠ .group sel) → Divides o' →
-    Divides (o ++ o')
+theorem divides_append : ∀ (o o' : ObservationPath), (∀ s ∈ o, s ≠ .every ∧ ∀ sel, s ≠ .group sel) →
+    Divides o' → Divides (o ++ o')
   | [], _, _, h => h
   | s :: o, o', hs, h => by
     have ih := divides_append o o' (fun s hm => hs s (List.mem_cons_of_mem _ hm)) h
@@ -1165,13 +1163,13 @@ theorem regions_divide (d : FormalReads) (eval : Term → Option Int) (includeEn
     intro path s hs
     obtain ⟨t, _, rfl⟩ := List.mem_map.1 hs
     cases t with
-    | field f => exact ⟨fun h => nomatch h, fun _ h => nomatch h⟩
-    | payload v f => exact ⟨fun h => nomatch h, fun _ h => nomatch h⟩
+    | field f => exact ⟨nofun, nofun⟩
+    | payload v f => exact ⟨nofun, nofun⟩
     | index x =>
       dsimp only
       cases eval (.name x) with
-      | none => exact ⟨fun h => nomatch h, fun _ h => nomatch h⟩
-      | some z => exact ⟨fun h => nomatch h, fun _ h => nomatch h⟩
+      | none => exact ⟨nofun, nofun⟩
+      | some z => exact ⟨nofun, nofun⟩
   have clause : ∀ (req : Bool) (uses : List ReadUse),
       ∀ o ∈ ((uses.filter fun u => includeEntry || u.selection == some false).map (ReadUse.region σ d req eval)),
         Divides o := by
@@ -1189,34 +1187,16 @@ theorem regions_divide (d : FormalReads) (eval : Term → Option Int) (includeEn
   rcases List.mem_append.1 ho with ho | ho
   · rcases List.mem_append.1 ho with ho | ho
     · obtain ⟨r, _, rfl⟩ := List.mem_map.1 ho
-      have suffixed : ∀ s : List ObservationStep, Divides (s ++ r.suffix.map fun s => match s with
-          | .field f => ObservationStep.field f
-          | .payload v f => .payload v f
-          | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) →
-          Divides ((r.path.map fun s => match s with
-          | .field f => ObservationStep.field f
-          | .payload v f => .payload v f
-          | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) ++ s ++
-            r.suffix.map fun s => match s with
-          | .field f => ObservationStep.field f
-          | .payload v f => .payload v f
-          | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) := by
-        intro s hs
-        rw [List.append_assoc]
-        exact divides_append _ _ (steps r.path) hs
       have plain := divides_append _ [] (steps r.suffix) True.intro
       rw [List.append_nil] at plain
-      have single : NoGroup (r.suffix.map fun s => match s with
-          | .field f => ObservationStep.field f
-          | .payload v f => .payload v f
-          | .index x => ((eval (.name x)).map ObservationStep.index).getD .missing) :=
-        fun sel hs => (steps r.suffix _ hs).2 sel rfl
+      have single := fun sel hs => (steps r.suffix (.group sel) hs).2 sel rfl
       unfold RowRegion.region
-      apply suffixed
+      dsimp only
+      rw [List.append_assoc]
+      refine divides_append _ _ (steps r.path) ?_
       cases r.selection with
       | whole => exact plain
       | measure m => exact plain
-      | all => exact single
       | _ => exact single
     · exact clause true _ o ho
   · exact clause false _ o ho
