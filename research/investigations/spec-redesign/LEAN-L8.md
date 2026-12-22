@@ -233,9 +233,17 @@ read premise of `DerivesSound`.
   ranges. `FactsHold` still requires a real content for every value a
   type fact names when the fact's condition holds.
 - **Conditions at the fork.** `stateForms` uses the fork's unconditional
-  facts other than join bounds and its carried forms. STATE-4 leaves the
-  condition implicit. A guarded fact cannot justify an unconditional
-  margin (`ConditionalFact`). The checker makes the same distinction in
+  facts other than join bounds and its carried forms, as STATE-4 says: a
+  state form comes from a comparison that a fact states under no route, no
+  "when G:" and no condition that depends on a join. STATE-4 defines which
+  comparisons a relation states: its own, those of a conjunction's members,
+  and the opposites of those its negation is over, at any depth
+  (`Rel.asBounds`). A guarded fact cannot
+  justify an unconditional margin (`ConditionalFact`): with state forms from
+  guarded facts too, that section and `UntakenRange` fail (run 51001150535)
+  and `lake exe runs` reports a false bound at arrivals of `joinProbe` (run
+  51041078591). The checker makes the same distinction (`stated`) and reads
+  the same comparisons (`comparisons`) in
   `compiler/src/semantic/kernel/derive/join.rs`. An arm comparison can
   still mention a value made on another path (`ArmOverUntaken`).
 - **Facts name values.** STATE-3 keeps facts through writes.
@@ -357,8 +365,9 @@ Proved are `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Untouched.lean`), `EntryWellFormed`, `ActsExtend`,
 `ValuesForExtends`, `HeaderExtends`, `CallExtends`, `LocalInvariantExtends`
 and `JoinExtends` (`StateProof/Extend/`), `TransfersExtend`
-(`StateProof/Extend.lean`), and `HeaderSummariesAgree`
-(`StateProof/Header/Summaries.lean`); the others are open. `theorems.txt`
+(`StateProof/Extend.lean`), `HeaderSummariesAgree`
+(`StateProof/Header/Summaries.lean`), and `HeaderBinderCovered`
+(`StateProof/Header/Binder.lean`); the others are open. `theorems.txt`
 groups the rows by the item that marks them proved.
 
 The skeleton's two instances of a
@@ -646,8 +655,11 @@ holds of every state and step the transfers make.
     integer bounds and distinct variant names. TYPE-12 and TYPE-6 give
     these properties.
 12. **Only unconditional fork facts give state forms** (`StateJoin.lean`).
-    `ConditionalFact` and `UntakenRange` exercise the reading of STATE-4
-    above. `UnreadForm` uses an arm comparison in one input to test
+    `ConditionalFact` and `UntakenRange` exercise STATE-4's condition on a
+    state form's source. `CombinedFact` checks which comparisons a
+    combination gives (`Rel.asBounds`): a nested conjunction, a branch's
+    false edge and a denied disjunction give theirs, and a disjunction and a
+    denied conjunction give none. `UnreadForm` uses an arm comparison in one input to test
     `sup_holds` independently of the fork filter.
 13. **Reads reach values** (`State.lean`, `StateSources.lean`,
     `StateCode.lean`, `StateStatements.lean`). OWN-17 and REF-2 supply the
@@ -687,6 +699,7 @@ the nearest good instance.
 | `joinFormed`: no input has a fact or a carried form of a name the join gives | `JoinBoundsHold` | `UnclaimedBound` |
 | `joinFormed`: each measure an input names is a `u64` | `JoinKeepsCovered`, `JoinBoundsHold` | `WideMeasure` |
 | `joinFormed`: no input reads the whole of a version of a range formal's root, or measures such a read | `JoinKeepsCovered`, `JoinBoundsHold` | `WholeReadOfRange` |
+| `joinFormed`: what an input has beyond the fork names no root's version at entry | `JoinKeepsCovered` | `EntryOfAnotherInput` |
 | `joinFormed`: no node of the fork is an alias | `TransfersExtend`, `JoinBoundsHold` | `ForkAliasUnread`, `ForkAlias` |
 | `ConstantsInStore` at the arrival | `JoinKeepsCovered`, `JoinBoundsHold` | `FoldedConst` |
 | `StateLaws.theory_sound` and `sup_holds` ask only of frames with `ConstantsRead` | the laws themselves | `FoldedConst` |
@@ -702,7 +715,17 @@ the nearest good instance.
 `factsHold_of_extends` did not go through without them, and each section shows a state and a larger one in
 which a fact means different things.
 
-Item 895 found the last two while proving the acts of an edge. A branch
+Item 899 found four of the premises of `joinFormed` while tracing the
+proof of `JoinKeepsCovered`; item 900 found three of them as well ("The
+bounds and the forms of a join" below). No transfer makes a state that lacks
+one, so each section builds its input by hand. The fourth is of the entry
+store: an input whose own node is named `entry x` makes the join compare the
+local `x` with it (`EntryOfAnotherInput`).
+[Run 51041072231](https://github.com/Ming-Research/Whitefoot/actions/runs/51041072231)
+on `bcd1b3b2c` built the four sections with the join formed. The join of
+every case that `lake exe runs` decides meets all four.
+
+Item 895 found the premises of `TruthOperand` and `BinderConstant` while proving the acts of an edge. A branch
 states a truth row's combination of what its operands state, and an operand
 no row made states that it holds the variant `True` (`State.statedBy`). At
 an operand of an enumeration without that variant this has no truth value,
@@ -795,8 +818,8 @@ asserting what the model then gave:
   took the earlier join's other input every value the bound names has a
   content and the bound is false, whatever a valuation gives a value with no
   content. The new checker's join takes no form from such a fact (`stated`
-  gives none for `Fact::Guarded`). STATE-4's sentence says "each fact of the
-  state at the fork" and does not say that the fact has no condition.
+  gives none for `Fact::Guarded`), and STATE-4's bullet on state forms asks
+  that the comparison is under no condition that depends on a join.
 - **`UnheldRoot`.** `valuesFor` gives each read it makes its type's facts
   with no condition. A consumed root holds no value, so the state covers
   the arrival and, after `valuesFor` reads the root's name, the read's type
@@ -2143,8 +2166,9 @@ before.
 
 ### The bounds and the forms of a join (item 900)
 
-Items 899 and 900 found six faults in the model of a join and none in a
-rule of `spec/next/`. `StateCounterexamples.lean` has a section for each.
+Items 899 and 900 found seven faults in the model of a join: the six below,
+and an input's own node named as an entry version (`EntryOfAnotherInput`,
+"Premises found after the first instances" above). `StateCounterexamples.lean` has a section for each.
 
 - **A form renamed inside an atom** (`SubscriptForm`). A state form puts the
   joined value `v` in place of `x0`. `Lin.rename` also put it inside an atom
@@ -2973,7 +2997,7 @@ when that root is itself a formal referent.
 | `SourceFactsHold` (1, from the pieces' statements) | `ValueActsCovered` or `EdgeActsCovered`, by the act's case (`sourceFactsHold_of_pieces`) | as before | as before | as before | as before | as before | as before | `TransfersExtend` |
 | `EntryCovered` (5) | the valuation the piece builds: the arrival's places and choices, the parameter values and projected referent snapshots (prem `EntryArrival`) | the entry state names no join (`addNode_joins`, `addFact_joins`; `ValuesForCovered` for its reads) | prem `EntryArrival` (placed parameters, exact captures and available selected contents) | prem `EntryArrival` (typed parameters and present referent projections) | prem `EntryArrival` (`a.entry = a.store`) | none: the entry state is the first | requirements: prem `EntryArrival` (they hold in `entryFrame` and `EntrySig.formed` supplies formation), `ReadMapMeans`, `ValuesForCovered`; REL-3's invariants: the same as the requirements, over the clause with its binder replaced (prem `InvariantsAtEntry` in `entryFrame`); type facts use `ValuesForCovered` with `HeldAt` from `EntryArrival` for parameters and actual selections; constants: prem `EntryArrival` (`ConstantsInStore`) | not concluded; `TransfersExtend` gives it to the composition |
 | `LocalInvariantHolds` (11) | prem `CoversUnder` | prem `CoversUnder`; `addFact_joins` | prem `CoversUnder`; `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addFact_tyOf` | prem `CoversUnder`; `content_sub` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | Use prem `out v` and `CoversUnder` to specialize `ReadsAvailable` to `v` for `ReadSources`. Use `DerivesSound`, `ReadsHeld`, `coversUnder_models` and `ReadMapMeans` for the invariant. The read's type facts use `ValuesForCovered` with `HeldAt` from `heldAt_of_readsHeld` for names distinct from constants | `TransfersExtend` |
-| `JoinKeepsCovered` (6) | prem: the input's covering valuation, `a.took j = some i` | the input's covering; law `theory_sound` (the basis leaves out no input whose facts hold, so `i` remains); prem `ConstantsInStore` (the theory step folds consts); prem `joinFormed` (no input names `j`) | kept versions: the input's covering, `content_sub` under `TransfersExtend` (the join extends the input for the valuations that took it); joined versions: the input's covering, read through the version input `i` passes, prem `joinFormed` (one node to a name) | the input's covering; prem `joinFormed` (versions of one type) | the input's covering; `content_sub` | the input's covering, `holds_sub` under `TransfersExtend`; another input's facts hold under its own input's literal, which the valuation does not meet | bounds use `JoinBoundsHold` and law `theory_sound`. Joined values use `typeFacts_hold` and the chosen input's `CoversUnder` and `readPlain` for a content, for a binding and for a measure | `TransfersExtend` |
+| `JoinKeepsCovered` (6) | prem: the input's covering valuation, `a.took j = some i` | the input's covering; law `theory_sound` (the basis leaves out no input whose facts hold, so `i` remains); prem `ConstantsInStore` (the theory step folds consts); prem `joinFormed` (no input names `j`; joins of one name in two inputs are one) | kept versions: the input's covering, `content_sub` under `TransfersExtend` (the join extends the input for the valuations that took it); joined versions: the input's covering, read through the version input `i` passes, prem `joinFormed` (one node to a name) | the input's covering; prem `joinFormed` (versions of one type) | the input's covering; `content_sub`; prem `joinFormed` (no other input brings a name of an entry version) | the input's covering, `holds_sub` under `TransfersExtend`; another input's facts hold under its own input's literal, which the valuation does not meet | bounds use `JoinBoundsHold` and law `theory_sound`. Joined values use `typeFacts_hold` and the chosen input's `CoversUnder` and `readPlain` for a content, for a binding and for a measure; prem `joinFormed` (measures have the type `u64`, a range formal's version has no whole read, no input has a name the join gives a bound) | `TransfersExtend` |
 | `HeaderCoversEveryIteration` (8) | prem `HeaderArrival` (`CoversUnder` of the entering state or next input, `UnwrittenKept`, `TookKept`, `KeepsInputs`) | the entering state's covering at the base arrival, prem `TookKept`; the header adds no join | `atArrival` supplies `overlayRoots` from the current store. `UnwrittenKept` preserves the other observations. Use the input state in `HeaderArrival` and prem `SummaryInputs`. `withSummaries` keeps every actual binding. For a live one use `enabled`, `headerBases`, `targetAt` and the symbolic walk or `summaryRange`. Use `targetInputs` and `selectorPaths` in `readsOlder` order for the selected parent chain. `parentSteps` retains the position through earlier headers (`SlicePositions`, `SharedParents`). Use `RefTarget.selected` on sources and parents. `TookKept` preserves earlier join inputs (`GuardedSlice`) and `KeepsInputs` preserves the contents of the entering state’s outer choice nodes (`NestedSlices`). Use `HeaderInfo.arriving` for the enabled static position or a marked range cover, retaining the last slice and its parent (`SelfSlice`). Check the input version's ordered capture using `selectorValues` and, for a page, `savedPage` with the captured length. For an expired one use the stored capture and empty selection. Preserve all `summaryInputNames` by freshness and `content_sub` to obtain `SummaryFrom`. The binder uses prem `BinderHolds` and `NextBinder` | prem `HeaderArrival` (`CoversUnder` of the input); prem `HeaderInfo.formedIn` (each next-header input gives each root its entering type) | prem `UnwrittenKept`; the base covering; `content_sub` | the base arrival's covering of the entering state, whose values keep their contents by `KeepsInputs` at each iteration and whose choices persist by `TookKept`; stable transport under `TransfersExtend` with old-node agreement and constants preserved from the base | the binder uses the valuation from `BinderHolds` and `NextBinder`. For invariants use prem `out v`, `HeaderArrival`’s input coverage, `KeepsInputs` and `SummaryFrom` to construct `FromHeader` before specializing `ReadsAvailable` at the covered header values (`InnerInvariant`). Apply prem `headerRejection … = none`, `DerivesSound`, `coversUnder_models` and `ReadMapMeans`. Endpoint and invariant type facts use `ValuesForCovered` with `HeaderArrival`'s `ReadsHeld`, `heldAt_of_readsHeld` and `HeaderInfo.formedIn` (same roots) | `TransfersExtend`, whose header clause also gives `headerSummaries` and `headerValues` well formed, each extending the one before, for `ValuesForCovered` at the endpoints and the invariants |
 | `CallContinuationCovered` (9) | prem `CallReturned` (`sameBut`), `CoversUnder` | prem `CoversUnder`; the continuation adds no join (`addNode_joins`, `addFact_joins`) | written paths use the return store and STATE-3 update cases with `RowRegion.typedAt` from `CallInfo.argumentsFormed`, the unique `RefTarget.selected` in `CallReturned`, `rowPlaces` and `applyRegion`. Other observations use `CallReturned` on disjoint places and `content_sub` under `TransfersExtend`; the result (the conclusion's last conjunct): the piece's valuation gives it `result.held`, prem `CallInfo.formedIn` (the result is new) | prem `CallReturned` (`StoreTyped`) | prem `CallReturned` (`sameBut`), `CoversUnder`; `content_sub` | prem `CoversUnder`; stable transport under `TransfersExtend` with old-node agreement and constants preserved across the call | written postconditions: prem `CallInfo.clausesFormed`, `PostconditionsAtReturn`, `ReturnArgs`, `ResultEntry`, `ReadMapMeans` (the return frame against the frame of the continuation's values), the whole-clause guard `Fact.Selected` and comparison of the two selections in `RoutedBound` and `UnchangedBits`; REL-3's invariants, read as postconditions over the result or referent (`carriedPosts`): prem `InvariantsAtReturn`, `ReadMapMeans`; both read the map through `CallReadMapAgrees`; the result's type uses the valuation assigning `ResultEntry`'s content and `inTypeRange_of_typed`. Each occurrence uses the inputs in the read-map table below | `TransfersExtend` |
 | `ValuesForCovered` (4) | prem `CoversUnder` | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | prem `CoversUnder`, `nodeKinds` for every old root version, `content_sub`; the map (the conclusion's second conjunct): `State.WellFormed` (`readNamed` and the type checks in `nodeKinds`), `same_ty` for both `readVer` reuse cases, `content_sub` and projected lookup for known paths. `ReadSources` gives `SelectedSource` for mapped targets. Use `ReadMap.batch` for independent reads and ordinary or range alternatives. A formal's own whole selection reads its version at positions kept since entry (`Frozen.value_kept`), which needs `ConstantsKept` from `ReadSources` and law `slot_outside`. Use the singleton in `SelectedSource` for `activeChoice` on the full targets, including the arm conditions from `targetsOf`. Transport the guard across memo extension by `choiceHolds_congr` and `activeChoice_congr` | prem `CoversUnder`; `addFact_tyOf`, `alias_tyOf` | prem `CoversUnder`; `content_sub` | prem `CoversUnder`; `holds_sub` | the reads' types use prem `HeldAt` for contents, `CoversUnder` for `typedHeld` at the actual path, law `parts` and `typeFacts_hold` | none |
@@ -3191,6 +3215,30 @@ statements and `ReadMapMeans`, the facts the continuation adds holding by
 as its premise, so `CallReadMapAgrees` is `open` in `theorems.txt` until the
 composition; `CallWritesCovered` is `open` until its item proves it.
 
+`join` is a composition of named stages (`StateJoin.lean`): `joinBase` takes
+what the inputs share and the rest under each input's literal, `joinVersions`
+makes the joined versions, `joinPlaces` the joined values of the places whose
+inputs differ, and `joinBounds` the bounds and carried forms.
+`StateProof/JoinStages.lean` says what each stage changes of the nodes,
+roots, names, names of older values, facts, joins, known referents and
+carried forms, and gives what `joinFormed` checks as propositions. A piece
+that reads a join takes these lemmas instead of unfolding `join`. The stages
+are the former body: `join` equalled it by `rfl` in
+[run 51054437879](https://github.com/Ming-Research/Whitefoot/actions/runs/51054437879)
+on `7bde0a4a7`.
+
+Piece 6's implication is `joinKeepsCovered_of : JoinBoundsHold →
+TransfersExtend → JoinKeepsCovered`, over the same valuation. The basis
+keeps the input taken, every fact it reads being true there (`basis_kept`,
+the one use of `theory_sound`, whose frame `ConstantsInStore` gives). A root of the join has the content and type
+of the version that input passes, so it agrees with the stores as it did.
+A fact is that input's own, or another input's under a false literal, or
+of a joined value. The join makes a joined value only where that input
+has a value of the place whose type's facts it holds with no condition,
+which gives the joined value its content (`read_placed`, `measure_placed`).
+The premises `joinFormed` gained are used for the entry store's comparison,
+the measures' range and the reads of a range formal's version.
+
 Piece 10 needs no premise. No name is read through a map at an exit: the
 exit's view binds its names itself, so `ReadMapMeans` does not enter. Its
 last step reads a routed postcondition with each field binder replaced by
@@ -3214,7 +3262,8 @@ composition, as in part L9.
 Piece 11's implications are `uninhabitedBodyDerivesAll_of : TransfersExtend
 → UninhabitedBodyDerivesAll` and `localInvariantHolds_of : TransfersExtend →
 ValuesForCovered → ReadMapMeans → LocalInvariantHolds`. The join case of the
-first reads `join`'s own first recorded join, over the inputs the basis keeps.
+first reads `join`'s own first recorded join, over the inputs the basis keeps
+(`JoinStages.join_head`).
 `TransfersExtend` gives the extension for each of those inputs and, where the
 basis finds every input contradictory, for every input. It does not say which
 input a valuation takes, so the proof reads that from the recorded join. The
@@ -3323,7 +3372,7 @@ later content (`headerOverlay_of_nil_mem`). `HeaderCoversEveryIteration`
 stays `open`. The rest of the piece is an interface item (item 1685) and
 five items after it, the answer to the question `split-header-piece` on item
 901. Each proves "if the named statements hold, this one does", as the pieces
-above do.
+above do, or its statement outright where it needs no open one.
 
 The interface item corrected the definitions ("The header's corrections
 before its parts (item 1685)"), stated the five parts in
@@ -3352,7 +3401,7 @@ proof of `HeaderExtends`, so its row in `theorems.txt` is `proved`.
 | (a) | `HeaderOverlayObserved`, `StateProof/Header/Observed.lean` | none but `StateLaws` | Induction over the observation's path and the pattern: the overlay agrees with the later content wherever the two contents agree. An index into a type whose slots are its own parts takes the later tag with its parts, any other step keeps the earlier tag and part count. `layout_stable` carries slots, measures, offsets and layout paths. The two contents agree region by region (`observedEach`); within a region the marks of a group or a sequence stand at its own path, so equal lists divide alike. `headerOverlay_self`, `headerOverlay_of_nil_mem`, `overlayAt_self` | 300 to 500 |
 | (b) | `HeaderIterationsKept`, `StateProof/Header/Iterations.lean` | `HeaderExtends`, (a) | Proved from its premises by `headerIterationsKept_of` ("Part (b) as built" below) | 1,191, measured |
 | (c) | `HeaderSummariesAgree`, `StateProof/Header/Summaries.lean` | `HeaderExtends` | The valuation is `HeaderInfo.atArrival` of `SummaryInputs`, whose supplied names `HeaderInfo.formedIn` keeps new: `evalAll_supply`, `supply_own`. Each summarized root's version holds the summary's value, the stored reference, by `summaryAgreement`. The facts added are type facts: `typeFacts_hold`. The summaries and their inputs are nodes by the folds of `headerBases` and `headerSummaries` | 600 to 900 |
-| (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | `HeaderExtends`, `ValuesForCovered` on `headerSummaries` | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state. The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 300 to 500 |
+| (d) | `HeaderBinderCovered`, `StateProof/Header/Binder.lean` | none: proved outright (`headerBinderCovered`) | `BinderHolds` gives the binder's content and `NextBinder` its bounds; `DerivesSound` gives `lo <= hi` from the entering state (`headerCounts`). The endpoints' integer type is `HeaderInfo.formedIn`'s. The part relies on two of its clauses on the binder's root: that it is no known formal's (item 896), without which the binder's name would read a formal's referent, and that no version at entry of it is left. `evalAll_supply` gives `KeepsHeaderValues` | 1,099, measured |
 | (e) | `HeaderInvariantsCovered`, `StateProof/Header/Invariants.lean` | `HeaderExtends`, `ValuesForCovered` on `headerValues`, `ReadMapMeans` | `headerRejection … = none` gives each batch derived in `baseBatchState` or `nextBatchState`; `DerivesSound` and `coversUnder_models` make it true in the arrival's point frame; `ReadMapMeans` moves it to the header's values. `ReadsAvailable` is applied at the given `FromHeader`. `header` applies `valuesFor` once and adds the clauses | 400 to 700 |
 
 **Part (b) as built (item 1743).** `headerIterationsKept_of` has the type
@@ -3381,6 +3430,27 @@ are proved.
   states can still have a content in the arrival's own arguments.
   `frozenIndex_typed` asks for equal contents only where the version at entry
   has a type.
+
+**How (d) is proved (item 1745).** The statement held as item 1685 stated
+it. Three steps the route above does not show:
+
+- An iteration keeps the content of an endpoint's root. `NextBinder` says the
+  loop does not write it, and `UnwrittenKept` then allows a change only to a
+  root the loop summarizes. The endpoint is not one: on entering the loop its
+  root holds an integer, and `summaryAgreement` holds only of a reference
+  (`not_summarized`).
+- The type of the binder's next value is not a consequence of its bounds:
+  `StateLaws` does not say that every integer in a type's range is a value of
+  the type. It comes from the next-header input, which covers the arrival and
+  holds a version of the endpoints' type at the root of the next value, by
+  `HeaderInfo.formedIn`.
+- The endpoints are read with no request of a referent, so each read adds at
+  most the whole value of its root's version, and the valuation that covered
+  the arrival before the reads covers it after them (`valuesFor_reads`). The
+  proof therefore takes no `ValuesForCovered`, whose general case is over
+  requested reads and entry versions. From piece 3c it takes the lemmas under
+  `HeaderExtends` (`headerSummaries_made`, `headerValues_wf`,
+  `valuesFor_empty`), which give the names the header adds as well.
 
 **A premise (e) cannot always meet.** `ValuesForCovered` takes `HeldAt` in
 `headerValues`. `HeldAt` does not know which reads were requested: where the
