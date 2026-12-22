@@ -41,7 +41,7 @@ private def slots (t : TyW) (bound : Bool := false) : Program :=
     argumentSites := [((1, 1), { argument := cat 812 827 }), ((1, 1 + t.length), { argument := cat 829 830 })] }]
 
 private def moduleErrors (p : Program) :=
-  moduleStaged fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule
+  moduleReports fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) bundleModule
 
 private def instanceErrors (p : Program) := checkAt (p.typed fixtureParams l3Fixture) mainInst
 private def retained (p : Program) (t : Ty) :=
@@ -546,7 +546,7 @@ private def badReceiver : L3Params :=
 #guard
   let p := slotsProgram (tyP "u8")
   let typed := p.typed fixtureParams badReceiver
-  moduleStaged fixtureParams badReceiver typed bundleModule == [] &&
+  moduleReports fixtureParams badReceiver typed bundleModule == [] &&
     (typesOf typed mainInst).contains ((Ty.prelude "Slots" [Ty.u8] [.lit 4]).toTyRef 0) &&
     (moduleDecls p bundleModule).any fun (f, d) =>
       let sc := NameScope.of fixtureParams badReceiver p bundleModule f d

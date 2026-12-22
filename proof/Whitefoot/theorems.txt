@@ -114,11 +114,13 @@ ValuesForExtends L8 proved valuesForExtends
 LocalInvariantExtends L8 proved localInvariantExtends
 EntryWellFormed L8 proved entryWellFormed
 
-# #896 StateStatements.lean: the clauses that pieces 3b, 3c and 3d prove
+# #896 StateStatements.lean: the clauses that pieces 3b and 3c prove
 ActsExtend L8 open
 CallExtends L8 open
 HeaderExtends L8 open
-JoinExtends L8 open
+
+# #1711 StateProof/Extend/Join.lean
+JoinExtends L8 proved joinExtends
 
 # #896 StateProof/Extend.lean: proved from the seven clauses
 # (`transfersExtend_of`), once each is proved
@@ -234,14 +236,14 @@ InstancesFinite L3 proved instancesFinite
 AcceptedClosureEnds L3 open
 ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
-Chapter6ReadsOnlyInterfaces L3 open
+# #1063 TypeProof/ModuleInputCompose.lean.
+Chapter6ReadsOnlyInterfaces L3 proved chapter6ReadsOnlyInterfaces
 
-# #1555 TypeProof/Interfaces.lean. The candidate judgments read only the
-# comparison scope by ModuleInput.readsOnly_of given #1556's statement, which
+# #1555 TypeProof/Interfaces.lean. The judgments read only the comparison
+# scope by ModuleInput.readsOnly_of given #1556's statement, which
 # TypeProof/ModuleInputView.lean proves.
 ModuleInputDetermined L3 proved moduleInputDetermined
-ModuleInputEntries L3 proved moduleInputEntries
-# moduleInputReportSources_of takes the following reader statements.
+# moduleReportSources_of takes the following reader statements.
 # Expansion precedes the tables, which supply the const environment. #1556
 # proves the lookups in TypeProof/ModuleLookups.lean, and #1557 the
 # expansions in TypeProof/ExpansionRuns.lean.
@@ -279,7 +281,6 @@ ModulePlacementReports L3 proved modulePlacementReports
 # the readers of TypeProof/RecursionReads.lean and the graph transport of
 # TypeProof/RecursionGraph.lean.
 ModuleRecursionSources L3 proved moduleRecursionSources
-ModuleInputReportSources L3 open
 
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
@@ -369,7 +370,10 @@ TypedViewsEntryFree L3 proved typedViewsEntryFree
 
 # #1269, piece 11's part 4a, TypeProof/ModuleVerdicts.lean.
 # moduleVerdictSources_of_parts combines InventorySources with 4b, 4c and 4d.
-# #1327, piece 11's part 4b.
+# #1063 TypeProof/ModuleInputCompose.lean proves ModuleReportSources, the
+# statement of piece 11's part 4b, with moduleReportSources_of. Part 4b's
+# TypeProof/ModuleReports.lean (#1327) supplies the reports a passing verdict
+# clears and the recovery of the source records.
 ModuleReportSources L3 proved moduleReportSources
 # #1328 TypeProof/ModuleResolution.lean proves moduleResolutionSources_of_inventory
 # from InventoryConditionsGiveOnce.
@@ -415,8 +419,8 @@ RootValuesConcrete L3 open
 # InventoryConditionsGiveOnce and ConstsTraced.
 RootFieldsConcrete L3 open
 # #1322 TypeProof/RootCycles.lean proves rootCycleTransfer_of from
-# LayoutCyclesBelow, ModuleVerdictSources, GeneratedFinite,
-# ExpandedArguments and LookupByRoleOnly.
+# LayoutCyclesBelow, ModuleReportSources, ModuleVerdictSources,
+# GeneratedFinite, ExpandedArguments and LookupByRoleOnly.
 RootCycleTransfer L3 open
 # The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
 # #1553 TypeProof/ConstsTraced.lean proves constsTraced_of from
