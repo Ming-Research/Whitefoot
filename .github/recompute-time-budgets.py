@@ -15,8 +15,12 @@ comparison in `run-check.pl`.
             logged budget in a samples file (JSON; kept outside the
             repository, it is scratch input);
             --branch keeps one branch's runs, --job the jobs whose names
-            start with a prefix (each repeatable); --reserve keeps part of
-            the hour's API requests for others and stops before them
+            start with a prefix (each repeatable); --jobs N goes on until N
+            new such jobs are kept, reading older runs past the 1,000 a
+            listing holds (--limit counts runs instead, which a workflow whose
+            runs mostly hold no such job, sanitizers.yml's, fills with few
+            jobs); --reserve keeps part of the hour's API requests for
+            others and stops before them
   table     print each Linux cell's count, median, maximum, old and new
             budget; with --write, rewrite the table file
   headroom  print, per CPU class, how far above its median a typical run of a
@@ -594,15 +598,40 @@ def quota_left():
     return json.loads(gh("rate_limit"))["resources"]["core"]["remaining"]
 
 
-def collect(repo, workflows, since, path, limit, until=None, branch=None, named=(), reserve=0):
+# GitHub lists at most this many runs for one query, newest first.
+LISTING_CAP = 1000
+
+
+def list_runs(repo, workflow, since, until, branch):
+    """The finished runs of a workflow created from `since` to `until` (now when empty), newest first.
+
+    Returns (runs, listed, oldest): `listed` runs came back, and a count of
+    LISTING_CAP means the listing was cut, with `oldest` the creation time of
+    the last one it holds.
+    """
+    listed = lines("--method", "GET", "--paginate", f"repos/{repo}/actions/workflows/{workflow}/runs",
+                   "-f", "per_page=100", "-f", "status=completed",
+                   "-f", f"created={since}..{until}" if until else f"created=>={since}",
+                   *(["-f", f"branch={branch}"] if branch else []),
+                   "--jq", ".workflow_runs[] | {id, head_sha, head_branch, run_attempt, conclusion, created_at} | tojson")
+    runs = [r for r in listed if r["conclusion"] in ("success", "failure")]
+    return runs, len(listed), listed[-1]["created_at"] if listed else None
+
+
+def collect(repo, workflows, since, path, limit, until=None, branch=None, named=(), reserve=0, jobs=None):
     """Add the jobs of finished runs to the samples file; a rerun skips known jobs.
 
     `branch` keeps the runs of one branch; `named` keeps the jobs whose names
     start with one of the prefixes, which leaves the others unread (the
-    archive of the attempt's logs is not fetched when none is kept). The runs
-    are fetched RUNS_PER_CHECK at a time, and fetching stops before the
-    requests left in the hour fall to `reserve`: the quota is shared with the
-    engine's own calls, which fail once it is spent.
+    archive of the attempt's logs is not fetched when none is kept). `limit`
+    stops a workflow after that many runs (none: no limit) and `jobs` after
+    that many new jobs kept, which is what a workflow whose runs mostly hold
+    no job of the names needs: counting runs would stop long before enough
+    jobs were read. A listing cut at LISTING_CAP runs goes on with the runs
+    created no later than its last one. The runs are fetched RUNS_PER_CHECK
+    at a time, and fetching stops before the requests left in the hour fall
+    to `reserve`: the quota is shared with the engine's own calls, which fail
+    once it is spent.
     """
     try:
         with open(path) as handle:
@@ -612,9 +641,9 @@ def collect(repo, workflows, since, path, limit, until=None, branch=None, named=
     def fetch(run, workflow):
         found = []
         for attempt in range(1, run["run_attempt"] + 1):
-            jobs = lines("--paginate", f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs",
-                         "--jq", ".jobs[] | {id, name, conclusion, run_attempt} | tojson")
-            wanted = [job for job in jobs
+            jobs_listed = lines("--paginate", f"repos/{repo}/actions/runs/{run['id']}/attempts/{attempt}/jobs",
+                                "--jq", ".jobs[] | {id, name, conclusion, run_attempt} | tojson")
+            wanted = [job for job in jobs_listed
                       if job["conclusion"] in ("success", "failure") and str(job["id"]) not in samples["jobs"]
                       and (not named or job["name"].startswith(tuple(named)))]
             archive = attempt_logs(repo, run["id"], attempt) if wanted else {}
@@ -628,37 +657,58 @@ def collect(repo, workflows, since, path, limit, until=None, branch=None, named=
                                                "cpu": model, "rows": rows}))
         return found
     for workflow in workflows:
-        runs = lines("--method", "GET", "--paginate", f"repos/{repo}/actions/workflows/{workflow}/runs",
-                     "-f", "per_page=100", "-f", "status=completed",
-                     "-f", f"created={since}..{until}" if until else f"created=>={since}",
-                     *(["-f", f"branch={branch}"] if branch else []),
-                     "--jq", ".workflow_runs[] | {id, head_sha, head_branch, run_attempt, conclusion, created_at} | tojson")
-        runs = [r for r in runs if r["conclusion"] in ("success", "failure")]
-        if runs:
-            # The listing is newest first and holds at most 1,000 runs, and
-            # --limit keeps the newest: the oldest kept run is the window's start.
-            print(f"{workflow}: {len(runs)} finished runs listed, keeping the newest {min(limit, len(runs))},"
-                  f" the oldest created {runs[:limit][-1]['created_at']}", file=sys.stderr)
-        runs = runs[:limit]
         # A run's jobs are recorded together, so a run with a recorded job is done.
         known = {job["run"] for job in samples["jobs"].values()}
-        runs = [r for r in runs if r["id"] not in known]
-        fetched = 0
+        fetched = kept = 0
+        window_end = until
+        pool_runs = []
+        listings = 0
+        stopped = False
         with concurrent.futures.ThreadPoolExecutor(6) as pool:
-            while fetched < len(runs):
-                left = quota_left()
-                chunk = runs[fetched:fetched + min(RUNS_PER_CHECK, affordable(left, reserve))]
-                if not chunk:
-                    print(f"{workflow}: stopped with {left} requests left and {reserve} kept in reserve;"
-                          f" {len(runs) - fetched} runs not fetched"
-                          + (f"; go on from --until {runs[fetched - 1]['created_at']}" if fetched else ""),
-                          file=sys.stderr)
+            while not stopped:
+                runs, listed, oldest = list_runs(repo, workflow, since, window_end, branch)
+                listings += 1
+                new = [r for r in runs if r["id"] not in known]
+                known.update(r["id"] for r in new)
+                if limit is not None:
+                    new = new[:max(0, limit - fetched)]
+                print(f"{workflow}: listing {listings}: {listed} runs listed, {len(new)} not yet read"
+                      + (f", the oldest created {oldest}" if oldest else ""), file=sys.stderr)
+                pool_runs = new
+                done = 0
+                while done < len(pool_runs):
+                    if jobs is not None and kept >= jobs:
+                        stopped = True
+                        break
+                    left = quota_left()
+                    chunk = pool_runs[done:done + min(RUNS_PER_CHECK, affordable(left, reserve))]
+                    if not chunk:
+                        print(f"{workflow}: stopped with {left} requests left and {reserve} kept in reserve;"
+                              f" {len(pool_runs) - done} runs not fetched"
+                              + (f"; go on from --until {chunk_last}" if fetched else ""),
+                              file=sys.stderr)
+                        stopped = True
+                        break
+                    for found in pool.map(lambda run: fetch(run, workflow), chunk):
+                        samples["jobs"].update(found)
+                        kept += len(found)
+                    chunk_last = chunk[-1]["created_at"]
+                    done += len(chunk)
+                    fetched += len(chunk)
+                    save(path, samples)
+                    print(f"{workflow}: {fetched} runs, {kept} jobs kept, {left} requests were left", file=sys.stderr, flush=True)
+                pool_runs = []
+                if stopped or (jobs is not None and kept >= jobs):
                     break
-                for found in pool.map(lambda run: fetch(run, workflow), chunk):
-                    samples["jobs"].update(found)
-                fetched += len(chunk)
-                save(path, samples)
-                print(f"{workflow}: {fetched} of {len(runs)} runs, {left} requests were left", file=sys.stderr, flush=True)
+                if limit is not None and fetched >= limit:
+                    break
+                # The listing holds no more than LISTING_CAP runs; one that is full
+                # may have older runs behind it, the window's end being the last one's time.
+                if listed < LISTING_CAP or oldest == window_end:
+                    break
+                window_end = oldest
+        if jobs is not None and kept < jobs:
+            print(f"{workflow}: only {kept} of {jobs} wanted jobs found in the runs listed", file=sys.stderr)
         print(f"{workflow}: {fetched} runs, {len(samples['jobs'])} jobs kept", file=sys.stderr)
     save(path, samples)
 
@@ -1082,6 +1132,73 @@ def self_test():
         globals()["gh"] = real_gh
     assert not any(r.endswith("/logs") for r in requests), requests
 
+    # A workflow most of whose runs hold no job worth reading (one run in ten
+    # holds an `asan` job, the rest only a skipped one, as sanitizers.yml's
+    # runs do for a change that touches nothing they read). Counting runs stops
+    # at --limit with a tenth of that many jobs; counting jobs reads on, and past
+    # the 1,000 runs a listing holds by asking for the runs created no later than
+    # the last one listed.
+    base_time = datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc)
+    def made(n):
+        return (base_time - datetime.timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    def sparse_world(total):
+        every = [{"id": total - n, "head_sha": "s", "head_branch": "main", "run_attempt": 1,
+                  "conclusion": "success", "created_at": made(n)} for n in range(total)]
+        seen = {"listings": [], "job_requests": [], "archives": 0}
+        sparse_archive = io.BytesIO()
+        with zipfile.ZipFile(sparse_archive, "w") as made_zip:
+            made_zip.writestr("1_asan (x).txt", stamp % 1 + " model name\t: Sparse CPU\n" + stamp % 2 + " == END stage/one: 1.00 s, exit 0 ==\n")
+        def sparse(*args, binary=False):
+            request = " ".join(args)
+            if request == "rate_limit":
+                return json.dumps({"resources": {"core": {"remaining": 5000}}})
+            if "/workflows/" in request:
+                window = next(a for a in args if a.startswith("created="))[len("created="):]
+                end = window.split("..")[1] if ".." in window else "9"
+                seen["listings"].append(window)
+                return "\n".join(json.dumps(r) for r in every if r["created_at"] <= end)  # lists at most LISTING_CAP, below
+            if request.endswith("/attempts/1/logs"):
+                seen["archives"] += 1
+                return sparse_archive.getvalue()
+            assert "/attempts/1/jobs" in request, request
+            run = int(request.split("/runs/")[1].split("/")[0])
+            seen["job_requests"].append(run)
+            jobs_here = [{"id": 10 * run + 1, "name": "tsan (x)", "conclusion": "skipped", "run_attempt": 1}]
+            if run % 10 == 0:
+                jobs_here.append({"id": 10 * run, "name": "asan (x)", "conclusion": "success", "run_attempt": 1})
+            return "\n".join(json.dumps(job) for job in jobs_here)
+        return sparse, seen
+    def run_sparse(total, **options):
+        sparse, seen = sparse_world(total)
+        listed_in_full = sparse
+        def capped(*args, binary=False):
+            answer = listed_in_full(*args, binary=binary)
+            if any("/workflows/" in a for a in args):
+                answer = "\n".join(answer.splitlines()[:LISTING_CAP])
+            return answer
+        try:
+            globals()["gh"] = capped
+            with tempfile.TemporaryDirectory() as scratch, contextlib.redirect_stderr(io.StringIO()) as shown:
+                collect("o/r", ["sanitizers.yml"], "2026-10-20", os.path.join(scratch, "samples.json"), reserve=0,
+                        named=("asan",), **options)
+                kept_sparse = json.load(open(os.path.join(scratch, "samples.json")))["jobs"]
+        finally:
+            globals()["gh"] = real_gh
+        return kept_sparse, seen, shown.getvalue()
+    by_runs, seen, _ = run_sparse(2500, limit=150)
+    assert len(by_runs) == 15 and len(seen["job_requests"]) == 150, (len(by_runs), len(seen["job_requests"]))
+    # 130 jobs are the first 1,300 runs: the first listing's 1,000 and 300 of the next
+    # listing's, which asks for the runs created up to the last of the first.
+    by_jobs, seen, said = run_sparse(2500, limit=None, jobs=130)
+    assert len(by_jobs) == 130 and len({job["run"] for job in by_jobs.values()}) == 130, len(by_jobs)
+    assert len(seen["listings"]) == 2 and seen["listings"][0].startswith(">=") and ".." in seen["listings"][1], seen["listings"]
+    assert seen["listings"][1].endswith(".." + made(999)), seen["listings"]
+    assert len(seen["job_requests"]) == 1300 == len(set(seen["job_requests"])), len(seen["job_requests"])
+    assert seen["archives"] == 130 and "listing 2" in said, (seen["archives"], said)
+    # Fewer such jobs than wanted: the runs run out, and the shortfall is said.
+    short, seen, said = run_sparse(1200, limit=None, jobs=1000)
+    assert len(short) == 120 and len(seen["listings"]) == 2 and "only 120 of 1000 wanted jobs" in said, (len(short), said)
+
     # The build stage of the Lean models runs under three labels
     # (.github/proof-check.sh): proof-build from nothing, proof-build-cached
     # when at most a third of the model rebuilds by count and estimated time
@@ -1419,7 +1536,10 @@ def main():
     fetch.add_argument("--workflow", action="append", required=True)
     fetch.add_argument("--since", required=True, help="YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ")
     fetch.add_argument("--until", help="newest run created, same forms; default now")
-    fetch.add_argument("--limit", type=int, default=400, help="newest runs per workflow")
+    fetch.add_argument("--limit", type=int, help="newest runs per workflow (default 400, or no limit with --jobs)")
+    fetch.add_argument("--jobs", type=int,
+                       help="stop a workflow after this many new jobs kept (those named by --job), and read"
+                            " older runs, past the 1,000 a listing holds, until they are found")
     fetch.add_argument("--branch", help="keep the runs of this branch only")
     fetch.add_argument("--job", action="append", default=[], help="keep the jobs whose names start with this")
     fetch.add_argument("--reserve", type=int, default=1000,
@@ -1458,8 +1578,9 @@ def main():
     if args.self_test:
         return self_test()
     if args.command == "collect":
-        return collect(args.repo, args.workflow, args.since, args.samples, args.limit, args.until,
-                       args.branch, tuple(args.job), args.reserve)
+        limit = args.limit if args.limit is not None else (None if args.jobs is not None else 400)
+        return collect(args.repo, args.workflow, args.since, args.samples, limit, args.until,
+                       args.branch, tuple(args.job), args.reserve, args.jobs)
     if args.command is None:
         parser.error("name a command or --self-test")
     rows = flatten(load(args.samples))

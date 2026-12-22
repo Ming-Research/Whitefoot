@@ -285,8 +285,8 @@ theorem fn_ref (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) 
       have c : SourceRecord.roleCovered f0 (p.view f0) (fnArgUse q pt s) = true := c0
       exact P.L.reached n0 f0 d0 ret (fnArgUse q pt s) c k n d cls hl
     | some g =>
-      exact found_reached_here P.C.source P.hm sp n0 f0 d0 ret (fnArgUse q pt s)
-        (member_root P.C.source rfl (u := fnArgUse q pt s) hq hl) k n d cls hl
+      exact found_reached_ref P.C.source P.hm sp ret (u := fnArgUse q pt s)
+        (.inl (member_target_here P.C.source rfl (u := fnArgUse q pt s) hq hl)) hl
   obtain ⟨named, _, place⟩ := found_placed P.C ret hl (.inl rfl) reach
   obtain ⟨g, _, hret⟩ := source_retained named place
   exact ⟨g, d, hret, named, kind⟩
@@ -795,51 +795,13 @@ theorem callee_reached (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 
   cases ht : InputTyping.typeNamed c with
   | false => exact target_reached P.L h (roleCovered_function rfl rfl rfl (cc.2 ht)) hl
   | true =>
-    by_cases single : c.callee.single?.isSome = true
-    · exact target_reached P.L h (single_covered sc.f (p.view sc.f) _ single) hl
-    · have cg := cc.1 ht
-      obtain ⟨n, f, d0, ret, rfl⟩ := h
-      refine located_kept fmt sp ret (found_located hl) fun k name e => ?_
-      subst e
-      by_cases here : c.callee.root = .here
-      · exact found_reached_here fmt P.hm sp n f d0 ret _ here k name d cls hl
-      · have hr := lookupExtendsResolve (NameScope.of pr l3 p n f d0) _ _ _ hl
-        have nos : c.callee.single? = none := by
-          cases hs : c.callee.single? with
-          | none => rfl
-          | some x => exact absurd (by rw [hs]; rfl) single
-        simp only [nos] at hr
-        obtain ⟨md, _, hp⟩ := hr
-        dsimp only [NameScope.of] at hp
-        unfold Modules.resolvePath at hp
-        have hb : (c.callee.root == Modules.Root.here) = false := by
-          rcases hrt : c.callee.root with _ | _ | _ | _ <;> first | rfl | exact absurd hrt here
-        rw [hb] at hp
-        simp only [Bool.false_eq_true, ↓reduceIte] at hp
-        cases hpm : Modules.prefixModule p n f c.callee.root c.callee.comps.dropLast with
-        | module x =>
-          rw [hpm] at hp
-          dsimp only at hp
-          split at hp
-          · rename_i hmay
-            obtain ⟨dd, _, he⟩ := Option.map_eq_some_iff.mp hp
-            have ex : x = k := by
-              cases he
-              rfl
-            rw [ex] at hmay hpm
-            by_cases e : k = n
-            · rcases ret with ⟨hn, _⟩ | ⟨hn, _⟩
-              · exact .inl (e.trans hn)
-              · exact .inr (e ▸ hn)
-            · have dep := dep_of hmay (beq_eq_false_iff_ne.mpr e)
-              rcases ret with ⟨hn, hfd⟩ | ⟨hn, _⟩
-              · rw [hn] at hpm hmay e
-                exact .inr (sp.paths f (mem_moduleDecls hfd).1 (groupUse c.callee none default) cg
-                  here (group_qualified _ _ _) k hpm hmay (beq_eq_false_iff_ne.mpr e))
-              · exact sp.near n hn k dep
-          · cases hp
-        | unbound r => rw [hpm] at hp; cases hp
-        | unregistered r => rw [hpm] at hp; cases hp
+    have cg := cc.1 ht
+    have hq : c.callee.root = .here ∨ c.callee ∈ (p.view sc.f).references := by
+      by_cases hr : c.callee.root = .here
+      · exact .inl hr
+      · exact .inr (covered_ref cg hr (group_qualified c.callee none default))
+    obtain ⟨n, f, d0, ret, rfl⟩ := h
+    exact lookup_reached_ref fmt P.hm sp ret hq hl
 
 /-! ## A written list's function arguments -/
 
@@ -1155,7 +1117,7 @@ theorem nestedArgRefinement_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
       | source r d =>
         have reach : Reached p m r d := by
           obtain ⟨cls, hl⟩ := source_lookup ht
-          exact fnArg_reached P h cov pt site hl
+          exact (fnHead_name P.C P.L P.hm h cov pt site).2 r d cls hl
         dsimp only
         rw [scopeOf_onto h.p_eq reach]
         cases hs : scopeOf sc r d with

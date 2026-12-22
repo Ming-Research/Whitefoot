@@ -91,39 +91,7 @@ theorem named_agree (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
         header_any P.C P.L P.E P.hm hk n f d]
   | _ => exact ⟨rfl, rfl⟩
 
-/-! ## Nominals' parameters and applications -/
-
-/-- A nominal's parameters, read in the scope of its declaration, are the same
-in both programs. -/
-theorem nominalParams_eq (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
-    {q : Modules.Path} {pt : Point}
-    (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (typeNameUse q pt default) = true) :
-    nominalParams (onto (read p m).program sc) q pt = nominalParams sc q pt := by
-  have covi : SourceRecord.roleCovered sc.f (p.view sc.f)
-      { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits } = true :=
-    nominal_covered rfl rfl rfl cov
-  unfold nominalParams
-  simp only [lookup_onto P.L h covi]
-  cases hl : lookup sc
-      { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits } with
-  | error _ => rfl
-  | ok found =>
-    cases found with
-    | «local» _ => rfl
-    | target t c =>
-      cases t with
-      | decl r d =>
-        have reach := target_reached P.L h covi hl
-        dsimp only
-        rw [scopeOf_onto h.p_eq reach]
-        cases hs : scopeOf sc r d with
-        | none => rfl
-        | some dst =>
-          have sd : dst.d = d := scope_binding hs
-          have key := expandParams_onto P (Reached.kept h.prog reach hs)
-          rw [sd] at key
-          exact key
-      | _ => rfl
+/-! ## Nominals' applications -/
 
 theorem tokCov_covered {sc : NameScope} (hp : sc.p = p) {t : WTok} (h : TokCov sc.f (p.view sc.f) t) :
     Covered sc t := by
@@ -152,7 +120,7 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have cu := name_covered cq pt site
-  have cu0 := name_covered cq pt default
+  have cg := group_tok cq none default
   have hx := (args_agree P.L fmt sp h pt site cov).1
   unfold typeApplicationFault
   dsimp only
@@ -166,7 +134,7 @@ theorem typeApplicationFault_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : 
     case named id ts cs =>
       obtain ⟨hh, _⟩ := named_agree P h cu rfl hl hn
       dsimp only
-      simp only [hh, nominalParams_eq P h cu0]
+      simp only [hh, nominalParams_eq P.C P.L P.E h cg]
     all_goals rfl
 
 /-- The context `applicationBoundFaults` judges a scope's bounds in. -/
@@ -182,7 +150,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
   have cu := name_covered cq pt site
-  have cu0 := name_covered cq pt default
+  have cg := group_tok cq none default
   have hx := (args_agree P.L fmt sp h pt site cov).1
   have hpe : sc.p = p := h.p_eq
   have R : InputTyping.Reads (key p m) (onto (read p m).program sc) sc ((read p m).inventory pr l3)
@@ -206,7 +174,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
       case named id ts cs =>
         obtain ⟨_, hp⟩ := named_agree P h cu rfl hl hn
         dsimp only
-        rw [hp, nominalParams_eq P h cu0]
+        rw [hp, nominalParams_eq P.C P.L P.E h cg]
         have known : XKnown (key p m) xs := by
           obtain ⟨n, f, d, ret, rfl⟩ := h
           exact covered_expanded_known P.C P.L ret
@@ -229,7 +197,7 @@ theorem typeApplicationBounds_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h :
 theorem applicationFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc) :
     applicationFaults (onto (read p m).program sc) sc.d = applicationFaults sc sc.d := by
   have fmt := P.C.source
-  have rc := roots_cov fmt h
+  have rc := roots_cov P h
   unfold applicationFaults
   dsimp only
   apply flatMap_congr'
@@ -271,7 +239,7 @@ theorem applicationBoundFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h 
     applicationBoundFaults (onto (read p m).program sc) ((read p m).inventory pr l3) sc.d =
       applicationBoundFaults sc (Inventory.ofProgram pr l3 p) sc.d := by
   have fmt := P.C.source
-  have rc := roots_cov fmt h
+  have rc := roots_cov P h
   unfold applicationBoundFaults
   dsimp only
   congr 1

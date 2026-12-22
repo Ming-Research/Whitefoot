@@ -477,7 +477,7 @@ theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Ke
         refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.mpr ⟨(i, st), hi, ?_⟩))
         refine List.mem_append_right _ ?_
         exact hm
-      exact kept_items fmt h pt w s (rawItems_of_written listed)
+      exact kept_items fmt h pt w s (InputTyping.writtenMem listed)
     · obtain ⟨v, hv, e⟩ := List.mem_map.mp hc
       cases e
       cases hb : sc.d.bindsTo with
@@ -507,7 +507,7 @@ theorem writtenType8Faults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Ke
       simp only [Modules.DeclView.writtenTypes]
       refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
       simp [ne]
-    exact kept_items fmt h _ _ _ (rawItems_of_written listed)
+    exact kept_items fmt h _ _ _ (InputTyping.writtenMem listed)
   rw [writtenType8_shape, writtenType8_shape]
   dsimp only [onto_d]
   simp only [checked8_onto P h _ _ fcov]
