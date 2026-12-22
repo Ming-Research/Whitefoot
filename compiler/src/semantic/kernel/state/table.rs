@@ -1225,7 +1225,15 @@ impl State<'_> {
         self.fixed_measure_value(ty, *measure)
     }
 
+    /// How many times a part of a value, a reference's measure or the place a
+    /// reference names were resolved so far.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests count the parts a chain of joins resolves"))]
+    pub(crate) const fn parts_resolved(&self) -> usize {
+        self.parts
+    }
+
     fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+        self.parts += 1;
         if path.is_empty() {
             return Ok(value);
         }
