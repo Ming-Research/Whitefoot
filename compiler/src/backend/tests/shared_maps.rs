@@ -469,13 +469,13 @@ fn main() -> status: std::process::ExitStatus pure waits {
 fn header_and_block_entries_share_one_parameter() {
     let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
-fn carry(from: &Entries<u8>, to: &Entries<u8>) -> result: unit reads(from), writes(to) {
-  if 0_u64 < from^.len {
-    if 0_u64 < to^.len {
-      match from^[0_u64] {
+fn carry(bytes: &Entries<u8>, words: &Entries<u16>) -> result: unit reads(bytes), writes(words) {
+  if 0_u64 < bytes^.len {
+    if 0_u64 < words^.len {
+      match bytes^[0_u64] {
         Some(value: byte) => {
-          let next = byte^ +wrap 1_u8;
-          set to^[0_u64] = Some<u8>(value: next);
+          let wide = cvt::<u8, u16>(byte^);
+          set words^[0_u64] = Some<u16>(value: wide);
         }
         None() => {
         }
@@ -486,31 +486,44 @@ fn carry(from: &Entries<u8>, to: &Entries<u8>) -> result: unit reads(from), writ
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
-  let other = shared_map_new::<u8>(capacity: 2_u64);
+  let bytes = shared_map_new::<u8>(capacity: 2_u64);
+  let words = shared_map_new::<u16>(capacity: 2_u64);
   let first = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &first, key: &names[0_u64..1_u64]);
   let second = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &second, key: &names[1_u64..2_u64]);
-  atomic t = &store {
+  atomic t = &bytes {
     set t^[&names[0_u64..1_u64]] = Some<u8>(value: 3_u8);
+    set t^[&names[1_u64..2_u64]] = Some<u8>(value: 5_u8);
   }
-  atomic whole = &store, taken = &other[second] {
-    carry(from: &whole^[first], to: taken);
-    carry(from: taken, to: &whole^[second]);
-    carry(from: &whole^[second], to: taken);
+  atomic whole = &bytes, taken = &words[second] {
+    carry(bytes: &whole^[first], words: taken);
   }
-  let seen = 0_u8;
-  atomic slot = &other[&names[1_u64..2_u64]] {
-    match slot^ {
-      Some(value: byte) => {
-        set seen = byte^;
+  atomic taken = &bytes[second], whole = &words {
+    carry(bytes: taken, words: &whole^[first]);
+  }
+  let code = 0_u8;
+  atomic t = &words {
+    match t^[&names[1_u64..2_u64]] {
+      Some(value: word) => {
+        if word^ == 3_u16 {
+          set code = 2_u8;
+        }
+      }
+      None() => {
+      }
+    }
+    match t^[&names[0_u64..1_u64]] {
+      Some(value: word) => {
+        if word^ == 5_u16 {
+          set code = code +wrap 4_u8;
+        }
       }
       None() => {
       }
     }
   }
-  return std::process::exit_status(code: seen);
+  return std::process::exit_status(code: code);
 }
 "#;
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
