@@ -21,7 +21,7 @@ namespace StateProof
 namespace Writes
 
 open Growing Extend
-open Iterations (FormalParts formalParts_of entry_held tyOf_of_has)
+open Iterations (FormalParts formalParts_of entry_held)
 open ValueActs (intIn_eq)
 
 variable {σ : StateSetting}
@@ -488,7 +488,7 @@ theorem attributed_part {st : State σ} {a : ArrivalAt σ} {memo : List (String 
       rw [← hmode]
       exact hpl
     obtain ⟨_, hg, hmap⟩ := Option.bind_eq_some_iff.1 hpl'
-    have hall := Extend.of_guard_some hg
+    have hall := of_guard_some hg
     obtain ⟨part, hpart, hphys⟩ := Extend.mapM_mem _ hmap z hz
     obtain ⟨hin, hsup⟩ := List.mem_filter.1 hpart
     have htyped := List.all_eq_true.1 hall part hin

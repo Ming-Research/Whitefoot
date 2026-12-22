@@ -1276,7 +1276,10 @@ theorem address_slot {src : RangeSource} {c : String} (hs : src.projection = som
             cases rest with
             | nil =>
               have h1 : q0 = q ∧ [z.toNat] = k := by
-                simpa [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel] using h
+                cases hg : (V.setAt [z.toNat] none).isSome with
+                | true => simpa [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg] using h
+                | false =>
+                  simp [RangeSource.address, hz, h0, guard, derefStep, hq, hrel, hr, hel, hg, option_failure] at h
               obtain ⟨rfl, rfl⟩ := h1
               exact ⟨x, [], z, q0, u, [], el, rfl, hz, h0, hq, hu, rfl, by simp [Owned.at?],
                 by rw [List.append_nil]⟩

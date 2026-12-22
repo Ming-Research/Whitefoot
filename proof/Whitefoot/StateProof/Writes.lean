@@ -32,7 +32,7 @@ variable {σ : StateSetting}
 theorem content_node {S : State σ} (w : WF S) (u : SValuation) {x : String} {n : SNode σ} (h : S.node? x = some n)
     {k : Ver} (hk : n.kind = .ver k) :
     contentIn (evalAll σ u S) x = nodeContent σ u (evalAll σ u S) S.tyOf n := by
-  obtain ⟨hm, he⟩ := Extend.node?_mem h
+  obtain ⟨hm, he⟩ := node?_mem h
   have h1 : contentIn (evalAll σ u S) n.name = evalNode σ u (evalAll σ u S) S.tyOf n :=
     fold_content u S.tyOf S.nodes w.nodup w.older n hm
   rw [he] at h1
@@ -659,7 +659,7 @@ theorem writeThrough_contents {st : State σ} (w : WF st) {ref : String} {target
   obtain ⟨o, ho, hco, hto⟩ := K0.ver t.root old0 (fun h => h) P.rootVer
   rw [hr] at ho
   cases ho
-  have hold : S.tyOf old = some ty := (C.types old (Extend.has_of_tyOf hty)).trans hty
+  have hold : S.tyOf old = some ty := (C.types old (has_of_tyOf hty)).trans hty
   have hty0 : ty0 = ty := by
     have h1 := k0.tyOf _ P.oldTy
     rw [hto, hold] at h1
@@ -722,7 +722,7 @@ theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : Stri
     simp only [hb, ↓reduceIte] at h
     obtain ⟨q, hq, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
-    have h1 : p1 = q := Extend.of_guard_some hg
+    have h1 : p1 = q := of_guard_some hg
     have h2 : p1 = p := Option.some.inj h
     refine Or.inl ⟨rfl, ?_⟩
     rw [hq, ← h1, h2]
@@ -730,7 +730,7 @@ theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : Stri
     simp only [hb, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨q, hq, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
-    have h1 : p1 = q := Extend.of_guard_some hg
+    have h1 : p1 = q := of_guard_some hg
     have h2 : p1 = p := Option.some.inj h
     obtain ⟨⟨p2, r⟩, hr, h3⟩ := Option.map_eq_some_iff.1 hq
     have h4 : p2 = q := h3
@@ -853,7 +853,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
       rw [← rangeAddress_val hplv he, hcc] at h7
       simp only [h6, Bool.false_eq_true, ↓reduceIte]
       exact ⟨q, (rangeAddress_lands hpu hr h7).2.1,
-        slots_written C hr (Extend.has_of_tyOf hty) (rangeSource_has wf t.root hrefh) hplace hleaves h7⟩
+        slots_written C hr (has_of_tyOf hty) (rangeSource_has wf t.root hrefh) hplace hleaves h7⟩
   obtain ⟨q, hl, hwr⟩ := hwritten
   refine writeThrough_covers hw F hts hcu ((hselv t).trans hsel) hno hr hty hsame hread hSe' fun rv hrv hrr => ?_
   obtain ⟨hnty, hcon⟩ := hmine rv hrv hrr
