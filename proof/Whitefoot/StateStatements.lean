@@ -112,16 +112,16 @@ def CarriedHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now 
   ∀ c ∈ st.carried, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (.rel c.rel)
 
 /-- STATE-4: a join keeps covered an arrival that took one of its inputs and
-that the input's state covered, where the fork's state is well formed and
-that input's holds the fork's facts and carried forms, its own carried forms hold and the stores hold each named
+that the input's state covered, where that state holds the fork's facts and
+carried forms, its own carried forms hold and the stores hold each named
 const at its folded value: the basis does not leave the
 input out, the theory step being sound, each root holds the content of the
 version that input passes, and every bound holds. -/
 def JoinKeepsCovered : Prop :=
   ∀ (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
     (a : ArrivalAt σ),
-    StateLaws σ → fork.WellFormed = true → joinFormed j fork inputs = true →
-    (∀ s ∈ inputs, s.WellFormed = true) → inputs[i]? = some st → a.took j = some i →
+    StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
+    inputs[i]? = some st → a.took j = some i →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried →
     ∀ v, CoversUnder σ st a v → CarriedHold σ st v a.entry a.store a.history →
       ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
@@ -130,8 +130,8 @@ def JoinKeepsCovered : Prop :=
 
 /-- STATE-4: each bound a join records holds, and so does each form it
 carries, under a valuation that covers the input taken, which the basis
-does not leave out, where the fork's state is well formed, as the state of a
-point is, and that input's state holds the fork's facts and carried forms, its own carried forms hold and the stores hold each named
+does not leave out, where that input's state holds the fork's facts and
+carried forms, its own carried forms hold and the stores hold each named
 const at its folded value, by which a form's coefficients are computed
 [REL-2]: the theory step's supremum of a bounded form bounds it in every remaining input, and a state form whose
 margin is at most 0 is bounded by the fact or carried form it comes from
@@ -141,8 +141,8 @@ holds: a fact of an input it leaves out is no fact of the join. -/
 def JoinBoundsHold : Prop :=
   ∀ (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
     (a : ArrivalAt σ) (v : SValuation),
-    StateLaws σ → fork.WellFormed = true → joinFormed j fork inputs = true →
-    (∀ s ∈ inputs, s.WellFormed = true) → inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
+    StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
+    inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
     fork.facts ⊆ st.facts → fork.carried ⊆ st.carried → CarriedHold σ st v a.entry a.store a.history →
     ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
     basisContradictory σ st = false →

@@ -6854,14 +6854,13 @@ end FoldedConst
 /-! ## JoinBoundsHold: a fork whose alias names a version of an input
 
 The value of `x` at the fork is `one`, which the fork reads through its
-aliases. Nothing asked that the fork's state is well formed, and here its
-alias of `one`, a node of it, is `x1`, a version both inputs have. The join
+aliases. Nothing asked that no node of the fork is an alias there, and here
+its alias of `one`, a node of it, is `x1`, a version both inputs have. The join
 takes `x1` for the place's value at the fork, and each input gives the form
 `v - x1` a supremum from the range of the type of `x1`; but a version is no
-value, so the bound the join records reads a name no frame gives a value. The
-state of a point is well formed, and no node of a well-formed state is an
-alias. `JoinBoundsHold` and `JoinKeepsCovered` now take
-`fork.WellFormed`. -/
+value, so the bound the join records reads a name no frame gives a value. No
+node of a well-formed state is an alias there, and `joinFormed` now asks it
+of the fork. -/
 
 namespace ForkAlias
 
@@ -6886,7 +6885,7 @@ def v : SValuation :=
 def probsA (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).problems
 
 #guard plain.WellFormed && !renamed.WellFormed && first.WellFormed && second.WellFormed
-#guard joinFormed "J" renamed [first, second] && joinFormed "J" plain [first, second]
+#guard !joinFormed "J" renamed [first, second] && joinFormed "J" plain [first, second]
 #guard (probsA first).isEmpty
 #guard (probsA (joined renamed)).any (·.startsWith "the fact J bound")
 #guard (joined plain).facts.any (·.source == .join) && (probsA (joined plain)).isEmpty
