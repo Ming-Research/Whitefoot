@@ -142,6 +142,30 @@ jobs:
           print("UNBUILT", sorted(unbuilt))
           print("SLOW", sorted(((round(res[m][1]), m) for m in order), reverse=True)[:12])
           for m in bad: print("ERRORS", res[m][0].count("@@"), m)
+          # Which declaration of a memory-killed module is the last to finish.
+          for m in bad:
+              if "MEMORY" not in res[m][0] or ".TypeProof." not in m: continue
+              path, src, _ = mods[m]
+              ls, new = src.split("\n"), []
+              for n, l in enumerate(ls):
+                  if n and not ls[n-1].strip() and re.match(r"(/-- |private |theorem |omit |variable|section|def )", l):
+                      new.append(f"#eval ({n+1} : Nat)")
+                  new.append(l)
+              probe = os.environ["RUNNER_TEMP"] + "/Probe.lean"
+              open(probe, "w").write("\n".join(new))
+              log = out + "/probe.log"
+              with open(log, "w") as f:
+                  r = subprocess.Popen(["stdbuf", "-oL", "-eL", "lean", probe], stdout=f, stderr=subprocess.STDOUT,
+                                       env={**os.environ, "LEAN_PATH": out})
+                  t = time.time()
+                  while r.poll() is None and time.time() - t < 200:
+                      time.sleep(0.3)
+                      try: kb = int(re.search(r"RssAnon:\s+(\d+)", open(f"/proc/{r.pid}/status").read()).group(1))
+                      except (OSError, AttributeError): kb = 0
+                      if kb > 4500000: r.kill()
+                  r.kill(); r.wait()
+              said = open(log, errors="replace").read()
+              print("PROBE", m, [l[:300] for l in said.split("\n") if ": error" in l][:20], said[-1500:], flush=True)
           live = {keys[m] for m in mods}
           for f in os.listdir(store):
               if f.split(".")[0] not in live: os.remove(f"{store}/{f}")

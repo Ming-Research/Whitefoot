@@ -159,6 +159,19 @@ private theorem key_domain (ok : Applied inv (.named id ts cs fs)) :
     obtain ⟨j, _, rfl⟩ := List.mem_map.mp hg
     exact ⟨trivial, trivial⟩
 
+private theorem key_fns (ok : Applied inv (.named id ts cs fs)) :
+    ∀ k ∈ (keyTy inv (id, capOf cs)).fnParams, k < fs.length := by
+  obtain ⟨⟨d, hd, _, _, nf⟩, _⟩ := applied_named.mp ok
+  simp only [keyTy, hd, Option.map_some, Option.getD_some]
+  intro k hk
+  rcases mem_fnParams_named.mp hk with ⟨t, ht, hk⟩ | ⟨g, hg, hk⟩
+  · obtain ⟨j, _, rfl⟩ := List.mem_map.mp ht
+    simp [Ty.fnParams] at hk
+  · obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hg
+    have same : k = j := by simpa [FnTy.fnParams] using hk
+    rw [nf, same]
+    exact List.mem_range.mp hj
+
 private theorem key_subst (ok : Applied inv (.named id ts cs fs)) (us : List Ty)
     (len : us.length = ts.length) :
     (keyTy inv (id, capOf cs)).subst us cs fs = .named id us cs fs := by
@@ -521,7 +534,7 @@ private theorem direct_named (decls : Declarations inv) (table : TableSound inv 
   apply children decls fixed (key_mem ok) (key_domain ok) ts cs fs key
   intro j p mem
   obtain ⟨lt, h⟩ := args j p mem
-  exact .direct ((applied_named.mp ok).2 _ (getD_mem lt (.param j))) h.1
+  exact .direct ((applied_named.mp ok).2.1 _ (getD_mem lt (.param j))) h.1
 
 private theorem inst_named (decls : Declarations inv) (table : TableSound inv S)
     (fixed : placeRound inv S = S) (σ : List Ty) (ρ : List CArg) (φ : List FnTy)
@@ -535,11 +548,11 @@ private theorem inst_named (decls : Declarations inv) (table : TableSound inv S)
   refine ⟨own, ?_⟩
   have scope : Scoped ts.length cs.length (keyTy inv (id, capOf cs)) := by
     simpa only [List.length_replicate] using (key_domain ok).2
-  rw [← key_subst ok ts rfl, subst_comp σ ρ φ scope]
-  apply children decls fixed (key_mem ok) (key_domain ok) _ _ key
+  rw [← key_subst ok ts rfl, subst_comp σ ρ φ scope (key_fns ok)]
+  apply children decls fixed (key_mem ok) (key_domain ok) _ _ _ key
   intro j p mem
   obtain ⟨lt, h⟩ := args j p mem
-  have arg := (applied_named.mp ok).2 _ (getD_mem lt (.param j))
+  have arg := (applied_named.mp ok).2.1 _ (getD_mem lt (.param j))
   simpa only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem lt,
     Option.map_some, Option.getD_some] using
     (Good.inst σ ρ φ arg h.1 h.2 : Good inv S ((ts.getD j (.param j)).subst σ ρ φ) p)

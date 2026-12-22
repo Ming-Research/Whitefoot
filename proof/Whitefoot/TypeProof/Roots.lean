@@ -39,7 +39,8 @@ def RootChecks (e : SuccessfulEntry) : Prop :=
       let σ := typeParts i.args
       let ρ := constants i.args
       let φ := fnParts i.args
-      instanceArgs e.inv (typeBinders sc.d.header.generics).length (e.enc.pack i).tys = some (σ, ρ, φ) ∧
+      instanceArgs e.inv (typeBinders sc.d.header.generics).length (e.enc.pack i).tys = some (σ, ρ) ∧
+      instanceFns e.inv (e.enc.pack i).fns = some φ ∧
       constQuestions sc ρ = [] ∧
       ∀ q site, (q, site) ∈ functionQuestions (typeDecl sc e.inv).2 (some (σ, ρ, φ)) →
         judgeType9 e.inv [q] = .accept) ∧

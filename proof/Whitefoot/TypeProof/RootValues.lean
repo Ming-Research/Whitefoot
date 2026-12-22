@@ -652,7 +652,7 @@ theorem Reading.sourceCall (reading : Reading e sc) (facts : Facts e)
     (get : Scope.resolved sc e.inv (some j) c = some (.source m f d))
     (ok : (expandArgs sc (some j) c.site c.targs).1 = some xs) {φ}
     (fns : writtenFns sc (some j) c.site c.targs = some φ) :
-    (∀ g ∈ φ, Scope.FnType e.inv (boundsOf sc sc.d) (Scope.ncOf sc) g) ∧
+    (∀ g ∈ φ, FnType e.inv (boundsOf sc sc.d) (Scope.ncOf sc) g) ∧
     φ.length = (xs.map XArg.kindOf).count .fn ∧
     ∃ ys, e.reaches ⟨.decl m d.name, ys⟩ ∧
       typeParts ys = (XArg.types xs).map (AtInstance i) ∧
@@ -694,7 +694,7 @@ theorem Ready.call {dst : NameScope} {called : Instance} {xs : List XArg}
     (consts : ∀ a ∈ XArg.consts xs, Constant sc i a)
     (tys : typeParts called.args = (XArg.types xs).map (AtInstance i))
     (cs : constants called.args = (XArg.consts xs).map (CArg.subst (constants i.args)))
-    {φ : List FnTy} (fns : ∀ g ∈ φ, Scope.FnType e.inv (boundsOf sc sc.d) (Scope.ncOf sc) g)
+    {φ : List FnTy} (fns : ∀ g ∈ φ, FnType e.inv (boundsOf sc sc.d) (Scope.ncOf sc) g)
     (fs : fnParts called.args =
       φ.map (FnTy.subst (typeParts i.args) (constants i.args) (fnParts i.args)))
     (bound : ∀ k ∈ t.fnParams, k < φ.length)

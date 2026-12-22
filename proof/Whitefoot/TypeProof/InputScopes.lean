@@ -341,7 +341,7 @@ theorem application_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L :
   rw [← known_strip]
   refine filtered_known shapes _ (Eq.mp (congrArg (fun l => strip t ∈ l)
     (BindingProjection.projected_columns xs).1.symm) ?_)
-  exact List.mem_map.mpr ⟨t, List.mem_filterMap.mpr ⟨a, ha, part⟩, rfl⟩
+  exact List.mem_map.mpr ⟨t, PartTypes.typeParts_mem ha part, rfl⟩
 
 /-- The shape of a written type of a retained declaration names only
 identities in `key`. -/

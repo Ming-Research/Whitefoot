@@ -744,7 +744,7 @@ theorem layout_agree (walks : LayoutSearch.Agreement) (reports : LayoutReports.A
     (sites : LayoutReports.CorrespondOn left right a xs) :
     LayoutReports.faults left a xs = LayoutReports.faults right b xs :=
   layoutFaultsAgree walks reports (relevant := rel) ⟨fun _ hi => h.find hi, fun _ hi _ arc => h.arc hi arc⟩
-    rfl (fun t ht _ _ _ path => (known_named.mp (h.reachKnown (starts t ht) path)).1)
+    rfl (fun t ht _ _ _ _ path => (known_named.mp (h.reachKnown (starts t ht) path)).1)
     (fun t ht _ path => layoutFieldSteps_eq (h.head (h.reachKnown (starts t ht) path))) sites
 
 end Places

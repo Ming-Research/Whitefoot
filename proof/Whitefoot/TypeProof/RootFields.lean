@@ -485,7 +485,7 @@ theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports :
           · exact ⟨u, rfl⟩
           · obtain ⟨v, eq, _⟩ := run_of_strip same
             exact ⟨v, eq⟩
-        have clear := field_forms typing hx form
+        have clear := TypingState.field_forms typing hx form
         simp [noPlaceForms] at clear
 
 /-- A field that elaborates to a value type is read in its own expansion:
@@ -680,7 +680,7 @@ theorem part_witness (e : SuccessfulEntry) {i : Instance} {d : NominalDemand}
     cases id with
     | program m name =>
       obtain ⟨ys, sub, rfl, rfl, rfl⟩ := (part_node b w _ h mem).2 _ _ _ _ rfl
-      obtain ⟨decl, found, -⟩ := applied.2.2 _ _ _ mem
+      obtain ⟨decl, found, -⟩ := applied.2.2.1 _ _ _ _ mem
       obtain ⟨file, dv, hn, rfl⟩ := RootCycles.nominal_of_find found
       let d' : NominalDemand := ⟨NameScope.of e.pr e.l3 e.p m file dv, ys, d.request⟩
       have demand : Demands e.pr e.l3 e.p b d' := ⟨hn, rfl, sub⟩

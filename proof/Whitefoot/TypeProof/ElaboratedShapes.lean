@@ -54,11 +54,8 @@ theorem elab_strip (read : elabTy sc pt s w = .ok t) : shapeTy sc pt s w = .ok (
         have column := (BindingProjection.projected_columns xs).1
         rw [one] at column
         have value : namedTy (.target (.prelude "Run" dom) cls) (BindingProjection.project xs) sc =
-            .run true (((BindingProjection.project xs).filterMap
-              fun | .ty t => some t | _ => none).headD .unit) := rfl
-        rw [value, column] at same
-        rw [shape, ← same, strip_run]
-        rfl
+            .run true (strip e) := congrArg (fun ts : List Ty => Ty.run true (ts.headD .unit)) column
+        rw [shape, ← same, value, strip_run]
     | int | float | unit | param =>
       simp only [strip]
       exact (elab_atom (by intros; simp) (by intros; simp)).mp read

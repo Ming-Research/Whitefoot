@@ -575,6 +575,16 @@ theorem list_fnParam (xs : List Argument) (k : Nat) :
         exact ⟨x, List.mem_cons_of_mem _ hx, sub⟩
 end
 
+theorem typeParts_mem {t : Ty} {a : Argument} {xs : List Argument} (ha : a ∈ xs)
+    (part : typePart a = some t) : t ∈ typeParts xs := by
+  induction xs with
+  | nil => cases ha
+  | cons x xs ih =>
+    rw [typeParts, List.mem_append]
+    rcases List.mem_cons.mp ha with rfl | tail
+    · exact .inl (by rw [part]; exact List.mem_cons_self)
+    · exact .inr (ih tail)
+
 theorem mem_fnParts {g : FnTy} {xs : List Argument} (h : g ∈ fnParts xs) :
     ∃ x ∈ xs, fnPart x = some g := by
   induction xs with

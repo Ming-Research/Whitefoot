@@ -362,11 +362,11 @@ theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
     · rfl
     · rfl
 
-theorem CallReads.targsFns (C : CallReads key a b pt c) :
+theorem CallReads.targsFns {b : NameScope} {c : CallW} (C : CallReads key a b pt c) :
     writtenFns a pt c.site c.targs = writtenFns b pt c.site c.targs := by
   simp only [writtenFns, C.targsRead]
 
-theorem CallReads.bareFns (C : CallReads key a b pt c) :
+theorem CallReads.bareFns {b : NameScope} {c : CallW} (C : CallReads key a b pt c) :
     writtenFns a pt c.site c.bare = writtenFns b pt c.site c.bare := by
   simp only [writtenFns, C.bareRead]
 

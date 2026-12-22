@@ -31,7 +31,7 @@ theorem Closed.arg (h : Closed e (.named id ts cs fs)) (ht : t ∈ ts) : Closed 
     exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨t, ht, hu⟩)
   obtain ⟨⟨app, scope, runs, lits⟩, asks⟩ := h
   exact ⟨⟨(applied_named.mp app).2.1 _ ht, (scoped_named.mp scope).1 _ ht,
-    fun b u mem => runs b u (sub _ mem), fun d us vs mem => lits d us vs (sub _ mem)⟩,
+    fun b u mem => runs b u (sub _ mem), fun d us vs gs mem => lits d us vs gs (sub _ mem)⟩,
     fun m n us vs gs mem => asks m n us vs gs (sub _ mem)⟩
 
 theorem Closed.named (arity : Arity e.inv id ts cs fs) (tys : ∀ u ∈ ts, Closed e u)

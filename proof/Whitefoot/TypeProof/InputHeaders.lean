@@ -238,10 +238,11 @@ theorem header_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
   | some s =>
     obtain ⟨g, d', rfl, hd, named, kind⟩ := scope_found hs
     have hret := (nominal_into C L hk hd named (nominal_accept kind)).2
-    simp only [Option.map, Function.comp_def, L3.header, NameScope.of]
-    have params := params_eq C L E hret
-    simp only [NameScope.of] at params
-    rw [params]
+    have kinds : L3.header (NameScope.of pr l3 (read p m).program k g d') =
+        L3.header (NameScope.of pr l3 p k g d') := by
+      rw [header_eq, header_eq]
+      exact congrArg (List.map kindOf) (params_eq C L E hret)
+    exact congrArg (fun ks => some (ConstructionHeader.mk (!d'.header.generics.isEmpty) ks)) kinds
 
 /-! ## Named constants -/
 

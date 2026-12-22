@@ -70,11 +70,11 @@ theorem rootChecks (verdicts : ModuleVerdictSources) (e : SuccessfulEntry) : Roo
   obtain ⟨_, atScope⟩ := functionReadback passed.source decls e.faithful e.view e.entry reach
   refine ⟨?_, ?_⟩
   · intro sc selected
-    obtain ⟨args, eq, _⟩ := atScope sc selected
+    obtain ⟨args, fns, eq⟩ := atScope sc selected
     have empty : questionsAt sc e.inv i = [] := eq.symm.trans clean
     simp only [questionsAt] at empty
     obtain ⟨consts, places⟩ := List.append_eq_nil_iff.mp empty
-    exact ⟨args, consts, fun q site mem => placementClear places q site mem⟩
+    exact ⟨args, fns, consts, fun q site mem => placementClear places q site mem⟩
   · intro d req
     have faults := nominal d req
     simp only [nominalFaults] at faults
@@ -1303,7 +1303,7 @@ theorem rootInstanceChecks_of (verdicts : ModuleVerdictSources) : RootInstanceCh
   obtain ⟨m, f, d, defn, rfl⟩ := defined
   have scope : instanceScope e.pr e.l3 e.p i.fn = some (NameScope.of e.pr e.l3 e.p m f d) := by
     simp only [instanceScope, defn]
-  obtain ⟨_, _, acc⟩ := (rootChecks verdicts e i reach).1 _ scope
+  obtain ⟨_, _, _, acc⟩ := (rootChecks verdicts e i reach).1 _ scope
   have nr : ∀ p e', w ≠ .run p e' := by
     rintro p e' rfl
     exact notRun concrete p (Ty.subst (typeParts i.args) (constants i.args) (fnParts i.args) e')
@@ -1323,7 +1323,7 @@ theorem rootInstanceChecks_of (verdicts : ModuleVerdictSources) : RootInstanceCh
     have hx0 : x ∈ headerTy (NameScope.of e.pr e.l3 e.p m f d) := good.header x hx pt
     obtain ⟨prm, hprm, rfl⟩ := List.mem_map.mp hx0
     exact ⟨prm, hprm, rfl⟩
-  have cov := covered (σ := typeParts i.args) (ρ := constants i.args) hdr
+  have cov := covered (σ := typeParts i.args) (ρ := constants i.args) (φ := fnParts i.args) hdr
     (fun x hx k pt => (good.body x hx k pt).final) nr value
   exact holds_of_covered (placementDecides_of summaryFixedPoint) decls (fun x hx => acc x.1 x.2 hx)
     ⟨concrete.1, concrete.2.1⟩ (notRun concrete) cov

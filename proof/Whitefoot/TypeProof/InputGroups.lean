@@ -158,13 +158,13 @@ theorem params_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
       | none => rfl
       | some hh =>
         dsimp only
-        split
-        · rfl
-        · split
-          · rename_i hk
+        by_cases ty : Modules.isTypeId bnd = true
+        · simp only [ty, ↓reduceIte]
+        · by_cases hk : (hh.kind == "const") = true
+          · simp only [ty, hk, Bool.false_eq_true, ↓reduceIte]
             exact congrArg (XParam.c bnd) (bang_eq ((E.scopes k' g' d' hret).2.2.1 none hh.ty d'.site
               (InputTyping.constGenericMem (List.mem_of_getElem? hj) hk)))
-          · rfl
+          · simp only [ty, hk, Bool.false_eq_true, ↓reduceIte]
   · split
     · rename_i hk
       exact congrArg (fun t => [XParam.c g.name t])
