@@ -1498,7 +1498,8 @@ write or a consumption under a `writes` entry; every entry of a callee's row,
 substituted at the call, the callee's `writes` under a `writes` entry; and an
 atomic update's target, which its commit writes, under a `writes` entry; and
 whether a structural `writes` entry covers each of those writes at a
-structural path (`structuralWritesCovered`).
+structural path, and the window of an end take, whose own accesses are only
+at its slot and its length (`structuralWritesCovered`).
 Each path or cover anchor must be resolved in the state before its event
 [REF-1]. To derive this premise of `RealizesProgram`, #762 must relate those
 locations in chapter 7's view to the resolved accesses of the same program

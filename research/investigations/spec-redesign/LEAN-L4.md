@@ -38,7 +38,7 @@ other.
 | E | 818 and 927 corrected the model, 926 proves the joins and start, 1070 and 1072 cover history and pending work, 1071 supplies the scope exit correction and three statements for four parallel proofs | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work (1070), `ScopeExitStepAgrees` (part 5 of [the scope exit work](#scope-exit-with-other-strands-1071)), `OwedStepAgrees` (1072) | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and agreement of the other strands |
 | F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
-| H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
+| H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and the second invariant (`Realized.AllShare`) at reached machines for the count, and part L1's `ReachableWellFormed` (item 777) |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 Item 816 first held block C. Its research found the pass over a body and
@@ -10114,7 +10114,7 @@ parts' statements. C1 to C5 follow the order in `ReleasedExactlyOnce`.
 | --- | --- | --- | --- |
 | 942 | `Handles.lean` | C1 and C3, and `releasedExactlyOnce_of_obligations` | The trace uses realization, reachability and `ReachableWellFormed`. The composition also takes the frame, row, edge and three remaining obligations. |
 | 1037 | `ReleaseOwners.lean` | `scopeAndReturn` proves `Realized.ScopeAndReturn` (C4 and C5) | Run premises, the three construct facts and the common inputs below |
-| 1038 | `HandleCount.lean` | `countHandles_of_suspended` proves `Realized.CountHandles` at every passed machine | `SuspendedFramesAgree`, `Realized.Reached`, `RowsKeepHandles`, `ExitsWalkTheirType` and the common inputs |
+| 1038 | `HandleCount.lean` | `countHandles_of_suspended` proves `Realized.CountHandles` at every passed machine | `SuspendedFramesAgree`, `Realized.AllShare` at every reached machine, `Realized.Reached`, `RowsKeepHandles`, `ExitsWalkTheirType` and the common inputs |
 | 1039 | `TerminalHandles.lean` | `Realized.TerminalHandles` gives C2 | The inputs of 1037, its row conclusions, the count throughout the run and `ReleaseTrace` |
 
 The common inputs of the last three parts are `ReachableWellFormed`,
@@ -10204,9 +10204,12 @@ caller therefore has one destination. A return from the entry puts its
 result in the exit status. Conjunct 7 of frame agreement rules out
 displacing a handle at a result destination. Creation uses `RowEventsAgree`
 for the running frame. Return uses block F's `SuspendedFramesAgree` after the row to
-find the destination in the waiting frame of its activation. This last
-premise is outside `Realized.CountHandles`, so supplying it gives the
-count argument of `releasedExactlyOnce_of_obligations` unchanged.
+find the destination in the waiting frame of its activation. That
+statement reads the second invariant (`Realized.AllShare`), which the
+theorem takes at every reached machine. These two premises are outside
+`Realized.CountHandles`, so supplying both gives the count argument of
+`releasedExactlyOnce_of_obligations` unchanged. `suspendedFramesAgree`
+proves the first (#1144).
 
 `HandleCount.Ready` relates each pending release to the store after the
 preceding releases. `ExitsWalkTheirType` establishes it at a scope exit.
@@ -13608,7 +13611,9 @@ program, concurrent ones included, and take no open statement.
   read in `Here.agrees`, `Here.references` and `Here.pending`). Without it a
   descriptor word on the way to a held target, such as the length a subscript
   was judged by, is not told apart from a primitive written in its place.
-  Every user of the statement has the invariant from `Realized.StepFrom`.
+  The step obligations have the invariant from `Realized.StepFrom`. The
+  handle count (`countHandles_of_suspended`) has only reached machines and
+  takes the invariant at each of them as a hypothesis.
 - `coverHeld` allows a write in an object's state only to a waiting frame that
   has a statement open, or under the frame's own row (`WaitingView.opened`).
   It allowed every such write before, so the new condition implies the old
