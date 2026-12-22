@@ -30,7 +30,7 @@ namespace Kernel
 namespace StateProof
 namespace JoinStages
 
-open ValueActs
+open Growing ValueActs
 
 variable {σ : StateSetting}
 

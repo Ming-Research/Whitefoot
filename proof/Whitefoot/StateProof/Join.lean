@@ -24,7 +24,8 @@ the input's state covers, is covered by the join under the same valuation.
 - `JoinBoundsHold` gives the bounds and the carried forms.
 
 The file reads the lemmas of `StateProof/JoinStages.lean`,
-`StateProof/Values.lean` and `StateProof/Basics.lean`.
+`StateProof/Growing.lean`, `StateProof/Values.lean` and
+`StateProof/Basics.lean`.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what the piece may take.
 -/
@@ -33,7 +34,7 @@ namespace Kernel
 namespace StateProof
 namespace JoinCovered
 
-open ValueActs JoinStages
+open Growing ValueActs JoinStages
 
 variable {σ : StateSetting}
 
@@ -749,7 +750,7 @@ theorem wf_known_apart {st : State σ} (hw : st.WellFormed = true) :
   simp only [Bool.and_eq_true] at hw
   have h := List.all_eq_true.1 hw.2.2.2.2 e he
   simp only [Bool.and_eq_true] at h
-  simpa using h.1.1
+  simpa using h.1.1.1
 
 theorem formal_same {st J : State σ} (hw : st.WellFormed = true) (hJ : J.WellFormed = true)
     (hk : J.known = st.known) (r : String) : J.formal? r = st.formal? r := by
@@ -1008,7 +1009,7 @@ end Take
 
 end JoinCovered
 
-open JoinStages JoinCovered ValueActs in
+open Growing JoinStages JoinCovered ValueActs in
 /-- STATE-4's join keeps an arrival covered that took an input whose state
 covers it, and the forms it carries hold. -/
 theorem joinKeepsCovered_of (hB : JoinBoundsHold) (hT : TransfersExtend) : JoinKeepsCovered := by
