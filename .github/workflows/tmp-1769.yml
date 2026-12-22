@@ -59,8 +59,7 @@ jobs:
           compiler=$PWD/compiler/target/release/whitefootc
           root=$(python3 -B .github/measure-firn.py source snowghost)
           cd "$root"
-          "$compiler" --par --par-ledger --graph renderer/modules.wfg --entry layout_oracle -o "$RUNNER_TEMP/oracle" > "$RUNNER_TEMP/ledger" 2>&1
-          status=$?
+          "$compiler" --par --par-ledger --graph renderer/modules.wfg --entry layout_oracle -o "$RUNNER_TEMP/oracle" > "$RUNNER_TEMP/ledger" 2>&1 && status=0 || status=$?
           tail -3 "$RUNNER_TEMP/ledger"
           sha256sum "$RUNNER_TEMP/ledger"
           wc -l "$RUNNER_TEMP/ledger"
