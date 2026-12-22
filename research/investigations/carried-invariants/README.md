@@ -4,7 +4,8 @@ Investigation for #1106. Can sharing keep checking
 practical while preserving each path's guarantee? Which combinations
 would each proposed structural limit exclude, and how much work would
 it take to discover excess? Compare on identical sources. This supplies
-evidence for #1105. It selects no limit or language change.
+evidence for #1105. It selects no limit or language change;
+[LIMIT.md](LIMIT.md) records the limit chosen from it.
 
 Sharing saves repeated traversal. A checker that still
 consumes each path must handle all M occurrences on admission. On the
@@ -152,18 +153,21 @@ per added level from depth 4 on. That work includes setup, probes, queue,
 comparisons and witness.
 
 The [model](../../../proof/Whitefoot/Carried.lean) stops a path before any
-type already on it. [INV-2](../../../spec/next/kernel-spec.md) and the walk
-stop only before a nominal type already on it. Prefixes and cycle exclusion
-in the arms follow INV-2. The comparison with the model checks items only:
-path with step ordinals, declaring instance and rank. A difference in
-prefixes is listed as the model's. A difference in items is a discrepancy
-between the model and INV-2, reported for the model's owners rather than
-kept as an exception of the oracle.
+type already on it. [INV-2](../../../spec/next/kernel-spec.md) stops it
+before a nominal type already on it, which is the same rule, since the draft
+declares arrays and the other storage shapes as `opaque struct`s and so as
+nominal types ([LIMIT.md](LIMIT.md#repeated-types-on-a-path)). The compiler's
+walk gives arrays, buffers and windows no nominal identity and goes on
+through one that repeats. Prefixes and cycle exclusion in the arms follow the
+walk. The comparison with the model checks items only: path with step
+ordinals, declaring instance and rank. A difference in items is a
+discrepancy between the model and the walk, reported rather than kept as an
+exception of the oracle.
 
-Every owned-part step of a type that is not nominal leads to the one
-element type (arrays, buffers and windows), and a `Box` is nominal
+Every owned-part step of a type the walk takes as not nominal leads to the
+one element type (arrays, buffers and windows), and a `Box` is nominal
 ([owned parts](../../../compiler/src/semantic/kernel/invariant.rs)). So a
-type that is not nominal and repeats on a path is followed by the same
+type of that kind that repeats on a path is followed by the same
 steps up to a nominal already on it. That argument predicts equal items
 and extra prefixes for the walk only. The extraction checks it on an array
 of nodes whose field is the same array type.
@@ -579,7 +583,7 @@ at `955451c68` records [counts](../../experiments/carried-invariants/inventory-i
 and [Lean comparisons](../../experiments/carried-invariants/model.tsv).
 All 75 ordered lists agreed, including the 52 synthetic graphs.
 Besides the array of nodes, `shapes` root 7 had four model prefixes
-and five under INV-2. Both returned the same one item. Stopping at
+and five in the walk. Both returned the same one item. Stopping at
 the repeated array saves a prefix here. Continuing down the only
 element edge would return to a nominal already on that path.
 
