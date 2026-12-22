@@ -1119,7 +1119,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
           typeOf σ.toRelSetting (fr G gb).tyOf (.index (tv m bd φ t) (tv m bd φ i)) := by
       intro rest' h
       simp only [typeOf]
-      rcases h with h | ⟨-, ty, ⟨_, _, _, _, _, _, _, el, -, -, hel, -⟩, h1, h2⟩
+      rcases h with h | ⟨-, ty, ⟨_, _, _, _, _, _, _, _, el, -, -, hel, -⟩, h1, h2⟩
       · rw [h.type]
       · rw [h1, h2]
         exact hel.trans (hL.projection_slots ty el hel).1.symm

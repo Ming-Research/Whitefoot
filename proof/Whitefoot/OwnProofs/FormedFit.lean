@@ -443,7 +443,7 @@ theorem addressed {d : Place} :
       · rename_i parent
         split at hy
         · rename_i check
-          obtain ⟨_, shape⟩ := Bool.and_eq_true_iff.mp check
+          obtain ⟨-, shape⟩ := Bool.and_eq_true_iff.mp check
           intro e member under
           cases x with
           | one q =>
