@@ -69,7 +69,7 @@ theorem projected_input {s fork T : State σ} (hw : s.WellFormed = true) (hk : s
       simp only [Bool.and_eq_true] at hw'
       have h1 := List.all_eq_true.1 hw'.2.2.2.2 _ hmem
       simp only [Bool.and_eq_true] at h1
-      simpa using h1.1.1
+      simpa using h1.1.1.1
     have hne : s.known.isEmpty = false := by
       cases hc : s.known with
       | nil => rw [hc] at hmem; cases hmem
