@@ -200,19 +200,20 @@ definition stays at its position.
 In a written type a name is renamed by the generic binder it names: a type
 name a type binder, a const argument's name a const binder, and a function
 argument's name a function parameter. A type binder is a TYPEID and a const
-binder an IDENT [TYPE-6, FN-3], and `typeGens` holds a function parameter as
-its `functionBinder`, which no name spells, so each name meets binders of its
-own sort alone. Two const binders of one spelling compete, so the first
-binder of a spelling in `typeGens` is the one a name names. A contract definition is visible only in
-its contract, so a written type takes no atom. An effect row and a contract
-clause, a function parameter's own included, may name every generic binder,
-a function parameter included, and are renamed over all of them. A function
-parameter's signature is compared by its parts, as the signature's own are,
-so no token of a parameter's or a result's type can pass to its neighbour or
-to the row. Its contract is compared as the signature's own is, clause by
-clause in written order, with its own one-atom definitions erased and its
-own contract-local binders renamed; the signature's contract is not visible
-in its generic header. -/
+binder an IDENT [TYPE-6, FN-3], and `typeGens` holds a function parameter
+as its `functionBinder`, which no name spells, so each name meets binders
+of its own sort alone. Two const binders of one spelling compete, so the
+first binder of a spelling in `typeGens` is the one a name names. A
+contract definition is visible only in its contract, so a written type
+takes no atom. An effect row and a contract clause, a function parameter's
+own included, may name every generic binder, a function parameter included,
+and are renamed over all of them. A function parameter's signature is
+compared by its parts, as the signature's own are, so no token of a
+parameter's or a result's type can pass to its neighbour or to the row. Its
+contract is compared as the signature's own is, clause by clause in written
+order, with its own one-atom definitions erased and its own contract-local
+binders renamed; the signature's contract is not visible in its generic
+header. -/
 def normalize (res : Path → String) (s : Sig) : NSig :=
   let gens := genericBinders s.generics
   let typeGens := s.generics.flatMap fun g =>

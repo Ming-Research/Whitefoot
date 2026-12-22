@@ -4581,8 +4581,10 @@ specification at each, and the specification is unchanged.
    parameters included, and applied one-atom contract definitions to
    header types. Written types are now read through `typeGens`, the
    binder list with each function parameter's name masked, and take no
-   atom (`63d2c8789`). Rows and clauses, a function parameter's own
-   included, still rename every generic binder: `NestedClause` keeps a
+   atom (`63d2c8789`). The mask hid a function parameter's position from a
+   function argument too; #1696 corrects that (see the
+   [four wrong verdicts](#the-four-wrong-mod-15-verdicts-corrected-1696)).
+   Rows and clauses, a function parameter's own included, still rename every generic binder: `NestedClause` keeps a
    definition that swaps two function parameters a clause calls rejected
    (red before on `8bb513060`, run 50630946944).
 5. **A function parameter's results and its row** (`ResultRow`). With
@@ -4840,7 +4842,8 @@ definitions are unchanged.
   with its own identities and its own `typeGens`: equal keywords; names with
   one argument count that are binders at one position or paths of one
   identity; const arguments with related terms and one operator and mode;
-  function arguments of one identity and equal counts; `.run`. The cross pair
+  function arguments of equal counts whose callables are function parameters at
+  one position or paths of one identity (#1696); `.run`. The cross pair
   of a type name written alone and a const argument that is one name has two
   constructors of its own, because their images can be equal. #1671 excludes
   it from the name classes (`L3.interfaceTermsApart`). `tokRel_of_images`
@@ -4898,9 +4901,10 @@ type, const or function name back to what chapter 6's lookups find
 that two related names have: `types_same`, `consts_same`, `functions_same`,
 and `names_apart` for a type name beside a const term.
 `TypeProof/BoundaryScopes.lean` (1,107 lines) computes from their conclusions.
-A corrected MOD-15 comparison would change the proofs of the first file and
-the premise of a function argument's lemmas, which is now that the two
-identities are equal (`functions_same`, `functions_agree`).
+The corrected MOD-15 comparison (#1696) changed the proofs of the first file
+and the premise of a function argument's lemma `functions_agree`, which was
+that the two identities are equal and is now that the two callables are
+related tokens.
 The two files are longer than the 2,000 to 3,000 lines once estimated for
 (b), (c), (d) and (f) together.
 
@@ -4931,12 +4935,12 @@ the expected verdicts:
 | two function parameters, swapped | refused | accepted |
 | one function parameter, renamed in the whole header | accepted | refused |
 
-The normal form of a function argument is its path's `identity`, which knows
+The normal form of a function argument was its path's `identity`, which knew
 neither a group's member nor the position of a function parameter. The
 statements above hold all the same: `functions_agree` is about arguments that
 find an ordinary function, and a function argument contributes only
-`ConstStep.other` to a slot's steps. Correcting the comparison is outside
-this part; the observation O5631 reports it.
+`ConstStep.other` to a slot's steps. #1696 corrects the comparison, in
+[a later section](#the-four-wrong-mod-15-verdicts-corrected-1696).
 
 **Guards.** `TwoScopes` in `Fixtures/RootArgumentsProbe.lean` holds an
 accepted pair that names its struct and const through different aliases and
@@ -5008,6 +5012,47 @@ last from root 6 to root 7. The guards check the place and the origin of
 every slot and which slots ask at three vectors. In the control the
 definition's alias names another const: MOD-15 refuses it, the interface
 declaration asks at `n = 0`, the definition does not, and the cover fails.
+
+### The four wrong MOD-15 verdicts corrected (#1696)
+
+The four programs of the table in the
+[section on the two scopes](#the-slot-cover-of-the-interface-pair-the-two-scopes-1671)
+are guards of `Fixtures/HeaderFunctionArguments.lean`, written in the source
+format and with no other report of chapters 5 and 6. Before the correction
+they gave the verdicts of the table, and so did seven more guards (red in run
+51101055545 on `668506765`):
+
+| Program | Expected | Model |
+| --- | --- | --- |
+| `S<fn B::run>` and `S<fn D::run>`, `D` an alias of `B` | corresponds | refused |
+| `S<fn I::run>` and `S<fn J::run>`, two introduced interfaces, beside a function `run` | refused | corresponds |
+| `S<fn S::run>` and `S<fn N::run>`, a struct and an unknown name, beside a function `run` | FN-3 | no report |
+| `const item: S<fn B::run> = S::<fn B::run>(..)`, without a function `run` | accepted | refused |
+| the same with `N` in the initializer, and with `N` in both, beside a function `run` | FN-3 | no report |
+
+**Causes.** `resolvePath` resolved a path without a module root by its last
+component alone, so `B::run` and `N::run` found the function `run`. The
+constant's initializer looked a member up as an ordinary function, which only
+that defect let succeed. A function parameter's name was masked in a header's
+types.
+
+**Corrections.** `resolvePath` resolves such a path only when it is one name.
+`identity` gives a member or a variant the identity of its group or enum with
+its own name. `typeGens` holds a function parameter as `functionBinder`, the
+name after a `#`, which no name token starts with, and `callableTok` reads a
+function argument written alone as that binder. `initializerFunctionsResolved`
+uses `fnArgTarget`, which knows members.
+
+The comparison stays on the written form: `S<fn B::run>` and `S<fn h>` differ
+although `B` selects `h`, since an implementation repeats the interface's
+header [MOD-15].
+
+**Proofs.** No statement of the theorem table changed, and `FnRead` is as it
+was. `TokRel.fnArg` now relates two callables by `StokRel`. A function
+argument that finds an ordinary function is no function parameter, which would
+compete with it (`Side.callable_path`), so `functions_agree` still compares
+identities. `member_unresolved` holds for every member path. The proof check
+passes on `37d8f8a94` (run 51104234551).
 
 ### Layout cycles (#1064)
 

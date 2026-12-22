@@ -562,8 +562,8 @@ generic list declared its spelling, at the position of the first generic of
 that spelling, two headers could normalize alike while their const
 arguments named different values, and only the interface declaration
 failed CONST-1 at an instance. `normalize` now reads a written type with
-each function parameter's name masked, so MOD-15 refuses both
-definitions. -/
+a function parameter among its binders only for a function argument, so
+MOD-15 refuses both definitions. -/
 
 /-- `fn g() -> r: unit pure`. -/
 private def unitFormal (name : String) : Generic :=
