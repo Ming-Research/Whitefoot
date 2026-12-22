@@ -198,7 +198,7 @@ theorem address_parts {src : RangeSource} {idx : String → Option Int} {base : 
                             simpa [RangeSource.address, hz, h0, guard, hd, hr, he, hg] using h
                           cases h'
                           exact ⟨_, _, [], w, hr, rfl, by rw [List.append_nil], by rw [List.append_nil],
-                            by rw [List.append_nil]; exact hg⟩
+                            hg⟩
                       | cons s' rest =>
                         cases hc : w.at? q0 with
                         | none => simp [RangeSource.address, hz, h0, guard, hd, hr, he, hc] at h
