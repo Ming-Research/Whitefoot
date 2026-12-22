@@ -856,8 +856,8 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
 
 end
 
-/-- The complete row conclusion, conditional on the thirteen statements of
-block D still to prove. In particular, no invariant of all reached machines
+/-- The complete row conclusion, from the thirteen statements of block D
+it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, which `Realized.StepFrom` supplies. The typed
 position of each valid holder at the row's end is `RowSelected`'s, and the

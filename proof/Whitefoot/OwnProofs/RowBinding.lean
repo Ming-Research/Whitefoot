@@ -1516,7 +1516,7 @@ theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
   obtain ⟨l, member, loc⟩ := source_location (c := d.context) (entry := d.m.store)
     (refs := boundSoFar d.f.act prior) good shared ready (fresh_suffix fresh)
     (fun n _ => (roots n).symm)
-    (fun name _ _ held => prefix_newest path (d.cut_claims cut) d.f.act name held) fresh
+    (fun name _ _ _ held => prefix_newest path (d.cut_claims cut) d.f.act name held) fresh
   exact ⟨l, member, loc.selection⟩
 
 /-- Before a fresh operand, the execution's reference records agree

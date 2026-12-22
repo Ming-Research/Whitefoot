@@ -891,7 +891,9 @@ theorem map_edit {holes : List Path} {e : Ty} {hp tag} {cap : Int} {s : Sparse} 
       cases l with
       | nil => exact absurd rfl empty
       | cons k ks =>
-        simpa [typeAtPath, elem, mapParts, Layout.slots, Owned.at?, Parts.get?, get] using ht
+        have stepped := ht
+        simp [typeAtPath, elem, mapParts, Layout.slots, Owned.at?, Parts.get?, get] at stepped
+        exact stepped.2
     have entry : ∃ ps, s.find? j = some ps ∧ a = .agg false 1 ps := by
       unfold Sparse.get at get
       cases hf : s.find? j with

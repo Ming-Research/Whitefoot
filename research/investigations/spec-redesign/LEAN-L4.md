@@ -6690,7 +6690,9 @@ With PRE-1's entry selections (#766) a binder holds its selection together
 with the key sets it depends on (`Sel.capture` of the selectors
 `captureSelectors` records), so `binding_lookups` and `binding_stored` give
 `sel.capture ks` in the binder; `RowSelection.Witness` reads only the
-selection, its base and its targets. An entry selection reads the map's and
+selection, its base and its targets. `RowBoundarySelected` also asks that
+those key sets are live (`selectorRootsLive`), which an ordinary call's
+arguments need (`CheckedCall.argumentKeysLive`). An entry selection reads the map's and
 the key set's places and then the key set before its binder write
 (`binder_accesses`), and its holder's targets are the map's locations
 extended by the key-set step (`formed_source`).
@@ -12669,7 +12671,9 @@ the current store:
    (`protectHeld`). A call gives it from the judgment that ended the
    references its written paths may be a proper prefix of (`callStep`), which
    needs that judgment's soundness, a statement of the form of block B's that
-   is not among its five.
+   is not among its five. `protectHeld` does not yet ask that such a place
+   covers no key set the reference depends on [PRE-1]. The proof of
+   `SuspendedFramesAgree` needs that too, since `heldFits` reads it.
 3. Types. Each place a frame's reference selects is the part of its
    reference's type in the own-mode binding it is rooted at (`typedAt`,
    `typeAtPath`), or is rooted at a named constant, which no step writes
