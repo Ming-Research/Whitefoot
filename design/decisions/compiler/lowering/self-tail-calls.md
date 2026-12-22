@@ -9,5 +9,5 @@ A selected self tail call is checked as an ordinary call, then lowered to captur
 - rejected: an agent proposed overwriting the parameters one by one while the remaining arguments are evaluated; the owner rejected it, because swaps and aggregate moves must read the previous activation's values before any of them is replaced.
 
 ### decision an-unmarked-eligible-self-call-is-also-a-tail-transfer
-An unmarked direct self call in the sole return position that meets a `musttail` call's conditions is lowered as one; if one fails, it stays an ordinary call.
+An unmarked direct self call in sole return position that meets `musttail`'s conditions and passes no reference over a local key set is lowered as a transfer; otherwise it stays an ordinary call.
 - rejected: an agent proposed giving the transfer only to calls marked `musttail`, or refusing an unmarked call that fails the conditions; the owner rejected it, because the conditions make the replacement safe whether or not the writer asked for a guarantee.

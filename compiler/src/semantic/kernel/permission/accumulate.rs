@@ -237,6 +237,11 @@ fn folding(state: &mut State<'_>, met: &Met, place: IrPlaceId, written: ValueId)
     let Some(row) = identity_row(operation, state.type_of(written)) else {
         return Ok(None);
     };
+    // A place through a reference that names one of several has an access for
+    // each, and none of them is the one cell the row accumulates.
+    if !state.names_one_place(point, place)? {
+        return Ok(None);
+    }
     let Some(old) = state.place_value(point, place)? else {
         return Ok(None);
     };
@@ -439,7 +444,13 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
         Node::Offset { value, .. } => operands.push(*value),
-        Node::Opaque(_) | Node::Constant(_) | Node::ConstGeneric(_) | Node::DerivedConst(_) | Node::Unspecified | Node::Iteration(_) => {}
+        Node::Opaque(_)
+        | Node::Constant(_)
+        | Node::ConstGeneric(_)
+        | Node::DerivedConst(_)
+        | Node::Unspecified
+        | Node::Iteration(_)
+        | Node::Target { .. } => {}
         #[cfg(test)]
         Node::WaitParameter(_) => {}
     }
