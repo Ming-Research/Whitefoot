@@ -98,7 +98,7 @@ impl Types<'_> {
                 _ => return Err(none()),
             },
             (Named::Value(ty), Step::Deref) => match self.nominal(ty) {
-                Some(CheckedNominalKind::Box { referent, .. }) => Named::Value(*referent),
+                Some(CheckedNominalKind::Box { content, .. }) => Named::Value(content.read()),
                 _ => return Err(none()),
             },
             // [REF-4] a subscript of a `Segments` selects one segment, and
