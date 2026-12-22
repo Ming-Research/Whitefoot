@@ -1613,9 +1613,7 @@ theorem mapped_selection {u : ReadUse} {m : ReadMap} {a : Bool} {y : String} (hs
         split at h1
         · next he => cases he
         · next b _ => exact absurd rfl (hb b)
-        · next he =>
-          cases he
-          exact h1
+        · exact h1
       cases hq : u.term.belowSlot with
       | false =>
         rw [hq] at h2
