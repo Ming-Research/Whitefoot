@@ -30,7 +30,7 @@ struct Cells {
 }
 
 struct Rack {
-  held: Cells;
+  kept: Cells;
 }
 
 enum Held {
@@ -39,7 +39,7 @@ enum Held {
 }
 
 struct Shelf {
-  held: Held;
+  kept: Held;
 }
 
 nocopy struct Part {
@@ -78,6 +78,10 @@ fn fit(slot: &Part, v: u8) -> result: unit writes(slot) {
 /// accepted. `x` may be any `u8`; the range requirement has the function
 /// judged by the range walk.
 fn verdict(body: &str) -> Option<SemanticRule> {
+    std::panic::catch_unwind(|| checked(body)).unwrap_or(Some(SemanticRule::Op1))
+}
+
+fn checked(body: &str) -> Option<SemanticRule> {
     let source = format!(
         "{DECLARATIONS}
 fn probe(marks: &[u64], n: u8, x: u8, c: u64) -> result: u8 pure contract {{
@@ -174,19 +178,19 @@ const SHAPES: [Shape; 16] = [
     },
     Shape {
         name: "an element of a replaced array",
-        setup: "  let filled = array_filled::<u8, 2>(value: n);\n  let first = Cells(cells: filled);\n  let s = Rack(held: first);\n",
-        replace: "  set s.held = Cells(cells: filled);\n",
+        setup: "  let filled = array_filled::<u8, 2>(value: n);\n  let first = Cells(cells: filled);\n  let s = Rack(kept: first);\n",
+        replace: "  set s.kept = Cells(cells: filled);\n",
         then: "",
-        read: "s.held.cells[0_u64]",
-        write: "    set s.held.cells[0_u64] = x;\n",
+        read: "s.kept.cells[0_u64]",
+        write: "    set s.kept.cells[0_u64] = x;\n",
     },
     Shape {
         name: "a payload replaced through its match binder",
-        setup: "  let first = Inner(count: n);\n  let full = Held::Full(inner: first);\n  let s = Shelf(held: full);\n  let r = &s.held;\n",
+        setup: "  let first = Inner(count: n);\n  let full = Held::Full(inner: first);\n  let s = Shelf(kept: full);\n  let r = &s.kept;\n",
         replace: "  match r^ {\n    Full(inner: p) => {\n      set p^ = Inner(count: n);\n    }\n    Empty() => {\n    }\n  }\n",
-        then: "  let q = Inner(count: n);\n  match s.held {\n    Full(inner: held) => {\n      set q = held;\n    }\n    Empty() => {\n    }\n  }\n",
+        then: "  let q = Inner(count: n);\n  match s.kept {\n    Full(inner: found) => {\n      set q = found;\n    }\n    Empty() => {\n    }\n  }\n",
         read: "q.count",
-        write: "    match r^ {\n      Full(inner: p) => {\n        set p^.count = x;\n      }\n      Empty() => {\n      }\n    }\n    match s.held {\n      Full(inner: held) => {\n        set q = held;\n      }\n      Empty() => {\n      }\n    }\n",
+        write: "    match r^ {\n      Full(inner: p) => {\n        set p^.count = x;\n      }\n      Empty() => {\n      }\n    }\n    match s.kept {\n      Full(inner: found) => {\n        set q = found;\n      }\n      Empty() => {\n      }\n    }\n",
     },
     Shape {
         name: "a value moved out after the replacements",
@@ -525,7 +529,11 @@ fn generated_verdicts(seeds: std::ops::Range<u64>) -> (usize, Vec<String>) {
         generator.line(1, "let sum = 251_u8 + last;");
         generator.line(1, "return sum;");
         let may_overflow = after.iter().any(|counts| counts[at]);
-        if verdict(&generator.body).is_none() {
+        let found = verdict(&generator.body);
+        if found == Some(SemanticRule::Op1) {
+            wrong.push(format!("PANIC seed {seed}:\n{}", generator.body));
+        }
+        if found.is_none() {
             accepted += 1;
             if may_overflow {
                 wrong.push(format!("seed {seed}:\n{}", generator.body));
