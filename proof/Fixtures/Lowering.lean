@@ -160,7 +160,9 @@ def rows : List TRow := [
   { name := "PairEB", fields := ["EB", "EB"] },
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
   { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" }]
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "WinNode", fields := ["Slots<WinNode>"] },
+  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -517,7 +519,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
         withWords q [Layout.len, Layout.head, Layout.cap] fun vs =>
           let n := vs.getD 0 0
           let slot := q.below [Layout.slots, (subscriptOf t).slot (vs.getD 1 0) (vs.getD 2 0) (n - 1)]
-          .consume slot fun v => .write (Place.binding act x) v (.write (q.below [Layout.len]) (.owned (u (n - 1))) next)
+          .consume slot fun v => .write (q.below [Layout.len]) (.owned (u (n - 1))) (.write (Place.binding act x) v next)
     | none => .outside "a window operation on a base of no known type"
   | _ => .outside "an event this lowering does not lower"
 
