@@ -39,7 +39,9 @@ pub(crate) fn lines(permissions: &Permissions, spell: impl Fn(&NodePath) -> Stri
                     Apart::Holds => "the certificate holds".to_owned(),
                     Apart::Rejects { overlapping, .. } => format!("the certificate rejects: {}", overlap(overlapping, &spell)),
                     Apart::NotPosed => "not posed: the function has a fact source the permission's state does not read".to_owned(),
-                    Apart::NotYetJudgeable => "not judged: the certificate has proof steps".to_owned(),
+                    Apart::Rejected(rejection) => format!("the certificate is rejected by {}", rejection.rule()),
+                    Apart::Unproved(why) => format!("not proved: {why}"),
+                    Apart::Gap(why) => format!("not judged: {why}"),
                 }
             ));
         }

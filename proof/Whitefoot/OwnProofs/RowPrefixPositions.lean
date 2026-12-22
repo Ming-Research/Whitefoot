@@ -221,7 +221,7 @@ theorem RowRun.take_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
   let a := d.captures pre
   let first := a.accesses + (resolveAccesses d.context a.input p).length
   let accs := RowEvent.accesses d.events
-  change sameAccessPlace accs first (first + 5) = true at ok
+  change sameAccessPlace accs first (first + 4) = true at ok
   simp only [RowRun.takeAddresses, evAccesses, List.drop_append_length]
   exact ⟨rfl, rfl, same_access_places ok⟩
 
