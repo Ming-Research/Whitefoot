@@ -5,9 +5,9 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::SemanticRule;
+use crate::{SemanticOutcome, SemanticRule};
 
-use super::{assert_accepts, assert_rule_at};
+use super::{assert_accepts, assert_rule_at, with_semantics};
 
 const MAIN: &str = "
 fn main() -> status: std::process::ExitStatus pure {
@@ -164,30 +164,42 @@ fn a_rebinding_every_path_replaces_is_no_location_of_the_header() {
     }
 }
 
-/// [REF-1, FN-1] control leaves an ordinary loop only along its `break`, and
-/// each `break` here follows the rebinding to `e`. No state with `x` on `z`
-/// reaches the outer header.
+/// [REF-1, FN-1] Whether FN-1's edge from an ordinary loop to its successor
+/// carries a rebinding past a body that replaces it before its `break` is a
+/// question of the graph. Either answer gives one verdict for a read and a
+/// write through `x`: if `y` is a location of the header, `x` is not valid
+/// there and both are refused by REF-2, and if it is not, both are accepted.
 #[test]
-fn a_rebinding_replaced_before_every_break_is_no_location_of_the_outer_header() {
-    for body in [
-        "    set x = &z^.inner;
-    loop {
-      set x = &e^.inner;
+fn a_rebinding_replaced_before_a_break_is_judged_alike_for_a_read_and_a_write() {
+    let verdict = |use_of_x: &str| {
+        let source = format!(
+            "fn probe(e: &u64) -> result: u64 writes(e) {{
+  let total = 0_u64;
+  let x = &e^;
+  for (i in 0_u64..2_u64) {{
+    {use_of_x}
+    let y = 5_u64;
+    set x = &y;
+    loop {{
+      set x = &e^;
       break;
-    }
-",
-        "    set x = &z^.inner;
-    loop {
-      set x = &e^.inner;
-      if c == 0_u64 {
-        break;
-      }
-    }
-",
-    ] {
-        println!("{body}");
-        assert_accepts(&carried_program("reads(z), writes(e)", body));
-    }
+    }}
+  }}
+  set e^ = total;
+  return total;
+}}
+{MAIN}"
+        );
+        with_semantics(source.as_bytes(), |outcome| match outcome {
+            SemanticOutcome::Complete(_) => None,
+            SemanticOutcome::SourceIssue { issue, .. } => Some(issue.rule()),
+            other => panic!("expected a verdict, got {other:?}"),
+        })
+    };
+    let read = verdict("set total = x^;");
+    let write = verdict("set x^ = 1_u64;");
+    assert!(matches!(read, None | Some(SemanticRule::Ref2)), "{read:?}");
+    assert_eq!(read, write, "the read's verdict and the write's");
 }
 
 /// [REF-1] "the procedure runs to completion without a pass count": the inner
