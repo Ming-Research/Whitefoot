@@ -76,6 +76,11 @@ L8's piece 2 has two items: the frame of a store change (`StoreChangeKeepsCovere
 - replaced: piece 2 as one item was on main; the architect changed it for the owner, because the edge acts would merge only with the writes, a stalled write would hold the whole item, and the proof of a call's write fold, which reuses its lemmas, would wait longest.
 - rejected: an agent proposed a small item merging only the frame and fold statements, listed open, then three items in parallel; the architect rejected it for the owner, because the statements would reach main checked by no proof and a fault would rework three items.
 
+### decision l8-truth-operands-and-binder-names-are-checked-at-formation
+L8's act formation asks the truth type of each truth row operand, as a well-formed state does, and that a counted binder and its upper endpoint have no named constant's name.
+- rejected: an agent proposed leaving formation as it was and not expanding an operand of another type in `State.statedBy`; the architect rejected it for the owner, because the model would accept rows the specification does not allow and each proof and instance reading `statedBy` would be rechecked.
+- rejected: an agent proposed taking the binder's condition as a premise of `EdgeActsCovered`; the architect rejected it for the owner, because every use of the statement, the final composition included, would have to prove it.
+
 ### decision l8-transfer-extension-is-proved-by-its-clauses
 L8's `TransfersExtend` is proved from seven clause statements: piece 3 proves the reads', local invariant's and entry's with the shared lemmas; acts with calls, header and join are three later pieces.
 - replaced: piece 3 as one item was on main; the architect changed it for the owner, because four to seven thousand lines, by estimate, would be written in sequence, and two corrected premises other pieces read would reach main only at the end.
