@@ -114,6 +114,7 @@ import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
+import Whitefoot.StateProof.Bounds.Forms
 import Whitefoot.StateProof.Bounds.Places
 import Whitefoot.StateProof.Bounds.Contents
 import Whitefoot.StateProof.Bounds.Fold
