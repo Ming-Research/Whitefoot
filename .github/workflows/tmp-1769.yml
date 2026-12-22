@@ -43,6 +43,7 @@ jobs:
             done
           done
           # In order these programs never end: 124 is right, and a signal is not.
+          ulimit -c 0
           for source in research/investigations/apart-iteration-facts/probes/diverging/*.wf; do
             name=$(basename "$source" .wf)
             echo "=== $name"

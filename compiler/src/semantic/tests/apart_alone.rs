@@ -69,7 +69,10 @@ const OPERATION_INTERVAL: &str = r#"fn trail(count: u64, out: &[u64]) -> result:
     apart(i, j) {
     }
   ) {
-    let r = k % 2_u64;
+    let scaled = k * 4_u64;
+    let base = scaled + 4_u64;
+    let square = k *wrap k;
+    let r = base -wrap square;
     if r < out^.len {
       set out^[r] = k;
     }
@@ -216,7 +219,8 @@ fn nested(count: u64, a: u64, b: u64) -> result: u64 pure contract {
       stamp(part: &own.inner[0_u64..a], value: 1_u64);
       stamp(part: &own.inner[b..16_u64], value: 2_u64);
     }
-    if p + a > b {
+    let reached = p + a;
+    if reached > b {
       loop @spin {
         let idle = 0_u64;
       }
