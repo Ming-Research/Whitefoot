@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.JoinStages
+import Whitefoot.StateProof.Bounds
 
 /-!
 # Piece 6 of part L8's proofs: the structure of a join (#899)
@@ -8,7 +9,8 @@ import Whitefoot.StateProof.JoinStages
 the input's state covers, is covered by the join under the same valuation.
 
 - The basis does not leave the input out: every fact it reads is true at
-  the arrival, and the theory step is sound (`basis_kept`). So the join is
+  the arrival, and the theory step is sound where the stores hold the named
+  consts at their folded values (`basis_kept`). So the join is
   made from the inputs that remain, this one among them.
 - A root keeps the version the input passes, or takes a joined version
   whose content and type are those of the version the input passes
@@ -707,14 +709,18 @@ theorem joinPlaces_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v 
 /-! ### The input taken remains -/
 
 /-- The basis finds no contradiction in a state that covers an arrival: the
-theory step is sound and every fact the basis reads is true there. -/
-theorem basis_kept (hl : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation}
-    (hc : CoversUnder σ st a v) : basisContradictory σ st = false := by
+theory step is sound where the stores hold each named const at its folded
+value, and every fact the basis reads is true there. -/
+theorem basis_kept (hl : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} (hc : CoversUnder σ st a v)
+    (hs : ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history)) :
+    basisContradictory σ st = false := by
   cases hb : basisContradictory σ st with
   | false => rfl
   | true =>
     refine absurd (fun r hr => ?_)
-      (hl.theory_sound _ (frameOf σ st (evalAll σ v st) a.entry a.store a.history) hb)
+      (hl.theory_sound _ (frameOf σ st (evalAll σ v st) a.entry a.store a.history)
+        (Bounds.constants_read hw hs) hb)
     rcases List.mem_cons.1 hr with he | hr
     · rw [he]
       rfl
@@ -1006,9 +1012,9 @@ open JoinStages JoinCovered ValueActs in
 /-- STATE-4's join keeps an arrival covered that took an input whose state
 covers it, and the forms it carries hold. -/
 theorem joinKeepsCovered_of (hB : JoinBoundsHold) (hT : TransfersExtend) : JoinKeepsCovered := by
-  intro σ j fork inputs i st a hl hjf hwf hi htook hff hfc v hc hcar
+  intro σ j fork inputs i st a hl hjf hwf hi htook hff hfc v hc hcar hcs
   have hf := joinFormed_parts hjf
-  have hbasis := basis_kept hl hc
+  have hbasis := basis_kept hl (hwf st (List.mem_of_getElem? hi)) hc hcs
   have hrem := mem_joinRemaining.2 ⟨hi, hbasis⟩
   have hlive := liveInputs_remaining hrem
   obtain ⟨hJ, hext⟩ := (hT σ (fun _ _ => false) hl).2.2.2.2.2.2 j fork inputs hjf hwf
@@ -1022,7 +1028,7 @@ theorem joinKeepsCovered_of (hB : JoinBoundsHold) (hT : TransfersExtend) : JoinK
   have hw := hwf st ht.mem
   have hP : Placing j st (versionsOf j fork inputs first) (join σ j fork inputs) a v :=
     ⟨hl, hf.made, hw, hJ, ht.sub, hc.2.2.2.2, hf.measures st ht.mem⟩
-  obtain ⟨hbounds, hcarried⟩ := hB σ j fork inputs i st a v hl hjf hwf hi htook hc hff hfc hcar hbasis
+  obtain ⟨hbounds, hcarried⟩ := hB σ j fork inputs i st a v hl hjf hwf hi htook hc hff hfc hcar hcs hbasis
   refine ⟨⟨hc.1, hc.2.1, ht.chooses hrem hc.2.2.1, ht.roots hc, fun f hfm hh => ?_⟩, hcarried⟩
   rcases hbf f hfm with hfm | ⟨hsrc, hnm⟩
   · rcases joinPlaces_facts hP fork hrem ht.rootJoined hgp f hfm with hfm | h
