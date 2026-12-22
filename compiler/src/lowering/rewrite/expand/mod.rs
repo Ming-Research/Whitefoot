@@ -113,8 +113,8 @@ pub(crate) struct Layout {
     /// The permission site of each statement whose entry awaits a bound
     /// context, which ends an overlap group there.
     pub(crate) awaited: std::collections::HashSet<NodePath>,
-    /// The records of each borrow of the entries a key set names in a map
-    /// an atomic statement holds whole, by the key set's value.
+    /// Each borrow of the entries a key set names in a map an atomic
+    /// statement holds whole, by the key set's value.
     pub(crate) held_entries: HashMap<IrValueId, HeldEntries>,
     /// The blocks the expansions added, which, unlike a join, are entered
     /// with no parameter for each binding in scope.
@@ -135,13 +135,11 @@ pub(crate) struct Layout {
 /// and what its ledger line says of it.
 pub(crate) type Decline = (NodePath, String);
 
-/// The records numbered for one borrow of the entries a key set names in a
-/// held map [SHARE-2], and the entries' type.
+/// One borrow of the entries a key set names in a held map [SHARE-2]:
+/// whether it may write them, and their type.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HeldEntries {
-    pub(crate) record: crate::IrRecord,
-    /// A hold's record, for a borrow that only reads.
-    pub(crate) read_record: Option<crate::IrRecord>,
+    pub(crate) write: bool,
     pub(crate) ty: crate::IrType,
 }
 
