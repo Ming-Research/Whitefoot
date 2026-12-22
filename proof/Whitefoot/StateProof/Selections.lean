@@ -976,7 +976,7 @@ theorem idxOf_nodup : ∀ {es : List Place} {i : Nat} {q : Place}, es.Nodup → 
   | e :: es, 0, q, _, h => by
     have : e = q := by simpa using h
     subst this
-    simp [List.idxOf_cons]
+    simp
   | e :: es, i + 1, q, hn, h => by
     have hq : es[i]? = some q := by simpa using h
     have hne : e ≠ q := fun he => (List.nodup_cons.1 hn).1 (he ▸ List.mem_of_getElem? hq)
@@ -1015,7 +1015,7 @@ theorem relative_plain {src : RangeSource} (hs : src.projection = none) (b : Pla
     (r : Path) : src.relative (some b) parent ⟨b.root, b.path ++ r⟩ = some r := by
   unfold RangeSource.relative
   rw [hs]
-  simp [covers_append, guard, List.drop_left]
+  simp [covers_append, guard]
 
 theorem option_failure {α : Type} : (failure : Option α) = none := rfl
 
@@ -1038,7 +1038,7 @@ theorem selected_range {S : Store} {idx : String → Option Int} {ty : σ.Ty} {b
       | some z =>
         by_cases h0 : 0 ≤ z
         · cases hel : σ.element ty with
-          | none => simp [selectedPlace, hz, h0, hel, guard] at h
+          | none => simp [selectedPlace, hz, hel, guard] at h
           | some el =>
             cases hq : es[z.toNat]? with
             | none => simp [selectedPlace, hz, h0, hel, guard, derefStep, hq] at h
@@ -2039,7 +2039,7 @@ theorem mapLeg_value (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = t
         · exact Or.inr ⟨h1, h2, rfl, rfl⟩
   split at hg
   · next base hbase =>
-    simp only [hbase]
+    simp only
     refine ⟨fun _ hf => Or.inl (by rwa [addNode_facts] at hf), fun y hy => Or.inr ⟨W, Or.inl rfl, ?_⟩⟩
     cases hy
     have hmem := addNode_mem (unused_apart t _ []).2.1 hg
