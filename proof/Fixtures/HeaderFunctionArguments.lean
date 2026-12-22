@@ -137,4 +137,24 @@ private def renamed : Program :=
 #guard judged renamed
 #guard corresponds renamed
 
+/-! ## A qualifier that names no group
+
+FN-3 condition 1: the qualifier of a member is a group use, and its failed
+lookup is refused, whatever function of the module has the member's name. -/
+
+private def rules (p : Program) : List String :=
+  let t := p.typed fixtureParams l3Fixture
+  (moduleStaged fixtureParams l3Fixture t.untyped rootMod).map (·.2.rule)
+
+private def qualified (g : String) (extra : List DeclView) : Program :=
+  program (taking [] (run g)) (taking [] (run g)) extra
+
+#guard rules (qualified "B" [helper "run" 60]) == []
+-- `S<fn S::run>`, where `S` is a struct.
+#guard rules (qualified "S" []) == ["FN-3", "FN-3"]
+#guard rules (qualified "S" [helper "run" 60]) == ["FN-3", "FN-3"]
+-- `S<fn N::run>`, where nothing is named `N`.
+#guard rules (qualified "N" []) == ["FN-3", "FN-3"]
+#guard rules (qualified "N" [helper "run" 60]) == ["FN-3", "FN-3"]
+
 end Kernel.Modules.Fixtures.HeaderFunctionArguments
