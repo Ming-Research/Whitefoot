@@ -81,7 +81,87 @@ watch older than the threshold, so that its notification reserves the object.
 
 ## Results
 
-RESULTS
+Run [51188269342](https://github.com/Ming-Research/Whitefoot/actions/runs/51188269342)
+on the commit 5d569e7b9, 2026-12-22, on GitHub's `ubuntu-24.04`, up to four
+rows at a time; the longer of two readings, in seconds, at least 1. Every row
+ends with no error. The counts are the same under both models.
+
+| Client | Flags | Complete executions | Blocked | RC11 s | IMM s |
+|---|---|---|---|---|---|
+| `map.c` | `CASE=1` | 156 | 102 | 1 | 3 |
+| `map.c` | `HASTY, CASE=1` | 296 | 33 | 2 | 6 |
+| `map.c` | `CASE=2` | 1,260 | 474 | 6 | 14 |
+| `map.c` | `WF_CMAP_TAG_MASK=1, CASE=2` | 55,560 | 35,768 | 132 | 382 |
+| `map.c` | `CASE=3` | 32 | 10 | 1 | 1 |
+| `map.c` | `HASTY, CASE=3` | 42 | 5 | 1 | 2 |
+| `map.c` | `WF_CMAP_TAG_MASK=1, CASE=3` | 32 | 10 | 1 | 1 |
+| `map.c` | `CASE=4` | 4 | 2 | 1 | 1 |
+| `map.c` | `HASTY, CASE=4` | 4 | 2 | 1 | 1 |
+| `map.c` | `CASE=5` | 17 | 2 | 1 | 1 |
+| `map.c` | `HASTY, CASE=5` | 102 | 2 | 1 | 2 |
+| `map.c` | `CASE=6` | 725 | 91 | 6 | 23 |
+| `map.c` | `HASTY, CASE=6` | 1,896 | 181 | 8 | 37 |
+| `map.c` | `CASE=7` | 72 | 14 | 2 | 26 |
+| `map.c` | `HASTY, CASE=7` | 53 | 5 | 3 | 36 |
+| `map.c` | `CASE=8` | 80 | 10 | 2 | 6 |
+| `map.c` | `HASTY, CASE=8` | 54 | 5 | 3 | 16 |
+| `map.c` | `CASE=9` | 47,791 | 19,019 | 306 | 1239 |
+| `map.c` | `CASE=10` | 6 | 1 | 1 | 1 |
+| `map.c` | `HASTY, CASE=10` | 7 | 0 | 1 | 1 |
+| `map.c` | `STABLE=1, CASE=10` | 9 | 3 | 1 | 1 |
+| `map.c` | `CASE=11` | 6 | 4 | 1 | 1 |
+| `map.c` | `HASTY, CASE=11` | 20 | 2 | 1 | 1 |
+| `map.c` | `STABLE=1, CASE=11` | 6 | 4 | 1 | 1 |
+| `shared.c` | `CASE=1, DUE=0` | 20 | 13 | 1 | 1 |
+| `shared.c` | `CASE=1, DUE=2` | 20 | 13 | 1 | 1 |
+| `shared.c` | `CASE=2, DUE=0` | 13 | 12 | 1 | 1 |
+| `shared.c` | `CASE=2, DUE=2` | 13 | 12 | 1 | 1 |
+| `shared.c` | `CASE=3, DUE=0` | 6 | 7 | 1 | 1 |
+| `shared.c` | `CASE=3, DUE=2` | 6 | 7 | 1 | 1 |
+| `shared.c` | `CASE=4, DUE=0` | 50 | 53 | 1 | 5 |
+| `shared.c` | `CASE=4, DUE=2` | 50 | 53 | 1 | 5 |
+| `shared.c` | `CASE=4, DUE=2, AGED` | 50 | 53 | 1 | 7 |
+| `shared.c` | `CASE=5, DUE=0` | 3,978 | 2,973 | 18 | - |
+| `shared.c` | `CASE=5, DUE=2` | 2,988 | 2,285 | 14 | - |
+| `shared.c` | `CASE=6, DUE=0` | 2,244 | 2,053 | 11 | - |
+| `shared.c` | `CASE=6, DUE=2` | 1,848 | 1,683 | 9 | - |
+| `shared.c` | `CASE=7, DUE=0` | 952 | 1,111 | 5 | - |
+| `shared.c` | `CASE=7, DUE=2` | 886 | 939 | 3 | - |
+| `shared.c` | `CASE=8, DUE=2` | 39,400 | 39,175 | 207 | - |
+| `shared.c` | `CASE=8, DUE=2, AGED` | 33,448 | 31,591 | 185 | - |
+| `shared.c` | `CASE=9, DUE=2` | 111,112 | 66,390 | 775 | - |
+| `shared.c` | `CASE=9, DUE=2, AGED` | 105,160 | 62,070 | 756 | - |
+| `shared.c` | `CASE=10, DUE=0` | 22 | 24 | 1 | 1 |
+| `shared.c` | `CASE=10, DUE=2` | 22 | 24 | 1 | 1 |
+| `shared.c` | `CASE=10, DUE=2, AGED` | 22 | 24 | 1 | 2 |
+| `shared.c` | `CASE=11, DUE=2` | 16,610 | 17,826 | 106 | - |
+| `shared.c` | `CASE=11, DUE=2, AGED` | 15,734 | 16,710 | 100 | - |
+| `shared.c` | `CASE=12, DUE=0` | 269 | 271 | 2 | 22 |
+| `shared.c` | `CASE=12, DUE=2` | 221 | 235 | 2 | 21 |
+| `shared.c` | `CASE=12, DUE=2, AGED` | 221 | 235 | 2 | 19 |
+| `shared.c` | `CASE=13, DUE=2` | 94,678 | 60,912 | 664 | - |
+| `shared.c` | `CASE=13, DUE=2, AGED` | 88,726 | 56,592 | 631 | - |
+
+A dash marks a row that is not run. The planted faults, in the same run under
+RC11:
+
+| Fault | Client | What GenMC reports |
+|---|---|---|
+| The first claim protocol (`first-claim.patch`) | map 1 | a race on the plain word: two writers of K at once |
+| The same, without the plain word | map 1, map 2 | `cells_of(K, &value) == 1` fails |
+| A cell is unlocked with a relaxed store | map 1 | an access to memory not yet seen as allocated |
+| A whole-map hold does not wait for the statements under way | map 4 | a race |
+| A claim does not look for a move | map 9 | `cells_of(H, &value) == 1` fails |
+| A writer does not wait for the readers | map 5 | a race |
+| A reader does not look at the key again | map 5 | a race |
+| A shared object's lock is released with a relaxed store | shared 1 | a race |
+| A wake that comes before the park is dropped | shared 1 | a wait without end |
+| A claim borrows a hold without the exact check | shared 7 | a race |
+| An unlock does not look for the reservation's owner in the queue | shared 12, `AGED` | a wait without end |
+
+`run.sh self-test` shows that the judge refuses a planted fault marked good, a
+good case marked as a fault, a case that does not finish, and a planted fault
+that no longer matches the source.
 
 ## How the checked build differs from the production build
 
@@ -108,7 +188,9 @@ finish on the whole of `bridge.c` in minutes.
   executions blocked. A trial with `--check-liveness` did not finish cases 1
   and 3 in 20 minutes each.
 - **The move with two keys and patience used up** (`HASTY`, case 9) did not
-  finish in 90 minutes under either model. Each half is covered apart.
+  finish in 90 minutes under either model
+  ([run](https://github.com/Ming-Research/Whitefoot/actions/runs/51169591784),
+  commit c0c5d613b). Each half is covered apart.
 - **Load buffering.** RC11 excludes executions in which a read sees a write
   that depends on it in program order. The map's cases and the two-thread
   shared cases also pass under IMM, a weaker model that allows some of them.

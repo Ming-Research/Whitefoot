@@ -438,13 +438,15 @@ compiler/corpus-tsan-programs   550        550        310        550         550
 map-asan                        35         35         35         35          35          20     -
 map-tsan                        50         50         50         50          50          45     -
 
-# runtime-model.yml, weekly and on request; provisional until its runs are read.
-model-self-test                 1800       1800       1800       1800        1800        -      -
-model-faults                    1800       1800       1800       1800        1800        -      -
-model-map-rc11                  1800       1800       1800       1800        1800        -      -
-model-map-imm                   1800       1800       1800       1800        1800        -      -
-model-map-imm-move              3000       3000       3000       3000        3000        -      -
-model-shared-short              1800       1800       1800       1800        1800        -      -
-model-shared-guard              1800       1800       1800       1800        1800        -      -
-model-shared-guards             1800       1800       1800       1800        1800        -      -
-model-shared-unwritten          1800       1800       1800       1800        1800        -      -
+# runtime-model.yml, weekly and on request: set once by the rule for a new row
+# from the runs of 2026-12-22, three of each stage and one of map-imm-move. The
+# logs name no CPU model, so every Linux class has the same value.
+model-self-test                 10         10         10         10          10          -      -
+model-faults                    10         10         10         10          10          -      -
+model-map-rc11                  405        405        405        405         405         -      -
+model-map-imm                   460        460        460        460         460         -      -
+model-map-imm-move              1365       1365       1365       1365        1365        -      -
+model-shared-short              60         60         60         60          60          -      -
+model-shared-guard              385        385        385        385         385         -      -
+model-shared-guards             1025       1025       1025       1025        1025        -      -
+model-shared-unwritten          745        745        745        745         745         -      -
