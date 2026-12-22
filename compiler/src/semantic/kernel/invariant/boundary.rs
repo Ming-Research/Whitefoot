@@ -354,6 +354,17 @@ pub(crate) fn requirement_goal(
     )
 }
 
+/// Whether [`deliver`] gives a carried invariant after `call`, whose result
+/// is `result`.
+pub(crate) fn guarantees(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    call: &IrAnalysisCall,
+    result: IrValueId,
+) -> Result<bool, StateFailure> {
+    Ok(!walk.context.names.supplied.contains(&call.callee) && !call_postconditions(walk, state, call, result)?.is_empty())
+}
+
 /// The goal of each invariant `call` owes as a requirement under `binder`,
 /// or why one is not formed.
 pub(crate) fn requirement_goals(

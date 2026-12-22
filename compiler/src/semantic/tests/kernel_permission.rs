@@ -1766,6 +1766,39 @@ fn what_a_call_ensures_rests_on_its_requirements() {
     assert_holds(&own, "trail");
 }
 
+/// [PAR-1, PAR-3] what a call ensures is a fact not formed, not one the
+/// iteration fails to establish, where the call's requirement is a product the
+/// walk cannot form: the certificate that only this fact could make hold is
+/// unproved, not rejected. A second requirement that is judged and not
+/// derived leaves the guarantee out whatever the first one says, so there the
+/// certificate rejects.
+#[test]
+fn a_call_whose_requirement_cannot_be_formed_leaves_its_certificate_unproved() {
+    let source = |requires: &str| {
+        format!("fn level(value: u64, p: u64, q: u64, top: u64) -> slot: u64 pure contract {{\n{requires}  ensures slot == value;\n}} {{\n  return value;\n}}\n\nfn placed(count: u64, p: u64, q: u64, top: u64, out: &[u64]) -> result: unit writes(out) {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let y = level(value: k, p: p, q: q, top: top);\n    if y < out^.len {{\n      set out^[y] = k;\n    }}\n  }}\n  return unit;\n}}\n")
+    };
+    assert_holds(&source(""), "placed");
+    let (_, apart, shown) = certified_loop(&source("  requires p * q <= top;\n"), "placed");
+    assert!(matches!(apart, Apart::Unproved(_)), "{apart:?}: {shown}");
+    assert_overlaps(&source("  requires p * q <= top;\n  requires value <= top;\n"), "placed");
+    // A call that ensures nothing leaves no fact out.
+    let silent = source("  requires p * q <= top;\n").replace("  ensures slot == value;\n", "").replace("if y < out^.len {\n      set out^[y] = k;", "if k < out^.len {\n      set out^[k] = y;");
+    assert_holds(&silent, "placed");
+}
+
+/// [PAR-1, PAR-3] an inner loop's invariant the walk cannot form is a fact not
+/// formed as well: the certificate that rejects without it is unproved, also
+/// where an invariant beside it is withheld and the iteration walked again.
+#[test]
+fn an_inner_invariant_that_cannot_be_formed_leaves_the_certificate_unproved() {
+    let source = TRAILING_GUARDED
+        .replace("fn trail(count: u64, ", "fn trail(count: u64, p: u64, q: u64, ")
+        .replace("invariant behind: y <= done", "invariant behind: y <= done,\n      invariant wide: p * q <= count");
+    assert_ne!(source, TRAILING_GUARDED);
+    let (_, apart, shown) = certified_loop(&source, "trail");
+    assert!(matches!(apart, Apart::Unproved(_)), "{apart:?}: {shown}");
+}
+
 /// [PAR-1, STATE-5] an inner loop's invariant that the iteration derives
 /// itself at every input stays a fact beside one it does not.
 #[test]

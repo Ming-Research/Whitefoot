@@ -238,9 +238,12 @@ pub(crate) fn base(
 ) -> Result<(), StateFailure> {
     let context = walk.context;
     let alone = context.judged_alone(state, header);
+    if context.alone.as_ref().is_some_and(|judged| judged.header == header) {
+        return Ok(());
+    }
     let mut members = members(walk, state, header, plan.id);
     if let Some(judged) = &context.alone {
-        members.retain(|member| judged.header != header && !judged.withheld.contains(&member.site));
+        members.retain(|member| !judged.withheld.contains(&member.site));
     }
     if members.is_empty() {
         return Ok(());

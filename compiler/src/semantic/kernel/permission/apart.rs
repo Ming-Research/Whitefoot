@@ -108,9 +108,10 @@ fn attempt(
     // An invariant of a loop inside the iteration that the iteration does not
     // derive itself is no fact, and what was derived with it is judged again,
     // until each one kept is derived with those kept: at most one more walk
-    // for each such invariant.
-    let mut withheld = Vec::new();
-    let (mut state, judged) = loop {
+    // for each such invariant. An invariant withheld is not judged again, so
+    // why one could not be judged is kept from every walk.
+    let (mut withheld, mut unformed) = (Vec::new(), Vec::new());
+    let mut state = loop {
         let mut state = State::new(&body.form, function.id, program.callees, program.types)?;
         if freed {
             state.free_binder(region)?;
@@ -127,8 +128,9 @@ fn attempt(
             }),
         };
         let (judged, _) = sources::judge_state(&mut state, &context, Shortcuts::On)?;
+        unformed.extend(judged.unformed);
         if judged.underived.is_empty() {
-            break (state, judged);
+            break state;
         }
         withheld.extend(judged.underived);
     };
@@ -160,7 +162,7 @@ fn attempt(
         &steps,
         read.names.judged_at_template,
     )?;
-    let unformed = judged.unformed.first().map(|unsupported| format!("{unsupported:?}"));
+    let unformed = unformed.first().map(|unsupported| format!("{unsupported:?}"));
     Ok(settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)))
 }
 

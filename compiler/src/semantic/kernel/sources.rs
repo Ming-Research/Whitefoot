@@ -714,7 +714,7 @@ impl<'c> Walk<'c> {
         match obligations::record_goal(self, state, point, record)? {
             Ok(formed) => {
                 let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
-                    self.stops.insert(record, Unsupported::RangeClause);
+                    self.stop(record, Unsupported::RangeClause);
                     return Ok(());
                 };
                 let payload = payloads::payload(self, state, point, &formed, &judged)?;
@@ -737,9 +737,7 @@ impl<'c> Walk<'c> {
                     self.draft(state, derivation, point, draft, drafted)?;
                 }
             }
-            Err(unsupported) => {
-                self.stops.insert(record, unsupported);
-            }
+            Err(unsupported) => self.stop(record, unsupported),
         }
         Ok(())
     }
@@ -858,8 +856,23 @@ impl<'c> Walk<'c> {
         })
     }
 
-    /// Lists `record` as unanswered for `why`.
+    /// Lists `record` as unanswered for `why`. An iteration judged alone has
+    /// no other reader of its records, so there a record whose proof would
+    /// add a fact also counts as a fact not formed; one that guards no
+    /// instruction adds none.
     pub(crate) fn stop(&mut self, record: u32, why: Unsupported) {
+        let function = self.context.function;
+        if self.context.alone.is_some()
+            && why != Unsupported::NoInstruction
+            && function.obligations.get(record as usize).is_some_and(|entry| {
+                matches!(
+                    obligations::kind(function, entry),
+                    RecordKind::HeaderInvariant | RecordKind::LocalInvariant | RecordKind::RangeFormation(_)
+                )
+            })
+        {
+            self.sources.unformed.push(why.clone());
+        }
         self.stops.insert(record, why);
     }
 
