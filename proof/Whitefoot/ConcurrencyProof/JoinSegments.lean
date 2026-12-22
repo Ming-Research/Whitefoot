@@ -268,7 +268,10 @@ theorem weaken {s : StrandId} {inside inside' : Machine P → Prop} {a b : Machi
 /-- A completed child that started from its actual copies still has its
 first activation: started instead from a value at every copy, it leaves a
 value at each, which a binding holds only while its activation exists, and
-the two returns have the same activations. -/
+the two returns have the same activations. A transfer from the child's first
+frame, which would end it, is not made by a member PAR-1 lets overlap
+(`StepsFaithful.firstFrame`, `Turn.firstFrameKept`); the contribution here
+says it of the isolated run. -/
 theorem firstKept {b : MemberSite P} {T : Place → Owned → Prop} {z : StrandId} {key : MemberKey}
     {u : Machine P} {tc : Strand P} {i : Nat} {cl : Cell}
     (contributions : b.Contributions c env T) (born : (z, key) ∈ b.start.members)
@@ -465,13 +468,13 @@ theorem memberJoinSegments : MemberJoinSegments := by
         ((variedAgrees (Place.binding (z, 0) name) fun j _ => notCopy plain j).2 _
           (ov_covers_refl _))⟩
       copies := fun i cl hi => ⟨cut.present i cl hi, (variedCopy i cl hi).symm⟩
-      places := fun i e a le he kind hrel away => by
+      places := fun i e a le he kind hrel away lives => by
         rw [trace'] at he
         rw [release] at hrel
         refine PlaceFrame.chain ?_ (variedAgrees a.place away)
         rcases Classical.em (OrdinaryRoot a.place.root) with ord | ord
         · exact ordAccess i e a le he kind hrel ord away
-        · exact objectIn i e a le he kind hrel ord }
+        · exact objectIn i e a le he kind hrel ord lives }
     obtain ⟨out, replayed⟩ := replay C P Q c env J V den T m ctx.facts y k st b ids n start after
       ctx.ready ctx.paused ctx.launch ctx.launched z varied v q _ _ input
     -- Each target's link across the child's frames.

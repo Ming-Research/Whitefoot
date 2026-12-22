@@ -13,9 +13,12 @@ entry, a step of one point with its acts, a join of several edges, a loop's
 header, a call's continuation, or a local invariant. `statesOf` computes
 every point's state by those rules, in an order the code gives, each state
 from states already computed. Which symbolic code a program's code has is
-the construct table's (parts L2 and L5); `Describes` states that a symbolic
-code is faithful to the machine, which SAFE-2's assembly concludes, and
-`StateLaws` what part L8 takes from the parts that define the setting.
+the construct table's (parts L2 and L5). `SymRun` is a run of one
+activation over the symbolic code, and `Execution` lists the machines an
+execution passes through. `Describes` (`ReadyArrivals.lean`) states that a
+symbolic code is faithful to the machine, which SAFE-2's assembly
+concludes. `StateLaws` is what part L8 takes from the parts that define the
+setting.
 -/
 
 namespace Kernel
@@ -829,6 +832,17 @@ def ReadsAvailable (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ss : 
   (∀ s ∈ ss, ∃ ctx k, statedFailure σ.toRelSetting ctx k s = none) ∧
   ∀ v, realized v → CoversUnder σ st a v → ReadSources σ st v a (ss.flatMap Stated.readUses)
 
+/-- A referent read of a return clause takes its value from the path the
+state selects: for the reference the call passes for the read's
+parameter, where the state reads that reference's target, the frame's
+binding of the parameter holds what that selected path gives in the
+store the read selects. -/
+def ReturnSelectionSource (σ : StateSetting) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (f : RelFrame σ.toRelSetting) (u : ReadUse) : Prop :=
+  ∀ atEntry, u.selection = some atEntry → ∀ r, info.refs.lookup u.root = some r →
+    st.readsTarget r = true → ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
+      SelectedSource σ st v (if atEntry then f.entry else f.now) r e.held ty
+
 /-- At a concrete return only the selected clauses read the frame.
 The source is the argument supplied by the caller. The history is
 the callee's final history even for a read of the pre-call store. -/
@@ -837,11 +851,7 @@ def CallReadSources (σ : StateSetting) (st : State σ) (info : CallInfo σ)
   ∀ s tag, (s, tag) ∈ info.returnClauses →
     (∀ variant ∈ tag,
       evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
-    ∀ u ∈ s.readUses, u.available σ f ∧
-      ∀ atEntry, u.selection = some atEntry → ∃ r e ty,
-        info.refs.lookup u.root = some r ∧ f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
-        st.readsTarget r = true →
-          SelectedSource σ st v (if atEntry then f.entry else f.now) r e.held ty
+    ∀ u ∈ s.readUses, u.available σ f ∧ ReturnSelectionSource σ st info v f u
 
 /-- The callee's argument comparison uses its signature and the
 evaluated caller places. The value accesses also include any reads
@@ -1149,6 +1159,52 @@ def SValuation.atJoin {σ : StateSetting} (v : SValuation) (input : State σ)
     (a : ArrivalAt σ) (j : String) (i : Nat) : SValuation :=
   { v.prepareConstants input a with took := fun x => if x == j then some i else v.took x }
 
+/-- The places a reference or a range reference holds: the place it names,
+or the range's elements. -/
+def heldPlaces : Held → List Place
+  | .ref q => [q]
+  | .range _ es => es
+  | _ => []
+
+/-- The places at which a state reads an arrival's store through its roots: an
+ordinary root's place, whose whole content its version gives, and a formal
+referent's captured places, read at the reference its parameter held at
+entry [STATE-1, STATE-6]. -/
+def coverPlaces (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) : List Place :=
+  st.roots.flatMap fun (r, _) =>
+    match a.place r with
+    | none => []
+    | some p =>
+      match st.formal? r with
+      | none => [p]
+      | some d => ((a.capture d).map heldPlaces).getD []
+
+/-- The names a state's facts and carried forms read: the only clauses
+evaluated in the frame of its values. -/
+def State.clauseNames {σ : StateSetting} (st : State σ) : List String :=
+  st.facts.flatMap (·.stated.names) ++ st.carried.flatMap fun c => Stated.names (.rel c.rel)
+
+/-- The places the frame of a state's values reads through a value that a
+fact or carried form names and that is a reference valid at the arrival's
+history: what `stepDeref` selects there. -/
+def valueRefPlaces (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) : List Place :=
+  (st.nodes.filterMap (frameEntry σ (evalAll σ v st))).flatMap fun e =>
+    if st.clauseNames.contains e.name && σ.refValid a.history e.root then heldPlaces e.held else []
+
+/-- Whether the store and history of arrival `a'` agree with those of `a` at
+everything the state reads of them under the valuation: the content at each
+place `coverPlaces` and `valueRefPlaces` give, and the validity of each value
+the state names. -/
+def untouchedB (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Bool :=
+  ((coverPlaces σ st a ++ valueRefPlaces σ st v a).all fun q => sameHeld (a.store.get? q) (a'.store.get? q)) &&
+    st.nodes.all fun n =>
+      σ.refValid a.history (.binding ([], 0) n.name) == σ.refValid a'.history (.binding ([], 0) n.name)
+
+/-- A step of another source leaves what the state at a point reads of an
+arrival there as it was: `untouchedB`, and every named constant. -/
+def Untouched (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Prop :=
+  untouchedB σ st v a a' = true ∧ ConstantsKept σ.toRelSetting a.store a'.store
+
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;
 a step's edge; a join's input `i`, which records that the join took it; the
@@ -1156,7 +1212,17 @@ header's entering edge and each next-header input; a call's return; and a
 local invariant's point, which makes no step. Where a transfer reads names
 in scope for clauses it adds, the reads hold values at the arrival
 (`ReadsHeld`): a header's endpoints and invariants, in the state each batch
-is derived in, and a local invariant's relation. -/
+is derived in, and a local invariant's relation.
+
+Each transfer is a step of the run's own activation alone. Between two of
+them other sources step: other strands, and the host producing an outcome
+(`stepAt`). Such steps keep the run at its point with the same inputs
+(`others`). They leave the activation's entry, its roots' places and the
+edges its joins took as they were, and they leave untouched what the state
+at the point reads (`Untouched`). A run may pass through arrivals no machine
+holds: the activation's own acts applied to the store before them. It then
+reaches the machine's arrival by `others`. That is how a wait ends, and how a
+call ends when other strands interleave with it. -/
 inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : P → ArrivalAt σ → (SValuation → Prop) → Prop
   | entry (p : P) (sig : EntrySig σ) (a : ArrivalAt σ) :
@@ -1222,37 +1288,25 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       ReadsAvailable σ (st.applyAll acts) a' [.rel inv.rel] out →
       ReadsHeld σ (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel]) →
       SymRun σ c derives q a' (FromInput (st.applyAll acts) a' out)
+  | others (p : P) (a a' : ArrivalAt σ) (inputs : SValuation → Prop) :
+      SymRun σ c derives p a inputs → a'.entry = a.entry → a'.place = a.place → a'.took = a.took →
+      (∀ st, stateAt c derives p = some st → ∀ v, inputs v → CoversUnder σ st a v →
+        Untouched σ st v a a') →
+      SymRun σ c derives p a' inputs
 
 /-- The machines of an execution from the start, newest first, each a step
-of some strand the inputs allow from the one after it. -/
+the inputs allow from the one after it: a strand's, or the host's production
+of an outcome or termination of the execution (`stepAt`). -/
 def Execution {C P : Type} [Code C P] (c : C) (env : Env) : List (Machine P) → Prop
   | [] => False
   | [m] => m = Machine.start c
-  | m' :: m :: rest => (∃ s, stepBy c env m s = some m') ∧ Execution c env (m :: rest)
+  | m' :: m :: rest => (∃ src, stepAt c env m src = some m') ∧ Execution c env (m :: rest)
 
--- spec STATE-1 6b86ef172e8ca499
-/-- A symbolic code describes a program's code when every execution, read at
-each arrival of each of its activations at a symbolic point (`arrivals`),
-is a symbolic run there: each arrival's activation, its store, the
-iteration of each enclosing loop and the edges it took are what the run
-gives. A run's entry takes its requirements as holding and a run's
-continuation its callee's postconditions, so this is SAFE-2's assembly's
-conclusion, by induction on the execution: the construct table's parts
-(L2, L5) prove that each machine row taken from an arrival is its symbolic
-step's acts, `StepStaysCovered` covers the earlier arrivals, part L7's
-`OwedInstancesHold` gives the written requirements at each call, and
-`ExitDerivedGivesReturn` the written postconditions at each return from a
-function whose body the program gives, from the callee's exit arrival that
-`StepStaysCovered` covers, carried from the callee's entry and exit stores
-to the caller's. The type invariants REL-3 gives as requirements and as
-postconditions (`InvariantsAtEntry`, `InvariantsAtReturn`) have no provider
-yet: part L7's owed lists hold the written clauses alone. `arrivals`
-receives the execution's machines as `Execution` lists them, newest first,
-and reads them from its start through `fromStart` (`Arrivals.lean`). -/
-def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] (sym : C)
-    (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (arrivals : List (Machine P') → List (P × ArrivalAt σ)) : Prop :=
-  ∀ ms, Execution code env ms → ∀ x ∈ arrivals ms, ∃ inputs, SymRun σ sym derives x.1 x.2 inputs
+/-- A strand's step extends an execution. -/
+theorem Execution.cons_strand {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
+    {rest : List (Machine P)} {s : StrandId} (hs : stepBy c env m s = some m')
+    (ex : Execution c env (m :: rest)) : Execution c env (m' :: m :: rest) :=
+  show (∃ src, stepAt c env m src = some m') ∧ Execution c env (m :: rest) from ⟨⟨.strand s, hs⟩, ex⟩
 
 /-- A truth row applied to truth values. -/
 def TruthRow.apply : TruthRow → List Bool → Option Bool

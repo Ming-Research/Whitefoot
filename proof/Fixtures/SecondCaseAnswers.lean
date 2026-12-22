@@ -59,7 +59,7 @@ theorem direct (env : Env) :
     ProvesHolds secondCaseLowered env secondCaseCells secondCasePr some valuation := by
   intro m s strand f fn j run point q yes
   have hp : f.point = (fn, j) := Option.some.inj point
-  obtain ⟨prior, ex⟩ := has_prefix run.1 run.2.1
+  obtain ⟨prior, ex⟩ := ReadyArrivalsProof.execution_of_reaches run.1
   obtain ⟨st, a, _, _, h⟩ := arrival run ex
   have yes' : secondCasePr f.point.1 f.point.2 q = true := by rw [hp]; exact yes
   obtain ⟨b, _, hq⟩ := generated h yes'

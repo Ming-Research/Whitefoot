@@ -295,7 +295,8 @@ distinct scopes of a declaration in a shared record. -/
 abbrev constDeclarations := FullArguments.keys
 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
-descent removes the declaration it visits. Siblings may use it again.
+descent removes every copy of the key it visits, so a path never returns
+to a binding it has read. Siblings may use it again.
 Expands.atom already excludes an ordinary reading of a group. -/
 inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
     List Modules.TyW → Prop where
@@ -309,13 +310,14 @@ inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
       args = g.binders.map binderItem → ForwardedNames sc pt g →
       ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ((.name q args.length :: args.flatten) :: rest)
-  | binding {sc pt ds q r b src target args rest before after} :
+  | binding {sc pt ds q r b src target args rest} :
       groupTarget sc pt default q = some (.binding r b) →
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
-      ds = before ++ FullArguments.key src :: after →
-      ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
+      FullArguments.key src ∈ ds →
+      ConstSourceInputs src none (ds.filter (· ≠ FullArguments.key src)) args →
+      ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ([.name q 0] :: rest)
 
 /-- Direct and forwarded tokens keep their own check even if another
@@ -554,8 +556,8 @@ def ConstsTraced : Prop :=
 /-- #1554. Under MOD-15 a defined function's interface declaration, which
 callers and `Inferred.signature` read, has no failed const question at a
 literal vector at which its definition has none. `boundaryConstsQuiet_of`
-derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`,
-which #1607 proves. -/
+derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`;
+`L3.interfaceGroupsQuiet` proves the second and the first is open. -/
 def BoundaryConstsQuiet : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
@@ -568,7 +570,7 @@ parameter of the same type at each position as its definition does.
 Like `BoundaryConstsQuiet` it failed on an interface group introduction
 naming a binding, whose binders `expandParams` classes by spelling
 (`BindingGroup` in `Fixtures/RootValuesProbe.lean`), which FN-3's condition
-3 now refuses (#1554); #1607 proves both. -/
+3 now refuses (#1554); both statements are open on the slot cover. -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →

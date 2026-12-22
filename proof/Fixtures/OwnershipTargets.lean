@@ -878,9 +878,13 @@ private def firstRingSelection (L : Lowered) : Option (Nat × Nat × Bool) := do
 #eval expectEq "first selection after installing the ring: length, capacity and formation of y"
   ([2, 1].map fun cap => firstRingSelection (middleRing cap))
   [some (2, 2, true), some (2, 1, false)]
+-- The shortened ring's literal holds two elements in one slot, no value of
+-- its type, which the event typing refuses at that write alone
+-- (`srcTyped`); the run's own check refuses what the row leaves.
 #eval expectEq "intermediate ring, ordinary and shortened capacity: program and row checks"
   ([2, 1].map fun cap => runVerdict (middleRing cap))
-  [([], [], none, some 0), ([], [], some "function 0 node 6: what it leaves", some 0)]
+  [([], [], none, some 0), ([], ["callsTyped"], some "function 0 node 6: what it leaves", some 0)]
+#guard untypedEventsIn cells (middleRing 1) == [(0, 6, 0)] && untypedEventsIn cells (middleRing 2) == []
 #eval expectEq "before reading through y: shape, analysis validity and trace validity"
   ([2, 1].map fun cap => beforeRead (middleRing cap))
   [some (true, true, true), some (false, true, false)]
@@ -1678,7 +1682,7 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   guard (q == q')
   let val := ownAt L (1, 1)
   let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
-  let [_, _, _, take, put, shorten] := steps.drop (resolveAccesses c a window).length | none
+  let [_, _, _, take, shorten, put] := steps.drop (resolveAccesses c a window).length | none
   let last := p.below [Layout.slots, 0]
   guard (take.access.kind == .consume && take.access.place == last &&
     take.before.holds last && !take.after.holds last &&
@@ -1876,20 +1880,22 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
 /-! ## A take through a ring [OP-10]
 
 The lowering saves the selected window. To test the relation on other
-code, let the destination write replace the ring itself. The replacement
-holds two empty windows. With head one, following offset zero again
-selects the second window. The two length writes put the same zero. -/
+code, let the length write, which follows the consumption at once, land at
+the length of window `slot` of the ring. The destination write after it
+replaces the ring with two empty windows, so the program stays typed. With
+slot zero the write is at the window the take read, and with slot one at the
+other window. -/
 
-private def replaceRing (head slot : Nat) : Row Pt → Row Pt
-  | .read p k => .read p fun h => replaceRing head slot (k h)
-  | .consume p k mark => .consume p (fun h => replaceRing head slot (k h)) mark
-  | .write p _ (.write _ len next) =>
+private def moveLength (slot : Nat) : Row Pt → Row Pt
+  | .read p k => .read p fun h => moveLength slot (k h)
+  | .consume p k mark => .consume p (fun h => moveLength slot (k h)) mark
+  | .write _ len (.write p _ next) =>
     let empty := storage 0 1 0 [none]
-    .write p (.owned (storage 2 2 head [some empty, some empty]))
-      (.write (p.below [Layout.slots, slot, Layout.len]) len next)
+    .write (p.below [Layout.slots, slot, Layout.len]) len
+      (.write p (.owned (storage 2 2 0 [some empty, some empty])) next)
   | row => row
 
-private def nestedTake (change : Option (Nat × Nat)) : Lowered :=
+private def nestedTake (change : Option Nat) : Lowered :=
   let ring := "Ring<Slots<u64>>"
   let base := at_ "w" [.index ring 0]
   let dest := if change.isSome then "w" else "x"
@@ -1900,7 +1906,7 @@ private def nestedTake (change : Option (Nat × Nat)) : Lowered :=
         nd [.pop base dest] [2],
         nd [.scopeExit [if change.isSome then ["w"] else ["w", "x"]]] [3],
         nd [retStatus 0] []] }],
-    patch := change.toList.map fun (h, i) => ((0, 1), replaceRing h i) }
+    patch := change.toList.map fun i => ((0, 1), moveLength i) }
 
 private def windowChecks (L : Lowered) : Option (List Bool) := do
   let pt := (0, 1)
@@ -1909,31 +1915,31 @@ private def windowChecks (L : Lowered) : Option (List Bool) := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
   let [.pop p dest] := node.evs | none
   let n := (resolveAccesses c a p).length
-  let [len, head, cap, take, put, shorten] := (RowEvent.accesses events).drop n | none
+  let [len, head, cap, take, shorten, put] := (RowEvent.accesses events).drop n | none
   let some (.one q) := resolveFormation c Sym.own m.store f.act [] p | none
   guard (len.place == q.below [Layout.len] && head.place == q.below [Layout.head] &&
     cap.place == q.below [Layout.cap] && take.kind == .consume &&
     take.place == q.below [Layout.slots, 0] && put.place == Place.binding f.act dest &&
     shorten.kind == .write)
-  let before ← stepStoreBefore L m (n + 5)
+  let before ← stepStoreBefore L m (n + 4)
   let some (.one q') := resolveFormation c Sym.own before f.act [] p | none
   return [premisesHold L, agreesIn L pt (fun _ s => s),
     targetsShared cells Sym.own m.store (frameTypes L st.frames m.store) c.body f.act (fun _ => none) a,
     OwnTesting.traceChecks L (checkRun L), len.place == shorten.place,
     q'.below [Layout.len] == shorten.place, OwnTesting.runChecks L]
 
-#eval expectEq "take, lowering and replacement by head and length address"
-  ([none, some (0, 0), some (1, 0), some (1, 1)].map fun change => windowChecks (nestedTake change))
+#eval expectEq "take, lowering and length write at the window read, or at the other window"
+  ([none, some 0, some 1].map fun change => windowChecks (nestedTake change))
   [some [true, true, true, true, true, true, true], some [true, true, true, true, true, true, true],
-   some [true, true, true, true, true, false, false], some [true, true, true, true, false, true, false]]
+   some [true, true, true, true, false, false, false]]
 #eval expectEq "take, changing the window at the length write"
-  (runVerdict (nestedTake (some (1, 1)))) ([], [], some "function 0 node 1: what it leaves", some 0)
+  (runVerdict (nestedTake (some 1))) ([], [], some "function 0 node 1", some 0)
 
 -- Read the other window's length first. That event itself reads the
 -- ring's head and capacity. Its length address must not be used for
 -- the take, even when it matches the final write [OP-10].
 private def takeAfterRead (i : Nat) : Lowered :=
-  let l := nestedTake (some (i, i))
+  let l := nestedTake (some i)
   let b := l.prog.getD 0 {}
   let ring := "Ring<Slots<u64>>"
   let node := nd [.read (at_ "w" [.index ring 1, .measure Layout.len]),
@@ -1943,7 +1949,7 @@ private def takeAfterRead (i : Nat) : Lowered :=
 #eval expectEq "take after a length read of the other window"
   (runVerdict (takeAfterRead 0)) ([], [], none, some 0)
 #eval expectEq "take writing the length read by the preceding event"
-  (runVerdict (takeAfterRead 1)) ([], [], some "function 0 node 1: what it leaves", some 0)
+  (runVerdict (takeAfterRead 1)) ([], [], some "function 0 node 1", some 0)
 
 -- Logical slots 0 and 1 of roomyRing occupy physical slots 2 and 0.
 -- The length reads on either side delimit the take within the row.
@@ -1970,8 +1976,8 @@ private def wrappedTakeAccesses : Bool :=
       ⟨.read, w.below [Layout.head], false, false⟩,
       ⟨.read, w.below [Layout.cap], false, false⟩,
       ⟨.consume, last, false, false⟩,
-      ⟨.write, Place.binding f.act "x", false, false⟩,
       ⟨.write, len, false, false⟩,
+      ⟨.write, Place.binding f.act "x", false, false⟩,
       ⟨.read, len, false, false⟩]) &&
       wordAt m.store w Layout.len == some 2 && wordAt after w Layout.len == some 1 &&
       after.holds first && !after.holds last
@@ -1980,6 +1986,55 @@ private def wrappedTakeAccesses : Bool :=
 #eval expectEq "take inside a row: six accesses of a wrapped take" wrappedTakeAccesses true
 #eval expectEq "take inside a row: the wrapped take realizes its node"
   (runVerdict wrappedTake) ([], [], none, some 0)
+
+/-! ## A take whose window lies under its destination [OP-10]
+
+`x = take_back(x.w)` hands over the last node of `x`'s window and writes the
+window's length, and the result then replaces `x`. The length belongs to the
+window the take shortened, so it is written before the result replaces `x`
+[SET-1]: the new `x`, the node that was handed over, keeps the window it had,
+two slots and length 2. The second program takes through a reference to the
+same window. -/
+
+private def winLeaf : Owned := strct [storage 0 0 0 []]
+private def winInner : Owned := strct [storage 2 2 0 [some winLeaf, some winLeaf]]
+private def winOuter : Owned := strct [storage 1 1 0 [some winInner]]
+
+private def takeUnderDestination : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit winOuter))] [1],
+        nd [.pop (at_ "x" [.field 0]) "x"] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] }] }
+
+private def takeUnderDestinationViaRef : Lowered :=
+  { prog := [{
+      locals := [("x", "WinNode", .own), ("r", "Slots<WinNode>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit winOuter))] [1],
+        nd [.formRef "r" (at_ "x" [.field 0])] [2],
+        nd [.pop (via "r") "x"] [3],
+        nd [.scopeExit [["x", "r"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- The length of the window the take leaves in `x` and whether its two
+slots are held. -/
+private def windowAfterTake (L : Lowered) (pt : Pt) : Option (Option Nat × Bool × Bool) := do
+  let (_, f, .ok after _ _) ← stepAt L pt | none
+  let w := (Place.binding f.act "x").below [0]
+  return (wordAt after w Layout.len, after.holds (w.below [Layout.slots, 0]),
+    after.holds (w.below [Layout.slots, 1]))
+
+#eval expectEq "take under its destination: formed, accepted and realized"
+  ([takeUnderDestination, takeUnderDestinationViaRef].map
+    fun L => (programFormed cells L.pr L.prog, runVerdict L))
+  [(true, ([], [], none, some 0)), (true, ([], [], none, some 0))]
+#eval expectEq "take under its destination: the handed-over node keeps its window"
+  (windowAfterTake takeUnderDestination (0, 1)) (some (some 2, true, true))
+#eval expectEq "take under its destination through a reference: the node keeps its window"
+  (windowAfterTake takeUnderDestinationViaRef (0, 2)) (some (some 2, true, true))
 
 /-! ## The second write of an exchange [OP-11]
 
@@ -2462,7 +2517,9 @@ private def rowWalk (tc : TypeCells T) (L : Lowered) : List Bool :=
 /-! ## The parent at formation
 
 Both executions run the same declared program. Change only the first
-write of x. The binding of r selects x.0 before the row restores x. -/
+write of x. The binding of r selects x.0 before the row restores x. The
+changed write is not its source's value, which realization now refuses
+before the formation's source (`writesMatchSources`). -/
 
 private def middlePair (wrong : Bool) : Lowered :=
   let pair : Src T := .agg false 0 [lit (u 1), lit (u 2)]
@@ -2516,7 +2573,7 @@ private def pairFormation (L : Lowered) : Option (List Bool) := do
     let L := middlePair wrong
     (premisesHold L, agreesIn L (0, 0) (fun _ s => s), runVerdict L, rowWalk cells L))
   [(true, true, ([], [], none, some 0), List.replicate 5 true),
-   (true, true, ([], [], some "function 0 node 0: what it forms", some 0), [true, true, true, true, false])]
+   (true, true, ([], [], some "function 0 node 0: what it writes", some 0), [true, true, true, true, false])]
 #eval expectEq "capture, resolution, sharing, type before and after binding, final type and fit"
   ([false, true].map fun wrong => pairFormation (middlePair wrong))
   [some [true, true, true, true, true, true, true],
