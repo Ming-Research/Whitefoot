@@ -761,6 +761,34 @@ fn a_repair_s_requirement_names_no_local_binding() {
     assert_accepted(&probe(" contract {\n  requires x < a^.len;\n}"), RuleSet::Draft);
 }
 
+/// [DIAG-1, DIAG-5] a place's text names what its subscripts name: after `t`
+/// is overwritten, `a^[t]` is no longer the element `v` was read from, and
+/// where the function is entered there is no `t` to subscript with.
+#[test]
+fn a_place_is_spelled_only_while_its_subscripts_hold() {
+    let overwritten = format!(
+        "fn probe(a: &Array<u64, 4>, x: u64) -> r: unit reads(a) contract {{\n  requires x < 4_u64;\n}} {{\n  let t = x;\n  let v = a^[t];\n  set t = 0_u64;\n  invariant small: v <= 5_u64;\n  return unit;\n}}\n{MAIN}"
+    );
+    let (failure, _) = rejected(&overwritten, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("\n  instance: v <= 5_u64\n") && !text.contains("a^[t]"), "{text}");
+}
+
+/// [DIAG-5, REL-3] the length of an element subscripted by a local binding
+/// is named by it where the bound is judged, and not in a requirement.
+#[test]
+fn a_repair_s_requirement_subscripts_by_no_local_binding() {
+    let nested = format!(
+        "fn probe(a: &Array<Array<u8, 4>, 4>, x: u64, i: u64) -> r: u8 reads(a) contract {{\n  requires x < 4_u64;\n}} {{\n  let t = x;\n  let read = a^[t][i];\n  return read;\n}}\n{MAIN}"
+    );
+    let (failure, _) = rejected(&nested, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+    let text = format!("{failure}\n");
+    assert!(text.contains("\n  obligation: i < a^[t].len\n"), "{text}");
+    assert!(!text.contains("requires i < a^[t]"), "{text}");
+}
+
 /// [FN-2, PRF-1] whether two steps state one comparison is a judgment of the
 /// written body too. The last two steps differ where `n` is unknown and
 /// are one at `n = 3`, whose verdict is no ground to change the generic body.
