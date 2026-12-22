@@ -1,0 +1,202 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Pair {
+  left: Box<u64>;
+  right: Box<u64>;
+}
+
+struct Wide {
+  head: Box<u64>;
+  words: Array<u64, 32>;
+  last: u64;
+}
+
+enum Slot {
+  Empty();
+  Held(first: Box<u64>, pair: Pair, wide: Wide, inner: Option<Box<u64>>);
+}
+
+fn boxed(value: u64) -> result: Box<u64> pure {
+  return box_new::<u64>(value: value);
+}
+
+fn filled() -> result: Slot pure {
+  let first = boxed(value: 1_u64);
+  let left = boxed(value: 2_u64);
+  let right = boxed(value: 3_u64);
+  let pair = Pair(left: move left, right: move right);
+  let head = boxed(value: 4_u64);
+  let words = array_filled::<u64, 32>(value: 9_u64);
+  let wide = Wide(head: move head, words: words, last: 6_u64);
+  let held = boxed(value: 5_u64);
+  let inner = Some<Box<u64>>(value: move held);
+  return Slot::Held(first: move first, pair: move pair, wide: move wide, inner: move inner);
+}
+
+fn eat(value: Box<u64>) -> result: u64 pure {
+  return value.inner;
+}
+
+fn by_destructuring(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      let Pair(left: left, ..) = move slot.Held.pair;
+      return left.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn by_match(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      match move slot.Held.inner {
+        Some(value: value) => {
+          return value.inner;
+        }
+        None() => {
+          return 0_u64;
+        }
+      }
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn by_nested_payload(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      match &slot.Held.inner {
+        Some(..) => {
+          let taken = move slot.Held.inner.Some.value;
+          return taken.inner;
+        }
+        None() => {
+          return 0_u64;
+        }
+      }
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn by_argument(slot: Slot) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      return eat(value: move slot.Held.pair.right);
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn by_return(slot: Slot) -> result: Wide pure {
+  match &slot {
+    Held(..) => {
+      return move slot.Held.wide;
+    }
+    Empty() => {
+      let head = boxed(value: 0_u64);
+      let words = array_filled::<u64, 32>(value: 0_u64);
+      return Wide(head: move head, words: words, last: 0_u64);
+    }
+  }
+}
+
+fn by_constructor(slot: Slot) -> result: Option<Pair> pure {
+  match &slot {
+    Held(..) => {
+      return Some<Pair>(value: move slot.Held.pair);
+    }
+    Empty() => {
+      return None<Pair>();
+    }
+  }
+}
+
+fn by_give(slot: Slot) -> result: u64 pure {
+  let got = match &slot {
+    Held(..) => {
+      give move slot.Held.first;
+    }
+    Empty() => {
+      release::<Slot>(value: move slot);
+      give boxed(value: 0_u64);
+    }
+  };
+  return got.inner;
+}
+
+fn exercise() -> result: u8 pure {
+  let one = filled();
+  let destructured = by_destructuring(slot: move one);
+  if destructured != 2_u64 {
+    return 1_u8;
+  }
+  let two = filled();
+  let matched = by_match(slot: move two);
+  if matched != 5_u64 {
+    return 2_u8;
+  }
+  let three = filled();
+  let nested = by_nested_payload(slot: move three);
+  if nested != 5_u64 {
+    return 3_u8;
+  }
+  let four = filled();
+  let passed = by_argument(slot: move four);
+  if passed != 3_u64 {
+    return 4_u8;
+  }
+  let five = filled();
+  let wide = by_return(slot: move five);
+  if wide.head.inner != 4_u64 {
+    return 6_u8;
+  }
+  if wide.words[31_u64] != 9_u64 {
+    return 7_u8;
+  }
+  if wide.last != 6_u64 {
+    return 8_u8;
+  }
+  let six = filled();
+  let built = by_constructor(slot: move six);
+  match move built {
+    Some(value: pair) => {
+      if pair.right.inner != 3_u64 {
+        return 9_u8;
+      }
+    }
+    None() => {
+      return 10_u8;
+    }
+  }
+  let seven = filled();
+  let given = by_give(slot: move seven);
+  if given != 1_u64 {
+    return 11_u8;
+  }
+  return 42_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let before = std::process::heap_in_use(meter: &meter);
+  let code = exercise();
+  let after = std::process::heap_in_use(meter: &meter);
+  if after != before {
+    return exit_status(code: 5_u8);
+  }
+  return exit_status(code: code);
+}

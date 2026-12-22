@@ -37,6 +37,34 @@ fn only_a_materialized_type_must_fit_the_target() {
     }
 }
 
+/// [STOR-6] a type an emitted function holds is laid out whichever route
+/// leads to it: a payload, a frozen or a shared value, an array element, a
+/// range's element, or a chain of them.
+#[test]
+fn every_route_to_a_held_type_is_laid_out() {
+    for ty in [
+        "Option<Giant>",
+        "Frozen<Giant>",
+        "Shared<Giant>",
+        "Array<Giant, 2>",
+        "&[Giant]",
+        "Box<Slots<Giant>>",
+        "Option<Box<Option<Frozen<Giant>>>>",
+    ] {
+        let source = format!(
+            "struct Giant {{\n  words: Array<u64, 2305843009213693952>;\n}}\n\nfn take(value: {ty}) -> result: unit pure {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        let input = [SourceInput::new("giant.wf", source.as_bytes())];
+        check(&input, CompilerLimits::default())
+            .unwrap_or_else(|failure| panic!("{ty} is accepted: {failure}"));
+        let failure = match compile(&input, CompilerLimits::default()) {
+            Ok(_) => panic!("{ty} holds a Giant and was laid out"),
+            Err(failure) => failure,
+        };
+        assert_eq!(failure.kind(), CompilationFailureKind::TargetLayout, "{ty}: {failure}");
+    }
+}
+
 /// [MOD-9, STOR-6] an entry's build lays out the types its own functions
 /// reach, not those of another function of the same module.
 #[test]

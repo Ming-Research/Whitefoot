@@ -1,0 +1,56 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Slot {
+  Empty();
+  Held(first: Box<u64>, second: Box<u64>);
+}
+
+fn remake(first: Box<u64>) -> result: Slot pure {
+  let raised = first.inner +wrap 1_u64;
+  let second = box_new::<u64>(value: raised);
+  return Slot::Held(first: move first, second: move second);
+}
+
+fn exercise() -> result: u8 pure {
+  let first = box_new::<u64>(value: 7_u64);
+  let slot = remake(first: move first);
+  for @steps (round in 0_u64..3_u64) {
+    match &slot {
+      Held(..) => {
+        set slot = remake(first: move slot.Held.second);
+      }
+      Empty() => {
+        return 1_u8;
+      }
+    }
+  }
+  match &slot {
+    Held(first: left, second: right) => {
+      if left^.inner != 10_u64 {
+        return 2_u8;
+      }
+      if right^.inner != 11_u64 {
+        return 3_u8;
+      }
+    }
+    Empty() => {
+      return 4_u8;
+    }
+  }
+  return 42_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, memory_meter: meter, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let before = std::process::heap_in_use(meter: &meter);
+  let code = exercise();
+  let after = std::process::heap_in_use(meter: &meter);
+  if after != before {
+    return exit_status(code: 5_u8);
+  }
+  return exit_status(code: code);
+}

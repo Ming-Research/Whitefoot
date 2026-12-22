@@ -1886,6 +1886,75 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
+/// [PAR-1, WIN-3, EFF-1] a payload move writes its whole root: the call it
+/// feeds releases the payload, and the move releases the enum's others. A call
+/// that reads any payload of the same enum therefore finishes first, also when
+/// the moved payload has nothing beside it and the move leaves no release of
+/// its own. The same reader over another value is handed out.
+#[test]
+fn a_reader_of_an_enum_finishes_before_a_payload_is_moved_out_of_it() {
+    const SOURCE: &str = r#"enum Slot {
+  Held(first: Box<u64>, second: Box<u64>);
+  Alone(only: Box<u64>);
+}
+
+fn look(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn eat(value: Box<u64>) -> result: u64 pure {
+  return value.inner;
+}
+
+fn sibling(slot: Slot, other: Box<u64>) -> result: u64 pure {
+  match &slot {
+    Held(..) => {
+      let seen = look(value: &READ_SIBLING);
+      let eaten = eat(value: move slot.Held.first);
+      return seen +wrap eaten;
+    }
+    Alone(..) => {
+      return 0_u64;
+    }
+  }
+}
+
+fn alone(slot: Slot, other: Box<u64>) -> result: u64 pure {
+  match &slot {
+    Alone(..) => {
+      let seen = look(value: &READ_ALONE);
+      let eaten = eat(value: move slot.Alone.only);
+      return seen +wrap eaten;
+    }
+    Held(..) => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    for (sibling, alone, handed_out) in [
+        ("slot.Held.second.inner", "slot.Alone.only.inner", 0),
+        ("other.inner", "other.inner", 1),
+    ] {
+        let source = SOURCE
+            .replace("READ_SIBLING", sibling)
+            .replace("READ_ALONE", alone);
+        let module = emit_with_overlap(source.as_bytes());
+        for symbol in ["@wf_sibling", "@wf_alone"] {
+            let body = function_body(&module, symbol);
+            assert_eq!(
+                body.matches("call void @wf__par_publish(ptr ").count(),
+                handed_out,
+                "{symbol} reading {sibling}, {alone}:\n{body}"
+            );
+        }
+    }
+}
+
 /// The shipped default is a pool: a `--par` binary run with `WF_WORKERS`
 /// absent grants lanes, and only an explicit opt-out refuses them.
 ///

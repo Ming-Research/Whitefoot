@@ -468,6 +468,11 @@ initialize:
             "  call void @wf_push(ptr %run)\n  %length = load i64, ptr %run, align 8\n",
         ),
         (
+            "a length loaded after a copy that may store one",
+            load,
+            "  call void @llvm.memcpy.p0.p0.i64(ptr %run, ptr %capacity_word, i64 8, i1 false)\n  %length = load i64, ptr %run, align 8\n",
+        ),
+        (
             "an old length stored over before the retake",
             "  %run = call",
             "  store i64 9, ptr %old, align 8\n  %run = call",
