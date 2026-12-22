@@ -250,8 +250,9 @@ ModuleArgumentReports L3 open
 # #1661 the const slot reports and CONST-2 (TypeProof/InputConstants.lean and
 # TypeProof/InputConstSlots.lean).
 ModuleConstantReports L3 proved moduleConstantReports
-# #1662 the TYPE-9 questions and their placement verdict.
-ModulePlacementReports L3 open
+# #1662 the TYPE-9 questions and their placement verdict
+# (TypeProof/InputPlacement.lean).
+ModulePlacementReports L3 proved modulePlacementReports
 # TypeProof/RecursionSources.lean proves the FN-6 reports (#1561) from
 # the readers of TypeProof/RecursionReads.lean and the graph transport of
 # TypeProof/RecursionGraph.lean.

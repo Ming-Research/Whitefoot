@@ -668,6 +668,10 @@ import Whitefoot.TypeProof.InputDeclState
 import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InputConstants
 import Whitefoot.TypeProof.InputConstSlots
+import Whitefoot.TypeProof.InputQuestionInventory
+import Whitefoot.TypeProof.InputQuestionReads
+import Whitefoot.TypeProof.InputQuestionScope
+import Whitefoot.TypeProof.InputPlacement
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
