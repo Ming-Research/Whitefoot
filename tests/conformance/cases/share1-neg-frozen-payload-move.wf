@@ -1,0 +1,14 @@
+fn denied() -> result: u8 pure {
+  let cell = box_new::<u8>(value: 7_u8);
+  let wrapped = Some<Box<u8>>(value: move cell);
+  let observed = frozen_new::<Option<Box<u8>>>(value: move wrapped);
+  match &observed.inner {
+    Some(..) => {
+      let taken = move observed.inner.Some.value;
+      return taken.inner;
+    }
+    None() => {
+      return 0_u8;
+    }
+  }
+}
