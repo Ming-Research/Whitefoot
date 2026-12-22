@@ -1,4 +1,5 @@
 import Whitefoot.StateProof.Writes.Contents
+import Std.Data.String.ToNat
 
 /-!
 # A write keeps the arrival covered: `WriteKeepsCovered` (piece 2b)
@@ -207,8 +208,8 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
   have hn := fresh_name h1
   have he := evalAll_supply (σ := σ) v st [(ver, c)] (supply_fresh hn.new c)
   have hcu := coversUnder_supply [(ver, c)] (supply_fresh hn.new c) hc
-  have hp' : placeAtPath σ st v root (place.canonical st.canon) = some p := hp
-  rw [← placeAtPath_val (u := v.supply [(ver, c)]) rfl he] at hp'
+  have hp' : placeAtPath σ st (v.supply [(ver, c)]) root (place.canonical st.canon) = some p :=
+    (placeAtPath_val (v := v) rfl he root _).trans hp
   have hown := supply_own v ver c
   obtain ⟨u, hu⟩ : ∃ u, u = v.supply [(ver, c)] := ⟨_, rfl⟩
   rw [← hu] at he hcu hp' hown
@@ -323,7 +324,7 @@ it reads are the state's, and the names of its versions are new and are no
 entry version's. -/
 structure ThroughFormed (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (wk : WriteKind)
     (ver : String) (region : Option RowRegion) : Prop where
-  targets : ∀ t ∈ targets, TargetOk st t
+  target : ∀ t ∈ targets, TargetOk st t
   names : ∀ i, i < targets.length → VersionName st (State.writtenVersion ver i) ∧ VersionName st (chosenVersion ver i)
   entries : ∀ i, i < targets.length → ∀ x, State.writtenVersion ver i ≠ entryVerName x ∧
     chosenVersion ver i ≠ entryVerName x
@@ -368,7 +369,7 @@ theorem step_spec {st s : State σ} {ref : String} {targets : List RefTarget} {p
       ((throughStep ref place wk ver region s (t, k) = s ∧ s.rootVer t.root = none) ∨
         ∃ old ty, Stepped s (throughStep ref place wk ver region s (t, k)) ref place wk ver region t k old ty) := by
   obtain ⟨n1, n2⟩ := F.names k hk
-  have hinv := throughStep_inv I.inv ((F.targets t ht).mono I.inv.rooted.adds.kept) n1 n2
+  have hinv := throughStep_inv I.inv ((F.target t ht).mono I.inv.rooted.adds.kept) n1 n2
     (F.ref (List.ne_nil_of_mem ht)) F.reads F.row (region := region)
   have hf : s.has (State.writtenVersion ver k) = false := by
     cases hh : s.has (State.writtenVersion ver k) with
@@ -641,13 +642,13 @@ theorem writeThrough_contents {st : State σ} (w : WF st) {ref : String} {target
     rw [hs1]
     exact throughStep_kept ref place wk ver region s0 (t, pre.length) x n hx)
   have C := Same.of_kept w.wellFormed hS.wellFormed A2.1.inv.rooted.adds.nodes u
-  have hsel' : t.selected u (evalAll σ u S) = true := (selected_same C (F.targets t hmt)).trans hsel
+  have hsel' : t.selected u (evalAll σ u S) = true := (selected_same C (F.target t hmt)).trans hsel
   have K0 := fold_keep hS u F pre 0 st hmpre (by omega) (Stage.start w ver)
-    (fun x hx => (selected_same C (F.targets x (hmpre x hx))).trans (hno x (List.mem_append_left _ hx)))
+    (fun x hx => (selected_same C (F.target x (hmpre x hx))).trans (hno x (List.mem_append_left _ hx)))
     (by rw [← hs0]; exact k0)
   rw [← hs0] at K0
   have K2 := fold_keep hS u F post (pre.length + 1) s1 hmpost (by omega) A1.1
-    (fun x hx => (selected_same C (F.targets x (hmpost x hx))).trans (hno x (List.mem_append_right _ hx)))
+    (fun x hx => (selected_same C (F.target x (hmpost x hx))).trans (hno x (List.mem_append_right _ hx)))
     (by rw [← hS2]; exact fun _ _ h => h)
   rw [← hS2] at K2
   have hsome : (st.rootVer t.root).isSome = true := by rw [hr]; rfl
