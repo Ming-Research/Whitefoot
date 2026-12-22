@@ -51,11 +51,17 @@ def cursorWrite (kept : RPlace T) (t : T) (read : RPlace T) : Lowered := { prog 
 def entered : Holder T := { name := "cur", targets :=
   [.cover (at_ "e" [.field 0]) (1, "cur") [], .cover (at_ "e" [.field 1]) (2, "cur") []] }
 
-#eval expectEq "two covers of one root enter as one"
-  (entered.atHeader 3 ["cur"]).targets [.cover (B "e") tid []]
-#eval expectEq "two shapes of one root stay a set"
-  (({ entered with targets := [.path (at_ "e" [.field 0]), .path (at_ "e" [.field 1])] } : Holder T).atHeader 3
-    ["cur"]).targets.length 2
+/-- What a loop header takes of a variable its loop may rebind. -/
+def seeded (ls : List (Loc T)) : List (Loc T) := (({ entered with targets := ls } : Holder T).atHeader 3 ["cur"]).targets
+
+#guard seeded entered.targets == [.cover (B "e") tid []]
+#guard seeded [.cover (at_ "e" [.field 0]) (1, "cur") [], .path (at_ "e" [.field 1])] == [.cover (B "e") tid []]
+#guard seeded [.path (at_ "e" [.field 1]), .cover (at_ "e" [.field 0]) (1, "cur") []] == [.cover (B "e") tid []]
+-- Controls: shapes alone stay a set, and each root keeps its own description.
+#guard (seeded [.path (at_ "e" [.field 0]), .path (at_ "e" [.field 1])]).length == 2
+#guard (seeded [.cover (at_ "e" [.field 0]) (1, "cur") [], .cover (B "f") (2, "cur") []]).length == 2
+-- So a write through the variable ends a reference into `e.2` [REF-2].
+#guard (seeded entered.targets).any fun w => mayProperPrefix cells noAnswer w (.path (at_ "e" [.field 2]))
 
 /-! ## A statement binding rebound in its block [REF-1, SHARE-2] -/
 
