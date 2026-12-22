@@ -254,6 +254,44 @@ private def memberCalled (got : String) : Program :=
 #guard Chapter6Testing.accepted (memberCalled "one")
 #guard mismatch (memberCalled "two")
 
+/-- `outer<fn a, fn b, fn cb(t: &Tag<fn a>) -> u8>()` calls `apply::<fn sent,
+fn cb>()`: a forwarded parameter fills the signature as a function does. -/
+private def forwarded (sent : String) : Program :=
+  program [u8Fn "apply" 100 [u8Formal "w", callbackFormal (tagW (fnW "w"))],
+    unitGeneric "outer" [u8Formal "a", u8Formal "b", callbackFormal (tagW (fnW "a"))] 300
+      [callStmt "apply" [fnW sent, fnW "cb"] 302]] []
+#guard Chapter6Testing.accepted (forwarded "a")
+#guard refusedBy "FN-4" "condition 1" (forwarded "b")
+
+/-- `apply<interface I, fn cb(t: &Tag<fn I::run>) -> u8>()` at `A`, whose
+entry is `one`, and `take(t: &Tag<fn got>)`. -/
+private def grouped (got : String) : Program :=
+  program (groups ++ [u8Fn "apply" 200 [iGroup, callbackFormal (tagW (memberW "I" "run"))], takes (tagW (fnW got))])
+    [callStmt "apply" [tyN "A", fnW "take"] 800]
+#guard Chapter6Testing.accepted (grouped "one")
+#guard refusedBy "FN-4" "condition 1" (grouped "two")
+
+/-- `x: &Tag<fn apply::<fn one, fn take>>`, whose function argument has an
+application of its own. -/
+private def innerActual (got : String) : Program :=
+  program [u8Fn "apply" 100 [u8Formal "w", callbackFormal (tagW (fnW "w"))], takes (tagW (fnW got)),
+    u8Fn "holds" 200 [] [refParam (tagW (fnW "apply" [fnW "one", fnW "take"])) "x"]] []
+#guard Chapter6Testing.accepted (innerActual "one")
+#guard refusedBy "FN-4" "condition 1" (innerActual "two")
+
+/-- `let t = propagate give();` in a function of the same failure type, `give`
+giving `Result<Tag<fn got>, u8>`; `t` goes to `take(t: &Tag<fn one>)`. -/
+private def propagated (got : String) : Program :=
+  let ok := fun (args : List TyW) (v : AtomW) (a : Nat) =>
+    { callW (here "Result") (cat a (a + 7)) [("value", v)] (member := some "Ok") with bare := args }
+  let res := [tagW (fnW got), tyP "u8"]
+  program [give got (tyN "Result" res) [.call (ok res (rd "x" (cat 193 194)) 191)], takes (tagW (fnW "one")),
+    .decl (fnView "mid" { results := [{ name := "r", ty := tyN "Result" [tyP "u8", tyP "u8"] }], row := [.lit "pure"] }
+      [stmt (.letProp "t" (.call (callW (here "give") (cat 212 218)))) (cat 211 219), callTake "t" 220,
+       stmt (.ret [.call (ok [tyP "u8", tyP "u8"] (one1 233) 231)]) (cat 230 239)] (cat 208 209))] []
+#guard Chapter6Testing.accepted (propagated "one")
+#guard mismatch (propagated "two")
+
 /-! ## A function is its declaration, not its name [TYPE-6, MOD-4] -/
 
 /-- Module `data` publishes `one`; the root module declares its own `one` and
