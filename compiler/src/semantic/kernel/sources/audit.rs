@@ -5,17 +5,19 @@
 //! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
 //! values the state interned, comparing only integers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ObligationKey, RecordKind};
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof};
+use crate::NodePath;
+use crate::semantic::kernel::invariant::boundary;
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
 use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedType};
-use crate::semantic::obligations::ObligationRecord;
+use crate::semantic::obligations::ObligationSubject;
 
 /// What the audit of one function's sources found.
 #[derive(Clone, Debug, Default)]
@@ -89,6 +91,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                 RecordKind::CarriedRequirement
                     | RecordKind::CarriedPostcondition
                     | RecordKind::Construction
+                    | RecordKind::AtomicExit
                     | RecordKind::HeaderInvariant
                     | RecordKind::LocalInvariant
             ) {
@@ -146,14 +149,7 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
             function.obligations.len()
         ));
     }
-    let mut keyed: HashMap<&ObligationKey, &ObligationRecord> = HashMap::new();
-    for (key, record) in sources.keys.iter().zip(&function.obligations) {
-        if let Some(other) = keyed.insert(key, record)
-            && other != record
-        {
-            audit.defects.push(format!("two obligations share the key {key:?}"));
-        }
-    }
+    audit.defects.extend(shared_keys(state, function, sources));
     for block in state.order().to_vec() {
         let length = form.blocks.get(block).map_or(0, |block| block.instructions.len());
         for fact in state.facts(Point::at(block, length)?)? {
@@ -161,6 +157,50 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         }
     }
     Ok(audit)
+}
+
+/// Each key two obligations share [DIAG-2]: two records, two goals the walk
+/// formed with no record, or one of each. An obligation owed at several edges
+/// has one key and one answer for each edge, so there the key and the edge
+/// together are met once: the edges that leave an atomic block, each of which
+/// has its record, and the function's exits, at each of which a carried
+/// invariant no record owes has its goal.
+fn shared_keys(state: &State<'_>, function: &CheckedFunction, sources: &Sources) -> Vec<String> {
+    let mut defects = Vec::new();
+    let mut recorded: HashSet<(&ObligationKey, Option<NodePath>)> = HashSet::new();
+    let mut keys: HashSet<&ObligationKey> = HashSet::new();
+    for (key, record) in sources.keys.iter().zip(&function.obligations) {
+        let edge = matches!(record.subject, ObligationSubject::AtomicExit { .. }).then(|| record.site.clone());
+        if !recorded.insert((key, edge)) {
+            defects.push(format!("two records share the key {key:?}"));
+        }
+        keys.insert(key);
+    }
+    for (key, slot) in sources.keys.iter().zip(&sources.answers) {
+        if let Slot::Exits(exits) = slot {
+            let mut left = HashSet::new();
+            for exit in exits {
+                if !left.insert(boundary::leaving(state, exit.point())) {
+                    defects.push(format!("the obligation {key:?} is answered twice at one exit"));
+                }
+            }
+        }
+    }
+    let mut drafted = HashSet::new();
+    for goal in &sources.draft_only {
+        match &goal.carried {
+            Some(carried) => {
+                if keys.contains(&carried.key) || !drafted.insert(carried) {
+                    defects.push(format!("a goal with no record shares the key {carried:?}"));
+                }
+            }
+            None if goal.kind == DraftKind::CarriedInvariant => {
+                defects.push("a carried invariant's goal has no identity".to_owned());
+            }
+            None => {}
+        }
+    }
+    defects
 }
 
 fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {

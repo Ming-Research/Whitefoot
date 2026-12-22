@@ -1,0 +1,189 @@
+//! [DIAG-2, INV-2] which obligation a carried invariant's goal is: its node,
+//! its position, its path and its invariant's ordinal, and for one owed at
+//! the function's exits which exit an answer is for.
+
+use super::super::{Scripted, forms_of, kept, with_sources_of};
+use super::{LEAVES, NEED, at_most_claim, call_of, records_of};
+use crate::NodePath;
+use crate::semantic::kernel::derive::Outcome;
+use crate::semantic::kernel::sources::audit::audit;
+use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, path_text};
+use crate::semantic::kernel::sources::{CarriedAt, Goal, Sources};
+use crate::semantic::kernel::state::values::Step;
+
+/// A struct of two `Leaf`s and one whose type declares two invariants, each
+/// handed to a call.
+const PARTS: &str = "struct Twin {\n  left: Leaf;\n  right: Leaf;\n}\n\nstruct Capped {\n  a: u64;\n  b: u64;\n  invariant low(c): c.a <= 3_u64;\n  invariant high(c): c.b <= 5_u64;\n}\n\nstruct Case {\n  capped: Capped;\n}\n\nfn need(twin: Twin, other: Twin, case: Case) -> r: unit pure {\n  return unit;\n}\n\nfn caller(twin: Twin, other: Twin, case: Case) -> r: unit pure {\n  need(twin: twin, other: other, case: case);\n  return unit;\n}\n";
+
+/// A function that writes a part of a reference and leaves by two returns,
+/// with a result whose part carries the same invariant.
+const TWO_EXITS: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn swap_out(held: &Held, early: Bool) -> old: Held reads(held), writes(held) {\n  let old = held^;\n  if early {\n    return old;\n  }\n  set held^.leaf.v = 0_u64;\n  return old;\n}\n";
+
+fn drafts(sources: &Sources) -> Vec<&CarriedAt> {
+    sources.draft_only.iter().filter_map(|goal| goal.carried.as_ref()).collect()
+}
+
+/// The identities of the goals that are open.
+fn open(sources: &Sources) -> Vec<&CarriedAt> {
+    sources
+        .draft_only
+        .iter()
+        .filter(|goal| goal.answer.outcome != Outcome::Proved)
+        .filter_map(|goal| goal.carried.as_ref())
+        .collect()
+}
+
+/// [DIAG-2] one call that hands on two values of one type, each with two parts
+/// of one type, and a value with two invariants on one path owes six
+/// obligations: the parameter, the path and the invariant's ordinal tell them
+/// apart, and all are the call's.
+#[test]
+fn a_calls_carried_obligations_differ_by_parameter_path_and_ordinal() {
+    let items = format!("{LEAVES}{PARTS}");
+    with_sources_of(&items, "caller", &mut Scripted::all(Outcome::Proved), |kept, _, sources| {
+        let node = path_text(&kept.form.analysis.nodes[call_of(kept, "need").2.site.index()]);
+        let found = drafts(sources)
+            .into_iter()
+            .map(|carried| {
+                assert_eq!((&carried.key.node, &carried.exit), (&node, &None), "the call's obligation");
+                (carried.key.role.clone(), carried.key.n)
+            })
+            .collect::<Vec<_>>();
+        let role = |parameter: u32, path: &str| format!("carried-requires:need:{parameter}:{path}");
+        assert_eq!(
+            found,
+            vec![
+                (role(0, "f0"), 0),
+                (role(0, "f1"), 0),
+                (role(1, "f0"), 0),
+                (role(1, "f1"), 0),
+                (role(2, "f0"), 0),
+                (role(2, "f0"), 1),
+            ]
+        );
+    });
+}
+
+/// [DIAG-2, REL-6] where only the right part's invariant is not derived, the
+/// open obligation is the right path's.
+#[test]
+fn an_open_carried_obligation_names_the_part_that_breaks_it() {
+    let items = format!("{LEAVES}{PARTS}");
+    let forms = forms_of(&items, &["caller"]);
+    let form = kept(&forms, "caller");
+    let mut state = form.state().expect("the state forms");
+    let argument = call_of(form, "need").2.arguments[0].value;
+    let twin = state.class(argument).expect("a class");
+    let right = state.sub(twin, vec![Step::Field(1), Step::Field(0)]).expect("its right part");
+    let broken = at_most_claim(right, 9);
+    let mut derivation = Scripted {
+        outcome: Box::new(move |goal: &Goal| {
+            if goal.claim == broken { Outcome::Open { undecided: Vec::new() } } else { Outcome::Proved }
+        }),
+        ..Scripted::all(Outcome::Proved)
+    };
+    let sources = form.sources(&mut state, &mut derivation).expect("the sources form");
+    let open = open(&sources);
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].key.role, "carried-requires:need:0:f1");
+}
+
+/// [DIAG-2, REL-3] what a function owes at its exits is owed for its result
+/// and for a referent it writes, known by each one's node in the signature;
+/// each return answers both under the same two keys, so an answer names the
+/// return it is for.
+#[test]
+fn an_exits_carried_obligation_has_one_key_and_an_answer_for_each_return() {
+    let items = format!("{LEAVES}{TWO_EXITS}");
+    let forms = forms_of(&items, &["swap_out"]);
+    let form = kept(&forms, "swap_out");
+    let mut state = form.state().expect("the state forms");
+    let mut asked = 0;
+    let mut derivation = Scripted {
+        outcome: Box::new(move |_: &Goal| {
+            asked += 1;
+            // The second return's two goals are the last two.
+            if asked > 2 { Outcome::Open { undecided: Vec::new() } } else { Outcome::Proved }
+        }),
+        ..Scripted::all(Outcome::Proved)
+    };
+    let sources = form.sources(&mut state, &mut derivation).expect("the sources form");
+    let found = drafts(&sources);
+    assert_eq!(found.len(), 4, "{found:?}");
+    let keys = |answers: &[&CarriedAt]| {
+        answers
+            .iter()
+            .map(|carried| (carried.key.node.clone(), carried.key.role.clone(), carried.key.n))
+            .collect::<Vec<_>>()
+    };
+    let expected = vec![
+        (path_text(&form.function.result_nodes[0]), "carried-ensures:result:0:f0".to_owned(), 0),
+        (path_text(&form.function.parameters[0].node_path), "carried-ensures:parameter:0:f0".to_owned(), 0),
+    ];
+    assert_eq!(keys(&found[..2]), expected, "the first return's");
+    assert_eq!(keys(&found[2..]), expected, "the second's");
+    let exits = found.iter().map(|carried| carried.exit.clone().expect("an exit")).collect::<Vec<NodePath>>();
+    assert!(exits[0] == exits[1] && exits[2] == exits[3] && exits[0] != exits[2], "{exits:?}");
+    let open = open(&sources);
+    assert!(
+        open.len() == 2 && open.iter().all(|carried| carried.exit.as_ref() == Some(&exits[2])),
+        "the open goals name the second return: {open:?}"
+    );
+}
+
+/// [DIAG-2] a record and a goal no record owes are spelled alike: the record
+/// of a struct's own invariant has the empty path.
+#[test]
+fn a_carried_records_key_is_spelled_as_a_draft_goals() {
+    let items = format!("{LEAVES}{NEED}");
+    with_sources_of(&items, "caller", &mut Scripted::all(Outcome::Proved), |kept, _, sources| {
+        let records = records_of(kept, RecordKind::CarriedRequirement);
+        let [record] = records.as_slice() else {
+            panic!("leaf's own invariant: {records:?}");
+        };
+        let key = &sources.keys[*record as usize];
+        assert_eq!((key.role.as_str(), key.n), ("carried-requires:need:1:-", 0));
+        assert!(drafts(sources).iter().all(|carried| carried.key.node == key.node), "one call, one node");
+    });
+}
+
+/// The audit reports a key two obligations share, whichever of them are
+/// records and even where the two records are equal.
+#[test]
+fn the_audit_reports_a_key_two_obligations_share() {
+    let items = format!("{LEAVES}enum Sides {{\n  Left(leaf: Leaf);\n  Right(leaf: Leaf);\n}}\n\n{PARTS}\nfn both(sides: Sides, twin: Twin) -> r: unit pure {{\n  return unit;\n}}\n\nfn giver(sides: Sides, twin: Twin) -> r: unit pure {{\n  both(sides: sides, twin: twin);\n  return unit;\n}}\n");
+    let forms = forms_of(&items, &["giver"]);
+    let form = kept(&forms, "giver");
+    let found = |change: &dyn Fn(&mut Sources), function: &crate::semantic::model::CheckedFunction| {
+        let mut state = form.state().expect("the state forms");
+        let mut sources = form
+            .sources(&mut state, &mut Scripted::all(Outcome::Proved))
+            .expect("the sources form");
+        change(&mut sources);
+        audit(&mut state, function, &sources).expect("the audit runs").defects
+    };
+    assert_eq!(found(&|_| {}, &form.function), Vec::<String>::new(), "the unchanged sources");
+    let records = records_of(form, RecordKind::CarriedRequirement);
+    let (first, second) = (records[0] as usize, records[1] as usize);
+    let shared = |defects: Vec<String>| defects.iter().any(|defect| defect.contains("share"));
+    let same = |sources: &mut Sources| sources.keys[second] = sources.keys[first].clone();
+    assert!(shared(found(&same, &form.function)), "two records");
+    let mut equal = form.function.clone();
+    equal.obligations[second] = equal.obligations[first].clone();
+    assert!(shared(found(&same, &equal)), "two equal records");
+    let key = |sources: &Sources, index: usize| -> ObligationKey {
+        drafts(sources)[index].key.clone()
+    };
+    let drafted = |sources: &mut Sources| {
+        let first = key(sources, 0);
+        let goal = sources.draft_only.iter_mut().filter_map(|goal| goal.carried.as_mut()).nth(1);
+        goal.expect("a second goal").key = first;
+    };
+    assert!(shared(found(&drafted, &form.function)), "two goals no record owes");
+    let mixed = |sources: &mut Sources| {
+        let record = sources.keys[first].clone();
+        let goal = sources.draft_only.iter_mut().find_map(|goal| goal.carried.as_mut());
+        goal.expect("a goal").key = record;
+    };
+    assert!(shared(found(&mixed, &form.function)), "a record and a goal no record owes");
+}

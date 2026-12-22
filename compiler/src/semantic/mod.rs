@@ -271,6 +271,10 @@ pub enum SemanticRule {
     /// An operation whose domain the new checker does not derive [OP-17];
     /// cited only under the draft's rules [`crate::RuleSet::Draft`].
     Op17,
+    /// A type that carries a declared invariant on more paths than its limit
+    /// allows [INV-2]; cited only under the draft's rules
+    /// [`crate::RuleSet::Draft`].
+    Inv2,
 }
 
 impl SemanticRule {
@@ -354,6 +358,7 @@ impl SemanticRule {
             Self::Rel5 => "REL-5",
             Self::Rel6 => "REL-6",
             Self::Op17 => "OP-17",
+            Self::Inv2 => "INV-2",
         }
     }
 
@@ -361,7 +366,7 @@ impl SemanticRule {
     /// `spec/next/` and of no active specification, outside the active
     /// definition order.
     #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 3] = [Self::Op17, Self::Rel5, Self::Rel6];
+    pub(crate) const DRAFT_ONLY: [Self; 4] = [Self::Op17, Self::Rel5, Self::Rel6, Self::Inv2];
 
     /// The first rule in the active specification's definition order.
     #[cfg(test)]
@@ -452,7 +457,7 @@ impl SemanticRule {
             Self::Range3 => Self::Range4,
             Self::Range4 => Self::Range5,
             // The draft-only rules follow no active rule.
-            Self::Range5 | Self::Rel5 | Self::Rel6 | Self::Op17 => return None,
+            Self::Range5 | Self::Rel5 | Self::Rel6 | Self::Op17 | Self::Inv2 => return None,
         })
     }
 
@@ -544,6 +549,7 @@ impl SemanticRule {
             Self::Op17 => 71,
             Self::Rel5 => 72,
             Self::Rel6 => 73,
+            Self::Inv2 => 74,
         }
     }
 }
@@ -1362,6 +1368,26 @@ pub enum SemanticIssueKind {
         /// Whether the state refutes the atom, leaves it unproved, or is a
         /// problem over a ceiling of the derivation.
         disposition: DerivedDisposition,
+        /// The repair [DIAG-5].
+        mechanical_fix: String,
+    },
+    /// A type at a position that owes or gives its invariants [REL-3] carries
+    /// a declared invariant on more paths than its limit allows [INV-2], cited
+    /// only under the draft's rules [`crate::RuleSet::Draft`].
+    CarriedInvariantOverLimit {
+        /// The type at the position.
+        carrying: String,
+        /// The type that declares the invariant, as the instance it is.
+        declaring: String,
+        /// The declared invariant.
+        type_invariant: SemanticLocation,
+        /// The first path the carrying type has the invariant on, from a value
+        /// of that type to the declaring type's.
+        path: String,
+        /// The distinct steps on a way from the one type to the other.
+        steps: u64,
+        /// The most paths allowed, which the invariant is on more than.
+        allowed_paths: u64,
         /// The repair [DIAG-5].
         mechanical_fix: String,
     },

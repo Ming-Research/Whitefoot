@@ -18,7 +18,8 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::certificate::{self, rejection::{Condition, Rejection}};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
-use crate::semantic::kernel::invariant::{Subject, carried, lift};
+use crate::semantic::kernel::invariant::limit::carried;
+use crate::semantic::kernel::invariant::{Subject, lift};
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     DomainSide, Formed, Linear, Read, Relation, Root, Step as ReadStep, Version, Written,
@@ -35,6 +36,8 @@ use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedStatement, CheckedType};
 
 mod adversarial;
+mod identity;
+mod limit;
 
 /// `Leaf` declares an invariant, `Mid` one of its own over a `Leaf` part,
 /// and `Top` none, over a `Mid` and a `Leaf`.
@@ -1046,7 +1049,7 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
 #[test]
 fn an_atomic_exit_is_listed_unsupported() {
     with_sources_of(RESET, "reset", &mut proved(), |kept, _, sources| {
-        let records = records_of(kept, RecordKind::Construction);
+        let records = records_of(kept, RecordKind::AtomicExit);
         assert!(!records.is_empty(), "the atomic block's end owes Tally's invariant");
         for record in records {
             assert!(
@@ -1063,7 +1066,7 @@ fn an_atomic_exit_is_listed_unsupported() {
     });
     with_sources_of(&format!("{LEAVES}{SHELF}"), "wipe", &mut proved(), |kept, _, sources| {
         assert!(
-            records_of(kept, RecordKind::Construction).is_empty(),
+            records_of(kept, RecordKind::AtomicExit).is_empty(),
             "no record owes Leaf's invariant through Shelf's part"
         );
         assert_eq!(

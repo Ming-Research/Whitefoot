@@ -84,7 +84,8 @@ impl Checker<'_, '_> {
         let copy_type_parameters = self.types.copy_type_parameters();
         #[cfg(test)]
         let cancel_state = if records_states() { standard_cancel_state(self.types) } else { None };
-        let supplied_definitions = if records_states() {
+        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
+        let supplied_definitions = if draft || records_states() {
             self.types
                 .signatures
                 .iter()
@@ -659,7 +660,8 @@ impl Checker<'_, '_> {
 }
 
 /// Whether a compiler test records the new checker's states on this thread,
-/// whose fact sources alone read which definitions the build supplies.
+/// whose fact sources read which definitions the build supplies, as they do
+/// under the draft's rules.
 #[cfg(test)]
 fn records_states() -> bool {
     super::super::kernel::state::recording::current().is_some()
@@ -691,8 +693,8 @@ struct CheckerNames<'t> {
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
     /// Whether the build supplies each function instance's definition, by
-    /// its id, where a test records states and empty elsewhere; read before
-    /// the analyses because the declaration inventory is not shared between
+    /// its id, under the draft's rules or where a test records states and
+    /// empty elsewhere; read before the analyses because the declaration inventory is not shared between
     /// the threads they run on.
     supplied: &'t [bool],
 }

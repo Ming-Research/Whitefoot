@@ -1526,7 +1526,11 @@ fn keys_follow_the_draft_key() {
                     assert_eq!((key.role.as_str(), key.n), ("OP-4", u32::from(*conjunct)));
                     assert_eq!(key.node, path_text(&record.site));
                 }
-                ObligationSubject::CallRequirement { requires_clause, .. } => {
+                ObligationSubject::CallRequirement {
+                    requires_clause,
+                    subject: None,
+                    ..
+                } => {
                     assert_eq!(key.role, format!("requires:need:{}", path_text(requires_clause)));
                     assert_eq!((key.node.as_str(), key.n), (path_text(&record.site).as_str(), 0));
                 }
@@ -1539,12 +1543,7 @@ fn keys_follow_the_draft_key() {
             }
         }
         for (position, key) in sources.keys.iter().enumerate() {
-            for (other, record) in sources.keys.iter().zip(&form.function.obligations).skip(position + 1) {
-                assert!(
-                    key != other || form.function.obligations[position] == *record,
-                    "two obligations share {key:?}"
-                );
-            }
+            assert!(!sources.keys[position + 1..].contains(key), "two obligations share {key:?}");
         }
     }
 }

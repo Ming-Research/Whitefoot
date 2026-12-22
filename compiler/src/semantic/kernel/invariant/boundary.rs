@@ -11,42 +11,94 @@
 //! The active checker forms a record for a struct's own invariants at a
 //! call, an exit and a construction, and for an enum's payload struct's at a
 //! call and an exit. Such a record is answered by the carried invariant of
-//! its position, clause and route at the site it guards; every other
+//! its identity ([`super::identity`]) at the site it guards; every other
 //! carried invariant the site owes is a draft-only goal
-//! ([`DraftKind::CarriedInvariant`]).
+//! ([`DraftKind::CarriedInvariant`]) with an identity of its own.
 
 use super::super::relation::{Formed as FormedRelation, Read, Root, Step, Version};
 use super::super::sources::contracts::{Binder, Results, clause_roots, may_hold, next_call};
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
-use super::super::sources::{Claim, Goal, Unsupported, Walk};
+use super::super::sources::{CarriedAt, Claim, Goal, Unsupported, Walk};
 use super::super::state::facts::{Fact, Selected};
-use super::super::state::{Point, State, StateFailure};
-use super::{Carried, Subject, carried, lift};
+use super::super::state::{Point, State, StateFailure, Types};
+use super::identity::{self, CarriedIdentity, Position};
+use super::limit::CarriedSet;
+use super::{Carried, Subject, lift};
 use crate::NodePath;
-use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrRegionKind, IrValueId};
-use crate::semantic::model::{CheckedMode, CheckedType, NominalId};
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrValueId};
+use crate::semantic::model::{CheckedMode, CheckedNominalKind, CheckedType, NominalId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
-use crate::semantic::postcondition::{
-    ParameterDenotation, PayloadRoute, PostconditionPlace, PostconditionPlaceRoot, RelationDatum, RelationTemplate,
-};
-
-/// One carried invariant a site owes or gives: the value it is read of.
+/// One carried invariant a site owes or gives: the value it is read of, and
+/// which obligation of the site it is.
 #[derive(Clone, Debug)]
 pub(crate) struct Owed {
     pub(crate) subject: Subject,
     pub(crate) carried: Carried,
+    pub(crate) identity: CarriedIdentity,
 }
 
-/// Each invariant `ty` carries, read of `subject`.
-fn owed_of(walk: &Walk<'_>, state: &State<'_>, ty: CheckedType, subject: &Subject) -> Vec<Owed> {
-    carried(ty, state.types(), walk.context.contracts)
-        .into_iter()
-        .map(|carried| Owed {
-            subject: subject.clone(),
-            carried,
-        })
-        .collect()
+/// Each invariant `ty` carries, read of `subject` through `within`, the steps
+/// from the subject to the value at `position`.
+fn owed_of(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    ty: CheckedType,
+    subject: &Subject,
+    position: Position,
+    within: &[Step],
+) -> Result<Vec<Owed>, StateFailure> {
+    match &*walk.context.contracts.carried(ty, state.types()) {
+        CarriedSet::Within(carried) => Ok(carried
+            .iter()
+            .map(|carried| Owed {
+                subject: subject.clone(),
+                identity: CarriedIdentity {
+                    position,
+                    path: carried.path.clone(),
+                    ordinal: carried.ordinal,
+                },
+                carried: Carried {
+                    path: within.iter().chain(&carried.path).cloned().collect(),
+                    ..carried.clone()
+                },
+            })
+            .collect()),
+        // The limit is judged at each position before any source is formed.
+        CarriedSet::Over(_) => Err(StateFailure("a type at a position is over INV-2's limit".to_owned())),
+    }
+}
+
+/// The types of the results a function hands back as one value of `ty`: each
+/// field's where that value is a result list [CALL-4], and otherwise `ty`
+/// alone, `None`.
+pub(crate) fn listed_results(types: Types<'_>, ty: CheckedType) -> Option<Vec<CheckedType>> {
+    let CheckedType::Nominal(nominal) = ty else {
+        return None;
+    };
+    let nominal = types.nominals.get(nominal.0 as usize).filter(|nominal| nominal.result_list)?;
+    match &nominal.kind {
+        CheckedNominalKind::Struct { fields } => Some(fields.iter().map(|field| field.ty).collect()),
+        _ => None,
+    }
+}
+
+/// The invariants the results handed back as one value of `ty` carry, in
+/// result order.
+fn owed_of_results(walk: &Walk<'_>, state: &State<'_>, ty: CheckedType) -> Result<Vec<Owed>, StateFailure> {
+    let subject = Subject {
+        root: Root::Result(0),
+        version: Version::Exit,
+        referent: false,
+    };
+    let Some(results) = listed_results(state.types(), ty) else {
+        return owed_of(walk, state, ty, &subject, Position::Result(0), &[]);
+    };
+    let mut owed = Vec::new();
+    for (ordinal, ty) in (0..).zip(results) {
+        owed.extend(owed_of(walk, state, ty, &subject, Position::Result(ordinal), &[Step::Field(ordinal)])?);
+    }
+    Ok(owed)
 }
 
 /// The checked type of an analysis-phase value.
@@ -74,8 +126,21 @@ fn site_at(state: &State<'_>, point: Point) -> Option<NodePath> {
     form.analysis.nodes.get(node.index()).cloned()
 }
 
-/// Whether one of two nodes is at or below the other: a record names an
-/// invariant by the node its relation is formed at or one around it, and a
+/// The statement by which the function is left at `end`, the end of a block
+/// that returns: a `return`, or a propagation's error edge [ERR-3].
+pub(crate) fn leaving(state: &State<'_>, end: Point) -> Option<NodePath> {
+    let form = state.form();
+    let mut region = Some(form.blocks.get(end.block.index())?.origins.last()?.statement);
+    while let Some(current) = region.and_then(|id| form.analysis.regions.get(id.index())) {
+        if let Some(node) = current.node {
+            return form.analysis.nodes.get(node.index()).cloned();
+        }
+        region = current.parent;
+    }
+    None
+}
+
+/// Whether one of two nodes is at or below the other: a record names a
 /// construct by its carrier.
 fn nested(node: &NodePath, other: &NodePath) -> bool {
     node.components().starts_with(other.components()) || other.components().starts_with(node.components())
@@ -148,7 +213,7 @@ struct Unclaimed {
 }
 
 /// Judges each invariant of `owed` no record answered at `site` as a
-/// draft-only goal.
+/// draft-only goal, listed under its own identity.
 fn draft_unclaimed(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -159,14 +224,25 @@ fn draft_unclaimed(
 ) -> Result<(), StateFailure> {
     let (block, index) = site.key;
     let node = site_at(state, site.point);
-    for (position, owed) in owed.iter().enumerate() {
-        if walk.carried.contains(&(block, index, position)) {
+    for owed in owed {
+        if walk.carried.contains(&(block, index, owed.identity.clone())) {
             continue;
         }
         let guarded = (site.kind == RecordKind::CarriedRequirement).then_some(site.key);
         match formed(state, owed, binder, site.kind, node.clone(), guarded)? {
             Ok(formed) => {
-                walk.draft(state, derivation, site.point, DraftKind::CarriedInvariant, formed)?;
+                let declared = owed.identity.declared_node(walk.context.function);
+                let at = declared
+                    .or(node.as_ref())
+                    .ok_or_else(|| StateFailure("a carried obligation has no node".to_owned()))?;
+                let carried = CarriedAt {
+                    key: owed.identity.key(walk.context.names, at)?,
+                    exit: match site.kind {
+                        RecordKind::CarriedPostcondition => leaving(state, site.point),
+                        _ => None,
+                    },
+                };
+                walk.draft_carried(state, derivation, site.point, formed, carried)?;
             }
             Err(unsupported) => walk.sources.unformed.push(unsupported),
         }
@@ -210,7 +286,7 @@ pub(crate) fn entry(walk: &mut Walk<'_>, state: &mut State<'_>, at: Point) -> Re
             version: Version::Entry,
             referent,
         };
-        for owed in owed_of(walk, state, parameter.ty, &subject) {
+        for owed in owed_of(walk, state, parameter.ty, &subject, Position::Parameter(ordinal), &[])? {
             match fact(state, &owed, &binder, at)? {
                 Ok(fact) => state.add(at, fact),
                 Err(unsupported) => walk.sources.unformed.push(unsupported),
@@ -249,7 +325,11 @@ fn call_requirements(
             version: Version::Entry,
             referent,
         };
-        owed.extend(owed_of(walk, state, ty, &subject));
+        let argument = Position::Argument {
+            callee: call.callee,
+            parameter: ordinal,
+        };
+        owed.extend(owed_of(walk, state, ty, &subject, argument, &[])?);
     }
     Ok(owed)
 }
@@ -268,12 +348,7 @@ fn call_postconditions(
     if call.returned_borrow_argument.is_none()
         && let Some(ty) = value_type(state, result)
     {
-        let subject = Subject {
-            root: Root::Result(0),
-            version: Version::Exit,
-            referent: false,
-        };
-        owed.extend(owed_of(walk, state, ty, &subject));
+        owed.extend(owed_of_results(walk, state, ty)?);
     }
     let modes = state
         .callee(call.callee)
@@ -295,13 +370,13 @@ fn call_postconditions(
             version: Version::Exit,
             referent: true,
         };
-        owed.extend(owed_of(walk, state, ty, &subject));
+        owed.extend(owed_of(walk, state, ty, &subject, Position::Parameter(ordinal), &[])?);
     }
     Ok(owed)
 }
 
 /// [REL-3] the goal of a record of a type invariant a callee's parameter
-/// carries: the invariant of the record's clause over the argument of its
+/// carries: the invariant of the record's identity over the argument of its
 /// position, the struct's own or an enum payload's, owed before the call
 /// it guards.
 pub(crate) fn requirement_goal(
@@ -310,31 +385,23 @@ pub(crate) fn requirement_goal(
     point: Point,
     record: &ObligationRecord,
 ) -> Result<Result<Formed, Unsupported>, StateFailure> {
-    let ObligationSubject::CallRequirement {
-        callee,
-        requires_clause,
-        subject: Some(position),
-    } = &record.subject
-    else {
-        return Ok(Err(Unsupported::NoInstruction));
+    let Some((_, identity)) = identity::of_record(walk.context.function, walk.context.contracts, record) else {
+        return Ok(Err(Unsupported::NoContract));
     };
     let Some((index, _, call)) = next_call(state, point) else {
         return Ok(Err(Unsupported::NoInstruction));
     };
-    if call.callee != *callee {
+    if !matches!(identity.position, Position::Argument { callee, .. } if callee == call.callee) {
         return Ok(Err(Unsupported::NoInstruction));
     }
     let owed = call_requirements(walk, state, call)?;
     let block = point.block.index();
-    let Some((claimed, owed)) = owed.iter().enumerate().find(|(claimed, owed)| {
-        !walk.carried.contains(&(block, index, *claimed))
-            && owed.subject.root == Root::Parameter(*position)
-            && nested(&owed.carried.invariant.node, requires_clause)
-            && matches!(owed.carried.path.as_slice(), [] | [Step::Payload { .. }])
-    }) else {
+    let Some(owed) = owed.iter().find(|owed| owed.identity == identity) else {
         return Ok(Err(Unsupported::NoContract));
     };
-    walk.carried.insert((block, index, claimed));
+    if !walk.carried.insert((block, index, identity)) {
+        return Ok(Err(Unsupported::NoContract));
+    }
     let binder = Binder::Call {
         call,
         before: point,
@@ -423,19 +490,14 @@ pub(crate) fn deliver(
 /// result's type carries, then each the referent of each reference it
 /// writes carries, in parameter order; none where the build supplies its
 /// definition.
-fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Vec<Owed> {
+fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Result<Vec<Owed>, StateFailure> {
     let function = walk.context.function;
     if walk.context.names.supplied.contains(&function.id) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut owed = Vec::new();
     if function.result_mode == CheckedMode::Own {
-        let subject = Subject {
-            root: Root::Result(0),
-            version: Version::Exit,
-            referent: false,
-        };
-        owed.extend(owed_of(walk, state, function.result, &subject));
+        owed.extend(owed_of_results(walk, state, function.result)?);
     }
     let writes = state
         .callee(function.id)
@@ -454,49 +516,13 @@ fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Vec<Owed> {
             version: Version::Exit,
             referent: true,
         };
-        owed.extend(owed_of(walk, state, parameter.ty, &subject));
+        owed.extend(owed_of(walk, state, parameter.ty, &subject, Position::Parameter(ordinal), &[])?);
     }
-    owed
-}
-
-/// The ordinal of the reference parameter a generated postcondition reads
-/// the exit version of, where it reads one rather than a result.
-fn exit_parameter(relation: &RelationTemplate) -> Option<u32> {
-    relation.operands.iter().flat_map(|term| term.datums()).find_map(|datum| match datum {
-        RelationDatum::Parameter {
-            ordinal,
-            denotation: ParameterDenotation::ExitState,
-            ..
-        }
-        | RelationDatum::Measure(
-            _,
-            PostconditionPlace {
-                root: PostconditionPlaceRoot::ExitParameter { ordinal },
-                ..
-            },
-        ) => Some(*ordinal),
-        _ => None,
-    })
-}
-
-/// The paths a generated postcondition of the result at `ordinal` with
-/// `route` reads its invariant through: of a single result, or of field
-/// `ordinal` of a result list's one value [CALL-4].
-fn result_paths(ordinal: u32, route: Option<PayloadRoute>) -> [Vec<Step>; 2] {
-    let routed = route
-        .map(|route| Step::Payload {
-            variant: route.tag,
-            field: route.field,
-        })
-        .into_iter();
-    [
-        routed.clone().collect(),
-        std::iter::once(Step::Field(ordinal)).chain(routed).collect(),
-    ]
+    Ok(owed)
 }
 
 /// [REL-3, REL-6] the goal of a generated postcondition record at the exit
-/// `point`, which returns `value`: the invariant of its clause over the
+/// `point`, which returns `value`: the invariant of its identity over the
 /// exit version of its reference parameter, or over its result through its
 /// route; `None` where the exit returns another variant than the route's.
 pub(crate) fn exit_goal(
@@ -507,8 +533,8 @@ pub(crate) fn exit_goal(
     value: IrValueId,
 ) -> Result<Result<Option<Formed>, Unsupported>, StateFailure> {
     let function = walk.context.function;
-    let Some(ObligationSubject::Postcondition { relation_ordinal }) =
-        function.obligations.get(record as usize).map(|record| &record.subject)
+    let Some((obligation, ObligationSubject::Postcondition { relation_ordinal })) =
+        function.obligations.get(record as usize).map(|record| (record, &record.subject))
     else {
         return Ok(Err(Unsupported::NoInstruction));
     };
@@ -516,21 +542,17 @@ pub(crate) fn exit_goal(
         return Err(StateFailure(format!("postcondition {relation_ordinal} is not the function's")));
     };
     let selector = &postcondition.selector;
-    let (subject, paths) = match exit_parameter(&postcondition.relation) {
-        Some(ordinal) => (Root::Parameter(ordinal), [Vec::new(), Vec::new()]),
-        None => (Root::Result(0), result_paths(selector.ordinal, selector.route)),
-    };
-    let owed = exit_postconditions(walk, state);
-    let site = (point.block.index(), state.end(point.block).index);
-    let Some((claimed, owed)) = owed.iter().enumerate().find(|(claimed, owed)| {
-        !walk.carried.contains(&(site.0, site.1, *claimed))
-            && owed.subject.root == subject
-            && nested(&owed.carried.invariant.node, &selector.block)
-            && paths.contains(&owed.carried.path)
-    }) else {
+    let Some((_, identity)) = identity::of_record(function, walk.context.contracts, obligation) else {
         return Ok(Err(Unsupported::NoContract));
     };
-    walk.carried.insert((site.0, site.1, claimed));
+    let owed = exit_postconditions(walk, state)?;
+    let site = (point.block.index(), state.end(point.block).index);
+    let Some(owed) = owed.iter().find(|owed| owed.identity == identity) else {
+        return Ok(Err(Unsupported::NoContract));
+    };
+    if !walk.carried.insert((site.0, site.1, identity)) {
+        return Ok(Err(Unsupported::NoContract));
+    }
     let returned = state.class(value)?;
     let assuming = match (selector.route, owed.carried.path.first()) {
         (Some(route), first) => {
@@ -584,7 +606,7 @@ pub(crate) fn exit(
     end: Point,
     value: IrValueId,
 ) -> Result<(), StateFailure> {
-    let owed = exit_postconditions(walk, state);
+    let owed = exit_postconditions(walk, state)?;
     if owed.is_empty() {
         return Ok(());
     }
@@ -605,63 +627,35 @@ pub(crate) fn exit(
     draft_unclaimed(walk, state, derivation, &site, &owed, &binder)
 }
 
-/// The invariants a value of `nominal` carries, read of the formed value.
-fn formed_value(walk: &Walk<'_>, state: &State<'_>, nominal: NominalId) -> Vec<Owed> {
+/// The invariants a value of `nominal` carries, read of the formed value. The
+/// one value a result list is handed back in is no source type's and carries
+/// nothing: each result is owed at the exit.
+fn formed_value(walk: &Walk<'_>, state: &State<'_>, nominal: NominalId) -> Result<Vec<Owed>, StateFailure> {
+    let ty = CheckedType::Nominal(nominal);
+    if listed_results(state.types(), ty).is_some() {
+        return Ok(Vec::new());
+    }
     let subject = Subject {
         root: Root::Result(0),
         version: Version::Exit,
         referent: false,
     };
-    owed_of(walk, state, CheckedType::Nominal(nominal), &subject)
-}
-
-/// Whether the record whose instruction is at `point`, owed at `site`, is
-/// owed at an edge that leaves an atomic block [TYPE-11, SHARE-2]: its site
-/// is the atomic statement, whose block's end it is placed at, or a
-/// statement within the block that leaves it, in whose region it is placed.
-/// A formation's site is an expression, which is no region's node.
-fn at_atomic_exit(state: &State<'_>, point: Point, site: &NodePath) -> bool {
-    let form = state.form();
-    let Some(origin) = form
-        .blocks
-        .get(point.block.index())
-        .and_then(|block| block.origins.get(point.index))
-    else {
-        return false;
-    };
-    let mut at_site = false;
-    let mut current = Some(origin.statement);
-    while let Some(region) = current.and_then(|id| form.analysis.regions.get(id.index())) {
-        at_site |= region
-            .node
-            .and_then(|node| form.analysis.nodes.get(node.index()))
-            .is_some_and(|node| node == site);
-        if region.kind == IrRegionKind::Atomic {
-            return at_site;
-        }
-        current = region.parent;
-    }
-    false
+    owed_of(walk, state, ty, &subject, Position::Formed, &[])
 }
 
 /// [REL-3] the goal of a record of a struct's invariant at a formation of
-/// one of its values: the invariant of the record's clause over the value
+/// one of its values: the invariant of the record's identity over the value
 /// the first formation of the record's construct after `point` in its block
-/// builds. A record owed at an edge that leaves an atomic block is listed,
-/// the state modelling no such edge yet (#477); one that neither is nor
-/// finds its formation has no instruction to be judged at.
+/// builds.
 pub(crate) fn construction_goal(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
     point: Point,
     record: &ObligationRecord,
 ) -> Result<Result<Formed, Unsupported>, StateFailure> {
-    let ObligationSubject::CallRequirement { requires_clause, .. } = &record.subject else {
-        return Ok(Err(Unsupported::NoInstruction));
+    let Some((_, identity)) = identity::of_record(walk.context.function, walk.context.contracts, record) else {
+        return Ok(Err(Unsupported::NoContract));
     };
-    if at_atomic_exit(state, point, &record.site) {
-        return Ok(Err(Unsupported::AtomicExit));
-    }
     let form = state.form();
     let block = point.block.index();
     let Some(ir) = form.blocks.get(block) else {
@@ -678,15 +672,13 @@ pub(crate) fn construction_goal(
         if !site_at(state, at).is_some_and(|node| nested(&node, &record.site)) {
             continue;
         }
-        let owed = formed_value(walk, state, *nominal);
-        let Some((claimed, owed)) = owed.iter().enumerate().find(|(claimed, owed)| {
-            !walk.carried.contains(&(block, index, *claimed))
-                && owed.carried.path.is_empty()
-                && nested(&owed.carried.invariant.node, requires_clause)
-        }) else {
+        let owed = formed_value(walk, state, *nominal)?;
+        let Some(owed) = owed.iter().find(|owed| owed.identity == identity) else {
             continue;
         };
-        walk.carried.insert((block, index, claimed));
+        if !walk.carried.insert((block, index, identity.clone())) {
+            continue;
+        }
         let value = state.class(*result)?;
         let binder = Binder::Body {
             at: point,
@@ -712,25 +704,41 @@ pub(crate) fn construction_goal(
 /// `content`: each edge that leaves the block owes the invariants the
 /// state's type carries, at edges the state does not model yet (#477). The
 /// active checker records the type's own affine invariants at each such
-/// edge, listed by [`construction_goal`]; the analysis phase marks the
+/// edge, listed as unsupported; the analysis phase marks the
 /// edges only by those records, so the invariants it records none for, a
 /// part's or a range one, are listed once for the hold.
-pub(crate) fn hold(walk: &mut Walk<'_>, state: &State<'_>, content: IrValueId) {
-    let Some(ty) = value_type(state, content) else {
-        return;
-    };
-    let unrecorded = carried(ty, state.types(), walk.context.contracts)
+pub(crate) fn hold(
+    walk: &mut Walk<'_>,
+    state: &State<'_>,
+    content: IrValueId,
+    target: u32,
+) -> Result<(), StateFailure> {
+    let unrecorded = held(walk, state, content, target)?
         .iter()
-        .any(|entry| !entry.path.is_empty() || matches!(entry.invariant.formed, Ok(FormedRelation::Forall(_))));
+        .any(|owed| !owed.carried.path.is_empty() || matches!(owed.carried.invariant.formed, Ok(FormedRelation::Forall(_))));
     if unrecorded {
         walk.sources.unformed.push(Unsupported::AtomicExit);
     }
+    Ok(())
+}
+
+/// The invariants the state `content` of an atomic statement's target of this
+/// ordinal carries, read of the content.
+fn held(walk: &Walk<'_>, state: &State<'_>, content: IrValueId, target: u32) -> Result<Vec<Owed>, StateFailure> {
+    let Some(ty) = value_type(state, content) else {
+        return Ok(Vec::new());
+    };
+    let subject = Subject {
+        root: Root::Result(0),
+        version: Version::Exit,
+        referent: false,
+    };
+    owed_of(walk, state, ty, &subject, Position::Target(target), &[])
 }
 
 #[cfg(test)]
 pub(crate) fn held_entry_facts(walk: &Walk<'_>, state: &mut State<'_>, point: Point, content: IrValueId) -> Result<Vec<Fact>, StateFailure> {
-    let Some(ty) = value_type(state, content) else { return Ok(Vec::new()) };
-    let owed = owed_of(walk, state, ty, &Subject { root: Root::Result(0), version: Version::Exit, referent: false });
+    let owed = held(walk, state, content, 0)?;
     let value = state.class(content)?;
     let binder = Binder::Body { at: point, results: Some(Results { value, list: false, route: None }) };
     let mut facts = Vec::new();
@@ -753,7 +761,7 @@ pub(crate) fn construction(
     result: IrValueId,
     nominal: NominalId,
 ) -> Result<(), StateFailure> {
-    let owed = formed_value(walk, state, nominal);
+    let owed = formed_value(walk, state, nominal)?;
     if owed.is_empty() {
         return Ok(());
     }

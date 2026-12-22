@@ -225,6 +225,7 @@ impl<'unit> TypeContext<'unit> {
             // [PRE-1] `opaque nocopy struct Box<T>`.
             nocopy: true,
             type_invariant: false,
+            result_list: false,
         });
         self.nominal_nodes.push(None);
         self.nominal_states.push(2);
@@ -264,6 +265,7 @@ impl<'unit> TypeContext<'unit> {
             linear: false,
             nocopy: false,
             type_invariant: false,
+            result_list: true,
         });
         self.nominal_nodes.push(None);
         self.nominal_states.push(2);
@@ -433,6 +435,7 @@ impl<'unit> TypeContext<'unit> {
             linear: false,
             nocopy: false,
             type_invariant: false,
+            result_list: false,
         });
         self.nominal_nodes.push(None);
         self.nominal_states.push(2);

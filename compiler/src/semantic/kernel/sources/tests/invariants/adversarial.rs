@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrTerminator};
 use crate::semantic::kernel::derive::Outcome;
-use crate::semantic::kernel::invariant::carried;
+use crate::semantic::kernel::invariant::limit::carried;
 use crate::semantic::kernel::relation::{Formed, Root, Step as ReadStep};
 use crate::semantic::kernel::sources::obligations::{DraftKind, RecordKind};
 use crate::semantic::kernel::sources::{Claim, ExitAnswer, Slot};

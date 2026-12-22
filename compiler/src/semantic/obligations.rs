@@ -14,6 +14,7 @@
 use super::SemanticRule;
 use super::entailment::{FunctionEntailment, ObligationFamily, PostconditionDisposition};
 use super::model::FunctionId;
+use super::postcondition::PayloadRoute;
 use crate::NodePath;
 
 /// One mandatory obligation of a checked function.
@@ -49,6 +50,21 @@ pub(crate) enum ObligationSubject {
         requires_clause: NodePath,
         /// [TYPE-11] the requirement's subject ordinal.
         subject: Option<u32>,
+        /// [TYPE-11] the variant field of the subject a routed requirement
+        /// is taken over: one type invariant reached through two payloads of
+        /// one argument is two requirements.
+        route: Option<PayloadRoute>,
+    },
+    /// One type invariant of an atomic statement's state, owed at the
+    /// record's site: a statement that leaves the block, or the atomic
+    /// statement itself where the block falls through [TYPE-11, SHARE-2].
+    /// Each edge owes the statement's one obligation.
+    AtomicExit {
+        statement: NodePath,
+        /// The place, among the statement's targets, of the one whose state
+        /// the invariant is of.
+        target: u32,
+        type_invariant: NodePath,
     },
     /// One source-written loop invariant's induction [INV-1].
     LoopInvariant {
@@ -151,6 +167,7 @@ mod tests {
             parameters: Vec::new(),
             result_mode: CheckedMode::Own,
             result: CheckedType::Unit,
+            result_nodes: Vec::new(),
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),

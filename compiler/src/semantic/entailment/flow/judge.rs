@@ -167,7 +167,7 @@ impl Judging<'_, '_, '_> {
         &mut self,
         callee: super::super::super::model::FunctionId,
         node_path: &crate::NodePath,
-        (requires_clause, subject): (crate::NodePath, Option<u32>),
+        requirement: RequirementIdentity,
         goal: ConcreteGoal,
         argument_count: usize,
         (context, written): (ProofContext<'_>, &ProofFlowState),
@@ -212,8 +212,9 @@ impl Judging<'_, '_, '_> {
         self.output.call_goals.push(CallGoalOutcome {
             node_path: node_path.clone(),
             callee,
-            requires_clause,
-            subject,
+            requires_clause: requirement.clause,
+            subject: requirement.subject,
+            route: requirement.route,
             goal,
             rendered_goal,
             argument_count: u32::try_from(argument_count)
@@ -236,7 +237,7 @@ impl Judging<'_, '_, '_> {
     pub(super) fn record_rebound_atomic_goal(
         &mut self,
         node_path: &crate::NodePath,
-        (requires_clause, subject): (crate::NodePath, Option<u32>),
+        requirement: RequirementIdentity,
         goal: ConcreteGoal,
         rebound: ReboundBinding,
         written: &ProofFlowState,
@@ -245,8 +246,9 @@ impl Judging<'_, '_, '_> {
         self.output.call_goals.push(CallGoalOutcome {
             node_path: node_path.clone(),
             callee: self.input.function.id,
-            requires_clause,
-            subject,
+            requires_clause: requirement.clause,
+            subject: requirement.subject,
+            route: requirement.route,
             goal,
             rendered_goal,
             argument_count: 0,
@@ -862,7 +864,7 @@ impl Analyzer<'_, '_> {
                         let (disposition, derivation) = self.judging().judge_call_goal(
                             *function,
                             call,
-                            (requirement.requires_clause.clone(), requirement.subject),
+                            RequirementIdentity::of(requirement),
                             goal,
                             arguments.len(),
                             (ProofContext::new(&states.facts, &states.affine), &*states),
@@ -902,7 +904,7 @@ impl Analyzer<'_, '_> {
                     let (disposition, derivation) = self.judging().judge_call_goal(
                         *function,
                         call,
-                        (requirement.clause.clone(), Some(requirement.subject)),
+                        RequirementIdentity::routed(requirement),
                         goal,
                         arguments.len(),
                         (ProofContext::new(&facts, &states.affine), &*states),
@@ -1417,7 +1419,7 @@ impl Analyzer<'_, '_> {
                         let (disposition, _) = self.judging().judge_call_goal(
                             constructing,
                             carrier,
-                            (invariant.requires_clause.clone(), invariant.subject),
+                            RequirementIdentity::of(invariant),
                             goal,
                             fields.len(),
                             (ProofContext::new(&states.facts, &states.affine), &*states),

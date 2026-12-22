@@ -76,6 +76,7 @@ impl Selection<'_> {
             ObligationSubject::CallRequirement {
                 requires_clause,
                 subject,
+                route: None,
                 ..
             } => {
                 return self.requirements.contains(&(
@@ -646,6 +647,7 @@ mod tests {
                 callee: FunctionId(0),
                 requires_clause: site.clone(),
                 subject: None,
+                route: None,
             },
         ] {
             record.subject = subject;

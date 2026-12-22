@@ -1097,10 +1097,15 @@ pub fn rejection_kinds() -> Vec<&'static str> {
 /// The kinds of [`rejection_kinds`] that only the draft's rules print
 /// [`crate::RuleSet::Draft`]: their payloads carry what a rule of the draft
 /// alone asks for, a relation not formed [REL-5], a relation instance not
-/// derived [REL-6] and a goal of the new checker's not derived [OP-17, OP-4,
-/// REF-4].
+/// derived [REL-6], a goal of the new checker's not derived [OP-17, OP-4,
+/// REF-4] and a type that carries an invariant on too many paths [INV-2].
 #[cfg(test)]
-pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &["RelationNotFormed", "UndischargedRelation", "UnprovedObligation"];
+pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &[
+    "CarriedInvariantOverLimit",
+    "RelationNotFormed",
+    "UndischargedRelation",
+    "UnprovedObligation",
+];
 
 /// Every reason a relation is not formed [REL-5], as its payload prints it.
 #[cfg(test)]
@@ -1370,6 +1375,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     PendingSpawnResult { binding, declared_at, join, mechanical_fix };
     InvalidInvariant { reason, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
+    CarriedInvariantOverLimit { carrying: source, declaring: source, type_invariant, path, steps, allowed_paths, mechanical_fix };
     TypeInvariantWritableField { field, mechanical_fix };
     RelationNotFormed { place, condition, reason, form: source, binding, declared_at, join, mechanical_fix };
     UnprovedObligation { obligation: source, disposition, mechanical_fix };

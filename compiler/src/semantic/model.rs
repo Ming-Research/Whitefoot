@@ -1087,6 +1087,10 @@ pub(crate) struct CheckedNominal {
     /// invariants, which an enum payload of its type carries across a
     /// function boundary.
     pub(crate) type_invariant: bool,
+    /// [FN-1, CALL-4] whether this is the one value a function's ordered
+    /// result list is handed back in, a struct no source declares: each of
+    /// its fields is a result, whose type is the written one.
+    pub(crate) result_list: bool,
 }
 
 impl CheckedNominal {
@@ -3230,6 +3234,9 @@ pub(crate) struct CheckedFunction {
     pub(crate) parameters: Vec<CheckedParameter>,
     pub(crate) result_mode: CheckedMode,
     pub(crate) result: CheckedType,
+    /// Each declared result's `rtype`, in written order: one, or one for
+    /// each field of the result list `result` holds [CALL-4].
+    pub(crate) result_nodes: Vec<NodePath>,
     /// Formal state paths named by `writes(...)`.
     pub(crate) declared_state_writes: Vec<CheckedStatePath>,
     /// Formal state paths named by `reads(...)`.

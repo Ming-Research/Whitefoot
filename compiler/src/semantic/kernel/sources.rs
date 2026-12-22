@@ -184,7 +184,20 @@ pub(crate) enum Unsupported {
 pub(crate) struct Drafted {
     pub(crate) kind: DraftKind,
     pub(crate) point: Point,
+    /// Which obligation of its node a carried invariant's goal is; `None` for
+    /// a goal of any other kind.
+    pub(crate) carried: Option<CarriedAt>,
     pub(crate) answer: Answer,
+}
+
+/// The identity of a carried invariant's goal [DIAG-2]: its key, and for one
+/// owed at the function's exits the statement that leaves by this one, since
+/// the obligation is the function's and each exit answers it.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the audit and the sources' tests read which obligation a draft goal is"))]
+pub(crate) struct CarriedAt {
+    pub(crate) key: ObligationKey,
+    pub(crate) exit: Option<NodePath>,
 }
 
 /// One local invariant's written certificate, as the walk judged it at the
@@ -452,9 +465,8 @@ pub(crate) struct Walk<'c> {
     /// ([`payloads::name_reads`]).
     pub(crate) named: HashMap<(ValueId, Point), String>,
     /// The carried invariants a record answered at a site: the site's block
-    /// and index, and the invariant's position in the site's list
-    /// [`invariant::boundary`].
-    pub(crate) carried: HashSet<(usize, usize, usize)>,
+    /// and index, and which of the site's obligations each is.
+    pub(crate) carried: HashSet<(usize, usize, invariant::identity::CarriedIdentity)>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch>>,
     #[cfg(test)]
@@ -610,8 +622,8 @@ impl<'c> Walk<'c> {
             IrAnalysisInstruction::Construct { result, nominal, .. } => {
                 invariant::boundary::construction(self, state, derivation, point, *result, *nominal)
             }
-            IrAnalysisInstruction::Hold { new_content, .. } => {
-                invariant::boundary::hold(self, state, *new_content);
+            IrAnalysisInstruction::Hold { new_content, target, .. } => {
+                invariant::boundary::hold(self, state, *new_content, *target)?;
                 #[cfg(test)]
                 if self.atomic_guard_facts {
                     let after = Point { index: point.index + 1, ..point };
@@ -733,6 +745,30 @@ impl<'c> Walk<'c> {
         kind: DraftKind,
         drafted: obligations::Formed,
     ) -> Result<Option<Outcome>, StateFailure> {
+        self.draft_as(state, derivation, point, (kind, None), drafted)
+    }
+
+    /// [`Self::draft`] of a carried invariant's goal, listed under its
+    /// identity `carried`.
+    pub(crate) fn draft_carried(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        drafted: obligations::Formed,
+        carried: CarriedAt,
+    ) -> Result<Option<Outcome>, StateFailure> {
+        self.draft_as(state, derivation, point, (DraftKind::CarriedInvariant, Some(carried)), drafted)
+    }
+
+    fn draft_as(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        (kind, carried): (DraftKind, Option<CarriedAt>),
+        drafted: obligations::Formed,
+    ) -> Result<Option<Outcome>, StateFailure> {
         let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
             self.sources.unformed.push(Unsupported::RangeClause);
             return Ok(None);
@@ -740,7 +776,12 @@ impl<'c> Walk<'c> {
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
         let outcome = judged.outcome;
         let answer = self.answer(state, derivation, point, drafted.goal, outcome.clone(), payload)?;
-        let entry = Drafted { kind, point, answer };
+        let entry = Drafted {
+            kind,
+            point,
+            carried,
+            answer,
+        };
         if obligations::DRAFT_ONLY_KINDS.contains(&entry.kind) {
             self.sources.draft_only.push(entry);
         } else {

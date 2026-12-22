@@ -9,12 +9,15 @@
 //! the argument's values before the call, its exit reads the new versions
 //! the call writes, and the result binder the call's result.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Bound as Endpoint;
+use std::sync::Arc;
 
 use super::obligations::{DraftKind, Formed, RecordKind};
 use super::{Claim, Goal, Unsupported, Walk};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
+use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets};
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
 use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
@@ -24,8 +27,8 @@ use crate::semantic::kernel::relation::{
 };
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
-use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure};
-use crate::semantic::model::{CheckedMeasure, FunctionId, NominalId};
+use crate::semantic::kernel::state::{Point, ReadBase, State, StateFailure, Types};
+use crate::semantic::model::{CheckedMeasure, CheckedType, FunctionId, NominalId};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject};
 use crate::semantic::postcondition::PayloadRoute;
 
@@ -77,6 +80,12 @@ pub(crate) struct ContractTable {
     /// Each type's declared invariants, formed over their binder
     /// `Parameter(0)` [REL-3].
     invariants: HashMap<NominalId, Vec<Contract>>,
+    /// Each declared invariant's node, with one type that declares it: every
+    /// instance of a declaration has the declaration's invariants in one
+    /// order, so any of them gives an invariant's ordinal.
+    declaring: BTreeMap<NodePath, NominalId>,
+    /// Each type's carried set [INV-2], formed from `invariants`.
+    carried: CarriedSets,
     /// Each local invariant's certificate as written [PRF-1], by function.
     certificates: HashMap<FunctionId, Vec<WrittenCertificate>>,
     /// Each type invariant's name, by the struct that declares it [PRF-2].
@@ -100,7 +109,26 @@ impl ContractTable {
     /// Adds an invariant the type `nominal` declares, formed over its binder
     /// `Parameter(0)`, unless it has one already.
     pub(crate) fn add_invariant(&mut self, nominal: NominalId, contract: Contract) {
+        self.carried.clear();
+        self.declaring.entry(contract.node.clone()).or_insert(nominal);
         keep(self.invariants.entry(nominal).or_default(), contract);
+    }
+
+    /// The invariants `ty` carries, or its refusal [INV-2].
+    pub(crate) fn carried(&self, ty: CheckedType, types: Types<'_>) -> Arc<CarriedSet> {
+        self.carried.of(ty, types, self)
+    }
+
+    /// The ordinal, among its type's invariants, of the one declared at
+    /// `clause` or formed at a node below it.
+    pub(crate) fn invariant_ordinal(&self, clause: &NodePath) -> Option<u32> {
+        let (node, nominal) = self
+            .declaring
+            .range::<NodePath, _>((Endpoint::Included(clause), Endpoint::Unbounded))
+            .next()
+            .filter(|(node, _)| node.components().starts_with(clause.components()))?;
+        let ordinal = self.invariants(*nominal).iter().position(|contract| contract.node == *node)?;
+        u32::try_from(ordinal).ok()
     }
 
     /// Keeps the certificate written after a local invariant of `function`,

@@ -2054,6 +2054,7 @@ fn probe(flag: Bool, inner: Bool) -> result: u64 pure {
             parameters: Vec::new(),
             result_mode: CheckedMode::Own,
             result: CheckedType::Unit,
+            result_nodes: Vec::new(),
             declared_state_writes: Vec::new(),
             declared_state_reads: Vec::new(),
             requirements: Vec::new(),

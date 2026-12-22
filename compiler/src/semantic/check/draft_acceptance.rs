@@ -8,6 +8,10 @@
 //! answers every record (decision
 //! `draft-shared-state-rules-run-beside-the-active-ones`).
 //!
+//! A function at one of whose positions a type is over the limit on carried
+//! invariants [INV-2, REL-3] is rejected before any of this, whichever
+//! records it has: the limit is a rule about types and waits on no answer.
+//!
 //! The front end uses the selected answers only when the walk formed its
 //! fact sources, answered its records and found an exit for each
 //! postcondition [REL-5]. A postcondition no exit selects rejects a function
@@ -25,6 +29,7 @@
 
 use super::{CheckStop, TypeContext};
 use crate::NodePath;
+use crate::semantic::analysis_form::DraftStop;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
@@ -90,6 +95,14 @@ impl TypeContext<'_> {
     ) -> Option<Result<(), CheckStop>> {
         if self.declarations.rule_set() != crate::RuleSet::Draft {
             return None;
+        }
+        // [INV-2] the limit holds at every position, whatever else keeps the
+        // function's active verdict.
+        if let Some(Err(DraftStop::OverLimit(over))) = self.draft_runs.get(&function.id).map(|run| &**run) {
+            return Some(Err(match self.over_limit_issue(over) {
+                Ok(issue) => CheckStop::source_issue(issue),
+                Err(stop) => stop,
+            }));
         }
         let deciding = self.deciding(function, discharged, inconclusive);
         #[cfg(test)]
@@ -247,6 +260,7 @@ impl TypeContext<'_> {
             match &record.subject {
                 ObligationSubject::Condition | ObligationSubject::Source { .. } => {}
                 ObligationSubject::CallRequirement { .. }
+                | ObligationSubject::AtomicExit { .. }
                 | ObligationSubject::LoopInvariant { .. }
                 | ObligationSubject::SourceProof
                 | ObligationSubject::Postcondition { .. } => return Err(Kept::NotJudged(index)),
@@ -292,6 +306,7 @@ impl TypeContext<'_> {
             RecordKind::CarriedRequirement
             | RecordKind::CarriedPostcondition
             | RecordKind::Construction
+            | RecordKind::AtomicExit
             | RecordKind::Other => return Err(SemanticCompilerFailure::ObligationContract.into()),
         };
         Ok(SemanticIssue {
@@ -397,6 +412,7 @@ const fn decides(kind: RecordKind) -> bool {
         RecordKind::CarriedRequirement
         | RecordKind::CarriedPostcondition
         | RecordKind::Construction
+        | RecordKind::AtomicExit
         | RecordKind::Other => false,
     }
 }
