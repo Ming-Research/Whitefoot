@@ -407,6 +407,7 @@ import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.SelectorIdentities
 import Whitefoot.OwnProofs.KeySetEdges
 import Whitefoot.OwnProofs.RowKeyEdits
+import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop

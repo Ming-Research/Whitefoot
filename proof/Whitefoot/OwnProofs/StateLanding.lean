@@ -584,7 +584,7 @@ theorem resolve_extend_step (a : AState Ty) (q : RPlace Ty) {step : StepR Ty} (h
 
 /-- The static output names exactly the locations of the written source in
 the incoming state, with at least the key sets the source depends on. -/
-private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
+theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
     {h : Holder Ty} {p : RPlace Ty} {prog : OwnProgram Ty} {fn : Nat}
     (typed : evTyped c.tc prog fn c.body e = true) (formed : e.referentFormed c = true)
     (clean : (evStep c a e).2 = []) (hm : h ∈ (evStep c a e).1.holders)

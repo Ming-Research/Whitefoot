@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.RowShares
 An access after the last binding of a reference that the analysis keeps
 valid keeps every selection of that reference (`RowInvalidationSound`): its
 targets, range base and the words its path reads (`RowAccess.KeepsPath`). The
-key sets the selection depends on are `RowSelectorsApart`'s. The
+key sets the selection depends on are `RowSelectorsApart`'s (`RowKeySets`). The
 node induction (`RowShares`) carries a witness of the reference to the access
 under the frame's map of target identities; the statement asks the same of
 any selection, whose location may be another of the reference's possible

@@ -550,7 +550,7 @@ theorem declared_get (same : ∀ r, (rt r).isSome = true → u.root? r = s.root?
   simp only [Store.get?, same q.root typed]
 
 omit [DecidableEq Ty] in
-private theorem address_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem address_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (q : Place) : RowEdit.addressTy tc u rt q = RowEdit.addressTy tc s rt q := by
   unfold RowEdit.addressTy
   cases h : rt q.root with
@@ -1714,6 +1714,41 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   exact source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     good shared ready noDeref saved lookup fresh
+
+/-- A place an event reads its keys from resolves, in the state before the
+event, to a location typed there that selects what the event reads. -/
+theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
+    {G : TargetMap} {name : String} {p : RPlace Ty} {sel : Sel}
+    (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (bound : name ∈ e.boundRefs) (user : ∀ x, p.root = .binding x → machineName x = false)
+    (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      (d.captures pre).refs p = some sel)
+    (ready : FirstEvent.Ready d.context (d.captures pre).input p) :
+    ∃ l ∈ resolve (d.captures pre).input p,
+      RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel ∧
+        l.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true ∧
+        ∀ a t suf, l = .cover a t suf →
+          basesTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) (G t) suf = true := by
+  have good := RowEdit.prefix_good (d := d.toRowRun) before.1
+  have source : name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
+  have saved : ∀ name, p.root = .refParam name →
+      rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name) :=
+    fun name root => d.entry_root_agrees before source (refParam_present resolved root)
+  obtain ⟨row, path, _⟩ := before.2.2
+  have lookup : ∀ (name : String) (x : Sel) (ks : List Place), p.root = .binding name →
+      s.root? (.binding d.f.act name) = some (x.capture ks) →
+      (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
+    intro name x ks root stored
+    rw [← d.written_lookup before source (user name root)]
+    exact prefix_newest path (d.cut_claims before) d.f.act name stored
+  obtain ⟨l, hl, typed⟩ := source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
+    good shared ready (fresh_suffix fresh) saved lookup fresh
+  refine ⟨l, hl, typed.selection, typed.known, ?_⟩
+  rintro a t suf rfl
+  exact typed.suffix
 
 /-- The next store keeps every other root and holds the new reference
 in the binder. -/

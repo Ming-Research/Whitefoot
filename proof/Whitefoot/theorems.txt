@@ -611,9 +611,12 @@ RowOwnersLive L4 proved rowOwnersLive
 RowInvalidationSound L4 proved RowInvalidation.rowInvalidationSound
 # The key-set half of a selection's validity at the same access [PRE-1]: an
 # access that writes covers no key set a surviving reference depends on.
-# rowEventsAgree_of_obligations reads it with RowInvalidationSound through
-# RowAccess.KeepsPath.keeps.
-RowSelectorsApart L4 open
+# OwnProofs/RowKeySets.lean, from the relation of the run's key sets to the
+# dependencies the analysis holds (keysShared), carried across the row's
+# events, and the call's comparison of an argument's key sets with its writes
+# (entryKeysApart). rowEventsAgree_of_obligations reads it with
+# RowInvalidationSound through RowAccess.KeepsPath.keeps.
+RowSelectorsApart L4 proved RowKeySets.rowSelectorsApart
 
 # Block D, part 5c: what a target identity stands for in a frame. #1140 (part
 # 5c1) states it in OwnProofs/Interface.lean. #1236 (5c4a) supplies the
