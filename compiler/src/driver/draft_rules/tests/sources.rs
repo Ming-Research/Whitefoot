@@ -743,6 +743,8 @@ fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
 /// [FN-2, PRF-1] whether two steps state one comparison is a judgment of the
 /// written body too. The last two steps differ where `n` is unknown and
 /// are one at `n = 3`, whose verdict is no ground to change the generic body.
+/// [MSR-6] `n` is a value in a step at the symbolic instance, so the new
+/// checker decides that instance too.
 #[test]
 fn steps_a_concrete_argument_makes_one_are_not_repeated_there() {
     let source = format!(
