@@ -552,12 +552,14 @@ def CallWritesCovered : Prop :=
 
 /-- What the statement of a call's reads asks of one clause of its
 continuation, with the variant its route names: where the return frame's
-result holds that variant, the clause reads the same in the frame of the
-state's values as in the frame of the return. -/
+result holds that variant and the map rewrites the clause, it reads the same
+in the frame of the state's values as in the frame of the return. A clause
+the map leaves a read of without a value, such as the referent of a
+reference of several paths, adds no fact, so nothing is asked of it. -/
 def ReturnClauseAgrees (σ : StateSetting) (m : ReadMap) (f g : RelFrame σ.toRelSetting)
     (result : String) (c : Stated × Option String) : Prop :=
   (∀ variant ∈ c.2, evalRel σ.toRelSetting f (.isV (.name result) false variant) = some true) →
-    ReadMapAgrees σ m c.1 f g
+    ∀ avoid body, c.1.checkedValues σ m avoid = some body → ReadMapAgrees σ m c.1 f g
 
 /-- The reads of a call's continuation agree with the frame of its return:
 where the state after the writes covers the returned arrival, the state of

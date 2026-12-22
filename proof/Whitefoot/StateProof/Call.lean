@@ -296,7 +296,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
       cases tag with
       | none =>
         exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl hms hb
-          (hag fun _ hv => by cases hv)).1 hexit
+          (hag (fun _ hv => by cases hv) _ body hb)).1 hexit
       | some vr =>
         have hsg : evalRel σ.toRelSetting
             (frameOf σ (callReadMap σ st info).1 (evalAll σ w' (callReadMap σ st info).1)
@@ -306,7 +306,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
           rw [isV_name_same rfl rfl hfl her herh hert]
           exact hsg
         exact (hmap σ info.returnCtx .postcondition _ s body _ _ _ hl hms hb
-          (hag fun x hx => by cases hx; exact hsf)).1 (hexit hsf)
+          (hag (fun x hx => by cases hx; exact hsf) _ body hb)).1 (hexit hsf)
   have hI : ∀ x binder s, (x, binder, s) ∈ info.carriedPosts → ∀ y,
       (if x == info.contract.result then some info.result else (callReadMap σ st info).2.deref x) =
         some y → ∀ body,
