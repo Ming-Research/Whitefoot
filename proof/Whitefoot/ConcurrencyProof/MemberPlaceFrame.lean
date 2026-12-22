@@ -395,36 +395,6 @@ theorem unpack_full {ps : Parts} (h : ps ≠ .nil) :
   | vacant r => rfl
   | full v r => rfl
 
-/-- Two maps whose stored payloads agree at every key are one map: a cell
-stores an entry at its key, so the cells and their gaps follow. -/
-theorem find_ext : ∀ (a b : Sparse), (∀ i, a.find? i = b.find? i) → a = b
-  | .nil, .nil, _ => rfl
-  | .nil, .cell k _ _, h => by
-    have e := h k
-    simp [Sparse.find?] at e
-  | .cell k _ _, .nil, h => by
-    have e := h k
-    simp [Sparse.find?] at e
-  | .cell k ps t, .cell k' ps' t', h => by
-    have hk : k = k' := by
-      rcases Nat.lt_trichotomy k k' with lt | eq | gt
-      · have e := h k
-        simp [Sparse.find?, lt] at e
-      · exact eq
-      · have e := h k'
-        simp [Sparse.find?, gt] at e
-    subst k'
-    have hp : ps = ps' := by
-      have e := h k
-      simpa [Sparse.find?] using e
-    subst ps'
-    rw [find_ext t t' fun i => by
-      have e := h (i + (k + 1))
-      have n1 : ¬ (i + (k + 1) < k) := by omega
-      have n2 : i + (k + 1) ≠ k := by omega
-      simp only [Sparse.find?, n1, n2, ↓reduceIte, Nat.add_sub_cancel] at e
-      exact e]
-
 /-- The records under a key no cell stores, a default entry, fix the
 stored payload. -/
 theorem default_of_shapes {y : Option Parts} (hs : ∀ l, payloadShape none l = payloadShape y l) :
@@ -496,7 +466,7 @@ theorem owned_of_shapes : ∀ (v w : Owned), (∀ l, shapeAt v l = shapeAt w l) 
     have ek : (Held.owned (.keyed s)).shape = .map := rfl
     obtain ⟨s', hq⟩ := shape_map_inv (e.symm.trans ek)
     cases Held.owned.inj hq
-    exact congrArg Owned.keyed (find_ext s s' fun i =>
+    exact congrArg Owned.keyed (Sparse.find_ext s s' fun i =>
       find_of_shapes s i (s'.find? i) fun l => by
         rw [← shapeAt_keyed s i l, ← shapeAt_keyed s' i l]
         exact hs (i :: l))

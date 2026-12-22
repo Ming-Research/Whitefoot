@@ -1846,7 +1846,7 @@ theorem get?_put_apart {s t : Store} {p q : Place} {h : Option Held}
         simp only [Store.get?, Store.root?_setRoot_self, hr, hq]
     · exact Store.get?_setRoot_other _ _ he
 
-private theorem parts_set_length (i : Nat) (ps ps' : Parts) (x : Option Owned)
+theorem parts_set_length (i : Nat) (ps ps' : Parts) (x : Option Owned)
     (h : ps.set? i x = some ps') : ps.length = ps'.length := by
   induction i generalizing ps ps' with
   | zero =>

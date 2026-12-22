@@ -74,6 +74,43 @@ theorem put_put : ∀ (s : Sparse) (i : Nat) (w : Option Parts), (s.put i w).put
       | some qs => simp [put, find?]
     simp [put, find?, lt, eq, put_put tail (i - (k + 1)) w]
 
+/-- Two maps whose stored payloads agree at every key are one map: a cell
+stores an entry at its key, so the cells and their gaps follow. -/
+theorem find_ext : ∀ (a b : Sparse), (∀ i, a.find? i = b.find? i) → a = b
+  | .nil, .nil, _ => rfl
+  | .nil, .cell k _ _, h => by
+    have e := h k
+    simp [find?] at e
+  | .cell k _ _, .nil, h => by
+    have e := h k
+    simp [find?] at e
+  | .cell k ps t, .cell k' ps' t', h => by
+    have hk : k = k' := by
+      rcases Nat.lt_trichotomy k k' with lt | eq | gt
+      · have e := h k
+        simp [find?, lt] at e
+      · exact eq
+      · have e := h k'
+        simp [find?, gt] at e
+    subst k'
+    have hp : ps = ps' := by
+      have e := h k
+      simpa [find?] using e
+    subst ps'
+    rw [find_ext t t' fun i => by
+      have e := h (i + (k + 1))
+      have n1 : ¬ (i + (k + 1) < k) := by omega
+      have n2 : i + (k + 1) ≠ k := by omega
+      simp only [find?, n1, n2, ↓reduceIte, Nat.add_sub_cancel] at e
+      exact e]
+
+/-- Maps that read alike at every key are one map. -/
+theorem get_ext {s t : Sparse} (h : ∀ i, s.get i = t.get i) : s = t :=
+  find_ext s t fun i => by
+    have eq := congrArg pack (h i)
+    simp only [get, pack_unpack] at eq
+    exact Option.some.inj eq
+
 theorem set_get (s : Sparse) (i : Nat) : s.set? i (s.get i) = some (.keyed s) := by
   simp [set?, get, pack_unpack, put_find]
 
