@@ -1773,11 +1773,20 @@ on `e2661d301`, a
 commit made for that run), and three of `UnobservedContent` alone before its
 correction
 ([run 51153197611](https://github.com/Ming-Research/Whitefoot/actions/runs/51153197611)
-on `8c9044402`). With the corrections of these seven sections the fixture builds, every guard
-passing
+on `8c9044402`). With the
+corrections of these seven sections the fixture builds, every guard passing
 ([run 51165715735](https://github.com/Ming-Research/Whitefoot/actions/runs/51165715735)
 on `ddebaa20b`, whose check failed at one step of the proof in
 `ValuesFor.lean`).
+
+`RowStorage` was first asserted as the definitions then were, and passed
+([run 51173627580](https://github.com/Ming-Research/Whitefoot/actions/runs/51173627580)
+on `799f1d581`). With the corrected results asserted and the definitions
+unchanged, the check failed at its three guards alone
+([run 51175353574](https://github.com/Ming-Research/Whitefoot/actions/runs/51175353574)
+on `ffbfbd8fb`). The correction moved one older section: `UncountedGroup` names
+an element that is not there, which only a range's bound now shows as
+nothing selected, so its formal is one of a range.
 
 A stronger agreement asks more of whoever proves it. `ReadsKept` now says of
 an observed referent that is no range that a store change keeps whether it has

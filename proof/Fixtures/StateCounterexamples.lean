@@ -2552,10 +2552,10 @@ end OverlaidTag
 A row may name one element through two selectors, with another path below it
 for each. The observation of a group of elements does not give their number,
 so in one list of both groups' parts an element of the first can stand for
-one of the second. Here the group `a` of the later content `after` selects
-slot 5, which it does not have, and slot 0, and its group `b` nothing; the
-earlier content's groups select nothing and the same two slots in the other
-order. Each content's element shows its part 2 at the subscript its own tag
+one of the second. Here a range formal's group `a` of the later content
+`after` selects element 5, which the range does not have, and element 0, and
+its group `b` nothing; the earlier content's groups select nothing and the
+same two elements in the other order. Each content's element shows its part 2 at the subscript its own tag
 maps there, 0 or 1, so the joined lists are equal. The overlay keeps the
 earlier element's tag, and its group `a` asks that element subscript 0, which
 it does not have. `formalAgreement` and `UnwrittenKept` compare each region's
@@ -2600,13 +2600,13 @@ def of (outer inner : Nat) (hi : Int) : Owned :=
 def before : Owned := of 1 1 2
 def after : Owned := of 0 0 8
 def d : FormalReads :=
-  { parameter := "p", capture := "&p", mode := none, params := ["p"], byValue := [], result := "result",
+  { parameter := "p", capture := "&p", mode := some .contiguous, params := ["p"], byValue := [], result := "result",
     reads := [{ path := [], selection := .window "a", suffix := [.index "zero"] },
               { path := [], selection := .window "b", suffix := [.index "one"] }],
     writes := [], requirements := [], postconditions := [] }
 def seen (w : Owned) : List (List ObservedPart) :=
   observedEach ({} : State cxGroup) d [] (storeOf []) ty (some w)
-def over (e : Owned) : Owned := headerOverlay cxGroup false e after ty [[.index "i", .field "hi"]]
+def over (e : Owned) : Owned := headerOverlay cxGroup true e after ty [[.index "i", .field "hi"]]
 
 #guard over before == of 0 1 8
 #guard (seen before).flatten == (seen after).flatten && (seen (over before)).flatten != (seen after).flatten
