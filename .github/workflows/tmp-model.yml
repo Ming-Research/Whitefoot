@@ -16,9 +16,7 @@ jobs:
       - name: run
         run: |
           docker run --rm -v "$PWD:/w" --entrypoint bash genmc/genmc@sha256:a01682f5a7ec385efc4415f536b0afcafc47523a987af036dae62169c04fa709 /w/research/investigations/runtime-model-checking/run.sh /tmp/out 100 \
-            map:good:-DCASE=1 map:first-claim:-DCASE=1 map:good:-DCASE=2 map:first-claim:-DCASE=2 \
-            map:good:-DCASE=3 map:good:-DCASE=4 map:good:-DCASE=5 map:good:-DCASE=6 \
-            shared:good:-DCASE=1,-DDUE=0,-DNOW=1 shared:good:-DCASE=2,-DDUE=2,-DNOW=1 \
-            shared:good:-DCASE=3,-DDUE=0,-DNOW=1 shared:good:-DCASE=4,-DDUE=0,-DNOW=1 \
-            shared:good:-DCASE=5,-DDUE=2,-DNOW=1 shared:good:-DCASE=6,-DDUE=2,-DNOW=1 shared:good:-DCASE=7,-DDUE=2,-DNOW=1 \
-            shared:good:-DCASE=1,-DDUE=0,-DNOW=1,-DREAL_LOCK shared:good:-DCASE=8,-DDUE=0,-DNOW=1
+            map:good:-DCASE=1 map:first-claim:-DCASE=1 map:first-claim:-DCASE=2 map:map-relaxed-unlock:-DCASE=1 \
+            map:good:-DCASE=3 map:good:-DCASE=4 map:good:-DCASE=5 map:good:-DCASE=6 map:good:-DCASE=2 \
+            shared:good:-DCASE=4,-DDUE=0,-DNOW=1 shared:good:-DCASE=8,-DDUE=2,-DNOW=1 shared:good:-DCASE=9,-DDUE=0,-DNOW=1 \
+            shared:shared-relaxed-unlock:-DCASE=1,-DDUE=0,-DNOW=1 shared:shared-lost-wake:-DCASE=1,-DDUE=0,-DNOW=1

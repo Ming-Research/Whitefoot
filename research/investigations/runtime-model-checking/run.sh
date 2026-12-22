@@ -10,11 +10,23 @@ cp -R "$root/compiler/src/backend/." "$out/good/"
 sed -i 's/^#define WF_SHARED_SPINS 256u/#define WF_SHARED_SPINS 0u/; s/^#define WF_CONTEXT_RECORD_BUCKETS 4096u/#define WF_CONTEXT_RECORD_BUCKETS 1u/' "$out/good/completion/bridge.c"
 cp -R "$out/good" "$out/first-claim"
 (cd "$out/first-claim" && patch -p4 < "$here/first-claim.patch") || exit 1
+change() { # VARIANT FILE FROM TO: one changed line, which must be there once
+    cp -R "$out/good" "$out/$1"
+    [ "$(grep -cF -- "$3" "$out/$1/$2")" = 1 ] || { echo "no single line for $1"; exit 1; }
+    FROM=$3 TO=$4 perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "$out/$1/$2"
+}
+change map-relaxed-unlock concurrent_map.c \
+    'static inline void unlock(cell *c, uint64_t key) { atomic_store_explicit(&c->key, key, memory_order_release); }' \
+    'static inline void unlock(cell *c, uint64_t key) { atomic_store_explicit(&c->key, key, memory_order_relaxed); }'
+change shared-relaxed-unlock completion/bridge.c \
+    'atomic_flag_clear_explicit(flag, memory_order_release);' 'atomic_flag_clear_explicit(flag, memory_order_relaxed);'
+change shared-lost-wake completion/bridge.c \
+    'if (gate == WF_WAKE_EARLY) wf_context_ready(context);' ''
 one() {
     IFS=: read -r source variant flags <<< "$1"
     name=$(tr -c 'A-Za-z0-9\n' _ <<< "$1")
-    live=--disable-spin-assume
-    [ "$source" = shared ] && live=--check-liveness
+    live='--disable-spin-assume --disable-loop-jump-threading'
+    [ "$source" = shared ] && live='--check-liveness --disable-function-inliner'
     [ "${flags/REAL_LOCK/}" != "$flags" ] && live=
     begin=$(date +%s)
     # GenMC's own compile flags, then only what main reaches: its passes do
