@@ -300,25 +300,33 @@ fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_
 
 /// [REL-3, REL-4, OP-17] whether the draft accepts a body does not depend on
 /// which parameter a requirement's subscript is read from, nor on the body
-/// reading it: `inot`'s clause gives `x + inot(x) == 2^64 - 1`, as the case
+/// computing with the subscript's type: `inot`'s clause gives `x + inot(x)`
+/// as the greatest value of the type, as the case
 /// `op17-pos-bitwise-not-mirrors-its-operand` pins, and a defined requirement
 /// over `rows` beside it takes nothing away.
 #[test]
 fn a_requirement_s_subscript_by_a_parameter_s_field_leaves_the_body_to_the_draft_rules() {
     let mut refused = Vec::new();
-    for (parameter, offset) in [("at: u64", "at"), ("c: Cursor", "c.index"), ("c: &Cursor", "c^.index")] {
+    for (parameter, offset, ty, greatest) in [
+        ("at: u64", "at", "u64", u64::MAX),
+        ("at: u64", "at", "u32", u64::from(u32::MAX)),
+        ("c: Cursor", "c.index", "u64", u64::MAX),
+        ("c: Cursor", "c.index", "u32", u64::from(u32::MAX)),
+        ("c: &Cursor", "c^.index", "u64", u64::MAX),
+        ("c: &Cursor", "c^.index", "u32", u64::from(u32::MAX)),
+    ] {
         let source = format!(
             "struct Cursor {{
   index: u64;
 }}
 
-fn mirrored(value: u64, other: u64) -> result: unit pure contract {{
-  requires value + other == 18446744073709551615_u64;
+fn mirrored(value: {ty}, other: {ty}) -> result: unit pure contract {{
+  requires value + other == {greatest}_{ty};
 }} {{
   return unit;
 }}
 
-fn probe(rows: &[Slots<u8, 8>], {parameter}, x: u64) -> result: unit pure contract {{
+fn probe(rows: &[Slots<u8, 8>], {parameter}, x: {ty}) -> result: unit pure contract {{
   requires {offset} < rows^.len;
   requires rows^[{offset}].len >= 1_u64;
 }} {{
@@ -329,7 +337,7 @@ fn probe(rows: &[Slots<u8, 8>], {parameter}, x: u64) -> result: unit pure contra
 {MAIN}"
         );
         if let Err(failure) = judge(&source, RuleSet::Draft) {
-            refused.push(format!("rows^[{offset}]: {failure}"));
+            refused.push(format!("rows^[{offset}] beside {ty}: {failure}"));
         }
     }
     assert!(refused.is_empty(), "{}", refused.join("\n"));
