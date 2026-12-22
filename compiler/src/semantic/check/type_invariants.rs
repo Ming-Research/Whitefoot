@@ -179,6 +179,7 @@ impl<'unit> Checker<'_, 'unit> {
                         check_context,
                         function: None,
                         bindings: None,
+                        iterations: None,
                         binder: binder.map(|binder| {
                             let ty = CheckedType::Nominal(nominal);
                             (

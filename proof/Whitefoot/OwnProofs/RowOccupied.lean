@@ -128,6 +128,62 @@ theorem formed_ready {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {name : String} {p
           · simp at hk
   | _ => simp [Ev.boundRefs] at bound
 
+/-- The place a binder is formed at is typed at its root as a slot path's
+(`slotRootTyped`), through a place with that root: a formation's own place
+or a range's base, or a selection's scrutinee [REF-1, EFF-1]. -/
+theorem formed_root_typed {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty} {name : String}
+    {p : RPlace Ty} (typed : evTyped c.tc prog fn c.body e = true)
+    (place : e.formedPlace c name = some p) :
+    ∃ q : RPlace Ty, q.root = p.root ∧ slotRootTyped c.body q = true := by
+  cases e with
+  | formRef x q =>
+    simp only [Ev.formedPlace] at place
+    split at place
+    · have ep : q = p := Option.some.inj place
+      subst ep
+      simp only [evTyped] at typed
+      split at typed
+      · exact ⟨q, rfl, (Bool.and_eq_true_iff.mp typed).1⟩
+      · contradiction
+    · cases place
+  | formRange x base lo hi =>
+    simp only [Ev.formedPlace] at place
+    split at place
+    · obtain ⟨t, ht, ep⟩ := Option.map_eq_some_iff.mp place
+      subst ep
+      simp only [evTyped] at typed
+      split at typed
+      · rename_i _ tb _ hp
+        have eq : tb = t := Option.some.inj (hp.symm.trans ht)
+        subst eq
+        have steps := (Bool.and_eq_true_iff.mp typed).1
+        have slot : (base.extend [.range tb lo hi]).steps.any StepR.isSlot = true := by
+          simp [RPlace.extend, StepR.isSlot]
+        simp only [stepsTyped, slot, Bool.not_true, Bool.false_or, Bool.and_eq_true] at steps
+        exact ⟨_, rfl, steps.1⟩
+      · contradiction
+    · cases place
+  | selectRef q v bs =>
+    obtain ⟨⟨_, _⟩, _, ep⟩ := Option.map_eq_some_iff.mp place
+    subst ep
+    simp only [evTyped, Bool.and_eq_true] at typed
+    obtain ⟨_, typed⟩ := typed
+    split at typed
+    · try simp only [Bool.and_eq_true] at typed
+      exact ⟨q, rfl, typed.1⟩
+    · contradiction
+  | _ => simp [Ev.formedPlace] at place
+
+/-- A place a binder is formed at that starts at a reference parameter's
+target names a parameter the row reaches [EFF-1]. -/
+theorem formed_root_reached {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty} {name n : String}
+    {p : RPlace Ty} (typed : evTyped c.tc prog fn c.body e = true)
+    (place : e.formedPlace c name = some p) (root : p.root = .refParam n) : c.body.inRow n = true := by
+  obtain ⟨q, same, slot⟩ := formed_root_typed typed place
+  have hq : q.root = .refParam n := same.trans root
+  simp only [slotRootTyped, hq, Bool.and_eq_true] at slot
+  exact slot.1
+
 section Occupancy
 
 variable {C P : Type} [Code C P]
@@ -147,12 +203,15 @@ def BoundaryOccupied (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : 
     ∃ held ts, s.root? (.binding d.f.act g.name) = some held ∧ held.targets = some ts ∧
       ∀ q ∈ ts, Qualifies d q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true
 
-/-- Each place a reference parameter's entry target holds that lies strictly
-under another reached entry target is a filled slot in the store `s`: the
-entry targets keep the occupancy they started the row with. -/
+/-- Each place the entry target of a reference parameter the row reaches
+holds that lies strictly under another reached entry target is a filled slot
+in the store `s`: the reached entry targets keep the occupancy they started
+the row with. A formation reads an entry target only through a parameter the
+row reaches (`formed_root_reached`); an unreached parameter's target may lie
+in a window the row shortens. -/
 def EntryInnerFilled (d : RowContext C P Ty) (s : Store) : Prop :=
-  ∀ name x, rootSel s d.f.act (.refParam name) = some x → ∀ q ∈ x.places, Qualifies d q →
-    slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true
+  ∀ name x, d.b.inRow name = true → rootSel s d.f.act (.refParam name) = some x →
+    ∀ q ∈ x.places, Qualifies d q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true
 
 /-- A place a binder's formation selects is a filled slot at the event's
 incoming snapshot, where it qualifies: its steps are checked there, and the
@@ -186,9 +245,11 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     obtain ⟨x, hx, _⟩ := sel_of_targets targets
     exact ⟨x, by rw [root]; exact hx⟩
   rcases SlotFilled.fresh (r := d) cut held ready roots noPart fresh hq with
-    ok | ⟨n, x, _, hx, mem⟩ | ⟨g, gm, valid, _, x, hx, mem⟩
+    ok | ⟨n, x, hroot, hx, mem⟩ | ⟨g, gm, valid, _, x, hx, mem⟩
   · exact ok
-  · exact inner n x hx q mem qual
+  · have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=
+      (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+    exact inner n x (formed_root_reached (c := d.context) typed place hroot) hx q mem qual
   · obtain ⟨hd, ts, root, targets, filled⟩ := occupied g gm valid
     obtain ⟨y, hy, places⟩ := sel_of_targets targets
     rw [root, Option.bind_some, hy] at hx

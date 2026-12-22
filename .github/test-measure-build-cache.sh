@@ -11,7 +11,7 @@
 # Each check is run again against a copy of the script with the condition it
 # protects broken (the key without the overlay, the entry usable before its build
 # ends, the key without the pinned LLVM major, the key without the host's
-# clang, no trim), and the run must fail: a check that stopped detecting its
+# clang, the key without the Rust toolchain, no trim), and the run must fail: a check that stopped detecting its
 # condition is seen at the end of this file.
 set -eu
 LC_ALL=C
@@ -56,15 +56,19 @@ counter=$work/builds
 : > "$counter"
 export MEASURE_REPO=$repo
 export MEASURE_CACHE_ROOT=$work/cache
-# The host's clang is in the key. A first read of the real one costs seconds on
-# a machine that has not read it yet, so the checks read a stand-in whose
-# version they set.
-cat > "$work/clang" <<'CLANG'
-#!/bin/sh
-echo "stand-in clang version ${STAND_IN_CLANG_VERSION:-1}"
-CLANG
-chmod +x "$work/clang"
-export MEASURE_CLANG=$work/clang
+# The host's clang and Rust toolchain are in the key. Reading the real ones
+# costs a process each time, and the checks make the key a hundred times (rustc
+# is a rustup shim that starts another program), so the checks read stand-ins
+# whose versions they set. They are functions, exported so that the child bash
+# of the host-lock check below reads the same ones.
+stand_in_clang() {
+    echo "stand-in clang version ${STAND_IN_CLANG_VERSION:-1}"
+}
+rustc() {
+    echo "stand-in rustc ${STAND_IN_RUSTC_VERSION:-1}"
+}
+export -f stand_in_clang rustc
+export MEASURE_CLANG=stand_in_clang
 # The stand-in build: counts itself, and writes the compiler where the real one
 # is, holding the library it was built beside.
 export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc"
@@ -120,6 +124,11 @@ ok
 # is another key, and under the same version the same one.
 [ "$(export STAND_IN_CLANG_VERSION=2; measure_tree_key "$one")" != "$key_one" ] || die "the key ignores the host's clang"
 [ "$(measure_tree_key "$one")" = "$key_one" ] || die "the same clang gave two keys"
+ok
+
+# 4c. The key moves with the Rust toolchain too.
+[ "$(export STAND_IN_RUSTC_VERSION=2; measure_tree_key "$one")" != "$key_one" ] || die "the key ignores the Rust toolchain"
+[ "$(measure_tree_key "$one")" = "$key_one" ] || die "the same toolchain gave two keys"
 ok
 
 # 5. A build that did not end is no entry: its call fails and prints no tree, the
@@ -205,13 +214,15 @@ if [ -z "${TEST_HELPER:-}" ]; then
     mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
     # The key without the host's clang.
     mutant clang-out-of-key 's|^    clang=.*$|    clang=none|' "the key ignores the host's clang"
+    # The key without the Rust toolchain.
+    mutant rustc-out-of-key 's|^        rustc -vV 2>/dev/null$|        true|' "the key ignores the Rust toolchain"
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.
     mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
     # The build's length is not reported on the log.
     mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
-    echo "measure build cache: 7 mutants were detected"
+    echo "measure build cache: 8 mutants were detected"
 fi
 
 # Run the workflow's prepare step with an incomplete entry and a real check
