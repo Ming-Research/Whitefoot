@@ -1,5 +1,6 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Entry
+import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Summaries
 
 /-!
@@ -7,7 +8,9 @@ import Whitefoot.StateProof.Header.Summaries
 
 `HeaderIterationsKept`: at every arrival at a loop's header, each root that no
 summary gives agrees with the version the header's state gives it. The
-theorem takes `HeaderExtends` and `HeaderOverlayObserved` as premises.
+theorem `headerIterationsKept_of` takes `HeaderExtends` and
+`HeaderOverlayObserved` as premises, and `headerIterationsKept` gives it their
+proofs.
 
 `UnwrittenKept` compares an arrival with the one before it, against every
 earlier content. That comparison composes (`OwnedKept.trans`,
@@ -633,66 +636,13 @@ theorem header_over {S : State σ} (hw : S.WellFormed = true) (w : SValuation) {
 
 /-! ## The number of parts of an overlay -/
 
-theorem setAt_count (o : Owned) (i : Nat) (rest : Path) (y : Option Owned) :
-    ((o.setAt (i :: rest) y).getD o).partCount = o.partCount := by
-  cases hs : o.setAt (i :: rest) y with
-  | none => rfl
-  | some b => exact (setAt_shape hs).2.symm
-
-theorem overlayPart_count (o x : Owned) (i : Nat) (k : Owned → Owned → Owned) :
-    (overlayPart o x i k).partCount = o.partCount := by
-  unfold overlayPart
-  split <;> exact setAt_count o i [] _
-
-theorem overlayWith_length (k : Owned → Owned → Owned) :
-    ∀ ps qs : Parts, (Parts.overlayWith k ps qs).length = qs.length
-  | .nil, q => by simp [Parts.overlayWith]
-  | .full _ _, .nil => by simp [Parts.overlayWith]
-  | .vacant _, .nil => by simp [Parts.overlayWith]
-  | .full _ r, .full _ r' => by simp [Parts.overlayWith, Parts.length, overlayWith_length k r r']
-  | .full _ r, .vacant r' => by simp [Parts.overlayWith, Parts.length, overlayWith_length k r r']
-  | .vacant r, .full _ r' => by simp [Parts.overlayWith, Parts.length, overlayWith_length k r r']
-  | .vacant r, .vacant r' => by simp [Parts.overlayWith, Parts.length, overlayWith_length k r r']
-
-theorem overlayAt_count {n : Nat} (projected : Bool) (o x : Owned) (ty : σ.Ty) (pat : SPath)
-    (ho : o.partCount = n) (hx : x.partCount = n) : (overlayAt σ projected o x ty pat).partCount = n := by
-  cases pat with
-  | nil =>
-    rw [overlayAt]
-    exact hx
-  | cons s rest =>
-    cases s with
-    | field f =>
-      rw [overlayAt]
-      split
-      · exact (overlayPart_count _ _ _ _).trans ho
-      · exact ho
-    | payload vn f =>
-      rw [overlayAt]
-      split
-      · exact (overlayPart_count _ _ _ _).trans ho
-      · exact ho
-    | index i =>
-      rw [overlayAt]
-      dsimp only
-      generalize (if projected = true then [] else σ.slotsPath ty) = pre
-      split
-      · split
-        · rename_i hxp hempty
-          rw [List.isEmpty_iff.1 hempty] at hxp
-          simp only [Owned.at?, Option.some.injEq] at hxp
-          rw [hxp] at hx
-          exact (overlayWith_length _ _ _).trans hx
-        · rename_i hne
-          obtain ⟨j, tail, hcons⟩ := List.exists_cons_of_ne_nil (l := pre) fun hnil => hne (by rw [hnil]; rfl)
-          rw [hcons]
-          exact (setAt_count o j tail _).trans ho
-      · exact hx
-
 theorem headerOverlay_count {n : Nat} (projected : Bool) (x : Owned) (ty : σ.Ty) (hx : x.partCount = n) :
     ∀ (pats : List SPath) (o : Owned), o.partCount = n → (headerOverlay σ projected o x ty pats).partCount = n
   | [], _, ho => ho
-  | p :: ps, o, ho => headerOverlay_count projected x ty hx ps _ (overlayAt_count projected o x ty p ho hx)
+  | p :: ps, o, ho => headerOverlay_count projected x ty hx ps (overlayAt σ projected o x ty p) (by
+      rcases (overlayAt_mix (σ := σ) p projected o x ty).header with h | h
+      · exact h.2.symm.trans ho
+      · exact h.2.symm.trans hx)
 
 /-! ## The range of the type an overlay lies in -/
 
@@ -1287,5 +1237,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
       exact h1
     · rw [observedEach_of_index hiS, observedEach_of_index hiS]
       exact hcurrent.1
+
+theorem headerIterationsKept : HeaderIterationsKept := headerIterationsKept_of headerExtends headerOverlayObserved
 
 end Kernel
