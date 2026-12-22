@@ -975,8 +975,9 @@ def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : S
 `st` runs at machine `m` (`RowRun.boundary`), of the boundary clauses of
 block D's part 4c: `BoundaryShaped` where a live own-mode binding of the
 analysis's state there, an entry target the row reaches or the state of the
-statement open on entry does not have its declared shape but at the row's
-pending destination (`BoundaryShaped`), and `EntryInnerFilled` where a place
+statement open on entry does not have its declared shape but, after the
+node's last event, at the row's pending destination (`boundaryHoles`), and
+`EntryInnerFilled` where a place
 of the entry target of a parameter the row reaches, strictly under a reached
 entry target or in the activation, is not a filled slot
 (`RowOccupied.EntryInnerFilled`). The store at the boundary after `n` events
