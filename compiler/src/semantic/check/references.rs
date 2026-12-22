@@ -470,6 +470,18 @@ impl LoopReferenceSummary {
 }
 
 impl ReferenceInfo {
+    /// [REF-2, SHARE-2] whether a path or an anchor starts at one of `roots`,
+    /// so that the end of that root's scope ends the reference.
+    pub(super) fn follows_any_root(&self, roots: &[BindingId]) -> bool {
+        self.paths
+            .iter()
+            .chain(&self.anchors)
+            .any(|path| match path.root {
+                PlaceRoot::Binding(binding) => roots.contains(&binding),
+                PlaceRoot::Constant(_) => false,
+            })
+    }
+
     /// One freshly formed reference naming one path.
     pub(super) fn formed(
         kind: ReferenceKind,
@@ -1090,15 +1102,7 @@ impl<'unit> Checker<'_, 'unit> {
             .values_mut()
             .flat_map(|local| local.reference.iter_mut())
         {
-            if reference
-                .paths
-                .iter()
-                .chain(&reference.anchors)
-                .any(|path| match path.root {
-                    PlaceRoot::Binding(binding) => leaving.contains(&binding),
-                    PlaceRoot::Constant(_) => false,
-                })
-            {
+            if reference.follows_any_root(leaving) {
                 reference.invalidate(InvalidationEvent::RootScopeEnded);
             }
         }

@@ -777,13 +777,14 @@ impl<'unit> Checker<'_, 'unit> {
         for (argument, anchors) in actual_anchors.iter().enumerate() {
             for anchor in anchors {
                 // An anchor ends one step inside its set, so that a write of
-                // the set itself ends the reference; compare the set.
+                // the set itself ends the reference; compare the set. A loop
+                // header gives that step an identity of its own.
                 let mut place = anchor.clone();
-                if place.path.last() == Some(&PlaceStep::Index(CapturedValue::unknown())) {
+                if matches!(place.path.last(), Some(PlaceStep::Index(_))) {
                     place.path.pop();
                 }
                 compared.push(SubstitutedEntry {
-                    contract_read: true,
+                    contract_read: false,
                     key_set: true,
                     contract_indices: Vec::new(),
                     formed: place.path.len(),
@@ -1074,10 +1075,7 @@ impl<'unit> Checker<'_, 'unit> {
                     // entries after its writes, so it compares no key set.
                     continue;
                 }
-                if (left.contract_read || right.contract_read)
-                    && !key_set
-                    && left.argument == right.argument
-                {
+                if (left.contract_read || right.contract_read) && left.argument == right.argument {
                     continue;
                 }
                 if left.origin == right.origin
