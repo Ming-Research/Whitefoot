@@ -35,19 +35,6 @@ variable {σ : StateSetting}
 
 /-! ## Lists and names -/
 
-theorem nodup_of_map {α β : Type} (f : α → β) : ∀ {l : List α}, (l.map f).Nodup → l.Nodup
-  | [], _ => List.nodup_nil
-  | a :: l, h => by
-    rw [List.map_cons, List.nodup_cons] at h
-    exact List.nodup_cons.2 ⟨fun ha => h.1 (List.mem_map.2 ⟨a, ha, rfl⟩), nodup_of_map f h.2⟩
-
-theorem lookup_absent {β : Type} {x : String} : ∀ {l : List (String × β)}, (∀ y ∈ l, y.1 ≠ x) → l.lookup x = none
-  | [], _ => rfl
-  | (k, b) :: l, h => by
-    have hk : (x == k) = false := beq_eq_false_iff_ne.2 fun he => h (k, b) List.mem_cons_self he.symm
-    rw [List.lookup_cons, hk]
-    exact lookup_absent fun y hy => h y (List.mem_cons_of_mem _ hy)
-
 /-- A pair's key gives its value where every pair of that key has the value. -/
 theorem lookup_agreed {β : Type} {x : String} {b : β} : ∀ {l : List (String × β)}, (x, b) ∈ l →
     (∀ y ∈ l, y.1 = x → y.2 = b) → l.lookup x = some b
@@ -62,11 +49,6 @@ theorem lookup_agreed {β : Type} {x : String} {b : β} : ∀ {l : List (String 
         simp at hk
       · exact lookup_agreed h fun y hy => ha y (List.mem_cons_of_mem _ hy)
 
-theorem append_inj_left (a : String) {b c : String} (h : a ++ b = a ++ c) : b = c := by
-  have h1 := congrArg String.toList h
-  rw [String.toList_append, String.toList_append] at h1
-  exact String.toList_injective (List.append_cancel_left h1)
-
 theorem append_inj_right {a b : String} (c : String) (h : a ++ c = b ++ c) : a = b := by
   have h1 := congrArg String.toList h
   rw [String.toList_append, String.toList_append] at h1
@@ -76,7 +58,7 @@ theorem append_inj_right {a b : String} (c : String) (h : a ++ c = b ++ c) : a =
 abbrev versionName (h : HeaderInfo) (r : String) : String := h.name ++ " " ++ r
 
 theorem versionName_inj (h : HeaderInfo) {r r' : String} (e : versionName h r = versionName h r') : r = r' :=
-  append_inj_left _ e
+  Bounds.jv_inj (j := h.name) e
 
 theorem summaryName_inj (h : HeaderInfo) {r r' : String} (e : h.summaryName r = h.summaryName r') : r = r' :=
   versionName_inj h (append_inj_right " summary" e)
@@ -163,7 +145,9 @@ theorem HeaderFormed.apart {h : HeaderInfo} {st : State σ} {nexts : List (State
   obtain ⟨n3, _, d3⟩ := List.nodup_append.1 ok.nodup
   obtain ⟨n2, _, d2⟩ := List.nodup_append.1 n3
   obtain ⟨n1, _, d1⟩ := List.nodup_append.1 n2
-  have n1' := nodup_of_map (fun r => h.name ++ " " ++ r) n1
+  have n1' : (h.overlayRoots ++ h.summaries.map (·.1)).Nodup :=
+    List.Pairwise.of_map (S := (· ≠ ·)) (fun r => h.name ++ " " ++ r)
+      (fun _ _ ne eq => ne (congrArg (fun r => h.name ++ " " ++ r) eq)) n1
   obtain ⟨_, n0, d0⟩ := List.nodup_append.1 n1'
   refine ⟨n0, fun r hr ho => d0 r ho r hr rfl, fun x hx => ⟨fun hy => ?_, fun hy => ?_, fun hy => ?_⟩,
     fun x hx => ⟨fun hy => ?_, fun hy => ?_⟩, fun x hx hy => ?_⟩
@@ -747,12 +731,12 @@ theorem atArrival_inputs {h : HeaderInfo} {st input : State σ} {nexts : List (S
   refine ⟨⟨fun n hn => ?_, ?_, ?_, fun x hx => ?_⟩, fun r ts hr key hk => ?_⟩
   · rw [evalAll_supply, hL, evalAll_supply]
     · intro m hm
-      refine lookup_absent fun y hy => hold m hm y.1 ?_
+      refine Bounds.lookup_none_of _ fun y hy => hold m hm y.1 ?_
       rcases List.mem_append.1 (hkL y hy) with h1 | h1
       · exact List.mem_append_left _ (List.mem_append_right _ h1)
       · exact List.mem_append_right _ h1
     · intro m hm
-      refine lookup_absent fun y hy => hold m hm y.1 (List.mem_append_left _ (List.mem_append_left _ ?_))
+      refine Bounds.lookup_none_of _ fun y hy => hold m hm y.1 (List.mem_append_left _ (List.mem_append_left _ ?_))
       rcases hkR y hy with h1 | h1
       · exact List.mem_append_left _ h1
       · exact List.mem_append_right _ h1
@@ -772,7 +756,7 @@ theorem atArrival_inputs {h : HeaderInfo} {st input : State σ} {nexts : List (S
       exact absurd (by rw [e]; exact hversion r hr) (ap.index key hk).1
   · have hc := capture_mem hr hk
     have hnone : (h.rootValues st a ++ h.indices.map fun key => (key, indices key)).lookup key = none := by
-      refine lookup_absent fun y hy he => ?_
+      refine Bounds.lookup_none_of _ fun y hy he => ?_
       rcases hkR y hy with h1 | h1
       · exact (ap.capture _ (he ▸ hc)).1 h1
       · exact (ap.index _ h1).2.1 (he ▸ hc)
@@ -824,7 +808,7 @@ theorem formal_none {st T : State σ} (w : WF st) (hk : T.known = st.known) {r :
     unfold State.formal? at h
     split at h
     · next hc =>
-      refine lookup_absent fun e he her => ?_
+      refine Bounds.lookup_none_of _ fun e he her => ?_
       have hu := (w.known e he).unnamed
       rw [her] at hu
       rw [hu, Bool.or_false, List.isEmpty_iff] at hc
