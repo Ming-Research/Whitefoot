@@ -1454,7 +1454,7 @@ theorem open_target (d : RowContext C P Ty) (openTyped : OpenStateRootTyped) {x 
       have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
         have h := d.stepChecks.2
         simp only [stepLeaves, Bool.and_eq_true] at h
-        exact h.1.1.1.1.1.1.1.1.1.1.1.1
+        exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
       unfold openStateFit at ofit
       simp only [RowRun.context, ctxAt, hb, hs] at ofit
       cases hd : d.b.decl? y with

@@ -1,5 +1,5 @@
 struct Group {
-  keys: KeySet,
+  keys: KeySet;
 }
 
 fn drop_first(entries: &Entries<Group>) -> result: u64 writes(entries) {
@@ -10,8 +10,7 @@ fn drop_first(entries: &Entries<Group>) -> result: u64 writes(entries) {
 }
 
 fn call(m: &ConcurrentHashMap<Group>, key: &[u8]) -> result: u64 writes(m), reads(key) {
-  let entry = &m^[key];
-  match entry^ {
+  match m^[key] {
     Some(value: group) => {
       let entries = &m^[group^.keys];
       return drop_first(entries: entries);

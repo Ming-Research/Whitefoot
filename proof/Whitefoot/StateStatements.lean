@@ -582,7 +582,7 @@ def CallReadMapAgrees : Prop :=
         (if x == info.contract.result then some info.result else m.deref x) = some y →
         ∃ e ∈ f.roots, e.name = x ∧ ∃ h bty,
           (match e.held with
-           | .ref q => f.now.get? q
+           | .ref q _ => f.now.get? q
            | h' => some h') = some h ∧
           (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty ∧
           ReadMapAgrees σ { name := fun z => if z == (σ.carriedClause c).1 then some y else none }

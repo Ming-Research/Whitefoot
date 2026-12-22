@@ -113,6 +113,10 @@ theorem boundRef_name {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e
     simp only [Ev.boundRefs, List.mem_singleton] at h
     subst h
     simp [Ev.names]
+  | formEntries r m ks i =>
+    simp only [Ev.boundRefs, List.mem_singleton] at h
+    subst h
+    simp [Ev.names]
   | selectRef p v bs =>
     simp only [Ev.boundRefs] at h
     simp only [Ev.names]

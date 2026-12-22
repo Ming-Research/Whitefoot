@@ -344,11 +344,10 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
       rw [hN]
       exact Kernel.bindArgs_root nodup memy
     simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at same
-    obtain ⟨⟨_, tseq⟩, baseeq⟩ := same
+    obtain ⟨⟨⟨keyseq, _⟩, tseq⟩, baseeq⟩ := same
     obtain ⟨i, _, last, _⟩ := recordedAt reachN _ _ _ gety (tseq.trans ht)
-    refine ⟨h.name, i, ts, hy.base, last, ?_⟩
-    rw [baseeq]
-    exact selts
+    refine ⟨h.name, i, ts, hy.support, last, ?_⟩
+    simpa only [Held.support, keyseq, baseeq] using selts
   · intro i x t par o sel
     rw [hN] at sel
     have noarg := ReleaseOwners.no_argument (by

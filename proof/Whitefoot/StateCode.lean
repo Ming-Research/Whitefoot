@@ -1165,8 +1165,8 @@ def SValuation.atJoin {σ : StateSetting} (v : SValuation) (input : State σ)
 /-- The places a reference or a range reference holds: the place it names,
 or the range's elements. -/
 def heldPlaces : Held → List Place
-  | .ref q => [q]
-  | .range _ es => es
+  | .ref q _ => [q]
+  | .range _ es _ => es
   | _ => []
 
 /-- The places at which a state reads an arrival's store through its roots: an
