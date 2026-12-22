@@ -45,6 +45,8 @@ premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
 another source must leave as it was (`SymRun.others`, `untouchedB`).
 `TruthOperand` and `BinderConstant` are of what a branch's condition and a
 counted binder's edge take from the formation of the row and of the edge.
+`StoreFrame` shows what `StoreChangeKeepsCovered` says of a write and of a
+new binding.
 -/
 
 namespace StateCounter
@@ -6759,5 +6761,53 @@ def a (x : String) : ArrivalAt cx := arriveCx [(x, o 0), ("n", o 5)]
   ((st "i").perform (edge "i")).facts.any (·.source == .header)
 
 end BinderConstant
+
+/-! ## StoreChangeKeepsCovered: a write and a new binding
+
+A change of the store keeps an arrival covered where it keeps what each
+root's agreement reads. A write leaves its own root out: the root's place
+holds new content, which the old version does not have, while every other
+root still agrees with the store and the facts, which read values, still
+hold. A write of a part another root's referent observes breaks that root's
+agreement. A new binding leaves no root out: put where no root is placed,
+the old state still covers the arrival, and put over a root's place it does
+not. -/
+namespace StoreFrame
+
+/-- A parameter `x`, and `p`, whose referent's `hi` a requirement reads. -/
+def st : Cx := stateAtEntry cx (sigOf [("x", u64, false), ("p", T.ref T.pair, true)]
+  [.rel (.cmp .le (n "x") (lit 3)), .rel (.cmp .le (.field (deref "p") "hi") (lit 9))])
+def a : ArrivalAt cx :=
+  { arriveCx [("x", o 1), ("p", .ref (pl "obj")), ("obj", .owned (pairV 1 2 0))] [] [("p^", "obj")] with
+    history := [rootOf "p"] }
+def v (a : ArrivalAt cx) : SValuation := val a [("entry x", u 1), ("entry p^", pairV 1 2 0)]
+
+/-- The arrival after a put at a place. -/
+def putAt (a : ArrivalAt cx) (p : Place) (h : Held) : ArrivalAt cx :=
+  { a with store := (a.store.put p (some h)).getD { roots := [] } }
+/-- The place of a part of the referent. -/
+def part (i : Nat) : Place := { pl "obj" with path := [i] }
+
+#guard st.WellFormed && covers st a (v a) && (st.formal? "p^").isSome
+-- A write of `x`, left out: only the root `x` does not agree.
+#guard apart st a "x" (pl "x")
+#guard !(covers st (putAt a (pl "x") (o 2)) (v a)) &&
+  (probs st (putAt a (pl "x") (o 2)) (v a)).all (·.startsWith "the root x ")
+-- A write of the referent's `lo`, which nothing observes, keeps every root's agreement.
+#guard apart st a "x" (part 0) && covers st (putAt a (part 0) (o 7)) (v a)
+-- A write of the observed `hi`: the root `p^` no longer agrees.
+#guard !apart st a "x" (part 1)
+#guard (probs st (putAt a (part 1) (o 7)) (v a)).any (·.startsWith "the root p^ ")
+
+/-- The arrival with a new root `w` placed at `p`, which holds `h`. -/
+def placed (p : Place) (h : Held) : ArrivalAt cx :=
+  { putAt a p h with place := fun r => if r == "w" then some p else a.place r }
+/-- `FreshPlacement`, decided. -/
+def freshPlace (p : Place) : Bool := st.roots.all fun r => (a.place r.1).all fun q => !q.overlaps p
+
+#guard freshPlace (pl "w") && covers st (placed (pl "w") (o 5)) (v (placed (pl "w") (o 5)))
+#guard !freshPlace (pl "x") && contentBad st (placed (pl "x") (o 5)) (v (placed (pl "x") (o 5)))
+
+end StoreFrame
 
 end StateCounter
