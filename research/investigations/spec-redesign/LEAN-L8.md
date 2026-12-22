@@ -312,25 +312,35 @@ read premise of `DerivesSound`.
 
 ## The statements
 
-`StateStatements.lean` states 26 closed `Prop`s, listed in `theorems.txt`
-with part L8: the twelve statements of the part's sentences,
-`UninhabitedBodyDerivesAll`, `WriteKeepsCovered`, `EntryCovered`,
-`SourceFactsHold`, `LocalInvariantHolds`, `JoinKeepsCovered`,
-`JoinBoundsHold`, `HeaderCoversEveryIteration`, `CallContinuationCovered`,
-`ExitDerivedGivesReturn`, `StepStaysCovered` and
-`Call6RejectsContradictoryRoute`, with `ContradictoryHasNoArrival`; and the
-six the pieces take of one another, `TransfersExtend`, `ReadMapMeans`,
-`ValuesForCovered`, `ValueActsCovered`, `StoreChangeKeepsCovered` and
-`EdgeActsCovered`. The seven clauses of `TransfersExtend` are stated beside
-it, each on its own:
-`EntryWellFormed`, `ActsExtend`, `ValuesForExtends`, `HeaderExtends`,
-`CallExtends`, `LocalInvariantExtends` and `JoinExtends`.
-`ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
+`StateStatements.lean` states these closed `Prop`s, each listed in
+`theorems.txt` with part L8:
+
+- the twelve statements of the part's sentences,
+  `UninhabitedBodyDerivesAll`, `WriteKeepsCovered`, `EntryCovered`,
+  `SourceFactsHold`, `LocalInvariantHolds`, `JoinKeepsCovered`,
+  `JoinBoundsHold`, `HeaderCoversEveryIteration`,
+  `CallContinuationCovered`, `ExitDerivedGivesReturn`, `StepStaysCovered`
+  and `Call6RejectsContradictoryRoute`, with `ContradictoryHasNoArrival`;
+- `DescribedRunsCovered`, which takes `StepStaysCovered` to every ready
+  strand of an execution;
+- the nine the pieces take of one another, `TransfersExtend`,
+  `ReadMapMeans`, `ValuesForCovered`, `ValueActsCovered`,
+  `StoreChangeKeepsCovered`, `EdgeActsCovered`, `CallWritesCovered`,
+  `CallReadMapAgrees` and `UntouchedKeepsCovered`;
+- the seven clauses of `TransfersExtend`, each on its own:
+  `EntryWellFormed`, `ActsExtend`, `ValuesForExtends`, `HeaderExtends`,
+  `CallExtends`, `LocalInvariantExtends` and `JoinExtends`.
+
+Proved are `ContradictoryHasNoArrival` and `Call6RejectsContradictoryRoute`
 (`StateProof/Basics.lean`), `ExitDerivedGivesReturn`
-(`StateProof/Exit.lean`), `StoreChangeKeepsCovered`
-(`StateProof/Edges.lean`), and `EntryWellFormed`, `ValuesForExtends` and
-`LocalInvariantExtends` (`StateProof/Extend/`) are proved; the others are
-open. `theorems.txt` groups the rows by the item that marks them proved. The skeleton's two instances of a
+(`StateProof/Exit.lean`), `DescribedRunsCovered`
+(`StateProof/Described.lean`), `StoreChangeKeepsCovered`
+(`StateProof/Edges.lean`), `UntouchedKeepsCovered`
+(`StateProof/Untouched.lean`), and `EntryWellFormed`, `ValuesForExtends` and
+`LocalInvariantExtends` (`StateProof/Extend/`); the others are open.
+`theorems.txt` groups the rows by the item that marks them proved.
+
+The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
 `HeaderArrival` of every iteration, and `CallContinuationCovered`, whose
 postcondition premise is the induction hypothesis on the order in which a
@@ -345,9 +355,10 @@ it needs what the setting's parts give.
 Their premises on the derivation, statement by statement:
 - `DerivesSound σ derives` (including the read premise above):
   `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
-  `HeaderCoversEveryIteration` and `StepStaysCovered` (these two also that
-  the header's obligations are derived, `headerRejection … = none` and
-  `HeadersAccepted`), and `ExitDerivedGivesReturn` (also that each
+  `HeaderCoversEveryIteration`, `StepStaysCovered` and
+  `DescribedRunsCovered` (these three also that the header's obligations are
+  derived, `headerRejection … = none` for the first and `HeadersAccepted` for
+  the others), and `ExitDerivedGivesReturn` (also that each
   obligation of `owedAtExit c ex false variantOf` is derived in the state
   `exitState` gives it).
 - `JoinKeepsCovered` and `JoinBoundsHold`: none, the join asking only the
@@ -358,10 +369,11 @@ Their premises on the derivation, statement by statement:
   does not leave the input taken out, and concludes that the forms the join
   carries hold as well as its bounds.
 - `UninhabitedBodyDerivesAll`, `Call6RejectsContradictoryRoute`,
-  `WriteKeepsCovered`, `SourceFactsHold` and the six statements the pieces
-  take of one another: none; `UninhabitedBodyDerivesAll`,
-  `Call6RejectsContradictoryRoute` and `TransfersExtend` hold for every
-  `derives`.
+  `WriteKeepsCovered`, `SourceFactsHold`, the nine statements the pieces
+  take of one another and the seven clauses: none;
+  `UninhabitedBodyDerivesAll`, `Call6RejectsContradictoryRoute`,
+  `TransfersExtend`, `HeaderExtends` and `LocalInvariantExtends` hold for
+  every `derives`.
 - `EntryCovered`, `CallContinuationCovered`: the requirements in the entry
   frame and the postconditions in the return frame, as holding, and the
   type invariants REL-3 gives as requirements and postconditions, apart from
@@ -2811,7 +2823,8 @@ postcondition's state at an exit (`exitState`: the returned value on its
 route, each binder at its payload field, and a state reading the binders
 from swapped fields not describing the frame). Its guards also check that
 the probes' states and steps meet the formation premises, and decide each of
-the five statements the pieces take of one another at one instance where it
+`TransfersExtend`, `ReadMapMeans`, `ValuesForCovered`, `ValueActsCovered`
+and `EdgeActsCovered` at one instance where it
 holds and at one where a dropped hypothesis makes its conclusion fail.
 F3 checks `heldAt` and `frameReads` at both the base and next batch.
 The exchange checks the same two decisions on bindings. `Bump` checks
