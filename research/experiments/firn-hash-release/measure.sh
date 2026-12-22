@@ -33,7 +33,7 @@ for word in ${MEASURE_ARGUMENTS:-}; do
   esac
 done
 counted="cycles instructions dtlb cachemiss thp"
-images=$MEASURE_SCRATCH/images
+images=${MEASURE_SCRATCH:-}/images
 
 fetch_firn() { # COMMIT DIR
   [ -d "$2/firn" ] && return 0
