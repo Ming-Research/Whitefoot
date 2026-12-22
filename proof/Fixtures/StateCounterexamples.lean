@@ -8456,6 +8456,52 @@ def accepted (row : RowRegion) := (info row).formedIn (caller row)
 
 end SelectorSuffix
 
+/-! ## WIN-2. The slots a row names past a subscript's bound
+
+A subscript selects a slot below `len`, as `StateLaws.slot_outside` states. A
+row's window part `next` is the slot at `len`, and a run of segments holds
+more elements than its `len`, which counts its segments. The setting `env`
+meets that law on both contents, and `RowRegion.places` resolves a row's
+offsets by the same map `slot`. So a write of `next` names no slot, a write of
+the second of two segments of two elements names none, and one of `all` names
+the first two of the four elements. With a map that is not bounded, which the
+law excludes, `next` names its slot. -/
+namespace RowStorage
+
+def offsets : T → Owned → SRowSelection → (String → Option Int) → Option (List Nat) := fun _ w sel idx =>
+  match sel with
+  | .window "next" => match w.at? [Layout.len] with
+    | some (.int _ _ n) => some [n.toNat]
+    | _ => none
+  | .segment i => (idx i).map fun z => [2 * z.toNat, 2 * z.toNat + 1]
+  | .all => match w.at? [Layout.cap] with
+    | some (.int _ _ n) => some (List.range n.toNat)
+    | _ => none
+  | _ => none
+def env : StateSetting := { cx with rowOffsets := offsets }
+def unbounded : StateSetting :=
+  { env with toRelSetting := { env.toRelSetting with slot := fun _ _ z => if 0 ≤ z then some z.toNat else none } }
+/-- One filled slot of two. -/
+def window : Owned := .agg false 0 (Parts.ofList
+  [some (u 1), some (u 2), some (u 0), some (.agg false 0 (Parts.ofList [some (u 5), none]))])
+/-- Two segments of two elements each. -/
+def segments : Owned := .agg false 0 (Parts.ofList [some (u 2), some (u 4), some (u 0), some (projV [1, 2, 3, 4])])
+def places (σ : StateSetting) (w : Owned) (ty : σ.Ty) (sel : SRowSelection) : Option (List Place) :=
+  RowRegion.places σ { path := [], selection := sel } (fun x => if x == "k" then some 1 else none) ty
+    (.ref (pl "xs")) (some w)
+def at' (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
+
+#guard [(window, (1 : Int)), (segments, 2)].all fun (w, n) =>
+  env.measure T.wordStorage "len" w == some n &&
+    [-1, 0, 1, 2, 3, 4].all fun z => (env.slot T.wordStorage w z).isSome == decide (0 ≤ z ∧ z < n)
+#guard places env window T.wordStorage (.window "next") == some []
+#guard places env segments T.wordStorage (.segment "k") == some []
+#guard places env segments T.wordStorage .all == some [at' 0, at' 1]
+#guard places unbounded window T.wordStorage (.window "next") == some [at' 1]
+#guard places unbounded segments T.wordStorage (.segment "k") == some [at' 2, at' 3]
+
+end RowStorage
+
 /-! ## EdgeActsCovered: an atomic statement's state placed over another root
 
 `ActTaken`'s `.atomic` case, main's with the corrected model's conjuncts,
