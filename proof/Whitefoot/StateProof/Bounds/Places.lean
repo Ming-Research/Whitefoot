@@ -195,8 +195,8 @@ theorem formed_of (laws : StateLaws σ) {j : String} {fork : State σ} {inputs :
       fresh := fun s hs n hn => by simpa using (h6 s hs).2 n hn }
 
 theorem jv_starts (j r : String) : (j ++ " " ++ r).startsWith (j ++ " ") = true := by
-  rw [String.startsWith_string_iff, String.toList_append]
-  exact ⟨_, rfl⟩
+  rw [String.startsWith_string_iff, String.toList_append (s := j ++ " ")]
+  exact ⟨r.toList, rfl⟩
 
 theorem jv_inj {j r r' : String} (h : j ++ " " ++ r = j ++ " " ++ r') : r = r' := by
   have h1 := congrArg String.toList h

@@ -346,12 +346,13 @@ theorem coeffOf_of_mem {l : Lin} (hd : Distinct l.terms) {x : String} {c : Int}
     | cons p L ih =>
       intro hd h
       obtain ⟨hp, hd'⟩ := distinct_cons hd
+      obtain ⟨t, d⟩ := p
       rcases List.mem_cons.1 h with e | h'
-      · subst e
+      · cases e
         simp [term_beq_self]
-      · have hne : p.1 ≠ Term.name x := fun e => hp (e ▸ List.mem_map.2 ⟨_, h', rfl⟩)
-        have hb : (match p with | (t, _) => t.beq (Term.name x)) = false := term_beq_false hne
-        rw [List.find?_cons, hb]
+      · have hne : t ≠ Term.name x := fun e => hp (List.mem_map.2 ⟨_, h', e.symm⟩)
+        have hb : t.beq (Term.name x) = false := term_beq_false hne
+        simp only [List.find?_cons, hb]
         exact ih hd' h'
   exact go l.terms hd h
 
@@ -362,10 +363,10 @@ theorem mem_of_coeffOf {l : Lin} {x : String} (h : l.coeffOf x ≠ 0) :
   | none => rw [hf] at h; simp at h
   | some p =>
     have hm := List.mem_of_find?_eq_some hf
-    have hb : p.1.beq (Term.name x) = true := List.find?_some hf
-    have e : p = (Term.name x, p.2) := Prod.ext (term_beq_iff.1 hb) rfl
-    show (Term.name x, p.2) ∈ l.terms
-    rw [← e]
+    have hb := List.find?_some hf
+    obtain ⟨t, d⟩ := p
+    have e : t = Term.name x := term_beq_iff.1 hb
+    subst e
     exact hm
 
 /-- Changing the integer of one value changes a form's value by its
@@ -382,16 +383,16 @@ theorem sumL_update {l : Lin} (hd : Distinct l.terms) (x : String) (r r' : Term 
     | cons p L ih =>
       intro hd
       obtain ⟨hp, hd'⟩ := distinct_cons hd
-      by_cases e : p.1 = Term.name x
-      · have hb : (match p with | (t, _) => t.beq (Term.name x)) = true := term_beq_iff.2 e
+      obtain ⟨t, d⟩ := p
+      by_cases e : t = Term.name x
+      · subst e
+        have hb : (Term.name x).beq (Term.name x) = true := term_beq_self _
         have ht : sumL r' L = sumL r L :=
-          sumL_congr L fun q hq => h q.1 fun eq => hp (e ▸ eq ▸ List.mem_map.2 ⟨q, hq, rfl⟩)
-        rw [List.find?_cons, hb]
-        simp only [sumL, ht, e, Option.map_some, Option.getD_some, Int.mul_sub]
+          sumL_congr L fun q hq => h q.1 fun eq => hp (List.mem_map.2 ⟨q, hq, eq⟩)
+        simp only [List.find?_cons, hb, sumL, ht, Option.map_some, Option.getD_some, Int.mul_sub]
         omega
-      · have hb : (match p with | (t, _) => t.beq (Term.name x)) = false := term_beq_false e
-        rw [List.find?_cons, hb]
-        simp only [sumL, h p.1 e, ih hd']
+      · have hb : t.beq (Term.name x) = false := term_beq_false e
+        simp only [List.find?_cons, hb, sumL, h t e, ih hd']
         omega
   exact go l.terms hd
 
@@ -415,14 +416,14 @@ theorem names_lit (b : Nat) (s : Bool) (z : Int) (y : String) : y ∉ (Term.lit 
   simp [Frames.mem_names_iff, Term.normAt, Term.formedReads]
 
 theorem names_name {x y : String} : y ∈ (Term.name x).names ↔ y = x := by
-  simp only [Frames.mem_names_iff, Term.normAt, Term.formedReads]
+  simp only [Frames.mem_names_iff, Term.normAt]
   constructor
   · rintro ⟨s, hs, hy⟩
-    simp at hs
+    simp [Term.formedReads] at hs
     subst hs
     simpa [Term.root?, eq_comm] using hy
   · rintro rfl
-    exact ⟨.name y, by simp, rfl⟩
+    exact ⟨.name y, by simp [Term.formedReads], rfl⟩
 
 theorem names_cmp {op : Cmp} {a b : Term} {y : String} :
     y ∈ (Rel.cmp op a b).names ↔ y ∈ a.names ∨ y ∈ b.names := by
