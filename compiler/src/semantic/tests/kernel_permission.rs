@@ -920,11 +920,11 @@ fn the_drafts_share2_certificate_is_judged_as_written() {
 /// needed (`tests/conformance/next/cases`): its certificate holds for the
 /// written body, and without either step on `inv` the pair of writes is left
 /// overlapping, the automatic instances included. The state names no value
-/// for a read of the object an atomic statement holds, so here the step
-/// on `reflexive` has a constant in place of `t^.len`, and a comparison whose
-/// two reads cancel names the binding. The active checker refuses the case at the written body,
-/// since its range judgment forgets every location at an atomic statement, so
-/// no concrete instance is made.
+/// for a read of the object an atomic statement holds, so here the step on
+/// `reflexive` has a constant in place of `t^.len`, and a read before the
+/// loop names the binding [SHARE-2]. The active checker refuses the case at
+/// the written body, since its range judgment forgets every location at an
+/// atomic statement, so no concrete instance is made.
 #[test]
 fn the_share2_apart_case_needs_its_written_instances() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -932,11 +932,14 @@ fn the_share2_apart_case_needs_its_written_instances() {
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
     let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
-    let written = source.replace("use reflexive(t^.len);", "use reflexive(0_u64);\n        use (t^.len <= t^.len);");
-    assert_ne!(written, source);
+    let written = source
+        .replacen("  atomic t = &store {\n", "  atomic t = &store {\n    let filled = t^.len;\n", 1)
+        .replacen("use reflexive(t^.len);", "use reflexive(0_u64);", 1);
+    assert!(written.contains("let filled") && written.contains("use reflexive(0_u64);"), "{written}");
     let verdict = |source: &str| {
         let (outcome, groups) = judged(source);
         let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        assert!(records.iter().any(|record| record.function == "scatter"), "scatter is judged: {outcome}");
         let counted = only_loop(&records, "scatter");
         (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter")))
     };
