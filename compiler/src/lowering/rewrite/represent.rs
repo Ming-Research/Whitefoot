@@ -1292,8 +1292,9 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// The steps of a path a `Box` move's cleanup names, which selects
-    /// fields, payloads and `Box` contents only.
+    /// The steps of a path that the cleanup of a move out of `Box` content or
+    /// an enum payload names, which selects fields, payloads and `Box`
+    /// contents only.
     fn cleanup_steps(path: &[crate::semantic::CheckedPlaceStep]) -> Result<Vec<IrStep>, RewriteFailure> {
         path.iter()
             .map(|step| match step {
@@ -1304,7 +1305,7 @@ impl Representation<'_, '_> {
                 }),
                 crate::semantic::CheckedPlaceStep::BoxReferent(_) => Ok(IrStep::Deref),
                 crate::semantic::CheckedPlaceStep::Measure(_) | crate::semantic::CheckedPlaceStep::Subscript(_) => {
-                    Err(RewriteFailure::unsupported("a Box move's cleanup below a measure or a subscript"))
+                    Err(RewriteFailure::unsupported("an owned take's cleanup below a measure or a subscript"))
                 }
             })
             .collect()

@@ -408,14 +408,17 @@ pub enum IrAnalysisInstruction {
         in_place: bool,
     },
     /// A move of the value at a place: a consuming binding or projection, or
-    /// a move out of `Box` content with the releases it leaves [WIN-3].
+    /// a move out of `Box` content or an enum payload with the releases it
+    /// leaves [WIN-3].
     Take {
         result: IrValueId,
         place: IrPlaceId,
         in_place: bool,
         /// The projected owner's other parts, released by the move.
         residual_drops: Vec<CheckedProjectedDrop>,
-        /// The cells and parts a `Box` move leaves to release.
+        /// The cells and parts a move out of `Box` content or an enum
+        /// payload leaves to release; empty where a payload has nothing
+        /// beside it to release.
         cleanup: Vec<CheckedOwnedTakeCleanup>,
     },
     /// A literal checked value that is not a scalar constant.
