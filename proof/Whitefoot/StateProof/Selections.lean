@@ -3768,5 +3768,108 @@ theorem supply_took (v : SValuation) (batch : List (String × Option Held)) : (v
 theorem supply_place (v : SValuation) (batch : List (String × Option Held)) : (v.supply batch).place = v.place :=
   rfl
 
+/-! ## The states around the reads -/
+
+/-- How a state `st`, a state `b` the reads are made from and the state `s` of
+the reads stand under the valuation `w` of the last: the nodes of `st` hold
+what they held under `v`, and each root's version in `st` and in `b` agrees
+with the stores `S true` and `S false`. At a call `st` is the state before it
+and `b` the one after its writes; at a point the two are one state and the
+stores one store. -/
+structure Around (st b s : State σ) (v w : SValuation) (entry : Store) (S : Bool → Store) : Prop where
+  wf : st.WellFormed = true
+  wf' : s.WellFormed = true
+  grow : Grow b s
+  sub : ∀ n ∈ st.nodes, n ∈ b.nodes
+  length : st.nodes.length ≤ b.nodes.length
+  aliases : b.aliases = st.aliases
+  names : s.names = st.names
+  known : s.known = st.known
+  content : ∀ y, st.has y = true → contentIn (evalAll σ w s) y = contentIn (evalAll σ v st) y
+  took : w.took = v.took
+  place : w.place = v.place
+  types : ∀ r, (b.rootVer r).bind b.tyOf = (st.rootVer r).bind st.tyOf
+  before : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
+    VersionOf s (evalAll σ w s) entry (S true) r ver p false
+  after : ∀ r ver, b.rootVer r = some ver → ∃ p, v.place r = some p ∧
+    VersionOf s (evalAll σ w s) entry (S false) r ver p false
+  base : ∀ r ver baseTy c, st.rootVer r = some ver → st.tyOf ver = some baseTy → st.projectionOf r = some c →
+    st.has c = true ∧ (st.tyOf c).bind σ.referent = some baseTy
+
+section Around
+
+variable {st b s : State σ} {v w : SValuation} {entry : Store} {S : Bool → Store}
+
+theorem Around.has (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) {y : String}
+    (hy : st.has y = true) : t.has y = true := hg.has (has_of_sub C.sub hy)
+
+theorem Around.node (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) (hs : Grow t s) {y : String}
+    (hy : st.has y = true) : t.node? y = st.node? y := by
+  rw [← hs.node? C.wf' (C.has hg hy)]
+  exact node?_cases C.wf C.wf' (fun n hn => C.grow.mem n (C.sub n hn)) (Or.inl hy)
+
+theorem Around.tyOf (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) (hs : Grow t s) {y : String}
+    (hy : st.has y = true) : t.tyOf y = st.tyOf y := by
+  unfold State.tyOf
+  rw [C.node hg hs hy]
+
+theorem Around.canon (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) {y : String}
+    (hy : st.has y = true ∨ (st.aliases.lookup y).isSome = true) : t.canon y = st.canon y := by
+  rw [hg.canon, canon_of_aliases C.aliases]
+  rcases hy with hy | hy
+  · exact Or.inl (has_of_sub C.sub hy)
+  · rw [C.aliases]
+    exact Or.inr hy
+
+theorem Around.projectionOf (C : Around st b s v w entry S) (r : String) :
+    s.projectionOf r = st.projectionOf r := by
+  unfold State.projectionOf State.formal?
+  rw [C.known, C.names]
+
+theorem Around.targets (C : Around st b s v w entry S) {t : State σ} (hg : Grow b t) (hs : Grow t s) {r : String}
+    (hr : st.readsVal r = true) : t.targetsOf t.nodes.length r = st.targetsOf st.nodes.length r := by
+  refine targets_grow C.wf (fun y hy => C.node hg hs hy) (fun y hy => ?_) ?_ (has_of_isVal hr)
+    (C.canon hg (named_of_readsVal hr))
+  · obtain ⟨n, hn, rfl⟩ := node_of_has hy
+    rw [C.canon hg (Or.inl hy)]
+    exact wf_canon C.wf n hn
+  · obtain ⟨new, he⟩ := hg.nodes
+    rw [he, List.length_append]
+    exact Nat.le_trans C.length (Nat.le_add_left _ _)
+
+theorem Around.path_has (C : Around st b s v w entry S) {r : String} {tg : RefTarget}
+    (hm : tg ∈ st.targetsOf st.nodes.length r) :
+    ∀ y ∈ tg.path.subscripts ++ choiceReads tg.choice, st.has y = true := by
+  obtain ⟨k, hk, hy⟩ := targets_node (t := st) (holds := fun _ => true) st.nodes.length r tg hm
+  intro y h
+  obtain ⟨m, hm, rfl⟩ := readsOlder_mem _ (wf_parts C.wf).2.1 k hk y (hy y h)
+  exact has_of_mem hm
+
+theorem Around.selected (C : Around st b s v w entry S) {r : String} {tg : RefTarget}
+    (hm : tg ∈ st.targetsOf st.nodes.length r) :
+    tg.selected w (evalAll σ w s) = tg.selected v (evalAll σ v st) := by
+  unfold RefTarget.selected SValuation.holds
+  rw [C.took, choiceHolds_congr tg.choice fun x hx =>
+    C.content x (C.path_has hm x (List.mem_append_right _ hx))]
+
+/-- The path a reference takes in the state before the call names, in the
+state of the reads, the places its capture holds. -/
+theorem Around.source (C : Around st b s v w entry S) {r : String} {tg : RefTarget} {T : Store} {h : Held}
+    {target : σ.Ty} (hm : tg ∈ st.targetsOf st.nodes.length r) (ha : targetAt σ st v T tg h target = true) :
+    ∃ p ver baseTy, v.place tg.root = some p ∧ st.rootVer tg.root = some ver ∧ st.tyOf ver = some baseTy ∧
+      SourceAt (evalAll σ w s) T (s.projectionOf tg.root) p baseTy target tg h := by
+  obtain ⟨p, ver, baseTy, h1, h2, _, h3, h4⟩ := sourceAt_of_targetAt (v' := w) (memo := evalAll σ w s) ha
+    (fun y hy => by
+      unfold contentIndex contentValue
+      rw [C.content y (C.path_has hm y (List.mem_append_left _ hy))])
+    (fun c hc => by
+      obtain ⟨d, hd, _, rfl⟩ := projection_formal hc
+      exact (C.content _ (has_of_isVal (wf_known C.wf _ (known_of_formal hd)).2)).symm)
+    C.place
+  rw [C.place] at h1
+  exact ⟨p, ver, baseTy, h1, h2, h3, by rw [C.projectionOf]; exact h4⟩
+
+end Around
+
 end StateProof
 end Kernel

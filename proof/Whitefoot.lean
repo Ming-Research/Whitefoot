@@ -125,6 +125,7 @@ import Whitefoot.StateProof.ReadMap
 import Whitefoot.StateProof.Frozen
 import Whitefoot.StateProof.FrozenValue
 import Whitefoot.StateProof.ReadKey
+import Whitefoot.StateProof.PointReads
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.Join
 import Whitefoot.StateProof.Bounds.Lin
