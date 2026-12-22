@@ -988,7 +988,7 @@ theorem spine_sel (hL : StateLaws σ) (hφ : Rename V φ) {x : String} {a : Bool
   rw [sel_obs, List.nil_append] at hobs
   have hb : (selTerm x a).belowSlot = false := by cases a <;> rfl
   rcases sel_root hL (hu _ sel_uses) hobs with
-    ⟨y, ty, hlen, hsel, hrel, -, hty, hty', -⟩ | ⟨y, ty, hbelow, hsel, hrel, hty, hty'⟩ | ⟨t, z, ty, s, b, es, hw, -⟩
+    ⟨y, ty, hlen, hsel, hrel, -, hty, hty', -⟩ | ⟨y, ty, hbelow, hsel, hrel, hty, hty'⟩ | ⟨t, z, ty, s, b, es, ks, hw, -⟩
   · left
     rw [tv_sel (hφ.keep x hx), hsel]
     refine ⟨Or.inr ⟨[], ty, hrel⟩, hty.trans hty'.symm, fun x' a' he => ?_⟩
@@ -1203,7 +1203,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
           show _ ∈ Term.usesIn bs _ (selTerm x a)
           exact sel_uses)) hw with
         ⟨y, ty, hlen, hsel, hrel, -, hty, hty', -⟩ | ⟨y, ty, hbelow, -⟩ |
-          ⟨t, z, ty, s, b, es, -, hlen, hread, hty, hm, hval, hread', hty'⟩
+          ⟨t, z, ty, s, b, es, ks, -, hlen, hread, hty, hm, hval, hread', hty'⟩
       · have htv := tv_measure_plain (m := m) (bd := bd) (t := selTerm x a) hφ hg (fun x' a' h' => by
           have : x = x' := by
             cases a <;> cases a' <;> simp [selTerm] at h' <;> exact h'
@@ -1257,7 +1257,7 @@ theorem core (hL : StateLaws σ) (hφ : Rename V φ) (hB : Bnd bs fb gb φ bd) :
         (readAt σ.toRelSetting (fr F fb) false (selTerm x a)).isSome := by
       cases a <;> exact definedIn_step _ _ rfl rfl
     rcases sel_root hL (hu _ sel_uses) (sel_obs x a _) with
-      ⟨y, ty, hlen, hsel, hrel, hsome, hty, hty', hval⟩ | ⟨y, ty, hbelow, -⟩ | ⟨t, z, ty, s, b, es, hw, -⟩
+      ⟨y, ty, hlen, hsel, hrel, hsome, hty, hty', hval⟩ | ⟨y, ty, hbelow, -⟩ | ⟨t, z, ty, s, b, es, ks, hw, -⟩
     · have hy : tv m bd φ (selTerm x a) = .name y := by
         rw [tv_sel (hφ.keep x hx), hsel]
         rfl
