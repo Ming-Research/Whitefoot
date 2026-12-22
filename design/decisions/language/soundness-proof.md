@@ -672,7 +672,7 @@ Part L4's `CreateStepAgrees` takes `CreateKeepsSuspended` as a premise for the w
 Part L4's frame invariant holds that a frame above writes in a waiting frame's bindings, under its `writes` or at no binding or constant root, apart from its valid references and in no dead binding.
 - replaced: a clause that every target the frame above was passed lies under a place the waiting frame's arguments select in the current store was on main; the owner changed it, because it was false of a parameter the row does not reach, and gave none of the facts the waiting frames' proofs need.
 - rejected: an agent proposed that clause limited to the parameters the row reaches; the owner rejected it, because each use would select the arguments again in the written store, and it gives neither cover under the call's written paths nor protection or liveness.
-- rejected: an agent proposed a separate waiting-frame conjunct that no writes entry place of a frame is rooted at a constant; the architect rejected it for the owner, because it is the same induction and every block keeping the waiting frames would prove one more conjunct.
+- rejected: an agent proposed a separate waiting-frame conjunct that no writes entry place of a frame is rooted at a constant; the owner rejected it, because it is the same induction and every block keeping the waiting frames would prove one more conjunct.
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
 Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer, join, atomic begin or end stands alone, rows name only reference parameters.

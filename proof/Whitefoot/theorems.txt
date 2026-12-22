@@ -832,9 +832,8 @@ CallEntryAgrees L4 open
 # sequential program from SuspendedFramesAgree and UpdateReturnAgrees.
 ReturnAgrees L4 open
 # returnAgrees_of_obligations takes UpdateReturnAgrees for the return to a
-# caller waiting at an update. Its theorem for sequential programs,
-# updateReturnAgrees_of_sequential, is still to be proved; the remaining
-# programs belong to #1514.
+# caller waiting at an update. #1674 proves its conclusion for every
+# sequential program; the remaining programs belong to #1514.
 UpdateReturnAgrees L4 open
 
 # Block F's part 4 shares #931's argument and resume-edge corrections.
