@@ -2002,6 +2002,23 @@ impl<'unit> TypeContext<'unit> {
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 continue;
             }
+            // [REF-1, ENT-2] a payload is a step of its own, which names both
+            // the variant and the field.
+            if let crate::syntax::views::PlaceSuffix::Member(member) =
+                self.declarations.tree.place_suffix(suffix)?
+                && member.variant.is_some()
+            {
+                let super::super::places::PlaceMember::Payload {
+                    variant, field, ty, ..
+                } = self.elaborate_place_member(check_context, suffix, ty)?
+                else {
+                    return Err(SemanticCompilerFailure::InvalidResolution.into());
+                };
+                expression = expression
+                    .with_projection(GoalProjection::Payload { variant, field }, ty)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                continue;
+            }
             let (fields, selected) =
                 self.resolve_struct_path(check_context, std::slice::from_ref(&suffix), ty)?;
             for field in fields {
