@@ -24,47 +24,6 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
 /-! ## Lookups in a role the record does not cover -/
 
-theorem bundle_found_ref {v : Modules.BoundUnit} (hu : Modules.boundUnit p = .ok v) (hm : m ∈ v.modules)
-    {f : FileId} (hf : f ∈ p.recordsOf m) {d : DeclView} {u : NameUse}
-    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {k : ModId} {name : String}
-    {d' : DeclView} {c : DeclClass}
-    (hl : lookup (NameScope.of pr l3 p m f d) u = .ok (.target (.decl (.decl k name) d') c)) :
-    k ∈ v.modules := by
-  have hr := lookupExtendsResolve (NameScope.of pr l3 p m f d) u _ _ hl
-  split at hr
-  · obtain ⟨md, _, hp⟩ := hr
-    exact Modules.path_selected hu hm hf hq hp
-  · rcases hr with ⟨md, _, hn⟩ | ⟨_, e⟩
-    · exact Modules.name_selected hu hm hf hn
-    · cases e
-
-/-- A lookup of a path that is written alone or that the record lists finds a
-declaration of the module or of a request, in whatever role it is made. -/
-theorem found_reached_ref (hs : SourceFormat p) (hm : m ∈ p.unitModules) (sp : Supply p m)
-    {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {u : NameUse}
-    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {k : ModId} {name : String}
-    {d' : DeclView} {c : DeclClass}
-    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c)) :
-    k = m ∨ k ∈ (read p m).interfaces := by
-  have hmay : p.mayName n k = true := WrittenCycles.lookup_decl lookupExtendsResolve hl
-  by_cases hk : k = n
-  · rcases hret with ⟨he, _⟩ | ⟨hn, _⟩
-    · exact .inl (hk.trans he)
-    · exact .inr (hk ▸ hn)
-  · have hd : k ∈ p.deps n := dep_of hmay (beq_eq_false_iff_ne.mpr hk)
-    rcases hret with ⟨he, hfd⟩ | ⟨hn, _⟩
-    · rw [he] at hd hk hl
-      right
-      cases hb : p.isBundleModule m
-      · exact req_plain hb (deps_reach p hd) hk
-      · obtain ⟨v, hu, hv⟩ := unit_ok hm
-        obtain ⟨_, _, _, hunit⟩ := bundle_of hm hb
-        have hkv : k ∈ v.modules :=
-          bundle_found_ref hu (by rw [← hv]; exact hm) (mem_moduleDecls hfd).1 hq hl
-        rw [← hv, hunit] at hkv
-        exact req_bundle hs hb ((List.mem_cons.mp hkv).resolve_left hk) (deps_reach p hd) hk
-    · exact sp.near n hn k hd
-
 theorem lookup_reached_ref (hs : SourceFormat p) (hm : m ∈ p.unitModules) (sp : Supply p m)
     {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {u : NameUse}
     (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {r : DeclRef} {d' : DeclView}
