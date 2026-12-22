@@ -1958,7 +1958,16 @@ theorem rowCovers_congr {t s : State σ} {f : String → String} : ∀ (row path
     have ih := rowCovers_congr row path fun y hy => h y (List.mem_cons_of_mem x hy)
     have hx := h x List.mem_cons_self
     show t.rowCovers (r :: row) (.index (f x) :: SPath.canonical path f) = _
-    cases r <;> simp [State.rowCovers, ih, hx]
+    cases r with
+    | index _ => simp [State.rowCovers, ih, hx]
+    | field g =>
+      have apart : ∀ y, (SStep.field g == SStep.index y) = false :=
+        fun _ => beq_eq_false_iff_ne.2 nofun
+      simp [State.rowCovers, apart]
+    | payload u g =>
+      have apart : ∀ y, (SStep.payload u g == SStep.index y) = false :=
+        fun _ => beq_eq_false_iff_ne.2 nofun
+      simp [State.rowCovers, apart]
 
 /-- Whether a path is a read of a formal's version turns only on the formal
 and on the positions the path's subscripts match. -/
