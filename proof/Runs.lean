@@ -588,13 +588,14 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
   { code, fns, rels, count, referent, history, targets, hops, entryReads,
     premises := fun _ => sym.premiseProblems derives fun q => states[q]? }
 
-/-- Prepare a case's relations and states from its derivation tree. -/
-def Case.of (tree : Tree) : Case Fixture.sourceStateSetting :=
+/-- Prepare a case's relations and states from its derivation tree, with the
+struct and enum types it declares where it is given them. -/
+def Case.of (tree : Tree) (d : Fixture.TypeDecls := {}) : Case (Fixture.sourceStateSettingOf d) :=
   let src := readSource tree
-  let fns := Fixture.fnInfos tree src
+  let fns := Fixture.fnInfos tree src d
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
-  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns) Fixture.srcDerives referentBinding ()
+  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding ()
     fns (fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name))) owed.length
 
 /-- A point of a watched program, with what the walk to it passed. -/
@@ -1276,7 +1277,8 @@ def mainHeaderWrites (text : String) (loops : List SPos) : Option (List (List (S
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
   | .derived tree _ =>
     let src := readSource tree
-    let c := Fixture.srcCode src (Fixture.fnInfos tree src)
+    let d := Fixture.typeDeclsOf tree
+    let c := Fixture.srcCode src (Fixture.fnInfos tree src d) d
     loops.mapM fun q =>
       match SymCode.into c { fn := "main", pos := q, tag := "header" } with
       | .header _ _ h => some h.writes
@@ -1303,7 +1305,7 @@ relation that does not hold, or a run that does not end. -/
 def monitoredRunProblems (what text : String) : List String :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
   | .derived tree _ =>
-    let c := Case.of tree
+    let c := Case.of tree (Fixture.typeDeclsOf tree)
     let (outcome, w) := watchRun c
     (c.premises ()).1.map (s!"the {what} probe: a premise does not hold: " ++ ·) ++
       w.cover.failures.toList.map (s!"the {what} probe: " ++ ·) ++
@@ -1422,6 +1424,81 @@ def matchCornerProbeProblems : List String :=
   (if writes (matchLastInLoopProbe "0_u64") 1 [binderName "k" [1]] then []
     else ["the match corner probe: the header of a loop ending in a match of empty arms does not list exactly the write of k"])
 
+
+/-- A program over a struct, a struct that holds it and an enum, two of them
+values of functions, whose `main` runs `body` and returns. -/
+def declaredProbeMain (body : List String) : String :=
+  "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
+  "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
+  "struct Outer {\n  mark: u64;\n  pair: Pair;\n  choice: Choice;\n}\n\n" ++
+  "nocopy enum Ticket {\n  Blank();\n  Issued(number: u64);\n}\n\n" ++
+  "fn make_pair(first: u64) -> made: Pair pure {\n  return Pair(left: first, right: 3_u64);\n}\n\n" ++
+  "fn choose(count: u64) -> made: Choice pure {\n  if count == 0_u64 {\n    return Missing();\n  }\n" ++
+    "  return Taken(amount: count, spare: 2_u64);\n}\n\n" ++
+  "fn wrap(count: u64) -> made: Outer pure {\n  let inner = make_pair(first: count);\n" ++
+    "  let held = choose(count: count);\n  return Outer(mark: 9_u64, pair: inner, choice: held);\n}\n\n" ++
+  "fn issue(count: u64) -> made: Ticket pure {\n  if count == 0_u64 {\n    return Blank();\n  }\n" ++
+    "  return Issued(number: count);\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n" ++
+    "".intercalate (body.map (· ++ "\n")) ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- Fields read and set, also below another field, a struct field set whole,
+and a branch on a field. -/
+def fieldProbe : String :=
+  declaredProbeMain ["  let p = make_pair(first: 1_u64);", "  let o = wrap(count: 1_u64);", "  set p.left = 5_u64;",
+    "  let x = p.left;", "  set o.pair.right = x;", "  let y = o.pair.right;", "  set p.right = y;",
+    "  set o.pair = p;", "  let z = o.pair.left;", "  if z == 5_u64 {", "    set p.left = 6_u64;", "  }"]
+
+/-- A loop that sets a field and is left once the field is set. -/
+def fieldLoopProbe : String :=
+  declaredProbeMain ["  let p = make_pair(first: 1_u64);", "  loop {", "    if p.left == 4_u64 {", "      break;",
+    "    }", "    set p.left = 4_u64;", "  }"]
+
+/-- A loop whose field assignment is followed by a `return`. -/
+def fieldReturnProbe : String :=
+  declaredProbeMain ["  let p = make_pair(first: 1_u64);", "  loop {", "    set p.left = 4_u64;",
+    "    return std::process::exit_status(code: 0_u8);", "  }"]
+
+/-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
+value, whose arm binds both payload fields, then one that binds one of them in
+an empty arm. -/
+def payloadProbe (scrutinee first : String) : String :=
+  declaredProbeMain [s!"  let m = choose(count: {first});", s!"  let o = wrap(count: {first});", "  let k = 0_u64;",
+    s!"  match {scrutinee} {{", "    Missing() => {", "      set k = 1_u64;", "    }",
+    "    Taken(amount: a, spare: b) => {", "      set k = a;", "      set k = b;", "    }", "  }",
+    s!"  match {scrutinee} {{", "    Missing() => {", "    }", "    Taken(amount: a, ..) => {", "    }", "  }"]
+
+/-- A `match` in a loop: its arm reads and sets the payload of the enum it
+matches, by its place, and an empty arm binds a payload each iteration. -/
+def payloadLoopProbe (first : String) : String :=
+  declaredProbeMain [s!"  let m = choose(count: {first});", "  for (j in 0_u64..3_u64) {", "    match m {",
+    "      Missing() => {", "      }", "      Taken(amount: a, spare: b) => {", "        set m.Taken.amount = b;",
+    "        let c = m.Taken.amount;", "        set m.Taken.spare = a;", "      }", "    }", "    match m {",
+    "      Missing() => {", "      }", "      Taken(amount: a, ..) => {", "      }", "    }", "  }"]
+
+/-- A `match` that consumes its scrutinee and binds its payload. -/
+def payloadMoveProbe (first : String) : String :=
+  declaredProbeMain [s!"  let t = issue(count: {first});", "  let k = 0_u64;", "  match move t {", "    Blank() => {",
+    "    }", "    Issued(number: n) => {", "      set k = n;", "    }", "  }"]
+
+/-- The monitor follows field and payload steps and the payloads an arm
+binds: each program is run once for each arm it has, and a loop's header lists
+a field assignment with its path only where the header is reached after it. -/
+def declaredTypeProbeProblems : List String :=
+  let p := binderName "p" [0]
+  monitoredRunProblems "field" fieldProbe ++
+  monitoredRunProblems "field in a loop" fieldLoopProbe ++
+  monitoredRunProblems "field before a return" fieldReturnProbe ++
+  (["0_u64", "6_u64"].flatMap fun first =>
+    (["m", "o.choice", s!"choose(count: {first})"].flatMap fun scrutinee =>
+      monitoredRunProblems s!"payload of {scrutinee} from {first}" (payloadProbe scrutinee first)) ++
+    monitoredRunProblems s!"payload in a loop from {first}" (payloadLoopProbe first) ++
+    monitoredRunProblems s!"moved payload from {first}" (payloadMoveProbe first)) ++
+  (if mainHeaderWrites fieldLoopProbe [[1]] == some [[(p, [.field "left"])]] then []
+    else ["the field probe: a loop header does not list exactly the field its body sets"]) ++
+  (if mainHeaderWrites fieldReturnProbe [[1]] == some [[]] then []
+    else ["the field probe: a loop header lists a field set only before a return"])
 
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
@@ -1635,7 +1712,7 @@ def main : IO UInt32 := do
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
-    matchCornerProbeProblems.toArray
+    matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
