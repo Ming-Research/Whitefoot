@@ -17,13 +17,17 @@
 # request. TEST-ARM-cCPUS:COUNTER gives, as `us_per_request`, what the same
 # round's run counted a request (`rps` is then 1): cycles, instructions, dtlb,
 # cachemiss, and thp, the MiB of the server's memory in huge pages.
+# Tests: hset and hget are redis-benchmark's against the server. mput and mget are
+# Firn-wf's research/experiments/hash-map-release, one thread that puts on or looks
+# up a present field, less the time of building its map; `rps` is then operations a
+# second. They have no arm M.
 # Arguments: tests= arms= cpus= counters=yes|no thp=default|never|always
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 new=371665b08e0e96d5f7f08e6be47e53325155235a
 old=f5957494232824328199874e126cc395f0cbdeae
 map=lib/std/collections/hash_map
-tests=hset,hget arms=B cpus=1,2 counters=yes thp=default
+tests=hset,hget,mput,mget arms=B cpus=1,2 counters=yes thp=default
 for word in ${MEASURE_ARGUMENTS:-}; do
   case "$word" in
     tests=*) tests=${word#tests=} ;;
@@ -62,11 +66,53 @@ build_arm() { # ARM
   mkdir -p "$images"
   "$tree/compiler/target/gate/whitefootc" --full-lto --graph "$src/firn/modules.wfg" --entry firn -o "$images/$1"
   echo "image side=$MEASURE_SIDE arm=$1 $(measure_image_digest "$images/$1")"
+  if [ "$1" != M ]; then
+    local small=$MEASURE_SCRATCH/small-$1 entry
+    rm -rf "$small"; mkdir -p "$small/repo"
+    (cd "$small/repo" && git init -q && git fetch -q --depth 1 https://github.com/Ming-Research/Firn-wf HEAD &&
+      git archive FETCH_HEAD research/experiments/hash-map-release | tar -x && git rev-parse FETCH_HEAD)
+    mv "$small/repo/research/experiments/hash-map-release"/{modules.wfg,repro} "$small/"
+    cp -r "$src/firn/bytes" "$small/bytes"
+    for entry in fill replace lookup; do
+      "$tree/compiler/target/gate/whitefootc" --full-lto --graph "$small/modules.wfg" --entry $entry -o "$images/$1-$entry"
+    done
+  fi
+}
+
+events=cycles:u,instructions:u,dTLB-load-misses:u,cache-misses:u
+
+# Writes what COUNTS holds of the four events a request, less what LESS holds.
+counters_of() { # COUNTS REQUESTS LESS
+  local pair
+  for pair in cycles:cycles instructions:instructions dtlb:dTLB-load-misses cachemiss:cache-misses; do
+    awk -F, -v n="$2" -v name="${pair%%:*}" -v e="${pair#*:}" -v less_file="$3" \
+      'index($3, e) && $1 ~ /^[0-9]/ {s += FILENAME == less_file ? -$1 : $1}
+       END {printf "%s,%.6f\n", name, s / n + 0.000001}' "$1" "$3"
+  done
+}
+
+time_small() { # TEST ARM KEPT
+  local entry cpu=2 n=20000000 t0 t1 t2 dir=$MEASURE_SCRATCH/small-counts
+  case "$1" in mput) entry=replace ;; mget) entry=lookup ;; esac
+  mkdir -p "$dir"; : > "$dir/fill"; : > "$dir/run"
+  local fill=(taskset -c $cpu) run=(taskset -c $cpu)
+  if [ "$counters" = yes ] && command -v perf > /dev/null; then
+    fill+=(perf stat -x, -o "$dir/fill" -e $events); run+=(perf stat -x, -o "$dir/run" -e $events)
+  fi
+  t0=$(date +%s%N); "${fill[@]}" "$images/$2-fill"
+  t1=$(date +%s%N); "${run[@]}" "$images/$2-$entry"
+  t2=$(date +%s%N)
+  {
+    awk -v n=$n -v ns=$((t2 - t1 - t1 + t0)) 'BEGIN {printf "rps,%.3f\nus_per_request,%.6f\n", n / ns * 1e9, ns / 1e3 / n}'
+    counters_of "$dir/run" $n "$dir/fill"
+    echo thp,0.001
+  } > "$3"
 }
 
 case "$MEASURE_PHASE" in
   pieces)
     for n in ${cpus//,/ }; do for arm in ${arms//,/ }; do for t in ${tests//,/ }; do
+      case "$t-$arm" in m*-M) continue ;; esac
       echo "$t-$arm-c$n"
       if [ "$counters" = yes ]; then for c in $counted; do echo "$t-$arm-c$n:$c"; done; fi
     done; done; done > "$MEASURE_ROWS"
@@ -87,11 +133,13 @@ case "$MEASURE_PHASE" in
     n=${c#c}
     [ "$MEASURE_SIDE" = candidate ] || arm=A
     kept=$MEASURE_SCRATCH/round-$MEASURE_ROUND-$piece
-    if [ -z "$counter" ] || [ ! -f "$kept" ]; then
+    if [[ $test == m* ]]; then
+      if [ -z "$counter" ] || [ ! -f "$kept" ]; then time_small "$test" "$arm" "$kept"; fi
+    elif [ -z "$counter" ] || [ ! -f "$kept" ]; then
       . "$MEASURE_CANDIDATE/research/experiments/io-completion-bench/placement.sh"
       place "$n" "${CLIENTS:-4}"
       port=$((20000 + $$ % 3000))
-      requests=${REQUESTS:-8000000}
+      requests=${REQUESTS:-5000000}
       run=("$images/$arm" --port "$port")
       case "$thp" in
         never) run=(python3 -c 'import ctypes,os,sys; assert ctypes.CDLL(None).prctl(41,1,0,0,0)==0; os.execv(sys.argv[1],sys.argv[1:])' "${run[@]}") ;;
@@ -107,10 +155,12 @@ case "$MEASURE_PHASE" in
         sleep 0.05
       done
       client() { # REQUESTS TEST
-        local pids= cpu pid
+        local pids= cpu pid what=(-t hset)
+        # redis-benchmark has no test hget; the fields are those its hset writes.
+        [ "$2" = hset ] || what=(hget myhash element:__rand_int__)
         for cpu in ${CLIENT_CPUS//,/ }; do
-          taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $(($1 / CLIENT_THREADS)) -r 100000 -d 3 -P 16 \
-            -t "$2" --csv > /dev/null 2>&1 &
+          taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $(($1 / CLIENT_THREADS)) -r 100000 -d 3 -P 16 --csv \
+            "${what[@]}" > /dev/null 2>&1 &
           pids="$pids $!"
         done
         for pid in $pids; do wait "$pid"; done
@@ -125,7 +175,7 @@ case "$MEASURE_PHASE" in
       : > "$counts"
       perf=
       if [ "$counters" = yes ] && command -v perf > /dev/null; then
-        perf stat -x, -o "$counts" -e cycles:u,instructions:u,dTLB-load-misses:u,cache-misses:u -p "$server" > /dev/null 2>&1 &
+        perf stat -x, -o "$counts" -e $events -p "$server" > /dev/null 2>&1 &
         perf=$!
         sleep 0.2
       fi
@@ -135,14 +185,12 @@ case "$MEASURE_PHASE" in
       ended=$(date +%s%N) after=$(ticks)
       if [ -n "$perf" ]; then kill -INT "$perf" 2> /dev/null || true; wait "$perf" || true; fi
       cat "$counts"
+      [ $((after - before)) -gt 20 ] || { echo "the server did no work in $test" >&2; exit 1; }
       done_requests=$((requests / CLIENT_THREADS * CLIENT_THREADS))
       {
         awk -v n="$done_requests" -v ns=$((ended - began)) -v t=$((after - before)) -v hz="$(getconf CLK_TCK)" \
           'BEGIN {printf "rps,%.3f\nus_per_request,%.6f\n", n / (ns / 1e9), t / hz * 1e6 / n}'
-        for pair in cycles:cycles instructions:instructions dtlb:dTLB-load-misses cachemiss:cache-misses; do
-          awk -F, -v n="$done_requests" -v name="${pair%%:*}" -v e="${pair#*:}" \
-            'index($3, e) && $1 ~ /^[0-9]/ {s += $1} END {printf "%s,%.6f\n", name, s / n + 0.000001}' "$counts"
-        done
+        counters_of "$counts" "$done_requests" /dev/null
         echo "thp,$huge"
       } > "$kept"
     fi
