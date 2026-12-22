@@ -131,6 +131,21 @@ theorem two_le_length {α : Type} {a b : α} : ∀ {l : List α}, a ∈ l → b 
   | [c], ha, hb, hne => absurd ((List.mem_singleton.1 ha).trans (List.mem_singleton.1 hb).symm) hne
   | _ :: _ :: _, _, _, _ => by simp
 
+theorem lookup_of_unique {β : Type} {k : String} {b : β} :
+    ∀ (l : List (String × β)), (k, b) ∈ l → (∀ e ∈ l, e.1 = k → e.2 = b) → l.lookup k = some b
+  | [], h, _ => by simp at h
+  | (k', b') :: l, h, hu => by
+    rw [List.lookup_cons]
+    cases hk : k == k' with
+    | true =>
+      have hb : b' = b := hu (k', b') List.mem_cons_self (beq_iff_eq.1 hk).symm
+      rw [hb]
+    | false =>
+      rcases List.mem_cons.1 h with h | h
+      · rw [(Prod.mk.inj h).1] at hk
+        simp at hk
+      · exact lookup_of_unique l h (fun e he => hu e (List.mem_cons_of_mem _ he))
+
 /-! ## Coverage as facts are added -/
 
 /-- A rewritten clause comes from a scoped one. -/
@@ -198,8 +213,8 @@ theorem holds_point_of_entry {sig : EntrySig σ} {a : ArrivalAt σ} {st : State 
     (fun y _ => hfr y)
   exact (holds_roots _ _ s hag).1 h
 
-/-- Each clause the entry state adds is formed as a requirement and holds in
-the entry frame. -/
+/-- Each clause the entry state adds is formed, a requirement as one and a type
+invariant where its type declares it, and holds in the entry frame. -/
 theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArrival σ sig a) :
     ∀ s ∈ entryClauses σ sig, (∃ ctx, MapSource σ.toRelSetting ctx .requirement s) ∧
       Holds σ.toRelSetting (entryFrame σ sig a) s := by
@@ -212,28 +227,50 @@ theorem entryClauses_hold {sig : EntrySig σ} {a : ArrivalAt σ} (ha : EntryArri
   · exact ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) },
       Or.inl (Option.isNone_iff_eq_none.1 (hA s hs))⟩, hreq s hs⟩
   · unfold entryInvariants at hs
-    dsimp only at hs
-    obtain ⟨⟨x, c, k⟩, hm, he⟩ := List.mem_filterMap.1 hs
+    obtain ⟨⟨x, c, k⟩, hm, rfl⟩ := List.mem_map.1 hs
     obtain ⟨hm, hk⟩ := List.mem_filter.1 hm
     have hk' : k = .requirement := beq_iff_eq.1 hk
     subst hk'
-    simp only [Option.ite_none_right_eq_some] at he
-    obtain ⟨hform, he⟩ := he
-    obtain rfl := Option.some.inj he
-    refine ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) },
-      Or.inl (Option.isNone_iff_eq_none.1 hform)⟩, ?_⟩
     have hc := hB (x, c, .requirement) hm
     simp only [bne_self_eq_false, Bool.false_or, List.any_eq_true] at hc
     obtain ⟨⟨y, ty, r⟩, hy, hyx⟩ := hc
     simp only [Bool.and_eq_true, beq_iff_eq] at hyx
-    obtain ⟨hyx, -⟩ := hyx
+    obtain ⟨hyx, hform⟩ := hyx
     rw [hyx] at hy
     have hnd : (sig.params.map (·.1)).Nodup := by
       have h' := hD
       try simp only [decide_eq_true_eq] at h'
       exact (List.nodup_append.1 h').1
+    have hpw : sig.params.Pairwise (fun p q => p.1 ≠ q.1) := List.pairwise_map.1 hnd
+    have hlk : (sig.params.map fun (x, ty, _) => (x, ty)).lookup x = some ty := by
+      refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), hy, rfl⟩) ?_
+      intro e he hex
+      obtain ⟨⟨z, tz, rz⟩, hz, rfl⟩ := List.mem_map.1 he
+      exact congrArg (fun q : String × σ.Ty × Bool => q.2.1)
+        (eq_of_name (·.1) sig.params hpw (z, tz, rz) hz (x, ty, r) hy hex)
+    dsimp only
     rw [any_ref_eq sig.params x ty r hnd hy]
-    · exact hinv x c hm ty r hy
+    · refine ⟨⟨{ sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }, Or.inr (Or.inr ?_)⟩,
+        hinv x c hm ty r hy⟩
+      cases r with
+      | false =>
+        have hform' : carriedFormed σ
+            { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) } ty c = true := hform
+        exact ⟨(σ.carriedClause c).1, ty, (σ.carriedClause c).2, .name x,
+          Option.isNone_iff_eq_none.1 hform', Or.inl ⟨x, rfl, Or.inl hlk⟩, rfl⟩
+      | true =>
+        have hform' : (σ.referent ty).any (fun bt => carriedFormed σ
+            { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) } bt c) = true := hform
+        cases ht : σ.referent ty with
+        | none =>
+          rw [ht] at hform'
+          cases hform'
+        | some bt =>
+          rw [ht] at hform'
+          have hform'' : carriedFormed σ
+              { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) } bt c = true := hform'
+          exact ⟨(σ.carriedClause c).1, bt, (σ.carriedClause c).2, .deref (.name x),
+            Option.isNone_iff_eq_none.1 hform'', Or.inr ⟨x, ty, rfl, hlk, ht⟩, rfl⟩
     · intro _ _ _
       rfl
 
@@ -670,21 +707,6 @@ theorem entryRoots_shape {sig : EntrySig σ} (hf : sig.formed = true) :
   simpa using this
 
 /-! ## What the entry's roots give -/
-
-theorem lookup_of_unique {β : Type} {k : String} {b : β} :
-    ∀ (l : List (String × β)), (k, b) ∈ l → (∀ e ∈ l, e.1 = k → e.2 = b) → l.lookup k = some b
-  | [], h, _ => by simp at h
-  | (k', b') :: l, h, hu => by
-    rw [List.lookup_cons]
-    cases hk : k == k' with
-    | true =>
-      have hb : b' = b := hu (k', b') List.mem_cons_self (beq_iff_eq.1 hk).symm
-      rw [hb]
-    | false =>
-      rcases List.mem_cons.1 h with h | h
-      · rw [(Prod.mk.inj h).1] at hk
-        simp at hk
-      · exact lookup_of_unique l h (fun e he => hu e (List.mem_cons_of_mem _ he))
 
 theorem find_name_of_unique {α : Type} (name : α → String) {y : String} {a : α} :
     ∀ (l : List α), a ∈ l → (∀ b ∈ l, name b = y → b = a) → name a = y →
@@ -1165,8 +1187,8 @@ theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.
     simp only at hb
     subst hb
     obtain ⟨rty, hrty⟩ := hrefOf x ty hq'
-    simp only
-    refine ⟨⟨?_, ?_⟩, ?_⟩
+    simp only [Bool.and_eq_true]
+    refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩
     · rw [sh.names]
       simp only [Bool.not_eq_true', List.any_eq_false]
       intro e he heq
@@ -1175,6 +1197,17 @@ theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.
     · exact (entryRoots_root_mem hf (entryRoots_root_mem_ref hf hq')).2
     · show (entryRoots σ sig).isVal ("&" ++ x) = true
       simp [State.isVal, hamp x ty hq' rty hrty]
+    · have h1 : (entryRoots σ sig).tyOf ("&" ++ x) = some ty := by
+        simp [State.tyOf, hamp x ty hq' rty hrty]
+      have h2 : (entryRoots σ sig).tyOf (entryVerName (referentName x)) = some rty :=
+        tyOf_of_mem hnr (n := ⟨entryVerName (referentName x), .ver .base, rty⟩)
+          (entryRoots_node_of hf hq' (by simp [paramNodes, hrty]))
+      show (((entryRoots σ sig).tyOf ("&" ++ x)).bind σ.referent).any (fun ty' =>
+        ((entryRoots σ sig).tyOf (entryVerName (referentName x))).any (σ.sameTy ty')) = true
+      rw [h1, h2]
+      show (σ.referent ty).any (fun ty' => σ.sameTy ty' rty) = true
+      rw [hrty]
+      exact hl.same_ty_refl rty
 
 /-! ## The valuation of an entry arrival -/
 
@@ -1552,13 +1585,15 @@ theorem entry_formal_agreement (hl : StateLaws σ) {sig : EntrySig σ} {a : Arri
     rw [hw]
     simp [contentValue, entry_ref_content hl hf hp hrty hpl hh hw]
   obtain ⟨hrows, hclauses⟩ := compared_typed ha.2.2.1 hk (entryFrame_lookup hf hp hpl hh) hrty
-  have htyped : ((observed (entryRoots σ sig) (formalReads σ sig x)
+  have htyped : ((observedEach (entryRoots σ sig) (formalReads σ sig x)
       (evalAll σ (entryValuation σ sig a) (entryRoots σ sig)) a.entry rty (captureContents a.entry h)).all
-      (·.typed)) = true := by
-    unfold observed
+      (·.all (·.typed))) = true := by
+    unfold observedEach
     rw [entry_frozenIndex hl ha x, ← hmode, List.all_eq_true]
-    intro part hpart
-    obtain ⟨path, hpath, hin⟩ := List.mem_flatMap.1 hpart
+    intro parts hparts
+    obtain ⟨path, hpath, rfl⟩ := List.mem_map.1 hparts
+    rw [List.all_eq_true]
+    intro part hin
     unfold FormalReads.regions at hpath
     rcases List.mem_append.1 hpath with hpath | hpath
     · rcases List.mem_append.1 hpath with hpath | hpath
@@ -1950,9 +1985,9 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
         have hcov := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 hel q' hq')).1
         have hi : es.idxOf q' < es.length := List.idxOf_lt_length_iff.2 hq'
         rw [hcov, Bool.true_and]
-        simp [State.rangeSource, RangeSource.relative, hproj, hi, guard]
-      simp only [hplace, hrv, hiv, htyq, hproj, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
-        ↓reduceIte, Option.map_some, Option.getD_some]
+        simp [State.rangeSource, RangeSource.relative, hproj, hi, hq', guard]
+      simp only [hplace, hrv, hiv, htyq, hproj, hcont, hall, hmd, he, Bool.not_true, Bool.false_eq_true,
+        ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.true_or, Bool.and_true]
       simp [hnd]
 
 /-- The reads of the entry's clauses have their sources in the entry's roots
