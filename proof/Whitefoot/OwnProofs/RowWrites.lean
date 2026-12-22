@@ -27,6 +27,15 @@ theorem filter_none {xs : List (SAccess Ty)} (h : NoWrites xs) :
   intro a ha
   simpa using h a ha
 
+theorem held_cons {tc : TypeCells Ty} {before : Nat → Option Store} {accs : List Access} (n : Nat)
+    (x : SAccess Ty) (xs : List (SAccess Ty)) (ws : List (Written Ty)) :
+    writesHeld tc before accs n (x :: xs) ws =
+      if x.kind == .write then
+        match ws with
+        | [] => false
+        | w :: ws => w.leaves tc (leftAt before accs n) && writesHeld tc before accs (n + 1) xs ws
+      else writesHeld tc before accs (n + 1) xs ws := rfl
+
 /-- Accesses that do not write take no entry. -/
 theorem held_skip {tc : TypeCells Ty} {before : Nat → Option Store} {accs : List Access} :
     ∀ {xs : List (SAccess Ty)}, NoWrites xs → ∀ (n : Nat) (ys : List (SAccess Ty)) (ws : List (Written Ty)),
@@ -34,7 +43,7 @@ theorem held_skip {tc : TypeCells Ty} {before : Nat → Option Store} {accs : Li
   | [], _, _, _, _ => rfl
   | x :: xs, h, n, ys, ws => by
     have hx : (x.kind == .write) = false := by simpa using h x List.mem_cons_self
-    rw [List.cons_append, writesHeld, hx]
+    rw [List.cons_append, held_cons, hx]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [held_skip (fun a ha => h a (List.mem_cons_of_mem _ ha)) (n + 1) ys ws, List.length_cons]
     congr 1
@@ -51,7 +60,7 @@ theorem held_append {tc : TypeCells Ty} {before : Nat → Option Store} {accs : 
     simp [writesHeld]
   | x :: xs, n, ys, vs, ws, h => by
     have e : n + (x :: xs).length = n + 1 + xs.length := by simp only [List.length_cons]; omega
-    rw [List.cons_append, writesHeld, writesHeld, e]
+    rw [List.cons_append, held_cons, held_cons, e]
     cases hx : x.kind == .write with
     | false =>
       simp only [List.filter_cons, hx, Bool.false_eq_true, ↓reduceIte] at h ⊢
@@ -66,11 +75,12 @@ theorem held_append {tc : TypeCells Ty} {before : Nat → Option Store} {accs : 
 
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 private theorem args_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) :
     ∀ (args : List (Arg Ty)) (n : Nat), (argWrites c st before accs n args).length = args.length
   | [], _ => rfl
-  | .own _ :: as, n => congrArg Nat.succ (args_length c st before accs as _)
-  | .ref _ :: as, n => congrArg Nat.succ (args_length c st before accs as _)
+  | .own _ :: as, _ => congrArg Nat.succ (args_length c st before accs as _)
+  | .ref _ :: as, _ => congrArg Nat.succ (args_length c st before accs as _)
 
 private theorem transfer_length (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     ∀ (is : List Nat) (n : Nat), (transferWrites c before accs n is).length =
@@ -93,7 +103,8 @@ private theorem transfer_length (c : Ctx Ty) (before : Nat → Option Store) (ac
         simp [List.filter_cons, Nat.add_comm]
       | ref =>
         simp only [List.length_cons, transfer_length c before accs is]
-        simp [List.filter_cons, Nat.add_comm]
+        simp [List.filter_cons]
+        omega
 
 /-- `evWrites` has one entry for each access of the event that writes. -/
 theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access)
@@ -142,9 +153,18 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | call f as ws d tail =>
     cases tail with
     | true =>
-      simp only [evWrites, evAccesses, ↓reduceIte, List.filter_append, args, List.nil_append,
-        args_length, binds _ (tempName "arg") (List.range as.length), List.length_range]
-    | false => simp [evWrites, evAccesses, args]
+      show (argWrites c st before accs n as).length = (((as.flatMap fun
+        | .own l => leafAccesses c st l
+        | .ref p => resolveAccesses c st p) ++ (List.range as.length).map fun i =>
+          (⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty)).filter
+            fun a => a.kind == .write).length
+      rw [List.filter_append, args, List.nil_append, args_length, binds _ (tempName "arg"), List.length_range]
+    | false =>
+      show 0 = (((as.flatMap fun
+        | .own l => leafAccesses c st l
+        | .ref p => resolveAccesses c st p) ++ []).filter fun a => a.kind == .write).length
+      rw [List.append_nil, args]
+      rfl
   | transfer f m => exact transfer_length c before accs (List.range m) n
   | formRef r p => simp [evWrites, evAccesses, resolve]
   | formRange r b lo hi =>
@@ -155,7 +175,12 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
       binds _ Prod.fst bs]
   | atomicBegin x h g => simp [evWrites, evAccesses, resolve, List.filter_cons]
   | update p f as ws =>
-    simp only [evWrites, evAccesses, List.filter_append, resolve, args]
+    show 0 = ((resolveAccesses c st p ++
+      [(⟨if targetConsumed c p then .consume else .read, Kernel.resolve st p, targetConsumed c p, some p⟩ :
+        SAccess Ty)] ++ as.flatMap fun
+          | .own l => leafAccesses c st l
+          | .ref p => resolveAccesses c st p).filter fun a => a.kind == .write).length
+    rw [List.filter_append, List.filter_append, resolve, args]
     cases targetConsumed c p <;> rfl
   | read p => simp [evWrites, evAccesses, resolve]
   | test p v => simp [evWrites, evAccesses, resolve]
@@ -170,6 +195,20 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | handle x h => simp [evWrites, evAccesses, resolve]
   | atomicEnd x => rfl
 
+/-- What the check says of a node's first event, and of the rest. -/
+theorem matches_cons {P : Type} {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
+    {ctl : Control P} {k n : Nat} {st : AState Ty} {e : Ev Ty} {es : List (Ev Ty)}
+    (h : writesMatchSourcesFrom c before accs ctl k n st (e :: es) = true) :
+    variantHeld c st before accs n e = true ∧
+      writesHeld c.tc before accs n (evAccesses c st k e) (evWrites c st before accs k n e) = true ∧
+      writesMatchSourcesFrom c before accs ctl (k + 1) (n + (evAccesses c st k e).length) (evStep c st e).1 es =
+        true := by
+  rw [writesMatchSourcesFrom.eq_def] at h
+  dsimp only at h
+  obtain ⟨h1, rest⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h2, writes⟩ := Bool.and_eq_true_iff.mp h1
+  exact ⟨(Bool.and_eq_true_iff.mp h2).2, writes, rest⟩
+
 /-- The check of an event's writes, from that of the node's events. -/
 theorem matches_at {P : Type} (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store)
     (accs : List Access) (ctl : Control P) (e : Ev Ty) (post : List (Ev Ty)) :
@@ -179,14 +218,9 @@ theorem matches_at {P : Type} (c : Ctx Ty) (val : Valuation) (act : ActId) (befo
       variantHeld c a.input before accs a.accesses e = true ∧
         writesHeld c.tc before accs a.accesses (evAccesses c a.input a.index e)
           (evWrites c a.input before accs a.index a.accesses e) = true
-  | [], s, h => by
-    rw [List.nil_append, writesMatchSourcesFrom] at h
-    simp only [Bool.and_eq_true] at h
-    exact ⟨h.1.1.2, h.1.2⟩
-  | f :: pre, s, h => by
-    rw [List.cons_append, writesMatchSourcesFrom] at h
-    exact matches_at c val act before accs ctl e post pre (captureEvent c val act before s f)
-      (Bool.and_eq_true_iff.mp h).2
+  | [], _, h => ⟨(matches_cons h).1, (matches_cons h).2.1⟩
+  | f :: pre, s, h =>
+    matches_at c val act before accs ctl e post pre (captureEvent c val act before s f) (matches_cons h).2.2
 
 end RowWrites
 

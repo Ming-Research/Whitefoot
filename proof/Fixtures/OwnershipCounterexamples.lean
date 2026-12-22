@@ -905,7 +905,9 @@ at the transfer's node, before that step, holds a temporary its parameter's
 type does not take, which the frame invariant does not admit (`fitsIn`), so a
 step that leaves it must not realize its node: an owned argument temporary is
 now of its parameter's type's shape where the tail call writes it
-(`fitsAfter`), and the tail call's step is the first not to realize its node. -/
+(`fitsAfter`), and holds the argument's value there (`evWrites`), which is
+checked first, and the tail call's step is the first not to realize its
+node. -/
 
 /-- `selfTransfer` with the tail call's row writing `5` to `$arg1`. -/
 def misfitTailArg : Lowered :=
@@ -917,8 +919,9 @@ def misfitTailArg : Lowered :=
 
 #guard premisesHold misfitTailArg
 #eval expectEq "misfitTailArg's first unrealized step" (firstUnrealized misfitTailArg)
-  (some "function 1 node 4: what it leaves")
-#guard fitAloneRefuses misfitTailArg (1, 4) "fitsAfter"
+  (some "function 1 node 4: what it writes")
+#guard writesAndFits misfitTailArg (1, 4) ==
+  some (false, [("fitsAfter", false), ("pendingFit", true), ("retFits", true), ("openStateFit", true)])
 #eval expectEq "misfitTailArg's first frames that do not agree" (((checkRun misfitTailArg).of "FrameAgrees").take 2)
   ["function 1 node 5", "function 1 node 0"]
 
