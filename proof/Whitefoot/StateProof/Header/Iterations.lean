@@ -906,13 +906,6 @@ theorem sharesRoots_of {entering : State σ} {h : HeaderInfo} {nexts : List (Sta
 
 /-! ## The theorem -/
 
-theorem has_of_tyOf {st : State σ} {x : String} {ty : σ.Ty} (h : st.tyOf x = some ty) : st.has x = true := by
-  unfold State.tyOf at h
-  unfold State.has
-  cases hn : st.node? x with
-  | none => rw [hn] at h; cases h
-  | some _ => rfl
-
 theorem contentValue_map {memo : List (String × Option Held)} {x : String} {o : Option Owned}
     (h : contentIn memo x = o.map Held.owned) : contentValue memo x = o := by
   unfold contentValue
@@ -1097,13 +1090,13 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
     have hiE : frozenIndex entering a0.entry (evalAll σ v0 entering) d =
         frozenIndex entering a0.entry (a0.inputs d) d :=
       frozenIndex_typed _ fun x hx => ⟨rfl, fun _ ht =>
-        (hentE x (List.mem_cons_of_mem _ hx) (has_of_tyOf ht)).trans (inputs_content a0 d hx).symm⟩
+        (hentE x (List.mem_cons_of_mem _ hx) (Extend.has_of_tyOf ht)).trans (inputs_content a0 d hx).symm⟩
     have hiS : frozenIndex (headerSummaries entering h) a0.entry (evalAll σ w (headerSummaries entering h)) d =
         frozenIndex entering a0.entry (a0.inputs d) d :=
       (frozenIndex_typed _ fun x _ => ⟨tyOf_cases hw hwS hsub (hent x), fun _ _ => hcont _ (hent x)⟩).trans hiE
     have hiI : frozenIndex input a0.entry (evalAll σ v input) d = frozenIndex entering a0.entry (a0.inputs d) d :=
       frozenIndex_typed _ fun x hx => ⟨hshare.params _ hmem x (List.mem_cons_of_mem _ hx), fun _ ht =>
-        (hentI x (List.mem_cons_of_mem _ hx) (has_of_tyOf ht)).trans (inputs_content a0 d hx).symm⟩
+        (hentI x (List.mem_cons_of_mem _ hx) (Extend.has_of_tyOf ht)).trans (inputs_content a0 d hx).symm⟩
     have hagree0 : seen entering a0 d tyI (captureContents a0.store c') =
         seen entering a0 d tyI (contentValue (evalAll σ v0 entering) ev) := by
       have h1 := FE.agree
@@ -1116,7 +1109,7 @@ theorem headerIterationsKept_of (hextends : HeaderExtends) (hobserved : HeaderOv
         exact FE.isVer
       · rw [he]
         exact Extend.isVer_iff.2 ⟨_, _, node?_of_mem (wf_parts hwS).1 hn, rfl⟩
-    have hentHas : entering.has (entryVerName r.1) = true := has_of_tyOf FE.entryTy
+    have hentHas : entering.has (entryVerName r.1) = true := Extend.has_of_tyOf FE.entryTy
     have hcapHas : entering.has d.capture = true := has_of_content FE.capture
     have hcurrent : seen entering a0 d tyI (captureContents a.store c') =
           seen entering a0 d tyI (contentValue (evalAll σ w (headerSummaries entering h)) r.2) ∧
