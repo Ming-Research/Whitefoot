@@ -155,6 +155,16 @@ fn an_enum_s_equality_reads_the_payloads_of_one_variant() {
     );
 }
 
+/// [REL-3, OP-16] a value of a type parameter is taken as an integer, so its
+/// equality is one part, as a value of its own and as a struct's field.
+#[test]
+fn a_type_parameter_s_equality_is_one_part() {
+    truths(
+        "struct Pair<T> {\n  value: T;\n  code: u8;\n}\n\nfn probe<T: Eq>(a: Pair<T>, b: Pair<T>) -> result: unit pure {\n  let value = a.value == b.value;\n  let code = a.code == b.code;\n  let same = a == b;\n  if same {\n    mark(flag: value);\n  } else {\n    mark(flag: value);\n  }\n  if value {\n    if code {\n      mark(flag: same);\n    }\n  } else {\n    mark(flag: same);\n  }\n  return unit;\n}\n",
+        &[Some(true), None, Some(true), Some(false)],
+    );
+}
+
 #[test]
 fn an_array_s_equality_is_its_elements() {
     truths(

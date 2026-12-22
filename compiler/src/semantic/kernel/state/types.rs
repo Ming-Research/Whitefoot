@@ -68,7 +68,8 @@ impl Types<'_> {
             (0..).zip(fields).map(|(ordinal, field)| (ordinal, field.ty)).collect::<Vec<(u32, _)>>()
         };
         match ty {
-            CheckedType::Integer(_) | CheckedType::GenericInt(_) => Parts::Integer,
+            // [REL-3] a value of a type parameter is taken as an integer.
+            CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_) => Parts::Integer,
             CheckedType::Unit => Parts::Struct(Vec::new()),
             CheckedType::Bool => Parts::Enum([true, false].map(|truth| (truth_tag(truth), Vec::new())).to_vec()),
             CheckedType::Array { element, length } => match (self.element_type(element), length) {

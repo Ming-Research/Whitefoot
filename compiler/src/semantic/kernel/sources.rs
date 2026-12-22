@@ -162,7 +162,7 @@ pub(crate) enum Unsupported {
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
-    /// A computed value equality with more parts than one relation holds.
+    /// A computed value equality whose parts are not listed.
     EqualityParts,
     /// A range goal or fact the derivation cannot express.
     RangeClause,

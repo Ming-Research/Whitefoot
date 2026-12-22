@@ -11,7 +11,7 @@ use super::super::super::derive::{self, Outcome, Shortcuts};
 use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
 use super::super::obligations::RecordKind;
-use super::super::{Claim, ExitAnswer, Slot};
+use super::super::{Claim, ExitAnswer, Slot, Unsupported};
 use super::{answer_of, atom, define_of, entry_of, forms_of, holds, kept, next, with_row_state, with_sources_of};
 use crate::ir::{IrIntegerOperation, IrOperation, IrType, IrValueId};
 use crate::semantic::kernel::relation::{Formed as FormedRelation, Relation, Written};
@@ -64,6 +64,27 @@ fn a_coefficient_beyond_i128_is_decided_exactly() {
         with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
             let answer = answer_of(kept, sources, RecordKind::CallRequirement);
             assert_eq!(answer.outcome, outcome, "x = {x}: {answer:?}");
+        });
+    }
+}
+
+/// [OP-16] a computed equality whose parts are not listed, here an array's
+/// of more parts than one relation holds or of a symbolic length, is a
+/// compiler limit: the sources name it, so the function's records decide
+/// nothing.
+#[test]
+fn an_equality_with_no_listed_parts_is_a_compiler_limit() {
+    for (parameters, length) in [("", "4097"), ("<const n: u64>", "n"), ("", "4")] {
+        let items = format!(
+            "fn probe{parameters}(a: Array<u8, {length}>, b: Array<u8, {length}>) -> result: Bool pure {{\n  let same = a == b;\n  return same;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |_, _, sources| {
+            assert_eq!(
+                sources.unformed.contains(&Unsupported::EqualityParts),
+                length != "4",
+                "{length}: {:?}",
+                sources.unformed
+            );
         });
     }
 }

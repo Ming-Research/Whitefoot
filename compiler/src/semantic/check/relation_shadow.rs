@@ -1244,9 +1244,6 @@ impl Env for Environment<'_, '_> {
 
     fn parts(&self, ty: CheckedType) -> Parts {
         match ty {
-            CheckedType::Integer(_) | CheckedType::GenericInt(_) => Parts::Integer,
-            // [REL-3] a value of a type parameter is taken as an integer.
-            CheckedType::Generic(_) => Parts::Integer,
             // [OP-16] the draft's table decides whether a type is an equality
             // type: `Box<T>` is none whatever `T` is, and neither is a type
             // whose declaration removes a capability. Where the table cannot
