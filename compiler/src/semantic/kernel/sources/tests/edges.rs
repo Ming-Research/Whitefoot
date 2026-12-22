@@ -139,7 +139,7 @@ fn probe(a: u64) -> result: unit pure {
 }
 "#,
         ),
-        // The control of op17-pos-checked-one-row-in-two-arms: the first arm's bound of 9 does not hold of the second's payload.
+        // The control of "checked one row in two arms": the first arm's bound of 9 does not hold of the second's payload.
         (
             "checked one row in two arms low",
             Some(RecordKind::CallRequirement),
@@ -318,7 +318,7 @@ fn probe(value: u64, narrow: Bool) -> result: Result<unit, NarrowError> pure con
 }
 "#,
         ),
-        // The control of op17-pos-checked-join-propagate: a bound the second input's payload may exceed is not proved.
+        // The control of "checked join propagate": a bound the second input's payload may exceed is not proved.
         (
             "checked join propagate low",
             Some(RecordKind::CallRequirement),
@@ -357,7 +357,7 @@ fn probe(value: u64, narrow: Bool) -> result: Result<unit, NarrowError> pure con
 }
 "#,
         ),
-        // The control of op17-pos-checked-second-result-exit: the payload may be 5.
+        // The control of "checked second result exit": the payload may be 5.
         (
             "checked second result exit low",
             Some(RecordKind::Postcondition),
@@ -382,7 +382,7 @@ fn probe(value: u64, narrow: Bool) -> result: Result<unit, NarrowError> pure con
 }
 "#,
         ),
-        // The control of op17-pos-checked-magnitude-exit: the magnitude of 0 is 0.
+        // The control of "checked magnitude exit": the magnitude of 0 is 0.
         (
             "checked magnitude exit low",
             Some(RecordKind::Postcondition),
@@ -404,7 +404,7 @@ fn probe(value: u64, narrow: Bool) -> result: Result<unit, NarrowError> pure con
 }
 "#,
         ),
-        // The control of op17-pos-checked-remainder-exit: no fact puts the remainder strictly below the dividend.
+        // The control of "checked remainder exit": no fact puts the remainder strictly below the dividend.
         (
             "checked remainder exit low",
             Some(RecordKind::Postcondition),
@@ -456,7 +456,7 @@ fn probe(a: u64, b: u8) -> result: unit pure {
 }
 "#,
         ),
-        // The control of op17-pos-shift-extreme-amounts: the top bit may be set.
+        // The control of "shift extreme amounts": the top bit may be set.
         (
             "shift top bit low",
             Some(RecordKind::CallRequirement),
@@ -493,7 +493,7 @@ fn probe(a: u64) -> result: unit pure {
 }
 "#,
         ),
-        // The control of op17-pos-shift-and-remainder-agree: the remainder by 7 is another value.
+        // The control of "shift and remainder agree": the remainder by 7 is another value.
         (
             "shift and remainder by seven",
             Some(RecordKind::CallRequirement),
@@ -641,7 +641,7 @@ fn a_conversion_is_judged_at_its_constant_and_at_every_admitted_pair() {
 }
 "#,
         ),
-        // The control of op17-pos-branch-constant-to-float: f32 does not hold 2^24 + 1.
+        // The control of "branch constant to float": f32 does not hold 2^24 + 1.
         (
             "branch constant to float odd",
             Some(RecordKind::ConversionDomain),
@@ -678,7 +678,7 @@ fn probe() -> result: u8 pure {
 }
 "#,
         ),
-        // The control of op17-pos-struct-constant-float-field: the other field holds 3.5.
+        // The control of "struct constant float field": the other field holds 3.5.
         (
             "struct constant other float field",
             Some(RecordKind::ConversionDomain),
@@ -721,7 +721,7 @@ fn probe(i: u64) -> result: unit pure contract {
 }
 "#,
         ),
-        // The control of op17-pos-constant-rows-field: the second element's field is 3.
+        // The control of "constant rows field": the second element's field is 3.
         (
             "constant rows field low",
             Some(RecordKind::CallRequirement),
