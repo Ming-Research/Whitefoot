@@ -1,0 +1,38 @@
+fn gap(first: u8, second: u8, moved: u8) -> d: u8 pure contract {
+  requires first >= 2_u8;
+} {
+  doc "Past the guard neither x > y nor y > 9 holds, so x <= y and y <= 9 do; each later if steps x and y together, so y - x needs the x <= y that the first join keeps.";
+  let x = first;
+  let y = second;
+  let above = x > y;
+  let far = y > 9_u8;
+  if bor(above, far) {
+    return 0_u8;
+  }
+  if moved >= 1_u8 {
+    set x = x + 1_u8;
+    set y = y + 1_u8;
+  }
+  if moved == 2_u8 {
+    set x = x + 1_u8;
+    set y = y + 1_u8;
+  }
+  let d = y - x;
+  return d;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let still = gap(first: 4_u8, second: 5_u8, moved: 0_u8);
+  let twice = gap(first: 4_u8, second: 5_u8, moved: 2_u8);
+  let refused = gap(first: 8_u8, second: 5_u8, moved: 0_u8);
+  if still != 1_u8 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  if twice != 1_u8 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if refused != 0_u8 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

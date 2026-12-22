@@ -689,28 +689,29 @@ end
 end Bounds
 
 open Bounds in
+open JoinStages (mem_joinRemaining) in
 /-- STATE-4: each bound a join records and each form it carries holds. -/
 theorem joinBoundsHold_of (hT : TransfersExtend) : JoinBoundsHold := by
   intro σ j fork inputs i st a v laws hjf hin hi htook hcov hff hfc hcar hstores hkept
   obtain ⟨hJ, hext⟩ := (hT σ (fun _ _ => false) laws).2.2.2.2.2.2 j fork inputs hjf hin
   have F := formed_of laws hjf
-  have hst := mem_remOf (σ := σ) hi hkept
+  have hst := mem_joinRemaining.2 ⟨hi, hkept⟩
   have hstin := List.mem_of_getElem? hi
-  have hkeep : ∀ i s, (i, s) ∈ remOf σ inputs → ∀ n ∈ s.nodes, n ∈ (join σ j fork inputs).nodes :=
-    fun i s hs => (hext i s (remOf_mem hs).1 (Or.inl (remOf_mem hs).2)).1
+  have hkeep : ∀ i s, (i, s) ∈ joinRemaining σ inputs → ∀ n ∈ s.nodes, n ∈ (join σ j fork inputs).nodes :=
+    fun i s hs => (hext i s (mem_joinRemaining.1 hs).1 (Or.inl (mem_joinRemaining.1 hs).2)).1
   have hvt : v.took j = some i := by rw [hcov.1]; exact htook
   obtain ⟨T, bs, barred, P⟩ := joinPlaces_of laws F hin hJ hkeep hst hvt
   have hforkin : ∀ s ∈ inputs, ∀ n ∈ fork.nodes, n ∈ s.nodes := by
     intro s hs n hn
     rw [F.forkNodes s hs] at hn
     exact List.mem_of_mem_drop hn
-  have hinp : ∀ {i : Nat} {s : State σ}, (i, s) ∈ remOf σ inputs → s ∈ inputs :=
-    fun h => List.mem_of_getElem? (remOf_mem h).1
+  have hinp : ∀ {i : Nat} {s : State σ}, (i, s) ∈ joinRemaining σ inputs → s ∈ inputs :=
+    fun h => List.mem_of_getElem? (mem_joinRemaining.1 h).1
   have hw := hin st hstin
   have A : Arrived st (join σ j fork inputs) v a.entry a.store a.history bs :=
     { wf := hw, wfJ := hJ, sub := hkeep i st hst, facts := hcov.2.2.2.2, carried := hcar, stores := hstores,
       apart := P.apart, joined := P.joined }
-  have hcand : ∀ f ∈ joinForms σ fork (remOf σ inputs) bs barred, Bounds.Candidate σ fork st
+  have hcand : ∀ f ∈ joinForms σ fork (joinRemaining σ inputs) bs barred, Bounds.Candidate σ fork st
       (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history) bs f :=
     fun f hf => A.candidate hff hfc (fun _ s hs => hin s (hinp hs)) (fun _ s hs => hforkin s (hinp hs))
       (hforkin st hstin) P.x0 hf
