@@ -1468,17 +1468,52 @@ def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (b : Body Ty)
     | .refParam x, .state s | .state s, .refParam x => b.isRefParam x && b.atomicBinders.contains s
     | _, _ => false
 
+/-- Whether a written path is structural: its place's declared type has
+parts. A write there asks REF-2's prefix questions of the references into the
+place, and a write to a primitive asks none (`writeEffect`). A path without a
+type counts as structural. -/
+def Body.structural (b : Body Ty) (tc : TypeCells Ty) (p : RPlace Ty) : Bool :=
+  !((b.placeTy tc p).map tc.primitive).getD false
+
+/-- A body with only the structural entries of its row. -/
+def Body.structuralRow (b : Body Ty) (tc : TypeCells Ty) : Body Ty :=
+  { b with row := b.row.filter fun e => b.structural tc e.path.place }
+
+/-- Whether each structural written path of a program lies under a structural
+`writes` entry of the row, wherever it resolves: the place of a write or a
+consumption a node makes, a callee's substituted `writes` entry and an atomic
+update's target. A primitive has no parts [TYPE-12], so an entry at one
+covers no structural path of the source: the check excludes no accepted
+program. It rules out a table that types a resolved location otherwise than
+the path it resolves. -/
+def structuralWritesCovered (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) :
+    Bool :=
+  programEvsAll tc pr prog fun _ b c st e =>
+    let under := fun (p : RPlace Ty) (ls : List (Loc Ty)) =>
+      !b.structural tc p || ls.all (underRow c.tc c.proves (b.structuralRow tc).row true)
+    (evAccesses c st 0 e).all (fun acc =>
+      acc.kind == .read || (acc.place.map fun p => under p acc.locs).getD true) &&
+    (match e.calledRow prog with
+     | some (sub, _) => sub.all fun (_, k, p) => k != .writes || under p (resolve st p)
+     | none => true) &&
+    (match e with
+     | .update p .. => under p (resolve st p)
+     | _ => true)
+
 /-- Whether every function's effect row covers what its body reaches through
 its reference parameters [EFF-1, EFF-2]: every access a node makes there, a
 write or a consumption under a `writes` entry; every entry of a callee's row,
 substituted at the call, the callee's `writes` under a `writes` entry; and an
-atomic update's target, which its commit writes, under a `writes` entry.
+atomic update's target, which its commit writes, under a `writes` entry; and
+whether a structural `writes` entry covers each of those writes at a
+structural path (`structuralWritesCovered`).
 Each path or cover anchor must be resolved in the state before its event
 [REF-1]. To derive this premise of `RealizesProgram`, #762 must relate those
 locations in chapter 7's view to the resolved accesses of the same program
-that part L6's `eff1Check` and `eff2Check` judge in chapter 9's view. -/
+that part L6's `eff1Check` and `eff2Check` judge in chapter 9's view, and
+derive the last part from the types the two views give one place. -/
 def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
-  programEvsAll tc pr prog fun _ b c st e =>
+  structuralWritesCovered tc pr prog && programEvsAll tc pr prog fun _ b c st e =>
     let under := fun (write : Bool) (l : Loc Ty) => underRow c.tc c.proves b.row write l
     -- A node's temporaries are bindings, which no row covers, so their index does not matter.
     (evAccesses c st 0 e).all (fun acc => acc.locs.all (under (acc.kind != .read))) &&
