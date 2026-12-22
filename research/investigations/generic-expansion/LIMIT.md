@@ -24,20 +24,24 @@ Nodes are the source function and source nominal templates of FN-6. A written
 application is open when a parameter of its writer occurs in it. Follow only
 open applications from a declaration g at its own parameters.
 
-- V(g, d) is the number of distinct complete argument vectors that reach d.
+- V(g, d) is the number of distinct complete argument vectors that reach d
+  over at least one open application. The vector g starts from is not counted.
 - W(g, d) is the number of distinct open applications (writer, target and
-  written arguments) that lie on a written path from g to d.
+  written arguments) on the written paths from g to d whose applications are
+  all open. One behind a closed application does not raise the allowance.
 - The limit is V(g, d) <= K * W(g, d) for every g and d.
 
 A closed application starts at its target's own row, so it adds nothing to g.
 An operation the prelude declares is no node. It writes no application, so its
 instances are at most the instances of its callers times their written uses.
+The bound below is for source declarations. Prelude instances get this second
+bound.
 
 **Only symbolic instances are judged.** An instance reached from a closed
 application f<a> is a vector of f's own row with a substituted. Substitution
 can merge vectors and cannot create one. A function actual is counted where it
 is supplied, so a call through the parameter adds none. With G declarations,
-C closed applications, W open ones and D targets, all instances are at most
+C closed applications, W open ones and D targets, all source instances are at most
 (G + C)(1 + K W D). This is the bound to prove in Lean. It is polynomial, and
 of one degree more than B's.
 
@@ -76,13 +80,17 @@ reproduce the recorded origins or it stops. On 2026-12-22 it printed:
 
 The largest V of indexed membership over all targets is 5, at prelude
 operations. W here counts written sites, so sites with equal arguments count
-apart. These programs show that the limit refuses none of them. They are no
-evidence for the value of K.
+apart, and the last column does not show V <= W for the rule's own W. The
+limit refuses none of these programs for a simpler reason. No V at a source
+target exceeds 3, and a reached target has W >= 1, so 16 W is at least 16.
+They are no evidence for the value of K.
 
 ## Which verdict it belongs to
 
 A module's verdict judges its own declarations on the graph it can see: its
-records and the interfaces it may name. Composition judges the declarations of
+records and the interface records it may read. A chain of public generic
+structs with one level per module is refused in the module that crosses the
+limit. Growth through another module's function bodies shows at composition. Composition judges the declarations of
 every selected module on the whole graph. A change to a library body can then
 make a client's generic declaration fail at composition, as it already can
 through CONST-1 at a concrete instance. Both graphs are judged, because the
