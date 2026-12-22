@@ -144,8 +144,18 @@ These verdicts are from runs 51158254795, 51160781930, 51162749251 and
    through such a formal now also resolves the row's selector, so a range fact
    the call may break is rejected at RANGE-3 where the compiler reported an
    unsupported capability.
-4. **Any offset as a subscript.** A measure or payload read written directly
-   in brackets is captured as a preceding `let` captures it.
+4. **Any offset as a subscript.** A measure, a payload or an element read
+   written directly in brackets is captured as a preceding `let` captures it.
+   For an element read, `&rows^[ids^[k]]` and `rows^[ids^[k]][1_u64]` stopped
+   as unsupported before (run 51199722590) and are accepted where a range
+   requirement bounds the elements of `ids` (run 51199717639).
+
+   A goal guarded by such a bound has no answer, because the ordinary judgment
+   skips it and the range walk does not judge it:
+   `&rows^[ids^[k]][1_u64..3_u64]`, `rows^[ids^[ids^[k]]]`. The compiler
+   failed internally there (`ObligationContract`), and already did with
+   `let at = ids^[k];` and `&rows^[at][1_u64..3_u64]` (run 51199722590). It
+   now reports the unsupported capability `RangeOrdinaryGoal` at that goal.
 5. **A payload step below a repeated subscript.** In a `match` arm the payload
    may be named again through the same subscript while neither the subscript nor
    the element was written.
@@ -213,7 +223,7 @@ the verdict, in its ledger.
 | 11 | `state4-pos-a-value-of-a-join-inside-one-arm` | `state4-neg-a-value-of-a-join-inside-one-arm-too-large` |
 | 12 | `state3-pos-a-parameter-reference-read-before-it-is-rebound` | `eff5-neg-a-rebound-parameter-names-the-other-argument` |
 | 13 | `state3-pos-a-subscript-below-a-reference-payload`, `inv1-pos-a-header-invariant-over-a-reference-payload` (T3) | `rel6-neg-a-payload-in-a-box-with-no-fact`, `inv1-neg-a-header-invariant-over-an-unbounded-reference-payload` (T3) |
-| 14, 25 | `op4-pos-payload-written-as-a-subscript`, `op4-pos-measure-written-as-a-subscript`, `op4-pos-a-measure-subscript-repeated-under-its-guard` | `op4-neg-payload-subscript-after-its-write`, `op4-neg-measure-subscript-after-an-append`, `op4-neg-a-measure-subscript-after-its-window-changed` |
+| 14, 25 | `op4-pos-payload-written-as-a-subscript`, `op4-pos-measure-written-as-a-subscript`, `op4-pos-element-written-as-a-subscript`, `op4-pos-a-measure-subscript-repeated-under-its-guard` | `op4-neg-payload-subscript-after-its-write`, `op4-neg-measure-subscript-after-an-append`, `op4-neg-element-subscript-after-its-write`, `op4-neg-a-measure-subscript-after-its-window-changed` |
 | 15 | `rel4-pos-a-page-length-in-an-ensures` (T3) | `rel4-neg-a-page-length-in-an-ensures-unbounded` |
 | 16 | `par1-pos-one-reference-writes-two-fields` | `par1-neg-rebind-then-write-through-the-reference` |
 | 17 disjunction | `range2-neg-ordinary-disjunction`, rejected by the active rules; the line that accepts it under the draft is in `../spec-redesign/T2-TARGETS.md` and waits for #1664 | `rel6-neg-disjunction-not-derived` |
