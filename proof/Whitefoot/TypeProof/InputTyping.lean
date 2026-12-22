@@ -16,7 +16,7 @@ namespace Kernel.L3.InputTyping
 open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield Next)
 open Modules (PlaceW AtomW ExprW CallW StmtW TyW Site Param indexed)
 open ModuleTables (Known known_named known_run known_param)
-open InputInventory (Agree known_unit known_u64 element_known fieldOf_eq fieldOf_known isWindow_eq
+open InputInventory (Agree known_unit known_u64 element_known fieldOf_eq fieldMode_eq fieldOf_known isWindow_eq
   measuresOf_eq judgeMsr1Borrow_eq)
 open _root_.Kernel.L3.Scope (WhenSome)
 
