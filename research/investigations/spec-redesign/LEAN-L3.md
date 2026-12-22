@@ -2068,7 +2068,7 @@ The four inputs to `expandedArguments_of` in
 are closed statements in `Dependencies.lean`. Each starts with membership
 in the unit and an empty TYPE-6 inventory report.
 
-| Open statement | Scope of its conclusion |
+| Statement | Scope of its conclusion |
 | --- | --- |
 | `BindingCycleChecks` | Both directions of `BindingChecks`, using the unexpanded graph even when no expansion exists. |
 | `ApplicationReportChecks` | Local reports, their inclusion in module reports and the supplier of each selected nominal mismatch. No source format or successful parent is needed for a local judgment. |
@@ -2080,8 +2080,8 @@ applies the kind and scope result to that same list. The five other inputs
 to `expandedArguments_of` are `ArgumentNumbering`, `ParameterOrigins`,
 `ArgumentSubstitution`, `InstantiationArity` and `ArgumentEncoding` from
 the laws of #1282, which `theorems.txt` lists as proved (section
-“Instance and substitution laws (#1282)”). The four checks and
-`ExpandedArguments` remain open there. The examples in `Fixtures/TypeInterface.lean` pass the
+“Instance and substitution laws (#1282)”). Of the four checks only
+`ArgumentKindsAndScope` is open there, and with it `ExpandedArguments`. The examples in `Fixtures/TypeInterface.lean` pass the
 conditional result to `moduleFieldSources_of` and `partTypesFinite_of`.
 Both still take `LookupByRoleOnly`. The latter also takes `WrittenEdges`
 and shares the resolution and graph premises of the binding cycle proof.
@@ -2090,7 +2090,8 @@ and shares the resolution and graph premises of the binding cycle proof.
 [`BindingCycles.lean`](../../../proof/Whitefoot/TypeProof/BindingCycles.lean),
 `bindingCycleChecks_of` supplies the first input to `expandedArguments_of`
 for #1415 given `LookupExtendsResolve` and `InventoryConditionsGiveOnce`
-(#1058) and `Modules.AcceptedGraphAcyclic` (#515). Each reported path
+(#1058) and `Modules.AcceptedGraphAcyclic` (#1672). All three are proved,
+so `bindingCycleChecks` has no premise. Each reported path
 reverses a frontier path of actual `BindingStep` edges. Its first edge
 supplies the successor and the remaining `Route` ends at the starting
 binding, so a self-cycle has a one-name payload. The module report
@@ -2505,8 +2506,8 @@ construction it makes names an identity with a header
 `expandedArguments_of_graph` gives `ExpandedArguments` from
 `Modules.AcceptedGraphAcyclic` and `ConstructionHeaders`, with #1416's
 cycle checks, #1417's reports, #1418's expansions and the five laws of
-#1282. All four statements, `ConstructionHeaders` with them, stay open in
-`theorems.txt`.
+#1282. `AcceptedGraphAcyclic` is proved (#1672), so `ConstructionHeaders` is
+the one open premise of both statements in `theorems.txt`.
 
 The parts are separate files. `ArgumentParamScopes.lean` proves that
 every expansion and use names only the writer's parameters, and that a
@@ -3067,8 +3068,8 @@ depended on the bound, and the runs were then compared at a common fuel.
 - `InventoryAgreement.items` and `ModuleTables.Sources.items` also cover
   the module's own interface consts. `Lookups.reached` lets an
   interface's const chain read the checked module's consts, and only the
-  acyclic graph, `Modules.AcceptedGraphAcyclic` (L13, open), rules that
-  out. `constItems_known`, which `moduleTableInputs` (#1619) uses, covers
+  acyclic graph, `Modules.AcceptedGraphAcyclic` (L13, proved by #1672),
+  rules that out. `constItems_known`, which `moduleTableInputs` (#1619) uses, covers
   that case.
 
 The expansion proof is in four files. `ExpansionSteps.lean` compares the
@@ -4408,8 +4409,8 @@ correspondence) and the proof of `RootArgumentsLiteral` from them.
 closed applications reach `ConstSourceInputs` only through #1318's
 generalized `ConstApplicationFacts`. #1554 was to prove
 `BoundaryConstsQuiet` after #1319 merged; it corrected the model and
-reduced the statement to two others; #1607 proved the group one and the slot cover is open (see
-the #1607 section below). #1552, which carries #1320's proof of the value
+reduced the statement to two others; #1607 proved the group one and #1672 the slot cover (see
+their sections below). #1552, which carries #1320's proof of the value
 types, may use the latter for the consts of a result type written at an
 interface.
 
@@ -4485,8 +4486,8 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 `constArgumentSources`, `moduleReportSources`, `Resolution.names` and the
 source format `ModulesPass` carries. An example in the same file composes
 it with `rootArgumentsLiteral_of`, so `RootArgumentsLiteral` now rests on
-`ConstApplicationSources`, whose expansions (#1383) and receivers (#1385)
-are open, `BoundaryConstsQuiet` (#1658, after the slot cover of #1672; see the #1607 section) and `ModuleVerdictSources`. The example is
+`ConstApplicationSources`, whose receivers (#1385) are open,
+`BoundaryConstsQuiet` (#1658, from the slot cover that #1672 proves) and `ModuleVerdictSources`. The example is
 not in `TypeProof/RootArguments.lean`, which `ConstsTraced.lean` imports.
 `ConstsTraced` stays open in the theorem table until those premises are
 proved.
@@ -4607,10 +4608,11 @@ condition 3 and MOD-15's "a use of it" is left to the owner.
 or the interface record's bodiless declaration and the definition MOD-15
 compares with it. `constNameFound` reads a const name's successful lookup
 off an accepted module's empty `moduleStaged`. `boundaryConstsQuiet_of`
-derives `BoundaryConstsQuiet` from two open statements of an
+derives `BoundaryConstsQuiet` from two statements of an
 `InterfacePair`: `L3.InterfaceSlotsCovered`, that each boundary slot
 asking a question at a literal vector has a definition slot asking one,
-and `L3.InterfaceGroupsQuiet`, the group part of `constQuestions`.
+and `L3.InterfaceGroupsQuiet`, the group part of `constQuestions`. #1672
+has since proved the first and #1607 the second.
 `pointwise_of_flatMap` is the core of the token decoding below.
 
 **What #1607 inherits.** This is #1554's handoff as written then; the result
@@ -4697,10 +4699,10 @@ The pieces `position_aligned`, `resolve_agree`, `lookupIn_unique`,
 `constBinders_nodup` and `constParamIndex_at` are what (f) and
 `BoundaryConstTypes` reuse.
 
-**Open at the end of #1607: (b), (c), (d), (f) and the two statements that need them.** #1659 has since proved (d), #1670 (b) and #1671 (c); (f) is #1672 and the two statements #1658.
-`InterfaceSlotsCovered`, `BoundaryConstsQuiet` (derived by
-`boundaryConstsQuiet_of` once the cover is proved) and `BoundaryConstTypes`
-stay open. The (g) work used none of the pieces the estimates above name
+**Open at the end of #1607: (b), (c), (d), (f) and the two statements that need them.** #1659 has since proved (d), #1670 (b), #1671 (c) and #1672 (f); the two statements are #1658.
+When #1607 ended, `InterfaceSlotsCovered`, `BoundaryConstsQuiet` (which
+`boundaryConstsQuiet_of` derives from the cover) and `BoundaryConstTypes`
+were open. The (g) work used none of the pieces the estimates above name
 for (b) to (d), so the estimates of 2,000 to 3,000 lines for the rest were
 neither confirmed nor refuted by it; the (g) estimate was low by a factor of
 two, and the cover is not smaller in kind. What the reading found, for the
@@ -4751,9 +4753,8 @@ refuses that program, so it is left until a proof needs the name class.
 
 ### The slot cover of the interface pair: decoding and name classes (#1659)
 
-#1659 asked for `L3.InterfaceSlotsCovered`. It is not proved and stays
-`open` in `Whitefoot/theorems.txt`; two pieces are merged and the rest is
-named below. Size of the whole, an estimate from reading `slotsIn`,
+#1659 asked for `L3.InterfaceSlotsCovered` and proved two pieces of it; the
+rest is named below, and #1672 finished it. Size of the whole, an estimate from reading `slotsIn`,
 `slotsAt`, `applicationSlots`, `constSteps` and `stepSlot` against
 `normalize`: more than 3,000 lines, which is more than #1554's 2,000 to 3,000 for (b), (c), (d)
 and (f) together, because the two scopes `sb` and `sc` must agree in six
@@ -4823,9 +4824,9 @@ lemma (its section below).
 **Remaining stages, in order.** The roots of `dI` and `d` and the
 `takeItems` correspondence are proved (#1670, the next section), and so are
 the six agreement families above and the exclusion of the cross pair (#1671,
-the section after it). What remains is the congruence of the slot walk,
-`L3.interfaceSlotsCovered`, and its entry in the table (#1672).
-`boundaryConstsQuiet_of` is unchanged, so `BoundaryConstsQuiet` waits for it.
+the section after it). The congruence of the slot walk,
+`L3.interfaceSlotsCovered`, is [#1672](#the-slot-cover-of-the-interface-pair-the-walk-1672).
+`boundaryConstsQuiet_of` is unchanged, and #1658 applies it.
 
 ### The slot cover of the interface pair: roots and items (#1670)
 
@@ -4885,7 +4886,8 @@ They take as premises that the lookups of the names succeed (`TypeRead`,
 other's identity. `typeRead_of_head`, `fnRead_of_selected` and
 `constReads_of_root` give these for an accepted declaration.
 `fnRead_of_selected` starts from `ArgumentExpansion.Selected` with items; the
-alternative `MissingTable` of `raw_selection` is left for #1672 to exclude.
+alternative `MissingTable` of `raw_selection` is excluded by #1672's
+`raw_selected`.
 
 **Two layers.** `TypeProof/BoundaryNames.lean` (2,308 lines) is the only file
 of the two that takes an identity text apart. It reads the normal form of a
@@ -4945,6 +4947,65 @@ like the module's interface is reported under TYPE-6 condition 5 while
 `groupTarget` still finds the interface.
 
 The proof check passes on `b9e371018` (run 51045946324).
+
+### The slot cover of the interface pair: the walk (#1672)
+
+`L3.interfaceSlotsCovered` proves `L3.InterfaceSlotsCovered` with no premise,
+and the theorem table lists it as `proved`. #1658 composes it with
+`L3.interfaceGroupsQuiet` for `BoundaryConstsQuiet`.
+
+**The module graph has no cycle.** The walk reads a header's names in the two
+scopes, so it needs their lookups to succeed. #1671 gives that for an
+accepted declaration except for a function argument with items, where
+`raw_selection` leaves the alternative that the function's table is missing.
+Excluding it takes the expansion of the argument, `ArgumentExpansionExists`,
+which rests on `BindingCycleChecks` and so on `Modules.AcceptedGraphAcyclic`.
+`Modules/Acyclic.lean` (441 lines) proves the latter from graph formation. A
+module's rank is its package's place in the order in which formation finished
+the packages, with the library first, and then its row's place in the
+package's graph record. A row names only earlier rows of its own graph or
+modules of packages its own binds, which are finished before it, so each dependency
+has a lower rank (`step_below`) and a path cannot return to its start.
+
+Seven statements that had this one premise left are then proved and listed:
+`BindingCycleChecks`, `ArgumentExpansionExists`, `ParameterHeadExpansions`,
+`ConstApplicationExpansions`, `WrittenCyclesStayInModule`, `GeneratedFinite`
+and `InstancesFinite`. The fixture `libraryBackEdge` is the program that
+formation of the root graph alone would accept with a cycle.
+
+**The walk.** `TypeProof/BoundarySlots.lean` (489 lines) has three steps.
+- `root_reads`: the lookup of every type name, function argument with items
+  and const term in a root of an accepted declaration succeeds. A function
+  argument is `raw_selected` in `ArgumentWitnesses.lean`.
+- `slotsIn_rel`: where two token streams are related position by position,
+  each slot of the first has a related slot (`SlotRel`) in the second. It
+  states neither the order of the slots nor the converse. `Agree` holds what #1671 proves
+  about one pair of tokens. The induction goes through `itemSteps_rel` (a
+  written item gives equally many steps: a const, an introduction with its
+  forwarded members, a binding with the positions of its interface, or an
+  item without a const), `constSteps_rel`, `stepSlot_rel` and `slotsAt_rel`.
+  A step through a binding reads the same binding scope from both sides, so
+  its two slots have one value and one source.
+- Related slots ask at the same vectors. `SlotRel` has two cases. For slots
+  written in the two scopes with related const arguments this is #1671's
+  `interfaceConstsAgree`. For slots that one position of one binding
+  supplies, with equal receiver, source, point and value, it is
+  `question_site`: the sites of the two uses do not matter.
+
+`rootsCorrespond` now also says that the definition's counterpart of a root
+is one of its header roots or const parameter types, so the two cases meet
+the same `root_reads`. The definition's const parameter types stand after the
+applications its body writes, and the cover works by membership, so the
+shifted index does not matter.
+
+**Guards.** `EveryKind` in `Fixtures/RootArgumentsProbe.lean` is an accepted
+pair with a slot of each kind: a parameter's own application, an
+introduction's const, a const that a binding supplies, an item of a function
+argument, and the type of a const parameter. A call in the body moves the
+last from root 6 to root 7. The guards check the place and the origin of
+every slot and which slots ask at three vectors. In the control the
+definition's alias names another const: MOD-15 refuses it, the interface
+declaration asks at `n = 0`, the definition does not, and the cover fails.
 
 ### Layout cycles (#1064)
 
@@ -5651,11 +5712,11 @@ the applied declaration back to the field's owner.
 
 `TypeProof/CycleFields.lean` proves `layoutFieldsRetained_of` from
 `ExpandedArguments`, `WrittenEdges` (#1060) and
-`Modules.AcceptedGraphAcyclic`. The last premise, with the proved
+`Modules.AcceptedGraphAcyclic` (#1672). The last premise, with the proved
 `LookupExtendsResolve`, gives `WrittenCyclesStayInModule` through
 `writtenCyclesStayInModule_of_lookup`. `WrittenEdges` with `PassesFN6`
-gives the absence of `Invalid` edges. These three premises remain for
-#1043. The executable traversal, its guard and its obstruction evidence
+gives the absence of `Invalid` edges. Only `ExpandedArguments` is still
+open, and #1043 supplies it. The executable traversal, its guard and its obstruction evidence
 on raw records are unchanged.
 
 * **Routes.** `TypeProof/CycleRoutes.lean` proves
@@ -5975,7 +6036,7 @@ the declaration lookup selects, and `lookupBoundary` in
 `TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
 function with a separate interface declaration has its definition in a
 different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
-(it waits for the slot cover, see the #1607 section), states that under MOD-15 the two headers expand to the same
+(#1658 is to prove it), states that under MOD-15 the two headers expand to the same
 const parameter types.
 
 **A shared counterexample.** `BoundaryConstTypes` fails in the current
@@ -5999,15 +6060,15 @@ modules premise of either statement.
 **Remaining premises for #1043.** These remain open:
 - `ConstsTraced`, which #1553's `constsTraced_of` derives from
   `ConstApplicationSources` below;
-- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both #1658, after the slot cover of #1672 (the #1607 section);
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both #1658, from the slot cover that #1672 proves;
 - `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
-  joins from `ConstApplicationExpansions` (#1383),
+  joins from `ConstApplicationExpansions` (#1383, proved),
   `ConstApplicationPositions` (proved by #1384) and
-  `ConstApplicationReceivers` (#1385);
+  `ConstApplicationReceivers` (#1385), the one still open;
 - `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
   parts #1327 to #1330;
 - `ExpandedArguments`, which #1415's `expandedArguments_of_graph` gives
-  from `Modules.AcceptedGraphAcyclic` and `ConstructionHeaders`;
+  from `Modules.AcceptedGraphAcyclic`, proved, and `ConstructionHeaders`;
 - the field projection of `RootFieldsConcrete`, whose `rootFieldsConcrete_of` (#1321) is itself conditional. `RootValuesConcrete` stays open in
 `proof/Whitefoot/theorems.txt` until they are proved.
 
@@ -6151,9 +6212,10 @@ call to the walk gives its generated target, 13d supplies the dependency
 edge, and `successors_of_view` gives the exact successors.
 
 The examples in `proof/Fixtures/TypeInterface.lean` check both implications
-with just the external premises in the piece table. Their statements stay
-open in the theorem table until the composition in #1043 supplies those
-premises.
+with just the external premises in the piece table. `InstancesFinite` has
+no open premise since #1672 proved `Modules.AcceptedGraphAcyclic`.
+`PartTypesFinite` stays open in the theorem table until the composition in
+#1043 supplies `ExpandedArguments`.
 
 **Owned parts (#1278, part 13e).** `partTypesFromFields_of` uses
 `LookupByRoleOnly` to move successful elaboration from the inventory's
@@ -7312,9 +7374,9 @@ uses neither slot elaboration nor openness. It gives the position and local
 inputs for both origins under `ModulesPass` and the given expansion.
 The specialization `constApplicationPositions` uses only proved lemmas,
 including `constArgumentSources` and `moduleReportSources`. It leaves
-no chapter premise for #1043. In particular `BindingCycleChecks` remains
-a separate obligation of `ExpandedArguments`. The composition for #1341
-still needs `ConstApplicationExpansions` (#1383) and
+no chapter premise for #1043. In particular it does not use
+`BindingCycleChecks`. The composition for #1341 takes
+`ConstApplicationExpansions` (#1383), which is proved, and still needs
 `ConstApplicationReceivers` (#1385). The other inputs to
 `entryConstChecks_of` remain `ModuleVerdictSources`,
 `InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
@@ -7327,8 +7389,8 @@ proves `ConstApplicationExpansions` from two statements of #1418:
 and `ParameterHeadExpansions` for the items on a head whose expansion
 reads none of them. `constApplicationExpansions_of_checks` supplies both
 through `argumentExpansionExists_of` and `parameterHeadExpansions_of`.
-The premises left for #1043 are therefore `BindingCycleChecks` and
-`ApplicationReportChecks`. `constApplication_read` adds that
+Its premises `BindingCycleChecks` and `ApplicationReportChecks` are both
+proved, so `constApplicationExpansions` has none. `constApplication_read` adds that
 `FullArguments.read` returns that expansion, the only one the list has.
 
 `ModulesPass.expansionWitnesses` recovers `ArgumentsPass` from the
@@ -7513,8 +7575,7 @@ its application. #1318 drops the premise from both statements.
 #1384's `constApplicationPositions`, merged on main at `23cf406cd`,
 introduced the closedness binder without using it, so the merge drops
 that binder and changes nothing else in the proof.
-`ConstApplicationExpansions` and `ConstApplicationReceivers` are still
-open. `written_of_slot` and `slot_of_written` in `EntryConsts.lean`
+`ConstApplicationReceivers` is still open. `written_of_slot` and `slot_of_written` in `EntryConsts.lean`
 lose their closedness argument.
 
 #### Prelude value names
@@ -7593,7 +7654,7 @@ CONST-2's evaluation of the const's own module gives that const.
   (`env_good`). The interface environments satisfy the same invariant
   by induction on their depth (`interface_good`), with no acyclicity
   premise: `interfaceConstEnv` recurses at decreasing depth, so
-  `AcceptedGraphAcyclic`, still open, is not needed.
+  `AcceptedGraphAcyclic` is not needed.
 - The bound. One record can be read by several modules: the fixture
   `threeModules` has a directory that is module `b` of the root
   package and the root module of the package at `b`. Reading `k1` in
@@ -7622,8 +7683,8 @@ CONST-2's evaluation of the const's own module gives that const.
   Expecting 8 for the five-const chain failed that guard alone
   ([run 50634630175](https://github.com/Ming-Research/Whitefoot/actions/runs/50634630175)).
 - `WrittenConstsEvaluate` stays open for #1043 while
-  `ConstApplicationSources` is: `ConstApplicationExpansions` (#1383)
-  and `ConstApplicationReceivers` (#1385) are its open parts.
+  `ConstApplicationSources` is: `ConstApplicationReceivers` (#1385) is its
+  open part.
   `ConstNameValues` itself leaves no chapter premise.
 - Size: `ConstNames.lean` has 1,374 lines and the fixture 167, against
   the estimate of 600 to 1,100 for the proof.

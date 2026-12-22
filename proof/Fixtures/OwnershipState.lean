@@ -220,12 +220,16 @@ private def reopenedType (L : Lowered) : Option (Option T × Bool × Option T ×
   let removed := frameTypes L st.frames (s.setRoot old none)
   return (original q.root, typedAt cells s original t q, removed q.root, typedAt cells s removed t q)
 
+/- With the ring's creation type the begin at node 6 realizes no step, and
+the binding `v` has no selection its type admits (`stateShape` is all false):
+`RowLastBinding` reports it at the binding, and the walk of the row's event
+boundaries reports `RowBoundarySelected` at the same boundary. -/
 #eval expectEq "type at a second statement after the first scope ends" ([false, true].map fun ring =>
     let L := stateReopen ring
     let r := checkRun L
     (premisesHold L, realizedThroughout r, r.exit, r.rowStatements, stateShape L 6 false, reopenedType L))
   [(true, true, some 0, [], some (true, true, true), some (some "u64", true, some "u64", true)),
-   (false, false, some 0, [("RowLastBinding", "function 0 node 6: v")],
+   (false, false, some 0, [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")],
     some (false, false, false), some (some "u64", false, some "Ring<Shared>", true))]
 #guard missesOnly (stateReopen true) ["callsTyped"] && untypedEvents (stateReopen true) == [(0, 5, 0)]
 
@@ -361,7 +365,7 @@ private def beginReport (l : Lowered) (p : Pt) :
     [some (true, true, false, ["function 0 node 2: creation type"], []),
      some (true, true, false, ["function 1 node 0: creation type"], []),
      some (true, true, false, ["function 0 node 6: creation type"],
-       [("RowLastBinding", "function 0 node 6: v")])])
+       [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")])])
 
 /-- Compare the state check alone with the whole walk's check at the
 second begin. Keep the creation of a word fixed. Both scalar types fit
@@ -521,6 +525,27 @@ private def slotInputs : Option (List Bool) := do
 
 #eval expectEq "open state slot, waiting begin and empty range base" slotInputs
   (some [true, false, true, false, true, true, false])
+
+/-- At the call inside the statement of `stateOverSlot`, in the machine's
+store and in `slotInputs`' store, whose slot 1 holds a value outside the
+window: whether the running frame agrees on entry, as a row's context reads
+it (`agreesIn`, `RowRun.agrees`), and whether the atomic binding `v`, a
+reference variable the analysis binds to the whole state, has a referent of
+its type's shape (`heldFits`). A valid reference into the open state is valid
+at the row's start only where the whole state fits. -/
+private def stateEntryShape : Option (List (Bool × Bool)) := do
+  let l := stateOverSlot
+  let (m, f, _) ← OwnCounter.stepAt l (0, 2)
+  let (st, _) ← rootFrame m
+  let [o] := st.holding | none
+  let q : Place := ⟨.state o, []⟩
+  let b ← l.prog[0]?
+  let held ← m.store.root? (.binding f.act "v")
+  let outside := m.store.setRoot q.root (some (.owned (storage 1 2 0 [some (u 1), some (u 2)])))
+  return [m.store, outside].map fun s => (agreesIn l (0, 2) (fun _ _ => s), heldFits cells s [] b "v" held)
+
+#eval expectEq "open state on entry to a row inside it, as run and with a slot outside its window"
+  stateEntryShape (some [(true, true), (false, false)])
 
 /-- Which physical slots of `w`, a storage of type `t` holding `v`, its
 descriptor counts filled (`slotFilled`), from the slot at offset zero up. -/

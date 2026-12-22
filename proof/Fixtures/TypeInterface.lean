@@ -160,11 +160,6 @@ namespace MemberScope
 
 open Chapter6Testing
 
--- Inspect supporting files too. An absent record has no declarations.
-private def sourceRecords (p : Program) : Bool :=
-  p.records.all fun (f, r) => r.aliases.all SourceRecord.aliasClass && r.decls.all fun d =>
-    SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
-
 -- FN-3. A type binder in an interface application supplies the parameter
 -- of its member result. Replacing it with a const binder is a kind error.
 private def iface := ifaceView "I"
@@ -192,7 +187,7 @@ private def reports (p : Program) : Option (List Staged) :=
 private def scope (d : DeclView) := NameScope.of fixtureParams l3Fixture (program "U") bundleModule constructedFile d
 
 example : (program "U").untyped.records = (program "U").records := rfl
-#guard sourceRecords (program "U")
+#guard VerdictInputs.sourceRecords (program "U")
 
 -- The only interface in these two records belongs to std::process.
 private theorem recorded (n : ModId) : SourceRecord.interfaceRecorded (program "U") n = true := by
@@ -222,10 +217,11 @@ private theorem recorded (n : ModId) : SourceRecord.interfaceRecorded (program "
     simp [SourceRecord.interfaceRecorded, empty]
 
 -- The guard covers the consumer's file and the process interface.
-example (checked : sourceRecords (program "U") = true) : SourceFormat (program "U") := by
+example (checked : VerdictInputs.sourceRecords (program "U") = true) : SourceFormat (program "U") := by
   apply SourceRecord.program_format recorded (SourceRecord.module_paths (by decide))
   intro f r hr
-  have both := Bool.and_eq_true_iff.mp (List.all_eq_true.mp checked (f, r) hr)
+  have both := Bool.and_eq_true_iff.mp
+    (List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 (f, r) hr)
   have each (d) (hd : d ∈ r.decls) := Bool.and_eq_true_iff.mp (List.all_eq_true.mp both.2 d hd)
   refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (each d hd).1, fun d hd => (each d hd).2,
     fun a ha => List.all_eq_true.mp both.1 a ha⟩
@@ -473,8 +469,8 @@ example : ExpandedArguments → ModuleVerdictSources → RawExchangeSources := r
 #print axioms Kernel.argumentKindsAndScope_of
 #print axioms Kernel.expandedArguments_of_graph
 
--- The expanded arguments wait only for the module graph's acyclicity and
--- the construction headers the draft does not yet give (#1415).
+-- The expanded arguments wait only for the construction headers the draft
+-- does not yet give (#1415): `Modules.acceptedGraphAcyclic` is proved.
 example : Modules.AcceptedGraphAcyclic → ConstructionHeaders → ExpandedArguments :=
   expandedArguments_of_graph
 

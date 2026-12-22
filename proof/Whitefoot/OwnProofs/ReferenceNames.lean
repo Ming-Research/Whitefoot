@@ -143,7 +143,7 @@ theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : Lis
             exact typed.2
         simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
           Bool.and_eq_true] at hcam
-        have hd := hcam.1
+        have hd := hcam.1.1
         split at hd
         · rename_i ty tys name v rest _ eq
           have pass := (Bool.and_eq_true_iff.mp hd).2
