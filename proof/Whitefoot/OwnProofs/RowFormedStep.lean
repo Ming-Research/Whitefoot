@@ -9,12 +9,12 @@ import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 /-!
 # The places a formation selects exist and fit (part L4, block D, part 4c, #1638)
 
-`rowFormedStep` proves `RowFormedStep` from `OpenStateRootTyped`. A formation
-selects its places by the steps of its written place, from where the place
-starts: an own-mode binding, a constant, a parameter's entry target or the
-selection of a valid reference (`start`). At the boundary before its event
-each start exists, and the steps keep that where every place they read fits
-its type (`FormedFit.walk`):
+`rowFormedStep` proves `RowFormedStep`. A formation selects its
+places by the steps of its written place, from where the place starts: an
+own-mode binding, a constant, a parameter's entry target or the selection of a
+valid reference (`start`). At the boundary before its event each start exists,
+and the steps keep that where every place they read fits its type
+(`FormedFit.walk`):
 
 * a binding of the activation is live, since a formation reads only a live
   owner and a valid reference's own-mode roots are live, and `BoundaryShaped`
@@ -22,9 +22,9 @@ its type (`FormedFit.walk`):
 * outside the activation, a start fits but at the reached entry targets and
   the open statement's state (`BoundarySelected`, or as such a target itself),
   and at or under one of these the step reads the target's own fit
-  (`restart_outside`). The type the stack gives the open state's object is
-  `OpenStateRootTyped`'s, which a row that forms a reference keeps from each
-  of its boundaries to its end.
+  (`restart_outside`). `openStateRootTyped` gives the type the stack has for
+  the open state's object at the row's end, and a row that forms a reference
+  keeps that type from each of its boundaries to its end.
 
 The event's own accesses before the record write no root that has a type, so
 what holds at the boundary holds in the store before the record
@@ -355,8 +355,8 @@ theorem entry_at (F : Before d pre s) {l : Place} (hl : l ∈ rowHoles d.m.store
 
 /-- The open statement's state fits, at the boundary, the type the stack
 gives its object there: a row that begins no statement keeps that type to its
-end, where `OpenStateRootTyped` gives it. -/
-theorem open_at (openTyped : OpenStateRootTyped) (F : Before d pre s) {l : Place}
+end, where `openStateRootTyped` gives it. -/
+theorem open_at (F : Before d pre s) {l : Place}
     (hl : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
     ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames s l.root = some t ∧
       holdsFitExcept d.R.tc s t l [] = true := by
@@ -383,7 +383,7 @@ theorem open_at (openTyped : OpenStateRootTyped) (F : Before d pre s) {l : Place
       | own => simp [hd] at ofit
       | ref =>
         refine ⟨t, o, rfl, ?_, F.opened y t _ hb hd hopen⟩
-        have last := openTyped C P Ty d y t _ hb hd hs
+        have last := openStateRootTyped C P Ty d y t _ hb hd hs
         rw [F.types]
         exact (OpenStateRootTyped.state_type_kept d F.noBegin o).symm.trans last
 
@@ -408,7 +408,7 @@ theorem entry_mem {n : String} {x : Sel} (hs : rootSel d.m.store d.f.act (.refPa
 
 /-- At or under a reached entry target or the open statement's state, a place
 that holds a value fits its address type. -/
-theorem restart_outside (openTyped : OpenStateRootTyped) (F : Before d pre s) (r : Root) :
+theorem restart_outside (F : Before d pre s) (r : Root) :
     Restart d.R.tc s (d.R.rootTy d.st.frames s) r (rowEntryTargets d.m.store d.b d.f.act d.j) := by
   intro q u _ pq held tq ex
   have law := lawful d
@@ -433,7 +433,7 @@ theorem restart_outside (openTyped : OpenStateRootTyped) (F : Before d pre s) (r
       simp [Place.below, hr, hp]
     have ta := typed_route (p := p) hT rfl hty (by rw [← hq]; exact tq)
     exact project law fl ta tq cov pq (.inl held)
-  · obtain ⟨tl, o, rfl, hT, fl⟩ := open_at openTyped F hO
+  · obtain ⟨tl, o, rfl, hT, fl⟩ := open_at F hO
     have ta : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) ⟨.state o, []⟩ = some tl := by
       simp [RowEdit.addressTy, hT, RowEdit.route]
     exact project law fl ta tq cov pq (.inl held)
@@ -520,7 +520,7 @@ theorem holes_eq (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
 /-- Each place a formation selects that has an address type exists at the
 boundary before its event, and outside the activation fits that type but at
 the reached entry targets and the open statement's state. -/
-theorem selected_good (openTyped : OpenStateRootTyped) (d : RowContext C P Ty) {pre post : List (Ev Ty)}
+theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} {s : Store} {prior : List RowEvent} {name : String} {p : RPlace Ty} {sel : Sel}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (F : Before d pre s)
     (selected : BoundarySelected d pre s prior) (bound : name ∈ e.boundRefs)
@@ -676,7 +676,7 @@ theorem selected_good (openTyped : OpenStateRootTyped) (d : RowContext C P Ty) {
         intro v' tv
         obtain rfl : v = v' := Option.some.inj ((addr z hz).symm.trans tv)
         exact ⟨List.all_eq_true.mp chosen.existsAt z (by rw [targets]; exact hz), each z hz⟩
-    have fin := walk (R := True) law (fun _ => restart_outside openTyped F q.root) ss x0 fold part begin0 q hq rfl
+    have fin := walk (R := True) law (fun _ => restart_outside F q.root) ss x0 fold part begin0 q hq rfl
     exact ⟨(fin.2 u tq).1, fun _ => (fin.2 u tq).2⟩
 
 /-! ## The store before the record -/
@@ -708,7 +708,7 @@ theorem event_unique (d : RowRun C P Ty) {pre pre' post post' : List (Ev Ty)} {e
 valid references selected, the places a source binding's record selects exist
 in the store before the access, and outside the activation they fit but at the
 reached entry targets and the open statement's state. -/
-theorem formed_present (openTyped : OpenStateRootTyped) (d : RowContext C P Ty)
+theorem formed_present (d : RowContext C P Ty)
     {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
     (shaped : BoundaryShaped d pre s) (selected : BoundarySelected d pre s prior)
@@ -747,7 +747,7 @@ theorem formed_present (openTyped : OpenStateRootTyped) (d : RowContext C P Ty)
   have tsEq : ts = sel'.places := by
     rw [heldEq, RowBinding.heldOf_targets] at ht
     exact (Option.some.inj ht).symm
-  have good := selected_good openTyped d split cut F selected bound place fresh
+  have good := selected_good d split cut F selected bound place fresh
   obtain ⟨v, hv, addr⟩ := typed_places ty
   obtain ⟨_, _, after⟩ := d.toRowRun.boundary_exists (pre' ++ [e']) ⟨post, by simp [split]⟩
   have he : e' ∈ d.node.evs := by simp [split]
@@ -785,9 +785,9 @@ end Row
 /-- A place a formation selects exists, and fits outside the activation, at
 each access of an event before which the boundary is shaped and its valid
 references selected. -/
-theorem rowFormedStep (openTyped : OpenStateRootTyped) : RowFormedStep := by
+theorem rowFormedStep : RowFormedStep := by
   intro C P Ty _ _ d pre e post s prior split cut shaped selected x lo hi name ts base held mem record ht hb
-  obtain ⟨noBegin, present, fits⟩ := formed_present openTyped d split cut shaped selected x lo hi mem record ht hb
+  obtain ⟨noBegin, present, fits⟩ := formed_present d split cut shaped selected x lo hi mem record ht hb
   refine ⟨present, fun outs => heldFits_mono (fun z hz => ?_) (fits (Bool.and_eq_true_iff.mp outs).1)⟩
   unfold selectionHoles
   rw [waiting_none d.toRowRun noBegin]

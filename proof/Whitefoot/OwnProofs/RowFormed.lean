@@ -14,10 +14,10 @@ shapes (`BoundaryShaped`), which event typing keeps from event to event
 (`BoundarySelected`, the holder clause of `RowBoundarySelected` with the
 boundary's own holes).
 
-The statements here are open, one per item, each stated as a step from one
-event boundary so that the boundary induction can use them at every binding:
-`RowShapeStart` and `RowShapeStep` (#1637), `RowFormedStep` (#1638) and
-`EntryOccupancyKept` (#1636). `rowFormedPlacesPresent_of_boundaries` checks
+The statements here are each stated as a step from one event boundary so that
+the boundary induction can use them at every binding. `RowFormedStep` is
+proved (`RowFormedStep.rowFormedStep`); `RowShapeStart` and `RowShapeStep`
+(#1637) and `EntryOccupancyKept` (#1636) are open. `rowFormedPlacesPresent_of_boundaries` checks
 that `RowFormedStep` and the boundary clauses give `RowFormedPlacesPresent`.
 -/
 
@@ -111,7 +111,7 @@ def RowShapeStep : Prop :=
 selected, `RowFormedPlacesPresent`'s conclusion holds at each access of the
 event (`FormedPlacesPresentAt`): a place a formation selects exists, from the
 fit and typed path of what it starts at, and fits outside the activation
-[REF-1, REF-4, OP-4, WIN-1]. Item 1638 proves it. -/
+[REF-1, REF-4, OP-4, WIN-1]. `RowFormedStep.rowFormedStep` proves it. -/
 def RowFormedStep : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),

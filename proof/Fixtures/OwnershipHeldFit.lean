@@ -951,6 +951,16 @@ def opWrittenAs (value : Option Owned) : Lowered :=
   [some [("BoundaryShaped", "function 0 node 1: boundary 1"), ("BoundaryShaped", "function 0 node 1: boundary 2")],
    some [("BoundaryShaped", "function 0 node 2: boundary 1"), ("BoundaryShaped", "function 0 node 2: boundary 2")]]
 
+-- A valid reference to a constant selects a place outside the activation and
+-- under no entry target, so no boundary's holes exempt it. Over a constant
+-- short of one of its type's two parts, `boundaryFindings` reports the
+-- reference at both boundaries of the row that reads it, and over a whole
+-- constant none.
+#eval expectEq "a valid reference to a short and to a whole constant: the boundaries its selection does not fit at"
+  [boundaryAt { prog := constLocal.prog, consts := [("C", strct [u 1])] } (0, 1), boundaryAt constLocalHeld (0, 1)]
+  [some [("BoundarySelected", "function 0 node 1: boundary 0"), ("BoundarySelected", "function 0 node 1: boundary 1")],
+   some []]
+
 /-! ### A reference into the destination of the node's own update (#1638)
 
 `r = &x.0`, then `x = f(move x)`, in one node: an update is its node's last
