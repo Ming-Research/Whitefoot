@@ -3532,10 +3532,12 @@ fn a_goal_guarded_by_a_range_proved_bound_is_answered_or_an_explicit_capability(
             "fn probe(ids: &[u64], rows: &{rows}, k: u64) -> result: u64 reads(ids), reads(rows) contract {{\n  requires k < ids^.len;\n  requires forall inner(j in 0_u64..ids^.len): ids^[j] < ids^.len;\n  requires forall small(j in 0_u64..ids^.len): ids^[j] < 4_u64;\n  requires forall bounded(j in 0_u64..ids^.len): ids^[j] < rows^.len;\n}} {{\n{body}}}\n"
         ))
     };
-    super::assert_accepts(&source("[Array<u64, 4>]", "  return rows^[ids^[k]][ids^[k]];\n"));
+    let runs = "[Array<u64, 4>]";
+    super::assert_accepts(&source(runs, "  let at = ids^[k];\n  return rows^[at][at];\n"));
     let arrays = "Slots<Array<u64, 4>, 16>";
     for (rows, body) in [
         ("[u64]", "  return rows^[ids^[ids^[k]]];\n"),
+        (runs, "  return rows^[ids^[k]][ids^[k]];\n"),
         (
             arrays,
             "  let part = &rows^[ids^[k]][1_u64..3_u64];\n  return part^[0_u64];\n",
