@@ -1,0 +1,13 @@
+name: tmp-model
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  first:
+    uses: ./.github/workflows/runtime-model.yml
+  move:
+    uses: ./.github/workflows/runtime-model.yml
+    with:
+      part: map-imm-move

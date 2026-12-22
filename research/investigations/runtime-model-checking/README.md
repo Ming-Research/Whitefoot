@@ -169,10 +169,11 @@ that no longer matches the source.
 |---|---|
 | A table of 4 cells, 2 or 3 users, small chunks of nodes | A full scan or a move is then a few steps |
 | `WF_SHARED_SPINS` is 0 | A miss parks at once; more looks only repeat the first |
-| `WF_CONTEXT_RECORD_BUCKETS` is 1 | GenMC sets static storage up again for each execution |
+| `WF_CONTEXT_RECORD_BUCKETS` and `WF_FILE_READINESS_BATCH` are 1 | GenMC sets static storage up again for each execution |
 | A weak compare-and-swap is a strong one | A spurious failure only repeats its read |
-| A pause in the map, and in a spin lock, is an assumption that ends the execution | The execution in which the awaited write was seen covers it. So a wait nothing ends does not show in the map |
+| A pause in the map is an assumption that ends the execution | The execution in which the awaited write was seen covers it. So a wait nothing ends does not show in the map |
 | A spin lock's test-and-set is a compare-and-swap whose failure only reads | GenMC then sees its waiter as waiting and can report a wait without end |
+| `WF_SHARED_TAKE_WITNESS` is set: after a look that misses, a take with a queued claim waits in the client's hook until its claim is granted or the hint says it may borrow a hold | Production's loop repeats these two looks, without the lock and without a write, until one of them holds. The hook leaves out only rounds that change nothing, and GenMC sees it as a wait |
 | The functions the shared objects' waits call are inlined | GenMC takes a loop for a wait only when it calls nothing. Without this, cases 6, 7, 11 and 12 with `DUE=2` did not finish |
 | Allocation, `memcpy`, `memset` and `memcmp` are the clients' own, by whole words | GenMC has no model of the host's |
 | The clock is fixed | A watch's age is a setting of the client |

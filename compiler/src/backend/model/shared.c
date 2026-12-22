@@ -26,7 +26,6 @@ unsigned long long strtoull(const char *restrict, char **restrict, int);
 /* GenMC sets every byte of static storage up again for each execution. */
 #undef WF_FILE_READINESS_BATCH
 #define WF_FILE_READINESS_BATCH 1u
-#ifndef REAL_LOCK
 /* The spin lock's test-and-set as the compare-and-swap whose failure only
  * reads: GenMC then sees a waiting thread as spinning, not as stopped, and
  * reports a wait that nothing ends. */
@@ -39,7 +38,6 @@ static int model_test_and_set(atomic_flag *flag) {
 }
 #undef atomic_flag_test_and_set_explicit
 #define atomic_flag_test_and_set_explicit(flag, order) model_test_and_set(flag)
-#endif
 /* What the runtime's waits call, inlined: GenMC sees a loop as a wait, which
  * it need not turn again, only when the loop calls nothing. */
 #define INLINED __attribute__((always_inline))
@@ -75,6 +73,10 @@ static _Alignas(64) uint64_t storage[(WF_SHARED_STATE_OFFSET + 8) / 8];
 #define OBJECT ((void *)storage)
 #define COUNT (storage[WF_SHARED_STATE_OFFSET / 8])
 
+/* A queued take's loop looks again at its grant and at the hint for a hold it
+ * may borrow until one of them holds. Waiting for that here, where nothing is
+ * written, leaves out only rounds that change nothing and lets GenMC see the
+ * loop as a wait. */
 static void wf_shared_take_witness_missed(void *object, wf_shared_take_claim *claim) {
     wf_shared *shared = object;
     while (atomic_load_explicit(&claim->granted, memory_order_acquire) == 0u

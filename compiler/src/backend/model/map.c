@@ -123,12 +123,10 @@ static void *remove_g_insert_k(void *arg) {
     statement((int)(intptr_t)arg, &K, 1, INSIDE);
     return NULL;
 }
-static int seen_whole;
 static void *whole(void *arg) {
     wf_cmap_user *u = &map->users[(int)(intptr_t)arg];
     wf_cmap_hold(u);
     assert(inside_k == 0);
-    seen_whole = 1;
     wf_cmap_unhold(u);
     return NULL;
 }
