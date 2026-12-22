@@ -18,14 +18,6 @@ open Modules (WTok TyW NTok STok CTerm ConstW Params ModId FileId DeclView Progr
 
 /-! ## The tokens the source format admits -/
 
-/-- What `SourceRecord.arguments` requires of one token. -/
-def SourceToken : WTok → Prop
-  | .prim kw => (primTy kw).isSome = true
-  | .name q _ => SourceRecord.typePath q = true
-  | .const c => SourceRecord.constArgument c = true
-  | .fnArg q _ a => SourceRecord.callablePath q a = true
-  | .run => True
-
 /-- An operator of a const argument is one character, spelled with its mode
 as `infix_op` writes it. -/
 theorem SourceToken.op {c : ConstW} (h : SourceToken (.const c)) {o mode : String} {r : CTerm}
@@ -46,44 +38,6 @@ theorem SourceToken.valid {t : WTok} (h : SourceToken t) : Valid t := by
   | name q k => exact True.intro
   | fnArg q k a => exact True.intro
   | run => exact True.intro
-
-theorem arguments_tokens {w : TyW} {n : Nat} (h : SourceRecord.arguments n w = true) :
-    ∀ t ∈ w, SourceToken t := by
-  induction w generalizing n with
-  | nil => intro t m; cases m
-  | cons t w ih =>
-    cases n with
-    | zero => simp [SourceRecord.arguments] at h
-    | succ n =>
-      rw [List.forall_mem_cons]
-      cases t <;> simp only [SourceRecord.arguments, Bool.and_eq_true] at h
-      all_goals first
-        | exact ⟨h.1, ih h.2⟩
-        | contradiction
-
-theorem typeTokens_tokens {w : TyW} (h : SourceRecord.typeTokens w = true) : ∀ t ∈ w, SourceToken t := by
-  cases w with
-  | nil => contradiction
-  | cons t w =>
-    rw [List.forall_mem_cons]
-    cases t <;> simp only [SourceRecord.typeTokens, Bool.and_eq_true, List.isEmpty_iff] at h
-    all_goals first
-      | exact ⟨h.1, arguments_tokens h.2⟩
-      | exact ⟨h.1, by rw [h.2]; intro t m; cases m⟩
-      | contradiction
-
-theorem signature_tokens {ps rs : List Param} {p : Param} (h : SourceRecord.signature ps rs = true)
-    (m : p ∈ ps ++ rs) : ∀ t ∈ p.ty, SourceToken t := by
-  obtain ⟨pars, results⟩ := Bool.and_eq_true_iff.mp h
-  rcases List.mem_append.mp m with hp | hr
-  · have good := List.all_eq_true.mp pars p hp
-    unfold SourceRecord.parameter at good
-    split at good
-    · rename_i ts eq
-      rw [eq, List.forall_mem_cons]
-      exact ⟨True.intro, typeTokens_tokens (Bool.and_eq_true_iff.mp good).2⟩
-    · exact typeTokens_tokens (Bool.and_eq_true_iff.mp good).2
-  · exact typeTokens_tokens (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results p hr)).2
 
 /-! ## Related tokens -/
 
@@ -701,11 +655,6 @@ def signatureRoots (site : Modules.Site) (g : Generic) : List ConstRoot :=
 def constTypeRoot (site : Modules.Site) (g : Generic) : List ConstRoot :=
   if g.kind == "const" then [(none, g.ty, site)] else []
 
-theorem signature_param {g : Generic} (h : SourceRecord.genericParam g = true) {s : FnSigW}
-    (e : g.fnSig = some s) : SourceRecord.signature s.params s.results = true := by
-  unfold SourceRecord.genericParam at h
-  split at h <;> simp_all
-
 theorem const_param_parts {g : Generic} (h : SourceRecord.genericParam g = true) (k : g.kind = "const") :
     g.bound = none ∧ g.group = none ∧ g.binders = [] ∧ SourceRecord.typeTokens g.ty = true := by
   unfold SourceRecord.genericParam at h
@@ -729,8 +678,8 @@ theorem signatureRoots_rel {g₁ g₂ : Generic} (p₁ : SourceRecord.genericPar
     | some b =>
       rw [h₁, h₂, Option.map_some, Option.map_some] at sigs
       have same := Option.some.inj sigs
-      have q₁ := signature_param p₁ h₁
-      have q₂ := signature_param p₂ h₂
+      have q₁ := Resolution.formal_ok p₁ h₁
+      have q₂ := Resolution.formal_ok p₂ h₂
       refine Pointwise.append ?_ ?_
       · exact paramRoots_rel (fun _ => rfl) (fun _ => rfl)
           (fun p m => signature_tokens q₁ (List.mem_append_left _ m))

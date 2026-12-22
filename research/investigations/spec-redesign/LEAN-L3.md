@@ -4707,8 +4707,8 @@ the exclusion of the cross pair below.
   facts about the spellings of the primitive table and the `infix_op`
   atoms (a numeral, `fn`, `[]` and `<k>` are none of them). `Valid` is a
   predicate on one token (a primitive keyword is in `primTy`, an operator
-  is spelled as `infix_op`); that `SourceRecord.shape` gives it is part of
-  stage (1) below.
+  is spelled as `infix_op`). #1670 proves that `SourceRecord.shape` gives it
+  (`SourceToken.valid`).
 - The name classes (`SourceRecord.nameClass`, `aliasClass`, in
   `TypeProof/Domains.lean`). `kindShape` now requires a struct, enum,
   interface and binding to be named by a TYPEID and a function and a const by
@@ -4765,7 +4765,7 @@ of the cross pair (#1671). (2) The congruence of the slot walk,
 
 ### The slot cover of the interface pair: roots and items (#1670)
 
-`TypeProof/BoundaryRoots.lean` (928 lines; the estimate was 400 to 800) reads
+`TypeProof/BoundaryRoots.lean` (877 lines; the estimate was 400 to 800) reads
 MOD-15's equal normal forms back to what the two headers write. The model's
 definitions are unchanged.
 
@@ -4780,6 +4780,8 @@ definitions are unchanged.
   equal images, with `SourceToken` on both sides.
 - `SourceToken` is what `SourceRecord.arguments` requires of one token. It
   gives the `Valid` that `decode_images` needs, so no validity premise is left.
+  It is in `TypeProof/SourceTokens.lean`, which `ModuleResolution.lean` and
+  `ForwardedTokens.lean` read too, in place of a token walk of their own.
 - `rootsCorrespond`: for an `InterfacePair`, the root of `dI` at `root` is
   written at no statement, and `d` has a root related to it by
   `Pointwise TokRel`, at `root` for a header type and at
