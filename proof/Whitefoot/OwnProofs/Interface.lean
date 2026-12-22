@@ -408,6 +408,59 @@ def targetsShared (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Ro
           | none => false)
        | none => false)
 
+/-! ## What a key set's identity stands for in a frame
+
+A reference also depends on each key set that selected the entries it reaches
+[PRE-1], and the judgment compares a write with the location of each. A head
+that rebinds the reference describes all those key sets by one identity,
+named apart from every target's (`machineName`), so the identity and the
+symbols it names have no one meaning for two key sets of one reference. Each
+key set is read under a valuation of its own, which agrees with the frame's
+on every other symbol (`KeyVals`), and stands for its own identity
+(`TargetMap.atKey`). A key set that selected the entries a parameter's
+argument reaches has no location in the body: the parameter's entry binding
+holds it. -/
+
+/-- The target map read at one key set `q`: an identity of a key set stands
+for `q`, and any other for what it does. -/
+def TargetMap.atKey (G : TargetMap) (q : Place) : TargetMap :=
+  fun t => if machineName t.2 then some (.one q) else G t
+
+/-- Whether a step can lie on a resolved location: no referent step and no
+part of a window [REF-1, TYPE-10]. -/
+def StepR.placed : StepR Ty → Bool
+  | .deref | .part .. => false
+  | _ => true
+
+/-- Whether location `l`, read under valuation `v`, selects the key set at
+`q`, reads below its target under the map `G`, and `q` has a key set's type
+[PRE-1]. -/
+def Loc.selectsKey (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty) (act : ActId)
+    (G : TargetMap) (q : Place) (l : Loc Ty) : Bool :=
+  (l.known.steps.all StepR.placed && (match l with
+    | .path _ => true
+    | .cover _ _ suf => suf.all StepR.placed)) &&
+    ((locHolds tc v s act l [q] none && l.knownTyped tc v s rt act) &&
+      (l.typedBelow tc v s rt (G.atKey q) (.ref q []) && (RowEdit.addressTy tc s rt q).any tc.keySet))
+
+/-- `Loc.selectsKey` under some valuation of the key set's own. -/
+def KeyAt (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (act : ActId)
+    (G : TargetMap) (q : Place) (l : Loc Ty) : Prop :=
+  ∃ v, KeyVals val v ∧ l.selectsKey tc v s rt act G q = true
+
+/-- The key set `q` selected the entries an argument of the activation
+reaches: a parameter's entry binding holds it. -/
+def EntryKey (s : Store) (b : Body Ty) (act : ActId) (q : Place) : Prop :=
+  ∃ x ∈ b.params, ∃ e, s.root? (.binding act (entryName x.1)) = some e ∧ q ∈ e.selectors
+
+/-- Every key set a valid reference variable depends on is one of the
+activation's arguments' or is selected by a dependency the analysis holds of
+the variable [PRE-1]. -/
+def keysShared (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
+    (b : Body Ty) (act : ActId) (G : TargetMap) (a : AState Ty) : Prop :=
+  ∀ h ∈ a.holders, h.invalid = none → ∀ held, s.root? (.binding act h.name) = some held →
+    ∀ q ∈ held.selectors, EntryKey s b act q ∨ ∃ d ∈ h.dependencies, KeyAt tc val s rt act G q d.selector
+
 /-- Shape at each bounded step of a suffix from a captured selection. -/
 def shapedFrom (tc : TypeCells Ty) (val : Valuation) (store : Store) : Sel → List (StepR Ty) → Bool
   | _, [] => true
