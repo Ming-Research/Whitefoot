@@ -21,6 +21,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-22 a call compares the key sets its reference arguments depend on
+
+Rules: changed EFF-5, SHARE-2, FN-10
+
+Summary: A write to a key set already ended the entries reference formed over it, but a call that passed both was admitted, and the callee used entries its own body could not see end (#1690). EFF-5 now compares each key set a reference argument depends on, as a read by that argument, with every effect of a call other than the exchange. SHARE-2 states the dependency once: aliases, references formed through the entries and reference arguments keep it, and entries over a set reached through a dependent reference inherit that reference's sets. FN-10 roots those sets, like the argument's own paths, at reference parameters, since a self transfer releases the sets of the activation it replaces. The owner chose option 1 of `active-key-set-wording`, so that the active rules and the redesigned draft give one verdict.
+
 ## 2026-12-19 an empty waiting-frame spare leaves the heap reading
 
 Rules: changed PRE-2

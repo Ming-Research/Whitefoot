@@ -26,6 +26,10 @@ A reference becomes invalid when its target or an ancestor is moved or released,
 - rejected: an agent proposed ending a reference when the storage at its path is written; the owner rejected it, because changing the value a reference names is the ordinary use of a reference.
 - rejected: an agent proposed letting the preservation of a pointer across a leaf store also keep facts about the stored value; the owner rejected it, because validity says one captured place still exists, while facts describe its current contents.
 
+### decision references-keep-their-selecting-key-sets
+A reference to entries a key set selects, its aliases and every reference formed through it depend on that set and end when it is written, moved or released.
+- rejected: an agent proposed comparing only call arguments under the active rules until the draft replaces them; the overseer rejected it for the owner, because verdicts would differ between the two and a reference to one entry and a `musttail` argument would stay admitted after the write.
+
 ### decision call-protects-only-own-target
 A reference passed to a call is protected only from content writes at or below its own target, and another argument's destructive write to an ancestor still invalidates it.
 - rejected: an agent proposed exempting every reference passed to a call from invalidation after the call; the owner rejected it, because one argument can replace an ancestor while another, unused argument names its destroyed descendant.
