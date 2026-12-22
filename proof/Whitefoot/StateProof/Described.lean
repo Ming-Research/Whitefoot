@@ -8,7 +8,8 @@ import Whitefoot.StateStatements
 reached by a symbolic run at its point. `StepStaysCovered` covers every
 arrival a symbolic run reaches by the state its point holds, so the state
 covers the strand (`CoveredRuns`). The proof only composes the two
-statements; it reads neither's proof.
+statements; it reads neither's proof. `JoinBoundsAtArrivals` keeps what the
+same composition gives of the joins' bounds and carried forms.
 -/
 
 namespace Kernel
@@ -19,5 +20,12 @@ theorem describedRunsCovered : DescribedRunsCovered := by
   obtain ⟨inputs, run⟩ := desc ms ex x hx
   obtain ⟨st, v, hst, _, hcov, _⟩ := hstep σ sym derives (pointOf x.1) x.2 inputs laws sound headers formed run
   exact ⟨st, hst, ⟨v, hcov⟩⟩
+
+theorem joinBoundsAtArrivals : JoinBoundsAtArrivals := by
+  intro C P C' P' σ _ _ _ _ _ sym code env derives hist joinOf preds referent pointOf
+    hstep laws sound headers formed desc ms ex x hx
+  obtain ⟨inputs, run⟩ := desc ms ex x hx
+  obtain ⟨st, v, hst, _, hcov, hcar⟩ := hstep σ sym derives (pointOf x.1) x.2 inputs laws sound headers formed run
+  exact ⟨st, v, hst, hcov, fun fact hf _ hc hs => (hcov.2.2.2.2 fact hf hc).1 hs, hcar⟩
 
 end Kernel

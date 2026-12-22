@@ -665,6 +665,8 @@ structure Cover where
   again : Nat := 0
   contents : List (String × Nat) := []
   facts : List (FactSource × Nat) := []
+  /-- How many forms the joins carry were decided (`checkCarried`). -/
+  carried : Nat := 0
   failures : Array String := #[]
   /-- How many times another source's step was decided to leave an
   activation's state untouched (`checkUntouched`), how many of those while
@@ -850,7 +852,10 @@ def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : 
       let (a, v) := w.atPoint c act dst store entry
       let r := checkCovers σ t.state a v (Fixture.kindOf t.state)
       let cv := { cv with contents := r.contents.foldl bump cv.contents, facts := r.facts.foldl bump cv.facts }
-      let cv := r.problems.foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
+      let cv := { cv with carried := cv.carried + t.state.carried.length }
+      -- The carried forms come first: a false one makes later facts false, and
+      -- only the first failures are kept.
+      let cv := (checkCarried σ t.state a v ++ r.problems).foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
       let key := t.roots.map fun r => heldAt store a.place r
       (cv, { w with seen := w.seen.insert t.index (key, w.gen) })
 
@@ -1588,6 +1593,44 @@ def armScopeEndProbeProblems : List String :=
   armScopeEndProblems "an empty arm" [] ++
   armScopeEndProblems "an arm with a statement" ["      set k = a;"]
 
+/-- A loop that reaches three joins in each iteration. The first keeps
+`x < y` under a condition. The second lowers `x` and raises `y` on one input,
+so the difference of a state form does not rise there. The third does so
+again, and reads what the second carried. `further` is a requirement the
+function has beside its two, and `calls` gives `main` the values to run it with. -/
+def joinProbe (further : String) (calls : List (Nat × Nat)) : String :=
+  "fn settle(first: u8, second: u8) -> flag: u8 pure contract {\n" ++
+  "  requires first >= 2_u8;\n  requires second <= 9_u8;\n" ++ further ++ "} {\n" ++
+  "  let pick = 0_u8;\n  let flag = 0_u8;\n  loop {\n" ++
+  "    let x = first;\n    let y = second;\n" ++
+  "    if x < y {\n      set flag = 1_u8;\n    }\n" ++
+  "    if pick == 1_u8 {\n      set x = 1_u8;\n      set y = 9_u8;\n    }\n" ++
+  "    if pick == 2_u8 {\n      set x = 0_u8;\n      set y = 10_u8;\n    }\n" ++
+  "    if pick == 2_u8 {\n      break;\n    }\n" ++
+  "    set pick = pick + 1_u8;\n  }\n  return flag;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n" ++
+  String.join (calls.zipIdx.map fun ((x, y), i) =>
+    s!"  let r{i} = settle(first: {x}_u8, second: {y}_u8);\n") ++
+  "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- The monitor decides STATE-1 at every arrival of the joins of
+`joinProbe`, in every iteration, for values on both sides of the comparison,
+and evaluates bounds that the joins record and forms that they carry. -/
+def joinProbeProblems : List String :=
+  [("a condition", joinProbe "" [(4, 5), (5, 5), (8, 5)]),
+   ("a requirement", joinProbe "  requires first <= second;\n" [(4, 5), (5, 5)])].flatMap fun (what, text) =>
+    monitoredRunProblems s!"join under {what}" text ++
+    match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+    | .derived tree _ =>
+      let (_, w) := watchRun (Case.of tree)
+      (if (w.cover.facts.lookup FactSource.join).getD 0 > 0 && (w.cover.contents.lookup "join").getD 0 > 0 then []
+        else [s!"the join under {what} probe: no bound or joined version was compared"]) ++
+      (if w.cover.carried > 0 then []
+        else [s!"the join under {what} probe: no form a join carries was decided"]) ++
+      (if w.cover.arrivals == w.seen then []
+        else [s!"the join under {what} probe: {w.cover.arrivals} arrivals decided, the machine reports {w.seen}"])
+    | _ => []
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1785,12 +1828,13 @@ def firstCaseProblems : List String × Nat × List String := Id.run do
 (`fragment-cases.txt`), as the monitor gives it: the cases it ran, the
 arrivals it decided, those that repeated the roots' contents and witness of
 the arrival last decided at their point, the roots' contents compared for each
-of `Fixture.kinds`, and the facts evaluated for each of `FactSource.all`. It
+of `Fixture.kinds`, the facts evaluated for each of `FactSource.all`, and the
+forms the joins carry decided. It
 records the monitor's own output, so it changes only where the fragment's
 cases, the model's rules or the step limit `budget` do; the problem the check
 reports then gives the new totals. -/
 def fragmentMonitorTotals : List Nat :=
-  [91, 10000493, 9999993, 247, 519, 62, 0, 3, 210, 136, 4874, 0, 44, 326, 0, 0, 147, 0, 0, 0, 148, 93, 0]
+  [91, 10000493, 9999993, 247, 519, 62, 0, 3, 210, 136, 4874, 0, 44, 326, 0, 0, 147, 0, 0, 0, 148, 93, 0, 6]
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
@@ -1801,7 +1845,7 @@ def main : IO UInt32 := do
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
   problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
     matchCornerProbeProblems.toArray ++ declaredTypeProbeProblems.toArray ++ payloadValueProblems.toArray ++
-    referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray
+    referenceMatchProblems.toArray ++ armScopeEndProbeProblems.toArray ++ joinProbeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
@@ -1821,6 +1865,7 @@ def main : IO UInt32 := do
   let mut again := 0
   let mut contents : List (String × Nat) := []
   let mut facts : List (FactSource × Nat) := []
+  let mut carried := 0
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
@@ -1864,6 +1909,7 @@ def main : IO UInt32 := do
       again := again + w.cover.again
       contents := addCounts contents w.cover.contents
       facts := addCounts facts w.cover.facts
+      carried := carried + w.cover.carried
       for f in w.cover.failures do
         problems := problems.push s!"{id} ({kind}): STATE-1 does not hold at an arrival: {f}"
       for (_, os) in c.rels do
@@ -1940,7 +1986,8 @@ def main : IO UInt32 := do
   IO.println ("states: roots' contents compared, by the transfer that made the version: " ++
     ", ".intercalate (Fixture.kinds.map fun k => s!"{k} {(contents.lookup k).getD 0}"))
   IO.println ("states: facts evaluated, by STATE-2's row: " ++
-    ", ".intercalate (FactSource.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}"))
+    ", ".intercalate (FactSource.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}") ++
+    s!"; forms the joins carry decided: {carried}")
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed")
@@ -1949,12 +1996,12 @@ def main : IO UInt32 := do
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
   let totals : List Nat :=
     [monitored, arrivals, again] ++ Fixture.kinds.map (fun k => (contents.lookup k).getD 0) ++
-      FactSource.all.map fun k => (facts.lookup k).getD 0
+      FactSource.all.map (fun k => (facts.lookup k).getD 0) ++ [carried]
   if totals != fragmentMonitorTotals then
     problems := problems.push
       (s!"the state monitor's totals over the fragment's cases are {totals}, not the recorded " ++
         s!"{fragmentMonitorTotals}: cases, arrivals, repeats, then the contents by {Fixture.kinds}, " ++
-        s!"then the facts by {FactSource.all.map (·.text)}")
+        s!"then the facts by {FactSource.all.map (·.text)}, then the forms the joins carry")
   -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
   -- are the statement's literal bytes, the tree the syntactic stages derive
   -- from them its literal tree, and its code ends with status 0.
