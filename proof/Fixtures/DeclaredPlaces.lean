@@ -24,19 +24,19 @@ open Kernel Fixture
 
 /-! ## Programs -/
 
-private def choiceDecl := "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
+def choiceDecl := "enum Choice {\n  Missing();\n  Taken(amount: u64, spare: u64);\n}\n\n" ++
   "fn choose(count: u64) -> made: Choice pure {\n  if count == 0_u64 {\n    return Missing();\n  }\n" ++
   "  return Taken(amount: count, spare: 2_u64);\n}\n\n"
 
-private def pairDecl := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
+def pairDecl := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n" ++
   "fn make_pair(first: u64) -> made: Pair pure {\n  return Pair(left: first, right: 3_u64);\n}\n\n"
 
-private def purseDecl := "nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
+def purseDecl := "nocopy struct Token {\n  number: u64;\n  mark: u64;\n}\n\n" ++
   "nocopy struct Purse {\n  count: u64;\n  token: Token;\n}\n\n" ++
   "fn make_purse(first: u64) -> made: Purse pure {\n" ++
   "  let made_token = Token(number: first, mark: 4_u64);\n  return Purse(count: 8_u64, token: move made_token);\n}\n\n"
 
-private def folderDecl := "nocopy enum Ticket {\n  Blank();\n  Issued(serial: u64, seat: u64);\n}\n\n" ++
+def folderDecl := "nocopy enum Ticket {\n  Blank();\n  Issued(serial: u64, seat: u64);\n}\n\n" ++
   "nocopy struct Folder {\n  label: u64;\n  ticket: Ticket;\n}\n\n" ++
   "fn make_ticket(first: u64) -> made: Ticket pure {\n  return Issued(serial: first, seat: 7_u64);\n}\n\n" ++
   "fn make_folder(first: u64) -> made: Folder pure {\n  if first == 0_u64 {\n" ++
@@ -47,7 +47,7 @@ private def rowDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n
   "fn make_row(first: u64) -> made: Row pure {\n  let zeros = array_filled::<u64, 3>(value: first);\n" ++
   "  return Row(used: 2_u64, cells: zeros);\n}\n\n"
 
-private def deepDecl := "enum Deep {\n  Flat();\n  Nested(inner: Choice, pair: Pair);\n}\n\n" ++
+def deepDecl := "enum Deep {\n  Flat();\n  Nested(inner: Choice, pair: Pair);\n}\n\n" ++
   "fn deepen(count: u64) -> made: Deep pure {\n  let c = choose(count: count);\n" ++
   "  let p = make_pair(first: 5_u64);\n  return Nested(inner: c, pair: p);\n}\n\n"
 
@@ -56,15 +56,15 @@ private def sideDecl := "enum Side {\n  Near(gap: u64, dist: u64);\n  Far(span: 
   "  return Far(span: count);\n}\n\n"
 
 -- What the prelude's `Result` is to an operation on `u64`, not generic.
-private def sumDecl := "enum Overflowed {\n  Overflow();\n}\n\n" ++
+def sumDecl := "enum Overflowed {\n  Overflow();\n}\n\n" ++
   "enum Sum {\n  Ok(value: u64);\n  Err(error: Overflowed);\n}\n\n"
 
 /-- A program with these declarations whose `main` runs `body` and returns. -/
-private def program (decls : String) (body : List String) : String :=
+def program (decls : String) (body : List String) : String :=
   decls ++ "fn main() -> status: std::process::ExitStatus pure {\n" ++ "".intercalate (body.map (· ++ "\n")) ++
     "  return std::process::exit_status(code: 0_u8);\n}\n"
 
-private def treeOf (text : String) : Option Tree :=
+def treeOf (text : String) : Option Tree :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
   | .derived tree _ => some tree
   | _ => none
@@ -73,7 +73,7 @@ private def treeOf (text : String) : Option Tree :=
 
 /-- The setting's code of a tree. `checkedTy` types an infix expression of a
 checked row, whose result is an enum the fixture's typing has no name for. -/
-private def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) :
+def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) :
     SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
   let d := typeDeclsOf tree
@@ -83,12 +83,12 @@ private def symOf (tree : Tree) (checkedTy : Option Whitefoot.Ty := none) :
       if e.tokens.any (·.text == "+checked") then checkedTy else sp.exprTy f pos e } src
 
 /-- The run's machines, from its start. -/
-private def machines (code : SourceCode) : List (Machine SourcePt) :=
+def machines (code : SourceCode) : List (Machine SourcePt) :=
   FirstCaseProbe.picked code {} 900 (Machine.start code)
 
 /-- A call's result is a value of its own [CALL-6]: read it from the
 returning row, as `SecondCaseWalk.advance` does. -/
-private def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : FactsCarry)
+def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : FactsCarry)
     (sa : StepArrival SourcePt) : Option (ActId × Wit) := do
   let .back := sa.how | none
   let act := sa.frame.act
@@ -101,7 +101,7 @@ private def returnedWitness {σ : StateSetting} (code : SourceCode) (c : SrcCode
   return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
 
 /-- What fails of STATE-1 along the run of `main` under a symbolic code. -/
-private def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) : List String :=
+def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) : List String :=
   let src := readSource tree
   let code := codeOf src
   let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
@@ -120,7 +120,7 @@ private def runProblems (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDe
     ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
 
 /-- The first two problems of a run, so that a report names every program. -/
-private def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) : List String :=
+def problems (what text : String) (checkedTy : Option Whitefoot.Ty := none) : List String :=
   match treeOf text with
   | some tree => ((runProblems tree (symOf tree checkedTy)).take 2).map (s!"{what}: " ++ ·)
   | none => [s!"{what}: part L2's syntactic stages reject its source"]
@@ -261,7 +261,7 @@ private def delivers (x : String) := program choiceDecl ["  let m = choose(count
   "    }", "  }", "  let y = x;"]
 #guard (scopeEnds (delivers "b")).contains ["b", "a"]
 
-private def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
+def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
   (treeOf text).any fun tree =>
     (machines (codeOf (readSource tree))).any fun m =>
       match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
@@ -272,7 +272,7 @@ private def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
 
 /-! ## Acts read off the edges -/
 
-private def pathText (p : SPath) : List String := p.map fun
+def pathText (p : SPath) : List String := p.map fun
   | .field f => "." ++ f
   | .payload v f => s!".{v}.{f}"
   | .index i => s!"[{i}]"
@@ -357,7 +357,7 @@ private def borrowOf (place : String) : Option (List String × String × List St
 
 /-! ## Loop headers -/
 
-private def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
+def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn := "main", pos := q, tag := "header" } with
     | .header _ _ h => some (h.writes.map fun (r, p) => (r, pathText p))
@@ -394,7 +394,7 @@ private def refersTo (text x : String) (pos : SPos) (root : String) (at_ : SPos)
 
 /-- The consumptions of the bindings `xs` in a run, in order, each with the
 length of the path below the binding: 0 for the whole binding. -/
-private def consumed (text : String) (xs : List String) : List (String × Nat) :=
+def consumed (text : String) (xs : List String) : List (String × Nat) :=
   match (treeOf text).bind fun tree => (machines (codeOf (readSource tree))).getLast? with
   | none => []
   | some m => m.trace.toList.filterMap fun e =>
@@ -428,13 +428,13 @@ private def changed (tree : Tree) (change : Act (sourceStateSettingOf (typeDecls
 /-- Whether the state at a point of `main` derives that a binding has a value:
 that it is at least and at most the value, as the stand-in derivation refutes
 no disequality. -/
-private def derivesAt (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (pos : SPos) (x : String)
+def derivesAt (tree : Tree) (c : SrcCode (sourceStateSettingOf (typeDeclsOf tree))) (pos : SPos) (x : String)
     (n : Int) : Bool :=
   ((Kernel.statesOf c srcDerives).lookup { fn := "main", pos }).any fun st =>
     [Cmp.ge, .le].all fun op => srcDerives st (.holds .localInvariant 0 (.rel (.cmp op (.name x) (.lit 64 false n))) none)
 
 /-- The values among `ns` the state there derives a binding to have. -/
-private def derivedValues (text : String) (pos : SPos) (x : String) (ns : List Int) : List Int :=
+def derivedValues (text : String) (pos : SPos) (x : String) (ns : List Int) : List Int :=
   (treeOf text).toList.flatMap fun tree => ns.filter (derivesAt tree (symOf tree) pos x)
 
 -- A field of a constructed value is the value written for it [GRAM-8, TYPE-5].
@@ -528,7 +528,7 @@ private def movedArgument := program (purseDecl ++
 #guard consumed movedArgument ["s", "old"] == [("s", 1), ("s", 0), ("old", 0)]
 #guard consumed (matchMoved "make_folder" "o.ticket") ["o", "%held0"] == [("o", 1), ("o", 0), ("%held0", 0)]
 
-private def payDecl := purseDecl ++ "fn pay(count: u64, token: Token) -> made: u64 pure {\n" ++
+def payDecl := purseDecl ++ "fn pay(count: u64, token: Token) -> made: u64 pure {\n" ++
   "  return count +wrap token.number;\n}\n\n"
 
 /-- An operand before the moved part reads a field of the owner the move ends. -/
@@ -602,7 +602,7 @@ private def movedAndRebuilt := program purseDecl ["  let s = make_purse(first: 6
 #guard endHolds movedAndRebuilt "n" [3] 6
 #guard derivedValues movedAndRebuilt [3] "c" [1, 8] == [1]
 
-private def burnDecl := purseDecl ++ "fn burn(old: Token) -> result: unit pure {\n  return unit;\n}\n\n"
+def burnDecl := purseDecl ++ "fn burn(old: Token) -> result: unit pure {\n  return unit;\n}\n\n"
 
 private def movedStatements := program burnDecl ["  let s = make_purse(first: 6_u64);", "  let q = make_purse(first: 7_u64);",
   "  burn(old: move s.token);", "  burn(old: move q.token);"]
@@ -632,7 +632,7 @@ private def callValues (text : String) (pos : SPos) (phase : Nat) : Option (List
 
 -- A starting call launched with a part: its join names the value the launch's
 -- second row read [WAIT-3].
-private def movedToStart := program (purseDecl ++ "fn renew(old: Token) -> made: Token pure waits {\n  return move old;\n}\n\n")
+def movedToStart := program (purseDecl ++ "fn renew(old: Token) -> made: Token pure waits {\n  return move old;\n}\n\n")
   ["  let s = make_purse(first: 6_u64);", "  let t = spawn renew(old: move s.token);", "  let n = t.number;"]
 #guard edgesAt movedToStart [1] == some 1
 #guard match callValues movedToStart [1] afterPartMove, callValues movedToStart [1] 5 with
