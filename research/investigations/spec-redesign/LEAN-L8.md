@@ -92,6 +92,7 @@ needs one takes `StateLaws` whole.
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
 | `int_no_referent` | an integer type has no referent, so formation refuses a referent selection of a range clause's bound variable | L3 |
 | `element_len` | a type with elements has the measure `len`, so a range's length read has a type wherever its elements do | L3 |
+| `slot_outside` | a position outside the measure `len` selects no slot, and that lookup reads only what the measure reads, so the offsets below the length are all a widened position can select | L3 |
 
 The three naming laws (`row_facts_names`, `measure_facts_names`,
 `const_names`) are what the transfers need to keep a state well formed:

@@ -6245,6 +6245,16 @@ def mapped (k : Int) : Option Int :=
 #guard !constantsKept cx.toRelSetting (a 1).entry (a 1).store
 #guard source 1 == some 9 && mapped 1 == some 7
 
+theorem not_lawful : ¬ StateLaws long := by
+  intro laws
+  have outside := (laws.slot_outside T.wordStorage u64 (words 9) 1 rfl (by
+    intro k e
+    have e : some (1 : Int) = some k := e
+    cases e
+    decide)).1
+  have e : some (1 : Nat) = none := outside
+  contradiction
+
 theorem not_sourced : ¬ ReadSources cx st v (a 1) clause.readUses := by
   intro h
   have hu : (⟨[], "p", element, some false⟩ : ReadUse) ∈ clause.readUses := List.mem_cons_self
@@ -6387,7 +6397,8 @@ A position a formal does not freeze is compared at every offset below the
 measure `len`. The setting `long` has a slot 1 in a storage whose `len` is 1,
 so the entry version agrees with the store at slot 0 alone. The clause reads
 the slot `q^` selects, which is slot 1, and the read of the entry version
-gives 7 where the arrival holds 9. -/
+gives 7 where the arrival holds 9. `StateLaws.slot_outside` excludes such a
+setting (`not_lawful`). -/
 
 namespace SlotPastLength
 
@@ -6427,6 +6438,16 @@ def mapped (i : Int) : Option Int :=
 #guard long.measure T.wordStorage "len" (words 9) == some 1 && long.slot T.wordStorage (words 9) 1 == some 1
 #guard source 0 == some 5 && mapped 0 == some 5
 #guard source 1 == some 9 && mapped 1 == some 7
+
+theorem not_lawful : ¬ StateLaws long := by
+  intro laws
+  have outside := (laws.slot_outside T.wordStorage u64 (words 9) 1 rfl (by
+    intro k e
+    have e : some (1 : Int) = some k := e
+    cases e
+    decide)).1
+  have e : some (1 : Nat) = none := outside
+  contradiction
 
 end SlotPastLength
 
