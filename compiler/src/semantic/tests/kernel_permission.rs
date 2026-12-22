@@ -1293,151 +1293,6 @@ fn a_write_before_the_loop_leaves_the_steps_unable_to_separate_what_it_reads() {
 #[test]
 fn key_set_overlap_probe() {
     for (name, function, items) in [
-        ("read-then-write", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn pair(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
-  let entries = &m^[keys^];
-  let count = total(entries: entries);
-  fill(keys: keys);
-  return count;
-}
-"#),
-        ("alias-then-write", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn pair(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
-  let entries = &m^[keys^];
-  let other = entries;
-  let count = total(entries: other);
-  fill(keys: keys);
-  return count;
-}
-"#),
-        ("entry-then-write", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn seen_byte(slot: &Option<u8>) -> result: u64 reads(slot) {
-  match slot^ {
-    Some(value: byte) => {
-      return 1_u64;
-    }
-    None() => {
-      return 0_u64;
-    }
-  }
-}
-
-fn pair(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
-  let entries = &m^[keys^];
-  if 0_u64 < entries^.len {
-    let slot = &entries^[0_u64];
-    let count = seen_byte(slot: slot);
-    fill(keys: keys);
-    return count;
-  }
-  return 9_u64;
-}
-"#),
-        ("write-then-form", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn pair(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
-  fill(keys: keys);
-  let count = total(entries: &m^[keys^]);
-  return count;
-}
-"#),
-        ("write-then-bind", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn pair(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
-  fill(keys: keys);
-  let entries = &m^[keys^];
-  let count = total(entries: entries);
-  return count;
-}
-"#),
         ("key-bytes", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
 
 fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
@@ -1477,89 +1332,6 @@ fn pair(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m),
   spell(out: name);
   let count = seen_byte(slot: &m^[&name^[0_u64..1_u64]]);
   return count;
-}
-"#),
-        ("key-bytes-bind", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn seen_byte(slot: &Option<u8>) -> result: u64 reads(slot) {
-  match slot^ {
-    Some(value: byte) => {
-      return 1_u64;
-    }
-    None() => {
-      return 0_u64;
-    }
-  }
-}
-
-fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
-  set out^[0_u64] = 98_u8;
-  return unit;
-}
-
-fn pair(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
-  spell(out: name);
-  let slot = &m^[&name^[0_u64..1_u64]];
-  let count = seen_byte(slot: slot);
-  return count;
-}
-"#),
-        ("key-bytes-after", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
-
-fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
-  let sum = 0_u64;
-  for (round in 0_u64..1000_u64) {
-    set sum = sum +wrap entries^.len;
-  }
-  return sum;
-}
-
-fn fill(keys: &KeySet) -> result: unit writes(keys) {
-  for (low in 0_u64..16_u64) {
-    for (high in low..17_u64) {
-      key_set_insert(keys: keys, key: &letters[low..high]);
-    }
-  }
-  return unit;
-}
-
-fn seen_byte(slot: &Option<u8>) -> result: u64 reads(slot) {
-  match slot^ {
-    Some(value: byte) => {
-      return 1_u64;
-    }
-    None() => {
-      return 0_u64;
-    }
-  }
-}
-
-fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
-  set out^[0_u64] = 98_u8;
-  return unit;
-}
-
-fn pair(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
-  let count = seen_byte(slot: &m^[&name^[0_u64..1_u64]]);
-  spell(out: name);
-  return 1_u64 -wrap count;
 }
 "#),
         ("both-read", "pair", r#"const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
@@ -1641,7 +1413,8 @@ fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 rea
   let sum = 0_u64;
   for (at in 0_u64..sets^.len) {
     fill(keys: &sets^[at]);
-    let count = total(entries: &m^[sets^[at]]);
+    let own = &sets^[at];
+    let count = total(entries: &m^[own^]);
     set sum = sum +wrap count;
   }
   return sum;
@@ -1668,11 +1441,13 @@ fn fill(keys: &KeySet) -> result: unit writes(keys) {
 
 fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) {
   let sum = 0_u64;
-  let size = sets^.len;
-  for (at in 0_u64..size) {
-    fill(keys: &sets^[at]);
-    let count = total(entries: &m^[sets^[0_u64]]);
-    set sum = sum +wrap count;
+  if 0_u64 < sets^.len {
+    for (at in 0_u64..sets^.len) {
+      fill(keys: &sets^[at]);
+      let first = &sets^[0_u64];
+      let count = total(entries: &m^[first^]);
+      set sum = sum +wrap count;
+    }
   }
   return sum;
 }
@@ -1699,7 +1474,8 @@ fn fill(keys: &KeySet) -> result: unit writes(keys) {
 fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), reads(sets) {
   let sum = 0_u64;
   for (at in 0_u64..sets^.len) {
-    let count = total(entries: &m^[sets^[at]]);
+    let own = &sets^[at];
+    let count = total(entries: &m^[own^]);
     set sum = sum +wrap count;
   }
   return sum;

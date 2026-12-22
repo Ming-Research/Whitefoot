@@ -20,7 +20,8 @@ fn fill(keys: &KeySet) -> result: unit writes(keys) {
 fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), reads(sets) {
   let sum = 0_u64;
   for (at in 0_u64..sets^.len) {
-    let count = total(entries: &m^[sets^[at]]);
+    let own = &sets^[at];
+    let count = total(entries: &m^[own^]);
     set sum = sum +wrap count;
   }
   return sum;

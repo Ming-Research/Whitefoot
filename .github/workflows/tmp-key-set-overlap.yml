@@ -10,8 +10,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: |
-          sh .github/host-toolchain.sh start
-          sh .github/host-toolchain.sh wait
+          sh .github/host-toolchain.sh start sanitizers
+          sh .github/host-toolchain.sh wait sanitizers
           (cd compiler && cargo fetch --locked)
       - name: Build
         run: perl .github/run-check.pl key-set-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
@@ -25,13 +25,13 @@ jobs:
             if ! "$bin" --par --par-call-grain off --par-ledger "$f" -o "$out/$n" > "$out/$n.ledger" 2>&1; then
               echo "refused:"; head -30 "$out/$n.ledger"; continue
             fi
-            grep -E "pair|spread|main" "$out/$n.ledger" | head -30
+            grep -E "loop|total|fill|spell|seen_byte|size|actualization" "$out/$n.ledger" | head -30
             "$bin" --par --par-call-grain off --sanitize thread "$f" -o "$out/$n.tsan" || { echo "tsan build failed"; continue; }
             wrong=0; for i in $(seq 200); do WF_WORKERS=4 "$out/$n" >/dev/null 2>&1 || wrong=$((wrong+1)); done
             one=0; for i in $(seq 20); do WF_WORKERS=1 "$out/$n" >/dev/null 2>&1 || one=$((one+1)); done
             races=0; for i in $(seq 40); do WF_WORKERS=4 TSAN_OPTIONS=halt_on_error=1 "$out/$n.tsan" > "$out/$n.log.$i" 2>&1 || true; grep -q "WARNING: ThreadSanitizer" "$out/$n.log.$i" && { races=$((races+1)); last="$out/$n.log.$i"; } ; done
             echo "wrong exits: $wrong of 200 with 4 workers, $one of 20 with 1; race reports: $races of 40"
-            if [ "$races" -gt 0 ]; then head -30 "$last"; fi
+            if [ "$races" -gt 0 ]; then grep -v "^$" "$last" | head -24; fi
           done
       - name: New checker
         if: always()

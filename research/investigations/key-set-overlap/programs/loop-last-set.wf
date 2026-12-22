@@ -19,11 +19,13 @@ fn fill(keys: &KeySet) -> result: unit writes(keys) {
 
 fn spread(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) {
   let sum = 0_u64;
-  let size = sets^.len;
-  for (at in 0_u64..size) {
-    fill(keys: &sets^[at]);
-    let count = total(entries: &m^[sets^[0_u64]]);
-    set sum = sum +wrap count;
+  if 0_u64 < sets^.len {
+    for (at in 0_u64..sets^.len) {
+      fill(keys: &sets^[at]);
+      let first = &sets^[0_u64];
+      let count = total(entries: &m^[first^]);
+      set sum = sum +wrap count;
+    }
   }
   return sum;
 }
