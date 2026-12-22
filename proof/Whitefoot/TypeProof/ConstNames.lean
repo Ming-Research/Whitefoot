@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.SelectedNames

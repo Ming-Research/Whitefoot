@@ -2,7 +2,7 @@ import Whitefoot.TypeProof.BoundaryDecode
 import Whitefoot.TypeProof.BoundaryGroups
 import Whitefoot.TypeProof.BoundaryRoots
 import Whitefoot.TypeProof.ArgumentHeads
-import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ModuleInputCompose
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ForwardedTokens
